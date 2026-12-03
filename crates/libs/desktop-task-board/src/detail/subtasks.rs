@@ -7,15 +7,19 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskPropertyValue,
 };
 
+use crate::work_views::TaskFlag;
+
 pub const DISPLAY_PREFS_KEY: &str = "task_detail_subtask_display";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
     Display,
+    TaskType,
     Status,
     Priority,
     Assignee,
     RowAssignee(String),
+    Flag(TaskFlag),
     Labels,
     Versions(desktop_task_model::TaskVersionField),
     Modules,
@@ -32,6 +36,7 @@ pub enum Menu {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Column {
+    TaskType,
     Priority,
     Resolution,
     Archive,
@@ -47,7 +52,8 @@ pub enum Column {
 }
 
 impl Column {
-    pub const BUILTIN: [(Self, &'static str); 11] = [
+    pub const BUILTIN: [(Self, &'static str); 12] = [
+        (Self::TaskType, "任务类型"),
         (Self::Priority, "优先级"),
         (Self::Resolution, "解决结果"),
         (Self::Archive, "是否归档"),
@@ -67,6 +73,8 @@ impl Column {
 pub struct DisplayPreferences {
     visible: BTreeSet<Column>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    task_type_hidden: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     releases_hidden: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     affected_versions_hidden: bool,
@@ -81,7 +89,8 @@ impl Default for DisplayPreferences {
     fn default() -> Self {
         Self {
             visible: Column::BUILTIN.into_iter().map(|(field, _)| field)
-                .filter(|field| !matches!(field, Column::Modules | Column::AffectedVersions | Column::Releases | Column::Resolution | Column::Archive)).collect(),
+                .filter(|field| !matches!(field, Column::TaskType | Column::Modules | Column::AffectedVersions | Column::Releases | Column::Resolution | Column::Archive)).collect(),
+            task_type_hidden: false,
             releases_hidden: false,
             affected_versions_hidden: false,
             resolution_hidden: false,
@@ -94,6 +103,7 @@ impl Default for DisplayPreferences {
 impl DisplayPreferences {
     pub fn visible(&self, field: &Column) -> bool {
         match field {
+            Column::TaskType => !self.task_type_hidden,
             Column::Resolution => !self.resolution_hidden,
             Column::Archive => !self.archive_hidden,
             Column::AffectedVersions => !self.affected_versions_hidden,
@@ -105,6 +115,7 @@ impl DisplayPreferences {
 
     pub fn set_visible(&mut self, field: Column, visible: bool) -> bool {
         let hidden = match field {
+            Column::TaskType => &mut self.task_type_hidden,
             Column::Resolution => &mut self.resolution_hidden,
             Column::Archive => &mut self.archive_hidden,
             Column::AffectedVersions => &mut self.affected_versions_hidden,

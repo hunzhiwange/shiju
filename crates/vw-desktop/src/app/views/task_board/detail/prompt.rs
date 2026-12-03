@@ -1,133 +1,632 @@
-use super::{event, heading, muted, toolbar_action};
+use super::{event, heading, muted, property_rows, toolbar, toolbar_action};
+use crate::app::components::markdown_editor::{self, MarkdownFormat, PreviewDocument};
 use crate::app::components::system_settings_common::{
-    primary_action_btn_style, rounded_action_btn_style, settings_segment_button_style,
-    settings_text_editor,
+    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
+    settings_modal_card, settings_modal_header, settings_segment_button_style,
 };
 use crate::app::i18n::I18n;
-use crate::app::message::ViewMessage;
+use crate::app::message::{TaskBoardMessage, ViewMessage};
+use crate::app::views::task_board::color_menu::{
+    DEFAULT_COLOR, color_picker_panel, palette_button, palette_color,
+};
+use crate::app::views::task_board::style::{muted_icon, quiet_action, toolbar_icon_button};
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::detail::{Event, PROMPT_EDITOR_ID, PromptDraft};
+use desktop_task_board::detail::{
+    Event, FORM_PROMPT_EDITOR_ID, PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX, PromptDraft,
+    PromptEditorEvent, PromptImage, PromptToolbarMenu, State,
+};
 use desktop_task_model::Task;
-use iced::widget::{Space, button, column, container, markdown, row, scrollable, text};
-use iced::{Alignment, Element, Font, Length, Theme, highlighter};
+use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_ui_controls::selectable_text::markdown_selection::{
+    FragmentStyle, selectable_readonly_text_with_style,
+};
+use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_with_escape;
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::keyboard::{Key, key::Named};
+use iced::widget::markdown::HeadingLevel;
+use iced::widget::{
+    Space, button, column, container, markdown, mouse_area, responsive, row, scrollable, text,
+    text_editor, tooltip,
+};
+use iced::{Alignment, Color, Element, Font, Length, Point, Theme};
+use vw_api_agent_scheduler::AgentSchedulerTaskAttachmentDto;
 
-const EDITOR_HEIGHT: f32 = 220.0;
+const TOOL_ICON_SIZE: f32 = 14.0;
+const TOOL_ICON_SLOT: f32 = 16.0;
+const FORMAT_BUTTON_PADDING: f32 = 7.0;
+const TABLE_GRID_SIZE: u8 = 6;
+const TABLE_CELL_SIZE: u32 = 22;
+const HEADING_LEVELS: [(HeadingLevel, &str); 6] = [
+    (HeadingLevel::H1, "一级标题"),
+    (HeadingLevel::H2, "二级标题"),
+    (HeadingLevel::H3, "三级标题"),
+    (HeadingLevel::H4, "四级标题"),
+    (HeadingLevel::H5, "五级标题"),
+    (HeadingLevel::H6, "六级标题"),
+];
 
 pub(super) fn view<'a>(app: &'a App, i18n: I18n, task: &'a Task) -> Element<'a, Message> {
     let state = &app.task_board.detail;
     let theme = &app.appearance.app_theme;
     let editable = !task.archived && !task.deleted;
     let pending = state.write_pending();
-    let header = row![heading(i18n.__("任务需求"), 15), Space::new().width(Length::Fill)]
+    let mut header = row![heading(i18n.__("任务需求"), 15), Space::new().width(Length::Fill)]
         .align_y(Alignment::Center);
 
-    if let Some(draft) = state.prompt_draft.as_ref().filter(|_| editable) {
-        return column![header, editor(i18n, theme, draft, pending)]
-            .spacing(8)
-            .width(Length::Fill)
-            .into();
-    }
-
-    let header = if editable {
-        header.push(
+    if editable {
+        header = header.height(30).extend(state.prompt_hovered.then(|| {
             toolbar_action(Icon::Pencil, i18n.__("编辑"))
-                .on_press_maybe((!pending).then_some(event(Event::StartPromptEdit))),
-        )
-    } else {
-        header
-    };
-    let body = render(i18n, theme, &state.prompt_markdown.items, task.prompt.as_str());
-    column![header, body].spacing(8).width(Length::Fill).into()
+                .on_press_maybe((!pending).then_some(event(Event::StartPromptEdit)))
+                .into()
+        }));
+    }
+    let body =
+        render(i18n, theme, Some(state), &state.prompt_markdown.document, task.prompt.as_str());
+    mouse_area(column![header, body].spacing(8).width(Length::Fill))
+        .on_enter(event(Event::HoverPrompt(true)))
+        .on_exit(event(Event::HoverPrompt(false)))
+        .into()
 }
 
-fn editor<'a>(
-    i18n: I18n,
-    theme: &Theme,
-    draft: &'a PromptDraft,
-    pending: bool,
-) -> Element<'a, Message> {
-    let showing_preview = draft.preview.is_some();
-    let mode = |label, preview| {
-        button(text(i18n.__(label)).size(12))
-            .padding([6, 10])
-            .style(move |theme, status| {
-                settings_segment_button_style(theme, status, preview == showing_preview)
-            })
-            .on_press_maybe(
-                (!pending && preview != showing_preview)
-                    .then_some(event(Event::PreviewPrompt(preview))),
-            )
-    };
-    let source = draft.body.text();
-    let can_save = !pending && !source.trim().is_empty();
-    let body: Element<'a, Message> = if let Some(items) = &draft.preview {
-        scrollable(container(render(i18n, theme, items, source)).padding([6, 7]))
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new().width(4).scroller_width(4),
-            ))
-            .height(EDITOR_HEIGHT)
-            .width(Length::Fill)
-            .into()
-    } else {
-        let bg = theme.palette().background;
-        let syntax_theme = if bg.r + bg.g + bg.b < 1.5 {
-            highlighter::Theme::Base16Ocean
-        } else {
-            highlighter::Theme::InspiredGitHub
-        };
-        let input = settings_text_editor(&draft.body)
-            .id(PROMPT_EDITOR_ID)
-            .placeholder(i18n.__("使用 Markdown 编写任务需求"))
-            .height(EDITOR_HEIGHT)
-            .line_height(1.5)
-            .highlight("md", syntax_theme);
-        if pending {
-            input.into()
-        } else {
-            input.on_action(|action| event(Event::EditPrompt(action))).into()
-        }
-    };
+type EditorMessage = fn(PromptEditorEvent) -> Message;
 
-    column![
-        row![mode("编辑", false), mode("预览", true)].spacing(4),
-        body,
-        row![
+struct EditorField<'a> {
+    body: &'a text_editor::Content,
+    preview: Option<&'a PreviewDocument>,
+    menu: Option<PromptToolbarMenu>,
+    text_color: Option<&'a str>,
+    detail: Option<&'a State>,
+    id: &'static str,
+    placeholder: &'static str,
+    height: f32,
+    enabled: bool,
+}
+
+pub(in crate::app::views::task_board) fn form_editor<'a>(
+    app: &'a App,
+    edit: bool,
+    height: f32,
+    placeholder: &'static str,
+) -> Element<'a, Message> {
+    let board = &app.task_board;
+    let current = board.task_board_viewing_logs.as_ref().filter(|task| {
+        edit && board.task_board_editing_task_id.as_deref() == Some(task.id.as_str())
+    });
+    let detail = current
+        .filter(|task| {
+            board.detail.task_id == task.id
+                && app.navigation_tabs.project_path.as_deref()
+                    == Some(board.detail.project.as_str())
+        })
+        .map(|_| &board.detail);
+    let enabled = if edit {
+        current.is_some_and(|task| !task.archived && !task.deleted) && !board.detail.write_pending()
+    } else {
+        !board.create.submitting
+    };
+    editor_field(
+        I18n::new(app.general_settings.desktop_locale),
+        &app.appearance.app_theme,
+        EditorField {
+            body: &board.task_board_prompt_editor,
+            preview: board.form_prompt.preview.as_ref(),
+            menu: board.form_prompt.toolbar_menu,
+            text_color: board.form_prompt.text_color.as_deref(),
+            detail,
+            id: FORM_PROMPT_EDITOR_ID,
+            placeholder,
+            height,
+            enabled,
+        },
+        |event| TaskBoardMessage::FormPrompt(event).into(),
+    )
+}
+
+pub(super) fn modal<'a>(
+    app: &'a App,
+    i18n: I18n,
+    draft: &'a PromptDraft,
+    base: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let state = &app.task_board.detail;
+    let pending = state.write_pending();
+    let can_save = !pending && !draft.body.text().trim().is_empty();
+    let close = event(Event::CancelPromptEdit);
+    let dismiss = if draft.toolbar_menu.is_some() {
+        event(Event::SetPromptToolbarMenu(None))
+    } else {
+        close.clone()
+    };
+    let dialog = responsive(move |size| {
+        let width = (size.width - 32.0).clamp(1.0, 780.0);
+        let height = (size.height - 32.0).clamp(1.0, 560.0);
+        let header = settings_modal_header(
+            heading(i18n.__("编辑任务需求"), 17),
+            row((!pending).then(|| settings_close_button(close.clone()))),
+        );
+        let editor = editor_field(
+            i18n,
+            &app.appearance.app_theme,
+            EditorField {
+                body: &draft.body,
+                preview: draft.preview.as_ref(),
+                menu: draft.toolbar_menu,
+                text_color: draft.text_color.as_deref(),
+                detail: Some(state),
+                id: PROMPT_EDITOR_ID,
+                placeholder: i18n.__("使用 Markdown 编写任务需求"),
+                height: (height - 170.0).clamp(120.0, 370.0),
+                enabled: !pending,
+            },
+            detail_editor_message,
+        );
+        let footer = row![
             Space::new().width(Length::Fill),
             button(text(i18n.__("取消")).size(13))
                 .padding([7, 12])
                 .style(rounded_action_btn_style)
-                .on_press_maybe((!pending).then_some(event(Event::CancelPromptEdit))),
+                .on_press_maybe((!pending).then(|| close.clone())),
             button(text(i18n.__("保存")).size(13))
                 .padding([7, 12])
                 .style(primary_action_btn_style)
                 .on_press_maybe(can_save.then_some(event(Event::SavePrompt))),
         ]
-        .spacing(8),
+        .spacing(8);
+        let card = settings_modal_card(
+            column![
+                container(header).padding([0, 7]).width(Length::Fill),
+                editor_scroll(container(editor).padding([0, 7]).width(Length::Fill))
+                    .height(Length::Fill),
+                container(footer).padding([0, 7]).width(Length::Fill),
+            ]
+            .spacing(12)
+            .height(Length::Fill),
+        )
+        .width(width)
+        .height(height);
+        container(card).center_x(Length::Fill).center_y(Length::Fill).into()
+    });
+    settings_modal_overlay_with_escape(base, dismiss, dialog)
+}
+
+fn detail_editor_message(action: PromptEditorEvent) -> Message {
+    event(match action {
+        PromptEditorEvent::Edit(action) => Event::EditPrompt(action),
+        PromptEditorEvent::Format(format) => Event::FormatPrompt(format),
+        PromptEditorEvent::SetMenu(menu) => Event::SetPromptToolbarMenu(menu),
+        PromptEditorEvent::EditTextColor(color) => Event::EditPromptTextColor(color),
+        PromptEditorEvent::Preview(preview) => Event::PreviewPrompt(preview),
+        PromptEditorEvent::InsertImage(id) => Event::InsertPromptImage(id),
+    })
+}
+
+fn editor_field<'a>(
+    i18n: I18n,
+    theme: &Theme,
+    field: EditorField<'a>,
+    send: EditorMessage,
+) -> Element<'a, Message> {
+    let showing_preview = field.preview.is_some();
+    let mode = |glyph, label, preview| {
+        let selected = preview == showing_preview;
+        format_tooltip(
+            tool_button(glyph, selected).on_press_maybe(
+                (field.enabled && !selected).then_some(send(PromptEditorEvent::Preview(preview))),
+            ),
+            i18n.__(label),
+        )
+    };
+    let body: Element<'a, Message> = if let Some(document) = field.preview {
+        let preview = render(i18n, theme, field.detail, document, field.body.text());
+        editor_scroll(container(preview).padding([6, 7]))
+            .height(field.height)
+            .width(Length::Fill)
+            .into()
+    } else {
+        let input = markdown_editor::source_editor(field.body, theme, Some(field.id))
+            .placeholder(field.placeholder)
+            .height(field.height);
+        if field.enabled {
+            input
+                .on_action(move |action| send(PromptEditorEvent::Edit(action)))
+                .key_binding(move |press| {
+                    MarkdownFormat::from_key_press(&press.key, press.modifiers)
+                        .map(|format| {
+                            text_editor::Binding::Custom(send(PromptEditorEvent::Format(format)))
+                        })
+                        .or_else(|| text_editor::Binding::from_key_press(press))
+                })
+                .into()
+        } else {
+            input.into()
+        }
+    };
+    let files = field
+        .detail
+        .and_then(|state| state.data.as_ref())
+        .map(|detail| detail.attachments.as_slice())
+        .unwrap_or_default();
+    let format_tools = if showing_preview {
+        Space::new().width(Length::Fill).into()
+    } else {
+        format_toolbar(i18n, field.enabled, field.menu, field.text_color, files, send)
+    };
+    let toolbar =
+        row![format_tools, mode(Icon::Pencil, "编辑", false), mode(Icon::Eye, "预览", true)]
+            .spacing(2)
+            .align_y(Alignment::Start)
+            .width(Length::Fill);
+    column![toolbar, body].spacing(8).width(Length::Fill).into()
+}
+
+fn editor_scroll<'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> scrollable::Scrollable<'a, Message> {
+    scrollable(content).direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new().width(4).scroller_width(4),
+    ))
+}
+
+fn format_toolbar<'a>(
+    i18n: I18n,
+    enabled: bool,
+    menu: Option<PromptToolbarMenu>,
+    text_color: Option<&'a str>,
+    files: &'a [AgentSchedulerTaskAttachmentDto],
+    send: EditorMessage,
+) -> Element<'a, Message> {
+    use MarkdownFormat::*;
+
+    let shortcut_prefix = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+    let emphasis = [
+        (Bold, Icon::TypeBold, "加粗", Some("B")),
+        (Italic, Icon::TypeItalic, "斜体", Some("I")),
+        (Underline, Icon::TypeUnderline, "下划线", Some("U")),
+        (Strikethrough, Icon::TypeStrikethrough, "删除线", None),
+    ];
+    let inline_actions = [
+        (Superscript, Icon::Superscript, "上标", None),
+        (Subscript, Icon::Subscript, "下标", None),
+        (Quote, Icon::Quote, "引用", None),
+        (CodeBlock, Icon::Code, "代码块", None),
+        (Link, Icon::Link45Deg, "链接", None),
+    ];
+    let structure_actions = [
+        (BulletList, Icon::ListUl, "无序列表", None),
+        (OrderedList, Icon::ListOl, "有序列表", None),
+        (TaskList, Icon::ListTask, "任务列表", None),
+        (Rule, Icon::Dash, "分割线", None),
+    ];
+
+    let format_button = |(format, glyph, label, shortcut): (_, _, &str, Option<&str>)| {
+        let label = i18n.__(label);
+        let hint = shortcut
+            .map_or_else(|| label.to_owned(), |key| format!("{label} ({shortcut_prefix}{key})"));
+        let control = tool_button(glyph, false)
+            .on_press_maybe(enabled.then_some(send(PromptEditorEvent::Format(format))));
+        format_tooltip(control, hint)
+    };
+    row(emphasis.into_iter().map(format_button))
+        .push(color_menu(
+            i18n,
+            enabled,
+            enabled && menu == Some(PromptToolbarMenu::TextColor),
+            text_color.unwrap_or(DEFAULT_COLOR),
+            send,
+        ))
+        .push(heading_menu(
+            i18n,
+            enabled,
+            enabled && menu == Some(PromptToolbarMenu::Heading),
+            send,
+        ))
+        .extend(inline_actions.into_iter().map(format_button))
+        .push(image_menu(
+            i18n,
+            enabled,
+            enabled && menu == Some(PromptToolbarMenu::Image),
+            files,
+            send,
+        ))
+        .push(table_menu(i18n, enabled, menu, send))
+        .extend(structure_actions.into_iter().map(format_button))
+        .spacing(2)
+        .width(Length::Fill)
+        .wrap()
+        .vertical_spacing(4)
+        .into()
+}
+
+fn tool_button<'a>(glyph: Icon, selected: bool) -> button::Button<'a, Message> {
+    button(container(icon_svg(glyph, TOOL_ICON_SIZE).style(muted_icon)).center(TOOL_ICON_SLOT))
+        .padding(FORMAT_BUTTON_PADDING)
+        .style(move |theme, status| toolbar_icon_button(theme, status, selected))
+}
+
+fn color_menu<'a>(
+    i18n: I18n,
+    enabled: bool,
+    open: bool,
+    value: &'a str,
+    send: EditorMessage,
+) -> Element<'a, Message> {
+    let trigger = palette_button(
+        i18n.__("文字颜色"),
+        open,
+        enabled.then_some(send(PromptEditorEvent::SetMenu(Some(PromptToolbarMenu::TextColor)))),
+    );
+    if !open {
+        return trigger;
+    }
+
+    let apply = palette_color(value)
+        .map(|color| send(PromptEditorEvent::Format(text_color_format(color))));
+    let footer = row![
+        Space::new().width(Length::Fill),
+        button(text(i18n.__("应用")).size(13))
+            .padding([6, 10])
+            .style(primary_action_btn_style)
+            .on_press_maybe(apply.clone()),
     ]
-    .spacing(8)
-    .width(Length::Fill)
+    .into();
+    let panel = color_picker_panel(
+        i18n,
+        value,
+        move |color| send(PromptEditorEvent::EditTextColor(color)),
+        Some(footer),
+    );
+    editor_popup(trigger, panel, send)
+        .on_key_press(move |key, modifiers| match key.as_ref() {
+            Key::Named(Named::Escape) => Some(send(PromptEditorEvent::SetMenu(None))),
+            Key::Named(Named::Enter) if modifiers.is_empty() => apply.clone(),
+            _ => None,
+        })
+        .into()
+}
+
+fn text_color_format(color: Color) -> MarkdownFormat {
+    let [red, green, blue, _] = color.into_rgba8();
+    MarkdownFormat::TextColor([red, green, blue])
+}
+
+fn heading_menu<'a>(
+    i18n: I18n,
+    enabled: bool,
+    open: bool,
+    send: EditorMessage,
+) -> Element<'a, Message> {
+    let icon = text("H")
+        .size(TOOL_ICON_SIZE)
+        .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT });
+    let trigger = button(container(icon).center(TOOL_ICON_SLOT))
+        .padding(FORMAT_BUTTON_PADDING)
+        .style(move |theme, status| toolbar_icon_button(theme, status, open))
+        .on_press_maybe(
+            enabled.then_some(send(PromptEditorEvent::SetMenu(Some(PromptToolbarMenu::Heading)))),
+        );
+    if !open {
+        return format_tooltip(trigger, i18n.__("标题级别"));
+    }
+
+    let options = column(HEADING_LEVELS.into_iter().enumerate().map(|(index, (level, label))| {
+        button(
+            row![muted(format!("H{}", index + 1)), text(i18n.__(label)).size(13)]
+                .spacing(10)
+                .align_y(Alignment::Center),
+        )
+        .padding([7, 9])
+        .width(Length::Fill)
+        .style(quiet_action)
+        .on_press(send(PromptEditorEvent::Format(MarkdownFormat::Heading(level))))
+        .into()
+    }));
+    let menu = property_rows::picker_panel(property_rows::options(options, 206.0), 166.0);
+    editor_popup(trigger, menu, send)
+        .on_key_press(move |key, modifiers| {
+            let Key::Character(number) = key.as_ref() else { return None };
+            if !modifiers.is_empty() {
+                return None;
+            }
+            let index = number.parse::<usize>().ok()?.checked_sub(1)?;
+            let (level, _) = HEADING_LEVELS.get(index)?;
+            Some(send(PromptEditorEvent::Format(MarkdownFormat::Heading(*level))))
+        })
+        .into()
+}
+
+fn image_menu<'a>(
+    i18n: I18n,
+    enabled: bool,
+    open: bool,
+    files: &[AgentSchedulerTaskAttachmentDto],
+    send: EditorMessage,
+) -> Element<'a, Message> {
+    let mut images = files.iter().filter(|file| image_attachment_supported(&file.name)).peekable();
+    let has_images = images.peek().is_some();
+    let insert_link = send(PromptEditorEvent::Format(MarkdownFormat::Image));
+    let trigger = tool_button(Icon::Image, open).on_press_maybe(enabled.then(|| {
+        if has_images {
+            send(PromptEditorEvent::SetMenu(Some(PromptToolbarMenu::Image)))
+        } else {
+            insert_link.clone()
+        }
+    }));
+    if !open || !has_images {
+        return format_tooltip(trigger, i18n.__("插入图片"));
+    }
+
+    let menu =
+        column![toolbar::command(Icon::Link45Deg, i18n.__("插入图片链接"), Some(insert_link))]
+            .extend(images.map(|file| {
+                toolbar::command(
+                    Icon::Image,
+                    &file.name,
+                    Some(send(PromptEditorEvent::InsertImage(file.id.clone()))),
+                )
+            }))
+            .spacing(3);
+    editor_popup(
+        trigger,
+        property_rows::picker_panel(property_rows::options(menu, 240.0), 244.0),
+        send,
+    )
     .into()
+}
+
+fn table_menu<'a>(
+    i18n: I18n,
+    enabled: bool,
+    menu: Option<PromptToolbarMenu>,
+    send: EditorMessage,
+) -> Element<'a, Message> {
+    let select_table_size = move |columns, rows| {
+        send(PromptEditorEvent::SetMenu(Some(PromptToolbarMenu::Table { columns, rows })))
+    };
+    let insert_table = move |columns, rows| {
+        send(PromptEditorEvent::Format(MarkdownFormat::Table { columns, rows }))
+    };
+    let selection = menu.filter(|_| enabled).and_then(|menu| match menu {
+        PromptToolbarMenu::Table { columns, rows } => Some((columns, rows)),
+        _ => None,
+    });
+    let trigger = tool_button(Icon::Table, selection.is_some())
+        .on_press_maybe(enabled.then_some(select_table_size(2, 2)));
+    let Some((columns, rows)) = selection else {
+        return format_tooltip(trigger, i18n.__("表格"));
+    };
+
+    let grid = column((1..=TABLE_GRID_SIZE).map(|grid_row| {
+        row((1..=TABLE_GRID_SIZE).map(|grid_column| {
+            let selected = grid_column <= columns && grid_row <= rows;
+            mouse_area(
+                button(Space::new())
+                    .width(TABLE_CELL_SIZE)
+                    .height(TABLE_CELL_SIZE)
+                    .padding(0)
+                    .style(move |theme, status| {
+                        let mut style = settings_segment_button_style(theme, status, selected);
+                        style.border.radius = 4.0.into();
+                        style
+                    })
+                    .on_press(insert_table(grid_column, grid_row)),
+            )
+            .on_enter(select_table_size(grid_column, grid_row))
+            .into()
+        }))
+        .spacing(4)
+        .into()
+    }))
+    .spacing(4);
+    let dimensions =
+        i18n.sprintf("%u 列 × %u 行", &[usize::from(columns).into(), usize::from(rows).into()]);
+    let body =
+        column![grid, muted(dimensions)].align_x(Alignment::Center).spacing(8).width(Length::Fill);
+
+    editor_popup(trigger, property_rows::picker_panel(body, 172.0), send)
+        .on_key_press(move |key, modifiers| {
+            if !modifiers.is_empty() {
+                return None;
+            }
+            match key.as_ref() {
+                Key::Named(Named::ArrowLeft) => {
+                    Some(select_table_size(columns.saturating_sub(1).max(1), rows))
+                }
+                Key::Named(Named::ArrowRight) => {
+                    Some(select_table_size(columns.saturating_add(1).min(TABLE_GRID_SIZE), rows))
+                }
+                Key::Named(Named::ArrowUp) => {
+                    Some(select_table_size(columns, rows.saturating_sub(1).max(1)))
+                }
+                Key::Named(Named::ArrowDown) => {
+                    Some(select_table_size(columns, rows.saturating_add(1).min(TABLE_GRID_SIZE)))
+                }
+                Key::Named(Named::Enter) => Some(insert_table(columns, rows)),
+                _ => None,
+            }
+        })
+        .into()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn image_attachment_supported(name: &str) -> bool {
+    image::ImageFormat::from_path(name).is_ok_and(|format| format.reading_enabled())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn image_attachment_supported(_name: &str) -> bool {
+    false
+}
+
+fn editor_popup<'a>(
+    trigger: impl Into<Element<'a, Message>>,
+    panel: impl Into<Element<'a, Message>>,
+    send: EditorMessage,
+) -> PointBelowOverlay<'a, Message> {
+    PointBelowOverlay::new(trigger, panel)
+        .anchor(Point::new(0.0, TOOL_ICON_SLOT + 2.0 * FORMAT_BUTTON_PADDING))
+        .gap(4.0)
+        .show(true)
+        .within_window()
+        .capture_keyboard()
+        .close_on_target_click(true)
+        .on_close(send(PromptEditorEvent::SetMenu(None)))
+}
+
+fn format_tooltip<'a>(
+    control: button::Button<'a, Message>,
+    label: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    tooltip(control, text(label).size(12), tooltip::Position::Bottom)
+        .gap(5)
+        .padding(6)
+        .style(tooltip_dark_style)
+        .into()
 }
 
 fn render<'a>(
     i18n: I18n,
     theme: &Theme,
-    items: &'a [markdown::Item],
+    state: Option<&'a State>,
+    document: &'a PreviewDocument,
     source: impl Into<std::borrow::Cow<'a, str>>,
 ) -> Element<'a, Message> {
-    if items.is_empty() {
+    if document.is_empty() {
         let source = source.into();
         return if source.trim().is_empty() {
             muted(i18n.__("暂无描述")).into()
         } else {
-            text(source).size(14).line_height(1.55).wrapping(text::Wrapping::WordOrGlyph).into()
+            selectable_readonly_text_with_style(
+                source,
+                FragmentStyle {
+                    size: 14.0,
+                    color: None,
+                    font: Font::DEFAULT,
+                    width: Length::Fill,
+                    align: text::Alignment::Left,
+                },
+                &[],
+                i18n,
+            )
         };
     }
 
-    let mut style = markdown::Style::from(theme);
-    style.inline_code_font = Font::DEFAULT;
-    style.code_block_font = Font::DEFAULT;
-    markdown::view(items, markdown::Settings::with_text_size(14, style))
-        .map(|url| Message::View(ViewMessage::OpenUrlExternal(url)))
+    markdown_editor::selectable_preview(
+        document,
+        source,
+        markdown::Settings::with_text_size(14, theme),
+        i18n,
+        move |url| {
+            let id = url.strip_prefix(PROMPT_IMAGE_ATTACHMENT_PREFIX)?;
+            match state?.prompt_images.get(id) {
+                Some(PromptImage::Ready(handle)) => Some(handle.clone()),
+                _ => None,
+            }
+        },
+        move |url| match url.strip_prefix(PROMPT_IMAGE_ATTACHMENT_PREFIX) {
+            Some(id) if state.is_some() => event(Event::LoadPromptImage(id.to_owned())),
+            Some(_) => Message::None,
+            None => Message::View(ViewMessage::OpenUrlExternal(url)),
+        },
+    )
 }

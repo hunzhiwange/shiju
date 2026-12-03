@@ -140,12 +140,40 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
             "../../../../../assets/icons/bootstrap/pencil.svg"
         )),
     );
+    m.insert(
+        Icon::PencilSquare,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/pencil-square.svg"
+        )),
+    );
 
     // 圆形图标
     m.insert(
         Icon::Circle,
         svg::Handle::from_memory(include_bytes!(
             "../../../../../assets/icons/bootstrap/circle.svg"
+        )),
+    );
+    m.insert(
+        Icon::CircleDashed,
+        svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/circle-dashed.svg")),
+    );
+    m.insert(
+        Icon::CircleHalf,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/circle-half.svg"
+        )),
+    );
+    m.insert(
+        Icon::PauseCircle,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/feather/pause-circle.svg"
+        )),
+    );
+    m.insert(
+        Icon::XCircle,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/feather/x-circle.svg"
         )),
     );
 

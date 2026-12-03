@@ -321,9 +321,9 @@ pub enum ViewMessage {
     WorkSidebarDragStarted,
     /// 开始拖动工作模式聊天/资源分割条
     WorkSplitDragStarted,
-    /// 开始拖动文件栏与内容区之间的分隔线
-    FilePaneDragStarted {
-        pane: desktop_navigation::view_layout::drag::FilePane,
+    /// 开始横向拖动分隔线
+    HorizontalPaneDragStarted {
+        pane: desktop_navigation::view_layout::drag::HorizontalPane,
         width: f32,
         min_width: f32,
         max_width: f32,
@@ -460,6 +460,7 @@ pub enum ViewMessage {
     WindowMoved(iced::window::Id, f32, f32),
     /// 全局未捕获键盘按下事件
     GlobalKeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers),
+    CreateProjectTaskShortcut(iced::window::Id),
     TraverseFormFocus(iced::window::Id, bool),
     /// 返回首页
     GoHome,
@@ -895,6 +896,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         msg @ ViewMessage::AppUpdateDownloadPrepared(_, _) => panel::update(app, msg),
         ViewMessage::GlobalKeyPressed(key, modifiers) => handle_global_key(app, key, modifiers),
+        ViewMessage::CreateProjectTaskShortcut(window) => create_project_task_shortcut(app, window),
         ViewMessage::NavigateHistory(direction, _) => crate::app::page_history::navigate(app, direction),
         ViewMessage::TraverseFormFocus(window, reverse) => {
             #[cfg(not(target_arch = "wasm32"))]
@@ -1351,7 +1353,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::SplitDragStarted
         | ViewMessage::WorkSidebarDragStarted
         | ViewMessage::WorkSplitDragStarted
-        | ViewMessage::FilePaneDragStarted { .. }
+        | ViewMessage::HorizontalPaneDragStarted { .. }
         | ViewMessage::PointerMoved(_, _)
         | ViewMessage::DroppedFilePath(_)
         | ViewMessage::HoveredFilePath(_)
@@ -1370,6 +1372,73 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     };
 
     if sync_work_browser { Task::batch(vec![task, panel::sync_work_browser(app)]) } else { task }
+}
+
+fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task<Message> {
+    use desktop_task_board::work_views::WorkProjectTab;
+
+    let board = &app.task_board;
+    if app.navigation_tabs.screen != crate::app::Screen::TaskBoard
+        || app.task_pet_window_id == Some(window)
+        || app.main_window_id.is_some_and(|main| main != window)
+        || !board.work_project.as_ref().is_some_and(|project| project.tab == WorkProjectTab::Tasks)
+        || board.task_board_viewing_logs.is_some() && !board.work_detail_inline
+        || board.work_log.is_some()
+        || board.task_board_worktree_pixel_office
+        || board.task_board_create_modal_open
+        || board.task_board_settings_modal_open
+        || board.work_view_name_editing
+        || board.work_editor_open
+        || board.work_toolbar_menu.is_some()
+        || board.work_sidebar_menu.is_some()
+        || board.work_search.is_some()
+        || board.detail.editor.is_some()
+        || board.detail.prompt_draft.is_some()
+        || board.detail.deleting_comment.is_some()
+        || board.detail.issue_link_draft.is_some()
+        || board.detail.time_tracking_editor.is_some()
+        || board.detail.subtasks.menu == Some(desktop_task_board::detail::subtasks::Menu::Delete)
+        || board.task_board_context_menu.is_some()
+        || board.bulk_catalog_open.is_some()
+        || board.task_board_executor_popover
+        || board.task_board_bulk_executor_popover
+        || board.task_board_bulk_model_popover
+        || app.navigation_panels.show_system_settings
+        || app.navigation_panels.show_about_modal
+        || app.navigation_panels.active_menu.is_some()
+        || app.account.menu_open
+        || app.account.details_open
+        || app.search.show_search_overlay
+        || app.project_editor.project_edit_path.is_some()
+        || app.session_state.question_modal_request.is_some()
+        || app.session_state.permission_modal_request.is_some()
+    {
+        return Task::none();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::app::webview_runtime::overlay_obscures_webview(app, false)
+        || crate::app::cli_workbench::terminal_panel_visible(app)
+        || app.workbench_projects.has_remove_confirmation()
+    {
+        return Task::none();
+    }
+    #[cfg(target_arch = "wasm32")]
+    if app.notification_state.notifications_expanded
+        || app.pet_state.task_pet_size_draft.is_some()
+        || app.skills_settings.plugin_install.is_some()
+        || app.workspace_state.recent_project_remove_confirm_path.is_some()
+        || app.file_tree_interaction.file_tree_pending_delete.is_some()
+        || app.session_state.session_rename_id.is_some()
+    {
+        return Task::none();
+    }
+    let Some(path) = app.navigation_tabs.project_path.clone() else {
+        return Task::none();
+    };
+    crate::app::message::task_board::update(
+        app,
+        crate::app::message::TaskBoardMessage::CreateTaskInProject(path),
+    )
 }
 
 fn handle_global_key(

@@ -12,14 +12,14 @@ pub(super) fn add(
     load_task: &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
 ) -> Result<()> {
     let link = match link {
-        IssueLink::Task { task_id } => {
+        IssueLink::Task { task_id, project_id } => {
             let target = TaskId::new(task_id)?;
-            ensure!(&target != source, "a task cannot link to itself");
+            ensure!(project_id.is_some() || &target != source, "a task cannot link to itself");
             ensure!(
                 load_task(&target)?.is_some_and(|task| !deleted(&task)),
-                "linked task is unavailable in this project"
+                "linked task is unavailable"
             );
-            IssueLink::Task { task_id: target.as_str().to_owned() }
+            IssueLink::Task { task_id: target.as_str().to_owned(), project_id }
         }
         IssueLink::Web { url, title, note } => {
             let url = url.trim();

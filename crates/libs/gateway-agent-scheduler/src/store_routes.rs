@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
 use task_scheduler::store::tasks::TaskBoardCreateInputError;
 use vw_api_agent_scheduler::{
+    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse, AgentSchedulerSubtaskChange,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
-    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, MAX_TASK_ATTACHMENT_BYTES,
+    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, AgentSchedulerWorkLogsQuery,
+    AgentSchedulerWorkLogsResponse, MAX_TASK_ATTACHMENT_BYTES,
     MAX_TASK_ATTACHMENTS, TASK_BOARD_CREATE_DETAILS_METADATA_KEY, valid_task_attachment_name,
 };
 #[async_trait]
@@ -549,6 +551,51 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         Ok(AgentSchedulerTaskMetadataUpdateResponse { task, event: Some(event) })
     }
 
+    async fn work_logs(
+        &self,
+        context: AgentSchedulerContext,
+        query: AgentSchedulerWorkLogsQuery,
+    ) -> Result<AgentSchedulerWorkLogsResponse, ApiError> {
+        const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+        let range_ms = query.end_ms.0.saturating_sub(query.start_ms.0);
+        let summary_ms = query.summary_end_ms.0.saturating_sub(query.summary_start_ms.0);
+        if !(1..=8 * DAY_MS).contains(&range_ms)
+            || !(1..=63 * DAY_MS).contains(&summary_ms)
+            || query.summary_start_ms > query.start_ms
+            || query.summary_end_ms < query.end_ms
+            || query.summary_split_ms.is_some_and(|split| {
+                split <= query.summary_start_ms || split >= query.summary_end_ms
+            })
+        {
+            return Err(ApiError::bad_request("invalid work log date range"));
+        }
+
+        let logs = self
+            .store
+            .list_work_logs(&context, query.summary_start_ms, query.summary_end_ms)
+            .map_err(map_scheduler_error)?;
+        let mut response = AgentSchedulerWorkLogsResponse::default();
+        for mut entry in logs {
+            let started_at = entry.log.started_at_ms;
+            let seconds = entry.log.spent_seconds();
+            if query.summary_split_ms.is_some_and(|split| started_at >= split) {
+                response.summary_after_split_seconds =
+                    response.summary_after_split_seconds.saturating_add(seconds);
+            } else {
+                response.summary_seconds = response.summary_seconds.saturating_add(seconds);
+            }
+            if started_at >= query.start_ms && started_at < query.end_ms {
+                entry.log.can_manage = !entry.archived;
+                response.entries.push(entry);
+            }
+        }
+        response.entries.sort_unstable_by(|a, b| {
+            (a.log.started_at_ms, &a.task_id, &a.log.id)
+                .cmp(&(b.log.started_at_ms, &b.task_id, &b.log.id))
+        });
+        Ok(response)
+    }
+
     async fn task_detail(
         &self,
         context: AgentSchedulerContext,
@@ -586,6 +633,41 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             self.wake_after_handoff(&context)?;
         }
         Ok(detail)
+    }
+
+    async fn copy_task(
+        &self,
+        context: AgentSchedulerContext,
+        task_id: String,
+        request: AgentSchedulerCopyTaskRequest,
+    ) -> Result<AgentSchedulerCopyTaskResponse, ApiError> {
+        let id = TaskId::new(task_id).map_err(map_bad_request)?;
+        let request_id = uuid::Uuid::parse_str(&request.request_id)
+            .map_err(|_| ApiError::bad_request("invalid task copy request id"))?;
+        let lock = self.project_dispatch_lock(&context);
+        let _guard = lock.lock().await;
+        let workflow = load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
+        self.validate_step_handoff(&context, &workflow.initial_status_key, &workflow).await?;
+        let (tasks, created) = self.store
+            .copy_task_tree(&context, &id, request_id, &workflow, current_timestamp_ms())
+            .map_err(|error| {
+                if error.is::<TaskBoardCreateInputError>() {
+                    map_bad_request(error)
+                } else {
+                    map_scheduler_error(error)
+                }
+            })?
+            .ok_or_else(|| ApiError::not_found("task not found"))?;
+        let task_id = tasks[0].id.as_str().to_owned();
+        let wake = created && tasks.iter().any(|task| task.status == AgentTaskStatus::Queued);
+        let project_id = context.scope().project_scope().project_id().as_ref();
+        let tasks = tasks.into_iter()
+            .map(|task| task_board_task_to_dto(&self.store, project_id, &context, task, None))
+            .collect::<Result<Vec<_>, _>>()?;
+        if wake {
+            self.wake_after_handoff(&context)?;
+        }
+        Ok(AgentSchedulerCopyTaskResponse { task_id, tasks })
     }
 
     async fn change_subtasks(

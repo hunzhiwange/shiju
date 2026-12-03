@@ -4,6 +4,12 @@ use std::collections::HashMap;
 
 pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
     m.insert(
+        Icon::Archive,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/archive.svg"
+        )),
+    );
+    m.insert(
         Icon::Paperclip,
         svg::Handle::from_memory(include_bytes!(
             "../../../../../assets/icons/feather/paperclip.svg"
@@ -120,6 +126,18 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
             "../../../../../assets/icons/bootstrap/type-strikethrough.svg"
         )),
     );
+    let markdown_icons: [(Icon, &[u8]); 7] = [
+        (Icon::Superscript, include_bytes!("../../../../../assets/icons/bootstrap/superscript.svg")),
+        (Icon::Subscript, include_bytes!("../../../../../assets/icons/bootstrap/subscript.svg")),
+        (Icon::Quote, include_bytes!("../../../../../assets/icons/bootstrap/quote.svg")),
+        (Icon::Table, include_bytes!("../../../../../assets/icons/bootstrap/table.svg")),
+        (Icon::ListOl, include_bytes!("../../../../../assets/icons/bootstrap/list-ol.svg")),
+        (Icon::ListTask, include_bytes!("../../../../../assets/icons/bootstrap/list-task.svg")),
+        (Icon::Dash, include_bytes!("../../../../../assets/icons/bootstrap/dash.svg")),
+    ];
+    for (icon, svg) in markdown_icons {
+        m.insert(icon, svg::Handle::from_memory(svg));
+    }
 
     // 文字对齐 - 左对齐
     m.insert(
@@ -196,6 +214,12 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         Icon::LayoutSidebarReverse,
         svg::Handle::from_memory(include_bytes!(
             "../../../../../assets/icons/bootstrap/layout-sidebar-reverse.svg"
+        )),
+    );
+    m.insert(
+        Icon::LayoutThreeColumns,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/layout-three-columns.svg"
         )),
     );
 

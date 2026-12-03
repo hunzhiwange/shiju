@@ -94,6 +94,10 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn has_remove_confirmation(&self) -> bool {
+        self.removing.is_some()
+    }
+
     pub(crate) fn load() -> Self {
         let storage = if cfg!(test) {
             None
@@ -207,6 +211,7 @@ pub(crate) fn with_remove_confirmation<'a>(
 
 pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
     if app.workbench_projects.bind_endpoint(endpoint) {
+        app.task_board.clear_work_project_snapshots();
         if let Some(previous) = app.terminal_project_override.take() {
             let project = app.navigation_tabs.project_path.clone();
             app.replace_project_terminal(Some(previous), project);
@@ -370,6 +375,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::batch([
                 refresh_catalog(app, true),
                 super::project_order::ensure_loaded(app, endpoint),
+                task_board::update(app, TaskBoardMessage::LoadTasks),
             ]);
         }
         Event::ResizeTerminalSidebar(event) if event.ratio.is_finite() => {
@@ -560,6 +566,7 @@ pub(crate) fn hide_project(app: &mut App, path: &str) -> std::io::Result<()> {
     if let Some(projects) = &mut app.workbench_projects.catalog {
         projects.remove(path);
     }
+    app.task_board.work_project_snapshots.retain(|project| project.directory != path);
     super::cli_workbench::remove_project(app, path);
     super::git_workbench::remove_project(app, path);
     if app.terminal_project_override.as_deref() == Some(path) {

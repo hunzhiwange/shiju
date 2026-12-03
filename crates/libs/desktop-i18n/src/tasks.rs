@@ -1,4 +1,14 @@
 use super::{I18n, format::Message};
+use config_ui::DesktopLocale;
+
+pub fn task_type_label(i18n: I18n, source: &'static str) -> &'static str {
+    match (i18n.locale, source) {
+        (DesktopLocale::English, "任务") => "Task",
+        (DesktopLocale::English, "通知") => "Notification",
+        (DesktopLocale::English, "回滚") => "Rollback",
+        _ => i18n.__(source),
+    }
+}
 
 pub fn status_label(i18n: I18n, source: &str, custom: bool) -> String {
     if custom { source.to_owned() } else { i18n.__(source).to_owned() }

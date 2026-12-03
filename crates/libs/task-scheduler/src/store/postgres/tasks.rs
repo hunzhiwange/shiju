@@ -7,18 +7,23 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use vw_api_agent_scheduler::{
     AgentSchedulerScope, AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskPropertyChanges,
+    AgentSchedulerWorkLogEntry,
 };
 use vw_api_transport::common::TimestampMs;
 use vw_api_task::TaskPoolWorkflowSnapshotDto;
 
 use super::PostgresAgentSchedulerStore;
-use crate::domain::{AssigneeId, TaskId, TeamId};
+use crate::domain::{AgentSchedulerContext, AssigneeId, TaskId, TeamId};
 use crate::lifecycle_bridge::normalize_workflow_transitions;
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus, ensure_transition};
 use crate::store::AgentSchedulerStorageContext;
+use crate::store::tasks::copy::{
+    COPY_ATTACHMENTS, collect_copy_sources, copied_task_ids, copy_event,
+    load_copied_tasks, prepare_copies,
+};
 use crate::store::tasks::create_details::{prepare_creation, prepare_relations};
 use crate::store::tasks::{
-    AgentTaskBoardUpdate, AgentTaskFilter, NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY,
+    AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, AgentTaskFilter, NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY,
     apply_task_property_changes, bool_metadata_field, ensure_non_empty, parse_dag_value,
     parse_directory, parse_saved_workflow, preserve_task_board_fields, serialize_dag,
     assign_task_number, task_board_sort_key, task_creation_key, task_kind_key, workflow_changed,
@@ -64,60 +69,9 @@ impl PostgresAgentSchedulerStore {
             let children = prepare_relations(&mut task, parent, children, source, |id| {
                 load_task_for_update(&mut transaction, &scope, id)
             })?;
-            let dag_json = serialize_dag(&task.dag)?;
-            let metadata_json = serde_json::to_string(&task.metadata)
-                .context("serialize PostgreSQL task metadata")?;
-            transaction
-                .execute(
-                    "INSERT INTO scheduler_tasks (
-                     platform_id, company_id, project_id, id, kind, status, title, spec_uri,
-                     meta_uri, assigned_to, team_id, room_id, project_room_id, delegated_to_team,
-                     schedule, timezone, next_scheduled_at, last_executed_at, dag_json,
-                     metadata_json, created_at_ms, updated_at_ms
-                 ) VALUES (
-                     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                     $16, $17, $18, $19, $20, $21, $22
-                 )",
-                    &[
-                        &project.platform_id().as_ref(),
-                        &project.company_id().as_ref(),
-                        &project.project_id().as_ref(),
-                        &task.id.as_str(),
-                        &task_kind_key(task.kind),
-                        &task.status.as_str(),
-                        &task.title,
-                        &task.spec_uri,
-                        &task.meta_uri,
-                        &task.assigned_to.as_ref().map(AssigneeId::as_str),
-                        &task.team_id.as_ref().map(TeamId::as_str),
-                        &task.room_id,
-                        &task.project_room_id,
-                        &task.delegated_to_team.as_ref().map(TeamId::as_str),
-                        &task.schedule,
-                        &task.timezone,
-                        &task.next_scheduled_at,
-                        &task.last_executed_at,
-                        &dag_json,
-                        &metadata_json,
-                        &task.created_at_ms.0,
-                        &task.created_at_ms.0,
-                    ],
-                )
-                .with_context(|| format!("create scoped PostgreSQL task: {}", task.id.as_str()))?;
+            insert_task_with_client(&mut transaction, &scope, &task)?;
             for child in children {
-                let updated = transaction.execute(
-                    "UPDATE scheduler_tasks SET metadata_json = $1, updated_at_ms = $2
-                     WHERE platform_id = $3 AND company_id = $4 AND project_id = $5 AND id = $6",
-                    &[
-                        &serde_json::to_string(&child.metadata)?,
-                        &child.updated_at_ms.0,
-                        &project.platform_id().as_ref(),
-                        &project.company_id().as_ref(),
-                        &project.project_id().as_ref(),
-                        &child.id.as_str(),
-                    ],
-                )?;
-                ensure_single_update(updated, &child.id, "assign parent")?;
+                write_related_task_metadata(&mut transaction, &scope, &child)?;
             }
             let stored =
                 load_task_with_client(&mut transaction, &scope, &task.id)?.with_context(|| {
@@ -140,6 +94,67 @@ impl PostgresAgentSchedulerStore {
                 return Ok(None);
             };
             load_task_with_client(&mut *connection, &scope, &TaskId::new(id)?)
+        })
+    }
+
+    pub(in crate::store) fn copy_task_tree(
+        &self,
+        scope: &AgentSchedulerScope,
+        task_id: &TaskId,
+        key: &str,
+        workflow: &TaskPoolWorkflowSnapshotDto,
+        now: TimestampMs,
+    ) -> Result<Option<(Vec<StoredAgentTask>, bool)>> {
+        use super::events::insert_event_with_client;
+        use crate::task_board::detail::link_task_copy;
+
+        agent_database::run_sync_database(|| {
+            let project = scope.project_scope();
+            let mut connection = self.database.connect_postgres()?;
+            let mut tx = connection.transaction()?;
+            super::lock_project_for_task_update(&mut tx, scope)?;
+            if let Some(ids) = load_meta(&mut tx, scope, key)? {
+                let tasks = load_copied_tasks(&ids, |id| load_task_with_client(&mut tx, scope, id))?;
+                return Ok(Some((tasks, false)));
+            }
+            let Some(mut original) = load_task_for_update(&mut tx, scope, task_id)? else {
+                return Ok(None);
+            };
+            let sources = collect_copy_sources(&original, |parent| {
+                let rows = tx.query(
+                    &format!(
+                        "SELECT {TASK_COLUMNS} FROM scheduler_tasks
+                         WHERE platform_id = $1 AND company_id = $2 AND project_id = $3
+                           AND metadata_json::jsonb ->> 'task_board.parent_task_id' = $4
+                           AND metadata_json::jsonb -> 'task_board.deleted' IS DISTINCT FROM 'true'::jsonb
+                         ORDER BY id"
+                    ),
+                    &[
+                        &project.platform_id().as_ref(),
+                        &project.company_id().as_ref(),
+                        &project.project_id().as_ref(),
+                        &parent.as_str(),
+                    ],
+                )?;
+                rows.iter().map(map_task_row).collect()
+            })?;
+            let copies = prepare_copies(sources, scope, workflow, now, || next_task_number(&mut tx, project))?;
+            let mut stored = Vec::with_capacity(copies.len());
+            for (source, copy) in copies {
+                insert_task_with_client(&mut tx, scope, &copy)?;
+                tx.execute(COPY_ATTACHMENTS, &[
+                    &copy.id.as_str(), &now.0, &project.platform_id().as_ref(),
+                    &project.company_id().as_ref(), &project.project_id().as_ref(), &source.as_str(),
+                ])?;
+                insert_event_with_client(&mut tx, scope, copy_event(&copy))?;
+                stored.push(load_task_with_client(&mut tx, scope, &copy.id)?.context("copied task disappeared")?);
+            }
+            link_task_copy(&mut original, &stored[0])
+                .map_err(crate::store::tasks::create_details::invalid)?;
+            write_related_task_metadata(&mut tx, scope, &original)?;
+            upsert_meta(&mut tx, scope, key, &copied_task_ids(&stored)?)?;
+            tx.commit()?;
+            Ok(Some((stored, true)))
         })
     }
 
@@ -222,6 +237,8 @@ impl PostgresAgentSchedulerStore {
             context,
             filter,
             " AND (status NOT IN ('cancelled', 'archived')
+                   OR (status = 'cancelled'
+                       AND metadata_json::jsonb ->> 'task_board.status_category' = 'closed')
                    OR metadata_json::jsonb -> 'task_board.archived' = 'true'::jsonb)",
             "status, id",
         )?;
@@ -230,11 +247,65 @@ impl PostgresAgentSchedulerStore {
         Ok(tasks)
     }
 
+    pub(in crate::store) fn list_work_logs(
+        &self,
+        context: &AgentSchedulerContext,
+        start: TimestampMs,
+        end: TimestampMs,
+    ) -> Result<Vec<AgentSchedulerWorkLogEntry>> {
+        agent_database::run_sync_database(|| {
+            let project = context.scope().project_scope();
+            let rows = self.database.connect_postgres()?.query(
+                "SELECT task.id, task.title,
+                        task.status = 'archived'
+                            OR task.metadata_json::jsonb -> 'task_board.archived' IS NOT DISTINCT FROM 'true'::jsonb,
+                        log.value::text
+                 FROM scheduler_tasks AS task
+                 CROSS JOIN LATERAL (
+                     SELECT task.metadata_json::jsonb -> 'task_board.collaboration'
+                         -> 'time_tracking' -> 'work_logs' AS logs
+                 ) AS tracking
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(tracking.logs) = 'array' THEN tracking.logs ELSE '[]'::jsonb END
+                 ) AS log
+                 CROSS JOIN LATERAL (
+                     SELECT CASE WHEN jsonb_typeof(log.value -> 'started_at_ms') = 'number'
+                         THEN (log.value ->> 'started_at_ms')::numeric END AS started_at_ms
+                 ) AS work_time
+                 WHERE task.platform_id = $1 AND task.company_id = $2 AND task.project_id = $3
+                   AND task.metadata_json::jsonb -> 'task_board.deleted' IS DISTINCT FROM 'true'::jsonb
+                   AND log.value ->> 'author' = $4
+                   AND work_time.started_at_ms >= $5::bigint
+                   AND work_time.started_at_ms < $6::bigint",
+                &[
+                    &project.platform_id().as_ref(),
+                    &project.company_id().as_ref(),
+                    &project.project_id().as_ref(),
+                    &project.user_id().as_ref(),
+                    &start.0,
+                    &end.0,
+                ],
+            )?;
+            rows.into_iter()
+                .map(|row| {
+                    let payload: String = row.try_get(3)?;
+                    Ok(AgentSchedulerWorkLogEntry {
+                        task_id: row.try_get(0)?,
+                        task_title: row.try_get(1)?,
+                        archived: row.try_get(2)?,
+                        log: serde_json::from_str(&payload).context("decode task work log")?,
+                    })
+                })
+                .collect()
+        })
+    }
+
     pub(in crate::store) fn edit_task_board_task(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         task_id: &TaskId,
-        property_changes: AgentSchedulerTaskPropertyChanges,
+        property_update: AgentTaskBoardPropertyUpdate,
+        lookup_scope: Option<AgentSchedulerScope>,
         edit: impl FnOnce(
             &StoredAgentTask,
             &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
@@ -251,11 +322,13 @@ impl PostgresAgentSchedulerStore {
             let Some(current) = load_task_for_update(&mut transaction, &scope, task_id)? else {
                 return Ok(None);
             };
-            let mut update =
-                edit(&current, &mut |id| load_task_with_client(&mut transaction, &scope, id))?;
-            if !property_changes.is_empty() {
+            let lookup_scope = lookup_scope.as_ref().unwrap_or(&scope);
+            let mut update = edit(&current, &mut |id| {
+                load_task_with_client(&mut transaction, lookup_scope, id)
+            })?;
+            if !property_update.is_empty() {
                 let properties = parse_directory(load_meta(&mut transaction, &scope, TASK_PROPERTIES_META_KEY)?)?;
-                apply_task_property_changes(&mut update.metadata, &properties, property_changes)?;
+                property_update.apply(&mut update.metadata, &properties)?;
             }
             let title = match update.title {
                 Some(title) => {
@@ -593,6 +666,77 @@ impl PostgresAgentSchedulerStore {
             load_meta(&mut *self.database.connect_postgres()?, scope, key)
         })
     }
+}
+
+fn insert_task_with_client(
+    client: &mut impl GenericClient,
+    scope: &AgentSchedulerScope,
+    task: &NewAgentTask,
+) -> Result<()> {
+    let project = scope.project_scope();
+    let dag_json = serialize_dag(&task.dag)?;
+    let metadata_json = serde_json::to_string(&task.metadata)
+        .context("serialize PostgreSQL task metadata")?;
+    client
+        .execute(
+            "INSERT INTO scheduler_tasks (
+             platform_id, company_id, project_id, id, kind, status, title, spec_uri,
+             meta_uri, assigned_to, team_id, room_id, project_room_id, delegated_to_team,
+             schedule, timezone, next_scheduled_at, last_executed_at, dag_json,
+             metadata_json, created_at_ms, updated_at_ms
+         ) VALUES (
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+             $16, $17, $18, $19, $20, $21, $22
+         )",
+            &[
+                &project.platform_id().as_ref(),
+                &project.company_id().as_ref(),
+                &project.project_id().as_ref(),
+                &task.id.as_str(),
+                &task_kind_key(task.kind),
+                &task.status.as_str(),
+                &task.title,
+                &task.spec_uri,
+                &task.meta_uri,
+                &task.assigned_to.as_ref().map(AssigneeId::as_str),
+                &task.team_id.as_ref().map(TeamId::as_str),
+                &task.room_id,
+                &task.project_room_id,
+                &task.delegated_to_team.as_ref().map(TeamId::as_str),
+                &task.schedule,
+                &task.timezone,
+                &task.next_scheduled_at,
+                &task.last_executed_at,
+                &dag_json,
+                &metadata_json,
+                &task.created_at_ms.0,
+                &task.created_at_ms.0,
+            ],
+        )
+        .with_context(|| format!("create scoped PostgreSQL task: {}", task.id.as_str()))?;
+    Ok(())
+}
+
+fn write_related_task_metadata(
+    client: &mut impl GenericClient,
+    scope: &AgentSchedulerScope,
+    task: &StoredAgentTask,
+) -> Result<()> {
+    let project = scope.project_scope();
+    let updated = client.execute(
+        "UPDATE scheduler_tasks SET metadata_json = $1, updated_at_ms = $2
+         WHERE platform_id = $3 AND company_id = $4 AND project_id = $5 AND id = $6",
+        &[
+            &serde_json::to_string(&task.metadata)?,
+            &task.updated_at_ms.0,
+            &project.platform_id().as_ref(),
+            &project.company_id().as_ref(),
+            &project.project_id().as_ref(),
+            &task.id.as_str(),
+        ],
+    )?;
+    ensure_single_update(updated, &task.id, "update related task metadata")?;
+    Ok(())
 }
 
 fn next_task_number(

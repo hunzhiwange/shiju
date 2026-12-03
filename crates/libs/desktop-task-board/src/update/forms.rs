@@ -5,11 +5,13 @@ use desktop_task_model::{TaskImportRecord, normalize_task_acp_agent_input};
 
 pub fn duplicate_task(source_task: Task, initial_status: TaskStatus) -> Task {
     let mut copied_task = Task::new(source_task.priority);
+    copied_task.task_type = source_task.task_type;
     copied_task.assignee = source_task.assignee;
     copied_task.model = source_task.model;
     copied_task.acp_agent = source_task.acp_agent;
     copied_task.reasoning_effort = source_task.reasoning_effort;
     copied_task.description = source_task.description;
+    copied_task.title_color = source_task.title_color;
     copied_task.prompt = source_task.prompt;
     copied_task.status = initial_status;
     copied_task.auto_promote_delay_ms = source_task.auto_promote_delay_ms;
@@ -37,6 +39,7 @@ pub fn task_from_draft(draft: &TaskDraft, initial_status: TaskStatus, main_agent
     let model = normalize_task_model(&draft.model);
 
     let mut task = Task::new(priority);
+    task.task_type = draft.task_type;
     task.status = initial_status;
     task.model = model;
     task.agent =
@@ -65,6 +68,7 @@ fn tasks_from_import(imported: Vec<TaskImportRecord>, default_priority: u32, dra
     let mut tasks_to_create = Vec::new();
             for record in imported {
                 let mut task = Task::new(record.priority.unwrap_or(default_priority));
+                task.task_type = draft.task_type;
                 task.status = initial_status;
                 task.prompt = record.prompt;
                 task.model = record.model.unwrap_or_else(|| draft.model.clone());
@@ -89,6 +93,7 @@ fn tasks_from_import(imported: Vec<TaskImportRecord>, default_priority: u32, dra
 }
 
 pub fn draft_from_task(draft: &mut TaskDraft, task: &Task, main_agent_key: &str) {
+    draft.task_type = task.task_type;
     draft.priority =
         task.priority.to_string();
     draft.model =

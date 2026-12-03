@@ -2,6 +2,7 @@
 use crate::app::components::system_settings_common::*;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
+use desktop_task_board::task_type;
 use desktop_task_board::work_views::{WorkFilterField, WorkScopeField};
 use iced::widget::{TextInput, button, column, container, row, scrollable, text};
 use iced::{Element, Length};
@@ -40,7 +41,15 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if board.work_filter != desktop_task_board::work_views::WorkViewFilter::default() {
         actions = actions.push(action(i18n.__("清除条件"), TaskBoardMessage::ClearWorkFilter));
     }
-    let mut content = column![actions, text(summary).size(12)].spacing(8);
+    let mut content = column![actions].spacing(8);
+    if let Some(type_summary) = super::work_filter_bar::value_summary(
+        app, i18n, &WorkFilterField::TaskType, &board.work_filter,
+    ) {
+        let markers = board.work_filter.task_types.iter().take(3).copied().map(task_type::icon);
+        content = content.push(row(markers).push(text(type_summary).size(12))
+            .spacing(5).align_y(iced::Alignment::Center));
+    }
+    content = content.push(text(summary).size(12));
     if !board.work_filter.label_ids.is_empty() {
         let labels = board.task_labels.iter()
             .filter(|label| board.work_filter.label_ids.contains(&label.id));
@@ -71,6 +80,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if board.work_editor_open {
         let mut fields = column![
             text(i18n.__("多项状态或智能体用英文逗号分隔。若选中多个标签，匹配任一即可。所有属性条件须同时满足。")).size(12),
+            settings_field_label(i18n.__("任务类型")),
+            container(super::work_filter_picker::task_type_operator(app, i18n)).max_width(256),
+            container(super::work_filter_picker::scroll_options(
+                super::work_filter_picker::field_options(app, i18n, &WorkFilterField::TaskType, ""), 140,
+            )).max_width(256),
             super::work_filter_picker::status_operator(app, i18n),
             field(i18n.__("状态 key（空值不限）"), &board.work_status_input, 1),
             settings_field_label(i18n.__("智能体状态")),
@@ -90,7 +104,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
         if board.selected_work_view.is_none() {
             fields = fields.push(field(i18n.__("视图名称"), &board.work_view_name, 0));
         }
-        for scope in [WorkScopeField::ProjectStatus, WorkScopeField::DueDate, WorkScopeField::Resolution, WorkScopeField::Archive] {
+        for scope in [
+            WorkScopeField::Project,
+            WorkScopeField::ProjectStatus,
+            WorkScopeField::DueDate,
+            WorkScopeField::Resolution,
+            WorkScopeField::Archive,
+        ] {
             fields = fields
                 .push(settings_field_label(i18n.__(scope.label())))
                 .push(container(column![

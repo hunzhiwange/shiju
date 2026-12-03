@@ -130,6 +130,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Show(menu)
             if match &menu {
                 None | Some(Menu::Display) => true,
+                Some(Menu::Flag(_)) => can_write && !selected.is_empty(),
                 Some(Menu::RowAssignee(id)) => {
                     can_write && available.iter().any(|task| &task.id == id && editable(task))
                 }
@@ -160,7 +161,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             if matches!(
                 state.subtasks.menu,
                 Some(
-                    Menu::Status
+                    Menu::TaskType
+                        | Menu::Status
                         | Menu::Assignee
                         | Menu::RowAssignee(_)
                         | Menu::Labels
@@ -225,17 +227,30 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::Apply(change) if can_write && !selected.is_empty() => {
-            if matches!(change, Change::Delete) && state.subtasks.menu != Some(Menu::Delete) {
+            if (matches!(change, Change::Delete) && state.subtasks.menu != Some(Menu::Delete))
+                || (matches!(change, Change::TaskType { .. }) && state.subtasks.menu != Some(Menu::TaskType))
+            {
                 return Task::none();
             }
             let task_ids = selected.iter().filter(|task| match &change {
-                Change::Resolved { resolved } => task.resolved != *resolved,
+                Change::TaskType { task_type } => editable(task) && task.task_type != *task_type,
+                Change::Resolved { resolved } => task.resolution() != (*resolved).into(),
+                Change::Resolution { resolution } => task.resolution() != *resolution,
                 Change::Archive => !task.archived,
                 Change::Restore => task.archived,
                 _ => editable(task),
             }).map(|task| task.id.clone()).collect::<Vec<_>>();
             if !task_ids.is_empty() {
                 return submit(app, task_ids, change, Operation::ChangeSubtasks);
+            }
+            if matches!(
+                change,
+                Change::TaskType { .. }
+                    | Change::Resolution { .. }
+                    | Change::Archive
+                    | Change::Restore
+            ) {
+                state.subtasks.menu = None;
             }
         }
         Event::Assign { task_id, assignee }

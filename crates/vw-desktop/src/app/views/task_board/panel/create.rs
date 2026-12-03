@@ -2,7 +2,7 @@ use crate::app::components::system_settings::task_settings::catalog;
 use crate::app::components::system_settings_common::{
     rounded_action_btn_style, settings_close_button, settings_divider,
     settings_error_banner, settings_modal_card, settings_modal_header, settings_muted_text_style,
-    settings_panel_style, settings_segment_button_style, settings_text_editor, settings_text_editor_style,
+    settings_panel_style, settings_segment_button_style,
     settings_text_input, settings_text_input_style, settings_toggle,
 };
 use crate::app::i18n::I18n;
@@ -10,18 +10,19 @@ use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use chrono::NaiveDate;
 use desktop_assets::assets::Icon;
-use desktop_task_board::board::{task_status_marker, task_title};
+use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::creation::{CommentSource, Event, Field, INPUT_ID};
 use desktop_task_board::panel::CREATE_TITLE_INPUT_ID;
+use desktop_task_board::task_type;
 use desktop_task_model::{TaskStatus, TaskVersionField, TaskWorkflow};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use iced::widget::{
-    button, column, container, responsive, row, scrollable, text, text_editor, text_input,
+    button, column, container, responsive, row, scrollable, text, text_input,
 };
 use iced::{Alignment, Border, Element, Font, Length, Padding, Theme};
 use vw_api_task_lifecycle::TaskLifecycleStepHandoffDto;
 
-use super::super::detail::{discussion::with_tooltip, property_rows as ui};
+use super::super::detail::{discussion::with_tooltip, prompt, property_rows as ui};
 
 #[path = "create_properties.rs"]
 mod properties;
@@ -82,12 +83,17 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     );
 
     let draft = &board.task_board_draft;
+    let title_color =
+        create.title_color.map(|[red, green, blue]| iced::Color::from_rgb8(red, green, blue));
     let title = settings_text_input(i18n.__("任务名称"), &draft.description)
         .id(CREATE_TITLE_INPUT_ID)
         .width(Length::Fill)
         .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
-        .style(|theme, status| {
+        .style(move |theme, status| {
             let mut style = settings_text_input_style(theme, status);
+            if let Some(color) = title_color {
+                style.value = color;
+            }
             if matches!(status, text_input::Status::Active) {
                 style.background = iced::Color::TRANSPARENT.into();
                 style.border.width = 0.0;
@@ -98,28 +104,23 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
             (!create.submitting)
                 .then_some(|title| TaskBoardMessage::UpdateDraftDescription(title).into()),
         );
-    let description = settings_text_editor(&board.task_board_prompt_editor)
-        .placeholder(i18n.__(if create.comment_source.is_some() {
+    let description = prompt::form_editor(
+        app,
+        false,
+        (height - 252.0).clamp(120.0, 370.0),
+        i18n.__(if create.comment_source.is_some() {
             "描述要基于这段上下文完成的工作…"
         } else {
             "描述（可选）"
-        }))
-        .height(Length::Fixed((height - 196.0).clamp(150.0, 405.0)))
-        .style(|theme, status| {
-            let mut style = settings_text_editor_style(theme, status);
-            if matches!(status, text_editor::Status::Active) {
-                style.background = iced::Color::TRANSPARENT.into();
-                style.border.width = 0.0;
-            }
-            style
-        })
-        .line_height(1.5);
-    let description = if create.submitting {
-        description
-    } else {
-        description.on_action(|action| TaskBoardMessage::PromptEditorAction(action).into())
-    };
-    let fields = column![title, description].spacing(12).width(Length::Fill);
+        }),
+    );
+    let color_action = super::super::color_menu::palette_button(
+        i18n.__("标题颜色"),
+        create.editor == Some(Field::TitleColor),
+        (!create.submitting).then(|| event(Event::EditField(Some(Field::TitleColor)))),
+    );
+    let title_row = row![title, color_action].spacing(6).align_y(Alignment::Center);
+    let fields = column![title_row, description].spacing(12).width(Length::Fill);
     let editor = scrollable(container(fields).padding([0, 7]).width(Length::Fill))
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new().width(4).scroller_width(4),
@@ -154,6 +155,7 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     .width(width)
     .height(height);
     let picker_open = create.editor.is_some()
+        || board.form_prompt.toolbar_menu.is_some()
         || (create.execution_settings_open
             && (board.task_board_model_popover || board.task_board_executor_popover));
     footer::with_submit_shortcut(card.into(), !picker_open, can_submit)
@@ -223,24 +225,14 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
     let board = &app.task_board;
     let create = &board.create;
     let project = create.project_path.as_deref();
-    let workflow = create.settings.as_ref().unwrap_or(&board.task_board_settings).workflow();
+    let workflow = create.status_workflow(&board.task_board_settings);
     let workflow = workflow.as_ref();
-    let status = create
-        .status
-        .or_else(|| {
-            let workflow = workflow?;
-            workflow
-                .statuses
-                .iter()
-                .find(|status| status.key() == workflow.initial_status_key)
-                .map(|status| status.status)
-        })
-        .unwrap_or(TaskStatus::Pool);
+    let status = workflow.and_then(|workflow| create.selected_status(workflow));
     let rank =
         desktop_task_board::draft::parse_priority_or_default(&board.task_board_draft.priority, 999);
     let draft_assignee = &board.task_board_draft.assignee;
     let fixed_assignee = workflow.and_then(|workflow| {
-        let definition = workflow.status_definition(status)?;
+        let definition = status?;
         let step = workflow.steps.iter().find(|step| step.status_key == definition.key())?;
         match &step.handoff {
             TaskLifecycleStepHandoffDto::KeepAssignee => None,
@@ -258,18 +250,35 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
     let has_project = project.is_some();
     let scoped_ready =
         has_project && !create.candidates_loading && create.candidates_error.is_none();
-    let status_summary = if scoped_ready {
-        ui::status_value(i18n, status, workflow)
+    let kind = board.task_board_draft.task_type;
+    let kind_control = picker(app, Field::TaskType, ui::task_type_value(i18n, kind), 230.0, true, || {
+        column![
+            search(i18n.__("搜索任务类型"), &create.input),
+            ui::task_type_options(i18n, Some(kind), &create.input, |kind| {
+                Some(event(Event::PickTaskType(kind)))
+            }),
+        ]
+        .spacing(6)
+        .into()
+    });
+    let kind_control = if create.editor == Some(Field::TaskType) {
+        kind_control
     } else {
-        chip_value(ui::mark(Icon::Circle), i18n.__("状态"), true)
+        with_tooltip(kind_control, i18n.__("任务类型"))
+    };
+    let status_summary = match status {
+        Some(status) if has_project || create.status.is_some() => {
+            ui::status_value(i18n, status.status, workflow)
+        }
+        _ => chip_value(ui::mark(Icon::Circle), i18n.__("状态"), true),
     };
     let status_control = picker(
         app,
         Field::Status,
         status_summary,
         236.0,
-        scoped_ready && workflow.is_some(),
-        || status_picker(app, i18n, status, workflow),
+        workflow.is_some(),
+        || status_picker(app, i18n, status.map(|status| status.status), workflow),
     );
     let priority =
         picker(app, Field::Priority, ui::priority_value(i18n, rank), 204.0, true, || {
@@ -312,14 +321,14 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
             .into()
         },
     );
-    use desktop_task_board::work_views::TaskFlag;
+    use desktop_task_board::work_views::{TaskFlag, TaskFlagValue};
     let resolution = ui::task_flag_select(
-        i18n, TaskFlag::Resolution, Some(create.resolved), scoped_ready,
-        |value| event(Event::SetTaskFlag(TaskFlag::Resolution, value)),
+        i18n, TaskFlag::Resolution, Some(TaskFlagValue::Resolution(create.resolution)), scoped_ready,
+        |value| event(Event::SetTaskFlag(value)),
     ).width(112);
     let archive = ui::task_flag_select(
-        i18n, TaskFlag::Archive, Some(create.archived), scoped_ready,
-        |value| event(Event::SetTaskFlag(TaskFlag::Archive, value)),
+        i18n, TaskFlag::Archive, Some(TaskFlagValue::Archive(create.archived)), scoped_ready,
+        |value| event(Event::SetTaskFlag(value)),
     ).width(112);
     let labels = picker(
         app, Field::Labels,
@@ -355,7 +364,7 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         || project_picker(app, i18n),
     );
 
-    let mut fields = row![status_control, priority, people, resolution, archive, labels]
+    let mut fields = row![kind_control, status_control, priority, people, resolution, archive, labels]
         .extend(versions)
         .push(modules)
         .push(project)
@@ -478,13 +487,13 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
 fn status_picker<'a>(
     app: &'a App,
     i18n: I18n,
-    current: TaskStatus,
+    current: Option<TaskStatus>,
     workflow: Option<&TaskWorkflow>,
 ) -> Element<'a, Message> {
     let input = &app.task_board.create.input;
     column![
         search(i18n.__("搜索状态"), input),
-        ui::status_options(i18n, Some(current), workflow, input, |status| Some(event(
+        ui::status_options(i18n, current, workflow, input, |status| Some(event(
             Event::PickStatus(status)
         ))),
     ]
@@ -779,9 +788,10 @@ fn relation_picker(app: &App, i18n: I18n, field: Field) -> Element<'_, Message> 
         };
         ui::choice(
             row![
+                task_type::marker(i18n, task.task_type),
                 task_status_marker(task.status),
                 column![
-                    SingleLineLabel::new(task_title(task), 13.0),
+                    SingleLineLabel::new(task_title(task), 13.0).color_maybe(task_title_color(task)),
                     container(SingleLineLabel::new(task.id.clone(), 10.0)).style(
                         |theme: &Theme| {
                             container::Style::default()

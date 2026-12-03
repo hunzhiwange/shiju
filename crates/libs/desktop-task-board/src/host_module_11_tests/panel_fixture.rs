@@ -33,6 +33,7 @@ pub(super) struct PanelFixture {
     pub(super) task_board_worktree_pixel_office: bool,
     pub(super) model_settings: desktop_settings_providers::state::ModelSettingsState,
     pub(super) task_board_tasks: Vec<Task>,
+    task_parent_ids: std::collections::HashMap<String, String>,
     pub(super) task_board_selected_tasks: std::collections::HashSet<String>,
     pub(super) task_board_bulk_active_status: Option<TaskStatus>,
     pub(super) task_board_bulk_priority_input: String,
@@ -53,6 +54,7 @@ impl Default for PanelFixture {
     fn default() -> Self {
         Self {
             task_board_tasks: Default::default(),
+            task_parent_ids: Default::default(),
             task_board_selected_tasks: Default::default(),
             task_board_bulk_active_status: Default::default(),
             task_board_bulk_priority_input: Default::default(),
@@ -231,12 +233,14 @@ fn board(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
     use crate::panel::PanelMessage as M;
     use std::rc::Rc;
     crate::board::build_kanban_board(&crate::board::BoardView {
+        foreign_project_path: None,
         task_visible: None,
         task_labels: &[],
         task_releases: &[],
         task_modules: &[],
         task_board_settings: &app.task_board_settings,
         task_board_tasks: &app.task_board_tasks,
+        task_parent_ids: &app.task_parent_ids,
         task_board_selected_tasks: &app.task_board_selected_tasks,
         task_board_bulk_active_status: app.task_board_bulk_active_status,
         task_board_bulk_priority_input: &app.task_board_bulk_priority_input,
@@ -268,6 +272,7 @@ fn board(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
             }),
             reasoning_effort: Rc::new(|| None),
             bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
+            list_bulk_toolbar: Rc::new(|_| iced::widget::Space::new().into()),
             context_menu: Rc::new(move |task| {
                 crate::modals::build_context_menu(desktop_i18n::I18n::new(app.desktop_locale), task)
                     .map(M::TaskBoard)

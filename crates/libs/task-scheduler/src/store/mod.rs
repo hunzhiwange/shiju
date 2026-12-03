@@ -28,6 +28,7 @@ mod scheduled;
 pub use scheduled::DueOneShotTask;
 pub(super) mod schema;
 pub mod tasks;
+mod work_logs;
 
 #[derive(Debug, Clone)]
 pub struct AgentSchedulerStore {

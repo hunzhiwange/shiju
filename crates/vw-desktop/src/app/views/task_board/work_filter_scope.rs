@@ -88,12 +88,12 @@ pub(super) fn value_matches(app: &App, i18n: I18n, field: WorkScopeField, query:
         WorkScopeField::Relation => WORK_RELATIONS.iter().any(|(id, _)| {
             (board.work_viewer_id.is_some() || *id == "my_agent_running") && has(id)
         }),
-        WorkScopeField::Project => board.work_snapshot_project_id.as_deref().is_some_and(has),
+        WorkScopeField::Project => project_ids(app).any(has),
         WorkScopeField::ProjectStatus => Progress::ALL.iter().any(|progress| has(progress.key())),
         WorkScopeField::DueDate => WORK_DUE_DATES.iter().any(|(id, _)| has(id)),
         WorkScopeField::Resolution | WorkScopeField::Archive => {
             let flag = TaskFlag::ALL.into_iter().find(|flag| flag.scope() == field).unwrap();
-            [true, false].into_iter().any(|value| has(flag.filter_key(value)))
+            flag.options().iter().any(|value| has(value.filter_key()))
         }
     }
 }
@@ -131,10 +131,10 @@ pub(super) fn choices(
     match field {
         WorkScopeField::Resolution | WorkScopeField::Archive => {
             let flag = TaskFlag::ALL.into_iter().find(|flag| flag.scope() == field).unwrap();
-            return column([true, false].map(|value| {
+            return column(flag.options().iter().map(|value| {
                 preset_row(
-                    flag.filter_key(value),
-                    flag.label(value),
+                    value.filter_key(),
+                    value.label(),
                     icon_svg(field_icon(field), 14.0).style(icon_btn_svg_style).into(),
                 )
             })).spacing(4).into();
@@ -145,9 +145,6 @@ pub(super) fn choices(
                 preset_row(progress.key(), label, color_dot(color, 8.0))
             }))
             .spacing(4)
-            .push(
-                text(i18n.__("按当前项目的任务进度计算")).size(11).style(settings_muted_text_style),
-            )
             .into();
         }
         WorkScopeField::DueDate => {
@@ -181,10 +178,8 @@ pub(super) fn choices(
             }
         }
         WorkScopeField::Project => {
-            if let Some(project) = board.work_snapshot_project_id.as_deref() {
+            for project in project_ids(app) {
                 add(project);
-            } else if app.navigation_tabs.project_path.is_none() {
-                add("");
             }
         }
     }
@@ -221,7 +216,16 @@ pub(super) fn choices(
     list.into()
 }
 
-fn progress_presentation(progress: Progress) -> (&'static str, Color) {
+pub(super) fn project_ids(app: &App) -> impl Iterator<Item = &str> {
+    let board = &app.task_board;
+    board.work_snapshot_project_id.as_deref().into_iter().chain(
+        board.work_project_snapshots.iter()
+            .filter(|_| board.work_project.is_none())
+            .map(|project| project.project_id.as_str()),
+    )
+}
+
+pub(super) fn progress_presentation(progress: Progress) -> (&'static str, Color) {
     match progress {
         Progress::Planned => ("计划中", Color::from_rgb8(115, 123, 139)),
         Progress::InProgress => ("进行中", Color::from_rgb8(205, 145, 22)),
@@ -294,6 +298,10 @@ fn presentation(
                     &app.workspace_state.recent_projects_meta,
                     app.navigation_tabs.project_path.as_deref().unwrap_or(id),
                 )
+            } else if let Some(project) = app.task_board.work_project_snapshots.iter()
+                .find(|project| project.project_id == id)
+            {
+                super::project::snapshot_name(app, project)
             } else {
                 id.to_owned()
             };
@@ -308,8 +316,8 @@ fn presentation(
         }
         WorkScopeField::Resolution | WorkScopeField::Archive => {
             let flag = TaskFlag::ALL.into_iter().find(|flag| flag.scope() == field).unwrap();
-            let label = [true, false].into_iter().find(|&value| flag.filter_key(value) == id)
-                .map_or(id, |value| i18n.__(flag.label(value)));
+            let label = flag.options().iter().find(|value| value.filter_key() == id)
+                .map_or(id, |value| i18n.__(value.label()));
             (label.to_owned(), field_icon(field), Ungrouped)
         }
         WorkScopeField::DueDate => {

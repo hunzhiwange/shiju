@@ -2,7 +2,7 @@
 
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
 use iced::advanced::{Layout, Widget, layout, mouse, renderer, widget};
-use iced::{Element, Font, Length, Pixels, Rectangle, Renderer, Size, Theme, alignment};
+use iced::{Color, Element, Font, Length, Pixels, Rectangle, Renderer, Size, Theme, alignment};
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
@@ -10,6 +10,7 @@ pub struct SingleLineLabel {
     value: String,
     size: Pixels,
     font: Option<Font>,
+    color: Option<Color>,
     width: Length,
     centered: bool,
 }
@@ -23,11 +24,23 @@ impl SingleLineLabel {
         } else {
             value
         };
-        Self { value, size: Pixels(size), font: None, width: Length::Fill, centered: false }
+        Self {
+            value,
+            size: Pixels(size),
+            font: None,
+            color: None,
+            width: Length::Fill,
+            centered: false,
+        }
     }
 
     pub fn font(mut self, font: Font) -> Self {
         self.font = Some(font);
+        self
+    }
+
+    pub fn color_maybe(mut self, color: Option<Color>) -> Self {
+        self.color = color;
         self
     }
 
@@ -164,7 +177,12 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
             if self.centered {
                 position.x += (bounds.width - paragraph.min_width()) / 2.0;
             }
-            renderer.fill_paragraph(paragraph, position, style.text_color, clip);
+            renderer.fill_paragraph(
+                paragraph,
+                position,
+                self.color.unwrap_or(style.text_color),
+                clip,
+            );
         }
     }
 }

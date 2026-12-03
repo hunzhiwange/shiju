@@ -1,67 +1,134 @@
-use crate::app::components::system_settings_common::{
-    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_muted_text_style,
-};
+use crate::app::components::system_settings_common::{icon_svg, rounded_action_btn_style};
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::message::AdvancedWorkFilterAction;
 use desktop_task_board::board::task_status_marker;
+use desktop_task_board::message::AdvancedWorkFilterAction;
+use desktop_task_board::task_type;
 use desktop_task_board::work_views::{
-    ExecutionAgent, SavedWorkView, WorkFilterField, WorkViewFilter,
+    ExecutionAgent, SavedWorkView, WorkFilterField, WorkToolbarMenu, WorkViewFilter,
 };
 use desktop_task_model::{DEFAULT_TASK_WORKFLOW_ID, TaskStatus};
 use desktop_ui_controls::{
-    single_line_label::SingleLineLabel, system_settings_common::icons::icon_btn_svg_style,
+    overlays::BelowOverlay, single_line_label::SingleLineLabel,
+    system_settings_common::icons::icon_btn_svg_style,
     tooltip::tooltip_dark_style,
 };
-use iced::widget::{button, container, row, text, tooltip};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Row, button, column, container, row, text, tooltip};
+use iced::{Alignment, Element, Length, Padding};
 
 use super::work_filter_picker::{agent_choices, field_label, priority_label, priority_marker};
 
-pub(super) fn view<'a>(
+pub(super) fn with_controls<'a>(
     app: &'a App,
     i18n: I18n,
+    toolbar: Row<'a, Message>,
     saved: Option<&SavedWorkView>,
-    add: Element<'a, Message>,
+    actions: Option<Row<'a, Message>>,
 ) -> Element<'a, Message> {
-    let filter = &app.task_board.work_filter;
-    let any = *filter != WorkViewFilter::default();
-    let mut filters = row![add].spacing(6).align_y(Alignment::Center);
-    if any {
-        filters = filters.extend(chips(app, i18n, filter));
-    } else if saved.is_some() {
-        filters = filters
-            .push(text(i18n.__("当前显示全部任务")).size(12).style(settings_muted_text_style));
+    let board = &app.task_board;
+    let filter = &board.work_filter;
+    let active = *filter != WorkViewFilter::default();
+    let chips = if active { chips(app, i18n, filter) } else { Vec::new() };
+    let mut toolbar = toolbar.push(filter_menu(app, i18n, active, chips.len()));
+    if active {
+        toolbar = toolbar.push(
+            button(container(text(i18n.__("重置")).size(13)).center_y(Length::Fill))
+                .height(32)
+                .padding([0, 9])
+                .style(super::style::quiet_action)
+                .on_press(TaskBoardMessage::ClearWorkFilter.into()),
+        );
     }
-    let mut actions = row![].spacing(6).align_y(Alignment::Center);
-    if any {
-        actions = actions.push(button(text(i18n.__("清除")).size(13))
-            .padding([6, 9])
-            .style(rounded_action_btn_style)
-            .on_press(TaskBoardMessage::ClearWorkFilter.into()));
+    let mode = board.work_display_mode();
+    let display = board.work_display_profiles();
+    let has_changes = saved.is_some_and(|saved| saved.has_changes(filter, mode, display));
+    if !board.work_view_name_editing && has_changes {
+        toolbar = toolbar.push(
+            button(container(text(i18n.__("保存修改")).size(13)).center_y(Length::Fill))
+                .height(32)
+                .padding([0, 10])
+                .style(super::style::filter_save_button)
+                .on_press(TaskBoardMessage::SaveAppliedWorkFilter.into()),
+        );
     }
-    if let Some(saved) = saved {
-        actions = actions.push(button(text(i18n.__("保存视图")).size(13))
-            .padding([6, 12])
-            .style(primary_action_btn_style)
-            .on_press_maybe(
-                (saved.filter != *filter).then(|| TaskBoardMessage::SaveAppliedWorkFilter.into()),
-            ));
+    if !chips.is_empty()
+        && app.navigation_tabs.project_path.is_some()
+        && !board.work_view_name_editing
+    {
+        toolbar = toolbar.push(
+            button(container(text(i18n.__("保存为视图")).size(13)).center_y(Length::Fill))
+                .height(26)
+                .padding([0, 8])
+                .style(move |theme, status| {
+                    if has_changes {
+                        super::style::quiet_action(theme, status)
+                    } else {
+                        super::style::filter_save_button(theme, status)
+                    }
+                })
+                .on_press(TaskBoardMessage::SaveWorkFilterAsView.into()),
+        );
     }
-    container(
-        row![
-            container(filters.wrap().vertical_spacing(6)).width(Length::Fill),
-            actions,
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .padding([7, 8])
-    .style(super::style::filter_bar_surface)
-    .into()
+    let toolbar = toolbar.wrap().vertical_spacing(5);
+    let header: Element<'_, Message> = match actions {
+        Some(actions) => row![container(toolbar).width(Length::Fill), actions]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        None => toolbar.into(),
+    };
+    let mut content = column![header].spacing(6);
+    if !chips.is_empty() {
+        content = content.push(
+            container(
+                row(chips).spacing(6).align_y(Alignment::Center).wrap().vertical_spacing(5),
+            )
+            .padding(Padding::ZERO.bottom(6)),
+        );
+    }
+    content.into()
+}
+
+fn filter_menu(app: &App, i18n: I18n, active: bool, count: usize) -> Element<'_, Message> {
+    let current = app.task_board.work_toolbar_menu;
+    let open = matches!(current, Some(WorkToolbarMenu::Filter | WorkToolbarMenu::AdvancedFilter));
+    let mut label = row![icon_svg(Icon::Funnel, 16.0).style(icon_btn_svg_style)]
+        .spacing(4)
+        .align_y(Alignment::Center);
+    if count != 0 {
+        label = label.push(
+            container(text(count.to_string()).size(11))
+                .padding([1, 4])
+                .style(super::style::filter_count_surface),
+        );
+    }
+    let anchor = button(container(label).center_y(Length::Fill))
+        .height(32)
+        .padding([0, 8])
+        .style(move |theme, status| super::style::toolbar_icon_button(theme, status, open || active))
+        .on_press(
+            TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::Filter)).into(),
+        );
+    let popup = match current {
+        Some(WorkToolbarMenu::Filter) => super::work_filter_picker::view(app),
+        Some(WorkToolbarMenu::AdvancedFilter) => super::work_filter_advanced::view(app, i18n),
+        _ => {
+            return tooltip(anchor, text(i18n.__("筛选")).size(12), tooltip::Position::Bottom)
+                .gap(5)
+                .padding(7)
+                .style(tooltip_dark_style)
+                .into();
+        }
+    };
+    BelowOverlay::new(anchor, popup)
+        .show(true)
+        .within_window()
+        .gap(5.0)
+        .dismiss_on_escape()
+        .on_close(TaskBoardMessage::ShowWorkToolbarMenu(None).into())
+        .into()
 }
 
 fn chips(app: &App, i18n: I18n, filter: &WorkViewFilter) -> Vec<Element<'static, Message>> {
@@ -81,6 +148,8 @@ fn chips(app: &App, i18n: I18n, filter: &WorkViewFilter) -> Vec<Element<'static,
     fields.into_iter().filter_map(|(field, icon)| {
         let label = value_summary(app, i18n, &field, filter)?;
         let value = match &field {
+            WorkFilterField::TaskType => row(filter.task_types.iter().take(3).copied().map(task_type::icon))
+                .push(value_text(label)).spacing(4).align_y(Alignment::Center).into(),
             WorkFilterField::Status => {
                 let markers = filter.status_keys.iter().filter_map(|key| {
                     workflow.as_ref()?.statuses.iter().find(|status| status.key() == key)
@@ -109,6 +178,14 @@ pub(super) fn value_summary(
         if excluded { format!("{} {value}", i18n.__("排除")) } else { value }
     };
     match field {
+        WorkFilterField::TaskType => {
+            let label = match filter.task_types.as_slice() {
+                [] => return None,
+                [kind] => task_type::label(i18n, *kind).to_owned(),
+                kinds => count(i18n, "%u 个任务类型", kinds.len()),
+            };
+            Some(excluded_label(label, filter.task_type_excluded))
+        }
         WorkFilterField::Status => {
             let label = match filter.status_keys.as_slice() {
                 [] => return None,

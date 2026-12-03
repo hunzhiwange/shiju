@@ -1,13 +1,16 @@
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Timelike};
+use desktop_settings_cron::system_settings_cron::date_time::{DateTimePicker, PickerEvent};
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskRemainingAdjustment as Adjustment,
     AgentSchedulerTaskTimeTracking as Tracking, AgentSchedulerTaskWorkLog as WorkLog,
-    AgentSchedulerTaskWorkLogChange as LogChange,
+    AgentSchedulerTaskWorkLogChange as LogChange, MAX_TASK_DURATION_SECONDS,
+    split_duration_seconds, split_optional_duration_seconds,
 };
 use vw_api_transport::TimestampMs;
 
 pub const FIRST_INPUT_ID: &str = "task-time-tracking-input";
+const LOCAL_TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Input {
@@ -35,6 +38,9 @@ pub enum Event {
     Input(Input, String),
     Description(text_editor::Action),
     RemainingMode(RemainingMode),
+    LogHelp(bool),
+    OpenDatePicker(Input),
+    DatePicker(PickerEvent),
     Close,
     Save,
 }
@@ -42,6 +48,7 @@ pub enum Event {
 pub struct Editor {
     pub draft: Draft,
     pub error: Option<&'static str>,
+    pub overlay: Option<Overlay>,
 }
 
 pub enum Draft {
@@ -70,6 +77,11 @@ pub struct LogDraft {
     pub remaining: String,
 }
 
+pub enum Overlay {
+    LogHelp,
+    DatePicker(Input, DateTimePicker),
+}
+
 impl Editor {
     pub fn tracking(tracking: &Tracking) -> Self {
         Self {
@@ -79,16 +91,11 @@ impl Editor {
                 original_end: tracking.ended_at_ms,
                 start: time_input(tracking.started_at_ms),
                 end: time_input(tracking.ended_at_ms),
-                estimate: tracking
-                    .estimate_minutes
-                    .map(|m| duration(u64::from(m)))
-                    .unwrap_or_default(),
-                remaining: tracking
-                    .remaining_minutes_override
-                    .map(|m| duration(u64::from(m)))
-                    .unwrap_or_default(),
+                estimate: tracking.estimate_seconds().map(duration).unwrap_or_default(),
+                remaining: tracking.remaining_override_seconds().map(duration).unwrap_or_default(),
             }),
             error: None,
+            overlay: None,
         }
     }
 
@@ -98,13 +105,14 @@ impl Editor {
                 id,
                 revision: None,
                 original_start: None,
-                start: Local::now().format("%Y-%m-%d %H:%M").to_string(),
+                start: Local::now().format(LOCAL_TIME_FORMAT).to_string(),
                 spent: String::new(),
                 description: text_editor::Content::new(),
                 remaining_mode: RemainingMode::Auto,
                 remaining: String::new(),
             }),
             error: None,
+            overlay: None,
         }
     }
 
@@ -115,19 +123,63 @@ impl Editor {
                 revision: Some(log.revision),
                 original_start: Some(log.started_at_ms),
                 start: time_input(Some(log.started_at_ms)),
-                spent: duration(u64::from(log.spent_minutes)),
+                spent: duration(log.spent_seconds()),
                 description: text_editor::Content::with_text(&log.description),
                 remaining_mode: RemainingMode::Auto,
                 remaining: String::new(),
             }),
             error: None,
+            overlay: None,
+        }
+    }
+
+    pub fn open_date_picker(&mut self, field: Input) {
+        if !matches!(field, Input::Start | Input::End) {
+            return;
+        }
+        let Some(value) = self.draft.input_value(field) else {
+            return;
+        };
+        let date = local_time(value).unwrap_or_else(|| Local::now().naive_local());
+        self.overlay =
+            Some(Overlay::DatePicker(field, DateTimePicker::new(false, date.date(), date.time())));
+    }
+
+    pub fn update_date_picker(&mut self, event: PickerEvent) {
+        let Some(Overlay::DatePicker(field, picker)) = &mut self.overlay else {
+            return;
+        };
+        match event {
+            PickerEvent::Navigate(months) => picker.navigate(months),
+            PickerEvent::Date(date) => picker.select(date),
+            PickerEvent::Time(time) => picker.set_time(time.hour(), time.minute()),
+            PickerEvent::Cancel => self.overlay = None,
+            PickerEvent::Confirm => {
+                let field = *field;
+                let selection =
+                    picker.date.and_time(picker.time).format(LOCAL_TIME_FORMAT).to_string();
+                self.overlay = None;
+                if let Some(value) = self.draft.input_value(field)
+                    && !local_time(value)
+                        .is_some_and(|time| time.format(LOCAL_TIME_FORMAT).to_string() == selection)
+                {
+                    *value = selection;
+                    self.error = None;
+                }
+            }
         }
     }
 }
 
 impl Draft {
     pub fn input(&mut self, field: Input, value: String) {
-        let target = match (self, field) {
+        if let Some(target) = self.input_value(field) {
+            *target = value;
+        }
+    }
+
+    fn input_value(&mut self, field: Input) -> Option<&mut String> {
+        Some(match (self, field) {
             (Self::Tracking(draft), Input::Start) => &mut draft.start,
             (Self::Tracking(draft), Input::End) => &mut draft.end,
             (Self::Tracking(draft), Input::Estimate) => &mut draft.estimate,
@@ -135,9 +187,8 @@ impl Draft {
             (Self::Log(draft), Input::Start) => &mut draft.start,
             (Self::Log(draft), Input::Spent) => &mut draft.spent,
             (Self::Log(draft), Input::Remaining) => &mut draft.remaining,
-            _ => return,
-        };
-        *target = value;
+            _ => return None,
+        })
     }
 
     pub fn change(&self) -> Result<Change, &'static str> {
@@ -150,18 +201,25 @@ impl Draft {
                 {
                     return Err("结束时间不能早于开始时间。");
                 }
+                let (estimate_minutes, estimate_second_remainder) =
+                    split_optional_duration_seconds(optional_seconds(&draft.estimate)?);
+                let (remaining_minutes_override, remaining_second_remainder) =
+                    split_optional_duration_seconds(optional_seconds(&draft.remaining)?);
                 Ok(Change::SetTimeTracking {
                     expected_revision: draft.revision,
                     started_at_ms,
                     ended_at_ms,
-                    estimate_minutes: optional_minutes(&draft.estimate)?,
-                    remaining_minutes_override: optional_minutes(&draft.remaining)?,
+                    estimate_minutes,
+                    estimate_second_remainder,
+                    remaining_minutes_override,
+                    remaining_second_remainder,
                 })
             }
             Self::Log(draft) => {
-                let spent_minutes = optional_minutes(&draft.spent)?
-                    .filter(|minutes| *minutes > 0)
+                let spent_seconds = optional_seconds(&draft.spent)?
+                    .filter(|seconds| *seconds > 0)
                     .ok_or("工时必须大于零。")?;
+                let (spent_minutes, spent_second_remainder) = split_duration_seconds(spent_seconds);
                 let started_at_ms =
                     optional_time(&draft.start, draft.original_start)?.ok_or("请填写开始时间。")?;
                 let description = draft.description.text().trim().to_owned();
@@ -172,12 +230,13 @@ impl Draft {
                     RemainingMode::Auto => Adjustment::Auto,
                     RemainingMode::Keep => Adjustment::Keep,
                     RemainingMode::Set | RemainingMode::Reduce => {
-                        let minutes =
-                            optional_minutes(&draft.remaining)?.ok_or("请填写剩余时间调整量。")?;
+                        let seconds =
+                            optional_seconds(&draft.remaining)?.ok_or("请填写剩余时间调整量。")?;
+                        let (minutes, second_remainder) = split_duration_seconds(seconds);
                         if draft.remaining_mode == RemainingMode::Set {
-                            Adjustment::Set { minutes }
+                            Adjustment::Set { minutes, second_remainder }
                         } else {
-                            Adjustment::Reduce { minutes }
+                            Adjustment::Reduce { minutes, second_remainder }
                         }
                     }
                 };
@@ -187,6 +246,7 @@ impl Draft {
                         expected_revision: draft.revision,
                         started_at_ms,
                         spent_minutes,
+                        spent_second_remainder,
                         description,
                         remaining,
                     },
@@ -202,10 +262,19 @@ impl LogDraft {
     }
 }
 
+fn local_time(value: &str) -> Option<NaiveDateTime> {
+    let value = value.trim();
+    NaiveDateTime::parse_from_str(value, LOCAL_TIME_FORMAT).ok().or_else(|| {
+        DateTime::parse_from_rfc3339(value)
+            .ok()
+            .map(|time| time.with_timezone(&Local).naive_local())
+    })
+}
+
 pub fn time_input(timestamp: Option<TimestampMs>) -> String {
     timestamp
         .and_then(|value| DateTime::from_timestamp_millis(value.0))
-        .map(|time| time.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
+        .map(|time| time.with_timezone(&Local).format(LOCAL_TIME_FORMAT).to_string())
         .unwrap_or_default()
 }
 
@@ -220,7 +289,7 @@ fn optional_time(
     if original.is_some() && time_input(original) == input {
         return Ok(original);
     }
-    let time = NaiveDateTime::parse_from_str(input, "%Y-%m-%d %H:%M")
+    let time = NaiveDateTime::parse_from_str(input, LOCAL_TIME_FORMAT)
         .ok()
         .and_then(|time| Local.from_local_datetime(&time).single())
         .map(|time| TimestampMs(time.timestamp_millis()))
@@ -232,37 +301,75 @@ fn optional_time(
     time.map(Some).ok_or("请输入有效的日期和时间，格式为 YYYY-MM-DD HH:mm。")
 }
 
-pub fn duration(minutes: u64) -> String {
-    match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes}m"),
-        (hours, 0) => format!("{hours}h"),
-        (hours, minutes) => format!("{hours}h {minutes}m"),
+pub fn duration(seconds: u64) -> String {
+    if seconds == 0 {
+        return "0m".into();
     }
+    [(seconds / 3600, 'h'), (seconds / 60 % 60, 'm'), (seconds % 60, 's')]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, unit)| format!("{count}{unit}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-fn optional_minutes(input: &str) -> Result<Option<u32>, &'static str> {
+fn optional_seconds(input: &str) -> Result<Option<u64>, &'static str> {
     let input = input.trim();
     if input.is_empty() {
         return Ok(None);
     }
-    parse_minutes(input).map(Some).ok_or("请输入有效工时，例如 1h 30m。")
+    parse_seconds(input)
+        .map(Some)
+        .ok_or("请输入有效工时，例如 8、8.5 或 1h 30m。最多支持 3 位小数。")
 }
 
-fn parse_minutes(mut input: &str) -> Option<u32> {
-    let mut total = 0u32;
-    while !input.is_empty() {
-        let digits = input.bytes().take_while(u8::is_ascii_digit).count();
-        let count = input[..digits].parse::<u32>().ok()?;
-        let rest = input[digits..].trim_start();
+fn parse_seconds(input: &str) -> Option<u64> {
+    let (mut thousandths, mut rest) = parse_duration_number(input)?;
+    if rest.is_empty() {
+        return whole_seconds(thousandths.checked_mul(3600)?);
+    }
+
+    // Keep the fractional seconds of each term until the whole duration is converted.
+    let mut milliseconds = 0u64;
+    loop {
         let factor = match rest.as_bytes().first()?.to_ascii_lowercase() {
-            b'w' => 5 * 8 * 60,
-            b'd' => 8 * 60,
-            b'h' => 60,
-            b'm' => 1,
+            b'w' => 5 * 8 * 3600,
+            b'd' => 8 * 3600,
+            b'h' => 3600,
+            b'm' => 60,
+            b's' => 1,
             _ => return None,
         };
-        total = total.checked_add(count.checked_mul(factor)?)?;
-        input = rest[1..].trim_start();
+        milliseconds = milliseconds.checked_add(thousandths.checked_mul(factor)?)?;
+        let tail = rest[1..].trim_start();
+        if tail.is_empty() {
+            return whole_seconds(milliseconds);
+        }
+        (thousandths, rest) = parse_duration_number(tail)?;
     }
-    Some(total)
 }
+
+fn parse_duration_number(input: &str) -> Option<(u64, &str)> {
+    let digits = input.bytes().take_while(u8::is_ascii_digit).count();
+    let (whole, rest) = input.split_at(digits);
+    if let Some(decimal) = rest.strip_prefix('.') {
+        let digits = decimal.bytes().take_while(u8::is_ascii_digit).count();
+        if !(1..=3).contains(&digits) {
+            return None;
+        }
+        let whole = if whole.is_empty() { 0 } else { whole.parse::<u64>().ok()? };
+        let fraction = decimal[..digits].parse::<u64>().ok()? * 10u64.pow(3 - digits as u32);
+        Some((whole.checked_mul(1000)?.checked_add(fraction)?, decimal[digits..].trim_start()))
+    } else {
+        Some((whole.parse::<u64>().ok()?.checked_mul(1000)?, rest.trim_start()))
+    }
+}
+
+fn whole_seconds(milliseconds: u64) -> Option<u64> {
+    let seconds = milliseconds / 1000;
+    (seconds <= MAX_TASK_DURATION_SECONDS).then_some(seconds)
+}
+
+#[cfg(test)]
+#[path = "time_tracking_tests.rs"]
+mod tests;

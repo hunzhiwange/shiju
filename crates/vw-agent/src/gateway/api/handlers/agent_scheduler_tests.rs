@@ -40,6 +40,21 @@ async fn agent_scheduler_routes_require_header_tenant_scope() {
 }
 
 #[tokio::test]
+async fn task_copy_requires_a_gateway_credential_for_the_requested_user() {
+    let response = router::<()>()
+        .oneshot(
+            Request::post("/agent-scheduler/projects/project-a/tasks/task-a/copy")
+                .header(vw_api_transport::USER_ID_HEADER, "unverified-member")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"request_id":"b7a72128-972c-48b8-bf0f-d021211002f8"}"#))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn task_pool_capacity_gateway_runtime_projects_logical_station() {
     let temp = tempfile::tempdir().expect("temp project root");
     let project_path = temp.path().join("project-agent-scheduler-local-worktree");

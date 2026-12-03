@@ -4,12 +4,16 @@ use crate::app::{App, Message};
 use chrono::{Datelike, Local, Months};
 use desktop_task_model::TaskVersionField;
 use desktop_task_board::work_views::{
-    BuiltinWorkView, ExecutionAgent, SavedWorkView, SidebarWorkView, WorkDateCalendar,
-    WorkDateFilter, WorkDateRange, WorkPriorityLevel, WorkToolbarMenu, WorkViewFilter,
+    BuiltinWorkView, ExecutionAgent, SavedWorkDisplay, SavedWorkView, SidebarWorkView,
+    WorkDateCalendar, WorkDateFilter, WorkDateRange, WorkPriorityLevel, WorkToolbarMenu,
+    WorkViewFilter,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+type TaskViewTimes = BTreeMap<String, u64>;
+type ProjectViewHistory = BTreeMap<String, BTreeMap<String, TaskViewTimes>>;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +24,9 @@ struct ProjectPrefs {
     pinned_task_ids: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     read_task_ids: BTreeSet<String>,
+    // A canonical path can be opened under multiple gateway projects and viewers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    task_view_history: ProjectViewHistory,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     subscriptions: BTreeMap<String, BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -37,6 +44,7 @@ impl ProjectPrefs {
             personal_task_ids: board.personal_tasks.get(project).cloned().unwrap_or_default(),
             pinned_task_ids: board.pinned_tasks.clone(),
             read_task_ids: board.work_read_task_ids.clone(),
+            task_view_history: ProjectViewHistory::new(),
             subscriptions: board.work_subscriptions.clone(),
             hidden_sidebar_views: board.hidden_work_sidebar_views.clone(),
             sidebar_show_counts: board.work_sidebar_show_counts,
@@ -71,6 +79,26 @@ pub(super) fn project_read_task_ids(project: &str) -> Option<BTreeSet<String>> {
     Some(preferences.remove(&project_identity(project)).unwrap_or_default().read_task_ids)
 }
 
+pub(super) fn load_work_project_preferences(
+    projects: &mut [desktop_task_board::state::WorkProjectSnapshot],
+) {
+    let Some(dirs) = crate::app::project_dirs() else { return };
+    let Ok(mut preferences) = read(&dirs.config_dir().join("work_views.json")) else { return };
+    for project in projects {
+        let Some(mut prefs) = preferences.remove(&project_identity(&project.directory)) else {
+            continue;
+        };
+        project.read_task_ids = prefs.read_task_ids;
+        project.personal_task_ids = prefs.personal_task_ids;
+        if let Some(viewer) = project.read_model.viewer_id.as_deref() {
+            project.subscribed_task_ids = prefs.subscriptions.remove(viewer).unwrap_or_default();
+            project.viewed_at_ms = prefs.task_view_history.get_mut(&project.project_id)
+                .and_then(|viewers| viewers.remove(viewer))
+                .unwrap_or_default();
+        }
+    }
+}
+
 fn project_identity(project: &str) -> String {
     std::fs::canonicalize(project)
         .unwrap_or_else(|_| project.into())
@@ -78,10 +106,18 @@ fn project_identity(project: &str) -> String {
         .into_owned()
 }
 
-fn save(path: &Path, project: &str, prefs: ProjectPrefs) -> Result<(), desktop_i18n::workflow::Feedback> {
+fn edit_project_prefs(
+    path: &Path,
+    project: &str,
+    edit: impl FnOnce(&mut ProjectPrefs),
+) -> Result<(), desktop_i18n::workflow::Feedback> {
     // 每次先读取：损坏的原文件不能被默认值覆盖。
     let mut all = read(path)?;
-    all.insert(project.to_owned(), prefs);
+    let prefs = all.entry(project.to_owned()).or_insert_with(|| ProjectPrefs {
+        sidebar_show_counts: true,
+        ..ProjectPrefs::default()
+    });
+    edit(prefs);
     let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
     let parent = path.parent().ok_or("工作视图保存路径无效")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -104,6 +140,13 @@ fn save(path: &Path, project: &str, prefs: ProjectPrefs) -> Result<(), desktop_i
     result.map_err(Into::into)
 }
 
+fn save(path: &Path, project: &str, mut prefs: ProjectPrefs) -> Result<(), desktop_i18n::workflow::Feedback> {
+    edit_project_prefs(path, project, |stored| {
+        prefs.task_view_history = std::mem::take(&mut stored.task_view_history);
+        *stored = prefs;
+    })
+}
+
 fn store_view(
     app: &mut App,
     project: &str,
@@ -123,23 +166,84 @@ fn store_view(
     Ok(())
 }
 
-pub(super) fn mark_task_read(app: &mut App, id: &str) -> iced::Task<Message> {
+pub(super) fn set_task_viewer(
+    app: &mut App,
+    project: &str,
+    project_id: &str,
+    viewer_id: Option<&str>,
+) {
+    let board = &mut app.task_board;
+    if board.work_snapshot_project_id.as_deref() == Some(project_id)
+        && board.work_viewer_id.as_deref() == viewer_id
+    {
+        return;
+    }
+    if board.work_viewer_id.is_some() && board.work_viewer_id.as_deref() != viewer_id {
+        board.work_log = None;
+    }
+    board.work_snapshot_project_id = Some(project_id.to_owned());
+    board.work_project_snapshots.retain(|snapshot| snapshot.project_id != project_id);
+    board.work_viewer_id = viewer_id.map(str::to_owned);
+    board.work_viewed_at_ms.clear();
+    let Some(viewer_id) = viewer_id.filter(|id| !id.is_empty()) else {
+        return;
+    };
+    if board.work_prefs_project.as_deref() != Some(project) || project_id.is_empty() {
+        return;
+    }
+    let Some(dirs) = crate::app::project_dirs() else {
+        return;
+    };
+    if let Ok(mut all) = read(&dirs.config_dir().join("work_views.json")) {
+        board.work_viewed_at_ms = all.get_mut(&project_identity(project))
+            .and_then(|prefs| prefs.task_view_history.get_mut(project_id))
+            .and_then(|viewers| viewers.remove(viewer_id))
+            .unwrap_or_default();
+    }
+}
+
+pub(super) fn record_task_view(app: &mut App, id: &str) -> iced::Task<Message> {
     let Some(project) = app.navigation_tabs.project_path.as_deref() else {
         return iced::Task::none();
     };
     let board = &app.task_board;
-    if board.work_prefs_project.as_deref() != Some(project) || !board.work_task_unread(id) {
+    if board.work_prefs_project.as_deref() != Some(project) {
+        return iced::Task::none();
+    }
+    let view = board.work_snapshot_project_id.as_deref()
+        .zip(board.work_viewer_id.as_deref())
+        .filter(|(project, viewer)| !project.is_empty() && !viewer.is_empty())
+        .and_then(|(project, viewer)| {
+            let timestamp = desktop_task_board::helpers::settings::now_ms();
+            (board.work_viewed_at_ms.get(id) != Some(&timestamp))
+                .then_some((project, viewer, timestamp))
+        });
+    if view.is_none() && !board.work_task_unread(id) {
         return iced::Task::none();
     }
     let Some(dirs) = crate::app::project_dirs() else {
         return iced::Task::none();
     };
     let identity = project_identity(project);
-    let mut prefs = ProjectPrefs::current(app, project);
-    prefs.read_task_ids.insert(id.to_owned());
-    match save(&dirs.config_dir().join("work_views.json"), &identity, prefs) {
+    let timestamp = view.map(|(_, _, timestamp)| timestamp);
+    let result = edit_project_prefs(&dirs.config_dir().join("work_views.json"), &identity, |prefs| {
+        prefs.read_task_ids.insert(id.to_owned());
+        if let Some((project, viewer, timestamp)) = view {
+            prefs.task_view_history
+                .entry(project.to_owned())
+                .or_default()
+                .entry(viewer.to_owned())
+                .or_default()
+                .insert(id.to_owned(), timestamp);
+        }
+    });
+    match result {
         Ok(()) => {
-            app.task_board.work_read_task_ids.insert(id.to_owned());
+            let board = &mut app.task_board;
+            board.work_read_task_ids.insert(id.to_owned());
+            if let Some(timestamp) = timestamp {
+                board.work_viewed_at_ms.insert(id.to_owned(), timestamp);
+            }
             iced::Task::none()
         }
         Err(error) => app.show_message_toast(crate::app::state::ToastKind::Error, error.message()),
@@ -150,6 +254,8 @@ pub(super) fn load_filter_draft(
     board: &mut desktop_task_board::state::State,
     filter: &WorkViewFilter,
 ) {
+    board.work_task_types.clone_from(&filter.task_types);
+    board.work_task_type_excluded = filter.task_type_excluded;
     board.work_status_input = filter.status_keys.join(", ");
     board.work_status_excluded = filter.status_excluded;
     board.work_filter_agent_running = filter.agent_running;
@@ -185,10 +291,32 @@ pub(super) fn load_filter_draft(
         .join(", ");
 }
 
+fn current_work_display(app: &App) -> SavedWorkDisplay {
+    SavedWorkDisplay {
+        mode: app.task_board.work_display_mode(),
+        options: app.task_board.work_display_profiles().clone(),
+    }
+}
+
+fn current_work_preset(board: &desktop_task_board::state::State) -> Option<BuiltinWorkView> {
+    board
+        .saved_work_views
+        .iter()
+        .find(|view| Some(&view.id) == board.selected_work_view.as_ref())
+        .map_or_else(
+            || board.work_view.default_sort().is_some().then_some(board.work_view),
+            |view| view.preset,
+        )
+}
+
 fn select_saved_view(app: &mut App, view: SavedWorkView) {
     let board = &mut app.task_board;
-    board.switch_work_view(BuiltinWorkView::AllTasks);
+    board.switch_work_view(view.preset.unwrap_or(BuiltinWorkView::AllTasks));
     load_filter_draft(board, &view.filter);
+    if let Some(display) = view.display {
+        *board.work_display_mode_mut() = display.mode;
+        *board.work_display_profiles_mut() = display.options;
+    }
     board.selected_work_view = Some(view.id);
     board.work_view_name = view.name;
     board.work_filter = view.filter;
@@ -258,6 +386,8 @@ pub(in crate::app) fn filter(app: &App) -> Result<WorkViewFilter, desktop_i18n::
         .map(str::to_owned)
         .collect();
     Ok(WorkViewFilter {
+        task_types: board.work_task_types.clone(),
+        task_type_excluded: !board.work_task_types.is_empty() && board.work_task_type_excluded,
         status_excluded: !status_keys.is_empty() && board.work_status_excluded,
         status_keys,
         agent_running: board.work_filter_agent_running,
@@ -308,7 +438,9 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
         app.task_board.personal_tasks.remove(&project);
         app.task_board.pinned_tasks.clear();
         app.task_board.work_read_task_ids.clear();
+        app.task_board.work_viewed_at_ms.clear();
         app.task_board.work_snapshot_project_id = None;
+        app.task_board.clear_work_project_snapshots();
         app.task_board.work_project_progress = None;
         app.task_board.work_viewer_id = None;
         app.task_board.recent_assignees.clear();
@@ -336,22 +468,51 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
     }
     let result: Result<(), desktop_i18n::workflow::Feedback> = (|| {
         match message {
-            TaskBoardMessage::CreateWorkView | TaskBoardMessage::DuplicateWorkView => {
+            TaskBoardMessage::CreateWorkView
+            | TaskBoardMessage::DuplicateWorkView
+            | TaskBoardMessage::SaveWorkFilterAsView => {
                 let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-                let (name, filter) = if matches!(message, TaskBoardMessage::DuplicateWorkView) {
-                    let board = &app.task_board;
-                    let view = board.saved_work_views.iter()
-                        .find(|view| Some(&view.id) == board.selected_work_view.as_ref())
-                        .ok_or("请先打开一个保存视图")?;
-                    let name = i18n.format("%s（副本）", &[view.name.as_str().into()])
-                        .expect("valid duplicate view title");
-                    (name, view.filter.clone())
-                } else {
-                    (i18n.__("未命名视图").to_owned(), WorkViewFilter::default())
+                let board = &app.task_board;
+                let untitled = i18n.__("未命名视图");
+                let (name, filter, display, preset) = match message {
+                    TaskBoardMessage::DuplicateWorkView => {
+                        let view = board.saved_work_views.iter()
+                            .find(|view| Some(&view.id) == board.selected_work_view.as_ref())
+                            .ok_or("请先打开一个保存视图")?;
+                        let name = i18n.format("%s（副本）", &[view.name.as_str().into()])
+                            .expect("valid duplicate view title");
+                        (name, view.filter.clone(), view.display.clone(), view.preset)
+                    }
+                    TaskBoardMessage::SaveWorkFilterAsView => {
+                        if board.work_view_name_editing {
+                            return Ok(());
+                        }
+                        (
+                            untitled.to_owned(),
+                            board.work_filter.clone(),
+                            Some(current_work_display(app)),
+                            current_work_preset(board),
+                        )
+                    }
+                    _ => (
+                        untitled.to_owned(),
+                        WorkViewFilter::default(),
+                        Some(current_work_display(app)),
+                        None,
+                    ),
                 };
-                let view = SavedWorkView { id: unique_id(), name, filter };
+                let view = SavedWorkView { id: unique_id(), name, filter, display, preset };
                 store_view(app, &project, &path, &identity, view.clone())?;
-                select_saved_view(app, view);
+                if matches!(message, TaskBoardMessage::SaveWorkFilterAsView)
+                    && app.task_board.work_project.is_some()
+                {
+                    let board = &mut app.task_board;
+                    board.selected_work_view = Some(view.id);
+                    board.work_view_name = view.name;
+                    board.work_toolbar_menu = None;
+                } else {
+                    select_saved_view(app, view);
+                }
                 app.task_board.work_view_name_editing = true;
                 app.task_board.work_editor_open = false;
             }
@@ -500,6 +661,18 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 app.task_board.task_board_selected_tasks.clear();
                 app.task_board.work_filter = filter;
             }
+            TaskBoardMessage::ToggleWorkFilterTaskType(task_type) => {
+                let selected = &mut app.task_board.work_task_types;
+                if let Some(index) = selected.iter().position(|kind| kind == task_type) {
+                    selected.remove(index);
+                } else {
+                    selected.push(*task_type);
+                    selected.sort_unstable();
+                }
+            }
+            TaskBoardMessage::SetWorkFilterTaskTypeExcluded(excluded) => {
+                app.task_board.work_task_type_excluded = *excluded;
+            }
             TaskBoardMessage::SetWorkFilterStatusExcluded(excluded) => {
                 app.task_board.work_status_excluded = *excluded;
             }
@@ -591,6 +764,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                     .cloned()
                     .ok_or("请先打开一个保存视图")?;
                 view.filter.clone_from(&board.work_filter);
+                view.display = Some(current_work_display(app));
                 store_view(app, &project, &path, &identity, view)?;
             }
             TaskBoardMessage::ClearWorkFilter => {
@@ -620,12 +794,18 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 } else {
                     app.task_board.selected_work_view.clone().ok_or("请先打开一个保存视图")?
                 };
-                let view =
-                    SavedWorkView { id: id.clone(), name: name.clone(), filter: filter.clone() };
+                let preset = current_work_preset(&app.task_board);
+                let view = SavedWorkView {
+                    id: id.clone(),
+                    name: name.clone(),
+                    filter: filter.clone(),
+                    display: Some(current_work_display(app)),
+                    preset,
+                };
                 store_view(app, &project, &path, &identity, view)?;
                 let board = &mut app.task_board;
                 board.task_board_selected_tasks.clear();
-                board.work_view = desktop_task_board::work_views::BuiltinWorkView::AllTasks;
+                board.work_view = preset.unwrap_or(BuiltinWorkView::AllTasks);
                 board.selected_work_view = Some(id);
                 board.work_view_name = name;
                 board.work_view_name_editing = false;
@@ -704,6 +884,8 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             | TaskBoardMessage::ToggleWorkFilterUnsetProperty(_)
             | TaskBoardMessage::ApplyWorkFilter
             | TaskBoardMessage::ApplyQuickWorkFilter
+            | TaskBoardMessage::ToggleWorkFilterTaskType(_)
+            | TaskBoardMessage::SetWorkFilterTaskTypeExcluded(_)
             | TaskBoardMessage::SetWorkFilterStatusExcluded(_)
             | TaskBoardMessage::SetWorkFilterAgentRunning(_)
             | TaskBoardMessage::SetWorkFilterUnread(_)
@@ -719,6 +901,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             | TaskBoardMessage::SetWorkScopeExcluded(..)
             | TaskBoardMessage::RemoveWorkFilter(_)
             | TaskBoardMessage::SaveAppliedWorkFilter
+            | TaskBoardMessage::SaveWorkFilterAsView
             | TaskBoardMessage::ClearWorkFilter
             | TaskBoardMessage::OpenSavedWorkView(_)
             | TaskBoardMessage::SaveWorkView(_)
@@ -733,6 +916,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
         message,
         TaskBoardMessage::CreateWorkView
             | TaskBoardMessage::DuplicateWorkView
+            | TaskBoardMessage::SaveWorkFilterAsView
             | TaskBoardMessage::EditWorkViewName
     )
         && app.task_board.work_view_name_editing

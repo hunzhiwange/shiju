@@ -59,7 +59,7 @@ impl DateTimePicker {
     }
 }
 
-fn time_controls<'a, M: Clone + 'a>(
+pub fn time_controls<'a, M: Clone + 'a>(
     i18n: I18n,
     time: NaiveTime,
     roomy: bool,

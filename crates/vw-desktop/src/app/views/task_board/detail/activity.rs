@@ -1,7 +1,7 @@
 use super::super::style::navigation_button;
 use super::{
     discussion, display_author, event, heading, icon, muted, property_rows, quiet_action,
-    time_tracking,
+    subscription, time_tracking,
 };
 use crate::app::i18n::I18n;
 use crate::app::{App, Message};
@@ -161,14 +161,18 @@ pub(super) fn view<'a>(
             ),
             Entry::WorkLog(log) => (
                 EntryKey::WorkLog(entry_id_key(&log.id)),
-                time_tracking::entry(i18n, log, editable),
+                time_tracking::entry(i18n, log, state, editable),
             ),
         };
         timeline = timeline.push(key, body);
     }
 
     let header = row![heading(i18n.__("动态"), 16).width(Length::Fill)]
-        .extend(subscription(app, i18n, task))
+        .extend(
+            (app.task_board.detail_sidebar.collapsed || state.properties_collapsed)
+                .then(|| subscription::toggle(app, task, i18n))
+                .flatten(),
+        )
         .spacing(8)
         .align_y(Alignment::Center);
     let status = if state.load_failed {
@@ -227,28 +231,6 @@ fn tab_bar(i18n: I18n, selected: ActivityTab, newest_first: bool) -> Element<'st
     );
 
     row![tabs, sort].spacing(4).align_y(Alignment::Center).width(Length::Fill).into()
-}
-
-fn subscription<'a>(app: &App, i18n: I18n, task: &Task) -> Option<Element<'a, Message>> {
-    let board = &app.task_board;
-    let viewer = board.work_viewer_id.as_deref()?;
-    let subscribed = board.work_task_subscribed(task);
-    let enabled = !task.deleted && board.detail.data.is_some() && !board.detail.write_pending();
-    let toggle = button(muted(i18n.__(if subscribed { "取消订阅" } else { "订阅任务" })).size(13))
-        .style(quiet_action)
-        .padding([5, 7])
-        .on_press_maybe(enabled.then(|| {
-            event(Event::SetFollower { member_id: viewer.to_owned(), following: !subscribed })
-        }));
-    Some(
-        row![toggle]
-            .extend(
-                subscribed.then(|| discussion::avatar_with_size(display_author(i18n, viewer), 24)),
-            )
-            .spacing(4)
-            .align_y(Alignment::Center)
-            .into(),
-    )
 }
 
 fn local_date(timestamp: u64) -> Option<NaiveDate> {

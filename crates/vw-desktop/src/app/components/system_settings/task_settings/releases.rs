@@ -7,12 +7,15 @@ use crate::app::message::task_board::{
     next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
 };
 use crate::app::{App, Message};
+use chrono::{Datelike, Local, Months, NaiveDate};
 use desktop_assets::assets::Icon;
-use desktop_task_model::TaskVersionField;
+use desktop_settings_cron::system_settings_cron::{CalendarSelection, calendar_month};
 use desktop_task_board::{creation, detail, message::TaskBoardMessage};
+use desktop_task_model::TaskVersionField;
+use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::system_settings_common::panels::settings_responsive_row;
-use iced::widget::{column, container, operation, row, text, text_editor};
-use iced::{Alignment, Color, Element, Length, Task};
+use iced::widget::{button, column, container, operation, row, text, text_editor};
+use iced::{Alignment, Background, Color, Element, Length, Task};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskReleaseCatalog as Catalog, AgentSchedulerTaskReleaseDto as Release,
     AgentSchedulerTaskReleaseFields as Fields, AgentSchedulerTaskReleaseMutation as Mutation,
@@ -47,14 +50,24 @@ enum Target {
     Task(String, TaskVersionField),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DateField {
+    Start,
+    Release,
+}
+
+#[derive(Clone, Copy)]
+enum Picker {
+    Color,
+    Date { field: DateField, month: NaiveDate },
+}
+
 struct Draft {
     target: Target,
     id: Option<String>,
     fields: Fields,
     description: text_editor::Content,
-    start_date: String,
-    release_date: String,
-    picker_open: bool,
+    picker: Option<Picker>,
 }
 
 impl Draft {
@@ -64,9 +77,7 @@ impl Draft {
             id: None,
             fields: Fields { name, color: catalog::DEFAULT_COLOR.to_owned(), ..Fields::default() },
             description: text_editor::Content::new(),
-            start_date: String::new(),
-            release_date: String::new(),
-            picker_open: false,
+            picker: None,
         }
     }
 
@@ -79,12 +90,19 @@ impl Draft {
                 color: release.definition.color.clone(),
                 owner: release.owner.clone(),
                 status: release.status,
+                start_date: release.start_date.as_deref().and_then(optional_input),
+                release_date: release.release_date.as_deref().and_then(optional_input),
                 ..Fields::default()
             },
             description: text_editor::Content::with_text(&release.definition.description),
-            start_date: release.start_date.clone().unwrap_or_default(),
-            release_date: release.release_date.clone().unwrap_or_default(),
-            picker_open: false,
+            picker: None,
+        }
+    }
+
+    fn date(&self, field: DateField) -> Option<&str> {
+        match field {
+            DateField::Start => self.fields.start_date.as_deref(),
+            DateField::Release => self.fields.release_date.as_deref(),
         }
     }
 }
@@ -103,11 +121,13 @@ pub enum Event {
     Name(String),
     Description(text_editor::Action),
     Color(String),
-    ColorPicker(bool),
+    OpenColorPicker,
+    OpenDatePicker(DateField),
+    ShiftDatePicker(i32),
+    PickDate(Option<NaiveDate>),
+    ClosePicker,
     Owner(String),
     Status(Status),
-    StartDate(String),
-    ReleaseDate(String),
     Close,
     Save,
     Archive(String),
@@ -334,16 +354,44 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Event::Name(value) => draft.fields.name = value,
                 Event::Description(action) => draft.description.perform(action),
                 Event::Color(value) => draft.fields.color = value,
-                Event::ColorPicker(open) => draft.picker_open = open,
+                Event::OpenColorPicker => draft.picker = Some(Picker::Color),
+                Event::OpenDatePicker(field) => {
+                    let date = draft
+                        .date(field)
+                        .and_then(|value| value.parse::<NaiveDate>().ok())
+                        .unwrap_or_else(|| Local::now().date_naive());
+                    let month = date.with_day(1).unwrap_or(date);
+                    draft.picker = Some(Picker::Date { field, month });
+                }
+                Event::ShiftDatePicker(offset) => {
+                    if let Some(Picker::Date { month, .. }) = &mut draft.picker {
+                        let step = Months::new(offset.unsigned_abs());
+                        let next = if offset < 0 {
+                            month.checked_sub_months(step)
+                        } else {
+                            month.checked_add_months(step)
+                        };
+                        if let Some(next) = next {
+                            *month = next;
+                        }
+                    }
+                }
+                Event::PickDate(date) => {
+                    if let Some(Picker::Date { field, .. }) = draft.picker {
+                        let value = date.map(|date| date.to_string());
+                        match field {
+                            DateField::Start => draft.fields.start_date = value,
+                            DateField::Release => draft.fields.release_date = value,
+                        }
+                        draft.picker = None;
+                    }
+                }
+                Event::ClosePicker => draft.picker = None,
                 Event::Owner(value) => draft.fields.owner = (!value.is_empty()).then_some(value),
                 Event::Status(status) => draft.fields.status = status,
-                Event::StartDate(value) => draft.start_date = value,
-                Event::ReleaseDate(value) => draft.release_date = value,
                 Event::Save if valid(draft) => {
                     let mut fields = draft.fields.clone();
                     fields.description = draft.description.text().trim().to_owned();
-                    fields.start_date = optional_input(&draft.start_date);
-                    fields.release_date = optional_input(&draft.release_date);
                     let mutation = match &draft.id {
                         Some(id) => Mutation::Update { id: id.clone(), fields },
                         None => Mutation::Create { fields },
@@ -536,6 +584,68 @@ fn progress_bar<'a>(progress: Progress) -> Element<'a, Message> {
     column![catalog::cell(format!("{}/{}", progress.done, total)), bar].spacing(4).into()
 }
 
+fn date_control<'a>(
+    i18n: I18n,
+    draft: &'a Draft,
+    field: DateField,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let value = draft.date(field);
+    let label = text(value.unwrap_or_else(|| i18n.__("选择日期…")))
+        .size(SETTINGS_CONTROL_TEXT_SIZE)
+        .width(Length::Fill);
+    let label = if value.is_none() { label.style(settings_muted_text_style) } else { label };
+    let month = match draft.picker {
+        Some(Picker::Date { field: active, month }) if enabled && active == field => Some(month),
+        _ => None,
+    };
+    let trigger = button(
+        row![label, catalog::glyph(Icon::Calendar, 16.0)].spacing(8).align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding(SETTINGS_CONTROL_PADDING)
+    .style(rounded_action_btn_style)
+    .on_press_maybe(enabled.then(|| {
+        message(if month.is_some() { Event::ClosePicker } else { Event::OpenDatePicker(field) })
+    }));
+    let Some(month) = month else { return trigger.into() };
+
+    let calendar = calendar_month(
+        i18n,
+        month,
+        CalendarSelection {
+            today: Local::now().date_naive(),
+            start: value.and_then(|value| value.parse().ok()),
+            end: None,
+        },
+        |offset| message(Event::ShiftDatePicker(offset)),
+        |date| message(Event::PickDate(Some(date))),
+    );
+    let clear = catalog::action(
+        i18n.__("清除日期"),
+        value.is_some().then_some(message(Event::PickDate(None))),
+    );
+    let popup = container(column![calendar, clear].spacing(8).align_x(Alignment::End))
+        .width(274)
+        .padding(10)
+        .style(|theme| {
+            let mut style = settings_panel_style(theme);
+            if let Some(Background::Color(color)) = &mut style.background {
+                color.a = 1.0;
+            }
+            style.border.radius = 10.0.into();
+            style
+        });
+    BelowOverlay::new(trigger, popup)
+        .show(true)
+        .within_window()
+        .align_right(true)
+        .gap(6.0)
+        .dismiss_on_escape()
+        .on_close(message(Event::ClosePicker))
+        .into()
+}
+
 pub(in crate::app) fn overlay<'a>(
     app: &'a App,
     base: Element<'a, Message>,
@@ -566,13 +676,7 @@ pub(in crate::app) fn overlay<'a>(
     }
     owners.extend(tasks.iter().filter_map(|task| optional_input(&task.assignee)));
     owners.insert(String::new());
-    let field = |label: &'static str, value: &'a str, change: fn(String) -> Event| {
-        settings_responsive_row(i18n.__(label), "", move || {
-            settings_text_input("YYYY-MM-DD", value)
-                .width(Length::Fill)
-                .on_input_maybe(enabled.then_some(move |value| message(change(value))))
-        })
-    };
+    let color_open = matches!(draft.picker, Some(Picker::Color));
     let mut body = column![
         settings_responsive_row(i18n.__("版本名称"), "", move || {
             settings_text_input(i18n.__("版本名称"), &draft.fields.name)
@@ -585,9 +689,13 @@ pub(in crate::app) fn overlay<'a>(
                 i18n,
                 &draft.fields.color,
                 true,
-                enabled && draft.picker_open,
-                enabled.then_some(message(Event::ColorPicker(!draft.picker_open))),
-                message(Event::ColorPicker(false)),
+                enabled && color_open,
+                enabled.then_some(message(if color_open {
+                    Event::ClosePicker
+                } else {
+                    Event::OpenColorPicker
+                })),
+                message(Event::ClosePicker),
                 |value| message(Event::Color(value)),
             )
         }),
@@ -621,8 +729,12 @@ pub(in crate::app) fn overlay<'a>(
             .width(Length::Fill)
             .disabled(!enabled)
         }),
-        field("开始日期", &draft.start_date, Event::StartDate),
-        field("发布日期", &draft.release_date, Event::ReleaseDate),
+        settings_responsive_row(i18n.__("开始日期"), "", move || {
+            date_control(i18n, draft, DateField::Start, enabled)
+        }),
+        settings_responsive_row(i18n.__("发布日期"), "", move || {
+            date_control(i18n, draft, DateField::Release, enabled)
+        }),
         settings_responsive_row(i18n.__("描述"), "", move || {
             let input = settings_text_editor(&draft.description).height(82);
             if enabled {

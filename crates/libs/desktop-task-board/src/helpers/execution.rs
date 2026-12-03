@@ -1,4 +1,4 @@
-use desktop_task_model::{Task, TaskStatus, TaskBoardSettings};
+use desktop_task_model::{Task, TaskStatus, TaskBoardSettings, TaskType};
 use desktop_task_model::workflow::{DEFAULT_TASK_WORKFLOW_ID, TaskWorkflow, task_workflow_by_id};
 use desktop_task_executor::TaskLogStream;
 /// TASK_LOG_UI_MAX_ENTRY_CHARS 使用的固定配置值。
@@ -135,7 +135,7 @@ fn create_task_request_with_workflow(
             }
         });
     let status_key = workflow_status_key(workflow_ref, task.status);
-    let metadata = serde_json::json!({
+    let mut metadata = serde_json::json!({
         "priority": task.priority,
         "assignee": task.assignee,
         "order_no": task.order,
@@ -154,6 +154,14 @@ fn create_task_request_with_workflow(
         "task_board.workflow_id": workflow_metadata_id,
         "task_board.status_key": status_key,
     });
+    if task.task_type != TaskType::Task || task.title_color.is_some() {
+        let details = vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto {
+            task_type: (task.task_type != TaskType::Task).then_some(task.task_type),
+            title_color: task.title_color,
+            ..Default::default()
+        };
+        metadata[vw_api_agent_scheduler::TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = serde_json::json!(details);
+    }
     vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
         task_id: task_id.clone(),
         generate_task_id: false,

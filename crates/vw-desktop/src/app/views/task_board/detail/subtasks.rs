@@ -10,21 +10,25 @@ use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::board::{task_status_marker, task_title};
+use desktop_task_board::board::{full_task_title, task_status_marker, task_title, task_title_color};
 use desktop_task_board::detail::subtasks::{Column, Event, Menu, archived_child_of, editable, shared};
 use desktop_task_board::detail::{Event as DetailEvent, PROPERTY_INPUT_ID};
-use desktop_task_board::work_views::{TaskFlag, WorkPriorityLevel};
+use desktop_task_board::task_type;
+use desktop_task_board::work_views::{TaskFlag, TaskFlagValue, WorkPriorityLevel};
 use desktop_task_model::{StatusRole, Task, TaskStatus, TaskVersionField, TaskWorkflow};
 use desktop_ui_controls::overlays::SideOverlay;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, panels::settings_modal_overlay_with_escape, settings_checkbox_style,
 };
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, row, stack, text, tooltip,
+    Row, Space, TextInput, button, checkbox, column, container, mouse_area, responsive, row, stack,
+    text, tooltip,
 };
 use iced::{Alignment, Color, Element, Length};
 use std::collections::HashMap;
+use std::time::Duration;
 use vw_api_agent_scheduler::AgentSchedulerSubtaskChange as Change;
 
 fn event(action: Event) -> Message {
@@ -138,11 +142,8 @@ pub(super) fn view<'a>(
     }
     let display = &board.subtask_display;
     let show_priority = display.visible(&Column::Priority);
+    let show_task_type = display.visible(&Column::TaskType);
     let show_identifier = display.visible(&Column::Identifier);
-    let show_labels = display.visible(&Column::Labels);
-    let show_affected = display.visible(&Column::AffectedVersions);
-    let show_releases = display.visible(&Column::Releases);
-    let show_modules = display.visible(&Column::Modules);
     let show_due_date = display.visible(&Column::DueDate);
     let show_assignee = display.visible(&Column::Assignee);
     let mut child_progress = HashMap::<&str, (usize, usize)>::new();
@@ -155,13 +156,10 @@ pub(super) fn view<'a>(
             }
         }
     }
-    let properties = board
-        .task_properties
-        .iter()
-        .filter(|property| {
-            !property.archived && display.visible(&Column::Custom(property.id.clone()))
-        })
-        .collect::<Vec<_>>();
+    let has_phased_children = children.iter().any(|(id, task)| {
+        !task.is_some_and(|task| task.archived)
+            && board.task_subtask_phases.contains_key(id.as_str())
+    });
     let mut rows = column![].width(Length::Fill);
     let mut previous_group = None;
     for (id, task) in children {
@@ -171,7 +169,7 @@ pub(super) fn view<'a>(
         if previous_group.is_some() {
             rows = rows.push(settings_divider());
         }
-        if previous_group != Some(group) {
+        if previous_group != Some(group) && (archived || has_phased_children) {
             let label = if archived {
                 i18n.__("已归档").to_owned()
             } else {
@@ -207,80 +205,61 @@ pub(super) fn view<'a>(
             ))
             .center(18),
         ];
-        let title = task.map_or_else(|| id.clone(), task_title);
         let mut content = row![].spacing(8).align_y(Alignment::Center);
         if let Some(task) = task {
+            if show_task_type {
+                content = content.push(task_type::marker(i18n, task.task_type));
+            }
             content = content.push(task_status_marker(task.status));
         }
         if show_identifier && task.is_some() {
             content = content.push(
-                container(SingleLineLabel::new(id.clone(), 12.0)).max_width(104).style(|theme| {
-                    container::Style {
+                container(SingleLineLabel::new(id.clone(), 12.0).shrink())
+                    .max_width(104)
+                    .style(|theme| container::Style {
                         text_color: super::settings_muted_text_style(theme).color,
                         ..Default::default()
-                    }
-                }),
+                    }),
             );
         }
-        let mut title = row![text(title).size(14).wrapping(text::Wrapping::WordOrGlyph)]
-            .spacing(5)
-            .align_y(Alignment::Center);
-        if let Some(&phase) = board.blocked_subtask_phases.get(id.as_str()) {
-            title = title.push(muted(super::super::phases::waiting(i18n, phase)));
-        }
-        if let Some(task) = task {
-            for (flag, column) in [(TaskFlag::Resolution, Column::Resolution), (TaskFlag::Archive, Column::Archive)] {
-                if display.visible(&column) {
-                    title = title.push(desktop_task_board::board::task_flag_badge(i18n, flag, task));
-                }
-            }
-            let labels = board.task_labels.iter().filter(|label| task.label_ids.contains(&label.id));
-            let affected = board.task_releases.iter().map(|release| &release.definition)
-                .filter(|release| task.affected_version_ids.contains(&release.id));
-            let releases = board.task_releases.iter().map(|release| &release.definition)
-                .filter(|release| task.release_ids.contains(&release.id));
-            let modules = board.task_modules.iter().map(|module| &module.definition)
-                .filter(|module| task.module_ids.contains(&module.id));
-            for mut badges in [
-                show_labels.then(|| labels.collect::<Vec<_>>()).unwrap_or_default().into_iter(),
-                show_affected.then(|| affected.collect::<Vec<_>>()).unwrap_or_default().into_iter(),
-                show_releases.then(|| releases.collect::<Vec<_>>()).unwrap_or_default().into_iter(),
-                show_modules.then(|| modules.collect::<Vec<_>>()).unwrap_or_default().into_iter(),
-            ] {
-                for definition in badges.by_ref().take(2) {
-                    title = title.push(row_badge(
-                        crate::app::components::system_settings::task_settings::catalog::color_dot(
-                            ui::label_color(definition), 8.0,
-                        ),
-                        definition.name.clone(),
-                    ));
-                }
-                let more = badges.count();
-                if more > 0 {
-                    title = title.push(muted(format!("+{more}")));
-                }
-            }
-            for property in &properties {
-                if let Some(value) = task.properties.get(&property.id) {
-                    let label = super::super::properties::value_label(i18n, Some(property), value);
-                    let name = label.lines().next().unwrap_or_default().trim();
-                    if !name.is_empty() {
-                        let glyph = crate::app::components::system_settings::task_settings::properties::property_icon(property.icon);
-                        title = title.push(row_badge(ui::mark(glyph), name.to_owned()));
-                    }
-                }
-            }
-            if let Some(&(done, total)) = child_progress.get(id.as_str()) {
-                title = title.push(progress_badge(done, total));
-            }
-        }
-        content = content.push(container(title.wrap()).width(Length::Fill));
+        let title = task.map_or(id.as_str(), full_task_title).to_owned();
+        let blocked_phase = board.blocked_subtask_phases.get(id.as_str()).copied();
+        let progress = child_progress.get(id.as_str()).copied();
+        content = content.push(
+            responsive(move |size| {
+                let title_display = SingleLineLabel::new(title.clone(), 14.0)
+                    .color_maybe(task.and_then(task_title_color));
+                let title_preview =
+                    container(text(title.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph))
+                        .max_width(380);
+                let title = tooltip(title_display, title_preview, tooltip::Position::Top)
+                    .delay(Duration::from_millis(400))
+                    .gap(6)
+                    .padding(8)
+                    .style(tooltip_dark_style);
+                let badges = subtask_badges(app, i18n, task, blocked_phase, progress);
+                // Leave room for the title even when many metadata fields are visible.
+                row![title, container(badges).max_width(size.width * 0.6).clip(true)]
+                    .spacing(5)
+                    .align_y(Alignment::Center)
+                    .into()
+            })
+            .height(Length::Shrink),
+        );
         if let Some(task) = task {
             if let Some(date) = task.due_date.as_deref().filter(|_| show_due_date) {
                 content = content.push(
-                    row![icon(Icon::Calendar), muted(ui::date_label(i18n, date)),]
-                        .spacing(4)
-                        .align_y(Alignment::Center),
+                    row![
+                        icon(Icon::Calendar),
+                        container(SingleLineLabel::new(ui::date_label(i18n, date), 12.0).shrink())
+                            .max_width(96)
+                            .style(|theme| container::Style {
+                                text_color: super::settings_muted_text_style(theme).color,
+                                ..Default::default()
+                            }),
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
                 );
             }
         }
@@ -330,6 +309,84 @@ pub(super) fn view<'a>(
         );
     }
     hover_section(section.push(container(rows).width(Length::Fill).style(surface)))
+}
+
+fn subtask_badges<'a>(
+    app: &'a App,
+    i18n: I18n,
+    task: Option<&Task>,
+    blocked_phase: Option<u16>,
+    progress: Option<(usize, usize)>,
+) -> Row<'a, Message> {
+    let mut badges = row![].spacing(5).align_y(Alignment::Center);
+    if let Some(phase) = blocked_phase {
+        badges = badges
+            .push(muted(super::super::phases::waiting(i18n, phase)).wrapping(text::Wrapping::None));
+    }
+    let Some(task) = task else { return badges };
+    let board = &app.task_board;
+    let display = &board.subtask_display;
+    for (flag, column) in
+        [(TaskFlag::Resolution, Column::Resolution), (TaskFlag::Archive, Column::Archive)]
+    {
+        if display.visible(&column) {
+            badges = badges.push(desktop_task_board::board::task_flag_badge(i18n, flag, task));
+        }
+    }
+    let releases = board.task_releases.iter().map(|release| &release.definition);
+    let labels = board.task_labels.iter().filter(|label| task.label_ids.contains(&label.id));
+    let affected =
+        releases.clone().filter(|release| task.affected_version_ids.contains(&release.id));
+    let releases = releases.filter(|release| task.release_ids.contains(&release.id));
+    let modules = board
+        .task_modules
+        .iter()
+        .map(|module| &module.definition)
+        .filter(|module| task.module_ids.contains(&module.id));
+    for definitions in [
+        display.visible(&Column::Labels).then(|| labels.collect::<Vec<_>>()),
+        display.visible(&Column::AffectedVersions).then(|| affected.collect()),
+        display.visible(&Column::Releases).then(|| releases.collect()),
+        display.visible(&Column::Modules).then(|| modules.collect()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let mut matching = definitions.into_iter();
+        for definition in matching.by_ref().take(2) {
+            badges = badges.push(row_badge(
+                crate::app::components::system_settings::task_settings::catalog::color_dot(
+                    ui::label_color(definition),
+                    8.0,
+                ),
+                definition.name.clone(),
+            ));
+        }
+        let more = matching.count();
+        if more > 0 {
+            badges = badges.push(muted(format!("+{more}")).wrapping(text::Wrapping::None));
+        }
+    }
+    for property in &board.task_properties {
+        if property.archived || !display.visible(&Column::Custom(property.id.clone())) {
+            continue;
+        }
+        if let Some(value) = task.properties.get(&property.id) {
+            let label = super::super::properties::value_label(i18n, Some(property), value);
+            let name = label.lines().next().unwrap_or_default().trim();
+            if !name.is_empty() {
+                let glyph =
+                    crate::app::components::system_settings::task_settings::properties::property_icon(
+                        property.icon,
+                    );
+                badges = badges.push(row_badge(ui::mark(glyph), name.to_owned()));
+            }
+        }
+    }
+    if let Some((done, total)) = progress {
+        badges = badges.push(progress_badge(done, total));
+    }
+    badges
 }
 
 fn assignee_control<'a>(
@@ -528,7 +585,6 @@ fn batch_bar<'a>(
 ) -> Element<'a, Message> {
     let detail = &app.task_board.detail;
     let editable_selection = selected.iter().copied().filter(|task| editable(task)).collect::<Vec<_>>();
-    let can_edit = enabled && !editable_selection.is_empty();
     let mut bar = row![
         heading(number_label(i18n, "已选择 %s 个", selected.len()), 13),
         icon_action(Icon::X, i18n.__("取消选择"), enabled.then(|| event(Event::Clear))),
@@ -536,9 +592,12 @@ fn batch_bar<'a>(
     .spacing(4)
     .align_y(Alignment::Center);
     for (label, menu, width) in [
+        ("任务类型", Menu::TaskType, 230.0),
         ("状态", Menu::Status, 238.0),
         ("优先级", Menu::Priority, 185.0),
         ("负责人", Menu::Assignee, 250.0),
+        ("解决方式", Menu::Flag(TaskFlag::Resolution), 230.0),
+        ("是否归档", Menu::Flag(TaskFlag::Archive), 160.0),
         ("标签", Menu::Labels, 233.0),
         (TaskVersionField::Affected.label(), Menu::Versions(TaskVersionField::Affected), 248.0),
         (TaskVersionField::Release.label(), Menu::Versions(TaskVersionField::Release), 248.0),
@@ -546,20 +605,15 @@ fn batch_bar<'a>(
         ("截止日期", Menu::DueDate, 247.0),
         ("…", Menu::More, 201.0),
     ] {
-        if menu == Menu::Labels {
-            for flag in TaskFlag::ALL {
-                let common = shared(selected, |task| flag.value(task));
-                bar = bar.push(ui::task_flag_select(i18n, flag, common, enabled, move |value| {
-                    match flag {
-                        TaskFlag::Resolution => event(Event::Apply(Change::Resolved { resolved: value })),
-                        TaskFlag::Archive if value => event(Event::Apply(Change::Archive)),
-                        TaskFlag::Archive => event(Event::Apply(Change::Restore)),
-                    }
-                }).width(112));
-            }
-        }
+        let targets = if matches!(menu, Menu::Flag(_)) {
+            selected
+        } else {
+            editable_selection.as_slice()
+        };
+        let menu_enabled =
+            enabled && !targets.is_empty() && (menu != Menu::Status || workflow.is_some());
         let active = detail.subtasks.menu.as_ref();
-        let open = can_edit && (active == Some(&menu)
+        let open = menu_enabled && (active == Some(&menu)
             || menu == Menu::More
                 && matches!(
                     active,
@@ -581,14 +635,14 @@ fn batch_bar<'a>(
             })
             .padding([5, 8])
             .on_press_maybe(
-                (can_edit && (menu != Menu::Status || workflow.is_some()))
+                menu_enabled
                     .then(|| if open { event(Event::Show(None)) } else { show(menu.clone()) }),
             )
             .into();
         let control = if open {
             ui::picker_popup(
                 trigger,
-                choices(app, i18n, &editable_selection, workflow, menu),
+                choices(app, i18n, targets, workflow, menu),
                 width,
                 event(Event::Show(None)),
                 matches!(
@@ -632,6 +686,14 @@ fn choices<'a>(
     let state = &board.detail;
     let input = &state.input;
     match menu {
+        Menu::TaskType => column![
+            search(i18n.__("搜索任务类型"), input),
+            ui::task_type_options(i18n, shared(selected, |task| task.task_type), input, |task_type| {
+                Some(apply(Change::TaskType { task_type }))
+            }),
+        ]
+        .spacing(5)
+        .into(),
         Menu::Status => column![
             search(i18n.__("搜索状态"), input),
             ui::status_options(
@@ -662,6 +724,22 @@ fn choices<'a>(
             shared(selected, |task| task.assignee.as_str()),
             |assignee| apply(Change::Assignee { assignee }),
         ),
+        Menu::Flag(flag) => {
+            let common = shared(selected, |task| flag.value(task));
+            let items = column(flag.options().iter().copied().map(|value| {
+                let change = match value {
+                    TaskFlagValue::Resolution(resolution) => Change::Resolution { resolution },
+                    TaskFlagValue::Archive(true) => Change::Archive,
+                    TaskFlagValue::Archive(false) => Change::Restore,
+                };
+                ui::choice(
+                    text(i18n.__(value.label())).size(13),
+                    common == Some(value),
+                    Some(apply(change)),
+                )
+            }));
+            ui::options(items, 245.0)
+        }
         Menu::Versions(field) => {
             let status = state.subtasks.release_status;
             let common = selected.first().map_or_else(Vec::new, |first| {
@@ -748,14 +826,9 @@ fn more_choices<'a>(app: &'a App, i18n: I18n, selected: &[&'a Task]) -> Element<
                 |date| apply(Change::StartDate { date: Some(date.to_string()) }),
             )
         } else {
-            ui::date_shortcut_options(i18n, true, |date| {
+            ui::date_shortcut_options(i18n, true, Some(show(Menu::StartCalendar)), |date| {
                 Some(apply(Change::StartDate { date: date.map(|date| date.to_string()) }))
             })
-            .push(ui::choice(
-                text(i18n.__("选择日期…")).size(13),
-                false,
-                Some(show(Menu::StartCalendar)),
-            ))
             .into()
         }
     });
@@ -819,8 +892,28 @@ fn side<'a>(
 }
 
 fn parent_options<'a>(app: &'a App, i18n: I18n, selected: &[&Task]) -> Element<'a, Message> {
-    let input = &app.task_board.detail.input;
-    let query = input.trim().to_lowercase();
+    let detail = &app.task_board.detail;
+    parent_picker(
+        app,
+        i18n,
+        selected,
+        &detail.input,
+        Some(&detail.task_id),
+        search(i18n.__("搜索任务…"), &detail.input),
+        |id| apply(Change::Parent { parent_task_id: Some(id) }),
+    )
+}
+
+pub(in crate::app::views::task_board) fn parent_picker<'a>(
+    app: &App,
+    i18n: I18n,
+    selected: &[&Task],
+    query: &str,
+    current: Option<&str>,
+    search: TextInput<'a, Message>,
+    on_pick: impl Fn(String) -> Message,
+) -> Element<'a, Message> {
+    let query = query.trim().to_lowercase();
     let items =
         app.task_board
             .task_board_tasks
@@ -831,13 +924,19 @@ fn parent_options<'a>(app: &'a App, i18n: I18n, selected: &[&Task]) -> Element<'
                 (title.to_lowercase().contains(&query) || task.id.to_lowercase().contains(&query))
                     .then(|| {
                         ui::choice(
-                            ui::value(task_status_marker(task.status), title, false),
-                            task.id == app.task_board.detail.task_id,
-                            Some(apply(Change::Parent { parent_task_id: Some(task.id.clone()) })),
+                            row![
+                                task_type::marker(i18n, task.task_type),
+                                task_status_marker(task.status),
+                                text(title).size(13).color_maybe(task_title_color(task)),
+                            ]
+                                .spacing(6)
+                                .align_y(Alignment::Center),
+                            current == Some(task.id.as_str()),
+                            Some(on_pick(task.id.clone())),
                         )
                     })
             });
-    column![search(i18n.__("搜索任务…"), input), ui::options(column(items).spacing(2), 295.0),]
+    column![search, ui::options(column(items).spacing(2), 295.0)]
         .spacing(6)
         .into()
 }
@@ -897,7 +996,22 @@ pub(super) fn delete_modal<'a>(
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let count = app.task_board.detail.subtasks.selected.len();
-    let close = event(Event::Show(None));
+    batch_delete_modal(
+        i18n,
+        base,
+        count,
+        event(Event::Show(None)),
+        (count > 0).then(|| apply(Change::Delete)),
+    )
+}
+
+pub(in crate::app::views::task_board) fn batch_delete_modal<'a>(
+    i18n: I18n,
+    base: Element<'a, Message>,
+    count: usize,
+    close: Message,
+    confirm: Option<Message>,
+) -> Element<'a, Message> {
     let card = settings_modal_card(
         column![
             column![
@@ -918,7 +1032,7 @@ pub(super) fn delete_modal<'a>(
                 button(text(i18n.__("删除")).size(13))
                     .padding([7, 12])
                     .style(danger_action_btn_style)
-                    .on_press_maybe((count > 0).then(|| apply(Change::Delete))),
+                    .on_press_maybe(confirm),
             ]
             .spacing(8),
         ]

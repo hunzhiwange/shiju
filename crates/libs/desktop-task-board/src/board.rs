@@ -3,15 +3,21 @@
 //! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
 
 use iced::widget::{
-    Space, button, checkbox, column, container, row, scrollable, svg, text, text_input,
+    Space, button, checkbox, column, container, row, scrollable, svg, text, text_input, tooltip,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
+use desktop_ui_controls::system_settings_common::{
+    icon_svg, rounded_action_btn_style, settings_checkbox_style, settings_muted_text_style,
+};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use crate::message::TaskBoardMessage;
-use desktop_task_model::{Task, TaskStatus, TaskVersionField};
+use crate::work_views::{KanbanCardField, KanbanGrouping, WorkDisplay};
+use desktop_task_model::{StatusRole, Task, TaskStatus, TaskVersionField};
+use std::collections::HashMap;
 use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseStatus};
 
 
@@ -21,12 +27,14 @@ use super::common::{
 };
 /// Borrowed board data and the still separately owned selector/menu views.
 pub struct BoardView<'a, M> {
+    pub foreign_project_path: Option<&'a str>,
     pub task_visible: Option<std::rc::Rc<dyn Fn(&Task) -> bool + 'a>>,
     pub task_board_settings: &'a desktop_task_model::TaskBoardSettings,
     pub task_labels: &'a [vw_api_agent_scheduler::AgentSchedulerTaskLabelDto],
     pub task_releases: &'a [AgentSchedulerTaskReleaseDto],
     pub task_modules: &'a [vw_api_agent_scheduler::AgentSchedulerTaskModuleDto],
     pub task_board_tasks: &'a Vec<Task>,
+    pub task_parent_ids: &'a HashMap<String, String>,
     pub task_board_selected_tasks: &'a std::collections::HashSet<String>,
     pub task_board_bulk_active_status: Option<TaskStatus>,
     pub task_board_bulk_priority_input: &'a String,
@@ -40,19 +48,42 @@ pub struct BoardView<'a, M> {
     pub slots: BoardSlots<'a, M>,
 }
 
+impl<M> BoardView<'_, M> {
+    fn task_open_message(&self, task: &Task) -> TaskBoardMessage {
+        match self.foreign_project_path {
+            Some(path) => TaskBoardMessage::OpenSidebarProjectTask {
+                project_path: path.to_owned(),
+                task_id: task.id.clone(),
+            },
+            None => TaskBoardMessage::EditTask(task.id.clone()),
+        }
+    }
+
+    fn task_selectable(&self, task: &Task) -> bool {
+        self.foreign_project_path.is_none() && crate::bulk::list_task_selectable(task)
+    }
+}
+
 pub fn task_title(task: &Task) -> String {
-    let title = task.description
-        .lines()
-        .chain(task.prompt.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(str::trim)
-        .unwrap_or(&task.id);
-    let mut chars = title.chars();
+    let mut chars = full_task_title(task).chars();
     let mut preview = chars.by_ref().take(140).collect::<String>();
     if chars.next().is_some() {
         preview.push('…');
     }
     preview
+}
+
+pub fn full_task_title(task: &Task) -> &str {
+    task.description
+        .lines()
+        .chain(task.prompt.lines())
+        .find(|line| !line.trim().is_empty())
+        .map(str::trim)
+        .unwrap_or(&task.id)
+}
+
+pub fn task_title_color(task: &Task) -> Option<Color> {
+    task.title_color.map(|[r, g, b]| Color::from_rgb8(r, g, b))
 }
 
 pub fn scheduled_at_label(value: &str) -> String {
@@ -96,10 +127,17 @@ pub struct BoardSlots<'a, M> {
     pub executor: std::rc::Rc<dyn Fn() -> Element<'a, M> + 'a>,
     pub reasoning_effort: std::rc::Rc<dyn Fn() -> Option<Element<'a, M>> + 'a>,
     pub bulk_catalog: std::rc::Rc<dyn Fn(TaskStatus) -> Element<'a, M> + 'a>,
+    pub list_bulk_toolbar: std::rc::Rc<dyn Fn(&[&'a Task]) -> Element<'a, M> + 'a>,
     pub context_menu: std::rc::Rc<dyn Fn(Task) -> Element<'a, M> + 'a>,
 }
+mod card_properties;
 mod display;
-pub use display::{DisplayView, build_work_display};
+pub use card_properties::{
+    task_property_option_label, task_property_selected_label, task_property_value_label,
+};
+pub use display::{
+    DisplayView, build_work_display, detailed_tasks, gantt_body_scroll_id, gantt_header_scroll_id,
+};
 
 const CARD_CONTENT_PREVIEW_MAX_CHARS: usize = 180;
 const TASK_BOARD_SCROLLBAR_WIDTH: f32 = 4.0;
@@ -176,12 +214,17 @@ fn sort_task_cards(tasks: &mut [&Task]) {
     });
 }
 
-fn kanban_columns<M: Clone + From<TaskBoardMessage>>(app: &BoardView<'_, M>) -> Vec<KanbanColumn> {
+fn kanban_columns<M: Clone + From<TaskBoardMessage>>(
+    app: &BoardView<'_, M>,
+    tasks: &[&Task],
+) -> Vec<KanbanColumn> {
     app.task_board_settings.workflow()
         .unwrap_or_else(|| desktop_task_model::workflow::default_task_workflow().into())
         .statuses.into_iter()
         .filter(|definition| {
-            definition.enabled && definition.role != desktop_task_model::workflow::StatusRole::Archived
+            definition.enabled
+                && (definition.role != desktop_task_model::workflow::StatusRole::Archived
+                    || tasks.iter().any(|task| task.status == definition.status))
         })
         .map(|definition| KanbanColumn { status: definition.status, label: definition.label })
         .collect()
@@ -191,7 +234,7 @@ fn columns_with_archived<M: Clone + From<TaskBoardMessage>>(
     app: &BoardView<'_, M>,
     tasks: &[&Task],
 ) -> Vec<KanbanColumn> {
-    let mut columns = kanban_columns(app);
+    let mut columns = kanban_columns(app, tasks);
     for task in tasks.iter().filter(|task| task.archived) {
         if !columns.iter().any(|column| column.status == task.status) {
             columns.push(KanbanColumn {
@@ -227,7 +270,7 @@ fn task_status_label<M: Clone + From<TaskBoardMessage>>(app: &BoardView<'_, M>, 
 /// # 错误
 /// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_kanban_board<'a, M: Clone + From<TaskBoardMessage> + 'a>(app: &BoardView<'a, M>) -> Element<'a, M> {
-    kanban_board(app, None, false, true)
+    kanban_board(app, None, false, true, &WorkDisplay::default(), None)
 }
 
 fn kanban_board<'a, M: Clone + From<TaskBoardMessage> + 'a>(
@@ -235,26 +278,67 @@ fn kanban_board<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     sorted_tasks: Option<&[&'a Task]>,
     hide_empty: bool,
     allow_reorder: bool,
+    display: &WorkDisplay,
+    // The standalone board still uses the column-local controls.
+    shared_bulk_pending: Option<bool>,
 ) -> Element<'a, M> {
     let now_ms = now_ms();
     let mut columns = row![].spacing(12).height(Length::Fill);
     let mut has_columns = false;
-    for column in columns_with_archived(app, sorted_tasks.unwrap_or_default()) {
+    let mut selected_tasks = Vec::new();
+    let unsorted_tasks;
+    let column_members = match sorted_tasks {
+        Some(tasks) => tasks,
+        None => {
+            unsorted_tasks = app
+                .task_board_tasks
+                .iter()
+                .filter(|task| {
+                    !task.deleted
+                        && !task.archived
+                        && app.task_visible.as_ref().is_none_or(|visible| visible(task))
+                })
+                .collect::<Vec<_>>();
+            &unsorted_tasks
+        }
+    };
+    for column in columns_with_archived(app, column_members) {
+        if display.hidden_statuses.contains(&column.status) {
+            continue;
+        }
         let tasks = column_tasks(app, column.status, sorted_tasks);
         if !hide_empty || !tasks.is_empty() || app.task_board_dragging.is_some() {
             has_columns = true;
-            columns = columns.push(status_column(app, column.status, tasks, now_ms, allow_reorder));
+            let selection = shared_bulk_pending.filter(|_| app.foreign_project_path.is_none()).map(|pending| {
+                (
+                    display::list_bulk::group_checkbox(app, &tasks, &mut selected_tasks, pending),
+                    pending,
+                )
+            });
+            columns = columns.push(status_column(
+                app,
+                column.status,
+                tasks,
+                now_ms,
+                allow_reorder,
+                display,
+                selection,
+            ));
         }
     }
-    if !has_columns {
-        return display::empty(app.desktop_locale);
+    let board = if has_columns {
+        scrollable(columns)
+            .direction(scrollable::Direction::Horizontal(display::scrollbar()))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    } else {
+        display::empty(app.desktop_locale)
+    };
+    match shared_bulk_pending {
+        Some(pending) => display::list_bulk::with_toolbar(app, board, &selected_tasks, pending),
+        None => board,
     }
-
-    scrollable(columns)
-        .direction(scrollable::Direction::Horizontal(display::scrollbar()))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
 }
 
 fn column_tasks<'a, M>(
@@ -276,67 +360,53 @@ fn column_tasks<'a, M>(
 fn build_status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>, status: TaskStatus, now_ms: u64,
 ) -> Element<'a, M> {
-    status_column(app, status, column_tasks(app, status, None), now_ms, true)
+    status_column(app, status, column_tasks(app, status, None), now_ms, true, &WorkDisplay::default(), None)
 }
 
-fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+fn legacy_status_header<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,
     status: TaskStatus,
-    tasks: Vec<&'a Task>,
-    now_ms: u64,
-    allow_reorder: bool,
+    tasks: &[&Task],
 ) -> Element<'a, M> {
-    let count = tasks.len();
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let selected = || tasks.iter().filter(|task| app.task_board_selected_tasks.contains(&task.id));
     let selected_count = selected().count();
     let editable_selection = bulk_actions_supported(status) && selected().any(|task| !task.archived);
     let bulk_mode_active = app.task_board_bulk_active_status == Some(status);
 
-    let bulk_toggle_button: Element<'a, M> = {
-        let icon_color = move |theme: &Theme, _| svg::Style {
-            color: Some(if bulk_mode_active {
-                Color::WHITE
-            } else {
-                theme.palette().text.scale_alpha(0.75)
-            }),
-        };
+    let bulk_toggle_button = tooltip(
         button(
-            svg::Svg::<iced::Theme>::new(assets::get_icon(Icon::Sliders))
-                .width(Length::Fixed(12.0))
-                .height(Length::Fixed(12.0))
-                .style(icon_color),
+            icon_svg(Icon::CheckSquare, 14.0).style(move |theme: &Theme, _| svg::Style {
+                color: Some(
+                    theme.palette().text.scale_alpha(if bulk_mode_active { 1.0 } else { 0.72 }),
+                ),
+            }),
         )
         .padding(6)
-        .style(move |theme: &Theme, button_status| {
-            if bulk_mode_active {
-                button_style_primary(theme, button_status)
-            } else {
-                button_style_secondary(theme, button_status)
-            }
+        .style(move |theme, status| {
+            let mut style = rounded_action_btn_style(theme, status);
+            let ink = theme.palette().text;
+            style.background = match status {
+                button::Status::Pressed => Some(ink.scale_alpha(0.16).into()),
+                button::Status::Hovered => Some(ink.scale_alpha(0.10).into()),
+                _ if bulk_mode_active => Some(ink.scale_alpha(0.08).into()),
+                _ => None,
+            };
+            style.border = iced::border::rounded(6);
+            style
         })
-        .on_press(M::from(TaskBoardMessage::ToggleBulkSelectionMode(status)))
-        .into()
-    };
-
-    let selected_summary: Element<'a, M> = if bulk_mode_active {
-        text(
-            desktop_i18n::I18n::new(app.desktop_locale)
-                .format("已选 %u", &[(selected_count).into()])
-                .expect("valid task display template"),
-        )
-        .size(10)
-        .style(|theme: &Theme| iced::widget::text::Style {
-            color: Some(theme.extended_palette().background.base.text.scale_alpha(0.68)),
-        })
-        .into()
-    } else {
-        Space::new().width(Length::Shrink).into()
-    };
+        .on_press(M::from(TaskBoardMessage::ToggleBulkSelectionMode(status))),
+        text(i18n.__("多选")).size(12),
+        tooltip::Position::Bottom,
+    )
+    .gap(5)
+    .padding(7)
+    .style(tooltip_dark_style);
 
     let header_top = row![
-        display::status_heading(status, task_status_label(app, status), count),
+        display::status_heading(status, task_status_label(app, status), tasks.len()),
         Space::new().width(Length::Fill),
-        row![selected_summary, bulk_toggle_button].spacing(6).align_y(Alignment::Center),
+        bulk_toggle_button,
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -344,22 +414,43 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     let mut header = column![header_top].spacing(0).width(Length::Fill);
 
     if bulk_mode_active {
+        let selected_summary = container(
+            text(i18n
+                .format("已选 %u", &[(selected_count).into()])
+                .expect("valid task display template"))
+            .size(11),
+        )
+        .padding([3, 7])
+        .style(|theme: &Theme| container::Style {
+            background: Some(theme.palette().text.scale_alpha(0.09).into()),
+            border: iced::border::rounded(5),
+            ..Default::default()
+        });
         let selection_actions = row![
-            button(text(desktop_i18n::I18n::new(app.desktop_locale).__("全选")).size(10))
-                .padding([4, 8])
-                .style(button_style_secondary)
+            selected_summary,
+            Space::new().width(Length::Fill),
+            button(text(i18n.__("全选")).size(11))
+                .padding([4, 7])
+                .style(rounded_action_btn_style)
                 .on_press(M::from(TaskBoardMessage::SelectAllTasksInStatus(status))),
-            button(text(desktop_i18n::I18n::new(app.desktop_locale).__("反选")).size(10))
-                .padding([4, 8])
-                .style(button_style_secondary)
-                .on_press(M::from(TaskBoardMessage::InvertTaskSelectionInStatus(
-                    status
-                ))),
+            button(text(i18n.__("反选")).size(11))
+                .padding([4, 7])
+                .style(rounded_action_btn_style)
+                .on_press(M::from(TaskBoardMessage::InvertTaskSelectionInStatus(status))),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
 
-        header = header.push(Space::new().height(6.0)).push(selection_actions);
+        header = header.push(Space::new().height(6.0)).push(
+            container(selection_actions)
+                .width(Length::Fill)
+                .padding(4)
+                .style(|theme: &Theme| container::Style {
+                    background: Some(theme.palette().text.scale_alpha(0.035).into()),
+                    border: iced::border::rounded(7),
+                    ..Default::default()
+                }),
+        );
     }
 
     if bulk_mode_active && selected_count > 0 && !editable_selection {
@@ -446,22 +537,8 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             .spacing(6)
             .width(Length::Fill)
         });
-
-
         header = header
             .push(Space::new().height(8.0))
-            .push(
-                text(
-                    desktop_i18n::I18n::new(app.desktop_locale)
-                        .format("已选 %u 项", &[(selected_count).into()])
-                        .expect("valid task display template"),
-                )
-                .size(10)
-                .style(|theme: &Theme| iced::widget::text::Style {
-                    color: Some(theme.extended_palette().background.base.text.scale_alpha(0.72)),
-                }),
-            )
-            .push(Space::new().height(6.0))
             .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("批量优先级")).size(10))
             .push(Space::new().height(4.0))
             .push(priority_actions)
@@ -530,7 +607,7 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         header = header.push(Space::new().height(6.0)).push(action_row);
         header = header.push(Space::new().height(6.0)).push((app.slots.bulk_catalog)(status));
 
-        let move_targets = kanban_columns(app).into_iter()
+        let move_targets = kanban_columns(app, &[]).into_iter()
             .map(|column| column.status)
             .filter(|candidate| *candidate != status)
             .collect::<Vec<_>>();
@@ -586,6 +663,36 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         );
     }
 
+    header.into()
+}
+
+fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+    app: &BoardView<'a, M>,
+    status: TaskStatus,
+    tasks: Vec<&'a Task>,
+    now_ms: u64,
+    allow_reorder: bool,
+    display: &WorkDisplay,
+    selection: Option<(Element<'a, M>, bool)>,
+) -> Element<'a, M> {
+    let (header, shared_bulk_pending) = match selection {
+        Some((selection, pending)) => (
+            row![
+                selection,
+                display::status_heading(status, task_status_label(app, status), tasks.len()),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+            Some(pending),
+        ),
+        None if app.foreign_project_path.is_some() => (
+            display::status_heading(status, task_status_label(app, status), tasks.len()),
+            None,
+        ),
+        None => (legacy_status_header(app, status, &tasks), None),
+    };
+
     let mut tasks_col = column![].spacing(0);
 
     let dragging_task_id =
@@ -614,6 +721,8 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             cursor_position,
             context_menu.clone(),
             now_ms,
+            display,
+            shared_bulk_pending,
         );
         tasks_col = tasks_col.push(card);
         if !task.archived {
@@ -637,27 +746,27 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     let is_drop_target = status != TaskStatus::Archived && app.task_board_dragging.as_ref()
         .is_some_and(|(_, source)| allow_reorder || *source != status);
 
-    let col_container = container(
-        scrollable(content)
-            .direction(iced::widget::scrollable::Direction::Vertical(
-                iced::widget::scrollable::Scrollbar::new()
-                    .width(TASK_BOARD_SCROLLBAR_WIDTH)
-                    .scroller_width(TASK_BOARD_SCROLLBAR_WIDTH),
-            ))
-            .on_scroll(move |viewport| {
-                M::from(TaskBoardMessage::ColumnScrollChanged {
-                    status,
-                    has_vertical_scrollbar: viewport.content_bounds().height
-                        > viewport.bounds().height,
-                })
+    let mut list = scrollable(content)
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(TASK_BOARD_SCROLLBAR_WIDTH)
+                .scroller_width(TASK_BOARD_SCROLLBAR_WIDTH),
+        ))
+        .width(Length::Fill)
+        .height(Length::Fill);
+    if app.foreign_project_path.is_none() {
+        list = list.on_scroll(move |viewport| {
+            M::from(TaskBoardMessage::ColumnScrollChanged {
+                status,
+                has_vertical_scrollbar: viewport.content_bounds().height > viewport.bounds().height,
             })
-            .width(Length::Fill)
-            .height(Length::Fill),
-    )
-    .width(Length::Fixed(240.0))
-    .height(Length::Fill)
-    .padding(12)
-    .style(move |theme| display::well_style(theme, is_drop_target));
+        });
+    }
+    let col_container = container(list)
+        .width(Length::Fixed(240.0))
+        .height(Length::Fill)
+        .padding(12)
+        .style(move |theme| display::well_style(theme, is_drop_target));
 
     let mouse_area = iced::widget::mouse_area(col_container);
 
@@ -726,7 +835,7 @@ pub fn task_flag_badge<'a, M: 'a>(
     flag: crate::work_views::TaskFlag,
     task: &Task,
 ) -> Element<'a, M> {
-    container(text(i18n.__(flag.label(flag.value(task)))).size(11))
+    container(text(i18n.__(flag.value(task).label())).size(11).wrapping(text::Wrapping::None))
         .padding([2, 6])
         .style(|theme: &Theme| container::Style {
             background: Some(theme.palette().text.scale_alpha(0.07).into()),
@@ -773,31 +882,77 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     cursor_position: iced::Point,
     context_menu: Option<(String, f32, f32)>,
     now_ms: u64,
+    display: &WorkDisplay,
+    shared_bulk_pending: Option<bool>,
 ) -> Element<'a, M> {
-    let is_selected = app.task_board_selected_tasks.contains(&task.id);
+    task_card(
+        app,
+        task,
+        status,
+        is_dragging,
+        is_dragging_active,
+        cursor_position,
+        context_menu,
+        now_ms,
+        display,
+        Vec::new(),
+        shared_bulk_pending,
+    )
+}
+
+struct SwimlaneCardContext<'a> {
+    project_label: Option<&'a str>,
+    task_properties: &'a [vw_api_agent_scheduler::AgentSchedulerTaskPropertyDto],
+}
+
+fn build_swimlane_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+    app: &BoardView<'a, M>,
+    task: &'a Task,
+    status: TaskStatus,
+    is_dragging: bool,
+    is_dragging_active: bool,
+    cursor_position: iced::Point,
+    context_menu: Option<(String, f32, f32)>,
+    now_ms: u64,
+    display: &WorkDisplay,
+    context: &SwimlaneCardContext<'_>,
+) -> Element<'a, M> {
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let fields = card_properties::swimlane_fields(task, display, context, i18n);
+    task_card(
+        app,
+        task,
+        status,
+        is_dragging,
+        is_dragging_active,
+        cursor_position,
+        context_menu,
+        now_ms,
+        display,
+        fields,
+        None,
+    )
+}
+
+fn task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+    app: &BoardView<'a, M>,
+    task: &'a Task,
+    status: TaskStatus,
+    is_dragging: bool,
+    is_dragging_active: bool,
+    cursor_position: iced::Point,
+    context_menu: Option<(String, f32, f32)>,
+    now_ms: u64,
+    display: &WorkDisplay,
+    additional_fields: Vec<Element<'a, M>>,
+    shared_bulk_pending: Option<bool>,
+) -> Element<'a, M> {
+    let selectable = app.task_selectable(task);
+    let is_selected = app.task_board_selected_tasks.contains(&task.id)
+        && (shared_bulk_pending.is_none() || selectable);
     let bulk_mode_active = app.task_board_bulk_active_status == Some(status);
-    let priority_color = if task.priority <= 100 {
-        Color::from_rgb8(239, 68, 68)
-    } else if task.priority <= 500 {
-        Color::from_rgb8(245, 158, 11)
-    } else {
-        Color::from_rgb8(107, 114, 128)
-    };
-
-    let priority_badge = container(text(format!("P{}", task.priority)).size(9))
-        .padding([1, 4])
-        .style(move |_theme: &Theme| container::Style {
-            background: Some(Background::Color(priority_color.scale_alpha(0.2))),
-            border: Border { radius: 4.0.into(), ..Default::default() },
-            text_color: Some(priority_color),
-            ..Default::default()
-        });
-
-    let content = if task.prompt.trim().is_empty() {
-        desktop_i18n::I18n::new(app.desktop_locale).__("（无内容）").to_owned()
-    } else {
-        task_card_preview(task)
-    };
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let show = |field| display.card_fields.contains(&field);
     let (status_color, status_bg_color) = task_status_tag_colors(task.status);
     let status_text = if task.status == TaskStatus::Running {
         format!("{} {}", task_status_label(app, task.status), running_dots(now_ms))
@@ -816,8 +971,18 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     let task_id_text = text(&task.id).size(9).style(|theme: &Theme| iced::widget::text::Style {
         color: Some(theme.extended_palette().background.base.text),
     });
-    let selection_section: Element<'a, M> = if bulk_mode_active {
+    let selection_section: Element<'a, M> = if let Some(pending) = shared_bulk_pending.filter(|_| app.foreign_project_path.is_none()) {
+        display::list_bulk::selection_checkbox(
+            i18n,
+            selectable.then(|| task.id.clone()).into_iter().collect(),
+            usize::from(is_selected),
+            pending,
+            false,
+        )
+    } else if bulk_mode_active {
         checkbox(is_selected)
+            .size(16)
+            .style(task_selection_checkbox_style)
             .on_toggle({
                 let task_id = task.id.clone();
                 move |selected| {
@@ -831,17 +996,50 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     } else {
         Space::new().width(Length::Shrink).into()
     };
-    let header_row = row![
-        row![selection_section, task_id_text, status_badge].spacing(6).align_y(Alignment::Center),
+    let mut header_row = row![
+        row![
+            selection_section,
+            task_id_text,
+            crate::task_type::marker(i18n, task.task_type),
+            status_badge,
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
         Space::new().width(Length::Fill),
-        priority_badge
     ]
     .spacing(4)
     .align_y(Alignment::Center);
+    if show(KanbanCardField::Priority) {
+        let color = if task.priority <= 100 {
+            Color::from_rgb8(239, 68, 68)
+        } else if task.priority <= 500 {
+            Color::from_rgb8(245, 158, 11)
+        } else {
+            Color::from_rgb8(107, 114, 128)
+        };
+        header_row = header_row.push(
+            container(text(format!("P{}", task.priority)).size(9))
+                .padding([1, 4])
+                .style(move |_theme: &Theme| container::Style {
+                    background: Some(Background::Color(color.scale_alpha(0.2))),
+                    border: Border { radius: 4.0.into(), ..Default::default() },
+                    text_color: Some(color),
+                    ..Default::default()
+                }),
+        );
+    }
 
-    let title_text = text(content).size(13).wrapping(iced::widget::text::Wrapping::Word);
+    let title = task_title(task);
+    let summary = (show(KanbanCardField::Description) && !task.prompt.trim().is_empty())
+        .then(|| task_card_preview(task))
+        .filter(|summary| summary != &title);
+    let title_text = text(title)
+        .size(13)
+        .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
+        .color_maybe(task_title_color(task))
+        .wrapping(text::Wrapping::WordOrGlyph);
     let title_row = row![container(title_text).width(Length::Fill)]
-        .extend(schedule_marker(task, desktop_i18n::I18n::new(app.desktop_locale)))
+        .extend(schedule_marker(task, i18n))
         .spacing(5)
         .width(Length::Fill);
 
@@ -870,7 +1068,7 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
 
     let model_row = row![
         model_icon_svg,
-        text(crate::model_selector::model_display_label(desktop_i18n::I18n::new(app.desktop_locale), &task.model)).size(10).style(|theme: &Theme| iced::widget::text::Style {
+        text(crate::model_selector::model_display_label(i18n, &task.model)).size(10).style(|theme: &Theme| iced::widget::text::Style {
             color: Some(theme.extended_palette().background.base.text)
         }),
     ]
@@ -881,14 +1079,40 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         header_row,
         Space::new().height(4.0),
         title_row,
-        Space::new().height(6.0),
-        model_row,
     ]
     .spacing(2)
     .width(Length::Fill);
 
-    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-    let labels = app.task_labels.iter().filter(|label| task.label_ids.contains(&label.id));
+    if let Some(summary) = summary {
+        content_col = content_col.push(
+            text(summary)
+                .size(11)
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .style(settings_muted_text_style),
+        );
+    }
+    content_col = content_col.push(Space::new().height(6.0)).push(model_row);
+    if show(KanbanCardField::Assignee) && !task.assignee.trim().is_empty() {
+        content_col =
+            content_col.push(card_field_value(Icon::Person, task.assignee.trim().to_owned()));
+    }
+    if show(KanbanCardField::DueDate)
+        && let Some(due) = task.due_date.as_deref().map(str::trim).filter(|due| !due.is_empty())
+    {
+        content_col = content_col.push(card_field_value(Icon::Calendar, due.to_owned()));
+    }
+    if show(KanbanCardField::SubtaskProgress)
+        && let Some((done, total)) = subtask_progress(app, &task.id)
+    {
+        let label = format!("{} {done}/{total}", i18n.__("子任务进度"));
+        content_col = content_col.push(card_field_value(Icon::CheckSquare, label));
+    }
+    content_col = content_col.extend(additional_fields);
+    let show_labels = show(KanbanCardField::Labels);
+    let labels = app
+        .task_labels
+        .iter()
+        .filter(|label| show_labels && task.label_ids.contains(&label.id));
     content_col = content_col.push(
         row(crate::work_views::TaskFlag::ALL.map(|flag| task_flag_badge(i18n, flag, task)))
             .extend(labels.map(task_label_badge))
@@ -982,8 +1206,10 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         container(content_col).width(Length::Fill).padding([12, 12]).style(move |theme: &Theme| {
             let bg = if is_dragging {
                 theme.palette().primary.scale_alpha(0.14)
+            } else if is_selected && shared_bulk_pending.is_some() {
+                theme.palette().primary.scale_alpha(0.11)
             } else if is_selected {
-                theme.palette().primary.scale_alpha(0.08)
+                theme.palette().text.scale_alpha(0.115)
             } else if theme.palette().background.r
                 + theme.palette().background.g
                 + theme.palette().background.b
@@ -996,23 +1222,19 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             let border_color = if is_dragging {
                 theme.palette().primary.scale_alpha(0.92)
             } else if is_selected {
-                theme.palette().primary.scale_alpha(0.70)
+                theme.palette().text.scale_alpha(0.26)
             } else {
                 theme.extended_palette().background.strong.color.scale_alpha(0.56)
             };
             container::Style {
                 background: Some(Background::Color(bg)),
                 border: Border {
-                    width: if is_dragging || is_selected { 2.0 } else { 1.0 },
+                    width: if is_dragging { 2.0 } else { 1.0 },
                     color: border_color,
                     radius: 8.0.into(),
                 },
                 shadow: iced::Shadow {
-                    color: Color::BLACK.scale_alpha(if is_dragging || is_selected {
-                        0.14
-                    } else {
-                        0.06
-                    }),
+                    color: Color::BLACK.scale_alpha(if is_dragging { 0.14 } else { 0.06 }),
                     offset: iced::Vector::new(0.0, 2.0),
                     blur_radius: 5.0,
                 },
@@ -1020,12 +1242,19 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             }
         });
 
-    if task.archived {
+    if task.archived || app.foreign_project_path.is_some() {
         return button(card)
             .padding(0)
             .style(button::text)
-            .on_press(M::from(TaskBoardMessage::EditTask(task.id.clone())))
+            .on_press(M::from(app.task_open_message(task)))
             .into();
+    }
+    if display.kanban_grouping != KanbanGrouping::Status {
+        let open = button(card)
+            .padding(0)
+            .style(button::text)
+            .on_press(M::from(app.task_open_message(task)));
+        return with_task_menu(app, task, open.into(), context_menu.as_ref());
     }
     let mut mouse_area = iced::widget::mouse_area(card).on_press(M::from(
         TaskBoardMessage::DragPending {
@@ -1043,12 +1272,69 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     with_task_menu(app, task, mouse_area.into(), context_menu.as_ref())
 }
 
+fn card_field_value<'a, M: 'a>(icon: Icon, label: String) -> Element<'a, M> {
+    row![
+        icon_svg(icon, 12.0).style(|theme: &Theme, _| svg::Style {
+            color: settings_muted_text_style(theme).color,
+        }),
+        text(label)
+            .size(11)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .style(settings_muted_text_style),
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn subtask_progress<M>(app: &BoardView<'_, M>, parent_id: &str) -> Option<(usize, usize)> {
+    if !app.task_parent_ids.values().any(|parent| parent == parent_id) {
+        return None;
+    }
+    let mut children = app
+        .task_board_tasks
+        .iter()
+        .filter(|task| {
+            !task.deleted
+                && !task.archived
+                && app.task_parent_ids.get(&task.id).is_some_and(|parent| parent == parent_id)
+        })
+        .peekable();
+    children.peek()?;
+    let workflow = app.task_board_settings.workflow();
+    Some(children.fold((0, 0), |(done, total), child| {
+        let completed = child.status == TaskStatus::Completed
+            || workflow.as_ref().and_then(|flow| flow.status_role(child.status))
+                == Some(StatusRole::Done);
+        (done + usize::from(completed), total + 1)
+    }))
+}
+
+fn task_selection_checkbox_style(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
+    let mut style = settings_checkbox_style(theme, status);
+    style.border.radius = 4.0.into();
+    let fill_alpha = match status {
+        checkbox::Status::Active { is_checked: true } => 1.0,
+        checkbox::Status::Hovered { is_checked: true } => 0.85,
+        _ => return style,
+    };
+    let palette = theme.palette();
+    let fill = palette.text.scale_alpha(fill_alpha);
+    style.background = fill.into();
+    style.border.color = fill;
+    style.icon_color = palette.background;
+    style
+}
+
 fn with_task_menu<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,
     task: &Task,
     content: Element<'a, M>,
     context_menu: Option<&(String, f32, f32)>,
 ) -> Element<'a, M> {
+    if app.foreign_project_path.is_some() {
+        return content;
+    }
     let task_id_for_menu = task.id.clone();
     let right_click = Element::new(RightClickArea::new(
         content,

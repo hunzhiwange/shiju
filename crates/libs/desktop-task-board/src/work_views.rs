@@ -1,19 +1,29 @@
 //! 从当前项目任务快照派生的只读工作视图，不参与存储和调度。
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 use desktop_task_model::{
-    StatusRole, TASK_AGENT_MAIN, Task, TaskStatus, TaskVersionField, TaskWorkflow, normalize_task_acp_agent_input,
+    StatusRole, TASK_AGENT_MAIN, Task, TaskResolution, TaskStatus, TaskType, TaskVersionField, TaskWorkflow,
+    normalize_task_acp_agent_input,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use vw_api_agent_scheduler::AgentSchedulerProjectProgress;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TaskBoardViewMode {
     #[default]
+    Detailed,
     Kanban,
     List,
     Table,
     Swimlane,
+    Gantt,
+}
+
+impl TaskBoardViewMode {
+    pub fn supports_bulk_editing(self) -> bool {
+        matches!(self, Self::Kanban | Self::List | Self::Table)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -24,11 +34,22 @@ pub enum WorkProjectTab {
     Activity,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WorkProjectSidebarSection {
+    Properties,
+    Progress,
+    Breakdown,
+    Activity,
+}
+
 #[derive(Default)]
 pub struct WorkProjectView {
     pub tab: WorkProjectTab,
     pub mode: TaskBoardViewMode,
-    pub display: WorkDisplay,
+    pub display: WorkDisplayProfiles,
+    pub sidebar_open: bool,
+    pub collapsed_sidebar_sections: BTreeSet<WorkProjectSidebarSection>,
+    pub breakdown_by_label: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +57,7 @@ pub enum WorkToolbarMenu {
     Display,
     Actions,
     SidebarViews,
+    CompactViews,
     ViewActions,
     Filter,
     AdvancedFilter,
@@ -45,6 +67,7 @@ pub enum WorkToolbarMenu {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkFilterField {
+    TaskType,
     Status,
     AgentRunning,
     ReadState,
@@ -91,6 +114,13 @@ pub struct WorkFilterCondition {
 }
 
 impl WorkFilterGroup {
+    fn has_status_filter(&self) -> bool {
+        self.children.iter().any(|node| match node {
+            WorkFilterNode::Condition(condition) => condition.rule.has_status_filter(),
+            WorkFilterNode::Group(group) => group.has_status_filter(),
+        })
+    }
+
     pub fn condition_count(&self) -> usize {
         self.children.iter().map(|node| match node {
             WorkFilterNode::Condition(condition) => (condition.rule != WorkViewFilter::default()) as usize,
@@ -181,29 +211,90 @@ impl TaskFlag {
         }
     }
 
-    pub fn value(self, task: &Task) -> bool {
+    pub fn value(self, task: &Task) -> TaskFlagValue {
         match self {
-            Self::Resolution => task.resolved,
-            Self::Archive => task.archived,
+            Self::Resolution => TaskFlagValue::Resolution(task.resolution()),
+            Self::Archive => TaskFlagValue::Archive(task.archived),
         }
     }
 
-    pub fn filter_key(self, value: bool) -> &'static str {
-        match (self, value) {
-            (Self::Resolution, true) => "resolved",
-            (Self::Resolution, false) => "unresolved",
-            (Self::Archive, true) => "archived",
-            (Self::Archive, false) => "unarchived",
+    pub fn options(self) -> &'static [TaskFlagValue] {
+        use TaskFlagValue::{Archive, Resolution};
+        match self {
+            Self::Resolution => &[
+                Resolution(TaskResolution::Resolved),
+                Resolution(TaskResolution::Unresolved),
+                Resolution(TaskResolution::ConvertedToRequirement),
+                Resolution(TaskResolution::Duplicate),
+                Resolution(TaskResolution::CannotReproduce),
+                Resolution(TaskResolution::WontFix),
+                Resolution(TaskResolution::NeedsDiscussion),
+                Resolution(TaskResolution::DifficultToResolve),
+                Resolution(TaskResolution::CannotResolve),
+                Resolution(TaskResolution::PendingObservation),
+                Resolution(TaskResolution::UnderObservation),
+            ],
+            Self::Archive => &[Archive(true), Archive(false)],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskFlagValue {
+    Resolution(TaskResolution),
+    Archive(bool),
+}
+
+impl TaskFlagValue {
+    pub fn field(self) -> TaskFlag {
+        match self {
+            Self::Resolution(_) => TaskFlag::Resolution,
+            Self::Archive(_) => TaskFlag::Archive,
         }
     }
 
-    pub fn label(self, value: bool) -> &'static str {
-        match (self, value) {
-            (Self::Resolution, true) => "已解决",
-            (Self::Resolution, false) => "未解决",
-            (Self::Archive, true) => "已归档",
-            (Self::Archive, false) => "未归档",
+    pub fn filter_key(self) -> &'static str {
+        use TaskResolution::*;
+        match self {
+            Self::Resolution(Resolved) => "resolved",
+            Self::Resolution(Unresolved) => "unresolved",
+            Self::Resolution(ConvertedToRequirement) => "converted_to_requirement",
+            Self::Resolution(Duplicate) => "duplicate",
+            Self::Resolution(CannotReproduce) => "cannot_reproduce",
+            Self::Resolution(WontFix) => "wont_fix",
+            Self::Resolution(NeedsDiscussion) => "needs_discussion",
+            Self::Resolution(DifficultToResolve) => "difficult_to_resolve",
+            Self::Resolution(CannotResolve) => "cannot_resolve",
+            Self::Resolution(PendingObservation) => "pending_observation",
+            Self::Resolution(UnderObservation) => "under_observation",
+            Self::Archive(true) => "archived",
+            Self::Archive(false) => "unarchived",
         }
+    }
+
+    pub fn label(self) -> &'static str {
+        use TaskResolution::*;
+        match self {
+            Self::Resolution(Resolved) => "已解决",
+            Self::Resolution(Unresolved) => "未解决",
+            Self::Resolution(ConvertedToRequirement) => "转为需求",
+            Self::Resolution(Duplicate) => "重复提交",
+            Self::Resolution(CannotReproduce) => "无法复现",
+            Self::Resolution(WontFix) => "无需修复",
+            Self::Resolution(NeedsDiscussion) => "需要讨论",
+            Self::Resolution(DifficultToResolve) => "难以解决",
+            Self::Resolution(CannotResolve) => "无法解决",
+            Self::Resolution(PendingObservation) => "待观察",
+            Self::Resolution(UnderObservation) => "观察中",
+            Self::Archive(true) => "已归档",
+            Self::Archive(false) => "未归档",
+        }
+    }
+}
+
+impl std::fmt::Display for TaskFlagValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
     }
 }
 
@@ -233,11 +324,22 @@ pub struct WorkScopeSelection {
 #[derive(Clone, Copy, Default)]
 pub struct WorkFilterContext<'a> {
     pub unread: bool,
+    pub viewed_at_ms: Option<u64>,
     pub project_id: Option<&'a str>,
     pub project_progress: Option<AgentSchedulerProjectProgress>,
     pub viewer_id: Option<&'a str>,
     pub configured_agent: bool,
     pub subscribed: bool,
+}
+
+impl WorkFilterContext<'_> {
+    fn assigned_to_me(self, task: &Task) -> bool {
+        self.viewer_id.is_some_and(|viewer| viewer == task.assignee.trim())
+    }
+
+    fn created_by_me(self, task: &Task) -> bool {
+        self.viewer_id.is_some_and(|viewer| Some(viewer) == task.created_by.as_deref())
+    }
 }
 
 impl WorkScopeSelection {
@@ -252,8 +354,8 @@ impl WorkScopeSelection {
             return true;
         }
         let matched = match field {
-            WorkScopeField::Resolution => self.values.contains(TaskFlag::Resolution.filter_key(task.resolved)),
-            WorkScopeField::Archive => self.values.contains(TaskFlag::Archive.filter_key(task.archived)),
+            WorkScopeField::Resolution => self.values.contains(TaskFlag::Resolution.value(task).filter_key()),
+            WorkScopeField::Archive => self.values.contains(TaskFlag::Archive.value(task).filter_key()),
             WorkScopeField::Assignee => self.values.contains(task.assignee.trim()),
             WorkScopeField::Creator => {
                 task.created_by.as_deref().is_some_and(|creator| self.values.contains(creator))
@@ -263,8 +365,8 @@ impl WorkScopeSelection {
                 .is_some_and(|progress| self.values.contains(progress.key())),
             WorkScopeField::DueDate => self.matches_due_date(task, Local::now().date_naive()),
             WorkScopeField::Relation => self.values.iter().any(|relation| match relation.as_str() {
-                "assigned_to_me" => context.viewer_id.is_some_and(|id| id == task.assignee.trim()),
-                "created_by_me" => context.viewer_id.is_some_and(|id| Some(id) == task.created_by.as_deref()),
+                "assigned_to_me" => context.assigned_to_me(task),
+                "created_by_me" => context.created_by_me(task),
                 "my_agent_running" => {
                     context.configured_agent
                         && workflow.status_role(task.status) == Some(StatusRole::Executing)
@@ -378,11 +480,17 @@ impl WorkDateFilter {
             WorkDateField::Created => task.created_at_ms,
             WorkDateField::Updated => task.updated_at_ms,
         };
+        self.range.contains_timestamp(timestamp)
+    }
+}
+
+impl WorkDateRange {
+    fn contains_timestamp(self, timestamp: u64) -> bool {
         let date = i64::try_from(timestamp)
             .ok()
             .and_then(DateTime::from_timestamp_millis)
             .map(|value| value.with_timezone(&Local).date_naive());
-        let (start, end) = match self.range {
+        let (start, end) = match self {
             WorkDateRange::Custom { start, end } => (start, end),
             range => {
                 let today = Local::now().date_naive();
@@ -417,7 +525,8 @@ impl WorkFilterField {
     pub fn has_search(&self) -> bool {
         matches!(
             self,
-            Self::Status
+            Self::TaskType
+                | Self::Status
                 | Self::Agent
                 | Self::Label
                 | Self::AffectedVersion
@@ -451,22 +560,62 @@ pub enum SidebarProjectPreview {
 pub struct SidebarProjectTask {
     pub id: String,
     pub title: String,
-    pub status: TaskStatus,
+    pub summary: Option<String>,
+    pub task_type: TaskType,
+    pub stage: SidebarTaskStage,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub unread: bool,
 }
 
 impl SidebarProjectTask {
-    pub fn from_task(task: &Task, unread: bool) -> Self {
+    pub fn from_task(task: &Task, unread: bool, workflow: Option<&TaskWorkflow>) -> Self {
+        let title = crate::board::task_title(task);
+        let content = if task.prompt.trim().is_empty() { &task.description } else { &task.prompt };
+        let summary = display_format::truncate(content.trim(), 180)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let summary = (!summary.is_empty() && summary != title).then_some(summary);
         Self {
             id: task.id.clone(),
-            title: crate::board::task_title(task),
-            status: task.status,
+            title,
+            summary,
+            task_type: task.task_type,
+            stage: SidebarTaskStage::new(task.status, workflow),
             created_at_ms: task.created_at_ms,
             updated_at_ms: task.updated_at_ms,
             unread,
         }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SidebarTaskStage {
+    pub role: StatusRole,
+    status: TaskStatus,
+    label: String,
+}
+
+impl SidebarTaskStage {
+    pub fn new(status: TaskStatus, workflow: Option<&TaskWorkflow>) -> Self {
+        let definition = workflow.and_then(|workflow| workflow.status_definition(status));
+        let role = definition.map(|definition| definition.role).unwrap_or_else(|| {
+            desktop_task_model::default_task_workflow()
+                .status_role(status)
+                .unwrap_or(StatusRole::Custom)
+        });
+        let label = definition
+            .map_or_else(|| status.label().to_owned(), |definition| definition.label.clone());
+        Self { role, status, label }
+    }
+
+    pub fn label(&self, i18n: desktop_i18n::I18n) -> String {
+        desktop_i18n::tasks::status_label(
+            i18n,
+            &self.label,
+            matches!(self.status, TaskStatus::Custom(_)),
+        )
     }
 }
 
@@ -484,33 +633,190 @@ pub struct WorkSidebarMenu {
     pub position: iced::Point,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WorkSort {
     #[default]
     Created,
     Updated,
+    Viewed,
+    Resolved,
     Priority,
+    Manual,
+    TaskType,
+    Status,
+    StartDate,
+    DueDate,
+    Title,
+    Property(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KanbanGrouping {
+    #[default]
+    Status,
+    Assignee,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KanbanCardField {
+    Priority,
+    Description,
+    Assignee,
+    StartDate,
+    DueDate,
+    Labels,
+    Project,
+    SubtaskProgress,
+    PullRequest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LaneGrouping {
     Assignee,
     Agent,
+    ParentTask,
+    Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableGrouping {
+    #[default]
+    None,
+    Status,
+    Assignee,
+    Project,
+    Property(String),
+}
+
+fn deserialize_table_grouping<'de, D>(deserializer: D) -> Result<TableGrouping, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StoredGrouping {
+        Current(TableGrouping),
+        Legacy(bool),
+    }
+
+    Ok(match StoredGrouping::deserialize(deserializer)? {
+        StoredGrouping::Current(grouping) => grouping,
+        StoredGrouping::Legacy(true) => TableGrouping::Status,
+        StoredGrouping::Legacy(false) => TableGrouping::None,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableColumn {
+    Number,
+    TaskType,
+    Status,
+    Priority,
+    Assignee,
+    Labels,
+    Project,
+    StartDate,
+    DueDate,
+    Resolution,
+    Archive,
+    Updated,
+}
+
+impl TableColumn {
+    pub const ALL: [Self; 12] = [
+        Self::Number,
+        Self::TaskType,
+        Self::Status,
+        Self::Priority,
+        Self::Assignee,
+        Self::Labels,
+        Self::Project,
+        Self::StartDate,
+        Self::DueDate,
+        Self::Resolution,
+        Self::Archive,
+        Self::Updated,
+    ];
+
+    pub fn is_required(self) -> bool {
+        self == Self::TaskType
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Number => "编号",
+            Self::TaskType => "任务类型",
+            Self::Status => "状态",
+            Self::Priority => "优先级",
+            Self::Assignee => WorkScopeField::Assignee.label(),
+            Self::Labels => "标签",
+            Self::Project => WorkScopeField::Project.label(),
+            Self::StartDate => "开始日期",
+            Self::DueDate => WorkScopeField::DueDate.label(),
+            Self::Resolution => WorkScopeField::Resolution.label(),
+            Self::Archive => WorkScopeField::Archive.label(),
+            Self::Updated => "更新时间",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WorkDisplayGroup {
     Status(desktop_task_model::TaskStatus),
     Lane(LaneGrouping, String),
+    Table(TableGrouping, String),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GanttZoom {
+    Day,
+    #[default]
+    Week,
+    Month,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WorkDisplay {
     pub sort: WorkSort,
     pub ascending: bool,
-    pub table_group_status: bool,
+    #[serde(alias = "table_group_status", deserialize_with = "deserialize_table_grouping")]
+    pub table_grouping: TableGrouping,
+    pub table_hierarchy: bool,
+    pub table_columns: Vec<TableColumn>,
     pub lane_grouping: LaneGrouping,
     pub hide_empty_statuses: bool,
+    pub kanban_grouping: KanbanGrouping,
+    pub hidden_statuses: Vec<TaskStatus>,
+    pub show_subtasks: bool,
+    pub card_fields: Vec<KanbanCardField>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub card_property_ids: Vec<String>,
+    pub gantt_zoom: GanttZoom,
+    pub gantt_show_completed: bool,
+}
+
+impl WorkDisplay {
+    pub fn shows_table_column(&self, column: TableColumn) -> bool {
+        column.is_required() || self.table_columns.contains(&column)
+    }
+
+    pub fn has_status_columns(&self, mode: TaskBoardViewMode) -> bool {
+        match mode {
+            TaskBoardViewMode::Kanban => self.kanban_grouping == KanbanGrouping::Status,
+            TaskBoardViewMode::List | TaskBoardViewMode::Swimlane => true,
+            TaskBoardViewMode::Detailed | TaskBoardViewMode::Table | TaskBoardViewMode::Gantt => {
+                false
+            }
+        }
+    }
 }
 
 impl Default for WorkDisplay {
@@ -518,10 +824,140 @@ impl Default for WorkDisplay {
         Self {
             sort: WorkSort::Created,
             ascending: false,
-            table_group_status: false,
+            table_grouping: TableGrouping::None,
+            table_hierarchy: true,
+            table_columns: vec![
+                TableColumn::Number,
+                TableColumn::Status,
+                TableColumn::Priority,
+                TableColumn::Assignee,
+                TableColumn::Resolution,
+                TableColumn::Archive,
+                TableColumn::Updated,
+            ],
             lane_grouping: LaneGrouping::Assignee,
             hide_empty_statuses: false,
+            kanban_grouping: KanbanGrouping::Status,
+            hidden_statuses: Vec::new(),
+            show_subtasks: true,
+            card_fields: vec![
+                KanbanCardField::Priority,
+                KanbanCardField::Description,
+                KanbanCardField::Labels,
+            ],
+            card_property_ids: Vec::new(),
+            gantt_zoom: GanttZoom::Week,
+            gantt_show_completed: false,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "WorkDisplayProfilesWire")]
+pub struct WorkDisplayProfiles {
+    detailed: WorkDisplay,
+    kanban: WorkDisplay,
+    list: WorkDisplay,
+    table: WorkDisplay,
+    swimlane: WorkDisplay,
+    gantt: WorkDisplay,
+}
+
+impl Default for WorkDisplayProfiles {
+    fn default() -> Self {
+        Self {
+            detailed: WorkDisplay::default(),
+            kanban: WorkDisplay::default(),
+            list: WorkDisplay {
+                card_fields: vec![KanbanCardField::Priority, KanbanCardField::Assignee],
+                ..WorkDisplay::default()
+            },
+            table: WorkDisplay::default(),
+            swimlane: WorkDisplay::default(),
+            gantt: WorkDisplay { sort: WorkSort::Updated, ..WorkDisplay::default() },
+        }
+    }
+}
+
+impl WorkDisplayProfiles {
+    pub fn get(&self, mode: TaskBoardViewMode) -> &WorkDisplay {
+        match mode {
+            TaskBoardViewMode::Detailed => &self.detailed,
+            TaskBoardViewMode::Kanban => &self.kanban,
+            TaskBoardViewMode::List => &self.list,
+            TaskBoardViewMode::Table => &self.table,
+            TaskBoardViewMode::Swimlane => &self.swimlane,
+            TaskBoardViewMode::Gantt => &self.gantt,
+        }
+    }
+
+    pub fn get_mut(&mut self, mode: TaskBoardViewMode) -> &mut WorkDisplay {
+        match mode {
+            TaskBoardViewMode::Detailed => &mut self.detailed,
+            TaskBoardViewMode::Kanban => &mut self.kanban,
+            TaskBoardViewMode::List => &mut self.list,
+            TaskBoardViewMode::Table => &mut self.table,
+            TaskBoardViewMode::Swimlane => &mut self.swimlane,
+            TaskBoardViewMode::Gantt => &mut self.gantt,
+        }
+    }
+
+    pub fn from_shared(mut options: WorkDisplay) -> Self {
+        let mut profiles = Self::default();
+        // 保留旧的通用设置，只把特定布局的配置迁入对应布局。
+        profiles.detailed.sort.clone_from(&options.sort);
+        profiles.detailed.ascending = options.ascending;
+        profiles.detailed.show_subtasks = options.show_subtasks;
+        for profile in [&mut profiles.list, &mut profiles.table, &mut profiles.swimlane] {
+            profile.sort.clone_from(&options.sort);
+            profile.ascending = options.ascending;
+            profile.hide_empty_statuses = options.hide_empty_statuses;
+            profile.show_subtasks = options.show_subtasks;
+        }
+        std::mem::swap(&mut profiles.table.table_grouping, &mut options.table_grouping);
+        std::mem::swap(&mut profiles.table.table_hierarchy, &mut options.table_hierarchy);
+        std::mem::swap(&mut profiles.table.table_columns, &mut options.table_columns);
+        profiles.swimlane.lane_grouping = options.lane_grouping;
+        profiles.swimlane.card_fields.clone_from(&options.card_fields);
+        profiles.swimlane.card_property_ids.clone_from(&options.card_property_ids);
+        profiles.kanban = WorkDisplay {
+            lane_grouping: LaneGrouping::Assignee,
+            ..options
+        };
+        profiles
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct WorkDisplayProfilesWire {
+    detailed: Option<WorkDisplay>,
+    kanban: Option<WorkDisplay>,
+    list: Option<WorkDisplay>,
+    table: Option<WorkDisplay>,
+    swimlane: Option<WorkDisplay>,
+    gantt: Option<WorkDisplay>,
+    // Older records flatten one WorkDisplay into the options object.
+    #[serde(flatten)]
+    shared: WorkDisplay,
+}
+
+impl From<WorkDisplayProfilesWire> for WorkDisplayProfiles {
+    fn from(wire: WorkDisplayProfilesWire) -> Self {
+        let mut profiles = Self::from_shared(wire.shared);
+        for (mode, display) in [
+            (TaskBoardViewMode::Detailed, wire.detailed),
+            (TaskBoardViewMode::Kanban, wire.kanban),
+            (TaskBoardViewMode::List, wire.list),
+            (TaskBoardViewMode::Table, wire.table),
+            (TaskBoardViewMode::Swimlane, wire.swimlane),
+            (TaskBoardViewMode::Gantt, wire.gantt),
+        ] {
+            if let Some(display) = display {
+                *profiles.get_mut(mode) = display;
+            }
+        }
+        profiles
     }
 }
 
@@ -543,6 +979,14 @@ pub enum BuiltinWorkView {
     AgentExecuting,
     Subscribed,
     AllTasks,
+    MyOpenTasks,
+    CreatedByMe,
+    OpenTasks,
+    DoneTasks,
+    RecentlyViewed,
+    RecentlyCreated,
+    RecentlyResolved,
+    RecentlyUpdated,
 }
 
 impl BuiltinWorkView {
@@ -552,6 +996,36 @@ impl BuiltinWorkView {
             Self::AgentExecuting => "运行中",
             Self::Subscribed => "已订阅",
             Self::AllTasks => "全部任务",
+            Self::MyOpenTasks => "我的未完成任务",
+            Self::CreatedByMe => "我创建的",
+            Self::OpenTasks => "未完成任务",
+            Self::DoneTasks => "已完成任务",
+            Self::RecentlyViewed => "最近查看",
+            Self::RecentlyCreated => "最近创建",
+            Self::RecentlyResolved => "最近解决",
+            Self::RecentlyUpdated => "最近更新",
+        }
+    }
+
+    pub fn has_status_filter(self) -> bool {
+        matches!(self, Self::MyOpenTasks | Self::OpenTasks | Self::DoneTasks)
+    }
+
+    pub fn default_sort(self) -> Option<WorkSort> {
+        match self {
+            Self::MyOpenTasks | Self::OpenTasks | Self::DoneTasks => Some(WorkSort::Updated),
+            Self::CreatedByMe => Some(WorkSort::Created),
+            view => view.recent_sort(),
+        }
+    }
+
+    pub fn recent_sort(self) -> Option<WorkSort> {
+        match self {
+            Self::RecentlyViewed => Some(WorkSort::Viewed),
+            Self::RecentlyCreated => Some(WorkSort::Created),
+            Self::RecentlyResolved => Some(WorkSort::Resolved),
+            Self::RecentlyUpdated => Some(WorkSort::Updated),
+            _ => None,
         }
     }
 
@@ -560,9 +1034,9 @@ impl BuiltinWorkView {
         task: &Task,
         workflow: &TaskWorkflow,
         personal_task_ids: &[String],
-        subscribed: bool,
+        context: WorkFilterContext<'_>,
     ) -> bool {
-        !task.archived && self.matches_scope(task, workflow, personal_task_ids, subscribed)
+        !task.archived && self.matches_scope(task, workflow, personal_task_ids, context)
     }
 
     pub(crate) fn matches_scope(
@@ -570,18 +1044,42 @@ impl BuiltinWorkView {
         task: &Task,
         workflow: &TaskWorkflow,
         personal_task_ids: &[String],
-        subscribed: bool,
+        context: WorkFilterContext<'_>,
     ) -> bool {
         if task.deleted {
             return false;
         }
+        let role = || workflow.status_role(task.status)
+            .or_else(|| desktop_task_model::default_task_workflow().status_role(task.status));
+        let open = || !matches!(role(), Some(StatusRole::Done | StatusRole::Archived));
         match self {
             Self::MyTasks => personal_task_ids.contains(&task.id),
             Self::AgentExecuting => {
                 workflow.status_role(task.status) == Some(StatusRole::Executing)
             }
-            Self::Subscribed => subscribed,
+            Self::Subscribed => context.subscribed,
             Self::AllTasks => true,
+            Self::MyOpenTasks => open() && context.assigned_to_me(task),
+            Self::CreatedByMe => context.created_by_me(task),
+            Self::OpenTasks => open(),
+            Self::DoneTasks => role() == Some(StatusRole::Done),
+            Self::RecentlyViewed | Self::RecentlyCreated | Self::RecentlyResolved
+            | Self::RecentlyUpdated => self.recent_sort()
+                .and_then(|sort| sort.event_timestamp(task, context.viewed_at_ms))
+                .is_some_and(|at| WorkDateRange::LastSevenDays.contains_timestamp(at)),
+        }
+    }
+}
+
+impl WorkSort {
+    pub fn event_timestamp(&self, task: &Task, viewed_at_ms: Option<u64>) -> Option<u64> {
+        match self {
+            Self::Created => Some(task.created_at_ms),
+            Self::Updated if task.updated_at_ms != 0 => Some(task.updated_at_ms),
+            Self::Updated => Some(task.created_at_ms),
+            Self::Viewed => viewed_at_ms,
+            Self::Resolved if task.resolution() == TaskResolution::Resolved => task.resolved_at_ms,
+            _ => None,
         }
     }
 }
@@ -613,6 +1111,15 @@ impl ExecutionAgent {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkViewFilter {
+    #[serde(
+        default,
+        alias = "task_type",
+        deserialize_with = "deserialize_filter_task_types",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub task_types: Vec<TaskType>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub task_type_excluded: bool,
     #[serde(default)]
     pub status_keys: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -657,13 +1164,40 @@ pub struct WorkViewFilter {
     pub advanced: Option<WorkFilterGroup>,
 }
 
+fn deserialize_filter_task_types<'de, D>(deserializer: D) -> Result<Vec<TaskType>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StoredTaskTypes {
+        Multiple(Vec<TaskType>),
+        Single(Option<TaskType>),
+    }
+
+    let mut types = match StoredTaskTypes::deserialize(deserializer)? {
+        StoredTaskTypes::Multiple(types) => types,
+        StoredTaskTypes::Single(kind) => kind.into_iter().collect(),
+    };
+    types.sort_unstable();
+    types.dedup();
+    Ok(types)
+}
+
 impl WorkViewFilter {
+    pub fn has_status_filter(&self) -> bool {
+        !self.status_keys.is_empty()
+            || self.advanced.as_ref().is_some_and(WorkFilterGroup::has_status_filter)
+    }
+
     pub fn matches(&self, task: &Task, workflow: &TaskWorkflow, context: WorkFilterContext<'_>) -> bool {
         (!task.archived || self.includes_archived()) && self.matches_fields(task, workflow, context)
     }
 
     fn matches_fields(&self, task: &Task, workflow: &TaskWorkflow, context: WorkFilterContext<'_>) -> bool {
         !task.deleted
+            && (self.task_types.is_empty()
+                || self.task_types.contains(&task.task_type) != self.task_type_excluded)
             && (self.status_keys.is_empty()
                 || (workflow.status_definition(task.status)
                     .is_some_and(|definition| self.status_keys.contains(&definition.key))
@@ -721,6 +1255,10 @@ impl WorkViewFilter {
 
     pub fn remove(&mut self, field: &WorkFilterField) {
         match field {
+            WorkFilterField::TaskType => {
+                self.task_types.clear();
+                self.task_type_excluded = false;
+            }
             WorkFilterField::Status => {
                 self.status_keys.clear();
                 self.status_excluded = false;
@@ -768,10 +1306,42 @@ pub struct SavedWorkView {
     pub id: String,
     pub name: String,
     pub filter: WorkViewFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<BuiltinWorkView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<SavedWorkDisplay>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedWorkDisplay {
+    pub mode: TaskBoardViewMode,
+    pub options: WorkDisplayProfiles,
 }
 
 impl SavedWorkView {
-    pub fn matches(&self, task: &Task, workflow: &TaskWorkflow, context: WorkFilterContext<'_>) -> bool {
+    pub fn has_changes(
+        &self,
+        filter: &WorkViewFilter,
+        mode: TaskBoardViewMode,
+        options: &WorkDisplayProfiles,
+    ) -> bool {
+        &self.filter != filter
+            || self.display.as_ref().is_none_or(|display| {
+                display.mode != mode || &display.options != options
+            })
+    }
+
+    pub fn matches(
+        &self,
+        task: &Task,
+        workflow: &TaskWorkflow,
+        personal_task_ids: &[String],
+        context: WorkFilterContext<'_>,
+    ) -> bool {
         self.filter.matches(task, workflow, context)
+            && self.preset.is_none_or(|preset| {
+                preset.matches_scope(task, workflow, personal_task_ids, context)
+            })
     }
 }

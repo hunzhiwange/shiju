@@ -256,6 +256,41 @@ pub(super) async fn preview(
     Ok(())
 }
 
+pub(super) async fn inline_image(
+    project: String,
+    task: String,
+    attachment: AgentSchedulerTaskAttachmentDto,
+    i18n: I18n,
+) -> Result<iced::widget::image::Handle, String> {
+    let gateway = crate::app::config::gateway_client()?;
+    let scope = resolve_task_board_scheduler_scope(&project).await?;
+    let content = fetch(&gateway, &scope, &task, &attachment, i18n).await?;
+    let preview_error = i18n.__("无法预览附件");
+    tokio::task::spawn_blocking(move || {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(content))
+            .with_guessed_format()
+            .map_err(|_| preview_error)?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(4096);
+        limits.max_image_height = Some(4096);
+        limits.max_alloc = Some(48 * 1024 * 1024);
+        reader.limits(limits);
+        let bitmap = reader.decode().map_err(|_| preview_error)?;
+        let pixels = if bitmap.width() > 800 || bitmap.height() > 480 {
+            bitmap.thumbnail(800, 480).into_rgba8()
+        } else {
+            bitmap.into_rgba8()
+        };
+        Ok(iced::widget::image::Handle::from_rgba(
+            pixels.width(),
+            pixels.height(),
+            pixels.into_raw(),
+        ))
+    })
+    .await
+    .map_err(|_| preview_error)?
+}
+
 async fn fetch(
     gateway: &vw_gateway_client::GatewayClient,
     scope: &vw_api_agent_scheduler::AgentSchedulerScopeDto,

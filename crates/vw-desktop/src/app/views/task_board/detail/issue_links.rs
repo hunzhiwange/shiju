@@ -1,19 +1,25 @@
 use super::{discussion, event, heading, icon, muted, property_rows, quiet_action, toolbar_action};
 use crate::app::components::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_divider,
-    settings_field_label, settings_modal_header, settings_modal_layout, settings_tab_button,
-    settings_text_editor, settings_text_input,
+    settings_field_label, settings_modal_header, settings_modal_layout, settings_muted_text_style,
+    settings_tab_button, settings_tab_row, settings_text_editor, settings_text_input,
 };
 use crate::app::i18n::I18n;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::board::{task_status_marker, task_title};
+use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::detail::Event as DetailEvent;
 use desktop_task_board::detail::issue_links::{Draft, Event, Kind};
+use desktop_task_board::task_type;
 use desktop_task_model::{Task, TaskWorkflow};
-use desktop_ui_controls::system_settings_common::settings_modal_overlay_with_escape;
-use iced::widget::{Space, Text, button, column, container, row, text};
+use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::{
+    icons::icon_btn_tooltip_style, settings_flexible_row_with_label,
+    select::settings_project_select, settings_modal_overlay_with_escape,
+};
+use iced::widget::{Container, Space, Text, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Length, Theme};
+use std::time::Duration;
 use vw_api_agent_scheduler::AgentSchedulerTaskIssueLink as IssueLink;
 
 pub(super) fn view<'a>(
@@ -54,54 +60,89 @@ fn link_row<'a>(
     idle: bool,
     editable: bool,
 ) -> Element<'a, Message> {
-    let (glyph, label, subtitle, open, status) = match link {
-        IssueLink::Task { task_id } => {
-            let target = app
-                .task_board
-                .task_board_tasks
-                .iter()
-                .find(|task| task.id == *task_id && !task.deleted);
-            let status = target.map(|task| {
-                if task.archived {
-                    i18n.__("已归档").to_owned()
-                } else {
-                    property_rows::workflow_status_label(i18n, task.status, workflow)
-                }
+    let (glyph, title, web_details, open, kind, status, title_color) = match link {
+        IssueLink::Task { task_id, project_id } => {
+            let target = if project_id.is_none() {
+                app.task_board
+                    .task_board_tasks
+                    .iter()
+                    .find(|task| task.id == *task_id && !task.deleted)
+            } else {
+                None
+            };
+            let status = target
+                .map(|task| {
+                    if task.archived {
+                        i18n.__("已归档").to_owned()
+                    } else {
+                        property_rows::workflow_status_label(i18n, task.status, workflow)
+                    }
+                })
+                .or_else(|| project_id.as_ref().map(|_| i18n.__("跨项目").to_owned()));
+            let open = idle.then(|| match project_id {
+                Some(project_id) => message(Event::OpenProjectTask {
+                    project_id: project_id.clone(),
+                    task_id: task_id.clone(),
+                }),
+                None => event(DetailEvent::OpenRelated(task_id.clone())),
             });
             (
                 Icon::Link45Deg,
                 target.map_or_else(|| task_id.clone(), task_label),
                 None,
-                idle.then(|| event(DetailEvent::OpenRelated(task_id.clone()))),
+                open,
+                target.map(|task| task.task_type),
                 status,
+                target.and_then(task_title_color),
             )
         }
-        IssueLink::Web { url, title, .. } => (
+        IssueLink::Web { url, title, note } => (
             Icon::Globe,
             title.clone(),
-            Some(url.as_str()),
+            Some((url, note)),
             Some(message(Event::OpenWeb(url.clone()))),
+            None,
+            None,
             None,
         ),
     };
     let enabled = open.is_some();
-    let mut label = column![wrapped(label, 13).style(move |theme: &Theme| text::Style {
-        color: Some(if enabled { theme.palette().primary } else { theme.palette().text }),
-    })]
-    .spacing(3);
-    if let Some(subtitle) = subtitle {
-        label = label.push(muted(subtitle).wrapping(text::Wrapping::WordOrGlyph));
+    let mut preview = column![wrapped(title.clone(), 13)].spacing(3);
+    if let Some(kind) = kind {
+        preview = preview.push(task_type::badge(i18n, kind));
+    }
+    let title = SingleLineLabel::new(title, 13.0).color_maybe(title_color);
+    let title = if web_details.is_some() {
+        container(title.shrink()).max_width(180)
+    } else {
+        container(title)
+    }
+    .style(move |theme: &Theme| container::Style {
+        text_color: Some(if enabled { theme.palette().primary } else { theme.palette().text }),
+        ..Default::default()
+    });
+    let marker: Element<'_, Message> = kind.map_or_else(|| icon(glyph).into(), task_type::icon);
+    let mut label = row![marker, title].spacing(8).align_y(Alignment::Center);
+    if let Some((url, note)) = web_details {
+        preview = preview.push(muted(url.as_str()).wrapping(text::Wrapping::WordOrGlyph));
+        let summary = if note.is_empty() {
+            url.clone()
+        } else {
+            preview = preview.push(wrapped(note.as_str(), 13));
+            format!("{url} · {note}")
+        };
+        label = label.push(muted_line(SingleLineLabel::new(summary, 12.0)));
     }
     let link_button =
-        button(row![icon(glyph), label.width(Length::Fill)].spacing(8).align_y(Alignment::Center))
-            .width(Length::Fill)
-            .padding([5, 7])
-            .style(quiet_action)
-            .on_press_maybe(open);
+        button(label).width(Length::Fill).padding([5, 7]).style(quiet_action).on_press_maybe(open);
+    let preview = container(preview).max_width(380).padding([4, 7]).style(icon_btn_tooltip_style);
+    let link_button = tooltip(link_button, preview, tooltip::Position::Top)
+        .delay(Duration::from_millis(400))
+        .gap(5)
+        .padding(0);
     let mut line = row![link_button].spacing(6).align_y(Alignment::Center);
     if let Some(status) = status {
-        line = line
-            .push(container(muted(status).wrapping(text::Wrapping::WordOrGlyph)).max_width(110));
+        line = line.push(muted_line(SingleLineLabel::new(status, 12.0).shrink()).max_width(110));
     }
     if editable {
         line = line.push(discussion::with_tooltip(
@@ -112,13 +153,14 @@ fn link_row<'a>(
             i18n.__("移除链接"),
         ));
     }
-    let mut content = column![line].width(Length::Fill).spacing(1);
-    if let IssueLink::Web { note, .. } = link
-        && !note.is_empty()
-    {
-        content = content.push(container(wrapped(note, 13)).padding([0, 29]));
-    }
-    content.into()
+    line.width(Length::Fill).into()
+}
+
+fn muted_line(label: SingleLineLabel) -> Container<'static, Message> {
+    container(label).style(|theme: &Theme| container::Style {
+        text_color: settings_muted_text_style(theme).color,
+        ..Default::default()
+    })
 }
 
 pub(super) fn modal<'a>(
@@ -131,34 +173,56 @@ pub(super) fn modal<'a>(
     let pending = app.task_board.detail.write_pending();
     let editable = !pending && !task.archived && !task.deleted;
     let close = message(Event::Close);
-    let tabs = row([(Kind::Task, "任务池任务"), (Kind::Web, "网页链接")].into_iter().map(
-        |(kind, label)| {
+    let tabs = settings_tab_row(
+        [(Kind::Task, "任务池任务"), (Kind::Web, "网页链接")].into_iter().map(|(kind, label)| {
             settings_tab_button(
                 i18n.__(label),
                 draft.kind == kind,
                 editable.then(|| message(Event::Switch(kind))),
             )
             .into()
-        },
-    ))
-    .spacing(6);
+        }),
+    )
+    .width(Length::Fill)
+    .wrap();
     let mut header = column![
         settings_modal_header(
             heading(i18n.__("添加链接"), 18),
             settings_close_button(close.clone())
         ),
-        tabs,
+        form_row(settings_field_label(i18n.__("类型")), tabs),
     ]
     .spacing(12);
     let body = match draft.kind {
         Kind::Task => {
+            let current = &app.task_board.detail.project;
+            let paths = std::iter::once(current.clone())
+                .chain(
+                    app.workspace_state.recent_projects.iter()
+                        .filter(|path| *path != current)
+                        .cloned(),
+                )
+                .collect();
+            let project = settings_project_select(
+                paths,
+                Some(draft.project_path.as_ref().unwrap_or(current).clone()),
+                |path| {
+                    app.workspace_state.recent_projects_meta.iter()
+                        .find(|project| project.path == path)
+                        .map(|project| project.name.as_str())
+                },
+                |path| message(Event::SelectProject(path)),
+            )
+            .width(Length::Fill)
+            .disabled(!editable);
+            header = header.push(form_row(settings_field_label(i18n.__("项目")), project));
             let mut search =
                 settings_text_input(i18n.__("搜索任务…"), &draft.search).width(Length::Fill);
             if editable {
                 search = search.on_input(|query| message(Event::Search(query)));
             }
-            header = header.push(search);
-            task_picker(app, i18n, task, draft, editable)
+            header = header.push(form_row(settings_field_label(i18n.__("任务")), search));
+            form_row(Space::new(), task_picker(app, i18n, task, draft, editable))
         }
         Kind::Web => web_form(i18n, draft, editable),
     };
@@ -177,7 +241,7 @@ pub(super) fn modal<'a>(
     .align_y(Alignment::Center);
     let card = settings_modal_layout(header, body, Some(footer.into()))
         .width(Length::Fill)
-        .max_width(510)
+        .max_width(620)
         .height(440);
     settings_modal_overlay_with_escape(base, close, card)
 }
@@ -196,26 +260,44 @@ fn task_picker<'a>(
         .as_ref()
         .map(|detail| detail.collaboration.issue_links.as_slice())
         .unwrap_or_default();
+    let tasks = match (&draft.project_path, &draft.project_tasks) {
+        (None, _) => &app.task_board.task_board_tasks,
+        (Some(_), Some(Ok(project))) => &project.tasks,
+        (Some(path), Some(Err(_))) => {
+            return button(text(i18n.__("任务加载失败，重试")).size(13))
+                .padding([6, 10])
+                .style(rounded_action_btn_style)
+                .on_press_maybe(editable.then(|| message(Event::SelectProject(path.clone()))))
+                .into();
+        }
+        (Some(_), None) => return muted(i18n.__("加载中…")).into(),
+    };
+    let project_id = draft.project_id();
     let query = draft.search.trim().to_lowercase();
     let mut choices = column![].spacing(5).width(Length::Fill);
     let mut has_matches = false;
-    for candidate in &app.task_board.task_board_tasks {
-        if candidate.id == task.id || candidate.deleted {
+    for candidate in tasks {
+        if candidate.deleted || (project_id.is_none() && candidate.id == task.id) {
             continue;
         }
         let label = task_label(candidate);
         if !label.to_lowercase().contains(&query)
             || links
                 .iter()
-                .any(|link| matches!(link, IssueLink::Task { task_id } if task_id == &candidate.id))
+                .any(|link| matches!(link, IssueLink::Task { task_id, project_id: target }
+                    if target.as_ref() == project_id && task_id == &candidate.id))
         {
             continue;
         }
         has_matches = true;
         let selected = draft.task_id.as_ref() == Some(&candidate.id);
-        let label = row![task_status_marker(candidate.status), wrapped(label, 13)]
-            .spacing(8)
-            .align_y(Alignment::Center);
+        let label = row![
+            task_type::marker(i18n, candidate.task_type),
+            task_status_marker(candidate.status),
+            wrapped(label, 13).color_maybe(task_title_color(candidate)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
         choices = choices.push(property_rows::choice(
             label,
             selected,
@@ -238,13 +320,22 @@ fn web_form<'a>(i18n: I18n, draft: &'a Draft, editable: bool) -> Element<'a, Mes
         note = note.on_action(|action| message(Event::Note(action)));
     }
     column![
-        column![settings_field_label(i18n.__("网址")), url].spacing(5),
-        column![settings_field_label(i18n.__("链接文字")), title].spacing(5),
-        column![settings_field_label(i18n.__("备注（选填）")), note].spacing(5),
+        form_row(settings_field_label(i18n.__("网址")), url),
+        form_row(settings_field_label(i18n.__("链接文字")), title),
+        form_row(settings_field_label(i18n.__("备注（选填）")), note),
     ]
     .spacing(12)
     .width(Length::Fill)
     .into()
+}
+
+fn form_row<'a>(
+    label: impl Into<Element<'a, Message>>,
+    control: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    settings_flexible_row_with_label(container(label.into()).width(128), 460.0, control)
+        .padding(0)
+        .into()
 }
 
 fn task_label(task: &Task) -> String {

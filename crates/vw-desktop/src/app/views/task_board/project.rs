@@ -9,63 +9,327 @@ use crate::app::message::{ProjectMessage, TaskBoardMessage, ViewMessage};
 use crate::app::project_order::{ProjectList, ordered_projects};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
-use desktop_task_board::board::{task_status_marker, task_title};
-use desktop_task_board::work_views::{BuiltinWorkView, WorkProjectTab, WorkToolbarMenu};
+use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
+use desktop_task_board::task_type;
+use desktop_task_board::work_views::{BuiltinWorkView, WorkProjectTab, WorkScopeField, WorkToolbarMenu};
 use desktop_task_model::{Task, TaskStatus};
-use desktop_ui_controls::{overlays::BelowOverlay, single_line_label::SingleLineLabel};
-use iced::widget::{Column, button, column, container, row, scrollable, text};
-use iced::{Alignment, Element, Font, Length, Padding};
+use desktop_ui_controls::{
+    overlays::BelowOverlay, single_line_label::SingleLineLabel,
+    system_settings_common::settings_divider_style, tooltip::tooltip_dark_style,
+};
+use iced::widget::{
+    Column, Row, Space, button, column, container, responsive, row, rule, scrollable, stack, text,
+    tooltip,
+};
+use iced::{Alignment, Color, Element, Font, Length, Padding};
 use std::cmp::Reverse;
 
+mod breakdown;
+mod progress;
+mod properties;
+mod sidebar;
+
 const CONTENT_WIDTH: f32 = 760.0;
+const PROJECT_SIDEBAR_WIDTH: f32 = 320.0;
 const SEMIBOLD: Font = Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT };
 pub(super) const PROJECT_LIST: ProjectList = ProjectList::Page(Screen::TaskBoard);
+
+pub(super) fn selected_project_path(app: &App) -> Option<&str> {
+    let board = &app.task_board;
+    let path = app.navigation_tabs.project_path.as_deref()?;
+    if board.work_project.is_some() {
+        return Some(path);
+    }
+    board.selected_work_view.as_ref()?;
+    let selection = board.work_filter.scopes.get(&WorkScopeField::Project)?;
+    if selection.excluded || selection.values.len() != 1 {
+        return None;
+    }
+    let id = selection.values.first()?;
+    if board.work_snapshot_project_id.as_ref() == Some(id) {
+        return Some(path);
+    }
+    board.work_project_snapshots.iter()
+        .find(|project| &project.project_id == id)
+        .map(|project| project.directory.as_str())
+}
+
+pub(super) fn snapshot_name(
+    app: &App,
+    project: &desktop_task_board::state::WorkProjectSnapshot,
+) -> String {
+    project.name.clone().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| {
+        desktop_workspace::basic::display_name_for_path(
+            &app.workspace_state.recent_projects_meta,
+            &project.directory,
+        )
+    })
+}
 
 pub(super) fn view<'a>(
     app: &'a App,
     path: &'a str,
     selected: WorkProjectTab,
+    show_sidebar: bool,
 ) -> Element<'a, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let name = desktop_workspace::basic::display_name_for_path(
         &app.workspace_state.recent_projects_meta,
         path,
     );
-    let count = app
-        .task_board
-        .task_board_tasks
-        .iter()
-        .filter(|task| !task.deleted && !task.archived)
-        .count();
+    let header_name = name.clone();
+    let header = responsive(move |size| {
+        let navigation = project_navigation(app, i18n, path, &header_name, selected);
+        let mut actions = project_actions(app, i18n, path, selected);
+        if !show_sidebar {
+            actions = actions.push(super::work_sidebar::work_buttons(app, i18n));
+        }
+        let actions = container(actions)
+            .height(super::style::HEADER_HEIGHT)
+            .align_y(Alignment::Center);
+        if size.width >= 430.0 {
+            row![container(navigation).width(Length::Fill), actions].spacing(8).into()
+        } else {
+            column![container(actions).align_right(Length::Fill), navigation].into()
+        }
+    })
+    .height(Length::Shrink);
+    let header = container(header)
+        .padding([0.0, PANEL_INSET])
+        .width(Length::Fill)
+        .style(super::style::sidebar_surface);
+    let body = project_body(app, i18n, path, name, selected);
+    column![header, settings_divider(), body].width(Length::Fill).height(Length::Fill).into()
+}
+
+fn project_navigation<'a>(
+    app: &'a App,
+    i18n: I18n,
+    path: &str,
+    name: &str,
+    selected: WorkProjectTab,
+) -> Element<'a, Message> {
+    let board = &app.task_board;
+    let count = board.task_board_tasks.iter().filter(|task| !task.deleted && !task.archived).count();
+    let saved = board.saved_work_views.iter().find(|view| {
+        selected == WorkProjectTab::Tasks && board.selected_work_view.as_ref() == Some(&view.id)
+    });
+    let name_editing = saved.is_some() && board.work_view_name_editing;
+    let title = if name_editing {
+        super::work_display::view_name_editor(app, i18n, Length::Fixed(142.0))
+    } else {
+        picker(app, Some((path, name)))
+    };
     let tabs = [
         (WorkProjectTab::Overview, "概览"),
         (WorkProjectTab::Tasks, "任务"),
         (WorkProjectTab::Activity, "活动"),
     ];
-    let mut header = row![picker(app, Some((path, &name)))].spacing(5).align_y(Alignment::Center);
-    for (tab, label) in tabs {
-        let mut label = row![text(i18n.__(label)).size(13)].spacing(5).align_y(Alignment::Center);
-        if tab == WorkProjectTab::Tasks && (!app.task_board.task_board_loading || count > 0) {
-            label = label.push(text(count.to_string()).size(12).style(settings_muted_text_style));
-        }
-        header = header.push(
-            button(label)
-                .height(32)
-                .padding([6, 10])
-                .style(move |theme, status| navigation_button(theme, status, tab == selected))
-                .on_press(TaskBoardMessage::SelectWorkProjectTab(tab).into()),
-        );
+    let tabs = row(tabs.into_iter().map(|(tab, label)| {
+        let count = (tab == WorkProjectTab::Tasks && (!board.task_board_loading || count > 0))
+            .then_some(count);
+        project_tab(i18n, tab, label, count, tab == selected)
+    }))
+    .spacing(5)
+    .align_y(Alignment::Center)
+    .wrap();
+    let mut header = row![title].spacing(5).align_y(Alignment::Center);
+    if let Some(view) = saved.filter(|_| !name_editing) {
+        header = header.push(super::work_display::saved_view_title(app, i18n, view, true));
     }
-    let header = container(header.wrap().vertical_spacing(5))
-        .padding([8.0, PANEL_INSET])
-        .width(Length::Fill)
-        .style(super::style::sidebar_surface);
-    let body = match selected {
-        WorkProjectTab::Overview => page(overview(app, i18n, path, name)),
-        WorkProjectTab::Tasks => super::work_display::project_tasks(app),
-        WorkProjectTab::Activity => page(timeline(app, i18n, path)),
+    let header = header.push(tabs);
+    if selected == WorkProjectTab::Tasks && !board.work_editor_open {
+        super::work_filter_bar::with_controls(app, i18n, header, saved, None)
+    } else {
+        header.wrap().vertical_spacing(5).into()
+    }
+}
+
+fn project_actions<'a>(
+    app: &'a App,
+    i18n: I18n,
+    path: &str,
+    selected: WorkProjectTab,
+) -> Row<'a, Message> {
+    let tasks = selected == WorkProjectTab::Tasks;
+    let actions = if tasks {
+        let open = app.task_board.work_toolbar_menu == Some(WorkToolbarMenu::Display);
+        let trigger = project_action(
+            super::work_display::mode_icon(app.task_board.work_display_mode()),
+            open,
+            TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::Display)),
+        );
+        let display: Element<'a, Message> = if open {
+            BelowOverlay::new(trigger, super::work_display::display_options(app, i18n))
+                .show(true)
+                .align_right(true)
+                .within_window()
+                .gap(5.0)
+                .dismiss_on_escape()
+                .on_close(TaskBoardMessage::ShowWorkToolbarMenu(None).into())
+                .into()
+        } else {
+            project_action_hint(trigger, i18n.__("显示设置"), None)
+        };
+        super::work_display::view_controls(app, i18n).push(display)
+    } else {
+        row![]
     };
-    column![header, settings_divider(), body].width(Length::Fill).height(Length::Fill).into()
+    let create = project_action(
+        Icon::PencilSquare,
+        false,
+        TaskBoardMessage::CreateTaskInProject(path.to_owned()),
+    );
+    let sidebar_open = app
+        .task_board
+        .work_project
+        .as_ref()
+        .is_some_and(|project| project.sidebar_open);
+    let sidebar = project_action(
+        Icon::LayoutSidebarReverse,
+        sidebar_open,
+        TaskBoardMessage::ToggleWorkProjectSidebar,
+    );
+    actions
+        .spacing(5)
+        .align_y(Alignment::Center)
+        .push(project_action_hint(create, i18n.__("新建任务"), tasks.then_some("C")))
+        .push(container(Space::new()).width(1).height(16).style(settings_divider_style))
+        .push(project_action_hint(
+            sidebar,
+            i18n.__(if sidebar_open { "隐藏属性栏" } else { "显示属性栏" }),
+            None,
+        ))
+}
+
+fn project_action<'a>(
+    icon: Icon,
+    active: bool,
+    message: TaskBoardMessage,
+) -> button::Button<'a, Message> {
+    let glyph = icon_svg(icon, 16.0).style(move |theme, status| {
+        if active {
+            iced::widget::svg::Style { color: Some(theme.palette().text) }
+        } else {
+            muted_icon(theme, status)
+        }
+    });
+    button(container(glyph).center(30))
+        .padding(0)
+        .style(move |theme, status| super::style::toolbar_icon_button(theme, status, active))
+        .on_press(message.into())
+}
+
+fn project_action_hint<'a>(
+    action: button::Button<'a, Message>,
+    label: &'a str,
+    shortcut: Option<&'static str>,
+) -> Element<'a, Message> {
+    let mut hint = row![text(label).size(12)].spacing(7).align_y(Alignment::Center);
+    if let Some(shortcut) = shortcut {
+        hint = hint.push(container(text(shortcut).size(11)).padding([1, 5]).style(|_| {
+            container::Style {
+                background: Some(Color::WHITE.scale_alpha(0.10).into()),
+                border: iced::Border {
+                    color: Color::WHITE.scale_alpha(0.16),
+                    width: 1.0,
+                    radius: 5.0.into(),
+                },
+                ..Default::default()
+            }
+        }));
+    }
+    tooltip(action, hint, tooltip::Position::Bottom)
+        .gap(6)
+        .padding(7)
+        .style(tooltip_dark_style)
+        .into()
+}
+
+fn project_body<'a>(
+    app: &'a App,
+    i18n: I18n,
+    path: &'a str,
+    name: String,
+    selected: WorkProjectTab,
+) -> Element<'a, Message> {
+    use desktop_ui_controls::system_settings_common::panels::settings_right_drawer_overlay;
+
+    let sidebar_open = app
+        .task_board
+        .work_project
+        .as_ref()
+        .is_some_and(|project| project.sidebar_open);
+    responsive(move |size| {
+        let content = match selected {
+            WorkProjectTab::Overview => page(overview(app, i18n, path, name.clone())),
+            WorkProjectTab::Tasks => super::work_display::project_tasks(app),
+            WorkProjectTab::Activity => page(timeline(app, i18n, path)),
+        };
+        let mut body = row![container(content).width(Length::Fill).height(Length::Fill)]
+            .width(Length::Fill)
+            .height(Length::Fill);
+        let drawer = if sidebar_open {
+            if size.width >= 720.0 {
+                body = body
+                    .push(
+                        container(Space::new())
+                            .width(1)
+                            .height(Length::Fill)
+                            .style(settings_divider_style),
+                    )
+                    .push(sidebar::view(app, i18n, path, PROJECT_SIDEBAR_WIDTH, false));
+                None
+            } else {
+                let sidebar =
+                    sidebar::view(app, i18n, path, size.width.min(PROJECT_SIDEBAR_WIDTH), true);
+                Some((TaskBoardMessage::ToggleWorkProjectSidebar.into(), sidebar))
+            }
+        } else {
+            None
+        };
+        settings_right_drawer_overlay(body.into(), drawer)
+    })
+    .into()
+}
+
+fn project_tab(
+    i18n: I18n,
+    tab: WorkProjectTab,
+    label: &'static str,
+    count: Option<usize>,
+    selected: bool,
+) -> Element<'static, Message> {
+    let mut label = row![text(i18n.__(label)).size(13).font(if selected {
+        SEMIBOLD
+    } else {
+        Font::DEFAULT
+    })]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    if let Some(count) = count {
+        label = label.push(text(count.to_string()).size(12).style(settings_muted_text_style));
+    }
+    let action = button(container(label).center_y(Length::Fill))
+        .height(super::style::HEADER_HEIGHT)
+        .padding([0, 10])
+        .style(move |theme, status| {
+            let mut style = quiet_action(theme, status);
+            if !selected && status == button::Status::Active {
+                style.text_color = theme.palette().text.scale_alpha(0.72);
+            }
+            style
+        })
+        .on_press(TaskBoardMessage::SelectWorkProjectTab(tab).into());
+    if selected {
+        let indicator = rule::horizontal(2).style(|theme: &iced::Theme| rule::Style {
+            color: theme.palette().text,
+            ..rule::default(theme)
+        });
+        stack![action, container(indicator).align_bottom(Length::Fill).padding([0, 4])].into()
+    } else {
+        action.into()
+    }
 }
 
 pub(super) fn picker<'a>(app: &'a App, current: Option<(&str, &str)>) -> Element<'a, Message> {
@@ -263,14 +527,32 @@ fn overview<'a>(app: &'a App, i18n: I18n, path: &'a str, name: String) -> Elemen
         row![avatar, text(name).size(26).font(SEMIBOLD).wrapping(text::Wrapping::WordOrGlyph)]
             .spacing(12)
             .align_y(Alignment::Center);
-    let settings = button(
+    column![
+        column![title, project_settings(i18n, path)].spacing(12),
+        column![
+            text(i18n.__("资源")).size(16).font(SEMIBOLD),
+            project_resources(app, i18n, path)
+        ]
+        .spacing(10),
+    ]
+    .spacing(26)
+    .width(Length::Fill)
+    .into()
+}
+
+fn project_settings(i18n: I18n, path: &str) -> Element<'static, Message> {
+    button(
         row![icon_svg(Icon::Gear, 15.0).style(muted_icon), text(i18n.__("项目配置")).size(13),]
             .spacing(7)
             .align_y(Alignment::Center),
     )
     .padding([7, 10])
     .style(rounded_action_btn_style)
-    .on_press(Message::Project(ProjectMessage::ProjectEditOpened(path.to_owned())));
+    .on_press(Message::Project(ProjectMessage::ProjectEditOpened(path.to_owned())))
+    .into()
+}
+
+fn project_resources<'a>(app: &App, i18n: I18n, path: &'a str) -> Element<'a, Message> {
     let folder = container(
         column![
             row![
@@ -315,20 +597,29 @@ fn overview<'a>(app: &'a App, i18n: I18n, path: &'a str, name: String) -> Elemen
         }
         resources = resources.push(settings_divider()).push(container(repository).padding(14));
     }
+    container(resources).style(settings_panel_style).into()
+}
+
+fn timeline<'a>(app: &'a App, i18n: I18n, path: &str) -> Element<'a, Message> {
     column![
-        column![title, settings].spacing(12),
-        column![
-            text(i18n.__("资源")).size(16).font(SEMIBOLD),
-            container(resources).style(settings_panel_style)
-        ]
-        .spacing(10),
+        text(i18n.__("活动")).size(19).font(SEMIBOLD),
+        text(i18n.__("项目内任务的创建与状态变更。"))
+            .size(13)
+            .style(settings_muted_text_style)
+            .wrapping(text::Wrapping::WordOrGlyph),
+        activity_list(app, i18n, path, None),
     ]
-    .spacing(26)
+    .spacing(8)
     .width(Length::Fill)
     .into()
 }
 
-fn timeline<'a>(app: &'a App, i18n: I18n, path: &str) -> Element<'a, Message> {
+fn activity_list<'a>(
+    app: &'a App,
+    i18n: I18n,
+    path: &str,
+    limit: Option<usize>,
+) -> Column<'a, Message> {
     let board = &app.task_board;
     let workflow = board.task_board_settings.workflow();
     let mut entries = Vec::new();
@@ -344,24 +635,17 @@ fn timeline<'a>(app: &'a App, i18n: I18n, path: &str) -> Element<'a, Message> {
     }
     entries.sort_by_key(|(timestamp, _, _)| Reverse(*timestamp));
 
-    let mut content = column![
-        text(i18n.__("活动")).size(19).font(SEMIBOLD),
-        text(i18n.__("项目内任务的创建与状态变更。"))
-            .size(13)
-            .style(settings_muted_text_style)
-            .wrapping(text::Wrapping::WordOrGlyph),
-    ]
-    .spacing(8)
-    .width(Length::Fill);
+    let compact = limit.is_some();
+    let mut content = column![].spacing(if compact { 4 } else { 8 }).width(Length::Fill);
     if entries.is_empty() {
         let label =
             if board.task_board_loading { "正在加载任务…" } else { "暂无项目活动" };
-        content = content.push(
+        return content.push(
             container(text(i18n.__(label)).size(13).style(settings_muted_text_style))
-                .padding([15, 0]),
+                .padding([if compact { 4 } else { 15 }, 0]),
         );
     }
-    for (timestamp, task, transition) in entries {
+    for (timestamp, task, transition) in entries.into_iter().take(limit.unwrap_or(usize::MAX)) {
         let (marker, description, status) = match transition {
             Some((from, to)) => {
                 let label =
@@ -383,10 +667,11 @@ fn timeline<'a>(app: &'a App, i18n: I18n, path: &str) -> Element<'a, Message> {
                 }
             },
         };
-        content =
-            content.push(activity_row(i18n, path, timestamp, task, marker, description, status));
+        content = content.push(activity_row(
+            i18n, path, timestamp, task, marker, description, status, compact,
+        ));
     }
-    content.into()
+    content
 }
 
 fn activity_row<'a>(
@@ -397,9 +682,11 @@ fn activity_row<'a>(
     marker: Element<'static, Message>,
     description: String,
     status: TaskStatus,
+    compact: bool,
 ) -> Element<'a, Message> {
     let task_link = button(
         row![
+            task_type::marker(i18n, task.task_type),
             task_status_marker(status),
             container(SingleLineLabel::new(task.id.clone(), 12.0).shrink()).max_width(104).style(
                 |theme| iced::widget::container::Style {
@@ -407,7 +694,7 @@ fn activity_row<'a>(
                     ..Default::default()
                 }
             ),
-            SingleLineLabel::new(task_title(task), 12.0),
+            SingleLineLabel::new(task_title(task), 12.0).color_maybe(task_title_color(task)),
         ]
         .spacing(6)
         .align_y(Alignment::Center),
@@ -422,16 +709,26 @@ fn activity_row<'a>(
         }
         .into(),
     );
-    row![
-        container(marker).center_x(22),
-        column![text(description).size(14).wrapping(text::Wrapping::WordOrGlyph), task_link,]
+    let description = text(description)
+        .size(if compact { 12 } else { 14 })
+        .wrapping(text::Wrapping::WordOrGlyph);
+    let time = text(activity::time_label(i18n, timestamp))
+        .size(if compact { 11 } else { 12 })
+        .style(settings_muted_text_style);
+    let marker = container(marker).center_x(22);
+    let entry = if compact {
+        row![
+            marker.padding(Padding::ZERO.top(2)),
+            column![
+                description,
+                row![task_link, time].spacing(4).align_y(Alignment::Center),
+            ]
             .spacing(2)
             .width(Length::Fill),
-        text(activity::time_label(i18n, timestamp)).size(12).style(settings_muted_text_style),
-    ]
-    .align_y(Alignment::Center)
-    .spacing(8)
-    .padding([6, 0])
-    .width(Length::Fill)
-    .into()
+        ]
+    } else {
+        row![marker, column![description, task_link].spacing(2).width(Length::Fill), time]
+            .align_y(Alignment::Center)
+    };
+    entry.spacing(8).padding([if compact { 3 } else { 6 }, 0]).width(Length::Fill).into()
 }

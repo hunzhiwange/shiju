@@ -3,7 +3,7 @@
 //! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
 //! 不改变任何运行时行为。
 
-use desktop_task_model::{Task, TaskBoardSettings, TaskStatus};
+use desktop_task_model::{Task, TaskBoardSettings, TaskStatus, TaskType};
 use desktop_task_executor::executor::state::WorktreePoolSnapshot;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -52,6 +52,8 @@ pub enum AdvancedWorkFilterAction {
 /// 描述 TaskBoardMessage 支持的离散状态或消息分支。
 pub enum TaskBoardMessage {
     Detail(crate::detail::Event),
+    FormPrompt(crate::detail::PromptEditorEvent),
+    WorkLog(crate::work_log::Event),
     OpenWorkViewEditor,
     EditWorkView,
     CreateWorkView,
@@ -59,6 +61,7 @@ pub enum TaskBoardMessage {
     EditWorkViewName,
     SaveWorkViewName,
     CancelWorkViewName,
+    SetWorkSidebarVisible(bool),
     HoverWorkSidebarViews(bool),
     HoverWorkSidebarView(crate::work_views::SidebarWorkView, bool),
     ToggleWorkSidebarView(crate::work_views::SidebarWorkView),
@@ -73,6 +76,10 @@ pub enum TaskBoardMessage {
     SearchWorkFilterValue(String),
     SelectWorkDisplayMode(crate::work_views::TaskBoardViewMode),
     ChangeWorkDisplay(crate::work_views::WorkDisplay),
+    GanttSyncScroll { x: f32, project_path: Option<String> },
+    GanttHorizontalScrolled { x: f32, project_path: Option<String> },
+    ShowWorkTableColumns(bool),
+    SearchWorkTableColumns(String),
     SearchWorkTasks(Option<String>),
     ToggleWorkDisplayGroup(crate::work_views::WorkDisplayGroup),
     WorkViewFieldChanged(u8, String),
@@ -88,6 +95,8 @@ pub enum TaskBoardMessage {
     ApplyWorkFilter,
     ApplyQuickWorkFilter,
     AdvancedWorkFilter(AdvancedWorkFilterAction),
+    ToggleWorkFilterTaskType(TaskType),
+    SetWorkFilterTaskTypeExcluded(bool),
     SetWorkFilterStatusExcluded(bool),
     SetWorkFilterAgentRunning(Option<bool>),
     SetWorkFilterUnread(bool),
@@ -103,6 +112,7 @@ pub enum TaskBoardMessage {
     SetWorkScopeExcluded(crate::work_views::WorkScopeField, bool),
     RemoveWorkFilter(crate::work_views::WorkFilterField),
     SaveAppliedWorkFilter,
+    SaveWorkFilterAsView,
     ClearWorkFilter,
     OpenSavedWorkView(String),
     SaveWorkView(bool),
@@ -121,7 +131,11 @@ pub enum TaskBoardMessage {
     },
     OpenSidebarProjectTask { project_path: String, task_id: String },
     CreateTaskInProject(String),
+    CreateTaskChild(String),
     SelectWorkProjectTab(crate::work_views::WorkProjectTab),
+    ToggleWorkProjectSidebar,
+    ToggleWorkProjectSidebarSection(crate::work_views::WorkProjectSidebarSection),
+    ShowWorkProjectLabelBreakdown(bool),
     #[cfg(not(target_arch = "wasm32"))]
     OpenFromHome,
     ToggleBoard,
@@ -146,6 +160,7 @@ pub enum TaskBoardMessage {
     CloseSettingsModal,
     SelectSettingsModalTab(TaskBoardSettingsModalTab),
     UpdateDraftPriority(String),
+    UpdateImportTaskType(TaskType),
     UpdateDraftAssignee(String),
     SelectDraftAgent {
         agent: String,
@@ -171,6 +186,26 @@ pub enum TaskBoardMessage {
         task_id: String,
         selected: bool,
     },
+    SetListTaskSelection {
+        task_ids: Vec<String>,
+        selected: bool,
+    },
+    ClearListTaskSelection,
+    ShowListBulkPicker(Option<crate::bulk::ListBulkPicker>),
+    SearchListBulkPicker(String),
+    SetListBulkCalendarMonth(chrono::NaiveDate),
+    EditListBulkPropertyText(iced::widget::text_editor::Action),
+    DraftListBulkProperty(Option<AgentSchedulerTaskPropertyValue>),
+    SubmitListBulkProperty,
+    AppendListBulkPropertyItem(String),
+    ApplyListBulkAction(crate::bulk::ListBulkAction),
+    ListBulkActionCompleted {
+        project_path: String,
+        generation: u64,
+        assignee: Option<String>,
+        deleted: bool,
+        result: Result<crate::bulk::ListBulkResult, String>,
+    },
     ToggleBulkSelectionMode(TaskStatus),
     SelectAllTasksInStatus(TaskStatus),
     InvertTaskSelectionInStatus(TaskStatus),
@@ -192,7 +227,8 @@ pub enum TaskBoardMessage {
     BulkExecutorSelected(Option<String>),
     CloseBulkExecutorPopover,
     BulkArchiveTasksInStatus(TaskStatus),
-    SetBulkTaskFlag { status: TaskStatus, flag: crate::work_views::TaskFlag, value: bool },
+    SetBulkTaskType { status: TaskStatus, task_type: TaskType },
+    SetBulkTaskFlag { status: TaskStatus, value: crate::work_views::TaskFlagValue },
     BulkDeleteTasksInStatus(TaskStatus),
     BulkMoveTasksInStatus {
         from_status: TaskStatus,
@@ -239,11 +275,15 @@ pub enum TaskBoardMessage {
     },
     SelectTask(String),
     DeselectTask,
+    SelectWorkDetailedTask { project_path: String, task_id: String },
+    ResizeWorkDetailed(iced::widget::pane_grid::ResizeEvent),
     OpenTaskDetail { project_path: String, task_id: String },
     ViewTaskLogs { project_path: String, task_id: String },
     CloseTaskLogs,
     SelectDetailTab(TaskBoardDetailTab),
     EditTask(String),
+    RenameTask(String),
+    HoverTaskTableRow { task_id: String, hovered: bool },
     UpdateEditingTaskPriority(String),
     UpdateEditingTaskModel(String),
     UpdateEditingTaskAgent(Option<String>),
@@ -387,6 +427,10 @@ pub enum TaskBoardMessage {
             vw_api_agent_scheduler::AgentSchedulerTaskBoardStatusResponse,
             String,
         >,
+    },
+    WorkProjectSnapshotsLoaded {
+        generation: u64,
+        result: Result<Vec<vw_api_agent_scheduler::AgentSchedulerWorkProjectSnapshotDto>, String>,
     },
     AgentSchedulerLogsLoaded {
         project_path: String,

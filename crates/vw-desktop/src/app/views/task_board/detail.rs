@@ -4,23 +4,30 @@ use crate::app::components::system_settings_common::{
     settings_divider, settings_modal_card, settings_modal_header,
     settings_muted_text_style, settings_text_input,
 };
+use crate::app::components::workbench_sidebar::with_sidebar_divider;
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::TaskBoardDetailTab;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::board::{task_status_marker, task_title};
+use desktop_task_board::board::{full_task_title, task_status_marker, task_title, task_title_color};
 use desktop_task_board::detail::subtasks::editable;
-use desktop_task_board::detail::{ActivityTab, Event, Field, SidebarSection, TITLE_INPUT_ID};
+use desktop_task_board::detail::{ActivityTab, Event, Field, SidebarSection, State, TITLE_INPUT_ID};
+use desktop_task_board::state::DetailPane;
+use desktop_task_board::task_type;
+use desktop_task_board::work_views::TaskFlag;
 use desktop_task_model::{Task, TaskStatus, TaskVersionField, TaskWorkflow};
+use desktop_ui_controls::selectable_text::markdown_selection::{
+    FragmentId, FragmentStyle, Selection, fragment_with_layout, read_only_area,
+};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, settings_divider_style,
 };
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{
-    Column, Space, Svg, Text, button, column, container, keyed_column, responsive, row, scrollable,
-    table, text, tooltip,
+    Column, Space, Svg, Text, button, column, container, keyed_column, mouse_area, pane_grid,
+    responsive, row, scrollable, span, table, text, tooltip,
 };
 use iced::{Alignment, Border, Element, Font, Length, Padding, Theme};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -30,7 +37,7 @@ use vw_api_agent_scheduler::AgentSchedulerTaskPropertyDto;
 pub(super) mod discussion;
 
 #[path = "detail/prompt.rs"]
-mod prompt;
+pub(super) mod prompt;
 
 #[path = "detail/activity.rs"]
 pub(super) mod activity;
@@ -41,11 +48,14 @@ pub(super) mod property_rows;
 #[path = "detail/custom_properties.rs"]
 pub(super) mod custom_properties;
 
+#[path = "detail/subscription.rs"]
+mod subscription;
+
 #[path = "detail/sidebar.rs"]
 mod sidebar;
 
 #[path = "detail/toolbar.rs"]
-mod toolbar;
+pub(super) mod toolbar;
 
 #[path = "detail/reactions.rs"]
 mod reactions;
@@ -54,7 +64,7 @@ mod reactions;
 mod attachments;
 
 #[path = "detail/subtasks.rs"]
-mod subtasks;
+pub(super) mod subtasks;
 
 #[path = "detail/issue_links.rs"]
 mod issue_links;
@@ -62,27 +72,37 @@ mod issue_links;
 #[path = "detail/time_tracking.rs"]
 mod time_tracking;
 
-const PROPERTIES_WIDTH: f32 = 280.0;
+const PROPERTIES_MIN_WIDTH: f32 = 280.0;
+const PROPERTIES_DIVIDER_WIDTH: f32 = 1.0;
 const PROPERTY_VALUE_INSET: f32 = 7.0;
 const CONTENT_WIDTH: f32 = 840.0;
 const CONTENT_INSET: f32 = 24.0;
 
 pub(super) fn view<'a>(app: &'a App, task: &'a Task) -> Element<'a, Message> {
+    detail_view(app, task, false)
+}
+
+pub(super) fn inline_view<'a>(app: &'a App, task: &'a Task) -> Element<'a, Message> {
+    detail_view(app, task, true)
+}
+
+fn detail_view<'a>(app: &'a App, task: &'a Task, inline: bool) -> Element<'a, Message> {
     let mut hasher = DefaultHasher::new();
     task.id.hash(&mut hasher);
     keyed_column([(
         hasher.finish(),
-        responsive(move |size| layout(app, task, size.width >= PROPERTIES_WIDTH + 400.0)).into(),
+        responsive(move |size| {
+            layout(app, task, size.width >= PROPERTIES_MIN_WIDTH + 400.0, inline)
+        })
+        .into(),
     )])
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
 }
 
-fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> {
+fn layout<'a>(app: &'a App, task: &'a Task, wide: bool, inline: bool) -> Element<'a, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
-    let state = &app.task_board.detail;
-    let parent_id = state.data.as_ref().and_then(|detail| detail.parent_task_id.as_deref());
     let workflow = app.task_board.task_board_settings.workflow();
     let show_properties = !app.task_board.detail_sidebar.collapsed;
     let project = app.navigation_tabs.project_path.as_deref().unwrap_or("");
@@ -94,8 +114,9 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             project,
         )
     };
-    let title = task_title(task);
-    let task_label = numbered_title(&task.id, &title);
+    let kind = app.task_board.detail.data.as_ref().map_or(task.task_type, |detail| detail.task_type);
+    let task_label = numbered_title(&task.id, &task_title(task));
+    let title_color = task_title_color(task);
     let breadcrumb_project = project_name.clone();
     let breadcrumb = responsive(move |size| {
         row![
@@ -107,8 +128,13 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
                     ..Default::default()
                 }),
             icon(Icon::ChevronRight),
-            SingleLineLabel::new(task_label.clone(), 13.0)
-                .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
+            task_type::marker(i18n, kind),
+            container(
+                SingleLineLabel::new(task_label.clone(), 13.0)
+                    .color_maybe(title_color)
+                    .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
+            )
+            .padding(Padding::ZERO.top(2)),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -127,7 +153,8 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
     .gap(6)
     .padding(7)
     .style(tooltip_dark_style);
-    let header = row![back, breadcrumb]
+    let header = row((!inline).then(|| Element::from(back)))
+        .push(breadcrumb)
         .push(toolbar_action(Icon::ArrowRepeat, i18n.__("刷新")).on_press_maybe(
             (!app.task_board.detail.write_pending()).then_some(event(Event::Reload)),
         ))
@@ -154,14 +181,94 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
         .align_y(Alignment::Center)
         .style(super::style::sidebar_surface);
 
-    let mut title = column![
-        heading(title, if wide { 30 } else { 25 })
-            .line_height(1.2)
-            .wrapping(text::Wrapping::WordOrGlyph),
-    ]
-    .spacing(8);
+    let content = || task_content(app, task, i18n, wide, workflow.as_ref());
+    let composer = || discussion::composer(app, i18n, task);
+    let properties = || {
+        (
+            sidebar::header(app, i18n),
+            sidebar_body(app, task, project, project_name.clone(), workflow.clone()),
+        )
+    };
+    let wide_content = || {
+        column![
+            scroll(content_lane(content(), [28.0, CONTENT_INSET])),
+            container(content_lane(
+                composer(),
+                Padding { top: 8.0, bottom: 16.0, left: CONTENT_INSET, right: CONTENT_INSET },
+            ))
+            .padding([0.0, SCROLL_INSET])
+            .width(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+    };
+    let page: Element<'_, Message> = if !wide {
+        let mut content = content().push(composer());
+        if show_properties {
+            let (properties_header, sidebar) = properties();
+            content =
+                content.push(column![settings_divider(), properties_header, sidebar].spacing(14));
+        }
+        scroll(content_lane(content, [20.0, PANEL_INSET - SCROLL_INSET])).into()
+    } else {
+        let grid = pane_grid::PaneGrid::new(&app.task_board.detail_layout, |_, pane, _| {
+            let body: Element<'_, Message> = match pane {
+                DetailPane::Content => wide_content().into(),
+                DetailPane::Properties if show_properties => {
+                    let (properties_header, sidebar) = properties();
+                    row![
+                        container(Space::new())
+                            .width(PROPERTIES_DIVIDER_WIDTH)
+                            .height(Length::Fill)
+                            .style(settings_divider_style),
+                        container(column![
+                            container(properties_header)
+                                .height(HEADER_HEIGHT)
+                                .align_y(Alignment::Center)
+                                .padding([0.0, PANEL_INSET]),
+                            settings_divider(),
+                            scroll(container(sidebar).padding([14.0, PANEL_INSET - SCROLL_INSET])),
+                        ])
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(super::style::sidebar_surface),
+                    ]
+                    .height(Length::Fill)
+                    .into()
+                }
+                DetailPane::Properties => Space::new().into(),
+            };
+            pane_grid::Content::new(
+                container(body).width(Length::Fill).height(Length::Fill).clip(true),
+            )
+        });
+        // The properties pane draws its own divider on its left edge.
+        with_sidebar_divider(grid, |resize| event(Event::ResizeSidebar(resize)))
+            .spacing(0.0)
+            .min_size(PROPERTIES_MIN_WIDTH + PROPERTIES_DIVIDER_WIDTH)
+            .into()
+    };
+
+    container(column![header, settings_divider(), page])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .clip(true)
+        .into()
+}
+
+fn task_content<'a>(
+    app: &'a App,
+    task: &'a Task,
+    i18n: I18n,
+    wide: bool,
+    workflow: Option<&TaskWorkflow>,
+) -> Column<'a, Message> {
+    let state = &app.task_board.detail;
+    let parent_id = state.data.as_ref().and_then(|detail| detail.parent_task_id.as_deref());
+    let title_row = task_heading(state, task, i18n, if wide { 30 } else { 25 });
+    let mut title = column![title_row].spacing(8);
     if let Some(parent) = parent_id {
-        title = title.push(parent_summary(app, i18n, parent, workflow.as_ref()));
+        title = title.push(parent_summary(app, i18n, parent, workflow));
     }
     let mut content = column![title].spacing(22).width(Length::Fill);
     if let Some(original) =
@@ -199,7 +306,9 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             .style(surface),
         );
     }
-    if let Some(&phase) = app.task_board.blocked_subtask_phases.get(&task.id) {
+    if parent_id.is_some()
+        && let Some(&phase) = app.task_board.blocked_subtask_phases.get(&task.id)
+    {
         content = content.push(muted(super::phases::waiting(i18n, phase)).size(13));
     }
     if let Some(dependencies) = app.task_board.blocked_task_dependencies.get(&task.id) {
@@ -209,73 +318,17 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
         content = content.push(text(label).size(13).wrapping(text::Wrapping::WordOrGlyph));
     }
     if let Some(detail) = &state.data {
-        content = content.push(subtasks::view(app, i18n, task, &detail.child_task_ids, workflow.as_ref()));
+        content = content.push(subtasks::view(app, i18n, task, &detail.child_task_ids, workflow));
     }
-    content = content.push(issue_links::view(app, i18n, task, workflow.as_ref()));
-    content = content.push(
+    content = content.push(issue_links::view(app, i18n, task, workflow));
+    content.push(
         column![
             settings_divider(),
-            activity::view(app, i18n, task, workflow.as_ref()),
+            activity::view(app, i18n, task, workflow),
         ]
         .spacing(14)
         .width(Length::Fill),
-    );
-
-    let properties = show_properties.then(|| {
-        (sidebar::header(app, i18n), sidebar_body(app, task, project, project_name, workflow))
-    });
-    let composer = discussion::composer(app, i18n, task);
-    let page: Element<'_, Message> = if wide {
-        let mut body = row![
-            column![
-                scroll(content_lane(content, [28.0, CONTENT_INSET])),
-                container(content_lane(
-                    composer,
-                    Padding { top: 8.0, bottom: 16.0, left: CONTENT_INSET, right: CONTENT_INSET }
-                ))
-                .padding([0.0, SCROLL_INSET])
-                .width(Length::Fill),
-            ]
-            .width(Length::Fill)
-            .height(Length::Fill),
-        ];
-        if let Some((properties_header, sidebar)) = properties {
-            body = body
-                .push(
-                    container(Space::new())
-                        .width(1)
-                        .height(Length::Fill)
-                        .style(settings_divider_style),
-                )
-                .push(
-                    container(column![
-                        container(properties_header)
-                            .height(HEADER_HEIGHT)
-                            .align_y(Alignment::Center)
-                            .padding([0.0, PANEL_INSET]),
-                        settings_divider(),
-                        scroll(container(sidebar).padding([14.0, PANEL_INSET - SCROLL_INSET])),
-                    ])
-                    .width(PROPERTIES_WIDTH)
-                    .height(Length::Fill)
-                    .style(super::style::sidebar_surface),
-                );
-        }
-        body.height(Length::Fill).into()
-    } else {
-        let mut content = content.push(composer);
-        if let Some((properties_header, sidebar)) = properties {
-            content =
-                content.push(column![settings_divider(), properties_header, sidebar].spacing(14));
-        }
-        scroll(content_lane(content, [20.0, PANEL_INSET - SCROLL_INSET])).into()
-    };
-
-    container(column![header, settings_divider(), page])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .clip(true)
-        .into()
+    )
 }
 
 fn content_lane<'a>(
@@ -310,6 +363,88 @@ fn heading<'a>(label: impl Into<String>, size: u16) -> Text<'a> {
         .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
 }
 
+fn task_heading<'a>(
+    state: &'a State,
+    task: &'a Task,
+    i18n: I18n,
+    size: u16,
+) -> Element<'a, Message> {
+    let editable = !task.archived && !task.deleted;
+    let pending = state.write_pending();
+    if editable && state.editor == Some(Field::InlineTitle) {
+        let save = (!pending && !state.input.trim().is_empty()).then(|| event(Event::SaveField));
+        let input = settings_text_input(i18n.__("任务标题"), &state.input)
+            .id(TITLE_INPUT_ID)
+            .width(Length::Fill)
+            .on_input_maybe((!pending).then_some(|value| event(Event::FieldInput(value))))
+            .on_submit_maybe(save.clone());
+        return row![
+            input,
+            button(text(i18n.__("保存")).size(13))
+                .padding([7, 12])
+                .style(primary_action_btn_style)
+                .on_press_maybe(save),
+            button(text(i18n.__("取消")).size(13))
+                .padding([7, 12])
+                .style(rounded_action_btn_style)
+                .on_press_maybe((!pending).then(|| event(Event::EditField(None)))),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into();
+    }
+
+    let title = full_task_title(task);
+    let copied = state.title_copy.as_ref().is_some_and(|copy| copy.copied && copy.text == title);
+    let copying = state.title_copy.as_ref().is_some_and(|copy| !copy.copied);
+    let selection = Selection::default();
+    let text = fragment_with_layout(
+        selection.clone(),
+        FragmentId { section: 0, row: 0, column: 0 },
+        vec![span(title)],
+        FragmentStyle {
+            size: f32::from(size),
+            color: task_title_color(task),
+            font: Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT },
+            width: Length::Shrink,
+            align: text::Alignment::Left,
+        },
+        text::LineHeight::Relative(1.2),
+        text::Wrapping::WordOrGlyph,
+        |()| Message::None,
+    );
+    let edit = (editable && !pending).then(|| event(Event::EditField(Some(Field::InlineTitle))));
+    let title = read_only_area(text, selection, title, i18n, edit);
+    let title = if editable && !pending {
+        discussion::with_tooltip_at(title, i18n.__("点击编辑"), tooltip::Position::Bottom)
+    } else {
+        title
+    };
+    let copy_action: Element<'_, Message> = if state.title_hovered || copied {
+        let (glyph, label) = if copied { (Icon::Check, "已复制") } else { (Icon::Copy, "复制") };
+        toolbar_action(glyph, i18n.__(label))
+            .width(86)
+            .on_press_maybe((!copying).then(|| event(Event::CopyTitle)))
+            .into()
+    } else {
+        Space::new().width(86).into()
+    };
+    let color_action = super::color_menu::palette_button(
+        i18n.__("标题颜色"),
+        state.editor == Some(Field::TitleColor),
+        (editable && !pending).then(|| event(Event::EditField(Some(Field::TitleColor)))),
+    );
+    mouse_area(
+        row![container(title).width(Length::Fill), copy_action, color_action]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    )
+    .on_enter(event(Event::HoverTitle(true)))
+    .on_exit(event(Event::HoverTitle(false)))
+    .into()
+}
+
 fn muted<'a>(label: impl Into<String>) -> Text<'a> {
     text(label.into()).size(12).style(settings_muted_text_style)
 }
@@ -328,7 +463,7 @@ fn action(glyph: Icon, label: &str, message: TaskBoardMessage) -> button::Button
     toolbar_action(glyph, label).on_press(message.into())
 }
 
-fn time(timestamp: u64) -> String {
+pub(super) fn time(timestamp: u64) -> String {
     if timestamp == 0 {
         "—".into()
     } else {
@@ -376,15 +511,16 @@ fn property_grid<'a>(
 
     #[derive(Clone, Copy)]
     enum PropertyRow<'a> {
+        Status,
         Assignee,
-        Followers,
+        Subscribers,
         Project,
         Workflow,
         Phase(&'a str, Option<u16>),
         Priority,
         Model,
         Date(Field, Option<&'a str>),
-        Flag(desktop_task_board::work_views::TaskFlag),
+        Flag(TaskFlag),
         Labels,
         Versions(TaskVersionField),
         Modules,
@@ -392,6 +528,7 @@ fn property_grid<'a>(
     }
 
     let data = app.task_board.detail.data.as_ref();
+    let kind = data.map_or(task.task_type, |detail| detail.task_type);
     let phase = data.and_then(|detail| {
         let parent = detail.parent_task_id.as_deref()?;
         Some((i18n.__("阶段"), PropertyRow::Phase(parent, detail.subtask_phase)))
@@ -417,8 +554,9 @@ fn property_grid<'a>(
         };
         let readonly = |marker, name: String| container(value(marker, name, false)).padding([5, 7]);
         let builtin = [
+            (i18n.__("状态"), PropertyRow::Status),
             (i18n.__("负责人"), PropertyRow::Assignee),
-            (i18n.__("关注人"), PropertyRow::Followers),
+            (i18n.__("订阅人"), PropertyRow::Subscribers),
             (i18n.__("项目"), PropertyRow::Project),
             (i18n.__("工作流"), PropertyRow::Workflow),
             (i18n.__("优先级"), PropertyRow::Priority),
@@ -437,8 +575,8 @@ fn property_grid<'a>(
                     data.and_then(|detail| detail.collaboration.due_date.as_deref()),
                 ),
             ),
-            (i18n.__("解决结果"), PropertyRow::Flag(desktop_task_board::work_views::TaskFlag::Resolution)),
-            (i18n.__("是否归档"), PropertyRow::Flag(desktop_task_board::work_views::TaskFlag::Archive)),
+            (i18n.__("解决结果"), PropertyRow::Flag(TaskFlag::Resolution)),
+            (i18n.__("是否归档"), PropertyRow::Flag(TaskFlag::Archive)),
             (i18n.__("标签"), PropertyRow::Labels),
             (i18n.__(TaskVersionField::Affected.label()), PropertyRow::Versions(TaskVersionField::Affected)),
             (i18n.__(TaskVersionField::Release.label()), PropertyRow::Versions(TaskVersionField::Release)),
@@ -447,16 +585,19 @@ fn property_grid<'a>(
         let custom = custom_properties::visible(app, task)
             .map(|property| (property.name.as_str(), PropertyRow::Custom(property)));
         let columns = [
-            table::column(title_cell(i18n.__("状态")), |(label, _)| title_cell(label))
+            table::column(title_cell(i18n.__("任务类型")), |(label, _)| title_cell(label))
                 .align_y(Alignment::Center),
             table::column(
-                property_rows::status(app, i18n, task, workflow.as_ref(), editable),
+                property_rows::task_type_editor(app, i18n, kind, editable),
                 |(_, property)| {
                     let cell: Element<'a, Message> = match property {
+                        PropertyRow::Status => {
+                            property_rows::status(app, i18n, task, workflow.as_ref(), editable)
+                        }
                         PropertyRow::Assignee => {
                             property_rows::assignee(app, i18n, assignee, editable)
                         }
-                        PropertyRow::Followers => custom_properties::followers(app, task, i18n),
+                        PropertyRow::Subscribers => subscription::property(app, task, i18n),
                         PropertyRow::Project => readonly(
                             property_rows::project_marker(
                                 app,
@@ -506,13 +647,7 @@ fn property_grid<'a>(
                             editable && data.is_some(),
                             active,
                         ),
-                        PropertyRow::Flag(flag) => property_rows::task_flag_select(
-                            i18n,
-                            flag,
-                            Some(flag.value(task)),
-                            !task.deleted && !app.task_board.detail.write_pending(),
-                            move |value| event(Event::SetTaskFlag(flag, value)),
-                        ).width(112).into(),
+                        PropertyRow::Flag(flag) => task_flag_property(app, i18n, task, flag),
                         PropertyRow::Labels => property_rows::catalog_field(app, i18n, task, editable, Field::Labels),
                         PropertyRow::Versions(field) => property_rows::catalog_field(app, i18n, task, editable, Field::Versions(field)),
                         PropertyRow::Modules => property_rows::catalog_field(app, i18n, task, editable, Field::Modules),
@@ -726,13 +861,18 @@ fn parent_summary<'a>(
             || icon(Icon::ArrowUp).into(),
             |parent| task_status_marker(parent.status),
         );
-        let details = row![
-            status,
-            container(SingleLineLabel::new(label.clone(), 13.0).shrink())
+        let details = row(parent.map(|parent| task_type::marker(i18n, parent.task_type)))
+            .push(status)
+            .push(
+                container(
+                    SingleLineLabel::new(label.clone(), 13.0)
+                        .color_maybe(parent.and_then(task_title_color))
+                        .shrink(),
+                )
                 .max_width((size.width * 0.52).min(400.0)),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
+            )
+            .spacing(6)
+            .align_y(Alignment::Center);
         let link = button(details)
             .padding([4, 6])
             .style(quiet_action)
@@ -749,6 +889,31 @@ fn parent_summary<'a>(
     })
     .height(Length::Shrink)
     .into()
+}
+
+fn task_flag_property(
+    app: &App,
+    i18n: I18n,
+    task: &Task,
+    flag: TaskFlag,
+) -> Element<'static, Message> {
+    let enabled = !task.deleted && !app.task_board.detail.write_pending();
+    let current = flag.value(task);
+    let marker = super::work_filter_scope::field_icon(flag.scope());
+    let value = |selected: desktop_task_board::work_views::TaskFlagValue| {
+        property_rows::value(icon(marker), i18n.__(selected.label()), false)
+    };
+    property_rows::editor(app, Field::Flag(flag), value(current), enabled, 210.0, || {
+        let choices = column(flag.options().iter().copied().map(|selected| {
+            property_rows::choice(
+                value(selected),
+                selected == current,
+                enabled.then(|| event(Event::SetTaskFlag(selected))),
+            )
+        }))
+        .spacing(2);
+        property_rows::options(choices, 240.0)
+    })
 }
 
 fn phase_property<'a>(
@@ -827,10 +992,38 @@ pub(super) fn with_field_modal<'a>(
     if let Some(editor) = &state.time_tracking_editor {
         return time_tracking::modal(app, i18n, task, editor, base);
     }
+    if let Some(draft) = &state.prompt_draft
+        && state.editor.is_none()
+        && !task.archived
+        && !task.deleted
+        && !app.task_board.task_board_create_modal_open
+        && !app.task_board.task_board_settings_modal_open
+    {
+        return prompt::modal(app, i18n, draft, base);
+    }
     let Some(field) = state.editor else { return base };
     let close = event(Event::EditField(None));
     let (title, placeholder) = match field {
         Field::Title => ("重命名任务", "任务标题"),
+        Field::TitleColor => {
+            if task.archived
+                || task.deleted
+                || app.task_board.task_board_create_modal_open
+                || app.task_board.task_board_settings_modal_open
+                || app.task_board.work_search.is_some()
+            {
+                return base;
+            }
+            return super::title_color::modal(
+                i18n,
+                base,
+                &state.input,
+                close,
+                |value| event(Event::FieldInput(value)),
+                |color| event(Event::SetTitleColor(color)),
+                state.write_pending(),
+            );
+        }
         Field::Delete => ("删除任务", ""),
         Field::PullRequest => ("关联 PR", "粘贴 PR 链接"),
         Field::PropertyDefinition => {

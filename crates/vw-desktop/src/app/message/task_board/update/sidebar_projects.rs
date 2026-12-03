@@ -6,6 +6,7 @@ use crate::app::state::ToastKind;
 use crate::app::{App, Message, Screen};
 use desktop_task_board::update::projection::task_from_agent_scheduler_snapshot;
 use desktop_task_board::work_views::{SidebarProjectPreview, SidebarProjectTask, WorkProjectTab};
+use desktop_task_model::task_workflow_from_snapshot;
 use iced::Task;
 use std::cmp::Reverse;
 
@@ -54,6 +55,8 @@ pub(super) fn refresh(app: &mut App, path: String) -> Task<Message> {
     Task::perform(
         async move {
             let snapshot = load_task_board_snapshot(&request_path).await.ok()?;
+            let workflow =
+                snapshot.read_model.workflow.as_ref().and_then(task_workflow_from_snapshot);
             let read = super::super::work_view_prefs::project_read_task_ids(&request_path);
             let mut tasks: Vec<_> = snapshot
                 .tasks
@@ -62,7 +65,7 @@ pub(super) fn refresh(app: &mut App, path: String) -> Task<Message> {
                 .map(|item| {
                     let task = task_from_agent_scheduler_snapshot(item);
                     let unread = read.as_ref().is_some_and(|ids| !ids.contains(&task.id));
-                    SidebarProjectTask::from_task(&task, unread)
+                    SidebarProjectTask::from_task(&task, unread, workflow.as_ref())
                 })
                 .collect();
             tasks.sort_by_key(|task| Reverse((task.updated_at_ms, task.created_at_ms)));

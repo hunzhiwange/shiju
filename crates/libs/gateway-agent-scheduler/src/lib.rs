@@ -15,7 +15,7 @@ mod routes;
 #[cfg(not(target_arch = "wasm32"))]
 pub use routes::{router_with_gateway, agent_scheduler_project_task_graph,
     agent_scheduler_project_replace_task_graph, agent_scheduler_project_create_task,
-    agent_scheduler_project_drain_outbox};
+    agent_scheduler_project_drain_outbox, task_copy_router};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "routes_tests.rs"]

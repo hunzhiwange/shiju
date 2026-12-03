@@ -3,22 +3,24 @@ use super::{
     persist_task_releases_via_gateway, persist_task_labels_via_gateway, persist_task_modules_via_gateway, resolve_task_board_scheduler_scope,
     sync_task_board_gateway_snapshot,
 };
+use crate::app::components::markdown_editor;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::{
     COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft, CommentTarget, Event, Field, Operation,
-    PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptDraft, PropertySubmission, can_manage_comment,
+    PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptDraft, PromptToolbarMenu, PropertySubmission,
     REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
-    State, TITLE_INPUT_ID, ToolbarPage,
+    State, TITLE_INPUT_ID, TitleCopy, ToolbarPage, can_manage_comment,
 };
 use iced::Task;
-use iced::widget::{markdown, text_editor};
+use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
+    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
     AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as IssueLink,
     AgentSchedulerTaskMetadataPatchDto, AgentSchedulerTaskMetadataUpdateRequest,
     AgentSchedulerTaskPropertyKind as PropertyKind, AgentSchedulerTaskPropertyValue as PropertyValue,
-    AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode,
+    AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode, AgentSchedulerTaskTitleColorChange,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,6 +28,9 @@ use vw_api_agent_scheduler::{
 mod attachments;
 #[path = "detail/issue_links.rs"]
 mod issue_links;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "detail/prompt_images.rs"]
+mod prompt_images;
 #[path = "detail/subtasks.rs"]
 mod subtasks;
 #[path = "detail/time_tracking.rs"]
@@ -46,7 +51,68 @@ pub(super) fn open(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
+    let refresh_images = matches!(
+        &event,
+        Event::Loaded { result: Ok(_), .. }
+            | Event::PromptSaved { result: Ok(_), .. }
+            | Event::PreviewPrompt(true)
+    );
+    let updated = update_event(app, event);
+    if refresh_images {
+        Task::batch([updated, refresh_prompt_images(app)])
+    } else {
+        updated
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn refresh_prompt_images(app: &mut App) -> Task<Message> {
+    prompt_images::refresh(app)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn refresh_prompt_images(_app: &mut App) -> Task<Message> {
+    Task::none()
+}
+
+fn update_event(app: &mut App, event: Event) -> Task<Message> {
     let event = match event {
+        Event::TaskCopied { project_path, request, result } => {
+            return finish_copy(app, project_path, request, result);
+        }
+        Event::TaskTypeSaved { project_path, task_id, request, result } => {
+            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+                return Task::none();
+            }
+            let board = &mut app.task_board;
+            let state = &mut board.detail;
+            let polling = if state.request == Some((request, Operation::SaveTaskType)) {
+                state.request = None;
+                state.reply_poll_generation = request;
+                if let Ok(task_type) = &result {
+                    if let Some(detail) = &mut state.data {
+                        detail.task_type = *task_type;
+                    }
+                    close_property_picker(state);
+                    state.toolbar = None;
+                }
+                poll_replies(state)
+            } else {
+                Task::none()
+            };
+            let task_type = match result {
+                Ok(task_type) => task_type,
+                Err(error) => return Task::batch([polling, app.show_error_toast(error)]),
+            };
+            if let Some(task) = board.task_board_tasks.iter_mut().find(|task| task.id == task_id) {
+                task.task_type = task_type;
+            }
+            if let Some(task) = board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id) {
+                task.task_type = task_type;
+            }
+            board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+            return Task::batch([polling, sync_task_board_gateway_snapshot(project_path)]);
+        }
         Event::TaskFlagSaved { project_path, request, result } => {
             if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
                 return Task::none();
@@ -65,6 +131,39 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             return Task::batch([polling, feedback, sync_task_board_gateway_snapshot(project_path)]);
         }
+        Event::TitleColorSaved { project_path, task_id, request, result } => {
+            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+                return Task::none();
+            }
+            let board = &mut app.task_board;
+            let state = &mut board.detail;
+            let current = state.request == Some((request, Operation::SaveTitleColor))
+                && state.task_id == task_id;
+            let polling = if current {
+                state.request = None;
+                state.reply_poll_generation = request;
+                if result.is_ok() {
+                    close_property_picker(state);
+                }
+                poll_replies(state)
+            } else {
+                Task::none()
+            };
+            let color = match result {
+                Ok(color) => color,
+                Err(error) => return Task::batch([polling, app.show_error_toast(error)]),
+            };
+            if current {
+                if let Some(task) = board.task_board_tasks.iter_mut().find(|task| task.id == task_id) {
+                    task.title_color = color;
+                }
+                if let Some(task) = board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id) {
+                    task.title_color = color;
+                }
+            }
+            board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+            return Task::batch([polling, sync_task_board_gateway_snapshot(project_path)]);
+        }
         event => event,
     };
     let state = &mut app.task_board.detail;
@@ -75,16 +174,61 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         return Task::none();
     };
     match event {
+        Event::CopyTask if !state.write_pending() && !task.archived && !task.deleted => {
+            return copy_task(app);
+        }
         Event::TimeTracking(event) => {
             let editable = !task.archived && !task.deleted;
             return time_tracking::update(app, event, editable);
         }
+        Event::HoverTitle(hovered) => state.title_hovered = hovered,
+        Event::CopyTitle if state.title_copy.as_ref().is_none_or(|copy| copy.copied) => {
+            let text = desktop_task_board::board::full_task_title(task).to_owned();
+            let request = next_agent_scheduler_status_generation();
+            state.title_copy = Some(TitleCopy { request, text: text.clone(), copied: false });
+            #[cfg(not(target_arch = "wasm32"))]
+            let copy = crate::app::message::write_native_clipboard(text);
+            #[cfg(target_arch = "wasm32")]
+            let copy = iced::clipboard::write(text).chain(Task::done(Ok(())));
+            return copy.map(move |result| {
+                TaskBoardMessage::Detail(Event::TitleCopyFinished { request, result }).into()
+            });
+        }
+        Event::TitleCopyFinished { request, result } => {
+            let Some(copy) = state.title_copy.as_mut().filter(|copy| copy.request == request) else {
+                return Task::none();
+            };
+            if result.is_err() {
+                state.title_copy = None;
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "复制失败：系统剪贴板不可用或访问被拒绝",
+                    vec![],
+                );
+            }
+            copy.copied = true;
+            return crate::app::message::after(
+                std::time::Duration::from_secs(2),
+                TaskBoardMessage::Detail(Event::TitleCopyExpired(request)).into(),
+            );
+        }
+        Event::TitleCopyExpired(request) => {
+            if state.title_copy.as_ref().is_some_and(|copy| copy.request == request) {
+                state.title_copy = None;
+            }
+        }
+        Event::HoverPrompt(hovered) => state.prompt_hovered = hovered,
         Event::StartPromptEdit
             if state.prompt_draft.is_none() && !state.write_pending() && !task.archived && !task.deleted =>
         {
+            state.prompt_hovered = false;
+            state.editor = None;
+            state.toolbar = None;
             state.prompt_draft = Some(PromptDraft {
                 body: text_editor::Content::with_text(&task.prompt),
                 preview: None,
+                toolbar_menu: None,
+                text_color: None,
             });
             return iced::widget::operation::focus(PROMPT_EDITOR_ID);
         }
@@ -93,9 +237,55 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 draft.body.perform(action);
             }
         }
+        Event::EditPromptTextColor(color)
+            if !state.write_pending() && !task.archived && !task.deleted =>
+        {
+            if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| {
+                draft.preview.is_none() && draft.toolbar_menu == Some(PromptToolbarMenu::TextColor)
+            }) {
+                draft.text_color = Some(color);
+            }
+        }
+        Event::FormatPrompt(format) if !state.write_pending() && !task.archived && !task.deleted => {
+            let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none())
+            else {
+                return Task::none();
+            };
+            format.apply(&mut draft.body);
+            draft.toolbar_menu = None;
+            return iced::widget::operation::focus(PROMPT_EDITOR_ID);
+        }
+        Event::SetPromptToolbarMenu(menu)
+            if !state.write_pending() && !task.archived && !task.deleted =>
+        {
+            if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
+                draft.toolbar_menu = menu;
+                if menu.is_none() {
+                    return iced::widget::operation::focus(PROMPT_EDITOR_ID);
+                }
+            }
+        }
+        Event::InsertPromptImage(id) if !state.write_pending() && !task.archived && !task.deleted => {
+            use desktop_task_board::detail::PROMPT_IMAGE_ATTACHMENT_PREFIX;
+
+            let Some(attachment) = state.data.as_ref().and_then(|detail| {
+                detail.attachments.iter().find(|attachment| attachment.id == id)
+            }) else {
+                return Task::none();
+            };
+            let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none())
+            else {
+                return Task::none();
+            };
+            let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{}", attachment.id);
+            markdown_editor::MarkdownFormat::insert_image(&mut draft.body, &attachment.name, &url);
+            draft.toolbar_menu = None;
+            return iced::widget::operation::focus(PROMPT_EDITOR_ID);
+        }
         Event::PreviewPrompt(preview) if !state.write_pending() && !task.archived && !task.deleted => {
             if let Some(draft) = &mut state.prompt_draft {
-                draft.preview = preview.then(|| markdown::parse(&draft.body.text()).collect());
+                draft.toolbar_menu = None;
+                draft.preview = preview.then(|| markdown_editor::parse_preview(&draft.body.text()));
                 if !preview {
                     return iced::widget::operation::focus(PROMPT_EDITOR_ID);
                 }
@@ -103,7 +293,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::CancelPromptEdit if !state.write_pending() => state.prompt_draft = None,
         Event::SavePrompt if !state.write_pending() && !task.archived && !task.deleted => {
-            if let Some(draft) = &state.prompt_draft {
+            if let Some(draft) = &mut state.prompt_draft {
+                draft.toolbar_menu = None;
                 let prompt = draft.body.text();
                 if prompt == task.prompt {
                     state.prompt_draft = None;
@@ -145,7 +336,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                     || detail.child_task_ids.contains(&task_id)
                     || detail.duplicate_of_task_id.as_ref() == Some(&task_id)
                     || detail.collaboration.issue_links.iter().any(|link| {
-                        matches!(link, IssueLink::Task { task_id: id } if id == &task_id)
+                        matches!(link, IssueLink::Task { task_id: id, project_id: None } if id == &task_id)
                     })
                     || app.task_board.task_board_tasks.iter().any(|child| {
                         child.id == task_id
@@ -365,7 +556,12 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             let parent = task.id.clone();
             state.thread_menu = None;
-            let open = super::update_with_parent(app, TaskBoardMessage::CreateTask, Some(parent));
+            let open = super::update_with_parent(
+                app,
+                TaskBoardMessage::CreateTask,
+                Some(parent),
+                super::DetailPresentation::Page,
+            );
             if app.task_board.task_board_create_modal_open {
                 app.task_board.create.comment_source = Some(source);
             }
@@ -503,6 +699,12 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
+        Event::LoadPromptImage(id) => return prompt_images::retry(app, id),
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::PromptImageLoaded { id, request, report_error, result } => {
+            return prompt_images::loaded(app, id, request, report_error, result);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Event::OpenTaskAttachment { id, preview } => {
             let Some(attachment) = state.data.as_ref().and_then(|detail| {
                 detail.attachments.iter().find(|attachment| attachment.id == id).cloned()
@@ -580,21 +782,29 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 || !state.write_pending()
                     && !matches!(
                         state.editor,
-                        Some(Field::Title | Field::Delete | Field::PullRequest)
+                        Some(Field::Title | Field::InlineTitle | Field::Delete | Field::PullRequest)
                     )
             {
                 state.editor = None;
                 state.input.clear();
                 state.sidebar_drag = None;
             }
-            app.task_board.detail_sidebar.collapsed = !app.task_board.detail_sidebar.collapsed;
+            app.task_board.set_detail_sidebar_collapsed(!app.task_board.detail_sidebar.collapsed);
             return persist_sidebar(app);
+        }
+        Event::ResizeSidebar(resize) => {
+            app.task_board.detail_layout.resize(resize.split, resize.ratio);
         }
         Event::CreateSubtask if !state.write_pending() && !task.archived && !task.deleted => {
             state.toolbar = None;
             state.subtasks.menu = None;
             let parent = task.id.clone();
-            return super::update_with_parent(app, TaskBoardMessage::CreateTask, Some(parent));
+            return super::update_with_parent(
+                app,
+                TaskBoardMessage::CreateTask,
+                Some(parent),
+                super::DetailPresentation::Page,
+            );
         }
         Event::CopyWorkDirectory => {
             state.toolbar = None;
@@ -617,6 +827,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::LocateInSidebar => {
             state.toolbar = None;
             state.locate_in_sidebar = true;
+            if app.task_board.work_sidebar_visible == Some(false) {
+                app.task_board.work_sidebar_visible = None;
+            }
             return iced::widget::operation::snap_to(
                 crate::app::views::task_board::WORK_SIDEBAR_SCROLL_ID,
                 iced::widget::scrollable::RelativeOffset::START,
@@ -835,16 +1048,24 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 recent.insert(0, assignee.clone());
                 recent.truncate(5);
             }
-            let relations_changed = state.data.as_ref().is_some_and(|previous| {
+            let parent_changed = state.data.as_ref().is_some_and(|previous| {
                 previous.parent_task_id != data.parent_task_id
-                    || previous.child_task_ids != data.child_task_ids
             });
+            let relations_changed = parent_changed || state.data.as_ref().is_some_and(|previous| {
+                previous.child_task_ids != data.child_task_ids
+            });
+            if data.parent_task_id.is_none() || parent_changed {
+                state.phase_picker_open = false;
+            }
             let follower_ids = &data.collaboration.follower_ids;
+            let pull_requests = &data.collaboration.pull_requests;
             if let Some(task) = app.task_board.task_board_tasks.iter_mut().find(|task| task.id == state.task_id) {
                 task.follower_ids.clone_from(follower_ids);
+                task.pull_requests.clone_from(pull_requests);
             }
             if let Some(task) = app.task_board.task_board_viewing_logs.as_mut().filter(|task| task.id == state.task_id) {
                 task.follower_ids.clone_from(follower_ids);
+                task.pull_requests.clone_from(pull_requests);
             }
             state.data = Some(data);
             if operation == Operation::SaveFollowers {
@@ -857,7 +1078,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             if operation == Operation::SaveField {
                 let board_field = relations_changed || matches!(
                     state.editor,
-                    Some(Field::Assignee | Field::Priority | Field::DueDate)
+                    Some(Field::Assignee | Field::Priority | Field::StartDate | Field::DueDate)
                 );
                 state.editor = None;
                 state.toolbar = None;
@@ -1009,7 +1230,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             return request(app, Operation::StopReply, Some(Change::StopReply { id }));
         }
         Event::EditField(None)
-            if !state.write_pending() || state.editor == Some(Field::Sidebar) =>
+            if !state.write_pending()
+                || matches!(state.editor, Some(Field::Sidebar | Field::Followers)) =>
         {
             if state.editor == Some(Field::Custom)
                 && app.task_board.task_property_save_in_progress.is_none()
@@ -1056,12 +1278,13 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::ResetSidebar if state.editor == Some(Field::Sidebar) => {
             app.task_board.detail_sidebar = Default::default();
+            app.task_board.set_detail_sidebar_collapsed(false);
             return persist_sidebar(app);
         }
-        Event::SetTaskFlag(flag, value) if !state.write_pending() && !task.deleted => {
+        Event::SetTaskFlag(value) if !state.write_pending() && !task.deleted => {
             close_property_picker(state);
             state.toolbar = None;
-            if flag.value(task) == value {
+            if value.field().value(task) == value {
                 return Task::none();
             }
             let request = next_agent_scheduler_status_generation();
@@ -1070,17 +1293,20 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             let reply_project = project_path.clone();
             let ids = [task.id.clone()];
             return Task::perform(
-                async move { persist_task_flag_via_gateway(&project_path, &ids, flag, value).await },
+                async move { persist_task_flag_via_gateway(&project_path, &ids, value).await },
                 move |result| TaskBoardMessage::Detail(Event::TaskFlagSaved {
                     project_path: reply_project.clone(), request, result,
                 }).into(),
             );
         }
-        Event::EditField(Some(Field::Title))
-            if !state.write_pending() && !task.archived && !task.deleted =>
+        Event::EditField(Some(field @ (Field::Title | Field::InlineTitle)))
+            if (!state.write_pending()
+                || state.request.is_some_and(|(_, operation)| operation == Operation::Load))
+                && !task.archived && !task.deleted =>
         {
             state.toolbar = None;
-            state.editor = Some(Field::Title);
+            state.title_hovered = false;
+            state.editor = Some(field);
             state.input = if task.description.trim().is_empty() {
                 desktop_task_board::board::task_title(task)
             } else {
@@ -1093,9 +1319,33 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             state.toolbar = None;
             state.editor = Some(Field::Delete);
         }
+        Event::SetTitleColor(color)
+            if state.editor == Some(Field::TitleColor)
+                && !state.write_pending()
+                && !task.archived
+                && !task.deleted =>
+        {
+            if color.is_some() {
+                state.input = crate::app::views::task_board::title_color::draft_value(color);
+            }
+            return save_title_color(app, color);
+        }
+        Event::EditField(Some(field @ Field::Flag(_)))
+            if !state.write_pending() && !task.deleted =>
+        {
+            state.toolbar = None;
+            state.phase_picker_open = false;
+            state.editor = Some(field);
+            state.input.clear();
+            state.property_id = None;
+        }
         Event::EditField(field) if !state.write_pending() && !task.archived && !task.deleted => {
             let data = state.data.as_ref();
             state.input = match field {
+                Some(Field::TitleColor) => {
+                    state.toolbar = None;
+                    crate::app::views::task_board::title_color::draft_value(task.title_color)
+                }
                 Some(Field::Priority) => {
                     data.and_then(|detail| detail.priority).unwrap_or(task.priority).to_string()
                 }
@@ -1115,7 +1365,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             state.calendar_month = state.input.parse().ok();
             if matches!(
                 field,
-                Some(Field::Status | Field::Assignee | Field::Priority | Field::Labels | Field::Versions(_) | Field::Modules)
+                Some(Field::TaskType | Field::Status | Field::Assignee | Field::Priority | Field::Labels | Field::Versions(_) | Field::Modules)
             ) {
                 return iced::widget::operation::focus(PROPERTY_INPUT_ID);
             }
@@ -1381,6 +1631,19 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         {
             shift_calendar(state, offset);
         }
+        Event::SetTaskType(task_type)
+            if state.editor == Some(Field::TaskType)
+                && !state.write_pending()
+                && !task.archived
+                && !task.deleted =>
+        {
+            if state.data.as_ref().map_or(task.task_type, |detail| detail.task_type) == task_type {
+                close_property_picker(state);
+                state.toolbar = None;
+                return Task::none();
+            }
+            return save_task_type(app, task_type);
+        }
         Event::PickStatus(new_status)
             if state.editor == Some(Field::Status)
                 && !state.write_pending()
@@ -1416,7 +1679,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             let clearing = matches!(event, Event::ClearField);
             let value = state.input.trim();
             let change = match state.editor {
-                Some(Field::Title) if !clearing && !value.is_empty() => {
+                Some(Field::Title | Field::InlineTitle) if !clearing && !value.is_empty() => {
                     let title = value.to_owned();
                     return rename(app, title);
                 }
@@ -1451,11 +1714,14 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             let picker_open = matches!(
                 state.editor,
                 Some(
-                    Field::Status
+                    Field::TaskType
+                        | Field::Status
                         | Field::Assignee
+                        | Field::Followers
                         | Field::Priority
                         | Field::StartDate
                         | Field::DueDate
+                        | Field::Flag(_)
                         | Field::Labels
                         | Field::Versions(_)
                         | Field::Modules
@@ -1479,10 +1745,18 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::SelectActivityTab(tab) => {
             if state.activity_tab != tab {
                 state.activity_tab = tab;
+                state.hovered_work_log = None;
                 state.thread_menu = None;
                 state.reaction_picker = None;
                 state.attachment_menu = None;
                 state.reply_menu_target = None;
+            }
+        }
+        Event::HoverWorkLog(id, hovered) => {
+            if hovered {
+                state.hovered_work_log = Some(id);
+            } else if state.hovered_work_log.as_ref() == Some(&id) {
+                state.hovered_work_log = None;
             }
         }
         Event::SetActivityNewestFirst(newest_first) => {
@@ -1736,6 +2010,100 @@ fn save_prompt(app: &mut App, prompt: String) -> Task<Message> {
     )
 }
 
+fn copy_task(app: &mut App) -> Task<Message> {
+    let state = &mut app.task_board.detail;
+    let request = next_agent_scheduler_status_generation();
+    state.request = Some((request, Operation::CopyTask));
+    state.toolbar = None;
+    let request_id = state.copy_request_id.get_or_insert_with(|| desktop_task_model::Task::default().id).clone();
+    let (path, task_id) = (state.project.clone(), state.task_id.clone());
+    let project_path = path.clone();
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+                .agent_scheduler_copy_task(&scope, &task_id, &AgentSchedulerCopyTaskRequest { request_id })
+                .await
+        },
+        move |result| TaskBoardMessage::Detail(Event::TaskCopied {
+            project_path: project_path.clone(), request, result,
+        }).into(),
+    )
+}
+
+fn finish_copy(
+    app: &mut App,
+    project_path: String,
+    request: u64,
+    result: Result<AgentSchedulerCopyTaskResponse, String>,
+) -> Task<Message> {
+    if !super::task_board_project_matches(app, &project_path) {
+        return Task::none();
+    }
+    let board = &mut app.task_board;
+    let state = &mut board.detail;
+    let current = state.request == Some((request, Operation::CopyTask));
+    if current {
+        state.request = None;
+        state.reply_poll_generation = request;
+    }
+    let AgentSchedulerCopyTaskResponse { task_id, tasks } = match result {
+        Ok(response) => response,
+        Err(error) if current => return Task::batch([poll_replies(state), app.show_error_toast(error)]),
+        Err(_) => return Task::none(),
+    };
+    board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+    let refresh = sync_task_board_gateway_snapshot(project_path.clone());
+    if !current {
+        return refresh;
+    }
+    for snapshot in tasks {
+        let task = desktop_task_board::update::projection::task_from_agent_scheduler_snapshot(&snapshot);
+        if board.task_board_tasks.iter().any(|existing| existing.id == task.id) {
+            continue;
+        }
+        if let Some(parent) = snapshot.read_model.parent_task_id {
+            board.task_parent_ids.insert(task.id.clone(), parent);
+        }
+        if let Some(phase) = snapshot.read_model.subtask_phase {
+            board.task_subtask_phases.insert(task.id.clone(), phase);
+        }
+        board.task_board_tasks.push(task);
+    }
+    let open = super::update(app, TaskBoardMessage::OpenTaskDetail { project_path, task_id });
+    Task::batch([open, refresh])
+}
+
+fn save_task_type(app: &mut App, task_type: desktop_task_model::TaskType) -> Task<Message> {
+    let state = &mut app.task_board.detail;
+    let request = next_agent_scheduler_status_generation();
+    state.request = Some((request, Operation::SaveTaskType));
+    let (path, task_id) = (state.project.clone(), state.task_id.clone());
+    let (project_path, reply_task_id) = (path.clone(), task_id.clone());
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            let result = client.agent_scheduler_update_task_metadata(
+                &scope,
+                &task_id,
+                &AgentSchedulerTaskMetadataUpdateRequest {
+                    patch: AgentSchedulerTaskMetadataPatchDto {
+                        task_type: Some(task_type),
+                        ..Default::default()
+                    },
+                    reason: Some("更新任务类型".into()),
+                },
+            ).await?;
+            Ok(result.task.read_model.task_type)
+        },
+        move |result| TaskBoardMessage::Detail(Event::TaskTypeSaved {
+            project_path: project_path.clone(), task_id: reply_task_id.clone(), request, result,
+        }).into(),
+    )
+}
+
 fn rename(app: &mut App, title: String) -> Task<Message> {
     let state = &mut app.task_board.detail;
     let request = next_agent_scheduler_status_generation();
@@ -1761,5 +2129,45 @@ fn rename(app: &mut App, title: String) -> Task<Message> {
             Ok(result.task.read_model.title.unwrap_or(title))
         },
         move |result| TaskBoardMessage::Detail(Event::Renamed { request, result }).into(),
+    )
+}
+
+fn save_title_color(app: &mut App, color: Option<[u8; 3]>) -> Task<Message> {
+    let state = &mut app.task_board.detail;
+    let request = next_agent_scheduler_status_generation();
+    state.request = Some((request, Operation::SaveTitleColor));
+    let (project_path, task_id) = (state.project.clone(), state.task_id.clone());
+    let (reply_project, reply_task_id) = (project_path.clone(), task_id.clone());
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&project_path).await?;
+            let client = crate::app::config::gateway_client()?;
+            let result = client
+                .agent_scheduler_update_task_metadata(
+                    &scope,
+                    &task_id,
+                    &AgentSchedulerTaskMetadataUpdateRequest {
+                        patch: AgentSchedulerTaskMetadataPatchDto {
+                            title_color: Some(color.map_or(
+                                AgentSchedulerTaskTitleColorChange::Clear,
+                                AgentSchedulerTaskTitleColorChange::Set,
+                            )),
+                            ..Default::default()
+                        },
+                        reason: Some("更新任务标题颜色".into()),
+                    },
+                )
+                .await?;
+            Ok(result.task.read_model.title_color)
+        },
+        move |result| {
+            TaskBoardMessage::Detail(Event::TitleColorSaved {
+                project_path: reply_project.clone(),
+                task_id: reply_task_id.clone(),
+                request,
+                result,
+            })
+            .into()
+        },
     )
 }

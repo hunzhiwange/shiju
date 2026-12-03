@@ -10,7 +10,10 @@ use vw_api_chat_identity::ReasoningEffortDto;
 
 /// 公开的 TASK_MODEL_AUTO 常量，集中保存该模块复用的稳定取值。
 pub const TASK_MODEL_AUTO: &str = "auto";
-pub use vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE;
+pub use vw_api_agent_scheduler::{
+    AgentSchedulerTaskResolution as TaskResolution, AgentSchedulerTaskType as TaskType,
+    TASK_MODEL_ACP_NATIVE,
+};
 pub const TASK_AGENT_MAIN: &str = "main";
 /// 公开的 CLAUDE_DEFAULT_MODEL_ALIAS 常量，集中保存该模块复用的稳定取值。
 pub const CLAUDE_DEFAULT_MODEL_ALIAS: &str = "default";
@@ -533,6 +536,10 @@ pub struct Task {
     pub id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<TaskResolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub label_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -550,7 +557,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follower_ids: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_requests: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -563,7 +574,11 @@ pub struct Task {
     #[serde(default)]
     pub reasoning_effort: Option<ReasoningEffortDto>,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_color: Option<[u8; 3]>,
     pub prompt: String,
+    #[serde(default)]
+    pub task_type: TaskType,
     pub status: TaskStatus,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
@@ -602,6 +617,8 @@ impl Default for Task {
         Self {
             id: generate_task_id(),
             resolved: false,
+            resolution: None,
+            resolved_at_ms: None,
             label_ids: Vec::new(),
             module_ids: Vec::new(),
             affected_version_ids: Vec::new(),
@@ -611,7 +628,9 @@ impl Default for Task {
             assignee: "VibeWindow".to_string(),
             created_by: None,
             follower_ids: None,
+            start_date: None,
             due_date: None,
+            pull_requests: Vec::new(),
             scheduled_at: None,
             assigned_team: None,
             model: TASK_MODEL_AUTO.to_string(),
@@ -619,7 +638,9 @@ impl Default for Task {
             acp_agent: None,
             reasoning_effort: None,
             description: String::new(),
+            title_color: None,
             prompt: String::new(),
+            task_type: TaskType::default(),
             status: TaskStatus::Pool,
             created_at_ms: now_ms(),
             updated_at_ms: now_ms(),
@@ -644,6 +665,10 @@ impl Default for Task {
 }
 
 impl Task {
+    pub fn resolution(&self) -> TaskResolution {
+        self.resolution.unwrap_or_else(|| self.resolved.into())
+    }
+
     pub fn version_ids(&self, field: TaskVersionField) -> &[String] {
         match field {
             TaskVersionField::Affected => &self.affected_version_ids,
@@ -666,6 +691,8 @@ impl Task {
         Self {
             id: generate_task_id(),
             resolved: false,
+            resolution: None,
+            resolved_at_ms: None,
             label_ids: Vec::new(),
             module_ids: Vec::new(),
             affected_version_ids: Vec::new(),
@@ -675,7 +702,9 @@ impl Task {
             assignee: "VibeWindow".to_string(),
             created_by: None,
             follower_ids: None,
+            start_date: None,
             due_date: None,
+            pull_requests: Vec::new(),
             scheduled_at: None,
             assigned_team: None,
             model: TASK_MODEL_AUTO.to_string(),
@@ -683,7 +712,9 @@ impl Task {
             acp_agent: None,
             reasoning_effort: None,
             description: String::new(),
+            title_color: None,
             prompt: String::new(),
+            task_type: TaskType::default(),
             status: TaskStatus::Pool,
             created_at_ms: now,
             updated_at_ms: now,
@@ -1040,6 +1071,7 @@ fn default_task_workflow_id() -> String {
 /// 公开的 TaskDraft 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone)]
 pub struct TaskDraft {
+    pub task_type: TaskType,
     pub label_ids: Option<Vec<String>>,
     pub module_ids: Option<Vec<String>>,
     pub affected_version_ids: Option<Vec<String>>,
@@ -1075,6 +1107,7 @@ impl TaskDraft {
 impl Default for TaskDraft {
     fn default() -> Self {
         Self {
+            task_type: TaskType::default(),
             label_ids: None,
             module_ids: None,
             affected_version_ids: None,

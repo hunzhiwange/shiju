@@ -4,10 +4,15 @@ use crate::app::message::{ProjectMessage, TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::settings_divider_style;
-use iced::widget::{Space, button, column, container, row, text};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::{Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Length};
 
-pub(super) fn view(app: &App) -> Element<'_, Message> {
+const RAIL_WIDTH: f32 = 70.0;
+const DIVIDER_WIDTH: f32 = 1.0;
+pub(super) const WIDTH: f32 = RAIL_WIDTH + DIVIDER_WIDTH;
+
+pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let create = entry(
         Icon::Plus,
@@ -32,12 +37,18 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
             i18n.__("工作"),
             Some(if app.task_board.task_board_worktree_pixel_office {
                 TaskBoardMessage::ToggleWorktreePixelOffice(false).into()
+            } else if app.task_board.work_log.is_some() {
+                TaskBoardMessage::WorkLog(desktop_task_board::work_log::Event::Close).into()
+            } else if app.task_board.work_detail_inline {
+                TaskBoardMessage::SelectDetailTab(crate::app::state::TaskBoardDetailTab::Basic).into()
             } else {
                 TaskBoardMessage::CloseTaskLogs.into()
             }),
             true,
             false,
         ),
+        (!app.task_board.task_board_worktree_pixel_office)
+            .then(|| sidebar_toggle(i18n, sidebar_visible)),
         entry(Icon::ChatTextFill, i18n.__("聊天"), Some(open_chat(app)), false, false,),
         entry(
             Icon::Clock,
@@ -59,13 +70,29 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     .height(Length::Fill);
     row![
         container(rail)
-            .width(70)
+            .width(RAIL_WIDTH)
             .height(Length::Fill)
             .padding([10, 5])
             .style(super::style::rail_surface),
-        container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style),
+        container(Space::new())
+            .width(DIVIDER_WIDTH)
+            .height(Length::Fill)
+            .style(settings_divider_style),
     ]
     .into()
+}
+
+fn sidebar_toggle(i18n: I18n, visible: bool) -> Element<'static, Message> {
+    let control = button(icon_svg(Icon::LayoutSidebar, 17.0).style(super::style::muted_icon))
+        .padding(8)
+        .style(move |theme, status| super::style::toolbar_icon_button(theme, status, visible))
+        .on_press(TaskBoardMessage::SetWorkSidebarVisible(!visible).into());
+    let label = i18n.__(if visible { "收起侧边栏" } else { "展开侧边栏" });
+    let toggle = tooltip(control, text(label).size(12), tooltip::Position::Right)
+        .gap(6)
+        .padding(7)
+        .style(tooltip_dark_style);
+    container(toggle).center_x(Length::Fill).into()
 }
 
 fn open_chat(app: &App) -> Message {

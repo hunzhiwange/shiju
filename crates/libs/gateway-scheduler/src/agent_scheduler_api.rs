@@ -18,9 +18,12 @@ use vw_api_agent_scheduler::{
 };
 
 use super::GatewaySchedulerClient;
+use vw_api_transport::ProjectId;
 use vw_api_agent_scheduler::{
+    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse,
-    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
+    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, AgentSchedulerWorkLogsQuery,
+    AgentSchedulerWorkLogsResponse, AgentSchedulerWorkProjectSnapshotDto,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use vw_api_agent_scheduler::{
@@ -69,6 +72,18 @@ impl GatewaySchedulerClient {
         self.ensure_scheduler_tenant_scope(scope)?;
         let path = agent_scheduler_tasks_path(scope);
         self.transport.get_json(&path, &[]).await
+    }
+
+    pub async fn agent_scheduler_work_tasks(
+        &self,
+        exclude_project_id: Option<&ProjectId>,
+    ) -> Result<Vec<AgentSchedulerWorkProjectSnapshotDto>, String> {
+        let query = exclude_project_id.into_iter()
+            .map(|id| ("exclude_project_id".into(), id.as_ref().to_owned()))
+            .collect::<Vec<_>>();
+        self.transport
+            .get_json("/v1/agent-scheduler/tasks", &query)
+            .await
     }
 
     /// 拉取 Agent Scheduler 项目任务图及实时就绪性快照。
@@ -195,6 +210,25 @@ impl GatewaySchedulerClient {
         self.transport.patch_json(&path, &[], request).await
     }
 
+    pub async fn agent_scheduler_work_logs(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        range: &AgentSchedulerWorkLogsQuery,
+    ) -> Result<AgentSchedulerWorkLogsResponse, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!("{}/work-logs", agent_scheduler_project_path(scope));
+        let mut query = vec![
+            ("start_ms".to_owned(), range.start_ms.0.to_string()),
+            ("end_ms".to_owned(), range.end_ms.0.to_string()),
+            ("summary_start_ms".to_owned(), range.summary_start_ms.0.to_string()),
+            ("summary_end_ms".to_owned(), range.summary_end_ms.0.to_string()),
+        ];
+        if let Some(split) = range.summary_split_ms {
+            query.push(("summary_split_ms".to_owned(), split.0.to_string()));
+        }
+        self.transport.get_json(&path, &query).await
+    }
+
     pub async fn agent_scheduler_task_detail(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -212,6 +246,21 @@ impl GatewaySchedulerClient {
     ) -> Result<AgentSchedulerTaskDetailDto, String> {
         self.ensure_scheduler_tenant_scope(scope)?;
         self.transport.patch_json(&agent_scheduler_task_detail_path(scope, task_id), &[], change).await
+    }
+
+    pub async fn agent_scheduler_copy_task(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        task_id: &str,
+        request: &AgentSchedulerCopyTaskRequest,
+    ) -> Result<AgentSchedulerCopyTaskResponse, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!(
+            "{}/tasks/{}/copy",
+            agent_scheduler_project_path(scope),
+            encode_path_segment(task_id)
+        );
+        self.transport.post_json(&path, &[], request).await
     }
 
     pub async fn agent_scheduler_change_subtasks(

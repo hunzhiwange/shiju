@@ -4,7 +4,7 @@ use super::{
 };
 use crate::app::components::system_settings::task_settings::{catalog, properties, releases};
 use crate::app::message::{TaskBoardMessage, ViewMessage};
-use crate::app::{App, Message};
+use crate::app::{App, Message, Screen};
 use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
 use desktop_settings_shell::SystemTab;
 use desktop_task_board::creation::{Event, Field, INPUT_ID, ScheduleDraft};
@@ -35,7 +35,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Submitted { generation, result } if state.submit_request == generation => {
             state.submitting = false;
             return match result {
-                Ok(()) => finish(app),
+                Ok(task) => finish(app, *task),
                 Err(error) => {
                     state.error = Some(error.clone());
                     app.show_error_toast(error)
@@ -48,6 +48,13 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Ok(snapshot) => {
                     if let Some(settings) = state.settings.as_mut() {
                         settings.apply_workflow_snapshot(snapshot.read_model.workflow);
+                    }
+                    if state.status.is_some()
+                        && state.status_workflow(&board.task_board_settings)
+                            .is_some_and(|workflow| state.selected_status(&workflow).is_none())
+                    {
+                        let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+                        state.error = Some(i18n.__("请选择可用的任务状态").to_owned());
                     }
                     state.labels = snapshot.read_model.labels;
                     state.releases = snapshot.read_model.releases;
@@ -138,12 +145,20 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         | Event::SetParent(_) if state.creating_subtask => {
             return Task::none();
         }
+        Event::EditField(Some(Field::SubtaskPhase)) if state.parent_id.is_none() => {
+            return Task::none();
+        }
         Event::EditField(field) => {
             state.editor = field;
+            board.form_prompt.toolbar_menu = None;
             if let Some(Field::Versions(version_field)) = field {
                 state.release_status = version_field.initial_status();
             }
-            state.input.clear();
+            if field == Some(Field::TitleColor) {
+                state.input = crate::app::views::task_board::title_color::draft_value(state.title_color);
+            } else {
+                state.input.clear();
+            }
             state.property_id = None;
             state.calendar_month = match field {
                 Some(Field::StartDate) => parse_date(state.start_date.as_deref()),
@@ -156,7 +171,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             if matches!(
                 field,
                 Some(
-                    Field::Status
+                    Field::TaskType
+                        | Field::Status
                         | Field::Assignee
                         | Field::Labels
                         | Field::Versions(_)
@@ -171,6 +187,12 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::Input(input) => state.input = input,
+        Event::SetTitleColor(color) if state.editor == Some(Field::TitleColor) => {
+            state.title_color = color;
+            state.editor = None;
+            state.input.clear();
+            return operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID);
+        }
         Event::ShiftCalendar(offset) => {
             let date = state.calendar_month.unwrap_or_else(|| Local::now().date_naive());
             let month = date.with_day(1).unwrap_or(date);
@@ -185,13 +207,16 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             );
         }
         Event::PickProject(path) => return pick_project(app, path),
-        Event::PickStatus(status) => {
+        Event::PickTaskType(task_type) if state.editor == Some(Field::TaskType) => {
+            board.task_board_draft.task_type = task_type;
+            state.editor = None;
+        }
+        Event::PickStatus(status) if state.editor == Some(Field::Status) => {
             if state
-                .settings
-                .as_ref()
-                .unwrap_or(&board.task_board_settings)
-                .workflow()
-                .is_some_and(|flow| flow.status_enabled(status))
+                .status_workflow(&board.task_board_settings)
+                .is_some_and(|workflow| {
+                    workflow.selectable_statuses().any(|definition| definition.status == status)
+                })
             {
                 state.status = Some(status);
                 state.error = None;
@@ -206,10 +231,11 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             board.task_board_draft.assignee = assignee;
             state.editor = None;
         }
-        Event::SetTaskFlag(flag, value) => {
-            match flag {
-                desktop_task_board::work_views::TaskFlag::Resolution => state.resolved = value,
-                desktop_task_board::work_views::TaskFlag::Archive => state.archived = value,
+        Event::SetTaskFlag(value) => {
+            use desktop_task_board::work_views::TaskFlagValue;
+            match value {
+                TaskFlagValue::Resolution(resolution) => state.resolution = resolution,
+                TaskFlagValue::Archive(archived) => state.archived = archived,
             }
             state.editor = None;
         }
@@ -388,11 +414,14 @@ fn pick_project(app: &mut App, path: String) -> Task<Message> {
         return Task::none();
     }
     state.project_path = Some(path.clone());
-    state.settings = Some(desktop_workspace::projects::project_board_settings(
-        &app.workspace_state.recent_projects_meta,
-        &path,
-    ));
-    state.status = None;
+    state.settings = Some(if app.navigation_tabs.project_path.as_ref() == Some(&path) {
+        board.task_board_settings.clone()
+    } else {
+        desktop_workspace::projects::project_board_settings(
+            &app.workspace_state.recent_projects_meta,
+            &path,
+        )
+    });
     state.parent_id = None;
     state.subtask_phase = None;
     state.highest_child_phase.clear();
@@ -522,14 +551,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         state.error = Some(i18n.__("无法加载项目工作流").to_owned());
         return Task::none();
     };
-    let status = state
-        .status
-        .and_then(|status| workflow.status_definition(status))
-        .or_else(|| {
-            workflow.statuses.iter().find(|status| status.key == workflow.initial_status_key)
-        })
-        .filter(|status| status.enabled);
-    let Some(status) = status else {
+    let Some(status) = state.selected_status(&workflow) else {
         state.error = Some(i18n.__("请选择可用的任务状态").to_owned());
         return Task::none();
     };
@@ -565,6 +587,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         return Task::none();
     };
     task.assignee.clone_from(&board.task_board_draft.assignee);
+    task.title_color = state.title_color;
     if workflow.steps.iter().any(|step| {
         step.status_key == status.key
             && matches!(step.handoff, TaskPoolWorkflowStepHandoffDto::Agent { .. })
@@ -587,12 +610,16 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         request.metadata[TASK_MODULE_IDS_METADATA_KEY] = serde_json::json!(ids);
     }
     let details = AgentSchedulerTaskBoardCreateDetailsDto {
-        resolved: state.resolved,
+        task_type: (task.task_type != desktop_task_model::TaskType::Task).then_some(task.task_type),
+        title_color: task.title_color,
+        resolved: state.resolution == desktop_task_model::TaskResolution::Resolved,
+        resolution: (state.resolution != desktop_task_model::TaskResolution::Unresolved)
+            .then_some(state.resolution),
         archived: state.archived,
         start_date: state.start_date.clone(),
         due_date: state.due_date.clone(),
         parent_task_id: state.parent_id.clone(),
-        subtask_phase: state.subtask_phase,
+        subtask_phase: state.parent_id.as_ref().and(state.subtask_phase),
         source_comment_id: state.comment_source.as_ref().map(|source| source.comment_id.clone()),
         child_task_ids: state.child_ids.clone(),
         properties: board.task_board_draft.property_changes.clone(),
@@ -610,14 +637,23 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
     state.submitting = true;
     state.error = None;
     state.editor = None;
+    board.form_prompt.toolbar_menu = None;
     Task::perform(
         async move {
             let scope = resolve_task_board_scheduler_scope(&path).await?;
             let client = crate::app::config::gateway_client()?;
-            gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+            let created = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
                 .agent_scheduler_create_task(&scope, &request)
-                .await
-                .map(|_| ())
+                .await?;
+            task.id = created.task_id;
+            task.description = created.task.title;
+            task.scheduled_at = created.task.next_scheduled_at;
+            task.archived = details.archived;
+            task.resolved = details.resolved;
+            task.resolution = details.resolution;
+            task.start_date = details.start_date;
+            task.due_date = details.due_date;
+            Ok(Box::new(task))
         },
         move |result| message(Event::Submitted { generation, result }),
     )
@@ -638,15 +674,13 @@ fn retry_request(
     if &retry == previous { retry } else { request }
 }
 
-fn finish(app: &mut App) -> Task<Message> {
+fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
     let board = &mut app.task_board;
-    let project = board.create.project_path.clone();
-    let current = project.as_ref() == app.navigation_tabs.project_path.as_ref();
-    let refresh_parent = current
-        && board.create.parent_id.as_ref().is_some_and(|parent| {
-            board.task_board_viewing_logs.as_ref().is_some_and(|task| &task.id == parent)
-        });
-    let next = if board.task_board_close_after_create {
+    board.form_prompt = Default::default();
+    let Some(project) = board.create.project_path.clone() else {
+        return Task::none();
+    };
+    if board.task_board_close_after_create {
         board.task_board_create_modal_open = false;
         board.create = Default::default();
         draft::reset_create_draft(
@@ -655,24 +689,32 @@ fn finish(app: &mut App) -> Task<Message> {
             board.task_board_last_model.clone(),
             board.task_board_last_acp_agent.clone(),
         );
-        Task::none()
-    } else {
-        if board.task_board_clear_prompt_after_create {
-            board.task_board_draft.description.clear();
-            board.task_board_draft.prompt.clear();
-            board.task_board_prompt_editor = text_editor::Content::new();
-        }
-        if !board.create.creating_subtask {
-            board.create.parent_id = None;
-            board.create.subtask_phase = None;
-        }
-        board.create.child_ids.clear();
-        board.create.schedule = None;
-        board.create.retry_request = None;
-        let reload =
-            project.clone().map(|path| load_project(app, path)).unwrap_or_else(Task::none);
-        Task::batch([reload, operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID)])
-    };
+        let open = open_created_task(app, project, task);
+        return Task::batch([
+            open,
+            app.show_localized_toast(crate::app::state::ToastKind::Success, "任务已创建", vec![]),
+        ]);
+    }
+
+    let current = app.navigation_tabs.project_path.as_ref() == Some(&project);
+    let refresh_parent = current
+        && board.create.parent_id.as_ref().is_some_and(|parent| {
+            board.task_board_viewing_logs.as_ref().is_some_and(|task| &task.id == parent)
+        });
+    if board.task_board_clear_prompt_after_create {
+        board.task_board_draft.description.clear();
+        board.create.title_color = None;
+        board.task_board_draft.prompt.clear();
+        board.task_board_prompt_editor = text_editor::Content::new();
+    }
+    if !board.create.creating_subtask {
+        board.create.parent_id = None;
+        board.create.subtask_phase = None;
+    }
+    board.create.child_ids.clear();
+    board.create.schedule = None;
+    board.create.retry_request = None;
+    let reload = load_project(app, project.clone());
     let feedback =
         app.show_localized_toast(crate::app::state::ToastKind::Success, "任务已创建", vec![]);
     let parent = if refresh_parent {
@@ -681,12 +723,44 @@ fn finish(app: &mut App) -> Task<Message> {
     } else {
         Task::none()
     };
-    let refresh = project.map_or_else(Task::none, |path| {
-        if current {
-            sync_task_board_gateway_snapshot(path)
-        } else {
-            super::sidebar_projects::refresh(app, path)
-        }
-    });
-    Task::batch([refresh, next, feedback, parent])
+    let refresh = if current {
+        sync_task_board_gateway_snapshot(project)
+    } else {
+        super::sidebar_projects::refresh(app, project)
+    };
+    Task::batch([
+        refresh,
+        reload,
+        operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID),
+        feedback,
+        parent,
+    ])
+}
+
+fn open_created_task(
+    app: &mut App,
+    project_path: String,
+    task: desktop_task_model::Task,
+) -> Task<Message> {
+    let refresh = if app.navigation_tabs.screen == Screen::TaskBoard
+        && app.navigation_tabs.project_path.as_ref() == Some(&project_path)
+    {
+        // 创建前发出的快照请求可能还没包含新任务。
+        app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+        sync_task_board_gateway_snapshot(project_path.clone())
+    } else {
+        super::open_tab(app, project_path.clone())
+    };
+
+    let show_board = if app.task_board.task_board_worktree_pixel_office {
+        super::update(app, TaskBoardMessage::ToggleWorktreePixelOffice(false))
+    } else {
+        Task::none()
+    };
+    let task_id = task.id.clone();
+    if !app.task_board.task_board_tasks.iter().any(|task| task.id == task_id) {
+        app.task_board.task_board_tasks.push(task);
+    }
+    let open = super::update(app, TaskBoardMessage::OpenTaskDetail { project_path, task_id });
+    Task::batch([refresh, show_board, open])
 }

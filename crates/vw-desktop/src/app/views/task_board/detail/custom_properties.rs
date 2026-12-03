@@ -7,6 +7,7 @@ use crate::app::components::system_settings_common::{
 use crate::app::i18n::I18n;
 use crate::app::message::{TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message};
+use chrono::NaiveDate;
 use desktop_assets::assets::Icon;
 use desktop_task_board::detail::{Event, Field, PROPERTY_INPUT_ID};
 use desktop_task_model::Task;
@@ -124,46 +125,6 @@ fn member_pill<'a>(name: &str) -> Element<'a, Message> {
     ].spacing(4).align_y(Alignment::Center))
 }
 
-pub(super) fn followers<'a>(app: &'a App, task: &'a Task, i18n: I18n) -> Element<'a, Message> {
-    let board = &app.task_board;
-    let selected = board.task_followers(task);
-    let enabled = !task.deleted && board.detail.data.is_some() && !board.detail.write_pending();
-    let summary = if selected.is_empty() {
-        ui::value(ui::mark(Icon::Bell), i18n.__("添加关注人"), true)
-    } else {
-        row![pill(text(selected.len().to_string()).size(12))]
-            .extend(selected.iter().map(|id| member_pill(display_author(i18n, id))))
-            .spacing(4)
-            .align_y(Alignment::Center)
-            .wrap()
-            .into()
-    };
-    ui::editor(app, Field::Followers, summary, enabled, 274.0, || {
-        let candidates = board.work_viewer_id.as_deref().into_iter()
-            .chain(task.created_by.as_deref())
-            .chain(board.detail.data.as_ref().and_then(|detail| detail.created_by.as_deref()))
-            .chain(board.task_board_tasks.iter().filter_map(|task| task.created_by.as_deref()))
-            .chain(board.task_board_tasks.iter().chain(std::iter::once(task)).filter_map(|task| {
-                let assignee = task.assignee.as_str();
-                (task.assigned_team.is_none()
-                    && assignee != "VibeWindow"
-                    && !app.agents_settings.entries.iter().any(|agent| assignee == agent.key || assignee == agent.label))
-                    .then_some(assignee)
-            }))
-            .chain(board.detail.data.iter().flat_map(|detail| {
-                detail.collaboration.comments.iter()
-                    .filter(|comment| !comment.deleted)
-                    .map(|comment| comment.author.as_str())
-            }));
-        member_picker(&board.detail.input, i18n, selected, candidates, enabled, None, |id| {
-            event(Event::SetFollower {
-                member_id: id.to_owned(),
-                following: !selected.iter().any(|member| member == id),
-            })
-        })
-    })
-}
-
 fn summary<'a>(i18n: I18n, property: &Property, value: Option<&Value>) -> Element<'a, Message> {
     match value {
         None => Space::new().height(16).into(),
@@ -228,10 +189,50 @@ pub(super) fn picker<'a>(
     current: Option<&'a Value>,
     enabled: bool,
 ) -> Element<'a, Message> {
+    let detail = &app.task_board.detail;
+    picker_with_input(
+        app,
+        task,
+        i18n,
+        property,
+        current,
+        enabled,
+        PickerInput {
+            query: &detail.input,
+            text: &detail.property_text,
+            month: detail.calendar_month,
+            input_id: PROPERTY_INPUT_ID,
+            creator: detail.data.as_ref().and_then(|task| task.created_by.as_deref()),
+            mixed: false,
+        },
+    )
+}
+
+pub(in crate::app::views::task_board) struct PickerInput<'a> {
+    pub query: &'a str,
+    pub text: &'a text_editor::Content,
+    pub month: Option<NaiveDate>,
+    pub input_id: &'static str,
+    pub creator: Option<&'a str>,
+    pub mixed: bool,
+}
+
+pub(in crate::app::views::task_board) fn picker_with_input<'a>(
+    app: &'a App,
+    task: &'a Task,
+    i18n: I18n,
+    property: &'a Property,
+    current: Option<&'a Value>,
+    enabled: bool,
+    input: PickerInput<'a>,
+) -> Element<'a, Message> {
     let change = |value| event(Event::PickProperty { field_id: property.id.clone(), value });
     let submit = || event(Event::SubmitPropertyInput(property.id.clone()));
-    let unset =
-        || ui::choice(muted(i18n.__("未设置")), current.is_none(), enabled.then(|| change(None)));
+    let unset = || ui::choice(
+        muted(i18n.__("未设置")),
+        current.is_none() && !input.mixed,
+        enabled.then(|| change(None)),
+    );
     match property.kind {
         Kind::SingleSelect | Kind::MultiSelect => {
             let multi: &[String] = match current {
@@ -285,18 +286,19 @@ pub(super) fn picker<'a>(
                 Some(Value::Date(day)) => day.parse().ok(),
                 _ => None,
             };
-            ui::calendar(
-                app,
+            ui::calendar_picker_for_selection(
                 i18n,
-                date,
+                input.month,
+                (!input.mixed).then_some(date),
                 i18n.__("未设置"),
                 enabled.then(|| change(None)),
+                |offset| event(Event::ShiftCalendar(offset)),
                 |date| change(Some(Value::Date(date.to_string()))),
             )
         }
         Kind::Text => {
-            let input = settings_text_editor(&app.task_board.detail.property_text)
-                .id(PROPERTY_INPUT_ID)
+            let input = settings_text_editor(input.text)
+                .id(input.input_id)
                 .height(78)
                 .placeholder(i18n.__("输入文本"));
             let input = if enabled {
@@ -335,7 +337,7 @@ pub(super) fn picker<'a>(
             };
             let input =
                 settings_text_input(if numeric { i18n.__("输入数字") } else { "https://…" }, raw)
-                    .id(PROPERTY_INPUT_ID)
+                    .id(input.input_id)
                     .width(Length::Fill);
             let input = if enabled {
                 input
@@ -372,9 +374,9 @@ pub(super) fn picker<'a>(
             }
         }
         Kind::Member | Kind::MultiMember => {
-            members(app, i18n, property.kind, current, enabled, change, unset())
+            members(app, i18n, property.kind, current, enabled, change, unset(), input)
         }
-        Kind::TextList | Kind::LinkList => list(app, i18n, property.kind, current, enabled, change),
+        Kind::TextList | Kind::LinkList => list(i18n, property.kind, current, enabled, change, input),
     }
 }
 
@@ -396,6 +398,7 @@ fn members<'a>(
     enabled: bool,
     change: impl Fn(Option<Value>) -> Message,
     unset: Element<'a, Message>,
+    input: PickerInput<'a>,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
     let selected: &[String] = match current {
@@ -403,19 +406,28 @@ fn members<'a>(
         Some(Value::MultiMember(ids)) => ids,
         _ => &[],
     };
-    let candidates = board.work_viewer_id.as_deref().into_iter()
-        .chain(board.detail.data.as_ref().and_then(|task| task.created_by.as_deref()));
-    member_picker(&board.detail.input, i18n, selected, candidates, enabled, Some(unset), |id| {
-        if kind == Kind::MultiMember {
-            change(toggle(selected, id).map(Value::MultiMember))
-        } else {
-            change(Some(Value::Member(id.to_owned())))
-        }
-    })
+    let candidates = board.work_viewer_id.as_deref().into_iter().chain(input.creator);
+    member_picker(
+        input.query,
+        input.input_id,
+        i18n,
+        selected,
+        candidates,
+        enabled,
+        Some(unset),
+        |id| {
+            if kind == Kind::MultiMember {
+                change(toggle(selected, id).map(Value::MultiMember))
+            } else {
+                change(Some(Value::Member(id.to_owned())))
+            }
+        },
+    )
 }
 
 fn member_picker<'a>(
     input_text: &str,
+    input_id: &'static str,
     i18n: I18n,
     selected: &'a [String],
     candidates: impl Iterator<Item = &'a str>,
@@ -441,7 +453,7 @@ fn member_picker<'a>(
         ));
     }
     let input = settings_text_input(i18n.__("搜索成员"), input_text)
-        .id(PROPERTY_INPUT_ID)
+        .id(input_id)
         .width(Length::Fill);
     let input = if enabled { input.on_input(|text| event(Event::FieldInput(text))) } else { input };
     let input = if enabled && !query.is_empty() { input.on_submit(choose(query)) } else { input };
@@ -449,12 +461,12 @@ fn member_picker<'a>(
 }
 
 fn list<'a>(
-    app: &'a App,
     i18n: I18n,
     kind: Kind,
     current: Option<&Value>,
     enabled: bool,
     change: impl Fn(Option<Value>) -> Message,
+    input: PickerInput<'a>,
 ) -> Element<'a, Message> {
     let values: &[String] = match current {
         Some(Value::TextList(items) | Value::LinkList(items)) => items,
@@ -487,13 +499,13 @@ fn list<'a>(
         );
         items = items.push(container(entry).padding([2, 4]));
     }
-    let draft = &app.task_board.detail.input;
+    let draft = input.query;
     let can_add = enabled
         && !draft.trim().is_empty()
         && (!links || crate::app::message::task_board::attachment_link(draft).is_some());
-    let add = can_add.then(|| event(Event::AppendPropertyItem(draft.clone())));
+    let add = can_add.then(|| event(Event::AppendPropertyItem(draft.to_owned())));
     let input = settings_text_input(if links { "https://…" } else { i18n.__("输入文本") }, draft)
-        .id(PROPERTY_INPUT_ID)
+        .id(input.input_id)
         .width(Length::Fill);
     let input = if enabled {
         let input = input.on_input(|text| event(Event::FieldInput(text)));

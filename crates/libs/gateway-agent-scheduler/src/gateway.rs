@@ -5,8 +5,10 @@ use async_trait::async_trait;
 use gateway_types::ApiError;
 use task_scheduler_core::domain::AgentSchedulerContext;
 use vw_api_agent_scheduler::{
+    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
+    AgentSchedulerWorkLogsQuery, AgentSchedulerWorkLogsResponse,
 };
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
@@ -219,6 +221,14 @@ pub trait AgentSchedulerGateway: Send + Sync {
         Err(ApiError::internal("agent scheduler task board metadata gateway is not configured"))
     }
 
+    async fn work_logs(
+        &self,
+        _context: AgentSchedulerContext,
+        _query: AgentSchedulerWorkLogsQuery,
+    ) -> Result<AgentSchedulerWorkLogsResponse, ApiError> {
+        Err(ApiError::internal("agent scheduler work log gateway is not configured"))
+    }
+
     async fn task_detail(
         &self,
         _context: AgentSchedulerContext,
@@ -243,6 +253,15 @@ pub trait AgentSchedulerGateway: Send + Sync {
         _request: AgentSchedulerSubtaskBatchRequest,
     ) -> Result<AgentSchedulerSubtaskBatchResponse, ApiError> {
         Err(ApiError::internal("agent scheduler subtask editing is not configured"))
+    }
+
+    async fn copy_task(
+        &self,
+        _context: AgentSchedulerContext,
+        _task_id: String,
+        _request: AgentSchedulerCopyTaskRequest,
+    ) -> Result<AgentSchedulerCopyTaskResponse, ApiError> {
+        Err(ApiError::internal("agent scheduler task copying is not configured"))
     }
 
     async fn upload_task_attachment(

@@ -1,20 +1,73 @@
 //! Task-board state ownership and initial values, independent of the desktop App.
 use crate::message::{TaskBoardDetailTab, TaskBoardSettingsModalTab};
 use crate::work_views::{
-    SidebarProject, SidebarWorkView, WorkDateCalendar, WorkDateField, WorkDateRange, WorkDisplay, WorkFilterField,
+    BuiltinWorkView, SavedWorkDisplay, SidebarProject, SidebarWorkView, TableGrouping, WorkDateCalendar,
+    WorkDateField, WorkDateRange, WorkDisplay, WorkDisplayProfiles, WorkFilterField,
     WorkAdvancedFilterDraft, WorkFilterContext, WorkPriorityLevel, WorkScopeField, WorkScopeSelection, WorkSidebarMenu,
     WorkProjectView, WorkToolbarMenu,
 };
-use iced::widget::{Id, text_editor};
+use iced::widget::{Id, pane_grid, text_editor};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub use crate::work_views::TaskBoardViewMode;
+
+pub enum DetailPane {
+    Content,
+    Properties,
+}
+
+pub enum WorkDetailedPane {
+    List,
+    Detail,
+}
+
+#[derive(Default)]
+pub struct FormPromptState {
+    pub preview: Option<desktop_editor::components::markdown_editor::PreviewDocument>,
+    pub toolbar_menu: Option<crate::detail::PromptToolbarMenu>,
+    pub text_color: Option<String>,
+}
+
+pub struct WorkProjectSnapshot {
+    pub project_id: String,
+    pub directory: String,
+    pub name: Option<String>,
+    pub settings: desktop_task_model::TaskBoardSettings,
+    pub tasks: Vec<desktop_task_model::Task>,
+    pub task_parent_ids: HashMap<String, String>,
+    pub read_model: vw_api_agent_scheduler::AgentSchedulerTaskBoardSnapshotReadModelDto,
+    pub read_task_ids: BTreeSet<String>,
+    pub viewed_at_ms: BTreeMap<String, u64>,
+    pub personal_task_ids: Vec<String>,
+    pub subscribed_task_ids: BTreeSet<String>,
+}
+
+impl WorkProjectSnapshot {
+    pub fn filter_context(&self, task: &desktop_task_model::Task, configured_agent: bool) -> WorkFilterContext<'_> {
+        let viewer_id = self.read_model.viewer_id.as_deref();
+        WorkFilterContext {
+            unread: !self.read_task_ids.contains(&task.id),
+            viewed_at_ms: self.viewed_at_ms.get(&task.id).copied(),
+            project_id: Some(&self.project_id),
+            project_progress: self.read_model.project_progress,
+            viewer_id,
+            configured_agent,
+            subscribed: viewer_id.is_some_and(|viewer| match &task.follower_ids {
+                Some(ids) => ids.iter().any(|id| id == viewer),
+                None => self.subscribed_task_ids.contains(&task.id),
+            }),
+        }
+    }
+}
 
 pub struct State {
     pub work_prefs_project: Option<String>,
     pub detail: crate::detail::State,
     pub create: crate::creation::State,
     pub detail_sidebar: crate::detail::SidebarPreferences,
+    pub detail_layout: pane_grid::State<DetailPane>,
+    pub work_detail_inline: bool,
+    pub work_detailed_layout: pane_grid::State<WorkDetailedPane>,
     pub subtask_display: crate::detail::subtasks::DisplayPreferences,
     pub task_parent_ids: HashMap<String, String>,
     pub task_subtask_phases: HashMap<String, u16>,
@@ -27,11 +80,14 @@ pub struct State {
     pub work_editor_open: bool,
     pub work_view_name: String,
     pub work_view_name_editing: bool,
+    pub work_task_types: Vec<desktop_task_model::TaskType>,
+    pub work_task_type_excluded: bool,
     pub work_status_input: String,
     pub work_status_excluded: bool,
     pub work_filter_agent_running: Option<bool>,
     pub work_unread_only: bool,
     pub work_read_task_ids: BTreeSet<String>,
+    pub work_viewed_at_ms: BTreeMap<String, u64>,
     pub work_min_input: String,
     pub work_max_input: String,
     pub work_priority_levels: Vec<WorkPriorityLevel>,
@@ -41,6 +97,9 @@ pub struct State {
     pub work_date_calendar: Option<WorkDateCalendar>,
     pub work_scope_selections: BTreeMap<WorkScopeField, WorkScopeSelection>,
     pub work_snapshot_project_id: Option<String>,
+    pub work_project_snapshots: Vec<WorkProjectSnapshot>,
+    pub work_projects_request: Option<u64>,
+    pub work_projects_load_failed: bool,
     pub work_project_progress: Option<vw_api_agent_scheduler::AgentSchedulerProjectProgress>,
     pub work_viewer_id: Option<String>,
     pub recent_assignees: Vec<String>,
@@ -72,6 +131,7 @@ pub struct State {
     pub task_module_save_in_progress: Option<u64>,
     pub work_view: crate::work_views::BuiltinWorkView,
     pub work_project: Option<WorkProjectView>,
+    pub work_log: Option<crate::work_log::State>,
     pub personal_tasks: HashMap<String, Vec<String>>,
     pub pinned_tasks: std::collections::BTreeSet<String>,
     /// 是否显示任务看板
@@ -82,12 +142,15 @@ pub struct State {
     pub scheduled_tasks_refresh: Option<(String, u64)>,
     /// 任务看板当前视图模式
     pub task_board_view_mode: TaskBoardViewMode,
-    pub work_display: WorkDisplay,
+    pub work_display: WorkDisplayProfiles,
+    builtin_work_display: Option<SavedWorkDisplay>,
+    pub work_table_columns_query: Option<String>,
     pub work_toolbar_menu: Option<WorkToolbarMenu>,
     pub work_filter_field: Option<WorkFilterField>,
     pub work_filter_query: String,
     pub work_filter_value_query: String,
     pub hidden_work_sidebar_views: Vec<SidebarWorkView>,
+    pub work_sidebar_visible: Option<bool>,
     pub work_sidebar_views_hovered: bool,
     pub work_sidebar_hovered_view: Option<SidebarWorkView>,
     pub work_sidebar_view_expansion: HashMap<SidebarWorkView, bool>,
@@ -98,6 +161,7 @@ pub struct State {
     pub work_sidebar_menu: Option<WorkSidebarMenu>,
     pub work_search: Option<String>,
     pub collapsed_work_groups: HashSet<crate::work_views::WorkDisplayGroup>,
+    pub task_table_hovered_row: Option<String>,
     /// 任务看板任务列表
     pub task_board_tasks: Vec<desktop_task_model::models::Task>,
     /// 本地终态正在持久化、需避免旧网关快照覆盖的任务 ID
@@ -119,6 +183,12 @@ pub struct State {
     pub bulk_release_status: vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus,
     pub bulk_catalog_query: String,
     pub bulk_catalog_pending: Option<u64>,
+    pub list_bulk_pending: Option<u64>,
+    pub list_bulk_picker: Option<crate::bulk::ListBulkPicker>,
+    pub list_bulk_query: String,
+    pub list_bulk_calendar_month: Option<chrono::NaiveDate>,
+    pub list_bulk_property_text: iced::widget::text_editor::Content,
+    pub list_bulk_property_draft: Option<Option<vw_api_agent_scheduler::AgentSchedulerTaskPropertyValue>>,
     /// 任务看板批量设置优先级输入
     pub task_board_bulk_priority_input: String,
     /// 任务看板批量设置模型输入
@@ -204,6 +274,7 @@ pub struct State {
     pub task_board_desc_editor: text_editor::Content,
     /// 任务看板提示词编辑器
     pub task_board_prompt_editor: text_editor::Content,
+    pub form_prompt: FormPromptState,
     /// 任务看板日志查看器（只读，可选择复制）
     pub task_board_logs_editor: text_editor::Content,
     /// 任务看板日志编辑器 ID
@@ -253,6 +324,21 @@ impl State {
             work_prefs_project: None,
             detail: Default::default(),
             detail_sidebar: Default::default(),
+            detail_layout: pane_grid::State::with_configuration(pane_grid::Configuration::Split {
+                axis: pane_grid::Axis::Vertical,
+                ratio: 2.0 / 3.0,
+                a: Box::new(pane_grid::Configuration::Pane(DetailPane::Content)),
+                b: Box::new(pane_grid::Configuration::Pane(DetailPane::Properties)),
+            }),
+            work_detail_inline: false,
+            work_detailed_layout: pane_grid::State::with_configuration(
+                pane_grid::Configuration::Split {
+                    axis: pane_grid::Axis::Vertical,
+                    ratio: 0.20,
+                    a: Box::new(pane_grid::Configuration::Pane(WorkDetailedPane::List)),
+                    b: Box::new(pane_grid::Configuration::Pane(WorkDetailedPane::Detail)),
+                },
+            ),
             subtask_display: Default::default(),
             task_parent_ids: HashMap::new(),
             task_subtask_phases: HashMap::new(),
@@ -265,11 +351,14 @@ impl State {
             work_editor_open: false,
             work_view_name: String::new(),
             work_view_name_editing: false,
+            work_task_types: Vec::new(),
+            work_task_type_excluded: false,
             work_status_input: String::new(),
             work_status_excluded: false,
             work_filter_agent_running: None,
             work_unread_only: false,
             work_read_task_ids: BTreeSet::new(),
+            work_viewed_at_ms: BTreeMap::new(),
             work_min_input: String::new(),
             work_max_input: String::new(),
             work_priority_levels: Vec::new(),
@@ -279,6 +368,9 @@ impl State {
             work_date_calendar: None,
             work_scope_selections: BTreeMap::new(),
             work_snapshot_project_id: None,
+            work_project_snapshots: Vec::new(),
+            work_projects_request: None,
+            work_projects_load_failed: false,
             work_project_progress: None,
             work_viewer_id: None,
             recent_assignees: Vec::new(),
@@ -310,19 +402,26 @@ impl State {
             task_module_save_in_progress: None,
             work_view: crate::work_views::BuiltinWorkView::AllTasks,
             work_project: None,
+            work_log: None,
             personal_tasks: HashMap::new(),
             pinned_tasks: Default::default(),
             show_task_board: false,
             task_board_loading: false,
             task_board_workflow_generation: 0,
             scheduled_tasks_refresh: None,
-            task_board_view_mode: TaskBoardViewMode::List,
-            work_display: WorkDisplay { hide_empty_statuses: true, ..Default::default() },
+            task_board_view_mode: TaskBoardViewMode::default(),
+            work_display: WorkDisplayProfiles::from_shared(WorkDisplay {
+                hide_empty_statuses: true,
+                ..Default::default()
+            }),
+            builtin_work_display: None,
+            work_table_columns_query: None,
             work_toolbar_menu: None,
             work_filter_field: None,
             work_filter_query: String::new(),
             work_filter_value_query: String::new(),
             hidden_work_sidebar_views: Vec::new(),
+            work_sidebar_visible: None,
             work_sidebar_views_hovered: false,
             work_sidebar_hovered_view: None,
             work_sidebar_view_expansion: HashMap::new(),
@@ -333,6 +432,7 @@ impl State {
             work_sidebar_menu: None,
             work_search: None,
             collapsed_work_groups: HashSet::new(),
+            task_table_hovered_row: None,
             task_board_tasks: Vec::new(),
             task_board_tasks_pending_persistence: std::collections::HashSet::new(),
             task_board_create_modal_open: false,
@@ -355,6 +455,12 @@ impl State {
             bulk_release_status: Default::default(),
             bulk_catalog_query: String::new(),
             bulk_catalog_pending: None,
+            list_bulk_pending: None,
+            list_bulk_picker: None,
+            list_bulk_query: String::new(),
+            list_bulk_calendar_month: None,
+            list_bulk_property_text: iced::widget::text_editor::Content::new(),
+            list_bulk_property_draft: None,
             task_board_bulk_priority_input: "999".to_string(),
             task_board_bulk_model_input: "auto".to_string(),
             task_board_bulk_agent: desktop_task_model::models::TASK_AGENT_MAIN.to_string(),
@@ -414,6 +520,7 @@ impl State {
             task_board_context_menu: None,
             task_board_desc_editor: iced::widget::text_editor::Content::new(),
             task_board_prompt_editor: iced::widget::text_editor::Content::new(),
+            form_prompt: FormPromptState::default(),
             task_board_logs_editor: iced::widget::text_editor::Content::new(),
             task_board_logs_editor_id: iced::widget::Id::new("task_board_logs_editor"),
             task_board_logs_auto_scroll: true,
@@ -444,7 +551,26 @@ impl State {
 }
 
 impl State {
+    pub fn set_detail_sidebar_collapsed(&mut self, collapsed: bool) {
+        self.detail_sidebar.collapsed = collapsed;
+        if collapsed {
+            let content = self
+                .detail_layout
+                .iter()
+                .find_map(|(&pane, detail)| matches!(detail, DetailPane::Content).then_some(pane));
+            if let Some(content) = content {
+                self.detail_layout.maximize(content);
+            }
+        } else {
+            self.detail_layout.restore();
+        }
+    }
+
     pub fn apply_preferences(&mut self, cfg: &serde_json::Value) {
+        if let Some(preferences) = cfg.get(crate::detail::SIDEBAR_PREFS_KEY) {
+            self.detail_sidebar = serde_json::from_value(preferences.clone()).unwrap_or_default();
+            self.set_detail_sidebar_collapsed(self.detail_sidebar.collapsed);
+        }
         if let Some(preferences) = cfg.get(crate::detail::subtasks::DISPLAY_PREFS_KEY)
             && let Ok(preferences) = serde_json::from_value(preferences.clone())
         {
@@ -468,19 +594,101 @@ impl State {
 
 impl State {
     pub fn work_display_mode(&self) -> TaskBoardViewMode {
-        self.work_project.as_ref().map_or(self.task_board_view_mode, |project| project.mode)
+        self.work_project.as_ref().map_or_else(
+            || self.builtin_work_display.as_ref().map_or(self.task_board_view_mode, |display| display.mode),
+            |project| project.mode,
+        )
     }
 
-    pub fn work_display_options(&self) -> WorkDisplay {
-        self.work_project.as_ref().map_or(self.work_display, |project| project.display)
+    pub fn work_display_mode_mut(&mut self) -> &mut TaskBoardViewMode {
+        match &mut self.work_project {
+            Some(project) => &mut project.mode,
+            None => match &mut self.builtin_work_display {
+                Some(display) => &mut display.mode,
+                None => &mut self.task_board_view_mode,
+            },
+        }
+    }
+
+    pub fn work_display_profiles(&self) -> &WorkDisplayProfiles {
+        self.work_project.as_ref().map_or_else(
+            || self.builtin_work_display.as_ref()
+                .map_or(&self.work_display, |display| &display.options),
+            |project| &project.display,
+        )
+    }
+
+    pub fn work_display_profiles_mut(&mut self) -> &mut WorkDisplayProfiles {
+        match &mut self.work_project {
+            Some(project) => &mut project.display,
+            None => match &mut self.builtin_work_display {
+                Some(display) => &mut display.options,
+                None => &mut self.work_display,
+            },
+        }
+    }
+
+    pub fn work_display_options(&self) -> &WorkDisplay {
+        self.work_display_profiles().get(self.work_display_mode())
+    }
+
+    pub fn work_status_filtered(&self) -> bool {
+        self.work_view.has_status_filter() || self.work_filter.has_status_filter()
+    }
+
+    pub fn clear_work_project_snapshots(&mut self) {
+        self.work_project_snapshots.clear();
+        self.work_projects_request = None;
+        self.work_projects_load_failed = false;
     }
 
     pub fn work_task_visible(&self, project: &str, task: &desktop_task_model::Task, configured_agent: bool) -> bool {
-        self.work_task_matches(project, self.work_view, task)
-            && self.task_board_settings.workflow()
+        self.task_visible_in_work_view(
+            task,
+            &self.task_board_settings,
+            &self.task_parent_ids,
+            self.personal_tasks.get(project).map(Vec::as_slice).unwrap_or_default(),
+            self.work_filter_context(task, configured_agent),
+        )
+    }
+
+    pub fn work_project_task_visible(
+        &self,
+        project: &WorkProjectSnapshot,
+        task: &desktop_task_model::Task,
+        configured_agent: bool,
+    ) -> bool {
+        self.task_visible_in_work_view(
+            task,
+            &project.settings,
+            &project.task_parent_ids,
+            &project.personal_task_ids,
+            project.filter_context(task, configured_agent),
+        )
+    }
+
+    fn task_visible_in_work_view(
+        &self,
+        task: &desktop_task_model::Task,
+        settings: &desktop_task_model::TaskBoardSettings,
+        parents: &HashMap<String, String>,
+        personal: &[String],
+        context: WorkFilterContext<'_>,
+    ) -> bool {
+        let mode = self.work_display_mode();
+        let display = self.work_display_options();
+        let in_visible_column = !display.has_status_columns(mode)
+            || !display.hidden_statuses.contains(&task.status)
+            || self.work_status_filtered();
+        in_visible_column
+            && (display.show_subtasks || !parents.contains_key(&task.id))
+            && settings.workflow()
                 .or_else(|| desktop_task_model::task_workflow_by_id(desktop_task_model::DEFAULT_TASK_WORKFLOW_ID))
                 .is_some_and(|workflow| {
-                    self.work_filter.matches(task, &workflow, self.work_filter_context(task, configured_agent))
+                    self.work_view.matches_scope(task, &workflow, personal, context)
+                        && (mode != TaskBoardViewMode::Gantt
+                        || crate::work_gantt::task_visible(task, &workflow, display.gantt_show_completed))
+                        && self.work_filter.matches(task, &workflow, context)
                 })
     }
 
@@ -505,6 +713,7 @@ impl State {
     pub fn work_filter_context(&self, task: &desktop_task_model::Task, configured_agent: bool) -> WorkFilterContext<'_> {
         WorkFilterContext {
             unread: self.work_task_unread(&task.id),
+            viewed_at_ms: self.work_viewed_at_ms.get(&task.id).copied(),
             project_id: self.work_snapshot_project_id.as_deref(),
             project_progress: self.work_project_progress,
             viewer_id: self.work_viewer_id.as_deref(),
@@ -518,7 +727,7 @@ impl State {
             .or_else(|| desktop_task_model::task_workflow_by_id(desktop_task_model::DEFAULT_TASK_WORKFLOW_ID));
         let personal = self.personal_tasks.get(project).map(Vec::as_slice).unwrap_or_default();
         workflow.is_some_and(|workflow| {
-            view.matches_scope(task, &workflow, personal, self.work_task_subscribed(task))
+            view.matches_scope(task, &workflow, personal, self.work_filter_context(task, false))
         })
     }
 
@@ -526,13 +735,50 @@ impl State {
         self.work_sidebar_view_expansion.get(view).copied()
             .unwrap_or(matches!(view, SidebarWorkView::Saved(_)))
     }
-    pub fn switch_work_view(&mut self, view: crate::work_views::BuiltinWorkView) {
+    pub fn close_list_bulk_picker(&mut self) {
+        self.list_bulk_picker = None;
+        self.list_bulk_query.clear();
+        self.list_bulk_calendar_month = None;
+        self.list_bulk_property_text = iced::widget::text_editor::Content::new();
+        self.list_bulk_property_draft = None;
+    }
+
+    pub fn switch_work_view(&mut self, view: BuiltinWorkView) {
         self.work_view = view;
+        self.builtin_work_display = view.default_sort().map(|sort| {
+            let mut profiles = self.work_display.clone();
+            for mode in [
+                TaskBoardViewMode::Detailed,
+                TaskBoardViewMode::Kanban,
+                TaskBoardViewMode::List,
+                TaskBoardViewMode::Table,
+                TaskBoardViewMode::Swimlane,
+                TaskBoardViewMode::Gantt,
+            ] {
+                let display = profiles.get_mut(mode);
+                display.sort = sort.clone();
+                display.ascending = false;
+            }
+            if view == BuiltinWorkView::DoneTasks {
+                profiles.get_mut(TaskBoardViewMode::Gantt).gantt_show_completed = true;
+            }
+            let mode = if view.recent_sort().is_some() {
+                let table = profiles.get_mut(TaskBoardViewMode::Table);
+                table.table_grouping = TableGrouping::None;
+                table.table_hierarchy = false;
+                TaskBoardViewMode::Table
+            } else {
+                self.task_board_view_mode
+            };
+            SavedWorkDisplay { mode, options: profiles }
+        });
         self.selected_work_view = None;
         self.work_filter = Default::default();
         self.work_advanced_filter = None;
         self.work_view_name.clear();
         self.work_view_name_editing = false;
+        self.work_task_types.clear();
+        self.work_task_type_excluded = false;
         self.work_status_input.clear();
         self.work_status_excluded = false;
         self.work_filter_agent_running = None;
@@ -561,8 +807,11 @@ impl State {
         self.work_search = None;
         self.work_toolbar_menu = None;
         self.work_sidebar_menu = None;
+        self.work_table_columns_query = None;
         self.collapsed_work_groups.clear();
+        self.task_table_hovered_row = None;
         self.task_board_selected_tasks.clear();
+        self.close_list_bulk_picker();
         self.task_board_bulk_active_status = None;
         self.task_board_dragging = None;
         self.task_board_drag_pending = None;

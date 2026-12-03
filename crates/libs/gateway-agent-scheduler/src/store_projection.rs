@@ -33,6 +33,8 @@ pub fn task_board_write_command(command: AgentSchedulerCommandKindDto) -> bool {
         AgentSchedulerCommandKindDto::Archive
             | AgentSchedulerCommandKindDto::Move
             | AgentSchedulerCommandKindDto::UpdateMetadata
+            | AgentSchedulerCommandKindDto::SetAssignee
+            | AgentSchedulerCommandKindDto::UpdateDetails
             | AgentSchedulerCommandKindDto::SoftDelete
             | AgentSchedulerCommandKindDto::Restore
             | AgentSchedulerCommandKindDto::ImportLegacyTask
@@ -313,19 +315,34 @@ pub(super) fn task_board_task_read_model(
 ) -> AgentSchedulerTaskBoardTaskReadModelDto {
     let assignee = metadata.get("assignee").and_then(Value::as_str).map(str::to_owned)
         .or_else(|| task.assigned_to.as_ref().map(|assignee| assignee.as_str().to_owned()));
+    let collaboration = metadata.get(task_scheduler::task_board::detail::COLLABORATION_KEY);
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskResolution, AgentSchedulerTaskType, TASK_RESOLUTION_METADATA_KEY,
+        TASK_RESOLVED_METADATA_KEY, TASK_TITLE_COLOR_METADATA_KEY,
+    };
+
+    let resolution = metadata.get(TASK_RESOLUTION_METADATA_KEY)
+        .and_then(|value| serde_json::from_value::<AgentSchedulerTaskResolution>(value.clone()).ok());
+    let resolved = resolution.map_or_else(
+        || bool_field(metadata, TASK_RESOLVED_METADATA_KEY).unwrap_or_default(),
+        |resolution| resolution == AgentSchedulerTaskResolution::Resolved,
+    );
     AgentSchedulerTaskBoardTaskReadModelDto {
         assigned_team: task.team_id.iter().chain(task.delegated_to_team.iter())
             .find(|team| Some(team.as_str()) == assignee.as_deref())
             .map(|team| team.as_str().to_owned()),
         assignee,
         created_by: string_field(metadata, task_scheduler::task_board::detail::CREATOR_KEY),
-        follower_ids: metadata.get(task_scheduler::task_board::detail::COLLABORATION_KEY)
+        follower_ids: collaboration
             .and_then(|collaboration| collaboration.get("follower_ids"))
             .and_then(Value::as_array)
             .map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
         created_at_ms: Some(task.created_at_ms),
-        due_date: metadata.get(task_scheduler::task_board::detail::COLLABORATION_KEY)
-            .and_then(|collaboration| string_field(collaboration, "due_date")),
+        start_date: collaboration.and_then(|collaboration| string_field(collaboration, "start_date")),
+        due_date: collaboration.and_then(|collaboration| string_field(collaboration, "due_date")),
+        pull_requests: collaboration
+            .map(|collaboration| string_array_field(collaboration, "pull_requests"))
+            .unwrap_or_default(),
         scheduled_at: matches!(task.status, AgentTaskStatus::Draft | AgentTaskStatus::Queued)
             .then(|| task_scheduler::scheduler::one_shot::scheduled_at(task))
             .flatten()
@@ -334,13 +351,22 @@ pub(super) fn task_board_task_read_model(
         subtask_phase: task_scheduler::task_board::detail::subtask_phase(metadata),
         dispatch_blocker: None,
         title: Some(task.title.clone()),
+        title_color: metadata.get(TASK_TITLE_COLOR_METADATA_KEY)
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
         workflow_id: string_field(metadata, "task_board.workflow_id"),
+        task_type: AgentSchedulerTaskType::from_metadata(metadata),
         status_label: string_field(metadata, "task_board.status_label"),
         status_category: task_board_status_category_from_metadata(metadata),
         stage_id: string_field(metadata, "task_board.stage_id")
             .or_else(|| Some(status_key.to_string())),
         stage_label: string_field(metadata, "task_board.stage_label"),
-        resolved: bool_field(metadata, vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY).unwrap_or_default(),
+        resolved,
+        resolution,
+        resolved_at_ms: if resolved {
+            i64_field(metadata, vw_api_agent_scheduler::TASK_RESOLVED_AT_METADATA_KEY).map(TimestampMs)
+        } else {
+            None
+        },
         archived: task_is_archived(task),
         label_ids: metadata.get(TASK_LABEL_IDS_METADATA_KEY)
             .and_then(Value::as_array)
@@ -855,6 +881,8 @@ pub fn command_kind_key(command: AgentSchedulerCommandKindDto) -> &'static str {
         AgentSchedulerCommandKindDto::Merge => "merge",
         AgentSchedulerCommandKindDto::Move => "move",
         AgentSchedulerCommandKindDto::UpdateMetadata => "update_metadata",
+        AgentSchedulerCommandKindDto::SetAssignee => "set_assignee",
+        AgentSchedulerCommandKindDto::UpdateDetails => "update_details",
         AgentSchedulerCommandKindDto::SoftDelete => "soft_delete",
         AgentSchedulerCommandKindDto::Restore => "restore",
         AgentSchedulerCommandKindDto::ImportLegacyTask => "import_legacy_task",

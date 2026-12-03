@@ -107,7 +107,7 @@ static ZH_TW: LazyLock<RuntimeCatalog> =
 /// A locale belongs to the caller; changing languages never changes global state.
 #[derive(Debug, Clone, Copy)]
 pub struct I18n {
-    locale: DesktopLocale,
+    pub(crate) locale: DesktopLocale,
 }
 
 impl I18n {

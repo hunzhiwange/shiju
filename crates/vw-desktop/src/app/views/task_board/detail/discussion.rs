@@ -43,6 +43,10 @@ const COMMENT_AVATAR_SIZE: u16 = 26;
 #[path = "comment_execution.rs"]
 mod comment_execution;
 
+#[cfg(test)]
+#[path = "discussion_tests.rs"]
+mod tests;
+
 pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a, Message> {
     let state = &app.task_board.detail;
     if task.archived || task.deleted || state.load_failed {
@@ -330,6 +334,7 @@ pub(super) fn thread<'a>(
     let editable = !task.archived && !task.deleted;
     let resolved = comment.resolved_at_ms.is_some();
     let expanded = state.expanded_resolved_threads.contains(&comment.id);
+    // Iced's keyed timeline diffs entry roots without checking their widget tags.
     let mut thread = column![].width(Length::Fill);
     if resolved {
         thread = thread.push(resolved_summary(i18n, comment, replies, expanded));
@@ -338,10 +343,8 @@ pub(super) fn thread<'a>(
         }
         thread = thread.push(settings_divider());
     } else if state.collapsed_comment_threads.contains(&comment.id) {
-        return container(collapsed_summary(i18n, state, comment))
-            .width(Length::Fill)
-            .style(discussion_surface)
-            .into();
+        thread = thread.push(collapsed_summary(i18n, state, comment));
+        return container(thread).width(Length::Fill).style(discussion_surface).into();
     }
     thread = thread.push(comment_entry(i18n, state, comment, editable, CARD_INSET, true));
     for &reply in replies {

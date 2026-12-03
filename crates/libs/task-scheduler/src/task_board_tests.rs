@@ -125,6 +125,7 @@ fn task_reasoning_effort_roundtrips_metadata() -> Result<()> {
             reasoning_effort: Some(ReasoningEffortDto::Max),
             ..Default::default()
         },
+        TimestampMs(2),
     )?;
     assert_eq!(metadata["reasoning_effort"], "max");
     assert_eq!(
@@ -153,6 +154,7 @@ fn metadata_patch_trims_fields_merges_metadata_and_removes_keys() -> Result<()> 
             metadata_remove_keys: vec!["remove_me".to_string()],
             ..Default::default()
         },
+        TimestampMs(2),
     )?;
 
     assert_eq!(metadata["task_board.status_key"], "completed");
@@ -171,6 +173,7 @@ fn metadata_patch_rejects_blank_text_and_non_object_merge() {
     let blank = apply_metadata_patch(
         &mut metadata,
         AgentSchedulerTaskMetadataPatchDto { model: Some("   ".to_string()), ..Default::default() },
+        TimestampMs(2),
     )
     .expect_err("blank model should be rejected");
     assert!(blank.to_string().contains("model must not be empty"));
@@ -181,6 +184,7 @@ fn metadata_patch_rejects_blank_text_and_non_object_merge() {
             metadata_merge: Some(json!(["not", "an", "object"])),
             ..Default::default()
         },
+        TimestampMs(2),
     )
     .expect_err("non-object merge should be rejected");
     assert!(non_object.to_string().contains("metadata_merge must be a JSON object"));
@@ -381,8 +385,20 @@ fn task_board_service_moves_archives_soft_deletes_and_restores_tasks() -> Result
         )?
         .expect("resolution should update");
     assert_eq!(resolved.task.metadata[vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY], true);
+    let resolved_at_key = vw_api_agent_scheduler::TASK_RESOLVED_AT_METADATA_KEY;
+    assert_eq!(resolved.task.metadata[resolved_at_key], 35);
     assert_eq!(resolved.task.metadata["task_board.archived"], true);
     assert_eq!(resolved.task.metadata["task_board.status_key"], "running");
+    let retried = service
+        .update_metadata(
+            temp.path(),
+            &task_id,
+            AgentSchedulerTaskMetadataPatchDto { resolved: Some(true), ..Default::default() },
+            None,
+            TimestampMs(36),
+        )?
+        .expect("resolution can be retried");
+    assert_eq!(retried.task.metadata[resolved_at_key], 35);
 
     let restored = service
         .restore_task_checked(temp.path(), &task_id, Some("restore"), TimestampMs(40), true, None)?
@@ -390,6 +406,36 @@ fn task_board_service_moves_archives_soft_deletes_and_restores_tasks() -> Result
     assert_eq!(restored.task.status, AgentTaskStatus::Running);
     assert_eq!(restored.task.metadata["task_board.status_key"], "running");
     assert!(restored.task.metadata.get("task_board.archived").is_none());
+    assert_eq!(restored.task.metadata[resolved_at_key], 35);
+
+    use vw_api_agent_scheduler::{AgentSchedulerTaskResolution, TASK_RESOLUTION_METADATA_KEY};
+
+    let observed = service
+        .update_metadata(
+            temp.path(),
+            &task_id,
+            AgentSchedulerTaskMetadataPatchDto {
+                resolution: Some(AgentSchedulerTaskResolution::UnderObservation),
+                ..Default::default()
+            },
+            None,
+            TimestampMs(44),
+        )?
+        .expect("observation should update");
+    assert_eq!(observed.task.metadata[TASK_RESOLUTION_METADATA_KEY], "under_observation");
+    assert!(observed.task.metadata.get(resolved_at_key).is_none());
+
+    let reopened = service
+        .update_metadata(
+            temp.path(),
+            &task_id,
+            AgentSchedulerTaskMetadataPatchDto { resolved: Some(false), ..Default::default() },
+            None,
+            TimestampMs(45),
+        )?
+        .expect("resolution can be cleared");
+    assert!(reopened.task.metadata.get(resolved_at_key).is_none());
+    assert_eq!(reopened.task.metadata[TASK_RESOLUTION_METADATA_KEY], "unresolved");
 
     let deleted = service
         .soft_delete_task(temp.path(), &task_id, None, TimestampMs(50))?

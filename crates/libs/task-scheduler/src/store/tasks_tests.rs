@@ -1057,6 +1057,100 @@ fn for_each_task_store_provider(
 }
 
 #[test]
+fn task_copy_creates_a_new_tree_and_reciprocal_issue_links_atomically() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
+        AgentSchedulerTaskIssueLink,
+    };
+    use vw_api_transport::id::UserId;
+
+    use crate::lifecycle_bridge::builtin_task_workflow_snapshot;
+    use crate::store::tasks::StoredAgentTask;
+    use crate::task_board::AgentTaskBoardService;
+    use crate::task_board::detail::{COLLABORATION_KEY, CREATOR_KEY};
+
+    for_each_task_store_provider(|store, context| {
+        let project = context.scope().project_scope();
+        let copier = UserId::new("copying-member")?;
+        let tenant = project.tenant_scope().clone().with_user_id(copier.clone());
+        let copy_context = AgentSchedulerContext::new(
+            AgentSchedulerScope::new(ProjectScope::new(tenant, project.project_id().clone())?),
+            context.project_path(),
+        )?;
+        let ancestor = store.create_task(context, finite_task("ancestor")?)?;
+        let create = |id: &str, parent: &TaskId| -> Result<StoredAgentTask> {
+            let mut task = finite_task(id)?;
+            task.title = id.to_owned();
+            task.metadata = json!({ (CREATOR_KEY): "original-member", "prompt": "![image](attachment:image)" });
+            let details = AgentSchedulerTaskBoardCreateDetailsDto {
+                parent_task_id: Some(parent.as_str().to_owned()),
+                subtask_phase: Some(2),
+                ..Default::default()
+            };
+            Ok(store.create_task_with_board_details(context, task, Some(details))?.0)
+        };
+        let source = create("source", &ancestor.id)?;
+        let child = create("child", &source.id)?;
+        let grandchild = create("grandchild", &child.id)?;
+        let workflow = builtin_task_workflow_snapshot();
+        let now = TimestampMs(source.created_at_ms.0 + 1);
+        let attachment = AgentSchedulerTaskAttachmentDto { id: "image".into(), name: "image.png".into(), size_bytes: 3 };
+        assert!(store.write_task_attachment(context, &child.id, &attachment, b"img", now)?);
+
+        let request = uuid::Uuid::new_v4();
+        let (copied, created) = store.copy_task_tree(&copy_context, &source.id, request, &workflow, now)?
+            .expect("source task");
+        assert!(created);
+        assert_eq!(copied.len(), 3);
+        let [root, copied_child, copied_grandchild] = copied.as_slice() else { unreachable!() };
+        let service = AgentTaskBoardService::new(store);
+        let detail = |id: &TaskId| -> Result<_> { Ok(service.task_detail(context, id)?.expect("task detail")) };
+        let issue_link = |id: &TaskId| AgentSchedulerTaskIssueLink::Task { task_id: id.as_str().to_owned(), project_id: None };
+        for task in &copied {
+            assert_eq!(detail(&task.id)?.created_by.as_deref(), Some(copier.as_ref()));
+            assert_eq!(task.created_at_ms, now);
+        }
+        let root_detail = detail(&root.id)?;
+        assert!(root_detail.parent_task_id.is_none());
+        assert!(root_detail.duplicate_of_task_id.is_none());
+        assert!(root_detail.subtask_phase.is_none());
+        assert_eq!(root_detail.collaboration.issue_links, vec![issue_link(&source.id)]);
+        assert_eq!(detail(&source.id)?.collaboration.issue_links, vec![issue_link(&root.id)]);
+        assert_eq!(detail(&source.id)?.parent_task_id.as_deref(), Some(ancestor.id.as_str()));
+        assert_eq!(detail(&child.id)?.parent_task_id.as_deref(), Some(source.id.as_str()));
+        assert_eq!(detail(&copied_child.id)?.parent_task_id.as_deref(), Some(root.id.as_str()));
+        assert_eq!(detail(&copied_child.id)?.subtask_phase, Some(2));
+        assert_eq!(detail(&copied_grandchild.id)?.parent_task_id.as_deref(), Some(copied_child.id.as_str()));
+        assert_eq!(detail(&grandchild.id)?.parent_task_id.as_deref(), Some(child.id.as_str()));
+        assert_eq!(store.read_task_attachment(context, &copied_child.id, "image")?.as_deref(), Some(b"img".as_slice()));
+        let (retried, created) = store.copy_task_tree(&copy_context, &source.id, request, &workflow, now)?
+            .expect("saved copy request");
+        assert!(!created);
+        assert_eq!(retried, copied);
+
+        let before = store.list_tasks(context, AgentTaskFilter::default())?.len();
+        let events_before = store.list_events_after(context, None, 100)?.len();
+        store.edit_task_board_task(context, &source.id, Default::default(), |task| {
+            let mut metadata = task.metadata.clone();
+            metadata[COLLABORATION_KEY]["issue_links"] = json!((0..100).map(|index| {
+                AgentSchedulerTaskIssueLink::Web {
+                    url: format!("https://example.test/{index}"),
+                    title: "Link".to_owned(),
+                    note: String::new(),
+                }
+            }).collect::<Vec<_>>());
+            Ok(AgentTaskBoardUpdate { title: None, status: None, metadata, updated_at_ms: now })
+        })?;
+        let failed = store.copy_task_tree(&copy_context, &source.id, uuid::Uuid::new_v4(), &workflow, now);
+        assert!(failed.unwrap_err().is::<crate::store::tasks::TaskBoardCreateInputError>());
+        assert_eq!(store.list_tasks(context, AgentTaskFilter::default())?.len(), before);
+        assert_eq!(store.list_events_after(context, None, 100)?.len(), events_before);
+        assert_eq!(detail(&source.id)?.collaboration.issue_links.len(), 100);
+        Ok(())
+    })
+}
+
+#[test]
 fn numbered_task_creation_is_sequential_and_retries_reuse_the_number() -> Result<()> {
     for_each_task_store_provider(|store, context| {
         let mut legacy = finite_task("T20261203.0001")?;
@@ -1153,7 +1247,7 @@ fn issue_links_store_scoped_tasks_and_safe_web_urls() -> Result<()> {
                 .task_detail(context, &source)
                 .map(|detail| detail.unwrap().collaboration.issue_links)
         };
-        let task = |id: &str| Link::Task { task_id: id.into() };
+        let task = |id: &str| Link::Task { task_id: id.into(), project_id: None };
         let web = |url: &str| Link::Web {
             url: url.into(),
             title: "发布说明".into(),
@@ -1182,6 +1276,47 @@ fn issue_links_store_scoped_tasks_and_safe_web_urls() -> Result<()> {
 }
 
 #[test]
+fn issue_links_distinguish_projects_without_crossing_tenants() -> Result<()> {
+    use crate::task_board::AgentTaskBoardService;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as Link,
+    };
+
+    let directory = tempfile::tempdir()?;
+    let store = AgentSchedulerStore::new_for_tests()?;
+    let source = scheduler_context(directory.path(), "link-test", "source-tenant", "source")?;
+    let target = scheduler_context(
+        &directory.path().join("target"), "link-test", "source-tenant", "target",
+    )?;
+    let foreign = scheduler_context(
+        &directory.path().join("foreign"), "link-test", "other-tenant", "target",
+    )?;
+    let id = TaskId::new("ISSUE-1")?;
+    store.create_task(&source, finite_task(id.as_str())?)?;
+    store.create_task(&target, finite_task(id.as_str())?)?;
+    store.create_task(&foreign, finite_task("foreign-only")?)?;
+
+    let service = AgentTaskBoardService::new(&store);
+    let save = |change| {
+        service.change_task_detail(&source, &id, "member", change, None, TimestampMs(11))
+    };
+    let linked_task = |task_id: &str, project: &str| Link::Task {
+        task_id: task_id.into(),
+        project_id: Some(ProjectId::from(project)),
+    };
+    assert!(save(Change::AddIssueLink { link: linked_task(id.as_str(), "source") }).is_err());
+    assert!(save(Change::AddIssueLink { link: linked_task("foreign-only", "target") }).is_err());
+
+    let link = linked_task(id.as_str(), "target");
+    save(Change::AddIssueLink { link: link.clone() })?;
+    let (detail, _) = save(Change::AddIssueLink { link: link.clone() })?.unwrap();
+    assert_eq!(detail.collaboration.issue_links, vec![link.clone()]);
+    let (detail, _) = save(Change::RemoveIssueLink { link })?.unwrap();
+    assert!(detail.collaboration.issue_links.is_empty());
+    Ok(())
+}
+
+#[test]
 fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
     use crate::task_board::AgentTaskBoardService;
     use vw_api_agent_scheduler::{
@@ -1205,7 +1340,9 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
             started_at_ms: Some(start),
             ended_at_ms: Some(end),
             estimate_minutes: Some(120),
+            estimate_second_remainder: 5,
             remaining_minutes_override: None,
+            remaining_second_remainder: 0,
         })?;
         save(Change::SaveWorkLog {
             log: LogChange {
@@ -1213,6 +1350,7 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
                 expected_revision: None,
                 started_at_ms: start,
                 spent_minutes: 60,
+                spent_second_remainder: 3,
                 description: "实现任务".into(),
                 remaining: Adjustment::Auto,
             },
@@ -1222,7 +1360,9 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
         assert_eq!(tracking.started_at_ms, Some(start));
         assert_eq!(tracking.ended_at_ms, Some(end));
         assert_eq!(tracking.spent_minutes(), 60);
+        assert_eq!(tracking.spent_seconds(), 3603);
         assert_eq!(tracking.remaining_minutes(), Some(60));
+        assert_eq!(tracking.remaining_seconds(), Some(3602));
         assert_eq!(tracking.work_logs.len(), 1);
         assert!(tracking.work_logs[0].can_manage);
         Ok(())
@@ -1286,7 +1426,10 @@ fn task_comments_link_scoped_files_and_preserve_them_on_retry() -> Result<()> {
 #[test]
 fn subtask_batch_edit_rejects_a_child_that_has_moved_to_another_parent() -> Result<()> {
     use crate::task_board::AgentTaskBoardService;
-    use vw_api_agent_scheduler::{AgentSchedulerSubtaskChange, AgentSchedulerTaskDetailChange};
+    use vw_api_agent_scheduler::{
+        AgentSchedulerSubtaskChange, AgentSchedulerTaskDetailChange, AgentSchedulerTaskResolution,
+        TASK_RESOLUTION_METADATA_KEY,
+    };
 
     for_each_task_store_provider(|store, context| {
         let parent = TaskId::new("batch-parent")?;
@@ -1338,12 +1481,20 @@ fn subtask_batch_edit_rejects_a_child_that_has_moved_to_another_parent() -> Resu
                 TimestampMs(105),
             )?;
         }
+        let change = AgentSchedulerSubtaskChange::Resolution {
+            resolution: AgentSchedulerTaskResolution::NeedsDiscussion,
+        };
+        assert!(service.change_subtask(
+            context, &parent, &child, change.clone(), TimestampMs(106),
+        ).is_err());
+        service.change_subtask(context, &next_parent, &child, change, TimestampMs(106))?;
         let restored = service
-            .restore_task_checked(context, &child, None, TimestampMs(106), true, Some(&next_parent))?
+            .restore_task_checked(context, &child, None, TimestampMs(107), true, Some(&next_parent))?
             .expect("child restores");
         assert_eq!(restored.task.status, archived.task.status);
         assert!(restored.task.metadata.get("task_board.archived").is_none());
         assert_eq!(restored.task.metadata[vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY], false);
+        assert_eq!(restored.task.metadata[TASK_RESOLUTION_METADATA_KEY], "needs_discussion");
         Ok(())
     })
 }
@@ -1433,6 +1584,7 @@ fn task_board_creation_keeps_properties_and_hierarchy_atomic_on_both_backends() 
             context,
             finite_task("middle")?,
             Some(AgentSchedulerTaskBoardCreateDetailsDto {
+                resolution: Some(vw_api_agent_scheduler::AgentSchedulerTaskResolution::PendingObservation),
                 start_date: Some("2026-12-02".into()),
                 due_date: Some("2026-12-03".into()),
                 parent_task_id: Some("top".into()),
@@ -1444,6 +1596,10 @@ fn task_board_creation_keeps_properties_and_hierarchy_atomic_on_both_backends() 
             }),
         )?;
         assert!(created);
+        assert_eq!(
+            middle.metadata[vw_api_agent_scheduler::TASK_RESOLUTION_METADATA_KEY],
+            "pending_observation"
+        );
         assert_eq!(
             middle.metadata[TASK_PROPERTY_VALUES_METADATA_KEY]["verified"]["value"],
             json!(true)
@@ -1769,6 +1925,53 @@ fn creating_subtask_reads_comment_context_from_the_validated_parent() -> Result<
             store.list_child_task_ids(context, &parent.id)?,
             vec![task.id.as_str().to_owned()]
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn parentless_task_detail_omits_phase_and_rejects_phase_changes() -> Result<()> {
+    use crate::task_board::AgentTaskBoardService;
+    use crate::task_board::detail::{PARENT_TASK_KEY, SUBTASK_PHASE_KEY};
+    use vw_api_agent_scheduler::AgentSchedulerTaskDetailChange;
+
+    for_each_task_store_provider(|store, context| {
+        let task = store.create_task(context, finite_task("phase-parentless")?)?;
+        let now = TimestampMs(task.updated_at_ms.0 + 1);
+        let service = AgentTaskBoardService::new(store);
+        for parent in [None, Some(" \t")] {
+            store
+                .edit_task_board_task(context, &task.id, Default::default(), |current| {
+                    let mut metadata = current.metadata.clone();
+                    if let Some(parent) = parent {
+                        metadata[PARENT_TASK_KEY] = json!(parent);
+                    }
+                    metadata[SUBTASK_PHASE_KEY] = json!(2);
+                    Ok(AgentTaskBoardUpdate {
+                        title: None,
+                        status: None,
+                        metadata,
+                        updated_at_ms: now,
+                    })
+                })?
+                .expect("task exists");
+            let detail = service.task_detail(context, &task.id)?.expect("task detail exists");
+            assert!(detail.parent_task_id.is_none());
+            assert!(serde_json::to_value(detail)?.get("subtask_phase").is_none());
+            for phase in [Some(1), None] {
+                let error = service
+                    .change_task_detail(
+                        context,
+                        &task.id,
+                        "member",
+                        AgentSchedulerTaskDetailChange::SetSubtaskPhase { phase },
+                        None,
+                        now,
+                    )
+                    .expect_err("parentless task has no phase to edit");
+                assert_eq!(error.root_cause().to_string(), "only subtasks have phases");
+            }
+        }
         Ok(())
     })
 }

@@ -95,7 +95,11 @@ fn workflow_step_refresh_applies_member_handoff_and_terminal_category() {
     value.tasks[0].read_model.assignee = Some("login-user".into());
     value.tasks[0].read_model.created_by = Some("creator".into());
     value.tasks[0].read_model.created_at_ms = Some(vw_api_transport::TimestampMs(123));
+    value.tasks[0].read_model.resolved = true;
+    value.tasks[0].read_model.resolved_at_ms = Some(vw_api_transport::TimestampMs(456));
+    value.tasks[0].read_model.start_date = Some("2026-11-28".into());
     value.tasks[0].read_model.due_date = Some("2026-12-01".into());
+    value.tasks[0].read_model.pull_requests = vec!["https://example.com/repo/pull/1".into()];
     value.tasks[0].status = Some(vw_api_agent_scheduler::AgentTaskStatusDto::Draft);
     let mut executor = desktop_task_executor::executor::state::TaskExecutorState::default();
     apply_agent_scheduler_status(&mut tasks, &Default::default(), &mut executor, value);
@@ -104,14 +108,25 @@ fn workflow_step_refresh_applies_member_handoff_and_terminal_category() {
     assert_eq!(tasks[0].assignee, "login-user");
     assert_eq!(tasks[0].created_by.as_deref(), Some("creator"));
     assert_eq!(tasks[0].created_at_ms, 123);
+    assert!(tasks[0].resolved);
+    assert_eq!(tasks[0].resolution(), desktop_task_model::TaskResolution::Resolved);
+    assert_eq!(tasks[0].resolved_at_ms, Some(456));
+    assert_eq!(tasks[0].start_date.as_deref(), Some("2026-11-28"));
     assert_eq!(tasks[0].due_date.as_deref(), Some("2026-12-01"));
+    assert_eq!(tasks[0].pull_requests, ["https://example.com/repo/pull/1"]);
     let mut value = response("task-step", "ops-done");
     value.tasks[0].read_model.status_category =
         Some(vw_api_task::TaskPoolWorkflowStatusCategoryDto::Done);
     value.tasks[0].status = Some(vw_api_agent_scheduler::AgentTaskStatusDto::Completed);
+    value.tasks[0].read_model.resolution = Some(desktop_task_model::TaskResolution::CannotReproduce);
     apply_agent_scheduler_status(&mut tasks, &Default::default(), &mut executor, value);
     assert_eq!(tasks[0].status, TaskStatus::Custom("ops-done"));
+    assert_eq!(tasks[0].resolution(), desktop_task_model::TaskResolution::CannotReproduce);
     assert!(tasks[0].logs.is_empty());
     assert!(tasks[0].assignee.is_empty());
+    assert!(tasks[0].start_date.is_none());
     assert!(tasks[0].due_date.is_none());
+    assert!(tasks[0].pull_requests.is_empty());
+    assert!(!tasks[0].resolved);
+    assert_eq!(tasks[0].resolved_at_ms, None);
 }

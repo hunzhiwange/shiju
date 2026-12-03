@@ -41,6 +41,8 @@ pub enum AgentSchedulerCommandKindDto {
     Merge,
     Move,
     UpdateMetadata,
+    SetAssignee,
+    UpdateDetails,
     SoftDelete,
     Restore,
     ImportLegacyTask,
@@ -66,6 +68,11 @@ pub struct AgentSchedulerCommandPayloadDto {
     pub move_task: Option<AgentSchedulerMoveTaskPayloadDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_update: Option<AgentSchedulerTaskMetadataPatchDto>,
+    /// An empty string clears the task assignee.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_update: Option<AgentSchedulerTaskBoardDetailUpdate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_import: Option<AgentSchedulerLegacyTaskImportDto>,
     /// Restore the archive flag only. Soft-deleted tasks need a separate restore.
@@ -79,6 +86,16 @@ impl AgentSchedulerCommandPayloadDto {
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
     }
+}
+
+/// Task detail fields accepted by the bulk command endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "field", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentSchedulerTaskBoardDetailUpdate {
+    StartDate { date: Option<String> },
+    DueDate { date: Option<String> },
+    Parent { parent_task_id: Option<String> },
+    AppendPropertyItem { field_id: String, item: String },
 }
 
 /// 移动任务到目标任务板状态的 command 载荷。
@@ -98,6 +115,10 @@ pub struct AgentSchedulerMoveTaskPayloadDto {
 pub struct AgentSchedulerTaskMetadataPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_color: Option<AgentSchedulerTaskTitleColorChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_type: Option<AgentSchedulerTaskType>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -145,6 +166,8 @@ pub struct AgentSchedulerTaskMetadataPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<AgentSchedulerTaskResolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_ids: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module_ids: Option<Vec<String>>,
@@ -159,6 +182,16 @@ pub struct AgentSchedulerTaskMetadataPatchDto {
     /// A null value removes only the property at that ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub property_changes: AgentSchedulerTaskPropertyChanges,
+}
+
+pub const TASK_TITLE_COLOR_METADATA_KEY: &str = "task_board.title_color";
+
+/// Set an RGB title color or restore the default theme color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", content = "color", rename_all = "snake_case")]
+pub enum AgentSchedulerTaskTitleColorChange {
+    Set([u8; 3]),
+    Clear,
 }
 
 /// 旧桌面任务导入项。
@@ -289,7 +322,11 @@ pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at_ms: Option<TimestampMs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_requests: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -303,7 +340,11 @@ pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_id: Option<String>,
+    #[serde(default)]
+    pub task_type: AgentSchedulerTaskType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -314,6 +355,10 @@ pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     pub stage_label: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<AgentSchedulerTaskResolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at_ms: Option<TimestampMs>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -351,6 +396,14 @@ pub struct AgentSchedulerTaskBoardStatusResponse {
     )]
     pub read_model: AgentSchedulerTaskBoardSnapshotReadModelDto,
     pub tasks: Vec<AgentSchedulerTaskBoardTaskDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerWorkProjectSnapshotDto {
+    pub project_id: ProjectId,
+    pub directory: String,
+    pub name: Option<String>,
+    pub snapshot: Option<AgentSchedulerTaskBoardStatusResponse>,
 }
 
 /// 任务板快照级展示投影。
@@ -537,7 +590,134 @@ pub enum AgentSchedulerTaskPropertyMutation {
     Archive { id: String },
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentSchedulerTaskResolution {
+    Resolved,
+    #[default]
+    Unresolved,
+    ConvertedToRequirement,
+    Duplicate,
+    CannotReproduce,
+    WontFix,
+    NeedsDiscussion,
+    DifficultToResolve,
+    CannotResolve,
+    PendingObservation,
+    UnderObservation,
+}
+
+impl From<bool> for AgentSchedulerTaskResolution {
+    fn from(resolved: bool) -> Self {
+        if resolved { Self::Resolved } else { Self::Unresolved }
+    }
+}
+
+pub const TASK_RESOLUTION_METADATA_KEY: &str = "task_board.resolution";
 pub const TASK_RESOLVED_METADATA_KEY: &str = "task_board.resolved";
+pub const TASK_RESOLVED_AT_METADATA_KEY: &str = "task_board.resolved_at_ms";
+
+/// A task's classification in the task pool, ordered for display and sorting.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentSchedulerTaskType {
+    #[default]
+    Task,
+    Requirement,
+    Story,
+    ProductionBug,
+    DevelopmentBug,
+    Architecture,
+    Design,
+    Backend,
+    Frontend,
+    Database,
+    Refactor,
+    CodeReview,
+    Testing,
+    Implementation,
+    Release,
+    Rollback,
+    Operations,
+    Documentation,
+    Meeting,
+    Sharing,
+    Announcement,
+    Notification,
+    Blog,
+}
+
+impl AgentSchedulerTaskType {
+    pub const ALL: [Self; 23] = [
+        Self::Task,
+        Self::Requirement,
+        Self::Story,
+        Self::ProductionBug,
+        Self::DevelopmentBug,
+        Self::Architecture,
+        Self::Design,
+        Self::Backend,
+        Self::Frontend,
+        Self::Database,
+        Self::Refactor,
+        Self::CodeReview,
+        Self::Testing,
+        Self::Implementation,
+        Self::Release,
+        Self::Rollback,
+        Self::Operations,
+        Self::Documentation,
+        Self::Meeting,
+        Self::Sharing,
+        Self::Announcement,
+        Self::Notification,
+        Self::Blog,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Task => "task",
+            Self::Requirement => "requirement",
+            Self::Story => "story",
+            Self::ProductionBug => "production_bug",
+            Self::DevelopmentBug => "development_bug",
+            Self::Architecture => "architecture",
+            Self::Design => "design",
+            Self::Backend => "backend",
+            Self::Frontend => "frontend",
+            Self::Database => "database",
+            Self::Refactor => "refactor",
+            Self::CodeReview => "code_review",
+            Self::Testing => "testing",
+            Self::Implementation => "implementation",
+            Self::Release => "release",
+            Self::Rollback => "rollback",
+            Self::Operations => "operations",
+            Self::Documentation => "documentation",
+            Self::Meeting => "meeting",
+            Self::Sharing => "sharing",
+            Self::Announcement => "announcement",
+            Self::Notification => "notification",
+            Self::Blog => "blog",
+        }
+    }
+
+    /// Tasks created before classification was introduced use the default type.
+    pub fn from_metadata(metadata: &Value) -> Self {
+        metadata
+            .get(TASK_TYPE_METADATA_KEY)
+            .and_then(|value| Self::deserialize(value).ok())
+            .unwrap_or_default()
+    }
+}
+
+impl std::fmt::Display for AgentSchedulerTaskType {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+pub const TASK_TYPE_METADATA_KEY: &str = "task_board.task_type";
 
 pub const TASK_LABEL_IDS_METADATA_KEY: &str = "task_board.label_ids";
 

@@ -28,7 +28,7 @@ impl AgentSchedulerScope {
     }
 }
 
-/// Agent Scheduler 任务类型。
+/// Agent Scheduler 执行任务类别。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentTaskKindDto {

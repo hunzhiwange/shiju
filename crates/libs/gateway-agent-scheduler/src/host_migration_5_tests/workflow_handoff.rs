@@ -212,6 +212,20 @@ async fn workflow_handoff_saved_workflow_runs_returns_reenters_and_completes() -
             })
         );
         assert!(rx.try_recv().is_err());
+
+        let mut request = super::cases::create_task_request("terminal-at-creation");
+        request.metadata = json!({ "task_board.status_key": "done" });
+        let created = gateway.create_task_scoped(context.clone(), request).await?;
+        assert_eq!(created.task.metadata["task_board.status_key"], "done");
+
+        move_step(&gateway, &context, "human").await?;
+        let snapshot = gateway.task_board_status("project".into(), context.clone()).await?;
+        assert!(snapshot.tasks.iter().any(|task| {
+            task.task_id.as_ref() == "terminal-at-creation" && task.status_key == "done"
+        }));
+        assert!(snapshot.tasks.iter().any(|task| {
+            task.task_id.as_ref() == "handoff" && task.status_key == "human"
+        }));
     }
     Ok(())
 }

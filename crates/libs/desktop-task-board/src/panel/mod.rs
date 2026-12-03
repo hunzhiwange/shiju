@@ -122,6 +122,16 @@ fn section_block<'a>(
     description: &'a str,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
+    section_block_with_map(app, title, description, content, std::convert::identity)
+}
+
+fn section_block_with_map<'a, M: Clone + 'a>(
+    app: PanelView<'a>,
+    title: &'a str,
+    description: &'a str,
+    content: impl Into<Element<'a, M>>,
+    map: impl Fn(Message) -> M + 'a,
+) -> Element<'a, M> {
     let i18n = I18n::new(app.desktop_locale);
     let title = i18n.__(title);
     let label = text(title)
@@ -129,7 +139,8 @@ fn section_block<'a>(
         .font(iced::Font { weight: iced::font::Weight::Bold, ..Default::default() });
     let heading =
         settings_hover_help_label(i18n, app.app_theme, title, label, i18n.__(description));
-    column![settings_group_header(heading.wrap()), settings_section_content(content)]
+    let header = settings_group_header(heading.wrap());
+    column![header.map(map), settings_section_content(content)]
         .spacing(8)
         .into()
 }
@@ -146,7 +157,7 @@ fn section_block<'a>(
 /// # 错误
 /// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_task_panel<'a>(app: PanelView<'a>, is_edit_mode: bool, slots: PanelSlots<'a>) -> Element<'a, Message> {
-    build_task_panel_with_content(app, is_edit_mode, slots, |message| message, None)
+    build_task_panel_with_content(app, is_edit_mode, slots, |message| message, None, None)
 }
 
 fn build_task_panel_with_content<'a, M: Clone + 'a>(
@@ -155,9 +166,10 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
     slots: PanelSlots<'a>,
     map: impl Fn(Message) -> M + Copy + 'a,
     detail: Option<Element<'a, M>>,
+    prompt: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
     if !is_edit_mode {
-        return build_create_modal(app, slots).map(map);
+        return build_create_modal(app, slots, map, prompt);
     }
 
     let current_task = app.task_board_viewing_logs.as_ref();
@@ -187,12 +199,12 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
 
     let showing_logs = app.task_board_detail_tab == TaskBoardDetailTab::Logs;
     if showing_logs {
-        main_col = main_col.push(build_task_logs(app));
+        main_col = main_col.push(build_task_logs(app).map(map));
     } else {
         if let Some(reason_row) = current_task.and_then(|task| {
             build_failed_reason_row(desktop_i18n::I18n::new(app.desktop_locale), task)
         }) {
-            main_col = main_col.push(reason_row).push(Space::new().height(12.0));
+            main_col = main_col.push(reason_row.map(map)).push(Space::new().height(12.0));
         }
         if let Some(task) = current_task
             && let Some(worktree_row) = build_selected_worktree_row(
@@ -200,12 +212,12 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
                 task,
             )
         {
-            main_col = main_col.push(worktree_row).push(Space::new().height(12.0));
+            main_col = main_col.push(worktree_row.map(map)).push(Space::new().height(12.0));
         }
         if let Some(task) = current_task
             && let Some(merge_lock_row) = build_merge_lock_row(app, task)
         {
-            main_col = main_col.push(merge_lock_row).push(Space::new().height(12.0));
+            main_col = main_col.push(merge_lock_row.map(map)).push(Space::new().height(12.0));
         }
 
         let control = |label, field| {
@@ -221,34 +233,38 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
         let agent_field = control("代理", build_agent_field(app));
         let executor_field = control("执行器", slots.executor.expect("visible executor selector"));
         let reasoning_effort_field = slots.reasoning.map(|field| control("推理强度", field));
-        let prompt_field = build_prompt_field(app);
+        let prompt_field = match prompt {
+            Some(editor) => label_prompt_field(i18n.__("大模型提示词"), editor),
+            None => build_prompt_field(app).map(map),
+        };
+        let selectors: Element<'a, Message> = column![
+            settings_divider(),
+            row![agent_field, executor_field]
+                .extend(reasoning_effort_field.map(Into::into))
+                .spacing(12)
+                .align_y(Alignment::End),
+            row![model_field, priority_field].spacing(12).align_y(Alignment::End),
+        ]
+        .spacing(14)
+        .into();
 
-        main_col = main_col.push(section_block(
+        main_col = main_col.push(section_block_with_map(
             app,
             "任务配置",
             "编辑提示词、模型、代理、执行器和优先级。",
-            column![
-                prompt_field,
-                settings_divider(),
-                row![agent_field, executor_field]
-                    .extend(reasoning_effort_field.map(Into::into))
-                    .spacing(12)
-                    .align_y(Alignment::End),
-                row![model_field, priority_field]
-                    .spacing(12)
-                    .align_y(Alignment::End),
-            ]
-            .spacing(14),
+            column![prompt_field, selectors.map(map)].spacing(14),
+            map,
         ));
 
         if current_task.is_some() {
-            main_col = main_col.push(Space::new().height(16.0)).push(build_edit_options_row(app));
+            main_col = main_col
+                .push(Space::new().height(16.0))
+                .push(build_edit_options_row(app).map(map));
         }
     }
 
-    let panel_body: Element<'_, Message> = main_col.into();
     let panel_header: Element<'_, Message> = header.into();
-    let main_col = column![].extend(detail).push(panel_body.map(map)).spacing(12).width(Length::Fill);
+    let main_col = column![].extend(detail).push(main_col).spacing(12).width(Length::Fill);
     let content: Element<'_, M> = if showing_logs {
         main_col.height(Length::Fill).into()
     } else {
@@ -280,9 +296,14 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
     iced::widget::mouse_area(panel).interaction(iced::mouse::Interaction::Idle).into()
 }
 
-fn build_create_modal<'a>(app: PanelView<'a>, slots: PanelSlots<'a>) -> Element<'a, Message> {
+fn build_create_modal<'a, M: Clone + 'a>(
+    app: PanelView<'a>,
+    slots: PanelSlots<'a>,
+    map: impl Fn(Message) -> M + Copy + 'a,
+    prompt: Option<Element<'a, M>>,
+) -> Element<'a, M> {
     let i18n = I18n::new(app.desktop_locale);
-    let header = settings_modal_header(
+    let header: Element<'a, Message> = settings_modal_header(
         text(i18n.__("新建任务"))
             .size(18)
             .font(iced::Font { weight: iced::font::Weight::Bold, ..Default::default() }),
@@ -294,22 +315,23 @@ fn build_create_modal<'a>(app: PanelView<'a>, slots: PanelSlots<'a>) -> Element<
         .align_y(Alignment::Center),
     );
     if app.task_board_is_import_mode {
-        settings_modal_layout(
+        let import: Element<'a, Message> = settings_modal_layout(
             header,
             build_import_field(app),
             Some(build_action_buttons(app, false)),
         )
         .width(760)
         .height(660)
-        .into()
+        .into();
+        import.map(map)
     } else {
         settings_modal_card(
             column![
-                header,
+                header.map(map),
                 settings_divider(),
-                build_create_form(app, slots),
+                build_create_form(app, slots, map, prompt),
                 settings_divider(),
-                build_create_footer(app),
+                build_create_footer(app).map(map),
             ]
                 .spacing(16)
                 .height(Length::Fill),
@@ -374,7 +396,8 @@ fn build_header_row<'a>(
 
     title_row = title_row.push(title.into());
 
-    if let Some(status) = task.map(|value| value.status) {
+    if let Some(task) = task {
+        let status = task.status;
         let (status_color, status_bg_color) = task_status_tag_colors(status);
         let status_text = if status == desktop_task_model::TaskStatus::Running {
             format!("{} {}", desktop_task_model::i18n::status_label(i18n, status), running_dots(now))
@@ -391,7 +414,7 @@ fn build_header_row<'a>(
                 text_color: Some(status_color),
                 ..Default::default()
             });
-        title_row = title_row.push(status_tag);
+        title_row = title_row.push(crate::task_type::marker(i18n, task.task_type)).push(status_tag);
     }
 
     if let Some(duration_ms) = task.and_then(|value| value.display_execution_duration_ms(now)) {
@@ -651,7 +674,9 @@ pub fn build_with_controls<'a>(
     executor: executor_selector::ExecutorView<'a>,
     reasoning: impl FnOnce() -> Option<Element<'a, TaskBoardMessage>>,
 ) -> Element<'a, PanelMessage> {
-    build_with_controls_and_content(input, edit, model, executor, reasoning, |message| message, None)
+    build_with_controls_and_content(
+        input, edit, model, executor, reasoning, |message| message, None, None,
+    )
 }
 
 pub fn build_with_controls_and_content<'a, M: Clone + 'a>(
@@ -662,6 +687,7 @@ pub fn build_with_controls_and_content<'a, M: Clone + 'a>(
     reasoning: impl FnOnce() -> Option<Element<'a, TaskBoardMessage>>,
     map: impl Fn(PanelMessage) -> M + Copy + 'a,
     detail: Option<Element<'a, M>>,
+    prompt: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
     let controls = if edit {
         input.task_board_detail_tab != TaskBoardDetailTab::Logs
@@ -682,5 +708,5 @@ pub fn build_with_controls_and_content<'a, M: Clone + 'a>(
         }),
         reasoning: controls.then(reasoning).flatten().map(|view| view.map(PanelMessage::TaskBoard)),
     };
-    build_task_panel_with_content(input, edit, slots, map, detail)
+    build_task_panel_with_content(input, edit, slots, map, detail, prompt)
 }

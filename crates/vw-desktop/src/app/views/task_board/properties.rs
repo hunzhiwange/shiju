@@ -5,6 +5,10 @@ use crate::app::components::system_settings_common::*;
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
+use desktop_task_board::board::task_property_option_label as option_label;
+pub(super) use desktop_task_board::board::{
+    task_property_selected_label as selected_label, task_property_value_label as value_label,
+};
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 use vw_api_agent_scheduler::{
@@ -24,39 +28,8 @@ impl std::fmt::Display for Choice {
     }
 }
 
-fn option_label(i18n: I18n, option: &PropertyOption) -> String {
-    if option.archived {
-        format!("{} · {}", option.name, i18n.__("选项已归档"))
-    } else {
-        option.name.clone()
-    }
-}
-
 fn find_option<'a>(property: Option<&'a Property>, id: &str) -> Option<&'a PropertyOption> {
     property?.options.iter().find(|option| option.id == id)
-}
-
-pub(super) fn selected_label(i18n: I18n, property: Option<&Property>, id: &str) -> String {
-    find_option(property, id)
-        .map_or_else(|| i18n.__("选项已不存在").into(), |option| option_label(i18n, option))
-}
-
-pub(super) fn value_label(i18n: I18n, property: Option<&Property>, value: &Value) -> String {
-    match value {
-        Value::SingleSelect(id) => selected_label(i18n, property, id),
-        Value::MultiSelect(ids) => {
-            ids.iter().map(|id| selected_label(i18n, property, id)).collect::<Vec<_>>().join(" · ")
-        }
-        Value::Checkbox(checked) => i18n.__(if *checked { "已勾选" } else { "未勾选" }).into(),
-        Value::Date(raw)
-        | Value::Text(raw)
-        | Value::Number(raw)
-        | Value::Link(raw)
-        | Value::Member(raw) => raw.clone(),
-        Value::MultiMember(items) | Value::TextList(items) | Value::LinkList(items) => {
-            items.join(" · ")
-        }
-    }
 }
 
 pub(super) fn option_color(property: &Property, id: &str) -> Option<iced::Color> {

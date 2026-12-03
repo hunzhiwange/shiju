@@ -44,6 +44,7 @@ pub use styles::{
 };
 pub use tabs::{settings_tab_button, settings_tab_row, settings_tab_style};
 pub use utils::{
-    SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, SETTINGS_LABEL_WIDTH, bool_support_label,
-    format_context_limit, settings_field_label, settings_toggle, url_encode,
+    SETTINGS_CONTROL_HEIGHT, SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE,
+    SETTINGS_LABEL_WIDTH, bool_support_label, format_context_limit, settings_field_label,
+    settings_toggle, url_encode,
 };

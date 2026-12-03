@@ -18,7 +18,7 @@ use desktop_ui_controls::{
 use iced::widget::{Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Font, Length};
 
-use super::work_filter_picker::{advanced_values, field_label, fields, scroll_options};
+use super::work_filter_picker::{advanced_values, field_label, fields, popover_surface, scroll_options};
 
 #[derive(Clone, PartialEq)]
 struct Choice<T> {
@@ -58,7 +58,7 @@ pub(super) fn view(app: &App, i18n: I18n) -> Element<'_, Message> {
     container(column![scroll_options(content, 480), settings_divider(), footer].spacing(10))
         .padding(12)
         .width(690)
-        .style(settings_panel_style)
+        .style(popover_surface)
         .into()
 }
 
@@ -183,14 +183,14 @@ fn condition_row<'a>(
     let summary =
         super::work_filter_bar::value_summary(app, i18n, &condition.field, &condition.rule)
             .unwrap_or_else(|| i18n.__("选择筛选值").to_owned());
-    let value = button(
-        row![
-            SingleLineLabel::new(summary, 13.0),
-            icon_svg(Icon::ChevronDown, 12.0).style(icon_btn_svg_style),
-        ]
+    let marker = condition.rule.task_types.first().copied()
+        .filter(|_| condition.field == WorkFilterField::TaskType)
+        .map(desktop_task_board::task_type::icon);
+    let value = button(row(marker)
+        .push(SingleLineLabel::new(summary, 13.0))
+        .push(icon_svg(Icon::ChevronDown, 12.0).style(icon_btn_svg_style))
         .spacing(6)
-        .align_y(Alignment::Center),
-    )
+        .align_y(Alignment::Center))
     .padding([7, 9])
     .width(Length::FillPortion(5))
     .style(move |theme, status| {

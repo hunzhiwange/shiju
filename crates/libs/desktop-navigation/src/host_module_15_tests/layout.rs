@@ -1,4 +1,4 @@
-use crate::view_layout::drag::{self, FilePane, Message};
+use crate::view_layout::drag::{self, HorizontalPane, Message};
 #[derive(Default)]
 struct Fixture {
     layout_drag: drag::State,
@@ -105,8 +105,8 @@ fn work_file_manager_drag_tracks_pointer_within_workspace_bounds() {
     app.layout_drag.file_manager_width = 300.0;
     update(
         &mut app,
-        Message::FilePaneDragStarted {
-            pane: FilePane::WorkResources,
+        Message::HorizontalPaneDragStarted {
+            pane: HorizontalPane::WorkResources,
             cursor_x: 500.0,
             width: 286.0,
             min_width: 160.0,
@@ -131,8 +131,8 @@ fn git_workbench_file_pane_widens_to_the_left_and_keeps_its_own_width() {
     app.layout_drag.work_file_manager_width = Some(286.0);
     update(
         &mut app,
-        Message::FilePaneDragStarted {
-            pane: FilePane::GitWorkbench,
+        Message::HorizontalPaneDragStarted {
+            pane: HorizontalPane::GitWorkbench,
             cursor_x: 500.0,
             width: 270.0,
             min_width: 180.0,

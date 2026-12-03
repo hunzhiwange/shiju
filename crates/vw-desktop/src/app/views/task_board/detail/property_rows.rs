@@ -13,26 +13,30 @@ use desktop_assets::assets::Icon;
 use desktop_settings_cron::system_settings_cron::{CalendarSelection, calendar_month};
 use desktop_task_board::board::task_status_marker;
 use desktop_task_board::detail::{Event, Field, PROPERTY_INPUT_ID};
-use desktop_task_board::work_views::WorkPriorityLevel;
-use desktop_task_model::{Task, TaskStatus, TaskVersionField, TaskWorkflow};
+use desktop_task_board::task_type;
+use desktop_task_board::work_views::{TaskFlag, TaskFlagValue, WorkPriorityLevel};
+use desktop_task_model::{StatusRole, Task, TaskStatus, TaskVersionField, TaskWorkflow};
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::{agent_icons, system_settings_common::settings_icon_tile_style};
 use iced::widget::{Column, Space, button, column, container, row, scrollable, stack, text};
 use iced::{Alignment, Color, Element, Length, Theme};
-use vw_api_agent_scheduler::AgentSchedulerTaskLabelDto;
+use vw_api_agent_scheduler::{AgentSchedulerTaskLabelDto, AgentSchedulerTaskType};
 
 pub(in crate::app::views::task_board) fn task_flag_select<'a>(
     i18n: I18n,
-    flag: desktop_task_board::work_views::TaskFlag,
-    selected: Option<bool>,
+    flag: TaskFlag,
+    selected: Option<TaskFlagValue>,
     enabled: bool,
-    on_selected: impl Fn(bool) -> Message + 'a,
-) -> desktop_ui_controls::system_settings_common::select::SettingsSelect<'a, bool, Message> {
-    settings_select([true, false], selected, on_selected)
-        .format_labels(|value| i18n.__(flag.label(*value)).to_owned())
+    on_selected: impl Fn(TaskFlagValue) -> Message + 'a,
+) -> desktop_ui_controls::system_settings_common::select::SettingsSelect<'a, TaskFlagValue, Message> {
+    settings_select(flag.options().iter().copied(), selected, on_selected)
+        .format_labels(|value| i18n.__(value.label()).to_owned())
         .placeholder(i18n.__(flag.scope().label()))
-        .menu_min_width(132.0)
+        .menu_min_width(match flag {
+            TaskFlag::Resolution => 184.0,
+            TaskFlag::Archive => 132.0,
+        })
         .height(28.0)
         .disabled(!enabled)
 }
@@ -69,7 +73,7 @@ pub(in crate::app::views::task_board) fn value<'a>(
     .into()
 }
 
-pub(super) fn trigger<'a>(
+pub(in crate::app::views::task_board) fn trigger<'a>(
     content: impl Into<Element<'a, Message>>,
     message: Option<Message>,
     open: bool,
@@ -113,7 +117,7 @@ pub(in crate::app::views::task_board) fn picker_popup<'a>(
     if prefer_above { popup.prefer_above().into() } else { popup.into() }
 }
 
-pub(super) fn picker_panel<'a>(
+pub(in crate::app::views::task_board) fn picker_panel<'a>(
     body: impl Into<Element<'a, Message>>,
     width: f32,
 ) -> iced::widget::Container<'a, Message> {
@@ -170,10 +174,70 @@ pub(super) fn editor<'a>(
 }
 
 pub(super) fn search<'a>(placeholder: &str, query: &str) -> iced::widget::TextInput<'a, Message> {
+    picker_search(placeholder, query)
+        .on_input(|text| event(Event::FieldInput(text)))
+}
+
+pub(in crate::app::views::task_board) fn picker_search<'a>(
+    placeholder: &str,
+    query: &str,
+) -> iced::widget::TextInput<'a, Message> {
     settings_text_input(placeholder, query)
         .id(PROPERTY_INPUT_ID)
-        .on_input(|text| event(Event::FieldInput(text)))
         .width(Length::Fill)
+}
+
+pub(super) fn task_type_editor<'a>(
+    app: &App,
+    i18n: I18n,
+    current: AgentSchedulerTaskType,
+    editable: bool,
+) -> Element<'a, Message> {
+    editor(app, Field::TaskType, task_type_value(i18n, current), editable, 230.0, || {
+        task_type_picker(app, i18n, current, editable)
+    })
+}
+
+pub(super) fn task_type_picker<'a>(
+    app: &App,
+    i18n: I18n,
+    current: AgentSchedulerTaskType,
+    editable: bool,
+) -> Element<'a, Message> {
+    let input = &app.task_board.detail.input;
+    column![
+        search(i18n.__("搜索任务类型"), input),
+        task_type_options(i18n, Some(current), input, |kind| {
+            editable.then(|| event(Event::SetTaskType(kind)))
+        }),
+    ]
+    .spacing(6)
+    .into()
+}
+
+pub(in crate::app::views::task_board) fn task_type_value(
+    i18n: I18n,
+    kind: AgentSchedulerTaskType,
+) -> Element<'static, Message> {
+    value(task_type::icon(kind), task_type::label(i18n, kind), false)
+}
+
+pub(in crate::app::views::task_board) fn task_type_options<'a>(
+    i18n: I18n,
+    current: Option<AgentSchedulerTaskType>,
+    input: &str,
+    on_pick: impl Fn(AgentSchedulerTaskType) -> Option<Message>,
+) -> Element<'a, Message> {
+    let mut matches = task_type::matching(i18n, input).peekable();
+    if matches.peek().is_none() {
+        return container(text(i18n.__("没有匹配的任务类型")).size(13).style(settings_muted_text_style))
+            .padding([6, 8])
+            .into();
+    }
+    let choices = column(matches.map(|kind| {
+        choice(task_type_value(i18n, kind), current == Some(kind), on_pick(kind))
+    }));
+    options(choices, 254.0)
 }
 
 pub(super) fn status<'a>(
@@ -243,14 +307,43 @@ pub(in crate::app::views::task_board) fn status_options<'a>(
     input: &str,
     on_pick: impl Fn(TaskStatus) -> Option<Message>,
 ) -> Element<'a, Message> {
+    status_options_matching(i18n, current, workflow, input, |_, _| true, on_pick)
+}
+
+pub(in crate::app::views::task_board) fn bulk_status_options<'a>(
+    i18n: I18n,
+    current: Option<TaskStatus>,
+    workflow: Option<&TaskWorkflow>,
+    input: &str,
+    on_pick: impl Fn(TaskStatus) -> Option<Message>,
+) -> Element<'a, Message> {
+    status_options_matching(
+        i18n,
+        current,
+        workflow,
+        input,
+        |_, role| role != StatusRole::Archived,
+        on_pick,
+    )
+}
+
+fn status_options_matching<'a>(
+    i18n: I18n,
+    current: Option<TaskStatus>,
+    workflow: Option<&TaskWorkflow>,
+    input: &str,
+    include: impl Fn(TaskStatus, StatusRole) -> bool,
+    on_pick: impl Fn(TaskStatus) -> Option<Message>,
+) -> Element<'a, Message> {
     let query = input.trim().to_lowercase();
     let choices = workflow
         .into_iter()
-        .flat_map(|workflow| &workflow.statuses)
+        .flat_map(TaskWorkflow::selectable_statuses)
+        .filter(|definition| include(definition.status, definition.role))
         .filter_map(|definition| {
             let status = definition.status;
             let name = workflow_status_label(i18n, status, workflow);
-            (definition.enabled && name.to_lowercase().contains(&query)).then(|| {
+            name.to_lowercase().contains(&query).then(|| {
                 choice(value(task_status_marker(status), name, false), current == Some(status), on_pick(status))
             })
         })
@@ -295,8 +388,11 @@ pub(super) fn assignee_picker<'a>(
     column![input, settings_divider(), choices].spacing(5).into()
 }
 
-pub(super) fn assignee_search<'a>(i18n: I18n, input: &str) -> iced::widget::TextInput<'a, Message> {
-    settings_text_input(i18n.__("分配给…"), input).id(PROPERTY_INPUT_ID).width(Length::Fill).style(|theme, status| {
+pub(in crate::app::views::task_board) fn assignee_search<'a>(
+    i18n: I18n,
+    input: &str,
+) -> iced::widget::TextInput<'a, Message> {
+    picker_search(i18n.__("分配给…"), input).style(|theme, status| {
         let mut style = settings_text_input_style(theme, status);
         style.background = Color::TRANSPARENT.into();
         style.border = iced::Border::default();
@@ -494,15 +590,30 @@ pub(in crate::app::views::task_board) fn calendar_picker<'a>(
     shift: impl Fn(i32) -> Message,
     pick: impl Fn(NaiveDate) -> Message,
 ) -> Element<'a, Message> {
+    calendar_picker_for_selection(i18n, month, Some(date), empty, clear, shift, pick)
+}
+
+pub(in crate::app::views::task_board) fn calendar_picker_for_selection<'a>(
+    i18n: I18n,
+    month: Option<NaiveDate>,
+    common_date: Option<Option<NaiveDate>>,
+    empty: &str,
+    clear: Option<Message>,
+    shift: impl Fn(i32) -> Message,
+    pick: impl Fn(NaiveDate) -> Message,
+) -> Element<'a, Message> {
     let today = Local::now().date_naive();
+    let date = common_date.flatten();
+    let month = month.unwrap_or(today);
+    let month = month.with_day(1).unwrap_or(month);
     column![
         choice(
             text(empty.to_owned()).size(13).style(settings_muted_text_style),
-            date.is_none(),
+            common_date == Some(None),
             clear
         ),
         settings_divider(),
-        calendar_month(i18n, month.unwrap_or(today), CalendarSelection { today, start: date, end: date }, shift, pick),
+        calendar_month(i18n, month, CalendarSelection { today, start: date, end: date }, shift, pick),
     ]
     .spacing(6)
     .into()
@@ -573,6 +684,7 @@ pub(super) fn date_shortcuts(
     date_shortcut_options(
         i18n,
         editable && raw.is_some(),
+        None,
         |date| date.map_or_else(
             || editable.then(|| event(Event::PickField(target, String::new()))),
             |date| editable.then(|| event(Event::PickField(target, date.to_string()))),
@@ -580,9 +692,10 @@ pub(super) fn date_shortcuts(
     ).into()
 }
 
-pub(super) fn date_shortcut_options<'a>(
+pub(in crate::app::views::task_board) fn date_shortcut_options<'a>(
     i18n: I18n,
     allow_clear: bool,
+    choose_date: Option<Message>,
     on_pick: impl Fn(Option<NaiveDate>) -> Option<Message>,
 ) -> Column<'a, Message> {
     let today = Local::now().date_naive();
@@ -593,20 +706,19 @@ pub(super) fn date_shortcut_options<'a>(
             .style(quiet_action)
             .on_press_maybe(message)
     };
-    column([("今天", 0), ("明天", 1), ("下周", 7)].into_iter().map(|(label, days)| {
+    let shortcuts = column([("今天", 0), ("明天", 1), ("下周", 7)].into_iter().map(|(label, days)| {
         let date = today.checked_add_days(Days::new(days));
-        shortcut(
-            label,
-            date.and_then(|date| on_pick(Some(date))),
-        )
-        .into()
+        shortcut(label, date.and_then(|date| on_pick(Some(date)))).into()
     }))
-    .spacing(2)
-    .push(settings_divider())
-    .push(shortcut(
-        "清除日期",
-        if allow_clear { on_pick(None) } else { None },
-    ))
+    .spacing(2);
+    let shortcuts = if let Some(message) = choose_date {
+        shortcuts.push(shortcut("选择日期…", Some(message)))
+    } else {
+        shortcuts
+    };
+    shortcuts
+        .push(settings_divider())
+        .push(shortcut("清除日期", if allow_clear { on_pick(None) } else { None }))
 }
 
 pub(in crate::app::views::task_board) fn label_color(label: &AgentSchedulerTaskLabelDto) -> Color {
@@ -616,6 +728,12 @@ pub(in crate::app::views::task_board) fn label_color(label: &AgentSchedulerTaskL
             Some(Color::from_rgb8((value >> 16) as u8, (value >> 8) as u8, value as u8))
         })
         .unwrap_or(Color::from_rgb8(74, 119, 220))
+}
+
+pub(in crate::app::views::task_board) fn label_value(
+    label: &AgentSchedulerTaskLabelDto,
+) -> Element<'static, Message> {
+    value(catalog::color_dot(label_color(label), 9.0), &label.name, false)
 }
 
 pub(in crate::app::views::task_board) fn catalog_field<'a>(
@@ -775,7 +893,7 @@ pub(in crate::app::views::task_board) fn label_choices<'a, 'catalog>(
         let checked = selected.contains(&label.id);
         if (!label.archived || checked) && label.name.to_lowercase().contains(&query) {
             choices.push(choice(
-                value(catalog::color_dot(label_color(label), 9.0), &label.name, false),
+                label_value(label),
                 checked,
                 on_pick(label.id.clone(), !checked),
             ));

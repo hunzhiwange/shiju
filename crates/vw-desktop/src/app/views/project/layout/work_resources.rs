@@ -1,7 +1,7 @@
 use crate::app::{App, Message, state::WorkResourceMode, message::ViewMessage};
 use crate::app::components::{file_tree, preview_panel};
 use crate::app::subagents;
-use desktop_navigation::view_layout::drag::FilePane;
+use desktop_navigation::view_layout::drag::HorizontalPane;
 use desktop_workspace::views::project::layout::work_resources as resources;
 pub(super) use resources::ResourceBodyKind;
 pub(super) fn body_kind(app: &App) -> ResourceBodyKind { mode(app.navigation_workspace.work_resource_mode) }
@@ -26,7 +26,12 @@ fn event(event: resources::ResourceEvent) -> Message { Message::View(match event
     }),
     resources::ResourceEvent::SplitRatioChanged(ratio)=>ViewMessage::WorkSplitRatioChanged(ratio),
     resources::ResourceEvent::FileManagerDragStarted { width, min_width, max_width } => {
-        ViewMessage::FilePaneDragStarted { pane: FilePane::WorkResources, width, min_width, max_width }
+        ViewMessage::HorizontalPaneDragStarted {
+            pane: HorizontalPane::WorkResources,
+            width,
+            min_width,
+            max_width,
+        }
     }
     resources::ResourceEvent::HalfFullscreenToggled=>ViewMessage::WorkResourceHalfFullscreenToggled,
     resources::ResourceEvent::FullscreenToggled=>ViewMessage::WorkResourceFullscreenToggled,

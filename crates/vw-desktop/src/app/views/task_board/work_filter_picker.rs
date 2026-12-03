@@ -1,22 +1,22 @@
-use desktop_task_model::TaskVersionField;
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_checkbox_style,
-    settings_divider, settings_muted_text_style, settings_panel_style,
-    settings_segment_button_style, settings_text_input,
+    settings_divider, settings_muted_text_style, settings_panel_style, settings_segment_button_style,
+    settings_text_input, settings_text_input_style,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::message::AdvancedWorkFilterAction;
+use desktop_task_board::task_type;
 use desktop_task_board::work_views::{WorkFilterField, WorkPriorityLevel, WorkScopeField, WorkToolbarMenu};
-use desktop_task_model::{DEFAULT_TASK_WORKFLOW_ID, TASK_AGENT_MAIN, TaskStatus};
+use desktop_task_model::{DEFAULT_TASK_WORKFLOW_ID, TASK_AGENT_MAIN, TaskStatus, TaskVersionField};
 use desktop_ui_controls::{
     overlays::SideOverlay, single_line_label::SingleLineLabel,
     system_settings_common::icons::icon_btn_svg_style,
 };
-use iced::widget::{button, checkbox, column, container, mouse_area, row, scrollable, text};
-use iced::{Alignment, Color, Element, Length};
+use iced::widget::{button, checkbox, column, container, mouse_area, row, scrollable, text, text_input};
+use iced::{Alignment, Background, Border, Color, Element, Font, Length, Shadow, Theme, Vector};
 use std::collections::{BTreeMap, HashMap};
 
 pub(in crate::app) const WORK_FILTER_SEARCH_INPUT_ID: &str = "task-board-filter-search";
@@ -37,13 +37,14 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let query = board.work_filter_query.trim().to_lowercase();
     let search = row![
-        icon_svg(Icon::Search, 15.0).style(icon_btn_svg_style),
+        icon_svg(Icon::Search, 15.0).style(super::style::muted_icon),
         settings_text_input(i18n.__("按字段或值筛选…"), &board.work_filter_query)
             .id(WORK_FILTER_SEARCH_INPUT_ID)
             .width(Length::Fill)
+            .style(search_input_style)
             .on_input(|value| TaskBoardMessage::SearchWorkFilter(value).into()),
     ]
-    .spacing(8)
+    .spacing(2)
     .align_y(Alignment::Center);
     let footer = row![
         menu_row(
@@ -59,26 +60,50 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     ]
     .spacing(8)
     .align_y(Alignment::Center);
+    let reset = menu_row(
+        Icon::ArrowCounterClockwise,
+        i18n.__("重置全部筛选").to_owned(),
+        TaskBoardMessage::ClearWorkFilter,
+        false,
+    );
     container(
         column![
-            search,
+            container(search).padding([0, 12]),
             settings_divider(),
             scroll_options(field_list(app, i18n, &query), 350),
             settings_divider(),
-            footer,
-            menu_row(
-                Icon::ArrowCounterClockwise,
-                i18n.__("重置全部筛选").to_owned(),
-                TaskBoardMessage::ClearWorkFilter,
-                false,
-            ),
+            container(column![footer, reset].spacing(2)).padding([0, 7]),
         ]
-        .spacing(8),
+        .spacing(5),
     )
-    .width(324)
-    .padding(11)
-    .style(settings_panel_style)
+    .width(304)
+    .padding([6, 0])
+    .style(popover_surface)
     .into()
+}
+
+pub(super) fn popover_surface(theme: &Theme) -> container::Style {
+    let mut style = settings_panel_style(theme);
+    if let Some(Background::Color(color)) = &mut style.background {
+        color.a = 1.0;
+    }
+    style.border.color = theme.palette().text.scale_alpha(0.16);
+    style.border.radius = 13.0.into();
+    style.shadow = Shadow {
+        color: Color::BLACK.scale_alpha(if theme.extended_palette().is_dark { 0.28 } else { 0.10 }),
+        offset: Vector::new(0.0, 7.0),
+        blur_radius: 20.0,
+    };
+    style
+}
+
+fn search_input_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = settings_text_input_style(theme, status);
+    if !matches!(status, text_input::Status::Focused { .. }) {
+        style.background = Color::TRANSPARENT.into();
+        style.border.width = 0.0;
+    }
+    style
 }
 
 pub(super) fn scroll_options<'a>(options: Element<'a, Message>, height: u32) -> Element<'a, Message> {
@@ -95,39 +120,43 @@ pub(super) fn scroll_options<'a>(options: Element<'a, Message>, height: u32) -> 
 
 fn field_panel<'a>(app: &'a App, i18n: I18n, field: &WorkFilterField) -> Element<'a, Message> {
     let query = &app.task_board.work_filter_value_query;
-    let mut content = if let WorkFilterField::Scope(scope) = field {
-        column![scope_operator(app, i18n, *scope)]
-    } else if matches!(field, WorkFilterField::Label) {
-        column![label_operator(app, i18n)]
-    } else if let Some(version) = field.version_field() {
-        column![release_operator(app, i18n, version)]
-    } else if matches!(field, WorkFilterField::Module) {
-        column![module_operator(app, i18n)]
-    } else {
-        column![text(field_label(app, i18n, field)).size(14)]
-    }.spacing(8);
+    let header = match field {
+        WorkFilterField::TaskType => task_type_operator(app, i18n),
+        WorkFilterField::Status => status_operator(app, i18n),
+        WorkFilterField::Priority => priority_operator(app, i18n),
+        WorkFilterField::Scope(scope) => scope_operator(app, i18n, *scope),
+        WorkFilterField::Label => label_operator(app, i18n),
+        WorkFilterField::Module => module_operator(app, i18n),
+        _ => match field.version_field() {
+            Some(version) => release_operator(app, i18n, version),
+            None => text(field_label(app, i18n, field))
+                .size(13)
+                .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
+                .into(),
+        },
+    };
+    let mut header = column![header].spacing(5);
     if field.has_search() {
-        content = content.push(
+        header = header.push(
             settings_text_input(i18n.__("搜索筛选值…"), query)
                 .on_input(|value| TaskBoardMessage::SearchWorkFilterValue(value).into()),
         );
     }
     let height = if matches!(field, WorkFilterField::Date) { 348 } else { 264 };
-    content = match field {
-        WorkFilterField::Status => content.push(status_operator(app, i18n)),
-        WorkFilterField::Priority => content.push(priority_operator(app, i18n)),
-        _ => content,
-    };
     let choices = field_options(app, i18n, field, &query.trim().to_lowercase());
-    container(content.push(scroll_options(choices, height)))
-        .width(256)
-        .padding(10)
-        .style(settings_panel_style)
-        .into()
+    container(
+        column![container(header).padding([0, 7]), settings_divider(), scroll_options(choices, height)]
+            .spacing(5),
+    )
+    .width(256)
+    .padding([7, 0])
+    .style(popover_surface)
+    .into()
 }
 
 pub(super) fn field_label(app: &App, i18n: I18n, field: &WorkFilterField) -> String {
     match field {
+        WorkFilterField::TaskType => i18n.__("任务类型"),
         WorkFilterField::Status => i18n.__("状态"),
         WorkFilterField::AgentRunning => i18n.__("智能体状态"),
         WorkFilterField::ReadState => i18n.__("阅读状态"),
@@ -153,6 +182,7 @@ pub(super) fn field_label(app: &App, i18n: I18n, field: &WorkFilterField) -> Str
 pub(super) fn fields(app: &App) -> Vec<(WorkFilterField, Icon)> {
     let board = &app.task_board;
     let builtins = [
+        (WorkFilterField::TaskType, Icon::ListTask),
         (WorkFilterField::Status, Icon::Circle),
         (WorkFilterField::AgentRunning, Icon::Robot),
         (WorkFilterField::ReadState, Icon::Eye),
@@ -200,9 +230,12 @@ fn field_list<'a>(app: &'a App, i18n: I18n, query: &str) -> Element<'a, Message>
         {
             continue;
         }
+        if query.is_empty() && field == WorkFilterField::Scope(WorkScopeField::Assignee) {
+            options = options.push(container(settings_divider()).padding([2, 0]));
+        }
         if !has_properties && matches!(field, WorkFilterField::Property(_)) {
             if has_rows {
-                options = options.push(settings_divider());
+                options = options.push(container(settings_divider()).padding([2, 0]));
             }
             has_properties = true;
         }
@@ -214,7 +247,7 @@ fn field_list<'a>(app: &'a App, i18n: I18n, query: &str) -> Element<'a, Message>
         let option: Element<'_, Message> = if active {
             SideOverlay::new(trigger, field_panel(app, i18n, &field))
                 .show(true)
-                .gap(5.0)
+                .gap(9.0)
                 .on_mouse_exit(TaskBoardMessage::DismissWorkFilterField(field).into())
                 .into()
         } else {
@@ -230,6 +263,7 @@ fn value_matches(app: &App, i18n: I18n, field: &WorkFilterField, query: &str) ->
     let board = &app.task_board;
     let matches = |value: &str| value.to_lowercase().contains(query);
     match field {
+        WorkFilterField::TaskType => task_type::matching(i18n, query).next().is_some(),
         WorkFilterField::Status => board.task_board_settings.workflow()
             .or_else(|| desktop_task_model::task_workflow_by_id(DEFAULT_TASK_WORKFLOW_ID))
             .is_some_and(|workflow| workflow.statuses.iter().any(|status| {
@@ -278,6 +312,7 @@ pub(super) fn field_options<'a>(
 ) -> Element<'a, Message> {
     let board = &app.task_board;
     match field {
+        WorkFilterField::TaskType => task_type_choices(app, i18n, query),
         WorkFilterField::Status => status_choices(app, i18n, query),
         WorkFilterField::AgentRunning => running_choices(app, i18n),
         WorkFilterField::ReadState => unread_choice(app, i18n),
@@ -359,6 +394,14 @@ pub(super) fn field_options<'a>(
     }
 }
 
+pub(super) fn task_type_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
+    operator(
+        i18n,
+        app.task_board.work_task_type_excluded,
+        TaskBoardMessage::SetWorkFilterTaskTypeExcluded,
+    )
+}
+
 pub(super) fn status_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
     operator(
         i18n,
@@ -407,11 +450,43 @@ fn operator(
         button(text(i18n.__(label)).size(13))
             .padding([5, 10])
             .width(Length::Fill)
-            .style(move |theme, status| settings_segment_button_style(theme, status, selected))
+            .style(move |theme, status| operator_button_style(theme, status, selected))
             .on_press(set_excluded(excluded).into())
             .into()
     });
-    row(buttons).spacing(5).into()
+    container(row(buttons).spacing(3))
+        .padding(3)
+        .style(|theme: &Theme| {
+            container::Style::default()
+                .background(theme.palette().text.scale_alpha(0.06))
+                .border(iced::border::rounded(8))
+        })
+        .into()
+}
+
+fn operator_button_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+    let mut style = settings_segment_button_style(theme, status, selected);
+    let palette = theme.palette();
+    let dark = theme.extended_palette().is_dark;
+    style.background = if status == button::Status::Pressed {
+        Some(palette.text.scale_alpha(0.16).into())
+    } else if selected {
+        Some(if dark { palette.text.scale_alpha(0.11) } else { Color::WHITE }.into())
+    } else if status == button::Status::Hovered {
+        Some(palette.text.scale_alpha(0.07).into())
+    } else {
+        None
+    };
+    style.text_color = palette.text.scale_alpha(if selected { 1.0 } else { 0.72 });
+    style.border = iced::border::rounded(6);
+    if selected && !dark {
+        style.shadow = Shadow {
+            color: Color::BLACK.scale_alpha(0.08),
+            offset: Vector::new(0.0, 1.0),
+            blur_radius: 3.0,
+        };
+    }
+    style
 }
 
 pub(super) fn unread_choice(app: &App, i18n: I18n) -> Element<'static, Message> {
@@ -503,14 +578,52 @@ pub(super) fn filter_choice<'a>(
     checked: bool,
     message: TaskBoardMessage,
 ) -> Element<'a, Message> {
-    let check = if checked { Icon::CheckSquare } else { Icon::Square };
-    button(row![icon_svg(check, 15.0).style(icon_btn_svg_style), content]
-        .spacing(8).align_y(Alignment::Center))
-    .padding([6, 5])
-    .width(Length::Fill)
-    .style(move |theme, status| super::style::navigation_button(theme, status, checked))
-    .on_press(message.into())
-    .into()
+    button(row![choice_mark(checked), content].spacing(8).align_y(Alignment::Center))
+        .padding([6, 7])
+        .width(Length::Fill)
+        .style(move |theme, status| filter_row_style(theme, status, checked))
+        .on_press(message.into())
+        .into()
+}
+
+fn choice_mark(checked: bool) -> Element<'static, Message> {
+    let check: Element<'static, Message> = if checked {
+        icon_svg(Icon::Check, 13.0)
+            .style(|theme: &Theme, _| iced::widget::svg::Style {
+                color: Some(theme.palette().background),
+            })
+            .into()
+    } else {
+        iced::widget::Space::new().into()
+    };
+    container(check)
+        .width(16)
+        .height(16)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .style(move |theme: &Theme| {
+            let ink = theme.palette().text;
+            container::Style {
+                background: checked.then(|| ink.into()),
+                border: Border { width: 1.0, color: ink.scale_alpha(0.45), radius: 4.0.into() },
+                ..Default::default()
+            }
+        })
+        .into()
+}
+
+fn filter_row_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+    let mut style = rounded_action_btn_style(theme, status);
+    let ink = theme.palette().text;
+    style.background = match status {
+        button::Status::Pressed => Some(ink.scale_alpha(0.13).into()),
+        button::Status::Hovered => Some(ink.scale_alpha(if selected { 0.10 } else { 0.06 }).into()),
+        _ if selected => Some(ink.scale_alpha(0.075).into()),
+        _ => None,
+    };
+    style.text_color = ink;
+    style.border = iced::border::rounded(6);
+    style
 }
 
 pub(super) fn running_choices(app: &App, i18n: I18n) -> Element<'static, Message> {
@@ -524,6 +637,25 @@ pub(super) fn running_choices(app: &App, i18n: I18n) -> Element<'static, Message
             .into()
     });
     column(rows).spacing(9).into()
+}
+
+fn task_type_choices(app: &App, i18n: I18n, query: &str) -> Element<'static, Message> {
+    let board = &app.task_board;
+    let mut counts = HashMap::new();
+    for task in board.task_board_tasks.iter().filter(|task| !task.deleted && !task.archived) {
+        *counts.entry(task.task_type).or_insert(0_usize) += 1;
+    }
+    let rows = task_type::matching(i18n, query).map(|kind| {
+        counted_choice(
+            i18n,
+            task_type::label(i18n, kind).to_owned(),
+            task_type::icon(kind),
+            counts.get(&kind).copied(),
+            board.work_task_types.contains(&kind),
+            TaskBoardMessage::ToggleWorkFilterTaskType(kind),
+        )
+    });
+    option_list(i18n, rows)
 }
 
 fn status_choices(app: &App, i18n: I18n, query: &str) -> Element<'static, Message> {
@@ -563,27 +695,43 @@ fn status_choices(app: &App, i18n: I18n, query: &str) -> Element<'static, Messag
         })
         .map(|(key, label, status)| {
             let checked = selected.contains(&key);
-            let mark = if checked { Icon::CheckSquare } else { Icon::Square };
-            let mut item = row![icon_svg(mark, 15.0).style(icon_btn_svg_style)]
-                .spacing(8)
-                .align_y(Alignment::Center);
-            if let Some(status) = status {
-                item = item.push(desktop_task_board::board::task_status_marker(status));
-            }
-            item = item.push(SingleLineLabel::new(label, 13.0));
-            if let Some(count) = status.and_then(|status| counts.get(&status)) {
-                let summary =
-                    i18n.format("%u 个任务", &[(*count).into()]).expect("valid task count");
-                item = item.push(text(summary).size(11).style(settings_muted_text_style));
-            }
-            button(item)
-                .padding([5, 4])
-                .width(Length::Fill)
-                .style(move |theme, status| super::style::navigation_button(theme, status, checked))
-                .on_press(change_csv_choice(1, &selected, &key, !checked))
-                .into()
+            let marker: Element<'static, Message> = status.map_or_else(
+                || iced::widget::Space::new().into(),
+                desktop_task_board::board::task_status_marker,
+            );
+            counted_choice(
+                i18n,
+                label,
+                marker,
+                status.and_then(|status| counts.get(&status)).copied(),
+                checked,
+                change_csv_choice(1, &selected, &key, !checked),
+            )
         });
     option_list(i18n, rows)
+}
+
+fn counted_choice(
+    i18n: I18n,
+    label: String,
+    marker: Element<'static, Message>,
+    count: Option<usize>,
+    checked: bool,
+    message: TaskBoardMessage,
+) -> Element<'static, Message> {
+    let mut item = row![
+        container(marker).width(16).align_x(Alignment::Center),
+        SingleLineLabel::new(label, 13.0),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if let Some(count) = count {
+        let summary = i18n.format("%u 个任务", &[count.into()]).expect("valid task count");
+        item = item.push(
+            text(summary).size(11).wrapping(text::Wrapping::None).style(settings_muted_text_style),
+        );
+    }
+    filter_choice(item.into(), checked, message)
 }
 
 pub(super) fn agent_choices(app: &App, i18n: I18n) -> Vec<(String, String)> {
@@ -631,7 +779,7 @@ fn csv_choices(
             checkbox(checked)
                 .label(label)
                 .style(settings_checkbox_style)
-                .on_toggle(move |checked| change_csv_choice(index, &selected, &key, checked))
+                .on_toggle(move |checked| change_csv_choice(index, &selected, &key, checked).into())
                 .into()
         });
     option_list(i18n, rows)
@@ -641,13 +789,13 @@ fn csv_values(input: &str) -> Vec<String> {
     input.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect()
 }
 
-fn change_csv_choice(index: u8, selected: &[String], key: &str, checked: bool) -> Message {
+fn change_csv_choice(index: u8, selected: &[String], key: &str, checked: bool) -> TaskBoardMessage {
     let mut values = selected.to_vec();
     values.retain(|value| value != key);
     if checked {
         values.push(key.to_owned());
     }
-    TaskBoardMessage::WorkViewFieldChanged(index, values.join(", ")).into()
+    TaskBoardMessage::WorkViewFieldChanged(index, values.join(", "))
 }
 
 fn option_list<'a>(
@@ -687,17 +835,28 @@ fn menu_button(
             .spacing(8)
             .align_y(Alignment::Center);
     if let Some(summary) = summary {
-        content = content
-            .push(container(SingleLineLabel::new(summary, 12.0).shrink()).max_width(108))
-            .push(accent_dot());
+        content = content.push(
+            container(SingleLineLabel::new(summary, 12.0).shrink())
+                .max_width(115)
+                .style(|theme| container::Style {
+                    text_color: settings_muted_text_style(theme).color,
+                    ..Default::default()
+                }),
+        );
     }
     if submenu {
-        content = content.push(icon_svg(Icon::ChevronRight, 12.0).style(icon_btn_svg_style));
+        content = content.push(icon_svg(Icon::ChevronRight, 12.0).style(super::style::muted_icon));
     }
     button(content)
         .padding([6, 8])
         .width(Length::Fill)
-        .style(move |theme, status| super::style::navigation_button(theme, status, active))
+        .style(move |theme, status| {
+            if submenu {
+                filter_row_style(theme, status, active)
+            } else {
+                super::style::navigation_button(theme, status, false)
+            }
+        })
         .on_press(message.into())
         .into()
 }

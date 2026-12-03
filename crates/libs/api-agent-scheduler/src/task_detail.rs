@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use vw_api_transport::common::TimestampMs;
+use vw_api_transport::{ProjectId, common::TimestampMs};
 
-use crate::AgentSchedulerTaskPropertyChanges;
+use crate::{AgentSchedulerTaskPropertyChanges, AgentSchedulerTaskResolution, AgentSchedulerTaskType};
 
 /// Initial task board details supplied in the scoped task create request metadata.
 pub const TASK_BOARD_CREATE_DETAILS_METADATA_KEY: &str = "task_board.create_details";
@@ -11,8 +11,14 @@ pub const MAX_TASK_ATTACHMENTS: usize = 10;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentSchedulerTaskBoardCreateDetailsDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_color: Option<[u8; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_type: Option<AgentSchedulerTaskType>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub resolved: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<AgentSchedulerTaskResolution>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -35,6 +41,8 @@ pub struct AgentSchedulerTaskBoardCreateDetailsDto {
 pub struct AgentSchedulerTaskDetailDto {
     pub created_at_ms: TimestampMs,
     pub updated_at_ms: TimestampMs,
+    #[serde(default)]
+    pub task_type: AgentSchedulerTaskType,
     pub created_by: Option<String>,
     pub assignee: Option<String>,
     pub priority: Option<u32>,
@@ -57,6 +65,18 @@ pub struct AgentSchedulerTaskDetailDto {
     pub reply_session: AgentSchedulerTaskReplySession,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_active_turn_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSchedulerCopyTaskRequest {
+    pub request_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentSchedulerCopyTaskResponse {
+    pub task_id: String,
+    pub tasks: Vec<crate::AgentSchedulerTaskBoardTaskDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,8 +130,13 @@ pub struct AgentSchedulerTaskTimeTracking {
     pub ended_at_ms: Option<TimestampMs>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimate_minutes: Option<u32>,
+    // Older records contain only the whole-minute fields.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub estimate_second_remainder: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remaining_minutes_override: Option<u32>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub remaining_second_remainder: u8,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub work_logs: Vec<AgentSchedulerTaskWorkLog>,
 }
@@ -122,14 +147,30 @@ impl AgentSchedulerTaskTimeTracking {
     }
 
     pub fn spent_minutes(&self) -> u64 {
-        self.work_logs.iter().map(|log| u64::from(log.spent_minutes)).sum()
+        self.spent_seconds() / 60
     }
 
     pub fn remaining_minutes(&self) -> Option<u32> {
-        self.remaining_minutes_override.or_else(|| {
-            self.estimate_minutes.map(|estimate| {
-                u64::from(estimate).saturating_sub(self.spent_minutes()) as u32
-            })
+        self.remaining_seconds().map(|seconds| split_duration_seconds(seconds).0)
+    }
+
+    pub fn spent_seconds(&self) -> u64 {
+        self.work_logs.iter().map(AgentSchedulerTaskWorkLog::spent_seconds).sum()
+    }
+
+    pub fn estimate_seconds(&self) -> Option<u64> {
+        self.estimate_minutes
+            .map(|minutes| duration_seconds(minutes, self.estimate_second_remainder))
+    }
+
+    pub fn remaining_override_seconds(&self) -> Option<u64> {
+        self.remaining_minutes_override
+            .map(|minutes| duration_seconds(minutes, self.remaining_second_remainder))
+    }
+
+    pub fn remaining_seconds(&self) -> Option<u64> {
+        self.remaining_override_seconds().or_else(|| {
+            self.estimate_seconds().map(|estimate| estimate.saturating_sub(self.spent_seconds()))
         })
     }
 }
@@ -141,6 +182,8 @@ pub struct AgentSchedulerTaskWorkLog {
     pub author: String,
     pub started_at_ms: TimestampMs,
     pub spent_minutes: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spent_second_remainder: u8,
     pub description: String,
     pub created_at_ms: TimestampMs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,13 +192,52 @@ pub struct AgentSchedulerTaskWorkLog {
     pub can_manage: bool,
 }
 
+impl AgentSchedulerTaskWorkLog {
+    pub fn spent_seconds(&self) -> u64 {
+        duration_seconds(self.spent_minutes, self.spent_second_remainder)
+    }
+}
+
+/// All ranges are half-open and use the viewer's calendar boundaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerWorkLogsQuery {
+    pub start_ms: TimestampMs,
+    pub end_ms: TimestampMs,
+    pub summary_start_ms: TimestampMs,
+    pub summary_end_ms: TimestampMs,
+    pub summary_split_ms: Option<TimestampMs>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerWorkLogEntry {
+    pub task_id: String,
+    pub task_title: String,
+    pub archived: bool,
+    pub log: AgentSchedulerTaskWorkLog,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerWorkLogsResponse {
+    pub entries: Vec<AgentSchedulerWorkLogEntry>,
+    pub summary_seconds: u64,
+    pub summary_after_split_seconds: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentSchedulerTaskRemainingAdjustment {
     Auto,
     Keep,
-    Set { minutes: u32 },
-    Reduce { minutes: u32 },
+    Set {
+        minutes: u32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        second_remainder: u8,
+    },
+    Reduce {
+        minutes: u32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        second_remainder: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,8 +247,32 @@ pub struct AgentSchedulerTaskWorkLogChange {
     pub expected_revision: Option<u32>,
     pub started_at_ms: TimestampMs,
     pub spent_minutes: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spent_second_remainder: u8,
     pub description: String,
     pub remaining: AgentSchedulerTaskRemainingAdjustment,
+}
+
+pub const MAX_TASK_DURATION_SECONDS: u64 = u32::MAX as u64 * 60 + 59;
+
+pub fn duration_seconds(minutes: u32, second_remainder: u8) -> u64 {
+    u64::from(minutes) * 60 + u64::from(second_remainder)
+}
+
+pub fn split_duration_seconds(seconds: u64) -> (u32, u8) {
+    let seconds = seconds.min(MAX_TASK_DURATION_SECONDS);
+    ((seconds / 60) as u32, (seconds % 60) as u8)
+}
+
+pub fn split_optional_duration_seconds(seconds: Option<u64>) -> (Option<u32>, u8) {
+    seconds.map_or((None, 0), |seconds| {
+        let (minutes, remainder) = split_duration_seconds(seconds);
+        (Some(minutes), remainder)
+    })
+}
+
+fn is_zero(remainder: &u8) -> bool {
+    *remainder == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +280,9 @@ pub struct AgentSchedulerTaskWorkLogChange {
 pub enum AgentSchedulerTaskIssueLink {
     Task {
         task_id: String,
+        /// Omitted for tasks in the source project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<ProjectId>,
     },
     Web {
         url: String,
@@ -329,10 +438,18 @@ pub enum AgentSchedulerTaskDetailChange {
         started_at_ms: Option<TimestampMs>,
         ended_at_ms: Option<TimestampMs>,
         estimate_minutes: Option<u32>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        estimate_second_remainder: u8,
         remaining_minutes_override: Option<u32>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        remaining_second_remainder: u8,
     },
     SaveWorkLog {
         log: AgentSchedulerTaskWorkLogChange,
+    },
+    DeleteWorkLog {
+        id: String,
+        expected_revision: u32,
     },
     SetParent {
         parent_task_id: Option<String>,
@@ -360,10 +477,12 @@ pub enum AgentSchedulerTaskDetailChange {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentSchedulerSubtaskChange {
+    TaskType { task_type: AgentSchedulerTaskType },
     Status { status_key: String },
     Priority { priority: u32 },
     Assignee { assignee: String },
     Resolved { resolved: bool },
+    Resolution { resolution: AgentSchedulerTaskResolution },
     Archive,
     Restore,
     Label { label_id: String, selected: bool },

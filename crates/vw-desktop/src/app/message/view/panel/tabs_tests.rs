@@ -67,6 +67,32 @@ fn tab_selected_knowledge_initializes_knowledge_without_project_switch() {
 }
 
 #[test]
+fn selecting_task_board_from_another_project_starts_loading_tasks() {
+    use crate::app::message::task_board::TAB_ID;
+
+    for cached in [false, true] {
+        let mut app = test_app();
+        app.navigation_tabs.screen = Screen::Project;
+        app.navigation_tabs.project_path = Some("/project-a".into());
+        app.navigation_tabs.open_tabs.push(tab(TAB_ID, Screen::TaskBoard, Some("/project-b")));
+        if cached {
+            app.workspace_state
+                .file_index_cache
+                .insert("/project-b".into(), vec!["README.md".into()]);
+        }
+
+        let _ = update(&mut app, ViewMessage::TabSelected(TAB_ID.into()));
+
+        assert_eq!(app.navigation_tabs.screen, Screen::TaskBoard);
+        assert_eq!(
+            app.navigation_tabs.project_path.as_deref(),
+            Some("/project-b")
+        );
+        assert!(app.task_board.task_board_loading, "file index cached: {cached}");
+    }
+}
+
+#[test]
 fn dropped_file_tabs_restore_their_editors_after_switching_home_and_project() {
     let mut app = test_app();
     let first = "/tmp/first.md";

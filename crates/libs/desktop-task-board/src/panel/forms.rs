@@ -110,16 +110,22 @@ pub(super) fn build_prompt_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Me
         .height(Length::Fixed(150.0))
         .style(editor_style);
 
-    column![
-        input_label(desktop_i18n::I18n::new(app.desktop_locale).__("大模型提示词")),
-        prompt_editor
-    ]
-    .spacing(6)
-    .width(Length::Fill)
-    .into()
+    label_prompt_field(I18n::new(app.desktop_locale).__("大模型提示词"), prompt_editor.into())
 }
 
-pub(super) fn build_create_form<'a>(app: PanelView<'a>, slots: PanelSlots<'a>) -> Element<'a, Message> {
+pub(super) fn label_prompt_field<'a, M: 'a>(
+    label: &'a str,
+    editor: Element<'a, M>,
+) -> Element<'a, M> {
+    column![input_label(label), editor].spacing(6).width(Length::Fill).into()
+}
+
+pub(super) fn build_create_form<'a, M: Clone + 'a>(
+    app: PanelView<'a>,
+    slots: PanelSlots<'a>,
+    map: impl Fn(Message) -> M + Copy + 'a,
+    prompt: Option<Element<'a, M>>,
+) -> Element<'a, M> {
     use iced::widget::scrollable::{Direction, Scrollbar};
     use desktop_ui_controls::system_settings_common::{settings_text_editor, settings_text_input};
 
@@ -128,14 +134,20 @@ pub(super) fn build_create_form<'a>(app: PanelView<'a>, slots: PanelSlots<'a>) -
         .id(CREATE_TITLE_INPUT_ID)
         .width(Length::Fill)
         .on_input(|title| Message::TaskBoard(TaskBoardMessage::UpdateDraftDescription(title)));
-    let editor = settings_text_editor(app.task_board_prompt_editor)
-        .placeholder(i18n.__("输入大模型提示词..."))
-        .height(184)
-        .line_height(1.5)
-        .on_action(|action| Message::TaskBoard(TaskBoardMessage::PromptEditorAction(action)));
+    let title: Element<'a, Message> =
+        column![input_label(i18n.__("任务名称")), title].spacing(6).into();
+    let editor = prompt.unwrap_or_else(|| {
+        let editor: Element<'a, Message> = settings_text_editor(app.task_board_prompt_editor)
+            .placeholder(i18n.__("输入大模型提示词..."))
+            .height(184)
+            .line_height(1.5)
+            .on_action(|action| Message::TaskBoard(TaskBoardMessage::PromptEditorAction(action)))
+            .into();
+        editor.map(map)
+    });
     let fields = column![
-        column![input_label(i18n.__("任务名称")), title].spacing(6),
-        column![input_label(i18n.__("任务需求")), editor].spacing(6),
+        title.map(map),
+        label_prompt_field(i18n.__("任务需求"), editor),
     ]
     .spacing(14)
     .width(Length::Fill);
@@ -152,14 +164,15 @@ pub(super) fn build_create_form<'a>(app: PanelView<'a>, slots: PanelSlots<'a>) -
     ]
     .spacing(6)
     .align_y(Alignment::Center);
-    let toolbar = composer_toolbar(
+    let toolbar: Element<'a, Message> = composer_toolbar(
         row![slots.executor.expect("visible agent selector")]
             .extend(slots.reasoning)
             .push(slots.model.expect("visible model selector"))
             .push(priority),
     )
-    .wrap();
-    column![body, toolbar].spacing(6).height(Length::Fill).into()
+    .wrap()
+    .into();
+    column![body, toolbar.map(map)].spacing(6).height(Length::Fill).into()
 }
 
 pub(super) fn build_create_footer(app: PanelView<'_>) -> Element<'_, Message> {
@@ -193,6 +206,13 @@ pub(super) fn build_mode_toggle(app: PanelView<'_>) -> iced::Element<'_, Message
 }
 
 pub(super) fn build_import_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Message> {
+    let i18n = I18n::new(app.desktop_locale);
+    let kind = app.task_board_draft.task_type;
+    let task_type = settings_select(desktop_task_model::TaskType::ALL, Some(kind), |kind| {
+        Message::TaskBoard(TaskBoardMessage::UpdateImportTaskType(kind))
+    })
+    .format_labels(|kind| crate::task_type::label(i18n, *kind).to_owned())
+    .width(180);
     let import_tools = row![
         button(text(desktop_i18n::I18n::new(app.desktop_locale).__("上传文件")).size(13))
             .on_press(Message::TaskBoard(TaskBoardMessage::ImportFilePick))
@@ -246,7 +266,9 @@ pub(super) fn build_import_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Me
 
     column![
         input_label(desktop_i18n::I18n::new(app.desktop_locale).__("批量导入内容")),
-        examples,
+        row![input_label(i18n.__("任务类型")), crate::task_type::icon(kind), task_type, examples]
+            .spacing(8)
+            .align_y(Alignment::Center),
         import_composer,
         help_text,
     ]

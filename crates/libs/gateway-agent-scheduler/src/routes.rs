@@ -4,9 +4,10 @@ use anyhow::Result;
 use gateway_types::ApiError;
 use task_scheduler_core::domain::AgentSchedulerContext;
 use vw_api_agent_scheduler::{
+    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
-    MAX_TASK_ATTACHMENT_BYTES,
+    AgentSchedulerWorkLogsQuery, AgentSchedulerWorkLogsResponse, MAX_TASK_ATTACHMENT_BYTES,
 };
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
@@ -34,6 +35,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskBoardTaskDto,
     AgentSchedulerTaskMetadataUpdateRequest,
     AgentSchedulerTaskMetadataUpdateResponse,
+    AgentSchedulerWorkProjectSnapshotDto,
 };
 use vw_api_agent_scheduler::{
     AgentSchedulerCommandRequest as AgentSchedulerProjectCommandRequest,
@@ -50,7 +52,7 @@ use axum::extract::{DefaultBodyLimit, Extension, Path as AxumPath, Query};
 use axum::response::{IntoResponse, Response, Sse, sse::{Event, KeepAlive}};
 use axum::routing::{patch, post};
 use axum::{Json, Router};
-use futures_util::stream;
+use futures_util::{StreamExt, stream};
 use vw_api_transport::id::{ProjectId, ProjectScope, TenantScope};
 use agent_project as project;
 use crate::AgentSchedulerGateway;
@@ -64,6 +66,10 @@ where
 
 
     Router::new()
+        .route(
+            "/agent-scheduler/tasks",
+            axum::routing::get(agent_scheduler_work_tasks),
+        )
         .route(
             "/agent-scheduler/projects/{project_id}/commands",
             post(agent_scheduler_project_command),
@@ -117,6 +123,10 @@ where
                 .patch(agent_scheduler_project_change_task_detail),
         )
         .route(
+            "/agent-scheduler/projects/{project_id}/work-logs",
+            axum::routing::get(agent_scheduler_project_work_logs),
+        )
+        .route(
             "/agent-scheduler/projects/{project_id}/tasks/{task_id}/children",
             patch(change_subtasks),
         )
@@ -152,6 +162,18 @@ where
         .route(
             "/agent-scheduler/projects/{project_id}/outbox/drain",
             post(agent_scheduler_project_drain_outbox),
+        )
+        .layer(Extension(gateway))
+}
+
+/// The host mounts this route with middleware that authenticates the user in TenantScope.
+pub fn task_copy_router<S: Clone + Send + Sync + 'static>(
+    gateway: SharedAgentSchedulerGateway,
+) -> Router<S> {
+    Router::new()
+        .route(
+            "/agent-scheduler/projects/{project_id}/tasks/{task_id}/copy",
+            post(agent_scheduler_project_copy_task),
         )
         .layer(Extension(gateway))
 }
@@ -280,6 +302,55 @@ async fn agent_scheduler_project_tasks(
     gateway.task_board_status(project_id, project_path).await.map(Json)
 }
 
+#[derive(serde::Deserialize)]
+struct WorkTasksQuery {
+    exclude_project_id: Option<ProjectId>,
+}
+
+async fn agent_scheduler_work_tasks(
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Query(query): Query<WorkTasksQuery>,
+) -> Result<Json<Vec<AgentSchedulerWorkProjectSnapshotDto>>, ApiError> {
+    let projects = project::list(&tenant)
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    let projects = projects.into_iter().filter(|project| {
+        !project.worktree.trim().is_empty()
+            && query.exclude_project_id.as_ref().map(|id| id.as_ref()) != Some(project.id.as_str())
+    });
+    let snapshots = stream::iter(projects)
+        .map(|project| {
+            let tenant = tenant.clone();
+            let gateway = gateway.clone();
+            async move {
+                let project_id = ProjectId::from(project.id);
+                let directory = project.worktree;
+                let snapshot = async {
+                    let scope = ProjectScope::new(tenant, project_id.clone())
+                        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+                    let context = AgentSchedulerContext::new(AgentSchedulerScope::new(scope), directory.as_str())
+                        .map_err(|error| ApiError::internal(error.to_string()))?;
+                    gateway.task_board_status(project_id.as_ref().to_owned(), context).await
+                }
+                .await;
+                if snapshot.is_err() {
+                    tracing::warn!(project_id = %project_id.as_ref(), "work task snapshot unavailable");
+                }
+                AgentSchedulerWorkProjectSnapshotDto {
+                    project_id,
+                    directory,
+                    name: project.name,
+                    snapshot: snapshot.ok(),
+                }
+            }
+        })
+        .buffered(4)
+        .collect()
+        .await;
+    Ok(Json(snapshots))
+}
+
 pub async fn agent_scheduler_project_create_task(
     AxumPath(project_id): AxumPath<String>,
     Extension(tenant): Extension<TenantScope>,
@@ -321,6 +392,16 @@ async fn agent_scheduler_project_update_task_metadata(
     gateway.update_task_metadata(project_id, project_path, task_id, body).await.map(Json)
 }
 
+async fn agent_scheduler_project_work_logs(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Query(query): Query<AgentSchedulerWorkLogsQuery>,
+) -> Result<Json<AgentSchedulerWorkLogsResponse>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.work_logs(context, query).await.map(Json)
+}
+
 async fn agent_scheduler_project_task_detail(
     AxumPath((project_id, task_id)): AxumPath<(String, String)>,
     Extension(tenant): Extension<TenantScope>,
@@ -338,6 +419,16 @@ async fn agent_scheduler_project_change_task_detail(
 ) -> Result<Json<AgentSchedulerTaskDetailDto>, ApiError> {
     let context = resolve_project_context(tenant, &project_id).await?;
     gateway.change_task_detail(context, task_id, change).await.map(Json)
+}
+
+async fn agent_scheduler_project_copy_task(
+    AxumPath((project_id, task_id)): AxumPath<(String, String)>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Json(request): Json<AgentSchedulerCopyTaskRequest>,
+) -> Result<Json<AgentSchedulerCopyTaskResponse>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.copy_task(context, task_id, request).await.map(Json)
 }
 
 async fn change_subtasks(

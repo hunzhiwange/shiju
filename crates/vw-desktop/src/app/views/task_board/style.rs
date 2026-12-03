@@ -1,5 +1,5 @@
 use desktop_ui_controls::system_settings_common::{
-    rounded_action_btn_style, settings_segment_button_style,
+    primary_action_btn_style, rounded_action_btn_style, settings_segment_button_style,
 };
 use iced::widget::{button, container, svg};
 use iced::{Border, Color, Theme};
@@ -63,16 +63,69 @@ pub(super) fn quiet_action(theme: &Theme, status: button::Status) -> button::Sty
     style
 }
 
-pub(super) fn filter_chip_surface(theme: &Theme) -> container::Style {
-    let mut style = surface(theme, 0.012);
-    style.border =
-        Border { color: theme.palette().text.scale_alpha(0.09), width: 1.0, radius: 7.0.into() };
+pub(super) fn toolbar_icon_button(theme: &Theme, status: button::Status, active: bool) -> button::Style {
+    let mut style = quiet_action(theme, status);
+    if active {
+        let tint = match status {
+            button::Status::Pressed => 0.15,
+            button::Status::Hovered => 0.12,
+            _ => 0.08,
+        };
+        style.background = Some(theme.palette().text.scale_alpha(tint).into());
+    }
     style
 }
 
-pub(super) fn filter_bar_surface(theme: &Theme) -> container::Style {
-    let mut style = surface(theme, 0.033);
-    style.border.radius = 9.0.into();
+pub(super) fn filter_count_surface(theme: &Theme) -> container::Style {
+    let palette = theme.palette();
+    container::Style {
+        background: Some(palette.primary.scale_alpha(0.17).into()),
+        text_color: Some(palette.text),
+        border: iced::border::rounded(4),
+        ..Default::default()
+    }
+}
+
+pub(super) fn filter_save_button(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = primary_action_btn_style(theme, status);
+    let palette = theme.palette();
+    if status != button::Status::Disabled {
+        let opacity = match status {
+            button::Status::Hovered => 0.86,
+            button::Status::Pressed => 0.74,
+            _ => 1.0,
+        };
+        style.background = Some(palette.text.scale_alpha(opacity).into());
+        style.text_color = palette.background;
+    }
+    style.border = iced::border::rounded(7);
+    style
+}
+
+pub(super) fn task_entry_button(
+    theme: &Theme,
+    status: button::Status,
+    selected: bool,
+) -> button::Style {
+    let mut style = quiet_action(theme, status);
+    if selected {
+        let ink = theme.palette().text;
+        let tint = match status {
+            button::Status::Pressed => 0.14,
+            button::Status::Hovered => 0.11,
+            _ => 0.075,
+        };
+        style.background = Some(ink.scale_alpha(tint).into());
+        style.border.width = 1.0;
+        style.border.color = ink.scale_alpha(0.13);
+    }
+    style
+}
+
+pub(super) fn filter_chip_surface(theme: &Theme) -> container::Style {
+    let mut style = surface(theme, 0.032);
+    style.border =
+        Border { color: theme.palette().text.scale_alpha(0.09), width: 1.0, radius: 7.0.into() };
     style
 }
 

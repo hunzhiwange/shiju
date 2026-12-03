@@ -8,6 +8,9 @@ use vw_api_agent_scheduler::{
     AgentSchedulerMoveTaskPayloadDto, AgentSchedulerTaskMetadataPatchDto, AgentTaskStatusDto,
     AgentSchedulerTaskReleaseSelection, TASK_AFFECTED_VERSION_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY,
     TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
+    AgentSchedulerTaskResolution, TASK_RESOLUTION_METADATA_KEY, TASK_RESOLVED_AT_METADATA_KEY, TASK_RESOLVED_METADATA_KEY,
+    AgentSchedulerTaskBoardDetailUpdate, AgentSchedulerTaskDetailChange, AgentSchedulerTaskType, TASK_TYPE_METADATA_KEY,
+    AgentSchedulerTaskTitleColorChange, TASK_TITLE_COLOR_METADATA_KEY,
 };
 use vw_api_transport::common::TimestampMs;
 use vw_api_task::{TaskPoolStatus, TaskPoolWorkflowSnapshotDto};
@@ -18,7 +21,7 @@ use crate::lifecycle_bridge::status_category_key;
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus};
 use crate::store::events::{AppendAgentEventRequest, StoredAgentEvent};
 use crate::store::logs::AppendAgentTaskLogRequest;
-use crate::store::tasks::{AgentTaskBoardUpdate, NewAgentTask, StoredAgentTask, validate_task_label_ids, validate_task_module_ids};
+use crate::store::tasks::{AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, NewAgentTask, StoredAgentTask, validate_task_label_ids, validate_task_module_ids};
 use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 
 pub mod detail;
@@ -249,6 +252,11 @@ pub struct AgentTaskBoardWriteOutcome {
     pub event: StoredAgentEvent,
 }
 
+pub enum TaskBoardDetailUpdate {
+    Assignee(String),
+    Details(AgentSchedulerTaskBoardDetailUpdate),
+}
+
 /// 一批旧任务导入后的成功记录与拒绝原因。
 pub struct AgentTaskBoardLegacyImportOutcome {
     pub imported: u32,
@@ -386,6 +394,7 @@ impl<'a> AgentTaskBoardService<'a> {
             Vec::new()
         };
         let property_changes = std::mem::take(&mut patch.property_changes);
+        let properties_changed = !property_changes.is_empty();
         anyhow::ensure!(patch.label_ids.is_none() || patch.label_changes.is_empty(), "provide label_ids or label_changes");
         anyhow::ensure!(patch.module_ids.is_none() || patch.module_changes.is_empty(), "provide module_ids or module_changes");
         let outcome = self.store.edit_task_board_task(project_path, task_id, property_changes, |current| {
@@ -394,13 +403,15 @@ impl<'a> AgentTaskBoardService<'a> {
                 || patch.workflow_id.is_some() || patch.status_category.is_some() || patch.agent.is_some() || patch.acp_agent.is_some()) {
                 bail!("use workflow step handoff to change execution routing or runtime state");
             }
-            if patch.resolved.is_some() {
+            if patch.task_type.is_some() || patch.resolution.is_some() || patch.resolved.is_some() {
                 anyhow::ensure!(!metadata_bool(&current.metadata, "task_board.deleted"), "task has been deleted");
             }
             let title = optional_required_text(patch.title.clone(), "task title")?;
             let mut status = patch.status.clone().map(task_status_from_dto);
             let mut metadata = object_metadata(current.metadata.clone())?;
-            if !patch.label_changes.is_empty() || !patch.module_changes.is_empty() || patch.module_ids.is_some()
+            if !patch.label_changes.is_empty() || patch.label_ids.is_some() || properties_changed
+                || !patch.module_changes.is_empty() || patch.module_ids.is_some()
+                || patch.title_color.is_some()
                 || version_changes.iter().any(|(_, selection)| selection.is_some())
             {
                 anyhow::ensure!(
@@ -431,7 +442,7 @@ impl<'a> AgentTaskBoardService<'a> {
                     detail::apply_release_selection(&mut metadata, key, selection, &releases)?;
                 }
             }
-            apply_metadata_patch(&mut metadata, patch)?;
+            apply_metadata_patch(&mut metadata, patch, now_ms)?;
             if let Some(workflow) = workflow.as_ref() {
                 let status_key = metadata.get("task_board.status_key").and_then(Value::as_str)
                     .unwrap_or(&from_status_key);
@@ -465,6 +476,76 @@ impl<'a> AgentTaskBoardService<'a> {
             reason,
             now_ms,
         )?))
+    }
+
+    pub fn update_task_detail_field(
+        &self,
+        project_path: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        update: TaskBoardDetailUpdate,
+        reason: Option<&str>,
+        now_ms: TimestampMs,
+    ) -> Result<Option<(AgentTaskBoardWriteOutcome, bool)>> {
+        use {AgentSchedulerTaskBoardDetailUpdate as Update, AgentSchedulerTaskDetailChange as Change};
+
+        let (command, changes_parent) = match &update {
+            TaskBoardDetailUpdate::Assignee(_) => (AgentSchedulerCommandKindDto::SetAssignee, false),
+            TaskBoardDetailUpdate::Details(update) =>
+                (AgentSchedulerCommandKindDto::UpdateDetails, matches!(update, Update::Parent { .. })),
+        };
+        let no_properties = AgentTaskBoardPropertyUpdate::Set(Default::default());
+        let (change, properties) = match update {
+            TaskBoardDetailUpdate::Assignee(assignee) => (Some(Change::SetAssignee { assignee }), no_properties),
+            TaskBoardDetailUpdate::Details(Update::StartDate { date }) =>
+                (Some(Change::SetStartDate { date }), no_properties),
+            TaskBoardDetailUpdate::Details(Update::DueDate { date }) =>
+                (Some(Change::SetDueDate { date }), no_properties),
+            TaskBoardDetailUpdate::Details(Update::Parent { parent_task_id }) =>
+                (Some(Change::SetParent { parent_task_id }), no_properties),
+            TaskBoardDetailUpdate::Details(Update::AppendPropertyItem { field_id, item }) =>
+                (None, AgentTaskBoardPropertyUpdate::Append { field_id, item }),
+        };
+        let outcome = self.store.edit_task_board_task_with_property_update(
+            project_path,
+            task_id,
+            properties,
+            None,
+            |current, load_task| {
+                anyhow::ensure!(
+                    current.status != AgentTaskStatus::Archived
+                        && !metadata_bool(&current.metadata, "task_board.archived")
+                        && !metadata_bool(&current.metadata, "task_board.deleted"),
+                    "task is no longer editable"
+                );
+                let mut metadata = object_metadata(current.metadata.clone())?;
+                if let Some(change) = change {
+                    detail::apply_change(&mut metadata, "", change, None, now_ms, task_id, load_task)?;
+                }
+                Ok(AgentTaskBoardUpdate {
+                    title: None,
+                    status: None,
+                    metadata: Value::Object(metadata),
+                    updated_at_ms: TimestampMs(now_ms.0.max(current.updated_at_ms.0)),
+                })
+            },
+        )?;
+        let Some((current, updated)) = outcome else {
+            return Ok(None);
+        };
+        let status_key = task_board_status_key(&current);
+        let wake = changes_parent && detail::subtask_phase(&current.metadata).is_some();
+        let outcome = self.audit_task_board_write(
+            project_path,
+            &current,
+            updated,
+            command,
+            AgentEventKind::HumanIntervened,
+            Some(status_key.clone()),
+            Some(status_key),
+            reason,
+            now_ms,
+        )?;
+        Ok(Some((outcome, wake)))
     }
 
     pub fn archive_task(
@@ -852,6 +933,7 @@ pub fn apply_workflow_status(
 pub(super) fn apply_metadata_patch(
     metadata: &mut Map<String, Value>,
     patch: AgentSchedulerTaskMetadataPatchDto,
+    now_ms: TimestampMs,
 ) -> Result<()> {
     if let Some(status_key) = patch.status_key {
         set_metadata_string(metadata, "task_board.status_key", Some(status_key))?;
@@ -908,8 +990,21 @@ pub(super) fn apply_metadata_patch(
         }
         metadata.remove(&key);
     }
-    if let Some(resolved) = patch.resolved {
-        metadata.insert(vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY.to_owned(), json!(resolved));
+    if let Some(task_type) = patch.task_type {
+        set_task_type(metadata, task_type);
+    }
+    if let Some(title_color) = patch.title_color {
+        match title_color {
+            AgentSchedulerTaskTitleColorChange::Set(color) => {
+                metadata.insert(TASK_TITLE_COLOR_METADATA_KEY.to_owned(), json!(color));
+            }
+            AgentSchedulerTaskTitleColorChange::Clear => {
+                metadata.remove(TASK_TITLE_COLOR_METADATA_KEY);
+            }
+        }
+    }
+    if let Some(resolution) = patch.resolution.or_else(|| patch.resolved.map(Into::into)) {
+        set_task_resolution(metadata, resolution, now_ms);
     }
     if let Some(ids) = patch.label_ids {
         metadata.insert(TASK_LABEL_IDS_METADATA_KEY.to_owned(), json!(ids));
@@ -918,6 +1013,25 @@ pub(super) fn apply_metadata_patch(
         metadata.insert(TASK_MODULE_IDS_METADATA_KEY.to_owned(), json!(ids));
     }
     Ok(())
+}
+
+pub(crate) fn set_task_type(metadata: &mut Map<String, Value>, task_type: AgentSchedulerTaskType) {
+    metadata.insert(TASK_TYPE_METADATA_KEY.to_owned(), json!(task_type));
+}
+
+pub(crate) fn set_task_resolution(
+    metadata: &mut Map<String, Value>,
+    resolution: AgentSchedulerTaskResolution,
+    now_ms: TimestampMs,
+) {
+    let resolved = resolution == AgentSchedulerTaskResolution::Resolved;
+    metadata.insert(TASK_RESOLUTION_METADATA_KEY.to_owned(), json!(resolution));
+    let previous = metadata.insert(TASK_RESOLVED_METADATA_KEY.to_owned(), json!(resolved));
+    if !resolved {
+        metadata.remove(TASK_RESOLVED_AT_METADATA_KEY);
+    } else if previous.as_ref().and_then(Value::as_bool) != Some(true) {
+        metadata.insert(TASK_RESOLVED_AT_METADATA_KEY.to_owned(), json!(now_ms.0));
+    }
 }
 
 pub(crate) fn mark_task_archived(metadata: &mut Map<String, Value>, now_ms: TimestampMs) {
@@ -951,6 +1065,7 @@ pub(super) fn new_task_from_legacy_import(
     let mut metadata = object_metadata(legacy.metadata)?;
     metadata.remove(detail::COLLABORATION_KEY);
     metadata.remove(detail::CREATOR_KEY);
+    metadata.remove(TASK_RESOLVED_AT_METADATA_KEY);
     metadata.insert("priority".to_string(), json!(legacy.priority));
     metadata.insert("order_no".to_string(), json!(legacy.order_no));
     metadata.insert(
@@ -1086,6 +1201,8 @@ fn command_key(command: AgentSchedulerCommandKindDto) -> &'static str {
         AgentSchedulerCommandKindDto::Merge => "merge",
         AgentSchedulerCommandKindDto::Move => "move",
         AgentSchedulerCommandKindDto::UpdateMetadata => "update_metadata",
+        AgentSchedulerCommandKindDto::SetAssignee => "set_assignee",
+        AgentSchedulerCommandKindDto::UpdateDetails => "update_details",
         AgentSchedulerCommandKindDto::SoftDelete => "soft_delete",
         AgentSchedulerCommandKindDto::Restore => "restore",
         AgentSchedulerCommandKindDto::ImportLegacyTask => "import_legacy_task",

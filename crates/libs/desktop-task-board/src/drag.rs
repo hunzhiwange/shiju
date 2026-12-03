@@ -163,6 +163,7 @@ fn build_drag_preview_card<'a>(
         text(&task.id).size(9).style(task_id_text_style),
         container(text(content).size(12).wrapping(iced::widget::text::Wrapping::Word))
             .width(Length::Fill),
+        crate::task_type::icon(task.task_type),
         status_badge,
     ]
     .spacing(6)

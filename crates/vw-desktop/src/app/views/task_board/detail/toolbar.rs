@@ -4,8 +4,9 @@ use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::board::{task_status_marker, task_title};
+use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::detail::{Event, Field, ToolbarPage};
+use desktop_task_board::task_type;
 use desktop_task_board::work_views::WorkPriorityLevel;
 use desktop_task_model::{Task, TaskWorkflow};
 use desktop_ui_controls::{overlays::SideOverlay, single_line_label::SingleLineLabel};
@@ -39,6 +40,7 @@ pub(super) fn menu<'a>(
     let Some(page) = page else { return anchor };
     let editable = !task.archived && !task.deleted && !state.write_pending();
     let detail = state.data.as_ref();
+    let kind = detail.map_or(task.task_type, |detail| detail.task_type);
     let assignee = detail.and_then(|detail| detail.assignee.as_deref()).unwrap_or(&task.assignee);
     let priority = detail.and_then(|detail| detail.priority).unwrap_or(task.priority);
     let start = detail.and_then(|detail| detail.collaboration.start_date.as_deref());
@@ -64,6 +66,7 @@ pub(super) fn menu<'a>(
             i18n.__("重命名任务"),
             editable.then(|| event(Event::EditField(Some(Field::Title)))),
         ),
+        command(Icon::Copy, i18n.__("复制任务"), editable.then(|| event(Event::CopyTask))),
         command(Icon::Plus, i18n.__("创建子任务"), editable.then(|| event(Event::CreateSubtask)),),
         quick_actions,
         settings_divider(),
@@ -71,6 +74,13 @@ pub(super) fn menu<'a>(
     .spacing(3);
 
     let properties = [
+        (
+            Field::TaskType,
+            task_type::icon(kind),
+            "任务类型",
+            Some(task_type::label(i18n, kind).to_owned()),
+            true,
+        ),
         (
             Field::Status,
             task_status_marker(task.status),
@@ -116,6 +126,9 @@ pub(super) fn menu<'a>(
             editable && available,
             || {
                 let (body, width) = match field {
+                    Field::TaskType => {
+                        (ui::task_type_picker(app, i18n, kind, editable), 230.0)
+                    }
                     Field::Status => {
                         (ui::status_picker(app, i18n, task.status, workflow, editable), 236.0)
                     }
@@ -230,7 +243,7 @@ fn item(
     button(body).padding([6, 9]).width(Length::Fill)
 }
 
-pub(super) fn command(glyph: Icon, label: &str, message: Option<Message>) -> Element<'static, Message> {
+pub(in crate::app::views::task_board) fn command(glyph: Icon, label: &str, message: Option<Message>) -> Element<'static, Message> {
     let mut marker = icon(glyph);
     let destructive = glyph == Icon::Trash;
     if destructive && message.is_some() {
@@ -355,7 +368,11 @@ fn relations<'a>(
                 })
             });
             Some(ui::choice(
-                row![task_status_marker(candidate.status), SingleLineLabel::new(title, 13.0),]
+                row![
+                    task_type::marker(i18n, candidate.task_type),
+                    task_status_marker(candidate.status),
+                    SingleLineLabel::new(title, 13.0).color_maybe(task_title_color(candidate)),
+                ]
                     .spacing(8)
                     .align_y(Alignment::Center),
                 selected,

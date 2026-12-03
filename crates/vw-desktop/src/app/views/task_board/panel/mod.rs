@@ -118,6 +118,14 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
             .extend(super::properties::task_editor(app, task))
             .spacing(12).into())
     });
+    let prompt = (if edit {
+        app.task_board.task_board_detail_tab != TaskBoardDetailTab::Logs
+    } else {
+        !app.task_board.task_board_is_import_mode
+    }).then(|| {
+        let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+        super::detail::prompt::form_editor(app, edit, 150.0, i18n.__("使用 Markdown 编写任务需求"))
+    });
     desktop_task_board::panel::build_with_controls_and_content(
         input(app), edit, model_selector::view(app), executor_selector::input(app),
         || reasoning_selector::domain_build(app, edit, false),
@@ -127,6 +135,7 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
             other => map(other),
         },
         detail,
+        prompt,
     )
 }
 fn task_flags(app: &App, task: &desktop_task_model::Task) -> iced::Element<'static, Message> {
@@ -142,7 +151,7 @@ fn task_flags(app: &App, task: &desktop_task_model::Task) -> iced::Element<'stat
             settings_field_label(i18n.__(flag.scope().label())),
             super::detail::property_rows::task_flag_select(
                 i18n, flag, Some(flag.value(task)), enabled, move |value| {
-                    TaskBoardMessage::Detail(Event::SetTaskFlag(flag, value)).into()
+                    TaskBoardMessage::Detail(Event::SetTaskFlag(value)).into()
                 },
             ).width(118),
         ].spacing(4).into()

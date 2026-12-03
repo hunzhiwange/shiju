@@ -1,19 +1,22 @@
 use super::request;
 use crate::app::{App, Message};
+use desktop_settings_cron::system_settings_cron::date_time::PickerEvent;
 use desktop_task_board::detail::Operation;
-use desktop_task_board::detail::time_tracking::{Draft, Editor, Event, FIRST_INPUT_ID};
+use desktop_task_board::detail::time_tracking::{Draft, Editor, Event, FIRST_INPUT_ID, Overlay};
 use iced::Task;
 
 pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Message> {
     let state = &mut app.task_board.detail;
-    if state.write_pending() {
+    let dismiss_overlay =
+        matches!(event, Event::LogHelp(false) | Event::DatePicker(PickerEvent::Cancel));
+    if state.write_pending() && !dismiss_overlay {
         return Task::none();
     }
     if matches!(event, Event::Close) {
         state.time_tracking_editor = None;
         return Task::none();
     }
-    let Some(data) = state.data.as_ref().filter(|_| editable) else {
+    let Some(data) = state.data.as_ref().filter(|_| editable || dismiss_overlay) else {
         return Task::none();
     };
     let tracking = &data.collaboration.time_tracking;
@@ -35,7 +38,12 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
             let Some(editor) = state.time_tracking_editor.as_mut() else {
                 return Task::none();
             };
-            editor.error = None;
+            if matches!(
+                edit,
+                Event::Input(..) | Event::Description(_) | Event::RemainingMode(_) | Event::Save
+            ) {
+                editor.error = None;
+            }
             match edit {
                 Event::Input(field, value) => editor.draft.input(field, value),
                 Event::Description(action) => {
@@ -48,6 +56,13 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
                         draft.remaining_mode = mode;
                     }
                 }
+                Event::LogHelp(open) => {
+                    if matches!(editor.draft, Draft::Log(_)) {
+                        editor.overlay = open.then_some(Overlay::LogHelp);
+                    }
+                }
+                Event::OpenDatePicker(field) => editor.open_date_picker(field),
+                Event::DatePicker(event) => editor.update_date_picker(event),
                 Event::Save => {
                     let operation = match &editor.draft {
                         Draft::Tracking(_) => Operation::SaveTimeTracking,
@@ -65,6 +80,7 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
     };
 
     if let Some(editor) = open {
+        state.hovered_work_log = None;
         state.time_tracking_editor = Some(editor);
         return iced::widget::operation::focus(FIRST_INPUT_ID);
     }

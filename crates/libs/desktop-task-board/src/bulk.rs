@@ -1,18 +1,71 @@
 use desktop_task_model::{Task, TaskStatus, normalize_task_model_input};
 use std::collections::HashSet;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListBulkAction {
+    Move(TaskStatus),
+    SetPriority(u32),
+    SetTitleColor(Option<[u8; 3]>),
+    SetAssignee(String),
+    SetLabel { id: String, selected: bool },
+    ClearLabels,
+    SetStartDate(Option<String>),
+    SetDueDate(Option<String>),
+    SetParent(Option<String>),
+    SetProperty {
+        field_id: String,
+        value: Option<vw_api_agent_scheduler::AgentSchedulerTaskPropertyValue>,
+    },
+    AppendPropertyItem {
+        field_id: String,
+        item: String,
+    },
+    Archive,
+    Delete,
+}
+
+#[derive(Debug, Clone)]
+pub struct ListBulkResult {
+    pub succeeded: Vec<String>,
+    pub failed: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListBulkPicker {
+    Status,
+    Priority,
+    TitleColor,
+    Assignee,
+    Labels,
+    DueDate,
+    More,
+    StartDate,
+    StartCalendar,
+    Parent,
+    Properties,
+    Property(String),
+    Delete,
+}
+
+pub fn list_task_selectable(task: &Task) -> bool {
+    !task.deleted && !task.archived && task.status != TaskStatus::Archived
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogField {
+    TaskType,
     Labels,
     Versions(desktop_task_model::TaskVersionField),
     Modules,
 }
 
 impl CatalogField {
-    pub fn task_ids(self, task: &Task) -> &[String] {
+    pub fn task_ids(self, task: &Task) -> Option<&[String]> {
         match self {
-            Self::Labels => &task.label_ids,
-            Self::Versions(field) => task.version_ids(field),
-            Self::Modules => &task.module_ids,
+            Self::TaskType => None,
+            Self::Labels => Some(&task.label_ids),
+            Self::Versions(field) => Some(task.version_ids(field)),
+            Self::Modules => Some(&task.module_ids),
         }
     }
 }
@@ -125,8 +178,11 @@ mod bulk_tests;
 
 pub fn task_metadata_patch_for_gateway(task: &Task) -> vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto {
     vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto {
+        task_type: None,
         resolved: None,
+        resolution: None,
         title: Some(crate::board::task_title(task).chars().take(120).collect()),
+        title_color: None,
         status_key: None,
         status: None,
         priority: Some(task.priority),

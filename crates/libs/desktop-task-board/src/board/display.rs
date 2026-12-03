@@ -1,19 +1,37 @@
 use super::{
-    BoardView, build_task_card, columns_with_archived, kanban_board, kanban_columns, now_ms, sort_task_cards,
-    schedule_marker, task_flag_badge, task_status_marker, task_title, with_task_menu,
+    BoardView, build_task_card, card_field_value, columns_with_archived, kanban_board,
+    kanban_columns, now_ms, schedule_marker, sort_task_cards, subtask_progress, task_flag_badge,
+    task_label_badge, task_status_marker, task_title, task_title_color, with_task_menu,
 };
 use crate::message::TaskBoardMessage;
+use crate::task_type;
 use crate::work_views::{
-    LaneGrouping, TaskBoardViewMode, TaskFlag, WorkDisplay, WorkDisplayGroup, WorkSort,
+    KanbanCardField, KanbanGrouping, TaskBoardViewMode, TaskFlag, WorkDisplay,
+    WorkDisplayGroup, WorkSort,
 };
-use desktop_i18n::{I18n, chat_time::format_chat_time_label};
-use desktop_task_model::{TASK_AGENT_MAIN, Task, TaskStatus, normalize_task_acp_agent_input};
+use chrono::NaiveDate;
+use desktop_assets::assets::Icon;
+use desktop_i18n::I18n;
+use desktop_task_model::{Task, TaskStatus, TaskWorkflow};
+use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     settings_muted_text_style, settings_segment_button_style,
 };
-use iced::widget::{Column, button, column, container, row, scrollable, text};
+use iced::widget::{button, column, container, responsive, row, scrollable, text};
 use iced::{Alignment, Border, Element, Font, Length, Theme};
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use vw_api_agent_scheduler::{
+    AgentSchedulerTaskPropertyDto as Property, AgentSchedulerTaskPropertyKind as PropertyKind,
+    AgentSchedulerTaskPropertyValue as PropertyValue,
+};
+
+mod gantt;
+pub(super) mod list_bulk;
+mod swimlanes;
+mod table;
+
+pub use gantt::{gantt_body_scroll_id, gantt_header_scroll_id};
 
 const COLUMN_WIDTH: f32 = 240.0;
 const COLUMN_GAP: f32 = 12.0;
@@ -23,51 +41,252 @@ pub struct DisplayView<'a> {
     pub options: WorkDisplay,
     pub collapsed: &'a HashSet<WorkDisplayGroup>,
     pub agent_labels: HashMap<&'a str, &'a str>,
+    pub project_label: Option<String>,
+    pub show_project_heading: bool,
+    pub task_properties: &'a [Property],
+    pub viewed_at_ms: &'a BTreeMap<String, u64>,
+    pub status_filtered: bool,
     pub allow_legacy_reorder: bool,
+    pub list_bulk_pending: bool,
+    pub table_hovered_row: Option<&'a str>,
 }
 
 pub fn build_work_display<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,
     display: DisplayView<'a>,
+    detailed: impl FnOnce(Vec<&'a Task>) -> Element<'a, M>,
 ) -> Element<'a, M> {
-    let statuses = kanban_columns(app);
-    let status_keys = statuses.iter().map(|column| column.status).collect::<HashSet<_>>();
-    let mut tasks = app
-        .task_board_tasks
-        .iter()
-        .filter(|task| {
-            !task.deleted
-                && (status_keys.contains(&task.status)
-                    || (task.archived && app.task_visible.is_some()))
-                && app.task_visible.as_ref().is_none_or(|visible| visible(task))
-        })
-        .collect::<Vec<_>>();
-    sort_tasks(&mut tasks, display.options);
+    let gantt_workflow = (display.mode == TaskBoardViewMode::Gantt).then(|| {
+        app.task_board_settings
+            .workflow()
+            .unwrap_or_else(|| desktop_task_model::default_task_workflow().into())
+    });
+    let (tasks, status_order) = ordered_tasks(
+        app,
+        &display.options,
+        display.task_properties,
+        display.viewed_at_ms,
+        gantt_workflow.as_ref(),
+    );
 
     match display.mode {
+        TaskBoardViewMode::Detailed => detailed(tasks),
+        TaskBoardViewMode::Kanban if display.options.kanban_grouping == KanbanGrouping::Assignee => {
+            assignee_board(app, &display, &tasks)
+        }
         TaskBoardViewMode::Kanban => kanban_board(
             app,
             Some(&tasks),
             display.options.hide_empty_statuses,
             display.allow_legacy_reorder,
+            &display.options,
+            Some(display.list_bulk_pending),
         ),
-        TaskBoardViewMode::List => rows_view(app, &display, &tasks, false),
-        TaskBoardViewMode::Table => rows_view(app, &display, &tasks, true),
-        TaskBoardViewMode::Swimlane => swimlanes(app, &display, &tasks),
+        TaskBoardViewMode::List => rows_view(app, &display, &tasks),
+        TaskBoardViewMode::Table => table::view(app, &display, &tasks),
+        TaskBoardViewMode::Swimlane => swimlanes::view(app, &display, &tasks, &status_order),
+        TaskBoardViewMode::Gantt => gantt::view(app, &display, &tasks, gantt_workflow.as_ref()),
     }
 }
 
-fn sort_tasks(tasks: &mut [&Task], options: WorkDisplay) {
+pub fn detailed_tasks<'a, M: Clone + From<TaskBoardMessage>>(
+    app: &BoardView<'a, M>,
+    options: &WorkDisplay,
+    task_properties: &[Property],
+    viewed_at_ms: &BTreeMap<String, u64>,
+) -> Vec<&'a Task> {
+    ordered_tasks(app, options, task_properties, viewed_at_ms, None).0
+}
+
+fn ordered_tasks<'a, M: Clone + From<TaskBoardMessage>>(
+    app: &BoardView<'a, M>,
+    options: &WorkDisplay,
+    task_properties: &[Property],
+    viewed_at_ms: &BTreeMap<String, u64>,
+    gantt_workflow: Option<&TaskWorkflow>,
+) -> (Vec<&'a Task>, HashMap<TaskStatus, usize>) {
+    let mut tasks = app
+        .task_board_tasks
+        .iter()
+        .filter(|task| {
+            !task.deleted
+                && (options.show_subtasks || !app.task_parent_ids.contains_key(&task.id))
+                && gantt_workflow.is_none_or(|workflow| {
+                    crate::work_gantt::task_visible(task, workflow, options.gantt_show_completed)
+                })
+                && app.task_visible.as_ref().is_none_or(|visible| visible(task))
+        })
+        .collect::<Vec<_>>();
+    let status_order = match gantt_workflow {
+        Some(workflow) => workflow.statuses().iter().enumerate()
+            .map(|(rank, definition)| (definition.status, rank))
+            .collect::<HashMap<_, _>>(),
+        None => kanban_columns(app, &tasks).iter().enumerate()
+            .map(|(rank, column)| (column.status, rank))
+            .collect(),
+    };
+    if gantt_workflow.is_none() {
+        tasks.retain(|task| {
+            status_order.contains_key(&task.status) || (task.archived && app.task_visible.is_some())
+        });
+    }
+    if gantt_workflow.is_some() && options.sort == WorkSort::Manual {
+        let options = WorkDisplay { sort: WorkSort::StartDate, ..options.clone() };
+        sort_tasks(&mut tasks, &options, &status_order, task_properties, viewed_at_ms);
+    } else {
+        sort_tasks(&mut tasks, options, &status_order, task_properties, viewed_at_ms);
+    }
+    (tasks, status_order)
+}
+
+fn sort_tasks(
+    tasks: &mut [&Task],
+    options: &WorkDisplay,
+    status_order: &HashMap<TaskStatus, usize>,
+    properties: &[Property],
+    viewed_at_ms: &BTreeMap<String, u64>,
+) {
     sort_task_cards(tasks);
-    match options.sort {
+    match &options.sort {
+        WorkSort::Manual => {
+            tasks.sort_by(|left, right| {
+                left.order
+                    .cmp(&right.order)
+                    .then_with(|| left.created_at_ms.cmp(&right.created_at_ms))
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+            return;
+        }
+        WorkSort::Status => {
+            tasks.sort_by_cached_key(|task| {
+                status_order.get(&task.status).map_or(usize::MAX, |rank| {
+                    if options.ascending { *rank } else { status_order.len() - *rank }
+                })
+            });
+            return;
+        }
+        WorkSort::TaskType => {
+            tasks.sort_by(|left, right| {
+                let order = left.task_type.cmp(&right.task_type);
+                if options.ascending { order } else { order.reverse() }
+            });
+            return;
+        }
+        WorkSort::DueDate => {
+            sort_optional(tasks, options.ascending, |task| {
+                task.due_date.as_deref().and_then(parse_date)
+            });
+            return;
+        }
+        WorkSort::StartDate => {
+            sort_optional(tasks, options.ascending, |task| {
+                task.start_date.as_deref().and_then(parse_date)
+            });
+            return;
+        }
+        WorkSort::Property(id) => {
+            let property = properties.iter().find(|property| !property.archived && property.id == *id);
+            match property.map(|property| property.kind) {
+                Some(PropertyKind::Number) => {
+                    sort_optional(tasks, options.ascending, |task| match task.properties.get(id) {
+                        Some(PropertyValue::Number(raw)) => SortNumber::parse(raw),
+                        _ => None,
+                    });
+                    return;
+                }
+                Some(PropertyKind::Date) => {
+                    sort_optional(tasks, options.ascending, |task| match task.properties.get(id) {
+                        Some(PropertyValue::Date(raw)) => parse_date(raw),
+                        _ => None,
+                    });
+                    return;
+                }
+                _ => {}
+            }
+        }
         WorkSort::Created => {}
-        WorkSort::Updated => tasks.sort_by_key(|task| std::cmp::Reverse(updated_at(task))),
-        WorkSort::Priority => tasks.sort_by_key(|task| std::cmp::Reverse(task.priority)),
+        WorkSort::Updated => tasks.sort_by_key(|task| Reverse(updated_at(task))),
+        WorkSort::Viewed | WorkSort::Resolved => {
+            sort_optional(tasks, options.ascending, |task| {
+                options.sort.event_timestamp(task, viewed_at_ms.get(&task.id).copied())
+            });
+            return;
+        }
+        WorkSort::Priority => tasks.sort_by_key(|task| Reverse(task.priority)),
+        WorkSort::Title => {
+            tasks.sort_by_cached_key(|task| Reverse(task_title(task).to_lowercase()))
+        }
     }
     if options.ascending {
         tasks.reverse();
     }
 }
+
+fn sort_optional<K: Ord>(
+    tasks: &mut [&Task],
+    ascending: bool,
+    key: impl Fn(&Task) -> Option<K>,
+) {
+    if ascending {
+        tasks.sort_by_cached_key(|task| {
+            let key = key(task);
+            (key.is_none(), key)
+        });
+    } else {
+        tasks.sort_by_cached_key(|task| {
+            let key = key(task);
+            (key.is_none(), key.map(Reverse))
+        });
+    }
+}
+
+fn parse_date(raw: &str) -> Option<NaiveDate> {
+    raw.trim().parse().ok()
+}
+
+enum SortNumber {
+    Integer(i128),
+    Fractional(f64),
+}
+
+impl SortNumber {
+    fn parse(raw: &str) -> Option<Self> {
+        let number: serde_json::Number = raw.trim().parse().ok()?;
+        if let Some(value) = number.as_i64().map(i128::from).or_else(|| number.as_u64().map(i128::from)) {
+            return Some(Self::Integer(value));
+        }
+        number.as_f64().filter(|value| value.is_finite()).map(Self::Fractional)
+    }
+}
+
+impl Ord for SortNumber {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Integer(left), Self::Integer(right)) => left.cmp(right),
+            (Self::Integer(left), Self::Fractional(right)) => left
+                .cmp(&(*right as i128))
+                .then_with(|| 0.0_f64.partial_cmp(&right.fract()).unwrap_or(Ordering::Equal)),
+            (Self::Fractional(_), Self::Integer(_)) => other.cmp(self).reverse(),
+            (Self::Fractional(left), Self::Fractional(right)) => {
+                left.partial_cmp(right).unwrap_or(Ordering::Equal)
+            }
+        }
+    }
+}
+
+impl PartialOrd for SortNumber {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for SortNumber {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for SortNumber {}
 
 fn updated_at(task: &Task) -> u64 {
     if task.updated_at_ms == 0 { task.created_at_ms } else { task.updated_at_ms }
@@ -150,329 +369,321 @@ fn group_button<'a, M: Clone + From<TaskBoardMessage> + 'a>(
 
 
 
-fn table_style(theme: &Theme, header: bool) -> container::Style {
-    container::Style {
-        background: header.then(|| theme.palette().text.scale_alpha(0.055).into()),
-        border: Border {
-            color: theme.palette().text.scale_alpha(0.13),
-            width: 0.5,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-fn cell<'a, M: 'a>(value: impl Into<Element<'a, M>>, portion: u16, header: bool) -> Element<'a, M> {
-    container(value)
-        .width(Length::FillPortion(portion))
-        .height(38)
-        .align_y(Alignment::Center)
-        .padding([0, 10])
-        .clip(true)
-        .style(move |theme| table_style(theme, header))
-        .into()
-}
-
 fn rows_view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,
     display: &DisplayView<'a>,
     tasks: &[&'a Task],
-    table: bool,
 ) -> Element<'a, M> {
     let i18n = I18n::new(app.desktop_locale);
-    let columns = columns_with_archived(app, tasks);
-    let labels = columns
-        .iter()
-        .map(|column| {
-            let label = if matches!(column.status, TaskStatus::Custom(_)) {
-                column.label.clone()
-            } else {
-                i18n.__(&column.label).to_owned()
-            };
-            (column.status, label)
+    let mut body = column![].width(Length::Fill).spacing(4);
+    let mut has_group = false;
+    let mut selected_tasks = Vec::new();
+    for column in columns_with_archived(app, tasks) {
+        if display.options.hidden_statuses.contains(&column.status) {
+            continue;
+        }
+        let members = tasks
+            .iter()
+            .copied()
+            .filter(|task| task.status == column.status)
+            .collect::<Vec<_>>();
+        if display.options.hide_empty_statuses && members.is_empty() {
+            continue;
+        }
+        has_group = true;
+        let label = if matches!(column.status, TaskStatus::Custom(_)) {
+            column.label
+        } else {
+            i18n.__(&column.label).to_owned()
+        };
+        let group = WorkDisplayGroup::Status(column.status);
+        let collapsed = display.collapsed.contains(&group);
+        let mut group_ids = Vec::new();
+        let mut group_selected = 0;
+        for task in members.iter().copied().filter(|task| app.task_selectable(task)) {
+            group_ids.push(task.id.clone());
+            if app.task_board_selected_tasks.contains(&task.id) {
+                group_selected += 1;
+                selected_tasks.push(task);
+            }
+        }
+        let group_selection = list_bulk::selection_control(
+            i18n,
+            group_ids,
+            group_selected,
+            display.list_bulk_pending,
+            true,
+        );
+        let toggle = button(
+            row![
+                text(if collapsed { "▸" } else { "▾" }).size(13),
+                status_heading(column.status, label, members.len())
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([8, 9])
+        .style(|theme, status| {
+            let mut style = settings_segment_button_style(theme, status, false);
+            style.border.width = 0.0;
+            if status == button::Status::Active {
+                style.background = None;
+            }
+            style
         })
-        .collect::<HashMap<_, _>>();
-    let mut body = column![].width(Length::Fill).spacing(if table { 0 } else { 4 });
-    let grouped = !table || display.options.table_group_status;
-    if grouped {
-        for column in &columns {
-            let members = tasks
-                .iter()
-                .copied()
-                .filter(|task| task.status == column.status)
-                .collect::<Vec<_>>();
-            if display.options.hide_empty_statuses && members.is_empty() {
-                continue;
-            }
-            let group = WorkDisplayGroup::Status(column.status);
-            let collapsed = display.collapsed.contains(&group);
-            body = body.push(group_button(
-                status_heading(column.status, labels[&column.status].clone(), members.len()),
-                group,
-                collapsed,
-            ));
-            if !collapsed {
-                body = append_rows(body, app, &labels, &members, table);
-            }
-            if !table {
-                body = body.push(iced::widget::Space::new().height(8));
+        .on_press(M::from(TaskBoardMessage::ToggleWorkDisplayGroup(group)));
+        body = body.push(
+            container(row![group_selection, toggle].align_y(Alignment::Center))
+                .width(Length::Fill)
+                .style(|theme: &Theme| {
+                    let style = settings_segment_button_style(theme, button::Status::Active, false);
+                    container::Style {
+                        background: style.background,
+                        border: style.border,
+                        ..Default::default()
+                    }
+                }),
+        );
+        if !collapsed {
+            if members.is_empty() {
+                body = body.push(empty(app.desktop_locale));
+            } else {
+                body = body.extend(members.into_iter().map(|task| {
+                    selectable_list_row(app, display, task, i18n)
+                }));
             }
         }
-        if tasks.is_empty() && (display.options.hide_empty_statuses || columns.is_empty()) {
-            body = body.push(empty(app.desktop_locale));
-        }
-    } else {
-        body = append_rows(body, app, &labels, tasks, table);
+        body = body.push(iced::widget::Space::new().height(8));
     }
-    let body = scrollable(container(body).width(Length::Fill).padding([0, 7]))
+    if !has_group {
+        body = body.push(empty(app.desktop_locale));
+    }
+    let list = scrollable(container(body).width(Length::Fill).padding([0, 7]))
         .direction(scrollable::Direction::Vertical(scrollbar()))
         .width(Length::Fill)
         .height(Length::Fill);
-    if !table {
-        return body.into();
+    list_bulk::with_toolbar(app, list, &selected_tasks, display.list_bulk_pending)
+}
+
+fn selectable_list_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+    app: &BoardView<'a, M>,
+    display: &DisplayView<'a>,
+    task: &'a Task,
+    i18n: I18n,
+) -> Element<'a, M> {
+    let selectable = app.task_selectable(task);
+    let selected = selectable && app.task_board_selected_tasks.contains(&task.id);
+    let selection = list_bulk::selection_control(
+        i18n,
+        selectable.then(|| task.id.clone()).into_iter().collect(),
+        usize::from(selected),
+        display.list_bulk_pending,
+        false,
+    );
+    let detail = task_row_button(app, task, list_row(app, task, i18n, &display.options.card_fields));
+    container(row![selection, detail].align_y(Alignment::Center).width(Length::Fill))
+        .width(Length::Fill)
+        .style(move |theme: &Theme| container::Style {
+            background: selected.then(|| theme.palette().primary.scale_alpha(0.11).into()),
+            border: iced::border::rounded(6),
+            ..Default::default()
+        })
+        .into()
+}
+
+fn task_row_button<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+    app: &BoardView<'a, M>,
+    task: &Task,
+    content: Element<'a, M>,
+) -> Element<'a, M> {
+    let row = button(content)
+        .padding(0)
+        .width(Length::Fill)
+        .style(|theme, status| {
+            let mut style = button::text(theme, status);
+            style.border = style.border.rounded(6);
+            style.background = match status {
+                button::Status::Hovered => Some(theme.palette().primary.scale_alpha(0.06).into()),
+                button::Status::Pressed => Some(theme.palette().primary.scale_alpha(0.12).into()),
+                _ => None,
+            };
+            style
+        })
+        .on_press(M::from(app.task_open_message(task)))
+        .into();
+    if task.archived {
+        row
+    } else {
+        with_task_menu(app, task, row, app.task_board_context_menu.as_ref())
     }
-    let heading = |label| text(i18n.__(label)).size(12).font(strong());
-    column![
-        container(row![
-            cell(heading("任务"), 8, true),
-            cell(heading("状态"), 3, true),
-            cell(heading("优先级"), 2, true),
-            cell(heading("负责人"), 3, true),
-            cell(heading(TaskFlag::Resolution.scope().label()), 3, true),
-            cell(heading(TaskFlag::Archive.scope().label()), 3, true),
-            cell(heading("更新时间"), 4, true),
-        ])
-        .padding([0, 7]),
-        body,
-    ]
+}
+
+fn task_row_id<'a, M: 'a>(task: &'a Task, width: u32) -> Element<'a, M> {
+    container(
+        text(&task.id).size(11).wrapping(text::Wrapping::None).style(settings_muted_text_style),
+    )
+    .width(width)
+    .clip(true)
     .into()
 }
 
-fn append_rows<'a, M: Clone + From<TaskBoardMessage> + 'a>(
-    mut body: Column<'a, M>,
+fn task_row_title<'a, M: 'a>(task: &Task, i18n: I18n) -> Element<'a, M> {
+    let title = text(task_title(task))
+        .size(14)
+        .wrapping(text::Wrapping::None)
+        .color_maybe(task_title_color(task));
+    row![container(title).width(Length::Fill).clip(true)]
+    .extend(schedule_marker(task, i18n))
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn list_row<'a, M: 'a>(
     app: &BoardView<'a, M>,
-    labels: &HashMap<TaskStatus, String>,
-    tasks: &[&'a Task],
-    table: bool,
-) -> Column<'a, M> {
-    if tasks.is_empty() {
-        return body.push(empty(app.desktop_locale));
-    }
-    for &task in tasks {
-        let assignee = if task.assignee.trim().is_empty() { "—" } else { &task.assignee };
-        let title = row![container(text(task_title(task)).size(14).wrapping(text::Wrapping::None))
-            .width(Length::Fill).clip(true)]
-            .extend(schedule_marker(task, I18n::new(app.desktop_locale)))
-            .spacing(6)
-            .align_y(Alignment::Center);
-        let i18n = I18n::new(app.desktop_locale);
-        let id =
-            text(&task.id).size(11).wrapping(text::Wrapping::None).style(settings_muted_text_style);
-        let content: Element<'_, M> = if table {
-            let updated = match updated_at(task) {
-                0 => "—".to_owned(),
-                timestamp => format_chat_time_label(timestamp),
-            };
-            row![
-                cell(
-                    row![
-                        container(id).width(78).clip(true),
-                        container(title).width(Length::Fill).clip(true),
-                    ]
-                    .spacing(7)
-                    .align_y(Alignment::Center),
-                    8,
-                    false,
-                ),
-                cell(status_field(task.status, labels[&task.status].clone(), false), 3, false),
-                cell(text(format!("P{}", task.priority)).size(12), 2, false),
-                cell(text(assignee).size(12).wrapping(text::Wrapping::None), 3, false),
-                cell(task_flag_badge(i18n, TaskFlag::Resolution, task), 3, false),
-                cell(task_flag_badge(i18n, TaskFlag::Archive, task), 3, false),
-                cell(text(updated).size(12).wrapping(text::Wrapping::None), 4, false),
-            ]
-            .into()
+    task: &'a Task,
+    i18n: I18n,
+    fields: &[KanbanCardField],
+) -> Element<'a, M> {
+    let priority = fields.contains(&KanbanCardField::Priority).then_some(task.priority);
+    let assignee = fields
+        .contains(&KanbanCardField::Assignee)
+        .then(|| task.assignee.trim())
+        .filter(|name| !name.is_empty());
+    let due = task.due_date.as_deref().map(str::trim).filter(|date| {
+        !date.is_empty() && fields.contains(&KanbanCardField::DueDate)
+    });
+    let labels: Vec<_> = if fields.contains(&KanbanCardField::Labels) {
+        app.task_labels.iter().filter(|label| task.label_ids.contains(&label.id)).collect()
+    } else {
+        Vec::new()
+    };
+    let progress = fields
+        .contains(&KanbanCardField::SubtaskProgress)
+        .then(|| subtask_progress(app, &task.id))
+        .flatten();
+    responsive(move |size| {
+        let compact = size.width < 560.0;
+        let kind = if compact {
+            task_type::marker(i18n, task.task_type)
         } else {
-            row![
-                container(id).width(82).clip(true),
-                container(title).width(Length::Fill).clip(true),
-                text(format!("P{}", task.priority)).size(11).style(settings_muted_text_style),
-                container(text(assignee).size(12).wrapping(text::Wrapping::None))
-                    .width(88)
-                    .clip(true),
-                task_flag_badge(i18n, TaskFlag::Resolution, task),
-                task_flag_badge(i18n, TaskFlag::Archive, task),
-            ]
-            .spacing(10)
-            .padding([10, 11])
-            .align_y(Alignment::Center)
-            .into()
+            task_type::badge(i18n, task.task_type)
         };
-        let row = button(content)
-            .padding(0)
-            .width(Length::Fill)
-            .style(|theme, status| {
-                let mut style = button::text(theme, status);
-                style.border = style.border.rounded(6);
-                style.background = match status {
-                    button::Status::Hovered => {
-                        Some(theme.palette().primary.scale_alpha(0.06).into())
-                    }
-                    button::Status::Pressed => {
-                        Some(theme.palette().primary.scale_alpha(0.12).into())
-                    }
-                    _ => None,
-                };
-                style
-            })
-            .on_press(M::from(TaskBoardMessage::EditTask(task.id.clone())));
-        body = body.push(if task.archived {
-            row.into()
+        let headline = row![
+            task_row_id(task, if compact { 66 } else { 82 }),
+            kind,
+            container(task_row_title(task, i18n)).width(Length::Fill).clip(true),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+        let mut metadata = row![].spacing(7).align_y(Alignment::Center);
+        if let Some(priority) = priority {
+            metadata = metadata.push(
+                text(format!("P{priority}")).size(11).style(settings_muted_text_style),
+            );
+        }
+        if let Some(name) = assignee {
+            metadata = metadata.push(
+                container(SingleLineLabel::new(name.to_owned(), 12.0).shrink()).max_width(94),
+            );
+        }
+        if let Some(due) = due {
+            metadata = metadata.push(card_field_value(Icon::Calendar, due.to_owned()));
+        }
+        if let Some((done, total)) = progress {
+            let value = format!("{} {done}/{total}", i18n.__("子任务进度"));
+            metadata = metadata.push(card_field_value(Icon::CheckSquare, value));
+        }
+        metadata = metadata.extend(labels.iter().copied().map(|label| {
+            container(task_label_badge(label)).max_width(110).clip(true).into()
+        }));
+        metadata = metadata
+            .push(task_flag_badge(i18n, TaskFlag::Resolution, task))
+            .push(task_flag_badge(i18n, TaskFlag::Archive, task));
+        let metadata = metadata.wrap().vertical_spacing(3);
+        if compact {
+            column![headline, metadata].spacing(3).padding([6, 9]).into()
         } else {
-            with_task_menu(app, task, row.into(), app.task_board_context_menu.as_ref())
-        });
-    }
-    body
+            row![
+                container(headline).width(Length::FillPortion(3)),
+                container(metadata.align_x(Alignment::End)).align_right(Length::FillPortion(2)),
+            ]
+            .align_y(Alignment::Center)
+            .spacing(10)
+            .padding([8, 11])
+            .into()
+        }
+    })
+    .height(Length::Shrink)
+    .into()
 }
 
-fn lane_identity(display: &DisplayView<'_>, task: &Task, i18n: I18n) -> (String, String) {
-    match display.options.lane_grouping {
-        LaneGrouping::Assignee => {
-            let name = task.assignee.trim();
-            let label = if name.is_empty() { i18n.__("未分配") } else { name };
-            (name.to_owned(), label.to_owned())
-        }
-        LaneGrouping::Agent => {
-            if let Some(acp) = task.acp_agent.as_deref().and_then(normalize_task_acp_agent_input) {
-                return (format!("acp:{acp}"), crate::draft::task_acp_agent_label(Some(&acp)));
-            }
-            let agent =
-                task.agent.as_deref().filter(|agent| !agent.is_empty()).unwrap_or(TASK_AGENT_MAIN);
-            let label = display
-                .agent_labels
-                .get(agent)
-                .copied()
-                .filter(|label| !label.is_empty())
-                .unwrap_or(agent);
-            (format!("builtin:{agent}"), label.to_owned())
-        }
-    }
+fn assignee_label<'a>(name: &'a str, i18n: I18n) -> &'a str {
+    if name.is_empty() { i18n.__("未分配") } else { name }
 }
 
-fn swimlanes<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+fn assignee_board<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,
     display: &DisplayView<'a>,
     tasks: &[&'a Task],
 ) -> Element<'a, M> {
+    let pending = display.list_bulk_pending;
     if tasks.is_empty() {
-        return empty(app.desktop_locale);
+        return list_bulk::with_toolbar(app, empty(app.desktop_locale), &[], pending);
     }
     let i18n = I18n::new(app.desktop_locale);
-    let statuses = columns_with_archived(app, tasks);
-    let mut lanes = BTreeMap::<_, Vec<_>>::new();
-    let mut counts = HashMap::<_, usize>::new();
-    for &task in tasks {
-        let (id, label) = lane_identity(display, task, i18n);
-        lanes.entry((label, id)).or_default().push(task);
-        *counts.entry(task.status).or_default() += 1;
-    }
-    let dragging = app.task_board_dragging.as_ref();
-    let dragging_lane = dragging.and_then(|(id, _)| {
-        tasks.iter().find(|task| &task.id == id).map(|task| lane_identity(display, task, i18n).0)
-    });
-    let columns = statuses
-        .iter()
-        .filter(|column| {
-            !display.options.hide_empty_statuses
-                || dragging.is_some()
-                || counts.contains_key(&column.status)
-        })
-        .collect::<Vec<_>>();
     let now = now_ms();
-    let mut headings = row![].spacing(COLUMN_GAP);
-    for column in &columns {
-        let label = if matches!(column.status, TaskStatus::Custom(_)) {
-            column.label.clone()
-        } else {
-            i18n.__(&column.label).to_owned()
-        };
-        headings = headings.push(
-            container(status_heading(
-                column.status,
-                label,
-                counts.get(&column.status).copied().unwrap_or(0),
-            ))
-            .width(COLUMN_WIDTH)
-            .padding([8, 10])
-            .style(|theme| well_style(theme, false))
-            .clip(true),
-        );
+    let mut groups = BTreeMap::<&str, Vec<&Task>>::new();
+    for &task in tasks {
+        groups.entry(task.assignee.trim()).or_default().push(task);
     }
-    let width =
-        COLUMN_WIDTH * columns.len() as f32 + COLUMN_GAP * columns.len().saturating_sub(1) as f32;
-    let mut board = column![headings].width(width).spacing(8);
-    for ((label, id), members) in lanes {
-        let group = WorkDisplayGroup::Lane(display.options.lane_grouping, id.clone());
-        let collapsed = display.collapsed.contains(&group);
-        board = board.push(group_button(
-            row![
-                text(label).size(13).font(strong()),
-                text(members.len().to_string()).size(12).style(settings_muted_text_style),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into(),
-            group,
-            collapsed,
-        ));
-        if collapsed {
-            continue;
-        }
-        let mut cells = row![].spacing(COLUMN_GAP);
-        for column in &columns {
-            let status = column.status;
-            let target = status != TaskStatus::Archived && dragging_lane.as_ref() == Some(&id)
-                && dragging.is_some_and(|(_, from)| *from != status);
-            let mut cards = column![].spacing(7).width(Length::Fill);
-            let mut has_cards = false;
-            for &task in members.iter().filter(|task| task.status == status) {
-                has_cards = true;
-                cards = cards.push(build_task_card(
-                    app,
-                    task,
-                    status,
-                    dragging.is_some_and(|(id, _)| id == &task.id),
-                    dragging.is_some(),
-                    app.cursor_position,
-                    (*app.task_board_context_menu).clone(),
-                    now,
-                ));
-            }
-            if !has_cards {
-                cards = cards.push(empty(app.desktop_locale));
-            }
-            let cell = container(cards)
-                .width(COLUMN_WIDTH)
-                .height(Length::Fill)
-                .padding(8)
-                .style(move |theme| well_style(theme, target));
-            let cell: Element<'_, M> = if target {
-                iced::widget::mouse_area(cell)
-                    .on_release(M::from(TaskBoardMessage::DropOnStatus {
-                        to_status: status,
-                        insert_index: None,
-                    }))
-                    .into()
-            } else {
-                cell.into()
-            };
-            cells = cells.push(cell);
-        }
-        board = board.push(cells);
-    }
-    scrollable(container(board).padding([0, 7]))
-        .direction(scrollable::Direction::Both { vertical: scrollbar(), horizontal: scrollbar() })
+    let mut selected_tasks = Vec::new();
+    let columns = row(groups.into_iter().map(|(assignee, tasks)| {
+        let header = row![
+            list_bulk::group_checkbox(app, &tasks, &mut selected_tasks, pending),
+            SingleLineLabel::new(assignee_label(assignee, i18n).to_owned(), 13.0).font(strong()),
+            text(tasks.len().to_string()).size(12).style(settings_muted_text_style),
+        ]
+        .align_y(Alignment::Center)
+        .spacing(8);
+        let cards = column(tasks.into_iter().map(|task| {
+            build_task_card(
+                app,
+                task,
+                task.status,
+                false,
+                false,
+                app.cursor_position,
+                (*app.task_board_context_menu).clone(),
+                now,
+                &display.options,
+                Some(pending),
+            )
+        }))
         .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        .spacing(7);
+        let cards = scrollable(container(cards).padding([0, 7]))
+            .direction(scrollable::Direction::Vertical(scrollbar()))
+            .width(Length::Fill)
+            .height(Length::Fill);
+        container(column![container(header).padding([0, 7]), cards].spacing(10))
+            .width(COLUMN_WIDTH)
+            .height(Length::Fill)
+            .padding([12, 5])
+            .style(|theme| well_style(theme, false))
+            .into()
+    }))
+    .spacing(COLUMN_GAP)
+    .height(Length::Fill);
+    let board = scrollable(columns)
+        .direction(scrollable::Direction::Horizontal(scrollbar()))
+        .width(Length::Fill)
+        .height(Length::Fill);
+    list_bulk::with_toolbar(app, board, &selected_tasks, pending)
 }
+
+#[cfg(test)]
+#[path = "display_tests.rs"]
+mod tests;

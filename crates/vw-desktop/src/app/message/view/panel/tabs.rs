@@ -97,20 +97,22 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 let reload_task =
                     app.reload_sessions_for_project(app.navigation_tabs.project_path.clone());
                 let preferences = app.reload_project_chat_preferences(true);
+                let mut tasks = vec![reap_task, reload_task, preferences];
                 if let Some(path) = app.navigation_tabs.project_path.clone() {
-                    let git_task = Task::done(Message::Git(
+                    tasks.push(Task::done(Message::Git(
                         crate::app::message::GitMessage::RefreshGitPanelData,
-                    ));
+                    )));
                     if app.has_file_index(&path) {
-                        let mut tasks = vec![reap_task, reload_task, git_task, preferences];
-                        let needs_refresh =
-                            app.workspace_state.file_index_cache.get(&path).is_some_and(|files| files.is_empty());
+                        let needs_refresh = app
+                            .workspace_state
+                            .file_index_cache
+                            .get(&path)
+                            .is_some_and(|files| files.is_empty());
                         if needs_refresh {
                             tasks.push(crate::app::message::project::helpers::refresh_file_index(
                                 app,
                             ));
                         }
-                        return Task::batch(tasks);
                     } else {
                         let path_clone = path.clone();
                         let index_task = Task::perform(
@@ -128,30 +130,23 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                                 })
                             },
                         );
-                        return Task::batch(vec![
-                            reap_task,
-                            reload_task,
-                            index_task,
-                            git_task,
-                            preferences,
-                        ]);
+                        tasks.push(index_task);
                     }
                 }
-                return Task::batch([reap_task, reload_task, preferences]);
-            }
-            if id == crate::apps::workflow::WORKFLOW_TOOL_TAB_ID {
-                return Task::batch(vec![
+                Task::batch(tasks)
+            } else if id == crate::apps::workflow::WORKFLOW_TOOL_TAB_ID {
+                Task::batch([
                     reap_task,
                     crate::apps::workflow::ensure_initialized(app),
-                ]);
-            }
-            if id == "knowledge" {
-                return Task::batch(vec![
+                ])
+            } else if id == "knowledge" {
+                Task::batch([
                     reap_task,
                     crate::app::message::knowledge_tool::ensure_loaded(app),
-                ]);
+                ])
+            } else {
+                reap_task
             }
-            reap_task
         }
         Some(domain::Effect::TabClosed { previous_project_path }) => {
             let mut tasks = Vec::new();

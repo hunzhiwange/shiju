@@ -4,27 +4,21 @@
 //! 不改变任何运行时行为。
 
 use super::*;
+use desktop_task_board::bulk::ListBulkResult;
 use desktop_task_model::TaskVersionField;
+use vw_api_agent_scheduler::{
+    AgentSchedulerBulkCommandRequest, AgentSchedulerBulkCommandResponse, AgentSchedulerCommandRequest,
+};
 
 async fn submit_agent_scheduler_bulk_command(
     project_path: &str,
-    commands: Vec<vw_api_agent_scheduler::AgentSchedulerCommandRequest>,
+    commands: Vec<AgentSchedulerCommandRequest>,
     action_label: &str,
 ) -> Result<(), String> {
     if commands.is_empty() {
         return Ok(());
     }
-    let scope = resolve_task_board_scheduler_scope(project_path).await?;
-    let client = crate::app::config::gateway_client()?;
-    let response = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
-        .agent_scheduler_bulk_command(
-            &scope,
-            &vw_api_agent_scheduler::AgentSchedulerBulkCommandRequest {
-                commands,
-                stop_on_error: true,
-            },
-        )
-        .await?;
+    let response = send_bulk_command(project_path, commands, true).await?;
     if response.rejected == 0 {
         return Ok(());
     }
@@ -34,6 +28,45 @@ async fn submit_agent_scheduler_bulk_command(
     ))
 }
 
+async fn send_bulk_command(
+    project_path: &str,
+    commands: Vec<AgentSchedulerCommandRequest>,
+    stop_on_error: bool,
+) -> Result<AgentSchedulerBulkCommandResponse, String> {
+    let scope = resolve_task_board_scheduler_scope(project_path).await?;
+    let client = crate::app::config::gateway_client()?;
+    gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+        .agent_scheduler_bulk_command(
+            &scope,
+            &AgentSchedulerBulkCommandRequest {
+                commands,
+                stop_on_error,
+            },
+        )
+        .await
+}
+
+pub(crate) async fn apply_list_bulk_via_gateway(
+    project_path: &str,
+    commands: Vec<AgentSchedulerCommandRequest>,
+) -> Result<ListBulkResult, String> {
+    let ids: Vec<_> = commands
+        .iter()
+        .map(|command| command.task_id.as_ref().to_owned())
+        .collect();
+    let submitted = ids.len();
+    let response = send_bulk_command(project_path, commands, false).await?;
+    let succeeded: Vec<_> = ids
+        .into_iter()
+        .zip(response.results)
+        .filter_map(|(id, result)| result.accepted.then_some(id))
+        .collect();
+    Ok(ListBulkResult {
+        failed: submitted - succeeded.len(),
+        succeeded,
+    })
+}
+
 pub(crate) async fn persist_bulk_catalog_via_gateway(
     project_path: &str,
     ids: &[String],
@@ -41,15 +74,12 @@ pub(crate) async fn persist_bulk_catalog_via_gateway(
     id: String,
     selected: bool,
 ) -> Result<(), String> {
-    use vw_api_agent_scheduler::{
-        AgentSchedulerCommandKindDto, AgentSchedulerCommandPayloadDto,
-        AgentSchedulerTaskMetadataPatchDto,
-    };
-
     use desktop_task_board::bulk::CatalogField;
+    use vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto;
 
     let mut patch = AgentSchedulerTaskMetadataPatchDto::default();
     let action = match field {
+        CatalogField::TaskType => return Err("任务类型需要单选值".into()),
         CatalogField::Labels => {
             patch.label_changes.insert(id, selected);
             "更新任务标签"
@@ -65,6 +95,29 @@ pub(crate) async fn persist_bulk_catalog_via_gateway(
             "更新任务模块"
         }
     };
+    persist_bulk_metadata_patch_via_gateway(project_path, ids, patch, action).await
+}
+
+pub(crate) async fn persist_bulk_task_type_via_gateway(
+    project_path: &str,
+    ids: &[String],
+    task_type: desktop_task_model::TaskType,
+) -> Result<(), String> {
+    let patch = vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto {
+        task_type: Some(task_type),
+        ..Default::default()
+    };
+    persist_bulk_metadata_patch_via_gateway(project_path, ids, patch, "更新任务类型").await
+}
+
+async fn persist_bulk_metadata_patch_via_gateway(
+    project_path: &str,
+    ids: &[String],
+    patch: vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto,
+    action: &str,
+) -> Result<(), String> {
+    use vw_api_agent_scheduler::{AgentSchedulerCommandKindDto, AgentSchedulerCommandPayloadDto};
+
     let commands = ids.iter().map(|task_id| {
         desktop_task_board::bulk::agent_scheduler_command_request(
             task_id,
@@ -215,29 +268,28 @@ pub(crate) async fn delete_tasks_via_gateway(
 pub(crate) async fn persist_task_flag_via_gateway(
     project_path: &str,
     ids: &[String],
-    flag: desktop_task_board::work_views::TaskFlag,
-    value: bool,
+    value: desktop_task_board::work_views::TaskFlagValue,
 ) -> Result<(), String> {
-    use desktop_task_board::work_views::TaskFlag;
+    use desktop_task_board::work_views::TaskFlagValue;
     use vw_api_agent_scheduler::{
         AgentSchedulerCommandKindDto as Command, AgentSchedulerCommandPayloadDto,
         AgentSchedulerTaskMetadataPatchDto,
     };
 
-    let (command, payload, action) = match (flag, value) {
-        (TaskFlag::Resolution, resolved) => (
+    let (command, payload, action) = match value {
+        TaskFlagValue::Resolution(resolution) => (
             Command::UpdateMetadata,
             AgentSchedulerCommandPayloadDto {
                 metadata_update: Some(AgentSchedulerTaskMetadataPatchDto {
-                    resolved: Some(resolved),
+                    resolution: Some(resolution),
                     ..Default::default()
                 }),
                 ..Default::default()
             },
-            flag.label(resolved),
+            value.label(),
         ),
-        (TaskFlag::Archive, true) => (Command::Archive, Default::default(), "归档任务"),
-        (TaskFlag::Archive, false) => (
+        TaskFlagValue::Archive(true) => (Command::Archive, Default::default(), "归档任务"),
+        TaskFlagValue::Archive(false) => (
             Command::Restore,
             AgentSchedulerCommandPayloadDto { restore_archive_only: true, ..Default::default() },
             "恢复任务",

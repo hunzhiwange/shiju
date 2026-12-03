@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
-use desktop_task_model::{Task, TaskBoardSettings, TaskStatus};
+use desktop_task_model::{
+    OwnedStatusDefinition, Task, TaskBoardSettings, TaskStatus, TaskType, TaskWorkflow,
+    default_task_workflow,
+};
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
     AgentSchedulerCreateTaskRequest, AgentSchedulerTaskBoardStatusResponse,
@@ -17,6 +20,8 @@ pub fn subtask_phase_choices(current: Option<u16>, highest_sibling: u16) -> impl
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    TitleColor,
+    TaskType,
     Status,
     Priority,
     Assignee,
@@ -58,11 +63,12 @@ pub struct CommentSource {
 pub struct State {
     pub editor: Option<Field>,
     pub input: String,
+    pub title_color: Option<[u8; 3]>,
     pub calendar_month: Option<NaiveDate>,
     pub project_path: Option<String>,
     pub settings: Option<TaskBoardSettings>,
     pub status: Option<TaskStatus>,
-    pub resolved: bool,
+    pub resolution: desktop_task_model::TaskResolution,
     pub archived: bool,
     pub parent_id: Option<String>,
     pub subtask_phase: Option<u16>,
@@ -93,17 +99,40 @@ pub struct State {
     pub retry_request: Option<AgentSchedulerCreateTaskRequest>,
 }
 
+impl State {
+    pub fn status_workflow(&self, board_settings: &TaskBoardSettings) -> Option<TaskWorkflow> {
+        let settings = self.settings.as_ref().unwrap_or(board_settings);
+        settings.workflow().or_else(|| {
+            settings.workflow_snapshot.is_none().then(|| default_task_workflow().into())
+        })
+    }
+
+    pub fn selected_status<'a>(
+        &self,
+        workflow: &'a TaskWorkflow,
+    ) -> Option<&'a OwnedStatusDefinition> {
+        workflow.selectable_statuses().find(|definition| {
+            self.status.map_or_else(
+                || definition.key == workflow.initial_status_key,
+                |status| definition.status == status,
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     ToggleExecutionSettings,
     ToggleCommentSource,
     EditField(Option<Field>),
     Input(String),
+    SetTitleColor(Option<[u8; 3]>),
     ShiftCalendar(i32),
     PickProject(String),
+    PickTaskType(TaskType),
     PickStatus(TaskStatus),
     PickPriority(u32),
-    SetTaskFlag(crate::work_views::TaskFlag, bool),
+    SetTaskFlag(crate::work_views::TaskFlagValue),
     PickAssignee(String),
     ToggleLabel(String),
     CreateLabel,
@@ -142,7 +171,7 @@ pub enum Event {
     },
     Submitted {
         generation: u64,
-        result: Result<(), String>,
+        result: Result<Box<Task>, String>,
     },
 }
 

@@ -3,7 +3,9 @@ use std::collections::HashSet;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskBoardCreateDetailsDto, TASK_AFFECTED_VERSION_IDS_METADATA_KEY, TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY,
+    AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskResolution,
+    TASK_AFFECTED_VERSION_IDS_METADATA_KEY, TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY,
+    TASK_RELEASE_IDS_METADATA_KEY, TASK_TITLE_COLOR_METADATA_KEY, TASK_TYPE_METADATA_KEY,
 };
 
 use super::{
@@ -20,7 +22,7 @@ use crate::task_board::detail::{
 #[error("{0}")]
 pub struct TaskBoardCreateInputError(#[source] anyhow::Error);
 
-fn invalid(error: anyhow::Error) -> TaskBoardCreateInputError {
+pub(in crate::store) fn invalid(error: anyhow::Error) -> TaskBoardCreateInputError {
     TaskBoardCreateInputError(error)
 }
 
@@ -29,6 +31,12 @@ pub(in crate::store) fn prepare_creation(
     details: Option<AgentSchedulerTaskBoardCreateDetailsDto>,
     mut load_directory: impl FnMut(&str) -> Result<Option<String>>,
 ) -> Result<(Option<TaskId>, Vec<TaskId>)> {
+    if task.metadata.get(TASK_TYPE_METADATA_KEY).is_some() {
+        bail!(invalid(anyhow!("use task board create details to set the task type")));
+    }
+    if task.metadata.get(TASK_TITLE_COLOR_METADATA_KEY).is_some() {
+        bail!(invalid(anyhow!("use task board create details to set the task title color")));
+    }
     if let Some(value) = task.metadata.get(TASK_LABEL_IDS_METADATA_KEY) {
         let ids = serde_json::from_value(value.clone())
             .context("invalid task label IDs")
@@ -61,11 +69,20 @@ pub(in crate::store) fn prepare_creation(
     let Some(details) = details else {
         return Ok((None, Vec::new()));
     };
-    if details.resolved || details.archived {
+    let resolution = details.resolution.or(
+        details.resolved.then_some(AgentSchedulerTaskResolution::Resolved),
+    );
+    if details.task_type.is_some() || details.title_color.is_some() || resolution.is_some() || details.archived {
         let metadata = task.metadata.as_object_mut()
             .context("task metadata must be an object").map_err(invalid)?;
-        if details.resolved {
-            metadata.insert(vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY.to_owned(), json!(true));
+        if let Some(task_type) = details.task_type {
+            crate::task_board::set_task_type(metadata, task_type);
+        }
+        if let Some(color) = details.title_color {
+            metadata.insert(TASK_TITLE_COLOR_METADATA_KEY.to_owned(), json!(color));
+        }
+        if let Some(resolution) = resolution {
+            crate::task_board::set_task_resolution(metadata, resolution, task.created_at_ms);
         }
         if details.archived {
             crate::task_board::mark_task_archived(metadata, task.created_at_ms);

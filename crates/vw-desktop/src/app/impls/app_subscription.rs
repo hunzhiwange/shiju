@@ -194,6 +194,18 @@ fn map_global_event(
             Some(id),
         )));
     }
+    if status == iced::event::Status::Ignored
+        && let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Character(key),
+            modifiers,
+            repeat: false,
+            ..
+        }) = &event
+        && modifiers.is_empty()
+        && key.eq_ignore_ascii_case("c")
+    {
+        return Some(Message::View(message::ViewMessage::CreateProjectTaskShortcut(id)));
+    }
     let event = desktop_navigation::global_events::map_global_event(event, status, id)?;
     Some(adapt_global_event(event))
 }

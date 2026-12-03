@@ -13,7 +13,9 @@ pub(crate) async fn run_one_shot_schedule() {
 }
 
 fn router_with_gateway<S: Clone + Send + Sync + 'static>(gateway: SharedAgentSchedulerGateway) -> Router<S> {
-    let router = gateway_agent_scheduler::router_with_gateway(gateway);
+    let copy = gateway_agent_scheduler::task_copy_router(gateway.clone())
+        .route_layer(axum::middleware::from_fn(crate::gateway::user_scope::session_user));
+    let router = gateway_agent_scheduler::router_with_gateway(gateway).merge(copy);
     #[cfg(test)]
     let router = router.layer(axum::middleware::from_fn(acceptance::test_default_tenant_scope));
     router

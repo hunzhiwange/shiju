@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use iced::widget::{Id, markdown, text_editor};
+use desktop_editor::components::markdown_editor::{MarkdownFormat, PreviewDocument, parse_preview};
+use iced::widget::{Id, text_editor};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskAgentTurnStatus, AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCommentDto,
+    AgentSchedulerCopyTaskResponse, AgentSchedulerTaskAgentTurnStatus, AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCommentDto,
     AgentSchedulerTaskDetailDto, AgentSchedulerTaskReplyMode, AgentSchedulerTaskReplySession,
 };
 
@@ -18,6 +19,8 @@ pub mod time_tracking;
 pub const PROPERTY_INPUT_ID: &str = "task-detail-property";
 pub const TITLE_INPUT_ID: &str = "task-detail-title";
 pub const PROMPT_EDITOR_ID: &str = "task-detail-prompt";
+pub const FORM_PROMPT_EDITOR_ID: &str = "task-form-prompt";
+pub const PROMPT_IMAGE_ATTACHMENT_PREFIX: &str = "attachment:";
 pub const COMMENT_EDIT_INPUT_ID: &str = "task-detail-comment-edit";
 pub const REACTION_SEARCH_ID: &str = "task-detail-reaction-search";
 pub const REACTION_SCROLL_ID: &str = "task-detail-reaction-scroll";
@@ -96,13 +99,17 @@ impl SidebarPreferences {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Title,
+    InlineTitle,
+    TitleColor,
     Delete,
+    TaskType,
     Status,
     Assignee,
     Followers,
     Priority,
     StartDate,
     DueDate,
+    Flag(crate::work_views::TaskFlag),
     PullRequest,
     Properties,
     Custom,
@@ -137,13 +144,47 @@ pub enum ActivityTab {
     Activity,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptToolbarMenu {
+    TextColor,
+    Heading,
+    Image,
+    Table { columns: u8, rows: u8 },
+}
+
+#[derive(Debug, Clone)]
+pub enum PromptEditorEvent {
+    Edit(text_editor::Action),
+    EditTextColor(String),
+    Format(MarkdownFormat),
+    SetMenu(Option<PromptToolbarMenu>),
+    Preview(bool),
+    InsertImage(String),
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     TimeTracking(time_tracking::Event),
     IssueLinks(issue_links::Event),
     Subtasks(subtasks::Event),
+    HoverTitle(bool),
+    CopyTitle,
+    TitleCopyFinished { request: u64, result: Result<(), String> },
+    TitleCopyExpired(u64),
+    HoverPrompt(bool),
     StartPromptEdit,
     EditPrompt(text_editor::Action),
+    EditPromptTextColor(String),
+    FormatPrompt(MarkdownFormat),
+    SetPromptToolbarMenu(Option<PromptToolbarMenu>),
+    InsertPromptImage(String),
+    LoadPromptImage(String),
+    PromptImageLoaded {
+        id: String,
+        request: u64,
+        report_error: bool,
+        result: Result<iced::widget::image::Handle, String>,
+    },
     PreviewPrompt(bool),
     CancelPromptEdit,
     SavePrompt,
@@ -194,7 +235,14 @@ pub enum Event {
     ShowToolbar(Option<ToolbarPage>),
     DismissToolbarSubmenu(ToolbarPage),
     ToggleSidebar,
+    ResizeSidebar(iced::widget::pane_grid::ResizeEvent),
     CreateSubtask,
+    CopyTask,
+    TaskCopied {
+        project_path: String,
+        request: u64,
+        result: Result<AgentSchedulerCopyTaskResponse, String>,
+    },
     CopyWorkDirectory,
     LocateInSidebar,
     SetParent(Option<String>),
@@ -207,6 +255,13 @@ pub enum Event {
     Renamed {
         request: u64,
         result: Result<String, String>,
+    },
+    SetTitleColor(Option<[u8; 3]>),
+    TitleColorSaved {
+        project_path: String,
+        task_id: String,
+        request: u64,
+        result: Result<Option<[u8; 3]>, String>,
     },
     Reload,
     PollReplies(u64),
@@ -243,8 +298,15 @@ pub enum Event {
     AppendPropertyItem(String),
     FieldInput(String),
     PickField(Field, String),
+    SetTaskType(desktop_task_model::TaskType),
+    TaskTypeSaved {
+        project_path: String,
+        task_id: String,
+        request: u64,
+        result: Result<desktop_task_model::TaskType, String>,
+    },
     PickStatus(desktop_task_model::TaskStatus),
-    SetTaskFlag(crate::work_views::TaskFlag, bool),
+    SetTaskFlag(crate::work_views::TaskFlagValue),
     TaskFlagSaved { project_path: String, request: u64, result: Result<(), String> },
     ShiftCalendar(i32),
     DragSidebarSection(SidebarSection),
@@ -260,6 +322,7 @@ pub enum Event {
     ToggleQuickActions,
     ToggleDetails,
     SelectActivityTab(ActivityTab),
+    HoverWorkLog(String, bool),
     SetActivityNewestFirst(bool),
     ToggleRun(String),
     Loaded { request: u64, result: Result<AgentSchedulerTaskDetailDto, String> },
@@ -284,9 +347,12 @@ pub enum Operation {
     PostComment,
     StopReply,
     SaveField,
+    SaveTaskType,
     SaveFollowers,
     SaveTaskFlag,
     Rename,
+    SaveTitleColor,
+    CopyTask,
     SavePrompt,
     SetReaction,
     SetThreadResolved,
@@ -407,22 +473,36 @@ impl CommentDraft {
 
 pub struct PromptDraft {
     pub body: text_editor::Content,
-    pub preview: Option<Vec<markdown::Item>>,
+    pub preview: Option<PreviewDocument>,
+    pub toolbar_menu: Option<PromptToolbarMenu>,
+    pub text_color: Option<String>,
+}
+
+pub enum PromptImage {
+    Loading(u64),
+    Ready(iced::widget::image::Handle),
+    Failed,
 }
 
 #[derive(Default)]
 pub struct PromptMarkdown {
     source: String,
-    pub items: Vec<markdown::Item>,
+    pub document: PreviewDocument,
 }
 
 impl PromptMarkdown {
     pub fn update(&mut self, source: &str) {
         if self.source != source {
-            self.items = markdown::parse(source).collect();
+            self.document = parse_preview(source);
             source.clone_into(&mut self.source);
         }
     }
+}
+
+pub struct TitleCopy {
+    pub request: u64,
+    pub text: String,
+    pub copied: bool,
 }
 
 #[derive(Default)]
@@ -432,11 +512,16 @@ pub struct State {
     pub subtasks: subtasks::State,
     pub project: String,
     pub task_id: String,
+    pub title_hovered: bool,
+    pub title_copy: Option<TitleCopy>,
     pub prompt_markdown: PromptMarkdown,
+    pub prompt_hovered: bool,
     pub prompt_draft: Option<PromptDraft>,
+    pub prompt_images: HashMap<String, PromptImage>,
     pub data: Option<AgentSchedulerTaskDetailDto>,
     pub issue_link_draft: Option<issue_links::Draft>,
     pub request: Option<(u64, Operation)>,
+    pub copy_request_id: Option<String>,
     pub load_failed: bool,
     pub reply_poll_generation: u64,
     pub comment_drafts: HashMap<CommentTarget, CommentDraft>,
@@ -463,6 +548,7 @@ pub struct State {
     pub quick_actions_collapsed: bool,
     pub details_collapsed: bool,
     pub activity_tab: ActivityTab,
+    pub hovered_work_log: Option<String>,
     pub activity_newest_first: Option<bool>,
     pub phase_picker_open: bool,
     pub expanded_run: Option<String>,

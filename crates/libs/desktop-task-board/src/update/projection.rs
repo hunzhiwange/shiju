@@ -163,16 +163,22 @@ fn apply_work_item_read_model(
     task: &mut Task,
     read_model: &vw_api_agent_scheduler::AgentSchedulerTaskBoardTaskReadModelDto,
 ) {
+    task.title_color = read_model.title_color;
+    task.task_type = read_model.task_type;
     task.assignee = read_model.assignee.clone().unwrap_or_default();
     task.created_by.clone_from(&read_model.created_by);
     task.follower_ids.clone_from(&read_model.follower_ids);
+    task.start_date.clone_from(&read_model.start_date);
     task.due_date.clone_from(&read_model.due_date);
+    task.pull_requests.clone_from(&read_model.pull_requests);
     task.scheduled_at.clone_from(&read_model.scheduled_at);
     task.assigned_team.clone_from(&read_model.assigned_team);
     if let Some(created_at_ms) = read_model.created_at_ms {
         task.created_at_ms = timestamp_ms_to_u64(created_at_ms);
     }
     task.resolved = read_model.resolved;
+    task.resolution = read_model.resolution;
+    task.resolved_at_ms = read_model.resolved_at_ms.and_then(|value| u64::try_from(value.0).ok());
     task.archived = read_model.archived;
     task.label_ids.clone_from(&read_model.label_ids);
     task.module_ids.clone_from(&read_model.module_ids);

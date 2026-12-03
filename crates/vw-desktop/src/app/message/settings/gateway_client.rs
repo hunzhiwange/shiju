@@ -42,6 +42,10 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.subagents.clear();
         app.task_board.work_sidebar_projects.clear();
         app.task_board.work_sidebar_opening_task = None;
+        app.task_board.clear_work_project_snapshots();
+        app.task_board.work_snapshot_project_id = None;
+        app.task_board.task_board_workflow_generation =
+            crate::app::message::task_board::next_agent_scheduler_status_generation();
         #[cfg(not(target_arch = "wasm32"))]
         crate::app::cli_workbench::recovery::endpoint_changed(app);
         app.agents_settings.gateway_changed();
@@ -50,9 +54,15 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.session_state.last_llm_full_access = None;
         app.reset_draft_full_access();
         let worktrees = crate::app::message::project_worktrees::gateway_changed(app);
+        let task_board = if app.navigation_tabs.screen == crate::app::Screen::TaskBoard {
+            Task::done(Message::TaskBoard(crate::app::message::TaskBoardMessage::LoadTasks))
+        } else {
+            Task::none()
+        };
         Task::batch([
             archived,
             worktrees,
+            task_board,
             app.reload_project_chat_preferences(true),
             crate::app::project_order::ensure_loaded(app, endpoint.clone()),
             #[cfg(not(target_arch = "wasm32"))]

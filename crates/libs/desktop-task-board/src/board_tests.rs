@@ -115,7 +115,7 @@ fn kanban_columns_follow_selected_workflow() {
     let mut app = app();
     app.task_board_settings.workflow_id = "board_custom_workflow".to_string();
 
-    let columns = super::kanban_columns(&app.view());
+    let columns = super::kanban_columns(&app.view(), &[]);
 
     assert_eq!(
         columns.iter().map(|column| column.status).collect::<Vec<_>>(),
@@ -125,6 +125,11 @@ fn kanban_columns_follow_selected_workflow() {
         columns.iter().map(|column| column.label.as_str()).collect::<Vec<_>>(),
         vec!["Inbox", "Waiting Review", "Shipped"]
     );
+
+    let mut closed = Task::new(20);
+    closed.status = TaskStatus::Archived;
+    let columns = super::columns_with_archived(&app.view(), &[&closed]);
+    assert_eq!(columns.last().map(|column| column.label.as_str()), Some("Cold Storage"));
 }
 
 #[test]
@@ -133,7 +138,7 @@ fn kanban_falls_back_to_default_on_unknown_workflow() {
     let mut app = app();
     app.task_board_settings.workflow_id = "missing_workflow".to_string();
 
-    let columns = super::kanban_columns(&app.view());
+    let columns = super::kanban_columns(&app.view(), &[]);
     // 默认通用工作流不包含完整内置状态目录中的开发专属阶段。
     let default_statuses = desktop_task_model::default_task_workflow()
         .statuses
@@ -299,6 +304,8 @@ fn task_card_builds_running_failed_paused_and_context_menu_variants() {
         iced::Point::new(10.0, 20.0),
         None,
         4_000,
+        &Default::default(),
+        None,
     ));
 
     let mut failed = task("failed", TaskStatus::Failed, 501);
@@ -315,6 +322,8 @@ fn task_card_builds_running_failed_paused_and_context_menu_variants() {
         iced::Point::new(1.0, 2.0),
         Some(("failed".to_string(), 30.0, 40.0)),
         9_000,
+        &Default::default(),
+        None,
     ));
 
     let mut paused = task("paused", TaskStatus::Paused, 100);
@@ -329,6 +338,8 @@ fn task_card_builds_running_failed_paused_and_context_menu_variants() {
         iced::Point::new(3.0, 4.0),
         Some(("other".to_string(), 0.0, 0.0)),
         9_000,
+        &Default::default(),
+        None,
     ));
 }
 
@@ -348,6 +359,8 @@ fn task_card_builds_completed_code_complete_and_plain_priority_variants() {
         iced::Point::new(0.0, 0.0),
         None,
         3_000,
+        &Default::default(),
+        None,
     ));
 
     let mut code_complete = task("code-complete", TaskStatus::CodeComplete, 500);
@@ -361,6 +374,8 @@ fn task_card_builds_completed_code_complete_and_plain_priority_variants() {
         iced::Point::new(5.0, 6.0),
         Some(("different".to_string(), 1.0, 1.0)),
         3_000,
+        &Default::default(),
+        None,
     ));
 }
 
@@ -467,6 +482,7 @@ fn assert_color_eq(actual: iced::Color, expected: iced::Color) {
 struct App {
     task_board_settings: desktop_task_model::TaskBoardSettings,
     task_board_tasks: Vec<Task>,
+    task_parent_ids: std::collections::HashMap<String, String>,
     task_board_selected_tasks: std::collections::HashSet<String>,
     task_board_bulk_active_status: Option<TaskStatus>,
     task_board_bulk_priority_input: String,
@@ -483,12 +499,14 @@ struct App {
 impl App {
     fn view(&self) -> BoardView<'_, Message> {
         BoardView {
+            foreign_project_path: None,
             task_visible: None,
             task_labels: &[],
             task_releases: &[],
             task_modules: &[],
             task_board_settings: &self.task_board_settings,
             task_board_tasks: &self.task_board_tasks,
+            task_parent_ids: &self.task_parent_ids,
             task_board_selected_tasks: &self.task_board_selected_tasks,
             task_board_bulk_active_status: self.task_board_bulk_active_status,
             task_board_bulk_priority_input: &self.task_board_bulk_priority_input,
@@ -506,6 +524,7 @@ impl App {
                 executor: Rc::new(|| iced::widget::Space::new().into()),
                 reasoning_effort: Rc::new(|| None),
                 bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
+                list_bulk_toolbar: Rc::new(|_| iced::widget::Space::new().into()),
                 context_menu: Rc::new(|_| iced::widget::Space::new().into()),
             },
         }

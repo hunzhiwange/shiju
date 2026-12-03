@@ -4,12 +4,16 @@ use super::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+use vw_api_transport::ProjectScope;
+
+use crate::store::tasks::AgentTaskBoardPropertyUpdate;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use vw_api_agent_scheduler::{
     AgentSchedulerSubtaskChange, AgentSchedulerTaskAgentTurnDto, AgentSchedulerTaskAgentTurnStatus,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCollaborationDto, AgentSchedulerTaskCommentDto,
-    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, AgentSchedulerTaskReactionDto,
-    AgentSchedulerTaskReplyExecutionDto, MAX_TASK_ATTACHMENTS, TASK_REACTION_GROUPS,
+    AgentSchedulerScope, AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
+    AgentSchedulerTaskIssueLink, AgentSchedulerTaskReactionDto,
+    AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS, TASK_REACTION_GROUPS,
 };
 
 mod issue_links;
@@ -46,6 +50,8 @@ pub(super) fn validate_metadata_key(key: &str) -> Result<()> {
                 | REACTIONS_KEY
                 | COMMENT_SOURCE_KEY
                 | vw_api_agent_scheduler::TASK_BOARD_CREATE_DETAILS_METADATA_KEY
+                | vw_api_agent_scheduler::TASK_TITLE_COLOR_METADATA_KEY
+                | vw_api_agent_scheduler::TASK_TYPE_METADATA_KEY
         ),
         "reserved task detail metadata key"
     );
@@ -130,13 +136,17 @@ impl AgentTaskBoardService<'_> {
             _ => BTreeMap::new(),
         };
         self.store.edit_task_board_task_with_lookup(context, id, properties, |task, load_task| {
-            if matches!(&change, Change::Resolved { .. }) {
+            if matches!(&change, Change::Resolved { .. } | Change::Resolution { .. }) {
                 ensure_subtask_membership(task, parent)?;
             } else {
                 ensure_current_subtask(task, parent)?;
             }
             let mut metadata = object_metadata(task.metadata.clone())?;
             let detail_change = match change {
+                Change::TaskType { task_type } => {
+                    super::set_task_type(&mut metadata, task_type);
+                    None
+                }
                 Change::Priority { priority } => Some(AgentSchedulerTaskDetailChange::SetPriority { priority }),
                 Change::Assignee { assignee } => Some(AgentSchedulerTaskDetailChange::SetAssignee { assignee }),
                 Change::StartDate { date } => Some(AgentSchedulerTaskDetailChange::SetStartDate { date }),
@@ -170,7 +180,11 @@ impl AgentTaskBoardService<'_> {
                     None
                 }
                 Change::Resolved { resolved } => {
-                    metadata.insert(vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY.to_owned(), json!(resolved));
+                    super::set_task_resolution(&mut metadata, resolved.into(), now);
+                    None
+                }
+                Change::Resolution { resolution } => {
+                    super::set_task_resolution(&mut metadata, resolution, now);
                     None
                 }
                 Change::Status { .. } | Change::Archive | Change::Restore | Change::Delete => bail!("task command required"),
@@ -202,7 +216,7 @@ impl AgentTaskBoardService<'_> {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         id: &TaskId,
         author: &str,
-        change: AgentSchedulerTaskDetailChange,
+        mut change: AgentSchedulerTaskDetailChange,
         agent_turn: Option<AgentSchedulerTaskAgentTurnDto>,
         now: TimestampMs,
     ) -> Result<Option<(AgentSchedulerTaskDetailDto, bool)>> {
@@ -248,11 +262,32 @@ impl AgentTaskBoardService<'_> {
                 !comment.attachments.is_empty() || !comment.file_ids.is_empty(),
             )?;
         }
+        let lookup_scope = match &mut change {
+            AgentSchedulerTaskDetailChange::AddIssueLink {
+                link: AgentSchedulerTaskIssueLink::Task { project_id, .. },
+            }
+            | AgentSchedulerTaskDetailChange::RemoveIssueLink {
+                link: AgentSchedulerTaskIssueLink::Task { project_id, .. },
+            } if project_id.is_some() => {
+                let scope = context.storage_scope()?;
+                let source = scope.project_scope();
+                if project_id.as_ref() == Some(source.project_id()) {
+                    *project_id = None;
+                }
+                project_id
+                    .clone()
+                    .map(|target| ProjectScope::new(source.tenant_scope().clone(), target))
+                    .transpose()?
+                    .map(AgentSchedulerScope::new)
+            }
+            _ => None,
+        };
         let mut inserted = false;
-        let changed = self.store.edit_task_board_task_with_lookup(
+        let changed = self.store.edit_task_board_task_with_property_update(
             context,
             id,
-            Default::default(),
+            AgentTaskBoardPropertyUpdate::Set(Default::default()),
+            lookup_scope,
             |task, load_task| {
                 ensure!(!deleted(task), "task has been deleted");
                 if matches!(
@@ -270,6 +305,7 @@ impl AgentTaskBoardService<'_> {
                         | AgentSchedulerTaskDetailChange::RemoveIssueLink { .. }
                         | AgentSchedulerTaskDetailChange::SetTimeTracking { .. }
                         | AgentSchedulerTaskDetailChange::SaveWorkLog { .. }
+                        | AgentSchedulerTaskDetailChange::DeleteWorkLog { .. }
                 ) {
                     ensure!(
                         task.metadata.get("task_board.archived").and_then(Value::as_bool)
@@ -281,21 +317,31 @@ impl AgentTaskBoardService<'_> {
                     &change,
                     AgentSchedulerTaskDetailChange::SetTimeTracking { .. }
                         | AgentSchedulerTaskDetailChange::SaveWorkLog { .. }
+                        | AgentSchedulerTaskDetailChange::DeleteWorkLog { .. }
                 ) {
                     ensure!(
                         task.status != crate::state_machine::AgentTaskStatus::Archived,
                         "task has been archived"
                     );
                 }
-                if let AgentSchedulerTaskDetailChange::SetSubtaskPhase { phase } = &change
-                    && *phase != subtask_phase(&task.metadata)
-                {
-                    ensure!(task.kind == crate::state_machine::AgentTaskKind::Finite, "only finite subtasks have phases");
+                if let AgentSchedulerTaskDetailChange::SetSubtaskPhase { phase } = &change {
                     ensure!(
-                        !crate::store::runs::task_status_allows_run(task.status),
-                        "the phase of a running subtask cannot be changed"
+                        parent_task_id(&task.metadata).is_some(),
+                        "only subtasks have phases"
                     );
+                    if *phase != subtask_phase(&task.metadata) {
+                        ensure!(
+                            task.kind == crate::state_machine::AgentTaskKind::Finite,
+                            "only finite subtasks have phases"
+                        );
+                        ensure!(
+                            !crate::store::runs::task_status_allows_run(task.status),
+                            "the phase of a running subtask cannot be changed"
+                        );
+                    }
                 }
+                let deleting_work_log =
+                    matches!(&change, AgentSchedulerTaskDetailChange::DeleteWorkLog { .. });
                 let mut metadata = object_metadata(task.metadata.clone())?;
                 inserted = apply_change(
                     &mut metadata,
@@ -306,11 +352,17 @@ impl AgentTaskBoardService<'_> {
                     &task.id,
                     load_task,
                 )?;
+                let metadata = Value::Object(metadata);
+                let updated_at_ms = if deleting_work_log && metadata == task.metadata {
+                    task.updated_at_ms
+                } else {
+                    TimestampMs(now.0.max(task.updated_at_ms.0))
+                };
                 Ok(AgentTaskBoardUpdate {
                     title: None,
                     status: None,
-                    metadata: Value::Object(metadata),
-                    updated_at_ms: TimestampMs(now.0.max(task.updated_at_ms.0)),
+                    metadata,
+                    updated_at_ms,
                 })
             },
         )?;
@@ -388,7 +440,10 @@ pub(super) fn ensure_current_subtask(task: &StoredAgentTask, parent: &TaskId) ->
 }
 
 pub fn parent_task_id(metadata: &Value) -> Option<&str> {
-    metadata.get(PARENT_TASK_KEY).and_then(Value::as_str)
+    metadata
+        .get(PARENT_TASK_KEY)
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())
 }
 
 pub fn subtask_phase(metadata: &Value) -> Option<u16> {
@@ -423,6 +478,7 @@ fn project_detail(
     Ok(AgentSchedulerTaskDetailDto {
         created_at_ms: task.created_at_ms,
         updated_at_ms: task.updated_at_ms,
+        task_type: AgentSchedulerTaskType::from_metadata(&task.metadata),
         created_by: task.metadata.get(CREATOR_KEY).and_then(Value::as_str).map(str::to_owned),
         assignee: task
             .metadata
@@ -458,6 +514,42 @@ fn read_collaboration(value: Option<&Value>) -> Result<StoredCollaboration> {
         .transpose()
         .context("invalid task collaboration data")?
         .unwrap_or_default())
+}
+
+pub(crate) fn copy_collaboration(
+    source: &Value,
+    original_task_id: Option<&TaskId>,
+) -> Result<AgentSchedulerTaskCollaborationDto> {
+    let original = read_collaboration(source.get(COLLABORATION_KEY))?.detail;
+    Ok(AgentSchedulerTaskCollaborationDto {
+        start_date: original.start_date,
+        due_date: original.due_date,
+        issue_links: original_task_id.into_iter().map(|id| AgentSchedulerTaskIssueLink::Task {
+            task_id: id.as_str().to_owned(),
+            project_id: None,
+        }).collect(),
+        time_tracking: vw_api_agent_scheduler::AgentSchedulerTaskTimeTracking {
+            estimate_minutes: original.time_tracking.estimate_minutes,
+            estimate_second_remainder: original.time_tracking.estimate_second_remainder,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+pub(crate) fn link_task_copy(source: &mut StoredAgentTask, copy: &StoredAgentTask) -> Result<()> {
+    let mut metadata = object_metadata(std::mem::take(&mut source.metadata))?;
+    let mut collaboration = read_collaboration(metadata.get(COLLABORATION_KEY))?;
+    issue_links::add(
+        &mut collaboration.detail.issue_links,
+        &source.id,
+        AgentSchedulerTaskIssueLink::Task { task_id: copy.id.as_str().to_owned(), project_id: None },
+        &mut |id| Ok((id == &copy.id).then(|| copy.clone())),
+    )?;
+    metadata.insert(COLLABORATION_KEY.to_owned(), serde_json::to_value(collaboration)?);
+    source.metadata = Value::Object(metadata);
+    source.updated_at_ms.0 = source.updated_at_ms.0.max(copy.created_at_ms.0);
+    Ok(())
 }
 
 pub(crate) fn source_comment(metadata: &Value, id: &str) -> Result<AgentSchedulerTaskCommentDto> {
@@ -543,7 +635,7 @@ fn validate_duplicate_of(
     Ok(())
 }
 
-fn apply_change(
+pub(super) fn apply_change(
     metadata: &mut serde_json::Map<String, Value>,
     author: &str,
     change: AgentSchedulerTaskDetailChange,
@@ -661,8 +753,6 @@ fn apply_change(
         AgentSchedulerTaskDetailChange::SetSubtaskPhase { phase } => {
             if let Some(phase) = phase {
                 ensure!(phase > 0, "subtask phase must be positive");
-                ensure!(metadata.get(PARENT_TASK_KEY).and_then(Value::as_str).is_some(),
-                    "only subtasks have phases");
                 metadata.insert(SUBTASK_PHASE_KEY.to_owned(), json!(phase));
             } else {
                 metadata.remove(SUBTASK_PHASE_KEY);
@@ -748,17 +838,26 @@ fn apply_change(
             started_at_ms,
             ended_at_ms,
             estimate_minutes,
+            estimate_second_remainder,
             remaining_minutes_override,
+            remaining_second_remainder,
         } => time_tracking::configure(
             &mut detail.time_tracking,
             expected_revision,
             started_at_ms,
             ended_at_ms,
-            estimate_minutes,
-            remaining_minutes_override,
+            time_tracking::optional_seconds(estimate_minutes, estimate_second_remainder)?,
+            time_tracking::optional_seconds(remaining_minutes_override, remaining_second_remainder)?,
         )?,
         AgentSchedulerTaskDetailChange::SaveWorkLog { log } => {
             time_tracking::save_log(&mut detail.time_tracking, author, log, now)?;
+        }
+        AgentSchedulerTaskDetailChange::DeleteWorkLog { id, expected_revision } => {
+            let deleted =
+                time_tracking::delete_log(&mut detail.time_tracking, author, &id, expected_revision)?;
+            if !deleted {
+                return Ok(false);
+            }
         }
         AgentSchedulerTaskDetailChange::AddIssueLink { link } => {
             issue_links::add(&mut detail.issue_links, task_id, link, load_task)?;

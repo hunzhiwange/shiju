@@ -7,8 +7,8 @@ pub enum Message {
     SplitDragStarted,
     WorkSidebarDragStarted,
     WorkSplitDragStarted,
-    FilePaneDragStarted {
-        pane: FilePane,
+    HorizontalPaneDragStarted {
+        pane: HorizontalPane,
         cursor_x: f32,
         width: f32,
         min_width: f32,
@@ -39,17 +39,19 @@ pub struct State {
     pub work_split_drag_start_ratio: f32,
     pub work_file_manager_width: Option<f32>,
     pub git_workbench_file_manager_width: Option<f32>,
-    pub file_pane_drag: Option<FilePaneDrag>,
+    pub task_board_sidebar_width: Option<f32>,
+    pub horizontal_pane_drag: Option<HorizontalPaneDrag>,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum FilePane {
+pub enum HorizontalPane {
     WorkResources,
     GitWorkbench,
+    TaskBoardSidebar,
 }
 
-pub struct FilePaneDrag {
-    pane: FilePane,
+pub struct HorizontalPaneDrag {
+    pane: HorizontalPane,
     cursor_x: f32,
     width: f32,
     min_width: f32,
@@ -82,8 +84,9 @@ pub fn update(
             app.work_split_drag_start_ratio = workspace.work_split_ratio;
             false
         }
-        Message::FilePaneDragStarted { pane, cursor_x, width, min_width, max_width } => {
-            app.file_pane_drag = Some(FilePaneDrag { pane, cursor_x, width, min_width, max_width });
+        Message::HorizontalPaneDragStarted { pane, cursor_x, width, min_width, max_width } => {
+            app.horizontal_pane_drag =
+                Some(HorizontalPaneDrag { pane, cursor_x, width, min_width, max_width });
             false
         }
         Message::SettingsDragStarted => {
@@ -171,14 +174,17 @@ pub fn update(
                 };
                 workspace.work_split_ratio = value;
             }
-            if let Some(drag) = &app.file_pane_drag {
+            if let Some(drag) = &app.horizontal_pane_drag {
                 let delta = x - drag.cursor_x;
                 let (width, target) = match drag.pane {
-                    FilePane::WorkResources => {
+                    HorizontalPane::WorkResources => {
                         (drag.width + delta, &mut app.work_file_manager_width)
                     }
-                    FilePane::GitWorkbench => {
+                    HorizontalPane::GitWorkbench => {
                         (drag.width - delta, &mut app.git_workbench_file_manager_width)
+                    }
+                    HorizontalPane::TaskBoardSidebar => {
+                        (drag.width + delta, &mut app.task_board_sidebar_width)
                     }
                 };
                 *target = Some(width.clamp(drag.min_width, drag.max_width));
@@ -202,7 +208,7 @@ pub fn finish(app: &mut State, workspace: &mut crate::panel::work_workspace::Sta
         None
     };
     app.dragging_split = false;
-    app.file_pane_drag = None;
+    app.horizontal_pane_drag = None;
     if app.dragging_work_sidebar {
         app.dragging_work_sidebar = false;
         app.work_sidebar_drag_anchor_x = None;

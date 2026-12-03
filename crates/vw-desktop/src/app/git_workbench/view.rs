@@ -12,7 +12,7 @@ use desktop_editor::components::preview_panel::view::{editor_popovers, header_ta
 use desktop_git_ui::git_panel::types::GitWorktreeOption;
 use desktop_git_ui::page;
 use desktop_i18n::I18n;
-use desktop_navigation::view_layout::drag::FilePane;
+use desktop_navigation::view_layout::drag::HorizontalPane;
 use desktop_ui_controls::icons::icon_svg;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
@@ -182,8 +182,8 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
             let divider =
                 mouse_area(container(line).center_x(Length::Fixed(FILE_DIVIDER_HIT_WIDTH)))
                     .interaction(iced::mouse::Interaction::ResizingHorizontally)
-                    .on_press(Message::View(ViewMessage::FilePaneDragStarted {
-                        pane: FilePane::GitWorkbench,
+                    .on_press(Message::View(ViewMessage::HorizontalPaneDragStarted {
+                        pane: HorizontalPane::GitWorkbench,
                         width,
                         min_width,
                         max_width,

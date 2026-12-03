@@ -2,7 +2,9 @@ use crate::app::Message;
 use crate::app::components::system_settings_common::*;
 use crate::app::i18n::I18n;
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::color_picker::{self, parse_color, render_opaque_color_picker};
+use desktop_ui_controls::color_picker::{
+    self, parse_color, render_opaque_color_picker, render_opaque_color_picker_with_commit,
+};
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_with_escape;
@@ -10,7 +12,7 @@ use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Length, Theme};
 
 pub(in crate::app) const DEFAULT_COLOR: &str = "#4D7CFE";
-const PRESETS: [&str; 8] =
+const PRESET_COLORS: [&str; 8] =
     [DEFAULT_COLOR, "#14B8A6", "#22C55E", "#EAB308", "#F97316", "#EF4444", "#EC4899", "#64748B"];
 
 pub(super) fn action(label: &str, message: Option<Message>) -> button::Button<'_, Message> {
@@ -146,7 +148,7 @@ pub(in crate::app) fn color_dot<'a>(color: Color, size: f32) -> Element<'a, Mess
 
 pub(super) fn color_control<'a>(
     i18n: I18n,
-    value: &str,
+    value: &'a str,
     show_hex: bool,
     open: bool,
     open_message: Option<Message>,
@@ -163,49 +165,97 @@ pub(super) fn color_control<'a>(
     if !open {
         return trigger.into();
     }
-    let send_color = change.clone();
-    let picker =
-        render_opaque_color_picker(color, color_picker::Message::ColorChanged).map(move |event| {
-            match event {
-                color_picker::Message::ColorChanged(color) => {
-                    let hex = color_picker::format_rgba_to_hex(color.r, color.g, color.b, 1.0);
-                    send_color(hex[..7].to_owned())
-                }
-                _ => Message::None,
-            }
-        });
-    let swatches = row(PRESETS.into_iter().filter_map(|preset| {
-        let color = palette_color(preset)?;
-        Some(
-            button(color_dot(color, 18.0))
-                .style(rounded_action_btn_style)
-                .padding(3)
-                .on_press(change(preset.to_owned()))
-                .into(),
-        )
-    }))
-    .spacing(4)
-    .wrap();
-    let popup = container(
-        column![
-            picker,
-            settings_text_input("#RRGGBB", value).on_input(change),
-            cell(i18n.__("预设颜色")),
-            swatches,
-        ]
-        .spacing(8),
-    )
-    .width(274)
-    .padding(12)
-    .style(settings_modal_card_style);
 
-    BelowOverlay::new(trigger, popup)
+    BelowOverlay::new(trigger, color_picker_panel(i18n, value, change, None))
         .show(true)
         .gap(6.0)
         .within_window()
         .dismiss_on_escape()
         .on_close(close)
         .into()
+}
+
+pub(in crate::app) fn color_picker_panel<'a>(
+    i18n: I18n,
+    value: &'a str,
+    change: impl Fn(String) -> Message + Clone + 'a,
+    footer: Option<Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    color_picker_panel_with_selection(
+        i18n,
+        value,
+        change,
+        None::<fn(Color) -> Option<Message>>,
+        footer,
+    )
+}
+
+pub(in crate::app) fn color_picker_panel_on_select<'a>(
+    i18n: I18n,
+    value: &'a str,
+    change: impl Fn(String) -> Message + Clone + 'a,
+    select: impl Fn(Color) -> Option<Message> + Clone + 'a,
+    footer: Option<Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    color_picker_panel_with_selection(i18n, value, change, Some(select), footer)
+}
+
+fn color_picker_panel_with_selection<'a>(
+    i18n: I18n,
+    value: &'a str,
+    change: impl Fn(String) -> Message + Clone + 'a,
+    select: Option<impl Fn(Color) -> Option<Message> + Clone + 'a>,
+    footer: Option<Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    let current = palette_color(value);
+    let color = current.unwrap_or_else(|| Color::from_rgb8(77, 124, 254));
+    let picker = if select.is_some() {
+        render_opaque_color_picker_with_commit(color)
+    } else {
+        render_opaque_color_picker(color, color_picker::Message::ColorChanged)
+    };
+    let send_color = change.clone();
+    let commit = select.clone();
+    let picker = picker.map(move |event| match event {
+        color_picker::Message::ColorChanged(color) => {
+            let hex = color_picker::format_rgba_to_hex(color.r, color.g, color.b, 1.0);
+            send_color(hex[..7].to_owned())
+        }
+        color_picker::Message::ColorCommitted(color) => {
+            commit.as_ref().and_then(|select| select(color)).unwrap_or(Message::None)
+        }
+        _ => Message::None,
+    });
+    let submit = current.and_then(|color| select.as_ref().and_then(|select| select(color)));
+    let swatches = row(PRESET_COLORS.into_iter().filter_map(|preset| {
+        let color = palette_color(preset)?;
+        let message = match &select {
+            Some(select) => select(color),
+            None => Some(change(preset.to_owned())),
+        };
+        Some(
+            button(color_dot(color, 18.0))
+                .style(rounded_action_btn_style)
+                .padding(3)
+                .on_press_maybe(message)
+                .into(),
+        )
+    }))
+    .spacing(4)
+    .wrap();
+    container(
+        column![
+            picker,
+            settings_text_input("#RRGGBB", value).on_input(change).on_submit_maybe(submit),
+            cell(i18n.__("预设颜色")),
+            swatches,
+        ]
+        .extend(footer)
+        .spacing(8),
+    )
+    .width(274)
+    .padding(12)
+    .style(settings_modal_card_style)
 }
 
 pub(super) fn matches_search(value: &str, query: &str) -> bool {

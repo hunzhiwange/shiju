@@ -307,14 +307,14 @@ async fn recycle_task_worktree_via_gateway(
     let result = async {
         let project_id = resolve_task_board_project_id(&project_path).await?;
         let client = crate::app::config::gateway_client()?;
-        let response = gateway_task_pool::GatewayTaskPoolClient::new(client.transport().clone())
+        gateway_task_pool::GatewayTaskPoolClient::new(client.transport().clone())
             .task_pool_worktree_recycle(&vw_api_task::TaskPoolWorktreeRecycleRequest {
                 project_id,
                 task_id: vw_api_transport::TaskId(task_id.clone()),
                 taint_reason,
             })
             .await?;
-        if response.recycled { Ok(()) } else { Err("gateway 未回收任务 worktree".to_string()) }
+        Ok(())
     }
     .await;
     (task_id, result)
@@ -413,8 +413,14 @@ pub(crate) fn recycle_assigned_task_worktree_for_removal(
     let Some(project_path) = &app.navigation_tabs.project_path else {
         return iced::Task::none();
     };
+    recycle_worktree_for_project_removal(project_path, task_id)
+}
 
-    let path = project_path.clone();
+fn recycle_worktree_for_project_removal(
+    project_path: &str,
+    task_id: &str,
+) -> iced::Task<crate::app::Message> {
+    let path = project_path.to_owned();
     let result_project_path = path.clone();
     let task_id = task_id.to_string();
     iced::Task::perform(
@@ -433,11 +439,19 @@ pub(crate) fn recycle_assigned_task_worktrees_for_removal(
     app: &crate::app::App,
     task_ids: &[String],
 ) -> iced::Task<crate::app::Message> {
-    let tasks = task_ids
-        .iter()
-        .map(|task_id| recycle_assigned_task_worktree_for_removal(app, task_id))
-        .collect::<Vec<_>>();
-    iced::Task::batch(tasks)
+    let Some(project_path) = &app.navigation_tabs.project_path else {
+        return iced::Task::none();
+    };
+    recycle_worktrees_for_project_removal(project_path, task_ids)
+}
+
+pub(crate) fn recycle_worktrees_for_project_removal(
+    project_path: &str,
+    task_ids: &[String],
+) -> iced::Task<crate::app::Message> {
+    iced::Task::batch(
+        task_ids.iter().map(|task_id| recycle_worktree_for_project_removal(project_path, task_id)),
+    )
 }
 #[cfg(test)]
 #[path = "execution_tests.rs"]

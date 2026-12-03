@@ -396,6 +396,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             AgentSchedulerCommandKindDto::Resume
             | AgentSchedulerCommandKindDto::Move
             | AgentSchedulerCommandKindDto::UpdateMetadata
+            | AgentSchedulerCommandKindDto::SetAssignee
+            | AgentSchedulerCommandKindDto::UpdateDetails
             | AgentSchedulerCommandKindDto::SoftDelete
             | AgentSchedulerCommandKindDto::Restore
             | AgentSchedulerCommandKindDto::ImportLegacyTask => Err(ApiError::bad_request(
@@ -414,6 +416,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     ) -> Result<AgentSchedulerProjectCommandResponse, ApiError> {
         let service = AgentTaskBoardService::new(&self.store);
         let command = request.command;
+        let mut detail_wake = None;
         let outcome = match command {
             AgentSchedulerCommandKindDto::Move => {
                 let payload = request.payload.move_task.ok_or_else(|| {
@@ -444,6 +447,28 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                         now_ms,
                     )
                     .map_err(map_task_board_error)?
+            }
+            AgentSchedulerCommandKindDto::SetAssignee | AgentSchedulerCommandKindDto::UpdateDetails => {
+                use task_scheduler::task_board::TaskBoardDetailUpdate;
+
+                let change = if command == AgentSchedulerCommandKindDto::SetAssignee {
+                    let assignee = request.payload.assignee.ok_or_else(|| {
+                        ApiError::bad_request("set_assignee command requires assignee payload")
+                    })?;
+                    TaskBoardDetailUpdate::Assignee(assignee)
+                } else {
+                    let update = request.payload.detail_update.ok_or_else(|| {
+                        ApiError::bad_request("update_details command requires detail_update payload")
+                    })?;
+                    TaskBoardDetailUpdate::Details(update)
+                };
+                service
+                    .update_task_detail_field(project_path, task_id, change, request.reason.as_deref(), now_ms)
+                    .map_err(map_task_board_error)?
+                    .map(|(outcome, wake)| {
+                        detail_wake = Some(wake);
+                        outcome
+                    })
             }
             AgentSchedulerCommandKindDto::Archive => service
                 .archive_task(project_path, task_id, request.reason.as_deref(), now_ms)
@@ -499,9 +524,10 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             }
         }
         .ok_or_else(|| ApiError::not_found("task not found"))?;
-        if (outcome.task.status == AgentTaskStatus::Queued && !task_is_archived(&outcome.task))
-            || phased_subtask_has_closed_status(&outcome.task)
-        {
+        if detail_wake.unwrap_or_else(|| {
+            (outcome.task.status == AgentTaskStatus::Queued && !task_is_archived(&outcome.task))
+                || phased_subtask_has_closed_status(&outcome.task)
+        }) {
             self.wake_after_handoff(project_path)?;
         }
         let task = task_board_task_to_dto_with_latest_run(

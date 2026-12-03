@@ -46,6 +46,8 @@ pub enum Icon {
     ChevronDown,
     /// 垃圾桶/删除图标
     Trash,
+    /// 归档图标
+    Archive,
     /// 正方形图标
     Square,
     /// 半选正方形图标
@@ -54,6 +56,10 @@ pub enum Icon {
     CheckSquare,
     /// 圆形图标
     Circle,
+    CircleDashed,
+    CircleHalf,
+    PauseCircle,
+    XCircle,
     EmojiSmile,
     Paperclip,
     /// 星形图标
@@ -80,6 +86,8 @@ pub enum Icon {
     Plus,
     /// 铅笔/编辑图标
     Pencil,
+    /// 方框铅笔图标
+    PencilSquare,
     /// 橡皮擦图标
     Eraser,
     /// 眼睛/显示图标
@@ -142,6 +150,8 @@ pub enum Icon {
     LayoutSidebar,
     /// 反向侧边栏布局图标
     LayoutSidebarReverse,
+    /// 三栏布局图标
+    LayoutThreeColumns,
     /// 代码图标
     Code,
     /// 粗体文字图标
@@ -152,6 +162,13 @@ pub enum Icon {
     TypeUnderline,
     /// 删除线文字图标
     TypeStrikethrough,
+    Superscript,
+    Subscript,
+    Quote,
+    Table,
+    ListOl,
+    ListTask,
+    Dash,
     /// 左对齐文字图标
     TextLeft,
     /// 居中对齐文字图标

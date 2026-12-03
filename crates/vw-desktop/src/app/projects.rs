@@ -224,6 +224,9 @@ impl App {
     }
 
     pub(crate) fn reset_task_board_project_state(&mut self) {
+        self.task_board.work_log = None;
+        self.task_board.clear_work_project_snapshots();
+        self.task_board.work_snapshot_project_id = None;
         #[cfg(not(target_arch = "wasm32"))]
         self.task_quick_actions.board.close();
         self.workspace_state.project_is_git_repo = false;
@@ -258,13 +261,17 @@ impl App {
         self.task_board.blocked_task_dependencies.clear();
         self.task_board.task_board_tasks_pending_persistence.clear();
         self.task_board.task_board_selected_tasks.clear();
+        self.task_board.task_table_hovered_row = None;
         self.task_board.task_board_bulk_active_status = None;
         self.task_board.bulk_catalog_open = None;
         self.task_board.bulk_catalog_query.clear();
         self.task_board.bulk_catalog_pending = None;
+        self.task_board.list_bulk_pending = None;
+        self.task_board.close_list_bulk_picker();
         self.task_board.task_board_manual_merge_queue.clear();
         self.task_board.task_board_selected_task = None;
         self.task_board.task_board_viewing_logs = None;
+        self.task_board.work_detail_inline = false;
         self.task_board.task_board_detail_tab = Default::default();
         self.task_board.task_board_log_cache.clear();
         self.task_board.task_board_editing_task_id = None;

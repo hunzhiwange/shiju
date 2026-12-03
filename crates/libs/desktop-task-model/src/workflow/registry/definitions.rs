@@ -240,6 +240,14 @@ impl TaskWorkflow {
         self.statuses.iter().find(|definition| definition.status == status)
     }
 
+    pub fn selectable_statuses(&self) -> impl Iterator<Item = &OwnedStatusDefinition> {
+        self.steps.iter().filter_map(|step| {
+            self.statuses
+                .iter()
+                .find(|definition| definition.enabled && definition.key == step.status_key)
+        })
+    }
+
     pub fn next_status(&self, status: TaskStatus) -> Option<TaskStatus> {
         self.next_status_for_outcome(status, StatusOutcome::succeed())
     }

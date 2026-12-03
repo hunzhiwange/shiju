@@ -1,0 +1,25 @@
+{
+  "fixture_sha256": "f8cf492e35f66d5f1ecd24117a5ecc442ab661c9a782cac04bbd875aab0e5de1",
+  "fixture": "scripts/acp_skill_coexistence/probes/auggie_qemu45.py",
+  "binary_and_base_fixture_commit": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "executed_on_qemu": false,
+  "product_process_started": false,
+  "cargo_executed": false,
+  "python_regression": {
+    "command": "python3 -m unittest discover -s scripts/tests -p test_auggie_qemu45.py",
+    "tests": 5,
+    "passed": true,
+    "elapsed_seconds": 0.014
+  },
+  "smoke_help_passed": true,
+  "startup_before_first_authenticated_model_post_seconds": 600,
+  "tool_observation_after_first_model_post_seconds": 180,
+  "transport_seconds": 660,
+  "stop_response_seconds": 15,
+  "released_model_response_seconds": 30,
+  "reason": "Round44 reached model selection but no inference POST arrived before the 180 second fixture bound",
+  "first_error_preserved": true,
+  "api_observation": "closed route kind, phase, returned/failed, elapsed seconds; no IDs, payloads, credentials or dynamic paths",
+  "first_model_observation": "elapsed time and owned process state/security metadata",
+  "production_policy_modified": false
+}

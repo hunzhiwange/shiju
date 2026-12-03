@@ -1,0 +1,126 @@
+"""Round 45 fixture checks; never start a gateway, supplier or VM."""
+import inspect
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from acp_skill_coexistence import auggie_linux_acceptance as acceptance
+from acp_skill_coexistence.probes import auggie_qemu45 as fixture
+
+
+class Round45Tests(unittest.TestCase):
+    def test_only_pre_model_and_transport_deadlines_change(self):
+        original = inspect.getsource(acceptance.turn)
+        changed = fixture.round45_turn(original)
+        restored = changed.replace("timeout=660)", "timeout=240)").replace(
+            "deadline = time.monotonic() + 600", "deadline = time.monotonic() + 180").replace(
+            "context.check(phase, time.monotonic() < (deadline if probe.round45_first_model_at is None else probe.round45_first_model_at + 180))",
+            "context.check(phase, time.monotonic() < deadline)")
+        self.assertEqual(restored, original)
+        for bad in (original.replace("timeout=240)", "timeout=241)"), original + original):
+            with self.assertRaises(ValueError):
+                fixture.round45_turn(bad)
+
+    def test_300_second_startup_keeps_stop_15_and_released_response_30(self):
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel):
+                probe = acceptance.ChatProbe()
+                probe.started = Mock()
+                probe.started.wait.side_effect = (False, True)
+                probe.release = Mock()
+                probe.requests = 1
+                probe.round45_first_model_at = None
+                pending = Mock()
+                pending.done.return_value = False
+                pending.result.return_value = 'data: {"type":"chat.error","error":"cancelled"}\n\n'
+                pool = Mock()
+                pool.submit.return_value = pending
+                manager = Mock()
+                manager.__enter__ = Mock(return_value=pool)
+                manager.__exit__ = Mock(return_value=False)
+                context = Mock()
+                context.check.side_effect = lambda phase, condition: self.assertTrue(condition)
+                summary = {"full_access": False, "agent_binding": {
+                    "agent": acceptance.PROFILE, "acp_agent": "auggie"}}
+                get = Mock(side_effect=([{"cancelled": True}, summary] if cancel else [summary]))
+                complete = Mock()
+                namespace = dict(vars(acceptance), ThreadPoolExecutor=Mock(return_value=manager),
+                                 observe=Mock(), get=get, complete=complete)
+                exec(compile(fixture.round45_turn(inspect.getsource(acceptance.turn)),
+                             "round45-test-turn", "exec"), namespace)
+                with patch.object(acceptance.time, "monotonic", side_effect=(0, 300)):
+                    namespace["turn"](context, "continuation", "", "session", Mock(), {},
+                                      cancel=cancel, probe=probe)
+                self.assertEqual(pool.submit.call_args.kwargs["timeout"], 660)
+                pending.result.assert_called_once_with(timeout=15 if cancel else 30)
+                if cancel:
+                    self.assertIn("/stop", get.call_args_list[0].args[2])
+                    complete.assert_not_called()
+                else:
+                    complete.assert_called_once()
+
+    def test_process_snapshot_records_only_current_owner_and_closed_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            for pid, name in ((10, "shiju"), (11, "secret-user-name"), (12, "node")):
+                root = proc / str(pid)
+                root.mkdir()
+                (root / "status").write_text("State:\tS (sleeping)\nNoNewPrivs:\t1\nSeccomp:\t2\nSeccomp_filters:\t2\n")
+                (root / "exe").symlink_to("/private/secret/" + name)
+            owner = {"pid": 10, "ppid": 1, "start": 20}
+            runner = Mock()
+            runner.linux_process_stat.side_effect = lambda proc, pid: owner if pid == 10 else {"pid": pid}
+            def descendants(proc, pid, current):
+                if pid != 11:
+                    raise ValueError("foreign")
+            runner.linux_descendant_chain.side_effect = descendants
+            rows = fixture.process_snapshot(proc, owner, runner)
+            self.assertEqual({row["pid"] for row in rows}, {10, 11})
+            self.assertEqual({row["state"] for row in rows}, {"S"})
+            self.assertEqual({row["executable"] for row in rows}, {"shiju", "other"})
+            self.assertNotIn("secret", json.dumps(rows))
+            runner.linux_process_stat.side_effect = lambda proc, pid: {"pid": pid, "start": 99}
+            runner.linux_descendant_chain.side_effect = ValueError("owner reused")
+            self.assertEqual(fixture.process_snapshot(proc, owner, runner), [])
+
+    def test_first_real_request_ends_the_600_second_allowance(self):
+        probe = acceptance.ChatProbe()
+        probe.started = Mock()
+        probe.started.wait.return_value = False
+        probe.round45_first_model_at = 10
+        pending = Mock()
+        pending.done.return_value = False
+        pool = Mock()
+        pool.submit.return_value = pending
+        manager = Mock()
+        manager.__enter__ = Mock(return_value=pool)
+        manager.__exit__ = Mock(return_value=False)
+        context = Mock()
+        context.check.side_effect = lambda phase, condition: self.assertTrue(condition)
+        stop = Mock()
+        namespace = dict(vars(acceptance), ThreadPoolExecutor=Mock(return_value=manager),
+                         stop_failed_turn=stop)
+        exec(compile(fixture.round45_turn(inspect.getsource(acceptance.turn)),
+                     "round45-test-post-first-request", "exec"), namespace)
+        with patch.object(acceptance.time, "monotonic", side_effect=(0, 300)):
+            with self.assertRaises(AssertionError):
+                namespace["turn"](context, "continuation", "", "session", Mock(), {}, probe=probe)
+        stop.assert_called_once()
+        pending.result.assert_not_called()
+
+    def test_input_digest_failure_prevents_running_product(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "source").write_text("modified")
+            args = Mock(source=root, binaries=root)
+            with patch.object(fixture, "SOURCE_SHA256", {"source": "0" * 64}):
+                with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    fixture.verify_inputs(args)
+
+
+if __name__ == "__main__":
+    unittest.main()

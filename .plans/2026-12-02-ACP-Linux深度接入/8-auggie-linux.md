@@ -128,3 +128,20 @@ AMD64 第四十三轮固定 2207df1a21bd0c74658f1923ac3215f6da6ea0d9 三件套 S
 AMD64 第四十四轮固定 a9c55b9331b884f5bf07e8708936300bd6d40e89，三件套及三份关键夹具源码SHA现场匹配，完整QEMU默认0002，新私有根同受审37成员正式发现/完整SHA，不重复第四十一轮冷装或原生initialize。初版bootstrap在启动任何产品前因旧健康循环替换断言失败；已改用该冻结版本公开的ready_timeout=180参数后启动正式运行，原失败原因与修正记录在provenance。此轮确实越过选模PUT（session_model九个成功API，未记录其独立耗时），首轮turn在181.081秒的180秒模型到达观察上限失败，AcceptanceError精确位于auggie_linux_acceptance.py:233；流为step_start/session_updated/cancelled_turn_persisted/error(cancelled)。外层仅一次认证目录GET，推理POST为0，不能计模型或实际取消阶段通过。网关末次累计495.28秒/CPU442.28秒，但无参数GDB因未安装而exit127，未取得栈，不能仅凭高CPU断言具体校验函数。
 
 第四十四轮gateway_cleanup=passed，两个网关实际退出0，精确三件套路径所属进程复核为空，QEMU立即释放给调度。目录与进程元数据、原始严格候选报告、模型流/HTTP计数、失败函数边界、bootstrap及SHA、未成功的栈采集和释放证据独立归档 evidence/auggie/2026-12-03-x64-a9-production-44*。所有模型、多轮、恢复、批准/拒绝与撤权后段仍未通过；任务保持待回归，原15秒真实取消期限及SHA/审批/隔离均不降低。下一独占窗口需要先为完整x86模拟的受审启动设置有界观察并取得闭集阶段/成功API计时或无参数栈，再继续同一真实后段；本轮没有Cargo、供应商账号或付费调用。
+
+
+第四十五轮夹具已在本机准备，尚未使用QEMU或启动产品：scripts/acp_skill_coexistence/probes/auggie_qemu45.py 是仅本轮的自足入口，固定a9三件套与五份关键源码/清单SHA，在新私有根预置同37成员后仍执行正式发现、逐文件完整SHA和严格候选检查；不重复第四十一轮冷装或原生initialize。因第四十四轮选模已过而首轮模型POST在180秒内未达，仅本轮把首次认证模型POST之前的观察设为600秒、HTTP流传输660秒；首次POST后挂载工具观察恢复原180秒，stop响应15秒、模型放开后完成30秒不变。之所以不能只等probe.started，是挂载探针会在整个原ID工具交互完成后才设置它；新纯Python用例明确验证首个模型POST后不能继续沿用600秒。
+
+本轮新增成功/失败API闭集阶段与实际耗时、首次认证模型POST的相对时间及所属进程状态/NNP/seccomp、取消请求返回与流结局；不存正文、协议ID、动态路径或凭据，首个API错误单独保留。原批准1/拒绝0、原调用ID、恢复与两个撤权HTTP零断言沿用冻结a9完整驱动。独立Python回归实际5例通过，含模拟300秒前置启动成功但stop15/正常30不延长、首请求后180秒仍拒绝拖延、进程归属/闭集脱敏与摘要失败拒绝；--help纯脚本检查通过。准备证据见2026-12-03-qemu45-fixture-readiness.json。未运行Cargo或QEMU，窗口仍归任务6；本任务仍待回归。
+
+静态与运行观察区分：a9的llm-runtime/src/acp/request.rs在prepare_launch或prepare_stdio_mcp_launch及后续投影准备周围使用tokio::select等待准备或取消；Auggie configure_linux调用verify_reviewed_agent_executable和bind_reviewed_linux_runtime，registry linux_profiles/auggie.rs的payload/verify_tree执行完整受审树校验。这是首请求前可能消耗CPU的源码路径，不是第四十四轮已取得的运行栈，也没有证明其中某函数就是实际热点。第四十四轮真实第一错误仍是夹具turn:233的180秒断言；没有生产HTTP408或供应商错误证据，不改生产期限、认证或核验。
+
+待调度释放QEMU后，复制本夹具并执行（参数均指向已核验冻结输入，输出使用新私有目录）：
+
+```sh
+python3 -B /tmp/auggie_qemu45.py \
+  --source /home/ubuntu/acp-acceptance/build/a9c55b9331b884f5bf07e8708936300bd6d40e89/shiju \
+  --binaries /home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/bin \
+  --candidate /home/ubuntu/acp-acceptance/auggie-followon-2207/candidate \
+  --output /home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/auggie-round45
+```

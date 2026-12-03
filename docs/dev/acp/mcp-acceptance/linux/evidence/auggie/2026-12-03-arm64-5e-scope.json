@@ -1,0 +1,19 @@
+{
+  "binary_source": "5e23f61fe10686bf096ab77f26e8947ee114891f",
+  "fixture_source": "5e23f61fe10686bf096ab77f26e8947ee114891f",
+  "binary_checksums_and_versions_verified": true,
+  "temporary_mount_wrapper": false,
+  "reviewed_runtime_preinstalled": false,
+  "verified_download_cache_preseeded": true,
+  "scoped_rust_log_present_in_gateway": true,
+  "boundary_marker_in_binary": true,
+  "protocol_edges_observed": 0,
+  "supplier_model_requests_observed": 0,
+  "gdb_selected_thread": "vw-acp-auggie",
+  "gdb_frame_arguments": "none",
+  "gdb_detached": true,
+  "last_boundary": "build_event_client before ClientSideConnection creation and initialize send",
+  "blocked_on": "event_client.rs:139 harn_linux Mutex; earlier temporary guard from the same struct expression remains alive",
+  "shared_fix": "502f59c11e8fdc4ec59cd2684505fd96a32a163d",
+  "no_adapter_permission_or_handshake_workaround": true
+}

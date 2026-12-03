@@ -1,0 +1,22 @@
+SELECTED_AUGGIE_ACTOR_STACK_NO_ARGUMENTS
+#0  syscall () at ../sysdeps/unix/sysv/linux/aarch64/syscall.S:38
+#1  0x0000aaaae6c4bec4 in futex_wait () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/thread_parker/linux.rs:112
+#2  park () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/thread_parker/linux.rs:66
+#3  {closure#0}<parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#0}, parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#1}, parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#2}> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:635
+#4  with_thread_data<parking_lot_core::parking_lot::ParkResult, parking_lot_core::parking_lot::park::{closure_env#0}<parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#0}, parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#1}, parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#2}>> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:207
+#5  park<parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#0}, parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#1}, parking_lot::raw_mutex::{impl#3}::lock_slow::{closure_env#2}> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:600
+#6  lock_slow () at src/raw_mutex.rs:262
+#7  0x0000aaaae4cc88b4 in lock () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot-0.12.5/src/raw_mutex.rs:72
+#8  lock<parking_lot::raw_mutex::RawMutex, core::option::Option<acp_client::client::harn_linux::HarnLinuxSession>> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lock_api-0.4.14/src/mutex.rs:213
+#9  build_event_client () at crates/libs/acp-client/src/client/event_client.rs:139
+#10 0x0000aaaae4d06964 in {async_fn#0} () at crates/libs/acp-client/src/client/runtime.rs:146
+#11 0x0000aaaae4d01e78 in {async_fn#0} () at crates/libs/acp-client/src/client/runtime.rs:128
+#12 0x0000aaaae4d05d60 in {async_fn#0} () at crates/libs/acp-client/src/client/runtime.rs:53
+#13 0x0000aaaae4cfd5c0 in {async_fn#0} () at crates/libs/acp-client/src/client/session_control.rs:14
+#14 {async_fn#0} () at crates/libs/acp-client/src/client/actor.rs:85
+#15 0x0000aaaae4ce89a4 in {async_block#0} () at crates/libs/acp-client/src/client/actor.rs:32
+#16 {closure#0}<acp_client::client::actor::{impl#0}::run_actor_thread::{async_block#0}::{async_block_env#0}> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/task/local.rs:1072
+#17 {closure#0}<core::task::poll::Poll<()>, tokio::task::local::{impl#10}::poll::{closure_env#0}<acp_client::client::actor::{impl#0}::run_actor_thread::{async_block#0}::{async_block_env#0}>> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/task/local.rs:823
+#18 try_with<tokio::task::local::LocalData, tokio::task::local::{impl#4}::with::{closure_env#0}<core::task::poll::Poll<()>, tokio::task::local::{impl#10}::poll::{closure_env#0}<acp_client::client::actor::{impl#0}::run_actor_thread::{async_block#0}::{async_block_env#0}>>, core::task::poll::Poll<()>> () at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/thread/local.rs:463
+#19 with<tokio::task::local::LocalData, tokio::task::local::{impl#4}::with::{closure_env#0}<core::task::poll::Poll<()>, tokio::task::local::{impl#10}::poll::{closure_env#0}<acp_client::client::actor::{impl#0}::run_actor_thread::{async_block#0}::{async_block_env#0}>>, core::task::poll::Poll<()>> () at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/thread/local.rs:427
+[Inferior 1 (process 105692) detached]

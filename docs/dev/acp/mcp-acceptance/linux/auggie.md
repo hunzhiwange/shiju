@@ -111,3 +111,7 @@ node --test patches/acp-model-source/auggie/linux-http.test.mjs patches/acp-mode
 2026-12-03 第十九/二十轮后续定位：以现有 3e 产物做有界 FIONREAD 元数据观察，无协议正文读取，仍无模型请求且清理通过。已独立核验真实供应商 loader、Node 和执行锁动态映射摘要匹配，私有 user/net/pid 与 NNP/双层 seccomp 通过；stdin/stdout 排队字节均为零，不据此虚推 initialize/new/prompt 已完成。另仅针对两个真实差异做独立供应商探针：请求 ID=0、非阻塞 stdin/stdout 分别均能初始化和建会话，exit 0，不能解释网关阻塞；仍标为临时工具装载的独立诊断。下一步依赖包含 921066c80 的 acp-client/网关最小增量，通过现有 vw_acp debug tracing 精确核对三个收发边界，随后修复并重跑正式验收。未运行 Cargo，AMD64 正式网关仍待共享产物，账号/授权模型继续单列。
 
 诊断启用校正：日志独立 target 为 vw_acp::protocol_boundary，Auggie 专属夹具在 context.env 显式设置该 RUST_LOG 后重启网关；不依赖公共 environment 白名单继承，也不打开其他 ACP 调试载荷。夹具正式启动观察窗口改为已取证的 90 秒。此变更后仅重跑受影响的 test_auggie_linux_acceptance 模块，实际 28 例通过；四模块 44 例为此前已归档结果。三项 Rust 边界测试仍待下一次统一增量验证。
+
+2026-12-03 5e23 正式产物继续：三件套摘要及版本全部匹配，使用同源码夹具、普通生产发现和受审下载缓存，无运行时预装或临时挂载。第二十一轮仍无模型请求、gateway_cleanup=passed；固定协议标签为空。已核对实际网关继承限定 RUST_LOG，二进制包含固定诊断标记。第二十二轮仅对当前受控网关的 vw-acp-auggie 线程取无参数 GDB 栈并 detach，真实栈为 HarnLinuxSession mutex→build_event_client(event_client.rs:139)→connect_actor_transport(runtime.rs:146)。因此准确最后边界是构造事件客户端，尚未发出 initialize；session/new、prompt、模型和 MCP 均未达到。
+
+已核对 5e23 的 spawn_actor_runtime 本来就有局部 harn 克隆（da8819c2eb），不是该处 await 临时 guard。实际问题是 event_client.rs 同一结构体表达式在第 104、139 行二次获取同一 mutex。任务 4 已独占提交 502f59c11e 修复并新增无/有 Harn 构造回归，本任务不重复改共享代码、不增绕行、不放宽权限。证据见 2026-12-03-arm64-5e-* 与 2026-12-03-arm64-auggie-before-initialize-stack.txt。等待含 502f59c11e 的最小共享增量后继续正式全链路；本任务未运行 Cargo，三项 Rust 日志测试由任务 1 执行。

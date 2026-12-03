@@ -58,3 +58,24 @@ fn windows_mimo_bootstrap_uses_selected_alias_without_credentials_or_tools() {
     assert!(!config.to_string().contains(profile.binding.bearer_token()));
     assert_eq!(config["mcp"], serde_json::json!({}));
 }
+
+#[test]
+fn windows_mimo_bootstrap_only_exposes_explicit_private_tools_with_ask_policy() {
+    let profile = profile("session:mimo-code");
+    let mut channel = MimoToolChannel {
+        catalog: Arc::new(std::collections::BTreeSet::from(["mcp__reviewed__lookup".into()])),
+        definitions: Arc::new(vec![serde_json::json!({"service":"reviewed", "tool":"lookup",
+            "description":"Selected lookup", "inputSchema":{"type":"object"}})]),
+        dispatch: Arc::new(|_| Box::pin(async { Err(()) })),
+    };
+    let value = bootstrap(&profile, Some(&channel)).unwrap();
+    assert_eq!(value["requestIdentity"], profile.config().env[REFERENCE_ENV]);
+    assert_eq!(value["config"]["permission"]["*"], "deny");
+    assert_eq!(value["config"]["permission"]["mcp__reviewed__lookup"], "ask");
+    for mode in ["build", "plan"] {
+        assert_eq!(value["config"]["agent"][mode]["tool_allowlist"], serde_json::json!(["mcp__reviewed__lookup"]));
+    }
+    assert_eq!(value["tools"][0]["inputSchema"], serde_json::json!({"type":"object"}));
+    channel.catalog = Arc::new(Default::default());
+    assert!(bootstrap(&profile, Some(&channel)).is_err());
+}

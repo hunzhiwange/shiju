@@ -79,6 +79,8 @@ def build(parent):
         verify(patch, manifest[field])
     bridge = ASSETS / "windows-session-pipe.ts"
     verify(bridge, manifest["windows_bridge_sha256"])
+    tool_bridge = ASSETS / "windows-tool-channel.mjs"
+    verify(tool_bridge, manifest["windows_tool_bridge_sha256"])
     git = shutil.which("git.exe")
     if not git:
         raise ValueError("MiMo Windows candidate build requires Git")
@@ -107,6 +109,7 @@ def build(parent):
             subprocess.run([git, "apply", *flags, str(patch)], cwd=source, env=env,
                            check=True, timeout=15)
         shutil.copyfile(bridge, source / "packages/cli/src/cli/cmd/shiju-windows-session.ts")
+        shutil.copyfile(tool_bridge, source / "packages/cli/src/cli/cmd/shiju-windows-tools.mjs")
         home = stage / "home"
         home.mkdir()
         temporary_files = stage / "tmp"
@@ -134,7 +137,7 @@ def build(parent):
         shutil.copyfile(entry, result / manifest["entry"])
         fields = ("version", "revision", "entry", "source_commit", "source_sha256", "lock_sha256",
                   "patch_sha256", "windows_patch_sha256", "windows_pipe_patch_sha256",
-                  "windows_bridge_sha256", "bun_version")
+                  "windows_bridge_sha256", "windows_tool_bridge_sha256", "bun_version")
         receipt = {key: manifest[key] for key in fields}
         receipt.update(architecture=architecture, bun_integrity=target["bun_integrity"],
                        sha256=verifier.sha256(result / manifest["entry"]), candidate_only=True,

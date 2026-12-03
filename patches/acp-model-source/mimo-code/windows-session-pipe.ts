@@ -2,6 +2,20 @@
 // is accepted from config, ACP messages, model output or the environment.
 import { dlopen, FFIType, ptr } from "bun:ffi"
 import { Flag } from "@/flag/flag"
+import { createWindowsToolChannel } from "./shiju-windows-tools.mjs"
+
+let toolChannel: ReturnType<typeof createWindowsToolChannel> | undefined
+const inputDecoder = new TextDecoder()
+export function observeWindowsInput(chunk: Uint8Array) {
+  if (Flag.SHIJU_MANAGED_WINDOWS_ACP) {
+    if (!toolChannel) throw new Error("Private tool bootstrap required")
+    toolChannel.observeBytes(inputDecoder.decode(chunk, { stream: true }))
+  }
+}
+export function windowsTools(jsonSchema: (schema: any) => any) {
+  if (!toolChannel) throw new Error("Private tool bootstrap required")
+  return toolChannel.tools(jsonSchema)
+}
 
 const LIMIT = 4 * 1024 * 1024
 const ORIGIN = "http://shiju.mimo.invalid"
@@ -16,9 +30,9 @@ export async function configureWindowsHost() {
   }).symbols
   let sequence = 0
   let pending = Buffer.alloc(0)
-  function rpc(params: Record<string, unknown>): any {
+  function rpc(params: Record<string, unknown>, method = "_shiju/mimo/model"): any {
     if (!Number.isSafeInteger(++sequence)) throw new Error("Private session sequence exhausted")
-    const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: sequence, method: "_shiju/mimo/model", params }) + "\n")
+    const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: sequence, method, params }) + "\n")
     if (bytes.length > LIMIT) throw new Error("Private session request too large")
     let sent = 0
     while (sent < bytes.length) {
@@ -48,7 +62,8 @@ export async function configureWindowsHost() {
       if (pending.length > LIMIT) throw new Error("Private session response too large")
     }
   }
-  const config = rpc({ op: "configure" })
+  toolChannel = createWindowsToolChannel((method: string, params: Record<string, unknown>) => rpc(params, method))
+  const config = toolChannel.configure(rpc({ op: "configure" }))
   process.env.MIMOCODE_CONFIG_CONTENT = JSON.stringify(config)
   // Flag is imported before the command handler, so update its eager fields too.
   Flag.MIMOCODE_CONFIG_CONTENT = process.env.MIMOCODE_CONFIG_CONTENT

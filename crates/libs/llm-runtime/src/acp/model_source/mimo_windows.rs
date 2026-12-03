@@ -19,7 +19,7 @@ pub fn bind_windows_mimo_session(
     let config = profile.config().clone();
     let reference = config.env[REFERENCE_ENV].clone();
     let binding = profile.binding.clone();
-    let configuration = configuration(profile)?;
+    let configuration = bootstrap(profile, tools.as_ref())?;
     profile.mimo_windows_session = Some(acp_client::MimoWindowsSession::new(
         reference,
         Arc::new(move |io, started, revoked| {
@@ -113,6 +113,32 @@ fn configuration(profile: &AcpLaunchProfile) -> anyhow::Result<serde_json::Value
         "agent": {"build": {"tool_allowlist": []}, "plan": {"tool_allowlist": []}},
         "mcp": {}, "autoupdate": false, "share": "disabled"
     }))
+}
+
+fn bootstrap(profile: &AcpLaunchProfile, tools: Option<&MimoToolChannel>) -> anyhow::Result<serde_json::Value> {
+    let mut config = configuration(profile)?;
+    let mut names = std::collections::BTreeSet::new();
+    let definitions = tools.map_or_else(Vec::new, |tools| tools.definitions.as_ref().clone());
+    anyhow::ensure!(definitions.len() <= 256, "MiMo private tool catalog exceeds limit");
+    for definition in &definitions {
+        let service = definition["service"].as_str().unwrap_or("");
+        let tool = definition["tool"].as_str().unwrap_or("");
+        let valid = |value: &str| !value.is_empty() && value.len() <= 128
+            && !value.contains("__") && !value.starts_with('_') && !value.ends_with('_')
+            && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+        let name = format!("mcp__{service}__{tool}");
+        anyhow::ensure!(valid(service) && valid(tool) && definition["description"].is_string()
+            && definition["inputSchema"].is_object() && names.insert(name.clone()),
+            "Invalid MiMo private tool descriptor");
+        config["permission"][name.as_str()] = serde_json::json!("ask");
+    }
+    anyhow::ensure!(tools.is_none_or(|tools| tools.catalog.as_ref() == &names),
+        "MiMo private tool names differ from the approved catalog");
+    for mode in ["build", "plan"] {
+        config["agent"][mode]["tool_allowlist"] = serde_json::json!(names);
+    }
+    Ok(serde_json::json!({"config": config, "tools": definitions,
+        "requestIdentity": profile.config().env[REFERENCE_ENV]}))
 }
 
 fn validate(profile: &AcpLaunchProfile) -> anyhow::Result<()> {

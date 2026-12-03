@@ -70,6 +70,7 @@ class MiMoWindowsCandidateTests(unittest.TestCase):
                 self.assertEqual(receipt["architecture"], architecture)
                 self.assertEqual(receipt["sha256"], hashlib.sha256(b"candidate-pe").hexdigest())
                 self.assertEqual(receipt["windows_patch_sha256"], manifest["windows_patch_sha256"])
+                self.assertEqual(receipt["windows_tool_bridge_sha256"], manifest["windows_tool_bridge_sha256"])
                 self.assertEqual(receipt["bun_integrity"], manifest["targets"][architecture]["bun_integrity"])
                 self.assertIs(receipt["candidate_only"], True)
                 self.assertIs(receipt["cli_local"], False)

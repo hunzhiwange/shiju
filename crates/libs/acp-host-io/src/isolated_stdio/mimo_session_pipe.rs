@@ -20,6 +20,9 @@ struct Request<T> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MimoToolCall {
+    pub session_id: String,
+    pub prompt_id: Value,
+    pub request_identity: String,
     pub service: String,
     pub tool: String,
     pub call_id: String,
@@ -31,6 +34,7 @@ pub type MimoToolDispatch = Arc<dyn Fn(MimoToolCall) -> Pin<Box<dyn Future<Outpu
 #[derive(Clone)]
 pub struct MimoToolChannel {
     pub catalog: Arc<BTreeSet<String>>,
+    pub definitions: Arc<Vec<Value>>,
     pub dispatch: MimoToolDispatch,
 }
 
@@ -138,6 +142,8 @@ where
                         .map_err(|_| io::Error::other("invalid MiMo tool frame"))?.params;
                     if !tool_identifier(&call.service) || !tool_identifier(&call.tool)
                         || !tool_call_id(&call.call_id)
+                        || call.session_id.is_empty() || !tool_call_id(&call.request_identity)
+                        || !(call.prompt_id.is_string() || call.prompt_id.is_i64())
                     {
                         return Err(io::Error::other("invalid MiMo tool identity"));
                     }
@@ -199,6 +205,7 @@ where
         let initialization = Mutex::new(None::<Value>);
         let catalog = tools.as_ref().map(|tools| tools.catalog.clone());
         let permission = Mutex::new(None::<Value>);
+        let request_identity = configuration["requestIdentity"].as_str().map(str::to_owned);
         let input = async {
             let mut input = BufReader::new(host_input);
             while let Some(bytes) = frame(&mut input).await? {
@@ -296,7 +303,7 @@ where
         let dispatch = tools.map(|tools| {
             let prompt = &prompt;
             move |call| {
-                let permitted = prompt.lock().unwrap().is_some();
+                let permitted = tool_matches_prompt(&call, prompt.lock().unwrap().as_ref(), request_identity.as_deref());
                 let dispatch = tools.dispatch.clone();
                 async move {
                     if !permitted { return Err(()); }
@@ -328,6 +335,12 @@ where
     }.await;
     let shutdown = child.cancel().await;
     result.and(shutdown)
+}
+
+fn tool_matches_prompt(call: &MimoToolCall, prompt: Option<&(Value, String)>, identity: Option<&str>) -> bool {
+    identity == Some(call.request_identity.as_str()) && prompt.is_some_and(|(id, session)| {
+        *id == call.prompt_id && session == &call.session_id
+    })
 }
 
 fn allow_tool_permission(message: &Value, session: Option<&str>, catalog: &BTreeSet<String>) -> bool {

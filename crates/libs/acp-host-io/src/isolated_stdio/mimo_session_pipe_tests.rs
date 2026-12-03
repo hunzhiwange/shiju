@@ -90,6 +90,9 @@ async fn windows_mimo_private_tool_frame_forwards_exact_invocation_and_result() 
         |_| async { panic!("tool request reached the model") },
         json!({}),
         Some(|call: MimoToolCall| async move {
+            assert_eq!(call.session_id, "active");
+            assert_eq!(call.prompt_id, 3);
+            assert_eq!(call.request_identity, "launch-reference");
             assert_eq!(call.service, "reviewed");
             assert_eq!(call.tool, "lookup");
             assert_eq!(call.call_id, "call_7");
@@ -101,6 +104,7 @@ async fn windows_mimo_private_tool_frame_forwards_exact_invocation_and_result() 
     let mut agent = BufReader::new(agent);
     rpc(&mut agent, 1, json!({"op":"configure"})).await;
     let request = json!({"jsonrpc":"2.0","id":2,"method":TOOL_METHOD,"params":{
+        "sessionId":"active","promptId":3,"requestIdentity":"launch-reference",
         "service":"reviewed","tool":"lookup","callId":"call_7","arguments":{"query":"selected"}
     }});
     agent.get_mut().write_all(format!("{request}\n").as_bytes()).await.unwrap();
@@ -112,14 +116,29 @@ async fn windows_mimo_private_tool_frame_forwards_exact_invocation_and_result() 
     served.await.unwrap().unwrap();
 }
 
+#[test]
+fn windows_mimo_private_tool_is_bound_to_the_exact_current_prompt_and_launch() {
+    let call: MimoToolCall = serde_json::from_value(json!({
+        "sessionId":"active", "promptId":3, "requestIdentity":"launch-reference",
+        "service":"reviewed", "tool":"lookup", "callId":"call_7", "arguments":{}
+    })).unwrap();
+    let active = (json!(3), "active".to_owned());
+    assert!(tool_matches_prompt(&call, Some(&active), Some("launch-reference")));
+    assert!(!tool_matches_prompt(&call, None, Some("launch-reference")));
+    assert!(!tool_matches_prompt(&call, Some(&active), Some("other-launch")));
+    assert!(!tool_matches_prompt(&call, Some(&(json!(4), "active".into())), Some("launch-reference")));
+    assert!(!tool_matches_prompt(&call, Some(&(json!(3), "other-session".into())), Some("launch-reference")));
+}
+
 #[tokio::test]
 async fn windows_mimo_private_tool_rejects_target_overrides_and_duplicate_fields() {
     for params in [
-        r#"{"service":"reviewed","tool":"lookup","callId":"call_7","arguments":{},"url":"https://other.invalid"}"#,
-        r#"{"service":"reviewed","tool":"lookup","callId":"call_7","callId":"call_8","arguments":{}}"#,
-        r#"{"service":"../reviewed","tool":"lookup","callId":"call_7","arguments":{}}"#,
-        r#"{"service":"reviewed__different","tool":"lookup","callId":"call_7","arguments":{}}"#,
-        r#"{"service":"reviewed_","tool":"lookup","callId":"call_7","arguments":{}}"#,
+        r#"{"sessionId":"active","promptId":3,"requestIdentity":"launch-reference",
+        "service":"reviewed","tool":"lookup","callId":"call_7","arguments":{},"url":"https://other.invalid"}"#,
+        r#"{"sessionId":"active","promptId":3,"requestIdentity":"launch-reference","service":"reviewed","tool":"lookup","callId":"call_7","callId":"call_8","arguments":{}}"#,
+        r#"{"sessionId":"active","promptId":3,"requestIdentity":"launch-reference","service":"../reviewed","tool":"lookup","callId":"call_7","arguments":{}}"#,
+        r#"{"sessionId":"active","promptId":3,"requestIdentity":"launch-reference","service":"reviewed__different","tool":"lookup","callId":"call_7","arguments":{}}"#,
+        r#"{"sessionId":"active","promptId":3,"requestIdentity":"launch-reference","service":"reviewed_","tool":"lookup","callId":"call_7","arguments":{}}"#,
     ] {
         let (agent, host) = tokio::io::duplex(4096);
         let served = tokio::spawn(serve_mimo_session_pipe(
@@ -177,6 +196,7 @@ async fn windows_mimo_private_tool_call_drops_on_revocation() {
     let mut agent = BufReader::new(agent);
     rpc(&mut agent, 1, json!({"op":"configure"})).await;
     let request = json!({"jsonrpc":"2.0","id":2,"method":TOOL_METHOD,"params":{
+        "sessionId":"active","promptId":3,"requestIdentity":"launch-reference",
         "service":"reviewed","tool":"lookup","callId":"call_7","arguments":{}
     }});
     agent.get_mut().write_all(format!("{request}\n").as_bytes()).await.unwrap();

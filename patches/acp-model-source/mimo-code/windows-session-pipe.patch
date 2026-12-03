@@ -4,9 +4,38 @@
  import { ACP } from "@/acp/agent"
  import { Server } from "@/server/server"
  import { createOpencodeClient } from "@mimo-ai/sdk/v2"
-+import { configureWindowsHost } from "./shiju-windows-session"
++import { configureWindowsHost, observeWindowsInput } from "./shiju-windows-session"
 @@ -14,3 +15,4 @@
    handler: async () => {
      process.env.MIMOCODE_CLIENT = "acp"
 +    await configureWindowsHost()
      await bootstrap(process.cwd(), async () => {
+@@ -45,2 +47,3 @@
+           process.stdin.on("data", (chunk: Buffer) => {
++            observeWindowsInput(chunk)
+             controller.enqueue(new Uint8Array(chunk))
+--- a/packages/cli/src/session/prompt.ts
++++ b/packages/cli/src/session/prompt.ts
+@@ -1,3 +1,4 @@
++import { windowsTools } from "../cli/cmd/shiju-windows-session"
+ import { HostModelTransport } from "../provider/host-transport"
+ import { bindScopedRef } from "../effect/scoped-ref"
+ import path from "path"
+@@ -2024,7 +2025,7 @@
+       }
+ 
+       const localToolNames = new Set(Object.keys(tools))
+-      const mcpTools = Object.entries(yield* mcp.tools(input.mcpContext)).toSorted(([a], [b]) => a.localeCompare(b))
++      const mcpTools = Object.entries(Flag.SHIJU_MANAGED_WINDOWS_ACP ? windowsTools(jsonSchema) : yield* mcp.tools(input.mcpContext)).toSorted(([a], [b]) => a.localeCompare(b))
+       const readiness: McpReadiness = mcp.readiness
+         ? yield* mcp.readiness()
+         : { configured: false, servers: [] }
+@@ -2292,7 +2293,7 @@
+             )),
+         ),
+       )
+-      deferMcpTools = shouldDeferMcpTools(
++      deferMcpTools = !Flag.SHIJU_MANAGED_WINDOWS_ACP && shouldDeferMcpTools(
+         searchMode,
+         mcpCatalog.current.entries,
+         input.model.limit.context,

@@ -134,6 +134,8 @@ pub(super) struct Projection {
     linux_owners: BTreeMap<String, LinuxMcpOwner>,
     current: Option<ReviewValidity>,
     pub(super) tools: Vec<String>,
+    #[cfg(windows)]
+    private_definitions: Arc<Vec<Value>>,
     approvals: Option<Arc<VtcodeApproval>>,
 }
 
@@ -245,7 +247,7 @@ impl Projection {
         });
         profile.managed_mcp = Some((Vec::new(), approve));
         profile.managed_mcp_current = Some(current);
-        Ok(MimoToolChannel { catalog, dispatch })
+        Ok(MimoToolChannel { catalog, definitions: self.private_definitions.clone(), dispatch })
     }
 
     pub(super) fn approval_config(&self, endpoint: &str) -> anyhow::Result<(
@@ -786,6 +788,18 @@ fn finish_projection(
     anyhow::ensure!(!requires_approval || !tools.is_empty(), "No tools in the selected ACP MCP catalog");
     let access = RelayBinding::new(launch.identity().clone(), Duration::from_secs(900))?;
     let names = servers.keys().cloned().collect();
+    #[cfg(windows)]
+    let private_definitions = Arc::new(servers.iter().flat_map(|(service, server)| {
+        let selected = &tools;
+        server.catalog.iter().filter_map(move |(name, tool)| {
+            selected.contains(&format!("mcp__{service}__{name}")).then(|| {
+                let serialized = serde_json::to_value(tool)?;
+                Ok(json!({"service": service, "tool": name,
+                    "description": serialized["description"].as_str().unwrap_or(""),
+                    "inputSchema": serialized["inputSchema"]}))
+            })
+        })
+    }).collect::<anyhow::Result<Vec<Value>>>()?);
     let workers = (!linux_owners.is_empty()).then(|| {
         let peers = servers.values().map(|server| server.peer.cancellation_token()).collect::<Vec<_>>();
         let stopped = launch.cancelled().child_token();
@@ -809,7 +823,10 @@ fn finish_projection(
     });
     let route = if requires_approval { "/shiju-vtcode-mcp/{service}" } else { "/shiju-mimo-mcp/{service}" };
     let router = Router::new().route(route, post(handle)).with_state(state);
-    Ok(Projection { router, servers: names, access, launch, linux_owners, current, tools: tools.into_iter().collect(), approvals })
+    Ok(Projection { router, servers: names, access, launch, linux_owners, current, tools: tools.into_iter().collect(), approvals,
+        #[cfg(windows)]
+        private_definitions,
+    })
 }
 
 #[cfg(unix)]

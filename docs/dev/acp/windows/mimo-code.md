@@ -38,6 +38,23 @@ py -3 -m unittest discover -s scripts/tests -p test_mimo_code_windows_candidate.
 
 新增 7 个单元测试方法，覆盖两架构候选回执、冻结安装参数、输入篡改、Windows 路径与链接拒绝、Bun 入口歧义、非原生宿主及提权拒绝。测试使用本地夹具和 mock，不启动构建或下载。全部尚未执行，不计为通过用例。
 
+## 工具候选 v3（未执行）
+
+消费任务 53 的 `0ec1e5de4` 宿主审批接口，新增 [独立工具消费者](../../../../patches/acp-model-source/mimo-code/windows-tool-channel.mjs) 及 [独立测试](../../../../patches/acp-model-source/mimo-code/windows-tool-channel.test.mjs)。bootstrap 现在将原配置、已选工具的 service/tool/描述/JSON Schema 和无凭证启动引用分开传输。宿主核对定义与审批目录完全一致，只为这些名字设置 `ask` 和 build/plan allowlist，原生默认权限仍为 `deny`。空目录仍走纯模型通道。
+
+固定源码的 prompt 工具目录在受管 Windows 分支消费这些定义，复用原 `ctx.ask` 后的执行与结果归一化流程，不调用原版 MCP 连接或工具发现；禁用该目录的延迟包装，保留原调用 ID。候选在 SDK 读取 ACP 输入前记录实际 session/prompt 身份，工具执行发送 `_shiju/mimo/tool`，包含完整参数、原 callId、sessionId、promptId 和 requestIdentity。模型与工具共用已有继承句柄和同一个递增 RPC 序列，无新监听器、凭证、URL 或直连回退。重复调用 ID 在拒绝后也不能重试；取消、宿主错误和身份改变不发布结果。
+
+宿主严格解析新增身份字段，并在调用已有审批执行器前与当前活动 ACP prompt 及 bootstrap 引用逐项比较。已有审批继续绑定具体工具、原 callId 和完整参数，单次消费，并在选集撤销或 launch 取消后拒绝。`windows-session-pipe.patch` 将固定 ACP 输入观察点与 prompt 目录接到实际消费者；构建入口固定 `windows-tool-channel.mjs` 的额外 SHA-256，复制为供应商源码的 `shiju-windows-tools.mjs`，回执包含该摘要及 v3 修订。固定源提交、依赖锁、三份补丁和其他桥文件继续逐项固定；最终 PE 摘要仅在未来制备时产生。
+
+当前 Windows 网关的已登记消费者中仍没有同时具备该受审 worker、可撤销目录过滤和工具策略约束的 MiMo MCP 执行器；`prepare_mcp_projection` 的非空挂载继续明确拒绝，没有改走 Darwin/Linux 执行器或普通宿主进程。只有将来具备这些既有约束的 `Projection` 才能经 `bind_private_mimo` 提供定义和执行回调。Windows 两架构 PE 未制备，生产双来源与原生技能门禁不变，编号卡保留实施阻塞。
+
+新增 6 个 Node 测试覆盖选中 schema、完整参数和真实 prompt 身份的正向帧、原结果回传、拒绝后重放、缺身份/取消零转发、撤权后的迟到结果和非法目录。Rust 独立测试补当前 prompt/launch 精确匹配、审批目录与定义一致性及仅选中工具 `ask`；Python 制备夹具补新输入摘要回执断言。以上测试及所有构建、打包、实机验证均未运行。统一回归追加：
+
+```powershell
+node --test patches/acp-model-source/mimo-code/windows-tool-channel.test.mjs
+py -3 -m unittest discover -s scripts/tests -p test_mimo_code_windows_candidate.py
+```
+
 ## 待回归
 
 ### 生产接线续接（未运行）

@@ -1,0 +1,32 @@
+{
+  "type": "AcceptanceError",
+  "http_status": "failed",
+  "missing_auggie_key": false,
+  "frames": [
+    {
+      "function": "observed_driver",
+      "file": "shiju-auggie-production44.py",
+      "line": 227
+    },
+    {
+      "function": "run",
+      "file": "auggie-preseeded-full-model-and-mcp",
+      "line": 31
+    },
+    {
+      "function": "timed_turn",
+      "file": "shiju-auggie-production44.py",
+      "line": 221
+    },
+    {
+      "function": "turn",
+      "file": "auggie_linux_acceptance.py",
+      "line": 233
+    },
+    {
+      "function": "check",
+      "file": "verify_acp_linux_backend.py",
+      "line": 417
+    }
+  ]
+}

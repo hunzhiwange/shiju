@@ -1,0 +1,33 @@
+{
+  "binary_commit": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "fixture_commit": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "bootstrap_sha256": "828893e2e6a7c159a98a42cf876c6d3571aa6aeda90485a86363d5c485d819ad",
+  "runtime_preseeded": true,
+  "cold_install_repeated": false,
+  "native_initialize_repeated": false,
+  "cold_install_reference": "2026-12-03-x64-164-production-41.json",
+  "health_timeout_via_public_argument": 180,
+  "startup_observation_seconds": 180,
+  "stream_transport_seconds": 240,
+  "cancel_response_seconds": 15,
+  "model_selection_client_seconds": 180,
+  "initial_bootstrap_failure": {
+    "type": "AssertionError",
+    "location": "health-loop source replacement",
+    "product_started": false,
+    "correction": "use public ready_timeout=180 argument"
+  },
+  "binary_sha256": {
+    "shiju": "7e8e7b18bc0f3aa981d1b3171df79d1c38948fec024f52d457d2637c87660fb4",
+    "acp": "8412f250cde0a7deb05282a7ff74f7c134b2574366da3da2f33f3093148fffb2",
+    "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+  },
+  "model_selection_returned": true,
+  "model_selection_elapsed_not_recorded": true,
+  "gdb_exit_code": 127,
+  "gdb_stack_obtained": false,
+  "production_policy_modified": false,
+  "successful_model_posts": 0,
+  "gateway_cleanup": "passed",
+  "qemu_released": true
+}

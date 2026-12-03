@@ -19,7 +19,7 @@
 
 ## 统一回归
 
-双架构夹具复用预登记的 `acp_bound_windows_claude`，其中两个拒绝场景均在启动前结束。当前公用解析器会先报 `missing reviewed runtime metadata`。任务 136 需允许无制品的连接和选模拒绝场景进入回归，同时继续要求会启动适配器的场景使用受审制品。新增两项独立 Windows 单测覆盖 Messages 分派及两种模型来源的启动门槛。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/claude.json) · [预登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [公用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+双架构夹具复用预登记的 `acp_bound_windows_claude`，其中两个拒绝场景均在启动前结束。共享提交 `20f8c0ed88` 已消除旧的 `missing reviewed runtime metadata` 阻塞：`parse_card` 对无运行时的 bound 场景调用 `validate_prelaunch_rejections`，仅允许 connection/selection 阶段拒绝；会启动适配器的场景仍须受审制品。现有两项独立 Windows 单测已覆盖 Messages 分派及两种模型来源的启动门槛。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/claude.json) · [预登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [公用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
 ```powershell
 rustc -vV
@@ -27,6 +27,16 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_claude_
 py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_claude -- --ignored --exact --nocapture
 ```
 
-共享接线完成后，每架构预计命中两项单测和一项端到端用例，后者含两个独立分支。待受审产物就绪后，从正式聊天入口补验 Messages 两轮回复、同一工具 ID 与结果回放、取消与撤权，以及错误来源或撤权后的零新增推理请求。按架构记录实际 OS、Rust host、源码版本、适配器版本和摘要、命令与退出码、命中数、请求协议、脱敏认证布尔值及执行分支。实测零推理请求时，协议和认证记为不适用。回环结果和获授权账户结果分别留证。
+启动前拒绝分支已具备统一回归入口，每架构预计命中两项单测和一项端到端用例，后者含两个独立分支。待受审产物就绪后，从正式聊天入口补验 Messages 两轮回复、同一工具 ID 与结果回放、取消与撤权，以及错误来源或撤权后的零新增推理请求。按架构记录实际 OS、Rust host、源码版本、适配器版本和摘要、命令与退出码、命中数、请求协议、脱敏认证布尔值及执行分支。实测零推理请求时，协议和认证记为不适用。回环结果和获授权账户结果分别留证。
 
 本轮只完成静态核对和用例编写。Cargo 检查、编译、单测、红绿灯、Windows 原生回环和真实账户验收均未执行，实际用例数为 0。
+
+## 2026-12-03 接续核对
+
+本次复核前序提交 `4d5582d277`：固定归档审计已补齐 Windows 路径布局、逐文件摘要和依赖声明；它没有解析完整依赖锁，也没有提供生产 Node 多包安装。两架构合同仍为 `pending`。`NativeArtifact::validate` 仍要求原生 EXE 入口，安装器仅接受 ZIP/独立 PE；GLM 的 Node 入口限定自身 key，SDK 的 `claude.exe` 不是 ACP 适配器。不能借用这些路径绕过 Claude 的正式安装身份。
+
+- **可独立推进，待回归：** 双架构 Messages API key 的 selection 拒绝，以及 ChatGPT 的 connection 拒绝已有夹具；共享解析器阻塞已消除。现有 Windows 单测与正式 `acp_bound_windows_claude` 注册均已接线，本轮不重复新增测试。任务 6 已编写授权适配与测试，但 Windows 生产入口仍关闭，其原生授权回执不阻塞 Messages API key 拒绝对照。
+- **仍缺实施输入，已阻塞：** Messages 正向和独立 `cli_local` 依赖任务 30/53 提供受审 Node 架构与版本、多包安装/发现/启动身份合同及完整依赖锁。随后还需 Claude 请求目录与持久状态的 Windows DACL 接线、精确 Node/JS/SDK 引擎校验及 Windows 企业策略读取。当前 `new_for_agent` 仅为 GLM 开放 Windows 私有请求目录，`private_state_directory` 在非 Unix 拒绝，Claude 驱动在 Windows 仍使用 `/etc/claude-code/managed-settings.json`。这些缺口由前序平台任务和共享所有者处理，本卡不能据候选摘要开放能力。
+- **实施完成后的验证输入：** x64/ARM64 原生 Windows 主机与上述受审运行时；ChatGPT 正向另需任务 6 的生产门槛和获授权本机回执。两轮回复、工具 ID 回放、取消撤权仍无实际回执，不能标为已完成。Messages → Responses 的最终行为需按届时正式路由复核。
+
+本次只更新阻塞与分支交接，未改代码或重复编写已有用例；未运行 Cargo、测试、供应商程序或实机验收，实际测试数为 0。上方槽位命令留待统一回归，拒绝分支可先于正向制品交付执行。

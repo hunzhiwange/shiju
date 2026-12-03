@@ -41,3 +41,42 @@ fn acp_linux_auggie_selected_resources_require_verified_launch() {
         assert!(request::validate_linux_session_mcp("auggie", source, true).is_err());
     }
 }
+
+#[test]
+fn acp_linux_auggie_private_projection_uses_exact_host_origin_and_bearer() {
+    let servers: Vec<agent_client_protocol::McpServer> =
+        serde_json::from_value(serde_json::json!([
+            {"type":"http", "name":"fixture", "url":"http://127.0.0.1:1/shiju-vtcode-mcp/fixture",
+             "headers":[{"name":"Authorization", "value":"Bearer fixture-private"}]}
+        ]))
+        .unwrap();
+    let tools = vec!["read_fixture".to_owned()];
+    let projection = super::linux_mcp_projection(&servers, &tools).unwrap();
+    assert_eq!(projection["mcpTools"], serde_json::json!(tools));
+    assert_eq!(projection["mcpServers"], serde_json::to_value(&servers).unwrap());
+    assert!(super::linux_mcp_projection(&servers, &["*:allow".into()]).is_err());
+    assert!(
+        super::linux_mcp_projection(&servers, &["read_fixture".into(), "read_fixture".into()])
+            .is_err()
+    );
+    assert!(super::linux_mcp_projection(&[], &tools).is_err());
+    assert!(
+        super::linux_mcp_projection(&[servers[0].clone(), servers[0].clone()], &tools).is_err()
+    );
+}
+
+#[test]
+fn acp_linux_auggie_private_projection_rejects_direct_stdio_and_foreign_http() {
+    for server in [
+        serde_json::json!({"name":"fixture", "command":"node", "args":[], "env":[]}),
+        serde_json::json!({"type":"http", "name":"fixture", "url":"http://127.0.0.1:2/shiju-vtcode-mcp/fixture",
+            "headers":[{"name":"Authorization", "value":"Bearer private"}]}),
+        serde_json::json!({"type":"http", "name":"fixture", "url":"http://127.0.0.1:1/shiju-vtcode-mcp/fixture",
+            "headers":[]}),
+        serde_json::json!({"type":"http", "name":"fixture", "url":"http://127.0.0.1:1/shiju-vtcode-mcp/fixture",
+            "headers":[{"name":"Authorization", "value":"Bearer private\n"}]}),
+    ] {
+        let server = serde_json::from_value(server).unwrap();
+        assert!(super::linux_mcp_projection(&[server], &["read_fixture".into()]).is_err());
+    }
+}

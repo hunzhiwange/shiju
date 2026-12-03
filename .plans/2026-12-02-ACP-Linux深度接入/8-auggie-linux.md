@@ -6,21 +6,15 @@
 
 状态：已阻塞
 
-2026-12-03 按 `$do-task-plans-speed` 继续实施：补齐原生归档原子暂存、完整缓存重复使用与中断后重试；修改、残缺、重定向和额外文件缓存拒绝且不覆盖。补齐 Node.js 稳定版 >=20 的前置检查，缺失、旧版、异常退出与超时明确归为运行时缺口。独立 Python 测试已补写，遵照快速实施要求未运行 Cargo、单元测试或实机探针。生产安装、模型和挂载门控保持拒绝。
+2026-12-03 续接共享提交：任务 3 `0586d21e5a` 已接 Auggie 严格投影、逻辑原点和私有 Unix 中继；任务 4 `2a52c649e` 已直接挂载该 socket，并提供 threads-only 启动和清理。旧的“缺 Linux 宿主边界/缺严格审批消费者”不再是当前阻塞。
 
-按任务 4 的 Unix socket 方向增加候选专用 `linux-http.mjs`，仅在摘要与锚点校验后的 Linux 包中替换模型桥 fetch。限制受限 Linux、同 UID 私有 socket 与固定模型路由，禁止 DNS/TCP 回退及重定向，保留流式和取消。独立 Node 用例及 Python 补丁边界用例已补写，未运行。公共层需接 `SHIJU_AUGGIE_RELAY_SOCKET` 的固定挂载、环境白名单及生命周期；供应商认证 RPC 和 MCP HTTP 不能假定可使用此模型专用传输，因此仍保留门控。
+任务 8 已补写供应商侧合同：configure 从当前 profile.managed_mcp 写只读 HTTP 声明与独立 bearer，Linux 保持 --acp 固定参数，不追加宿主认证/路径环境；launcher 通过宿主 tools/list 无副作用地发现当前批准目录，按共享别名规则生成 ask-user 权限。原生 MCP config/HTTP transport 在受限 Linux 改用只读声明和同一 Unix socket，原 call ID 交给严格台账，不继承用户/项目 MCP，不回退 TCP/DNS。技能通过 SkillLease.snapshot 发布无 symlink 快照，空选集保持空，home/history 与共享暂存路径对齐。已补写独立 Rust、Python、Node 测试，未运行。
 
-公共 `RestrictedStdioPaths` 接口明确后补写 `linux-launch.mjs`，用受审 Node 调用 `/app/package/linux-launch.mjs --acp`，固定 socket/config/workspace/home/history/skills 路径并从文件读取模型，拒绝额外参数和非空 MCP 选择，附独立 Node 用例。实际 shared `AuggieSandbox` 仍只支持 Darwin，Linux 调用方还需组织不含 symlink 的 staged 树、已审 Node 与依赖、私有转发和进程生命周期，不能把候选 launcher 当作正式接线。严格 call-ID 台账和 MCP Unix HTTP 消费者仍不在任务独占文件内，继续拒绝生产能力。
+制品查证有静态结果：复核已有 Auggie 固定归档；下载并校验官方 Node 24.22.3 双架构归档、精确 node-pty@1.2.0-beta.14 归档，记录两种预编译 PTY/Node 的 SHA-256、ELF machine、DT_NEEDED 和版本字符串。上游 PTY 制品确实存在，不能再写“缺双架构 PTY 发行物”。源码存在延迟 require 和 daemon pty_unsupported 处理，但没有据此宣称 ACP 无 PTY 全路径已经验证。详见 patches/acp-model-source/auggie/linux-runtime.json。新增 prepare-linux.py 离线装配器和边界测试；未运行装配器或供应商代码。
 
-公共启动接口最小要求已记录在 Linux 验收文档：复用 `AuggieSandbox` 的 workspace/home/launch/history/skill_roots/relay_port，外加校验后的 Node/入口；只读工作区与技能、私有 HOME/history 写入、launch 两个配置文件读取、禁止额外子进程、网络仅指定中继。共享缺口为 `acp-client/src/client/auggie_sandbox.rs` 的 Linux 实现，以及 `vw-agent/src/session/llm/acp/model_source/mimo_mcp.rs` 的 Linux 严格审批路径。候选 MCP 补丁已将原专属字段对齐共享消费者的 `_meta.shijuCallId`，但 `prepare` 仍为 Darwin 专属且 Auggie 台账使用非严格模式；Linux 必须绑定调用 ID/工具/参数及当前会话授权，不能只放开平台判断。当前任务不写共享文件。双架构 node-pty 制品或无 PTY 合同、Linux 真实运行及供应商授权仍是外部缺口，因此保留本任务文件。
+当前实质代码缺口：正式安装槽位仍为 Unavailable；尚无系统动态库递归和来源/摘要合同，也没有将候选、库与当前授权 workspace/state 快照组装为 launch/linux 并绑定受审 node 的正式工厂。新增 linux-mcp.mjs 还需与现有 launcher/HTTP 模块一起纳入共享启动/安装摘要合同。这些缺口不能只靠未来测试弥补，故维持已阻塞并保留安全门控。
 
-已接入单 key Linux 验收驱动。它检查正式安装与受管来源的拒绝、原生来源选择，并暂存 SHA-512 固定的供应商归档。通过正式网关核对原始 ACP 入口与固定参数后，探针执行独立原生握手。候选 v2 与 Linux MCP 补丁在私有目录顺序暂存，保留各自输入摘要与唯一锚点校验。已编写 Python 归档、补丁和网关拒绝单测及 Rust 门控单测。
-
-实施缺口：批次 1 已提供独立安装、模型和挂载槽位。正式安装缺带 `node-pty` 的双架构完整制品布局，或经审查的无 PTY 原生 ACP 合同。受限入口仍依赖仅适用于 Darwin 的 `sandbox-exec`，Linux 驱动槽位缺能够约束文件、子进程与中继网络的 Auggie 启动实现。挂载槽位在此之前保留拒绝，候选 MCP 调用 ID 尚无可用的 Linux 网关审批消费者。
-
-运行证据缺口：两种 Linux GNU 架构的原生发现和握手、制品重试、远程索引隔离、流式续轮、取消恢复及审批计数均待回归。原生供应商登录和模型请求另需账号与授权。
-
-本轮按快速实施约束未运行 Cargo、单元测试或实机探针。后续命令及逐架构证据缺口见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。
+外部证据：需要 x86_64 GNU 与 aarch64 GNU 目标的实际 loader/libstdc++/libutil 等库闭包、正式安装/发现与供应商会话、模型多轮/审批/撤权/取消/恢复/清理证据。登录和付费模型另需供应商授权。本轮按 speed 只做实现、源码/归档静态查证与局部格式化，未运行 Cargo、单元测试、Node/Auggie 进程或实机探针。后续命令见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。
 
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 

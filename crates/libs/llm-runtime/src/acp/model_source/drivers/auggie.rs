@@ -1,6 +1,8 @@
 use super::AcpLaunchProfile;
 use serde_json::json;
-use std::{collections::HashMap, path::PathBuf};
+#[cfg(not(target_os = "linux"))]
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "auggie_linux_tests.rs"]
@@ -40,6 +42,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     acp_agent_registry::verify_reviewed_agent_executable("auggie", &config.command)
         .map_err(anyhow::Error::msg)?;
     anyhow::ensure!(profile.model_supports_tool_call, "Auggie requires model tool support");
+    let endpoint = if cfg!(target_os = "linux") { "http://127.0.0.1:1/" } else { endpoint };
     let model = profile.model_alias.clone();
     let content = serde_json::to_vec(&json!({
         "model": model, "endpoint": endpoint, "token": profile.binding.bearer_token(),
@@ -48,25 +51,101 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     let session = serde_json::to_vec(&json!({
         "accessToken": profile.binding.bearer_token(), "tenantURL": endpoint, "scopes": ["email"]
     }))?;
-    // History survives a request lease; endpoint credentials never enter that directory.
-    let history = history_directory(profile)?;
-    let path = profile.directory().join("model.json");
-    let auth = profile.directory().join("session.json");
-    profile.overlay_environment(HashMap::from([
-        ("SHIJU_AUGGIE_MODEL_CONFIG".into(), path.to_string_lossy().into_owned()),
-        ("AUGMENT_SESSION_AUTH".into(), String::from_utf8(session.clone())?),
-    ]))?;
-    profile.append_arguments(&[
-        "--model".into(),
-        model,
-        "--augment-cache-dir".into(),
-        history.to_string_lossy().into(),
-        "--augment-session-json".into(),
-        auth.to_string_lossy().into(),
-    ])?;
+    #[cfg(not(target_os = "linux"))]
+    {
+        // History survives a request lease; credentials never enter that directory.
+        let history = history_directory(profile)?;
+        let path = profile.directory().join("model.json");
+        let auth = profile.directory().join("session.json");
+        profile.overlay_environment(HashMap::from([
+            ("SHIJU_AUGGIE_MODEL_CONFIG".into(), path.to_string_lossy().into_owned()),
+            ("AUGMENT_SESSION_AUTH".into(), String::from_utf8(session.clone())?),
+        ]))?;
+        profile.append_arguments(&[
+            "--model".into(),
+            model,
+            "--augment-cache-dir".into(),
+            history.to_string_lossy().into(),
+            "--augment-session-json".into(),
+            auth.to_string_lossy().into(),
+        ])?;
+    }
     profile.write_config("model.json", &content)?;
     profile.write_config("session.json", &session)?;
+    #[cfg(target_os = "linux")]
+    configure_linux_mcp(profile, &[])?;
     Ok(())
+}
+
+/// Call after attaching the strict host projection. Credentials and catalog
+/// stay in the read-only binding, rather than the supplier argv/environment.
+#[cfg(target_os = "linux")]
+pub fn configure_linux_mcp(profile: &AcpLaunchProfile, tools: &[String]) -> anyhow::Result<()> {
+    profile.validate_managed_mcp()?;
+    let servers =
+        profile.managed_mcp.as_ref().map(|(servers, _)| servers.as_slice()).unwrap_or_default();
+    anyhow::ensure!(
+        servers.is_empty() || profile.managed_mcp_current.is_some(),
+        "Auggie Linux MCP requires a current host review"
+    );
+    let projection = linux_mcp_projection(servers, tools)?;
+    let mut model: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(profile.directory().join("model.json"))?)?;
+    let model =
+        model.as_object_mut().ok_or_else(|| anyhow::anyhow!("Invalid Auggie model binding"))?;
+    for key in ["mcpServers", "mcpTools"] {
+        model.insert(key.into(), projection[key].clone());
+    }
+    profile.validate_managed_mcp()?;
+    profile.write_config("model.json", &serde_json::to_vec(model)?)?;
+    Ok(())
+}
+
+/// Serialize only the host's reviewed HTTP projection into the private model
+/// file. The Linux supplier must never reopen project/native MCP settings.
+#[cfg(target_os = "linux")]
+pub(in crate::acp) fn linux_mcp_projection(
+    servers: &[agent_client_protocol::McpServer],
+    tools: &[String],
+) -> anyhow::Result<serde_json::Value> {
+    use std::collections::HashSet;
+    let valid_name = |name: &str| {
+        !name.is_empty()
+            && name.len() <= 64
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+    };
+    let mut aliases = HashSet::new();
+    anyhow::ensure!(
+        tools.len() <= 256 && tools.iter().all(|tool| valid_name(tool) && aliases.insert(tool)),
+        "Invalid Auggie Linux MCP tool catalog"
+    );
+    anyhow::ensure!(
+        servers.len() <= 16 && (tools.is_empty() || !servers.is_empty()),
+        "Auggie Linux MCP tools require reviewed services"
+    );
+    let mut names = HashSet::new();
+    for server in servers {
+        let agent_client_protocol::McpServer::Http(server) = server else {
+            anyhow::bail!("Auggie Linux MCP requires the host HTTP projection");
+        };
+        anyhow::ensure!(
+            valid_name(&server.name)
+                && names.insert(&server.name)
+                && server.url == format!("http://127.0.0.1:1/shiju-vtcode-mcp/{}", server.name),
+            "Auggie Linux MCP requires the logical Unix relay origin"
+        );
+        let headers = server.headers.as_slice();
+        anyhow::ensure!(
+            headers.len() == 1
+                && headers[0].name.eq_ignore_ascii_case("authorization")
+                && headers[0].value.strip_prefix("Bearer ").is_some_and(|token| {
+                    !token.is_empty()
+                        && !token.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+                }),
+            "Auggie Linux MCP requires a private bearer binding"
+        );
+    }
+    Ok(json!({"mcpServers": servers, "mcpTools": tools}))
 }
 
 pub(in crate::acp) fn history_directory(profile: &AcpLaunchProfile) -> anyhow::Result<PathBuf> {
@@ -78,11 +157,8 @@ pub(in crate::acp) fn history_directory(profile: &AcpLaunchProfile) -> anyhow::R
             .directory()
             .parent()
             .ok_or_else(|| anyhow::anyhow!("Auggie runtime parent missing"))?;
-        let reference = profile
-            .config()
-            .env
-            .get(super::super::profile::REFERENCE_ENV)
-            .map(String::as_str);
+        let reference =
+            profile.config().env.get(super::super::profile::REFERENCE_ENV).map(String::as_str);
         prepare_history_directory(parent, reference)
     }
 }

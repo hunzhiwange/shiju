@@ -1,40 +1,55 @@
 # Auggie 0.37.1 Linux 验收
 
-Linux x86_64 GNU 和 aarch64 GNU 均待实机验收。本轮未执行 Cargo、单元测试或实机探针，两种架构均没有新增制品摘要、会话计数或登录结果。[macOS 既有证据](../../skill-coexistence/auggie.md)
+状态：已阻塞。2026-12-03 按快速实施约束仅阅读源码、固定归档与发行元数据，编写候选及独立测试；未运行 Cargo、单元测试、Node/Auggie 进程或实机探针。下述新增摘要均为制品静态分析，不是 Linux 运行证据。[macOS 既有证据](../../skill-coexistence/auggie.md)
 
-| 路径 | x86_64 GNU | aarch64 GNU | 当前入口与证据缺口 |
-| --- | --- | --- | --- |
-| 原生 ACP 安装与发现 | 安装门控、发现待验证 | 安装门控、发现待验证 | 正式安装接口拒绝未审查的发行物。探针用仓库已固定的 npm 归档暂存原生入口，经正式网关回读 `auggie --acp`，再执行独立 `initialize`。此路径只提供发现与握手诊断。 |
-| `cli_local` | 缺账号及会话证据 | 缺账号及会话证据 | 网关允许保存原生模型来源。私有验收环境无供应商登录状态，原生握手不能证明正式网关执行过模型请求。登录、授权以及实际请求单独验收。 |
-| `session_model` | 生产门控拒绝 | 生产门控拒绝 | 探针要求正式能力查询返回 `unsupported_cli`，并要求新会话提交选择时返回对应的 HTTP 400。两种架构均缺经正式安装、发现、选模和启动的受审中继入口。 |
-| 技能、MCP 与审批 | 生产门控拒绝 | 生产门控拒绝 | 原生本地技能由供应商控制。选中技能追加和受限 MCP 需要 Linux 宿主隔离、宿主批准与 MCP 请求 ID 关联。现有候选补丁仅为受限调用附带原始工具调用 ID。 |
-| 多轮、恢复、取消与清理 | 待验证 | 待验证 | 需记录真实模型续轮、进程重启后的续接、取消后续轮、工作区及根外文件权限和 ACP、中继及 MCP 子进程清理。当前探针仅检查其启动的私有网关及原生握手进程的清理。 |
+| 路径 | 两种 GNU 架构的当前状态 | 具体边界 |
+| --- | --- | --- |
+| 正式安装 | 拒绝 | Node、供应商与 PTY 归档已固定；安装槽位未消费候选，系统动态库和会话暂存布局未形成可发布合同。 |
+| 原生发现 / cli_local | 待验证 | 原生诊断支持 SHA-512 校验、原子暂存和完整缓存重试，预检稳定版 Node >=20；未运行正式网关或供应商进程。登录和真实模型请求需单独授权。 |
+| session_model | 生产拒绝，候选代码已补写 | 模型文件使用逻辑原点；共享层提供私有 Unix 监听与直接挂载。安装与暂存闭环仍未完成。 |
+| 技能 / MCP / 审批 | 生产拒绝，供应商合同已补写 | 选中技能使用宿主校验快照；只读文件保存当前 HTTP 声明，launcher 从宿主工具目录生成别名和 ask-user 规则，原 call ID 交给严格台账。尚无实际批准/拒绝计数。 |
+| 多轮 / 取消 / 恢复 / 清理 | 待双架构取证 | 不以静态 HTTP/流式/取消代码和单元测试文件代替供应商实测。 |
 
-原生探针只暂存经 `contracts.json` 中的 npm SHA-512 和原始入口 SHA-256 核验的 Node.js 入口和包清单。供应商清单要求 Node.js 20 或更高版本，并声明可选原生依赖 `node-pty@1.2.0-beta.14`。正式安装仍缺双架构的完整包布局审查，包括 `node-pty` 制品或经审查的无 PTY 合同，探针跳过该可选依赖。
+## 当前共享接口与适配器接线
 
-2026-12-03 快速实施补充（未运行验证）：原生诊断先检查 PATH 中 Node.js 的成功版本输出，要求稳定版本 20 及以上；缺失、旧版、预发行版本、非零退出和超时统一记为 `runtime_unavailable`。归档先完整校验，再在同目录私有暂存区写入并原子发布。写入失败清理暂存目录，重试只复用与已核验归档逐字节一致且入口可执行的完整缓存；残缺、改写、额外文件或符号链接缓存明确拒绝且不覆盖。新增独立 Python 用例覆盖上述边界，未运行单元测试、Cargo 或实机探针。
+共享任务 3 的 `0586d21e5a` 已将 Auggie 正常候选路由接到严格审批投影与 Unix 中继；共享任务 4 的 `2a52c649e` 已将该套接字直接挂载到 Linux 子进程。共享 `prepare_reviewed_mcp_batch` 负责当前授权、受审 STDIO 来源和过滤后的工具目录；消费者按原 call ID、工具、参数和当前审查消费一次许可。Linux 不再依赖 Darwin sandbox-exec，也不借用宿主 TCP 网络。
 
-### 共享启动边界交接
+任务 8 的 `configure` 在写模型/供应商会话文件后读取 `AcpLaunchProfile.managed_mcp`，把当前 HTTP 声明序列化到 `model.json.mcpServers`；仅接受 `http://127.0.0.1:1/shiju-vtcode-mcp/<service>` 和单独的 Authorization bearer。`configure_linux_mcp` 复核当前审查，拒绝 STDIO 透传、重复/非法工具别名、其他 URL 或凭据格式。Linux 不追加宿主路径参数或认证环境。
 
-任务 4 已提出固定 Unix socket 加独立网络命名空间的公共方案。已为 Auggie 补写候选 `linux-http.mjs`，并由 `apply-linux.py` 在 v2 摘要与唯一锚点通过后注入候选模型桥。它保留逻辑回环 URL，只通过 `SHIJU_AUGGIE_RELAY_SOCKET` 指向的同 UID、无组/其他权限的真实 socket 请求固定模型路由；禁止 TCP/DNS 回退及重定向，传递取消信号和流式响应。生产桥及生产合同未修改。Node Unix HTTP 独立用例已编写，未执行；原生供应商的认证 RPC 和 MCP HTTP 仍不能据此视为兼容，需由共享中继和隔离命名空间内代理完成各自正式接线。共享层还需提供固定 socket 挂载、环境白名单和撤销/退出清理，接口未落地前不注册 Linux 驱动。
+`linux-launch.mjs` 固定读取 `/run/shiju/config/model.json` 和同目录 `session.json`。它通过私有 socket 对每个已批准 HTTP 声明执行无副作用的 tools/list，从当前宿主目录按 `<tool>_<service>`、截断 64 个 ASCII 字符的规则生成别名，与共享消费者一致。拒绝重复/非法名称、超量目录、撤权或错误响应。只为这些别名添加 ask-user 规则，目录和令牌不放入命令行。这里的目录请求没有执行工具。
 
-已按公共接口补写 `linux-launch.mjs`：`prepare_restricted_stdio(已审 Node, ["/app/package/linux-launch.mjs", "--acp"], paths)` 的供应商侧入口固定模型文件 `/run/shiju/config/model.json`、供应商会话文件 `/run/shiju/config/session.json`、中继 `/run/shiju/relay.sock`、工作区 `/tmp/work`、技能 `/run/shiju/skills` 和私有历史 `/tmp/home/history`。skills 即使空选集也须提供空 staged 目录；HOME/history 同挂 state，不能再将宿主 history 路径传给供应商。launcher 从文件读模型并拒绝额外参数、非空 MCP 选择，令牌保留在文件。调用方仍需完成受审 Node/依赖封装与 staged 树（不能直接传现有含 symlink 的 SkillLease）、进程持有者和中继持有者接线；现有 `AuggieSandbox` 和正式 driver 尚未满足这些条件，继续拒绝。与当前共享消费者对齐的 call-ID 字段只是候选合同，不视为 MCP 已支持。
+`apply-linux.py` 校验 v2 双文件摘要与唯一锚点后注入 `linux-mcp.mjs` 和原生 HTTP transport。受限 Linux 只从只读模型文件加载 MCP，不继承项目/用户 MCP 配置，不执行直接 STDIO，也不接受 SSE。模型和 MCP 经同一个 `/run/shiju/relay.sock`，分别限定模型路由和批准服务 URL；MCP bearer 必须匹配声明。请求 `_meta.shijuCallId` 保留供应商原调用 ID，由宿主严格消费者核验；禁止 DNS/TCP 回退和重定向，保留流式响应与取消。
 
-`crates/libs/acp-client/src/client/auggie_sandbox.rs` 当前只实现 Darwin `sandbox-exec`。Linux 启动接口至少接收现有 `AuggieSandbox` 的 `workspace`、私有 `home`、`launch`、会话 `history`、`skill_roots` 和唯一 `relay_port`，以及经注册表校验的入口与可信 Node 可执行文件。工作区和选中技能只读，私有 HOME 与 history 可写，launch 仅允许读取本次 `model.json`、`session.json`；Node、入口、桥及系统动态链接依赖需要最小只读可见性。禁止额外 fork/exec，网络只允许指定回环中继，取消时清理整组进程。仅提供文件绑定或通用回环网络访问不足以启用本驱动。
+Linux `sandbox` 对接 `launch/linux/state/history`，将两个私有配置文件复制到 `launch/linux/config`；选中技能通过 `SkillLease.snapshot` 校验后原子发布到 `launch/linux/skills`，空选集生成空目录，不继续传递宿主符号链接和技能路径环境。通用启动器要求 workspace/state/config/skills/package/libraries 互不重叠，并以 threads-only 策略启动已审 Node。
 
-任务 8 的 Linux MCP 候选补丁已将原来的专属字段改为 `_meta["shijuCallId"]`，对齐 `crates/vw-agent/src/session/llm/acp/model_source/mimo_mcp.rs` 的共享审批消费者；原生和 Darwin 调用保持原路径。该文件的 `prepare` 仍只接受 Darwin arm64，并对 Auggie 使用 `VtcodeApproval::new(false)`，因此仅字段对齐仍不构成可用的 Linux 审批接线。Linux 分支必须启用 `require_call_id=true` 的严格台账，绑定当前租户/项目/会话与挂载版本、原 call ID、工具及完整参数；缺失、重放、拒绝、取消和撤权都不能执行供应商工具。该共享路径和共享启动实现均超出本任务文件职责，不能用候选补丁的存在代替接线。正式安装仍须获得双架构完整制品审查（或明确无 PTY 合同），供应商登录与付费模型请求另需授权；即使共享接口落地，缺证能力仍保留拒绝。
+## 固定发行物查证
 
-探针另在私有目录复制原包，依次执行 v2 补丁与 Linux MCP 补丁。后者先核验 v2 入口、模型桥摘要和唯一 MCP 锚点。候选文件留在私有目录，正式发现只接受本探针的原始入口。正式受限启动仍缺 Linux 宿主隔离和网关审批消费接线，需要约束文件与进程并将一次授权绑定到本次调用 ID、工具及参数。远程索引隔离、技能共存、符号链接拒绝以及批准一次和拒绝零次的 MCP 计数须在正式受限会话中取证。[Linux 候选补丁](../../../../../patches/acp-model-source/auggie/apply-linux.py) · [现有技能与续轮探针](../../../../../scripts/acp_skill_coexistence/auggie.py)
+静态清单位于 [linux-runtime.json](../../../../../patches/acp-model-source/auggie/linux-runtime.json)。本轮没有执行归档中的安装脚本或本机/外架构可执行文件。
 
-## 回归入口
+- 仓库已有 Auggie 归档通过现行 SHA-512，归档 SHA-256 为 `f5bd2a0bcd517b86c3eab012ddffe8afd298c5b51c6172ac8e5059e152662a0f`；入口摘要仍为 `7d809fef34f9cb0eae57559ced737e225ec74a390cf325ea453871d847d716c9`。与 [npm 精确版本元数据](https://registry.npmjs.org/@augmentcode/auggie/0.37.1) 一致：Node >=20，只有可选 `node-pty@1.2.0-beta.14`，归档仅含清单、README、许可和 bundle。
+- [node-pty 精确版本](https://registry.npmjs.org/node-pty/1.2.0-beta.14) 的上游归档已下载并核对 SHA-512，SHA-256 为 `1c00a3190b95ac1639f39215d792366fd9cf91265e41a55fab152b65346baef0`，含 Linux x64 和 arm64 的 pty.node。两者 ELF machine 分别 62/183，摘要及运行时 JS 已固定。无需用 @lydell 变体替换供应商依赖；node-addon-api 是构建依赖，预编译布局不运行 node-gyp 或 npm 生命周期。
+- 固定 Node 24.22.3 的两个官方 GNU 归档，已对照 [官方 SHASUMS256](https://nodejs.org/dist/v24.22.3/SHASUMS256.txt) 并下载检查入口摘要和 ELF。x64 归档 SHA-256 为 `4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb`，arm64 为 `6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c`。
+- ELF DT_NEEDED 显示 Node 还需 libstdc++.so.6、libgcc_s、libm、libdl、libpthread、libc 及目标 loader；PTY 另需 libutil.so.1。静态可见 GLIBC_2.28 字符串，Node CXXABI_1.3.11、PTY GLIBCXX_3.4.22 等版本线索已存清单，不能据此宣称某 Linux 镜像已可运行。
+- 无 PTY 路径的源码线索：唯一 require 被 jBr 的 try/catch 延迟加载；缺失时 daemon 能力不列 pty，OPEN_PTY_SESSION 返回 pty_unsupported，唯一 WOe 构造位于 daemon PTY 分支。这证明存在可选缺失处理，仍不足以证明 ACP 初始化和所有会话路径完全不依赖 PTY，因此没有据此解锁生产合同。
 
-在两种 GNU 目标上分别使用无 root 干净用户执行。
+新增 [prepare-linux.py](../../../../../patches/acp-model-source/auggie/prepare-linux.py) 离线装配器：只消费上述固定归档，校验整个归档和选中文件的摘要/架构，保留 node-pty 原包运行布局，在私有临时目录应用仓库补丁并原子发布候选。输出 candidate.json 明确标注不可安装，不运行供应商、Node、npm 或 vendor 生命周期脚本。该装配器本轮也未运行。
+
+## 仍未完成的实质接线与外部证据
+
+1. 系统动态库封装尚未落实：两种 Linux GNU 宿主分别提供与已固定 Node/PTY 匹配的 loader、libstdc++、libutil 等实际文件、摘要、依赖递归与来源证据。共享沙箱只绑定部分系统库；libraries 输入不能用任意宿主目录或可写搜索路径替代。
+2. 正式安装/会话暂存仍缺代码闭环：linux_profiles/auggie.rs 仍为 Unavailable，未将候选、系统库和补丁输出作为一个合同安装/重发现；会话尚不能把该受审运行时及当前授权 workspace/state/config 快照组织为 launch/linux 并使配置命令绑定其 node。现有 skill/model 配置代码与共享启动接口不能代替此工厂。门控继续拒绝，任务保留已阻塞，不能标作仅待回归。
+3. 共享进程代码目前显式核验 linux-http.mjs 和 linux-launch.mjs；新增 linux-mcp.mjs 必须纳入同一代码/制品摘要合同，不能只按存在性接受。候选安装合同尚未启用，当前不会执行未核验新模块。
+4. 双架构真实 Linux 证据均缺：安装/发现重试、供应商 initialize、真实模型流式多轮、远程索引隔离、审批一次/拒绝零次、撤权、取消/恢复、根外访问和进程清理。原生登录及付费模型请求另需供应商账号与授权。
+
+## 后续统一回归入口
+
+以下命令本轮均未运行；先补齐正式安装与库闭环，再在两种 GNU 目标分别执行。
 
 ```sh
-python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && python3 scripts/verify_acp_linux_backend.py --agent auggie --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/auggie.json"'
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_auggie_
-python3 -m unittest discover -s scripts/tests -p test_auggie_linux_acceptance.py
-node --test patches/acp-model-source/auggie/linux-http.test.mjs patches/acp-model-source/auggie/linux-launch.test.mjs
+python3 -m unittest discover -s scripts/tests -p 'test_auggie_linux*.py'
+node --test patches/acp-model-source/auggie/linux-http.test.mjs patches/acp-model-source/auggie/linux-launch.test.mjs patches/acp-model-source/auggie/linux-mcp.test.mjs
+python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && mkdir -p "target/acp-linux-evidence/$(uname -m)" && python3 scripts/verify_acp_linux_backend.py --agent auggie --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/auggie.json"'
 ```
 
-当前正式探针检查原生安装发现、来源门控和自身进程清理。只要缺真实模型请求或其他阶段的证据，报告整体仍为未通过。
+回归需确认实际测试数；静态摘要、零测试、握手或 capability 拒绝均不能计为真实模型/审批通过。

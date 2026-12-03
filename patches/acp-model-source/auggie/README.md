@@ -15,11 +15,17 @@ python3 scripts/acp_model_source_auggie_tests.py /absolute/path/to/reviewed/augm
 
 安装输入归档完整性、原 bundle SHA-256 和补丁后文件 SHA-256 均由受管安装器检查；`patch.json` 是原 bundle 的证据边界，`contracts.json` 是发布产物的证据边界。
 
-Linux 候选另在私有包中执行 `apply-linux.py`：先核验 v2 的入口和桥摘要及唯一锚点，再将 MCP 原调用 ID 写到共享审批字段 `_meta.shijuCallId`，并将模型请求转入 `linux-http.mjs`。该传输只接受受限 Linux 启动和 `SHIJU_AUGGIE_RELAY_SOCKET` 指定的同用户私有 Unix socket，只请求 `/v1/chat/completions`，不使用 TCP、DNS 或跟随重定向，并传递取消信号及流式响应。共享桥和 Darwin 合同不变。该候选不进入正式安装：仍缺双架构完整制品、共享沙箱和严格审批接线。宿主须将 socket 挂载到隔离环境并提供环境白名单与生命周期管理；仅复制候选文件不能启用生产能力。
+Linux 候选 `apply-linux.py` 只接受固定 v2 的入口/桥摘要及唯一补丁锚点，添加 linux-launch.mjs、linux-http.mjs、linux-mcp.mjs。模型桥与 MCP transport 均使用私有 Unix socket，不回退 TCP/DNS；MCP 只接受只读 model.json 中的当前宿主 HTTP 投影及独立 bearer，保留原调用 ID 到 `_meta.shijuCallId`。原生和 Darwin MCP 分支保留原实现。
 
-候选包还包含 `linux-launch.mjs`：通用受限启动器以受审 Node ELF 为入口，参数固定为 `/app/package/linux-launch.mjs --acp`。调用方必须提供互不重叠的 staged workspace、state、config、package 和 skills（空选集也提供空目录），以及 Node 所需已审 libraries 与 model_socket；目录对应公共 `RestrictedStdioPaths` 固定路径。启动器从 `/run/shiju/config/model.json` 读模型绑定，供应商会话文件为同目录 `session.json`，历史保存在私有 `/tmp/home/history`，套接字固定为 `/run/shiju/relay.sock`。不将宿主路径或令牌放入参数和环境。额外参数和非空 MCP 工具选择在此候选中拒绝；严格审批及 MCP 传输接通前不支持 MCP。通用启动接口的存在不能证明 Node 全部动态依赖或供应商 RPC 在隔离环境中已兼容。
+通用启动器以已审 Node ELF 调用 `/app/package/linux-launch.mjs --acp`，模型/会话文件位于 `/run/shiju/config`，工作区 `/tmp/work`，技能 `/run/shiju/skills`，历史 `/tmp/home/history`，模型与 MCP 共用 `/run/shiju/relay.sock`。launcher 从当前宿主 tools/list 读取批准目录，按共享 `<tool>_<service>`/64 ASCII 字符规则生成唯一别名，仅为这些别名添加 ask-user 规则；不会将 bearer 放入参数。缺目录、撤权、冲突、其他源或格式错误均拒绝。
 
-候选单元验证留待统一回归（本轮未运行）：`node --test patches/acp-model-source/auggie/linux-http.test.mjs patches/acp-model-source/auggie/linux-launch.test.mjs`（须 Linux，其他平台跳过）和 `python3 -m unittest discover -s scripts/tests -p test_auggie_linux_acceptance.py`。
+`linux-runtime.json` 固定 Node 24.22.3、Auggie 0.37.1 与上游 node-pty 1.2.0-beta.14 的双架构归档和入口/预编译摘要。`prepare-linux.py` 可从三个固定归档原子装配私有候选，校验唯一常规成员和 ELF 架构，不运行 Node/npm/vendor 安装脚本。示例（本轮未运行）：
+
+```sh
+python3 patches/acp-model-source/auggie/prepare-linux.py --arch x64 --auggie-archive auggie-0.37.1.tgz --node-archive node-v24.22.3-linux-x64.tar.xz --pty-archive node-pty-1.2.0-beta.14.tgz --output candidate-auggie-linux-x64
+```
+
+候选没有正式安装授权：仍缺系统动态库闭包、安装/会话暂存合同及双架构运行证据。共享严格审批与 Linux 直接挂载已经接通，不能继续将其描述为未实现，也不能把共享接口或静态摘要当作已支持声明。[当前缺口与统一回归命令](../../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。本轮未运行任何测试或供应商进程。
 
 ## 历史审查记录
 

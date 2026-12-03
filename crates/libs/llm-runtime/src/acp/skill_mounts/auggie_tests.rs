@@ -40,3 +40,52 @@ fn acp_skill_coexistence_auggie_projects_only_selected_roots() {
     assert_eq!(paths, [view.root().canonicalize().unwrap(), selected.canonicalize().unwrap()]);
     assert!(workspace.path().join("native/SKILL.md").is_file());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_auggie_empty_skill_snapshot_stays_empty_and_cannot_be_reused() {
+    let stage = tempfile::tempdir().unwrap();
+    assert!(prepare_linux_skills(None::<&MountedSkills>, stage.path()).unwrap().is_empty());
+    assert!(fs::read_dir(stage.path().join("skills")).unwrap().next().is_none());
+    assert!(prepare_linux_skills(None::<&MountedSkills>, stage.path()).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_auggie_skill_snapshot_materializes_only_the_current_selection() {
+    let source = tempfile::tempdir().unwrap();
+    for name in ["selected", "unselected"] {
+        fs::create_dir(source.path().join(name)).unwrap();
+        fs::write(
+            source.path().join(name).join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: fixture\n---\nFixture body"),
+        )
+        .unwrap();
+    }
+    let selected = source.path().join("selected");
+    let view = MountedSkills::prepare(
+        &[acp_types::SessionSkillMount {
+            name: "selected".into(),
+            path: selected.to_string_lossy().into_owned(),
+        }],
+        source.path(),
+        "auggie-linux-snapshot",
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap()
+    .unwrap();
+    let stage = tempfile::tempdir().unwrap();
+    let roots = prepare_linux_skills(Some(&view), stage.path()).unwrap();
+    assert_eq!(roots, [stage.path().join("skills")]);
+    assert!(roots[0].join("selected").symlink_metadata().unwrap().is_dir());
+    assert_eq!(
+        fs::read(roots[0].join("selected/SKILL.md")).unwrap(),
+        fs::read(selected.join("SKILL.md")).unwrap()
+    );
+    assert!(!roots[0].join("unselected").exists());
+    fs::write(selected.join("SKILL.md"), "changed after review").unwrap();
+    let rejected = tempfile::tempdir().unwrap();
+    assert!(prepare_linux_skills(Some(&view), rejected.path()).is_err());
+    assert!(!rejected.path().join("skills").exists());
+}

@@ -19,6 +19,11 @@ CALL_WITH_ID = (
 )
 FETCH = "await fetch(new URL('v1/chat/completions',c.endpoint),"
 UNIX_FETCH = "await shijuUnixRelayFetch(new URL('v1/chat/completions',c.endpoint),"
+MCP_TRANSPORT = "_createStreamableHttpTransport(e,n,r){let i=new yZe(new URL(e),{requestInit:{headers:n},...r?{fetch:r}:{}});"
+UNIX_MCP_TRANSPORT = '_createStreamableHttpTransport(e,n,r){let i=new yZe(new URL(e),{requestInit:{headers:n},...(process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1"?{fetch:shijuAuggieLinuxMcpFetch}:r?{fetch:r}:{})});'
+MCP_CONFIG = "async function F5e(t,e,n,r,i,o){let s=_Bt(r),"
+UNIX_MCP_CONFIG = 'async function F5e(t,e,n,r,i,o){if(process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1")return {mcpServers:shijuAuggieLinuxMcpConfig().servers,warns:[]};let s=_Bt(r),'
+BRIDGE_IMPORT = b'import * as shijuAuggie from "./session-model.mjs";\n'
 
 
 def apply(package):
@@ -35,12 +40,15 @@ def apply(package):
     anchor = CALL.encode("ascii")
     if source.count(anchor) != 1:
         raise RuntimeError("Auggie Linux MCP call anchor mismatch")
+    for old in (MCP_TRANSPORT.encode("ascii"), MCP_CONFIG.encode("ascii"), BRIDGE_IMPORT):
+        if source.count(old) != 1:
+            raise RuntimeError("Auggie Linux MCP transport/config anchor mismatch")
     bridge = files["session-model.mjs"]
     fetch = FETCH.encode("ascii")
     if bridge.count(fetch) != 1:
         raise RuntimeError("Auggie Linux model transport anchor mismatch")
     assets = {}
-    for name in ("linux-http.mjs", "linux-launch.mjs"):
+    for name in ("linux-http.mjs", "linux-launch.mjs", "linux-mcp.mjs"):
         path = package / name
         if path.exists() or path.is_symlink():
             raise RuntimeError("Auggie Linux transport destination already exists")
@@ -50,7 +58,13 @@ def apply(package):
     (package / "session-model.mjs").write_bytes(
         b"import { relayFetch as shijuUnixRelayFetch } from './linux-http.mjs';\n"
         + bridge.replace(fetch, UNIX_FETCH.encode("ascii"), 1))
-    (package / "augment.mjs").write_bytes(source.replace(anchor, CALL_WITH_ID.encode("ascii"), 1))
+    source = source.replace(anchor, CALL_WITH_ID.encode("ascii"), 1)
+    source = source.replace(MCP_TRANSPORT.encode("ascii"), UNIX_MCP_TRANSPORT.encode("ascii"), 1)
+    source = source.replace(MCP_CONFIG.encode("ascii"), UNIX_MCP_CONFIG.encode("ascii"), 1)
+    source = source.replace(BRIDGE_IMPORT, BRIDGE_IMPORT
+        + b'import { mcpFetch as shijuAuggieLinuxMcpFetch } from "./linux-http.mjs";\n'
+        + b'import { readManagedMcp as shijuAuggieLinuxMcpConfig } from "./linux-mcp.mjs";\n', 1)
+    (package / "augment.mjs").write_bytes(source)
 
 
 def main():

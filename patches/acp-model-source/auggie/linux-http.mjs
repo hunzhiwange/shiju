@@ -3,8 +3,25 @@ import { lstatSync } from 'node:fs';
 import { request } from 'node:http';
 import { isAbsolute } from 'node:path';
 import { Readable } from 'node:stream';
+import { readManagedMcp, mcpTarget } from './linux-mcp.mjs';
 
 export function relayFetch(url, options) {
+  const target = new URL(url);
+  if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1'
+      || !target.port || target.pathname !== '/v1/chat/completions'
+      || target.username || target.password || target.search || target.hash
+      || options.method !== 'POST' || options.redirect !== 'error')
+    throw new Error('Auggie Unix relay request is outside the model route');
+  return privateUnixFetch(target, options);
+}
+
+export function mcpFetch(url, options = {}) {
+  const target = mcpTarget(readManagedMcp(), url, options);
+  // Both routes are attached to the same request-owned, bearer-scoped relay.
+  return privateUnixFetch(target, { ...options, method: options.method ?? 'GET' });
+}
+
+function privateUnixFetch(target, options) {
   if (process.platform !== 'linux' || process.env.SHIJU_AUGGIE_RESTRICTED !== '1')
     throw new Error('Auggie Unix relay requires the restricted Linux launch');
   const socketPath = process.env.SHIJU_AUGGIE_RELAY_SOCKET;
@@ -13,16 +30,10 @@ export function relayFetch(url, options) {
   const socket = lstatSync(socketPath);
   if (!socket.isSocket() || socket.uid !== process.getuid() || (socket.mode & 0o077))
     throw new Error('Auggie relay socket is not private');
-  const target = new URL(url);
-  if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1'
-      || !target.port || target.pathname !== '/v1/chat/completions'
-      || target.username || target.password || target.search || target.hash
-      || options.method !== 'POST' || options.redirect !== 'error')
-    throw new Error('Auggie Unix relay request is outside the model route');
   return new Promise((resolve, reject) => {
     // socketPath selects AF_UNIX directly. No DNS, TCP or redirect fallback.
-    const outgoing = request({ socketPath, path: target.pathname, method: 'POST',
-      headers: options.headers, signal: options.signal, agent: false }, incoming => {
+    const outgoing = request({ socketPath, path: target.pathname, method: options.method,
+      headers: Object.fromEntries(new Headers(options.headers)), signal: options.signal, agent: false }, incoming => {
       try {
         const headers = new Headers();
         for (const [name, value] of Object.entries(incoming.headers)) {

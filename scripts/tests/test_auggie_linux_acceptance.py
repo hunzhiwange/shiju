@@ -183,7 +183,9 @@ class PatchTests(unittest.TestCase):
         self.entry = self.package / "augment.mjs"
         self.bridge = self.package / "session-model.mjs"
         self.anchor = linux_patch.CALL.encode("ascii")
-        self.original = b"#!/usr/bin/env node\r\n" + self.anchor + b"\r\n"
+        self.original = (b"#!/usr/bin/env node\r\n" + linux_patch.BRIDGE_IMPORT + self.anchor
+                         + linux_patch.MCP_TRANSPORT.encode("ascii")
+                         + linux_patch.MCP_CONFIG.encode("ascii") + b"\r\n")
         self.entry.write_bytes(self.original)
         self.bridge_source = b"model bridge\n" + linux_patch.FETCH.encode("ascii")
         self.bridge.write_bytes(self.bridge_source)
@@ -196,7 +198,10 @@ class PatchTests(unittest.TestCase):
         with patch.object(linux_patch, "V2_DIGESTS", self.hashes()):
             linux_patch.apply(self.package)
         patched = self.entry.read_bytes()
-        self.assertEqual(patched, self.original.replace(self.anchor, linux_patch.CALL_WITH_ID.encode("ascii")))
+        self.assertTrue(patched.startswith(b"#!/usr/bin/env node\r\n"))
+        self.assertTrue(patched.endswith(b"\r\n"))
+        self.assertIn(linux_patch.UNIX_MCP_TRANSPORT.encode("ascii"), patched)
+        self.assertIn(linux_patch.UNIX_MCP_CONFIG.encode("ascii"), patched)
         self.assertIn(b'process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1"', patched)
         self.assertIn(b'"shijuCallId":n', patched)
         self.assertNotIn(b'"shiju.auggie.toolCallId"', patched)
@@ -206,6 +211,8 @@ class PatchTests(unittest.TestCase):
                          (auggie.PATCH_DIR / "linux-http.mjs").read_bytes())
         self.assertEqual((self.package / "linux-launch.mjs").read_bytes(),
                          (auggie.PATCH_DIR / "linux-launch.mjs").read_bytes())
+        self.assertEqual((self.package / "linux-mcp.mjs").read_bytes(),
+                         (auggie.PATCH_DIR / "linux-mcp.mjs").read_bytes())
 
     def test_wrong_bridge_does_not_change_entry(self):
         with patch.object(linux_patch, "V2_DIGESTS", self.hashes()):
@@ -233,10 +240,23 @@ class PatchTests(unittest.TestCase):
                 self.assertEqual(self.bridge.read_bytes(), source)
                 self.assertFalse((self.package / "linux-http.mjs").exists())
 
+    def test_missing_native_mcp_transport_or_config_anchor_does_not_publish_patch(self):
+        for anchor in [linux_patch.MCP_TRANSPORT.encode("ascii"),
+                       linux_patch.MCP_CONFIG.encode("ascii"), linux_patch.BRIDGE_IMPORT]:
+            with self.subTest(anchor=anchor):
+                source = self.original.replace(anchor, b"missing")
+                self.entry.write_bytes(source)
+                with patch.object(linux_patch, "V2_DIGESTS", self.hashes()):
+                    with self.assertRaisesRegex(RuntimeError, "transport/config anchor mismatch"):
+                        linux_patch.apply(self.package)
+                self.assertEqual(self.entry.read_bytes(), source)
+                self.assertEqual(self.bridge.read_bytes(), self.bridge_source)
+                self.assertFalse((self.package / "linux-http.mjs").exists())
+
     def test_redirected_transport_destination_does_not_modify_external_file(self):
         outside = self.package / "outside.mjs"
         outside.write_bytes(b"outside")
-        for name in ["linux-http.mjs", "linux-launch.mjs"]:
+        for name in ["linux-http.mjs", "linux-launch.mjs", "linux-mcp.mjs"]:
             with self.subTest(name=name):
                 destination = self.package / name
                 destination.symlink_to(outside)

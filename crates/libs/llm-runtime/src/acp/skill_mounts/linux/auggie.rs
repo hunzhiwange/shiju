@@ -2,7 +2,7 @@
 use super::LinuxMounts;
 
 pub(super) fn mounts() -> LinuxMounts {
-    // The selected view and MCP projection require a Linux process boundary
-    // and a revocable consumer of the overlay's call ID.
+    // The shared snapshot and strict call-ID consumer are wired for candidates.
+    // No registry-reviewed Linux runtime/staging contract is available yet.
     LinuxMounts::default()
 }

@@ -1,0 +1,42 @@
+[
+  {
+    "pid": 96290,
+    "state": null,
+    "executable": "python3.10",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 96294,
+    "state": null,
+    "executable": "python3.10",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 96521,
+    "state": null,
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 96522,
+    "state": null,
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 96523,
+    "state": null,
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2"
+  }
+]

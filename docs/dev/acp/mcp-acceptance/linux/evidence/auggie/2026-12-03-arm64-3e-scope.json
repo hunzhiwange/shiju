@@ -1,0 +1,11 @@
+{
+  "binary_source": "3e0055ac7a8263da6fe062e79112717432b02b82",
+  "fixture_base": "3e0055ac7a8263da6fe062e79112717432b02b82",
+  "fixture_overlay": "13ca5b0cca failure-cleanup driver; production-19 only extends model-start wait from 30 to 90 seconds",
+  "temporary_mount_wrapper": false,
+  "download_cache_preseeded": true,
+  "runtime_preinstalled": false,
+  "production_discovery": "normal reviewed Bubblewrap path; no system-path mount override",
+  "outcome": "session_model failed before fixture model request; private supplier process observed with NNP and two seccomp filters; cleanup passed",
+  "note": "production-17 was an incomplete source snapshot missing schema.sql and is excluded from supplier acceptance; metadata-only tracing attempts 11/12/15 failed from tracer filename reuse and are not formal acceptance"
+}

@@ -5,6 +5,34 @@
 
 use super::*;
 
+#[cfg(test)]
+#[path = "message_io_diagnostic_tests.rs"]
+mod diagnostic_tests;
+
+// Only closed protocol labels may reach diagnostics. Arbitrary method names,
+// identifiers, errors and message contents can contain provider credentials.
+fn diagnostic_stage(value: &Value) -> Option<&'static str> {
+    match value.get("method").and_then(Value::as_str) {
+        Some("initialize") => Some("initialize_request"),
+        Some("session/new") => Some("session_new_request"),
+        Some("session/prompt") => Some("session_prompt_request"),
+        Some(_) => None,
+        None if value.get("error").is_some() => Some("error_response"),
+        None => {
+            let result = &value["result"];
+            if result.get("protocolVersion").is_some() {
+                Some("initialize_response")
+            } else if result.get("sessionId").is_some() {
+                Some("session_response")
+            } else if result.get("stopReason").is_some() {
+                Some("session_prompt_response")
+            } else {
+                None
+            }
+        }
+    }
+}
+
 impl AcpClient {
     pub(super) fn make_message_tap(&self, direction: AcpMessageDirection) -> MessageTap {
         MessageTap::new(direction, self.on_acp_message.clone(), self.on_acp_output_message.clone())
@@ -51,6 +79,14 @@ impl MessageTap {
         // 内容污染调用方的协议观察回调。
         if !is_acp_json_rpc_message(&value) {
             return;
+        }
+        if let Some(stage) = diagnostic_stage(&value) {
+            tracing::debug!(
+                target: "vw_acp",
+                direction = ?self.direction,
+                stage,
+                "ACP protocol boundary"
+            );
         }
         if let Some(callback) = &self.on_output_message
             && let Ok(message) = serde_json::from_value::<AcpJsonRpcMessage>(value.clone())

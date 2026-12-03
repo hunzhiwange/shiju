@@ -68,3 +68,7 @@
   `python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && mkdir -p "target/acp-linux-evidence/$(uname -m)" && python3 scripts/verify_acp_linux_backend.py --agent auggie --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/auggie.json"'`
 
 - 完成证据按架构和来源包含安装/发现、制品摘要、真实模型请求、多轮与恢复、工具批准与拒绝计数、子进程清理及明确不支持项。回环只替代模型上游和 MCP 服务。单列登录或授权验收结果。
+
+2026-12-03 正式生产发现复验：3e0055ac7a 三件套摘要/版本匹配，普通用户、正式发现、无临时挂载。第十八轮 30 秒、第十九轮 90 秒观察均未收到第一个模型请求，session_model=failed、gateway_cleanup=passed，其余未达阶段不计通过。第十九轮实际观察生产 bwrap 与供应商 loader，NNP=1、Seccomp=2、filters=2；约 44 秒时宿主已消耗 39 秒 CPU，原 30 秒窗口不足以覆盖此构建启动，但延长未解决随后协议阻塞。流仅 step_start/session_updated/取消持久化/error(cancelled)，模型、MCP 与恢复效果仍为零。同配置副本独立 initialize/session/new 成功，不能替代网关结论。
+
+按调度授权，在共享 message_io.rs 的既有 vw_acp debug tracing 增加闭集协议标签：initialize/session/new/session/prompt 请求与对应结果/错误类型；不记录正文、ID、路径、凭据、请求元数据或进程输出，不改协议及权限。独立三项 Rust 测试已写，未运行 Cargo；随下一次必要修复合并验证。下一轮启用现有 RUST_LOG=vw_acp=debug，最小重编 acp-client 与下游网关。正式回执、进程/流元数据和源码差异见 evidence/auggie/2026-12-03-arm64-3e-*。

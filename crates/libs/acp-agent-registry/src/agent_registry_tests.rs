@@ -651,6 +651,31 @@ fn acp_linux_install_contract_rejects_dangling_reviewed_package_before_native_fa
 
 #[cfg(target_os = "linux")]
 #[test]
+fn acp_linux_install_contract_aionrs_saved_default_ignores_path_bridge() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _env_lock = agent_registry_env_test_lock();
+    let temp = TestDir::new("aionrs-linux-bridge-only");
+    let _config = EnvGuard::set_os("VIBEWINDOW_CONFIG_DIR", temp.path().as_os_str());
+    let _path = EnvGuard::set_os("PATH", temp.path().as_os_str());
+    let bridge = temp.path().join("aionrs-acp");
+    write_file(&bridge);
+    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(resolve_executable("aionrs-acp"), Some(bridge.clone()));
+
+    assert_eq!(crate::managed_runtime::discover_linux_builtin_command("aionrs"), Ok(None));
+    let saved = HashMap::from([("aionrs".into(), test_spec("aionrs-acp", &[]))]);
+    assert!(resolve_agent_spec_with_overrides("aionrs", Some(&saved)).unwrap().command.is_empty());
+
+    let explicit = test_spec(bridge.to_str().unwrap(), &[]);
+    let overrides = HashMap::from([("aionrs".into(), explicit.clone())]);
+    let spec = resolve_agent_spec_with_overrides("aionrs", Some(&overrides)).unwrap();
+    assert_eq!(spec.command, explicit.command);
+    assert!(crate::verify_reviewed_agent_executable("aionrs", &spec.command).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn acp_linux_install_contract_auggie_requires_review_before_automatic_download() {
     let _env_lock = agent_registry_env_test_lock();
     let temp = TestDir::new("auggie-linux-profile");

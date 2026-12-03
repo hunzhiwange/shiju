@@ -618,14 +618,32 @@ fn reviewed_non_windows_command(agent: &str) -> Result<Option<(String, Vec<Strin
     discover_reviewed_command(agent, false)
 }
 
-/// Built-in discovery can fall back to ordinary local launch only when no
-/// reviewed installation exists. A broken installation must remain an error.
+/// A source-built backend needs its complete managed tree for default discovery.
+#[cfg(not(windows))]
+pub(super) fn requires_reviewed_linux_default(agent: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    return matches!(linux_profiles::profile(agent), linux_profiles::Profile::SourceBuiltDerived { .. });
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = agent;
+        false
+    }
+}
+
+/// Look for the reviewed built-in entry. A broken installation remains an error.
 pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     #[cfg(target_os = "linux")]
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
-        linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. } => {
+        linux_profiles::Profile::SourceBuiltDerived { .. } => {
+            // A fresh configuration has no installed payload to verify against the companion.
+            if !root(agent)?.try_exists().map_err(|_| "Cannot inspect managed ACP runtime root")? {
+                return Ok(None);
+            }
+            return linux_session_runtime::discover_builtin(agent);
+        }
+        linux_profiles::Profile::Derived { .. } => {
             return linux_session_runtime::discover_builtin(agent);
         }
         linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {

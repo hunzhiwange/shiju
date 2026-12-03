@@ -628,3 +628,30 @@ async fn global_acp_defaults_route_returns_builtin_launch_fields() {
         assert_eq!(defaults[&name].env, spec.env);
     }
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn global_aionrs_install_status_excludes_the_unconfigured_path_bridge() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _env_lock = super::global_async_env_lock().lock().await;
+    let temp = TempDir::new().unwrap();
+    let (_home, _config_dir, _workspace) = use_temp_config_dir(&temp);
+    let _path = EnvGuard::set("PATH", temp.path().as_os_str());
+    let bridge = temp.path().join("aionrs-acp");
+    std::fs::write(&bridge, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(acp_command_installed("aionrs-acp"));
+    assert!(!temp.path().join("acp-runtime").exists());
+
+    let app = router::<()>().layer(default_tenant_scope());
+    for (path, field, expected) in [
+        ("/global/config/acp/defaults", "/aionrs/command", Value::from("")),
+        ("/global/config/acp/installed", "/aionrs", Value::Bool(false)),
+    ] {
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response_json(response).await.pointer(field), Some(&expected));
+    }
+}

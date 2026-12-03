@@ -148,6 +148,10 @@ fn built_in_non_windows_command(definition: &BuiltInAgentDefinition) -> (String,
     if cfg!(target_os = "linux") {
         match crate::managed_runtime::discover_linux_builtin_command(definition.name) {
             Ok(Some(command)) => return command,
+            // A packaged source-build bridge can be present before its managed runtime.
+            Ok(None) if crate::managed_runtime::requires_reviewed_linux_default(definition.name) => {
+                return (String::new(), Vec::new());
+            }
             Ok(None) => {}
             // Keep the built-in key registered, with no executable. The
             // reviewed discovery and installer APIs retain the error.

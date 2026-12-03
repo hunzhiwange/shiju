@@ -88,12 +88,22 @@ pub fn navigation(
     if let Some(info) = cached {
         if !info.is_user_navigable() { return Navigation::Ignore; }
         if !info.directory.trim().is_empty() && info.fork_execution_started.is_none() {
+            let contains_session = |sessions: &[Info]| {
+                sessions.iter().any(|session| {
+                    session.id == id && session.project_id == info.project_id
+                })
+            };
             let project_path = current_project.filter(|path| {
                 *path == &info.directory || project_id == Some(info.project_id.as_str())
             }).or_else(|| {
                 project_sessions.iter().find_map(|(path, sessions)| {
-                    (path != &info.directory && sessions.iter().any(|s| s.id == id)).then_some(path)
+                    (path != &info.directory && contains_session(sessions)).then_some(path)
                 })
+            }).or_else(|| {
+                // A cached project list can also contain chats in the main checkout.
+                project_sessions.get_key_value(&info.directory)
+                    .filter(|(_, sessions)| contains_session(sessions))
+                    .map(|(path, _)| path)
             });
             if let Some(project_path) = project_path.cloned() {
                 return Navigation::Cached { project_path, id, info: info.clone() };

@@ -770,6 +770,39 @@ fn open_project_session_uses_global_model_until_its_history_is_restored() {
     assert!(runtime.restore_model_from_history);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn digital_employees_sidebar_opens_cached_chat_in_another_project_immediately() {
+    use crate::app::config::desktop_test_gateway::temp_home;
+    use crate::app::digital_employees::Event;
+    use crate::app::message::ProjectMessage;
+    use crate::app::{Message, Screen};
+
+    let (_lock, home, _environment) = temp_home();
+    let mut app = app();
+    let project = home.path().join("chat").to_string_lossy().into_owned();
+    let mut target = session_info("cached-chat", 0, 0);
+    target.directory = project.clone();
+    let id = target.id.clone();
+    app.workspace_state.recent_projects.push(project.clone());
+    app.workspace_state.project_sessions.insert(project.clone(), vec![target]);
+    app.navigation_tabs.project_path = Some(home.path().join("other").to_string_lossy().into_owned());
+
+    let _ = app.update(Message::DigitalEmployees(Event::Open));
+    assert_eq!(app.navigation_tabs.screen, Screen::DigitalEmployees);
+
+    let _ = app.update(Message::Project(ProjectMessage::OpenProjectSessionPressed(
+        project.clone(),
+        id.clone(),
+    )));
+
+    let (project_tab, _) = desktop_workspace::projects::project_tab(&project);
+    assert_eq!(app.navigation_tabs.screen, Screen::Project);
+    assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some(project_tab.as_str()));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(project.as_str()));
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some(id.as_str()));
+}
+
 #[test]
 fn child_session_navigation_project_route_checks_persisted_source() {
     use crate::app::message::project::ProjectMessage;

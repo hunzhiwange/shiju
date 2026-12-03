@@ -100,8 +100,11 @@ impl AcpClient {
                 _ => None,
             }));
         }
+        // Drop the guard before construction. A temporary in a struct field
+        // would live through the other fields and deadlock on a second lock.
+        let harn_read_only = self.harn_linux.lock().is_some();
         AcpEventClient {
-            harn_read_only: self.harn_linux.lock().is_some(),
+            harn_read_only,
             managed_workspace_io,
             sandboxed_native_io: self.sandboxed_native_io(),
             aionrs_host_write,
@@ -136,7 +139,7 @@ impl AcpClient {
             gemini_mcp_servers,
             qwen_mcp_servers,
             expected_session_id,
-            desktop_workspace: if managed_workspace_io || self.harn_linux.lock().is_some() || aionrs_host_write {
+            desktop_workspace: if managed_workspace_io || harn_read_only || aionrs_host_write {
                 Some(cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf()))
             } else {
                 self.desktop_workspace.clone()

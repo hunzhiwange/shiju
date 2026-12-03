@@ -561,6 +561,42 @@ async fn build_event_client_carries_runtime_configuration() {
     assert!(Arc::ptr_eq(&event_client.cancelling_session_ids, &client.cancelling_session_ids));
 }
 
+#[test]
+fn acp_event_client_construction_releases_harn_lock_before_initialize() {
+    let (done, completion) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let cwd = tempfile::tempdir().unwrap();
+        let cwd = cwd.path().canonicalize().unwrap();
+        let desktop = tempfile::tempdir().unwrap();
+        let desktop = desktop.path().canonicalize().unwrap();
+        let client = super::AcpClient::new(
+            "test",
+            AcpAgentConfig { command: "noop".into(), args: Vec::new(), env: Default::default() },
+        )
+        .with_desktop_workspace(Some(desktop.clone()));
+        for harn_enabled in [false, true] {
+            if harn_enabled {
+                *client.harn_linux.lock() = Some(super::HarnLinuxSession::new(
+                    "fixture".into(),
+                    Arc::new(|_, _, _| Box::pin(async { Ok(()) })),
+                ));
+            }
+            let (events, _event_rx) = mpsc::unbounded_channel();
+            let event_client = client.build_event_client(&cwd, Arc::new(Mutex::new(None)), events);
+            assert!(client.harn_linux.try_lock().is_some());
+            assert_eq!(event_client.harn_read_only, harn_enabled);
+            let expected = if harn_enabled { &cwd } else { &desktop };
+            assert_eq!(event_client.desktop_workspace.as_ref(), Some(expected));
+        }
+        done.send(()).unwrap();
+    });
+
+    completion
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("event client construction blocked before initialize");
+    worker.join().unwrap();
+}
+
 #[tokio::test]
 async fn build_event_client_propagates_full_access_to_filesystem() {
     let root = unique_temp_dir("full-access-root");

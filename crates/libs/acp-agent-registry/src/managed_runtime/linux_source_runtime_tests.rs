@@ -79,6 +79,43 @@ async fn acp_linux_install_contract_source_recipe_allows_candidate_without_publi
 }
 
 #[tokio::test]
+async fn acp_linux_install_contract_source_install_creates_a_private_runtime_root() {
+    let temp = tempfile::tempdir().unwrap();
+    let parent = temp.path().canonicalize().unwrap();
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o750)).unwrap();
+    let root = parent.join("acp-runtime");
+    let mut log = InstallLog::default();
+
+    install("aionrs", &root, &REVIEWED, &approved_recipe(), build, &mut log).await.unwrap();
+    assert!(directory_id(&root, true).is_ok());
+    assert_eq!(fs::metadata(&parent).unwrap().permissions().mode() & 0o7777, 0o750);
+    assert!(root.join(REVISION).join("build-receipt.json").is_file());
+}
+
+#[tokio::test]
+async fn acp_linux_install_contract_source_install_rejects_shared_root_or_parent() {
+    fn must_not_build<'a>(_: &'a Path, _: &'a mut InstallLog) -> InstallFuture<'a> {
+        Box::pin(async { panic!("insecure installation paths must not start the build") })
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let safe_parent = temp.path().canonicalize().unwrap();
+    let shared = safe_parent.join("shared");
+    fs::create_dir(&shared).unwrap();
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o775)).unwrap();
+    let recipe = approved_recipe();
+    let mut log = InstallLog::default();
+    for root in [shared.clone(), shared.join("acp-runtime")] {
+        let error = install("aionrs", &root, &REVIEWED, &recipe, must_not_build, &mut log)
+            .await
+            .unwrap_err();
+        assert_eq!(error, "Insecure Linux runtime directory ancestry");
+        assert!(!root.join(REVISION).exists());
+    }
+    assert_eq!(fs::metadata(&shared).unwrap().permissions().mode() & 0o7777, 0o775);
+}
+
+#[tokio::test]
 async fn acp_linux_install_contract_source_install_rediscovers_without_running_build_again() {
     fn must_not_build<'a>(_: &'a Path, _: &'a mut InstallLog) -> InstallFuture<'a> {
         Box::pin(async { panic!("verified installation must not rebuild") })

@@ -15,6 +15,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
+    fs::DirBuilder,
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
 };
 
@@ -140,8 +142,14 @@ pub(super) async fn install(
         return Ok(());
     }
 
-    let staged = Stage::new(agent, root)?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)
+        .map_err(|_| "Cannot create private Linux source installation root")?;
     let root = root.canonicalize().map_err(|_| "Cannot resolve Linux source installation root")?;
+    directory_id(&root, false)?;
+    let staged = Stage::new(agent, &root)?;
     let staging_root =
         staged.0.canonicalize().map_err(|_| "Cannot resolve Linux source build stage")?;
     directory_id(&staging_root, true)?;

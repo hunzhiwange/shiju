@@ -98,6 +98,11 @@ impl LinuxDriver {
         let config = agent_config::schema::AcpAgentConfig {
             command, args, ..Default::default()
         };
+        if agent == "aionrs" {
+            // This configuration comes only from the registry result above,
+            // never from request input. Actual launches still use verify_host.
+            return linux_aionrs::verify_discovered_entry(&config).is_ok();
+        }
         self.verify_entry(agent, &config, &config.command, &config.args).is_ok()
     }
 

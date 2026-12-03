@@ -69,3 +69,30 @@ fn acp_linux_aionrs_unreviewed_engine_exposes_neither_model_source() {
         );
     }
 }
+
+#[test]
+fn acp_linux_aionrs_discovered_availability_is_fixed_but_does_not_authorize_launch() {
+    use super::super::linux_aionrs::verify_discovered_entry;
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().canonicalize().unwrap().join("aionrs-acp");
+    std::fs::write(&entry, b"not a reviewed executable").unwrap();
+    let mut config = agent_config::schema::AcpAgentConfig {
+        command: entry.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    assert!(verify_discovered_entry(&config).is_ok());
+    if let Some(driver) = linux_driver("aionrs") {
+        assert!((driver.verify_host)(&config).is_err());
+    }
+    config.args.push("--override".into());
+    assert!(verify_discovered_entry(&config).is_err());
+    config.args.clear();
+    config.env.insert(crate::acp::model_source::profile::REFERENCE_ENV.into(), "old".into());
+    assert!(verify_discovered_entry(&config).is_err());
+    config.env.clear();
+    config.command = "relative/aionrs-acp".into();
+    assert!(verify_discovered_entry(&config).is_err());
+    config.command = entry.to_string_lossy().into_owned();
+    std::fs::remove_file(&entry).unwrap();
+    assert!(verify_discovered_entry(&config).is_err());
+}

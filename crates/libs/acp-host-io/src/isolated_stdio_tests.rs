@@ -174,9 +174,107 @@ async fn acp_linux_restricted_stdio_relay_uses_fixed_target_and_closes_active_st
 }
 
 #[test]
+fn acp_linux_restricted_stdio_relay_rejects_linked_or_unprotected_parents() {
+    use super::isolated_stdio::verify_relay_parent;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let link = fixture.path().join("link");
+    symlink("/tmp", &link).unwrap();
+    assert_eq!(verify_relay_parent(&link, true).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+
+    let directory = fixture.path().join("writable");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert_eq!(verify_relay_parent(&directory, true).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[tokio::test]
+#[ignore = "run in a subprocess with a deliberately long TMPDIR"]
+async fn private_relay_long_tmpdir_fixture() {
+    use super::isolated_stdio::PrivateStdioRelay;
+    use std::net::{Ipv4Addr, SocketAddrV4};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::FileTypeExt;
+
+    assert!(std::env::temp_dir().as_os_str().as_bytes().len() > 108);
+    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 1);
+    let first = PrivateStdioRelay::start(address).unwrap();
+    let second = PrivateStdioRelay::start(address).unwrap();
+    let first_socket = first.socket_path().to_owned();
+    let second_socket = second.socket_path().to_owned();
+    let first_dir = first_socket.parent().unwrap();
+    let second_dir = second_socket.parent().unwrap();
+    assert_ne!(first_dir, second_dir);
+    for (dir, socket) in [(first_dir, first_socket.as_path()), (second_dir, second_socket.as_path())] {
+        assert_eq!(dir.parent(), Some(Path::new("/tmp")));
+        assert_eq!(std::fs::symlink_metadata(dir).unwrap().permissions().mode() & 0o777, 0o700);
+        let metadata = std::fs::symlink_metadata(socket).unwrap();
+        assert!(metadata.file_type().is_socket());
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+    }
+    first.shutdown().await;
+    assert!(!first_dir.exists());
+    assert!(second_socket.exists());
+    drop(second);
+    assert!(!second_dir.exists());
+}
+
+#[test]
+fn acp_linux_restricted_stdio_relay_ignores_long_tmpdir_and_owns_socket_lifetime() {
+    let fixture = tempfile::tempdir_in("/tmp").unwrap();
+    let long_dir = fixture.path().join("x".repeat(120));
+    std::fs::create_dir(&long_dir).unwrap();
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .env("TMPDIR", &long_dir)
+        .args(["--exact", "isolated_stdio_tests::private_relay_long_tmpdir_fixture", "--ignored"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+        "{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr),
+    );
+    assert!(std::fs::read_dir(long_dir).unwrap().next().is_none());
+}
+
+#[test]
 #[ignore = "launched only inside the restricted stdio acceptance sandbox"]
 fn restricted_stdio_fixture() {
     assert_eq!(std::thread::spawn(|| 42).join().unwrap(), 42);
+    let (mut reader, mut writer) = UnixStream::pair().unwrap();
+    writer.write_all(b"tick").unwrap();
+    let mut tick = [0u8; 4];
+    reader.read_exact(&mut tick).unwrap();
+    assert_eq!(&tick, b"tick");
+    let mut descriptors = [-1; 2];
+    assert_eq!(
+        unsafe {
+            libc::socketpair(
+                libc::AF_UNIX,
+                libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+                0,
+                descriptors.as_mut_ptr(),
+            )
+        },
+        0
+    );
+    // The local signal pair cannot transfer ancillary descriptors.
+    assert_eq!(unsafe { libc::sendmsg(descriptors[0], std::ptr::null(), 0) }, -1);
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+    for fd in descriptors {
+        assert_eq!(unsafe { libc::close(fd) }, 0);
+    }
+    for (domain, kind, protocol) in [
+        (libc::AF_INET, libc::SOCK_STREAM, 0),
+        (libc::AF_INET6, libc::SOCK_STREAM, 0),
+        (libc::AF_UNIX, libc::SOCK_DGRAM, 0),
+        (libc::AF_UNIX, libc::SOCK_STREAM, 1),
+    ] {
+        let result = unsafe { libc::socketpair(domain, kind, protocol, descriptors.as_mut_ptr()) };
+        assert_eq!(result, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+    }
     let child = unsafe { libc::fork() };
     if child == 0 {
         unsafe { libc::_exit(1) };

@@ -842,6 +842,25 @@ fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
         emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 1, 0, libc::CLONE_THREAD as u32);
         emit(ret, 0, 0, deny);
         emit(ret, 0, 0, libc::SECCOMP_RET_ALLOW);
+        // Tokio signals use an unnamed local stream pair even for an offline
+        // entry. This cannot open a pathname or a network socket.
+        emit(equal, 0, 11, libc::SYS_socketpair as u32);
+        emit(load, 0, 0, 16); // domain
+        emit(equal, 1, 0, libc::AF_UNIX as u32);
+        emit(ret, 0, 0, deny);
+        emit(load, 0, 0, 24); // type
+        emit(
+            (libc::BPF_ALU | libc::BPF_AND | libc::BPF_K) as u16,
+            0,
+            0,
+            !(libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK) as u32,
+        );
+        emit(equal, 1, 0, libc::SOCK_STREAM as u32);
+        emit(ret, 0, 0, deny);
+        emit(load, 0, 0, 32); // protocol
+        emit(equal, 0, 1, 0);
+        emit(ret, 0, 0, libc::SECCOMP_RET_ALLOW);
+        emit(ret, 0, 0, deny);
     }
     if unix_relay {
         // seccomp_data.args starts at byte 16. For this ABI the low 32 bits

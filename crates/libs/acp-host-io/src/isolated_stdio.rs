@@ -14,7 +14,7 @@ use process_sandbox::bubblewrap::{
 use std::ffi::OsString;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::ExitStatus;
 use tokio::net::{TcpStream, UnixListener};
@@ -68,15 +68,40 @@ pub struct PrivateStdioRelay {
     socket: std::path::PathBuf,
 }
 
+pub(super) fn verify_relay_parent(path: &Path, allow_sticky: bool) -> io::Result<()> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    let mode = metadata.mode();
+    if !metadata.is_dir()
+        || metadata.uid() != 0
+        || (mode & 0o022 != 0 && (!allow_sticky || mode & 0o1000 == 0))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Private ACP relay requires a root-owned, protected socket parent",
+        ));
+    }
+    Ok(())
+}
+
 impl PrivateStdioRelay {
     pub fn start(upstream: SocketAddrV4) -> io::Result<Self> {
         if *upstream.ip() != Ipv4Addr::LOCALHOST || upstream.port() == 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a fixed IPv4 loopback relay"));
         }
         let runtime = tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
-        let directory = tempfile::Builder::new().prefix("shiju-acp-relay-").tempdir()?;
+        // A pathname Unix socket has a short byte limit, independent of the
+        // filesystem limit. Do not inherit TMPDIR for this request endpoint.
+        let root = Path::new("/tmp");
+        verify_relay_parent(Path::new("/"), false)?;
+        verify_relay_parent(root, true)?;
+        let directory = tempfile::Builder::new()
+            .prefix("shiju-acp-relay-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(root)?;
+        // The protected parent prevents other users from replacing the entry,
+        // and chmod restores owner bits even under a restrictive umask.
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
-        let socket = directory.path().canonicalize()?.join("relay.sock");
+        let socket = directory.path().join("relay.sock");
         let listener = UnixListener::bind(&socket)?;
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
         let (stop, stopped) = oneshot::channel();

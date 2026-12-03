@@ -34,3 +34,19 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 ```
 
 受审安装与隔离启动交付后，经正式聊天入口先验供应商 API key 的流式 `POST /v1/chat/completions`，核对同一会话两轮、同一工具调用 ID 的结果回放、取消及撤权后零新增请求。真实获授权账户与回环分别留存脱敏回执。
+
+## 2026-12-03 接续核对
+
+已重读前序任务 16 的当前实施回执及共享生产入口。其候选探针已补有界解包和错误清理，但未提供生产 tar.gz 安装或经 EULA 同意的固定制品导入。`ArchiveFormat` 仍只有 `Zip`/`Pe`，两架构合约仍为 `pending`，`AcpLaunchProfile::new_for_agent("poolside", …)` 仍在创建私有目录前拒绝，Poolside 驱动仍拒绝 Windows Docker/宿主隔离未受审的启动。原版 PE 诊断只能提供版本与握手线索，不能替代受管模型连接；把 tar.gz 标为 PE 或仅替换 Docker 端点也不能满足现有合约。
+
+本卡进一步补齐现有 Windows 单测：两种来源经正式 `validate_source_capability` 拒绝，真实 Poolside 私有目录入口拒绝；仅为触达驱动内层门槛借用 GLM 私有目录，断言拒绝前后命令、参数、环境和目录条目数一致，释放 profile 后私有目录消失。过滤条件仍预期命中 3 项，尚未运行。生产代码和能力门槛未改变。
+
+| 独立分支 | 当前状态与所缺输入 |
+| --- | --- |
+| 供应商 API key / Chat 的选模拒绝 | 夹具和入口已齐，待双架构统一回归；无需候选 EXE、Docker 或 ChatGPT 授权。 |
+| `session_model` / `cli_local` 来源与启动拒绝 | 独立单测已齐，待双架构统一回归；内层驱动对照依赖现有 GLM 私有 DACL 目录，仅验证拒绝。 |
+| 供应商 API key / Chat 正向模型连接 | 实施仍阻塞：需前序任务 16 / 共享任务 53 交付受审安装或授权导入、Poolside 私有目录、Windows Docker 与宿主隔离，再开放合约。获授权的原生 x64/ARM64 Docker 环境用于验收。 |
+| ChatGPT 连接拒绝 | 现有夹具可独立回归；任务 6 虽为待回归，Windows 生产方法仍关闭，预期仍在连接阶段拒绝。 |
+| ChatGPT 正向连接 | 另需任务 6 的双架构授权回执及生产入口开放；再复核 Poolside 来源及 Chat → Responses 合同，当前没有可兑现的协议路径，不预告正向能力。 |
+
+本卡保留 `已阻塞`，因为正向链路缺的是前序实施产物。可独立运行的拒绝分支已进入待回归清单。按本轮快速执行要求，未运行 Cargo、单元测试、红绿灯或实机验收，实际命中 0 项；上方槽位命令交任务 136 统一执行。

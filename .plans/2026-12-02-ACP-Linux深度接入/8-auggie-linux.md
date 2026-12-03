@@ -71,6 +71,8 @@
 
 2026-12-03 正式生产发现复验：3e0055ac7a 三件套摘要/版本匹配，普通用户、正式发现、无临时挂载。第十八轮 30 秒、第十九轮 90 秒观察均未收到第一个模型请求，session_model=failed、gateway_cleanup=passed，其余未达阶段不计通过。第十九轮实际观察生产 bwrap 与供应商 loader，NNP=1、Seccomp=2、filters=2；约 44 秒时宿主已消耗 39 秒 CPU，原 30 秒窗口不足以覆盖此构建启动，但延长未解决随后协议阻塞。流仅 step_start/session_updated/取消持久化/error(cancelled)，模型、MCP 与恢复效果仍为零。同配置副本独立 initialize/session/new 成功，不能替代网关结论。
 
-按调度授权，在共享 message_io.rs 的既有 vw_acp debug tracing 增加闭集协议标签：initialize/session/new/session/prompt 请求与对应结果/错误类型；不记录正文、ID、路径、凭据、请求元数据或进程输出，不改协议及权限。独立三项 Rust 测试已写，未运行 Cargo；随下一次必要修复合并验证。下一轮启用现有 RUST_LOG=vw_acp=debug，最小重编 acp-client 与下游网关。正式回执、进程/流元数据和源码差异见 evidence/auggie/2026-12-03-arm64-3e-*。
+按调度授权，在共享 message_io.rs 的既有 vw_acp debug tracing 增加闭集协议标签：initialize/session/new/session/prompt 请求与对应结果/错误类型；不记录正文、ID、路径、凭据、请求元数据或进程输出，不改协议及权限。独立三项 Rust 测试已写，未运行 Cargo；随下一次必要修复合并验证。下一轮启用现有 RUST_LOG=vw_acp::protocol_boundary=debug，最小重编 acp-client 与下游网关。正式回执、进程/流元数据和源码差异见 evidence/auggie/2026-12-03-arm64-3e-*。
 
 2026-12-03 第十九/二十轮后续定位：以现有 3e 产物做有界 FIONREAD 元数据观察，无协议正文读取，仍无模型请求且清理通过。已独立核验真实供应商 loader、Node 和执行锁动态映射摘要匹配，私有 user/net/pid 与 NNP/双层 seccomp 通过；stdin/stdout 排队字节均为零，不据此虚推 initialize/new/prompt 已完成。另仅针对两个真实差异做独立供应商探针：请求 ID=0、非阻塞 stdin/stdout 分别均能初始化和建会话，exit 0，不能解释网关阻塞；仍标为临时工具装载的独立诊断。下一步依赖包含 921066c80 的 acp-client/网关最小增量，通过现有 vw_acp debug tracing 精确核对三个收发边界，随后修复并重跑正式验收。未运行 Cargo，AMD64 正式网关仍待共享产物，账号/授权模型继续单列。
+
+诊断启用校正：日志独立 target 为 vw_acp::protocol_boundary，Auggie 专属夹具在 context.env 显式设置该 RUST_LOG 后重启网关；不依赖公共 environment 白名单继承，也不打开其他 ACP 调试载荷。夹具正式启动观察窗口改为已取证的 90 秒。此变更后仅重跑受影响的 test_auggie_linux_acceptance 模块，实际 28 例通过；四模块 44 例为此前已归档结果。三项 Rust 边界测试仍待下一次统一增量验证。

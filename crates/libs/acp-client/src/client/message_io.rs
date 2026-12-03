@@ -82,7 +82,7 @@ impl MessageTap {
         }
         if let Some(stage) = diagnostic_stage(&value) {
             tracing::debug!(
-                target: "vw_acp",
+                target: "vw_acp::protocol_boundary",
                 direction = ?self.direction,
                 stage,
                 "ACP protocol boundary"

@@ -221,7 +221,9 @@ def turn(context, phase, query, session, server, target, previous=(), *, cancel=
                               body(context, session, probe.prompt),
                               extra_headers={"X-VW-Stream-Request-ID": request_id}, timeout=90)
         try:
-            deadline = time.monotonic() + 30
+            # The reviewed debug gateway takes over 40 seconds to reach the
+            # supplier on ARM64. Keep this bounded without cancelling its boot.
+            deadline = time.monotonic() + 90
             while not probe.started.wait(0.05):
                 if pending.done():
                     complete(context, phase, pending.result(), probe.reply)
@@ -382,6 +384,8 @@ def run(context):
     manifest = json.loads((auggie.PATCH_DIR / "linux-runtime.json").read_text())
     policy, token = context.root / "mcp-access.json", secrets.token_urlsafe(32)
     context.env["SHIJU_AGENT_APPS_ACCESS_FILE"] = str(policy)
+    # Enable only the closed protocol labels, never general ACP payload logs.
+    context.env["RUST_LOG"] = "vw_acp::protocol_boundary=debug"
     context.start_gateway()
     runtime, target = install_runtime(context, manifest)
     results["installation"] = {"status": "passed"}

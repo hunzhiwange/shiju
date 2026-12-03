@@ -1,5 +1,5 @@
 {
-  "status": "candidate_static_audit_only",
+  "status": "pinned_payload_pending_linux_runtime_regression",
   "auggie_version": "0.37.1",
   "auggie_archive_sha256": "f5bd2a0bcd517b86c3eab012ddffe8afd298c5b51c6172ac8e5059e152662a0f",
   "node_version": "24.22.3",
@@ -82,6 +82,555 @@
             ]
           }
         }
+      },
+      "libraries": {
+        "libdl.so.2": {
+          "sha256": "9cb9b7e3171939e7409e26773f44f3f22e200ec2e6936a5d7484a4f9b81d92f2",
+          "package": "libc6",
+          "member": "lib/x86_64-linux-gnu/libdl.so.2",
+          "resolved_member": "lib/x86_64-linux-gnu/libdl.so.2",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "libdl.so.2",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.2.5"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.2.5",
+              "GLIBC_2.3.3",
+              "GLIBC_2.3.4",
+              "libdl.so.2"
+            ],
+            "strong_imports": 0,
+            "exports": 4
+          }
+        },
+        "libstdc++.so.6": {
+          "sha256": "ff0825e113603c3866680d5d52216bc6d8eedf3a59f52a0aef67ff01994db128",
+          "package": "libstdc++6",
+          "member": "usr/lib/x86_64-linux-gnu/libstdc++.so.6",
+          "resolved_member": "usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "libstdc++.so.6",
+            "needed": [
+              "libm.so.6",
+              "libc.so.6",
+              "ld-linux-x86-64.so.2",
+              "libgcc_s.so.1"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "ld-linux-x86-64.so.2": [
+                "GLIBC_2.3"
+              ],
+              "libc.so.6": [
+                "GLIBC_2.14",
+                "GLIBC_2.16",
+                "GLIBC_2.17",
+                "GLIBC_2.18",
+                "GLIBC_2.2.5",
+                "GLIBC_2.25",
+                "GLIBC_2.3",
+                "GLIBC_2.3.2",
+                "GLIBC_2.3.4",
+                "GLIBC_2.32",
+                "GLIBC_2.33",
+                "GLIBC_2.34",
+                "GLIBC_2.4",
+                "GLIBC_2.6",
+                "GLIBC_2.7"
+              ],
+              "libgcc_s.so.1": [
+                "GCC_3.0",
+                "GCC_3.3",
+                "GCC_3.4",
+                "GCC_4.2.0"
+              ],
+              "libm.so.6": [
+                "GLIBC_2.2.5"
+              ]
+            },
+            "version_definitions": [
+              "CXXABI_1.3",
+              "CXXABI_1.3.1",
+              "CXXABI_1.3.10",
+              "CXXABI_1.3.11",
+              "CXXABI_1.3.12",
+              "CXXABI_1.3.13",
+              "CXXABI_1.3.2",
+              "CXXABI_1.3.3",
+              "CXXABI_1.3.4",
+              "CXXABI_1.3.5",
+              "CXXABI_1.3.6",
+              "CXXABI_1.3.7",
+              "CXXABI_1.3.8",
+              "CXXABI_1.3.9",
+              "CXXABI_FLOAT128",
+              "CXXABI_TM_1",
+              "GLIBCXX_3.4",
+              "GLIBCXX_3.4.1",
+              "GLIBCXX_3.4.10",
+              "GLIBCXX_3.4.11",
+              "GLIBCXX_3.4.12",
+              "GLIBCXX_3.4.13",
+              "GLIBCXX_3.4.14",
+              "GLIBCXX_3.4.15",
+              "GLIBCXX_3.4.16",
+              "GLIBCXX_3.4.17",
+              "GLIBCXX_3.4.18",
+              "GLIBCXX_3.4.19",
+              "GLIBCXX_3.4.2",
+              "GLIBCXX_3.4.20",
+              "GLIBCXX_3.4.21",
+              "GLIBCXX_3.4.22",
+              "GLIBCXX_3.4.23",
+              "GLIBCXX_3.4.24",
+              "GLIBCXX_3.4.25",
+              "GLIBCXX_3.4.26",
+              "GLIBCXX_3.4.27",
+              "GLIBCXX_3.4.28",
+              "GLIBCXX_3.4.29",
+              "GLIBCXX_3.4.3",
+              "GLIBCXX_3.4.30",
+              "GLIBCXX_3.4.4",
+              "GLIBCXX_3.4.5",
+              "GLIBCXX_3.4.6",
+              "GLIBCXX_3.4.7",
+              "GLIBCXX_3.4.8",
+              "GLIBCXX_3.4.9",
+              "libstdc++.so.6"
+            ],
+            "strong_imports": 177,
+            "exports": 5848
+          }
+        },
+        "libm.so.6": {
+          "sha256": "045fdb0436a8fb0d651f039e3444a9cbffc011d379c82b979cebf43571053eca",
+          "package": "libc6",
+          "member": "lib/x86_64-linux-gnu/libm.so.6",
+          "resolved_member": "lib/x86_64-linux-gnu/libm.so.6",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "libm.so.6",
+            "needed": [
+              "libc.so.6",
+              "ld-linux-x86-64.so.2"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "ld-linux-x86-64.so.2": [
+                "GLIBC_PRIVATE"
+              ],
+              "libc.so.6": [
+                "GLIBC_2.2.5",
+                "GLIBC_2.4",
+                "GLIBC_PRIVATE"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.15",
+              "GLIBC_2.18",
+              "GLIBC_2.2.5",
+              "GLIBC_2.23",
+              "GLIBC_2.24",
+              "GLIBC_2.25",
+              "GLIBC_2.26",
+              "GLIBC_2.27",
+              "GLIBC_2.28",
+              "GLIBC_2.29",
+              "GLIBC_2.31",
+              "GLIBC_2.32",
+              "GLIBC_2.35",
+              "GLIBC_2.4",
+              "libm.so.6"
+            ],
+            "strong_imports": 12,
+            "exports": 1163
+          }
+        },
+        "libgcc_s.so.1": {
+          "sha256": "fc9d43b2f6c20e53b009238f767c5b949d202389e20de9e202ea684b4ba3729a",
+          "package": "libgcc-s1",
+          "member": "lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "resolved_member": "lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "libgcc_s.so.1",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.14",
+                "GLIBC_2.2.5",
+                "GLIBC_2.34",
+                "GLIBC_2.35"
+              ]
+            },
+            "version_definitions": [
+              "GCC_12.0.0",
+              "GCC_3.0",
+              "GCC_3.3",
+              "GCC_3.3.1",
+              "GCC_3.4",
+              "GCC_3.4.2",
+              "GCC_3.4.4",
+              "GCC_4.0.0",
+              "GCC_4.2.0",
+              "GCC_4.3.0",
+              "GCC_4.7.0",
+              "GCC_4.8.0",
+              "GCC_7.0.0",
+              "libgcc_s.so.1"
+            ],
+            "strong_imports": 9,
+            "exports": 164
+          }
+        },
+        "libpthread.so.0": {
+          "sha256": "fbed9505adacada2abb37c6b43be2df6de81e742712c6025694ba48de62c7e78",
+          "package": "libc6",
+          "member": "lib/x86_64-linux-gnu/libpthread.so.0",
+          "resolved_member": "lib/x86_64-linux-gnu/libpthread.so.0",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "libpthread.so.0",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.2.5"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.11",
+              "GLIBC_2.12",
+              "GLIBC_2.18",
+              "GLIBC_2.2.5",
+              "GLIBC_2.2.6",
+              "GLIBC_2.28",
+              "GLIBC_2.3.2",
+              "GLIBC_2.3.3",
+              "GLIBC_2.3.4",
+              "GLIBC_2.30",
+              "GLIBC_2.31",
+              "GLIBC_2.4",
+              "libpthread.so.0"
+            ],
+            "strong_imports": 0,
+            "exports": 13
+          }
+        },
+        "libc.so.6": {
+          "sha256": "4ebb1967c395ca547dcfeaeeab7a2819724604a331aede44e8a749a7e1a4628e",
+          "package": "libc6",
+          "member": "lib/x86_64-linux-gnu/libc.so.6",
+          "resolved_member": "lib/x86_64-linux-gnu/libc.so.6",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "libc.so.6",
+            "needed": [
+              "ld-linux-x86-64.so.2"
+            ],
+            "interpreter": "/lib64/ld-linux-x86-64.so.2",
+            "rpaths": [],
+            "version_needs": {
+              "ld-linux-x86-64.so.2": [
+                "GLIBC_2.2.5",
+                "GLIBC_2.3",
+                "GLIBC_PRIVATE"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.10",
+              "GLIBC_2.11",
+              "GLIBC_2.12",
+              "GLIBC_2.13",
+              "GLIBC_2.14",
+              "GLIBC_2.15",
+              "GLIBC_2.16",
+              "GLIBC_2.17",
+              "GLIBC_2.18",
+              "GLIBC_2.2.5",
+              "GLIBC_2.2.6",
+              "GLIBC_2.22",
+              "GLIBC_2.23",
+              "GLIBC_2.24",
+              "GLIBC_2.25",
+              "GLIBC_2.26",
+              "GLIBC_2.27",
+              "GLIBC_2.28",
+              "GLIBC_2.29",
+              "GLIBC_2.3",
+              "GLIBC_2.3.2",
+              "GLIBC_2.3.3",
+              "GLIBC_2.3.4",
+              "GLIBC_2.30",
+              "GLIBC_2.31",
+              "GLIBC_2.32",
+              "GLIBC_2.33",
+              "GLIBC_2.34",
+              "GLIBC_2.35",
+              "GLIBC_2.4",
+              "GLIBC_2.5",
+              "GLIBC_2.6",
+              "GLIBC_2.7",
+              "GLIBC_2.8",
+              "GLIBC_2.9",
+              "GLIBC_PRIVATE",
+              "libc.so.6"
+            ],
+            "strong_imports": 17,
+            "exports": 2763
+          }
+        },
+        "libutil.so.1": {
+          "sha256": "3dee586e8871e4319fc2509655d3bba0cffd723c5bed216974bb96b16efe70e7",
+          "package": "libc6",
+          "member": "lib/x86_64-linux-gnu/libutil.so.1",
+          "resolved_member": "lib/x86_64-linux-gnu/libutil.so.1",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "libutil.so.1",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.2.5"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.2.5",
+              "libutil.so.1"
+            ],
+            "strong_imports": 0,
+            "exports": 2
+          }
+        },
+        "ld-linux-x86-64.so.2": {
+          "sha256": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a",
+          "package": "libc6",
+          "member": "lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "resolved_member": "lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "elf": {
+            "elf_machine": 62,
+            "soname": "ld-linux-x86-64.so.2",
+            "needed": [],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {},
+            "version_definitions": [
+              "GLIBC_2.2.5",
+              "GLIBC_2.3",
+              "GLIBC_2.34",
+              "GLIBC_2.35",
+              "GLIBC_2.4",
+              "GLIBC_PRIVATE",
+              "ld-linux-x86-64.so.2"
+            ],
+            "strong_imports": 0,
+            "exports": 39
+          }
+        }
+      },
+      "library_closure": {
+        "loader": {
+          "soname": "ld-linux-x86-64.so.2",
+          "original_interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "sandbox_path": "/app/libraries/ld-linux-x86-64.so.2",
+          "argument_prefix": [
+            "--inhibit-cache",
+            "--library-path",
+            "/app/libraries"
+          ]
+        },
+        "abi_result": "all_DT_NEEDED_version_requirements_and_strong_dynamic_symbols_resolved",
+        "packages": {
+          "libc6": "2.35-0ubuntu3.18",
+          "libgcc-s1": "12.3.0-1ubuntu1~22.04.3",
+          "libstdc++6": "12.3.0-1ubuntu1~22.04.3"
+        }
+      },
+      "files": {
+        "auggie": {
+          "sha256": "82d5fea606c5e8be6a11190a70cd2a1a8376792d1fce89dfb167cf235e7c9bb4",
+          "executable": true
+        },
+        "libraries/ld-linux-x86-64.so.2": {
+          "sha256": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a",
+          "executable": true
+        },
+        "libraries/libc.so.6": {
+          "sha256": "4ebb1967c395ca547dcfeaeeab7a2819724604a331aede44e8a749a7e1a4628e",
+          "executable": false
+        },
+        "libraries/libdl.so.2": {
+          "sha256": "9cb9b7e3171939e7409e26773f44f3f22e200ec2e6936a5d7484a4f9b81d92f2",
+          "executable": false
+        },
+        "libraries/libgcc_s.so.1": {
+          "sha256": "fc9d43b2f6c20e53b009238f767c5b949d202389e20de9e202ea684b4ba3729a",
+          "executable": false
+        },
+        "libraries/libm.so.6": {
+          "sha256": "045fdb0436a8fb0d651f039e3444a9cbffc011d379c82b979cebf43571053eca",
+          "executable": false
+        },
+        "libraries/libpthread.so.0": {
+          "sha256": "fbed9505adacada2abb37c6b43be2df6de81e742712c6025694ba48de62c7e78",
+          "executable": false
+        },
+        "libraries/libstdc++.so.6": {
+          "sha256": "ff0825e113603c3866680d5d52216bc6d8eedf3a59f52a0aef67ff01994db128",
+          "executable": false
+        },
+        "libraries/libutil.so.1": {
+          "sha256": "3dee586e8871e4319fc2509655d3bba0cffd723c5bed216974bb96b16efe70e7",
+          "executable": false
+        },
+        "licenses/node.txt": {
+          "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
+          "executable": false
+        },
+        "node": {
+          "sha256": "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
+          "executable": true
+        },
+        "package/LICENSE.md": {
+          "sha256": "d14e5a4378863850862ff8ada00b727a35d2fb65fc986851d42bd788da365be4",
+          "executable": false
+        },
+        "package/README.md": {
+          "sha256": "a089f711304115448be02ec69c7de83feb9e2c4975dc5446b79838912077ac3f",
+          "executable": false
+        },
+        "package/augment.mjs": {
+          "sha256": "e0ec168f4e6f9ddc161d138bbd15358d51ebc307e86dd90901d4a18126f19f13",
+          "executable": false
+        },
+        "package/linux-http.mjs": {
+          "sha256": "d3750dbe4142e37033200dbea167309f41f0fedee9504cdf53f08779596e0a70",
+          "executable": false
+        },
+        "package/linux-launch.mjs": {
+          "sha256": "69c6b1cbf452723d03b3143c2533e2a67e0125bc79506f6b225f32bf1fc51bad",
+          "executable": false
+        },
+        "package/linux-mcp.mjs": {
+          "sha256": "acd76dc1c2970cac76ee09540ca6ec2b5cdb10609d6ec0e4f7304705f6dff336",
+          "executable": false
+        },
+        "package/native/exec-lock.node": {
+          "sha256": "254abd4ae08dc634e1f48615e1e21f81e0602882f2e48ec5bb44389812522e12",
+          "executable": false
+        },
+        "package/node": {
+          "sha256": "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
+          "executable": true
+        },
+        "package/node_modules/node-pty/LICENSE": {
+          "sha256": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/conpty_console_list_agent.js": {
+          "sha256": "6fc8e611a9f547e03c24ffd25a18ea82010fbadbf3921e6324c69bc0356d900d",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/eventEmitter2.js": {
+          "sha256": "f1c14613aa90c10def4ca7238329270871997eb26f919f7074dc25533e3e75dd",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/index.js": {
+          "sha256": "17e79806518ab350cd7d729dcc94154c5d770ea03e38e53684c5a8618065f99c",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/interfaces.js": {
+          "sha256": "56e4173f09aad26173f9d4c79800fda0b808c34424f987ef8d671cc931119a0a",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/shared/conout.js": {
+          "sha256": "1573129ede3b54a32a4dc3be122566eae0b1979b4513d31329bbd115a4a0e85f",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/terminal.js": {
+          "sha256": "771f5388103c3eb7bc698b589f41c08f06044d96de609eec45c9a79e4ee4fc00",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/types.js": {
+          "sha256": "408bf8287717b6322cc380ea66caf1b5e366dcf697707ae2f3cc454e08f3b151",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/unixTerminal.js": {
+          "sha256": "63b605fb25c4e6d237493cd1799b01a8d880d89c78850108aae1853d04b4cdf0",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/utils.js": {
+          "sha256": "807bc62c8b702377d591136862309718ba48fb2b9eca54f4b25fbe43838c8fc6",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/windowsConoutConnection.js": {
+          "sha256": "c08cd77777d8e704d4f0eb089f21370a90f40a2e99d169a30c97d35affeb0f6a",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/windowsPtyAgent.js": {
+          "sha256": "f877cdfbd7dd0b1410e4a2ca8b9d91184701297664d7c9d7ca28503cc390cd51",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/windowsTerminal.js": {
+          "sha256": "b05d53d49cf9f422c2836029676ac2829f59cc14f5bbbbfaafa08382ff044267",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/worker/conoutSocketWorker.js": {
+          "sha256": "241ff80c89ab6aaf01a7f98b9ae5d865cd3f76850b1eb5ba8a0aa30fbbe5ab2d",
+          "executable": false
+        },
+        "package/node_modules/node-pty/package.json": {
+          "sha256": "62094e207c3367188045aa6237cb4f547c4c029b01049839db0b3e8d69760b29",
+          "executable": false
+        },
+        "package/node_modules/node-pty/prebuilds/linux-x64/pty.node": {
+          "sha256": "123792d8f22f36d519b21dfb6f4b716f9b18b9e579085ea2840d0773d88d35fd",
+          "executable": false
+        },
+        "package/package.json": {
+          "sha256": "a7397d92994236a3e6c4cb7f1f98b05b8066c4a3d4500766ee44c74ff01f4f65",
+          "executable": false
+        },
+        "package/session-model.mjs": {
+          "sha256": "c465b6fec8b3e0a2b3c59d6920defadc8207a8008d1ea27cfcc2e659a8c3db74",
+          "executable": false
+        }
+      },
+      "exec_guard": {
+        "sha256": "254abd4ae08dc634e1f48615e1e21f81e0602882f2e48ec5bb44389812522e12",
+        "node_sha256": "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
+        "napi_version": 8,
+        "strong_imports_from_node": [
+          "napi_create_function",
+          "napi_create_int32",
+          "napi_fatal_error",
+          "napi_set_named_property",
+          "napi_throw_error"
+        ],
+        "execution": "not_run"
       }
     },
     "arm64": {
@@ -139,30 +688,520 @@
             ]
           }
         }
+      },
+      "libraries": {
+        "libdl.so.2": {
+          "sha256": "fba60fbdc46eca334921024bf26defe0c01c2b0704e12d58e2b908c9dff87e40",
+          "package": "libc6",
+          "member": "lib/aarch64-linux-gnu/libdl.so.2",
+          "resolved_member": "lib/aarch64-linux-gnu/libdl.so.2",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "libdl.so.2",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.17"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.17",
+              "libdl.so.2"
+            ],
+            "strong_imports": 0,
+            "exports": 2
+          }
+        },
+        "libstdc++.so.6": {
+          "sha256": "03efc8de2eb1f016fa59a937b8858c48ad893558737ef61fe16bbb622283c759",
+          "package": "libstdc++6",
+          "member": "usr/lib/aarch64-linux-gnu/libstdc++.so.6",
+          "resolved_member": "usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.30",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "libstdc++.so.6",
+            "needed": [
+              "libm.so.6",
+              "libc.so.6",
+              "ld-linux-aarch64.so.1",
+              "libgcc_s.so.1"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "ld-linux-aarch64.so.1": [
+                "GLIBC_2.17"
+              ],
+              "libc.so.6": [
+                "GLIBC_2.17",
+                "GLIBC_2.18",
+                "GLIBC_2.25",
+                "GLIBC_2.32",
+                "GLIBC_2.33",
+                "GLIBC_2.34"
+              ],
+              "libgcc_s.so.1": [
+                "GCC_3.0",
+                "GCC_3.3",
+                "GCC_4.2.0",
+                "GCC_4.5.0"
+              ],
+              "libm.so.6": [
+                "GLIBC_2.17"
+              ]
+            },
+            "version_definitions": [
+              "CXXABI_1.3",
+              "CXXABI_1.3.1",
+              "CXXABI_1.3.10",
+              "CXXABI_1.3.11",
+              "CXXABI_1.3.12",
+              "CXXABI_1.3.13",
+              "CXXABI_1.3.2",
+              "CXXABI_1.3.3",
+              "CXXABI_1.3.4",
+              "CXXABI_1.3.5",
+              "CXXABI_1.3.6",
+              "CXXABI_1.3.7",
+              "CXXABI_1.3.8",
+              "CXXABI_1.3.9",
+              "CXXABI_TM_1",
+              "GLIBCXX_3.4",
+              "GLIBCXX_3.4.1",
+              "GLIBCXX_3.4.10",
+              "GLIBCXX_3.4.11",
+              "GLIBCXX_3.4.12",
+              "GLIBCXX_3.4.13",
+              "GLIBCXX_3.4.14",
+              "GLIBCXX_3.4.15",
+              "GLIBCXX_3.4.16",
+              "GLIBCXX_3.4.17",
+              "GLIBCXX_3.4.18",
+              "GLIBCXX_3.4.19",
+              "GLIBCXX_3.4.2",
+              "GLIBCXX_3.4.20",
+              "GLIBCXX_3.4.21",
+              "GLIBCXX_3.4.22",
+              "GLIBCXX_3.4.23",
+              "GLIBCXX_3.4.24",
+              "GLIBCXX_3.4.25",
+              "GLIBCXX_3.4.26",
+              "GLIBCXX_3.4.27",
+              "GLIBCXX_3.4.28",
+              "GLIBCXX_3.4.29",
+              "GLIBCXX_3.4.3",
+              "GLIBCXX_3.4.30",
+              "GLIBCXX_3.4.4",
+              "GLIBCXX_3.4.5",
+              "GLIBCXX_3.4.6",
+              "GLIBCXX_3.4.7",
+              "GLIBCXX_3.4.8",
+              "GLIBCXX_3.4.9",
+              "libstdc++.so.6"
+            ],
+            "strong_imports": 187,
+            "exports": 5841
+          }
+        },
+        "libm.so.6": {
+          "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879",
+          "package": "libc6",
+          "member": "lib/aarch64-linux-gnu/libm.so.6",
+          "resolved_member": "lib/aarch64-linux-gnu/libm.so.6",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "libm.so.6",
+            "needed": [
+              "libc.so.6",
+              "ld-linux-aarch64.so.1"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "ld-linux-aarch64.so.1": [
+                "GLIBC_2.17"
+              ],
+              "libc.so.6": [
+                "GLIBC_2.17",
+                "GLIBC_PRIVATE"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.17",
+              "GLIBC_2.18",
+              "GLIBC_2.23",
+              "GLIBC_2.24",
+              "GLIBC_2.25",
+              "GLIBC_2.27",
+              "GLIBC_2.28",
+              "GLIBC_2.29",
+              "GLIBC_2.31",
+              "GLIBC_2.32",
+              "GLIBC_2.35",
+              "libm.so.6"
+            ],
+            "strong_imports": 11,
+            "exports": 1127
+          }
+        },
+        "libgcc_s.so.1": {
+          "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485",
+          "package": "libgcc-s1",
+          "member": "lib/aarch64-linux-gnu/libgcc_s.so.1",
+          "resolved_member": "lib/aarch64-linux-gnu/libgcc_s.so.1",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "libgcc_s.so.1",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.17",
+                "GLIBC_2.34",
+                "GLIBC_2.35"
+              ]
+            },
+            "version_definitions": [
+              "GCC_11.0",
+              "GCC_3.0",
+              "GCC_3.3",
+              "GCC_3.3.1",
+              "GCC_3.4",
+              "GCC_3.4.2",
+              "GCC_3.4.4",
+              "GCC_4.0.0",
+              "GCC_4.2.0",
+              "GCC_4.3.0",
+              "GCC_4.5.0",
+              "GCC_4.7.0",
+              "GCC_7.0.0",
+              "GLIBC_2.0",
+              "libgcc_s.so.1"
+            ],
+            "strong_imports": 10,
+            "exports": 144
+          }
+        },
+        "libpthread.so.0": {
+          "sha256": "63c2e3d0d288006a9be6781c22e1e810a41b26a29963513dec7cdec10ee16cc8",
+          "package": "libc6",
+          "member": "lib/aarch64-linux-gnu/libpthread.so.0",
+          "resolved_member": "lib/aarch64-linux-gnu/libpthread.so.0",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "libpthread.so.0",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.17"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.17",
+              "GLIBC_2.18",
+              "GLIBC_2.28",
+              "GLIBC_2.30",
+              "GLIBC_2.31",
+              "libpthread.so.0"
+            ],
+            "strong_imports": 0,
+            "exports": 6
+          }
+        },
+        "libc.so.6": {
+          "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636",
+          "package": "libc6",
+          "member": "lib/aarch64-linux-gnu/libc.so.6",
+          "resolved_member": "lib/aarch64-linux-gnu/libc.so.6",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "libc.so.6",
+            "needed": [
+              "ld-linux-aarch64.so.1"
+            ],
+            "interpreter": "/lib/ld-linux-aarch64.so.1",
+            "rpaths": [],
+            "version_needs": {
+              "ld-linux-aarch64.so.1": [
+                "GLIBC_2.17",
+                "GLIBC_PRIVATE"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.17",
+              "GLIBC_2.18",
+              "GLIBC_2.22",
+              "GLIBC_2.23",
+              "GLIBC_2.24",
+              "GLIBC_2.25",
+              "GLIBC_2.26",
+              "GLIBC_2.27",
+              "GLIBC_2.28",
+              "GLIBC_2.29",
+              "GLIBC_2.30",
+              "GLIBC_2.31",
+              "GLIBC_2.32",
+              "GLIBC_2.33",
+              "GLIBC_2.34",
+              "GLIBC_2.35",
+              "GLIBC_PRIVATE",
+              "libc.so.6"
+            ],
+            "strong_imports": 19,
+            "exports": 2722
+          }
+        },
+        "libutil.so.1": {
+          "sha256": "cd6c8aab48964ce414baf5bdf2efbde7c82b5cb96e5a5499002c43bdfc5e4d14",
+          "package": "libc6",
+          "member": "lib/aarch64-linux-gnu/libutil.so.1",
+          "resolved_member": "lib/aarch64-linux-gnu/libutil.so.1",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "libutil.so.1",
+            "needed": [
+              "libc.so.6"
+            ],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {
+              "libc.so.6": [
+                "GLIBC_2.17"
+              ]
+            },
+            "version_definitions": [
+              "GLIBC_2.17",
+              "libutil.so.1"
+            ],
+            "strong_imports": 0,
+            "exports": 2
+          }
+        },
+        "ld-linux-aarch64.so.1": {
+          "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4",
+          "package": "libc6",
+          "member": "lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+          "resolved_member": "lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+          "elf": {
+            "elf_machine": 183,
+            "soname": "ld-linux-aarch64.so.1",
+            "needed": [],
+            "interpreter": null,
+            "rpaths": [],
+            "version_needs": {},
+            "version_definitions": [
+              "GLIBC_2.17",
+              "GLIBC_2.34",
+              "GLIBC_2.35",
+              "GLIBC_PRIVATE",
+              "ld-linux-aarch64.so.1"
+            ],
+            "strong_imports": 0,
+            "exports": 38
+          }
+        }
+      },
+      "library_closure": {
+        "loader": {
+          "soname": "ld-linux-aarch64.so.1",
+          "original_interpreter": "/lib/ld-linux-aarch64.so.1",
+          "sandbox_path": "/app/libraries/ld-linux-aarch64.so.1",
+          "argument_prefix": [
+            "--inhibit-cache",
+            "--library-path",
+            "/app/libraries"
+          ]
+        },
+        "abi_result": "all_DT_NEEDED_version_requirements_and_strong_dynamic_symbols_resolved",
+        "packages": {
+          "libc6": "2.35-0ubuntu3.18",
+          "libgcc-s1": "12.3.0-1ubuntu1~22.04.3",
+          "libstdc++6": "12.3.0-1ubuntu1~22.04.3"
+        }
+      },
+      "files": {
+        "auggie": {
+          "sha256": "029111f163bb320dfd2c8442e3c66bbee4919dd4b218e32f6fc5d6159fbd08be",
+          "executable": true
+        },
+        "libraries/ld-linux-aarch64.so.1": {
+          "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4",
+          "executable": true
+        },
+        "libraries/libc.so.6": {
+          "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636",
+          "executable": false
+        },
+        "libraries/libdl.so.2": {
+          "sha256": "fba60fbdc46eca334921024bf26defe0c01c2b0704e12d58e2b908c9dff87e40",
+          "executable": false
+        },
+        "libraries/libgcc_s.so.1": {
+          "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485",
+          "executable": false
+        },
+        "libraries/libm.so.6": {
+          "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879",
+          "executable": false
+        },
+        "libraries/libpthread.so.0": {
+          "sha256": "63c2e3d0d288006a9be6781c22e1e810a41b26a29963513dec7cdec10ee16cc8",
+          "executable": false
+        },
+        "libraries/libstdc++.so.6": {
+          "sha256": "03efc8de2eb1f016fa59a937b8858c48ad893558737ef61fe16bbb622283c759",
+          "executable": false
+        },
+        "libraries/libutil.so.1": {
+          "sha256": "cd6c8aab48964ce414baf5bdf2efbde7c82b5cb96e5a5499002c43bdfc5e4d14",
+          "executable": false
+        },
+        "licenses/node.txt": {
+          "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
+          "executable": false
+        },
+        "node": {
+          "sha256": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+          "executable": true
+        },
+        "package/LICENSE.md": {
+          "sha256": "d14e5a4378863850862ff8ada00b727a35d2fb65fc986851d42bd788da365be4",
+          "executable": false
+        },
+        "package/README.md": {
+          "sha256": "a089f711304115448be02ec69c7de83feb9e2c4975dc5446b79838912077ac3f",
+          "executable": false
+        },
+        "package/augment.mjs": {
+          "sha256": "e0ec168f4e6f9ddc161d138bbd15358d51ebc307e86dd90901d4a18126f19f13",
+          "executable": false
+        },
+        "package/linux-http.mjs": {
+          "sha256": "d3750dbe4142e37033200dbea167309f41f0fedee9504cdf53f08779596e0a70",
+          "executable": false
+        },
+        "package/linux-launch.mjs": {
+          "sha256": "69c6b1cbf452723d03b3143c2533e2a67e0125bc79506f6b225f32bf1fc51bad",
+          "executable": false
+        },
+        "package/linux-mcp.mjs": {
+          "sha256": "acd76dc1c2970cac76ee09540ca6ec2b5cdb10609d6ec0e4f7304705f6dff336",
+          "executable": false
+        },
+        "package/native/exec-lock.node": {
+          "sha256": "d6e254884f64831b150e0412fa1f1ab6dbc31709041c09d292b3a2751fb5c6cf",
+          "executable": false
+        },
+        "package/node": {
+          "sha256": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+          "executable": true
+        },
+        "package/node_modules/node-pty/LICENSE": {
+          "sha256": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/conpty_console_list_agent.js": {
+          "sha256": "6fc8e611a9f547e03c24ffd25a18ea82010fbadbf3921e6324c69bc0356d900d",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/eventEmitter2.js": {
+          "sha256": "f1c14613aa90c10def4ca7238329270871997eb26f919f7074dc25533e3e75dd",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/index.js": {
+          "sha256": "17e79806518ab350cd7d729dcc94154c5d770ea03e38e53684c5a8618065f99c",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/interfaces.js": {
+          "sha256": "56e4173f09aad26173f9d4c79800fda0b808c34424f987ef8d671cc931119a0a",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/shared/conout.js": {
+          "sha256": "1573129ede3b54a32a4dc3be122566eae0b1979b4513d31329bbd115a4a0e85f",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/terminal.js": {
+          "sha256": "771f5388103c3eb7bc698b589f41c08f06044d96de609eec45c9a79e4ee4fc00",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/types.js": {
+          "sha256": "408bf8287717b6322cc380ea66caf1b5e366dcf697707ae2f3cc454e08f3b151",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/unixTerminal.js": {
+          "sha256": "63b605fb25c4e6d237493cd1799b01a8d880d89c78850108aae1853d04b4cdf0",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/utils.js": {
+          "sha256": "807bc62c8b702377d591136862309718ba48fb2b9eca54f4b25fbe43838c8fc6",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/windowsConoutConnection.js": {
+          "sha256": "c08cd77777d8e704d4f0eb089f21370a90f40a2e99d169a30c97d35affeb0f6a",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/windowsPtyAgent.js": {
+          "sha256": "f877cdfbd7dd0b1410e4a2ca8b9d91184701297664d7c9d7ca28503cc390cd51",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/windowsTerminal.js": {
+          "sha256": "b05d53d49cf9f422c2836029676ac2829f59cc14f5bbbbfaafa08382ff044267",
+          "executable": false
+        },
+        "package/node_modules/node-pty/lib/worker/conoutSocketWorker.js": {
+          "sha256": "241ff80c89ab6aaf01a7f98b9ae5d865cd3f76850b1eb5ba8a0aa30fbbe5ab2d",
+          "executable": false
+        },
+        "package/node_modules/node-pty/package.json": {
+          "sha256": "62094e207c3367188045aa6237cb4f547c4c029b01049839db0b3e8d69760b29",
+          "executable": false
+        },
+        "package/node_modules/node-pty/prebuilds/linux-arm64/pty.node": {
+          "sha256": "5a3b8930d62535edabec2eac79fe8eca70a178d93fbb76b1ae875dd60ee8f825",
+          "executable": false
+        },
+        "package/package.json": {
+          "sha256": "a7397d92994236a3e6c4cb7f1f98b05b8066c4a3d4500766ee44c74ff01f4f65",
+          "executable": false
+        },
+        "package/session-model.mjs": {
+          "sha256": "c465b6fec8b3e0a2b3c59d6920defadc8207a8008d1ea27cfcc2e659a8c3db74",
+          "executable": false
+        }
+      },
+      "exec_guard": {
+        "sha256": "d6e254884f64831b150e0412fa1f1ab6dbc31709041c09d292b3a2751fb5c6cf",
+        "node_sha256": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+        "napi_version": 8,
+        "strong_imports_from_node": [
+          "napi_create_function",
+          "napi_create_int32",
+          "napi_fatal_error",
+          "napi_set_named_property",
+          "napi_throw_error"
+        ],
+        "execution": "not_run"
       }
     }
   },
   "system_libraries": {
-    "status": "not_reviewed_do_not_install",
-    "baseline": "Ubuntu 22.04 GNU",
-    "source_candidates": [
-      {
-        "package": "libc6",
-        "url": "https://packages.ubuntu.com/jammy/libc6"
-      },
-      {
-        "package": "libstdc++6",
-        "url": "https://packages.ubuntu.com/jammy-updates/libstdc%2B%2B6"
-      },
-      {
-        "package": "libgcc-s1",
-        "url": "https://packages.ubuntu.com/jammy/libgcc-s1"
-      }
-    ],
-    "required_evidence": [
-      "per-architecture signed repository/package provenance and exact package hashes",
-      "regular-file SONAME layout and hashes, recursive DT_NEEDED and symbol-version compatibility",
-      "compatibility with the actual loader/libc already exposed by the shared sandbox"
-    ]
+    "status": "signed_ubuntu_jammy_static_closure",
+    "manifest": "ubuntu-closure.json",
+    "manifest_sha256": "4aad0a85dc551656ef2926cabebbee54126e146ab99761c4f3c0bbde30df88d4",
+    "key_fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+    "signature_chain": "pinned key fingerprint -> signed InRelease -> SHA256 Packages -> SHA256 Debian packages -> ELF files",
+    "audit": "static_only_no_runtime_execution",
+    "loader_policy": "use the pinned loader with --inhibit-cache --library-path /app/libraries; do not mix host libraries"
   }
 }

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { validateConfig } from './session-model.mjs';
 import { managedMcp } from './linux-mcp.mjs';
 import { mcpFetch } from './linux-http.mjs';
+import { createRequire } from 'node:module';
 
 export async function discoverMcpTools(config, fetch = mcpFetch) {
   const projection = managedMcp(config), tools = new Set();
@@ -63,6 +64,10 @@ export function candidateLaunch(config, args) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // The first stage permits one reviewed loader/Node startup. Lock re-exec
+  // across the whole thread group before reading credentials or supplier code.
+  const guard = createRequire(import.meta.url)('/app/package/native/exec-lock.node');
+  if (guard.lock() !== 0) throw new Error('Auggie Linux exec lock failed');
   const config = JSON.parse(readFileSync('/run/shiju/config/model.json', 'utf8'));
   const args = process.argv.slice(2);
   // Bootstrap reads only the current host projection. It never calls a tool.

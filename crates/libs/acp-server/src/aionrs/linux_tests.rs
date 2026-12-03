@@ -17,6 +17,10 @@ fn acp_linux_aionrs_snapshot_is_private_and_excludes_local_configuration() {
     assert!(!lease.workspace.join(".git").exists());
     assert!(!lease.workspace.join(".aionrs.toml").exists());
     use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        fs::metadata(lease.workspace.parent().unwrap()).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
     assert_eq!(fs::metadata(&lease.workspace).unwrap().permissions().mode() & 0o777, 0o700);
     assert_eq!(
         fs::metadata(lease.workspace.join("file.txt")).unwrap().permissions().mode() & 0o777,

@@ -1,5 +1,5 @@
 //! Request-owned Linux views. No host workspace is mounted into the child.
-use super::process::failure;
+use super::process::{failure, private_directory_in};
 use crate::server::BackendError;
 use acp_host_io::isolated_stdio::{
     PrivateStdioRelay, RESTRICTED_STDIO_WORKSPACE, RestrictedStdioPaths, prepare_restricted_stdio,
@@ -32,11 +32,7 @@ impl Lease {
     }
 
     fn snapshot_in(workspace: &Path, parent: Option<&Path>) -> Result<Self, BackendError> {
-        let root = match parent {
-            Some(parent) => tempfile::tempdir_in(parent),
-            None => tempfile::tempdir(),
-        }
-        .map_err(failure)?;
+        let root = private_directory_in(parent).map_err(failure)?;
         let base = root.path().canonicalize().map_err(failure)?;
         let work = base.join("workspace");
         let skills = base.join("skills");

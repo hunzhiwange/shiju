@@ -12,6 +12,20 @@ pub fn failure(_: impl std::fmt::Display) -> BackendError {
         "aionrs transport or protocol failure; check the installed CLI revision".into(),
     )
 }
+/// State and snapshot roots must be private at creation, regardless of umask.
+pub(super) fn private_directory_in(parent: Option<&Path>) -> std::io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    match parent {
+        Some(parent) => builder.tempdir_in(parent),
+        None => builder.tempdir(),
+    }
+}
+
 pub(super) fn reviewed_ready(frame: Frame) -> bool {
     frame.kind == "ready"
         && frame.version.as_deref() == Some("0.2.11")
@@ -52,9 +66,9 @@ impl Process {
             }
             let state =
                 std::env::var_os("SHIJU_AIONRS_STATE").ok_or_else(|| failure("missing state"))?;
-            tempfile::tempdir_in(state)
+            private_directory_in(Some(Path::new(&state)))
         } else {
-            tempfile::tempdir()
+            private_directory_in(None)
         }
         .map_err(failure)?;
         let config = "[tools]\nauto_approve = false\nallow_list = []\n[session]\nenabled = false\n";
@@ -346,3 +360,7 @@ impl Drop for Process {
         self.kill_tree();
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "process_private_tests.rs"]
+mod private_tests;

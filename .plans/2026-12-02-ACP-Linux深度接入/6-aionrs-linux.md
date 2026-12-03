@@ -36,6 +36,8 @@
 
 2026-12-03 ARM64 5e23 正式复验：三件套版本/SHA 通过，严格默认发现已审持久绝对入口及 installed=true，预置六文件的公开安装 POST 两次成功且摘要不变（安装阶段 7 请求/7 断言/2 效果）。真实工厂换绑与 bridge 启动通过，发送 initialize 前宿主 actor 死锁；无参数 GDB 栈确定 event_client.rs 同一 struct literal 两次锁 Harn mutex，共享任务 4 唯一修复。相同 bridge 独立 initialize 即时成功。只向 exe inode 核验过的自有网关发 SIGINT，本轮 runner/网关/bridge 已退出，harness cleanup=passed。未触发 Cargo/供应商/空态构建；未将模型0请求或未运行工具记通过。证据 `docs/dev/acp/mcp-acceptance/linux/aionrs-arm64-preloaded-initialization.json`。继续待集中修复二进制后的正式回归。
 
+2026-12-03 独立组件诊断：相同已审 bridge 的 session/new 在 fork 前拒绝，metadata-only strace 定位私有 home/快照根在实际 umask0002 下为0775；现改用显式0700 Builder，创建时即私有，不改全局umask，并补独立home/root与snapshot祖先权限断言（未跑Rust）。仅诊断子进程采用短私有/tmp和umask0077后越过该阶段，真实 bwrap/供应商exec发生，但Tokio1.52.3 signal/unix.rs:71 的 UnixStream 初始化被EPERM拒绝，exit101；已交共享任务4处理 AF_UNIX socketpair，继续禁止网络socket/fork/后续exec。长TMPDIR的Unix路径上限也交共享任务4处理。对照不计正式模型、工具或修复后默认环境通过。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

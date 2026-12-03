@@ -1,0 +1,168 @@
+{
+  "installation_scope": "fresh_empty_source_install_and_two_idempotent_repeats",
+  "supplier_authorization": "not_run",
+  "model_and_tools": "not_run",
+  "exit_code": 0,
+  "bridge_installed_diagnostic": false,
+  "passed": true,
+  "state_directory_ancestry": [
+    {
+      "path": "/home/acceptance/.shiju-aionrs-empty-default/cold-2207-0002",
+      "uid": 10001,
+      "mode": "0o700"
+    },
+    {
+      "path": "/home/acceptance/.shiju-aionrs-empty-default",
+      "uid": 10001,
+      "mode": "0o700"
+    },
+    {
+      "path": "/home/acceptance",
+      "uid": 10001,
+      "mode": "0o750"
+    },
+    {
+      "path": "/home",
+      "uid": 0,
+      "mode": "0o755"
+    },
+    {
+      "path": "/",
+      "uid": 0,
+      "mode": "0o755"
+    }
+  ],
+  "process_umask": "0002",
+  "identity": {
+    "binaries": {
+      "gateway": {
+        "version": "0.7.10",
+        "sha256": "5463037c58dff731598d297560eee69a00241cbd89460774ffa515e6a6721971"
+      },
+      "acp": {
+        "version": "0.8.11",
+        "sha256": "b7eca7679264a8826704b918fd35fc6f9fbedb13514cd8a0638f49c58e3d888e"
+      },
+      "aionrs": {
+        "version": "0.8.11",
+        "sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+      }
+    },
+    "source_revision": "2207df1a21bd0c74658f1923ac3215f6da6ea0d9",
+    "architecture": "x86_64",
+    "toolchain": {
+      "cargo": "a670e02cfa39ac2e53f77a2d911ca1fc9e2c479b0603ec956625be1daf24e3af",
+      "rustc": "b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853"
+    }
+  },
+  "initial_runtime_absent": true,
+  "timeouts": {
+    "server_seconds": 2700,
+    "client_seconds": 2800
+  },
+  "initial_empty_http_observation": true,
+  "initial_discovered_spec": {
+    "displayName": "aionrs",
+    "command": ""
+  },
+  "initial_disk_empty_http_observation": true,
+  "gateway_cleanup": "passed",
+  "cold_installation_effects": "passed",
+  "schema": 1,
+  "environment_scope": "VZ Rosetta x86_64 source compilation and public installation only; not QEMU kernel isolation",
+  "evidence_locator": "vz:shiju-aionrs-amd64-build-9ff:/home/acceptance/.shiju-aionrs-empty-default/cold-2207-0002",
+  "raw_report_sha256": "b253bf599eca84576f15aa588bc215ac917f6fb00e36ac76e2f9c983408d902a",
+  "before_install": {
+    "public_installed": false,
+    "runtime_exists": false
+  },
+  "progress": [
+    {
+      "stage": "Build pinned AionRS Linux runtime",
+      "download": null
+    },
+    null,
+    {
+      "stage": "检查网关平台与安装方式",
+      "download": null
+    }
+  ],
+  "post_success": true,
+  "source_recipe_invocation": [
+    "/usr/bin/python3 -I /home/acceptance/.shiju-aionrs-empty-default/cold-2207-0002/config/acp-runtime/.install-aionrs-17536-1796297968639778763/install_linux.py --output /home/acceptance/.shiju-aionrs-empty-default/cold-2207-0002/config/acp-runtime/.install-aionrs-17536-1796297968639778763 --bridge /work/build-evidence/2207df1a21bd0c74658f1923ac3215f6da6ea0d9/bin/aionrs-acp"
+  ],
+  "engine_compilation_reported": [
+    "Finished `release` profile [optimized] target(s) in 18m 12s"
+  ],
+  "post_wall_seconds": "not_measured",
+  "foreign_install_id_rejected": true,
+  "matching_install_cancel": "not_run",
+  "idempotent_repeats": [
+    {
+      "success": true,
+      "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+      "steps": [
+        "检查网关平台与安装方式"
+      ]
+    },
+    {
+      "success": true,
+      "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+      "steps": [
+        "检查网关平台与安装方式"
+      ]
+    }
+  ],
+  "files": {
+    "rustcodegraph-receipt.json": "77a5a0802422a983e2dd82b01e4900be68193ccc107fdf76be8095aa1d6de8d0",
+    "aionrs": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+    "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+    "rustcodegraph": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+    "build-receipt.json": "773dcdc681c8e5c350f8eb7fa06ba098b1c14c53c7e55b9a6199ef849a543b58",
+    "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+  },
+  "physical_slot_root": "/work",
+  "slot_released": true,
+  "source_process_observation": {
+    "scope": "VZ Rosetta source compilation only, not runtime isolation",
+    "observations": [
+      {
+        "requested_cargo": "/home/acceptance/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+        "cargo_sha256": "a670e02cfa39ac2e53f77a2d911ca1fc9e2c479b0603ec956625be1daf24e3af",
+        "slot_owner_pid": 17524,
+        "chain": [
+          {
+            "pid": 17690,
+            "ppid": 17580,
+            "start": 1632978,
+            "kernel_executable": "/mnt/lima-rosetta/rosetta"
+          },
+          {
+            "pid": 17580,
+            "ppid": 17536,
+            "start": 1624886,
+            "kernel_executable": "/mnt/lima-rosetta/rosetta"
+          },
+          {
+            "pid": 17536,
+            "ppid": 17524,
+            "start": 1624352,
+            "kernel_executable": "/mnt/lima-rosetta/rosetta"
+          },
+          {
+            "pid": 17524,
+            "ppid": 17518,
+            "start": 1624095,
+            "kernel_executable": "/mnt/lima-rosetta/rosetta"
+          }
+        ],
+        "private_build_environment": {
+          "HOME": "/tmp/shiju-graph-build-l3nug24p/build/home",
+          "CARGO_HOME": "/tmp/shiju-graph-build-l3nug24p/build/cargo-home",
+          "CARGO_TARGET_DIR": "/tmp/shiju-graph-build-l3nug24p/build/target",
+          "RUSTC": "/home/acceptance/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/rustc"
+        }
+      }
+    ]
+  }
+}

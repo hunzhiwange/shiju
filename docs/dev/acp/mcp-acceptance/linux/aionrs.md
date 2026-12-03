@@ -242,3 +242,16 @@ QEMU 164网关的同根组件，使用标准租户health请求后在58.632秒以
 物理槽根传 `/work`，不是fixed源目录；两个容器共享该卷，不能从本容器PID空间推断任务1是否退出。新状态放HOME直属0700父 `.shiju-aionrs-empty-default` 下，普通0002、source POST2700/client2800，沿正式HTTP验证真正冷装与发布。不会改变/work源码或1.100.1，也不会把编译移到慢QEMU。此环境只证明x86源码构建/公开安装，内核隔离和模型工具由独立QEMU预置另证。
 
 已审465归档仍冻结在专属preflight目录；原正式HTTP配方没有外部缓存参数，仍自行新建HOME/target并核验下载，不通过环境或编译产物注入替代。若后续确需离线输入，必须另经受审输入合同接线；当前准备不冒称这些归档已被正式HTTP消费。以上仅路径与只读身份准备，尚未开始AMD空态构建。
+
+
+## AMD64 默认真正空态安装通过
+
+正式2207三件套摘要、1.99.1工具链与完整固定源全部核对，独立VZ/Rosetta本任务容器在HOME直属新0700父下，以普通0002、无任何诊断开关执行真正空态。初始公开installed=false且无受管树，正式POST2700/client2800沿固定配方重新下载校验输入、独立HOME/target编译，真实进度与错ID读取/取消拒绝均通过；公开发布六文件、权限/链接/ELF/回执与发现通过，全部字节与此前两份独立候选一致。两次真实重复POST均无源码步骤且字节不变。整体passed=true/exit0、网关清理通过、物理/work slot1释放。见[AMD默认空态证据](aionrs-amd64-empty-install.json)。
+
+engine Cargo日志报告18m12s，整POST墙钟未另测；请求在2700秒服务端期限内成功。实际Cargo1.99.1 SHA、独立构建环境及到slot owner17524的进程链另已观察；未注入继承target或既有编译产物。该VZ证据只证明x86源码构建和公开安装，不代替完整QEMU内核隔离。匹配ID的安装取消未跑，真实供应商授权单列。
+
+## QEMU 2207 精确选模边界
+
+2207正式三件套、完整源码树与41f5b7ce2验收脚本，在普通0002、默认长路径与可信回放、gateway readiness180秒下执行完整默认预置。受审发现和两次幂等安装完成7请求/7断言/2效果，CLI拒绝完成1断言；后续异常使原始phase没有最终收束，完整保留其状态。配置PATCH /global/config成功0.246秒；随后精确PUT /session/{id}/acp-model-source在40.237秒返回服务端408，客户端单独180秒，没有chat/stream请求。首错仅记录路由、方法、状态和耗时，无敏感载荷；真实stop15秒不变。见[选模边界原始归档](aionrs-amd64-preloaded-selection.json)。
+
+验收退出1、gateway_cleanup=passed；独立进程表确认shiju/acp/aionrs/bwrap/rustcodegraph及runner全部退出，QEMU已释放。此轮不将未运行的模型、工具或取消记通过，不重跑旧2207；等待含ca3d2cf39e精确路由修复的新正式x86三件套后继续默认预置。此前164配置408证据保持原样。

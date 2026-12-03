@@ -1,0 +1,203 @@
+{
+  "schema": 1,
+  "binary_source_revision": "2207df1a21bd0c74658f1923ac3215f6da6ea0d9",
+  "scope": "QEMU default preloaded discovery; stopped before chat at model-source PUT HTTP408",
+  "raw_report_sha256": "2d9b4f63f1cecf4a6656031753e465c01075e59144346f1823c84680b35a4422",
+  "raw_report_locator": "qemu:/home/ubuntu/acp-acceptance/evidence/2207df1a21bd0c74658f1923ac3215f6da6ea0d9/x86_64-rosetta/aionrs-preloaded/attempt1.json",
+  "process_umask_observed": "0002",
+  "backend_processes_absent_after_cleanup": true,
+  "qemu_released": true,
+  "chat_stream_requests": 0,
+  "agent": "aionrs",
+  "architecture": "x86_64",
+  "glibc": "2.35",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "5463037c58dff731598d297560eee69a00241cbd89460774ffa515e6a6721971"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "b7eca7679264a8826704b918fd35fc6f9fbedb13514cd8a0638f49c58e3d888e"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+    }
+  },
+  "environment_kind": "native_host",
+  "source": {
+    "harness_sha256": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
+    "driver_sha256": "01741d1a3cf7bc137d1e1999241d9dd390c5977962cbd11ac425da0037ae647a"
+  },
+  "phases": {
+    "installation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 7,
+      "gateway_requests": 7,
+      "effects": 2,
+      "rejections": 0
+    },
+    "launch": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cli_local": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 1,
+      "gateway_requests": 1,
+      "effects": 0,
+      "rejections": 1
+    },
+    "session_model": {
+      "status": "failed",
+      "reason": "gateway_request_failed",
+      "assertions": 0,
+      "gateway_requests": 5,
+      "effects": 0,
+      "rejections": 0
+    },
+    "continuation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cancellation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "recovery": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "mounts": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "approval": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cleanup": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    }
+  },
+  "gateway_cleanup": "passed",
+  "passed": false,
+  "candidate": {
+    "installation": "gateway_discovery",
+    "architecture": "x86_64",
+    "entry_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "executable_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "installation_mode": "preloaded_reviewed_outputs_then_public_discovery_and_idempotent_install",
+    "fresh_empty_install": "not_run",
+    "preloaded_source_bridge_ignored": true,
+    "preloaded_runtime_files": {
+      "aionrs": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+      "rustcodegraph": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+      "rustcodegraph-receipt.json": "77a5a0802422a983e2dd82b01e4900be68193ccc107fdf76be8095aa1d6de8d0",
+      "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+      "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+      "build-receipt.json": "773dcdc681c8e5c350f8eb7fa06ba098b1c14c53c7e55b9a6199ef849a543b58"
+    },
+    "discovered_spec": {
+      "displayName": "aionrs",
+      "command": "/home/ubuntu/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-jex0fag_/config/acp-runtime/aionrs-0.2.11-linux-managed-v2/aionrs-acp"
+    },
+    "reviewed_engine_sha256": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+    "reviewed_graph_sha256": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+    "gateway_transport_timings": [
+      {
+        "phase": "session_model",
+        "method": "PATCH",
+        "path": "/global/config",
+        "elapsed_seconds": 0.246
+      }
+    ],
+    "configuration_patch": {
+      "method": "PATCH",
+      "path": "/global/config",
+      "elapsed_seconds": 0.247,
+      "success": true
+    },
+    "first_gateway_error": {
+      "phase": "session_model",
+      "method": "PUT",
+      "path": "/session/ses_dc43316d5ffe5GgICIS0f443FC/acp-model-source",
+      "elapsed_seconds": 40.237,
+      "http_status": 408,
+      "error_type": "GatewayError"
+    },
+    "failed_gateway_route": {
+      "phase": "session_model",
+      "route": "/session/ses_dc43316d5ffe5GgICIS0f443FC/acp-model-source",
+      "status": 408,
+      "reason": "/session/ses_dc43316d5ffe5GgICIS0f443FC/acp-model-source HTTP 408: "
+    }
+  },
+  "assertions": 8,
+  "exit_scope": "offline",
+  "exit_code": 1,
+  "error": {
+    "stage": "session_model",
+    "category": "gateway_request_failed",
+    "status": "failed",
+    "http_status": 408
+  },
+  "full": {
+    "status": "blocked",
+    "passed": false,
+    "authorization_gaps": [
+      "supplier_authorization_not_run"
+    ],
+    "installation_gaps": [
+      "fresh_empty_install_not_run"
+    ]
+  },
+  "offline": {
+    "status": "failed",
+    "passed": false
+  },
+  "installation_scope": "preloaded_discovery_and_idempotent_install_only",
+  "fresh_empty_install": "not_run",
+  "supplier_authorization": "not_run",
+  "gateway_ready_timeout_seconds": 180.0,
+  "explicit_reviewed_entry": false,
+  "diagnostics_root_override": false,
+  "text_replay_diagnostic": false,
+  "tools_only_diagnostic": false,
+  "configuration_only_diagnostic": false,
+  "private_diagnostics": [
+    "/home/ubuntu/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-jex0fag_"
+  ]
+}

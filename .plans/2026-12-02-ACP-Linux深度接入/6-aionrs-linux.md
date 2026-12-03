@@ -89,3 +89,6 @@
   `python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && mkdir -p "target/acp-linux-evidence/$(uname -m)" && python3 scripts/verify_acp_linux_backend.py --agent aionrs --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/aionrs.json"'`
 
 - 完成证据按架构和来源包含安装/发现、制品摘要、真实模型请求、多轮与恢复、工具批准与拒绝计数、子进程清理及明确不支持项。回环只替代模型上游和 MCP 服务。单列登录或授权验收结果。
+
+
+2026-12-03 AMD64正式空态通过：2207三件套/工具链SHA核对，新0700根普通0002无诊断，初始public false/无runtime；真实固定源码HTTP构建、进度/错ID拒绝、六文件原子发布/权限ELF回执/发现、两次无重编幂等与清理全部通过，passed=true/exit0。engine Cargo18m12s，非整POST墙钟，在2700合同内成功；独立VZ仅证x86构建安装，不冒称QEMU隔离。物理/work slot1已释放。证据aionrs-amd64-empty-install.json。QEMU2207默认完整预置PATCH成功0.246s，精确选模PUT40.237s服务端408（客户端单独180s），未chat；清理通过并独立确认所有后端退出，QEMU释放。证据aionrs-amd64-preloaded-selection.json。等待ca3新二进制继续模型/工具/真实取消；匹配ID安装取消与真实供应商授权仍单列，保留待回归。

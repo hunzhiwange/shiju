@@ -124,3 +124,14 @@ mod windows_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sigit_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "sigit_linux.rs"]
+mod linux;
+
+pub(super) fn linux_driver() -> Option<super::LinuxDriver> {
+    #[cfg(target_os = "linux")]
+    return linux::driver();
+    #[cfg(not(target_os = "linux"))]
+    None
+}

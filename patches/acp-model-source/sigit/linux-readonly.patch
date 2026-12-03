@@ -1,0 +1,205 @@
+--- a/crates/cli/src/main.rs
++++ b/crates/cli/src/main.rs
+@@ -4258,0 +4259,4 @@
++        #[cfg(target_os = "linux")]
++        if shiju_linux::active() {
++            return PermissionVerdict::Denied("Managed read-only chat disables tools".into());
++        }
+@@ -6816,0 +6821,9 @@
++#[cfg(target_os = "linux")]
++mod shiju_linux;
++
++fn main() -> anyhow::Result<()> {
++    #[cfg(target_os = "linux")]
++    shiju_linux::configure()?;
++    run_main()
++}
++
+@@ -6818 +6831 @@
+-async fn main() -> anyhow::Result<()> {
++async fn run_main() -> anyhow::Result<()> {
+--- a/crates/cli/src/backend.rs
++++ b/crates/cli/src/backend.rs
+@@ -1150,0 +1151,4 @@
++        #[cfg(target_os = "linux")]
++        let http = crate::shiju_linux::client(&self.base_url, &self.model, &self.api_key)?.unwrap_or_else(|| self.http.clone());
++        #[cfg(not(target_os = "linux"))]
++        let http = self.http.clone();
+@@ -1151,0 +1156,2 @@
++        #[cfg(target_os = "linux")]
++        let allow_tool_calls = allow_tool_calls && !crate::shiju_linux::active();
+@@ -1188,2 +1194 @@
+-        let mut response = self
+-            .http
++        let mut response = http
+@@ -1210,2 +1215 @@
+-            response = self
+-                .http
++            response = http
+@@ -1245,0 +1250,4 @@
++        #[cfg(target_os = "linux")]
++        let http = crate::shiju_linux::client(&self.base_url, &self.model, &self.api_key)?.unwrap_or_else(|| self.http.clone());
++        #[cfg(not(target_os = "linux"))]
++        let http = self.http.clone();
+@@ -1259,2 +1267 @@
+-        let response = self
+-            .http
++        let response = http
+--- /dev/null
++++ b/crates/cli/src/shiju_linux.rs
+@@ -0,0 +1,133 @@
++//! Fixed read-only Linux entry. This module never authorizes an installation.
++use std::sync::OnceLock;
++use std::io::{Read, Error, ErrorKind};
++use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
++
++static ACTIVE: OnceLock<Config> = OnceLock::new();
++#[derive(serde::Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Config { model: String, token: String }
++
++fn valid(config: &Config) -> bool {
++    !config.model.is_empty() && config.model.len() <= 256
++        && !config.model.chars().any(char::is_control)
++        && config.token.len() >= 32 && config.token.len() <= 512
++        && config.token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
++}
++
++pub fn active() -> bool { ACTIVE.get().is_some() }
++
++pub fn configure() -> anyhow::Result<()> {
++    let mut input = match std::fs::OpenOptions::new().read(true)
++        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
++        .open("/run/shiju/config/sigit.json") {
++        Ok(file) => file,
++        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
++        Err(_) => anyhow::bail!("Managed siGit configuration unavailable"),
++    };
++    anyhow::ensure!(std::env::args().skip(1).collect::<Vec<_>>() == ["--acp"],
++        "Managed siGit requires fixed ACP arguments");
++    anyhow::ensure!(cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))),
++        "Managed siGit requires a reviewed GNU target");
++    lock_exec()?;
++    let metadata = input.metadata()?;
++    anyhow::ensure!(metadata.is_file() && metadata.nlink() == 1
++        && metadata.mode() & 0o7777 == 0o600 && metadata.uid() == unsafe { libc::geteuid() }
++        && metadata.len() <= 4096, "Invalid private siGit configuration");
++    let mut bytes = Vec::new();
++    (&mut input).take(4097).read_to_end(&mut bytes)?;
++    let config: Config = serde_json::from_slice(&bytes)
++        .map_err(|_| anyhow::anyhow!("Invalid managed siGit configuration"))?;
++    anyhow::ensure!(valid(&config), "Invalid managed siGit model binding");
++    // This synchronous main executes before constructing the Tokio runtime.
++    for (name, value) in [
++        ("OPENAI_BASE_URL", "http://127.0.0.1:1/v1"),
++        ("OPENAI_API_KEY", config.token.as_str()),
++        ("SIGIT_MODEL", config.model.as_str()),
++        ("SIGIT_CONFIG_DIR", "/tmp/home"),
++        ("SIGIT_MCP", "off"),
++        ("SIGIT_MANAGED_SKILL_DIRS", "[]"),
++    ] { unsafe { std::env::set_var(name, value); } }
++    ACTIVE.set(config).map_err(|_| anyhow::anyhow!("Managed siGit already configured"))?;
++    Ok(())
++}
++
++pub fn client(base: &str, model: &str, token: &str) -> Result<Option<reqwest::Client>, String> {
++    let Some(config) = ACTIVE.get() else { return Ok(None) };
++    if base != "http://127.0.0.1:1/v1" || model != config.model || token != config.token {
++        return Err("Managed siGit relay origin mismatch".into());
++    }
++    reqwest::Client::builder()
++        .unix_socket(std::path::PathBuf::from("/run/shiju/relay.sock"))
++        .no_proxy().redirect(reqwest::redirect::Policy::none()).build()
++        .map(Some).map_err(|_| "Managed siGit Unix client unavailable".into())
++}
++
++const BPF_LOAD_WORD: u16 = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
++const BPF_EQUAL: u16 = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
++const BPF_RETURN: u16 = (libc::BPF_RET | libc::BPF_K) as u16;
++
++fn emit_native_seccomp_abi(mut emit: impl FnMut(u16, u8, u8, u32)) {
++    // Linux audit ABI identifiers for the two supported little-endian 64-bit targets.
++    #[cfg(target_arch = "x86_64")]
++    const AUDIT_ARCH: u32 = 0xc000_003e;
++    #[cfg(target_arch = "aarch64")]
++    const AUDIT_ARCH: u32 = 0xc000_00b7;
++
++    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
++    const AUDIT_ARCH: u32 = 0;
++    emit(BPF_LOAD_WORD, 0, 0, 4);
++    emit(BPF_EQUAL, 1, 0, AUDIT_ARCH);
++    emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
++    emit(BPF_LOAD_WORD, 0, 0, 0);
++    #[cfg(target_arch = "x86_64")]
++    {
++        // x32 has the same audit ABI with bit 30 set on system calls.
++        emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 0, 1, 1 << 30);
++        emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
++    }
++}
++
++
++fn lock_exec() -> std::io::Result<()> {
++    for (option, expected) in [
++        (libc::PR_GET_NO_NEW_PRIVS, 1),
++        (libc::PR_GET_SECCOMP, libc::SECCOMP_MODE_FILTER as libc::c_int),
++    ] {
++        let status = unsafe { libc::prctl(option, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong) };
++        if status < 0 {
++            return Err(std::io::Error::last_os_error());
++        }
++        if status != expected {
++            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "restricted exec lock requires an inherited seccomp filter and no_new_privs"));
++        }
++    }
++    let mut instructions = Vec::new();
++    let mut emit = |code, jt, jf, k| instructions.push(libc::sock_filter { code, jt, jf, k });
++    emit_native_seccomp_abi(&mut emit);
++    for syscall in [libc::SYS_execve, libc::SYS_execveat] {
++        emit(BPF_EQUAL, 0, 1, syscall as u32);
++        emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
++    }
++    emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_ALLOW);
++    let program = libc::sock_fprog { len: instructions.len() as u16, filter: instructions.as_mut_ptr() };
++    let result = unsafe {
++        libc::syscall(
++            libc::SYS_seccomp,
++            libc::SECCOMP_SET_MODE_FILTER,
++            libc::SECCOMP_FILTER_FLAG_TSYNC,
++            &program as *const libc::sock_fprog,
++        )
++    };
++    match result {
++        0 => Ok(()),
++        -1 => Err(std::io::Error::last_os_error()),
++        // A positive TID means the kernel did not synchronize the filters.
++        _ => Err(std::io::Error::other("could not synchronize the restricted exec lock")),
++    }
++}
++
++
++#[cfg(test)]
++#[path = "shiju_linux_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/crates/cli/src/shiju_linux_tests.rs
+@@ -0,0 +1,19 @@
++use super::{Config, valid};
++
++#[test]
++fn readonly_binding_rejects_empty_control_and_short_token() {
++    let mut config = Config { model: "fixture".into(), token: "a".repeat(32) };
++    assert!(valid(&config));
++    config.model = "model\nsecret".into();
++    assert!(!valid(&config));
++    config.model = String::new();
++    assert!(!valid(&config));
++    config.model = "fixture".into();
++    config.token = "short".into();
++    assert!(!valid(&config));
++}
++
++#[test]
++fn readonly_binding_does_not_accept_endpoint_or_provider_credentials() {
++    assert!(serde_json::from_str::<Config>(r#"{"model":"fixture","token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://provider.invalid"}"#).is_err());
++}

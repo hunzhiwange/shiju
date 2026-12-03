@@ -79,3 +79,57 @@ model sources, MCP and skills disabled. No Windows build or runtime validation
 has been performed. Native dependency inspection and protocol execution remain
 required. The Linux projection and skills patches are not included: the Windows
 host projection, file boundary and lifecycle integration must be reviewed first.
+
+## GNU/Linux read-only chat derivative
+
+`linux-readonly.json` is a separate v7 recipe; the v6 Skill/MCP probe remains
+unchanged. Prepare on any development host without Cargo:
+
+```sh
+python3 patches/acp-model-source/sigit/prepare_linux.py prepare target/acp-sigit-inputs/readonly-v7 --archive target/acp-sigit-inputs/source.tar.gz
+```
+
+Omit `--archive` to download the pinned HTTPS archive. Preparation verifies every
+patch before extraction, validates the entire archive namespace, skips development
+symlinks, applies four patches in order with isolated Git configuration, preserves
+Cargo.lock/LICENSE/NOTICE and compares the resulting tree (including executable
+modes) with the compiled recipe. It never compiles or enables installation.
+
+During authorized regression on each non-root native GNU target with Rust 1.99.1:
+
+```sh
+python3 patches/acp-model-source/sigit/prepare_linux.py build target/acp-sigit-inputs/readonly-v7 /absolute/private/candidates/sigit-1.7.10-linux-readonly-v7
+```
+
+The explicit build uses the repository Cargo slot, native pinned toolchain and
+cleared build environment. It inspects ELF dependencies with `readelf`, bundles
+the root-owned loader/library closure, and preserves LICENSE/NOTICE. The candidate
+contains `package/sigit`, `libraries/*` and `build-receipt.json`. Failed builds
+retain their private staging directories for slot/process cleanup. No candidate
+binary is executed by this preparation tool. Each target's binary, library and
+receipt hashes still require independent review and native isolation evidence.
+
+The production registry uses `Profile::Derived`. Its compiled `reviewed_runtimes`
+map is empty. A reviewed entry must contain an `isolation_receipt_sha256` and a
+complete `LinuxRuntimeContract` under `runtime`: exact revision/version/target,
+entry `package/sigit`, args `["--acp"]`, no native entry, and every output file's
+SHA-256 and executable bit (including loader, libraries, LICENSE, NOTICE and build
+receipt). A candidate's own receipt cannot populate this map or authorize launch.
+After independent review, put the candidate under
+`<gateway-config>/acp-runtime/candidates/<revision>`; the existing install endpoint
+checks the compiled contract and atomically publishes it beside that cache.
+Installation/discovery and model binding remain unavailable with the empty map.
+
+The conditional Linux model driver stages the verified runtime per request and
+writes only the selected model and ephemeral relay token to a private config.
+The ACP process path rejects full access, non-read-only permissions, extra args,
+ambient environment, Skill and MCP mounts. It invokes the reviewed loader through
+the shared restricted supervisor, mounts an empty read-only workspace, private
+session-bound state and one request-owned Unix socket. The child cannot use TCP
+or spawn processes. Before Tokio starts, the native patch installs a synchronized
+re-exec lock; model requests and compaction use only that socket and reject model,
+origin or token changes. Tool requests are denied. The process lease holds both
+stage/state locks and the relay until the child is reaped. CLI-local and v6
+Skill/MCP capabilities stay independently gated.
+
+No Cargo build, unit test, native session or release validation has run for v7.

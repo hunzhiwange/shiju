@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Prepare pinned siGit sources; compilation is an explicit, separate native step."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import platform
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+ASSETS = Path(__file__).resolve().parent
+REPO = ASSETS.parents[2]
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(65536), b''):
+            value.update(block)
+    return value.hexdigest()
+
+
+def verify(path, expected):
+    if path.is_symlink() or not path.is_file() or digest(path) != expected:
+        raise ValueError('siGit input digest mismatch: ' + path.name)
+
+
+def manifest():
+    return json.loads((ASSETS / 'linux-readonly.json').read_text())
+
+
+def unpack(archive, destination, root):
+    with tarfile.open(archive) as package:
+        members = package.getmembers()
+        names = set()
+        for member in members:
+            path = PurePosixPath(member.name)
+            if (path.is_absolute() or '..' in path.parts or not path.parts
+                    or path.parts[0] != root or '\\' in member.name
+                    or str(path) in names
+                    or not (member.isdir() or member.isfile() or member.issym())):
+                raise ValueError('Invalid siGit archive namespace')
+            names.add(str(path))
+        # Upstream development symlinks are not build inputs. Never create them.
+        for member in members:
+            output = destination.joinpath(*PurePosixPath(member.name).parts)
+            if member.isdir():
+                output.mkdir(mode=0o700, parents=True, exist_ok=True)
+            elif member.isfile():
+                output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with package.extractfile(member) as source, output.open('xb') as target:
+                    shutil.copyfileobj(source, target)
+                output.chmod(0o700 if member.mode & 0o111 else 0o600)
+
+
+def tree_digest(source):
+    value = hashlib.sha256()
+    for path in sorted(source.rglob('*')):
+        if path.is_symlink():
+            raise ValueError('Linked siGit source input')
+        if not path.is_file() and not path.is_dir():
+            raise ValueError('Special siGit source input')
+        if path.is_file():
+            value.update(path.relative_to(source).as_posix().encode() + b'\0')
+            value.update(digest(path).encode() + b'\0')
+            value.update(b'x\0' if path.stat().st_mode & 0o111 else b'-\0')
+    return value.hexdigest()
+
+
+def source_identity(source, contract):
+    for name, key in [('Cargo.lock', 'lock_sha256'), ('LICENSE', 'license_sha256'),
+                      ('NOTICE', 'notice_sha256')]:
+        verify(source / name, contract[key])
+
+
+def prepare(output, archive=None):
+    contract = manifest()
+    if os.path.lexists(output):
+        raise FileExistsError(output)
+    for patch in contract['patches']:
+        verify(ASSETS / patch['file'], patch['sha256'])
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.sigit-prepare-', dir=output.parent) as temporary:
+        stage = Path(temporary)
+        if archive is None:
+            archive = stage / 'source.tar.gz'
+            subprocess.run(['curl', '--disable', '--fail', '--silent', '--show-error', '--location',
+                            '--proto', '=https', '--proto-redir', '=https', '--max-time', '120',
+                            '--output', str(archive), contract['source_url']], check=True, timeout=130)
+        verify(archive, contract['source_sha256'])
+        unpack(archive, stage, contract['source_root'])
+        source = stage / contract['source_root']
+        source_identity(source, contract)
+        env = {'PATH': os.defpath, 'GIT_CEILING_DIRECTORIES': str(stage),
+               'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+        for patch in contract['patches']:
+            subprocess.run(['git', 'apply', '--unidiff-zero', str(ASSETS / patch['file'])],
+                           cwd=source, env=env, check=True, timeout=30)
+        source_identity(source, contract)
+        measured = tree_digest(source)
+        if measured != contract['prepared_tree_sha256']:
+            raise ValueError('siGit prepared source tree digest mismatch')
+        prepared = stage / 'prepared'
+        prepared.mkdir(mode=0o700)
+        source.rename(prepared / 'source')
+        receipt = {'revision': contract['revision'], 'prepared_tree_sha256': measured,
+                   'compiled': False, 'managed_launch': False}
+        (prepared / 'source-receipt.json').write_text(json.dumps(receipt, sort_keys=True) + '\n')
+        prepared.rename(output)
+
+
+def verify_elf(path, machine):
+    with path.open('rb') as source:
+        header = source.read(20)
+    if (header[:7] != b'\x7fELF\x02\x01\x01' or len(header) != 20
+            or int.from_bytes(header[16:18], 'little') not in (2, 3)
+            or int.from_bytes(header[18:20], 'little') != machine):
+        raise ValueError('siGit native ELF architecture mismatch')
+
+
+def bundle_libraries(binary, output, target, env):
+    """Inspect ELF dependencies without executing the candidate or using ldd."""
+    arch = target.removesuffix('-unknown-linux-gnu')
+    loader = {'x86_64': 'ld-linux-x86-64.so.2', 'aarch64': 'ld-linux-aarch64.so.1'}[arch]
+    roots = [Path('/lib') / (arch + '-linux-gnu'), Path('/usr/lib') / (arch + '-linux-gnu'),
+             Path('/lib64'), Path('/lib'), Path('/usr/lib')]
+    output.mkdir(mode=0o700)
+    pending = [loader]
+    pending += needed(binary, env)
+    copied = set()
+    while pending:
+        name = pending.pop()
+        if name in copied:
+            continue
+        if PurePosixPath(name).name != name or name.startswith('.'):
+            raise ValueError('Invalid siGit ELF library name')
+        original = next((root / name for root in roots if (root / name).is_file()), None)
+        if original is None:
+            raise ValueError('Unresolved siGit ELF library: ' + name)
+        original = original.resolve(strict=True)
+        for ancestor in (original, *original.parents):
+            metadata = ancestor.stat()
+            if metadata.st_uid != 0 or metadata.st_mode & 0o022:
+                raise ValueError('Untrusted siGit system library ancestry')
+        destination = output / name
+        shutil.copyfile(original, destination)
+        destination.chmod(0o700 if name == loader else 0o600)
+        verify_elf(destination, {'x86_64': 62, 'aarch64': 183}[arch])
+        pending += needed(destination, env)
+        copied.add(name)
+    return loader
+
+
+def needed(binary, env):
+    text = subprocess.check_output(['/usr/bin/readelf', '-d', str(binary)], env=env, text=True)
+    # Search-path overrides would make the measured closure incomplete.
+    if '(RPATH)' in text or '(RUNPATH)' in text:
+        raise ValueError('siGit ELF contains an unreviewed library search path')
+    return re.findall(r'\(NEEDED\).*\[([^\]]+)\]', text)
+
+
+def build(prepared, output):
+    contract = manifest()
+    target = platform.machine() + '-unknown-linux-gnu'
+    if (platform.system() != 'Linux' or os.geteuid() == 0 or target not in contract['targets']
+            or not (os.confstr('CS_GNU_LIBC_VERSION') or '').startswith('glibc ')):
+        raise ValueError('siGit build requires a non-root native GNU Linux host')
+    if os.path.lexists(output):
+        raise FileExistsError(output)
+    source = prepared / 'source'
+    source_identity(source, contract)
+    if tree_digest(source) != contract['prepared_tree_sha256']:
+        raise ValueError('siGit prepared source was modified')
+    # No caller-owned Cargo settings or wrappers may change the pinned build.
+    for parent in source.parents:
+        if any((parent / '.cargo' / name).exists() for name in ['config', 'config.toml']):
+            raise ValueError('Ambient Cargo configuration outside siGit source')
+    import pwd
+    toolbin = Path(pwd.getpwuid(os.geteuid()).pw_dir) / '.rustup/toolchains' / (contract['rust_toolchain'] + '-' + target) / 'bin'
+    for tool in ['cargo', 'rustc']:
+        path = (toolbin / tool).resolve(strict=True)
+        for ancestor in (path, *path.parents):
+            metadata = ancestor.stat()
+            if metadata.st_uid not in (0, os.geteuid()) or metadata.st_mode & 0o022:
+                raise ValueError('Untrusted siGit Rust toolchain ancestry')
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The repository slot owns both caches and process cleanup. Preserve this
+    # private source tree on failure: a retained slot may still have children.
+    private = Path(tempfile.mkdtemp(prefix='.sigit-build-', dir=output.parent))
+    home, cargo_home = private / 'home', private / 'cargo-home'
+    home.mkdir(mode=0o700); cargo_home.mkdir(mode=0o700)
+    env = {'PATH': '/usr/bin:/bin', 'HOME': str(home), 'CARGO_HOME': str(cargo_home),
+           'RUSTC': str(toolbin / 'rustc'), 'RUSTC_WRAPPER': '', 'RUSTC_WORKSPACE_WRAPPER': '',
+           'RUSTFLAGS': '--remap-path-prefix=' + str(prepared) + '=/build/shiju-sigit',
+           'LC_ALL': 'C', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
+           'GIT_CEILING_DIRECTORIES': str(prepared), 'MISTRALRS_METAL_PRECOMPILE': '0'}
+    version = subprocess.check_output([str(toolbin / 'rustc'), '-vV'], env=env, text=True)
+    if f'host: {target}\n' not in version or f"release: {contract['rust_toolchain']}\n" not in version:
+        raise ValueError('siGit Rust host or release mismatch')
+    stage = private / 'runtime'; stage.mkdir(mode=0o700)
+    (stage / 'package').mkdir(mode=0o700)
+    import shlex
+    command = [str(toolbin / 'cargo'), 'build', '--locked', '-j', '1', '--release',
+               '--target', target, '-p', 'sigit', '--bin', 'sigit']
+    copier = 'import os,pathlib,shutil,sys; shutil.copyfile(pathlib.Path(os.environ["CARGO_TARGET_DIR"])/sys.argv[1]/"release/sigit",sys.argv[2])'
+    commands = shlex.join(command) + ' && ' + shlex.join(['/usr/bin/python3', '-c', copier, target, str(stage / 'package/sigit')])
+    subprocess.run(['/usr/bin/python3', str(REPO / 'scripts/cargo_slot.py'), 'sh', '-c', commands],
+                   cwd=source, env=env, check=True)
+    source_identity(source, contract)
+    binary = stage / 'package/sigit'; binary.chmod(0o700)
+    verify_elf(binary, contract['targets'][target])
+    loader = bundle_libraries(binary, stage / 'libraries', target, env)
+    for name in ['LICENSE', 'NOTICE']:
+        shutil.copyfile(source / name, stage / name); (stage / name).chmod(0o600)
+    files = {p.relative_to(stage).as_posix(): {'sha256': digest(p), 'executable': bool(p.stat().st_mode & 0o111)}
+             for p in sorted(stage.rglob('*')) if p.is_file()}
+    receipt = {'revision': contract['revision'], 'version': contract['version'], 'target': target,
+               'prepared_tree_sha256': contract['prepared_tree_sha256'], 'files': files,
+               'loader': loader, 'candidate_only': True, 'managed_launch': False}
+    (stage / 'build-receipt.json').write_text(json.dumps(receipt, sort_keys=True) + '\n')
+    (stage / 'build-receipt.json').chmod(0o600)
+    stage.rename(output)
+    shutil.rmtree(private)
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description=__doc__)
+    modes = cli.add_subparsers(dest='mode', required=True)
+    prep = modes.add_parser('prepare'); prep.add_argument('output', type=Path); prep.add_argument('--archive', type=Path)
+    native = modes.add_parser('build'); native.add_argument('prepared', type=Path); native.add_argument('output', type=Path)
+    options = cli.parse_args()
+    if options.mode == 'prepare':
+        prepare(options.output.absolute(), options.archive)
+    else:
+        build(options.prepared.absolute(), options.output.absolute())

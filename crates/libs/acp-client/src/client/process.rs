@@ -5,6 +5,10 @@
 
 use super::*;
 
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "sigit_linux.rs"]
+mod sigit_linux;
+
 #[cfg(all(test, windows))]
 #[path = "qwen_managed_windows_tests.rs"]
 mod qwen_managed_windows_tests;
@@ -123,6 +127,10 @@ impl AcpClient {
         discard_stderr: bool,
         directory: Option<&Path>,
     ) -> Result<ProcessHandles, AcpError> {
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        if self.agent_name == "sigit" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
+            return sigit_linux::spawn(self, directory);
+        }
         if self.agent_name.starts_with("vw-session-model:")
             || self.config.command.starts_with("vw-session-model:")
         {

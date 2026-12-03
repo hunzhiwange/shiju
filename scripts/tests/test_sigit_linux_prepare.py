@@ -1,0 +1,89 @@
+"""siGit source and identity boundaries. No native process or Cargo is required."""
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / 'patches/acp-model-source/sigit'
+SPEC = importlib.util.spec_from_file_location('sigit_linux_prepare', ASSETS / 'prepare_linux.py')
+builder = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(builder)
+
+
+class SigitLinuxPrepareTests(unittest.TestCase):
+    def archive(self, path, names):
+        with tarfile.open(path, 'w') as package:
+            for name, kind in names:
+                item = tarfile.TarInfo(name)
+                if kind == 'symlink':
+                    item.type = tarfile.SYMTYPE
+                    item.linkname = '/outside'
+                    package.addfile(item)
+                else:
+                    item.size = 1
+                    package.addfile(item, io.BytesIO(b'x'))
+
+    def test_namespace_is_checked_before_any_write(self):
+        for name in ['/absolute', 'root/../escape', 'other/file', 'root/back\\slash']:
+            with tempfile.TemporaryDirectory() as temporary:
+                stage = Path(temporary)
+                archive = stage / 'source.tar'
+                self.archive(archive, [('root/good', 'file'), (name, 'file')])
+                with self.assertRaisesRegex(ValueError, 'namespace'):
+                    builder.unpack(archive, stage, 'root')
+                self.assertFalse((stage / 'root').exists())
+
+    def test_source_aliases_are_never_materialized(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            stage = Path(temporary)
+            archive = stage / 'source.tar'
+            self.archive(archive, [('root/alias', 'symlink'), ('root/file', 'file')])
+            builder.unpack(archive, stage, 'root')
+            self.assertFalse((stage / 'root/alias').exists())
+            self.assertEqual((stage / 'root/file').read_bytes(), b'x')
+
+    def test_patch_change_fails_before_downloading_or_publishing(self):
+        contract = builder.manifest()
+        contract['patches'][0]['sha256'] = '0' * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'prepared'
+            with patch.object(builder, 'manifest', return_value=contract), patch.object(builder.subprocess, 'run') as run:
+                with self.assertRaisesRegex(ValueError, 'digest'):
+                    builder.prepare(output)
+                run.assert_not_called()
+                self.assertFalse(output.exists())
+
+    def test_tree_identity_covers_executable_modes_and_rejects_links(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / 'input'
+            path.write_text('source'); path.chmod(0o600)
+            original = builder.tree_digest(root)
+            path.chmod(0o700)
+            self.assertNotEqual(builder.tree_digest(root), original)
+            (root / 'alias').symlink_to(path)
+            with self.assertRaisesRegex(ValueError, 'Linked'):
+                builder.tree_digest(root)
+
+    def test_readonly_recipe_does_not_approve_candidate_output(self):
+        contract = builder.manifest()
+        self.assertEqual(contract['reviewed_runtimes'], {})
+        self.assertEqual(set(contract['targets']), {'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu'})
+        self.assertEqual(len(contract['prepared_tree_sha256']), 64)
+
+    def test_library_inspection_never_executes_elf_and_rejects_search_overrides(self):
+        with patch.object(builder.subprocess, 'check_output', return_value=' (RUNPATH) [/tmp/injected]') as inspect:
+            with self.assertRaisesRegex(ValueError, 'search path'):
+                builder.needed(Path('/candidate/sigit'), {})
+            self.assertEqual(inspect.call_args.args[0][:2], ['/usr/bin/readelf', '-d'])
+
+    def test_build_refuses_non_native_host_before_any_process(self):
+        with patch.object(builder.platform, 'system', return_value='Darwin'), patch.object(builder.subprocess, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'native GNU'):
+                builder.build(Path('/prepared'), Path('/output'))
+            run.assert_not_called()

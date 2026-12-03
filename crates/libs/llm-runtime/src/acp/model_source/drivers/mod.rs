@@ -72,6 +72,7 @@ pub(in crate::acp) fn linux_driver(agent: &str) -> Option<LinuxDriver> {
         "aionrs" => linux_aionrs::driver(),
         "auggie" => linux_auggie::driver(),
         "autohand" => linux_autohand::driver(),
+        "sigit" => sigit::linux_driver(),
         "kilocode" => linux_kilocode::driver(),
         "vtcode" => vtcode::linux_driver(),
         _ => None,

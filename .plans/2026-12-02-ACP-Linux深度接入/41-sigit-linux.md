@@ -1,0 +1,28 @@
+# 任务 41 · siGit Linux 前序接续
+
+先读 [公共计划](plan.md)。状态：待回归（v7 只读聊天实施）；v6 Skill/MCP 正式支持仍已阻塞。
+
+2026-12-03 按用户扩围授权，从模型连接任务64接续：
+
+- 已提供 `patches/acp-model-source/sigit/prepare_linux.py` 的独立 `prepare` / `build` 入口，以及 `linux-readonly.json`、`linux-readonly.patch`。固定1.7.10归档、原三补丁及新增只读补丁；锁文件、许可、NOTICE保持原摘要。制备过程隔离 Git 配置，校验路径、补丁和含执行位的完整源码树。
+- 已在当前 Darwin 开发机只执行非 Cargo 源码制备：归档摘要 `088809cfc43ceda419913488390a65e830ac8ff66f1b5dd14a8d833d6b46369e`，最终源码树摘要 `a5c1145f067fc6b9ad5c38381f323b94ad30d473dc0d4a2fda450a2735051c21`；可用目录 `target/acp-sigit-inputs/readonly-v7-final/source`，制备命令退出码0。没有生成原生 ELF。
+- 原生构建命令已写好：只接受非 root 双 GNU 原生主机及固定 Rust1.99.1；串行使用仓库槽位，不继承 Cargo 用户配置/包装器；`readelf` 收集实际动态库闭包，不运行候选。输出包含原生引擎、加载器、库、许可与候选收据。
+- 生产注册表接入 `Profile::Derived`。编译内置 `reviewed_runtimes` 仍为空，因此安装、发现、选模能力保持关闭。收到逐架构独立受审的完整输出摘要及隔离回执后，安装端点才会从 `<gateway-config>/acp-runtime/candidates/sigit-1.7.10-linux-readonly-v7` 核验并原子发布；不读取候选自述作为信任根。
+- 条件 Linux 驱动与 ACP 生产启动已接线：请求私有运行时、固定参数、0700状态/0600配置、按绑定持久化状态、只读空工作区、Unix模型中继、受限 supervisor和按子进程退出释放租约。原生入口在运行时线程前锁定re-exec，并拒绝改模型/端点/令牌及工具执行。Skill/MCP、全访问和CLI-local不随此路径启用。
+- 已编写制备、注册身份、模型门控、私有配置、阶段互斥及原生配置测试。Cargo、单元测试和实机验收本轮执行0项；仅Python语法解析、修改文件格式化及差异检查。
+
+## 统一回归与受审输入
+
+制备/构建命令、合同字段见 [siGit说明](../../patches/acp-model-source/sigit/README.md)。先在两种非root GNU主机按脚本构建，核对ELF架构/加载器/库闭包及真正的隔离会话，独立审查全部输出摘要及隔离回执，再更新编译清单。不能把`build-receipt.json`的`candidate_only`改为假或复制其自述来授权生产。
+
+统一回归保留槽位入口：
+
+```sh
+python3 -m unittest scripts.tests.test_sigit_linux_prepare
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-agent-registry --lib sigit_linux_
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-client --lib sigit_linux_
+python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_sigit_
+python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_linux_sigit -- --ignored --exact --nocapture
+```
+
+受审表未补前，最后一项预期仍是两组零上游请求的选模拒绝。正向应在受审后验证正式安装/发现、两轮回复、取消后续轮、重启后恢复、撤权、错模型、工具拒绝和旁路会话不受影响。v6 Skill/MCP投影、供应商账号和正式网关挂载仍需分别验证，不属于v7只读聊天放行。

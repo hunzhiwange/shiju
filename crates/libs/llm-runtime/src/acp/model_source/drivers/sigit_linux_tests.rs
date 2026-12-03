@@ -17,10 +17,10 @@ fn acp_linux_sigit_does_not_discover_or_advertise_the_private_candidate() {
     }
     assert!(model_source::validate_linux_session_model_target(AGENT).is_err());
     for source in [Source::CliLocal, Source::SessionModel] {
-        assert!(super::super::capabilities(AGENT).contains(&Capability::Unsupported {
-            source,
-            reason: Reason::UnsupportedCli,
-        }));
+        assert!(
+            super::super::capabilities(AGENT)
+                .contains(&Capability::Unsupported { source, reason: Reason::UnsupportedCli })
+        );
     }
 }
 
@@ -46,11 +46,7 @@ fn acp_linux_sigit_rejects_candidate_launch_with_pinned_args() {
         &["--acp".into()],
     )
     .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("no verified Linux session_model launch")
-    );
+    assert!(error.to_string().contains("no verified Linux session_model launch"));
 }
 
 #[test]
@@ -61,4 +57,13 @@ fn acp_linux_sigit_rejects_explicit_skill_and_mcp_selections() {
         assert!(request::validate_linux_session_mcp(AGENT, source, false).is_ok());
         assert!(request::validate_linux_session_mcp(AGENT, source, true).is_err());
     }
+}
+
+#[test]
+fn acp_linux_sigit_readonly_route_waits_for_independent_release_approval() {
+    assert!(super::linux_driver().is_none());
+    assert!(!acp_agent_registry::is_linux_session_runtime_entry(
+        AGENT,
+        std::path::Path::new("/private/sigit-1.7.10-linux-readonly-v7/package/sigit"),
+    ));
 }

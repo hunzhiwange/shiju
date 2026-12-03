@@ -21,3 +21,11 @@
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_sigit_
 python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && mkdir -p "target/acp-linux-evidence/$(uname -m)" && python3 scripts/verify_acp_linux_backend.py --agent sigit --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/sigit.json"'
 ```
+
+## 2026-12-03 v7只读聊天前序接续
+
+已提供独立的[制备与构建入口](../../../../../patches/acp-model-source/sigit/prepare_linux.py)和[固定只读合同](../../../../../patches/acp-model-source/sigit/linux-readonly.json)。固定归档与四补丁实际制备成功，Cargo.lock、许可与NOTICE摘要保持不变，源码树SHA-256为`a5c1145f067fc6b9ad5c38381f323b94ad30d473dc0d4a2fda450a2735051c21`。仅有源码，未构建Linux ELF。生产profile已接入受审表为空的`Derived`，上表正式拒绝结论保持。
+
+v7通过现有受限supervisor启动完整核验的加载器、引擎和动态库，工作区为空且只读，配置仅含所选模型和中继令牌。原生补丁锁定re-exec，模型及压缩请求仅走固定Unix socket并检查模型、端点和令牌，工具请求拒绝。状态按会话绑定持久化，子进程退出前保持阶段、状态和中继租约。v6 Skill/MCP候选不变，不能用聊天接线代替投影验收。
+
+受审字段和后续命令见[41号卡](../../../../../.plans/2026-12-02-ACP-Linux深度接入/41-sigit-linux.md)及[说明](../../../../../patches/acp-model-source/sigit/README.md)。构建候选放到网关配置目录的`acp-runtime/candidates/sigit-1.7.10-linux-readonly-v7`后，仍须独立审查完整输出摘要和隔离回执并更新编译清单，正式安装端点才会发布。候选自述收据不构成信任根。Cargo、单测和实机验收执行0项。

@@ -62,6 +62,7 @@ pub struct MessageViewSnapshot<'a, M> {
     pub desktop_locale: config_ui::DesktopLocale,
     pub dialogue_flow_show_reasoning_summary: bool,
     pub active_session_id: Option<&'a str>,
+    pub read_only: bool,
     pub permission_modal_requests: &'a [gateway_interaction::PendingPermissionRequestDto],
     pub permission_modal_request: Option<&'a gateway_interaction::PendingPermissionRequestDto>,
     pub permission_modal_request_id: Option<&'a str>,

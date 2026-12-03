@@ -43,6 +43,15 @@ pub fn conversation_reading_column<'a, Message: 'a>(
     .padding(padding)
 }
 
+pub fn conversation_scrollable<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    id: iced::widget::Id,
+) -> iced::widget::Scrollable<'a, M> {
+    iced::widget::scrollable(conversation_reading_column(content, CONVERSATION_GUTTER))
+        .direction(crate::utils::theme::chat_scroll_direction())
+        .id(id)
+}
+
 
 #[cfg(test)]
 pub(crate) fn compute_visible_message_window_for_chat(
@@ -544,12 +553,10 @@ pub fn conversation_window<'a, M: Clone + 'static>(
         messages = messages
             .push(crate::message_measure::MeasuredChatMessage::new(i, content).with_target(target));
     }
-    iced::widget::scrollable(conversation_reading_column(
+    conversation_scrollable(
         chat_virtual_content(messages, window.top_spacer_h, window.bottom_spacer_h),
-        CONVERSATION_GUTTER,
-    ))
-    .direction(crate::utils::theme::chat_scroll_direction())
-    .id(input.scroll_id)
+        input.scroll_id,
+    )
     .on_scroll(scroll)
     .into()
 }

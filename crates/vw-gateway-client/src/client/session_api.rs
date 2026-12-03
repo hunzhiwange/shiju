@@ -161,6 +161,41 @@ impl GatewayClient {
             .await
     }
 
+    pub async fn session_subagent(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+    ) -> Result<GatewaySubagentSummary, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_subagent(parent_id, child_id, directory)
+            .await
+    }
+
+    pub async fn session_subagent_followup(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+        prompt: &str,
+    ) -> Result<(), String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_subagent_followup(parent_id, child_id, directory, prompt)
+            .await
+    }
+
+    pub async fn session_subagent_interrupt(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+        turn: u64,
+    ) -> Result<(), String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_subagent_interrupt(parent_id, child_id, directory, turn)
+            .await
+    }
+
     pub async fn session_messages<T: DeserializeOwned>(
         &self,
         session_id: &str,

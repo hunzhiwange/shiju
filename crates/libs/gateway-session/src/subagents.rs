@@ -1,4 +1,4 @@
-//! Tenant-scoped, read-only access to native AgentTool child sessions.
+//! Tenant-scoped access to native AgentTool child sessions and their live controls.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -9,7 +9,7 @@ use gateway_instance::host::InstanceQuery;
 use gateway_types::ApiError;
 use session_engine::binding_store::load_scoped_agent_keys;
 use session_engine::child_agent::{
-    coordinator::global_child_agent_coordinator,
+    coordinator::{MAX_FOLLOWUP_BYTES, global_child_agent_coordinator},
     run::{child_agent_handoff_from_output, task_summary},
 };
 use session_engine::runtime::is_successful_finish_reason;
@@ -18,7 +18,10 @@ use session_port::SessionScope;
 use session_port::child_agent::{ChildAgentTaskSnapshot, ChildAgentTaskState};
 use session_store::ui_store;
 use session_ui_types::{ChatMessage, ChatRole, ChatSession};
-use vw_api_session::session::{GatewaySubagentStatus, GatewaySubagentSummary};
+use vw_api_session::session::{
+    GatewaySubagentFollowupBody, GatewaySubagentInterruptBody, GatewaySubagentStatus,
+    GatewaySubagentSummary,
+};
 use vw_api_transport::TenantScope;
 
 use crate::session_host::SessionHost;
@@ -57,12 +60,7 @@ pub async fn list<H: SessionHost>(
                     })
                     .map(|child| {
                         let live = runtime.remove(&child.id);
-                        let stored = if live.is_none() {
-                            transcript(scope.tenant(), &project_id, &child.id)?
-                        } else {
-                            None
-                        };
-                        Ok(summarize(child, live, stored.as_ref()))
+                        summarize_in_scope(&scope, &project_id, &parent.id, &child, live)
                     })
                     .collect::<Result<Vec<_>, ApiError>>()?;
                 let unbound = roster.iter().filter(|summary| summary.agent.is_none());
@@ -88,24 +86,102 @@ pub async fn list<H: SessionHost>(
     .map(Json)
 }
 
+pub async fn get<H: SessionHost>(
+    extract::Path((parent_id, child_id)): extract::Path<(String, String)>,
+    extract::Query(query): extract::Query<InstanceQuery>,
+    headers: HeaderMap,
+) -> Result<Json<GatewaySubagentSummary>, ApiError> {
+    with_subagent::<H, _>(parent_id, child_id, query, headers, |scope, project, parent, child| {
+        let live = global_child_agent_coordinator().snapshot(parent, &child.id);
+        let mut summary = summarize_in_scope(scope, project, parent, child, live)?;
+        if summary.agent.is_none() {
+            summary.agent = load_scoped_agent_keys(
+                &agent_paths::paths().home,
+                scope.tenant(),
+                project,
+                std::iter::once(child.id.as_str()),
+            )
+            .map_err(storage_error)?
+            .pop()
+            .flatten();
+        }
+        Ok(summary)
+    })
+    .await
+}
+
 pub async fn messages<H: SessionHost>(
     extract::Path((parent_id, child_id)): extract::Path<(String, String)>,
     extract::Query(query): extract::Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<ChatMessage>>, ApiError> {
+    with_subagent::<H, _>(parent_id, child_id, query, headers, |scope, project, _, child| {
+        Ok(transcript(scope.tenant(), project, &child.id)?
+            .map(|session| session.messages)
+            .unwrap_or_default())
+    })
+    .await
+}
+
+pub async fn followup<H: SessionHost>(
+    extract::Path((parent_id, child_id)): extract::Path<(String, String)>,
+    extract::Query(query): extract::Query<InstanceQuery>,
+    headers: HeaderMap,
+    Json(body): Json<GatewaySubagentFollowupBody>,
+) -> Result<Json<()>, ApiError> {
+    if body.prompt.trim().is_empty() || body.prompt.len() > MAX_FOLLOWUP_BYTES {
+        return Err(ApiError::bad_request(format!(
+            "subagent follow-up must contain 1..{MAX_FOLLOWUP_BYTES} bytes"
+        )));
+    }
+    with_subagent::<H, _>(parent_id, child_id, query, headers, move |_, _, parent, child| {
+        global_child_agent_coordinator()
+            .followup_task(parent, &child.id, body.prompt)
+            .map_err(|_| ApiError::conflict("subagent runtime cannot accept a follow-up"))
+    })
+    .await
+}
+
+pub async fn interrupt<H: SessionHost>(
+    extract::Path((parent_id, child_id)): extract::Path<(String, String)>,
+    extract::Query(query): extract::Query<InstanceQuery>,
+    headers: HeaderMap,
+    Json(body): Json<GatewaySubagentInterruptBody>,
+) -> Result<Json<()>, ApiError> {
+    with_subagent::<H, _>(parent_id, child_id, query, headers, move |_, _, parent, child| {
+        let stopped = global_child_agent_coordinator()
+            .interrupt_turn(parent, &child.id, body.turn)
+            .map_err(|_| ApiError::conflict("subagent turn cannot be interrupted"))?;
+        if !stopped {
+            return Err(ApiError::conflict("subagent turn is no longer active"));
+        }
+        Ok(())
+    })
+    .await
+}
+
+async fn with_subagent<H: SessionHost, T: Send + 'static>(
+    parent_id: String,
+    child_id: String,
+    query: InstanceQuery,
+    headers: HeaderMap,
+    action: impl FnOnce(&SessionScope, &str, &str, &Info) -> Result<T, ApiError> + Send + 'static,
+) -> Result<Json<T>, ApiError> {
     let scope = request_scope::<H>(&parent_id, &query, &headers).await?;
     H::with_tenant_instance(scope.tenant().clone(), scope_directory(&scope), move || {
         Box::pin(async move {
             let project_id = project_id()?;
             agent_database::run_isolated(move || {
                 let parent = scoped_info(&scope, &project_id, &parent_id)?;
-                if !is_descendant(&parent, &child_id, |id| scoped_info(&scope, &project_id, id))? {
-                    return Err(ApiError::not_found("subagent not found for this session"));
-                }
-                let messages = transcript(scope.tenant(), &project_id, &child_id)?
-                    .map(|session| session.messages)
-                    .unwrap_or_default();
-                Ok(messages)
+                let child = resolve_descendant(&parent, &child_id, |id| {
+                    scoped_info(&scope, &project_id, id)
+                })?
+                .ok_or_else(|| ApiError::not_found("subagent not found for this session"))?;
+                let immediate_parent = child
+                    .parent_id
+                    .as_deref()
+                    .ok_or_else(|| ApiError::not_found("subagent parent not found"))?;
+                action(&scope, &project_id, immediate_parent, &child)
             })
             .await
             .map_err(storage_error)?
@@ -155,28 +231,35 @@ fn in_scope(info: &Info, project_id: &str, directory: &Path) -> bool {
             || std::fs::canonicalize(&info.directory).is_ok_and(|path| path == directory))
 }
 
-fn is_descendant(
+fn resolve_descendant(
     parent: &Info,
     child_id: &str,
     mut load: impl FnMut(&str) -> Result<Info, ApiError>,
-) -> Result<bool, ApiError> {
-    let mut current = child_id.to_owned();
-    let mut visited = HashSet::new();
-    for _ in 0..MAX_ANCESTRY_DEPTH {
-        if current == parent.id || !visited.insert(current.clone()) {
-            return Ok(false);
-        }
-        let child = load(&current)?;
-        if !child.is_agent_tool() {
-            return Ok(false);
-        }
-        let Some(ancestor) = child.parent_id else { return Ok(false) };
-        if ancestor == parent.id {
-            return Ok(true);
-        }
-        current = ancestor;
+) -> Result<Option<Info>, ApiError> {
+    if child_id == parent.id {
+        return Ok(None);
     }
-    Ok(false)
+    let child = load(child_id)?;
+    if !child.is_agent_tool() {
+        return Ok(None);
+    }
+    let mut current_parent = child.parent_id.clone();
+    let mut visited = HashSet::from([child.id.clone()]);
+    for _ in 0..MAX_ANCESTRY_DEPTH {
+        let Some(current) = current_parent else { return Ok(None) };
+        if current == parent.id {
+            return Ok(Some(child));
+        }
+        if !visited.insert(current.clone()) {
+            return Ok(None);
+        }
+        let ancestor = load(&current)?;
+        if !ancestor.is_agent_tool() {
+            return Ok(None);
+        }
+        current_parent = ancestor.parent_id;
+    }
+    Ok(None)
 }
 
 fn transcript(
@@ -188,15 +271,35 @@ fn transcript(
         .map_err(storage_error)
 }
 
+fn summarize_in_scope(
+    scope: &SessionScope,
+    project: &str,
+    parent: &str,
+    child: &Info,
+    live: Option<ChildAgentTaskSnapshot>,
+) -> Result<GatewaySubagentSummary, ApiError> {
+    let stored =
+        if live.is_none() { transcript(scope.tenant(), project, &child.id)? } else { None };
+    let mut summary = summarize(child, live, stored.as_ref());
+    if let Some((turn, can_followup, can_interrupt)) =
+        global_child_agent_coordinator().interaction(parent, &child.id)
+        && summary.turn == Some(turn)
+    {
+        summary.can_followup = can_followup;
+        summary.can_interrupt = can_interrupt;
+    }
+    Ok(summary)
+}
+
 fn summarize(
-    child: Info,
+    child: &Info,
     live: Option<ChildAgentTaskSnapshot>,
     stored: Option<&ChatSession>,
 ) -> GatewaySubagentSummary {
     let published = !child.is_first_response_pending();
     let mut summary = GatewaySubagentSummary {
-        session_id: child.id,
-        title: child.title,
+        session_id: child.id.clone(),
+        title: child.title.clone(),
         agent: None,
         task: None,
         status: GatewaySubagentStatus::Unknown,
@@ -204,9 +307,13 @@ fn summarize(
         updated_at_ms: child.time.updated,
         started_at_ms: None,
         finished_at_ms: None,
+        turn: None,
+        can_followup: false,
+        can_interrupt: false,
     };
 
     if let Some(live) = live {
+        summary.turn = Some(live.turn);
         summary.agent = Some(live.agent);
         summary.task = Some(task_summary(live.task.trim()));
         summary.status = match live.state {

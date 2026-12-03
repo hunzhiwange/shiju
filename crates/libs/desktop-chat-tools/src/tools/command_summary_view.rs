@@ -10,7 +10,7 @@ use crate::card_input::{CardInput, Message};
 use super::tool_meta::{ToolVisual, ToolVisualState, tool_activity_header, tool_visual_state};
 use super::tool_parse::tool_status;
 use super::types::CommandItem;
-use super::bash_view::tool_bash_view;
+use super::bash_view::tool_bash_activity;
 use super::tool_parse::tool_name_from_raw;
 
 pub const COMMAND_LIST_TOP_SPACING: f32 = 10.0;
@@ -61,48 +61,76 @@ pub fn tool_command_summary_view<'a>(
     msg_idx: usize,
     items: &[CommandItem],
 ) -> Option<Element<'a, Message>> {
+    command_summary_view(app, msg_idx, items, true)
+}
+
+pub fn read_only_command_summary_view<'a>(
+    app: &CardInput<'a>,
+    msg_idx: usize,
+    items: &[CommandItem],
+) -> Option<Element<'a, Message>> {
+    command_summary_view(app, msg_idx, items, false)
+}
+
+fn command_summary_view<'a>(
+    app: &CardInput<'a>,
+    msg_idx: usize,
+    items: &[CommandItem],
+    show_details: bool,
+) -> Option<Element<'a, Message>> {
     let first_tool_idx = items.first()?.tool_idx;
     let key = ((msg_idx as u64) << 32) | first_tool_idx as u64;
     let expanded = app.expanded.contains(&key);
     let is_hovered = app.hovered == Some(key);
 
-    let toggle = button(
-        icon_svg(if expanded { Icon::ChevronDown } else { Icon::ChevronRight })
-            .width(Length::Fixed(10.0))
-            .height(Length::Fixed(10.0))
-            .style(|theme: &Theme, _status| iced::widget::svg::Style {
-                color: Some(chat_secondary_subtle_text_color(theme)),
-            }),
-    )
-    .padding([0, 1])
-    .style(command_summary_button_style)
-    .on_press(Message::ToggleTool(msg_idx, first_tool_idx));
-    let toggle_slot: Element<'a, Message> = if is_hovered {
-        toggle.into()
+    let toggle_icon = icon_svg(if expanded { Icon::ChevronDown } else { Icon::ChevronRight })
+        .width(Length::Fixed(10.0))
+        .height(Length::Fixed(10.0))
+        .style(|theme: &Theme, _status| iced::widget::svg::Style {
+            color: Some(chat_secondary_subtle_text_color(theme)),
+        });
+    let toggle = Message::ToggleTool(msg_idx, first_tool_idx);
+    let toggle_slot: Element<'a, Message> = if !show_details {
+        toggle_icon.into()
+    } else if is_hovered {
+        button(toggle_icon)
+            .padding([0, 1])
+            .style(command_summary_button_style)
+            .on_press(toggle.clone())
+            .into()
     } else {
         Space::new().width(Length::Fixed(COMMAND_TOGGLE_SLOT_WIDTH)).into()
     };
 
-    let head = mouse_area(
-        container(tool_activity_header(
-            "bash",
-            app.i18n.__("运行了命令"),
-            app.i18n
-                .format("%u 条", &[(items.len()).into()])
-                .expect("valid chat count template"),
-            command_summary_visual(items),
-            toggle_slot,
-        ))
-        .width(Length::Fill),
-    )
-    .on_enter(Message::ToolHover(msg_idx, first_tool_idx))
-    .on_exit(Message::ToolHoverLeave);
+    let head = container(tool_activity_header(
+        "bash",
+        app.i18n.__("运行了命令"),
+        app.i18n.format("%u 条", &[items.len().into()]).expect("valid chat count template"),
+        command_summary_visual(items),
+        toggle_slot,
+    ))
+    .width(Length::Fill);
+    let head: Element<'a, Message> = if show_details {
+        mouse_area(head)
+            .on_enter(Message::ToolHover(msg_idx, first_tool_idx))
+            .on_exit(Message::ToolHoverLeave)
+            .into()
+    } else {
+        button(head)
+            .padding(0)
+            .width(Length::Fill)
+            .style(command_summary_button_style)
+            .on_press(toggle)
+            .into()
+    };
 
     let mut content = column![head].spacing(COMMAND_LIST_TOP_SPACING);
     if expanded {
         let mut commands = column![].spacing(3);
         for item in items {
-            if let Some(view) = tool_bash_view(app, msg_idx, item.tool_idx, &item.raw) {
+            if let Some(view) =
+                tool_bash_activity(app, msg_idx, item.tool_idx, &item.raw, show_details)
+            {
                 commands = commands.push(view);
             }
         }

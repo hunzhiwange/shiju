@@ -26,7 +26,7 @@ pub struct ArchivedChatDeleteResponse {
     pub deleted_ids: Vec<String>,
 }
 
-/// Read-only summary of a native AgentTool child session.
+/// Summary of a native AgentTool child session and its live controls.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GatewaySubagentSummary {
     pub session_id: String,
@@ -38,6 +38,24 @@ pub struct GatewaySubagentSummary {
     pub updated_at_ms: u64,
     pub started_at_ms: Option<u64>,
     pub finished_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u64>,
+    #[serde(default)]
+    pub can_followup: bool,
+    #[serde(default)]
+    pub can_interrupt: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct GatewaySubagentFollowupBody {
+    pub prompt: String,
+}
+
+pub const MAX_SUBAGENT_FOLLOWUP_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct GatewaySubagentInterruptBody {
+    pub turn: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

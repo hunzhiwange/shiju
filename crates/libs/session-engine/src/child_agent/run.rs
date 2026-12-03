@@ -9,6 +9,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use vw_api_chat::chat::GatewayChatStreamRequest;
 use vw_api_transport::id::SessionId;
 
@@ -46,6 +47,10 @@ pub struct CreatedChildAgentRun<H: ChildHost> {
 }
 
 impl<H: ChildHost> CreatedChildAgentRun<H> {
+    pub fn directory(&self) -> &str {
+        &self.input.directory
+    }
+
     pub async fn prepare_followup(&mut self, prompt: String) -> Result<()> {
         let id = self.child_session_id.clone();
         self.input.context =
@@ -348,7 +353,7 @@ pub async fn run_created<H: ChildHost>(created: CreatedChildAgentRun<H>) -> Resu
 }
 
 pub async fn run_created_with_repeating_executor<H: ChildHost, F, Fut>(
-    mut created: CreatedChildAgentRun<H>,
+    created: CreatedChildAgentRun<H>,
     execute: F,
 ) -> Result<ChildAgentRunResult>
 where
@@ -356,13 +361,29 @@ where
     Fut:
         Future<Output = std::result::Result<GatewayChatStreamCollected, ApiError>> + Send + 'static,
 {
+    run_created_with_repeating_executor_controlled(created, execute, None).await
+}
+
+pub async fn run_created_with_repeating_executor_controlled<H: ChildHost, F, Fut>(
+    mut created: CreatedChildAgentRun<H>,
+    execute: F,
+    cancellation: Option<CancellationToken>,
+) -> Result<ChildAgentRunResult>
+where
+    F: FnMut(GatewayChatStreamRequest) -> Fut + Send + 'static,
+    Fut: Future<Output = std::result::Result<GatewayChatStreamCollected, ApiError>> + Send + 'static,
+{
     let execute = std::sync::Arc::new(std::sync::Mutex::new(execute));
     loop {
         let execute = execute.clone();
-        let result = run_created_with_stream_executor::<H, _, _>(created.clone(), move |request| {
-            let mut execute = execute.lock().expect("subagent executor lock poisoned");
-            execute(request)
-        })
+        let result = run_created_with_stream_executor_controlled::<H, _, _>(
+            created.clone(),
+            move |request| {
+                let mut execute = execute.lock().expect("subagent executor lock poisoned");
+                execute(request)
+            },
+            cancellation.clone(),
+        )
         .await?;
         let continuation = std::mem::take(
             &mut *created
@@ -422,12 +443,17 @@ pub async fn cancel_created<H: ChildHost>(
     let project_directory = directory.clone();
     let result = project::instance::provide(project_directory, None, move || {
         Box::pin(async move {
+            let baseline = if project_fallback {
+                message::messages(&child_session_id, None).await?.len()
+            } else {
+                0
+            };
             ensure_turn_history::<H>(
                 &child_session_id,
                 &prompt,
                 &agent_key,
                 (ChildAgentTerminalState::Cancelled, &reason),
-                0,
+                baseline,
                 project_fallback,
             )
             .await?;
@@ -480,6 +506,21 @@ where
     Fut:
         Future<Output = std::result::Result<GatewayChatStreamCollected, ApiError>> + Send + 'static,
 {
+    run_created_with_stream_executor_controlled(created, execute_stream, None).await
+}
+
+async fn run_created_with_stream_executor_controlled<H: ChildHost, F, Fut>(
+    created: CreatedChildAgentRun<H>,
+    execute_stream: F,
+    cancellation: Option<CancellationToken>,
+) -> Result<ChildAgentRunResult>
+where
+    F: FnOnce(GatewayChatStreamRequest) -> Fut + Send + 'static,
+    Fut: Future<Output = std::result::Result<GatewayChatStreamCollected, ApiError>> + Send + 'static,
+{
+    if cancellation.as_ref().is_some_and(CancellationToken::is_cancelled) {
+        return cancel_created(created, "child turn cancelled").await;
+    }
     if let Some(context) = created.hook_context.as_ref() {
         anyhow::ensure!(
             context.tenant_scope() == H::current_tenant_scope(),
@@ -576,18 +617,26 @@ where
                 }
                 Err(stream_error) => {
                     let error = stream_error.to_string();
+                    if cancellation.is_some() && error.contains("execution shutdown unconfirmed") {
+                        bail!(error);
+                    }
+                    let terminal_state = if cancellation.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                        ChildAgentTerminalState::Cancelled
+                    } else {
+                        ChildAgentTerminalState::Failed
+                    };
                     ensure_turn_history::<H>(
                         &child_session_id,
                         &prompt,
                         &agent_key,
-                        (ChildAgentTerminalState::Failed, &error),
+                        (terminal_state, &error),
                         baseline,
                         true,
                     )
                     .await?;
                     ChildAgentRunResult {
                         child_session_id,
-                        terminal_state: ChildAgentTerminalState::Failed,
+                        terminal_state,
                         output: None,
                         error: Some(error),
                     }

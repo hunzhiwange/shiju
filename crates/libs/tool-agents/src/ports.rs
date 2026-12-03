@@ -78,6 +78,7 @@ pub trait ChildCoordinator: Clone + Send + Sync + 'static {
         &self,
         child: &str,
     ) -> Result<tokio_util::sync::CancellationToken>;
+    fn finish_interrupted_turn(&self, parent: &str, child: &str, turn: u64) -> Result<bool>;
     fn begin_followup(&self, parent: &str, child: &str, prompt: &str) -> Result<()>;
     async fn team_snapshots(
         &self,
@@ -172,6 +173,19 @@ pub trait AgentHost: Send + Sync + 'static {
     async fn create(input: ChildAgentRunInput, fork: ForkTurns) -> Result<Self::Run>;
     async fn run(created: Self::Run, executor: Option<ChildStreamExecutor<Self::Error>>) -> Result<ChildAgentRunResult>;
     async fn cancel(created: Self::Run, reason: &str) -> Result<ChildAgentRunResult>;
+
+    async fn run_controlled(
+        created: Self::Run,
+        executor: Option<ChildStreamExecutor<Self::Error>>,
+        cancellation: CancellationToken,
+        _foreground: bool,
+    ) -> Result<ChildAgentRunResult> {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => Self::cancel(created.clone(), "child turn cancelled").await,
+            result = Self::run(created.clone(), executor) => result,
+        }
+    }
 }
 
 #[async_trait::async_trait]

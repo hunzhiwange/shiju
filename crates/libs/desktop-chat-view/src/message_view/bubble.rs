@@ -211,7 +211,7 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
             )
         })
     };
-    let can_branch_or_reset = is_user && app.active_session_id.is_some();
+    let can_branch_or_reset = is_user && app.active_session_id.is_some() && !app.read_only;
 
     let icon_action_btn = |icon, label: &'static str, on_press, highlighted, compact_square| {
         super::layout::icon_action_button(
@@ -225,9 +225,6 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
     };
 
     let session_id = app.active_session_id.unwrap_or_default();
-
-    let fork_press = (app.emit)(Action::Fork(idx));
-    let reset_press = (app.emit)(Action::Reset(idx));
 
     let user_text = if is_user {
         let (text, _) = split_session_control_selection(cleaned_attachment_text.trim());
@@ -368,16 +365,20 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
         bubble_inner
     };
 
-    let emit = app.emit.clone();
-    let bubble_inner: Element<'a, M> = RightClickArea::new(
-        bubble_inner.into(),
-        Box::new(move |point| {
-            emit(open_chat_message_context_menu_action(context_key, point, session_id, idx))
-        }),
-    )
-    .use_global_position()
-    .preserve_on_right_click()
-    .into();
+    let bubble_inner: Element<'a, M> = if app.read_only {
+        bubble_inner.into()
+    } else {
+        let emit = app.emit.clone();
+        RightClickArea::new(
+            bubble_inner.into(),
+            Box::new(move |point| {
+                emit(open_chat_message_context_menu_action(context_key, point, session_id, idx))
+            }),
+        )
+        .use_global_position()
+        .preserve_on_right_click()
+        .into()
+    };
 
     let meta = message_meta.map(|meta_text| {
         iced_text(meta_text)
@@ -396,14 +397,14 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
         actions.push(icon_action_btn(
             Icon::GitBranch,
             desktop_i18n::I18n::new(app.desktop_locale).__("分叉到新会话"),
-            fork_press,
+            (app.emit)(Action::Fork(idx)),
             false,
             true,
         ));
         actions.push(icon_action_btn(
             Icon::ArrowCounterClockwise,
             desktop_i18n::I18n::new(app.desktop_locale).__("重置到此点"),
-            reset_press,
+            (app.emit)(Action::Reset(idx)),
             false,
             true,
         ));

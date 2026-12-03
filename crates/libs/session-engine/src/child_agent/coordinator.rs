@@ -7,6 +7,7 @@ pub mod mailbox;
 use mailbox::Mailbox;
 #[path = "continuation.rs"]
 mod continuation;
+pub use continuation::MAX_FOLLOWUP_BYTES;
 #[path = "delivery.rs"]
 mod delivery;
 
@@ -419,7 +420,7 @@ impl ChildAgentCoordinator {
     }
 
     pub fn cancel(&self, parent_session_id: &str, child_session_id: &str) -> Result<bool> {
-        let (changed, cancellation, version) = {
+        let version = {
             let mut state = self.lock_state();
             let entry = task_for_parent_mut(&mut state, parent_session_id, child_session_id)?;
             if entry.cancellation.is_cancelled() {
@@ -428,7 +429,7 @@ impl ChildAgentCoordinator {
             entry.snapshot.state = ChildAgentTaskState::Cancelled;
             entry.snapshot.error = Some("cancelled by parent agent".to_string());
             entry.snapshot.updated_ms = current_time_ms();
-            let cancellation = entry.cancellation.clone();
+            entry.cancellation.cancel();
             state.version = state.version.saturating_add(1);
             let sequence = state.version;
             state
@@ -441,11 +442,10 @@ impl ChildAgentCoordinator {
                 parent_session_id,
                 self.inner.max_terminal_per_parent,
             );
-            (true, cancellation, state.version)
+            state.version
         };
-        cancellation.cancel();
         self.publish_change(version);
-        Ok(changed)
+        Ok(true)
     }
 
     pub fn snapshots(
@@ -454,6 +454,14 @@ impl ChildAgentCoordinator {
         child_session_ids: &[String],
     ) -> Result<Vec<ChildAgentTaskSnapshot>> {
         snapshots_from_state(&self.lock_state(), parent_session_id, child_session_ids)
+    }
+
+    pub fn snapshot(&self, parent: &str, child: &str) -> Option<ChildAgentTaskSnapshot> {
+        self.lock_state()
+            .tasks
+            .get(child)
+            .filter(|entry| entry.snapshot.parent_session_id == parent)
+            .map(|entry| entry.snapshot.clone())
     }
 
     /// 查找当前会话父链中与候选任务相同的既有委派。

@@ -1,14 +1,28 @@
 //! Compose local message widgets and map their events without a host dependency.
-use super::markdown_selection::SelectionMessage;
+use super::markdown_selection::{FragmentStyle, SelectionMessage, selectable_readonly_text_with_style};
 use super::render_snapshot::{Action, MessageViewSnapshot};
 use desktop_chat_tools::tool_text_support::ToolTextTarget;
 use desktop_i18n::I18n;
 use iced::{Color, Element};
-pub fn message_text_body<'a, M: Clone + 'static>(
+pub fn message_text_body<'a, M: SelectionMessage + 'static>(
     app: &MessageViewSnapshot<'a, M>,
     content: String,
     user: bool,
 ) -> Element<'a, M> {
+    if app.read_only {
+        return selectable_readonly_text_with_style(
+            content,
+            FragmentStyle {
+                size: super::styles::MESSAGE_TEXT_SIZE,
+                color: Some(super::styles::message_body_text_color(&app.theme(), user)),
+                font: desktop_chat_tools::tool_text_support::chat_text_font(),
+                width: iced::Length::Fill,
+                align: iced::widget::text::Alignment::Left,
+            },
+            &[],
+            I18n::new(app.desktop_locale),
+        );
+    }
     let emit = app.emit.clone();
     super::text::message_text_body(content, user).map(move |event| emit(Action::Text(event)))
 }

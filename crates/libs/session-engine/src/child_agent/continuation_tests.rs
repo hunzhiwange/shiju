@@ -29,3 +29,31 @@ fn agcollab_followup_rejects_missing_runtime() {
     coordinator.register("parent", "child", "worker", "first").unwrap();
     assert!(coordinator.followup_task("parent", "child", "second".into()).is_err());
 }
+
+#[tokio::test]
+async fn interrupt_targets_one_turn_and_keeps_the_followup_runtime() {
+    let coordinator = ChildAgentCoordinator::new(128);
+    let lifetime = coordinator.register("parent", "child", "worker", "first").unwrap();
+    let mut receiver = coordinator.attach_continuation("child");
+    let first_turn = coordinator.turn_cancellation("child").unwrap();
+    assert_eq!(coordinator.interaction("parent", "child"), Some((1, true, true)));
+    assert!(coordinator.interrupt_turn("other", "child", 1).is_err());
+    assert!(coordinator.interrupt_turn("parent", "child", 1).unwrap());
+    assert!(first_turn.is_cancelled());
+    assert!(!lifetime.is_cancelled());
+    assert!(!coordinator.interrupt_turn("parent", "child", 1).unwrap());
+
+    coordinator.followup_task("parent", "child", "second".into()).unwrap();
+    coordinator.finish_interrupted_turn("parent", "child", 1).unwrap();
+    let task = coordinator.snapshot("parent", "child").unwrap();
+    assert_eq!(task.state, ChildAgentTaskState::Cancelled);
+    let prompt = receiver.recv().await.unwrap();
+    coordinator.begin_followup("parent", "child", &prompt).unwrap();
+    assert_eq!(coordinator.interaction("parent", "child"), Some((2, true, true)));
+    assert!(!coordinator.interrupt_turn("parent", "child", 1).unwrap());
+    assert!(!coordinator.turn_cancellation("child").unwrap().is_cancelled());
+
+    coordinator.cancel("parent", "child").unwrap();
+    assert!(lifetime.is_cancelled());
+    assert_eq!(coordinator.interaction("parent", "child"), Some((2, false, false)));
+}

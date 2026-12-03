@@ -77,8 +77,20 @@ pub(crate) fn router() -> Router<AppState> {
             get(gateway_session::subagents::list::<message_ops::Host>),
         )
         .route(
+            "/session/{session_id}/subagents/{child_id}",
+            get(gateway_session::subagents::get::<message_ops::Host>),
+        )
+        .route(
             "/session/{session_id}/subagents/{child_id}/messages",
             get(gateway_session::subagents::messages::<message_ops::Host>),
+        )
+        .route(
+            "/session/{session_id}/subagents/{child_id}/followup",
+            post(gateway_session::subagents::followup::<message_ops::Host>),
+        )
+        .route(
+            "/session/{session_id}/subagents/{child_id}/interrupt",
+            post(gateway_session::subagents::interrupt::<message_ops::Host>),
         )
         .route("/session/{session_id}/archived", axum::routing::delete(archived_delete::delete))
         .route(

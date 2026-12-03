@@ -48,14 +48,18 @@ fn subagent_transcript_requires_a_same_scope_native_agent_tool_lineage() {
             .ok_or_else(|| ApiError::not_found("session not found in this workspace"))
     };
 
-    for id in ["child", "descendant"] {
-        assert!(is_descendant(&parent, id, load).expect("authorized native descendant"));
+    for (id, immediate_parent) in [("child", "parent"), ("descendant", "child")] {
+        let info = resolve_descendant(&parent, id, load)
+            .expect("authorized native lineage")
+            .expect("native descendant");
+        assert_eq!(info.id, id);
+        assert_eq!(info.parent_id.as_deref(), Some(immediate_parent));
     }
     for id in ["parent", "fork", "under-fork", "cycle-one"] {
-        assert!(!is_descendant(&parent, id, load).expect("invalid ancestry"));
+        assert!(resolve_descendant(&parent, id, load).expect("invalid ancestry").is_none());
     }
     for id in ["other-tree", "outside", "missing"] {
-        assert!(is_descendant(&parent, id, load).is_err());
+        assert!(resolve_descendant(&parent, id, load).is_err());
     }
 }
 
@@ -65,19 +69,20 @@ fn live_subagent_summary_uses_runtime_start_and_terminal_times() {
     let coordinator = session_engine::child_agent::coordinator::ChildAgentCoordinator::new(8);
     coordinator.register("parent", "child", "worker", "Inspect the results").unwrap();
     let snapshot = || coordinator.snapshots("parent", &[]).unwrap().pop();
-    let queued = summarize(child.clone(), snapshot(), None);
+    let queued = summarize(&child, snapshot(), None);
     assert_eq!(queued.status, GatewaySubagentStatus::Queued);
     assert_eq!(queued.started_at_ms, None);
     assert_eq!(queued.finished_at_ms, None);
 
     coordinator.mark_running("parent", "child").unwrap();
-    let running = summarize(child.clone(), snapshot(), None);
+    let running = summarize(&child, snapshot(), None);
     assert_eq!(running.status, GatewaySubagentStatus::Running);
     assert!(running.started_at_ms.is_some());
     assert_eq!(running.finished_at_ms, None);
+    assert_eq!(running.turn, snapshot().map(|task| task.turn));
 
     coordinator.mark_succeeded("parent", "child", "results").unwrap();
-    let finished = summarize(child, snapshot(), None);
+    let finished = summarize(&child, snapshot(), None);
     assert_eq!(finished.status, GatewaySubagentStatus::Succeeded);
     assert_eq!(finished.started_at_ms, running.started_at_ms);
     assert_eq!(finished.finished_at_ms, Some(finished.updated_at_ms));
@@ -115,10 +120,13 @@ fn stored_collected_outcomes_restore_without_a_measured_interval() {
             created_ms: 10,
             updated_ms: 20,
         };
-        let restored = summarize(child.clone(), None, Some(&session));
+        let restored = summarize(&child, None, Some(&session));
         assert_eq!(restored.status, expected);
         assert_eq!(restored.updated_at_ms, 20);
         assert_eq!(restored.started_at_ms, None);
         assert_eq!(restored.finished_at_ms, None);
+        assert_eq!(restored.turn, None);
+        assert!(!restored.can_followup);
+        assert!(!restored.can_interrupt);
     }
 }

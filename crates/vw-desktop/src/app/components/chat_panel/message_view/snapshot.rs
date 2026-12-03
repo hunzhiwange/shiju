@@ -2,12 +2,10 @@
 use crate::app::{App, Message, message};
 use desktop_chat_view::message_view::{
     markdown_body::WorkspaceLinks,
-    render_snapshot::{Action, MessageViewSnapshot, ToolViews},
+    render_snapshot::{Action, AttachmentView, MessageViewSnapshot, ToolViews},
 };
 use std::rc::Rc;
 pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
-    let links = super::markdown_links::WorkspaceLinks::new(app);
-    let open = links.clone();
     let runtime = app.current_session_runtime_ref();
     let recovery = runtime.and_then(|r| r.model_recovery.as_ref()).map(|(_, event)| event);
     MessageViewSnapshot {
@@ -29,6 +27,7 @@ pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
         desktop_locale: app.general_settings.desktop_locale,
         dialogue_flow_show_reasoning_summary: app.general_settings.dialogue_flow_show_reasoning_summary,
         active_session_id: app.session_state.active_session_id.as_deref(),
+        read_only: false,
         permission_modal_requests: &app.session_state.permission_modal_requests,
         permission_modal_request: app.session_state.permission_modal_request.as_ref(),
         permission_modal_request_id: app.session_state.permission_modal_request_id.as_deref(),
@@ -44,10 +43,7 @@ pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
             .is_some_and(|h| super::super::utils::is_recent_copy(app, h)),
         now_ms: crate::app::time::now_ms(),
         status_animation_frame: app.status_animation_frame,
-        links: WorkspaceLinks {
-            visible: Rc::new(move |target| links.visible_target(target)),
-            open: Rc::new(move |target| open.open(target)),
-        },
+        links: workspace_links(app),
         emit: Rc::new(move |event| match event {
             Action::CopyChatMessage { session_id, message_idx } => {
                 Message::CopyChatMessage { session_id, message_idx }
@@ -99,19 +95,30 @@ pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
                 )
             }),
         },
-        attachments: Rc::new(move |raw| {
-            let (text, items) =
-                crate::app::components::input_panel::attachment::parse_attachment_markers(raw);
-            desktop_chat_view::message_view::render_snapshot::AttachmentView {
-                text: text.into_owned(),
-                has_attachments: !items.is_empty(),
-                preview: Rc::new(move || {
-                    crate::app::components::input_panel::attachment::attachment_preview_strip(
-                        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-                        items.clone(),
-                    )
-                }),
-            }
+        attachments: Rc::new(move |raw| attachment_view(app, raw)),
+    }
+}
+
+pub(crate) fn workspace_links(app: &App) -> WorkspaceLinks<'_, Message> {
+    let links = super::markdown_links::WorkspaceLinks::new(app);
+    let open = links.clone();
+    WorkspaceLinks {
+        visible: Rc::new(move |target| links.visible_target(target)),
+        open: Rc::new(move |target| open.open(target)),
+    }
+}
+
+pub(crate) fn attachment_view<'a>(app: &'a App, raw: &str) -> AttachmentView<'a, Message> {
+    let (text, items) =
+        crate::app::components::input_panel::attachment::parse_attachment_markers(raw);
+    AttachmentView {
+        text: text.into_owned(),
+        has_attachments: !items.is_empty(),
+        preview: Rc::new(move || {
+            crate::app::components::input_panel::attachment::attachment_preview_strip(
+                crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+                items.clone(),
+            )
         }),
     }
 }

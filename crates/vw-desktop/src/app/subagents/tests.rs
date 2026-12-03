@@ -38,6 +38,32 @@ fn work_overview_opens_child_alongside_the_current_chat() {
 }
 
 #[test]
+fn switching_subagents_preserves_each_draft_and_rejects_events_from_the_previous_detail() {
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::Project;
+    app.session_state.active_session_id = Some("parent".into());
+
+    let _ = update(&mut app, Event::Open("first".into()));
+    let first = app.subagents.selected.as_ref().unwrap().scroll.clone();
+    let edit = |c| {
+        composer::Action::Edit(iced::widget::text_editor::Action::Edit(
+            iced::widget::text_editor::Edit::Insert(c),
+        ))
+    };
+    let _ = update(&mut app, Event::Composer(first.clone(), edit('A')));
+
+    let _ = update(&mut app, Event::Open("second".into()));
+    let _ = update(&mut app, Event::Composer(first, edit('X')));
+    let second = app.subagents.selected.as_ref().unwrap().scroll.clone();
+    let _ = update(&mut app, Event::Composer(second, edit('B')));
+
+    let _ = update(&mut app, Event::Open("first".into()));
+    assert_eq!(app.subagents.composers["first"].prompt().as_deref(), Some("A"));
+    assert_eq!(app.subagents.composers["second"].prompt().as_deref(), Some("B"));
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("parent"));
+}
+
+#[test]
 fn subagent_elapsed_uses_terminal_time_only_when_known() {
     let mut summary = GatewaySubagentSummary {
         session_id: String::from("child"),
@@ -49,6 +75,9 @@ fn subagent_elapsed_uses_terminal_time_only_when_known() {
         updated_at_ms: 50_000,
         started_at_ms: Some(30_000),
         finished_at_ms: Some(50_000),
+        turn: None,
+        can_followup: false,
+        can_interrupt: false,
     };
     assert_eq!(projected(&summary, 80_000).elapsed, Some(20));
     summary.finished_at_ms = None;
@@ -59,6 +88,8 @@ fn subagent_elapsed_uses_terminal_time_only_when_known() {
 
 #[test]
 fn transcript_projects_visible_text_and_tool_state_without_internal_content() {
+    use desktop_chat_view::message_view::ParsedChatBlock;
+
     fn chat(role: ChatRole, content: &str) -> ChatMessage {
         ChatMessage {
             role,
@@ -69,18 +100,20 @@ fn transcript_projects_visible_text_and_tool_state_without_internal_content() {
         }
     }
 
-    let messages = transcript(vec![
+    let history = Transcript::new(vec![
         chat(ChatRole::User, "review checkout"),
         chat(ChatRole::Developer, "internal instruction"),
-        chat(ChatRole::Assistant, "<think>internal</think>\nReview complete."),
+        chat(ChatRole::Assistant, "<think>internal</think>\n**Review complete.**"),
         chat(ChatRole::Tool, "tool read\n{\"status\":\"completed\",\"output\":\"raw\"}"),
+        chat(ChatRole::Tool, "private tool trace"),
     ]);
+    let roles: Vec<_> = history.chat.iter().map(|message| message.role).collect();
+    assert_eq!(roles, [ChatRole::User, ChatRole::Assistant, ChatRole::Tool]);
+    assert_eq!(history.chat[1].content.trim(), "**Review complete.**");
+    assert_eq!(history.visible_texts[1].as_deref(), Some("**Review complete.**"));
+    assert_eq!(history.visible_texts[2].as_deref(), Some(""));
     assert!(matches!(
-        messages.as_ref(),
-        [TranscriptItem::Text { role: ChatRole::User, body: user },
-            TranscriptItem::Text { role: ChatRole::Assistant, body: answer },
-            TranscriptItem::Tool { name, status }]
-            if user == "review checkout" && answer.trim() == "Review complete."
-                && name == "read" && status == "completed"
+        history.cache[&2].blocks.as_slice(),
+        [ParsedChatBlock::Tool { raw }] if raw.starts_with("tool read\n")
     ));
 }

@@ -12,6 +12,7 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 
 use super::super::badge_styles::content_panel_style;
 use super::styles::work_surface_style;
+use super::subagents;
 
 const DEFAULT_FILE_TREE_WIDTH: f32 = 286.0;
 const FILE_DIVIDER_HIT_WIDTH: f32 = 9.0;
@@ -103,7 +104,11 @@ fn selector_button<Message: Clone + 'static>(
     active: ResourceBodyKind,
     event: fn(ResourceEvent) -> Message,
 ) -> Element<'static, Message> {
-    button(text(label).size(12))
+    let mut content = row![].spacing(5).align_y(iced::Alignment::Center);
+    if mode == ResourceBodyKind::Subagents {
+        content = content.push(resource_header_icon(Icon::Robot));
+    }
+    button(content.push(text(label).size(12)))
         .on_press(event(ResourceEvent::ModeSelected(mode)))
         .padding([6, 9])
         .style(selector_style(mode == active))
@@ -243,7 +248,16 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
     .into()
 }
 
-pub fn view<'a, Message: Clone + 'static>(resource_mode: ResourceBodyKind, fullscreen: bool, half_fullscreen: bool, split_ratio: f32, locale: config_ui::DesktopLocale, body: Element<'a, Message>, event: fn(ResourceEvent)->Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'static>(
+    resource_mode: ResourceBodyKind,
+    fullscreen: bool,
+    half_fullscreen: bool,
+    split_ratio: f32,
+    locale: config_ui::DesktopLocale,
+    body: Element<'a, Message>,
+    subagent_refresh: Option<Message>,
+    event: fn(ResourceEvent) -> Message,
+) -> Element<'a, Message> {
     let [expand_left_icon, contract_right_icon, half_fullscreen_icon, fullscreen_icon] =
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
@@ -268,7 +282,7 @@ pub fn view<'a, Message: Clone + 'static>(resource_mode: ResourceBodyKind, fulls
     .spacing(4)
     .wrap()
     .vertical_spacing(4);
-    let controls = row![
+    let mut controls = row![
         resource_header_icon_button(
             expand_left_icon,
             desktop_i18n::I18n::new(locale).__("向左扩展"),
@@ -298,18 +312,25 @@ pub fn view<'a, Message: Clone + 'static>(resource_mode: ResourceBodyKind, fulls
             event(ResourceEvent::FullscreenToggled),
         ),
     ]
-    .spacing(4);
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    let showing_subagents = resource_mode == ResourceBodyKind::Subagents;
+    if showing_subagents {
+        controls = controls.push(subagents::refresh_button(i18n, subagent_refresh));
+    }
     let selector = row![modes, controls].spacing(4).align_y(iced::Alignment::Center).wrap()
         .vertical_spacing(4);
+    let mut panel = column![container(selector).width(Length::Fill).padding([7, 8])];
+    if showing_subagents {
+        panel = panel.push(subagents::separator());
+    }
 
     container(
-        column![
-            container(selector).width(Length::Fill).padding([7, 8]),
-            container(body).width(Length::Fill).height(Length::Fill).padding([8, 10]),
-        ]
-        .spacing(2)
-        .width(Length::Fill)
-        .height(Length::Fill),
+        panel
+            .push(container(body).width(Length::Fill).height(Length::Fill).padding([8, 10]))
+            .spacing(2)
+            .width(Length::Fill)
+            .height(Length::Fill),
     )
     .width(Length::Fill)
     .height(Length::Fill)

@@ -131,6 +131,9 @@ impl ChildCoordinator for InputCoordinator {
     fn begin_followup(&self, parent: &str, child: &str, prompt: &str) -> Result<()> {
         panic!("input/specification test reached host service: begin_followup")
     }
+    fn finish_interrupted_turn(&self, parent: &str, child: &str, turn: u64) -> Result<bool> {
+        panic!("input/specification test reached host service: finish_interrupted_turn")
+    }
     async fn team_snapshots(
         &self,
         context: &ToolUseContext,

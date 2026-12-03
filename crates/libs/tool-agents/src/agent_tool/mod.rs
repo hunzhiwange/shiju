@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
+use tokio_util::sync::CancellationToken;
 use tokio::sync::Semaphore;
 
 /// AgentTool 创建持久化子会话后发布的定位信息。
@@ -37,6 +38,11 @@ pub enum AgentToolAction {
     SendMessage,
     FollowupTask,
     ListAgents,
+}
+
+struct FirstTurn {
+    result: oneshot::Sender<anyhow::Result<ChildAgentRunResult>>,
+    abandoned: CancellationToken,
 }
 
 struct PreparedChildRun<H: AgentHost> {
@@ -173,20 +179,14 @@ impl<H: AgentHost> AgentTool<H> {
         self
     }
 
-    async fn run_child_agent(
-        &self,
-        created: H::Run,
-    ) -> anyhow::Result<ChildAgentRunResult> {
-        H::run(created, self.child_agent_stream_executor.clone()).await
-    }
-
     fn spawn_background_child(
         &self,
         prepared: PreparedChildRun<H>,
-        cancellation: tokio_util::sync::CancellationToken,
+        cancellation: CancellationToken,
         execution_guard: ChildExecutionGuard<H::Coordinator>,
+        mut first: Option<FirstTurn>,
     ) -> anyhow::Result<()> {
-        let PreparedChildRun { parent_session_id, agent: _, task: _, mut created } = prepared;
+        let PreparedChildRun { parent_session_id, mut created, .. } = prepared;
         let child_session_id = created.child_session_id().to_string();
         let coordinator = self.coordinator.clone();
         let mut followups = coordinator.attach_continuation(&child_session_id);
@@ -195,9 +195,8 @@ impl<H: AgentHost> AgentTool<H> {
             .and_then(|context| context.abort_token().cloned())
             .unwrap_or_default();
         let tenant = H::tenant();
-        let thread_parent_session_id = parent_session_id.clone();
-        let thread_child_session_id = child_session_id.clone();
-
+        let parent = parent_session_id.clone();
+        let child = child_session_id.clone();
         let spawned = std::thread::Builder::new()
             .name("vw-child-agent".to_string())
             .spawn(move || {
@@ -207,63 +206,104 @@ impl<H: AgentHost> AgentTool<H> {
                     .build()
                     .expect("failed to build child agent runtime");
                 runtime.block_on(H::with_tenant(tenant, async move {
+                    let mut needs_permit = false;
                     loop {
-                    let _ =
-                        coordinator.mark_running(&thread_parent_session_id, &thread_child_session_id);
-                    let turn = coordinator.snapshots(&thread_parent_session_id, std::slice::from_ref(&thread_child_session_id)).expect("registered child")[0].turn;
-                    let turn_cancellation = coordinator.turn_cancellation(&thread_child_session_id).expect("registered child");
-                    let run_created = created.clone();
-                    let execution = tokio::select! {
-                        _ = async { tokio::select! { _ = turn_cancellation.cancelled() => {}, _ = parent_abort.cancelled() => {} } } => {
-                            H::cancel(created.clone(), "cancelled by parent agent").await
-                        }
-                        result = H::run(run_created, execute_stream.clone()) => {
-                            result
-                        }
-                    };
-
-                    match execution {
-                        Ok(result) => match result.terminal_state {
-                            ChildAgentTerminalState::Succeeded => {
-                                let _ = coordinator.finish_turn(
-                                    &thread_parent_session_id, &thread_child_session_id, turn,
-                                    Some(result.output.unwrap_or_default()), None,
-                                );
+                        let Ok(snapshots) = coordinator.snapshots(&parent, std::slice::from_ref(&child)) else {
+                            break;
+                        };
+                        let Some(task) = snapshots.first() else { break };
+                        let turn = task.turn;
+                        let Ok(turn_cancellation) = coordinator.turn_cancellation(&child) else {
+                            break;
+                        };
+                        let _ = coordinator.mark_running(&parent, &child);
+                        let caller_abort = first.as_ref()
+                            .map(|first| first.abandoned.clone())
+                            .unwrap_or_default();
+                        let foreground = first.is_some();
+                        let execution = async {
+                            if needs_permit {
+                                tokio::select! {
+                                    biased;
+                                    _ = turn_cancellation.cancelled() => {
+                                        return H::cancel(created.clone(), "child turn cancelled").await;
+                                    }
+                                    result = coordinator.resume_execution(&child) => result?,
+                                }
                             }
-                            ChildAgentTerminalState::Failed => {
-                                let _ = coordinator.finish_turn(
-                                    &thread_parent_session_id, &thread_child_session_id, turn,
-                                    None, Some(result.error.unwrap_or_else(|| "child agent execution failed".to_string())),
-                                );
+                            H::run_controlled(
+                                created.clone(), execute_stream.clone(), turn_cancellation.clone(), foreground,
+                            ).await
+                        };
+                        let execution = {
+                            tokio::pin!(execution);
+                            tokio::select! {
+                                biased;
+                                _ = parent_abort.cancelled() => {
+                                    turn_cancellation.cancel();
+                                    execution.await
+                                }
+                                _ = caller_abort.cancelled() => {
+                                    turn_cancellation.cancel();
+                                    execution.await
+                                }
+                                result = &mut execution => result,
                             }
-                            ChildAgentTerminalState::Cancelled => {
-                                let _ = coordinator.cancel(&thread_parent_session_id, &thread_child_session_id);
+                        };
+                        let closing = cancellation.is_cancelled()
+                            || parent_abort.is_cancelled()
+                            || caller_abort.is_cancelled();
+                        if closing {
+                            let _ = coordinator.cancel(&parent, &child);
+                        } else {
+                            match &execution {
+                                Ok(result) if result.terminal_state == ChildAgentTerminalState::Cancelled => {
+                                    let _ = coordinator.finish_interrupted_turn(&parent, &child, turn);
+                                }
+                                Ok(result) if result.terminal_state == ChildAgentTerminalState::Succeeded => {
+                                    let _ = coordinator.finish_turn(
+                                        &parent, &child, turn, Some(result.output.clone().unwrap_or_default()), None,
+                                    );
+                                }
+                                Ok(result) => {
+                                    let error = result.error.clone().unwrap_or_else(|| "child agent execution failed".to_string());
+                                    let _ = coordinator.finish_turn(
+                                        &parent, &child, turn, None, Some(error),
+                                    );
+                                }
+                                Err(error) => {
+                                    let _ = coordinator.finish_turn(
+                                        &parent, &child, turn, None, Some(error.to_string()),
+                                    );
+                                }
                             }
-                        },
-                        Err(error) => {
-                            let _ = coordinator.mark_failed(
-                                &thread_parent_session_id,
-                                &thread_child_session_id,
-                                error.to_string(),
-                            );
                         }
-                    }
-                    coordinator.pause_execution(&thread_child_session_id);
-                    let prompt = tokio::select! {
-                        _ = cancellation.cancelled() => break,
-                        _ = parent_abort.cancelled() => break,
-                        prompt = followups.recv() => match prompt { Some(prompt) => prompt, None => break },
-                    };
-                    if coordinator.begin_followup(&thread_parent_session_id, &thread_child_session_id, &prompt).is_err() { break; }
-                    if let Err(error) = created.prepare_followup(prompt).await {
-                        let _ = coordinator.mark_failed(&thread_parent_session_id, &thread_child_session_id, error.to_string());
-                        break;
-                    }
-                    tokio::select! {
-                        _ = cancellation.cancelled() => break,
-                        _ = parent_abort.cancelled() => break,
-                        result = coordinator.resume_execution(&thread_child_session_id) => if result.is_err() { break; },
-                    }
+                        coordinator.pause_execution(&child);
+                        let failed = execution.is_err();
+                        if let Some(first) = first.take() {
+                            let _ = coordinator.cancel_descendants(&child, &[]);
+                            if first.result.send(execution).is_err() {
+                                let _ = coordinator.cancel(&parent, &child);
+                                break;
+                            }
+                        }
+                        if closing || failed {
+                            break;
+                        }
+                        let prompt = tokio::select! {
+                            biased;
+                            _ = cancellation.cancelled() => break,
+                            _ = parent_abort.cancelled() => break,
+                            prompt = followups.recv() => match prompt { Some(prompt) => prompt, None => break },
+                        };
+                        if coordinator.begin_followup(&parent, &child, &prompt).is_err() {
+                            break;
+                        }
+                        if let Err(error) = created.prepare_followup(prompt).await {
+                            let _ = coordinator.mark_failed(&parent, &child, error.to_string());
+                            break;
+                        }
+                        needs_permit = true;
                     }
                 }));
             });
@@ -549,12 +589,12 @@ impl<H: AgentHost> AgentTool<H> {
             "agent": prepared.agent,
             "task": prepared.task,
         }))?;
-        self.spawn_background_child(prepared, cancellation, execution_guard)?;
+        self.spawn_background_child(prepared, cancellation, execution_guard, None)?;
         Ok(ToolResult { success: true, output, error: None })
     }
 
     async fn handle_run(&self, args: &Value) -> anyhow::Result<ToolResult> {
-        let _parallel_permit = self
+        let parallel_permit = self
             .capacity()?
             .acquire_owned()
             .await
@@ -570,56 +610,28 @@ impl<H: AgentHost> AgentTool<H> {
             &prepared.agent,
             &prepared.task,
         )?;
-        let _execution = ChildExecutionGuard::new(
+        let execution_guard = ChildExecutionGuard::new(
             self.coordinator.clone(),
             prepared.parent_session_id.clone(),
-            child_session_id.clone(),
-            _parallel_permit,
+            child_session_id,
+            parallel_permit,
         );
         self.report_child_created(&prepared);
-        let PreparedChildRun { parent_session_id, agent, task, created } = prepared;
-        self.coordinator.mark_running(&parent_session_id, &child_session_id)?;
-        let parent_abort = current_tool_use_context::<H::Context>()
-            .and_then(|context| context.abort_token().cloned())
-            .unwrap_or_default();
-        let execution = tokio::select! {
-            biased;
-            _ = async { tokio::select! { _ = cancellation.cancelled() => {}, _ = parent_abort.cancelled() => {} } } => H::cancel(created.clone(), "cancelled by parent agent").await,
-            result = self.run_child_agent(created.clone()) => result,
-        };
-        let result = match execution {
-            Ok(result) => result,
-            Err(error) => {
-                self.coordinator.mark_failed(
-                    &parent_session_id,
-                    &child_session_id,
-                    error.to_string(),
-                )?;
-                return Err(error);
-            }
-        };
-        match result.terminal_state {
-            ChildAgentTerminalState::Succeeded => {
-                self.coordinator.mark_succeeded(
-                    &parent_session_id,
-                    &child_session_id,
-                    result.output.clone().unwrap_or_default(),
-                )?;
-            }
-            ChildAgentTerminalState::Failed => {
-                self.coordinator.mark_failed(
-                    &parent_session_id,
-                    &child_session_id,
-                    result
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| "child agent execution failed".to_string()),
-                )?;
-            }
-            ChildAgentTerminalState::Cancelled => {
-                self.coordinator.cancel(&parent_session_id, &child_session_id)?;
-            }
-        }
+        let parent_session_id = prepared.parent_session_id.clone();
+        let agent = prepared.agent.clone();
+        let task = prepared.task.clone();
+        let (result, receiver) = oneshot::channel();
+        let abandoned = CancellationToken::new();
+        let guard = abandoned.clone().drop_guard();
+        self.spawn_background_child(
+            prepared,
+            cancellation,
+            execution_guard,
+            Some(FirstTurn { result, abandoned }),
+        )?;
+        let result = receiver.await.map_err(|_| anyhow::anyhow!("child runtime ended before its first turn"))?;
+        guard.disarm();
+        let result = result?;
         let terminal_state = match result.terminal_state {
             ChildAgentTerminalState::Succeeded => "succeeded",
             ChildAgentTerminalState::Failed => "failed",

@@ -291,6 +291,26 @@ pub(crate) async fn collect_gateway_chat_stream(
     domain::collect_gateway_chat_stream::<Host>(dir, body).await
 }
 
+pub(crate) async fn collect_controlled_child_chat_stream(
+    dir: String,
+    body: GatewayChatStreamRequest,
+    cancellation: tokio_util::sync::CancellationToken,
+) -> Result<GatewayChatStreamCollected, ApiError> {
+    use gateway_session::message_host::MessageHost;
+
+    let tenant = Host::current_tenant_scope();
+    let cancellation = cancellation.child_token();
+    let _cancel_on_drop = cancellation.clone().drop_guard();
+    let receiver = Host::with_tenant_instance(tenant.clone(), dir.clone(), move || {
+        Box::pin(async move {
+            domain::start_gateway_chat_stream::<Host>(tenant, dir, body, None, Some(cancellation))
+                .await
+        })
+    })
+    .await?;
+    domain::collect_scheduler_gateway_chat_stream_payloads(receiver, |_| {}).await
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn collect_gateway_chat_stream_with_observer(
     dir: String,

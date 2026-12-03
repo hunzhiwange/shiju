@@ -8,7 +8,7 @@ use desktop_chat_tools::tool_text_support::{
     READ_ONLY_EDITOR_MAX_HEIGHT, chat_text_font, read_only_text_style,
 };
 use desktop_ui_controls::text_editor_scroll_panel::pass_wheel_to_parent;
-use iced::widget::{column, rule, text, text_editor};
+use iced::widget::{column, rule, text_editor};
 use iced::{Element, Length, Theme};
 use std::{collections::HashMap, rc::Rc};
 
@@ -111,32 +111,23 @@ pub fn markdown_body_view<'a, M: SelectionMessage + 'static>(
 ) -> Element<'a, M> {
     let editor_action = view.editor_action.clone();
     let mut body = column![].spacing(markdown_visual_contract().block_spacing).width(Length::Fill);
-    if blocks.iter().all(MarkdownBlock::joins_prose) {
-        let key = markdown_block_key(msg_idx, text_idx, 0);
+    let key = markdown_block_key(msg_idx, text_idx, 0);
+    if !blocks.is_empty()
+        && blocks.iter().all(MarkdownBlock::joins_prose)
+        && let Some(content) = view.editors.get(&key)
+    {
         let body_color = message_body_text_color(&view.theme.clone(), false);
-        if !blocks.is_empty()
-            && let Some(content) = view.editors.get(&key)
-        {
-            body = body.push(pass_wheel_to_parent(
-                text_editor(content)
-                    .on_action(move |action| (editor_action)(msg_idx, text_idx, 0, action))
-                    .size(MESSAGE_TEXT_SIZE)
-                    .font(chat_text_font())
-                    .padding(0)
-                    .height(Length::Shrink)
-                    .max_height(READ_ONLY_EDITOR_MAX_HEIGHT)
-                    .line_height(iced::widget::text::LineHeight::Relative(1.6))
-                    .style(move |theme, _| read_only_text_style(theme, body_color)),
-            ));
-        } else if !blocks.is_empty() {
-            body = body.push(
-                text(markdown_editor_text(blocks))
-                    .size(MESSAGE_TEXT_SIZE)
-                    .font(chat_text_font())
-                    .line_height(iced::widget::text::LineHeight::Relative(1.6))
-                    .color(body_color),
-            );
-        }
+        body = body.push(pass_wheel_to_parent(
+            text_editor(content)
+                .on_action(move |action| (editor_action)(msg_idx, text_idx, 0, action))
+                .size(MESSAGE_TEXT_SIZE)
+                .font(chat_text_font())
+                .padding(0)
+                .height(Length::Shrink)
+                .max_height(READ_ONLY_EDITOR_MAX_HEIGHT)
+                .line_height(iced::widget::text::LineHeight::Relative(1.6))
+                .style(move |theme, _| read_only_text_style(theme, body_color)),
+        ));
         return markdown_selection::area(
             body.into(),
             Selection::default(),

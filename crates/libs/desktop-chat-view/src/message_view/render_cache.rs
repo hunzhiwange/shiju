@@ -47,6 +47,22 @@ pub fn build_render_cache_entry(
     copy_hash: u64,
     show_reasoning_summary: bool,
 ) -> models::ChatRenderCacheEntry {
+    build_render_cache_entry_from_blocks(
+        raw,
+        owned_blocks_from_raw(raw),
+        visible_for_copy,
+        copy_hash,
+        show_reasoning_summary,
+    )
+}
+
+pub fn build_render_cache_entry_from_blocks(
+    raw: &str,
+    blocks: Vec<ParsedChatBlock>,
+    visible_for_copy: &str,
+    copy_hash: u64,
+    show_reasoning_summary: bool,
+) -> models::ChatRenderCacheEntry {
     #[cfg(test)]
     {
         crate::performance::record_full_content_parse(raw.len());
@@ -57,7 +73,6 @@ pub fn build_render_cache_entry(
     const FOLDABLE_TOTAL_CHARS: usize = 9000;
     const FOLDABLE_BLOCKS: usize = 18;
 
-    let blocks = owned_blocks_from_raw(raw);
     let tool_block_metadata = blocks
         .iter()
         .map(|block| match block {

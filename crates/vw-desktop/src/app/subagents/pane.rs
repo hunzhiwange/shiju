@@ -1,15 +1,12 @@
 use desktop_i18n::I18n;
-use desktop_ui_controls::selectable_text::markdown_selection::selectable_readonly_text;
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style, settings_muted_text_style,
 };
 use desktop_workspace::views::project::layout::subagents as shared;
-use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Space, button, column, container, row, scrollable, text};
-use iced::{Alignment, Element, Font, Length};
-use session_ui_types::ChatRole;
+use iced::widget::{button, column, container, text};
+use iced::{Alignment, Element, Length};
 
-use super::{Detail, Event, TranscriptItem, action_message, entry, message, roster};
+use super::{Detail, Event, action_message, composer, entry, history, message, roster};
 use crate::app::{App, Message};
 
 pub(crate) fn overview(app: &App) -> Element<'static, Message> {
@@ -29,35 +26,46 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
     } else if !app.subagents.is_current(app) {
         notice(i18n.__("加载中…"), None, i18n)
     } else if let Some(detail) = &app.subagents.selected {
-        shared::detail(i18n, entry(app, &detail.id), history(detail, i18n), action_message)
+        let transcript = transcript_view(app, detail, i18n);
+        let conversation = if let Some(state) = app.subagents.composers.get(&detail.id) {
+            column![transcript, composer::view(i18n, detail, state, detail.summary.value.as_ref()),]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        } else {
+            transcript
+        };
+        shared::detail(
+            i18n,
+            entry(app, &detail.id),
+            detail.history.value.as_deref().and_then(super::Transcript::model),
+            conversation,
+            action_message,
+        )
     } else if app.subagents.roster.value.is_some() {
-        shared::roster(i18n, roster(app), action_message)
+        let now = crate::app::time::now_ms();
+        shared::roster(
+            i18n,
+            roster(app),
+            |finished| {
+                crate::app::components::chat_panel::utils::relative_time_bucket(finished, now)
+            },
+            action_message,
+        )
     } else if app.subagents.roster.failed && app.subagents.roster.pending.is_none() {
         notice(i18n.__("无法加载子智能体列表"), Some(Event::Refresh), i18n)
     } else {
         notice(i18n.__("加载中…"), None, i18n)
     };
 
-    let refresh = button(text(i18n.__("刷新")).size(12))
-        .padding([5, 8])
-        .style(rounded_action_btn_style)
-        .on_press_maybe(
-            app.session_state.active_session_id.is_some().then(|| message(Event::Refresh)),
-        );
-    let mut header = row![].spacing(6).align_y(Alignment::Center);
-    if separate_pane {
-        header = header.push(text(i18n.__("子智能体列表")).size(14));
+    if !separate_pane {
+        return body;
     }
-    header = header.push(Space::new().width(Length::Fill)).push(refresh);
-    if separate_pane {
-        header = header.push(
-            button(text(i18n.__("关闭")).size(12))
-                .padding([5, 8])
-                .style(rounded_action_btn_style)
-                .on_press(message(Event::Close)),
-        );
-    }
-    column![header, body].spacing(10).width(Length::Fill).height(Length::Fill).into()
+    let refresh = app.session_state.active_session_id.is_some().then(|| message(Event::Refresh));
+    column![shared::panel_header(i18n, refresh, message(Event::Close)), body]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 fn notice<'a>(label: &'a str, retry: Option<Event>, i18n: I18n) -> Element<'a, Message> {
@@ -75,9 +83,9 @@ fn notice<'a>(label: &'a str, retry: Option<Event>, i18n: I18n) -> Element<'a, M
     container(content).center_x(Length::Fill).center_y(Length::Fill).into()
 }
 
-fn history(detail: &Detail, i18n: I18n) -> Element<'_, Message> {
-    let rows = match &detail.history.value {
-        Some(rows) if !rows.is_empty() => rows,
+fn transcript_view<'a>(app: &'a App, detail: &'a Detail, i18n: I18n) -> Element<'a, Message> {
+    let transcript = match detail.history.value.as_deref() {
+        Some(transcript) if !transcript.is_empty() => transcript,
         _ if detail.history.pending.is_some() => return notice(i18n.__("加载中…"), None, i18n),
         _ if detail.history.failed => {
             return notice(i18n.__("无法读取子会话"), Some(Event::Refresh), i18n);
@@ -85,50 +93,10 @@ fn history(detail: &Detail, i18n: I18n) -> Element<'_, Message> {
         _ => return notice(i18n.__("子会话暂无消息"), None, i18n),
     };
 
-    let mut content = column![].spacing(12).width(Length::Fill);
-    if detail.history.failed {
-        content =
-            content.push(text(i18n.__("无法读取子会话")).size(12).style(settings_muted_text_style));
+    let view = history::view(app, detail, transcript, i18n);
+    if !detail.history.failed {
+        return view;
     }
-    for item in rows.iter() {
-        match item {
-            TranscriptItem::Text { role, body } => {
-                let label = if *role == ChatRole::User { "用户" } else { "助手" };
-                content = content.push(
-                    column![
-                        text(i18n.__(label)).size(11).style(settings_muted_text_style),
-                        selectable_readonly_text(
-                            body.as_str(),
-                            Length::Fill,
-                            Font::DEFAULT,
-                            &[],
-                            i18n
-                        ),
-                    ]
-                    .spacing(3),
-                );
-            }
-            TranscriptItem::Tool { name, status } => {
-                let visual = desktop_chat_tools::tool_presentation::tool_visual_state(status);
-                content = content.push(
-                    row![
-                        text(name.as_str())
-                            .size(12)
-                            .width(Length::Fill)
-                            .wrapping(text::Wrapping::WordOrGlyph),
-                        text(i18n.__(visual.label))
-                            .size(11)
-                            .style(move |theme| text::Style { color: Some(visual.color(theme)) }),
-                    ]
-                    .spacing(7),
-                );
-            }
-        }
-    }
-    scrollable(content)
-        .id(detail.scroll.clone())
-        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(7)))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    let warning = text(i18n.__("无法读取子会话")).size(12).style(settings_muted_text_style);
+    column![container(warning).padding([6, 18]), view].height(Length::Fill).into()
 }

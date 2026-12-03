@@ -11,7 +11,7 @@ use vw_api_session::session::{
     GatewaySessionMessagePageQuery, GatewaySessionPatchBody, GatewaySessionResetBody,
     GatewaySessionScopeBody, GatewaySessionSummarizeBody, GatewaySessionTitleGenerateBody,
     GatewaySessionTitleGenerateResponse, GatewaySessionTodoPutBody, GatewaySessionUiSummary,
-    GatewaySubagentSummary,
+    GatewaySubagentFollowupBody, GatewaySubagentInterruptBody, GatewaySubagentSummary,
 };
 use session_ui_types::{
     ChatSession, ChatSessionMeta, SessionMessageDelta, SessionMessageRecord,
@@ -90,14 +90,48 @@ impl GatewaySessionClient {
     ) -> Result<T, String> {
         self.transport
             .get_json(
-                &format!(
-                    "{}/subagents/{}/messages",
-                    session_path(parent_id)?,
-                    required_encoded_id(child_id, "subagent session")?,
-                ),
+                &format!("{}/messages", subagent_path(parent_id, child_id)?),
                 &directory_query(directory),
             )
             .await
+    }
+
+    /// Read the summary and live controls of a native subagent descendant.
+    pub async fn session_subagent(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+    ) -> Result<GatewaySubagentSummary, String> {
+        self.transport.get_json(&subagent_path(parent_id, child_id)?, &directory_query(directory)).await
+    }
+
+    pub async fn session_subagent_followup(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+        prompt: &str,
+    ) -> Result<(), String> {
+        self.transport.post_json(
+            &format!("{}/followup", subagent_path(parent_id, child_id)?),
+            &directory_query(directory),
+            &GatewaySubagentFollowupBody { prompt: prompt.to_owned() },
+        ).await
+    }
+
+    pub async fn session_subagent_interrupt(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+        turn: u64,
+    ) -> Result<(), String> {
+        self.transport.post_json(
+            &format!("{}/interrupt", subagent_path(parent_id, child_id)?),
+            &directory_query(directory),
+            &GatewaySubagentInterruptBody { turn },
+        ).await
     }
 
     /// 读取指定会话的消息列表，使用默认分页参数。
@@ -539,6 +573,14 @@ impl GatewaySessionClient {
         )
         .await
     }
+}
+
+fn subagent_path(parent_id: &str, child_id: &str) -> Result<String, String> {
+    Ok(format!(
+        "{}/subagents/{}",
+        session_path(parent_id)?,
+        required_encoded_id(child_id, "subagent session")?,
+    ))
 }
 
 pub(super) fn session_path(session_id: &str) -> Result<String, String> {

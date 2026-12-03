@@ -77,6 +77,16 @@ pub fn tool_bash_view<'a>(
     tool_idx: usize,
     visible: &str,
 ) -> Option<Element<'a, Message>> {
+    tool_bash_activity(app, msg_idx, tool_idx, visible, true)
+}
+
+pub(super) fn tool_bash_activity<'a>(
+    app: &CardInput<'a>,
+    msg_idx: usize,
+    tool_idx: usize,
+    visible: &str,
+    show_details: bool,
+) -> Option<Element<'a, Message>> {
     // 解析第一行获取工具名称
     let (first, rest) = visible.split_once('\n')?;
     let tool_name = canonical_tool_name(first.trim().strip_prefix("tool ")?.trim());
@@ -92,7 +102,6 @@ pub fn tool_bash_view<'a>(
 
     // 生成工具的唯一标识键（高位存储消息索引，低位存储工具索引）
     let key = ((msg_idx as u64) << 32) | (tool_idx as u64);
-    let is_hovered = app.hovered == Some(key);
 
     // 解析命令行内容
     // 如果输入是 JSON 格式（以 '{' 开头），尝试提取 "command" 字段
@@ -107,23 +116,21 @@ pub fn tool_bash_view<'a>(
     };
 
     // 生成命令标题，空命令显示app.i18n.__("运行命令")，否则截断显示
-    let cmd_title =
-        bash_command_preview(app.i18n, &cmd_line);
-    let detail_btn = button(
-        icon_svg(Icon::ChevronRight)
-            .width(Length::Fixed(10.0))
-            .height(Length::Fixed(10.0))
-            .style(eye_icon_svg_style),
-    )
-    .padding([2, 4])
-    .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
-    .on_press(Message::OpenToolDetail(
-        msg_idx,
-        tool_idx,
-        visible.to_string(),
-    ));
-    let detail_slot: Element<'a, Message> =
-        if is_hovered { detail_btn.into() } else { Space::new().width(Length::Fixed(22.0)).into() };
+    let cmd_title = bash_command_preview(app.i18n, &cmd_line);
+    let detail_slot: Element<'a, Message> = if show_details && app.hovered == Some(key) {
+        button(
+            icon_svg(Icon::ChevronRight)
+                .width(Length::Fixed(10.0))
+                .height(Length::Fixed(10.0))
+                .style(eye_icon_svg_style),
+        )
+        .padding([2, 4])
+        .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
+        .on_press(Message::OpenToolDetail(msg_idx, tool_idx, visible.to_owned()))
+        .into()
+    } else {
+        Space::new().width(Length::Fixed(if show_details { 22.0 } else { 0.0 })).into()
+    };
     // 构建头部行：仅显示摘要，详细输出统一进弹窗。
     let head_row = tool_activity_header(
         "bash",
@@ -132,9 +139,15 @@ pub fn tool_bash_view<'a>(
         visual,
         detail_slot,
     );
-    let head = mouse_area(container(head_row).width(Length::Fill))
-        .on_enter(Message::ToolHover(msg_idx, tool_idx))
-        .on_exit(Message::ToolHoverLeave);
+    let head = container(head_row).width(Length::Fill);
+    let head: Element<'a, Message> = if show_details {
+        mouse_area(head)
+            .on_enter(Message::ToolHover(msg_idx, tool_idx))
+            .on_exit(Message::ToolHoverLeave)
+            .into()
+    } else {
+        head.into()
+    };
 
     // 组装最终视图：仅保留头部，运行结果不在 chat 卡片中展示
     Some(

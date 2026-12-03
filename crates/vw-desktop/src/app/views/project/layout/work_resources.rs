@@ -32,7 +32,8 @@ fn event(event: resources::ResourceEvent) -> Message { Message::View(match event
     resources::ResourceEvent::FullscreenToggled=>ViewMessage::WorkResourceFullscreenToggled,
 }) }
 pub(super) fn view(app: &App, _radius: f32) -> iced::Element<'_,Message> {
-    let body = match body_kind(app) {
+    let kind = body_kind(app);
+    let body = match kind {
         ResourceBodyKind::Overview => {
             let overview = resources::overview(overview_model(app), app.general_settings.desktop_locale);
             if app.session_state.active_session_id.is_some() {
@@ -49,5 +50,16 @@ pub(super) fn view(app: &App, _radius: f32) -> iced::Element<'_,Message> {
         ),
         ResourceBodyKind::Browser=>crate::app::message::view::panel::work_browser::view(app),
     };
-    resources::view(body_kind(app),app.navigation_workspace.work_resource_fullscreen,app.navigation_workspace.work_resource_half_fullscreen,app.navigation_workspace.work_split_ratio,app.general_settings.desktop_locale,body,event)
+    let refresh = (kind == ResourceBodyKind::Subagents && app.session_state.active_session_id.is_some())
+        .then(|| subagents::message(subagents::Event::Refresh));
+    resources::view(
+        kind,
+        app.navigation_workspace.work_resource_fullscreen,
+        app.navigation_workspace.work_resource_half_fullscreen,
+        app.navigation_workspace.work_split_ratio,
+        app.general_settings.desktop_locale,
+        body,
+        refresh,
+        event,
+    )
 }

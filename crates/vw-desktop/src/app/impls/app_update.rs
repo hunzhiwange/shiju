@@ -110,6 +110,8 @@ fn copy_shortcut_without_input(app: &mut App) -> Task<Message> {
         && !app.git.git_diff_selected_lines.is_empty()
     {
         message::git::update(app, message::GitMessage::CopyDiffSelection)
+    } else if let Some(selection) = crate::app::subagents::selected_text(app) {
+        Task::done(Message::CopyCode(selection.to_owned()))
     } else if app.navigation_tabs.screen == Screen::Project
         && let Some(selection) = &app.chat_interaction.chat_markdown_selection
         && app.session_state.active_session_id.as_deref() == Some(selection.session_id.as_str())

@@ -82,6 +82,9 @@ impl ChildCoordinator for ChildCoordinatorHost {
         &self,
         child: &str,
     ) -> Result<tokio_util::sync::CancellationToken> { self.0.turn_cancellation(child) }
+    fn finish_interrupted_turn(&self, parent: &str, child: &str, turn: u64) -> Result<bool> {
+        self.0.finish_interrupted_turn(parent, child, turn)
+    }
     fn begin_followup(&self, parent: &str, child: &str, prompt: &str) -> Result<()> { self.0.begin_followup(parent, child, prompt) }
     async fn team_snapshots(
         &self,
@@ -156,11 +159,19 @@ use crate::session::{child_agent, runtime, ui_store};
 
 pub struct ToolAgentHost;
 #[derive(Clone)]
-pub struct HostChildRun(child_agent::CreatedChildAgentRun);
+pub struct HostChildRun {
+    run: child_agent::CreatedChildAgentRun,
+    #[cfg(not(target_arch = "wasm32"))]
+    foreground_local: crate::provider::connections::chatgpt::Local,
+}
 #[async_trait::async_trait]
 impl ChildRun for HostChildRun {
-    fn child_session_id(&self) -> &str { &self.0.child_session_id }
-    async fn prepare_followup(&mut self, prompt: String) -> Result<()> { self.0.prepare_followup(prompt).await }
+    fn child_session_id(&self) -> &str { &self.run.child_session_id }
+    async fn prepare_followup(&mut self, prompt: String) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.foreground_local = Default::default(); }
+        self.run.prepare_followup(prompt).await
+    }
 }
 #[async_trait::async_trait]
 impl AgentHost for ToolAgentHost {
@@ -175,12 +186,51 @@ impl AgentHost for ToolAgentHost {
     fn tenant() -> TenantScope { ui_store::current_tenant_scope() }
     fn with_tenant<F: Future + Send>(tenant: TenantScope, operation: F) -> impl Future<Output = F::Output> + Send where F::Output: Send { ui_store::with_tenant_scope(tenant, operation) }
     async fn session_depth(directory: String, parent: String) -> Result<usize> { child_agent::session_depth(directory, parent).await }
-    async fn create(input: ChildAgentRunInput, fork: ForkTurns) -> Result<Self::Run> { child_agent::create_with_fork(input, fork).await.map(HostChildRun) }
-    async fn run(created: Self::Run, executor: Option<ChildStreamExecutor<Self::Error>>) -> Result<ChildAgentRunResult> {
-        if let Some(executor) = executor { return child_agent::run_created_with_stream_executor(created.0, move |request| executor(request)).await; }
-        child_agent::run_created(created.0).await
+    async fn create(input: ChildAgentRunInput, fork: ForkTurns) -> Result<Self::Run> {
+        Ok(HostChildRun {
+            run: child_agent::create_with_fork(input, fork).await?,
+            #[cfg(not(target_arch = "wasm32"))]
+            foreground_local: crate::provider::connections::chatgpt::local(),
+        })
     }
-    async fn cancel(created: Self::Run, reason: &str) -> Result<ChildAgentRunResult> { child_agent::cancel_created(created.0, reason).await }
+    async fn run(created: Self::Run, executor: Option<ChildStreamExecutor<Self::Error>>) -> Result<ChildAgentRunResult> {
+        if let Some(executor) = executor { return child_agent::run_created_with_stream_executor(created.run, move |request| executor(request)).await; }
+        child_agent::run_created(created.run).await
+    }
+    async fn cancel(created: Self::Run, reason: &str) -> Result<ChildAgentRunResult> { child_agent::cancel_created(created.run, reason).await }
+    async fn run_controlled(
+        created: Self::Run,
+        executor: Option<ChildStreamExecutor<Self::Error>>,
+        cancellation: CancellationToken,
+        foreground: bool,
+    ) -> Result<ChildAgentRunResult> {
+        if let Some(executor) = executor {
+            return tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => Self::cancel(created.clone(), "child turn cancelled").await,
+                result = Self::run(created.clone(), Some(executor)) => result,
+            };
+        }
+
+        let directory = created.run.directory().to_owned();
+        let stream_cancellation = cancellation.clone();
+        let execution = session_engine::child_agent::run::run_created_with_repeating_executor_controlled(
+            created.run,
+            move |request| {
+                crate::gateway::api::handlers::session::stream::collect_controlled_child_chat_stream(
+                    directory.clone(), request, stream_cancellation.clone(),
+                )
+            },
+            Some(cancellation),
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        if foreground {
+            return crate::provider::connections::chatgpt::with_local(created.foreground_local, execution).await;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = foreground;
+        execution.await
+    }
 }
 #[async_trait::async_trait]
 impl SessionHost for ToolAgentHost {

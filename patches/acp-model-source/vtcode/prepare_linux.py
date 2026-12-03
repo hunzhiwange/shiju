@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -111,7 +112,7 @@ def verify_elf(path, target):
         raise ValueError('VT Code ELF target mismatch')
 
 
-def build(prepared, output):
+def build(prepared, output, *, slot_root=REPO, slot_number=None):
     manifest = contract()
     pin = manifest['managed_source_candidate']
     target = f'{platform.machine()}-unknown-linux-gnu'
@@ -139,13 +140,21 @@ def build(prepared, output):
         command = ['cargo', '+' + pin['rust_toolchain'], 'build', '--locked', '-j', '1',
                    '--release', '--target', target, '-p', 'vtcode', '--bin', 'vtcode']
         copy_script = 'import os,pathlib,shutil,sys; shutil.copyfile(pathlib.Path(os.environ["CARGO_TARGET_DIR"])/sys.argv[1]/"release/vtcode",sys.argv[2])'
-        import shlex
-        build_command = shlex.join(command)
+        build_command = 'cd ' + shlex.quote(str(source)) + ' && ' + shlex.join(command)
         copy_command = shlex.join(['python3', '-c', copy_script, target, str(stage / 'vtcode')])
         env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(prepared),
                    GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
-        subprocess.run(['python3', str(REPO / 'scripts/cargo_slot.py'), 'sh', '-c',
-                        build_command + ' && ' + copy_command], cwd=source, env=env, check=True)
+        # The slot runner starts children at its cache root; change into the
+        # pinned source inside the lease so Cargo also sees its .cargo config.
+        runner = (
+            'from pathlib import Path\n'
+            'import runpy, sys\n'
+            'script, root, number, *command = sys.argv[1:]\n'
+            'sys.exit(runpy.run_path(script)["run"](command, Path(root), int(number) if number else None))'
+        )
+        subprocess.run(['python3', '-c', runner, str(REPO / 'scripts/cargo_slot.py'),
+                        str(slot_root), str(slot_number) if slot_number is not None else '',
+                        'sh', '-c', build_command + ' && ' + copy_command], env=env, check=True)
         binary = stage / 'vtcode'
         binary.chmod(0o700)
         verify_elf(binary, target)
@@ -167,8 +176,11 @@ if __name__ == '__main__':
     building = modes.add_parser('build')
     building.add_argument('prepared', type=Path)
     building.add_argument('output', type=Path)
+    building.add_argument('--slot-root', type=Path, default=REPO)
+    building.add_argument('--slot', type=int)
     options = cli.parse_args()
     if options.mode == 'prepare':
         prepare(options.output.absolute(), options.archive)
     else:
-        build(options.prepared.absolute(), options.output.absolute())
+        build(options.prepared.absolute(), options.output.absolute(),
+              slot_root=options.slot_root.absolute(), slot_number=options.slot)

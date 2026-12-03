@@ -32,3 +32,36 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 新增 5 项准备脚本单测和 5 项受管身份单测，覆盖源码/补丁篡改、GNU 架构、完整审查、回执损坏、隔离失败、链接、额外文件和可写制品。脚本仅做 AST 读取，Rust 新文件仅格式读取；单元测试、Cargo、适配器执行与实机验收均未运行，实际测试数 0。
 
 2026-12-03 已完成共享驱动表登记：`drivers/mod.rs` 的 `linux_driver` match 调用 `"vtcode" => vtcode::linux_driver(),`，正式入口现已连接专属受审身份工厂。双架构三项受审摘要仍为空，未安装完整受审制品时工厂返回 None，当前 `session_model` 继续拒绝；原版 `cli_local` 保留。任务 46/56 转为待回归，不表示已通过构建或原生验收。本次未运行 Cargo、单测或实机，未更改权限、发布或线上配置。
+
+## 2026-12-03 排队预检
+
+ARM64 Lima 和 AMD64 VZ/Rosetta 均已放入同一固定源码树。目标宿主按准备脚本重新计算的树摘要一致，均为 `917a718317a8422bec2d8435105e0d19b89338fe2cb415914127a07929adcdf2`。两份 `source-receipt.json` 摘要均为 `70b0606d15f3a987aefaa39af6495464771bb4247492580cee8cabf8181f7b2b`。原版两个归档、取出的两个 ELF 及其目标架构均已校验，原版夹具放在各构建目录的 `stock/`，可以复用于绑定选模拒绝。归档校验未经过正式安装 API。
+
+两处准备环境为 Ubuntu 22.04、glibc 2.35、普通用户，已确认 Python 3、C/C++ 编译器、CMake、Clang、pkg-config 和 OpenSSL 3.0.2。隔离目录内的两个 Rust 1.100.0 均用 `rustc -vV` 核对 host。AMD64 容器的第一次在线工具链安装因 DNS 失败，已用从官方清单校验的三份组件归档离线安装并复核。下述 AMD64 构建容器可以解析 crates.io 索引与下载域名，尚未执行依赖下载或 Cargo。
+
+复用了 [双架构宿主记录](auggie.md#统一回归入口) 所指的两个 Ubuntu 客户机。本机记录 `/tmp/shiju-acp-lima-arm64/environment.txt` 和 `/tmp/shiju-acp-amd64.U9nv63u8/environment.txt` 分别记载普通用户的 userns、Bubblewrap 退出 0 与 `Seccomp: 2`。它们是宿主预检回执。当前未找到绑定 VT Code 补丁 ELF 的构建或原生隔离回执，也无本 key 的正式安装、选模请求回执。任务 56 的原版入口与拒绝夹具仍可复用。AMD64 QEMU 仍由其他任务优先使用，本轮未连接或启动。
+
+准备脚本修正了槽位命令的工作目录。槽位脚本会从缓存根启动命令，构建命令现在在租约内进入 VT Code 源码。单次构建只编译 `vtcode` 发布二进制，两个架构各需一个获分配槽位，串行运行。AMD64 预计复用 `/work` 的物理槽 1。ARM64 用调度分配的物理槽根与槽号，避免在任务目录另造锁。以下命令仅在获得分配后执行。
+
+ARM64 经 `/tmp/shiju-acp-lima-arm64/ssh-arm64` 进入 Lima，在 guest 内执行。已发现可复用的历史槽根为 `$HOME/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju`，实际以调度分配为准。
+
+```sh
+root="$HOME/acp-acceptance/vtcode-46"
+export RUSTUP_HOME="$root/rustup" PATH="$HOME/.cargo/bin:$PATH"
+python3 "$root/repo/patches/acp-model-source/vtcode/prepare_linux.py" build \
+  "$root/acp-vtcode-linux-prepared-v1" "$root/candidate" \
+  --slot-root "$ARM64_SLOT_ROOT" --slot "$ARM64_SLOT"
+```
+
+AMD64 经 `/tmp/shiju-acp-lima-rosetta-amd64/ssh-builder sudo -n nerdctl exec -it -u 10001:10001 shiju-aionrs-amd64-build-9ff sh` 进入构建环境。独立 x86_64 内核隔离与 ACP 验收在获分配后经 `/tmp/shiju-acp-amd64.U9nv63u8/ssh-amd64` 执行。VZ/Rosetta 只用来生成候选。
+
+```sh
+root=/work/vtcode-46
+export RUSTUP_HOME="$root/rustup" CARGO_HOME="$root/cargo" PATH="$root/cargo/bin:$PATH"
+python3 "$root/repo/patches/acp-model-source/vtcode/prepare_linux.py" build \
+  "$root/acp-vtcode-linux-prepared-v1" "$root/candidate" --slot-root /work --slot 1
+```
+
+独立内核上优先复用同档源码的三件套执行 `scripts/verify_acp_linux_backend.py --agent vtcode`，无需为原版回环再构建一套。任务 56 原版对照使用 `SHIJU_ACP_BOUND_RUNTIME_ROOT="$root/stock"` 与 [定向选模命令](../../model-connection-acceptance/linux/vtcode.md#统一回归)。受管候选还需在原生内核按实际运行收集同一 ELF 的只读配置、Unix relay、请求身份、撤权及清理证据。现有 `acp-host-io` 的 `acp_platform_isolated_model_config_` 与 `acp_platform_isolated_unix_relay_` 过滤可先核对公共沙箱边界，之后仍须对候选实测。待审查并固定三项摘要后，再验正式受管安装、发现和正向选模。
+
+本轮定向 Python 单测 5 项通过，另有 1 项真实槽位的非 Cargo 工作目录及释放探查通过。Cargo、实机网关、正式安装和选模执行数均为 0，双架构生产门控保持。

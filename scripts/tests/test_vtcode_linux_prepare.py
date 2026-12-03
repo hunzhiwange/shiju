@@ -86,12 +86,15 @@ class VtcodeLinuxPreparation(unittest.TestCase):
             output = root / 'candidate'
 
             def fake_build(command, **kwargs):
-                self.assertEqual(command[:2], ['python3', str(vtcode.REPO / 'scripts/cargo_slot.py')])
-                self.assertEqual(command[2:4], ['sh', '-c'])
+                self.assertEqual(command[:2], ['python3', '-c'])
+                self.assertEqual(command[3:8], [str(vtcode.REPO / 'scripts/cargo_slot.py'),
+                                                str(root), '1', 'sh', '-c'])
+                change_dir, cargo, copy = command[-1].split(' && ')
+                self.assertEqual(shlex.split(change_dir), ['cd', str(source)])
+                self.assertTrue(cargo.startswith('cargo +'))
                 self.assertIn('build --locked -j 1 --release --target ' + target, command[-1])
-                self.assertEqual(kwargs['cwd'], source)
                 self.assertEqual(kwargs['env']['GIT_CEILING_DIRECTORIES'], str(prepared))
-                entry = Path(shlex.split(command[-1].split(' && ')[1])[-1])
+                entry = Path(shlex.split(copy)[-1])
                 header = bytearray(20)
                 header[:7] = b'\x7fELF\x02\x01\x01'
                 header[16:18] = (2).to_bytes(2, 'little')
@@ -106,7 +109,7 @@ class VtcodeLinuxPreparation(unittest.TestCase):
                   mock.patch.object(vtcode.subprocess, 'check_output', return_value=f"host: {target}\nrelease: {pin['rust_toolchain']}\n"),
                   mock.patch.object(vtcode.subprocess, 'run', side_effect=fake_build) as run,
                   contextlib.redirect_stdout(io.StringIO()) as report):
-                vtcode.build(prepared, output)
+                vtcode.build(prepared, output, slot_root=root, slot_number=1)
             run.assert_called_once()
             built = json.loads((output / 'build-receipt.json').read_text())
             self.assertEqual(built['target'], target)

@@ -251,13 +251,7 @@ async fn status_bar_exposes_terminal_beside_notification() {
         matches!(message, Message::Notification(NotificationMessage::ToggleExpanded))
     }));
     assert!(click(terminal.bounds()).into_iter().any(|message| {
-        matches!(
-            message,
-            Message::WorkbenchProjects(crate::app::workbench_projects::Event::SwitchSurface(
-                crate::app::Screen::Home,
-                crate::app::project_switcher::Destination::ProjectTerminal
-            ))
-        )
+        matches!(message, Message::View(crate::app::message::ViewMessage::ToggleTerminalPanel))
     }));
 }
 

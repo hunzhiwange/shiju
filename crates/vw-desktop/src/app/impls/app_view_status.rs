@@ -30,37 +30,26 @@ pub(super) fn status_bar(app: &App) -> Element<'_, Message> {
         update,
         lsp_content,
         #[cfg(not(target_arch = "wasm32"))]
-        project_terminal_button(app),
+        terminal_toggle_button(app),
         notification,
     )
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn project_terminal_button(app: &App) -> Element<'static, Message> {
-    use crate::app::{i18n::I18n, project_switcher};
+fn terminal_toggle_button(app: &App) -> Element<'static, Message> {
+    use crate::app::{cli_workbench, i18n::I18n, message::ViewMessage, project_switcher};
     use desktop_assets::assets::Icon;
-    use desktop_navigation::components::top_bar::widgets::{
-        icon_svg, icon_svg_style, icon_toggle_button_style,
-    };
-    use desktop_ui_controls::tooltip::tooltip_dark_style;
-    use iced::widget::{button, text, tooltip};
+    use desktop_navigation::components::top_bar::widgets::icon_toggle_button_opt;
+    use iced::widget::tooltip::Position;
 
-    let label = I18n::new(app.general_settings.desktop_locale).__("聊天终端");
-    let active = project_switcher::project_terminal_active(app);
-    let action = project_switcher::surface_idle(app)
-        .then(|| project_switcher::terminal_entry_message(app));
-    let enabled = action.is_some();
-    let icon = icon_svg(Icon::Terminal).style(move |theme, _| icon_svg_style(theme, enabled));
-    let control = button(icon)
-        .height(24)
-        .padding([4, 6])
-        .style(move |theme, status| icon_toggle_button_style(theme, status, enabled, active))
-        .on_press_maybe(action);
-    tooltip(control, text(label).size(12), tooltip::Position::Top)
-        .gap(8)
-        .padding(6)
-        .style(tooltip_dark_style)
-        .into()
+    icon_toggle_button_opt(
+        Icon::Terminal,
+        I18n::new(app.general_settings.desktop_locale).__("切换终端"),
+        Position::Top,
+        cli_workbench::terminal_panel_visible(app),
+        project_switcher::surface_idle(app)
+            .then_some(Message::View(ViewMessage::ToggleTerminalPanel)),
+    )
 }
 
 #[cfg(test)]

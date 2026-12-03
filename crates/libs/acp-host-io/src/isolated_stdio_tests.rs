@@ -12,6 +12,123 @@ use std::path::Path;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::time::{Duration, timeout};
 
+#[test]
+#[ignore = "launched only inside the restricted stdio acceptance sandbox"]
+fn restricted_exec_lock_fixture() {
+    fn check_locked() {
+        let entry = std::fs::File::open("/app/entry").unwrap();
+        let argv = [c"entry".as_ptr(), c"--list".as_ptr(), std::ptr::null()];
+        let env = [std::ptr::null::<libc::c_char>()];
+        let named = unsafe { libc::execve(c"/app/entry".as_ptr(), argv.as_ptr(), env.as_ptr()) };
+        assert_eq!(named, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+        let via_fd = unsafe {
+            libc::syscall(
+                libc::SYS_execveat,
+                entry.as_raw_fd(),
+                c"".as_ptr(),
+                argv.as_ptr(),
+                env.as_ptr(),
+                libc::AT_EMPTY_PATH,
+            )
+        };
+        assert_eq!(via_fd, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+    }
+
+    fn check_unlocked() {
+        // An ordinary failed exec reaches the kernel's path lookup before the lock.
+        let argv = [c"missing".as_ptr(), std::ptr::null()];
+        let env = [std::ptr::null::<libc::c_char>()];
+        assert_eq!(unsafe { libc::execve(c"/missing".as_ptr(), argv.as_ptr(), env.as_ptr()) }, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ENOENT));
+    }
+
+    let (ready, ready_rx) = std::sync::mpsc::channel();
+    let (leave, leave_rx) = std::sync::mpsc::channel();
+    let diverged = std::thread::spawn(move || {
+        // This thread stacks its own harmless filter. TSYNC must fail while
+        // that filter tree differs from the caller's.
+        let mut allow = libc::sock_filter {
+            code: (libc::BPF_RET | libc::BPF_K) as u16,
+            jt: 0,
+            jf: 0,
+            k: libc::SECCOMP_RET_ALLOW,
+        };
+        let filter = libc::sock_fprog { len: 1, filter: &mut allow };
+        assert_eq!(
+            unsafe {
+                libc::syscall(
+                    libc::SYS_seccomp,
+                    libc::SECCOMP_SET_MODE_FILTER,
+                    0u32,
+                    &filter as *const libc::sock_fprog,
+                )
+            },
+            0
+        );
+        ready.send(()).unwrap();
+        leave_rx.recv().unwrap();
+    });
+    ready_rx.recv().unwrap();
+    assert!(super::isolated_stdio::lock_restricted_stdio_exec().is_err());
+    check_unlocked();
+    leave.send(()).unwrap();
+    diverged.join().unwrap();
+
+    let (ready, ready_rx) = std::sync::mpsc::channel();
+    let (check, check_rx) = std::sync::mpsc::channel();
+    let existing = std::thread::spawn(move || {
+        ready.send(()).unwrap();
+        check_rx.recv().unwrap();
+        check_locked();
+    });
+    ready_rx.recv().unwrap();
+    super::isolated_stdio::lock_restricted_stdio_exec().unwrap();
+    check.send(()).unwrap();
+    existing.join().unwrap();
+    check_locked();
+    std::thread::spawn(check_locked).join().unwrap();
+    assert_eq!(
+        std::net::TcpStream::connect("127.0.0.1:1").unwrap_err().raw_os_error(),
+        Some(libc::EPERM)
+    );
+    println!("restricted-exec-lock-ready");
+}
+
+#[tokio::test]
+async fn acp_linux_restricted_stdio_locks_exec_for_existing_and_new_threads() {
+    use super::isolated_stdio::{RestrictedStdioPaths, spawn_restricted_stdio};
+
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(workspace.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut paths = RestrictedStdioPaths::new(workspace.path());
+    paths.threads_only = true;
+    let args = [
+        "--exact",
+        "isolated_stdio_tests::restricted_exec_lock_fixture",
+        "--ignored",
+        "--nocapture",
+    ]
+    .map(OsString::from);
+    let entry = std::env::current_exe().unwrap();
+    let mut child = spawn_restricted_stdio(&entry, &args, paths).unwrap();
+    let mut stdout = child.take_stdout().unwrap();
+    let mut stderr = child.take_stderr().unwrap();
+    let (status, out, err) = timeout(Duration::from_secs(10), async {
+        let mut out = String::new();
+        let mut err = String::new();
+        let (status, stdout, stderr) =
+            tokio::join!(child.wait(), stdout.read_to_string(&mut out), stderr.read_to_string(&mut err));
+        stdout.unwrap();
+        stderr.unwrap();
+        (status.unwrap(), out, err)
+    })
+    .await
+    .unwrap();
+    assert!(status.success() && out.contains("restricted-exec-lock-ready"), "{out}\n{err}");
+}
+
 #[tokio::test]
 async fn acp_linux_restricted_stdio_relay_uses_fixed_target_and_closes_active_streams() {
     use super::isolated_stdio::PrivateStdioRelay;

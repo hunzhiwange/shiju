@@ -278,6 +278,6 @@ pub use isolated_stdio::{
     RESTRICTED_STDIO_CONFIG, RESTRICTED_STDIO_HOME, RESTRICTED_STDIO_LIBRARIES,
     RESTRICTED_STDIO_MCP_SOCKET, RESTRICTED_STDIO_MODEL_SOCKET, RESTRICTED_STDIO_PACKAGE,
     RESTRICTED_STDIO_SKILLS, RESTRICTED_STDIO_WORKSPACE, RestrictedStdioPaths,
-    RestrictedWorkspaceWrite, restricted_stdio_command,
+    RestrictedWorkspaceWrite, lock_restricted_stdio_exec, restricted_stdio_command,
     isolated_stdio_command, isolated_unix_relay_command, isolated_unix_relay_with_model_config_command,
 };

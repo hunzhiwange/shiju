@@ -115,8 +115,9 @@ pub struct RestrictedStdioPaths<'a> {
     pub libraries: Option<&'a Path>,
     pub model_socket: Option<&'a Path>,
     pub mcp_socket: Option<&'a Path>,
-    /// Allow new threads but deny creating a new process. The entry can still
-    /// replace its own image with another executable visible inside the sandbox.
+    /// Allow new threads and deny new processes. The entry must be a native
+    /// ELF using the target's system loader or no interpreter. Its reviewed
+    /// startup code must call [`lock_restricted_stdio_exec`] to deny re-exec.
     pub threads_only: bool,
 }
 
@@ -263,13 +264,25 @@ fn stdio_command(
             "isolated stdio requires a regular executable",
         ));
     }
-    let mut magic = [0; 4];
-    entry.read_exact(&mut magic)?;
-    if magic != *b"\x7fELF" {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "isolated stdio requires a native ELF",
-        ));
+    let threads_only = restricted.as_ref().is_some_and(|paths| paths.threads_only);
+    if threads_only {
+        if requires_system_loader(&mut entry, metadata.len())?
+            && !trusted_library(Path::new(LOADER))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "restricted stdio requires its trusted system loader",
+            ));
+        }
+    } else {
+        let mut magic = [0; 4];
+        entry.read_exact(&mut magic)?;
+        if magic != *b"\x7fELF" {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "isolated stdio requires a native ELF",
+            ));
+        }
     }
     entry.rewind()?;
 
@@ -282,7 +295,7 @@ fn stdio_command(
     }
     let filter = stdio_filter(
         relay.is_some() || restricted.as_ref().is_some_and(|paths| paths.has_relay),
-        restricted.as_ref().is_some_and(|paths| paths.threads_only),
+        threads_only,
     )?;
     let entry_fd = entry.as_raw_fd();
     let filter_fd = filter.as_raw_fd();
@@ -669,17 +682,138 @@ fn trusted_library(path: &Path) -> bool {
     })
 }
 
-fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
+fn requires_system_loader(entry: &mut (impl Read + Seek), len: u64) -> io::Result<bool> {
+    #[cfg(target_arch = "x86_64")]
+    const MACHINE: u16 = 62;
+    #[cfg(target_arch = "aarch64")]
+    const MACHINE: u16 = 183;
+    const PROGRAM_HEADER_SIZE: usize = 56;
+    const PT_INTERP: u32 = 3;
+    let invalid = || invalid_restricted_path("restricted stdio requires a native ELF and its system interpreter");
+    let mut header = [0u8; 64];
+    entry.read_exact(&mut header)?;
+    if &header[..7] != b"\x7fELF\x02\x01\x01"
+        || !matches!(u16::from_le_bytes([header[16], header[17]]), 2 | 3)
+        || u16::from_le_bytes([header[18], header[19]]) != MACHINE
+        || usize::from(u16::from_le_bytes([header[54], header[55]])) != PROGRAM_HEADER_SIZE
+    {
+        return Err(invalid());
+    }
+    let offset = u64::from_le_bytes(header[32..40].try_into().unwrap());
+    let count = u16::from_le_bytes([header[56], header[57]]);
+    // Linux limits the program header table to 64 KiB. Reject extended header
+    // counts and truncated or overflowing tables before traversing any entries.
+    let bytes = u64::from(count) * PROGRAM_HEADER_SIZE as u64;
+    if !(1..=65_536).contains(&bytes) || offset.checked_add(bytes).is_none_or(|end| end > len) {
+        return Err(invalid());
+    }
+    entry.seek(io::SeekFrom::Start(offset))?;
+    let mut interpreter = None;
+    for _ in 0..count {
+        let mut header = [0u8; PROGRAM_HEADER_SIZE];
+        entry.read_exact(&mut header)?;
+        if u32::from_le_bytes(header[..4].try_into().unwrap()) == PT_INTERP {
+            let start = u64::from_le_bytes(header[8..16].try_into().unwrap());
+            let size = u64::from_le_bytes(header[32..40].try_into().unwrap());
+            if size != LOADER.len() as u64 + 1
+                || start.checked_add(size).is_none_or(|end| end > len)
+                || interpreter.replace(start).is_some()
+            {
+                return Err(invalid());
+            }
+        }
+    }
+    let Some(interpreter) = interpreter else { return Ok(false) };
+    entry.seek(io::SeekFrom::Start(interpreter))?;
+    let mut path = [0u8; LOADER.len() + 1];
+    entry.read_exact(&mut path)?;
+    if &path[..LOADER.len()] != LOADER.as_bytes() || path[LOADER.len()] != 0 {
+        return Err(invalid());
+    }
+    Ok(true)
+}
+
+const BPF_LOAD_WORD: u16 = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
+const BPF_EQUAL: u16 = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
+const BPF_RETURN: u16 = (libc::BPF_RET | libc::BPF_K) as u16;
+
+fn emit_native_seccomp_abi(mut emit: impl FnMut(u16, u8, u8, u32)) {
     // Linux audit ABI identifiers for the two supported little-endian 64-bit targets.
     #[cfg(target_arch = "x86_64")]
     const AUDIT_ARCH: u32 = 0xc000_003e;
     #[cfg(target_arch = "aarch64")]
     const AUDIT_ARCH: u32 = 0xc000_00b7;
 
-    let load = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
-    let equal = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
-    let ret = (libc::BPF_RET | libc::BPF_K) as u16;
-    let kill = libc::SECCOMP_RET_KILL_PROCESS;
+    emit(BPF_LOAD_WORD, 0, 0, 4);
+    emit(BPF_EQUAL, 1, 0, AUDIT_ARCH);
+    emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
+    emit(BPF_LOAD_WORD, 0, 0, 0);
+    #[cfg(target_arch = "x86_64")]
+    {
+        // x32 has the same audit ABI with bit 30 set on system calls.
+        emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 0, 1, 1 << 30);
+        emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
+    }
+}
+
+/// Permanently deny `execve` and `execveat` across the current thread group.
+///
+/// Call in the reviewed native entry after Bubblewrap's first exec, before
+/// consuming request inputs, loading unreviewed code, or announcing protocol
+/// readiness. Abort startup if this returns an error. A trusted Rust entry
+/// can call directly. A trusted Node launcher must use a reviewed native
+/// binding before importing any supplier modules. Audit the initial loader,
+/// its libraries and initializers together with the entry and binding.
+///
+/// Existing filters remain in force. This runs within the child and does not
+/// attest startup to the host or verify the inherited filter's provenance.
+pub fn lock_restricted_stdio_exec() -> io::Result<()> {
+    for (option, expected) in [
+        (libc::PR_GET_NO_NEW_PRIVS, 1),
+        (libc::PR_GET_SECCOMP, libc::SECCOMP_MODE_FILTER as libc::c_int),
+    ] {
+        let zero = 0 as libc::c_ulong;
+        let status = unsafe { libc::prctl(option, zero, zero, zero, zero) };
+        if status < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if status != expected {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "restricted exec lock requires an inherited seccomp filter and no_new_privs",
+            ));
+        }
+    }
+    let mut instructions = Vec::new();
+    let mut emit = |code, jt, jf, k| instructions.push(libc::sock_filter { code, jt, jf, k });
+    emit_native_seccomp_abi(&mut emit);
+    for syscall in [libc::SYS_execve, libc::SYS_execveat] {
+        emit(BPF_EQUAL, 0, 1, syscall as u32);
+        emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
+    }
+    emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_ALLOW);
+    let program = libc::sock_fprog {
+        len: instructions.len() as u16,
+        filter: instructions.as_mut_ptr(),
+    };
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_seccomp,
+            libc::SECCOMP_SET_MODE_FILTER,
+            libc::SECCOMP_FILTER_FLAG_TSYNC,
+            &program as *const libc::sock_fprog,
+        )
+    };
+    match result {
+        0 => Ok(()),
+        -1 => Err(io::Error::last_os_error()),
+        // A positive TID means the kernel did not synchronize the filters.
+        _ => Err(io::Error::other("could not synchronize the restricted exec lock")),
+    }
+}
+
+fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
+    let (load, equal, ret) = (BPF_LOAD_WORD, BPF_EQUAL, BPF_RETURN);
     let deny = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
     // Classic BPF instructions use native byte order. seccomp_data starts
     // with the 32-bit syscall number followed by its 32-bit audit ABI.
@@ -689,16 +823,7 @@ fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
         bytes.extend([jt, jf]);
         bytes.extend(k.to_ne_bytes());
     };
-    emit(load, 0, 0, 4);
-    emit(equal, 1, 0, AUDIT_ARCH);
-    emit(ret, 0, 0, kill);
-    emit(load, 0, 0, 0);
-    #[cfg(target_arch = "x86_64")]
-    {
-        // x32 uses the same audit architecture with bit 30 set on syscalls.
-        emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 0, 1, 1 << 30);
-        emit(ret, 0, 0, kill);
-    }
+    emit_native_seccomp_abi(&mut emit);
     if threads_only {
         // clone3 passes its flags behind a pointer which classic seccomp
         // cannot inspect. ENOSYS makes libc fall back to legacy clone.

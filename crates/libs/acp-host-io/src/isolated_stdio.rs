@@ -5,7 +5,7 @@ pub use process_sandbox::bubblewrap::{
     RESTRICTED_STDIO_CONFIG, RESTRICTED_STDIO_HOME, RESTRICTED_STDIO_LIBRARIES,
     RESTRICTED_STDIO_MCP_SOCKET, RESTRICTED_STDIO_MODEL_SOCKET, RESTRICTED_STDIO_PACKAGE,
     RESTRICTED_STDIO_SKILLS, RESTRICTED_STDIO_WORKSPACE, RestrictedStdioPaths,
-    RestrictedWorkspaceWrite,
+    RestrictedWorkspaceWrite, lock_restricted_stdio_exec,
 };
 use process_sandbox::bubblewrap::{
     isolated_stdio_command, isolated_unix_relay_command,

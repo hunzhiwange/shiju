@@ -8,6 +8,45 @@ fn private_directory(path: &Path) -> PathBuf {
 }
 
 #[test]
+fn acp_linux_restricted_stdio_checks_native_elf_startup_interpreter() {
+    fn elf(interpreters: &[&[u8]]) -> Vec<u8> {
+        let machine: u16 = if cfg!(target_arch = "x86_64") { 62 } else { 183 };
+        let count = interpreters.len().max(1);
+        let mut elf = vec![0u8; 64 + 56 * count];
+        elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&machine.to_le_bytes());
+        elf[32..40].copy_from_slice(&64u64.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        elf[56..58].copy_from_slice(&(count as u16).to_le_bytes());
+        for (index, interpreter) in interpreters.iter().enumerate() {
+            let start = 64 + index * 56;
+            let offset = elf.len() as u64;
+            elf[start..start + 4].copy_from_slice(&3u32.to_le_bytes());
+            elf[start + 8..start + 16].copy_from_slice(&offset.to_le_bytes());
+            elf[start + 32..start + 40].copy_from_slice(&(interpreter.len() as u64).to_le_bytes());
+            elf.extend_from_slice(interpreter);
+        }
+        elf
+    }
+
+    let inspect = |elf: &[u8]| requires_system_loader(&mut io::Cursor::new(elf), elf.len() as u64);
+    let loader = format!("{LOADER}\0");
+    assert!(inspect(&elf(&[loader.as_bytes()])).unwrap());
+    assert!(!inspect(&elf(&[])).unwrap());
+    let mut other = loader.as_bytes().to_vec();
+    other[1] = b'x';
+    assert!(inspect(&elf(&[&other])).is_err());
+    assert!(inspect(&elf(&[loader.as_bytes(), loader.as_bytes()])).is_err());
+
+    let mut malformed = elf(&[loader.as_bytes()]);
+    malformed.pop();
+    assert!(inspect(&malformed).is_err());
+    malformed[18] ^= 1;
+    assert!(inspect(&malformed).is_err());
+}
+
+#[test]
 fn acp_linux_restricted_stdio_limits_workspace_write_and_keeps_optional_roots_read_only() {
     let root = tempfile::tempdir().unwrap();
     let workspace = private_directory(&root.path().join("work"));

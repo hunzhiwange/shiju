@@ -149,7 +149,9 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
             linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. }
         )
     {
-        return linux_session_runtime::verify_persistent_launch(agent, Path::new(command), args);
+        return linux_session_runtime::verify_persistent(
+            agent, Path::new(command), args, linux_session_runtime::PersistentCheck::DirectLaunch,
+        );
     }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "stakpak" && Path::new(command).is_absolute() {
@@ -173,9 +175,23 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
 /// Verify persisted installed entries before the gateway reports them as available.
 pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
     #[cfg(target_os = "linux")]
-    if is_linux_session_runtime_entry(agent, Path::new(command)) {
-        return Err("A private Linux launch is not a persistent installation".into());
+    {
+        let path = Path::new(command);
+        if is_linux_session_runtime_entry(agent, path) {
+            return Err("A private Linux launch is not a persistent installation".into());
+        }
+        if path.is_absolute() && matches!(
+            linux_profiles::profile(agent),
+            linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. }
+        ) {
+            linux_session_runtime::verify_persistent(
+                agent, path, args, linux_session_runtime::PersistentCheck::Installation,
+            )?;
+        } else {
+            verify_fixed_linux_cli_launch(agent, command, args)?;
+        }
     }
+    #[cfg(not(target_os = "linux"))]
     verify_fixed_linux_cli_launch(agent, command, args)?;
     #[cfg(target_os = "linux")]
     if agent == "sigit" {

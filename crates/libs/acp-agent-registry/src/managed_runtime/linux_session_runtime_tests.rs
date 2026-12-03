@@ -202,6 +202,22 @@ fn acp_linux_install_contract_native_wrapper_and_derived_node_have_distinct_rout
     .unwrap()
     .unwrap();
     assert_eq!(Path::new(&wrapper), root.join(REVISION).join("auggie"));
+    let selected = Selection { reviewed: &BOTH_ENTRIES, contract: contract.clone(), source: None };
+    for check in [PersistentCheck::Installation, PersistentCheck::DirectLaunch] {
+        assert!(
+            verify_selected_persistent(&root, &selected, Path::new(&wrapper), &args, check).is_ok()
+        );
+    }
+    assert!(
+        verify_selected_persistent(
+            &root,
+            &selected,
+            &root.join(REVISION).join("node"),
+            &contract.args,
+            PersistentCheck::Installation,
+        )
+        .is_err()
+    );
     assert!(
         verify_native_entry(&source, contract.native.as_ref(), Path::new(&wrapper), &args).is_ok()
     );
@@ -353,4 +369,37 @@ fn acp_linux_install_contract_default_host_identity_requires_a_complete_installe
     let missing = Selection { reviewed: &NO_HOST_ENTRY, ..source_built };
     let error = installed_builtin_command(&root, &missing).unwrap_err();
     assert!(error.contains("no verified host entry"));
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_host_installation_identity_does_not_allow_direct_launch() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    write_install(&root);
+    let mut contract = contract();
+    let receipt = b"reviewed receipt";
+    contract.files.insert(
+        "build-receipt.json".into(),
+        LinuxRuntimeFile { sha256: hex::encode(Sha256::digest(receipt)), executable: false },
+    );
+    let selected = Selection { reviewed: &REVIEWED, contract, source: Some([1; 32]) };
+    let installed = root.join(REVISION);
+    let command = installed.join("node");
+    let args = &selected.contract.args;
+    let receipt_path = installed.join("build-receipt.json");
+    let check = |command: &Path, args: &[String], check| {
+        verify_selected_persistent(&root, &selected, command, args, check)
+    };
+    assert!(check(&command, args, PersistentCheck::Installation).is_err());
+    fs::write(&receipt_path, receipt).unwrap();
+    assert!(check(&command, args, PersistentCheck::Installation).is_ok());
+    assert!(check(&command, args, PersistentCheck::DirectLaunch).is_err());
+    assert!(check(&command, &[], PersistentCheck::Installation).is_err());
+    let alias = root.join("alias");
+    symlink(&command, &alias).unwrap();
+    assert!(check(&alias, args, PersistentCheck::Installation).is_err());
+
+    fs::write(receipt_path, b"invalid receipt").unwrap();
+    assert!(check(&command, args, PersistentCheck::Installation).is_err());
 }

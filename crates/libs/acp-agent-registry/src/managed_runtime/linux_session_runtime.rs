@@ -378,10 +378,34 @@ pub(super) fn discover_builtin(agent: &str) -> Result<Option<(String, Vec<String
     installed_builtin_command(&root(agent)?, &selected)
 }
 
-pub(super) fn verify_persistent_launch(
+pub(super) enum PersistentCheck {
+    Installation,
+    DirectLaunch,
+}
+
+fn verify_selected_persistent(
+    root: &Path,
+    selected: &Selection,
+    command: &Path,
+    args: &[String],
+    check: PersistentCheck,
+) -> Result<(), String> {
+    let source = selected.installed(root)?.ok_or("Reviewed Linux runtime is not installed")?;
+    let contract = &selected.contract;
+    if matches!(check, PersistentCheck::Installation) && contract.native.is_none() {
+        if command == source.directory.join(&contract.entry) && args == contract.args {
+            return Ok(());
+        }
+        return Err("Invalid reviewed Linux host installation entry or arguments".into());
+    }
+    verify_native_entry(&source, contract.native.as_ref(), command, args)
+}
+
+pub(super) fn verify_persistent(
     agent: &str,
     command: &Path,
     args: &[String],
+    check: PersistentCheck,
 ) -> Result<(), String> {
     let (reviewed, revision) = match profile(agent) {
         Profile::Derived { reviewed, runtime } => {
@@ -410,10 +434,7 @@ pub(super) fn verify_persistent_launch(
         if owns(command) || command.canonicalize().ok().as_deref().is_some_and(owns) {
             let selected =
                 selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
-            let source = selected
-                .installed(&runtime_root)?
-                .ok_or("Reviewed Linux runtime is not installed")?;
-            return verify_native_entry(&source, selected.contract.native.as_ref(), command, args);
+            return verify_selected_persistent(&runtime_root, &selected, command, args, check);
         }
     }
     (reviewed.verify_launch)(&runtime_root, command, args)

@@ -342,6 +342,7 @@ async fn runtime_for(
             expected_session_id,
             event_rx,
             conn,
+            prompt_capabilities: acp::PromptCapabilities::default(),
             io_closed_rx,
             io_task,
         },

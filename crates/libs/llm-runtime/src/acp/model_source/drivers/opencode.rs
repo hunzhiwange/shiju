@@ -73,12 +73,16 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             .into_iter()
             .map(|name| (name.into(), json!({"model": model})))
             .collect();
+    // OpenCode filters image parts using the configured input modalities.
+    let input_modalities = profile.model_input_modalities();
     // The relay authenticates the catalog key and substitutes the upstream API ID.
     let mut model_config = json!({
         "name": "Session model", "id": profile.model_alias,
         "limit": {"context": profile.model_context_limit.max(1), "output": profile.model_output_limit.max(1)},
         "tool_call": profile.model_supports_tool_call, "temperature": profile.model_supports_temperature,
         "reasoning": profile.model_supports_reasoning,
+        "attachment": profile.model_supports_image_input,
+        "modalities": {"input": input_modalities},
     });
     if npm == "@ai-sdk/openai-compatible" {
         // A reasoning boolean would otherwise make OpenCode infer Chat variants.

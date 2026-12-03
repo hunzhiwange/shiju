@@ -39,7 +39,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         } else {
             profile.model_output_limit
         },
-        "supportsVision": true,
+        "supportsVision": profile.model_supports_image_input,
         "enablePromptOptimization": false,
         "maxRetries": 0
     }});

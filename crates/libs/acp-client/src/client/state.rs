@@ -149,6 +149,7 @@ pub(super) struct ActorRuntime {
     pub(super) expected_session_id: Arc<Mutex<Option<String>>>,
     pub(super) event_rx: mpsc::UnboundedReceiver<InternalEvent>,
     pub(super) conn: acp::ClientSideConnection,
+    pub(super) prompt_capabilities: acp::PromptCapabilities,
     pub(super) io_closed_rx: oneshot::Receiver<()>,
     pub(super) io_task: tokio::task::JoinHandle<()>,
 }

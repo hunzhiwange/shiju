@@ -157,7 +157,7 @@ impl AcpClient {
         });
 
         match self.initialize_connection(&conn).await {
-            Ok(()) => {
+            Ok(prompt_capabilities) => {
                 self.record_actor_start(pid);
                 Ok(ActorRuntime {
                     cwd: cwd.to_path_buf(),
@@ -166,6 +166,7 @@ impl AcpClient {
                     expected_session_id,
                     event_rx,
                     conn,
+                    prompt_capabilities,
                     io_closed_rx,
                     io_task,
                 })
@@ -196,6 +197,7 @@ impl AcpClient {
             expected_session_id,
             event_rx,
             conn,
+            prompt_capabilities: _,
             io_closed_rx,
             io_task,
         } = runtime;

@@ -27,6 +27,7 @@ export function validate() {
   if (u.protocol !== 'http:' || u.hostname !== '127.0.0.1' || !u.port ||
       u.pathname !== '/' || u.search || u.hash || u.username || u.password ||
       typeof c.token !== 'string' || c.token.length < 32 ||
+      (c.vision !== undefined && typeof c.vision !== 'boolean') ||
       typeof c.model !== 'string' || !c.model || /[\r\n\0]/.test(c.model))
     throw Error('Invalid Qoder loopback binding');
   if (binding && JSON.stringify(c) !== JSON.stringify(binding)) throw Error('Qoder binding changed');
@@ -44,7 +45,7 @@ export function settings() {
   return {model: {name: 'shiju/' + c.model}, general: {enableAutoUpdate: false, maxAttempts: 1},
     providers: {shiju: {protocol: 'openai', baseUrl: new URL(c.endpoint).origin + '/v1', apiKey: c.token,
       model: c.model, models: [{model: c.model, maxOutputTokens: c.outputLimit,
-        contextWindow: c.contextLimit, capabilities: {tools: true, vision: false}}]}}};
+        contextWindow: c.contextLimit, capabilities: {tools: true, vision: c.vision === true}}]}}};
 }
 
 export function isMountedSkill(file) {

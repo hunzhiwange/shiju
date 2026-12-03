@@ -24,7 +24,7 @@ fn acp_platform_qoder_contract() {
     let artifact = &evidence["artifact"];
     assert_eq!(artifact["platform"], format!("Linux-{}", std::env::consts::ARCH));
     assert_eq!(artifact["version"], "1.1.88");
-    assert_eq!(artifact["revision"], "qoder-1.1.88-model-source-v3");
+    assert_eq!(artifact["revision"], "qoder-1.1.88-model-source-v4");
     assert_eq!(artifact["model_protocol"], "POST /v1/chat/completions");
     let contract: Value = serde_json::from_str(include_str!(
         "../../../../../../patches/acp-model-source/qoder/linux.json"

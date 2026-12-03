@@ -126,7 +126,7 @@ pub(crate) fn configure_with_mcp(
             "baseUrl":format!("{endpoint}/v1"), "apiKey":"${VW_OPENCLAW_RELAY_TOKEN}",
             "api":"openai-completions", "models":[{"id":profile.model_alias,"name":"Session model",
                 "contextWindow":profile.model_context_limit.max(16000), "maxTokens":profile.model_output_limit.max(1),
-                "reasoning":false,"input":["text"]}]
+                "reasoning":false,"input":profile.model_input_modalities()}]
         }}}
     });
     if restricted {

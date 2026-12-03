@@ -38,6 +38,7 @@ fn acp_model_source_snow_private_config_and_revocation() {
         serde_json::from_slice(&std::fs::read(directory.join("config.json")).unwrap()).unwrap();
     assert_eq!(value["snowcfg"]["advancedModel"], "selected-model");
     assert_eq!(value["snowcfg"]["basicModel"], "selected-model");
+    assert_eq!(value["snowcfg"]["supportsVision"], false);
     assert_eq!(value["snowcfg"]["maxTokens"], 1024);
     assert_eq!(value["snowcfg"]["baseUrl"], "http://127.0.0.1:12345/v1");
     assert!(value["snowcfg"]["apiKey"].as_str() == Some(profile.binding.bearer_token()));

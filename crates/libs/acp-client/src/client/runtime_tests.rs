@@ -87,6 +87,7 @@ fn running_runtime(
         expected_session_id: Arc::new(super::Mutex::new(None)),
         event_rx,
         conn: connection(),
+        prompt_capabilities: acp::PromptCapabilities::default(),
         io_closed_rx,
         io_task,
     }

@@ -36,6 +36,48 @@ fn profile() -> AcpLaunchProfile {
     profile
 }
 
+#[cfg(unix)]
+#[test]
+fn acp_model_source_opencode_projects_selected_model_image_input() {
+    for (adapter, path, npm, image, expected_input) in [
+        (
+            "openai-compatible",
+            "chat/completions",
+            "@ai-sdk/openai-compatible",
+            false,
+            json!(["text"]),
+        ),
+        (
+            "openai-compatible",
+            "chat/completions",
+            "@ai-sdk/openai-compatible",
+            true,
+            json!(["text", "image"]),
+        ),
+        ("openai-responses", "responses", "@ai-sdk/openai", true, json!(["text", "image"])),
+    ] {
+        let mut model = crate::convert_test_support::test_model(
+            "provider",
+            adapter,
+            &format!("https://example.invalid/v1/{path}"),
+            "selected-model",
+            "Selected model",
+        );
+        model.capabilities.input.image = image;
+        let mut profile = profile();
+        profile.apply_model(&model);
+        configure(&mut profile, "http://127.0.0.1:12345").unwrap();
+
+        let settings: serde_json::Value =
+            serde_json::from_str(&profile.config().env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        let provider = &settings["provider"]["session-provider"];
+        assert_eq!(provider["npm"], npm);
+        let configured_model = &provider["models"]["selected-model"];
+        assert_eq!(configured_model["modalities"]["input"], expected_input);
+        assert_eq!(configured_model["attachment"], image);
+    }
+}
+
 #[test]
 fn acp_model_source_opencode_variants_follow_selected_model() {
     use model_reasoning::ReasoningOption;

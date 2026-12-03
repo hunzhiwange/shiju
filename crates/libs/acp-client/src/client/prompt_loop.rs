@@ -59,6 +59,11 @@ impl AcpClient {
         {
             return Err(AcpError::Prompt("Host deny forbids native tool execution".into()));
         }
+        if !runtime.prompt_capabilities.image
+            && request.prompt.iter().any(|block| matches!(block, acp::ContentBlock::Image(_)))
+        {
+            return Err(AcpError::Prompt("This ACP agent does not support image attachments".into()));
+        }
         let mut controls = Vec::<super::prompt_controls::PromptControlFuture<'_>>::new();
         while runtime.event_rx.try_recv().is_ok() {}
 

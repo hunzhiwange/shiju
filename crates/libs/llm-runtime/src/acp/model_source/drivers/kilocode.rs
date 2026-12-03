@@ -124,6 +124,8 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             "models":{"session":{"id":profile.model_alias,"name":"Session model",
                 "tool_call":profile.model_supports_tool_call,"temperature":profile.model_supports_temperature,
                 "reasoning":profile.model_supports_reasoning,
+                "attachment":profile.model_supports_image_input,
+                "modalities":{"input":profile.model_input_modalities()},
                 "limit":{"context":profile.model_context_limit,"output":profile.model_output_limit}}}
         }}
     });

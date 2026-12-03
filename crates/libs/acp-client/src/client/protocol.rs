@@ -11,7 +11,7 @@ impl AcpClient {
     pub(super) async fn initialize_connection(
         &self,
         conn: &acp::ClientSideConnection,
-    ) -> Result<(), AcpError> {
+    ) -> Result<acp::PromptCapabilities, AcpError> {
         let native_io = !self.sandboxed_native_io();
         let mut capabilities = acp::ClientCapabilities::new()
             .fs(acp::FileSystemCapabilities::new()
@@ -147,7 +147,7 @@ impl AcpClient {
         if managed_claude_settings(&self.config).is_none() {
             self.authenticate_if_required(conn, &response.auth_methods).await?;
         }
-        Ok(())
+        Ok(response.agent_capabilities.prompt_capabilities)
     }
 
     pub(super) async fn resolve_session(

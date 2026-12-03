@@ -52,6 +52,17 @@ test('local transport blocks official hosts and unrelated loopback ports', optio
   `);
   assert.equal(result.status, 0, result.stderr);
 });
+test('model vision follows the private binding', options, () => {
+  for (const vision of [false, true]) {
+    const result = probe(({file, config}) => {
+      fs.writeFileSync(file, JSON.stringify({...config, vision}));
+    }, `
+      if (m.settings().providers.shiju.models[0].capabilities.vision !== ${vision})
+        throw Error('incorrect model vision capability');
+    `);
+    assert.equal(result.status, 0, result.stderr);
+  }
+});
 test('revoked launch material cannot prepare another prompt', options, () => {
   const result = probe(null, `
     import fs from 'node:fs';

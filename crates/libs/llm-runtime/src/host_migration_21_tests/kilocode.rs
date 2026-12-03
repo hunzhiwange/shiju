@@ -27,13 +27,25 @@ fn acp_model_source_kilocode_creates_revocable_private_model_configuration() {
         },
     )
     .unwrap();
+    let mut model = crate::convert_test_support::test_model(
+        "provider",
+        "openai-compatible",
+        "https://example.invalid/v1/chat/completions",
+        "selected-model",
+        "Session model",
+    );
+    model.capabilities.input.image = true;
+    profile.apply_model(&model);
     configure(&mut profile, "http://127.0.0.1:1234").unwrap();
     let content = std::fs::read(&profile.config().env["KILO_CONFIG"]).unwrap();
     let config: serde_json::Value = serde_json::from_slice(&content).unwrap();
     assert_eq!(config["model"], config["small_model"]);
     assert_eq!(config["model"], config["subagent_model"]);
     let provider = config["model"].as_str().unwrap().split_once('/').unwrap().0;
-    assert_eq!(config["provider"][provider]["models"]["session"]["id"], "selected-model");
+    let model = &config["provider"][provider]["models"]["session"];
+    assert_eq!(model["id"], "selected-model");
+    assert_eq!(model["attachment"], true);
+    assert_eq!(model["modalities"]["input"], json!(["text", "image"]));
     let token = profile.binding.bearer_token().to_owned();
     assert!(!profile.config().args.iter().any(|arg| arg.contains(&token)));
     let directory = profile.directory().to_owned();

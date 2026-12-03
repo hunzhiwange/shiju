@@ -98,6 +98,7 @@ pub struct AcpLaunchProfile {
     pub model_reasoning_options:
         Option<Vec<model_reasoning::ReasoningOption>>,
     pub model_supports_tool_call: bool,
+    pub(super) model_supports_image_input: bool,
     pub state_root: Option<PathBuf>,
     #[cfg(windows)]
     _state_root_guard: Option<config_runtime_paths::windows_private_dir::DirectoryGuard>,
@@ -249,6 +250,7 @@ impl AcpLaunchProfile {
                 model_supports_reasoning: false,
                 model_reasoning_options: None,
                 model_supports_tool_call: false,
+                model_supports_image_input: false,
                 state_root: None,
                 #[cfg(windows)]
                 _state_root_guard: None,
@@ -275,8 +277,13 @@ impl AcpLaunchProfile {
         self.model_supports_reasoning = resolved.capabilities.reasoning;
         self.model_reasoning_options = resolved.capabilities.reasoning_options.clone();
         self.model_supports_tool_call = resolved.capabilities.toolcall;
+        self.model_supports_image_input = resolved.capabilities.input.image;
         self.model_api = Some(resolved.api.clone());
         self.model_has_connection = resolved.connection().is_some();
+    }
+
+    pub(super) fn model_input_modalities(&self) -> &[&str] {
+        if self.model_supports_image_input { &["text", "image"] } else { &["text"] }
     }
 
     #[cfg(windows)]

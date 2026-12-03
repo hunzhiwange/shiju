@@ -33,6 +33,15 @@ fn profile_with_command(command: &str) -> AcpLaunchProfile {
 #[test]
 fn acp_model_source_openclaw_config_routes_only_owned_gateway_and_model() {
     let mut launch = profile();
+    let mut model = crate::convert_test_support::test_model(
+        "provider",
+        "openai-compatible",
+        "https://example.invalid/v1/chat/completions",
+        "selected-model",
+        "Session model",
+    );
+    model.capabilities.input.image = true;
+    launch.apply_model(&model);
     // Preparing material must not require or start an installed Gateway process.
     configure(&mut launch, "http://127.0.0.1:32123").unwrap();
     let config: serde_json::Value = serde_json::from_slice(
@@ -46,6 +55,10 @@ fn acp_model_source_openclaw_config_routes_only_owned_gateway_and_model() {
     assert_eq!(config["agents"]["defaults"]["model"]["primary"], "session-provider/selected-model");
     assert_eq!(config["agents"]["defaults"]["model"]["fallbacks"], serde_json::json!([]));
     assert_eq!(config["models"]["providers"].as_object().unwrap().len(), 1);
+    assert_eq!(
+        config["models"]["providers"]["session-provider"]["models"][0]["input"],
+        json!(["text", "image"])
+    );
     let token = launch.binding.bearer_token();
     assert!(!serde_json::to_string(&config).unwrap().contains(token));
     assert!(launch.config().args.iter().all(|arg| !arg.contains(token)));

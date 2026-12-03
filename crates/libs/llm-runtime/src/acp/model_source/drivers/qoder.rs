@@ -34,10 +34,11 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         .map_err(anyhow::Error::msg)?;
     anyhow::ensure!(profile.model_supports_tool_call, "Qoder requires model tool support");
     let model = profile.model_alias.clone();
+    let vision = profile.model_supports_image_input;
     let provider = json!({"protocol": "openai", "baseUrl": format!("{endpoint}/v1"),
         "apiKey": profile.binding.bearer_token(), "model": model,
         "models": [{"model": model, "maxOutputTokens": profile.model_output_limit,
-            "contextWindow": profile.model_context_limit, "capabilities": {"tools": true, "vision": false}}]});
+            "contextWindow": profile.model_context_limit, "capabilities": {"tools": true, "vision": vision}}]});
     profile.write_config(
         "settings.json",
         &serde_json::to_vec(&json!({
@@ -53,6 +54,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         &serde_json::to_vec(&json!({
             "model": model, "endpoint": endpoint, "token": profile.binding.bearer_token(),
             "outputLimit": profile.model_output_limit, "contextLimit": profile.model_context_limit,
+            "vision": vision,
         }))?,
     )?;
     let directory = profile.directory().to_string_lossy().into_owned();

@@ -24,7 +24,7 @@ TRANSPORT = "stdio"
 # The runner creates this private HOME next to its workspace.
 NATIVE_DIR = "../home/.agents/skills"
 VERSION = "1.1.88"
-REVISION = f"qoder-{VERSION}-model-source-v2"
+REVISION = f"qoder-{VERSION}-model-source-v3"
 MCP_TOOL = "mcp__coexistence__read_probe"
 MCP_TITLE = "read_probe (coexistence)"
 MANAGED = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime"

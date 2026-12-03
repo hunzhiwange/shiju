@@ -38,6 +38,7 @@ impl acp::Client for TestClient {
 #[derive(Clone)]
 struct TestAgent {
     state: Arc<TestAgentState>,
+    supports_images: bool,
 }
 
 struct TestAgentState {
@@ -60,6 +61,7 @@ impl TestAgent {
         let (prompt_response_tx, prompt_response_rx) = oneshot::channel();
         (
             Self {
+                supports_images: false,
                 state: Arc::new(TestAgentState {
                     new_session_id: new_session_id.to_string(),
                     fail_cancel,
@@ -98,7 +100,10 @@ impl acp::Agent for TestAgent {
         &self,
         args: acp::InitializeRequest,
     ) -> acp::Result<acp::InitializeResponse> {
-        Ok(acp::InitializeResponse::new(args.protocol_version))
+        Ok(acp::InitializeResponse::new(args.protocol_version).agent_capabilities(
+            acp::AgentCapabilities::new()
+                .prompt_capabilities(acp::PromptCapabilities::new().image(self.supports_images)),
+        ))
     }
 
     async fn authenticate(
@@ -147,6 +152,7 @@ fn client() -> AcpClient {
 fn runtime_for_connection(
     conn: acp::ClientSideConnection,
     event_rx: mpsc::UnboundedReceiver<InternalEvent>,
+    prompt_capabilities: acp::PromptCapabilities,
 ) -> ActorRuntime {
     let child = super::process::spawn_agent_process(&mut Command::new("true"))
         .expect("test child should spawn");
@@ -160,6 +166,7 @@ fn runtime_for_connection(
         expected_session_id: Arc::new(Mutex::new(None)),
         event_rx,
         conn,
+        prompt_capabilities,
         io_closed_rx,
         io_task,
     }
@@ -196,8 +203,11 @@ async fn with_runtime<R>(
     tokio::task::LocalSet::new()
         .run_until(async {
             let (internal_tx, internal_rx) = mpsc::unbounded_channel();
-            let runtime = runtime_for_connection(connection_pair(agent.clone()), internal_rx);
-            f(client(), runtime, internal_tx, agent).await
+            let client = client();
+            let conn = connection_pair(agent.clone());
+            let prompt_capabilities = client.initialize_connection(&conn).await.unwrap();
+            let runtime = runtime_for_connection(conn, internal_rx, prompt_capabilities);
+            f(client, runtime, internal_tx, agent).await
         })
         .await
 }
@@ -513,7 +523,8 @@ fn drain_prompt_events(event_rx: &mut mpsc::UnboundedReceiver<PromptEvent>) -> V
 
 #[tokio::test]
 async fn run_actor_prompt_transmits_images_over_jsonrpc() {
-    let (agent, response_tx) = TestAgent::new("session-1", false);
+    let (mut agent, response_tx) = TestAgent::new("session-1", false);
+    agent.supports_images = true;
     with_runtime(agent, async |client, mut runtime, _internal_tx, agent| {
         let content = vec![
             "look".into(),
@@ -529,6 +540,23 @@ async fn run_actor_prompt_transmits_images_over_jsonrpc() {
         let (result, ()) =
             tokio::join!(client.run_actor_prompt(&mut runtime, request, event_tx), drive);
         result.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn run_actor_prompt_rejects_images_without_negotiated_support() {
+    let (agent, _response_tx) = TestAgent::new("session-1", false);
+    with_runtime(agent, async |client, mut runtime, _internal_tx, agent| {
+        let request = PromptRequest::from_content(
+            PathBuf::from("."),
+            vec![acp::ContentBlock::Image(acp::ImageContent::new("YQ==", "image/png"))],
+        );
+        let (event_tx, _event_rx) = mpsc::unbounded_channel();
+        let result = client.run_actor_prompt(&mut runtime, request, event_tx).await;
+        assert!(matches!(result, Err(AcpError::Prompt(message)) if message.contains("image attachments")));
+        assert!(agent.prompt_session_ids().is_empty());
+        assert!(!client.has_active_prompt());
     })
     .await;
 }

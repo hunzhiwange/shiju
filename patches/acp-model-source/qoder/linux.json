@@ -2,10 +2,10 @@
   "package": "@qoder-ai/qodercli",
   "version": "1.1.88",
   "bin": "bundle/qodercli.js",
-  "revision": "qoder-1.1.88-model-source-v3",
+  "revision": "qoder-1.1.88-model-source-v4",
   "integrity": "sha512-3UkODiq9eNtbQPzE1DN6UbcwCjNcY5XKeO0htxzzm5ZZjs2gE2yY8xzTjwEU6Hb8Dhyiy7XdcqSyKwWudxmh+w==",
   "files": {
-    "bundle/shiju-session-model.mjs": "706fd4002691f84b4276284355ea2687d45bf582394a03c9cea178b26efe91a5",
+    "bundle/shiju-session-model.mjs": "8f2c7e287f67aa956691cadba3a48365ac5aca8a321aa50ebd8748181a1013dd",
     "bundle/qodercli.js": "c84bebad4470481f7c34327f1d5ed42d9af741abafe2cbf62c7b9bc5a2b7de7e",
     "package.json": "ec71b9fd3e3902fb5e59643db87b1ac24d94668224fcdfdff32b3aad45d3081e"
   },

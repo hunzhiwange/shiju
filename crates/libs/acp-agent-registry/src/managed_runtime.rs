@@ -322,7 +322,7 @@ fn installed_directory(agent: &str, contract: &Contract) -> Result<PathBuf, Stri
         "pi" => 5,
         "vibe" | "corust-agent" | "sigit" | "snow" | "stakpak" => 4,
         "gemini" | "nova" | "glm-acp-agent" | "aionrs" | "dimcode" | "junie" | "hermes"
-        | "poolside" | "openclaw" => 3,
+        | "poolside" | "openclaw" | "qoder" => 3,
         "vtcode"
             if contract
                 .files
@@ -332,7 +332,7 @@ fn installed_directory(agent: &str, contract: &Contract) -> Result<PathBuf, Stri
             3
         }
         "auggie" | "copilot" | "goose" | "kilocode" | "opencode" | "droid" | "kiro" | "vtcode"
-        | "codebuddy" | "codex" | "dirac" | "iflow" | "qoder" | "qwen" => 2,
+        | "codebuddy" | "codex" | "dirac" | "iflow" | "qwen" => 2,
         _ => 1,
     };
     Ok(root(agent)?.join(format!("{agent}-{}-model-source-v{revision}", contract.version)))

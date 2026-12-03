@@ -102,3 +102,95 @@ fn windows_openclaw_native_mcp_rejects_unenforceable_tool_allowlists() {
     options.permission_mode = None;
     assert!(project_mcp(&options, AcpModelSource::CliLocal).is_err());
 }
+
+fn state_identity() -> model_transport::RelayIdentity {
+    model_transport::RelayIdentity {
+        tenant: Default::default(),
+        project: "fixture-project".into(),
+        session: "fixture-session".into(),
+        provider: "fixture-provider".into(),
+        model: "fixture-model".into(),
+        generation: 0,
+    }
+}
+
+fn private_state_root() -> config_runtime_paths::windows_private_dir::PrivateTempDir {
+    let parent = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
+    config_runtime_paths::windows_private_dir::PrivateTempDir::new_in(
+        &parent,
+        "shiju-openclaw-state-test-",
+    )
+    .unwrap()
+}
+
+#[test]
+fn windows_openclaw_state_reuses_history_across_model_generations() {
+    let root = private_state_root();
+    let mut identity = state_identity();
+    let state = super::state_directory_for_identity(root.path(), &identity).unwrap();
+    let marker = state.join("history");
+    std::fs::write(&marker, b"fixture-history").unwrap();
+    identity.provider = "next-provider".into();
+    identity.model = "next-model".into();
+    identity.generation = 1;
+    assert_eq!(super::state_directory_for_identity(root.path(), &identity).unwrap(), state);
+    assert_eq!(std::fs::read(marker).unwrap(), b"fixture-history");
+
+    identity.session = "other-session".into();
+    assert_ne!(super::state_directory_for_identity(root.path(), &identity).unwrap(), state);
+    identity = state_identity();
+    identity.project = "other-project".into();
+    assert_ne!(super::state_directory_for_identity(root.path(), &identity).unwrap(), state);
+    identity = state_identity();
+    identity.tenant = vw_api_transport::TenantScope::new("fixture-platform", "other-company").unwrap();
+    assert_ne!(super::state_directory_for_identity(root.path(), &identity).unwrap(), state);
+}
+
+#[test]
+fn windows_openclaw_state_rejects_inherited_acl_without_repairing_or_creating_children() {
+    let root = private_state_root();
+    let namespace = root.path().join("acp-openclaw-state");
+    // Ordinary creation inherits ACEs; the private boundary requires a protected DACL.
+    std::fs::create_dir(&namespace).unwrap();
+    let marker = namespace.join("marker");
+    std::fs::write(&marker, b"unchanged").unwrap();
+    assert!(super::state_directory_for_identity(root.path(), &state_identity()).is_err());
+    assert_eq!(std::fs::read(marker).unwrap(), b"unchanged");
+    assert_eq!(std::fs::read_dir(namespace).unwrap().count(), 1);
+}
+
+#[test]
+fn windows_openclaw_state_rejects_unverified_root_and_non_directory_leaf() {
+    let root = private_state_root();
+    let inherited = root.path().join("inherited");
+    std::fs::create_dir(&inherited).unwrap();
+    assert!(super::state_directory_for_identity(&inherited, &state_identity()).is_err());
+    assert_eq!(std::fs::read_dir(inherited).unwrap().count(), 0);
+
+    let identity = state_identity();
+    let state = super::state_directory_for_identity(root.path(), &identity).unwrap();
+    std::fs::remove_dir(&state).unwrap();
+    std::fs::write(&state, b"unchanged").unwrap();
+    assert!(super::state_directory_for_identity(root.path(), &identity).is_err());
+    assert_eq!(std::fs::read(state).unwrap(), b"unchanged");
+}
+
+#[test]
+fn windows_openclaw_state_rejects_junction_without_writing_to_its_target() {
+    let root = private_state_root();
+    let target = private_state_root();
+    let junction = root.path().join("acp-openclaw-state");
+    let powershell = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let output = std::process::Command::new(powershell)
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+        .arg("$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:SHIJU_TEST_PRIVATE_PATH -Target $env:SHIJU_TEST_PRIVATE_TARGET | Out-Null")
+        .env("SHIJU_TEST_PRIVATE_PATH", &junction)
+        .env("SHIJU_TEST_PRIVATE_TARGET", target.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "failed to create junction fixture: {}", output.status);
+    assert!(super::state_directory_for_identity(root.path(), &state_identity()).is_err());
+    assert_eq!(std::fs::read_dir(target.path()).unwrap().count(), 0);
+    std::fs::remove_dir(junction).unwrap();
+}

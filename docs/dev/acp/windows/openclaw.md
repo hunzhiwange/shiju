@@ -29,6 +29,15 @@ x64 和 ARM64 已固定供应商原包和主要原生依赖。生产安装首个
 
 ## 待统一执行
 
+### 2026-12-03 快速接续
+
+- OpenClaw 驱动已为 Windows 状态树接入现有 `DirectoryGuard::open_private`：先验证现有状态根的当前用户所有权、受保护 DACL 和非重解析点路径，再创建或验证命名空间及会话目录。创建期间持有根和已验证子目录的句柄，拒绝不安全的既有目录，不修复用户权限。状态身份沿用租户、项目和会话摘要，切换模型、供应商或连接代次继续复用原历史。
+- 新增四个 `windows_openclaw_state_` 单元用例，覆盖历史复用及租户/项目/会话隔离、继承 ACL 拒绝、非私有根及文件叶节点拒绝、junction 拒绝且目标不被写入。测试已编写，尚未执行。
+- 当前主线已含 Windows MCP 工具名单门禁及 `openclaw_windows_tests.rs` 模块注册，前述“待归入 Windows 提交”不再是当前断点。
+- 仍未开放安装或模型来源：双架构完整受审 ZIP 缺失；`AcpLaunchProfile::new_for_agent` 仍只允许 GLM 的 Windows 私有启动目录，`OwnedGateway::start` 仍拒绝非 Unix。驱动仍要求 `openclaw` 原生入口及 `["acp"]`，与候选 Node/脚本入口不同。这些共享入口修改按任务 53 归属记录，不能仅因状态目录已支持 Windows 就升档能力。
+- 已评估替代路径：直接使用候选 npm 包仍缺传递依赖闭包和逐文件固定的完整 ZIP；采用已安装 `npx`、共享供应商 Gateway 或放开完整访问门禁均不能满足固定身份和独占进程树要求。本卡保留 `已阻塞`。所需输入为可审核的双架构完整 ZIP、对应 URL/摘要/文件清单，以及任务 53 的固定入口、私有启动目录与 Job Object 专属 Gateway 接线。
+- 本轮仅实施和静态差异审阅；未运行 Cargo、单元测试、打包或实机验收。统一回归沿用下方命令，新增四例包含在 `windows_openclaw_` 过滤内；原生有效用例仍为 0。
+
 探针按架构读取固定候选合约并检查安装、发现和模型来源门禁。可选环境变量 `SHIJU_ACP_WINDOWS_OPENCLAW_INPUTS` 指向包含该架构 npm 归档的绝对目录。探针核对归档大小和 SHA-256。当前门禁符合预期时，深度探针的首个失败为 `openclaw_reviewed_windows_runtime_unavailable`。
 
 ```powershell

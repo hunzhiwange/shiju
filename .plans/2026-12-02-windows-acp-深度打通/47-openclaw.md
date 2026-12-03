@@ -51,3 +51,12 @@
 
 - 已在 `815d22908` 提交安装菜单、带 ID 报告、进度和取消的拒绝断言及单元测试。现有 Windows 私有目录与 Job Object 可复用，OpenClaw 仍缺完整的受审 ZIP 和独占 Gateway 生产接线。具体 API、最小改动和原生验证范围见 [持久回执](../../docs/dev/acp/windows/openclaw.md)。
 - 驱动门禁差异属于复查前的暂存改动，保留在共享工作区。本轮未运行 Cargo、单元测试、打包或实机验收。
+
+## 2026-12-03 快速接续
+
+- 使用 `do-task-plans-speed`，仅实施与编写测试。当前主线已含 Windows MCP 名单门禁及测试模块注册，不再重复接管。
+- 在本 key 驱动接入 Windows 状态树的 `DirectoryGuard::open_private`，验证现有私有根并持有各级句柄，创建/验证命名空间和按租户、项目、会话计算的持久目录；不修改既有 ACL。新增四个 `windows_openclaw_state_` 用例，覆盖历史复用、隔离和 ACL/文件/junction 拒绝。
+- 实施仍阻塞：双架构无完整受审 ZIP；共享 `profile.rs` 仅允许 GLM 的 Windows 启动目录，`gateway.rs` 非 Unix 拒绝独占 Gateway；Node/脚本候选入口尚未与固定驱动入口对齐。共享修改归任务 53，细节及替代路径写入持久回执。
+- 已评估直接 npm、已有 PATH/npx 和共享 Gateway：前者缺完整依赖闭包与固定文件清单，后两者不满足固定身份及会话独占要求，均未用于放开门禁。
+- 所需外部输入：双架构受审 ZIP、URL/摘要/逐文件清单；任务 53 完成固定入口、私有启动目录及 Job Object 专属 Gateway 接线。继续保留本卡 `已阻塞`，不删卡、不升档。
+- Cargo、单元测试、打包和实机验收均未运行，验证留待统一执行；运行命令沿用上方槽位过滤 `windows_openclaw_` 和本 key 的 Windows 探针。有效原生用例仍为 0。

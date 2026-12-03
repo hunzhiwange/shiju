@@ -186,9 +186,21 @@ pub(crate) fn configure_with_mcp(
 
 fn state_directory(profile: &AcpLaunchProfile) -> anyhow::Result<PathBuf> {
     let root = profile.state_root.as_deref().unwrap_or(profile.directory());
+    state_directory_for_identity(root, profile.binding.identity())
+}
+
+fn state_directory_for_identity(
+    root: &Path,
+    identity: &model_transport::RelayIdentity,
+) -> anyhow::Result<PathBuf> {
     anyhow::ensure!(root.is_absolute() && root.is_dir(), "invalid OpenClaw state root");
+    // Hold the verified root and each private child while creating the next one.
+    // Existing directories are checked without repairing their permissions.
+    #[cfg(windows)]
+    let mut guards = vec![
+        config_runtime_paths::windows_private_dir::DirectoryGuard::open_private(root, false)?,
+    ];
     use sha2::Digest;
-    let identity = profile.binding.identity();
     let reference = hex::encode(sha2::Sha256::digest(serde_json::to_vec(&json!({
         "tenant":identity.tenant,"project":identity.project,"session":identity.session,"source":"session_model"
     }))?));
@@ -212,7 +224,11 @@ fn state_directory(profile: &AcpLaunchProfile) -> anyhow::Result<PathBuf> {
                 "insecure OpenClaw state directory"
             );
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        guards.push(config_runtime_paths::windows_private_dir::DirectoryGuard::open_private(
+            &path, true,
+        )?);
+        #[cfg(not(any(unix, windows)))]
         anyhow::bail!("OpenClaw private state ACL verification unavailable");
     }
     Ok(path)

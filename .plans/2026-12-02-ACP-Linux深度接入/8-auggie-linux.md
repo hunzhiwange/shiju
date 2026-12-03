@@ -30,6 +30,8 @@
 
 2026-12-03 第五轮诊断：目录修正后选模到生产 profile 预检，实际拒绝为 Bound ACP launches require a gateway-owned model environment。默认 builtin AUGMENT_DISABLE_AUTO_UPDATE=1 与 native wrapper 尚未经 Auggie 专属转换；发消息入口已有转换，预检未复用。已在 model_source/mod.rs::prepare_profile 加仅限 Auggie Linux 的单分支，复用严格 managed_entry 先核对固定入口/参数/精确 env，再转换为受审 host Node 并清空 env，不放宽通用门控。新增独立 Rust 环境覆盖拒绝测试，未执行 Cargo；需 llm-runtime 与下游网关增量重编。原始失败和临时私有 umask 的后续诊断均保留，模型/MCP/恢复仍未宣称通过。
 
+2026-12-03 第六轮仅诊断（旧 7311106d 二进制，私有 umask、固定下载缓存、受审 host Node/清空 builtin env；差异单独归档）：选模到配置阶段，实报 ACP private config already exists。已修 Auggie 配置两次写 model.json：首次写入前合并受审 MCP 投影，一次发布；挂载只核验当前投影/审查和配置相等，不重写或放宽共享 persist_noclobber。新增独立 Rust 一次发布、重复核验、篡改拒绝测试，未运行 Cargo；ARM64 Python 41 例通过。安装观测 147 assertions/9 HTTP/4 effects，模型 turn、沙箱进程、MCP/撤权、取消恢复均尚未到达，不虚报通过。需最小重编 llm-runtime 与下游网关并在标准入口复验；AMD64 37 成员候选/完整内核入口继续待编保留。
+
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `auggie`，历史受审版本 `0.37.1`，对照 `docs/dev/acp/mcp-acceptance/auggie.md`。

@@ -121,3 +121,32 @@ fn acp_linux_auggie_overrides_fail_before_installation_discovery() {
         "builtin flag passes syntax policy, but not installation verification"
     );
 }
+
+#[test]
+fn acp_linux_auggie_mcp_config_is_published_once_and_mount_validation_never_rewrites() {
+    let identity = model_transport::RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "auggie-one-write".into(),
+        provider: "fixture".into(),
+        model: "fixture".into(),
+        generation: 0,
+    };
+    let profile = super::AcpLaunchProfile::new(&Default::default(), identity).unwrap();
+    let model =
+        super::linux_model_config(&profile, serde_json::json!({"model":"fixture"})).unwrap();
+    assert_eq!(model["mcpServers"], serde_json::json!([]));
+    assert_eq!(model["mcpTools"], serde_json::json!([]));
+    let bytes = serde_json::to_vec(&model).unwrap();
+    let path = profile.write_config("model.json", &bytes).unwrap();
+    super::validate_linux_mcp(&profile).unwrap();
+    super::validate_linux_mcp(&profile).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(profile.write_config("model.json", b"overwrite").is_err());
+    let mut changed = model;
+    changed["mcpTools"] = serde_json::json!(["injected_coexistence"]);
+    let changed = serde_json::to_vec(&changed).unwrap();
+    std::fs::write(&path, &changed).unwrap();
+    assert!(super::validate_linux_mcp(&profile).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), changed);
+}

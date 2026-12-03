@@ -84,10 +84,13 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     anyhow::ensure!(profile.model_supports_tool_call, "Auggie requires model tool support");
     let endpoint = if cfg!(target_os = "linux") { "http://127.0.0.1:1/" } else { endpoint };
     let model = profile.model_alias.clone();
-    let content = serde_json::to_vec(&json!({
+    let content = json!({
         "model": model, "endpoint": endpoint, "token": profile.binding.bearer_token(),
         "outputLimit": profile.model_output_limit,
-    }))?;
+    });
+    #[cfg(target_os = "linux")]
+    let content = linux_model_config(profile, content)?;
+    let content = serde_json::to_vec(&content)?;
     let session = serde_json::to_vec(&json!({
         "accessToken": profile.binding.bearer_token(), "tenantURL": endpoint, "scopes": ["email"]
     }))?;
@@ -112,8 +115,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     }
     profile.write_config("model.json", &content)?;
     profile.write_config("session.json", &session)?;
-    #[cfg(target_os = "linux")]
-    configure_linux_mcp(profile, &[])?;
     Ok(())
 }
 
@@ -146,10 +147,9 @@ pub(in crate::acp) fn configure_linux(
     Ok(())
 }
 
-/// Call after attaching the strict host projection. Credentials and catalog
-/// stay in the read-only binding, rather than the supplier argv/environment.
+/// Freeze the host projection before the one allowed model.json publication.
 #[cfg(target_os = "linux")]
-pub fn configure_linux_mcp(profile: &AcpLaunchProfile, tools: &[String]) -> anyhow::Result<()> {
+fn current_linux_mcp(profile: &AcpLaunchProfile) -> anyhow::Result<serde_json::Value> {
     profile.validate_managed_mcp()?;
     let servers =
         profile.managed_mcp.as_ref().map(|(servers, _)| servers.as_slice()).unwrap_or_default();
@@ -157,16 +157,37 @@ pub fn configure_linux_mcp(profile: &AcpLaunchProfile, tools: &[String]) -> anyh
         servers.is_empty() || profile.managed_mcp_current.is_some(),
         "Auggie Linux MCP requires a current host review"
     );
-    let projection = linux_mcp_projection(servers, tools)?;
-    let mut model: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(profile.directory().join("model.json"))?)?;
-    let model =
+    // The launcher discovers the current tool aliases from the same host socket.
+    let projection = linux_mcp_projection(servers, &[])?;
+    profile.validate_managed_mcp()?;
+    Ok(projection)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_model_config(
+    profile: &AcpLaunchProfile,
+    mut model: serde_json::Value,
+) -> anyhow::Result<serde_json::Value> {
+    let projection = current_linux_mcp(profile)?;
+    let object =
         model.as_object_mut().ok_or_else(|| anyhow::anyhow!("Invalid Auggie model binding"))?;
     for key in ["mcpServers", "mcpTools"] {
-        model.insert(key.into(), projection[key].clone());
+        object.insert(key.into(), projection[key].clone());
     }
+    Ok(model)
+}
+
+/// Mounting validates the frozen projection; it never rewrites a private config.
+#[cfg(target_os = "linux")]
+pub(in crate::acp) fn validate_linux_mcp(profile: &AcpLaunchProfile) -> anyhow::Result<()> {
+    let expected = current_linux_mcp(profile)?;
+    let model: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(profile.directory().join("model.json"))?)?;
+    anyhow::ensure!(
+        ["mcpServers", "mcpTools"].iter().all(|key| model.get(*key) == expected.get(*key)),
+        "Auggie MCP binding changed after configuration"
+    );
     profile.validate_managed_mcp()?;
-    profile.write_config("model.json", &serde_json::to_vec(model)?)?;
     Ok(())
 }
 

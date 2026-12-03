@@ -1,0 +1,11 @@
+{
+  "binary_source": "7311106d7a550dee416703efdad01f5a4abad296",
+  "harness_base": "ed76be5454",
+  "diagnostic_only": true,
+  "overrides": [
+    "umask 0077",
+    "preseed verified download cache in newly owned 0700 root",
+    "configure exact registry-reviewed host Node and clear verified builtin env"
+  ],
+  "formal_fix_verification": false
+}

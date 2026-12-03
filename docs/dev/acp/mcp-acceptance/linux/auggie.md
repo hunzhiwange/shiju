@@ -34,6 +34,10 @@ Auggie 安装入口现显式创建新受管根为 0700，立即复用 ancestry/o
 
 模型目录修正后，[第五轮诊断](evidence/auggie/2026-12-03-arm64-attempt-5-catalog-diagnostic.json) 到达生产选模预检，[实际错误](evidence/auggie/2026-12-03-arm64-request-5-diagnostic.json) 为 Bound ACP launches require a gateway-owned model environment。预检沿 native 默认入口带 AUGMENT_DISABLE_AUTO_UPDATE=1，而严格入口转换此前仅在发消息入口调用。现于共享 prepare_profile 增加 Auggie Linux 单分支，复用 managed_entry：只接受固定参数与精确 builtin env，核对受审 wrapper/host Node 并清空环境，再执行通用 bound 环境门控；不加通用白名单。追加独立 Rust 覆盖拒绝用例，未执行 Cargo。此修复需纳入 llm-runtime 及下游网关最小重编，预检仍不执行供应商或开放额外内容。
 
+第六轮为明确标注差异的[诊断配置](evidence/auggie/2026-12-03-arm64-attempt-6-diagnostic-scope.json)：旧 7311106d 二进制、私有 umask、已验摘要的下载缓存及精确受审 host Node/清空 builtin env，以继续定位而非替代新源码正式验收。[实际拒绝](evidence/auggie/2026-12-03-arm64-request-6-diagnostic.json) 为 ACP private config already exists。Auggie configure 先创建 model.json，再调用 MCP helper 重写同名文件，违反共享 persist_noclobber。已在首次序列化前合并当前受审 MCP 投影，仅发布一次；挂载阶段复核冻结投影及当前审查，不重写配置，保持共享防覆盖和权限规则。新增独立 Rust 一次发布/重复核验/篡改拒绝测试，未执行 Cargo。
+
+[第六轮原始回执](evidence/auggie/2026-12-03-arm64-attempt-6-host-config-diagnostic.json) 的安装观察为 147 assertions / 9 HTTP / 4 effects，仍未到首个模型 turn、沙箱进程观察或 MCP/恢复阶段，不能宣称这些计数为通过。[同一 ARM64 环境 Python 41 例通过](evidence/auggie/2026-12-03-arm64-python-41.txt)。需要将配置一次发布修复与 202ac141f/40223edce 一起纳入最小下游重编，再以无诊断覆盖的标准入口复验。AMD64 继续保留完整 x86_64 内核入口及 37 成员候选，待同源码二进制；环境声明使用 system_emulation，ARM64 使用 native_host。
+
 ## 来源和完整性
 
 [linux-runtime.json](../../../../../patches/acp-model-source/auggie/linux-runtime.json) 固定 Node 24.22.3、Auggie 0.37.1、node-pty 1.2.0-beta.14，以及双架构的全部 37 个发布成员，覆盖 Node、patched bundle、session-model、linux-http、linux-mcp、launcher、原生执行锁、PTY JavaScript/ELF、许可证及八个系统库/loader。每个文件含 SHA-256 与 executable 位，不接受额外文件、链接或可写成员。

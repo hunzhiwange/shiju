@@ -71,7 +71,7 @@ pub(in crate::acp) fn sandbox(
         .to_path_buf();
 
     #[cfg(target_os = "linux")]
-    write_linux_mcp_projection(profile)?;
+    super::super::model_source::drivers::auggie::validate_linux_mcp(profile)?;
 
     #[cfg(not(target_os = "linux"))]
     let skill_roots = {
@@ -177,24 +177,6 @@ fn prepare_linux_skills(
     }
     fs::rename(snapshot, &target)?;
     Ok(if view.is_some() { vec![target] } else { Vec::new() })
-}
-
-#[cfg(target_os = "linux")]
-fn write_linux_mcp_projection(profile: &AcpLaunchProfile) -> anyhow::Result<()> {
-    let model: serde_json::Value =
-        serde_json::from_slice(&fs::read(profile.directory().join("model.json"))?)?;
-    let tools = model
-        .get("mcpTools")
-        .cloned()
-        .map(serde_json::from_value::<Vec<String>>)
-        .transpose()?
-        .unwrap_or_default();
-    anyhow::ensure!(
-        profile.managed_mcp.as_ref().is_none_or(|(servers, _)| servers.is_empty())
-            || model.get("mcpTools").is_some(),
-        "Missing Auggie strict host MCP catalog"
-    );
-    super::super::model_source::drivers::auggie::configure_linux_mcp(profile, &tools)
 }
 
 #[cfg(any(not(target_os = "linux"), test))]

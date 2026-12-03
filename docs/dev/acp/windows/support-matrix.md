@@ -2,46 +2,46 @@
 
 按当前内置注册表记录 42 个 ACP、84 个目标架构格子。x64 指原生 Windows x64，ARM64 指原生 Windows ARM64。下表的合约状态来自注册表旁的 Windows 受管合约，逐 key 回执保留制品身份、观察范围、首断点与复跑入口。两架构的实际安装、模型、会话、挂载与权限结果均待原生验收；当前通过数和经实测确认的上游不适用数均为 0。
 
-初始清单含 756 项能力结论，其中 374 项缺实现，376 项待原生环境或证据，6 项待供应商授权。双架构 ZIP、MSI 和 macOS 兼容共五项发布检查均待取证。
+当前清单含 756 项能力结论，其中 371 项缺实现，379 项待原生环境或证据，6 项待供应商授权。双架构 ZIP、MSI 和 macOS 兼容共五项发布检查均待取证。
 
 | ACP 回执 | x64 合约 | ARM64 合约 | 首个断点或证据缺口 |
 | --- | --- | --- | --- |
 | [aionrs](aionrs.md) | `pending` | `pending` | 固定发行无原生桥接及引擎 PE，缺受审构建。 |
-| [amp-acp](amp-acp.md) | `pending` | `pending` | 缺 Windows 固定 npm 与原生 Node 的受管启动及私有状态接线。 |
+| [amp-acp](amp-acp.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺含固定双包、同架构 Node 和完整依赖的受审 ZIP。 |
 | [auggie](auggie.md) | `pending` | `pending` | 缺固定 npm 依赖树、原生入口的受管安装与身份绑定。 |
 | [autohand](autohand.md) | `reviewed` | `reviewed` | 双架构受管安装及本机来源已接线，受管模型投影和会话 MCP 审批待接。 |
-| [claude](claude.md) | `pending` | `pending` | 缺固定 npm 与同架构 Node 的受管安装、发现及实际启动绑定。 |
-| [codebuddy](codebuddy.md) | `pending` | `pending` | 缺原版 npm 运行树的受管安装和入口绑定。 ARM64：除受管安装外，固定候选仅含 x64 ripgrep，缺原生搜索及沙箱对照。 |
-| [codex](codex.md) | `pending` | `pending` | 缺 JavaScript 适配器与已固定原生引擎的受管安装、启动绑定。 |
+| [claude](claude.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺含固定 ACP 包、SDK、引擎及同架构 Node 的受审 ZIP。 |
+| [codebuddy](codebuddy.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺含完整 npm 运行树和同架构 Node 的受审 ZIP。 ARM64：缺受审 ZIP，固定候选仅含 x64 ripgrep，仍缺原生搜索及沙箱对照。 |
+| [codex](codex.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺含固定 JS 适配器、同架构 Node 及原生引擎的受审 ZIP。 |
 | [copilot](copilot.md) | `reviewed` | `reviewed` | 原版本机来源已接线，受管模型与会话活动技能投影待接。 |
-| [cortex-code](cortex-code.md) | `pending` | `pending` | 固定原版仍为候选，缺受审受管启动和私有模型状态。 |
+| [cortex-code](cortex-code.md) | `pending` | `pending` | 共享 TAR.GZ 安装已接线，该版供应商归档含 Playwright 链接，缺受审的无链接制品。 ARM64：该版供应商归档同样含 Playwright 链接，另待供应商确认原生 ARM64 支持范围。 |
 | [corust-agent](corust-agent.md) | `reviewed` | `pending` | 固定 ZIP 已接入安装，受管会话缺 Windows 本机模型与隔离接线。 ARM64：固定版本缺 Windows ARM64 原生发行。 |
-| [cursor](cursor.md) | `pending` | `pending` | 缺将随包 Node 与绝对 ACP 入口绑定的受管启动。 |
-| [deepagents](deepagents.md) | `pending` | `pending` | 缺固定 npm 适配器、引擎和同架构 Node 的受管安装与入口绑定。 |
-| [dimcode](dimcode.md) | `pending` | `pending` | 固定 npm 包中的 PE 缺受管安装接线。 ARM64：固定版本未发布 Windows ARM64 npm 包。 |
-| [dirac](dirac.md) | `pending` | `pending` | 缺 Node、固定包及依赖树的受管安装和产物绑定。 |
+| [cursor](cursor.md) | `reviewed` | `reviewed` | 固定 ZIP 已绑定同架构 Node 和绝对 JS 入口，待原生安装与供应商登录取证。两种模型来源仍关闭，受管补丁和 Windows 私有历史待接。 |
+| [deepagents](deepagents.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺含固定 ACP 适配器、引擎、完整依赖和同架构 Node 的受审 ZIP。 |
+| [dimcode](dimcode.md) | `pending` | `pending` | 已编写离线 x64 ZIP 制备入口，缺实际制备摘要、授权托管及重分发依据，安装合约仍待审。 ARM64：固定版本未发布 Windows ARM64 npm 包。 |
+| [dirac](dirac.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺含同架构 Node、固定包及完整依赖树的受审 ZIP。 |
 | [droid](droid.md) | `reviewed` | `reviewed` | 原版托管安装已接线，缺 Windows 私有模型状态与受控启动。 |
 | [employee-acp](employee-acp.md) | `authenticated_host` | `authenticated_host` | 探针缺认证宿主聊天、重连与停止的同一会话观测，当前仅有诊断。 |
-| [gemini](gemini.md) | `pending` | `pending` | 缺受管安装和校验 Node/npm 入口与 ConPTY。 |
+| [gemini](gemini.md) | `pending` | `pending` | 已编写确定性 ZIP 制备入口，缺双架构正式受审 ZIP、制成品摘要和授权的固定 HTTPS 发布入口。 |
 | [glm-acp-agent](glm-acp-agent.md) | `glm_compat` | `glm_compat` | 兼容安装已接线，Windows 技能私有视图与原生扫描器身份仍缺深度证据。 |
 | [goose](goose.md) | `reviewed` | `pending` | x64 原版可安装，Windows 私有状态和模型来源待接。 ARM64：固定版本缺 Windows ARM64 原生发行或已审构建。 |
 | [grok](grok.md) | `reviewed` | `reviewed` | 固定 PE 已接入安装与发现，缺 Windows 私有模型状态与投影。 |
 | [harn](harn.md) | `pending` | `pending` | 缺受审启动器与会话隔离。 ARM64：缺固定版 ARM64 原生制品和会话隔离。 |
 | [hermes](hermes.md) | `pending` | `pending` | 缺固定 Python 环境的托管安装和入口绑定。 ARM64：缺受管安装以及固定版本要求的原生终端依赖。 |
-| [iflow](iflow.md) | `pending` | `pending` | 缺固定 Node/npm 入口的受管安装和身份绑定。 ARM64：缺受管安装及原生替换版 ripgrep 的兼容性证据。 |
+| [iflow](iflow.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺含固定包、依赖树和同架构 Node 的受审 ZIP。 ARM64：缺正式受审 ZIP，另待验证原生替换版 ripgrep 的兼容性。 |
 | [junie](junie.md) | `reviewed` | `reviewed` | 固定 ZIP 已接入安装，缺 Windows 私有登录和模型状态接线。 |
 | [kilocode](kilocode.md) | `reviewed` | `reviewed` | 原版本机来源已接线，受管模型和宿主 MCP 审批桥待接。 |
-| [kimi](kimi.md) | `reviewed` | `reviewed` | 固定 PE 已接入安装和发现，缺 Windows 私有模型状态接线。 |
+| [kimi](kimi.md) | `reviewed` | `reviewed` | 固定 PE 与 Windows 私有配置已接线，模型来源仍关闭。缺固定终端登录执行及 Git Bash、MCP 和终端子进程的令牌隔离。 |
 | [kiro](kiro.md) | `pending` | `pending` | 缺固定 MSI 与 CAB 到受管安装的接线。 ARM64：固定版本缺 Windows ARM64 原生发行。 |
 | [mimo-code](mimo-code.md) | `reviewed` | `reviewed` | 原版 ZIP 已接入安装，缺私有模型来源与原生技能、受管 MCP 接线。 |
 | [nova](nova.md) | `pending` | `pending` | 缺固定 npm 包、原生 Node 和依赖树的受管安装及入口绑定。 |
 | [omp](omp.md) | `reviewed` | `reviewed` | 固定 PE 已接入安装，受管启动缺 Windows 隔离接线。 |
-| [openclaw](openclaw.md) | `pending` | `pending` | 缺包含已核对依赖的完整 Windows 受管归档及运行时身份绑定。 |
-| [opencode](opencode.md) | `reviewed` | `reviewed` | 固定 ZIP 已接入安装，内部 HTTP 服务缺进程认证注入及私有模型配置。 |
-| [pi](pi.md) | `pending` | `pending` | 缺原生 Node 与固定 npm 适配器和引擎的受管安装、发现。 |
-| [poolside](poolside.md) | `pending` | `pending` | 固定 tar.gz 缺受管安装与 EULA 同意接线。 |
+| [openclaw](openclaw.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺包含已核对依赖的双架构受审 ZIP。独占网关仍缺受控进程和中继。 |
+| [opencode](opencode.md) | `reviewed` | `reviewed` | 固定 ZIP 和驱动私有状态校验已接线，生产启动仍缺内部 HTTP 的子进程认证注入。 |
+| [pi](pi.md) | `pending` | `pending` | 共享 Node/JS 安装已接线，缺包含同架构 Node、固定适配器、脚本引擎和完整依赖的受审 ZIP。 |
+| [poolside](poolside.md) | `pending` | `pending` | 固定 TAR.GZ 候选已对齐共享安装合约，缺显式 EULA 同意入口，后续仍需 Windows Docker 隔离。 |
 | [qoder](qoder.md) | `reviewed` | `reviewed` | 原版 ZIP 已接入安装，两个模型来源仍关闭。 |
-| [qwen](qwen.md) | `pending` | `pending` | 缺将原生 Node 和固定绝对 JS 入口绑定的受管安装与发现。 |
+| [qwen](qwen.md) | `reviewed` | `pending` | 固定 ZIP 已绑定 x64 Node 和绝对 JS 入口，安装待原生回归。模型来源仍关闭，权限指纹和受管私有启动待接。 ARM64：缺包含原生 Node、搜索工具和完整依赖的受审固定 ZIP。 |
 | [sigit](sigit.md) | `pending` | `pending` | 固定原版缺工具逐次审批和禁止不受控本机回退的受审补丁。 |
 | [snow](snow.md) | `pending` | `pending` | 缺固定 npm 依赖树的受管安装和入口绑定。 |
 | [stakpak](stakpak.md) | `reviewed` | `pending` | 原版 ZIP 已接入安装，缺受控启动及模型来源接线。 ARM64：固定版本缺 Windows ARM64 原生发行。 |
@@ -62,7 +62,7 @@ python3 scripts/check_acp_windows_matrix.py --matrix docs/dev/acp/windows/matrix
   --evidence-root "$ACP_EVIDENCE" --candidate "$ACP_CANDIDATE" --strict
 ```
 
-第 54 卡已编写检查器、初始矩阵及单元测试。以上命令和原生验收均留待统一执行。严格检查按设计要求 42 个 key、84 个原生架构格子、0 个未解决必需能力缺口，以及双架构 ZIP、MSI 和 macOS 共五项发布检查全部通过。初始矩阵保留已知缺口；严格检查预期返回非零。省略 `--strict` 时，检查器可输出待验收统计，结构或证据错误仍返回非零。
+第 54 卡已编写检查器、初始矩阵及单元测试。以上命令和原生验收均留待统一执行。严格检查按设计要求 42 个 key、84 个原生架构格子、0 个未解决必需能力缺口，以及双架构 ZIP、MSI 和 macOS 共五项发布检查全部通过。当前矩阵保留已知缺口；严格检查预期返回非零。省略 `--strict` 时，检查器可输出待验收统计，结构或证据错误仍返回非零。
 
 ## 脱敏评审文件
 

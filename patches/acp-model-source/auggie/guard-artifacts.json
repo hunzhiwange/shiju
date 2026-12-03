@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "node_version": "24.22.3",
+  "napi_version": 8,
+  "api": "lock(): number; returns exactly 0 after TSYNC, otherwise throws",
+  "inherited_policy_required": {
+    "no_new_privs": 1,
+    "seccomp": 2
+  },
+  "source_sha256": "3498aea180b57e52b1c70dfb6ed131ee34f680eb78ff9f31579dcb6e8d15daac",
+  "builder_sha256": "d97a35cfadf7937252b31f5222c1392a36c75d924ebd434a44cc0639e2804267",
+  "header_manifest_sha256": "c27d46d53ecf748bb657fd65a7df746b10a8560a50b473cbec8c01a5f15b780e",
+  "clang": "Homebrew clang version 23.1.4",
+  "linker": "Homebrew LLD 23.1.4 (compatible with GNU linkers)",
+  "targets": {
+    "x64": {
+      "target": "x86_64-linux-gnu",
+      "path": "native/x64/exec-lock.node",
+      "package_path": "native/exec-lock.node",
+      "sha256": "254abd4ae08dc634e1f48615e1e21f81e0602882f2e48ec5bb44389812522e12",
+      "size": 3360,
+      "elf": {
+        "elf_machine": 62,
+        "imports": [
+          "napi_create_function",
+          "napi_create_int32",
+          "napi_fatal_error",
+          "napi_set_named_property",
+          "napi_throw_error"
+        ],
+        "exports": [
+          "napi_register_module_v1",
+          "node_api_module_get_api_version_v1"
+        ],
+        "dynamic_tags": [
+          2,
+          3,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          20,
+          23,
+          30,
+          1879047925,
+          1879048185,
+          1879048187
+        ],
+        "stack_executable": false,
+        "writable_executable_segment": false
+      },
+      "build_flags": [
+        "--target=x86_64-linux-gnu",
+        "-std=c11",
+        "-O2",
+        "-fPIC",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-fno-ident",
+        "-fvisibility=hidden",
+        "-DNAPI_VERSION=8",
+        "-nostdlib",
+        "-shared",
+        "-fuse-ld=<ld.lld>",
+        "-Wl,--build-id=none,--hash-style=gnu,-z,relro,-z,now,-z,noexecstack,--strip-all",
+        "-I",
+        "native/include",
+        "native/exec-lock.c"
+      ]
+    },
+    "arm64": {
+      "target": "aarch64-linux-gnu",
+      "path": "native/arm64/exec-lock.node",
+      "package_path": "native/exec-lock.node",
+      "sha256": "d6e254884f64831b150e0412fa1f1ab6dbc31709041c09d292b3a2751fb5c6cf",
+      "size": 3424,
+      "elf": {
+        "elf_machine": 183,
+        "imports": [
+          "napi_create_function",
+          "napi_create_int32",
+          "napi_fatal_error",
+          "napi_set_named_property",
+          "napi_throw_error"
+        ],
+        "exports": [
+          "napi_register_module_v1",
+          "node_api_module_get_api_version_v1"
+        ],
+        "dynamic_tags": [
+          2,
+          3,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          20,
+          23,
+          30,
+          1879047925,
+          1879048185,
+          1879048187
+        ],
+        "stack_executable": false,
+        "writable_executable_segment": false
+      },
+      "build_flags": [
+        "--target=aarch64-linux-gnu",
+        "-std=c11",
+        "-O2",
+        "-fPIC",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-fno-ident",
+        "-fvisibility=hidden",
+        "-DNAPI_VERSION=8",
+        "-nostdlib",
+        "-shared",
+        "-fuse-ld=<ld.lld>",
+        "-Wl,--build-id=none,--hash-style=gnu,-z,relro,-z,now,-z,noexecstack,--strip-all",
+        "-I",
+        "native/include",
+        "native/exec-lock.c"
+      ]
+    }
+  }
+}

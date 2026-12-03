@@ -27,8 +27,12 @@ fn source_built_digest_keeps_scenarios_and_intel_contract() {
     let root = tempfile::tempdir().unwrap();
     let (bytes, receipt) = fixture(root.path());
     let mut expected: Value = serde_json::from_slice(&bytes).unwrap();
-    let actual: Value = serde_json::from_slice(&prepare(&bytes, root.path()).unwrap()).unwrap();
-    expected["hosts"]["aarch64-apple-darwin"]["runtime"]["sha256"] = receipt["sha256"].clone();
+    let mut receipt = receipt;
+    receipt["sha256"] = REBUILT_SHA256.into();
+    let actual: Value =
+        serde_json::from_slice(&bind_reviewed_card(&bytes, &receipt, REBUILT_SHA256).unwrap())
+            .unwrap();
+    expected["hosts"]["aarch64-apple-darwin"]["runtime"]["sha256"] = REBUILT_SHA256.into();
     assert_eq!(actual, expected);
 }
 
@@ -39,9 +43,13 @@ fn provenance_rejects_altered_inputs_before_accepting_digest() {
     {
         let root = tempfile::tempdir().unwrap();
         let (bytes, mut receipt) = fixture(root.path());
+        receipt["sha256"] = REBUILT_SHA256.into();
         receipt[field] = "wrong".into();
         write_receipt(root.path(), &receipt);
-        assert!(prepare(&bytes, root.path()).is_err(), "accepted altered {field}");
+        assert!(
+            bind_reviewed_card(&bytes, &receipt, REBUILT_SHA256).is_err(),
+            "accepted altered {field}"
+        );
     }
 }
 
@@ -67,10 +75,14 @@ fn source_built_receipt_cannot_replace_another_card_or_runtime() {
         "/hosts/aarch64-apple-darwin/runtime/discovery",
     ] {
         let root = tempfile::tempdir().unwrap();
-        let (bytes, _) = fixture(root.path());
+        let (bytes, mut receipt) = fixture(root.path());
+        receipt["sha256"] = REBUILT_SHA256.into();
         let mut card: Value = serde_json::from_slice(&bytes).unwrap();
         *card.pointer_mut(pointer).unwrap() = "wrong".into();
-        assert!(prepare(&serde_json::to_vec(&card).unwrap(), root.path()).is_err());
+        assert!(
+            bind_reviewed_card(&serde_json::to_vec(&card).unwrap(), &receipt, REBUILT_SHA256)
+                .is_err()
+        );
     }
 }
 
@@ -83,4 +95,39 @@ fn reviewed_executable_cannot_escape_private_staging() {
     fs::rename(&entry, outside.path().join("mimo")).unwrap();
     std::os::unix::fs::symlink(outside.path().join("mimo"), entry).unwrap();
     assert!(prepare(&bytes, root.path()).unwrap_err().contains("escaped fixture HOME"));
+}
+
+#[test]
+fn matching_forged_receipt_cannot_authorize_another_arm64_executable() {
+    let root = tempfile::tempdir().unwrap();
+    // Valid native header, exact source fields and a receipt matching the fake
+    // executable: these claims must not replace the compiled-in trust root.
+    let (bytes, receipt) = fixture(root.path());
+    assert_eq!(
+        receipt["sha256"],
+        hex::encode(Sha256::digest(fs::read(root.path().join(ENTRY)).unwrap()))
+    );
+    assert!(prepare(&bytes, root.path()).unwrap_err().contains("independently reviewed"));
+}
+
+#[test]
+fn historical_build_keeps_original_receipt_contract() {
+    let card = include_bytes!("../fixtures/acp-model-connections/macos/mimo-code.json");
+    let contracts: Value = serde_json::from_str(CONTRACTS).unwrap();
+    let contract = &contracts["mimo-code"];
+    let mut receipt = serde_json::json!({
+        "version": contract["version"],
+        "source_sha256": contract["source_sha256"],
+        "patch_sha256": contract["patch_sha256"],
+        "sha256": HISTORICAL_SHA256,
+    });
+    let actual: Value =
+        serde_json::from_slice(&bind_reviewed_card(card, &receipt, HISTORICAL_SHA256).unwrap())
+            .unwrap();
+    assert_eq!(actual, serde_json::from_slice::<Value>(card).unwrap());
+    receipt["host"] = "x86_64-apple-darwin".into();
+    assert!(bind_reviewed_card(card, &receipt, HISTORICAL_SHA256).is_err());
+    receipt.as_object_mut().unwrap().remove("host");
+    receipt["sha256"] = REBUILT_SHA256.into();
+    assert!(bind_reviewed_card(card, &receipt, REBUILT_SHA256).is_err());
 }

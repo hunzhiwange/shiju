@@ -22,7 +22,11 @@ Intel 夹具通过 `PUT /session/{id}/acp-model-source` 提交两个已选连接
 - 锁文件 SHA-256 `5d28aa8cb809436d83dfa503d3dd48ca299b835a23d2e91adf255c87136baa18`；新二进制 SHA-256 `499ce942e973c263c869953fb7fdc8fb6752aec29c670a78d9193adbd6c071b1`。
 - 可用无凭据输入根为 `$HOME/.cache/shiju-acp-bound/task13-mimo-code-macos-20261203`，内含 `config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo` 与同目录 `build-receipt.json`。该根只保留制品和组装记录，不含构建依赖或账户配置。原始下载和构建树保留在 `/private/tmp/shiju-mimo-code-macos-task13-20261203`。
 
-历史夹具摘要 `c086c1bd5c4ada962880f7636de5b07fc442db19edccf3e383887f6f3c47f7ae` 来自旧技能验收。新二进制实际包含 7 处本次构建根绝对路径，不能用旧构建摘要判断来源是否相同。MiMo 专用夹具接线先校验收据中的固定版本、源码、补丁、Bun、锁文件、原生架构和实际二进制摘要，再将该摘要用于当前隔离实例。原生产发现、构建收据、路径隔离和可执行文件校验仍照常执行。未改变生产能力表或 Intel 门槛。
+夹具的制品信任根固定在源码，只接受两个已独立复核的实际二进制摘要：历史技能验收 `c086c1bd5c4ada962880f7636de5b07fc442db19edccf3e383887f6f3c47f7ae` 和本次重建 `499ce942e973c263c869953fb7fdc8fb6752aec29c670a78d9193adbd6c071b1`。可用缓存制品已重新计算摘要并核对收据，两者仍一致。新二进制包含 7 处本次构建根绝对路径，因此另行登记本次固定摘要，保留旧固定摘要入口。
+
+MiMo 专用夹具先校验真实 Mach-O 架构、实际二进制命中固定摘要，再核对固定版本、源码、补丁和收据摘要。新制品还必须匹配固定 Bun、锁文件及主机字段；旧制品保留原四字段收据合同，附加字段若存在也须一致。通过后仅将已复核摘要用于当前隔离实例。收据自报来源及自报摘要不能授权其他 Mach-O。原生产发现、构建收据、路径隔离和可执行文件校验照常执行，生产能力表与 Intel 门槛不变。
+
+同源重建的新摘要不会自动获得信任，须独立复核并更新固定信任根后才能接入；组装成功也不代表原生模型连接验收通过。
 
 可重新制备到一个全新目录：
 
@@ -43,4 +47,4 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 
 Intel 分支仍由生产能力合同拒绝 `session_model`，现有无制品网关用例可独立运行同名定向命令（不需设置 ARM64 制品根）。本次 ARM64 制备不构成 Intel 正向隔离验收，也不改变其 `cli_local` 原生配置行为。
 
-统一回归另外执行本次新增测试：`python3 -m unittest discover -s scripts/tests -p test_mimo_code_macos_reviewed.py`；Darwin arm64 下运行 `python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support mimo_macos::tests -- --nocapture`，预期 5 项。
+统一回归另外执行本次新增测试：`python3 -m unittest discover -s scripts/tests -p test_mimo_code_macos_reviewed.py`；Darwin arm64 下运行 `python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support mimo_macos::tests -- --nocapture`，预期 7 项，含伪造匹配摘要收据拒绝及历史制品入口兼容用例。

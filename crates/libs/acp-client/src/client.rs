@@ -83,6 +83,8 @@ mod lifecycle;
 mod message_io;
 #[path = "client/nova_io.rs"]
 mod nova_io;
+mod harn_linux;
+pub use harn_linux::HarnLinuxSession;
 mod stakpak_windows;
 mod mimo_windows;
 pub use mimo_windows::MimoWindowsSession;
@@ -217,6 +219,7 @@ pub struct VtcodeLinuxSandbox {
 /// 回调和后台 actor 状态；克隆句柄会共享同一个 actor 状态和当前提示词控制。
 #[derive(Clone)]
 pub struct AcpClient {
+    harn_linux: Arc<Mutex<Option<HarnLinuxSession>>>,
     stakpak_windows: Arc<Mutex<Option<StakpakWindowsSession>>>,
     mimo_windows: Arc<Mutex<Option<MimoWindowsSession>>>,
     auggie_sandbox: Option<AuggieSandbox>,

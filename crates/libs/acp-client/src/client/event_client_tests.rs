@@ -27,6 +27,7 @@ fn event_client(
     expected_session_id: Option<String>,
 ) -> AcpEventClient {
     AcpEventClient {
+        harn_read_only: false,
         sandboxed_native_io: false,
         managed_workspace_io: false,
         claude_permissions: false,
@@ -66,6 +67,7 @@ fn event_client_with_cwd(
     cwd: PathBuf,
 ) -> AcpEventClient {
     AcpEventClient {
+        harn_read_only: false,
         sandboxed_native_io: false,
         managed_workspace_io: false,
         claude_permissions: false,

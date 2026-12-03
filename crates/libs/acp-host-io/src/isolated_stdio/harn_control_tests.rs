@@ -129,3 +129,20 @@ async fn harn_control_retains_partial_frame_when_read_future_is_cancelled() {
     assert_eq!(read_frame(&mut reader, &mut pending).await.unwrap().unwrap()["id"], 1);
     assert!(pending.is_empty());
 }
+
+#[test]
+fn harn_control_does_not_advertise_unimplemented_restore_or_mcp() {
+    let mut control = Control::default();
+    let response = json!({"id":1,"result":{"agentCapabilities":{
+        "loadSession":true,"mcpCapabilities":{"http":true},
+        "sessionCapabilities":{"resume":{},"fork":{}}
+    }}});
+    let Route::Host(response) = control.native(response, Path::new("/host/work")) else {
+        panic!("initialize response missing")
+    };
+    let capabilities = &response["result"]["agentCapabilities"];
+    assert_eq!(capabilities["loadSession"], false);
+    assert_eq!(capabilities["mcpCapabilities"], json!({}));
+    assert!(capabilities["sessionCapabilities"].get("resume").is_none());
+    assert!(capabilities["sessionCapabilities"].get("fork").is_none());
+}

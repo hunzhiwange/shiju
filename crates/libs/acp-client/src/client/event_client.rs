@@ -100,6 +100,7 @@ impl AcpClient {
             }));
         }
         AcpEventClient {
+            harn_read_only: self.harn_linux.lock().is_some(),
             managed_workspace_io,
             sandboxed_native_io: self.sandboxed_native_io(),
             claude_permissions: self.agent_name == "claude",
@@ -133,7 +134,7 @@ impl AcpClient {
             gemini_mcp_servers,
             qwen_mcp_servers,
             expected_session_id,
-            desktop_workspace: if managed_workspace_io {
+            desktop_workspace: if managed_workspace_io || self.harn_linux.lock().is_some() {
                 Some(cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf()))
             } else {
                 self.desktop_workspace.clone()
@@ -501,6 +502,9 @@ impl acp::Client for AcpEventClient {
         &self,
         args: acp::WriteTextFileRequest,
     ) -> acp::Result<acp::WriteTextFileResponse> {
+        if self.harn_read_only {
+            return Err(acp::Error::method_not_found());
+        }
         if self.sandboxed_native_io {
             return Err(acp::Error::method_not_found());
         }
@@ -522,6 +526,9 @@ impl acp::Client for AcpEventClient {
             return Err(acp::Error::method_not_found());
         }
         self.ensure_desktop_session(&args.session_id)?;
+        if self.harn_read_only && !self.owns_active_prompt(&args.session_id) {
+            return Err(acp::Error::invalid_params().data("Harn read has no active host prompt"));
+        }
         if self.desktop_workspace.is_some()
             && self.permission_mode == PermissionMode::ApproveAll
             && !self.owns_active_prompt(&args.session_id)

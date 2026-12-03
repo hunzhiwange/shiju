@@ -111,6 +111,8 @@ mod linux_source_runtime;
 pub use linux_source_runtime::LinuxSourceRecipe;
 
 pub fn linux_native_only(agent: &str) -> bool {
+    // The managed read-only Worker never grants generic native-tool authority.
+    if cfg!(target_os = "linux") && agent == "harn" { return true; }
     #[cfg(target_os = "linux")]
     if let linux_profiles::Profile::Reviewed(profile) = linux_profiles::profile(agent) {
         return profile.discover_host.is_none();

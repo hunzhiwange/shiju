@@ -30,8 +30,8 @@ fn acp_linux_harn_source_protocol_stays_chat_for_responses_upstream() {
 
 #[test]
 fn acp_linux_harn_rejects_unreviewed_managed_launch() {
-    let error = model_source::verify_session_model_launch("harn", "/private/harn", &[])
-        .unwrap_err();
+    let error =
+        model_source::verify_session_model_launch("harn", "/private/harn", &[]).unwrap_err();
     assert!(error.to_string().contains("no verified Linux session_model launch"));
 }
 
@@ -63,11 +63,42 @@ fn acp_linux_harn_direct_driver_rejects_before_creating_private_relay_files() {
         },
     )
     .unwrap();
-    let error = super::configure(&mut profile, "http://127.0.0.1:12345", "/workspace")
-        .unwrap_err();
+    let error = super::configure(&mut profile, "http://127.0.0.1:12345", "/workspace").unwrap_err();
     assert!(error.to_string().contains("no verified Linux session_model launch"));
     for name in ["providers.toml", "agent.harn", "state"] {
         assert!(!profile.directory().join(name).exists());
     }
     assert!(!profile.config().env.contains_key("SHIJU_HARN_RELAY_TOKEN"));
+}
+
+#[test]
+fn acp_linux_harn_pending_review_does_not_register_a_model_driver() {
+    assert!(super::linux_driver().is_none());
+    assert!(acp_agent_registry::reviewed_agent_command("harn").unwrap().is_none());
+}
+
+#[test]
+fn acp_linux_harn_rejects_responses_before_protocol_conversion() {
+    let mut profile = super::AcpLaunchProfile::new(
+        &Default::default(),
+        model_transport::RelayIdentity {
+            tenant: Default::default(),
+            project: "project".into(),
+            session: "session:harn".into(),
+            provider: "provider".into(),
+            model: "model".into(),
+            generation: 0,
+        },
+    )
+    .unwrap();
+    profile.model_api = Some(
+        serde_json::from_value(serde_json::json!({
+            "id":"fixture","adapter":"openai","url":"https://example.invalid/v1/responses"
+        }))
+        .unwrap(),
+    );
+    let error = super::super::launch_route("harn", &profile).unwrap_err();
+    assert!(
+        error.to_string().contains("Harn Linux read-only binding requires a native Chat upstream")
+    );
 }

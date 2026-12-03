@@ -78,6 +78,8 @@ pub struct AcpLaunchProfile {
     directory: super::windows_private_dir::PrivateTempDir,
     pub binding: Arc<RelayBinding>,
     server: Option<RelayServer>,
+    #[cfg(target_os = "linux")]
+    pub harn_linux_session: Option<acp_client::HarnLinuxSession>,
     #[cfg(windows)]
     pub stakpak_windows_session: Option<acp_client::StakpakWindowsSession>,
     #[cfg(windows)]
@@ -216,6 +218,8 @@ impl AcpLaunchProfile {
                 directory,
                 binding,
                 server: None,
+                #[cfg(target_os = "linux")]
+                harn_linux_session: None,
                 #[cfg(windows)]
                 stakpak_windows_session: None,
                 #[cfg(windows)]

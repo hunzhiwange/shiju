@@ -1070,6 +1070,10 @@ pub async fn do_stream_request_acp<H: Host>(
         // 同一个 ACP 客户端可能被多个本地请求复用；串行化 prompt 可以避免代理端
         // 把并发输入混到同一会话流里。
         let _prompt_guard = cached_client.prompt_lock.lock().await;
+        #[cfg(target_os = "linux")]
+        if let Some(session) = launch_profile.as_ref().and_then(|profile| profile.harn_linux_session.clone()) {
+            cached_client.client.bind_harn_linux_session(session).map_err(to_api_error)?;
+        }
         #[cfg(windows)]
         if let Some(session) = launch_profile.as_ref().and_then(|profile| profile.mimo_windows_session.clone()) {
             cached_client.client.bind_mimo_windows_session(session).map_err(to_api_error)?;

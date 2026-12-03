@@ -110,6 +110,10 @@ impl Worker {
         Ok(Self { process, bridge: Some(bridge), stream: Some(client) })
     }
 
+    pub fn id(&self) -> Option<u32> {
+        self.process.0.id()
+    }
+
     pub fn take_stream(&mut self) -> Option<tokio::io::DuplexStream> {
         self.stream.take()
     }

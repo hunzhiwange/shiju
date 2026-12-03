@@ -68,6 +68,7 @@ pub(in crate::acp) fn linux_driver(agent: &str) -> Option<LinuxDriver> {
         return None;
     }
     match agent {
+        "harn" => harn::linux_driver(),
         "aionrs" => linux_aionrs::driver(),
         "auggie" => linux_auggie::driver(),
         "autohand" => linux_autohand::driver(),
@@ -311,6 +312,11 @@ pub fn launch_route(
         .model_api
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("ACP requires selected model transport metadata"))?;
+    if cfg!(target_os = "linux") && agent == "harn" {
+        anyhow::ensure!(model_transport::routing_selection::configured_api_protocol(api)
+            .map_err(anyhow::Error::msg)? == model_protocols::ModelProtocol::Chat,
+            "Harn Linux read-only binding requires a native Chat upstream");
+    }
     let source = source_protocol(agent, api)?;
     let required = [C::Text, C::Streaming, C::Tools];
     let available = if profile.model_supports_tool_call { &required[..] } else { &required[..2] };

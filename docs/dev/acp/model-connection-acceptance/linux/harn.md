@@ -53,3 +53,17 @@ python3 /tmp/shiju-harn-task60-prepared/assets/build_linux.py /tmp/shiju-harn-ta
 环境为已有 `acp-arm64-jammy` Linux aarch64 VM、非 root UID 502。源码位于 `/tmp/shiju-harn-task60-prepared/source-v6/harn-4914194ae9f56b0046210ca90ef6f927988e727e`，旁有 `prepare-receipt.json`；`compiled=false`、`production_supported=false`。该 VM 的源码准备不等于发行目标原生验收，未记录 Rust host 或可执行引擎 SHA。
 
 Unix 补丁 SHA-256：`7e04db724f020860c8938b053a2b6e0e18f966d32241423b27d6006da5a4f9c2`；锁文件 SHA-256：`847fdd1d35c684aa8d7e29cc7165cffe3fc61f578e3aa25710a7a965159a170e`。后续先统一编译和执行定向测试，再用已编译原生引擎通过 Worker API 取只读链路回执；正式客户端接线、状态恢复及需批准的写入仍须实施和隔离回归，不能只填摘要开放 profile/driver。两种 GNU 架构均取得独立受审制品和实际回执后，再由相应所有者推进能力门控。旧候选 Python 探针仍只是候选对照，不是上述新受限 Worker 的验收入口。
+
+## 条件式正式入口接续（2026-12-03）
+
+本段取代上节“正式客户端尚未消费 Worker”的余项。只读最小切片现已写齐实际调用链，未执行 Cargo、单测或原生验收：
+
+`reviewed_agent_command("harn")` → Harn Linux driver → `configure_profile` → `AcpLaunchProfile.harn_linux_session` → 正常聊天请求绑定 → `AcpClient` actor → `HarnLinuxSession` 租约 → 已有 `Worker`。
+
+- 引擎 SHA-256、原生安装审查和只读模型隔离审查三项均须通过。`reviewed_engine_sha256`、`reviewed_install_targets`、新增 `reviewed_model_targets` 仍为空；未审制品、可编辑收据和同名命令均不能启用 driver 或启动 Worker。当前默认行为仍是 UnsupportedCli/启动前拒绝，双架构负向夹具不变。
+- 模型驱动只接受已有连接绑定、工具能力及原生 Chat 上游，明确拒绝 Chat → Responses 转换。本轮未增加协议转换能力。会话 reference 必须匹配当前绑定，配置环境只保留 reference，供应商凭据继续只在网关；原生进程仅取得私有配置中的会话中继 token。
+- actor runner 在启动前复核受审入口，创建 0700 私有目录和 0600 固定配置；使用空的只读沙箱工作区，文件读取通过现有宿主 ACP 文件权限边界。模型使用已有 `PrivateStdioRelay` 将一个私有 Unix socket 转发到本请求的网关回环中继。
+- 客户端再次检查来源、reference、无自定义参数、无 ACP 认证载荷、非 full_access、空 Skill/MCP 选择。宿主读必须属于仍活动的 prompt，写入在控制桥及宿主事件层分别拒绝。初始化响应不再广告 load/resume/fork/MCP；这些分支继续关闭。
+- 普通进程 spawn 拒绝带绑定 reference 的 Harn；原生 CLI 路径仍要求原有 full access，不会因登记 driver 取得额外权限。actor 初始化失败、请求取消、撤权、连接关闭及正常退出均由传输租约触发 Worker 回收，等待 supervisor 清理后关闭 Unix 转发，再撤销绑定。
+
+本次已写缺审查不启动、租约回收、活动会话读/撤权/写拒绝、协议拒绝及能力裁剪单测；未执行。此前五项 llm-runtime 门控单测加本次两项，过滤 `acp_linux_harn_` 预期为 7 项，尚待统一回归确认实际数量。新增 actor/注册表/控制桥用例也须一起回归。下一步只按两个 GNU 目标的实际引擎、安装及隔离回执填入审查数据；不能仅凭本次接线或源码准备开放门控。

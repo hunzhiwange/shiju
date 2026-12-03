@@ -38,3 +38,16 @@ fn linux_harn_review_rejects_invalid_or_missing_engine_digest() {
         assert!(engine_pin(&manifest, target).is_err());
     }
 }
+
+#[test]
+fn linux_harn_model_discovery_requires_its_separate_isolation_review() {
+    let mut manifest = manifest().unwrap();
+    assert!(!model_reviewed(&manifest));
+    manifest.reviewed_install_targets.push(target());
+    manifest.reviewed_engine_sha256.insert(target(), "a".repeat(64));
+    assert!(engine_pin(&manifest, &target()).is_ok());
+    assert!(!model_reviewed(&manifest));
+    let root = tempfile::tempdir().unwrap();
+    assert!(discover_model(root.path()).unwrap().is_none());
+    assert!(runtime::linux_native_only("harn"));
+}

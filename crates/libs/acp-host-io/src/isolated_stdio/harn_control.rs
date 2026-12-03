@@ -94,9 +94,23 @@ impl Control {
         Route::Native(frame)
     }
 
-    pub(super) fn native(&mut self, frame: Value, workspace: &Path) -> Route {
+    pub(super) fn native(&mut self, mut frame: Value, workspace: &Path) -> Route {
         let method = frame["method"].as_str().unwrap_or("");
         if method.is_empty() {
+            if let Some(capabilities) = frame
+                .get_mut("result")
+                .and_then(|result| result.get_mut("agentCapabilities"))
+                .and_then(Value::as_object_mut)
+            {
+                capabilities.insert("loadSession".into(), json!(false));
+                capabilities.insert("mcpCapabilities".into(), json!({}));
+                if let Some(sessions) =
+                    capabilities.get_mut("sessionCapabilities").and_then(Value::as_object_mut)
+                {
+                    sessions.remove("fork");
+                    sessions.remove("resume");
+                }
+            }
             if self.setup.remove(&id(&frame)) {
                 if let Some(sid) = frame["result"]["sessionId"].as_str() {
                     self.sessions.insert(sid.into());

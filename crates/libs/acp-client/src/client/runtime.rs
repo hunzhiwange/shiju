@@ -55,6 +55,19 @@ impl AcpClient {
     }
 
     async fn spawn_actor_runtime(&self, cwd: &Path) -> Result<ActorRuntime, AcpError> {
+        let harn = self.harn_linux.lock().clone();
+        if let Some(session) = harn {
+            self.validate_harn_linux_session(&session)?;
+            let (lease, stream) = harn_linux::SessionLease::start(&session).await?;
+            let (input, output) = tokio::io::split(stream);
+            return self.connect_actor_transport(cwd, ActorChild::Harn(lease), None,
+                Box::pin(input), Box::pin(output)).await;
+        }
+        if cfg!(target_os = "linux") && self.agent_name == "harn"
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+        {
+            return Err(AcpError::Initialize("Missing Linux Harn isolated transport".into()));
+        }
         type Reader = Pin<Box<dyn AsyncRead + Unpin>>;
         type Writer = Pin<Box<dyn AsyncWrite + Unpin>>;
         let mimo = self.mimo_windows.lock().clone();
@@ -146,6 +159,7 @@ impl AcpClient {
             }
             Err(err) => {
                 let cleanup_targets = process_cleanup_targets(match &child {
+                    ActorChild::Harn(_) => None,
                     ActorChild::Process(child) => child.id(),
                     ActorChild::Stakpak(_) | ActorChild::Mimo(_) => None,
                 });
@@ -173,6 +187,7 @@ impl AcpClient {
             io_task,
         } = runtime;
         let cleanup_targets = process_cleanup_targets(match &child {
+                    ActorChild::Harn(_) => None,
                     ActorChild::Process(child) => child.id(),
                     ActorChild::Stakpak(_) | ActorChild::Mimo(_) => None,
                 });
@@ -193,6 +208,7 @@ impl AcpClient {
         cleanup_targets: ProcessCleanupTargets,
     ) -> FinalizedChild {
         match child {
+            ActorChild::Harn(lease) => lease.close().await,
             ActorChild::Process(child) => self.finalize_child_with_cleanup_targets(child, stderr_task, cleanup_targets).await,
             ActorChild::Stakpak(lease) => lease.close().await,
             ActorChild::Mimo(lease) => lease.close().await,

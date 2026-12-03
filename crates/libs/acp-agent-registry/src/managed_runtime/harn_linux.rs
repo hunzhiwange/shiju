@@ -32,6 +32,7 @@ struct Manifest {
     files: BTreeMap<String, String>,
     reviewed_engine_sha256: BTreeMap<String, String>,
     reviewed_install_targets: Vec<String>,
+    reviewed_model_targets: Vec<String>,
 }
 
 fn manifest() -> Result<Manifest, String> {
@@ -59,17 +60,31 @@ fn engine_pin(manifest: &Manifest, target: &str) -> Result<String, String> {
 }
 
 fn supports_target() -> bool {
-    runtime::LINUX_GNU && manifest().is_ok_and(|m| engine_pin(&m, &target()).is_ok())
+    runtime::LINUX_GNU
+        && manifest().is_ok_and(|m| engine_pin(&m, &target()).is_ok() && model_reviewed(&m))
 }
 
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
     supports_target,
     discover,
-    // Installation discovery never grants host model or session-launch authority.
-    discover_host: None,
+    // Host discovery requires its own native model-isolation receipt.
+    discover_host: Some(discover_model),
     install: |log| Box::pin(install(log)),
     verify_launch,
 });
+
+fn model_reviewed(manifest: &Manifest) -> bool {
+    manifest.reviewed_model_targets.iter().any(|reviewed| *reviewed == target())
+}
+
+fn discover_model(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
+    let review = manifest()?;
+    if !model_reviewed(&review) {
+        return Ok(None);
+    }
+    // Reuse all independent engine/installation checks, not a mutable receipt.
+    discover(root)
+}
 
 fn checked_file(path: &Path, executable: bool) -> Result<String, String> {
     let mut file = fs::OpenOptions::new()

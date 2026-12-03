@@ -8,6 +8,14 @@ pub fn configure(
     directory: &str,
 ) -> anyhow::Result<()> {
     super::super::validate_linux_session_model_target("harn")?;
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    if super::super::LINUX_GNU {
+        return linux::configure(profile, endpoint, directory);
+    }
     anyhow::ensure!(!cfg!(windows), "Harn has no reviewed Windows managed launch");
     anyhow::ensure!(
         profile.config().args.is_empty(),
@@ -95,3 +103,26 @@ pub fn configure(
 #[cfg(all(test, target_os = "linux"))]
 #[path = "harn_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "harn_linux.rs"]
+mod linux;
+
+pub(super) fn linux_driver() -> Option<super::LinuxDriver> {
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    return linux::driver();
+    #[cfg(not(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )))]
+    None
+}

@@ -130,6 +130,11 @@ impl AcpClient {
                 "managed model launch must be reissued by its session owner".into(),
             ));
         }
+        if cfg!(target_os = "linux") && self.agent_name == "harn"
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+        {
+            return Err(AcpError::Initialize("Harn model binding requires its isolated actor transport".into()));
+        }
         let discard_stderr =
             discard_stderr || self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE");
         if self.config.command.trim().is_empty() {

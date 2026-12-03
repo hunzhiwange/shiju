@@ -39,6 +39,7 @@ impl ActivePromptControl {
 }
 
 pub(super) struct AcpEventClient {
+    pub(super) harn_read_only: bool,
     pub(super) sandboxed_native_io: bool,
     pub(super) managed_workspace_io: bool,
     pub(super) claude_permissions: bool,
@@ -99,6 +100,7 @@ pub(super) struct AcpClientActorHandle {
 }
 
 pub(super) enum ActorChild {
+    Harn(super::harn_linux::SessionLease),
     Process(AgentChild),
     Stakpak(super::stakpak_windows::SessionLease),
     Mimo(super::mimo_windows::SessionLease),
@@ -111,6 +113,7 @@ impl From<AgentChild> for ActorChild {
 impl ActorChild {
     pub(super) fn id(&self) -> Option<u32> {
         match self {
+            Self::Harn(lease) => lease.id(),
             Self::Process(child) => child.id(),
             Self::Stakpak(lease) => lease.id(),
             Self::Mimo(lease) => lease.id(),
@@ -118,6 +121,7 @@ impl ActorChild {
     }
     pub(super) fn exited(&mut self) -> std::io::Result<bool> {
         match self {
+            Self::Harn(lease) => Ok(lease.id().is_none()),
             Self::Stakpak(lease) => Ok(lease.id().is_none()),
             Self::Mimo(lease) => Ok(lease.id().is_none()),
             Self::Process(child) => {

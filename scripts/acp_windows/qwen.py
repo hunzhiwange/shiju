@@ -30,6 +30,9 @@ NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 SOURCES = ("cli_local", "session_model")
 BLOCKER = "qwen_windows_managed_node_entry_unavailable"
+X64_BLOCKER = "qwen_windows_model_launch_unavailable"
+DEFAULTS = "/global/config/acp/defaults"
+INSTALLED = "/global/config/acp/installed"
 
 
 def check_pe(stream, name, machine, check):
@@ -201,7 +204,7 @@ def inspect_candidate(context, verifier):
     arch = context.architecture
     target, machine = TARGETS[arch]
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
-    check(contract["key"] == AGENT and contract[target]["status"] == "pending",
+    check(contract["key"] == AGENT and contract[target]["status"] == ("reviewed" if arch == "x64" else "pending"),
           "qwen_windows_contract_changed")
     candidate = contract[target]["candidate"]
     archives = candidate_archives(candidate, arch, check)
@@ -232,6 +235,12 @@ def inspect_candidate(context, verifier):
             verify_archive(root / artifact["url"].rsplit("/", 1)[-1],
                            artifact, machine, patches, verifier,
                            stage=stock_stage(candidate, artifact, runtime) if stock else ())
+        if arch == "x64":
+            reviewed = contract[target]
+            production_contract(reviewed, check)
+            artifact = candidate["standalone"]
+            verify_archive(root / artifact["url"].rsplit("/", 1)[-1],
+                           {**artifact, "members": reviewed["files"]}, machine, {}, verifier)
     context._report["qwen_candidate"] = {
         "version": VERSION,
         "architecture": arch,
@@ -317,6 +326,10 @@ def verify_gateway_gates(context, check):
     installed = json.loads(context.request("/global/config/acp/installed"))
     check(default["command"] == "" and not default.get("args") and installed[AGENT] is False,
           "qwen_unreviewed_launch_advertised")
+    verify_model_gates(context, check)
+
+
+def verify_model_gates(context, check):
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     actual = options["model_source_capabilities"]
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}
@@ -335,10 +348,128 @@ def verify_gateway_gates(context, check):
                           f"qwen_{source}_not_rejected", {"agent": AGENT, "selection": selection})
 
 
+def production_contract(target, check):
+    candidate = target["candidate"]
+    artifact = candidate["standalone"]
+    check(target["status"] == "reviewed" and target["layout"] == "standalone"
+          and target["package"] == "@qwen-code/qwen-code" and target["version"] == VERSION
+          and target["archive_format"] == "zip"
+          and target["archive_url"] == artifact["url"]
+          and target["archive_size"] == artifact["size"]
+          and target["archive_sha256"] == artifact["sha256"]
+          and target["bin"] == candidate["command"] and target["script"] == candidate["entry"]
+          and target["args"] == candidate["args"]
+          and target["cli_local"] is False and target["session_model"] is False
+          and not target.get("patch_sha256") and not target.get("original"),
+          "qwen_production_contract_mismatch")
+    check(target["files"].get(target["bin"]) == artifact["members"][target["bin"]]
+          and target["files"].get(target["script"]) == artifact["members"][target["script"]]
+          and len(target["files"]) == candidate["runtime_selection"]["files"]
+          and not any(name.startswith("qwen-code/lib/node_modules/@qwen-code/audio-capture/")
+                      for name in target["files"]), "qwen_production_files_mismatch")
+
+
+def discovery(context):
+    return (json.loads(context.request(DEFAULTS))[AGENT],
+            json.loads(context.request(INSTALLED))[AGENT])
+
+
+def require_discovery(context, check, runtime, target):
+    spec, installed = discovery(context)
+    check(installed is True and spec["command"] == str(runtime / target["bin"])
+          and spec["args"] == [str(runtime / target["script"]), *target["args"]],
+          "qwen_installed_entry_mismatch")
+
+
+def verify_installed_tree(runtime, target, verifier):
+    check = verifier.check
+    check(runtime.is_absolute() and runtime.is_dir() and not verifier.linked(runtime),
+          "qwen_installed_runtime_invalid")
+    actual = set()
+    for path in runtime.rglob("*"):
+        check(not verifier.linked(path), "qwen_installed_path_redirected")
+        if path.is_dir():
+            continue
+        name = path.relative_to(runtime).as_posix()
+        check(path.is_file() and name in target["files"], "qwen_installed_unreviewed_file")
+        check(verifier.sha256(path) == target["files"][name], "qwen_installed_digest_mismatch")
+        if name.endswith((".exe", ".dll", ".node")):
+            with path.open("rb") as source:
+                check_pe(source, name, 0x8664, check)
+        actual.add(name)
+    check(actual == set(target["files"]), "qwen_installed_file_missing")
+
+
+def verify_installation(context, verifier, target):
+    check = verifier.check
+    production_contract(target, check)
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "qwen_install_unavailable")
+    spec, installed = discovery(context)
+    check(spec["command"] == "" and not spec.get("args") and installed is False,
+          "qwen_expected_cold_install")
+    config = context.env.get("VIBEWINDOW_CONFIG_DIR")
+    base = Path(config) if config else Path(context.env["LOCALAPPDATA"]) / "shiju"
+    runtime = base / "acp-runtime" / "windows" / f"qwen-{VERSION}-x86_64"
+    check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
+          "qwen_install_not_private_or_cold")
+
+    def install():
+        return json.loads(verifier.http_body(
+            context.url, INSTALL + "?report=true", context.token, method="POST", timeout=320))
+
+    result = install()
+    check(result["success"] is True and "发布托管运行时" in result["steps"], "qwen_cold_install_failed")
+    verify_installed_tree(runtime, target, verifier)
+    require_discovery(context, check, runtime, target)
+    result = install()
+    check(result["success"] is True and "发布托管运行时" not in result["steps"],
+          "qwen_install_not_idempotent")
+
+    tamper = {"script": target["script"], "chunk": "qwen-code/lib/chunks/chunk-CW2OXNKS.js",
+              "native_helper": "qwen-code/lib/node_modules/@lydell/node-pty-win32-x64/"
+                               "prebuilds/win32-x64/conpty.node"}
+    for label, name in tamper.items():
+        path = runtime / name
+        with path.open("r+b") as stream:
+            stream.seek(-1, os.SEEK_END)
+            offset = stream.tell()
+            original = stream.read(1)
+            try:
+                stream.seek(offset)
+                stream.write(bytes([original[0] ^ 1]))
+                stream.flush()
+                spec, installed = discovery(context)
+                check(installed is False and spec["command"] == "" and not spec.get("args"),
+                      f"qwen_tampered_{label}_discovered")
+                result = install()
+                check(result["success"] is False
+                      and result["message"] == "Windows ACP artifact checksum mismatch",
+                      f"qwen_tampered_{label}_install_not_rejected")
+            finally:
+                stream.seek(offset)
+                stream.write(original)
+        require_discovery(context, check, runtime, target)
+    verify_installed_tree(runtime, target, verifier)
+    context._report["qwen_install"] = {
+        "architecture": "x64", "version": VERSION, "archive_sha256": target["archive_sha256"],
+        "file_count": len(target["files"]), "cold_install": True, "idempotent": True,
+        "tamper_rejected": list(tamper), "command": target["bin"], "script": target["script"],
+        "cli_local": False, "session_model": False,
+    }
+
+
 def run(context):
     verifier = sys.modules[type(context).__module__]
     candidate, runtime = inspect_candidate(context, verifier)
-    verify_gateway_gates(context, verifier.check)
+    if context.architecture == "x64":
+        manifest = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
+        target = manifest["x86_64"]
+        verify_installation(context, verifier, target)
+        verify_model_gates(context, verifier.check)
+    else:
+        verify_gateway_gates(context, verifier.check)
     if runtime is not None:
         check_stock_launch(context, verifier, candidate, runtime)
-    raise verifier.Failure(BLOCKER)
+    raise verifier.Failure(X64_BLOCKER if context.architecture == "x64" else BLOCKER)

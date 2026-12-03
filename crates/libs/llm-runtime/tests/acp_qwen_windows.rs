@@ -25,8 +25,7 @@ fn qwen_windows_source_protocol_stays_chat() {
 }
 
 #[test]
-fn qwen_windows_pending_artifact_cannot_launch_either_model_source() {
-    assert_eq!(acp_agent_registry::reviewed_agent_command("qwen").unwrap(), None);
+fn qwen_windows_installation_does_not_enable_either_model_source() {
     let available = capabilities("qwen");
     for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
         assert!(
@@ -36,7 +35,11 @@ fn qwen_windows_pending_artifact_cannot_launch_either_model_source() {
         assert_eq!(
             acp_agent_registry::verify_windows_acp_launch("qwen", "node.exe", &args, session_model)
                 .unwrap_err(),
-            "当前 Windows 架构暂无受审 ACP 托管制品"
+            if cfg!(target_arch = "x86_64") {
+                "Windows ACP has no reviewed launch for the selected model source"
+            } else {
+                "当前 Windows 架构暂无受审 ACP 托管制品"
+            }
         );
     }
 }

@@ -77,7 +77,7 @@ def write_archive(path, entry, payload, extra=()):
 
 class QwenWindowsProbeTests(unittest.TestCase):
     def test_pending_contract_reaches_blocker_after_both_model_source_rejections(self):
-        for arch in qwen.TARGETS:
+        for arch in ("arm64",):
             with self.subTest(arch=arch), patch.dict("os.environ", {}, clear=True):
                 context = make_context(arch, gateway_replies())
                 with self.assertRaisesRegex(verifier.Failure, f"^{qwen.BLOCKER}$"):
@@ -109,7 +109,7 @@ class QwenWindowsProbeTests(unittest.TestCase):
                 replies = gateway_replies()
                 replies[index] = reply
                 with self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
-                    qwen.run(make_context("x64", replies))
+                    qwen.run(make_context("arm64", replies))
 
     def test_darwin_metadata_is_rejected_on_windows(self):
         replies = gateway_replies()

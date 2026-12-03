@@ -1,6 +1,7 @@
 #![cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 
 use super::*;
+use super::super::linux_session_runtime::installed;
 use std::{fs, os::unix::fs::PermissionsExt};
 
 const REVISION: &str = "fixture-1.0-linux-source-v1";
@@ -116,7 +117,35 @@ async fn acp_linux_install_contract_source_install_rejects_shared_root_or_parent
 }
 
 #[tokio::test]
+async fn acp_linux_install_contract_source_install_checks_the_concurrent_publish_winner() {
+    fn build_with_winner<'a>(stage: &'a Path, _: &'a mut InstallLog) -> InstallFuture<'a> {
+        write_payload(stage, b"trusted build output");
+        write_payload(stage.parent().unwrap(), b"untrusted concurrent winner");
+        Box::pin(async { Ok(()) })
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut log = InstallLog::default();
+    let error = install("aionrs", &root, &REVIEWED, &approved_recipe(), build_with_winner, &mut log)
+        .await
+        .unwrap_err();
+    assert!(error.contains("checksum mismatch"));
+    assert_eq!(fs::read(root.join(REVISION).join("engine")).unwrap(), b"untrusted concurrent winner");
+}
+
+#[tokio::test]
 async fn acp_linux_install_contract_source_install_rediscovers_without_running_build_again() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static DISCOVERIES: AtomicUsize = AtomicUsize::new(0);
+    const COUNTED_REVIEW: Reviewed = Reviewed {
+        discover_host: Some(|root| {
+            DISCOVERIES.fetch_add(1, Ordering::Relaxed);
+            (REVIEWED.discover_host.unwrap())(root)
+        }),
+        ..REVIEWED
+    };
     fn must_not_build<'a>(_: &'a Path, _: &'a mut InstallLog) -> InstallFuture<'a> {
         Box::pin(async { panic!("verified installation must not rebuild") })
     }
@@ -124,11 +153,17 @@ async fn acp_linux_install_contract_source_install_rediscovers_without_running_b
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let mut log = InstallLog::default();
-    install("aionrs", &root, &REVIEWED, &approved_recipe(), build, &mut log).await.unwrap();
+    let published =
+        install("aionrs", &root, &COUNTED_REVIEW, &approved_recipe(), build, &mut log).await.unwrap();
+    assert_eq!(DISCOVERIES.load(Ordering::Relaxed), 2);
 
     // A fresh recipe instance needs only the compiled digests and the installed tree.
     let fresh = approved_recipe();
-    install("aionrs", &root, &REVIEWED, &fresh, must_not_build, &mut log).await.unwrap();
+    let existing = install("aionrs", &root, &COUNTED_REVIEW, &fresh, must_not_build, &mut log)
+        .await
+        .unwrap();
+    assert_eq!(published, existing);
+    assert_eq!(DISCOVERIES.load(Ordering::Relaxed), 3);
     let contract = fresh.approved_contract().unwrap().unwrap();
     let runtime = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
     assert_eq!(runtime.directory, root.join(REVISION));
@@ -180,6 +215,9 @@ fn acp_linux_install_contract_source_recipe_identity_covers_inputs_and_complete_
     let original = recipe.identity().unwrap();
     recipe.recipe_sha256 = "5a".repeat(32);
     assert_ne!(recipe.identity().unwrap(), original);
+    let mut wrong_target = approved_recipe();
+    wrong_target.target = "different-unknown-linux-gnu".into();
+    assert!(wrong_target.identity().is_err());
     recipe.reviewed_files.as_mut().unwrap().remove(Path::new("engine"));
     assert!(recipe.approved_contract().is_err());
 }

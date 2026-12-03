@@ -55,6 +55,53 @@ fn private(path: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_persistent_source_entry_resolves_recipe_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static RECIPE_READS: AtomicUsize = AtomicUsize::new(0);
+    fn recipe() -> Result<Option<linux_source_runtime::LinuxSourceRecipe>, String> {
+        RECIPE_READS.fetch_add(1, Ordering::Relaxed);
+        let contract = contract();
+        Ok(Some(linux_source_runtime::LinuxSourceRecipe {
+            revision: contract.revision,
+            version: contract.version,
+            target: contract.target,
+            recipe_sha256: "a5".repeat(32),
+            entry: contract.entry,
+            args: contract.args,
+            native: None,
+            files: contract.files.iter().map(|(path, file)| (path.clone(), file.executable)).collect(),
+            reviewed_files: Some(contract.files.into_iter().map(|(path, file)| (path, file.sha256)).collect()),
+        }))
+    }
+    let profile = Profile::SourceBuiltDerived {
+        reviewed: &REVIEWED,
+        recipe,
+        build: |_, _| Box::pin(async { unreachable!("persistent check must not build") }),
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    write_install(&root);
+    let command = root.join(REVISION).join("node");
+    let verify = || verify_persistent_profile(
+        profile, &root, &command, &["--acp".into()], PersistentCheck::Installation,
+    );
+    assert!(verify().is_ok());
+    assert_eq!(RECIPE_READS.load(Ordering::Relaxed), 1);
+    assert!(verify_persistent_profile(
+        profile, &root, &command, &["--acp".into()], PersistentCheck::DirectLaunch,
+    ).is_err());
+    let script = root.join(REVISION).join("package/launcher.js");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o660)).unwrap();
+    assert!(verify().unwrap_err().contains("metadata"));
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(script, b"").unwrap();
+    assert!(verify().unwrap_err().contains("checksum mismatch"));
+    assert_eq!(RECIPE_READS.load(Ordering::Relaxed), 4);
+}
+
 #[test]
 fn acp_linux_install_contract_unregistered_private_path_cannot_pass_normal_review() {
     let temp = tempfile::tempdir().unwrap();

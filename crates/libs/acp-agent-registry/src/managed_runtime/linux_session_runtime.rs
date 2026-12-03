@@ -47,10 +47,10 @@ pub struct LinuxRuntimeFile {
 
 pub(super) type ContractForTarget = fn() -> Result<Option<LinuxRuntimeContract>, String>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DirectoryId(u64, u64);
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Installation {
     pub(super) directory: PathBuf,
     pub(super) identity: DirectoryId,
@@ -256,19 +256,32 @@ pub(super) fn verify_tree(
     Ok(())
 }
 
-struct Selection {
+pub(super) struct Selection {
     reviewed: &'static Reviewed,
-    contract: LinuxRuntimeContract,
+    pub(super) contract: LinuxRuntimeContract,
     source: Option<[u8; 32]>,
 }
 
 impl Selection {
-    fn installed(&self, root: &Path) -> Result<Option<Installation>, String> {
+    pub(super) fn from_source_recipe(
+        reviewed: &'static Reviewed,
+        recipe: &linux_source_runtime::LinuxSourceRecipe,
+    ) -> Result<Option<Self>, String> {
+        let Some(contract) = recipe.approved_contract()? else { return Ok(None) };
+        Ok(Some(Self { reviewed, contract, source: Some(recipe.identity()?) }))
+    }
+
+    pub(super) fn installed(&self, root: &Path) -> Result<Option<Installation>, String> {
         let Some(mut installation) = installed(root, self.reviewed, &self.contract)? else {
             return Ok(None);
         };
         if let Some(recipe) = self.source {
             linux_source_runtime::verify_layout(&installation.directory, &self.contract)?;
+            if directory_id(&installation.directory, false)? != installation.identity
+                || root.canonicalize().ok().as_deref() != installation.directory.parent()
+            {
+                return Err("Reviewed Linux source installation changed during verification".into());
+            }
             installation.recipe_identity = Some(recipe);
         }
         Ok(Some(installation))
@@ -276,25 +289,28 @@ impl Selection {
 }
 
 fn selected(agent: &str) -> Result<Option<Selection>, String> {
-    let (reviewed, contract, source) = match profile(agent) {
+    selected_profile(profile(agent))
+}
+
+fn selected_profile(profile: Profile) -> Result<Option<Selection>, String> {
+    let (reviewed, contract) = match profile {
         Profile::Derived { reviewed, runtime } => {
             if !reviewed.supports_current_target() {
                 return Ok(None);
             }
             let Some(contract) = runtime()? else { return Ok(None) };
-            (reviewed, contract, None)
+            (reviewed, contract)
         }
         Profile::SourceBuiltDerived { reviewed, recipe, .. } => {
             let Some(recipe) = linux_source_runtime::checked_recipe(reviewed, recipe)? else {
                 return Ok(None);
             };
-            let Some(contract) = recipe.approved_contract()? else { return Ok(None) };
-            (reviewed, contract, Some(recipe.identity()?))
+            return Selection::from_source_recipe(reviewed, &recipe);
         }
         _ => return Ok(None),
     };
     validate(&contract)?;
-    Ok(Some(Selection { reviewed, contract, source }))
+    Ok(Some(Selection { reviewed, contract, source: None }))
 }
 
 pub(super) fn installed(
@@ -306,13 +322,13 @@ pub(super) fn installed(
     if !super::installed_runtime_exists(&root.join(&contract.revision))? {
         return Ok(None);
     }
-    let (entry, args) =
-        discover(root)?.ok_or("Installed Linux runtime has no verified host entry")?;
     let directory = root
         .canonicalize()
         .map_err(|_| "Cannot resolve Linux installation root")?
         .join(&contract.revision);
     let identity = directory_id(&directory, false)?;
+    let (entry, args) =
+        discover(root)?.ok_or("Installed Linux runtime has no verified host entry")?;
     if Path::new(&entry) != directory.join(&contract.entry) || args != contract.args {
         return Err("Discovered Linux installation differs from its reviewed contract".into());
     }
@@ -407,21 +423,31 @@ pub(super) fn verify_persistent(
     args: &[String],
     check: PersistentCheck,
 ) -> Result<(), String> {
-    let (reviewed, revision) = match profile(agent) {
+    verify_persistent_profile(profile(agent), &root(agent)?, command, args, check)
+}
+
+fn verify_persistent_profile(
+    profile: Profile,
+    runtime_root: &Path,
+    command: &Path,
+    args: &[String],
+    check: PersistentCheck,
+) -> Result<(), String> {
+    let (reviewed, revision, source_recipe) = match profile {
         Profile::Derived { reviewed, runtime } => {
             let contract = runtime()?;
             if let Some(contract) = &contract {
                 validate(contract)?;
             }
-            (reviewed, contract.map(|contract| contract.revision))
+            (reviewed, contract.map(|contract| contract.revision), None)
         }
-        Profile::SourceBuiltDerived { reviewed, recipe, .. } => (
-            reviewed,
-            linux_source_runtime::checked_recipe(reviewed, recipe)?.map(|recipe| recipe.revision),
-        ),
+        Profile::SourceBuiltDerived { reviewed, recipe, .. } => {
+            let recipe = linux_source_runtime::checked_recipe(reviewed, recipe)?;
+            let revision = recipe.as_ref().map(|recipe| recipe.revision.clone());
+            (reviewed, revision, recipe)
+        }
         _ => return Err("No reviewed Linux session runtime profile".into()),
     };
-    let runtime_root = root(agent)?;
     if let Some(revision) = revision {
         let directory = runtime_root.join(&revision);
         let canonical_root = runtime_root.canonicalize().ok();
@@ -432,12 +458,15 @@ pub(super) fn verify_persistent(
                     .is_some_and(|root| path.starts_with(root.join(&revision)))
         };
         if owns(command) || command.canonicalize().ok().as_deref().is_some_and(owns) {
-            let selected =
-                selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
-            return verify_selected_persistent(&runtime_root, &selected, command, args, check);
+            let selected = match source_recipe {
+                Some(recipe) => Selection::from_source_recipe(reviewed, &recipe)?,
+                None => selected_profile(profile)?,
+            }
+            .ok_or("No reviewed Linux session runtime for this target")?;
+            return verify_selected_persistent(runtime_root, &selected, command, args, check);
         }
     }
-    (reviewed.verify_launch)(&runtime_root, command, args)
+    (reviewed.verify_launch)(runtime_root, command, args)
 }
 
 fn installed_host_command(

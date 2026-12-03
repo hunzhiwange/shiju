@@ -1144,8 +1144,6 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
             let recipe = linux_source_runtime::checked_recipe(reviewed, recipe)?
                 .ok_or("No reviewed Linux build recipe for this target")?;
             linux_source_runtime::install(agent, &root(agent)?, reviewed, &recipe, build, log).await?;
-            linux_session_runtime::discover_host(agent)?
-                .ok_or("Reviewed Linux source installation was not discovered")?;
             return Ok(true);
         }
         linux_profiles::Profile::Derived { reviewed, runtime } => {

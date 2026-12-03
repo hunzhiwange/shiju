@@ -5,8 +5,8 @@ use super::{
     Stage,
     linux_profiles::{InstallFuture, Reviewed},
     linux_session_runtime::{
-        LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, directory_id, installed,
-        measure_file, validate,
+        Installation, LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, Selection,
+        directory_id, measure_file, validate,
     },
     publish_linux_runtime,
 };
@@ -128,18 +128,17 @@ pub(super) fn verify_layout(
 pub(super) async fn install(
     agent: &str,
     root: &Path,
-    reviewed: &Reviewed,
+    reviewed: &'static Reviewed,
     recipe: &LinuxSourceRecipe,
     build: Build,
     log: &mut InstallLog,
-) -> Result<(), String> {
+) -> Result<Installation, String> {
     recipe.identity()?;
-    let approved = recipe.approved_contract()?;
-    if let Some(contract) = &approved
-        && let Some(current) = installed(root, reviewed, contract)?
+    let approved = Selection::from_source_recipe(reviewed, recipe)?;
+    if let Some(selection) = &approved
+        && let Some(current) = selection.installed(root)?
     {
-        verify_layout(&current.directory, contract)?;
-        return Ok(());
+        return Ok(current);
     }
 
     DirBuilder::new()
@@ -168,17 +167,15 @@ pub(super) async fn install(
                 .into(),
         );
     };
-    if validate(&actual)? != validate(&approved)? {
+    if validate(&actual)? != validate(&approved.contract)? {
         return Err("Linux source build differs from the reviewed output digests".into());
     }
-    installed(&staging_root, reviewed, &approved)?
+    approved.installed(&staging_root)?
         .ok_or("The Linux source build has no reviewed staged entry")?;
 
     let destination = root.join(&recipe.revision);
     publish_linux_runtime(&runtime, &destination)?;
-    let actual = installed(&root, reviewed, &approved)?
-        .ok_or("The Linux source build has no reviewed installed entry")?;
-    verify_layout(&actual.directory, &approved)
+    approved.installed(&root)?.ok_or("The Linux source build has no reviewed installed entry".into())
 }
 
 #[cfg(test)]

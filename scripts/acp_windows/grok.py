@@ -21,7 +21,7 @@ DIAGNOSTIC_STATUSES = {
     "handshake_failed", "timed_out", "cancelled",
 }
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
-FIRST_BLOCKER = "grok_windows_private_model_state_unavailable"
+FIRST_BLOCKER = "grok_windows_native_projection_unverified"
 
 
 def reject(context, check, route, method, reason, category, body=None):

@@ -93,6 +93,10 @@ pub struct AcpLaunchProfile {
     pub state_root: Option<PathBuf>,
     #[cfg(windows)]
     _state_root_guard: Option<config_runtime_paths::windows_private_dir::DirectoryGuard>,
+    #[cfg(windows)]
+    grok_windows_files: Vec<std::fs::File>,
+    #[cfg(windows)]
+    grok_windows_directories: Vec<config_runtime_paths::windows_private_dir::DirectoryGuard>,
     pub model_api: Option<model_types::ApiInfo>,
     pub(super) model_has_connection: bool,
     /// A selected native provider/model that must be applied by ACP RPC before prompt.
@@ -148,9 +152,13 @@ impl AcpLaunchProfile {
         #[cfg(windows)]
         let directory = {
             anyhow::ensure!(
+                _agent == "grok" ||
                 matches!(_agent, "glm-acp-agent" | "kimi" | "opencode") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak",
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
+            if _agent == "grok" {
+                super::drivers::validate_grok_windows_launch(config)?;
+            }
             if _agent == "kimi" {
                 anyhow::ensure!(
                     config.env.is_empty(),
@@ -206,6 +214,10 @@ impl AcpLaunchProfile {
                 state_root: None,
                 #[cfg(windows)]
                 _state_root_guard: None,
+                #[cfg(windows)]
+                grok_windows_files: Vec::new(),
+                #[cfg(windows)]
+                grok_windows_directories: Vec::new(),
                 model_api: None,
                 model_has_connection: false,
                 session_model_id: None,
@@ -225,6 +237,16 @@ impl AcpLaunchProfile {
         self.model_supports_tool_call = resolved.capabilities.toolcall;
         self.model_api = Some(resolved.api.clone());
         self.model_has_connection = resolved.connection().is_some();
+    }
+
+    #[cfg(windows)]
+    pub(super) fn hold_grok_windows_material(
+        &mut self,
+        directories: Vec<config_runtime_paths::windows_private_dir::DirectoryGuard>,
+        files: Vec<std::fs::File>,
+    ) {
+        self.grok_windows_files.extend(files);
+        self.grok_windows_directories.extend(directories);
     }
 
     pub fn config(&self) -> &AcpAgentConfig {
@@ -264,6 +286,10 @@ impl AcpLaunchProfile {
     }
 
     pub(super) fn bind_state_root(&mut self, _agent: &str, root: PathBuf) -> anyhow::Result<()> {
+        #[cfg(windows)]
+        if _agent == "grok" {
+            self._state_root_guard = Some(config_runtime_paths::windows_private_dir::DirectoryGuard::open(&root)?);
+        }
         #[cfg(windows)]
         if matches!(_agent, "kimi" | "opencode") {
             // Kimi verifies the private namespace and session leaf separately.
@@ -454,6 +480,12 @@ impl Drop for AcpLaunchProfile {
         drop(self.server.take());
         // Reap the owned Gateway before its configuration and credentials disappear.
         drop(self.gateway.take());
+        #[cfg(windows)]
+        {
+            // Release Grok's loader and path pins before PrivateTempDir cleanup.
+            self.grok_windows_files.clear();
+            self.grok_windows_directories.clear();
+        }
     }
 }
 

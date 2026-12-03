@@ -1,5 +1,4 @@
 """Expose tools from Grok's actual ACP stdio MCP connections to the bound model."""
-import fcntl
 import hashlib
 import hmac
 import http.client
@@ -13,6 +12,13 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+if sys.platform == 'win32':
+    import runpy
+    from types import SimpleNamespace
+    windows_io = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('windows_io.py'))))
+else:
+    import fcntl
 
 USE = 'use_tool'
 DISCOVERY = {'search_tool', USE}
@@ -32,6 +38,13 @@ def publish(path, value):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
         staging = Path(out.name)
         try:
+            if sys.platform == 'win32':
+                windows_io.verify(windows_io.msvcrt.get_osfhandle(out.fileno()))
+                try:
+                    with windows_io.private_file(path):
+                        pass
+                except FileNotFoundError:
+                    pass
             out.write(value if isinstance(value, bytes) else encode(value))
             out.close()
             staging.replace(path)
@@ -41,6 +54,9 @@ def publish(path, value):
 
 def read_catalog(path):
     try:
+        if sys.platform == 'win32':
+            with windows_io.private_file(path) as file:
+                return json.load(file)
         return json.loads(path.read_bytes())
     except FileNotFoundError:
         return None
@@ -134,7 +150,13 @@ class Catalog:
 
 def forward_mcp(path, command):
     policy_file = path.with_suffix('.policy')
-    definition = json.loads(policy_file.read_bytes())
+    if sys.platform == 'win32':
+        with windows_io.locked_file(policy_file) as file:
+            definition = json.load(file)
+        if definition.get('active') is not True:
+            raise ValueError('MCP selection was revoked')
+    else:
+        definition = json.loads(policy_file.read_bytes())
     catalog = Catalog(path, definition['policy'], definition['server'])
     environment = dict(os.environ)
     # The model credential belongs to the Grok/relay hop, never to the MCP child.
@@ -152,6 +174,15 @@ def forward_mcp(path, command):
                     msg = json.loads(line)
                     if msg.get('method') == 'tools/call':
                         admitted = catalog.admits(msg.get('params', {}).get('name'))
+                        if admitted and sys.platform == 'win32':
+                            try:
+                                with windows_io.locked_file(policy_file) as policy:
+                                    if windows_io.active(policy):
+                                        send(peer.stdin, line)
+                                        continue
+                            except FileNotFoundError:
+                                pass
+                            admitted = False
                         if admitted and sys.platform == 'linux':
                             # A child kept alive by Grok must still observe session rebinding.
                             try:
@@ -358,11 +389,15 @@ class Selection:
         self.root = root
         self.script = script
         self.generation = 0
+        self.snapshot = (None, {})
         self.close()
 
     def close(self):
         previous = self.snapshot
         self.snapshot = (None, {})
+        if sys.platform == 'win32' and previous is not None:
+            for path in previous[1].values():
+                windows_io.revoke(path.with_suffix('.policy'))
         if sys.platform == 'linux' and previous is not None:
             for path in previous[1].values():
                 policy_file = path.with_suffix('.policy')
@@ -371,7 +406,7 @@ class Selection:
                     policy_file.unlink()
 
     def bind(self, params):
-        if sys.platform == 'linux':
+        if sys.platform in ('linux', 'win32'):
             self.close()
         servers = params.get('mcpServers', [])
         # Remote and mixed transports retain Grok's native discovery path.
@@ -380,7 +415,7 @@ class Selection:
                 policy = tool_policy(server)
                 if policy.get('allow') or policy.get('deny'):
                     raise UnsupportedMcpPolicy('Grok cannot enforce scoped MCP tool policy with remote transport')
-            if sys.platform == 'linux':
+            if sys.platform in ('linux', 'win32'):
                 # Leave discovery with Grok while keeping the relay key out of
                 # any local stdio command in the mixed selection.
                 for server in servers:
@@ -393,7 +428,10 @@ class Selection:
             return
         self.generation += 1
         directory = self.root / f'catalog-{self.generation}'
-        directory.mkdir(mode=0o700)
+        if sys.platform == 'win32':
+            windows_io.mkdir(directory)
+        else:
+            directory.mkdir(mode=0o700)
         paths = {}
         for index, server in enumerate(servers):
             name = server['name']
@@ -401,7 +439,7 @@ class Selection:
                 raise ValueError('unsupported or ambiguous MCP server name')
             path = directory / f'{index}.json'
             paths[name] = path
-            publish(path.with_suffix('.policy'), {'server': name, 'policy': tool_policy(server)})
+            publish(path.with_suffix('.policy'), {'server': name, 'policy': tool_policy(server), 'active': True})
             server['args'] = ['-I', str(self.script), 'mcp', str(path), server['command'], *server['args']]
             server['command'] = sys.executable
         self.snapshot = (params.get('cwd'), paths)
@@ -498,9 +536,21 @@ def stop(proc):
 
 def launch(script, config, port, command):
     home = Path(os.environ['GROK_HOME'])
-    lock_fd = os.open(home / 'shiju-projection.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(lock_fd, 'wb') as lock, ThreadingHTTPServer(('127.0.0.1', 0), Relay) as server:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    from contextlib import contextmanager
+
+    @contextmanager
+    def session_lock():
+        if sys.platform == 'win32':
+            with windows_io.locked_file(home / 'shiju-projection.lock', exclusive=True,
+                                        nonblocking=True, create=True) as lock:
+                yield lock
+        else:
+            lock_fd = os.open(home / 'shiju-projection.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(lock_fd, 'wb') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                yield lock
+
+    with session_lock(), ThreadingHTTPServer(('127.0.0.1', 0), Relay) as server:
         server.token = os.environ[TOKEN]
         server.relay_port = int(port)
         server.selection = Selection(config.parent, script)
@@ -527,7 +577,7 @@ def launch(script, config, port, command):
                             try:
                                 server.selection.bind(msg['params'])
                             except UnsupportedMcpPolicy as error:
-                                if sys.platform != 'linux' or 'id' not in msg:
+                                if sys.platform not in ('linux', 'win32') or 'id' not in msg:
                                     raise
                                 send_to_host(encode({
                                     'jsonrpc': '2.0', 'id': msg['id'],
@@ -542,7 +592,7 @@ def launch(script, config, port, command):
                     pass
                 finally:
                     try:
-                        if sys.platform == 'linux':
+                        if sys.platform in ('linux', 'win32'):
                             server.selection.close()
                     finally:
                         proc.stdin.close()

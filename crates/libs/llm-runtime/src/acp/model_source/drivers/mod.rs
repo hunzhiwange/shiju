@@ -409,3 +409,13 @@ mod mimo_code_tests;
 #[cfg(test)]
 #[path = "omp_tests.rs"]
 mod omp_tests;
+
+#[cfg(windows)]
+pub(super) fn validate_grok_windows_launch(config: &agent_config::schema::AcpAgentConfig) -> anyhow::Result<()> {
+    grok::windows::validate_launch(config)
+}
+
+#[cfg(windows)]
+pub(in crate::acp) fn verify_grok_windows_python(command: &str) -> anyhow::Result<()> {
+    grok::windows::verify_python_entry(command)
+}

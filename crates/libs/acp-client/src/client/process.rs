@@ -18,7 +18,7 @@ pub(super) fn spawn_agent_process(
     {
         let job = acp_host_io::windows_job::WindowsJob::new()?;
         let process = job.spawn(command)?;
-        Ok(AgentChild { job, process })
+        Ok(AgentChild { job, process, grok_launch: None })
     }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     return command.spawn().map(AgentChild::ordinary);
@@ -206,9 +206,17 @@ impl AcpClient {
         }
         let mut args = self.launch_args()?;
         #[cfg(windows)]
+        let grok_launch = if self.agent_name == "grok" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
+            Some(acp_agent_registry::grok_windows::verify(self.config.command.trim(), &args, &self.config.env)
+                .map_err(AcpError::Initialize)?)
+        } else { None };
+        #[cfg(windows)]
         let reviewed_windows_entry = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name)
             .filter(|backend| *backend != acp_agent_registry::EMPLOYEE_ACP_BACKEND)
             .map(|backend| {
+                if backend == "grok" && let Some(launch) = &grok_launch {
+                    return Ok(launch.command().to_path_buf());
+                }
                 acp_agent_registry::verify_windows_acp_launch(
                     backend,
                     self.config.command.trim(),
@@ -762,6 +770,8 @@ impl AcpClient {
         );
 
         let mut child = spawn_agent_process(&mut cmd).map_err(AcpError::Spawn)?;
+        #[cfg(windows)]
+        { child.grok_launch = grok_launch; }
         let stderr_task = child.stderr.take().map(|mut stderr| {
             tokio::spawn(async move {
                 let mut output = String::new();
@@ -1126,7 +1136,7 @@ impl AcpClient {
 
     #[cfg(windows)]
     async fn finalize_windows_child(&self, child: AgentChild) -> Option<ExitStatus> {
-        let AgentChild { job, mut process } = child;
+        let AgentChild { job, mut process, grok_launch: _grok_launch } = child;
         let process_id = process.id();
         let graceful_exit = timeout(Duration::from_millis(500), process.wait()).await;
         if let Err(error) = job.shutdown(Duration::from_secs(2)).await {

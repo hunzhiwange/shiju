@@ -15,6 +15,7 @@ pub(super) fn configure(
 
 #[cfg(not(any(
     all(target_os = "macos", target_arch = "aarch64"),
+    all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
     all(
         target_os = "linux",
         target_env = "gnu",
@@ -30,6 +31,7 @@ fn configure_selected(
 
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
+    all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
     all(
         target_os = "linux",
         target_env = "gnu",
@@ -52,8 +54,14 @@ fn configure_selected(
         anyhow::bail!("Grok Build skill mounts require the managed native session_model entry");
     };
     let template_path = Path::new(template);
+    #[cfg(windows)]
+    super::super::model_source::drivers::verify_grok_windows_python(&config.command)?;
+    #[cfg(windows)]
+    let interpreter_verified = true;
+    #[cfg(not(windows))]
+    let interpreter_verified = config.command == "/usr/bin/python3";
     anyhow::ensure!(
-        config.command == "/usr/bin/python3"
+        interpreter_verified
             && isolated == "-I"
             && template_path.file_name() == Some("grok-model.toml".as_ref())
             && Path::new(script) == template_path.with_file_name("grok-projection.py")
@@ -61,6 +69,13 @@ fn configure_selected(
             && stdio == "stdio",
         "Grok Build skill mounts require the managed native session_model entry"
     );
+    #[cfg(windows)]
+    acp_agent_registry::verify_windows_acp_installation(
+        "grok",
+        executable,
+        &["agent".into(), "stdio".into()],
+    )
+    .map_err(anyhow::Error::msg)?;
     let entry = Path::new(executable);
     anyhow::ensure!(entry.is_absolute(), "Grok Build executable must be absolute");
     let entry = entry.canonicalize()?;
@@ -80,17 +95,37 @@ fn configure_selected(
         "Grok Build skill mounts require the reviewed native 1.0.77 executable"
     );
 
+    #[cfg(windows)]
+    let _directory = config_runtime_paths::windows_private_dir::DirectoryGuard::open_private(
+        template_path.parent().ok_or_else(|| anyhow::anyhow!("invalid Grok template parent"))?,
+        false,
+    )?;
+    #[cfg(windows)]
+    let source = {
+        let mut contents = String::new();
+        config_runtime_paths::windows_private_dir::open_credential_file(template_path, false)?
+            .read_to_string(&mut contents)?;
+        contents
+    };
+    #[cfg(not(windows))]
     let source = std::fs::read_to_string(template_path)?;
     let contents = append_skill_root(&source, view.root())?;
     let directory =
         template_path.parent().ok_or_else(|| anyhow::anyhow!("invalid Grok config path"))?;
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    #[cfg(windows)]
+    config_runtime_paths::windows_private_dir::verify_credential_file(file.as_file())?;
     file.write_all(contents.as_bytes())?;
     let (_, path) = file.keep()?;
     *template = path
         .into_os_string()
         .into_string()
         .map_err(|_| anyhow::anyhow!("Grok Build config path requires UTF-8"))?;
+    #[cfg(windows)]
+    config.env.insert(
+        "SHIJU_GROK_TEMPLATE_SHA256".into(),
+        hex::encode(Sha256::digest(contents.as_bytes())),
+    );
     *executable = entry
         .into_os_string()
         .into_string()
@@ -121,6 +156,7 @@ fn reviewed_entry_digest() -> anyhow::Result<String> {
 #[cfg(any(
     test,
     all(target_os = "macos", target_arch = "aarch64"),
+    all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
     all(
         target_os = "linux",
         target_env = "gnu",
@@ -150,3 +186,14 @@ fn append_skill_root(source: &str, root: &std::path::Path) -> anyhow::Result<Str
 #[cfg(test)]
 #[path = "grok_tests.rs"]
 mod tests;
+
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn reviewed_entry_digest() -> anyhow::Result<String> {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/grok.json"
+    ))?;
+    manifest[std::env::consts::ARCH]["archive_sha256"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| anyhow::anyhow!("missing reviewed Windows Grok digest"))
+}

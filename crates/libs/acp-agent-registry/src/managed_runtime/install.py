@@ -20,7 +20,7 @@ def copy_download(response, output, expected_size=None):
     length = response.headers.get('Content-Length', '')
     total = int(length) if length.isdecimal() else None
     if expected_size is not None and total is not None and total != expected_size:
-        raise RuntimeError('Windows ACP executable download size mismatch')
+        raise RuntimeError('Windows ACP artifact download size mismatch')
     downloaded = 0
     last_bytes = 0
     last_time = time.monotonic()
@@ -34,7 +34,7 @@ def copy_download(response, output, expected_size=None):
     while chunk := response.read1(256 * 1024):
         downloaded += len(chunk)
         if expected_size is not None and downloaded > expected_size:
-            raise RuntimeError('Windows ACP executable download exceeds the reviewed size')
+            raise RuntimeError('Windows ACP artifact download exceeds the reviewed size')
         output.write(chunk)
         now = time.monotonic()
         if now - last_time >= 0.5:
@@ -42,7 +42,7 @@ def copy_download(response, output, expected_size=None):
             last_bytes, last_time = downloaded, now
     print('SHIJU_DOWNLOAD null', flush=True)
     if expected_size is not None and downloaded != expected_size:
-        raise RuntimeError('Windows ACP executable download size mismatch')
+        raise RuntimeError('Windows ACP artifact download size mismatch')
 
 def digest(path):
     result = hashlib.sha256()
@@ -118,9 +118,7 @@ def apply_reviewed_patch(root, patch, reviewed_files):
         path.write_bytes("".join(result).encode("utf-8"))
 
 def install_windows_native(arch):
-    import stat
     import urllib.parse
-    import zipfile
 
     manifest = json.loads((assets / 'contract.json').read_text(encoding='utf-8'))
     if os.name != 'nt' or manifest['key'] != agent or arch not in ('x86_64', 'aarch64'):
@@ -135,21 +133,21 @@ def install_windows_native(arch):
                 raise RuntimeError('Windows ACP downloads require HTTPS')
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
-    is_pe = contract.get('archive_format') == 'pe'
+    archive_format = contract.get('archive_format', 'zip')
     archive_path = assets / 'artifact'
     url = contract['archive_url']
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
         raise RuntimeError('Windows ACP downloads require an HTTPS release URL')
     opener = urllib.request.build_opener(HttpsRedirect())
-    expected_size = contract['archive_size'] if is_pe else None
+    expected_size = contract['archive_size'] if archive_format in ('pe', 'tar_gz') else None
     with opener.open(url, timeout=30) as response, archive_path.open('xb') as output:
         copy_download(response, output, expected_size)
     if digest(archive_path) != contract['archive_sha256']:
         raise RuntimeError('Windows ACP archive checksum mismatch')
 
     runtime.mkdir()
-    if is_pe:
+    if archive_format == 'pe':
         # Rust accepts exactly one pinned EXE at the root and verifies the tree
         # and target PE machine before moving it into the published directory.
         archive_path.rename(runtime / contract['bin'])
@@ -159,6 +157,29 @@ def install_windows_native(arch):
     # Extract only pinned regular files and never materialize archive links.
     original = contract.get('original', {})
     inputs = contract['files'] | original
+    if archive_format == 'tar_gz':
+        sys.path.insert(0, str(assets))
+        from windows_tar import extract
+        extract(archive_path, runtime, inputs, contract.get('archive_root'),
+                contract['archive_unpacked_size'])
+    elif archive_format == 'zip':
+        extract_reviewed_windows_zip(archive_path, runtime, inputs)
+    else:
+        raise RuntimeError('Unknown Windows ACP archive format')
+    check_files(runtime, inputs)
+
+    patch = assets / 'reviewed.patch'
+    if patch.stat().st_size:
+        if digest(patch) != contract['patch_sha256']:
+            raise RuntimeError('Windows ACP patch checksum mismatch')
+        apply_reviewed_patch(runtime, patch, original)
+    check_files(runtime, contract['files'])
+
+
+def extract_reviewed_windows_zip(archive_path, runtime, inputs):
+    import stat
+    import zipfile
+
     with zipfile.ZipFile(archive_path) as archive:
         members = {}
         for item in archive.infolist():
@@ -175,14 +196,6 @@ def install_windows_native(arch):
             destination.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(member) as source, destination.open('xb') as output:
                 shutil.copyfileobj(source, output)
-    check_files(runtime, inputs)
-
-    patch = assets / 'reviewed.patch'
-    if patch.stat().st_size:
-        if digest(patch) != contract['patch_sha256']:
-            raise RuntimeError('Windows ACP patch checksum mismatch')
-        apply_reviewed_patch(runtime, patch, original)
-    check_files(runtime, contract['files'])
 
 
 if sys.argv[4:5] == ['--windows-native']:

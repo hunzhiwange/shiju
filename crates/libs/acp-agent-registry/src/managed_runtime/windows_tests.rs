@@ -141,6 +141,36 @@ fn windows_acp_raw_pe_requires_one_unmodified_root_executable() {
     assert!(matches!(fixture(&[]).archive_format, ArchiveFormat::Zip));
 }
 
+#[test]
+fn windows_acp_tar_accepts_fixed_sizes_vendor_root_and_unambiguous_names() {
+    let bytes = pe_fixture("aarch64");
+    let mut contract = raw_pe_contract(&bytes);
+    contract["archive_format"] = serde_json::json!("tar_gz");
+    contract["archive_unpacked_size"] = serde_json::json!(10_240);
+    assert!(reviewed_fixture(contract.clone()).validate(b"").is_ok());
+    contract["archive_root"] = serde_json::json!("coco-1.2.46+123-windows-arm64");
+    contract["version"] = serde_json::json!("1.2.46+123");
+    contract["files"]["resources/Extra Help.txt"] = serde_json::json!("a".repeat(64));
+    assert!(reviewed_fixture(contract.clone()).validate(b"").is_ok());
+    for (field, value) in [
+        ("archive_size", serde_json::Value::Null),
+        ("archive_unpacked_size", serde_json::Value::Null),
+        ("archive_unpacked_size", serde_json::json!(10_241)),
+        ("archive_root", serde_json::json!("../outside")),
+        ("archive_root", serde_json::json!("qualifier:stream")),
+        ("version", serde_json::json!("1.2.46+123.")),
+    ] {
+        let mut invalid = contract.clone();
+        invalid[field] = value;
+        assert!(reviewed_fixture(invalid).validate(b"").is_err(), "{field}");
+    }
+    for alias in ["Resources/other.txt", "resources", "resources/Aux .txt", "resources/file.txt "] {
+        let mut invalid = contract.clone();
+        invalid["files"][alias] = serde_json::json!("b".repeat(64));
+        assert!(reviewed_fixture(invalid).validate(b"").is_err(), "{alias}");
+    }
+}
+
 const NODE_SCRIPT: &str = "node_modules/@fixture/adapter/dist/acp.mjs";
 const NODE_SCRIPT_BYTES: &[u8] = b"// reviewed adapter";
 

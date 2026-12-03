@@ -88,6 +88,7 @@ enum ArchiveFormat {
     #[default]
     Zip,
     Pe,
+    TarGz,
 }
 
 /// Fixed download with installed paths relative to the standalone runtime root.
@@ -100,6 +101,8 @@ struct NativeArtifact {
     #[serde(default)]
     archive_format: ArchiveFormat,
     archive_size: Option<u64>,
+    archive_unpacked_size: Option<u64>,
+    archive_root: Option<String>,
     script: Option<String>,
     #[serde(default)]
     original: std::collections::BTreeMap<String, String>,
@@ -148,18 +151,43 @@ fn relative_file(path: &str) -> bool {
 }
 
 fn file_component(component: &str) -> bool {
-    let device = component.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    file_component_with(component, b"")
+}
+
+fn file_component_with(component: &str, extra: &[u8]) -> bool {
+    let device = component.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
     !component.is_empty()
-        && !component.ends_with('.')
-        && component
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !component.starts_with(' ')
+        && !component.ends_with(['.', ' '])
+        && component.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-') || extra.contains(&byte)
+        })
         && !matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         && !["COM", "LPT"].iter().any(|prefix| {
             device.strip_prefix(prefix).is_some_and(|suffix| {
                 suffix.len() == 1 && suffix.bytes().all(|byte| byte.is_ascii_digit())
             })
         })
+}
+
+fn tar_artifact_path(path: &str) -> bool {
+    path.split('/').all(|component| file_component_with(component, b" +"))
+}
+
+fn tar_paths_unambiguous(files: &std::collections::BTreeMap<String, String>) -> bool {
+    let mut paths = std::collections::BTreeMap::new();
+    for name in files.keys().map(String::as_str) {
+        let prefixes = std::iter::successors(Some(name), |&path| {
+            path.rsplit_once('/').map(|(parent, _)| parent)
+        });
+        for path in prefixes {
+            let identity = (path, path == name);
+            if *paths.entry(path.to_ascii_lowercase()).or_insert(identity) != identity {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn node_artifact_path(path: &str) -> bool {
@@ -182,9 +210,10 @@ fn node_artifact_path(path: &str) -> bool {
 impl NativeArtifact {
     fn validate(&self, patch: &[u8]) -> Result<(), String> {
         let contract = &self.contract;
+        let is_tar = matches!(self.archive_format, ArchiveFormat::TarGz);
+        let version_extra: &[u8] = if is_tar { b"+" } else { b"" };
         if contract.layout != "standalone"
-            || !relative_file(&contract.version)
-            || contract.version.contains('/')
+            || !file_component_with(&contract.version, version_extra)
             || contract.package.is_empty()
             || !contract.bin.to_ascii_lowercase().ends_with(".exe")
             || !contract.files.contains_key(&contract.bin)
@@ -192,6 +221,16 @@ impl NativeArtifact {
             || !self.archive_url.starts_with("https://")
             || self.args.iter().any(|arg| arg.contains('\0'))
         {
+            return Err(INVALID_CONTRACT.into());
+        }
+        if is_tar {
+            if self.archive_size.is_none_or(|size| size == 0)
+                || self.archive_unpacked_size.is_none_or(|size| size < 1536 || size % 512 != 0)
+                || self.archive_root.as_ref().is_some_and(|root| !file_component_with(root, b"+"))
+            {
+                return Err(INVALID_CONTRACT.into());
+            }
+        } else if self.archive_root.is_some() || self.archive_unpacked_size.is_some() {
             return Err(INVALID_CONTRACT.into());
         }
         if contract.engine_version.is_some()
@@ -226,13 +265,21 @@ impl NativeArtifact {
         {
             return Err(INVALID_CONTRACT.into());
         }
-        let valid_path: fn(&str) -> bool =
-            if self.script.is_some() { node_artifact_path } else { relative_file };
+        let valid_path: fn(&str) -> bool = if is_tar {
+            tar_artifact_path
+        } else if self.script.is_some() {
+            node_artifact_path
+        } else {
+            relative_file
+        };
         let mut paths = std::collections::BTreeSet::new();
         for (path, hash) in &contract.files {
             if !valid_path(path) || !sha256(hash) || !paths.insert(path.to_ascii_lowercase()) {
                 return Err(INVALID_CONTRACT.into());
             }
+        }
+        if is_tar && !tar_paths_unambiguous(&contract.files) {
+            return Err(INVALID_CONTRACT.into());
         }
         if self
             .original
@@ -555,6 +602,10 @@ pub(super) async fn install_native(
         ("reviewed.patch", patch),
     ] {
         std::fs::write(assets.join(name), bytes).map_err(|_| "Cannot stage Windows ACP assets")?;
+    }
+    if matches!(artifact.archive_format, ArchiveFormat::TarGz) {
+        std::fs::write(assets.join("windows_tar.py"), include_bytes!("windows_tar.py"))
+            .map_err(|_| "Cannot stage Windows ACP TAR installer")?;
     }
     let installer = assets.join("install.py");
     let runtime = stage.0.join("runtime");

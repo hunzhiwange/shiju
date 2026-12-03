@@ -1,0 +1,29 @@
+{
+  "binary_commit": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "fixture_base_commit": "08c77e63c",
+  "fixture_scope_changes": "production-45 to production-46 names and round metadata only",
+  "executed_fixture_sha256": "6c060fbf16bcf0ee3478720be2785402e35ed8ba465fd78cb0f4d08a203409b6",
+  "umask": "0002",
+  "runtime_members": 37,
+  "runtime_preseeded": true,
+  "cold_install_repeated": false,
+  "native_initialize_repeated": false,
+  "cold_install_reference": "2026-12-03-x64-164-production-41.json",
+  "selection_returned_seconds": 156.778,
+  "chat_returned_seconds": 547.632,
+  "first_turn_seconds": 547.758,
+  "hit_600_second_fixture_bound": false,
+  "actual_model_relay_http_status": 403,
+  "model_posts": 0,
+  "authenticated_catalog_gets": 1,
+  "gateway_cleanup": "passed",
+  "gateway_exit_codes": [
+    0,
+    0
+  ],
+  "independent_release_check": "exact frozen binary source argv and every observed PID absent",
+  "qemu_released": true,
+  "cargo_executed": false,
+  "supplier_account_used": false,
+  "later_model_tool_and_cancel_phases_not_reached": true
+}

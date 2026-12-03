@@ -1,0 +1,112 @@
+[
+  {
+    "phase": "installation",
+    "kind": "defaults",
+    "state": "started"
+  },
+  {
+    "phase": "installation",
+    "kind": "defaults",
+    "state": "returned",
+    "elapsed_seconds": 20.688
+  },
+  {
+    "phase": "installation",
+    "kind": "other",
+    "state": "started"
+  },
+  {
+    "phase": "installation",
+    "kind": "other",
+    "state": "returned",
+    "elapsed_seconds": 23.9
+  },
+  {
+    "phase": "session_model",
+    "kind": "defaults",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "defaults",
+    "state": "returned",
+    "elapsed_seconds": 13.665
+  },
+  {
+    "phase": "session_model",
+    "kind": "config",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "config",
+    "state": "returned",
+    "elapsed_seconds": 0.456
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "returned",
+    "elapsed_seconds": 3.03
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "returned",
+    "elapsed_seconds": 0.058
+  },
+  {
+    "phase": "session_model",
+    "kind": "capability",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "capability",
+    "state": "returned",
+    "elapsed_seconds": 20.278
+  },
+  {
+    "phase": "session_model",
+    "kind": "session",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "session",
+    "state": "returned",
+    "elapsed_seconds": 0.168
+  },
+  {
+    "phase": "session_model",
+    "kind": "model_selection",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "model_selection",
+    "state": "returned",
+    "elapsed_seconds": 156.778
+  },
+  {
+    "phase": "session_model",
+    "kind": "chat",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "chat",
+    "state": "returned",
+    "elapsed_seconds": 547.632
+  }
+]

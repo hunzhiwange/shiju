@@ -1,0 +1,32 @@
+{
+  "source_commit": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "runtime_branch_attribution_obtained": false,
+  "source_sha256": {
+    "crates/libs/model-relay-http/src/server.rs": "8ef40665e717a983a23cdb2023f7a0ba9ca6139e755578ea94c184a88bc26c3e",
+    "crates/vw-agent/src/model_relay/transport.rs": "7eda0de7007ecd326c695fba078bc0e2cd32ed8d174b531395de566208f4570c",
+    "crates/vw-agent/src/provider/connections/relay.rs": "94436997560e5a86ad17dd9bab2150466cf32771db82bdea071abd726673f75d",
+    "crates/libs/model-transport/src/provider_transport.rs": "a2e218a3fadad6153fa70ac198df50405d9aeb4bd0246c31a042c7f012c48f13",
+    "crates/libs/llm-runtime/src/acp/model_source/profile.rs": "23ed0e524a820a752fa3274faf09c66151217370d759f33dd88eebf3f9265794",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/auggie.rs": "e5f8d8116f078dfe32729c0561e00b7be6d93e11413185de68c8ba59108e0804",
+    "patches/acp-model-source/auggie/session-model.mjs": "7d0afac3f9242e473a40a42f75aebf7bc48fd611aee50f375a04d92afc3fe162"
+  },
+  "observed_status": 403,
+  "other_routes_not_attributed": "MCP/catalog rejection branches cannot be attributed to this model POST from source alone",
+  "model_route_other_statuses": {
+    "invalid_bearer": 401,
+    "invalid_json_or_control_fields": 400,
+    "capacity_or_rate": 429,
+    "request_deadline": 504
+  },
+  "remaining_static_403_candidates": [
+    "server request model versus bound model",
+    "ConnectionBackend protocol or identity",
+    "ConnectionBackend current tenant/project/provider/model validation",
+    "current credential resolution denied",
+    "ProviderTransport execute_bound identity/model/connection validation"
+  ],
+  "adapter_model_mapping": "identity.model -> profile.model_alias clone -> model.json model -> session-model toChatRequest c.model; apply_model changes capabilities/limits/API but not alias",
+  "required_next_observation": "closed fixed branch stage plus status, with no IDs, names, paths, credentials or payload",
+  "no_timeout_or_auth_relaxation": true,
+  "aionrs_shared_root_cause_proven": false
+}

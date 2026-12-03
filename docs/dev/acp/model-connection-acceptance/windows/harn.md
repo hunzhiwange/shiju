@@ -18,9 +18,9 @@
 
 ## 统一回归
 
-预登记的 `acp_bound_windows_harn` 读取双架构夹具。两架构都缺生产可发现的受审制品，所以夹具省略 `runtime`。当前共有解析器会先返回 `missing reviewed runtime metadata`。任务 136 需补齐无制品路径，允许这里的选模和连接拒绝用例，保留正向及启动用例的受审制品要求。 [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/harn.json) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+预登记的 `acp_bound_windows_harn` 读取双架构夹具。两架构都缺生产可发现的受审制品，所以夹具省略 `runtime`。2026-12-03 接续核查确认，共有提交 `20f8c0ed88` 已消除原先的 `missing reviewed runtime metadata` 阻塞：`parse_card` 通过 `validate_prelaunch_rejections` 接受非数字员工的连接/选模拒绝，启动及正向用例仍要求受审制品。执行入口仅在存在 `runtime` 时要求并暂存 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，无制品分支保留隔离的子进程和真实网关，记录 `artifact=unavailable`。这些是静态实现依据，尚无运行回执。 [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/harn.json) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-共有接线补齐后，分别在两种 Windows 原生架构运行以下命令。集成过滤预期每架构命中 1 项，含两个独立拒绝场景。现有 Harn 驱动单测另覆盖拒绝时不落盘、不设置中继令牌。
+拒绝分支的实现及用例已写齐，待统一回归，分别在两种 Windows 原生架构运行以下命令。集成过滤预期每架构命中 1 项，含两个独立拒绝场景，不要求 Harn 受审制品；API key 分支独立于任务 6。现有 Harn 驱动单测另覆盖拒绝时不落盘、不设置中继令牌，本轮不重复添加测试。
 
 ```powershell
 rustc -vV
@@ -28,6 +28,8 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_harn_re
 py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_harn -- --ignored --exact --nocapture
 ```
 
-取得双架构受审制品及私有中继后，按架构补 API key 正向回环，核对两轮回复、同一工具 ID 与结果回放、取消关闭上游流、错误来源和撤权后零新增请求。如果 `cli_local` 获得支持，用独立原生配置对照。真实账户回执在获授权的私有环境另行采集。
+正向分支仍缺实施所需的前序生产交付。前序提交 `621f710288` 已提供固定源码的 Windows 原生引擎候选构建入口及 5 个待回归测试方法，ARM64 因而已有源码替代路径；该入口仅产生候选，不产生受审启动器、不接通中继，也不改变双架构 `pending` 合约。当前私有 launch profile 仍只允许 GLM，Harn 驱动仍在写配置前拒绝 Windows。所缺输入为任务 18/53 的双架构受审启动器、补丁引擎、私有 stdio 宿主代理与工作目录隔离，以及已授权的原生 Windows 标准用户环境和 Rust 1.99.1/MSVC/SDK/Git。候选构建步骤沿用[前序回执](../../windows/harn.md#待回归)，本卡不重复修改前序文件。
+
+取得双架构受审制品及私有中继后，按架构补 API key 正向回环，核对两轮回复、同一工具 ID 与结果回放、取消关闭上游流、错误来源和撤权后零新增请求。如果 `cli_local` 获得支持，用独立原生配置对照。ChatGPT 正向分支另需任务 6 的原生授权回执；真实账户回执在获授权的私有环境另行采集。任务 102 保留已阻塞，拒绝分支单独记为待回归。
 
 本轮执行 0 项测试，红灯、绿灯及 Windows 实机验收均待回归。两架构均无实际退出码、请求协议、认证布尔值、回环成功或真实账户回执。

@@ -180,5 +180,45 @@
     "work_or_1_100_1_written": false,
     "transfer_required": false,
     "pending": "Exclusive heavy window for two complete candidates; then independent x86 kernel acceptance"
+  },
+  "candidate_progress": {
+    "build_container": "shiju-aionrs-amd64-build-9ff",
+    "original_builder_network": "none; unchanged",
+    "supplier_builder_network": "host; dedicated container resolver 127.0.0.53",
+    "shared_physical_slot": "/work/target/rust-slot-1",
+    "slot_status": "released; waiting for coordinator after ARM64 build",
+    "bridge_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "first": {
+      "exit_code": 0,
+      "elapsed_seconds": 2063.165,
+      "evidence_root": "/home/acceptance/aionrs-preflight/9ffed48cc/two-candidates-retry1",
+      "files": {
+        "aionrs": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+        "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+        "build-receipt.json": "773dcdc681c8e5c350f8eb7fa06ba098b1c14c53c7e55b9a6199ef849a543b58",
+        "rustcodegraph": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+        "rustcodegraph-receipt.json": "77a5a0802422a983e2dd82b01e4900be68193ccc107fdf76be8095aa1d6de8d0",
+        "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809"
+      },
+      "elf_dependencies_and_private_path_rejection": "passed"
+    },
+    "second": {
+      "exit_code": 1,
+      "elapsed_seconds": 118.261,
+      "stage": "graph dependency download before compilation",
+      "failure": "TLS EOF retries, then tree-sitter-ruby/0.23.1 0-byte transfer timeout",
+      "reviewed": false
+    },
+    "source_cache_recovery": {
+      "locked_archives_verified": 465,
+      "mode": "0500 directories / 0400 archives",
+      "receipt_sha256": "7689ddbdcfba16e8af263b48dbda0338cae67479326a6a8bd7c6397820c762ef",
+      "operator_script_sha256": "4d33fccd27b6b885683397c3cbac0e89375760cde326e5a0097ed295f6d76f62",
+      "prepared_without_rust": true,
+      "compiled_inputs_copied": false,
+      "production_recipe_files_modified": false,
+      "fresh_private_cargo_home_and_target": true,
+      "next_action": "Only second complete candidate after shared slot release; retain first successful candidate"
+    }
   }
 }

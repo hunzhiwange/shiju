@@ -154,3 +154,21 @@ docker exec shiju-acp-amd64-rosetta-3e0055ac \
 首轮 `attempt1` 在取消请求尚未到达上游时触发夹具 15 秒启动等待；日志证明该次受审启动需约 39 秒。`681deefed` 只将启动等待改为 120 秒，保留 stop 后独立 15 秒期限及唯一 cancelled/无 done 断言；5 项定向测试通过。新报告包装器另有 6 项测试，明确离线通过不能算真实供应商授权或空态安装通过。归档保留原始报告 SHA，并只修正 scope 字段，不更改实测阶段、计数和制品/进程证据。
 
 此为预置六文件后的公开发现与两次幂等安装，未执行全新空态源码安装；未使用真实付费供应商账号。AMD64 两完整候选和独立内核验收仍待执行，任务继续待回归。没有触发 Cargo。
+
+
+### AMD64 首份候选与下载恢复
+
+原共享 builder 为 `network=none`，首次供应商下载在 0.207 秒内失败，未编译。保留原环境，另起同镜像的本任务联网容器 `shiju-aionrs-amd64-build-9ff`，共享 `/work` 卷仅用于既有槽位与正式桥接器；两个专属根逐文件复核不变。`two-candidates-retry1/first` 完整构建退出 0，2063.165 秒，图/引擎 ELF、闭包与随机路径残留检查通过；六文件摘要见准备回执。第二份完成语法准备后，在 Cargo 下载 `tree-sitter-ruby/0.23.1` 时 TLS 重试耗尽并低速超时，118.261 秒退出，未进入图编译。运行器退出、槽 1 已释放，无遗留 Cargo/rustc。
+
+保留首份完整候选。恢复仅使用两份固定摘要 Cargo.lock 中的 465 份未编译归档：逐项 checksum 重验后冻结为 0500/0400，正式 helper 创建第二份全新 Cargo home/target 后再复制并复验归档，Cargo 仍按锁校验；未复制任何 target。operator-only [恢复脚本](aionrs-amd64-second-cached.py) 不修改原配方文件，`--prepare` 实际通过且没有调用 Rust；缓存回执 SHA `7689ddbdcfba16e8af263b48dbda0338cae67479326a6a8bd7c6397820c762ef`。等待 ARM64 合编释放槽后只重做第二份：
+
+```sh
+/tmp/shiju-acp-lima-rosetta-amd64/ssh-builder sudo -n nerdctl exec \
+  shiju-aionrs-amd64-build-9ff python3 \
+  /home/acceptance/aionrs-preflight/9ffed48cc/second-cached.py --run \
+  /work/build-evidence/9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5/bin/aionrs-acp \
+  b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31 \
+  /home/acceptance/aionrs-preflight/9ffed48cc/second-cached-candidate
+```
+
+恢复成功后仍须独立比较完整六文件与 candidate-review，原始第一份不重做。x86 审查图尚未录入，Rosetta 构建不抵扣独立内核运行验收。

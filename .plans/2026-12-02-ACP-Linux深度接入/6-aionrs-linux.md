@@ -48,6 +48,8 @@
 
 2026-12-03 ARM64默认正式预置验收通过：9ff三件套版本/SHA通过，固定原生候选按新桥模板重算，默认长目录/权限/发现，无任何诊断开关。attempt2离线退出0、64断言，模型首轮/默认续轮/真实取消后续轮/重启可信回放、HostFS批准磁盘效果与拒绝、技能/Graph、撤权和清理全部通过，cli_local如实不支持。两Graph worker隔离与摘要取证并清理，独立复核PID已不存在；12项原callID结果关联，物理counter未测。修夹具启动等待15→120秒，stop后仍独立15秒，5测试通过；预置报告明确full因真实供应商授权/空态安装未跑而blocked，6测试通过。原始报告SHA及scope纠正单独记录于aionrs-arm64-default-preloaded.json。未Cargo；AMD64/空态安装/真实授权仍待，保留待回归。
 
+2026-12-03 AMD64首份完整候选通过：本任务联网Lima容器shiju-aionrs-amd64-build-9ff保持原离线builder不变，第一份exit0/2063.165s、六文件/ELF/闭包/路径检查通过。第二份图依赖下载TLS超时，118.261s退出，未编图；slot自动释放、无残留，当前让给ARM64合编。保留首份，465个锁定归档逐项复验并冻结0500/0400；只给原helper新建的私有Cargo home填未编译输入，原recipe文件/target独立性不变。恢复脚本及命令已归档，--prepare通过且未Rust；等调度释放再只重做第二份，不把首份当双构建证据，x86审查图仍空。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

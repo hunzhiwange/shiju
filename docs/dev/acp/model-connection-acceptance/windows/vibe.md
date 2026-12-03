@@ -22,9 +22,9 @@ ChatGPT 可用后仍须检查模型温度能力。合成 GPT-6.1 Sol 型录未�
 
 ## 统一回归
 
-`acp_bound_windows_vibe` 已在共用入口登记。夹具两架构均缺受审运行时，共用解析器目前会先报 `missing reviewed runtime metadata`。任务 136 需接纳没有制品的 Windows 连接及选模拒绝场景，继续要求会话阶段及正向用例提供受审制品。此卡保留两个架构的真实制品状态。 [登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+`acp_bound_windows_vibe` 已在共用入口登记。共享提交 `20f8c0ed88` 已让共用解析器通过 `validate_prelaunch_rejections` 接纳缺受审运行时的连接及选模拒绝场景；会话阶段和正向用例仍须提供受审制品。当前双架构夹具各有 5 个独立场景（4 个选模拒绝、1 个连接拒绝），均符合这一路径，旧的 `missing reviewed runtime metadata` 解析阻塞已消除。此处是静态核对，尚无运行回执。 [登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-分别在两种原生 Windows 宿主核对 Rust host，并在共用解析接线补齐后运行绑定夹具。定向集成入口每架构预期命中 1 项，按阶段记录脱敏的 `acp-bound-result`。无推理请求时，实际请求协议与认证布尔值均记为不适用。
+分别在两种原生 Windows 宿主核对 Rust host，现有拒绝夹具可独立纳入统一回归，无需提供 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 或等待 Vibe 安装、ChatGPT 本机授权。定向集成入口每架构预期命中 1 项，按阶段记录脱敏的 `acp-bound-result`。无推理请求时，实际请求协议与认证布尔值均记为不适用。
 
 ```powershell
 rustc -vV
@@ -35,3 +35,13 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 前序任务交付受审运行时与隔离后，复用私有 DACL、重解析点检查与进程隔离，从正式聊天入口先验合法的本协议连接。记录运行版本、摘要和退出码，核对两轮回复、同一工具 ID 与结果回放、辅助模型、取消、撤权和错误来源下游零请求。ChatGPT 在独立的本机授权交付后再验。分别采集回环回执与授权真实账户回执。 [Darwin 正向夹具参考](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/vibe.json)
 
 本轮执行用例数为 0。Cargo、单测、红灯、绿灯和实机验收均未执行。两个架构的运行退出码、实测协议、认证布尔值、回环结果和真实账户结果待采集。
+
+## 2026-12-03 接续核对
+
+核对正式 `source_selection`、`drivers::capabilities`、`drivers::configure` 和 Vibe 协议分派后，未发现本卡可独立修复的新增缺陷。现有 `acp_windows_vibe_pending_runtime_blocks_both_model_sources` 已覆盖双来源门槛与未受审入口拒绝，`acp_windows_vibe_dispatches_wire_protocol_by_selected_model` 已覆盖按模型分派；本轮不重复添加同义单测。前序任务 34 已补齐 wheel 的 LF 补丁输入检查及独立单测，但这不交付可运行的 Windows 会话绑定制品。
+
+当前共享 `windows.rs` 的脚本入口接线仍不支持 Vibe 的内部空格归档路径及 `.pyd` 引擎；`profile.rs::new_for_agent` 的 Windows 私有配置仍仅允许 GLM。这些共享工作归前序任务 53，不在本卡改写。x64 官方冻结 ZIP 无法直接应用当前源码绑定补丁，wheel 路线仍缺固定 Python/uv、受审依赖和 Windows 所有者/DACL/文件身份绑定。ARM64 仍仅有源码归档，缺原生引擎及完整 Windows 依赖的受审制品，不能用 x64 仿真替代原生证据。
+
+因此任务 118 保留已阻塞，仅阻塞真实正向会话实施。可独立推进的双架构拒绝回归已写齐，等待统一执行；供应商同协议正向分支等待任务 34/53 的每架构受审运行时与私有启动交付，不依赖 ChatGPT 登录。ChatGPT 正向分支另需任务 6 的获授权 Windows 本机凭据，并继续检查温度能力。恢复时先核对合约从 `pending` 变为受审交付，再更新运行时夹具和正向期望，不提前放开能力。
+
+本轮仅更新静态证据；执行用例数 0，未运行 Cargo、测试或实机验收，无实际退出码。

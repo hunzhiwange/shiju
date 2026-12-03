@@ -182,13 +182,25 @@ fn acp_linux_install_contract_native_wrapper_and_derived_node_have_distinct_rout
     write_install(&root);
 
     let mut contract = contract();
-    assert!(installed_native(&root, &BOTH_ENTRIES, &contract).unwrap().is_none());
+    assert!(
+        installed_native(
+            &root,
+            &Selection { reviewed: &BOTH_ENTRIES, contract: contract.clone(), source: None }
+        )
+        .unwrap()
+        .is_none()
+    );
     contract.native = Some(LinuxRuntimeEntry {
         entry: "auggie".into(),
         args: vec!["--acp".into(), "--native".into()],
     });
     let source = installed(&root, &BOTH_ENTRIES, &contract).unwrap().unwrap();
-    let (wrapper, args) = installed_native(&root, &BOTH_ENTRIES, &contract).unwrap().unwrap();
+    let (wrapper, args) = installed_native(
+        &root,
+        &Selection { reviewed: &BOTH_ENTRIES, contract: contract.clone(), source: None },
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(Path::new(&wrapper), root.join(REVISION).join("auggie"));
     assert!(
         verify_native_entry(&source, contract.native.as_ref(), Path::new(&wrapper), &args).is_ok()
@@ -218,7 +230,13 @@ fn acp_linux_install_contract_native_wrapper_and_derived_node_have_distinct_rout
     );
 
     contract.native.as_mut().unwrap().args.pop();
-    assert!(installed_native(&root, &BOTH_ENTRIES, &contract).is_err());
+    assert!(
+        installed_native(
+            &root,
+            &Selection { reviewed: &BOTH_ENTRIES, contract: contract.clone(), source: None }
+        )
+        .is_err()
+    );
     let changed = installed(&root, &BOTH_ENTRIES, &contract).unwrap().unwrap();
     assert!(
         verify_binding("auggie", lease.command(), None, &binding, &contract, &changed).is_err()

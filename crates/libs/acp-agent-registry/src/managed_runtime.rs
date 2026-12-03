@@ -103,6 +103,13 @@ pub use linux_session_runtime::{
     is_linux_session_runtime_entry, stage_reviewed_linux_runtime, verify_reviewed_linux_host_entry,
 };
 
+#[cfg(target_os = "linux")]
+#[path = "managed_runtime/linux_source_runtime.rs"]
+mod linux_source_runtime;
+
+#[cfg(target_os = "linux")]
+pub use linux_source_runtime::LinuxSourceRecipe;
+
 pub fn linux_native_only(agent: &str) -> bool {
     #[cfg(target_os = "linux")]
     if let linux_profiles::Profile::Reviewed(profile) = linux_profiles::profile(agent) {
@@ -135,7 +142,10 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
     }
     #[cfg(target_os = "linux")]
     if Path::new(command).is_absolute()
-        && matches!(linux_profiles::profile(agent), linux_profiles::Profile::Derived { .. })
+        && matches!(
+            linux_profiles::profile(agent),
+            linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. }
+        )
     {
         return linux_session_runtime::verify_persistent_launch(agent, Path::new(command), args);
     }
@@ -173,7 +183,7 @@ pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]
     if matches!(
         linux_profiles::profile(agent),
         linux_profiles::Profile::Reviewed(_) | linux_profiles::Profile::ReviewedLocal(_)
-            | linux_profiles::Profile::Derived { .. }
+            | linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. }
     ) {
         return Ok(());
     }
@@ -565,7 +575,9 @@ pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>
 fn reviewed_non_windows_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     #[cfg(target_os = "linux")]
     match linux_profiles::profile(agent) {
-        linux_profiles::Profile::Derived { .. } => return linux_session_runtime::discover_host(agent),
+        linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. } => {
+            return linux_session_runtime::discover_host(agent);
+        }
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
         linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
@@ -595,7 +607,9 @@ pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(Stri
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
-        linux_profiles::Profile::Derived { .. } => return linux_session_runtime::discover_native(agent),
+        linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. } => {
+            return linux_session_runtime::discover_native(agent);
+        }
         linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
             return if profile.supports_current_target() {
                 (profile.discover)(&root(agent)?)
@@ -864,7 +878,10 @@ fn verify_reviewed_non_windows_executable(
     require_contract: bool,
 ) -> Result<(), String> {
     #[cfg(target_os = "linux")]
-    if matches!(linux_profiles::profile(agent), linux_profiles::Profile::Derived { .. }) {
+    if matches!(
+            linux_profiles::profile(agent),
+            linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. }
+        ) {
         return linux_session_runtime::verify_host_entry(agent, Path::new(command), None);
     }
     #[cfg(target_os = "linux")]
@@ -1086,6 +1103,14 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     }
     #[cfg(target_os = "linux")]
     match linux_profiles::profile(agent) {
+        linux_profiles::Profile::SourceBuiltDerived { reviewed, recipe, build } => {
+            let recipe = linux_source_runtime::checked_recipe(reviewed, recipe)?
+                .ok_or("No reviewed Linux build recipe for this target")?;
+            linux_source_runtime::install(agent, &root(agent)?, reviewed, &recipe, build, log).await?;
+            linux_session_runtime::discover_host(agent)?
+                .ok_or("Reviewed Linux source installation was not discovered")?;
+            return Ok(true);
+        }
         linux_profiles::Profile::Derived { reviewed, runtime } => {
             if !linux_session_runtime::supports(reviewed, runtime) {
                 return Err("No reviewed Linux session runtime for this target".into());

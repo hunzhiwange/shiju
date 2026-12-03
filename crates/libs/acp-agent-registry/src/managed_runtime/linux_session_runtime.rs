@@ -3,7 +3,7 @@
 use super::{
     Stage,
     linux_profiles::{Profile, Reviewed, profile},
-    publish_linux_runtime, root,
+    linux_source_runtime, publish_linux_runtime, root,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -17,7 +17,7 @@ use std::{
 };
 
 /// Provider-owned, compiled release metadata. Session data never supplies this contract.
-#[derive(serde::Deserialize, Serialize)]
+#[derive(Clone, serde::Deserialize, Serialize)]
 pub struct LinuxRuntimeContract {
     pub revision: String,
     pub version: String,
@@ -33,13 +33,13 @@ pub struct LinuxRuntimeContract {
     pub files: BTreeMap<PathBuf, LinuxRuntimeFile>,
 }
 
-#[derive(serde::Deserialize, Serialize)]
+#[derive(Clone, serde::Deserialize, Serialize)]
 pub struct LinuxRuntimeEntry {
     pub entry: PathBuf,
     pub args: Vec<String>,
 }
 
-#[derive(serde::Deserialize, Serialize)]
+#[derive(Clone, serde::Deserialize, Serialize)]
 pub struct LinuxRuntimeFile {
     pub sha256: String,
     pub executable: bool,
@@ -48,13 +48,14 @@ pub struct LinuxRuntimeFile {
 pub(super) type ContractForTarget = fn() -> Result<Option<LinuxRuntimeContract>, String>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct DirectoryId(u64, u64);
+pub(super) struct DirectoryId(u64, u64);
 
 #[derive(Clone, PartialEq, Eq)]
-struct Installation {
-    directory: PathBuf,
-    identity: DirectoryId,
+pub(super) struct Installation {
+    pub(super) directory: PathBuf,
+    pub(super) identity: DirectoryId,
     contract_sha256: [u8; 32],
+    recipe_identity: Option<[u8; 32]>,
 }
 
 #[derive(Clone)]
@@ -102,7 +103,7 @@ fn relative_path(path: &Path) -> bool {
         && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str()
 }
 
-fn validate(contract: &LinuxRuntimeContract) -> Result<[u8; 32], String> {
+pub(super) fn validate(contract: &LinuxRuntimeContract) -> Result<[u8; 32], String> {
     let revision = Path::new(&contract.revision);
     if !relative_path(revision)
         || revision.components().count() != 1
@@ -133,7 +134,7 @@ fn validate(contract: &LinuxRuntimeContract) -> Result<[u8; 32], String> {
     Ok(Sha256::digest(encoded).into())
 }
 
-fn directory_id(path: &Path, private: bool) -> Result<DirectoryId, String> {
+pub(super) fn directory_id(path: &Path, private: bool) -> Result<DirectoryId, String> {
     if !path.is_absolute() || path.canonicalize().ok().as_deref() != Some(path) {
         return Err("Linux runtime directory must have a canonical path".into());
     }
@@ -155,7 +156,7 @@ fn directory_id(path: &Path, private: bool) -> Result<DirectoryId, String> {
     Ok(DirectoryId(metadata.dev(), metadata.ino()))
 }
 
-fn verified_file(path: &Path, expected: &LinuxRuntimeFile) -> Result<File, String> {
+fn measured_file(path: &Path, executable: bool) -> Result<(File, String), String> {
     if path.canonicalize().ok().as_deref() != Some(path) {
         return Err("Reviewed Linux runtime file is missing or redirected".into());
     }
@@ -170,7 +171,7 @@ fn verified_file(path: &Path, expected: &LinuxRuntimeFile) -> Result<File, Strin
         || meta.nlink() != 1
         || (meta.uid() != 0 && meta.uid() != uid)
         || meta.mode() & 0o7022 != 0
-        || (meta.mode() & 0o111 != 0) != expected.executable
+        || (meta.mode() & 0o111 != 0) != executable
     {
         return Err("Invalid reviewed Linux runtime file metadata".into());
     }
@@ -183,14 +184,28 @@ fn verified_file(path: &Path, expected: &LinuxRuntimeFile) -> Result<File, Strin
         }
         digest.update(&buffer[..size]);
     }
-    if hex::encode(digest.finalize()) != expected.sha256 {
+    let digest = hex::encode(digest.finalize());
+    file.rewind().map_err(|_| "Cannot rewind reviewed Linux runtime file")?;
+    Ok((file, digest))
+}
+
+pub(super) fn measure_file(path: &Path, executable: bool) -> Result<String, String> {
+    measured_file(path, executable).map(|(_, digest)| digest)
+}
+
+fn verified_file(path: &Path, expected: &LinuxRuntimeFile) -> Result<File, String> {
+    let (file, digest) = measured_file(path, expected.executable)?;
+    if digest != expected.sha256 {
         return Err("Reviewed Linux runtime file checksum mismatch".into());
     }
-    file.rewind().map_err(|_| "Cannot rewind reviewed Linux runtime file")?;
     Ok(file)
 }
 
-fn verify_tree(root: &Path, contract: &LinuxRuntimeContract, stage: bool) -> Result<(), String> {
+pub(super) fn verify_tree(
+    root: &Path,
+    contract: &LinuxRuntimeContract,
+    stage: bool,
+) -> Result<(), String> {
     fn visit(root: &Path, path: &Path, contract: &LinuxRuntimeContract) -> Result<(), String> {
         let relative = path.strip_prefix(root).map_err(|_| "Linux runtime path escaped root")?;
         if let Some(file) = contract.files.get(relative) {
@@ -235,17 +250,48 @@ fn verify_tree(root: &Path, contract: &LinuxRuntimeContract, stage: bool) -> Res
     Ok(())
 }
 
-fn selected(agent: &str) -> Result<Option<(&'static Reviewed, LinuxRuntimeContract)>, String> {
-    let Profile::Derived { reviewed, runtime } = profile(agent) else { return Ok(None) };
-    if !reviewed.supports_current_target() {
-        return Ok(None);
-    }
-    let Some(contract) = runtime()? else { return Ok(None) };
-    validate(&contract)?;
-    Ok(Some((reviewed, contract)))
+struct Selection {
+    reviewed: &'static Reviewed,
+    contract: LinuxRuntimeContract,
+    source: Option<[u8; 32]>,
 }
 
-fn installed(
+impl Selection {
+    fn installed(&self, root: &Path) -> Result<Option<Installation>, String> {
+        let Some(mut installation) = installed(root, self.reviewed, &self.contract)? else {
+            return Ok(None);
+        };
+        if let Some(recipe) = self.source {
+            linux_source_runtime::verify_layout(&installation.directory, &self.contract)?;
+            installation.recipe_identity = Some(recipe);
+        }
+        Ok(Some(installation))
+    }
+}
+
+fn selected(agent: &str) -> Result<Option<Selection>, String> {
+    let (reviewed, contract, source) = match profile(agent) {
+        Profile::Derived { reviewed, runtime } => {
+            if !reviewed.supports_current_target() {
+                return Ok(None);
+            }
+            let Some(contract) = runtime()? else { return Ok(None) };
+            (reviewed, contract, None)
+        }
+        Profile::SourceBuiltDerived { reviewed, recipe, .. } => {
+            let Some(recipe) = linux_source_runtime::checked_recipe(reviewed, recipe)? else {
+                return Ok(None);
+            };
+            let Some(contract) = recipe.approved_contract()? else { return Ok(None) };
+            (reviewed, contract, Some(recipe.identity()?))
+        }
+        _ => return Ok(None),
+    };
+    validate(&contract)?;
+    Ok(Some(Selection { reviewed, contract, source }))
+}
+
+pub(super) fn installed(
     root: &Path,
     reviewed: &Reviewed,
     contract: &LinuxRuntimeContract,
@@ -261,7 +307,12 @@ fn installed(
         return Err("Discovered Linux installation differs from its reviewed contract".into());
     }
     verify_tree(&directory, contract, false)?;
-    Ok(Some(Installation { directory, identity, contract_sha256: validate(contract)? }))
+    Ok(Some(Installation {
+        directory,
+        identity,
+        contract_sha256: validate(contract)?,
+        recipe_identity: None,
+    }))
 }
 
 pub(super) fn supports(reviewed: &Reviewed, runtime: ContractForTarget) -> bool {
@@ -286,12 +337,11 @@ fn verify_native_entry(
 
 fn installed_native(
     root: &Path,
-    reviewed: &Reviewed,
-    contract: &LinuxRuntimeContract,
+    selected: &Selection,
 ) -> Result<Option<(String, Vec<String>)>, String> {
-    let Some(native) = &contract.native else { return Ok(None) };
-    let source = installed(root, reviewed, contract)?;
-    match ((reviewed.discover)(root)?, source) {
+    let Some(native) = &selected.contract.native else { return Ok(None) };
+    let source = selected.installed(root)?;
+    match ((selected.reviewed.discover)(root)?, source) {
         (Some((entry, args)), Some(source)) => {
             verify_native_entry(&source, Some(native), Path::new(&entry), &args)?;
             Ok(Some((entry, args)))
@@ -302,8 +352,8 @@ fn installed_native(
 }
 
 pub(super) fn discover_native(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
-    let Some((reviewed, contract)) = selected(agent)? else { return Ok(None) };
-    installed_native(&root(agent)?, reviewed, &contract)
+    let Some(selected) = selected(agent)? else { return Ok(None) };
+    installed_native(&root(agent)?, &selected)
 }
 
 pub(super) fn verify_persistent_launch(
@@ -311,38 +361,50 @@ pub(super) fn verify_persistent_launch(
     command: &Path,
     args: &[String],
 ) -> Result<(), String> {
-    let Profile::Derived { reviewed, runtime } = profile(agent) else {
-        return Err("No reviewed Linux session runtime profile".into());
+    let (reviewed, revision) = match profile(agent) {
+        Profile::Derived { reviewed, runtime } => {
+            let contract = runtime()?;
+            if let Some(contract) = &contract {
+                validate(contract)?;
+            }
+            (reviewed, contract.map(|contract| contract.revision))
+        }
+        Profile::SourceBuiltDerived { reviewed, recipe, .. } => (
+            reviewed,
+            linux_source_runtime::checked_recipe(reviewed, recipe)?.map(|recipe| recipe.revision),
+        ),
+        _ => return Err("No reviewed Linux session runtime profile".into()),
     };
     let runtime_root = root(agent)?;
-    if let Some(contract) = runtime()? {
-        validate(&contract)?;
-        let directory = runtime_root.join(&contract.revision);
+    if let Some(revision) = revision {
+        let directory = runtime_root.join(&revision);
         let canonical_root = runtime_root.canonicalize().ok();
         let owns = |path: &Path| {
             path.starts_with(&directory)
                 || canonical_root
                     .as_ref()
-                    .is_some_and(|root| path.starts_with(root.join(&contract.revision)))
+                    .is_some_and(|root| path.starts_with(root.join(&revision)))
         };
         if owns(command) || command.canonicalize().ok().as_deref().is_some_and(owns) {
-            let (reviewed, contract) =
+            let selected =
                 selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
-            let source = installed(&runtime_root, reviewed, &contract)?
+            let source = selected
+                .installed(&runtime_root)?
                 .ok_or("Reviewed Linux runtime is not installed")?;
-            return verify_native_entry(&source, contract.native.as_ref(), command, args);
+            return verify_native_entry(&source, selected.contract.native.as_ref(), command, args);
         }
     }
     (reviewed.verify_launch)(&runtime_root, command, args)
 }
 
 pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
-    let Some((reviewed, contract)) = selected(agent)? else { return Ok(None) };
-    let Some(installation) = installed(&root(agent)?, reviewed, &contract)? else {
-        return Ok(None);
-    };
-    let entry = installation.directory.join(contract.entry);
-    Ok(Some((entry.to_str().ok_or("Invalid reviewed Linux entry path")?.into(), contract.args)))
+    let Some(selected) = selected(agent)? else { return Ok(None) };
+    let Some(installation) = selected.installed(&root(agent)?)? else { return Ok(None) };
+    let entry = installation.directory.join(selected.contract.entry);
+    Ok(Some((
+        entry.to_str().ok_or("Invalid reviewed Linux entry path")?.into(),
+        selected.contract.args,
+    )))
 }
 
 /// Verify the host entry for model/session selection without authorizing a
@@ -378,11 +440,10 @@ pub fn stage_reviewed_linux_runtime(
     agent: &str,
     launch: &Path,
 ) -> Result<LinuxRuntimeLease, String> {
-    let (reviewed, contract) =
-        selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
-    let source = installed(&root(agent)?, reviewed, &contract)?
-        .ok_or("Reviewed Linux runtime is not installed")?;
-    stage(agent, launch, &contract, source)
+    let selected = selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+    let source =
+        selected.installed(&root(agent)?)?.ok_or("Reviewed Linux runtime is not installed")?;
+    stage(agent, launch, &selected.contract, source)
 }
 
 fn stage(
@@ -450,7 +511,8 @@ pub fn is_linux_session_runtime_entry(agent: &str, command: &Path) -> bool {
     }) {
         return true;
     }
-    (matches!(agent, "aionrs" | "auggie") || matches!(profile(agent), Profile::Derived { .. }))
+    (matches!(agent, "aionrs" | "auggie")
+        || matches!(profile(agent), Profile::Derived { .. } | Profile::SourceBuiltDerived { .. }))
         && (reserved_path(command) || canonical.as_deref().is_some_and(reserved_path))
 }
 
@@ -468,11 +530,11 @@ pub(super) fn verify_active(
         .get(command)
         .cloned()
         .ok_or("Linux session runtime was not derived by this request host")?;
-    let (reviewed, contract) =
-        selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
-    let source = installed(&root(agent)?, reviewed, &contract)?
+    let selected = selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+    let source = selected
+        .installed(&root(agent)?)?
         .ok_or("Reviewed Linux runtime is no longer installed")?;
-    verify_binding(agent, command, args, &binding, &contract, &source)?;
+    verify_binding(agent, command, args, &binding, &selected.contract, &source)?;
     Ok(true)
 }
 

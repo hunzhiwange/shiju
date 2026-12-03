@@ -31,6 +31,13 @@ pub(super) enum Profile {
         reviewed: &'static Reviewed,
         runtime: super::linux_session_runtime::ContractForTarget,
     },
+    /// Authorize a fixed build recipe before artifact digests are available.
+    #[allow(dead_code, reason = "supplier opts in after its source recipe is reviewed")]
+    SourceBuiltDerived {
+        reviewed: &'static Reviewed,
+        recipe: super::linux_source_runtime::RecipeForTarget,
+        build: super::linux_source_runtime::Build,
+    },
 }
 
 pub(super) struct Reviewed {
@@ -46,6 +53,10 @@ impl Profile {
         match self {
             Self::Existing | Self::Local => None,
             Self::Unavailable => Some(false),
+            Self::SourceBuiltDerived { reviewed, recipe, .. } => Some(
+                super::linux_source_runtime::checked_recipe(reviewed, recipe)
+                    .is_ok_and(|recipe| recipe.is_some())
+            ),
             Self::Derived { reviewed, runtime } => Some(
                 super::linux_session_runtime::supports(reviewed, runtime)
             ),

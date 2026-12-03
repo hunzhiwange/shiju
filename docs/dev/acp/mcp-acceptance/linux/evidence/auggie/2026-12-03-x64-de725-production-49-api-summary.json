@@ -1,0 +1,331 @@
+{
+  "raw_json_sha256": "1fe6ae75efefd69c227b7adbf2aed3b9dbcc161d28d10430eecf48c55ffe0404",
+  "raw_json_compressed_file": "2026-12-03-x64-de725-production-49-api-events.json.gz",
+  "event_rows": 4318,
+  "groups": [
+    {
+      "phase": "approval",
+      "kind": "chat",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "approval",
+      "kind": "chat",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "approval",
+      "kind": "model_selection",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "approval",
+      "kind": "model_selection",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "approval",
+      "kind": "other",
+      "state": "returned",
+      "count": 2126
+    },
+    {
+      "phase": "approval",
+      "kind": "other",
+      "state": "started",
+      "count": 2126
+    },
+    {
+      "phase": "approval",
+      "kind": "session",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "approval",
+      "kind": "session",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "cancellation",
+      "kind": "chat",
+      "state": "returned",
+      "count": 2
+    },
+    {
+      "phase": "cancellation",
+      "kind": "chat",
+      "state": "started",
+      "count": 2
+    },
+    {
+      "phase": "cancellation",
+      "kind": "stop",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "cancellation",
+      "kind": "stop",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "continuation",
+      "kind": "chat",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "continuation",
+      "kind": "chat",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "installation",
+      "kind": "defaults",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "installation",
+      "kind": "defaults",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "installation",
+      "kind": "other",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "installation",
+      "kind": "other",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "launch",
+      "kind": "other",
+      "state": "returned",
+      "count": 7
+    },
+    {
+      "phase": "launch",
+      "kind": "other",
+      "state": "started",
+      "count": 7
+    },
+    {
+      "phase": "mounts",
+      "kind": "chat",
+      "state": "returned",
+      "count": 2
+    },
+    {
+      "phase": "mounts",
+      "kind": "chat",
+      "state": "started",
+      "count": 2
+    },
+    {
+      "phase": "mounts",
+      "kind": "config",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "mounts",
+      "kind": "config",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "mounts",
+      "kind": "model_selection",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "mounts",
+      "kind": "model_selection",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "mounts",
+      "kind": "other",
+      "state": "returned",
+      "count": 2
+    },
+    {
+      "phase": "mounts",
+      "kind": "other",
+      "state": "started",
+      "count": 2
+    },
+    {
+      "phase": "mounts",
+      "kind": "session",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "mounts",
+      "kind": "session",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "recovery",
+      "kind": "chat",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "recovery",
+      "kind": "chat",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "recovery",
+      "kind": "other",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "recovery",
+      "kind": "other",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "capability",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "capability",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "chat",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "chat",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "config",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "config",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "defaults",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "defaults",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "model_selection",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "model_selection",
+      "state": "started",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "provider_connection",
+      "state": "returned",
+      "count": 2
+    },
+    {
+      "phase": "session_model",
+      "kind": "provider_connection",
+      "state": "started",
+      "count": 2
+    },
+    {
+      "phase": "session_model",
+      "kind": "session",
+      "state": "returned",
+      "count": 1
+    },
+    {
+      "phase": "session_model",
+      "kind": "session",
+      "state": "started",
+      "count": 1
+    }
+  ],
+  "failed_api_requests": [],
+  "selection_api_returns": [
+    {
+      "phase": "session_model",
+      "kind": "model_selection",
+      "state": "returned",
+      "elapsed_seconds": 115.834
+    },
+    {
+      "phase": "mounts",
+      "kind": "model_selection",
+      "state": "returned",
+      "elapsed_seconds": 128.141
+    },
+    {
+      "phase": "approval",
+      "kind": "model_selection",
+      "state": "returned",
+      "elapsed_seconds": 101.31
+    }
+  ],
+  "stop_api_returns": [
+    {
+      "phase": "cancellation",
+      "kind": "stop",
+      "state": "returned",
+      "elapsed_seconds": 0.154,
+      "cancelled": true
+    }
+  ],
+  "revoked_chat_api_return": {
+    "phase": "approval",
+    "kind": "chat",
+    "state": "returned",
+    "elapsed_seconds": 126.719
+  }
+}

@@ -1,0 +1,226 @@
+{
+  "binary_source": "de725506bb138fbee0a833681e4982598594f273",
+  "fixture_commit": "306322d6f",
+  "fixture_sha256": "19778d79088d454bdf6a20cf4568cc718f3523655a1deb20858ec696ba640cc7",
+  "runtime_members": 37,
+  "runtime_preseeded": true,
+  "cold_install_repeated": false,
+  "cold_install_reference": "2026-12-03-x64-164-production-41.json",
+  "umask": "0002",
+  "completed_operation_timings": [
+    {
+      "phase": "session_model",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 226.343
+    },
+    {
+      "phase": "continuation",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 359.476
+    },
+    {
+      "phase": "cancellation",
+      "started": true,
+      "cancel_requested": true,
+      "returned": true,
+      "elapsed_seconds": 425.542
+    },
+    {
+      "phase": "cancellation",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 212.447
+    },
+    {
+      "phase": "recovery",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 218.59
+    },
+    {
+      "phase": "mounts",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 481.005
+    },
+    {
+      "phase": "mounts",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 440.216
+    }
+  ],
+  "formal_report_phase_statuses_retained_unmodified": true,
+  "phase_status_caveat": "Driver throws at later review-revocation check, before returning the full results dictionary; preceding operation assertions completed, but standard report keeps their phases blocked/not_run. No overall or strict candidate pass is claimed.",
+  "actual_mcp": {
+    "transport": "stdio",
+    "source": "reviewed_counter_service",
+    "approved": 1,
+    "rejected": 0
+  },
+  "distinct_original_call_id_count": 4,
+  "model_http_counts": {
+    "GET": 9,
+    "POST": 19
+  },
+  "all_model_http_authenticated": true,
+  "first_inference_post": {
+    "ordinal": 3,
+    "kind": "inference_post",
+    "stage": "first_turn",
+    "elapsed_seconds": 499.008,
+    "seconds_since_previous_authenticated_models_get": 4.367,
+    "seconds_since_previous_successful_models_get": 4.367,
+    "seconds_since_first_successful_models_get": 322.304,
+    "first_inference_post": true,
+    "http_status": 200,
+    "response_completed": true,
+    "successful_http_response": true,
+    "successful_http_response_with_catalog_gap_over_300_seconds": false
+  },
+  "naturally_completed_catalog_gets_with_gap_over_300": [
+    {
+      "ordinal": 2,
+      "kind": "models_get",
+      "stage": "first_turn",
+      "elapsed_seconds": 494.641,
+      "seconds_since_previous_authenticated_models_get": 317.938,
+      "seconds_since_previous_successful_models_get": 317.937,
+      "seconds_since_first_successful_models_get": 317.937,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    {
+      "ordinal": 4,
+      "kind": "models_get",
+      "stage": "continuation",
+      "elapsed_seconds": 851.795,
+      "seconds_since_previous_authenticated_models_get": 357.153,
+      "seconds_since_previous_successful_models_get": 357.154,
+      "seconds_since_first_successful_models_get": 675.091,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    {
+      "ordinal": 6,
+      "kind": "models_get",
+      "stage": "cancellation",
+      "elapsed_seconds": 1286.095,
+      "seconds_since_previous_authenticated_models_get": 434.3,
+      "seconds_since_previous_successful_models_get": 434.3,
+      "seconds_since_first_successful_models_get": 1109.391,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    {
+      "ordinal": 11,
+      "kind": "models_get",
+      "stage": "mounts_selection",
+      "elapsed_seconds": 1892.831,
+      "seconds_since_previous_authenticated_models_get": 351.846,
+      "seconds_since_previous_successful_models_get": 351.846,
+      "seconds_since_first_successful_models_get": 1716.127,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    {
+      "ordinal": 12,
+      "kind": "models_get",
+      "stage": "mounts",
+      "elapsed_seconds": 2233.677,
+      "seconds_since_previous_authenticated_models_get": 340.846,
+      "seconds_since_previous_successful_models_get": 340.846,
+      "seconds_since_first_successful_models_get": 2056.973,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    {
+      "ordinal": 20,
+      "kind": "models_get",
+      "stage": "mounts",
+      "elapsed_seconds": 2648.411,
+      "seconds_since_previous_authenticated_models_get": 414.734,
+      "seconds_since_previous_successful_models_get": 414.734,
+      "seconds_since_first_successful_models_get": 2471.707,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    {
+      "ordinal": 28,
+      "kind": "models_get",
+      "stage": "review_revocation",
+      "elapsed_seconds": 2992.897,
+      "seconds_since_previous_authenticated_models_get": 344.486,
+      "seconds_since_previous_successful_models_get": 344.486,
+      "seconds_since_first_successful_models_get": 2816.193,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    }
+  ],
+  "first_failure": {
+    "stage": "approval",
+    "assertion": "review revocation must produce zero HTTP requests including catalog GET",
+    "rejection_assertion_returned": true,
+    "observed_http_delta": 1,
+    "observed_inference_post_delta": 0,
+    "extra_request": {
+      "ordinal": 28,
+      "kind": "models_get",
+      "stage": "review_revocation",
+      "elapsed_seconds": 2992.897,
+      "seconds_since_previous_authenticated_models_get": 344.486,
+      "seconds_since_previous_successful_models_get": 344.486,
+      "seconds_since_first_successful_models_get": 2816.193,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    "revoked_chat_response_seconds": 126.719
+  },
+  "model_key_revocation_reached": false,
+  "overall_offline_passed": false,
+  "gateway_cleanup": "passed",
+  "gateway_exit_codes": [
+    0,
+    0,
+    0
+  ],
+  "independent_remaining_owned_candidates": [],
+  "qemu_released": true,
+  "no_proactive_catalog_queries": true,
+  "no_forced_gap_over_300": true,
+  "ttl_causation_claimed": false,
+  "no_real_supplier_account_or_paid_model": true,
+  "cargo_executed": false
+}

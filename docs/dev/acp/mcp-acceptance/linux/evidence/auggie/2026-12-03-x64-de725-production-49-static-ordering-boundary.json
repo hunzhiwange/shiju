@@ -1,0 +1,33 @@
+{
+  "source_commit": "de725506bb138fbee0a833681e4982598594f273",
+  "source_files": [
+    {
+      "path": "crates/libs/llm-runtime/src/prompt.rs",
+      "sha256": "81c0afb1c279d89050eafc7cdb2064b0c45c6a12a68be5e7e09a38234984b6b5",
+      "static_boundary": "stream_chat_with_tools_for_session_with_abort resolves model before constructing StreamInput"
+    },
+    {
+      "path": "crates/libs/llm-runtime/src/stream.rs",
+      "sha256": "a2c5a71a6d46a36ffdc4ace10391c6d708b440831c9b07ad407541b4e5c2d615",
+      "static_boundary": "stream_inner performs provider lookup before do_stream_request_acp"
+    },
+    {
+      "path": "crates/libs/llm-runtime/src/acp/request.rs",
+      "sha256": "15a67689e248405cd02f9c1a729b33dd4960f3896d0204e704629f1d4892e646",
+      "static_boundary": "reviewed stdio MCP profile preparation and validate_managed_mcp occur inside ACP request execution"
+    },
+    {
+      "path": "crates/vw-agent/src/session/llm/acp/model_source/mod.rs",
+      "sha256": "829d59a80b59302a9a6c905bb55e3d94f7251c9cab8d9fbde1b3deadb3510a1f",
+      "static_boundary": "prepare_reviewed_mcp_batch uses reviewed_linux_stdio_list for current MCP review validation"
+    }
+  ],
+  "live_function_stack_obtained": false,
+  "actual_observation": "revoked-review request returned rejection, but authenticated models GET200 completed inside its observed interval before the strict zero-HTTP assertion",
+  "required_ordering": "Read-only validation of the current selected MCP review in the authenticated gateway turn must precede every catalog Discover/provider lookup that may contact the upstream; retain later launch/request/current-review checks.",
+  "grant_or_network_relaxation_required": false,
+  "preflight_not_implemented_by_task8": true,
+  "shared_file_coordination_requested": true,
+  "specific_native_error_message_preserved": false,
+  "public_report_overall_failed": true
+}

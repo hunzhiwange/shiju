@@ -1,0 +1,32 @@
+{
+  "type": "AcceptanceError",
+  "http_status": null,
+  "missing_auggie_key": false,
+  "frames": [
+    {
+      "function": "observed_driver",
+      "file": "auggie_qemu49.py",
+      "line": 493
+    },
+    {
+      "function": "run",
+      "file": "auggie-preseeded-full-model-and-mcp",
+      "line": 44
+    },
+    {
+      "function": "mounts",
+      "file": "auggie_linux_acceptance.py",
+      "line": 401
+    },
+    {
+      "function": "observed_revoke",
+      "file": "auggie_qemu49.py",
+      "line": 464
+    },
+    {
+      "function": "check",
+      "file": "verify_acp_linux_backend.py",
+      "line": 417
+    }
+  ]
+}

@@ -1,0 +1,916 @@
+[
+  {
+    "pid": 49637,
+    "state": "S",
+    "executable": "shiju",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 50392,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 50393,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 50394,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 50394,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 50394,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 50394,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 50394,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 49637,
+    "state": "R",
+    "executable": "shiju",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 51172,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 51174,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 51175,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 51175,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 51175,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 51175,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 51175,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52102,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 52103,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 52104,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52104,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52104,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52104,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52104,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 52104,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "futex_wait_queue_me"
+  },
+  {
+    "pid": 52633,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 52634,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 52635,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52635,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52635,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52635,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 52635,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 52738,
+    "state": "S",
+    "executable": "shiju",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 53203,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 53204,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 53205,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 53205,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 53205,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 53205,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 53205,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 52738,
+    "state": "R",
+    "executable": "shiju",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 53822,
+    "state": "S",
+    "executable": "other",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 54212,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 54214,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 54215,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "00"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "01"
+      }
+    },
+    "wait_channel": "pipe_read"
+  },
+  {
+    "pid": 54669,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 54671,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 54672,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 54672,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 54672,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 54672,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 54672,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 54672,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 55145,
+    "state": "S",
+    "executable": "other",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 55558,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 55559,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 55560,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "00"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "01"
+      }
+    },
+    "wait_channel": "pipe_read"
+  },
+  {
+    "pid": 55868,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 55869,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 55870,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 55870,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 55870,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 55870,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  }
+]

@@ -179,3 +179,11 @@ ARM40与AMD64回环目标离线比较：ARM40的9dc夹具与a9模型配置block�
 de725合批的第49轮完整入口已离线冻结，仍沿用auggie_qemu45.py历史路径，实际输出production-49，固定源码de725506bb138fbee0a833681e4982598594f273和十份关键源码/清单SHA；脚本SHA为19778d79088d454bdf6a20cf4568cc718f3523655a1deb20858ec696ba640cc7。交付时仍强制显式传入三个已审manifest SHA，逐文件核验，无旧产物回退。同37成员、默认0002、正式选模180、首次POST前600/之后工具180、传输660、真实stop15及模型释放后30均不变；原模型多轮、恢复、真实工具/独立计数/原ID、两个撤权HTTP零与隔离/清理断言完整保留，旧冷装成功仍分轮引用。
 
 新增纯被动HTTP时间线：只在既有认证models GET或推理POST实际到达时记闭集验收阶段、单调时间、到前次认证GET/成功完成GET及首次成功GET的间隔，并记录HTTP状态与响应是否完成。首个推理POST独立标记，覆盖选模、首轮、后续挂载选择/执行等阶段；原全部原始HTTP计数仍单独保留，未认证/其他路径不会伪造成功目录事件。仅当真实认证HTTP2xx完成且与前次成功目录GET间隔确实超过300秒，才写该观察标记；不主动GET刷新、不续grant、不人为等待超过300，也不把间隔或成功响应命名为TTL过期/续期归因。14项纯Python通过，help和实际Rust闭集标签比对通过；模拟305秒的单元数据不是实机证据。准备记录见2026-12-03-de725-passive-model-timing-readiness.json。未运行QEMU/Cargo，不占任务6旧4ca窗口，等待正式三件套交付后再运行，不以尚缺运行条件占用资源。
+
+第49轮已真实执行de725/e916后续306冻结入口19778d及交付三SHA，默认0002、新私有根37成员完整发现/校验，无主动目录刷新或强制等待。选模115.834秒；首轮226.343、续轮359.476、取消425.542、取消后继续212.447、重启重放恢复218.590秒，相关原操作断言均完成。真实stop0.154秒返回cancelled=true且原15秒条件通过；取消模型响应未完整完成，在时间线中如实标记。两组实际工具交互481.005/440.216秒完成，原生/选中技能读取、两工具目录、独立受限stdio read_probe批准1/拒绝0、execution_count与四个不同原调用ID断言均有实际候选回执，不是模型文本推测。
+
+被动时间线实际观察到自然目录GET在317.937、357.154等超过300秒间隔后认证HTTP200完整完成；首次推理POST在新GET后4.367秒到达并HTTP200完整完成，距最早成功GET322.304秒。没有因此声称唯一TTL机制归因。全轮模型端观测9 GET/19 POST，全部认证；但整轮在审查撤权零HTTP断言失败：原拒绝断言返回true、推理POST增量0，上游总HTTP增量却为1。新增请求明确为review_revocation阶段的models GET，elapsed2992.897秒，距前次成功GET344.486秒，认证HTTP200且响应完成；撤权chat126.719秒后返回error。原零HTTP要求保留，不把合法目录发现从计数中排除或偷偷续grant。模型key撤权因首错中止，未到达，不计通过。
+
+标准回执error=approval/assertion_failed、exit1、offline.failed；驱动在后段异常前没有返回结果字典，所以标准phases将前段保留为blocked/not_run，不能将操作完成记录改写成正式全阶段passed，严格候选也不宣称通过。gateway_cleanup passed、三个网关exit0；精确de725路径及全部观察PID独立remaining为空，QEMU已即时正式释放。未使用供应商账户或Cargo。原始标准报告、候选物理计数、阶段时间、完整被动时间线、压缩API事件/原JSON SHA、源脚本、首错及清理见evidence/auggie/2026-12-03-x64-de725-production-49*。
+
+已将最小共享顺序缺口交调度：固定de725的prompt.rs先resolve_model_for_options/Discover，再构造StreamInput；stream.rs的provider查询也在acp/request.rs的prepare_stdio_mcp_launch/current review验证之前。需要在已认证网关turn取得当前选中MCP审查后、任何可发网络的模型发现之前做复用的只读前置拒绝，原后续launch/request审查保留；本任务未并写共享入口。静态源码SHA和边界见static-ordering-boundary.json，不冒认运行函数栈。任务继续待回归，尚须该顺序修复及完整撤权/最终回归，不删除任务卡。

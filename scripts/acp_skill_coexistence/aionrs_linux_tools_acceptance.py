@@ -68,7 +68,8 @@ class ToolsProbe:
         elif step == 'edit':
             name, arguments = 'Edit', {'file_path': '/tmp/work/edited.txt', 'old_string': self.fixtures['before'], 'new_string': self.fixtures['after']}
         elif step == 'write':
-            name, arguments = 'Write', {'file_path': '/tmp/work/written.txt', 'content': self.fixtures['written']}
+            name, arguments = 'Write', {'file_path': '/tmp/work/written.txt',
+                'content': self.fixtures['denied_written' if self.rejected else 'written']}
         else:
             name, arguments = GRAPH_TOOL, {'file': 'src/lib.rs', 'includeCode': True}
         require(name in tools, 'AionRS native or reviewed graph tool missing')
@@ -108,14 +109,14 @@ def turn(context, query, session, server, probe):
         rows = events(pending.result())
     text = ''.join(row['delta'] for row in rows if row['type'] == 'chat.delta')
     context.effect('mounts', probe.failure is None and probe.reply in text and sum(row['type'] == 'chat.done' for row in rows) == 1 and all(row['type'] != 'chat.error' for row in rows))
-    context.check('approval', decisions.count(('graph', 'reject' if probe.rejected else 'once')) == 1 and decisions.count(('write', 'reject' if probe.rejected else 'once')) == 1)
+    context.effect('approval', decisions.count(('graph', 'reject' if probe.rejected else 'once')) == 1 and decisions.count(('write', 'reject' if probe.rejected else 'once')) == 1)
 
 
 def run(context, query, server, runtime, policy, token):
     fixtures = {'native': make_skill(context.workspace / '.aionrs/skills', 'native'),
                 'selected': make_skill(context.workspace / '.skills', 'selected'),
                 'unselected': make_skill(context.workspace / '.skills', 'unselected')}
-    for key in ('before', 'after', 'written', 'graph_value'):
+    for key in ('before', 'after', 'written', 'denied_written', 'graph_value'):
         fixtures[key] = key.upper() + '_' + secrets.token_hex(12)
     (context.workspace / 'edited.txt').write_text(fixtures['before'])
     (context.workspace / 'src').mkdir(exist_ok=True)

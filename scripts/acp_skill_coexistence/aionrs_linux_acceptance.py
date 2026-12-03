@@ -5,6 +5,7 @@ model selection, the ACP bridge and the sandboxed native engine stay real.
 """
 from concurrent.futures import ThreadPoolExecutor
 import json
+import re
 from pathlib import Path
 import secrets
 from threading import Event
@@ -103,12 +104,14 @@ def turn(context, phase, query, session, server, previous=(), *, replay=False):
         'phase': phase, 'upstream_requests': probe.requests,
         'fixture_failed': probe.failure is not None,
         'events': [row['type'] for row in rows],
-        'errors': [str(row.get('error', '')).replace(server.key, '[redacted]')[:2000]
+        'errors': [re.sub(r'[0-9a-fA-F]{64}', '[redacted]',
+                       str(row.get('error', '')).replace(server.key, '[redacted]'))[:2000]
                    for row in rows if row['type'] == 'chat.error']}
     context.effect(phase, probe.failure is None and probe.requests > 0 and probe.reply in text
                    and sum(row['type'] == 'chat.done' for row in rows) == 1
                    and all(row['type'] != 'chat.error' for row in rows))
-    context.observe_candidate()  # The gateway owns the bridge; its engine has a private OS session.
+    from .aionrs_linux_observation import observe
+    observe(context, context._candidate_executable.with_name('aionrs'))
     if phase == 'session_model':
         context.observe_loopback_model(phase, probe, after=0, model=aionrs.MODEL)
     return probe.reply
@@ -147,6 +150,7 @@ def run(context):
         return results
     spec = get(context, 'installation', '/global/config/acp/defaults')[AGENT]
     context._candidate['discovered_spec'] = spec
+    context._candidate['reviewed_engine_sha256'] = contract['reviewed_files'][target]['aionrs']
     runtime = Path(context.env['VIBEWINDOW_CONFIG_DIR']) / 'acp-runtime' / contract['revision']
     explicit = getattr(context, 'aionrs_explicit_entry', False)
     if explicit:

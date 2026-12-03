@@ -27,7 +27,7 @@ INSTALL = f"/desktop/acp-install/{AGENT}"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 SOURCES = ("cli_local", "session_model")
-BLOCKER = "gemini_managed_npm_entry_unavailable"
+BLOCKER = "gemini_reviewed_zip_unavailable"
 
 
 def apply_reviewed_patch(check, originals, patch, expected):
@@ -177,8 +177,8 @@ def copy_candidate(verifier, source_path, destination, size):
         check(not source.read(1), "gemini_stock_input_size_mismatch")
 
 
-def inspect_candidate(context, verifier):
-    arch, machine = TARGETS[context.architecture]
+def load_candidate(verifier, architecture):
+    arch, _ = TARGETS[architecture]
     check = verifier.check
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
     target = contract[arch]
@@ -187,10 +187,10 @@ def inspect_candidate(context, verifier):
     candidate = target["candidate"]
     node = candidate["node"]
     packages = candidate["npm"]
-    addon = f"{LOADER}-win32-{context.architecture}"
+    addon = f"{LOADER}-win32-{architecture}"
     check(candidate["entry"] == "bundle/gemini.js" and candidate["args"] == ["--experimental-acp"]
           and node["version"] == NODE_VERSION
-          and node["url"] == f"https://nodejs.org/dist/v{NODE_VERSION}/win-{context.architecture}/node.exe"
+          and node["url"] == f"https://nodejs.org/dist/v{NODE_VERSION}/win-{architecture}/node.exe"
           and set(packages) == {CLI, LOADER, addon}, "gemini_candidate_identity_changed")
     for name, version in ((CLI, VERSION), (LOADER, "1.1.0"), (addon, "1.1.0")):
         package = packages[name]
@@ -210,6 +210,19 @@ def inspect_candidate(context, verifier):
           and all(packages[CLI]["members"].get(name) == pair["original"]
                   for name, pair in reference.items()), "gemini_patch_baseline_changed")
 
+    check(candidate["packaging"] == {
+        "archive_format": "zip", "bin": "node.exe",
+        "script": f"node_modules/{CLI}/bundle/gemini.js",
+        "variants": ["stock", "managed"], "capabilities_enabled": False,
+    }, "gemini_packaging_identity_changed")
+    return candidate, patch_bytes
+
+
+def inspect_candidate(context, verifier):
+    _, machine = TARGETS[context.architecture]
+    candidate, patch_bytes = load_candidate(verifier, context.architecture)
+    node, packages, patch = candidate["node"], candidate["npm"], candidate["history_patch"]
+    check = verifier.check
     archives = os.environ.get(ARCHIVES_ENV)
     stock = os.environ.get(STOCK_ENV)
     check(not stock or (stock == "1" and archives), "gemini_stock_input_invalid")

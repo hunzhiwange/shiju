@@ -73,6 +73,16 @@
           "bundle/gemini-EOCRFAPZ.js": "f26f50b8eafd82b198d477bfd52ca9ab053ff0788f724ddd17d06656d015ef43",
           "bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
         }
+      },
+      "packaging": {
+        "archive_format": "zip",
+        "bin": "node.exe",
+        "script": "node_modules/@google/gemini-cli/bundle/gemini.js",
+        "variants": [
+          "stock",
+          "managed"
+        ],
+        "capabilities_enabled": false
       }
     }
   },
@@ -149,6 +159,16 @@
           "bundle/gemini-EOCRFAPZ.js": "f26f50b8eafd82b198d477bfd52ca9ab053ff0788f724ddd17d06656d015ef43",
           "bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
         }
+      },
+      "packaging": {
+        "archive_format": "zip",
+        "bin": "node.exe",
+        "script": "node_modules/@google/gemini-cli/bundle/gemini.js",
+        "variants": [
+          "stock",
+          "managed"
+        ],
+        "capabilities_enabled": false
       }
     }
   }

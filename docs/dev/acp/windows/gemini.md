@@ -1,6 +1,6 @@
 # Gemini CLI Windows 回执
 
-任务 41 已阻塞。双架构均已固定 Gemini CLI 0.66.0、Node 22.22.3 和 ConPTY 1.1.0 候选。生产 Windows 安装与发现尚无法核验并发布这套 Node/npm 入口，因此两项合约仍为 `pending`，安装、内置启动、`cli_local` 和 `session_model` 保持关闭。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/gemini.json)
+任务 41 已阻塞。双架构均已固定 Gemini CLI 0.66.0、Node 22.22.3 和 ConPTY 1.1.0 候选。任务 53 的 `16d86e170` 已提供固定 Node/绝对 JS 的共享 ZIP 安装、发现与启动身份；本 key 已补离线确定性 ZIP 制备代码及候选静态接线。尚未生成正式 ZIP、固定发布 URL、产物摘要及原生安全回执，因此两项合约仍为 `pending`，安装、内置启动、`cli_local` 和 `session_model` 保持关闭。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/gemini.json)
 
 ## 制品静态核对
 
@@ -15,7 +15,7 @@
 
 ## 任务 53 共享接线
 
-1. **首个断点是生产安装和发现。** 共享层现支持 ZIP 和固定单文件 PE。`NativeArtifact::validate` 仍要求 `.exe` 主入口，PE 模式只允许安装该单一文件，`verify_native` 仍返回固定参数。GLM 的 npm 兼容分支限定 GLM，Node 只从网关 PATH 做 PE 检查。扩展受审 Windows 合约为固定 Node 和 JS 对，并在安装器校验完整归档、运行树和补丁前后摘要后原子发布。对合法 npm scope 路径保留大小写别名、设备名和重解析点校验，固定完整可加载依赖树，禁用 npm 生命周期脚本。发现、启动、重启均验证本架构 Node 及绝对脚本参数，拒绝篡改、PATH/模块遮蔽、`NODE_OPTIONS` 注入、`npx` 与 `.cmd` 回退。原版候选先取证 `cli_local`，受管候选单独核验补丁产物后再开放。 [Windows 合约分发](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [安装器](../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py)
+1. **共享 Node/JS 接线已补，当前首个断点是正式 ZIP 与原生证据。** 共享层支持 ZIP 内的固定 `node.exe`、绝对 JS 与完整 argv，允许 npm scope，核验完整安装树并过滤 Node 加载器环境。Gemini 的候选布局已固定为根 `node.exe` 加 `node_modules/@google/gemini-cli/bundle/gemini.js`。制备代码仅生成私有候选，尚无正式 ZIP 或发布 URL；待授权制备并审计完整依赖闭包、原生辅助件、模块遮蔽与权限后，才可审定发布合约。原版候选先取证 `cli_local`，受管候选继续等待私有状态及审批门禁。 [Windows 合约分发](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [安装器](../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py)
 2. **受管启动与管理员配置。** `AcpLaunchProfile::new_for_agent` 的 Windows 私有目录仅对 GLM 开放；Gemini 驱动还限定 `gemini` basename、拒绝非 Unix 私有历史、在 Windows 误用 `/etc`。复用受保护 DACL、所有者和重解析点校验，并按租户、项目、会话、供应商、模型及绑定分代隔离持久历史。改用完整的 Node/脚本/ACP 参数身份，在附加受管标志前锁定入口；统一网关和 ACP 宿主核验。0.66.0 在 Windows 从 `C:\ProgramData\gemini-cli\settings.json` 读取系统设置，默认从同目录读取 `system-defaults.json`，两个路径各有环境覆盖。按上游顺序读取并保留生效的管理员与目录信任策略，再写私有配置；无法核验或有管理员模型/认证冲突时明确拒绝。验证覆盖环境、工作区配置及系统 auth 冲突，确认上游安全文件检查实际加载生成配置并保持回环模型绑定。 [固定版设置实现](https://github.com/google-gemini/gemini-cli/blob/v0.66.0/packages/cli/src/config/settings.ts) · [启动配置](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [Gemini 驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/gemini.rs)
 3. **技能、工具与权限。** 共享 `skill_mounts::validate` 目前直接拒绝 Windows。Gemini 技能与 ACP 宿主审批还使用只核验命令的逻辑，两处都需要同一套完整 Node/脚本身份，再限定活动提示、已挂载服务、工具和允许一次/拒绝选项。供应商 MCP 发现先检查项目受信任；继续使用受测私有目录的显式授权，保留未授权项目的失败对照。验收探针共享 MCP 夹具目前固定 SSE，将 stdio 审计接入同一轮次接口，再按实际 `initialize` 能力测 HTTP/SSE。 [技能门控](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [ACP 宿主审批](../../../../crates/libs/acp-client/src/client/event_client.rs) · [供应商 MCP 信任门禁](https://github.com/google-gemini/gemini-cli/blob/v0.66.0/packages/core/src/tools/mcp-client-manager.ts)
 
@@ -23,9 +23,21 @@
 
 续办已在 Gemini 独占探针补入固定补丁的实际产物核对。提供候选归档时，探针在完整归档及原始成员摘要通过后，在内存中按精确行号与上下文应用 history 补丁，逐项校验全部参考产物 SHA-256（包含未改动入口），并记录 `gemini_candidate.patch_outputs_checked`。重复文件段按补丁顺序处理；上下文、行数、路径或输出摘要不符均拒绝。该路径不依赖 Windows 上的 `patch`、npm 或 shell，不改动原版对照运行树，也不发布受管能力。未提供归档时该字段为 `false`。新增单测覆盖重复文件段、原版保持、上下文/行数/路径篡改和输出摘要错误，尚未执行。
 
-2026-12-03 复查当前共享实现：`windows.rs` 的 `ArchiveFormat` 仍只有 ZIP/PE，`NativeArtifact::validate` 和 `verify_native` 仍验证 EXE 入口并原样返回固定参数；合法 npm scope 路径仍不在生产路径合约中。可行替代已实现为本探针的私有原版 Node/JS 运行树与补丁产物核对；这不能替代生产安装、发现及完整启动身份。任务 53 须先提供受审 Node/npm 运行树及绝对脚本参数的统一生产验证入口，随后才能接通本 key，编号卡继续保持 `已阻塞`。Windows x64/ARM64 环境和制品输入属于后续原生回归条件，当前首个实施阻塞仍是共享接口。
+2026-12-03 续办已复用任务 53 的 Node/JS ZIP 入口，新增 `patches/acp-model-source/gemini/prepare_windows.py`。脚本在同架构 Windows 原生进程中创建 owner-only DACL 私有目录，从固定输入复制并复核 Node 与三个 npm 归档，不联网、不运行 npm 或生命周期脚本。所有归档成员保留在完整运行树，路径须满足共享 scope、设备名与大小写约束；逐项核对 EXE/DLL/Node 模块 PE 架构。`stock` 原样保留，`managed` 预应用受审 history 补丁并核对摘要。ZIP 固定排序、时间戳与元数据，使用 STORED 消除压缩器版本差异。输出完整 `files` 摘要、ZIP 大小/摘要及原生文件清单。
 
-在 Windows 11 x64、ARM64 原生标准用户环境各执行一次。可选的 `SHIJU_ACP_WINDOWS_GEMINI_ARTIFACTS` 指向包含本架构 `node.exe`、`gemini-cli-0.66.0.tgz`、`node-pty-1.1.0.tgz` 和对应 `node-pty-win32-<arch>-1.1.0.tgz` 的绝对目录。探针检查网关安装拒绝原因、发现、两种模型来源的拒绝以及版本、平台证据字段，预期以 `gemini_managed_npm_entry_unavailable` 标记深度验收的首个断点。设置 `SHIJU_ACP_WINDOWS_GEMINI_STOCK=1` 后，探针额外在自有私有目录中从固定归档准备原版，通过 Job 核对原生进程架构、CLI 版本、受管参数拒绝和探针子进程回收，再调用临时网关的自定义命令诊断取证 ACP 初始化状态。该诊断只返回状态，原始握手传输与会话字段仍须单独取证。
+`candidate.json` 保持 `pending`，其 `artifact` 是对接共享 `bin`/`script`/`args` 的草稿，故意缺少尚不存在的 `archive_url`，两个模型来源为 `false`。受管版 ZIP 已预应用补丁，未来发布合约不能再次填 `original`/`patch_sha256` 或安装补丁；Windows 独占 `.patch` 继续为空，来源补丁摘要另留在候选回执。脚本拒绝覆盖已有候选，并清理自有暂存目录。新增 `test_gemini_windows_candidate.py` 覆盖双架构两种 ZIP 的可重复性、全文件摘要、原版保持、源篡改、错架构、覆盖拒绝、scope/设备名及额外原生辅助件。脚本与测试均未执行。
+
+以下命令仅供后续获授权的双架构原生制备；本轮未运行。`$GeminiInputs` 为固定输入绝对目录，`$AcpPrivateParent` 为既有私有目录的父目录。ARM64 改用 `--architecture arm64`；原版与受管版分别制备并审计。
+
+```powershell
+py -3 patches/acp-model-source/gemini/prepare_windows.py "$GeminiInputs" "$AcpPrivateParent" --architecture x64 --variant stock
+py -3 patches/acp-model-source/gemini/prepare_windows.py "$GeminiInputs" "$AcpPrivateParent" --architecture x64 --variant managed
+py -3 -m unittest discover -s scripts/tests -p test_gemini_windows_candidate.py
+```
+
+新的首个断点是尚无双架构正式受审 ZIP、真实生成摘要与获授权的固定 HTTPS 发布入口；其次是原生签名/依赖闭包/模块解析/工具安全证据，以及 Windows 管理员设置、私有历史 ACL 与审批/技能门禁。需要后续授权制备和双架构原生安全回归，不能将源码准备或候选合约视为正式能力。编号卡继续 `已阻塞`。
+
+在 Windows 11 x64、ARM64 原生标准用户环境各执行一次。可选的 `SHIJU_ACP_WINDOWS_GEMINI_ARTIFACTS` 指向包含本架构 `node.exe`、`gemini-cli-0.66.0.tgz`、`node-pty-1.1.0.tgz` 和对应 `node-pty-win32-<arch>-1.1.0.tgz` 的绝对目录。探针检查网关安装拒绝原因、发现、两种模型来源的拒绝以及版本、平台证据字段，预期以 `gemini_reviewed_zip_unavailable` 标记深度验收的首个断点。设置 `SHIJU_ACP_WINDOWS_GEMINI_STOCK=1` 后，探针额外在自有私有目录中从固定归档准备原版，通过 Job 核对原生进程架构、CLI 版本、受管参数拒绝和探针子进程回收，再调用临时网关的自定义命令诊断取证 ACP 初始化状态。该诊断只返回状态，原始握手传输与会话字段仍须单独取证。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_gemini_windows_probe.py

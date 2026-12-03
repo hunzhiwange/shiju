@@ -52,3 +52,20 @@ Gemini must already trust the workspace before its native MCP discovery runs.
 An operator can point the managed process at an explicit native trust file using
 `GEMINI_CLI_TRUSTED_FOLDERS_PATH`. The installer does not create trust entries or
 change a user's existing Gemini settings.
+
+Windows ZIP preparation is implemented separately in `prepare_windows.py`.
+It consumes the fixed per-architecture Node and npm inputs in the Windows
+candidate contract, without network access, npm installation or vendor process
+execution. The stock variant preserves the original bundle; the managed variant
+pre-applies the exact history patch and verifies its reference outputs. Both
+variants include the full extracted package trees and pin every ZIP member.
+All EXE, DLL and Node native modules must match the selected PE architecture.
+Sorted STORED entries use fixed timestamps and metadata. The CLI requires the
+matching native Windows host and creates a private directory with owner-only DACL.
+
+Outputs are review candidates only: `candidate.json` remains pending and omits
+the release URL, with both model-source flags false. It must not replace the
+production contract before artifact and native security review. Managed ZIPs
+already contain patched bytes, so a future installation contract must retain an
+empty Windows patch and must not apply the history patch a second time.
+See `docs/dev/acp/windows/gemini.md` for deferred commands and remaining gates.

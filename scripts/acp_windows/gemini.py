@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
+import re
 import shutil
 import struct
 import sys
@@ -29,7 +30,57 @@ SOURCES = ("cli_local", "session_model")
 BLOCKER = "gemini_managed_npm_entry_unavailable"
 
 
-def verify_npm(verifier, path, artifact, machine, *, destination=None):
+def apply_reviewed_patch(check, originals, patch, expected):
+    """Apply exact unified hunks without a shell, fuzzy matching or newline conversion."""
+    files = dict(originals)
+    lines = patch.splitlines(keepends=True)
+    check(bool(lines), "gemini_patch_format_invalid")
+    index = 0
+    while index < len(lines):
+        check(lines[index].startswith(b"--- a/"), "gemini_patch_format_invalid")
+        name = lines[index][6:].removesuffix(b"\n").decode("utf-8")
+        index += 1
+        check(index < len(lines) and lines[index] == b"+++ b/" + name.encode() + b"\n"
+              and name in files, "gemini_patch_format_invalid")
+        index += 1
+        source = files[name].splitlines(keepends=True)
+        output = []
+        cursor = 0
+        hunks = 0
+        while index < len(lines) and lines[index].startswith(b"@@"):
+            header = re.fullmatch(rb"@@ -(\d+),(\d+) \+(\d+),(\d+) @@\n", lines[index])
+            check(header is not None, "gemini_patch_format_invalid")
+            old_start, old_count, new_start, new_count = map(int, header.groups())
+            start = old_start - 1
+            check(cursor <= start <= len(source), "gemini_patch_context_mismatch")
+            output.extend(source[cursor:start])
+            check(len(output) == new_start - 1, "gemini_patch_context_mismatch")
+            index += 1
+            before, after = [], []
+            while index < len(lines) and lines[index][:1] in (b" ", b"+", b"-"):
+                if lines[index].startswith(b"--- a/"):
+                    break
+                line = lines[index]
+                if line[:1] != b"+":
+                    before.append(line[1:])
+                if line[:1] != b"-":
+                    after.append(line[1:])
+                index += 1
+            check(len(before) == old_count and len(after) == new_count,
+                  "gemini_patch_format_invalid")
+            check(source[start:start + old_count] == before, "gemini_patch_context_mismatch")
+            output.extend(after)
+            cursor = start + old_count
+            hunks += 1
+        check(hunks > 0, "gemini_patch_format_invalid")
+        files[name] = b"".join([*output, *source[cursor:]])
+    check(set(files) == set(expected) and all(
+        hashlib.sha256(payload).hexdigest() == expected[name] for name, payload in files.items()
+    ), "gemini_patch_output_mismatch")
+    return files
+
+
+def verify_npm(verifier, path, artifact, machine, *, destination=None, reviewed_patch=None):
     check = verifier.check
     check(path.is_absolute() and path.is_file() and not verifier.linked(path),
           "gemini_candidate_file_invalid")
@@ -46,6 +97,7 @@ def verify_npm(verifier, path, artifact, machine, *, destination=None):
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r:gz") as archive:
             members = {}
+            originals = {}
             for member in archive:
                 members.setdefault(member.name.casefold(), []).append(member)
             for relative, digest in artifact["members"].items():
@@ -56,6 +108,7 @@ def verify_npm(verifier, path, artifact, machine, *, destination=None):
                 with archive.extractfile(matches[0]) as source:
                     payload = source.read()
                 check(hashlib.sha256(payload).hexdigest() == digest, "gemini_member_digest_mismatch")
+                originals[relative] = payload
                 if name.endswith(".node"):
                     offset = int.from_bytes(payload[60:64], "little")
                     check(payload[:2] == b"MZ" and 64 <= offset <= len(payload) - 26
@@ -65,6 +118,10 @@ def verify_npm(verifier, path, artifact, machine, *, destination=None):
                     flags, magic = struct.unpack_from("<HH", payload, offset + 22)
                     check(flags & 0x2002 == 0x2002 and magic == 0x20b, "gemini_conpty_pe_invalid")
                     check(actual_machine == machine, "gemini_conpty_wrong_architecture")
+            if reviewed_patch is not None:
+                patch, expected = reviewed_patch
+                check(set(expected) <= set(originals), "gemini_patch_baseline_changed")
+                apply_reviewed_patch(check, {name: originals[name] for name in expected}, patch, expected)
             if destination is not None:
                 stage_package(check, archive, destination)
 
@@ -178,7 +235,8 @@ def inspect_candidate(context, verifier):
                 copy_candidate(verifier, input_archive, archive, artifact["size"])
             else:
                 archive = input_archive
-            verify_npm(verifier, archive, artifact, machine, destination=destination)
+            verify_npm(verifier, archive, artifact, machine, destination=destination,
+                       reviewed_patch=(patch_bytes, patch["reference_outputs"]) if name == CLI else None)
             if stock_root:
                 archive.unlink()
 
@@ -186,6 +244,7 @@ def inspect_candidate(context, verifier):
         "version": VERSION,
         "architecture": context.architecture,
         "artifacts_checked": bool(archives),
+        "patch_outputs_checked": bool(archives),
         "node_sha256": node["sha256"],
         "npm_sha256": {name: artifact["sha256"] for name, artifact in packages.items()},
         "history_patch_sha256": patch["sha256"],

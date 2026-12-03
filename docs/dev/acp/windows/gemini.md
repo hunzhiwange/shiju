@@ -21,6 +21,10 @@
 
 ## 待统一执行
 
+续办已在 Gemini 独占探针补入固定补丁的实际产物核对。提供候选归档时，探针在完整归档及原始成员摘要通过后，在内存中按精确行号与上下文应用 history 补丁，逐项校验全部参考产物 SHA-256（包含未改动入口），并记录 `gemini_candidate.patch_outputs_checked`。重复文件段按补丁顺序处理；上下文、行数、路径或输出摘要不符均拒绝。该路径不依赖 Windows 上的 `patch`、npm 或 shell，不改动原版对照运行树，也不发布受管能力。未提供归档时该字段为 `false`。新增单测覆盖重复文件段、原版保持、上下文/行数/路径篡改和输出摘要错误，尚未执行。
+
+2026-12-03 复查当前共享实现：`windows.rs` 的 `ArchiveFormat` 仍只有 ZIP/PE，`NativeArtifact::validate` 和 `verify_native` 仍验证 EXE 入口并原样返回固定参数；合法 npm scope 路径仍不在生产路径合约中。可行替代已实现为本探针的私有原版 Node/JS 运行树与补丁产物核对；这不能替代生产安装、发现及完整启动身份。任务 53 须先提供受审 Node/npm 运行树及绝对脚本参数的统一生产验证入口，随后才能接通本 key，编号卡继续保持 `已阻塞`。Windows x64/ARM64 环境和制品输入属于后续原生回归条件，当前首个实施阻塞仍是共享接口。
+
 在 Windows 11 x64、ARM64 原生标准用户环境各执行一次。可选的 `SHIJU_ACP_WINDOWS_GEMINI_ARTIFACTS` 指向包含本架构 `node.exe`、`gemini-cli-0.66.0.tgz`、`node-pty-1.1.0.tgz` 和对应 `node-pty-win32-<arch>-1.1.0.tgz` 的绝对目录。探针检查网关安装拒绝原因、发现、两种模型来源的拒绝以及版本、平台证据字段，预期以 `gemini_managed_npm_entry_unavailable` 标记深度验收的首个断点。设置 `SHIJU_ACP_WINDOWS_GEMINI_STOCK=1` 后，探针额外在自有私有目录中从固定归档准备原版，通过 Job 核对原生进程架构、CLI 版本、受管参数拒绝和探针子进程回收，再调用临时网关的自定义命令诊断取证 ACP 初始化状态。该诊断只返回状态，原始握手传输与会话字段仍须单独取证。
 
 ```powershell

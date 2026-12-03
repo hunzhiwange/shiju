@@ -72,6 +72,46 @@ def write_archive(path, member, payload, extra=()):
 
 
 class GeminiWindowsProbeTests(unittest.TestCase):
+    def test_exact_patch_supports_repeated_file_sections_and_keeps_stock_bytes(self):
+        originals = {"bundle/main.js": b"first\nsecond\nthird\n", "bundle/entry.js": b"entry\n"}
+        patch_bytes = (
+            b"--- a/bundle/main.js\n+++ b/bundle/main.js\n"
+            b"@@ -1,2 +1,3 @@\n first\n+inserted\n second\n"
+            b"--- a/bundle/main.js\n+++ b/bundle/main.js\n"
+            b"@@ -3,2 +3,2 @@\n second\n-third\n+changed\n"
+        )
+        expected_bytes = dict(originals, **{"bundle/main.js": b"first\ninserted\nsecond\nchanged\n"})
+        hashes = {name: hashlib.sha256(data).hexdigest() for name, data in expected_bytes.items()}
+        self.assertEqual(gemini.apply_reviewed_patch(verifier.check, originals, patch_bytes, hashes),
+                         expected_bytes)
+        self.assertEqual(originals["bundle/main.js"], b"first\nsecond\nthird\n")
+        for modified, category in (
+            (patch_bytes.replace(b" first\n", b" wrong\n"), "gemini_patch_context_mismatch"),
+            (patch_bytes.replace(b"-1,2", b"-1,3"), "gemini_patch_format_invalid"),
+            (patch_bytes.replace(b"+changed", b"+tampered"), "gemini_patch_output_mismatch"),
+            (patch_bytes.replace(b"+++ b/bundle/main.js", b"+++ b/../escape.js"),
+             "gemini_patch_format_invalid"),
+        ):
+            with self.subTest(category=category), self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
+                gemini.apply_reviewed_patch(verifier.check, originals, modified, hashes)
+
+    def test_archive_preflight_checks_real_patch_outputs_without_changing_stock(self):
+        original = b"original\n"
+        patch_bytes = (b"--- a/bundle/gemini.js\n+++ b/bundle/gemini.js\n"
+                       b"@@ -1,1 +1,1 @@\n-original\n+managed\n")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "gemini.tgz"
+            manifest = write_archive(path, "bundle/gemini.js", original)
+            expected = {"bundle/gemini.js": hashlib.sha256(b"managed\n").hexdigest()}
+            destination = root / "stock"
+            gemini.verify_npm(verifier, path, manifest, 0x8664, destination=destination,
+                              reviewed_patch=(patch_bytes, expected))
+            self.assertEqual((destination / "bundle/gemini.js").read_bytes(), original)
+            with self.assertRaisesRegex(verifier.Failure, "^gemini_patch_output_mismatch$"):
+                gemini.verify_npm(verifier, path, manifest, 0x8664,
+                                  reviewed_patch=(patch_bytes, manifest["members"]))
+
     def test_pending_contract_reaches_blocker_after_both_source_rejections(self):
         for arch in gemini.TARGETS:
             with self.subTest(arch=arch), patch.dict("os.environ", {}, clear=True):
@@ -79,6 +119,7 @@ class GeminiWindowsProbeTests(unittest.TestCase):
                 with self.assertRaisesRegex(verifier.Failure, f"^{gemini.BLOCKER}$"):
                     gemini.run(context)
                 self.assertFalse(context._report["gemini_candidate"]["artifacts_checked"])
+                self.assertFalse(context._report["gemini_candidate"]["patch_outputs_checked"])
                 self.assertEqual(context.request.call_args_list[1].kwargs, {"method": "POST"})
                 self.assertEqual(context.request.call_count, 7)
                 for call, source in zip(context.request.call_args_list[-2:], gemini.SOURCES):

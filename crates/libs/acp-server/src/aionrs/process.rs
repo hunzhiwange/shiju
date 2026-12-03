@@ -22,6 +22,12 @@ pub struct Process {
     #[cfg(unix)]
     pub mcp: Option<super::mcp::Broker>,
     pub child: Child,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub(super) linux: Option<super::linux::Lease>,
     pub workspace: std::path::PathBuf,
     pub managed_skills: bool,
     pub skill_root: Option<std::path::PathBuf>,
@@ -61,25 +67,70 @@ impl Process {
         let skill_root = managed.as_ref().and_then(|_| {
             std::env::var_os("SHIJU_AIONRS_SKILL_ROOT").map(std::path::PathBuf::from)
         });
+        #[allow(unused_mut)]
+        let mut restricted_linux = false;
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        let mut linux = None;
         let mut command = if let Some(policy) = managed {
-            if !sibling.is_file() || !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            if !sibling.is_file() {
                 return Err(failure("missing managed engine"));
             }
-            let mut command = tokio::process::Command::new("/usr/bin/sandbox-exec");
-            command.args([std::ffi::OsStr::new("-f"), &policy]).arg(sibling);
-            command.env_clear();
-            for key in ["API_KEY", "PROVIDER", "MODEL", "BASE_URL"] {
-                command.env(
-                    key,
-                    std::env::var_os(key).ok_or_else(|| failure("missing relay binding"))?,
-                );
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            {
+                if policy != std::ffi::OsStr::new("linux-restricted-stdio-v1") {
+                    return Err(failure("invalid Linux launch binding"));
+                }
+                let (command, lease) = super::linux::Lease::engine(
+                    &sibling,
+                    cwd,
+                    home.path(),
+                    skill_root.as_deref(),
+                    &std::env::var("BASE_URL").map_err(failure)?,
+                    &std::env::var("API_KEY").map_err(failure)?,
+                    &std::env::var("MODEL").map_err(failure)?,
+                )?;
+                linux = Some(lease);
+                restricted_linux = true;
+                command
             }
-            if let Some(root) = &skill_root {
-                command.env("SHIJU_AIONRS_READ_ONLY_SKILLS", "1")
-                    .env("SHIJU_AIONRS_SKILL_ROOT", root);
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            {
+                let mut command = tokio::process::Command::new("/usr/bin/sandbox-exec");
+                command.args([std::ffi::OsStr::new("-f"), &policy]).arg(sibling);
+                command.env_clear();
+                for key in ["API_KEY", "PROVIDER", "MODEL", "BASE_URL"] {
+                    command.env(
+                        key,
+                        std::env::var_os(key).ok_or_else(|| failure("missing relay binding"))?,
+                    );
+                }
+                if let Some(root) = &skill_root {
+                    command
+                        .env("SHIJU_AIONRS_READ_ONLY_SKILLS", "1")
+                        .env("SHIJU_AIONRS_SKILL_ROOT", root);
+                }
+                command.env("PATH", "/usr/bin:/bin").env("NO_PROXY", "127.0.0.1,localhost");
+                command
             }
-            command.env("PATH", "/usr/bin:/bin").env("NO_PROXY", "127.0.0.1,localhost");
-            command
+            #[cfg(not(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(
+                    target_os = "linux",
+                    target_env = "gnu",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ),
+            )))]
+            {
+                return Err(failure("unsupported managed engine platform"));
+            }
         } else {
             let mut command = tokio::process::Command::new(if sibling.is_file() {
                 sibling
@@ -107,22 +158,27 @@ impl Process {
             }
             command
         };
+        if !restricted_linux {
+            command
+                .env("HOME", home.path())
+                .env("USERPROFILE", home.path())
+                .env("CFFIXED_USER_HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("XDG_CONFIG_HOME", home.path().join(".config"))
+                .env("APPDATA", home.path().join("AppData/Roaming"))
+                .args(["--json-stream", "--no-color", "--project-dir"])
+                .arg(home.path())
+                .current_dir(cwd);
+        }
         command
-            .env("HOME", home.path())
-            .env("USERPROFILE", home.path())
-            .env("CFFIXED_USER_HOME", home.path())
-            .env("TMPDIR", home.path())
-            .env("XDG_CONFIG_HOME", home.path().join(".config"))
-            .env("APPDATA", home.path().join("AppData/Roaming"))
-            .args(["--json-stream", "--no-color", "--project-dir"])
-            .arg(home.path())
-            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
         #[cfg(unix)]
-        command.process_group(0);
+        if !restricted_linux {
+            command.process_group(0);
+        }
         let mut child = command.spawn().map_err(failure)?;
         let input = child.stdin.take().ok_or_else(|| failure("stdin"))?;
         let output = BufReader::new(child.stdout.take().ok_or_else(|| failure("stdout"))?);
@@ -130,9 +186,17 @@ impl Process {
             #[cfg(unix)]
             mcp: None,
             child,
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            linux,
             workspace: cwd.to_path_buf(),
             managed_skills: skill_root.is_some(),
-            skill_root: skill_root.map(|root| root.join(".aionrs/skills")).filter(|root| root.is_dir()),
+            skill_root: skill_root
+                .map(|root| root.join(".aionrs/skills"))
+                .filter(|root| root.is_dir()),
             input,
             output,
             buffer: Vec::new(),
@@ -180,14 +244,23 @@ impl Process {
         &mut self,
         servers: Vec<agent_client_protocol::McpServer>,
     ) -> Result<(), BackendError> {
-        let socket = std::env::var_os("SHIJU_AIONRS_MCP")
-            .ok_or_else(|| BackendError::InvalidRequest("aionrs MCP requires the managed model relay".into()))?;
+        let socket = std::env::var_os("SHIJU_AIONRS_MCP").ok_or_else(|| {
+            BackendError::InvalidRequest("aionrs MCP requires the managed model relay".into())
+        })?;
         let endpoint = std::env::var("BASE_URL").map_err(failure)?;
         let token = std::env::var("API_KEY").map_err(failure)?;
-        let endpoint = endpoint.strip_suffix("/v1").ok_or_else(|| failure("invalid managed MCP relay"))?;
+        let endpoint =
+            endpoint.strip_suffix("/v1").ok_or_else(|| failure("invalid managed MCP relay"))?;
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        let endpoint = if self.linux.is_some() { "http://127.0.0.1:1" } else { endpoint };
         let broker_token = std::env::var("SHIJU_AIONRS_MCP_TOKEN").map_err(failure)?;
         let count = servers.len();
-        self.mcp = Some(super::mcp::Broker::start(socket.into(), broker_token, &self.workspace, servers)?);
+        self.mcp =
+            Some(super::mcp::Broker::start(socket.into(), broker_token, &self.workspace, servers)?);
         for mount in 0..count {
             let name = format!("mount-{mount}");
             self.send(serde_json::json!({
@@ -196,10 +269,13 @@ impl Process {
                 "transport": "streamable-http",
                 "url": format!("{endpoint}/shiju/aionrs/mcp/{mount}"),
                 "headers": { "Authorization": format!("Bearer {token}") },
-            })).await?;
+            }))
+            .await?;
             let ready = tokio::time::timeout(Duration::from_secs(20), self.read())
-                .await.map_err(failure)??;
-            if ready.kind != "mcp_ready" || ready.name.as_deref() != Some(name.as_str())
+                .await
+                .map_err(failure)??;
+            if ready.kind != "mcp_ready"
+                || ready.name.as_deref() != Some(name.as_str())
                 || ready.tools.as_ref().is_none_or(|tools| tools.is_empty())
             {
                 return Err(failure("MCP discovery failed"));
@@ -209,11 +285,21 @@ impl Process {
     }
 
     pub async fn kill(&mut self) {
-        #[cfg(unix)]
-        drop(self.mcp.take());
         self.kill_tree();
         let _ = self.child.kill().await;
         let _ = self.child.wait().await;
+        #[cfg(unix)]
+        if let Some(broker) = self.mcp.take() {
+            broker.shutdown().await;
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if let Some(lease) = &mut self.linux {
+            lease.stop_relay().await;
+        }
     }
     fn kill_tree(&mut self) {
         if let Some(id) = self.child.id() {

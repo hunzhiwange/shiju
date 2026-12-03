@@ -1,0 +1,273 @@
+--- a/crates/aion-providers/src/transport.rs
++++ b/crates/aion-providers/src/transport.rs
+@@ -101,6 +101,13 @@
+     }
+
+     pub(crate) async fn send(&self, request: ProjectedHttpRequest) -> Result<reqwest::Response, ProviderError> {
++        #[cfg(target_os = "linux")]
++        if let Some(client) = managed_unix_client(
++            &request.url,
++            std::env::var_os("SHIJU_AIONRS_UNIX_RELAY"),
++        ).map_err(|_| ProviderError::Connection("Invalid managed Unix relay".into()))? {
++            return send_projected_json_request(&client, request).await;
++        }
+         send_projected_json_request(&self.client, request).await
+     }
+ }
+@@ -408,3 +415,36 @@
+ #[cfg(test)]
+ #[path = "transport_test.rs"]
+ mod transport_test;
++
++// The host mounts exactly one request-owned socket at this fixed sandbox path.
++// A configured but invalid binding must never fall back to TCP, proxies or redirects.
++#[cfg(target_os = "linux")]
++fn managed_unix_client(
++    url: &str,
++    socket: Option<std::ffi::OsString>,
++) -> Result<Option<reqwest::Client>, &'static str> {
++    let Some(socket) = socket else { return Ok(None) };
++    let url = reqwest::Url::parse(url).map_err(|_| "Invalid managed relay origin")?;
++    if socket != std::ffi::OsStr::new("/run/shiju/relay.sock")
++        || url.scheme() != "http"
++        || url.host_str() != Some("127.0.0.1")
++        || url.port() != Some(1)
++        || !url.username().is_empty()
++        || url.password().is_some()
++        || url.query().is_some()
++        || url.fragment().is_some()
++    {
++        return Err("Invalid managed relay binding");
++    }
++    reqwest::Client::builder()
++        .unix_socket(std::path::PathBuf::from(socket))
++        .no_proxy()
++        .redirect(reqwest::redirect::Policy::none())
++        .build()
++        .map(Some)
++        .map_err(|_| "Managed Unix relay client unavailable")
++}
++
++#[cfg(all(test, target_os = "linux"))]
++#[path = "shiju_unix_relay_tests.rs"]
++mod shiju_unix_relay_tests;
+--- a/crates/aion-mcp/src/transport/streamable_http.rs
++++ b/crates/aion-mcp/src/transport/streamable_http.rs
+@@ -30,8 +30,14 @@
+             header_map.insert(name, value);
+         }
+
++        #[cfg(target_os = "linux")]
++        let client = managed_unix_client(url, std::env::var_os("SHIJU_AIONRS_UNIX_RELAY"))
++            .map_err(|_| McpError::Transport("Invalid managed Unix relay".into()))?
++            .unwrap_or_default();
++        #[cfg(not(target_os = "linux"))]
++        let client = reqwest::Client::new();
+         Ok(Self {
+-            client: reqwest::Client::new(),
++            client,
+             url: url.to_string(),
+             headers: header_map,
+             session_id: Mutex::new(None),
+@@ -192,3 +198,36 @@
+ #[cfg(test)]
+ #[path = "streamable_http_test.rs"]
+ mod streamable_http_test;
++
++// The host mounts exactly one request-owned socket at this fixed sandbox path.
++// A configured but invalid binding must never fall back to TCP, proxies or redirects.
++#[cfg(target_os = "linux")]
++fn managed_unix_client(
++    url: &str,
++    socket: Option<std::ffi::OsString>,
++) -> Result<Option<reqwest::Client>, &'static str> {
++    let Some(socket) = socket else { return Ok(None) };
++    let url = reqwest::Url::parse(url).map_err(|_| "Invalid managed relay origin")?;
++    if socket != std::ffi::OsStr::new("/run/shiju/relay.sock")
++        || url.scheme() != "http"
++        || url.host_str() != Some("127.0.0.1")
++        || url.port() != Some(1)
++        || !url.username().is_empty()
++        || url.password().is_some()
++        || url.query().is_some()
++        || url.fragment().is_some()
++    {
++        return Err("Invalid managed relay binding");
++    }
++    reqwest::Client::builder()
++        .unix_socket(std::path::PathBuf::from(socket))
++        .no_proxy()
++        .redirect(reqwest::redirect::Policy::none())
++        .build()
++        .map(Some)
++        .map_err(|_| "Managed Unix relay client unavailable")
++}
++
++#[cfg(all(test, target_os = "linux"))]
++#[path = "shiju_unix_relay_tests.rs"]
++mod shiju_unix_relay_tests;
+--- /dev/null
++++ b/crates/aion-providers/src/shiju_unix_relay_tests.rs
+@@ -0,0 +1,23 @@
++use super::managed_unix_client;
++
++#[test]
++fn acp_linux_aionrs_unix_relay_requires_the_fixed_socket_and_origin() {
++    for endpoint in ["http://127.0.0.1:1/v1/chat/completions", "http://127.0.0.1:1/shiju/aionrs/mcp/0"] {
++        assert!(managed_unix_client(endpoint, Some("/run/shiju/relay.sock".into())).unwrap().is_some());
++    }
++    for endpoint in [
++        "http://localhost:1/v1", "https://127.0.0.1:1/v1", "http://127.0.0.1:2/v1",
++        "http://user@127.0.0.1:1/v1", "http://127.0.0.1:1/v1?secret=x",
++        "http://127.0.0.1:1/v1#fragment", "invalid",
++    ] {
++        assert!(managed_unix_client(endpoint, Some("/run/shiju/relay.sock".into())).is_err());
++    }
++    for socket in ["", "relay.sock", "/tmp/relay.sock"] {
++        assert!(managed_unix_client("http://127.0.0.1:1/v1", Some(socket.into())).is_err());
++    }
++}
++
++#[test]
++fn acp_linux_aionrs_native_transport_does_not_enable_a_managed_relay() {
++    assert!(managed_unix_client("https://example.invalid/v1", None).unwrap().is_none());
++}
+--- /dev/null
++++ b/crates/aion-mcp/src/transport/shiju_unix_relay_tests.rs
+@@ -0,0 +1,23 @@
++use super::managed_unix_client;
++
++#[test]
++fn acp_linux_aionrs_unix_relay_requires_the_fixed_socket_and_origin() {
++    for endpoint in ["http://127.0.0.1:1/v1/chat/completions", "http://127.0.0.1:1/shiju/aionrs/mcp/0"] {
++        assert!(managed_unix_client(endpoint, Some("/run/shiju/relay.sock".into())).unwrap().is_some());
++    }
++    for endpoint in [
++        "http://localhost:1/v1", "https://127.0.0.1:1/v1", "http://127.0.0.1:2/v1",
++        "http://user@127.0.0.1:1/v1", "http://127.0.0.1:1/v1?secret=x",
++        "http://127.0.0.1:1/v1#fragment", "invalid",
++    ] {
++        assert!(managed_unix_client(endpoint, Some("/run/shiju/relay.sock".into())).is_err());
++    }
++    for socket in ["", "relay.sock", "/tmp/relay.sock"] {
++        assert!(managed_unix_client("http://127.0.0.1:1/v1", Some(socket.into())).is_err());
++    }
++}
++
++#[test]
++fn acp_linux_aionrs_native_transport_does_not_enable_a_managed_relay() {
++    assert!(managed_unix_client("https://example.invalid/v1", None).unwrap().is_none());
++}
+--- a/crates/aion-cli/src/main.rs
++++ b/crates/aion-cli/src/main.rs
+@@ -1,6 +1,8 @@
+ use clap::Parser;
+
+ mod bootstrap;
++#[cfg(target_os = "linux")]
++mod shiju_managed;
+ mod cli;
+ mod commands;
+ mod json_stream;
+@@ -8,8 +10,17 @@
+
+ use cli::Cli;
+
+-#[tokio::main]
+-async fn main() -> anyhow::Result<()> {
++fn main() -> anyhow::Result<()> {
++    // Load the host's private configuration before any runtime threads exist.
++    #[cfg(target_os = "linux")]
++    shiju_managed::load()?;
++    tokio::runtime::Builder::new_multi_thread()
++        .enable_all()
++        .build()?
++        .block_on(async_main())
++}
++
++async fn async_main() -> anyhow::Result<()> {
+     let mut cli = Cli::parse();
+     let command = cli.command.take();
+     match command {
+--- /dev/null
++++ b/crates/aion-cli/src/shiju_managed.rs
+@@ -0,0 +1,59 @@
++//! Host-owned configuration mounted read-only by the Linux launcher.
++use std::io::Read;
++
++#[derive(serde::Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Binding {
++    schema: u8,
++    api_key: String,
++    model: String,
++}
++
++fn parse(bytes: &[u8]) -> anyhow::Result<Binding> {
++    let binding: Binding = serde_json::from_slice(bytes)
++        .map_err(|_| anyhow::anyhow!("Invalid managed aionrs configuration"))?;
++    anyhow::ensure!(
++        binding.schema == 1
++            && binding.api_key.len() == 64
++            && binding.api_key.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
++            && !binding.model.trim().is_empty()
++            && binding.model.len() <= 256
++            && !binding.model.chars().any(char::is_control),
++        "Invalid managed aionrs binding"
++    );
++    Ok(binding)
++}
++
++pub(super) fn load() -> anyhow::Result<()> {
++    let mut file = match std::fs::File::open("/run/shiju/config/aionrs-env.json") {
++        Ok(file) => file,
++        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
++        Err(_) => anyhow::bail!("Managed aionrs configuration unavailable"),
++    };
++    let mut bytes = Vec::new();
++    (&mut file).take(16 * 1024 + 1).read_to_end(&mut bytes)
++        .map_err(|_| anyhow::anyhow!("Managed aionrs configuration unavailable"))?;
++    anyhow::ensure!(bytes.len() <= 16 * 1024, "Oversized managed aionrs configuration");
++    let binding = parse(&bytes)?;
++    // SAFETY: Called only from synchronous main, before constructing the runtime
++    // or spawning threads. The launcher has cleared all ambient environment.
++    unsafe {
++        for (key, value) in [
++            ("API_KEY", binding.api_key.as_str()),
++            ("MODEL", binding.model.as_str()),
++            ("PROVIDER", "openai"),
++            ("BASE_URL", "http://127.0.0.1:1/v1"),
++            ("SHIJU_AIONRS_UNIX_RELAY", "/run/shiju/relay.sock"),
++            ("SHIJU_AIONRS_MCP_CALL_ID", "1"),
++            ("SHIJU_AIONRS_READ_ONLY_SKILLS", "1"),
++            ("SHIJU_AIONRS_SKILL_ROOT", "/run/shiju/skills"),
++        ] {
++            std::env::set_var(key, value);
++        }
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++#[path = "shiju_managed_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/crates/aion-cli/src/shiju_managed_tests.rs
+@@ -0,0 +1,17 @@
++use super::parse;
++use serde_json::json;
++
++#[test]
++fn acp_linux_aionrs_private_config_requires_the_bound_model_and_token() {
++    let valid = json!({"schema":1,"api_key":"a".repeat(64),"model":"selected-model"});
++    assert!(parse(&serde_json::to_vec(&valid).unwrap()).is_ok());
++    for bad in [
++        json!({"schema":2,"api_key":"a".repeat(64),"model":"selected-model"}),
++        json!({"schema":1,"api_key":"wrong","model":"selected-model"}),
++        json!({"schema":1,"api_key":"a".repeat(64),"model":" "}),
++        json!({"schema":1,"api_key":"a".repeat(64),"model":"selected-model","BASE_URL":"https://example.invalid"}),
++    ] {
++        assert!(parse(&serde_json::to_vec(&bad).unwrap()).is_err());
++    }
++    assert!(parse(b"{malformed").is_err());
++}

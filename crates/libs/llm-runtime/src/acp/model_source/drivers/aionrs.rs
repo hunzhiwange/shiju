@@ -64,6 +64,47 @@ pub fn configure(
     );
     let state = root.join("state");
     std::fs::create_dir(&state)?;
+    #[cfg(target_os = "linux")]
+    let policy = {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700))?;
+        std::path::PathBuf::from("linux-restricted-stdio-v1")
+    };
+    #[cfg(not(target_os = "linux"))]
+    let policy = seatbelt_policy(profile, &workspace, &write_root, &state, &root, &engine, port)?;
+    let mcp_socket = root.join("m");
+    let mut token = [0; 32];
+    getrandom::fill(&mut token).map_err(|_| anyhow::anyhow!("aionrs MCP entropy unavailable"))?;
+    let token = hex::encode(token);
+    profile.bind_aionrs_mcp(mcp_socket.clone(), token.clone())?;
+    profile.overlay_environment(HashMap::from([
+        ("SHIJU_AIONRS_SANDBOX".into(), policy.to_string_lossy().into_owned()),
+        ("SHIJU_AIONRS_MCP".into(), mcp_socket.to_string_lossy().into_owned()),
+        ("SHIJU_AIONRS_MCP_TOKEN".into(), token),
+        ("SHIJU_AIONRS_STATE".into(), state.to_string_lossy().into_owned()),
+        ("SHIJU_AIONRS_SKILL_ROOT".into(), root.to_string_lossy().into_owned()),
+        ("SHIJU_AIONRS_WORKSPACE".into(), workspace.to_string_lossy().into_owned()),
+        ("API_KEY".into(), profile.binding.bearer_token().into()),
+        ("BASE_URL".into(), url.join("v1")?.to_string()),
+        ("MODEL".into(), model.clone()),
+        ("PROVIDER".into(), "openai".into()),
+    ]))?;
+    profile.session_model_id = Some(model);
+    #[cfg(target_os = "linux")]
+    let _ = port;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn seatbelt_policy(
+    profile: &AcpLaunchProfile,
+    workspace: &Path,
+    write_root: &Path,
+    state: &Path,
+    root: &Path,
+    engine: &Path,
+    port: u16,
+) -> anyhow::Result<std::path::PathBuf> {
     let path = |value: &Path| -> anyhow::Result<String> {
         Ok(serde_json::to_string(
             value.to_str().ok_or_else(|| anyhow::anyhow!("Invalid aionrs runtime path"))?,
@@ -86,24 +127,5 @@ pub fn configure(
         git = path(&workspace.join(".git"))?,
         local_config = path(&workspace.join(".aionrs.toml"))?,
     );
-    let policy = profile.write_config("aionrs.sb", policy.as_bytes())?;
-    let mcp_socket = root.join("m");
-    let mut token = [0; 32];
-    getrandom::fill(&mut token).map_err(|_| anyhow::anyhow!("aionrs MCP entropy unavailable"))?;
-    let token = hex::encode(token);
-    profile.bind_aionrs_mcp(mcp_socket.clone(), token.clone())?;
-    profile.overlay_environment(HashMap::from([
-        ("SHIJU_AIONRS_SANDBOX".into(), policy.to_string_lossy().into_owned()),
-        ("SHIJU_AIONRS_MCP".into(), mcp_socket.to_string_lossy().into_owned()),
-        ("SHIJU_AIONRS_MCP_TOKEN".into(), token),
-        ("SHIJU_AIONRS_STATE".into(), state.to_string_lossy().into_owned()),
-        ("SHIJU_AIONRS_SKILL_ROOT".into(), root.to_string_lossy().into_owned()),
-        ("SHIJU_AIONRS_WORKSPACE".into(), workspace.to_string_lossy().into_owned()),
-        ("API_KEY".into(), profile.binding.bearer_token().into()),
-        ("BASE_URL".into(), url.join("v1")?.to_string()),
-        ("MODEL".into(), model.clone()),
-        ("PROVIDER".into(), "openai".into()),
-    ]))?;
-    profile.session_model_id = Some(model);
-    Ok(())
+    profile.write_config("aionrs.sb", policy.as_bytes())
 }

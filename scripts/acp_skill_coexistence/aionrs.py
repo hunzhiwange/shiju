@@ -37,7 +37,12 @@ def linux_candidate_identity(receipt, machine):
     require(receipt.get("target") == target, "unexpected aionrs candidate target")
     require(receipt.get("linux_mcp_patch_sha256") == digest,
             "aionrs candidate receipt is missing the Linux MCP call-ID patch")
-    return {"target": target, "linux_mcp_patch_sha256": digest}
+    relay_patch = ROOT / "patches/acp-model-source/aionrs/linux-unix-relay.patch"
+    relay_digest = hashlib.sha256(relay_patch.read_bytes()).hexdigest()
+    require(receipt.get("linux_relay_patch_sha256") == relay_digest,
+            "aionrs candidate receipt is missing the Linux Unix relay patch")
+    return {"target": target, "linux_mcp_patch_sha256": digest,
+            "linux_relay_patch_sha256": relay_digest}
 
 
 def launch(env):

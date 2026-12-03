@@ -6,11 +6,11 @@
 
 状态：已阻塞
 
-已实现桥接 `--version`、网关发现探针、Linux MCP 调用 ID 批准绑定、候选制品回执的架构和补丁摘要校验，并补齐相应单元测试。任务 2、3 新增的独立安装、模型和挂载入口保持拒绝缺证能力。
+2026-12-03：已实现 Linux 只读候选的生产启动调用方：复用共享受限启动器和私有 Unix 转发，工作区/技能独占快照、只读私有模型配置、固定虚拟路径、原 call ID MCP 续轮以及进程组/转发清理。新增上游 `linux-unix-relay.patch`，候选回执绑定补丁摘要，并编写独立 Rust/Python 用例。公共依赖由任务 4 提交；本任务未改其共享实现。任务 2、3 的生产安装、模型和挂载入口保持拒绝缺证能力。
 
-实施缺口在于生产启动边界。aionrs 引擎和 MCP 子进程仍依赖 `sandbox-exec`。现有 Bubblewrap 只提供 Unix 套接字和空只读工作区，无法满足当前回环 HTTP 及引擎工作区、私有可写状态、只读技能视图和 MCP 独立只读进程的要求。需接通满足上述约束的 Linux 启动器和私有中继，再启用补丁并将受控制品接入安装。
+仍阻塞：缺宿主写回合同（候选拒绝 Write/Edit）、RustCodeGraph 一致私有索引视图（Linux 拒绝该挂载）、exec 边界审查（已启用共享 threads_only，fork/非线程 clone 受限），以及 Linux GNU 双架构受审制品、网关全链路证据、供应商授权和真实模型验证。不能标记完整深度支持。
 
-运行证据仍缺 Linux GNU `x86_64`、`aarch64` 制品及网关全链路取证、供应商授权和实际模型验证。按快速实施要求，本轮跳过 Cargo、所有测试运行和实机验证。详见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/aionrs.md)。
+按 $do-task-plans-speed，未运行 Cargo、单元测试或实机探针。轻量检查已核对固定上游归档摘要，三个补丁无 fuzz 依次应用退出 0；Python AST 和本次 diff 空白检查通过。详见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/aionrs.md)。本轮实现仍有上述缺口，保留任务文件。
 
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 

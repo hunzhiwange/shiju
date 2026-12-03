@@ -48,6 +48,18 @@ pub(super) fn workspace_tool(workspace: &Path, name: &str, args: &serde_json::Va
     false
 }
 
+fn process_workspace_tool(process: &Process, name: &str, args: &serde_json::Value) -> bool {
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    if let Some(lease) = &process.linux {
+        return lease.workspace_tool(name, args);
+    }
+    workspace_tool(&process.workspace, name, args)
+}
+
 fn managed_skill_tool(process: &Process, name: &str, args: &serde_json::Value) -> bool {
     if !process.managed_skills {
         return false;
@@ -67,19 +79,28 @@ fn managed_skill_tool(process: &Process, name: &str, args: &serde_json::Value) -
     let Some(root) = &process.skill_root else {
         return false;
     };
-    let Some(target) = args
-        .get("file_path")
-        .and_then(serde_json::Value::as_str)
-        .map(Path::new)
+    let Some(target) = args.get("file_path").and_then(serde_json::Value::as_str).map(Path::new)
     else {
         return false;
     };
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    if let Some(lease) = &process.linux {
+        let root = lease.skills.join(".aionrs/skills");
+        let Some(target) =
+            super::linux::map_path(target, Path::new("/run/shiju/skills/.aionrs/skills"), &root)
+        else {
+            return false;
+        };
+        return target.canonicalize().is_ok_and(|file| file.starts_with(&root) && file.is_file());
+    }
     if !target.starts_with(root) || target.components().any(|part| part == Component::ParentDir) {
         return false;
     }
-    target
-        .canonicalize()
-        .is_ok_and(|file| file.starts_with(&process.workspace) && file.is_file())
+    target.canonicalize().is_ok_and(|file| file.starts_with(&process.workspace) && file.is_file())
 }
 
 fn verify_projected_skills(
@@ -87,9 +108,11 @@ fn verify_projected_skills(
     workspace: &Path,
     selection: &[acp_types::SessionSkillMount],
 ) -> Result<Vec<String>, BackendError> {
-    let invalid = || BackendError::InvalidRequest(
-        "aionrs skill mounts do not match the workspace-bound launch selection".into(),
-    );
+    let invalid = || {
+        BackendError::InvalidRequest(
+            "aionrs skill mounts do not match the workspace-bound launch selection".into(),
+        )
+    };
     let root = root.join(".aionrs/skills");
     let entries = match std::fs::read_dir(&root) {
         Ok(entries) => entries,
@@ -109,7 +132,8 @@ fn verify_projected_skills(
             let expected = std::fs::read_link(&projected).map_err(|_| invalid())?;
             // The wire selection only verifies the host projection. Neither its
             // path nor its name can add an entry to the engine's scanner.
-            if expected == workspace || !expected.starts_with(workspace)
+            if expected == workspace
+                || !expected.starts_with(workspace)
                 || projected.canonicalize().ok().as_ref() != Some(&expected)
                 || Path::new(&mount.path).canonicalize().ok().as_ref() != Some(&expected)
                 || !expected.is_dir()
@@ -168,8 +192,8 @@ impl SessionBackend for AionrsBackend {
         request: BackendMountRequest,
     ) -> Result<BackendMountedSession, BackendError> {
         let mut mounts = request.legacy_response()?;
-        if let Some(root) = std::env::var_os("SHIJU_AIONRS_SKILL_ROOT")
-            .filter(|_| self.supports_skill_mounts())
+        if let Some(root) =
+            std::env::var_os("SHIJU_AIONRS_SKILL_ROOT").filter(|_| self.supports_skill_mounts())
         {
             let skills = request.skills.as_ref().map_or(&[][..], |selection| &selection.skills);
             mounts.skills = verify_projected_skills(Path::new(&root), &cwd, skills)?;
@@ -220,7 +244,9 @@ impl SessionBackend for AionrsBackend {
         #[cfg(unix)]
         {
             if std::env::var_os("SHIJU_AIONRS_SANDBOX").is_none() {
-                return Err(BackendError::InvalidRequest("aionrs MCP requires a sandboxed engine".into()));
+                return Err(BackendError::InvalidRequest(
+                    "aionrs MCP requires a sandboxed engine".into(),
+                ));
             }
             let mut process = Process::spawn(&cwd).await?;
             if let Err(error) = process.attach_mcp(servers).await {
@@ -317,7 +343,7 @@ impl SessionBackend for AionrsBackend {
                                     #[cfg(not(unix))]
                                     let mounted = false;
                                     if !mounted && (is_mcp
-                                        || (!workspace_tool(&process.workspace, &tool.name, &tool.args)
+                                        || (!process_workspace_tool(&process, &tool.name, &tool.args)
                                             && !managed_skill_tool(&process, &tool.name, &tool.args)))
                                     {
                                         process.send(json!({"type":"tool_deny","call_id":call,"reason":"Only workspace file tools are supported"})).await?;

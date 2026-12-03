@@ -44,7 +44,15 @@ impl Broker {
         workspace: &Path,
         servers: Vec<McpServer>,
     ) -> Result<Self, BackendError> {
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || servers.len() > 16 {
+        if !cfg!(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ),
+        )) || servers.len() > 16
+        {
             return Err(invalid_mount());
         }
         let state = socket.parent().ok_or_else(invalid_mount)?;
@@ -53,6 +61,11 @@ impl Broker {
             .map(|server| Mount::new(server, workspace, state))
             .collect::<Result<Vec<_>, _>>()?;
         let listener = UnixListener::bind(&socket).map_err(failure)?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))
+                .map_err(failure)?;
+        }
         let catalog = Catalog::default();
         let approvals = Approvals::default();
         let cancel = CancellationToken::new();
@@ -67,11 +80,21 @@ impl Broker {
         Ok(Self { socket, task, cancel, catalog, approvals })
     }
 
+    pub async fn shutdown(mut self) {
+        self.cancel.cancel();
+        let _ = (&mut self.task).await;
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         self.catalog.lock().unwrap().contains(name)
     }
 
-    pub fn approve(&self, name: String, arguments: Value, call_id: &str) -> Result<(), BackendError> {
+    pub fn approve(
+        &self,
+        name: String,
+        arguments: Value,
+        call_id: &str,
+    ) -> Result<(), BackendError> {
         if cfg!(target_os = "linux") && call_id.trim().is_empty() {
             return Err(failure("missing MCP approval call ID"));
         }
@@ -81,10 +104,7 @@ impl Broker {
         }
         approvals.insert(
             name,
-            Approval {
-                arguments,
-                call_id: cfg!(target_os = "linux").then(|| call_id.to_owned()),
-            },
+            Approval { arguments, call_id: cfg!(target_os = "linux").then(|| call_id.to_owned()) },
         );
         Ok(())
     }
@@ -158,6 +178,11 @@ impl Mount {
             .unwrap_or_default();
         let mut args = server.args;
         if codegraph {
+            // Linux needs a consistent private SQLite snapshot and root remapping;
+            // the macOS symlink-based view cannot be mounted by Bubblewrap.
+            if cfg!(target_os = "linux") {
+                return Err(invalid_mount());
+            }
             let [serve, mcp, path, root, no_watch] = args.as_mut_slice() else {
                 return Err(invalid_mount());
             };
@@ -223,7 +248,8 @@ impl Mount {
                 let Some(original) = allowed else { return Ok(rpc_error(id)) };
                 body["params"]["name"] = Value::String(original);
                 if cfg!(target_os = "linux")
-                    && let Some(metadata) = body.pointer_mut("/params/_meta").and_then(Value::as_object_mut)
+                    && let Some(metadata) =
+                        body.pointer_mut("/params/_meta").and_then(Value::as_object_mut)
                 {
                     metadata.remove("shijuCallId");
                 }
@@ -351,6 +377,12 @@ fn rpc_error(id: Value) -> Value {
 
 struct Peer {
     _child: Child,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    _linux: Option<super::linux::Lease>,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
 }
@@ -364,13 +396,31 @@ impl Peer {
         codegraph: bool,
     ) -> Result<Self, BackendError> {
         use std::process::Stdio;
-        let program_literal = serde_json::to_string(program).map_err(failure)?;
-        let workspace_literal = serde_json::to_string(workspace).map_err(failure)?;
-        let scratch_literal = serde_json::to_string(scratch).map_err(failure)?;
-        // MCP has no credentials or ambient HOME and cannot start subprocesses,
-        // use the network or write any part of the workspace.
-        let policy = format!(
-            r#"(version 1)
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        let (mut command, linux) = {
+            let (command, lease) = super::linux::Lease::worker(program, args, workspace, scratch)?;
+            (command, Some(lease))
+        };
+        #[cfg(not(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )))]
+        let mut command = {
+            if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                return Err(invalid_mount());
+            }
+            let program_literal = serde_json::to_string(program).map_err(failure)?;
+            let workspace_literal = serde_json::to_string(workspace).map_err(failure)?;
+            let scratch_literal = serde_json::to_string(scratch).map_err(failure)?;
+            // MCP has no credentials or ambient HOME and cannot start subprocesses,
+            // use the network or write any part of the workspace.
+            let policy = format!(
+                r#"(version 1)
 (allow default)
 (deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private")
  (subpath "/opt") (subpath "/usr/local") (subpath "/Library") (subpath "/Applications"))
@@ -381,21 +431,29 @@ impl Peer {
 (deny process-fork process-exec)
 (allow process-exec (literal {program_literal}))
 (deny network*)"#
-        );
-        let mut command = Command::new("/usr/bin/sandbox-exec");
-        command
-            .args(["-p", &policy])
-            .arg(program)
-            .args(args)
-            .current_dir(workspace)
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("HOME", scratch)
-            .env("CFFIXED_USER_HOME", scratch)
-            .env("TMPDIR", scratch);
-        if codegraph {
-            command.env("RUSTCODEGRAPH_NO_DAEMON", "1");
-        }
+            );
+            let mut command = Command::new("/usr/bin/sandbox-exec");
+            command
+                .args(["-p", &policy])
+                .arg(program)
+                .args(args)
+                .current_dir(workspace)
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", scratch)
+                .env("CFFIXED_USER_HOME", scratch)
+                .env("TMPDIR", scratch);
+            if codegraph {
+                command.env("RUSTCODEGRAPH_NO_DAEMON", "1");
+            }
+            command
+        };
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        let _ = codegraph;
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -405,7 +463,17 @@ impl Peer {
             .map_err(failure)?;
         let input = child.stdin.take().ok_or_else(|| failure("MCP stdin"))?;
         let output = BufReader::new(child.stdout.take().ok_or_else(|| failure("MCP stdout"))?);
-        Ok(Self { _child: child, input, output })
+        Ok(Self {
+            _child: child,
+            input,
+            output,
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            _linux: linux,
+        })
     }
 
     async fn request(&mut self, body: Value, id: &Value) -> Result<Value, BackendError> {
@@ -447,7 +515,12 @@ async fn serve(
     cancel: CancellationToken,
 ) {
     loop {
-        let mut stream = match listener.accept().await {
+        let accepted = tokio::select! {
+            biased;
+            () = cancel.cancelled() => break,
+            accepted = listener.accept() => accepted,
+        };
+        let mut stream = match accepted {
             Ok((stream, _)) => stream,
             Err(_) => break,
         };
@@ -486,6 +559,22 @@ async fn serve(
             break;
         }
     }
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    for mount in &mut mounts {
+        if let Some(mut peer) = mount.peer.take() {
+            if let Some(pid) = peer._child.id() {
+                unsafe {
+                    libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+                }
+            }
+            let _ = peer._child.kill().await;
+            let _ = peer._child.wait().await;
+        }
+    }
     catalog.lock().unwrap().clear();
     approvals.lock().unwrap().clear();
 }
@@ -496,4 +585,20 @@ async fn write_response(stream: &mut UnixStream, response: Value) -> Result<(), 
         return Err(failure("oversized MCP bridge response"));
     }
     stream.write_all(&response).await.map_err(failure)
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+impl Drop for Peer {
+    fn drop(&mut self) {
+        if let Some(pid) = self._child.id() {
+            // The restricted launcher owns this session, including setup children.
+            unsafe {
+                libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+            }
+        }
+    }
 }

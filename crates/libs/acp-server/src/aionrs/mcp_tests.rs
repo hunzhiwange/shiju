@@ -5,10 +5,10 @@ use serde_json::json;
 fn aionrs_mcp_approval_only_consumes_the_exact_call_once() {
     let approvals = Approvals::default();
     let args = json!({"symbol": "mountRueSiteApp"});
-    approvals.lock().unwrap().insert(
-        "callers".into(),
-        Approval { arguments: args.clone(), call_id: None },
-    );
+    approvals
+        .lock()
+        .unwrap()
+        .insert("callers".into(), Approval { arguments: args.clone(), call_id: None });
 
     assert!(!take_approval(&approvals, "query", &args, None));
     assert!(!take_approval(&approvals, "callers", &json!({"symbol": "other"}), None));
@@ -22,10 +22,7 @@ fn acp_linux_aionrs_mcp_grant_requires_the_matching_call_id() {
     let args = json!({"symbol": "mountRueSiteApp"});
     approvals.lock().unwrap().insert(
         "callers".into(),
-        Approval {
-            arguments: args.clone(),
-            call_id: Some("approved-call".into()),
-        },
+        Approval { arguments: args.clone(), call_id: Some("approved-call".into()) },
     );
 
     assert!(!take_approval(&approvals, "callers", &args, None));
@@ -125,4 +122,39 @@ async fn aionrs_mcp_routes_real_graph_results_through_a_read_only_mount() {
         let replay = mount.request(call, &catalog, &approvals).await.unwrap();
         assert_eq!(replay["error"]["code"], -32000);
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_aionrs_mcp_rejects_graph_without_a_private_index_view() {
+    use agent_client_protocol::{McpServer, McpServerStdio};
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let program = root.path().join("rustcodegraph");
+    std::fs::write(&program, b"unreviewed graph fixture").unwrap();
+    let server = McpServer::Stdio(McpServerStdio::new("graph", program).args(vec![
+        "serve".into(),
+        "--mcp".into(),
+        "--path".into(),
+        workspace.to_str().unwrap().into(),
+        "--no-watch".into(),
+    ]));
+    assert!(super::Mount::new(server, &workspace, root.path()).is_err());
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[tokio::test]
+async fn acp_linux_aionrs_broker_shutdown_closes_an_idle_listener() {
+    let root = tempfile::tempdir().unwrap();
+    let socket = root.path().join("broker.sock");
+    let broker =
+        super::Broker::start(socket.clone(), "request-token".into(), root.path(), vec![]).unwrap();
+    assert!(socket.exists());
+    tokio::time::timeout(std::time::Duration::from_secs(1), broker.shutdown()).await.unwrap();
+    assert!(!socket.exists());
 }

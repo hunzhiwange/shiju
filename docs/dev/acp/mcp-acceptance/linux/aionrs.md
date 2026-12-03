@@ -277,3 +277,22 @@ engine Cargo日志报告18m12s，整POST墙钟未另测；请求在2700秒服务
 20个关键API起止事件保留；采集前历史不虚构墙钟下界，之后是10秒检测区间。cleanup通过，最终采样空、完整ps精确comm无后端，另按34761/34931/36178和原start_ticks确认/proc不存在。runner与全部观测器已退出，QEMU已释放。
 
 5b5d21363只补固定无载荷协议错误分类和认证前闭集fixture计数；任何动态诊断仍默认抹除，读取180秒、终止与权限不变。记录method/route枚举、认证匹配布尔值、状态码与相对时间，不采headers/query/body。驱动12项Python通过0.024秒，3项独立Rust测试未执行，无Cargo或新QEMU运行。下一驱动SHA951567e734f94847befbcb4f201089161b3d9e37f537a60f75e4054cd53d0583，包装器仍15d4135d。此变更提供下一轮判别依据，不声称已经修复未知根因。
+
+
+## 8de 第三轮：真实取消与恢复通过，工具前模型目录回验失败
+
+同组8de正式三件套、本轮完整独立源码和指定15d4135d/951567e7夹具，普通0002、默认长路径/可信历史、ready180/startup300/总3600。实际37项断言，整套exit1，原始phase因后错未收束，保留原值。见[第三轮证据](aionrs-amd64-cancellation-recovery.json)。
+
+| 固定版 | 选模PUT | 首Chat | 第二Chat | 真正stop | 网关重启恢复 |
+| --- | --- | --- | --- | --- | --- |
+| a9第一轮 | 106.644s | 203.917s | 217.832s | 未发出，startup120先失败 | 未执行 |
+| a9第二轮 | 113.673s | 315.485s后协议失败 | 未执行 | 未执行 | 未执行 |
+| 8de第三轮 | 65.922s | 132.853s | 113.285s | HTTP0.024s，HTTP与流结束合并0.479s | 144.412s |
+
+8de取消候选真实上游在101.071秒到达，之后才发送stop，独立15秒全精度预算通过；取消后续轮139.688秒通过。首轮、续轮、取消后续轮与重启恢复均实时确认engine/bridge SHA、当前网关祖先、私有user/net/pid及至少双seccomp。对照是同QEMU独立根实测，不是控制所有负载因素的性能基准。模型夹具认证前记录GET models3次、POST chat5次，全部认证匹配、handler状态200；取消fixture的200不代表被取消输出已送达客户端。
+
+工具会话选模74.544秒成功，但其首次Chat89.087秒后返回ACP model connection is unavailable；有效上游0、工具步骤0、审批0，没有进入HostFS写回/图函数/拒绝或撤权。Graph42221仅证明目录发现进程出现，不能算真实图函数通过。唯一报错来自8de的prepare_with_mounts，在任何profile/MCP/模型relay构建前，get_provider_for_connection回验后找不到filtered provider/model，与此前通用供应商协议失败区分。
+
+只读正确HOME数据库：首模型与工具会话Info.directory都等于规范workspace，tenant/user/project相同，workspace非链接且resolve不变；持久fixture模型仍active、tool_call=true，项目配置只有mcpServers。运行时task-local解析目录没有直接落盘，不伪造该层观测。最后models GET到工具Chat完成的检测下界304.028秒，实际cache finish时刻未测。固定8de源码GRANT_TTL=300，api_key_catalog过期后返回空snapshot，get_provider_for_connection只做Read不续查；这与失败时序吻合，但仍须同scope独立回归，不冒称根因已最终证明。当前工作区仅订阅profile续查的新逻辑不属于已运行8de，已交公共所有者核对manual-api-key，未并写共享文件；不延长TTL或接受旧授权。
+
+cleanup通过，17个采样PID及start_ticks逐一确认原进程不存在，完整ps产品集合为空，runner与统一观测器退出，QEMU已释放。8de不含5b5d21363 Rust错误分类；无Cargo、真实账号或新运行，工具与撤权仍待修复后补验。

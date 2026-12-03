@@ -98,3 +98,6 @@
 
 
 2026-12-03 QEMU a9第二轮独立全套退出1：新完整源与固定夹具，0002/长路径/可信回放、ready180/startup300/总3600；安装7请求、两POST20.337/13.803s，PATCH1.525/PUT113.673成功，首Chat315.485s统一协议失败，有效上游计数0、fixture无错，认证前原始HTTP未计。仅采到bridge36178及网关34931，engine未采样不等于未执行；ready仅源码推断，本轮不计隔离通过。未后续/取消/工具，不挪前轮结果。cleanup通过，采样/独立ps为空，三个PID及start_ticks原进程均不存在，runner/观测器退出，QEMU已释放。20事件与完整来源见aionrs-amd64-protocol-failure.json。旧错误抹除无法确定根因，不与Auggie非2xx推定共因；vmstat OOM0，内核日志不可读。5b5d21363补无载荷分类与认证前fixture计数，12 Python通过、3 Rust用例未跑，无Cargo/新QEMU；新驱动951567e7，待新正式二进制继续，保留待回归。
+
+
+2026-12-03 8de第三轮默认完整预置：实际37断言，因mounts首错exit1，保留原phase。首Chat132.853/第二113.285s通过；取消startup101.071s后真stop HTTP0.024、合并0.479s满足15秒，取消后139.688s、重启恢复144.412s及4次实时隔离检查通过。认证前GET3+POST5均匹配/status200。工具选模74.544后首Chat89.087s报ACP model connection is unavailable，上游/步骤/审批均0，Graph仅目录发现，写回/图函数/拒绝/撤权未到。17个PID/start_ticks与完整ps清空，cleanup通过，runner/观测器退出，QEMU已释放。见aionrs-amd64-cancellation-recovery.json。规范workspace与两个会话持久tenant/user/project/directory一致、模型active；内部task-local目录未观测。最后models GET到失败检测至少304.028s，8de的300秒grant过期空snapshot且Read不续查与时序吻合，待公共所有者同scope回归；未并写共享文件、不延长TTL/用旧grant。8de缺5b Rust分类，未Cargo/账号/新运行，保留待回归。

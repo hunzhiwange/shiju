@@ -107,3 +107,22 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 工具单跑诊断 `attempt14-tools` 的 mounts/approval/cleanup 均 passed，gateway_cleanup=passed。原生和选中技能的正文/引用均真实读取；Edit/Write 经一次性审批写回，随后用不同 Read 范围绕过供应商 unchanged-cache stub，强制验证私有视图的新内容。独立宿主读盘分别匹配 AFTER/WRITTEN；拒绝回合使用另一份内容，未落盘。Graph 查询返回隔离真实源码 nonce，拒绝结果不含源码；审查撤权后上游零请求。批准十项及拒绝两项工具结果均保持原 call ID。此为十二个结果关联，独立 physical function counter 未测，不能据此声称物理函数计数。
 
 两份不同 Graph PID/start-time 均证明固定可执行摘要、可信 bridge 祖先、私有命名空间、双 seccomp、只读 workspace 和可写独占索引，均记录到清理跟踪，网关与已记录后代实际回收。清理计数缺口已补为真实 GET permission=[]；工具单跑总退出 1 是跳过了模型生命周期阶段，整体 offline 未完成，产品清理没有失败。见 [工具与清理诊断](aionrs-arm64-tools-diagnostic.json)。夹具还修正 Linux review 不允许 cwd 和项目技能正式目录 `.shiju-harness/skills`；Python 定向 38 项通过。默认长路径/可信回放、空态安装、AMD64及供应商授权继续单列，未将这些诊断升级为全套通过。
+
+## x86_64 非重型前置
+
+固定源码 `9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5` 的准备隔离于 Jammy Rosetta 容器 `shiju-acp-amd64-rosetta-3e0055ac` 的 `/home/acceptance/aionrs-preflight/9ffed48cc`，普通用户 UID 10001。没有修改当前 `/work` 源或 1.100.1 编译器。官方 1.99.1 通道文件的独立 SHA 文件已核对，x86 cargo/rustc/std 归档摘要与既有 ARM64 通道清单中的 x86 项交叉一致；只在独立 `~/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu` 安装，没有更改 rustup default/override。根/bin/祖先目录权限已收紧，真实 Rust 版本/host 和工具 ELF machine=62 通过。只执行版本查询，没有 Cargo 构建或 fetch。
+
+14 份固定源/工具归档均通过 SHA，465 份锁定 crate 归档全部按 Cargo.lock 校验和下载；另拉取锁定 tree-sitter-nix Git 对象 `3d0173d903e630b6e14d17f1cf79488791379ded` 并核对实际对象，导出归档 SHA `ba3914998edff1f46167f568fd4129df4b6d43a5cc13c9ffcc0a39877edbb292`。这些只是固定输入预热，不把缓存当生产信任来源，也不预填实际候选的私有 Cargo home/target。完整下载/锁文件计量、工具链身份与准备状态见 [AMD64 准备回执](aionrs-amd64-preflight.json)。
+
+完全使用本地已校验归档的语法准备通过引擎补丁/处理树，以及图归档、补丁和七份语法源码前置；vbnet tree-sitter 生成被 SIGKILL，容器观察到 oom_kill=2。停止生成重试并保留失败日志/部分树，未将其录入候选或声明完整生成通过。只继续完成低内存归档下载。QEMU 独立内核环境当前停止，为避免共享内存压力没有重启；Rosetta 只承担构建，不替代独立 x86_64 内核验收。
+
+已准备但未执行的双构建入口复用 `/work` 物理 slot 1；仅在调度明确释放后运行：
+
+```sh
+docker exec shiju-acp-amd64-rosetta-3e0055ac \
+  python3 /home/acceptance/aionrs-preflight/9ffed48cc/run-two.py \
+  /absolute/formal/bin/aionrs-acp EXPECTED_FORMAL_BRIDGE_SHA256 \
+  /home/acceptance/aionrs-preflight/9ffed48cc/two-candidates
+```
+
+入口验证正式桥接器固定摘要与规范绝对路径，然后串行调用两次原配方；每次仍新建私有 HOME/Cargo home/target，保留日志、ELF/依赖检查与完整六文件图比对。语法生成先于大型引擎，必须在供应商独占内存时段重新生成并通过固定树摘要；当前准备不抵扣任一完整构建。两份输出一致后再独立审查/录入 x86_64 图，最后交 QEMU 执行真实 Linux 隔离与网关验收。当前没有 x86_64 供应商 ELF 产物，相关能力门控保持。

@@ -42,6 +42,8 @@
 
 2026-12-03 短路径分阶段收束：attempt8真实回环/第二轮/取消/取消后续轮/网关重启文本回放通过，属于显式Full+公开UI读回诊断，非新默认。attempt14-tools mounts/approval/cleanup均passed、gateway_cleanup=passed；宿主Edit/Write独立磁盘效果、拒绝内容未落盘，Graph真实源码nonce与原生/选中技能正文/引用均经实际工具返回，12原callID结果关联。两份不同Graph进程证明固定SHA、当前祖先、user/net/pid、双seccomp、ro源码/rw独占索引，记录身份并实际清理。物理函数counter未测；工具单跑跳过模型阶段，总退出incomplete属诊断范围而非产品清理失败。夹具修正cwd、技能目录和缓存Read范围；Python38项通过。新默认正式链路待e103aaf8b+585db1cec重编、空态安装/AMD64/授权仍未完成。分阶段JSON见aionrs-arm64-{loopback,tools}-diagnostic.json，保留待回归。
 
+2026-12-03 x86_64非重型准备：专用Jammy Rosetta容器独立目录`/home/acceptance/aionrs-preflight/9ffed48cc`备齐14固定源/工具归档、官方通道与独立1.99.1 x86工具链（版本/host/ELF62/权限通过）、465锁定crate及1个锁定Git对象。未改/work或正在编译的1.100.1，未启动Cargo构建/fetch。离线语法准备在vbnet被SIGKILL，oom_kill=2，遵调度停止重试，只完成低内存下载；部分生成树不作完整候选。QEMU已停止，未为准备重启。双构建入口run-two.py已写好，复用/work slot1，但尚未执行，等待供应商独占时段及正式桥接器。最小命令与回执见Linux验收记录/aionrs-amd64-preflight.json。ARM64新9ff三件套仍待调度产出，不重复旧版诊断。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "source_revision": "9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5",
+  "container": "shiju-acp-amd64-rosetta-3e0055ac",
+  "distribution": "Ubuntu 22.04.5 Jammy",
+  "user_id": 10001,
+  "build_environment": "Rosetta x86_64 user-mode; not native x86 kernel acceptance",
+  "root": "/home/acceptance/aionrs-preflight/9ffed48cc",
+  "official_channel_sha256": "fb152be80975c194aa5fc684b2aec3a6e14e2b855efe2faa4e5f8ae6e590f463",
+  "independently_checked_rust_components": {
+    "cargo": {
+      "url": "https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+      "sha256": "53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a"
+    },
+    "rustc": {
+      "url": "https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+      "sha256": "2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f"
+    },
+    "rust-std": {
+      "url": "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+      "sha256": "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958"
+    }
+  },
+  "toolchain": {
+    "prefix": "/home/acceptance/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu",
+    "target": "x86_64-unknown-linux-gnu",
+    "cargo_build_invoked": false,
+    "tools": {
+      "cargo": {
+        "sha256": "a670e02cfa39ac2e53f77a2d911ca1fc9e2c479b0603ec956625be1daf24e3af",
+        "version": "cargo 1.99.1 (5f94df478 2026-08-27)\n",
+        "ELF_machine": 62
+      },
+      "rustc": {
+        "sha256": "b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853",
+        "version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.1\nLLVM version: 23.1.1\n",
+        "ELF_machine": 62
+      }
+    }
+  },
+  "fixed_inputs": {
+    "https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/cargo-1.99.1-x86_64.tar.xz",
+      "sha256": "53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a"
+    },
+    "https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/rustc-1.99.1-x86_64.tar.xz",
+      "sha256": "2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f"
+    },
+    "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/rust-std-1.99.1-x86_64.tar.xz",
+      "sha256": "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958"
+    },
+    "https://codeload.github.com/iOfficeAI/aionrs/tar.gz/8e61a90329fa9f67c4fdf7e97fe02c24dba33f75": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/aionrs-source.tar.gz",
+      "sha256": "102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688"
+    },
+    "https://codeload.github.com/hunzhiwange/rustcodegraph/tar.gz/8c12a80fde2959486b97d8139f2abb5010a99935": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/graph-source.tar.gz",
+      "sha256": "02677d6e37950f07cc9ed6d2bbd3d04bad957461ca6be1530642c3b0c0d23dce"
+    },
+    "https://codeload.github.com/tree-sitter-grammars/tree-sitter-hcl/tar.gz/fad991865fee927dd1de5e172fb3f08ac674d914": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/grammar-terraform.tar.gz",
+      "sha256": "f52f12e6a4fe991a2aa75de00f768df1aab026f6ca92eee10ca2da9ef1058ecb"
+    },
+    "https://codeload.github.com/JoranHonig/tree-sitter-solidity/tar.gz/b239a95f94cfcc6e7b3e961bc73a28d55e214f02": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/grammar-solidity.tar.gz",
+      "sha256": "8fa25700b1db18045a034200c7cbff7e4ef9af49d546d5a0b8ba4ff5e68af103"
+    },
+    "https://codeload.github.com/WhatsApp/tree-sitter-erlang/tar.gz/836aa2b6c3af2c7cef3f84049b0ed6d44485a870": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/grammar-erlang.tar.gz",
+      "sha256": "31c556b4f0456aa2a2d4783eafd2c1da941aab9a4391c09dfc55dd6725790099"
+    },
+    "https://codeload.github.com/govindbanura/tree-sitter-vbnet/tar.gz/538b7087bf80e86004531b392fe1186379c0a2b5": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/grammar-vbnet.tar.gz",
+      "sha256": "9343fd4bf9a2857555921167d002e558f5024223ecc35209f0834a1539a13f60"
+    },
+    "https://codeload.github.com/yutaro-sakamoto/tree-sitter-cobol/tar.gz/e99dbdc3d800d5fa2796476efd60af91f6b43d93": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/grammar-cobol.tar.gz",
+      "sha256": "fef59bb03204b0041ea16d7b710846947566e0654fd3a9d38e7b10bf599e0a0a"
+    },
+    "https://codeload.github.com/cfmleditor/tree-sitter-cfml/tar.gz/24051c091c9c1a69b36914533aee7aa3286d5526": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/grammar-cfml.tar.gz",
+      "sha256": "17363c4d9643b65ffe832c777d705b63501f8a714f08787070857b8e99069c1f"
+    },
+    "https://codeload.github.com/harmony-contrib/tree-sitter-arkts/tar.gz/56f7fc288715befe92c734d603f9e6bc3c65d2a8": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/grammar-arkts.tar.gz",
+      "sha256": "ee02e6dadb848d4d8a6bce837772bacc2416469efe739c4860d5883aa9658755"
+    },
+    "https://nodejs.org/dist/v22.21.1/node-v22.21.1-linux-x64.tar.gz": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/tool-node.archive",
+      "sha256": "219a152ea859861d75adea578bdec3dce8143853c13c5187f40c40e77b0143b2"
+    },
+    "https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.10/tree-sitter-linux-x64.gz": {
+      "path": "/home/acceptance/aionrs-preflight/9ffed48cc/inputs/tool-generator.archive",
+      "sha256": "8283ddba69253c698f6e987ba0e2f9285e079c8db4d36ebe1394b5bb3a0ebdfd"
+    }
+  },
+  "crate_archives": {
+    "locked": 465,
+    "verified": 465,
+    "errors": [],
+    "locks": {
+      "prepared/engine/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/Cargo.lock": "a052bb210b7ba03f5e44fedf7bf554444ffa8262efa19d472594a6cc16a64775",
+      "prepared/graph/rustcodegraph-8c12a80fde2959486b97d8139f2abb5010a99935/Cargo.lock": "42dd9850d5c0dffec04a8a1a0bed60bc54c0bb4cdb151748be2ad92d3a65cffc"
+    },
+    "receipt_sha256": "b7a5b7592e1e731f0fea8e350ca030fda50ee06f1c1531bb09141a1dfa0ee855"
+  },
+  "git_dependency": {
+    "url": "https://github.com/nix-community/tree-sitter-nix",
+    "locked_commit": "3d0173d903e630b6e14d17f1cf79488791379ded",
+    "verified_git_object": "3d0173d903e630b6e14d17f1cf79488791379ded",
+    "archive_sha256": "ba3914998edff1f46167f568fd4129df4b6d43a5cc13c9ffcc0a39877edbb292",
+    "archive_bytes": 788480,
+    "cargo_invoked": false
+  },
+  "source_preparation": {
+    "engine_patches_and_tree": "passed",
+    "graph_archive_patch_and_7_grammar_inputs": "passed",
+    "graph_full_grammar_generation": "incomplete",
+    "failure": "tree-sitter vbnet generation killed with SIGKILL; stopped after OOM observation",
+    "oom_events_observed": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 2\noom_group_kill 0\nsock_throttled 162\n",
+    "partial_generated_tree_is_not_admitted": true
+  },
+  "download_bytes": 297229232,
+  "cargo_compilation_started": false,
+  "cargo_fetch_invoked": false,
+  "cargo_version_only": true,
+  "current_1_100_1_toolchain_and_work_source": "untouched",
+  "qemu_runtime_environment": "existing dedicated QEMU currently stopped; not restarted under memory pressure",
+  "ready_runner": {
+    "path": "/home/acceptance/aionrs-preflight/9ffed48cc/run-two.py",
+    "sha256": "ddd66575ae13ba715e5d017ac64e9aa7ec923ec553c3e6ccea55555e6819fb6d",
+    "physical_slot_root": "/work",
+    "slot_number": 1,
+    "not_started": true,
+    "usage": "run-two.py FORMAL_BRIDGE EXPECTED_SHA256 NEW_ABSOLUTE_EVIDENCE_DIRECTORY"
+  },
+  "pending": [
+    "coordinator heavy-slot grant",
+    "complete fresh grammar generation under exclusive memory",
+    "two independent complete source builds",
+    "native ELF/dependency review and pin admission",
+    "QEMU x86 kernel runtime acceptance"
+  ],
+  "cache_policy": "preheat receipts only; production recipe still independently verifies downloads and creates fresh private Cargo homes/targets; partial sources are not candidate evidence"
+}

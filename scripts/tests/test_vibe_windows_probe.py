@@ -67,6 +67,7 @@ class VibeWindowsProbeTests(unittest.TestCase):
                 with self.assertRaisesRegex(verifier.Failure, f"^{blocker}$"):
                     vibe.run(context)
                 self.assertFalse(context._report["vibe_candidate"]["archives_checked"])
+                self.assertFalse(context._report["vibe_candidate"]["patch_inputs_checked"])
                 self.assertEqual(context.request.call_count, 7)
                 self.assertEqual(context.request.call_args_list[1].kwargs, {"method": "POST"})
                 for call, source in zip(context.request.call_args_list[-2:], vibe.SOURCES):
@@ -135,6 +136,37 @@ class VibeWindowsProbeTests(unittest.TestCase):
                     "size": len(snapshot), "sha256": digest(snapshot),
                     "files": {"vibe-acp.exe": digest(data)},
                 })
+
+    def test_wheel_patch_baseline_normalizes_only_crlf_and_requires_absent_binding(self):
+        source = "vibe/acp/entrypoint.py"
+        binding = "vibe/core/config/session_model_binding.py"
+        baseline = b"def main():\n    pass\n"
+        cases = (
+            ([(source, baseline)], None),
+            ([(source, baseline.replace(b"\n", b"\r\n"))], None),
+            ([(source, baseline.replace(b"pass", b"exit()"))], "vibe_patch_input_digest_mismatch"),
+            ([(source, baseline.replace(b"\n", b"\r"))], "vibe_patch_input_digest_mismatch"),
+            ([], "vibe_patch_input_missing_or_ambiguous"),
+            ([(source.upper(), baseline)], "vibe_patch_input_missing_or_ambiguous"),
+            ([(source, baseline), (source.upper(), baseline)], "vibe_patch_input_missing_or_ambiguous"),
+            ([(source, baseline), (binding.upper(), b"")], "vibe_patch_input_must_be_absent"),
+        )
+        for members, failure in cases:
+            with self.subTest(members=[name for name, _ in members], failure=failure):
+                with tempfile.TemporaryDirectory() as temporary:
+                    archive = Path(temporary).resolve() / "fixture.whl"
+                    with ZipFile(archive, "w") as output:
+                        for name, data in members:
+                            output.writestr(name, data)
+                    snapshot = archive.read_bytes()
+                    artifact = {"size": len(snapshot), "sha256": digest(snapshot), "files": {},
+                                "patch_inputs_lf": {source: digest(baseline), binding: None}}
+                    if failure:
+                        with self.assertRaisesRegex(verifier.Failure, f"^{failure}$"):
+                            vibe.check_archive(verifier, archive, artifact)
+                    else:
+                        vibe.check_archive(verifier, archive, artifact)
+                    self.assertEqual(archive.read_bytes(), snapshot)
 
     def test_stock_staging_allows_pinned_internal_spaces_and_rejects_traversal(self):
         payload = pe(0x8664)

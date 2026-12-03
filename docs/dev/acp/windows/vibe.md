@@ -33,3 +33,9 @@ py -3 -m unittest discover -s scripts/tests -p test_vibe_windows_probe.py
 ```
 
 已静态核对官方制品并补写原版诊断及单测。复查共享工作区时，安装器的 ZIP 路径与 PE 门禁、私有状态与技能能力门禁仍存在，也未找到新的本 key 原生制品入口。Cargo、单元测试、打包和 Windows 实机均未运行。两架构的原生回环与真实模型均运行 0 项，协议、终态与清理待取证。
+
+## 2026-12-03 快速接续
+
+将此前人工核对的 wheel 补丁输入固化为 Windows 独占合约的 `patch_inputs_lf`，与历史 `upstream-hashes.json` 逐项核对。提供官方归档时，探针先验证完整归档原始摘要，再校验七个源码文件仅归一化 CRLF 后的摘要，以及原版必须不存在的 `session_model_binding.py`。缺文件、大小写别名、非普通文件、源码修改或提前注入绑定模块均拒绝；归档本身不改写。报告新增 `patch_inputs_checked`，未提供归档时为 false。补写八组正反单测场景，验证留待统一回归，未执行。
+
+复查当前共享实现，`windows.rs::relative_file` 仍拒绝内部空格，`NativeArtifact::validate` 的引擎仍限 `.exe`，`profile.rs` 的 Windows 私有目录仍只放行 GLM。因此这次补齐的是未来受管构建前的可执行输入检查，不能证明供应商补丁在 Windows 可运行。独占探针内解压已允许受审内部空格，但生产安装器仍受共享门禁约束；wheel 路线仍缺固定 Python/uv、完整依赖及 Windows 私有状态绑定。ARM64 仍需提供原生受审制品或可审计的完整依赖构建。任务 34 保持已阻塞，恢复条件及共享修复归属沿用上文任务 53 清单。

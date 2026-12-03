@@ -42,13 +42,13 @@ def check_archive(verifier, path, artifact):
           "vibe_archive_not_regular_file")
     check(path.stat().st_size == artifact["size"] and verifier.sha256(path) == artifact["sha256"],
           "vibe_archive_digest_mismatch")
-    if "files" not in artifact:
+    if "files" not in artifact and "patch_inputs_lf" not in artifact:
         return
     with ZipFile(path) as archive:
         members = {}
         for info in archive.infolist():
             members.setdefault(info.filename.casefold(), []).append(info)
-        for name, expected in artifact["files"].items():
+        for name, expected in artifact.get("files", {}).items():
             entries = members.get(name.casefold(), ())
             check(len(entries) == 1 and entries[0].filename == name
                   and not entries[0].is_dir()
@@ -62,6 +62,19 @@ def check_archive(verifier, path, artifact):
                 check(64 <= offset <= len(data) - 26 and data[offset:offset + 4] == b"PE\0\0"
                       and data[offset + 24:offset + 26] == b"\x0b\x02", "vibe_archive_invalid_pe")
                 check(data[offset + 4:offset + 6] == b"\x64\x86", "vibe_archive_wrong_architecture")
+        for name, expected in artifact.get("patch_inputs_lf", {}).items():
+            entries = members.get(name.casefold(), ())
+            if expected is None:
+                check(not entries, "vibe_patch_input_must_be_absent")
+                continue
+            check(len(entries) == 1 and entries[0].filename == name
+                  and not entries[0].is_dir()
+                  and stat.S_IFMT(entries[0].external_attr >> 16) in (0, stat.S_IFREG),
+                  "vibe_patch_input_missing_or_ambiguous")
+            # Preserve the archive bytes; normalize only the audited comparison.
+            data = archive.read(entries[0]).replace(b"\r\n", b"\n")
+            check(hashlib.sha256(data).hexdigest() == expected,
+                  "vibe_patch_input_digest_mismatch")
 
 
 def verify_candidate(context, verifier):
@@ -87,6 +100,9 @@ def verify_candidate(context, verifier):
             data = (verifier.ROOT / path).read_bytes().replace(b"\r\n", b"\n")
             check(hashlib.sha256(data).hexdigest() == candidate["patch_references"][key],
                   "vibe_patch_digest_mismatch")
+        baseline = json.loads((verifier.ROOT / "docs/shiju/acp-model-source/evidence/vibe/"
+                               "upstream-hashes.json").read_text(encoding="utf-8"))
+        check(wheel.get("patch_inputs_lf") == baseline, "vibe_patch_input_contract_changed")
         artifacts = (standalone, wheel)
     else:
         source = target["source"]
@@ -107,6 +123,7 @@ def verify_candidate(context, verifier):
         "architecture": context.architecture,
         "archives_checked": bool(directory),
         "archive_sha256": [artifact["sha256"] for artifact in artifacts],
+        "patch_inputs_checked": bool(directory) and x64,
     }
     if directory and x64:
         return root / standalone["url"].rsplit("/", 1)[1], standalone

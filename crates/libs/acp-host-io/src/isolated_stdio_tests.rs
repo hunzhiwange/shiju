@@ -304,6 +304,7 @@ fn restricted_stdio_fixture() {
     }
     std::fs::write("editable/result", "workspace output").unwrap();
     std::fs::write("/tmp/home/result", "state output").unwrap();
+    std::fs::create_dir("/tmp/home/runtime").unwrap();
     std::fs::write("/tmp/scratch/result", "scratch output").unwrap();
     assert_eq!(
         std::net::TcpStream::connect("127.0.0.1:1").unwrap_err().raw_os_error(),
@@ -366,7 +367,34 @@ async fn acp_linux_restricted_stdio_enforces_mounts_and_blocks_offline_network()
     assert!(stdout.contains("restricted-stdio-ready"));
     assert_eq!(std::fs::read_to_string(work.join("editable/result")).unwrap(), "workspace output");
     assert_eq!(std::fs::read_to_string(state.join("result")).unwrap(), "state output");
+    assert_eq!(
+        std::fs::metadata(state.join("result")).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        std::fs::metadata(state.join("runtime")).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
     assert!(!work.join("result").exists());
+}
+
+#[test]
+fn acp_linux_restricted_stdio_child_overrides_permissive_umask() {
+    let output = std::process::Command::new("/bin/sh")
+        .args(["-c", "umask 0002; exec \"$@\"", "umask-fixture"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "isolated_stdio_tests::acp_linux_restricted_stdio_enforces_mounts_and_blocks_offline_network",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
 }
 
 #[test]

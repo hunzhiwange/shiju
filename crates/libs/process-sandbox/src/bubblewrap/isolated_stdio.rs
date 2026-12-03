@@ -428,6 +428,11 @@ fn stdio_command(
             if libc::getppid() != parent {
                 return Err(io::Error::from_raw_os_error(libc::ECHILD));
             }
+            if restricted.is_some() {
+                // Keep runtime-created files in staged trees private across
+                // subsequent launches, regardless of the gateway's umask.
+                libc::umask(0o077);
+            }
             let inputs = [
                 Some(entry.as_raw_fd()),
                 Some(filter.as_raw_fd()),

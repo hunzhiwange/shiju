@@ -11,7 +11,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf},
     sync::{LazyLock, Mutex},
 };
@@ -206,7 +206,12 @@ pub(super) fn verify_tree(
     contract: &LinuxRuntimeContract,
     stage: bool,
 ) -> Result<(), String> {
-    fn visit(root: &Path, path: &Path, contract: &LinuxRuntimeContract) -> Result<(), String> {
+    fn visit(
+        root: &Path,
+        path: &Path,
+        contract: &LinuxRuntimeContract,
+        stage: bool,
+    ) -> Result<(), String> {
         let relative = path.strip_prefix(root).map_err(|_| "Linux runtime path escaped root")?;
         if let Some(file) = contract.files.get(relative) {
             verified_file(path, file)?;
@@ -214,12 +219,13 @@ pub(super) fn verify_tree(
             if !contract.files.keys().any(|file| file.starts_with(relative)) {
                 return Err("Unexpected content in reviewed Linux runtime".into());
             }
-            directory_id(path, false)?;
+            directory_id(path, stage)?;
             for item in path.read_dir().map_err(|_| "Cannot list reviewed Linux runtime")? {
                 visit(
                     root,
                     &item.map_err(|_| "Cannot read Linux runtime entry")?.path(),
                     contract,
+                    stage,
                 )?;
             }
         }
@@ -229,7 +235,7 @@ pub(super) fn verify_tree(
     let prefixes: std::collections::BTreeSet<_> =
         contract.files.keys().filter_map(|file| file.iter().next()).collect();
     for prefix in &prefixes {
-        visit(root, &root.join(prefix), contract)?;
+        visit(root, &root.join(prefix), contract, stage)?;
     }
     // The traversal rejects additions. Independently require every declared member.
     if !contract.files.keys().all(|file| root.join(file).is_file()) {
@@ -446,6 +452,27 @@ pub fn stage_reviewed_linux_runtime(
     stage(agent, launch, &selected.contract, source)
 }
 
+fn create_stage_parents(stage: &Path, relative: &Path) -> Result<(), String> {
+    if !relative_path(relative) {
+        return Err("Invalid Linux runtime stage path".into());
+    }
+    let parent = relative.parent().ok_or("Invalid Linux runtime stage path")?;
+    directory_id(stage, true)?;
+    let mut directory = stage.to_path_buf();
+    for component in parent.components() {
+        directory.push(component);
+        match fs::DirBuilder::new().mode(0o700).create(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err("Cannot create Linux runtime stage directory".into()),
+        }
+        // Only reuse canonical, private directories. Never chmod a path that
+        // may already exist or descend through a redirected parent.
+        directory_id(&directory, true)?;
+    }
+    Ok(())
+}
+
 fn stage(
     agent: &str,
     launch: &Path,
@@ -463,8 +490,7 @@ fn stage(
     for (relative, expected) in &contract.files {
         let mut input = verified_file(&source.directory.join(relative), expected)?;
         let output = staged.0.join(relative);
-        fs::create_dir_all(output.parent().ok_or("Invalid Linux runtime stage path")?)
-            .map_err(|_| "Cannot create Linux runtime stage directory")?;
+        create_stage_parents(&staged.0, relative)?;
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)

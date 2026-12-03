@@ -245,3 +245,68 @@ fn acp_linux_install_contract_native_wrapper_and_derived_node_have_distinct_rout
     contract.native.as_mut().unwrap().entry = contract.entry.clone();
     assert!(validate(&contract).is_err());
 }
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_derived_library_parents_are_private_at_creation_and_review() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+
+    let library = Path::new("libraries/nested/libfixture.so");
+    let persistent = root.join(REVISION).join(library);
+    let persistent_parent = persistent.parent().unwrap();
+    fs::create_dir_all(persistent_parent).unwrap();
+    fs::set_permissions(persistent_parent, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&persistent, b"reviewed library").unwrap();
+    let mut contract = contract();
+    contract.files.insert(
+        library.into(),
+        LinuxRuntimeFile {
+            sha256: hex::encode(Sha256::digest(b"reviewed library")),
+            executable: false,
+        },
+    );
+
+    // The installed tree keeps its original permissions.
+    let source = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
+    let lease = stage("auggie", &launch, &contract, source.clone()).unwrap();
+    for path in ["linux/libraries", "linux/libraries/nested", "linux/package"] {
+        let permissions = launch.join(path).symlink_metadata().unwrap().permissions();
+        assert_eq!(permissions.mode() & 0o7777, 0o700, "{path}");
+    }
+    assert_eq!(persistent_parent.metadata().unwrap().mode() & 0o7777, 0o755);
+
+    let command = lease.command();
+    let binding = ACTIVE.lock().unwrap().get(command).unwrap().clone();
+    let nested = launch.join("linux/libraries/nested");
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        verify_binding("auggie", command, Some(lease.args()), &binding, &contract, &source)
+            .is_err()
+    );
+    assert_eq!(nested.metadata().unwrap().mode() & 0o7777, 0o755);
+}
+
+#[test]
+fn acp_linux_install_contract_stage_creation_rejects_existing_open_parents_and_links() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let stage = root.join("stage");
+    private(&stage);
+    let open = stage.join("open");
+    fs::create_dir(&open).unwrap();
+    fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(create_stage_parents(&stage, Path::new("open/nested/file")).is_err());
+    assert_eq!(open.metadata().unwrap().mode() & 0o7777, 0o755);
+    assert!(!open.join("nested").exists());
+
+    let external = root.join("external");
+    private(&external);
+    symlink(&external, stage.join("redirected")).unwrap();
+    assert!(create_stage_parents(&stage, Path::new("redirected/nested/file")).is_err());
+    assert_eq!(external.metadata().unwrap().mode() & 0o7777, 0o700);
+    assert!(!external.join("nested").exists());
+}

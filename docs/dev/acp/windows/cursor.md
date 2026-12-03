@@ -7,33 +7,39 @@
 | [x64](https://downloads.cursor.com/lab/2026.11.11-b912975/windows/x64/agent-cli-package.zip) | 80000441 | `0ea5e57da6af09f4717397c22d1c31c3bc18e40a1453b89f643069b86d28ba59` | `0x8664` |
 | [ARM64](https://downloads.cursor.com/lab/2026.11.11-b912975/windows/arm64/agent-cli-package.zip) | 77236274 | `387d718a3a732a89251b2b1e07443e06834499620dd95c7ad0901be74fb8c147` | `0xaa64` |
 
-[独占合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/cursor.json) 记录完整归档和全部文件摘要，x64 共 352 项，ARM64 共 380 项。候选清单单列预期与目标同架构的 Node、原生扩展及辅助程序。两个引擎的 PE 均含证书表，Authenticode 签名链、签名时间和 Windows 信任结果待验证。辅助程序 `crepectl.exe`、`cursorsandbox.exe` 和 `rg.exe` 的 PE 证书表为空。两包内另有非当前架构的 tree-sitter 预构建扩展，实际选中的扩展须在两个原生进程中观察。
+[独占合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/cursor.json) 记录完整归档和全部文件摘要，x64 共 352 项，ARM64 共 380 项。合约单列预期与目标同架构的 Node、原生扩展及辅助程序。两个引擎的 PE 均含证书表，Authenticode 签名链、签名时间和 Windows 信任结果待验证。辅助程序 `crepectl.exe`、`cursorsandbox.exe` 和 `rg.exe` 的 PE 证书表为空。两包内另有非当前架构的 tree-sitter 预构建扩展，实际选中的扩展须在两个原生进程中观察。
 
-## 任务 53 接线
+## 当前生产接线
 
-1. **首个实施断点在网关注册层。** `managed_runtime/windows.rs` 中 `NativeArtifact::validate` 只接收 `.exe`，`verify_native` 直接返回固定参数，无法将 `index.js` 绑定到已验证的安装目录。相对脚本参数随 ACP 项目目录解析。供应商 `.cmd` 也会调用 PowerShell 并请求 `ExecutionPolicy Bypass`。最小共享修复是在 Windows 合约增加可选的受审脚本路径。将脚本和同架构 Node 纳入安装树校验，在发现和身份核对阶段生成并比对 [绝对脚本路径, `acp`]，保持项目为子进程工作目录。禁止 Node 注入及用户替换脚本参数，验证路径带空格、非 ASCII 和篡改脚本的情况。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
-2. **原版包清单还有路径缺口。** 两包均含 `dist-package/node_modules/@jsquash/webp`，当前 `relative_file` 拒绝 `@`。若保留原版依赖树，只扩展对合法 npm scope 组件的识别，维持保留设备名、尾随点、大小写别名、路径重定向和普通文件校验。双架构候选清单可供该接线使用。先取证 `cli_local` 启动及登录，按实际能力开放。 [Windows 安装器](../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py)
-3. **受管会话需要单独审计。** Windows 两个 `index.js` 的 SHA-256 各异，现行 `apply.py` 的首个 `AgentClient.run` 替换锚点在两包中均无匹配。需重新定位对应入口与构建产物，固定每个 Windows 目标的原始与产出摘要。Rust Cursor 驱动在非 Unix 拒绝私有历史，现行模型桥使用 Unix mode、UID 和 `process.getuid()` 校验绑定文件。复用受管会话 DACL、所有者及重解析点校验，为配置和持久历史实现 Windows 同等约束。待原生工具审批、取消和历史复验后，再按实测能力调整共享技能门控。 [模型驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/cursor.rs) · [模型桥与补丁](../../../../patches/acp-model-source/cursor/) · [共享技能门控](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs)
+已消费任务 53 的 `16d86e170`：双架构合约使用 `reviewed` 的独立 ZIP 安装入口，固定 `dist-package/node.exe` 和 `script: dist-package/index.js`，发现与启动身份均绑定 `[绝对脚本路径, acp]`。完整原版文件树和所有摘要不变，不调用供应商 `.cmd`/PowerShell 包装器。共享安装器负责固定 HTTPS 下载、摘要核对、私有暂存、原子发布及完整树复核；带 scope 的 npm 依赖使用共享受限路径规则。旧断点 `cursor_windows_script_entry_not_bound` 已由代码接线解除，尚无原生运行通过结论。
 
-复核了共享提交 `f1695da496` 和 `cdbd137ec0`。现有单文件 PE 合约只接受根目录内一个 EXE，Cursor 依赖随包脚本和模块树，生产安装仍待前述脚本绑定与 npm 路径接线。共享技能门控也继续拒绝 Windows 供应商选集。现有桌面命令诊断可带绝对脚本参数完成独立握手对照。 [共享打包回执](packaging.md) · [诊断入口](../../../../crates/libs/gateway-desktop/src/desktop.rs)
+两种模型来源保持 `cli_local: false`、`session_model: false`。安装与发现成功不能代表供应商登录、私有历史、模型请求、技能或工具审批已经验证。新首个能力断点为 `cursor_windows_vendor_login_and_managed_model_unverified`：供应商登录与原生会话缺原生证据，受管入口还存在下述实际实现缺口。
+
+**受管会话仍需单独审计。** Windows 两个 `index.js` 的 SHA-256 各异，现行 `apply.py` 的首个 `AgentClient.run` 替换锚点在两包中均无匹配。需重新定位对应入口与构建产物，固定每个 Windows 目标的原始与产出摘要。Rust Cursor 驱动在非 Unix 拒绝私有历史，现行模型桥使用 Unix mode、UID 和 `process.getuid()` 校验绑定文件。复用受管会话 DACL、所有者及重解析点校验，为配置和持久历史实现 Windows 同等约束。待原生工具审批、取消和历史复验后，再按实测能力调整共享技能门控。 [模型驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/cursor.rs) · [模型桥与补丁](../../../../patches/acp-model-source/cursor/) · [共享技能门控](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs)
+
+## 原生扩展与辅助件
+
+本轮静态读取已下载的官方双架构 ZIP，归档摘要及全体 352/380 个成员摘要均与独占合约一致，没有执行供应商程序。两包的 `node.exe`、`crepectl.exe`、`cursorsandbox.exe`、`rg.exe`、`file_service`、`merkle-tree-napi`、`node_sqlite3` 和 tree-sitter runtime 均为目标架构 PE。
+
+Bash 加载器调用随包 `node-gyp-build`。x64 使用 `tree-sitter-bash/prebuilds/win32-x64/tree-sitter-bash.node`，本轮将它补入架构探针清单。ARM64 使用 `tree-sitter-bash/build/Release/tree_sitter_bash_binding.node`，加载器优先选择 `build/Release`，不需要借用包内 x64 预构建扩展。两个目标的 `native_pe` 各为 9 项。其他 Darwin、Linux 和 x64 预构建文件保留原摘要，不宣称它们与 ARM64 同架构。生产 Rust 入口校验 Node 的 Machine，其余文件由完整摘要固定；探针另核对九个运行所需 PE 的 Machine 和 EXE/DLL 类型，实际加载仍需原生观测。
+
+开启供应商模型来源前，还须核查 `TREE_SITTER_PREBUILD`、`TREE_SITTER_BASH_PREBUILD`、`PREBUILDS_ONLY`、`npm_config_arch/platform` 等加载器覆盖变量。当前共享过滤只覆盖 `NODE_*` 和 `OPENSSL_*`；私有探针环境不传入这些变量，不能据此证明生产继承环境安全。没有放宽现行能力与审批门槛。
 
 ## 统一回归
 
-在原生 Windows 11 x64、ARM64 标准用户的私有工作区各跑一次。将 `SHIJU_ACP_WINDOWS_CURSOR_ARCHIVE` 指向对应架构原版 ZIP 的绝对路径可核对完整文件集。再设置 `SHIJU_ACP_WINDOWS_CURSOR_STOCK=1`，探针会在私有目录解包，从独立工作区启动固定 Node 和绝对脚本路径，记录版本进程架构、退出码与回收，再经桌面诊断验证 ACP 握手。两种模式均核对生产安装、发现、身份发布和模型来源拒绝，预期以 `cursor_windows_script_entry_not_bound` 停止。
+在原生 Windows 11 x64、ARM64 标准用户的私有工作区各跑一次。将 `SHIJU_ACP_WINDOWS_CURSOR_ARCHIVE` 指向对应架构原版 ZIP 的绝对路径可核对完整文件集。再设置 `SHIJU_ACP_WINDOWS_CURSOR_STOCK=1`，探针会在私有目录解包，从独立工作区启动固定 Node 和绝对脚本路径，记录版本进程架构、退出码与回收，再经桌面诊断验证 ACP 握手。探针先走真实网关冷装、完整树/架构校验、默认绝对脚本身份、重复安装以及 Node/脚本/扩展三类篡改拒绝与恢复，再从独立项目工作目录执行生产入口的版本和诊断握手，私有状态写在安装树之外。两种模型来源须准确拒绝，预期最后以 `cursor_windows_vendor_login_and_managed_model_unverified` 停止。`cursor_native` 与可选原版对照 `cursor_stock` 分别保存进程及回收记录。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_cursor_windows_probe.py
 py -3 scripts/verify_acp_windows.py --agent cursor --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 ```
 
-原版握手后仍需按协商结果测试供应商登录、会话创建、取消后续轮、恢复及同会话 ID。共享接线完成后比对冷装、重复安装、取消、篡改拒绝和 MSI 启动时的真实路径。受管模式另测项目与全局技能优先级、同名冲突、stdio/HTTP/SSE MCP 与原生工具共存、调用 ID 和结果续传、许可拒绝、撤权、有界续轮以及无管理员权限运行。回环与真实模型各自记录有效用例、终态和子进程回收。
+原版握手后仍需按协商结果测试供应商登录、会话创建、取消后续轮、恢复及同会话 ID。安装探针通过后仍需验证安装取消和 MSI 启动时的真实路径。受管模式另测项目与全局技能优先级、同名冲突、stdio/HTTP/SSE MCP 与原生工具共存、调用 ID 和结果续传、许可拒绝、撤权、有界续轮以及无管理员权限运行。回环与真实模型各自记录有效用例、终态和子进程回收。
 
 本轮复用原版 ZIP 生成完整摘要，核对了最新共享实现并编写原版对照及单元测试。原生用例执行数为 0，Cargo、单元测试、打包及 Windows 实机验收均未运行。
 
-## 2026-12-03 接续实施
+## 本轮交接
 
-静态复查当前共享工作区：`NativeArtifact` 仍只有固定 `args`，`relative_file` 仍不接受 npm scope 的 `@`。因此首个生产断点仍是 `cursor_windows_script_entry_not_bound`，不能把候选合约改为 reviewed，也不能用绝对路径诊断代替生产发现与身份核对。固定参数放相对 `index.js` 会随项目工作目录解析；供应商 `.cmd` 包含执行策略绕过，单文件 PE 又不包含模块树，这三条替代路径均不能满足现有门禁。需任务 53 按上文提供受审脚本绝对路径绑定和合法 npm scope 路径支持；受管补丁的 Windows 锚点、私有状态与技能门控仍是后续实施项。
+新增生产 ZIP 安装器边界测试、双架构网关安装探针测试、篡改失败时恢复与已装扩展架构/额外文件拒绝测试；更新原有门禁测试。此前的先全量核验再解包和空目标/重解析点拒绝仍保留。
 
-本卡独占探针已加固解包：完整路径、成员类型、PE 架构与所有摘要先校验，再向空的绝对目标目录写文件；拒绝非空目标、链接或重解析目标及路径重定向，并复核写入内容摘要。目录条目也执行路径与类型校验，保留正常 `dist-package/` 根目录。新增四个单元测试方法，覆盖后置成员摘要错误时无落盘、正常根目录、非空/相对/重解析目标拒绝，以及恶意目录条目。探针只在已授权的私有根目录下使用，不提供通用并发安全安装器保证。
-
-按快速执行约定，仅编写实现与测试，未运行 Cargo、单元测试、打包或实机验收；新增测试有效执行数为 0。生产脚本入口与受管模式尚未实施齐备，编号卡保留 `已阻塞`，统一回归命令沿用上文。
+只做静态归档/源码读取、Python AST 语法读取和差异检查。Cargo、单元测试、打包、发布和 Windows 实机验收均未运行，有效原生/单元测试执行数均为 0。原版安装发现已接线，受管模型及私有状态尚未实施齐备，任务卡保留 `已阻塞`。

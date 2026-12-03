@@ -17,12 +17,15 @@ CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/cursor.js
 ARCHIVE_ENV = "SHIJU_ACP_WINDOWS_CURSOR_ARCHIVE"
 STOCK_ENV = "SHIJU_ACP_WINDOWS_CURSOR_STOCK"
 TARGETS = {"x64": ("x86_64", 0x8664), "arm64": ("aarch64", 0xAA64)}
+BASH_BINDINGS = {
+    "x64": "dist-package/node_modules/tree-sitter-bash/prebuilds/win32-x64/tree-sitter-bash.node",
+    "arm64": "dist-package/node_modules/tree-sitter-bash/build/Release/tree_sitter_bash_binding.node",
+}
 INSTALL = f"/desktop/acp-install/{AGENT}"
 STOCK_DIAGNOSTIC = "/desktop/acp-diagnostic/cursor-stock-windows"
-NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
-NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
+NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 SOURCES = ("cli_local", "session_model")
-BLOCKER = "cursor_windows_script_entry_not_bound"
+BLOCKER = "cursor_windows_vendor_login_and_managed_model_unverified"
 
 
 def check_pe(check, source, size, machine, extension):
@@ -119,9 +122,9 @@ def verify_archive(verifier, path, candidate, machine, destination=None):
                     check(digest.hexdigest() == expected, "cursor_archive_member_digest_mismatch")
 
 
-def check_stock_entry(context, verifier, candidate, destination):
+def check_stock_entry(context, verifier, candidate, destination, state_root=None):
     check = verifier.check
-    state = destination / "state"
+    state = state_root if state_root is not None else destination / "state"
     env = verifier.private_environment(state)
     env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
     env["NODE_DISABLE_COMPILE_CACHE"] = "1"
@@ -132,7 +135,8 @@ def check_stock_entry(context, verifier, candidate, destination):
     entry = destination / candidate["entry"]
     command = [str(engine), str(entry)]
     log = state / "version.log"
-    stock = context._report["cursor_stock"] = {"version_process": {}}
+    receipt_key = "cursor_native" if state_root is not None else "cursor_stock"
+    stock = context._report[receipt_key] = {"version_process": {}}
     with verifier.native_process([*command, "--version"], context.workspace, env, log,
                                  stock["version_process"]) as (child, _):
         check(verifier.native_architecture(child.handle) == context.architecture,
@@ -156,9 +160,15 @@ def inspect_candidate(context, verifier):
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
     target = contract[arch]
     check = verifier.check
-    check(contract["key"] == AGENT and target["status"] == "pending",
+    check(contract["key"] == AGENT and target["status"] == "reviewed"
+          and target["layout"] == "standalone"
+          and target["cli_local"] is False and target["session_model"] is False,
           "cursor_windows_contract_changed")
-    candidate = target["candidate"]
+    candidate = {"version": target["version"], "args": target["args"],
+                 "url": target["archive_url"], "size": target["archive_size"],
+                 "sha256": target["archive_sha256"], "files": target["files"],
+                 "native_pe": target["native_pe"], "engine": target["bin"],
+                 "entry": target["script"], "launcher": "dist-package/cursor-agent.cmd"}
     expected = {"launcher": "dist-package/cursor-agent.cmd",
                 "engine": "dist-package/node.exe", "entry": "dist-package/index.js"}
     url = f"https://downloads.cursor.com/lab/{VERSION}/windows/{context.architecture}/agent-cli-package.zip"
@@ -166,6 +176,7 @@ def inspect_candidate(context, verifier):
           and candidate["url"] == url and all(candidate[key] == name and name in candidate["files"]
                                                for key, name in expected.items())
           and candidate["engine"] in candidate["native_pe"]
+          and BASH_BINDINGS[context.architecture] in candidate["native_pe"]
           and set(candidate["native_pe"]) <= candidate["files"].keys(),
           "cursor_candidate_identity_changed")
     path = os.environ.get(ARCHIVE_ENV)
@@ -189,6 +200,96 @@ def inspect_candidate(context, verifier):
     return candidate, destination
 
 
+def verify_installed_tree(verifier, runtime, candidate, machine):
+    check = verifier.check
+    check(runtime.is_absolute() and runtime.resolve() == runtime
+          and runtime.is_dir() and not verifier.linked(runtime), "cursor_installed_tree_redirected")
+    files = set()
+    directories = [runtime]
+    while directories:
+        for path in directories.pop().iterdir():
+            check(not verifier.linked(path), "cursor_installed_tree_redirected")
+            if path.is_dir():
+                prefix = path.relative_to(runtime).as_posix() + "/"
+                check(any(name.startswith(prefix) for name in candidate["files"]),
+                      "cursor_installed_file_set_mismatch")
+                directories.append(path)
+            else:
+                name = path.relative_to(runtime).as_posix()
+                check(path.is_file() and name in candidate["files"],
+                      "cursor_installed_file_set_mismatch")
+                files.add(name)
+                check(verifier.sha256(path) == candidate["files"][name],
+                      "cursor_installed_digest_mismatch")
+                if name in candidate["native_pe"]:
+                    with path.open("rb") as source:
+                        check_pe(check, source, path.stat().st_size, machine, path.suffix)
+    check(files == set(candidate["files"]), "cursor_installed_file_set_mismatch")
+
+
+def verify_tamper_rejection(context, check, path):
+    with path.open("r+b") as image:
+        image.seek(-1, 2)
+        original = image.read(1)
+        try:
+            image.seek(-1, 2)
+            image.write(bytes([original[0] ^ 1]))
+            image.flush()
+            check(json.loads(context.request("/global/config/acp/installed"))[AGENT] is False,
+                  "cursor_tampered_install_discovered")
+            defaults = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+            check(defaults["command"] == "" and not defaults.get("args"),
+                  "cursor_tampered_entry_exposed")
+            report = json.loads(context.request(INSTALL + "?report=true", method="POST"))
+            check(report["success"] is False
+                  and report["message"] == "Windows ACP artifact checksum mismatch",
+                  "cursor_tampered_install_not_rejected")
+        finally:
+            image.seek(-1, 2)
+            image.write(original)
+    check(json.loads(context.request("/global/config/acp/installed"))[AGENT] is True,
+          "cursor_restored_install_not_discovered")
+
+
+def verify_install(context, verifier, candidate):
+    check = verifier.check
+    arch, machine = TARGETS[context.architecture]
+    config = context.env.get("VIBEWINDOW_CONFIG_DIR")
+    root = Path(config) if config else Path(context.env["LOCALAPPDATA"]) / "shiju"
+    runtime = root / "acp-runtime" / "windows" / f"{AGENT}-{VERSION}-{arch}"
+    check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
+          "cursor_install_not_cold")
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions["supported"] is True and instructions["commands"] == [],
+          "cursor_reviewed_install_not_advertised")
+    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+    check(default["command"] == "" and not default.get("args"),
+          "cursor_uninstalled_entry_exposed")
+    report = json.loads(context.request(INSTALL + "?report=true", method="POST"))
+    check(report["success"] is True and "发布托管运行时" in report["steps"],
+          "cursor_cold_install_failed")
+    verify_installed_tree(verifier, runtime, candidate, machine)
+    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+    check(default["command"] == str(runtime / candidate["engine"])
+          and default["args"] == [str(runtime / candidate["entry"]), *candidate["args"]],
+          "cursor_gateway_script_identity_mismatch")
+    check(json.loads(context.request("/global/config/acp/installed"))[AGENT] is True,
+          "cursor_install_not_discovered")
+    report = json.loads(context.request(INSTALL + "?report=true", method="POST"))
+    check(report["success"] is True and "发布托管运行时" not in report["steps"],
+          "cursor_install_not_idempotent")
+    for name in (candidate["engine"], candidate["entry"],
+                 next(name for name in candidate["native_pe"] if name.endswith(".node"))):
+        verify_tamper_rejection(context, check, runtime / name)
+    check_stock_entry(context, verifier, candidate, runtime, context.root / "cursor-native-state")
+    context._report["cursor_install"] = {
+        "version": VERSION, "architecture": context.architecture,
+        "archive_sha256": candidate["sha256"], "files": len(candidate["files"]),
+        "native_pe": len(candidate["native_pe"]), "tamper_cases": 3,
+        "absolute_script": True, "idempotent": True,
+    }
+
+
 def reject(context, check, route, method, reason, category, body=None):
     try:
         context.request(route, body, method=method)
@@ -204,15 +305,7 @@ def run(context):
     check = verifier.check
     candidate, destination = inspect_candidate(context, verifier)
 
-    instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == []
-          and instructions.get("unavailable_reason") == NO_ARTIFACT,
-          "cursor_unreviewed_install_advertised")
-    reject(context, check, INSTALL, "POST", NO_ARTIFACT, "cursor_install_not_rejected")
-    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))
-    check(default["command"] == "" and not default.get("args") and installed[AGENT] is False,
-          "cursor_unreviewed_launch_advertised")
+    verify_install(context, verifier, candidate)
 
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     actual = options["model_source_capabilities"]

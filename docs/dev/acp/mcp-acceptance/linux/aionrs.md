@@ -181,3 +181,27 @@ docker exec shiju-acp-amd64-rosetta-3e0055ac \
 `linux.json` 只录入 x86 静态四文件图和独立回执模板；bridge 与其自引用摘要仍由已审打包 sibling 展开，recipe SHA 仍为 `8935401c9d0276eaab12ca9a45448bea36c022df49559d68fe1b90d26d29191b`。候选审查 4 项及安装校验 4 项定向 Python 测试通过。第二份退出时已优先通知调度释放 slot 1，确认无 Cargo/rustc/tree-sitter 遗留。
 
 已将六文件中的一致副本传至独立 QEMU x86_64 / Linux 5.15.0-203-generic，重新核对真实字节后，AionRS `0.2.11`、aionrs-acp `0.8.11`、RustCodeGraph `2.0.0` 的版本查询均退出 0、stderr 为空。这只是独立内核版本执行，不是正式网关模型或隔离合同验收。新 x86 审查图进入下一批正式三件套后，仍需默认公开预置发现、真实回环/多轮/取消/重启、HostFS/Graph 审批撤权与清理；全新空态源码安装与真实供应商授权单列。任务继续待回归。
+
+
+## 真正空态 HTTP 安装验收入口（待独占时段执行）
+
+`scripts/verify_aionrs_linux_empty_install.py` 不预置运行时，只使用正式三件套和当前公开安装路由。显式提供正式 `binaries.sha256`，逐个执行版本/ELF/SHA 检查并要求三件套为同目录 companion；固定 Rust 1.99.1 的 cargo/rustc 按受审 compiler 摘要和真实账号的可信祖先只读核验。新建专属 0700 根，启动前证明没有 `config/acp-runtime`，公开查询确认 installed=false，之后才允许源安装。脚本内部通过既有 `cargo_slot.slot(..., number=1)` 持有公共物理槽；必须传实际共享 checkout/缓存根，不能传新探针目录冒充同一槽。
+
+现有合同为同步 `POST /v1/desktop/acp-install/aionrs?report=true&install_id=ID`，等待期间轮询同 ID `/progress`，并验证错 ID 无进度且 DELETE 不能取消当前作业。POST 的 success 才是结果，进度文本不替代成功。公开 installed/defaults 与独立磁盘六文件、权限/链接/ELF/回执模板摘要共同确认原子发布，随后真实再 POST 两次；字节必须不变，steps 不得再出现 `install_linux.py` /源码构建。冷安装 steps 必须实际绑定当前正式 companion。
+
+ARM64 配方实测约 469 秒，公共服务端安装期限 910 秒，夹具客户端为 960 秒。AMD64 首份实测 2063 秒，`164831bcf1` 将精确 AionRS 源安装 POST 服务端期限改为 2700 秒，夹具为 2800 秒；AMD 空态须使用包含该路由的正式二进制。每次 POST 有界、实时观察进度；错误/超时尝试当前 ID 取消，再由既有网关进程清理核验回收。
+
+以下仅准备命令，目前没有运行空态构建：
+
+```sh
+python3 scripts/verify_aionrs_linux_empty_install.py \
+  --gateway-bin /absolute/formal/bin/shiju \
+  --acp-bin /absolute/formal/bin/acp \
+  --aionrs-bin /absolute/formal/bin/aionrs-acp \
+  --binary-manifest /absolute/formal/binaries.sha256 \
+  --source-revision FULL_FORMAL_SOURCE_SHA \
+  --cargo-slot-root /absolute/shared/checkout \
+  --state-root /absolute/private-evidence/empty-aionrs-run
+```
+
+证据父目录需已存在且规范；脚本创建新根，失败不删根、不删数据库或构建日志，不把残缺目录录入。相同参数加 `--resume` 可保留原三件套/源版本/架构与根绑定重试，每次 attempts、POST 报告和变化的进度快照均写 0600 原子日志；原失败不会被新结果覆盖，旧 gateway.log 会先归档到对应尝试，根锁拒绝并发重试。重试若已原子发布，也仍要公开复核及两次幂等。空态安装成功不会声称模型/工具或真实供应商账号已验收。独立用例覆盖进度不可提升失败、同 ID 取消、失败记录保留、两次幂等、私有日志及正式摘要拒绝；本轮只写用例和 AST 检查，未运行测试或 Cargo。AMD 默认模型链路优先用已审预置另行取证。

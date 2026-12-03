@@ -14,9 +14,8 @@ CONTRACT = Path("crates/libs/acp-agent-registry/src/managed_runtime/windows/pi.j
 PATCH_ROOT = Path("patches/acp-model-source/pi")
 INPUTS_ENV = "SHIJU_ACP_WINDOWS_PI_INPUTS"
 NODE_VERSION = "22.22.3"
-BLOCKER = "pi_windows_node_entry_and_engine_not_bound"
+BLOCKER = "pi_windows_restricted_tools_not_bound"
 INSTALL = f"/desktop/acp-install/{AGENT}"
-NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 SOURCES = ("cli_local", "session_model")
 
@@ -52,7 +51,9 @@ def inspect_candidate(context, verifier):
     root = verifier.ROOT
     contract = json.loads((root / CONTRACT).read_text(encoding="utf-8"))
     target = contract[TARGETS[arch]]
-    check(contract["key"] == AGENT and target["status"] == "pending",
+    check(contract["key"] == AGENT and target["status"] == "reviewed"
+          and target["archive_format"] == "components"
+          and not target["cli_local"] and not target["session_model"],
           "pi_windows_contract_changed")
     candidate = target["candidate"]
     patches = root / PATCH_ROOT
@@ -67,6 +68,9 @@ def inspect_candidate(context, verifier):
     extension = patches / "mcp-extension.mjs"
     extension_hash = hashlib.sha256(extension.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     check(extension_hash == candidate["extension_sha256"], "pi_extension_digest_mismatch")
+    windows_patch = root / CONTRACT.with_suffix(".patch")
+    check(hashlib.sha256(windows_patch.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+          == target["patch_sha256"], "pi_windows_patch_digest_mismatch")
 
     node = candidate["node"]
     check(node["version"] == NODE_VERSION
@@ -110,14 +114,14 @@ def require_rejection(context, check, route, method, reason, category, body=None
 
 def verify_gateway_gates(context, check):
     install = json.loads(context.request(INSTALL))
-    check(install["supported"] is False and install["commands"] == []
-          and install.get("unavailable_reason") == NO_ARTIFACT,
-          "pi_unreviewed_install_advertised")
-    require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT, "pi_install_not_rejected")
+    check(install["supported"] is True and install["commands"] == []
+          and not install.get("unavailable_reason"), "pi_component_install_unavailable")
     default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
     installed = json.loads(context.request("/global/config/acp/installed"))
-    check(default["command"] == "" and not default.get("args") and installed[AGENT] is False,
-          "pi_unreviewed_launch_advertised")
+    node = Path(default["command"])
+    check(node.is_absolute() and node.name == "node.exe"
+          and default.get("args") == [str(node.parent / "node_modules/pi-acp/dist/index.js")]
+          and installed[AGENT] is True, "pi_installed_launch_identity_mismatch")
 
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     actual = options["model_source_capabilities"]
@@ -136,8 +140,43 @@ def verify_gateway_gates(context, check):
                           f"pi_{source}_not_rejected", {"agent": AGENT, "selection": selection})
 
 
+def verify_installation(context, verifier):
+    check = verifier.check
+    target = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))[TARGETS[context.architecture]]
+    config = context.env.get("VIBEWINDOW_CONFIG_DIR")
+    base = Path(config) if config else Path(context.env["LOCALAPPDATA"]) / "shiju"
+    runtime = base / "acp-runtime/windows" / f"pi-{target['version']}-{TARGETS[context.architecture]}"
+    check(runtime.resolve().is_relative_to(context.root.resolve()), "pi_install_outside_private_probe")
+    for attempt in range(2):
+        result = json.loads(verifier.http_body(context.url, INSTALL + "?report=true", context.token,
+                                               method="POST", timeout=600))
+        check(result["success"] is True, "pi_component_install_failed")
+        if attempt:
+            check("发布托管运行时" not in result["steps"], "pi_component_install_not_idempotent")
+        actual = set()
+        for path in runtime.rglob("*"):
+            check(not verifier.linked(path), "pi_installed_path_redirected")
+            if path.is_dir():
+                continue
+            name = path.relative_to(runtime).as_posix()
+            check(path.is_file() and name in target["files"], "pi_installed_extra_file")
+            check(verifier.sha256(path) == target["files"][name], "pi_installed_digest_mismatch")
+            actual.add(name)
+        check(actual == target["files"].keys(), "pi_installed_file_missing")
+        check(verifier.pe_architecture(runtime / "node.exe") == context.architecture,
+              "pi_installed_node_wrong_architecture")
+        default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+        check(default["command"] == str(runtime / target["bin"])
+              and default.get("args") == [str(runtime / target["script"])],
+              "pi_installed_launch_identity_mismatch")
+    context._report["pi_install"] = {"version": target["version"], "files": len(target["files"]),
+                                    "components": len(target["components"]), "idempotent": True,
+                                    "model_sources_enabled": False}
+
+
 def run(context):
     verifier = sys.modules[type(context).__module__]
     inspect_candidate(context, verifier)
+    verify_installation(context, verifier)
     verify_gateway_gates(context, verifier.check)
     raise verifier.Failure(BLOCKER)

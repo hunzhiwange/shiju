@@ -51,6 +51,37 @@ The native engine used for acceptance is the real published
 `@mariozechner/pi-coding-agent@0.73.1`, gitHead
 `781152fc24841dc54b22284514604048ebe5e2c9`; no second agent implementation is maintained.
 
+## Windows component runtime
+
+Windows uses a separate, exact patch of the published `dist/index.js`; it does
+not apply or claim the Darwin sandbox patch above. The production `pi.json`
+recipe uses the existing Gemini component installer, fixed Node 22.22.3 and
+the original adapter/monorepo source locks. `windows-sources.json` records each
+selected package, original lock position, SRI, archive SHA-256 and destination.
+The two upstream workspace trees remain separate so their SDK/Zod versions
+resolve exactly as locked. No npm, install scripts, compiler or PATH shim is
+part of production installation.
+
+The Windows adapter starts its sibling native Node with the absolute pinned
+engine script as the first argument, including on session load. It rejects an
+engine override. Bound models retain the gateway's private state and home,
+and disable automatic skill/extension/template loading. These precautions do
+not implement Windows per-tool isolation or MCP approval: both model-source
+flags remain false, and shared Pi launch-profile admission remains gated.
+
+`freeze_windows.py` reproduces the static recipe from immutable source locks
+and official archives without building, packaging, installing or executing
+vendor code. It checks the exact direct inputs, workspace publication gitHead,
+dependency metadata, all archive/member hashes and native addon architecture.
+Only declaration-only inputs, other-platform optional binaries and optional
+interactive VT-input Koffi are omitted; provenance records those exclusions.
+Pi's archive reader handles the fixed agent-base redundant member and the
+upstream long-name metadata without changing the shared recipe schema.
+
+This implementation has not been installed or tested on Windows. See
+`docs/dev/acp/windows/pi.md` for the native regression commands and remaining
+restricted-tool, model, login and process-lifecycle evidence.
+
 Version and model-request acceptance are separate: pi-acp 0.0.22 has no --version
 output. Verify package identity, patch/build digest and native Pi version rather
 than adding a fake version-reporting CLI. The managed installer preserves both package pins.

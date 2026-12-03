@@ -21,6 +21,9 @@ def install(contract, assets, runtime, opener, copy_download, apply_patch=None):
     # before launching this installer with -I inside its owner-only DACL stage.
     if contract.get("archive_format") != "components" or not contract.get("components"):
         raise RuntimeError("Invalid Windows ACP component recipe")
+    if contract.get("package") == "pi-acp":
+        from windows_pi_components import runtime_directory
+        runtime = runtime_directory(runtime)
     outputs = {}
     for component in contract["components"]:
         for name, item in component["files"].items():
@@ -58,7 +61,11 @@ def install(contract, assets, runtime, opener, copy_download, apply_patch=None):
         elif component["format"] == "npm_tgz":
             base = runtime / component["prefix"]
             base.mkdir(parents=True, exist_ok=True)
-            extract(archive, base, component["files"], "package", component["unpacked_size"])
+            if contract.get("package") == "pi-acp":
+                from windows_pi_components import extract as extract_pi
+                extract_pi(archive, base, component["files"], "package", component["unpacked_size"])
+            else:
+                extract(archive, base, component["files"], "package", component["unpacked_size"])
         else:
             raise RuntimeError("Unknown Windows ACP component format")
         for name, expected in component["files"].items():

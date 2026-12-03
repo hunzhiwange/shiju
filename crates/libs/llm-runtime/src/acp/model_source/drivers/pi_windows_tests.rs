@@ -3,6 +3,30 @@ use serde_json::json;
 use std::{fs, path::PathBuf};
 
 #[test]
+fn windows_pi_binds_node_adapter_and_engine_under_one_runtime_root() {
+    let root = PathBuf::from(r"C:\private\Pi 安装");
+    let node = root.join("node.exe");
+    let script = root.join("node_modules/pi-acp/dist/index.js").to_str().unwrap().to_owned();
+    let args = vec![script.clone()];
+    assert_eq!(
+        super::windows_entry_paths(node.to_str().unwrap(), &args).unwrap(),
+        root.join("engine/node_modules/@mariozechner/pi-coding-agent/dist/cli.js")
+    );
+    for invalid in [
+        vec![],
+        vec!["pi-acp".into()],
+        vec![script.clone(), "--help".into()],
+        vec!["--eval".into(), script.clone()],
+        vec![r"C:\other\index.js".into()],
+    ] {
+        assert!(super::windows_entry_paths(node.to_str().unwrap(), &invalid).is_err());
+    }
+    for command in ["node", "node.exe", r"C:\private\npm.cmd", r"C:\private\pi.exe"] {
+        assert!(super::windows_entry_paths(command, &args).is_err());
+    }
+}
+
+#[test]
 fn windows_pi_rejects_case_aliases_of_supplier_lookup_paths() {
     for key in [
         "HOME",

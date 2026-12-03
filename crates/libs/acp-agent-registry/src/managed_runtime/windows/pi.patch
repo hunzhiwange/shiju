@@ -1,0 +1,41 @@
+--- a/node_modules/pi-acp/dist/index.js
++++ b/node_modules/pi-acp/dist/index.js
+@@ -145,8 +145,14 @@
+     });
+   }
+   static async spawn(params) {
+-    const cmd = params.piCommand ?? "pi";
+-    const args = ["--mode", "rpc", "--no-themes"];
++    if (params.piCommand) throw new Error("Windows Pi engine overrides are forbidden");
++    const cmd = process.execPath;
++    const { fileURLToPath } = await import("node:url");
++    const engine = fileURLToPath(new URL("../../../engine/node_modules/@mariozechner/pi-coding-agent/dist/cli.js", import.meta.url));
++    const args = [engine, "--mode", "rpc", "--no-themes"];
++    if (process.env.VW_PI_RELAY_TOKEN) {
++      args.push("--no-skills", "--no-extensions", "--no-prompt-templates");
++    }
+     if (params.sessionPath) args.push("--session", params.sessionPath);
+     const child = spawn(cmd, args, {
+       cwd: params.cwd,
+@@ -321,6 +327,21 @@
+ import { homedir } from "os";
+ import { join } from "path";
+ function getPiAcpDir() {
++  const directory = process.env.PI_ACP_STATE_DIR;
++  if (directory !== undefined) {
++    if (!/^[A-Za-z]:[\\/]/.test(directory) || directory.includes("\0")) {
++      throw new Error("Windows Pi requires an absolute private state directory");
++    }
++    if (process.env.VW_PI_RELAY_TOKEN) {
++      const home = process.env.PI_CODING_AGENT_DIR;
++      if (!home || !/^[A-Za-z]:[\\/]/.test(home) || home.includes("\0")) {
++        throw new Error("Windows Pi requires an absolute private agent directory");
++      }
++      process.env.HOME = home;
++      process.env.USERPROFILE = home;
++    }
++    return directory;
++  }
+   return join(homedir(), ".pi", "pi-acp");
+ }
+ function getPiAcpSessionMapPath() {

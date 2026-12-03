@@ -15,6 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acp_windows import pi
 import verify_acp_windows as verifier
 
+RUNTIME = Path(tempfile.gettempdir()) / "shiju-pi-probe-fixture"
+
 
 def rejection(reason, status=400):
     return HTTPError("", status, "", {}, io.BytesIO(json.dumps({"error": reason}).encode()))
@@ -23,10 +25,10 @@ def rejection(reason, status=400):
 def gateway_replies():
     selection_error = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
     return [
-        json.dumps({"supported": False, "commands": [], "unavailable_reason": pi.NO_ARTIFACT}),
-        rejection(pi.NO_ARTIFACT),
-        json.dumps({pi.AGENT: {"command": "", "args": []}}),
-        json.dumps({pi.AGENT: False}),
+        json.dumps({"supported": True, "commands": []}),
+        json.dumps({pi.AGENT: {"command": str(RUNTIME / "node.exe"),
+                              "args": [str(RUNTIME / "node_modules/pi-acp/dist/index.js")]}}),
+        json.dumps({pi.AGENT: True}),
         json.dumps({"connected": False, "model_source_capabilities": [
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in pi.SOURCES
@@ -93,16 +95,16 @@ class PiWindowsProbeTests(unittest.TestCase):
                              ("verified_platform", "Darwin arm64")):
             with self.subTest(field=field):
                 replies = gateway_replies()
-                options = json.loads(replies[4])
+                options = json.loads(replies[3])
                 options[field] = value
-                replies[4] = json.dumps(options)
+                replies[3] = json.dumps(options)
                 with self.assertRaisesRegex(verifier.Failure, "^pi_unreviewed_identity_advertised$"):
                     pi.verify_gateway_gates(self.gateway(replies), verifier.check)
 
     def test_checks_install_and_both_model_source_rejections(self):
         context = self.gateway(gateway_replies())
         pi.verify_gateway_gates(context, verifier.check)
-        self.assertEqual(context.request.call_count, 7)
+        self.assertEqual(context.request.call_count, 6)
         for call, source in zip(context.request.call_args_list[-2:], pi.SOURCES):
             self.assertEqual(call.args[0], "/session/fixture/acp-model-source?directory=workspace")
             self.assertEqual(call.args[1]["selection"]["source"], source)
@@ -110,8 +112,8 @@ class PiWindowsProbeTests(unittest.TestCase):
 
     def test_rejects_unreviewed_launch_and_wrong_error(self):
         replies = gateway_replies()
-        replies[2] = json.dumps({pi.AGENT: {"command": "npx", "args": ["pi-acp"]}})
-        with self.assertRaisesRegex(verifier.Failure, "^pi_unreviewed_launch_advertised$"):
+        replies[1] = json.dumps({pi.AGENT: {"command": "npx", "args": ["pi-acp"]}})
+        with self.assertRaisesRegex(verifier.Failure, "^pi_installed_launch_identity_mismatch$"):
             pi.verify_gateway_gates(self.gateway(replies), verifier.check)
         replies = gateway_replies()
         replies[-1] = rejection(pi.NO_MODEL_SOURCE, 401)

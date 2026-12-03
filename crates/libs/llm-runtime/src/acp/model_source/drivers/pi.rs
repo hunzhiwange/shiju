@@ -4,6 +4,15 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, io::Write, path::Path};
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    return configure_native(profile, endpoint);
+
+    #[cfg(not(windows))]
+    configure_script(profile, endpoint)
+}
+
+#[cfg(not(windows))]
+fn configure_script(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let command = Path::new(&profile.config().command);
     anyhow::ensure!(command.is_absolute(), "Pi requires the pinned patched adapter executable");
     acp_agent_registry::verify_reviewed_agent_executable("pi", &profile.config().command)
@@ -53,6 +62,9 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 /// Configuration boundary is exercised separately from supplier artifact identity.
 #[doc(hidden)]
 pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    verify_windows_entry(&profile.config().command, &profile.config().args)?;
+    #[cfg(not(windows))]
     anyhow::ensure!(
         profile.config().args.is_empty(),
         "Pi adapter accepts no model-source arguments"
@@ -139,6 +151,8 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     #[cfg(windows)]
     environment.extend(windows_private_environment(&native)?);
     profile.overlay_environment(environment)?;
+    #[cfg(windows)]
+    profile.isolate_connection_environment();
     publish(
         &native,
         "models.json",
@@ -165,6 +179,36 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     Ok(())
 }
 
+// This is the installation identity, independent of capability publication.
+// Both model-source flags stay disabled until Windows isolation is accepted.
+#[cfg(windows)]
+fn verify_windows_entry(command: &str, args: &[String]) -> anyhow::Result<()> {
+    acp_agent_registry::verify_windows_acp_installation("pi", command, args)
+        .map_err(anyhow::Error::msg)?;
+    let engine = windows_entry_paths(command, args)?;
+    anyhow::ensure!(
+        hex::encode(Sha256::digest(std::fs::read(engine)?))
+            == "e959f463b06ddd15ed882783ac02f39ecaeef950ef967da86380f39dda6595fa",
+        "Windows Pi engine differs from reviewed 0.73.1 build"
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+fn windows_entry_paths(command: &str, args: &[String]) -> anyhow::Result<std::path::PathBuf> {
+    let node = Path::new(command);
+    anyhow::ensure!(
+        node.is_absolute() && node.file_name() == Some(std::ffi::OsStr::new("node.exe")),
+        "Windows Pi requires the reviewed native Node interpreter"
+    );
+    let root = node.parent().ok_or_else(|| anyhow::anyhow!("Invalid Windows Pi runtime root"))?;
+    anyhow::ensure!(
+        args.len() == 1 && Path::new(&args[0]) == root.join("node_modules/pi-acp/dist/index.js"),
+        "Windows Pi requires the exact reviewed adapter arguments"
+    );
+    Ok(root.join("engine/node_modules/@mariozechner/pi-coding-agent/dist/cli.js"))
+}
+
 fn conflicting_environment(key: &str) -> bool {
     let key = key.to_ascii_uppercase();
     key.starts_with("PI_")
@@ -178,8 +222,8 @@ fn conflicting_environment(key: &str) -> bool {
                 || matches!(key.as_str(), "APPDATA" | "LOCALAPPDATA" | "TEMP" | "TMP")))
 }
 
-// The shared launch profile must bind HOME/USERPROFILE before enabling Windows.
-// These additional supplier lookup paths also stay in the request's private directory.
+// The Windows bundle binds HOME/USERPROFILE to native before opening state.
+// Additional supplier lookup paths also stay in the request's private directory.
 #[cfg(windows)]
 fn windows_private_environment(native: &Path) -> anyhow::Result<HashMap<String, String>> {
     use config_runtime_paths::windows_private_dir::DirectoryGuard;

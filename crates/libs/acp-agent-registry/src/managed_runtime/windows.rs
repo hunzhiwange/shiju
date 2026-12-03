@@ -972,6 +972,8 @@ pub(super) async fn install_native(
     if matches!(artifact.archive_format, ArchiveFormat::Components) {
         std::fs::write(assets.join("windows_components.py"), include_bytes!("windows_components.py"))
             .map_err(|_| "Cannot stage Windows ACP component installer")?;
+        std::fs::write(assets.join("windows_pi_components.py"), include_bytes!("windows_pi_components.py"))
+            .map_err(|_| "Cannot stage Pi Windows component reader")?;
     }
     if matches!(artifact.archive_format, ArchiveFormat::Msi) {
         std::fs::write(assets.join("windows_msi.py"), include_bytes!("windows_msi.py"))
@@ -1025,6 +1027,10 @@ mod qwen_model_source_tests;
 #[cfg(test)]
 #[path = "windows_components_tests.rs"]
 mod components_tests;
+
+#[cfg(test)]
+#[path = "windows_pi_tests.rs"]
+mod pi_tests;
 
 #[cfg(test)]
 #[path = "windows_archive_components_tests.rs"]

@@ -1,0 +1,9 @@
+{
+  "strict_candidate_fields_passed": true,
+  "saved_report_sha256": "31d4afc5af3e9a25cf3d560dcfbb76d253f526624dd6147b520f2ef77131f920",
+  "validator_function_sha256": "d3cb1f9c47d31419be3d192dff2439cb9fd07992567aa78b21ad92c13da1f433",
+  "validation": "check_candidate(saved phases, saved candidate)",
+  "supplier_rerun": false,
+  "offline_passed": true,
+  "cli_local_remains_blocked": true
+}

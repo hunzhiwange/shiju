@@ -4,7 +4,11 @@
 
 ARM64 正式第四十轮已通过全部九个适用离线阶段，`exit_code=0`、`offline.passed=true`、清理通过。产物固定 `1086d4184bb87e5225e93eed16a1724575e27753`，三件套摘要逐一核验，夹具为冻结 `9dc3bbdd1`，正常环境与正式 Bubblewrap，无 umask/挂载覆盖。实际首轮、续轮、取消、取消后继续、重启恢复及批准/拒绝挂载共七个 turn 均通过；19 个认证模型 POST、2 个模型目录 GET。原生及所选技能、两个真实 MCP 工具目录和原调用 ID 通过，独立受限 stdio 计数为批准 1、拒绝 0。禁用审查后所有模型 HTTP 增量为 0，恢复审查再撤模型 key 后 HTTP 增量仍为 0，计数发生在认证/正文处理之前。完整报告见 [正式 ARM64 回执](evidence/auggie/2026-12-03-arm64-1086-production-40.json)，[来源与观测范围](evidence/auggie/2026-12-03-arm64-1086-production-40-provenance.json)。`full` 仅因 `cli_local/credential_unavailable` 单列阻塞，不代表供应商账号授权通过。AMD64 等待包含服务端发现期限修复的新三件套，任务仍待回归。
 
-最新 ARM64 产物为 `9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5`，三件套版本、摘要匹配，默认 umask 0002、正式 Bubblewrap 发现，无临时包装。旧 90 秒期限实际过短：无参数 GDB 栈停在受审树 SHA-256 校验，扩大启动等待的第三十一轮首轮/续轮实际为 94.840/105.256 秒，取消通过；第三十二轮重复普通续轮和取消通过，三个历史目录均 0700。取消后续轮已有 prompt 请求及响应，却没有新模型请求，仍失败。专属夹具改为启动等待 180 秒、传输 240 秒，取消停止 15 秒、模型释放后响应 30 秒保持独立；定向 Python 28 例通过。
+已直接对保存的 ARM64 原始回执执行公共 `check_candidate`，严格候选字段全部通过，未重复供应商进程；[校验回执](evidence/auggie/2026-12-03-arm64-1086-production-40-strict-candidate.json) 绑定原始报告 SHA。阶段耗时包含受审启动，取消停止等待仍为独立 15 秒。
+
+AMD64 新输入位于专用 QEMU 的 `/home/ubuntu/acp-acceptance/auggie-inputs-9dc3bbdd1`：618 个冻结源码文件、16 个双架构受审下载缓存均逐一 SHA 核验，目录所属用户且 0700，默认 umask 0002；未激活到旧网关。公共 runner 叠加 `ccd2fd03f164b734d3264d7f961bf528df1793e4`，SHA `a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20`，第三次发现 GET 也等待 180 秒。b533 的服务端精确 GET 150 秒仍须新二进制生效。新三件套到达后入口为 `python3 -B /home/ubuntu/acp-acceptance/auggie-inputs-9dc3bbdd1/run-acceptance.py --binary-source <完整提交> --binaries <新bin目录>`；它先验冻结输入及三件套摘要，再执行同样完整断言和严格候选检查。
+
+此前 ARM64 回归使用 `9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5`，三件套版本、摘要匹配，默认 umask 0002、正式 Bubblewrap 发现，无临时包装。旧 90 秒期限实际过短：无参数 GDB 栈停在受审树 SHA-256 校验，扩大启动等待的第三十一轮首轮/续轮实际为 94.840/105.256 秒，取消通过；第三十二轮重复普通续轮和取消通过，三个历史目录均 0700。取消后续轮已有 prompt 请求及响应，却没有新模型请求，仍失败。专属夹具改为启动等待 180 秒、传输 240 秒，取消停止 15 秒、模型释放后响应 30 秒保持独立；定向 Python 28 例通过。
 
 MCP 缺失已定位并修复：供应商的 `PluginMcpConfigCLI.getPersistedServers()` 在存在 settings accessor 时重新读取空用户设置，覆盖此前从只读会话文件构造的服务器。固定 Linux 补丁仅在 restricted 分支移除该 accessor，保留只读投影，其他原生路径不变；不在 argv 传认证材料。双架构均从原固定归档及签名 Ubuntu 库重新装配，37 成员逐一匹配，新 `package/augment.mjs` SHA-256 为 `e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597`。
 
@@ -14,7 +18,7 @@ AMD64 旧 9ff 网关第三十九轮仍在发现阶段失败，模型未达：真
 
 第三十三轮独立 MCP 诊断实际 7 个认证模型请求，原生和选中技能读取通过；后续查明缺少下一工具的失败重试提前推进了夹具步骤，不能据此宣称 read_probe 获批执行通过，独立批准/拒绝计数与撤权仍未通过。诊断不替代完整验收，详情见 [阶段计时](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-timings.json)、[无参数 SHA 栈](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-stack.txt)、[取消续轮事件](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-32-stream-events.json) 和 [MCP 失败位置](evidence/auggie/2026-12-03-arm64-9ff-independent-33-fixture-failure.json)。
 
-| 路径 | x86_64 / aarch64 GNU 实现 | 待运行证据 |
+| 路径 | x86_64 / aarch64 GNU 实现 | AMD64 待回归；ARM64 离线已通过 |
 | --- | --- | --- |
 | 正式安装和双入口发现 | 固定归档、签名 Ubuntu 库闭包、37 成员清单；私有原子安装、重发现和完整树校验 | 安装重试、native initialize |
 | session_model | Derived 来源合同绑定每请求 launch/linux；当前授权 workspace 只读快照、私有 Unix 中继 | 真实供应商进程、模型流式多轮 |

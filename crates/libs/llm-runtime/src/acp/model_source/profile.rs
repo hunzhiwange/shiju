@@ -473,7 +473,7 @@ impl AcpLaunchProfile {
     }
 
     /// Run the existing ACP command under an absolute driver-owned executable.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn wrap_command(&mut self, executable: &str, mut args: Vec<String>) -> anyhow::Result<()> {
         anyhow::ensure!(
             Path::new(executable).is_absolute() && Path::new(executable).is_file(),

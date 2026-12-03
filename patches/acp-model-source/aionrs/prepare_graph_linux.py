@@ -18,7 +18,7 @@ import tempfile
 from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare_graph_grammars import prepare as prepare_grammars
-from build_linux_common import toolchain, dependencies, reject_ambient_config
+from build_linux_common import toolchain, dependencies, reject_ambient_config, reject_build_paths
 
 HERE = Path(__file__).resolve().parent
 
@@ -119,6 +119,7 @@ def build(output, target):
                 or int.from_bytes(header[16:18], "little") not in (2, 3)
                 or int.from_bytes(header[18:20], "little") != machine):
             raise ValueError("Graph output ABI mismatch")
+        reject_build_paths(binary, stage)
         shutil.copyfile(binary, output / "rustcodegraph")
         (output / "rustcodegraph").chmod(0o700)
         linkage = dependencies(output / "rustcodegraph", output, env)

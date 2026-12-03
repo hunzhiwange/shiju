@@ -1,6 +1,6 @@
 # AionRS Linux 验收记录
 
-状态：待统一回归。GNU x86_64 / aarch64 实现和独立测试已编写；定向 Python 回归 24 例通过（0.255s）；ARM64 引擎首次 release 已成功，完整图候选、Rust 单元测试和网关实机验收尚待完成。`linux.json` 两架构的独立输出摘要仍为空，因此不会安装发布、发现或启动缺证运行时。供应商登录、付费模型与回环证据分开记录，不是离线正式链路的前置。
+状态：待统一回归。GNU x86_64 / aarch64 实现和独立测试已编写；定向 Python 回归 25 例通过（0.303s）；ARM64 引擎首次 release 已成功，完整图候选、Rust 单元测试和网关实机验收尚待完成。`linux.json` 两架构的独立输出摘要仍为空，因此不会安装发布、发现或启动缺证运行时。供应商登录、付费模型与回环证据分开记录，不是离线正式链路的前置。
 
 | 能力 | 实现合同 | 当前证据 |
 | --- | --- | --- |
@@ -68,3 +68,7 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 2026-12-03 ARM64 续轮：`a794141f5` 的独立引擎仍为 `4059889e…`，说明两次实际引擎构建一致；但图 prepare 的 target 参数被解压路径覆盖而失败，故完整候选仍为零。已修复变量覆盖并新增外层调用链回归，完整 prepare 在 macOS 从网络固定输入实际执行通过，最终树仍为 `beb31ab4…`。Python 合计 23 例通过（0.022s）。安装配方改为先图依赖后大型引擎，语法/图失败会更早退出；安全门控、私有缓存及两个完整候选要求不变。ARM64 失败轮已退出并释放 slot 1，完整双构建待调度安排。
 
 2026-12-03 图 Rust 编译修复：ARM64 `164f587fa` 已实际通过七语法生成和完整处理树校验；Rust/C 进入 bin 后发现补丁拼接缺换行，文件标头进入 `shiju_exec_native.rs`。修复文件边界后，对实际应用补丁产生的四份 Rust 文件逐个执行 rustfmt 非修改解析，24 个 Python 用例通过（0.255s，含三份新增 Rust 源的语法回归）。core 树更新为 `e48b9505410f7784d3f4fc70b44a1b136674e35e3b461a726e29d97e1c1e319d`，完整处理树为 `fef61af905bc18ae83957490bbcd6cf7efd22c6cf10f8b69224ee0d576edcb68`。该轮因图前置没有重编引擎，失败日志在 ARM64 `/home/xiangmin.guest/acp-acceptance/evidence/164f587fa/aarch64/aionrs/first.log`，slot 1 已释放，仍待完整双候选。语法回归在没有 rustfmt 的最小工具链环境会明确 skip，Rust 类型/链接仍由正式编译验证。
+
+2026-12-03 复现预检：b6032 图 release 成功，SHA `ce66e68e7da597513a012280928669b62ca150fd8fb198ab633ab80c686d30c5`，仅 libc/libm/libgcc/loader，无额外库。但 ELF 的 tree-sitter C 断言带随机 Cargo home 路径，故该产物不能录入审查图。完整图及 `reproducibility-preflight.json` 已保存于 ARM64 b6032 证据根；核对任务 6 owner PID/命令后仅中断该轮，退出 130，slot 1 释放。
+
+构建环境现同时固定 Rust、C、C++ 路径重映射和私有 TMPDIR，忽略继承的 CFLAGS/CXXFLAGS/TMPDIR；图和引擎输出中的实际私有根字节会在发布前拒绝，包含跨读取块的路径。ARM64 上两个独立最小 C 构建实测 __FILE__ 都为 `/build/shiju-aionrs/probe.c`，ELF SHA 均 `08e1cc5572a2f12ed32c573bcfc5b6e7f83c7fdbf135ba9be54012fa12a23d3b`。证据 `b6032a7e2/aarch64/cc-prefix-check/result.json` 另绑定固定 helper 摘要与实际 cc 摘要/版本。Python 25 例通过（0.303s）；这是原问题的局部验证，完整图和引擎仍需两次独立原生构建。

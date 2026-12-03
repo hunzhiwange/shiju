@@ -39,18 +39,35 @@ def toolchain(target, private):
     root = Path(pwd.getpwuid(os.geteuid()).pw_dir) / ".rustup/toolchains" / f"{TOOLCHAIN}-{target}/bin"
     cargo, rustc = trusted(root / "cargo"), trusted(root / "rustc")
     private.mkdir(mode=0o700, parents=True, exist_ok=False)
-    home, cache, build = (private / name for name in ("home", "cargo-home", "target"))
-    for directory in (home, cache, build):
+    home, cache, build, temporary = (private / name for name in ("home", "cargo-home", "target", "tmp"))
+    for directory in (home, cache, build, temporary):
         directory.mkdir(mode=0o700)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CARGO_HOME": str(cache),
-           "CARGO_TARGET_DIR": str(build), "CARGO_BUILD_BUILD_DIR": str(build),
+           "CARGO_TARGET_DIR": str(build), "CARGO_BUILD_BUILD_DIR": str(build), "TMPDIR": str(temporary),
            "RUSTC": str(rustc), "RUSTC_WRAPPER": "", "RUSTC_WORKSPACE_WRAPPER": "", "CC": "/usr/bin/cc", "CXX": "/usr/bin/c++", "AR": "/usr/bin/ar",
-           "RUSTFLAGS": f"--remap-path-prefix={private.parent}=/build/shiju-aionrs", "LC_ALL": "C"}
+           "RUSTFLAGS": f"--remap-path-prefix={private.parent}=/build/shiju-aionrs",
+           # Native dependencies use __FILE__ in assertions too. Rust remapping
+           # does not reach their C/C++ compilers.
+           "CFLAGS": f"-ffile-prefix-map={private.parent}=/build/shiju-aionrs",
+           "CXXFLAGS": f"-ffile-prefix-map={private.parent}=/build/shiju-aionrs", "LC_ALL": "C"}
     version = subprocess.check_output([rustc, "-vV"], env=env, text=True)
     if f"release: {TOOLCHAIN}\n" not in version or f"host: {target}\n" not in version:
         raise ValueError("Rust release or host differs from the source recipe")
     return cargo, env, {"release": TOOLCHAIN, "rustc": version,
                         "rustc_sha256": digest(rustc), "cargo_sha256": digest(cargo)}
+
+
+
+def reject_build_paths(binary, private):
+    """A random source/cache root in an ELF invalidates independent reproduction."""
+    needle = os.fsencode(private)
+    tail = b''
+    with binary.open('rb') as source:
+        while block := source.read(65536):
+            data = tail + block
+            if needle in data:
+                raise ValueError('Private build path remains in produced ELF')
+            tail = data[-len(needle):]
 
 
 def dependencies(binary, runtime, env):

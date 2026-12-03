@@ -28,6 +28,8 @@
 
 2026-12-03 图补丁边界修复：ARM64 完整七语法与处理树校验已通过，图 Rust/C 编译发现补丁生成漏换行，`mod tests;--- /dev/null` 拼入 Rust 源。已分开文件标头，对补丁实际生成的四份 Rust 源逐个执行 rustfmt 非修改解析，并新增独立补丁新文件语法回归；Python 24 例通过（0.255s）。修复后 core 树 `e48b9505…`，完整图处理树 `fef61af905bc18ae83957490bbcd6cf7efd22c6cf10f8b69224ee0d576edcb68`。图前置使本轮未重新编译引擎；失败已退出、slot 1 自动释放，无 Cargo 遗留。仍待两完整原生候选，不将解析检查写成编译通过。
 
+2026-12-03 复现边界修复：b6032 真实图编译成功（SHA `ce66e68e…`，仅基准四项系统依赖，无额外库）；ELF 预检发现 tree-sitter C 断言包含随机 Cargo home 源路径，不能独立复现，已保存完整图和预检 JSON，并核验 owner PID/命令后仅中断本轮任务 6，退出 130，slot 1 已释放。固定环境新增 CFLAGS/CXXFLAGS `-ffile-prefix-map` 与私有 TMPDIR，源码与缓存路径均归一；引擎/图输出若残留当前私有根立即拒绝。ARM64 两个独立最小 C 构建实测字节相同（SHA `08e1cc55…`），Python 25 例通过（0.303s）。该 C 证据不抵扣完整图/引擎双候选；两完整候选仍待重建。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

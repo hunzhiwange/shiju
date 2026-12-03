@@ -26,12 +26,15 @@ class AionrsLinuxBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             private = Path(temporary) / 'build'
             version = f'release: {common.TOOLCHAIN}\nhost: {target}\n'
-            with patch.dict(os.environ, {'PATH': '/attacker', 'CARGO_TARGET_DIR': '/attacker', 'RUSTC_WRAPPER': '/attacker'}), patch.object(common.os, 'geteuid', return_value=1000), patch.object(common.pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir='/trusted/home')), patch.object(common, 'trusted', side_effect=lambda path: path), patch.object(common, 'digest', return_value='a' * 64), patch.object(common.subprocess, 'check_output', return_value=version):
+            with patch.dict(os.environ, {'PATH': '/attacker', 'CARGO_TARGET_DIR': '/attacker', 'RUSTC_WRAPPER': '/attacker', 'CFLAGS': '-include /attacker', 'CXXFLAGS': '-include /attacker', 'TMPDIR': '/attacker'}), patch.object(common.os, 'geteuid', return_value=1000), patch.object(common.pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir='/trusted/home')), patch.object(common, 'trusted', side_effect=lambda path: path), patch.object(common, 'digest', return_value='a' * 64), patch.object(common.subprocess, 'check_output', return_value=version):
                 cargo, env, compiler = common.toolchain(target, private)
             self.assertTrue(str(cargo).endswith(f'{common.TOOLCHAIN}-{target}/bin/cargo'))
             self.assertEqual(env['PATH'], '/usr/bin:/bin')
             self.assertEqual(env['CARGO_TARGET_DIR'], str(private / 'target'))
             self.assertEqual(env['RUSTC_WRAPPER'], '')
+            self.assertEqual(env['CFLAGS'], f'-ffile-prefix-map={private.parent}=/build/shiju-aionrs')
+            self.assertEqual(env['CXXFLAGS'], env['CFLAGS'])
+            self.assertEqual(env['TMPDIR'], str(private / 'tmp'))
             self.assertEqual(env['CARGO_HOME'], str(private / 'cargo-home'))
             self.assertEqual(compiler['release'], common.TOOLCHAIN)
             self.assertEqual(private.stat().st_mode & 0o777, 0o700)
@@ -96,3 +99,15 @@ class AionrsLinuxDependencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(common.subprocess, 'check_output', side_effect=outputs):
             with self.assertRaisesRegex(ValueError, 'direct ELF loader'):
                 common.dependencies(Path('/reviewed/entry'), Path(temporary), {})
+
+
+class AionrsLinuxReproduciblePathTests(unittest.TestCase):
+    def test_rejects_a_random_build_path_across_stream_boundaries(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = root / 'engine'
+            binary.write_bytes(b'x' * 65530 + str(root).encode() + b'/native/parser.c\0')
+            with self.assertRaisesRegex(ValueError, 'Private build path'):
+                common.reject_build_paths(binary, root)
+            binary.write_bytes(b'/build/shiju-aionrs/native/parser.c\0')
+            common.reject_build_paths(binary, root)

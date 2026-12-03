@@ -19,7 +19,7 @@ from urllib.request import urlopen
 HERE = Path(__file__).resolve().parent
 # -I deliberately removes local imports. Load only the co-staged, digest-bound helpers.
 sys.path.insert(0, str(HERE))
-from build_linux_common import toolchain, dependencies, file_map, reject_ambient_config
+from build_linux_common import toolchain, dependencies, file_map, reject_ambient_config, reject_build_paths
 from prepare_graph_linux import build as build_graph
 
 
@@ -134,6 +134,8 @@ def install(output, bridge, contract):
         runtime.mkdir(mode=0o700)
         for name, original in [('aionrs', Path(env['CARGO_TARGET_DIR']) / target / 'release/aionrs'), ('aionrs-acp', bridge)]:
             verify_elf(original, machine)
+            if name == 'aionrs':
+                reject_build_paths(original, temporary)
             shutil.copyfile(original, runtime / name)
             (runtime / name).chmod(0o700)
         linkage = {name: dependencies(runtime / name, runtime, env) for name in ('aionrs', 'aionrs-acp')}

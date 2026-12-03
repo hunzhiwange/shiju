@@ -17,7 +17,11 @@
 
 ## 统一回归
 
-已登记的 `acp_bound_windows_junie` 会读取双架构独立夹具。共享测试入口在复制制品前需用现有 Windows 私有目录助手创建暂存树的 `config/acp-runtime/windows`。生产发现要求该根具有受保护 DACL，当前复制入口以普通目录创建此根，预期在制品发现阶段先失败。此接线由公共验收入口所有者或任务 136 收口。原生回归时将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向对应架构的无凭据安装树，每架构预期命中 1 项集成用例并覆盖两个独立的拒绝阶段。 [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [Windows 夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/junie.json) · [公共暂存入口](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+已登记的 `acp_bound_windows_junie` 会读取双架构独立夹具。2026-12-03 接续核对：当前共享 `copy_runtime` 已在复制 `config/acp-runtime/windows` 时调用 `windows_private_dir::create_or_verify`，并有 `DirectoryGuard::open_private` 对照断言。旧记录的暂存根 DACL 接线缺口已消除；该共享工作区改动由其所有者提交，本卡不重复修改或提交，原生运行结果仍待统一回归。将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向对应架构的无凭据安装树，每架构预期命中 1 项集成用例并覆盖两个独立的拒绝阶段。 [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [Windows 夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/junie.json) · [公共暂存入口](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+
+本卡现有启动拒绝用例使用 `AcpLaunchProfile::new`，当前 Windows 构造器会先因非 GLM 私有目录门槛返回错误，无法到达 Junie 驱动断言。本轮改为先验证 Junie 自身构造拒绝，再仅用 GLM 的既有 DACL 构造器建立测试夹具以触达独立驱动门槛；未开放 Junie 生产构造路径。补充环境、命令、参数、目录内容不变及 profile 释放后目录回收断言；两个模型来源分别经过正式来源校验和安装器启动门槛；另加原生 Chat 端点/鉴权正向与 Responses 转换拒绝对照。这些均为待运行的单元断言，不能作为原生模型成功回执。
+
+实施仍阻塞于前序 Windows 深度接入任务 17/53 的受控宿主通道：`spawn_isolated_stdio(executable, args)` 只有离线 LPAC 与私有标准流，没有 Junie 所需的单端口模型/MCP 转接及受限文件视图。Linux Unix relay 不能等价替代；普通宿主启动不能兑现现有隔离合同。需任务 53 提供受控通道及生命周期接线，再由任务 17 提供同端口桥、私有模型配置和文件访问实现。API key 的拒绝回归、协议选择单元对照可独立推进，不依赖 ChatGPT 登录；正向 API key/cli_local 会话依赖上述实现。任务 6 已写 Windows 授权适配器和测试，但生产 `available_locally` 仍保留 Unix 门槛，需双架构原生授权回执后开放，再验 ChatGPT 分支。仅缺运行回执的分支待回归，尚缺桥接实现的分支继续阻塞。
 
 ```powershell
 rustc -vV

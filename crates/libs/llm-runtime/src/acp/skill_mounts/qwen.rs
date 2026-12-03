@@ -12,6 +12,10 @@ pub(super) fn configure(
     }
     if let Some(view) = view {
         view.0.validate().map_err(super::super::to_api_error)?;
+        #[cfg(windows)]
+        acp_agent_registry::verify_windows_acp_installation("qwen", &config.command, &config.args)
+            .map_err(super::super::to_api_error)?;
+        #[cfg(not(windows))]
         acp_agent_registry::verify_reviewed_agent_executable("qwen", &config.command)
             .map_err(super::super::to_api_error)?;
         config.env.insert(ROOT_ENV.into(), view.0.root().to_string_lossy().into_owned());

@@ -44,31 +44,8 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         .ok_or_else(|| anyhow::anyhow!("missing Qwen runtime parent"))?
         .join("shiju-acp-qwen-history")
         .join(reference);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-        for path in [runtime.parent().unwrap(), runtime.as_path()] {
-            match std::fs::DirBuilder::new().mode(0o700).create(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.into()),
-            }
-            let metadata = path.symlink_metadata()?;
-            anyhow::ensure!(
-                metadata.is_dir()
-                    && !metadata.file_type().is_symlink()
-                    && metadata.uid() == unsafe { libc::geteuid() }
-                    && metadata.permissions().mode() & 0o777 == 0o700,
-                "insecure Qwen runtime"
-            );
-        }
-    }
-    #[cfg(not(unix))]
-    anyhow::bail!("Qwen runtime ACL verification unavailable");
-    #[cfg(target_os = "macos")]
-    let system = std::path::Path::new("/Library/Application Support/QwenCode/settings.json");
-    #[cfg(not(target_os = "macos"))]
-    let system = std::path::Path::new("/etc/qwen-code/settings.json");
+    prepare_runtime_directory(&runtime)?;
+    let system = administrator_settings_path();
     let defaults = system.with_file_name("system-defaults.json");
     let mut administrator = json!({});
     for path in [&defaults, &system.to_path_buf()] {
@@ -165,3 +142,48 @@ mod tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "qwen_linux_tests.rs"]
 mod linux_tests;
+
+fn prepare_runtime_directory(runtime: &std::path::Path) -> anyhow::Result<()> {
+    anyhow::ensure!(runtime.is_absolute() && runtime.parent().is_some(), "invalid Qwen runtime path");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        for path in [runtime.parent().unwrap(), runtime] {
+            match std::fs::DirBuilder::new().mode(0o700).create(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+            let metadata = path.symlink_metadata()?;
+            anyhow::ensure!(
+                metadata.is_dir()
+                    && !metadata.file_type().is_symlink()
+                    && metadata.uid() == unsafe { libc::geteuid() }
+                    && metadata.permissions().mode() & 0o777 == 0o700,
+                "insecure Qwen runtime"
+            );
+        }
+    }
+    #[cfg(windows)]
+    for path in [runtime.parent().unwrap(), runtime] {
+        super::super::windows_private_dir::create_or_verify(path)?;
+    }
+    #[cfg(not(any(unix, windows)))]
+    anyhow::bail!("Qwen runtime ACL verification unavailable");
+    Ok(())
+}
+
+fn administrator_settings_path() -> &'static std::path::Path {
+    #[cfg(target_os = "macos")]
+    let path = "/Library/Application Support/QwenCode/settings.json";
+    // Qwen 0.26.7 uses this literal path, independently of ProgramData overrides.
+    #[cfg(windows)]
+    let path = r"C:\ProgramData\qwen-code\settings.json";
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let path = "/etc/qwen-code/settings.json";
+    std::path::Path::new(path)
+}
+
+#[cfg(all(test, windows))]
+#[path = "qwen_windows_tests.rs"]
+mod windows_tests;

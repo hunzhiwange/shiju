@@ -28,7 +28,7 @@ pub fn view<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n, external_sessions:
             shortcuts.wrap(),
             text(i18n.__("供应商与用量：点击应用的“供应商”，在供应商或绑定账号卡片查看用量。"))
                 .size(13).style(settings_muted_text_style),
-            text(i18n.__("提示词、项目组合与工作区：展开应用详情；入口按应用的领域声明提供。OpenClaw 提供工作区与应用设置，Hermes 提供记忆与面板。"))
+            text(i18n.__("展开应用详情可查看项目组合。OpenClaw 提供工作区与应用设置，Hermes 提供记忆与面板。"))
                 .size(13).style(settings_muted_text_style),
             external_sessions,
             text(i18n.__("页面可达不代表所有应用支持全部操作；安装状态待确认也不代表不支持。权限与具体能力以领域返回结果为准。"))

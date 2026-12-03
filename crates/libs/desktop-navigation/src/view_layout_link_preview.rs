@@ -58,44 +58,6 @@ pub fn mcp<'a, M: Clone + 'static>(
     )
 }
 
-pub fn prompt<'a, M: Clone + 'static>(
-    base: Element<'a, M>,
-    url: &str,
-    i18n: I18n,
-    close: M,
-    accept: M,
-) -> Element<'a, M> {
-    let parsed = desktop_platform::prompt_link_preview::parse(url);
-    let valid = parsed.is_ok();
-    let error = parsed.as_ref().err().map(|error| i18n.__(error).to_owned());
-    let content = desktop_platform::prompt_link_preview::body(parsed, i18n).map(|_| unreachable!());
-    let body = column![content].spacing(12);
-    let body = if let Some(error) = error { body.push(settings_error_banner(error)) } else { body };
-    let footer = row![
-        button(i18n.__("继续确认导入"))
-            .padding([8, 12])
-            .style(primary_action_btn_style)
-            .on_press_maybe(valid.then_some(accept)),
-        button(i18n.__("取消"))
-            .padding([8, 12])
-            .style(rounded_action_btn_style)
-            .on_press(close.clone()),
-    ]
-    .spacing(10);
-    settings_modal_overlay(
-        Some(base),
-        close.clone(),
-        settings_modal_layout(
-            settings_modal_header(text(i18n.__("提示词链接预览")), settings_close_button(close)),
-            body,
-            Some(footer.into()),
-        )
-        .style(settings_modal_card_style)
-        .width(700)
-        .height(620),
-    )
-}
-
 /// State generation used by the real provider overlay; no payload values are translated.
 pub(crate) fn provider_content(url: &str, i18n: I18n) -> (&'static str, Vec<String>) {
     (

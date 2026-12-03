@@ -14,11 +14,10 @@ pub fn merge_snapshot(
 ) -> Result<()> {
     ensure!(profile.version == expected_version, "project profile version conflict");
     let version = expected_version.checked_add(1).context("profile version exhausted")?;
-    let (Some(provider), Some(mcp), Some(skills), Some(_prompt)) = (
+    let (Some(provider), Some(mcp), Some(skills)) = (
         snapshot.providers.get(scope),
         snapshot.mcp.get(scope),
         snapshot.skills.get(scope),
-        snapshot.prompts.get(scope),
     ) else {
         anyhow::bail!("incomplete project profile resnapshot");
     };

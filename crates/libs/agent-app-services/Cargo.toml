@@ -12,7 +12,6 @@ test-support = ["dep:plugin-mcp", "dep:tool-types", "dep:tool-catalog"]
 
 [dependencies]
 vw-api-app-provider-base = { path = "../api-app-provider-base" }
-vw-api-app-operations = { path = "../api-app-operations" }
 plugin-mcp = { path = "../plugin-mcp", optional = true }
 tool-types = { path = "../tool-types", optional = true }
 tool-catalog = { path = "../tool-catalog", optional = true }

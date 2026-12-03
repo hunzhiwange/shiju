@@ -121,20 +121,6 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 );
             }
         }
-        #[cfg(target_os = "macos")]
-        GeneralSettingsMessage::PromptLinkPreview(id) => {
-            return crate::app::prompt_link_preview::handoff(app, id);
-        }
-        #[cfg(target_os = "macos")]
-        GeneralSettingsMessage::PromptLinkRejected(id) => {
-            if crate::app::deep_links::acknowledge(id).is_err() {
-                return app.show_localized_toast(
-                    crate::app::state::ToastKind::Error,
-                    "无法取消提示词链接",
-                    vec![],
-                );
-            }
-        }
         GeneralSettingsMessage::CloseToTrayToggled(enabled) => {
             if enabled
                 && let Err(error) =
@@ -183,8 +169,7 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 wake |= crate::app::deep_links::take_notification();
                 if wake
                     && (desktop_platform::provider_link_preview::pending().is_some()
-                        || desktop_platform::mcp_link_preview::pending().is_some()
-                        || desktop_platform::prompt_link_preview::pending().is_some())
+                        || desktop_platform::mcp_link_preview::pending().is_some())
                 {
                     app.navigation_panels.show_settings = true;
                 }

@@ -14,20 +14,9 @@ config-skills = { path = "../config-skills" }
 desktop-i18n = { path = "../desktop-i18n" }
 desktop-assets = { path = "../desktop-assets" }
 desktop-ui-controls = { path = "../desktop-ui-controls" }
-gateway-app-prompts = { path = "../gateway-app-prompts" }
-gateway-app-prompt-resources = { path = "../gateway-app-prompt-resources" }
-vw-api-app-identity = { path = "../api-app-identity" }
-vw-api-app-operations = { path = "../api-app-operations" }
 vw-api-types = { path = "../../vw-api-types" }
 gateway-desktop-settings = { path = "../gateway-desktop-settings" }
 iced = { version = "0.14", features = ["image", "svg", "advanced", "canvas"] }
-desktop-provider-apps = { path = "../desktop-provider-apps" }
-vw-gateway-client = { path = "../../vw-gateway-client" }
-local-app-auth = { path = "../local-app-auth" }
-tokio = { version = "1", features = ["rt"] }
-rfd = { version = "0.17", features = ["file-handle-inner"] }
-
-vw-api-transport = { path = "../api-transport" }
 
 [dev-dependencies]
 desktop-chat-view = { path = "../desktop-chat-view" }

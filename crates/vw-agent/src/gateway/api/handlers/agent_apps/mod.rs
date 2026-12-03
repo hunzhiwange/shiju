@@ -1,17 +1,11 @@
 //! Application gateway route composition and native startup binding.
-use axum::{Extension, Router};
+use axum::Router;
 
 pub(crate) fn router() -> Router {
     let router = Router::new()
         .merge(read::router())
         .merge(super::external_sessions::router())
         .merge(super::project_profiles::router())
-        .merge(super::agent_app_prompt_files::router())
-        .merge(super::agent_app_prompt_templates::router())
-        .merge(super::agent_app_prompts_write::router())
-        .merge(super::agent_app_prompts_activation::router())
-        .merge(super::agent_app_prompt_shared_import::router())
-        .merge(super::agent_app_prompts_read::router())
         .merge(super::aggregation_omo::router())
         .merge(gateway_mcp::server::global_sync::router())
         .merge(gateway_mcp::server::project_mcp::router())
@@ -26,8 +20,6 @@ pub(crate) fn router() -> Router {
     let router = {
         let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(std::path::PathBuf::from);
         router
-            .merge(super::agent_app_prompt_sync::router())
-            .layer(Extension(super::agent_app_prompt_sync::Jobs::default()))
             .merge(hermes_dashboard::router())
             .merge(hermes_memory::router())
             .merge(openclaw_settings::router())
@@ -98,20 +90,8 @@ pub(super) use access::{authorize_aggregation_read, authorize_aggregation_write,
 mod hermes_dashboard;
 
 #[cfg(target_os = "macos")]
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(super) use access::authorize_prompts_read;
-
-#[cfg(target_os = "macos")]
 #[path = "../hermes_memory.rs"]
 mod hermes_memory;
-
-#[cfg(target_os = "macos")]
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(super) use access::authorize_prompts_write;
-
-#[cfg(target_os = "macos")]
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(in super::super) use access::authorize_prompts_activation;
 
 #[cfg(target_os = "macos")]
 #[path = "../workspace_memory.rs"]

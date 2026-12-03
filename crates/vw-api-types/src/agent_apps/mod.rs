@@ -6,6 +6,3 @@ mod actions;
 pub use actions::*;
 
 pub mod aggregation;
-
-mod prompts;
-pub use prompts::*;

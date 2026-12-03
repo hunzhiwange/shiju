@@ -6,7 +6,6 @@ use vw_api_project_profiles::{
 };
 use super::{
     autosave::{AutosaveWarning, PreparedProfileSwitch},
-    apply_prompt::PromptApplyFailure,
     apply_skills::{SkillApplyFailure, SkillsApplyResult},
     snapshot::SnapshotScope,
 };
@@ -24,34 +23,31 @@ pub struct ApplyOutcome {
 /// any previous applied claim BEFORE domain writes. Initial Failed is conservative
 /// if execution is interrupted. A failed final record is an error, never Applied.
 /// Null slots are reported as skipped and never invoke their callbacks.
-pub fn apply_prepared<P, M, S, R, W>(
+pub fn apply_prepared<P, M, S, W>(
     scope: &SnapshotScope<'_>,
     prepared: PreparedProfileSwitch,
     provider: P,
     mcp: M,
     skills: S,
-    prompt: R,
     record: W,
 ) -> Result<ApplyOutcome>
 where
     P: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Option<Item>,
     M: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Vec<Item>,
     S: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Result<SkillsApplyResult, SkillApplyFailure>,
-    R: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Option<Result<(), PromptApplyFailure>>,
     W: FnMut(&ProjectProfileApplyResult) -> Result<()>,
 {
-    apply_prepared_controlled(scope, prepared, provider, mcp, skills, prompt, record, |_| false)
+    apply_prepared_controlled(scope, prepared, provider, mcp, skills, record, |_| false)
 }
 
 /// Called only between completed domain transactions. Persist completed items before
 /// publishing the next boundary; cancellation never drops an in-flight callback.
-pub fn apply_prepared_controlled<P, M, S, R, W, B>(
+pub fn apply_prepared_controlled<P, M, S, W, B>(
     scope: &SnapshotScope<'_>,
     prepared: PreparedProfileSwitch,
     provider: P,
     mcp: M,
     skills: S,
-    prompt: R,
     mut record: W,
     mut boundary: B,
 ) -> Result<ApplyOutcome>
@@ -59,7 +55,6 @@ where
     P: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Option<Item>,
     M: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Vec<Item>,
     S: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Result<SkillsApplyResult, SkillApplyFailure>,
-    R: FnOnce(&SnapshotScope<'_>, &ProjectProfilePayload) -> Option<Result<(), PromptApplyFailure>>,
     W: FnMut(&ProjectProfileApplyResult) -> Result<()>,
     B: FnMut(Option<Category>) -> bool,
 {
@@ -122,32 +117,6 @@ where
                 }
             }
         }
-        record(&result)?;
-        if boundary(Some(Category::Prompt)) || result.items.iter().any(|entry| entry.status == Status::Cancelled) {
-            result.status = State::Cancelled;
-            result.items.push(item(Category::Prompt, None, Status::Cancelled, Some("operation_cancelled")));
-            record(&result)?;
-            return Ok(ApplyOutcome { result, autosave_warning: prepared.warning });
-        }
-        result.items.push(if payload.prompts.get(scope.group).is_none() {
-            skipped(Category::Prompt)
-        } else {
-            let (status, reason) = match prompt(scope, payload) {
-                Some(Ok(())) => (Status::Succeeded, None),
-                Some(Err(error)) => {
-                    let status = match error {
-                        PromptApplyFailure::Missing => Status::Missing,
-                        PromptApplyFailure::Denied => Status::Denied,
-                        PromptApplyFailure::Unsupported => Status::Unsupported,
-                        PromptApplyFailure::Conflict => Status::Conflict,
-                        PromptApplyFailure::Failed => Status::Failed,
-                    };
-                    (status, Some("prompt_apply_failed"))
-                }
-                None => (Status::Failed, Some("prompt_result_missing")),
-            };
-            item(Category::Prompt, payload.prompts.get(scope.group).clone(), status, reason)
-        });
         result.status = if boundary(None) || result.items.iter().any(|item| item.status == Status::Cancelled) {
             State::Cancelled
         } else if result.items.iter().all(|item| item.status == Status::Succeeded) {

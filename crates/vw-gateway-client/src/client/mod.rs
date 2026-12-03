@@ -320,12 +320,6 @@ pub mod hermes_dashboard_api;
 mod hermes_memory_api;
 pub use gateway_hermes_memory::{HermesMemoryError, HermesMemoryScope};
 
-mod agent_app_prompts_api;
-pub use agent_app_prompts_api::*;
-
-mod agent_app_prompt_resources_api;
-pub use agent_app_prompt_resources_api::*;
-
 mod openclaw_settings_api;
 pub use gateway_openclaw_settings::{OpenClawSettingsError, OpenClawSettingsScope};
 

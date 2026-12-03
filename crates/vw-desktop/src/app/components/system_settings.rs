@@ -247,14 +247,10 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         content_column = content_column.push(settings_error_banner(localized));
     }
     let content_column = content_column.push(content);
-    let prompts_page = active_tab == SystemTab::Apps
-        && app.apps_catalog.third_party_page
-            == desktop_ui_controls::settings_navigation::ThirdPartyPage::Prompts;
-    let owns_scroll = prompts_page
-        || matches!(
-            active_tab,
-            SystemTab::Agents | SystemTab::ArchivedChats | SystemTab::TaskWorkflow
-        );
+    let owns_scroll = matches!(
+        active_tab,
+        SystemTab::Agents | SystemTab::ArchivedChats | SystemTab::TaskWorkflow
+    );
     #[cfg(not(target_arch = "wasm32"))]
     let owns_scroll = owns_scroll
         || matches!(active_tab, SystemTab::Auth | SystemTab::ComputerControl)
@@ -264,7 +260,7 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
     let owns_scroll = owns_scroll || active_tab_help_modal_open(app, active_tab);
     desktop_settings_shell::content_page(
         content_column,
-        prompts_page || active_tab == SystemTab::TaskWorkflow,
+        active_tab == SystemTab::TaskWorkflow,
         owns_scroll,
     )
 }
@@ -477,8 +473,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let dialog = crate::app::provider_link_preview::overlay(app, dialog);
     #[cfg(target_os = "macos")]
     let dialog = crate::app::mcp_link_preview::overlay(app, dialog);
-    #[cfg(target_os = "macos")]
-    let dialog = crate::app::prompt_link_preview::overlay(app, dialog);
     dialog
 }
 

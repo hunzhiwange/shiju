@@ -12,7 +12,6 @@ pub enum AppPage {
     #[default]
     Overview,
     Providers,
-    Prompts,
     Workspace,
     Memory,
     Routing,

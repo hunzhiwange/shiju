@@ -3,7 +3,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use vw_api_project_profiles::{
     ProjectProfileCategory, ProjectProfilePayload, ProjectProfileScope,
-    PROJECT_PROFILE_NO_ACTIVE_PROMPT,
 };
 
 /// Existing references and their observed effective enablement in one host/group.
@@ -15,7 +14,6 @@ pub struct PreviewState {
     pub providers: BTreeMap<String, bool>,
     pub mcp: BTreeMap<String, bool>,
     pub skills: BTreeMap<String, bool>,
-    pub prompts: BTreeMap<String, bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +39,7 @@ pub struct ProfilePreview {
     pub items: Vec<PreviewItem>,
 }
 
-/// Read-only plan in provider/MCP/skill/prompt order, then reference ID order.
+/// Read-only plan in provider, MCP, and skill order, then reference ID order.
 /// Missing references are diagnostic items, never executable operations. The
 /// caller must revalidate versions, authorization and observations before apply;
 /// this result grants no write permission and is not an execution token.
@@ -50,10 +48,10 @@ pub fn preview(
     group: ProjectProfileScope,
     current: &PreviewState,
 ) -> ProfilePreview {
-    use ProjectProfileCategory::{Mcp, Prompt, Provider, Skill};
+    use ProjectProfileCategory::{Mcp, Provider, Skill};
     let mut items = Vec::new();
     if let Some(id) = target.providers.get(group) {
-        plan_selection(Provider, id, &current.providers, false, &mut items);
+        plan_selection(Provider, id, &current.providers, &mut items);
     }
     if let Some(ids) = target.mcp.get(group) {
         plan_toggles(Mcp, ids.iter().map(String::as_str), &current.mcp, &mut items);
@@ -66,9 +64,6 @@ pub fn preview(
             &mut items,
         );
     }
-    if let Some(id) = target.prompts.get(group) {
-        plan_selection(Prompt, id, &current.prompts, true, &mut items);
-    }
     ProfilePreview { group, captured: target.scope_captured(group), items }
 }
 
@@ -76,19 +71,8 @@ fn plan_selection(
     category: ProjectProfileCategory,
     id: &str,
     current: &BTreeMap<String, bool>,
-    allow_clear: bool,
     items: &mut Vec<PreviewItem>,
 ) {
-    if allow_clear && id == PROJECT_PROFILE_NO_ACTIVE_PROMPT {
-        for (id, enabled) in current {
-            if *enabled {
-                items.push(PreviewItem {
-                    category, reference_id: id.clone(), action: PreviewAction::Disable,
-                });
-            }
-        }
-        return;
-    }
     // A dangling singleton must not deactivate the currently working selection.
     let action = match current.get(id) {
         None => Some(PreviewAction::Missing),

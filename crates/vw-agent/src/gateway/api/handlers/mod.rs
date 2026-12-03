@@ -322,21 +322,6 @@ mod voice_settings;
 
 
 
-pub(crate) use gateway_agent_app::agent_app_prompt_files as agent_app_prompt_files;
-
-pub(crate) use gateway_agent_app::agent_app_prompts_read as agent_app_prompts_read;
-
-pub(crate) use gateway_agent_app::agent_app_prompts_write as agent_app_prompts_write;
-
-pub(crate) use gateway_agent_app::agent_app_prompts_activation as agent_app_prompts_activation;
-
-pub(crate) use gateway_agent_app::agent_app_prompt_templates as agent_app_prompt_templates;
-
-#[cfg(target_os = "macos")]
-pub(crate) use gateway_agent_app::agent_app_prompt_sync as agent_app_prompt_sync;
-
-pub(crate) use gateway_agent_app::agent_app_prompt_shared_import as agent_app_prompt_shared_import;
-
 #[cfg(unix)]
 pub(crate) mod computer_control;
 // Computer-control policy tests are registered by gateway-computer-control.

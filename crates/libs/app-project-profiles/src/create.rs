@@ -28,27 +28,25 @@ impl<E: std::error::Error + 'static> std::error::Error for CreateError<E> {}
 /// callback (store.save with expected_version=None). No apply/selection callback
 /// is accepted. A failed read never reaches persistence. The callback must not
 /// publish a record before its transaction commits.
-pub fn create_from_current<P, M, S, R, W, E>(
+pub fn create_from_current<P, M, S, W, E>(
     name: &str,
     scope: &SnapshotScope<'_>,
     read_provider: P,
     read_mcp: M,
     read_skills: S,
-    read_prompt: R,
     insert: W,
 ) -> Result<ProjectProfile, CreateError<E>>
 where
     P: FnOnce(&SnapshotScope<'_>) -> Result<ProviderModeStatus, SnapshotReadFailure>,
     M: FnOnce(&SnapshotScope<'_>) -> Result<Vec<String>, SnapshotReadFailure>,
     S: FnOnce(&SnapshotScope<'_>) -> Result<Vec<ProjectProfileSkillRef>, SnapshotReadFailure>,
-    R: FnOnce(&SnapshotScope<'_>) -> Result<Option<String>, SnapshotReadFailure>,
     W: FnOnce(ProjectProfile) -> Result<ProjectProfile, E>,
 {
     let name = name.trim();
     if name.is_empty() {
         return Err(CreateError::EmptyName);
     }
-    let payload = snapshot_current(scope, read_provider, read_mcp, read_skills, read_prompt)
+    let payload = snapshot_current(scope, read_provider, read_mcp, read_skills)
         .map_err(CreateError::Snapshot)?;
     let profile = ProjectProfile {
         id: ProjectProfileId(uuid::Uuid::new_v4().to_string()),

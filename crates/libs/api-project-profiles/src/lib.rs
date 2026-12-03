@@ -1,5 +1,5 @@
 //! Shared project configuration snapshots. References are resolved on the authorized
-//! execution host; this payload must never contain credentials or prompt contents.
+//! execution host; this payload contains references only.
 use serde::{Deserialize, Serialize};
 
 use vw_api_app_identity::AppId;
@@ -63,9 +63,6 @@ impl<T: Default> ProjectProfilePerApp<T> {
     }
 }
 
-/// Empty prompt ID explicitly deactivates the currently active prompt.
-pub const PROJECT_PROFILE_NO_ACTIVE_PROMPT: &str = "";
-
 /// Installation identity is scoped to the containing application slot. A directory
 /// name alone is not an installation ID. Profiles never trigger implicit downloads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,15 +72,13 @@ pub struct ProjectProfileSkillRef {
 }
 
 /// None (including JSON null or an omitted slot) means leave that category alone.
-/// Some([]) means restore the empty enabled set; Some("") for prompts means stop
-/// activation. Nonempty IDs refer to existing records, never embedded secrets.
+/// Some([]) means restore the empty enabled set. IDs refer to existing records.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectProfilePayload {
     pub providers: ProjectProfilePerApp<Option<String>>,
     pub mcp: ProjectProfilePerApp<Option<Vec<String>>>,
     pub skills: ProjectProfilePerApp<Option<Vec<ProjectProfileSkillRef>>>,
-    pub prompts: ProjectProfilePerApp<Option<String>>,
 }
 
 impl ProjectProfilePayload {
@@ -91,7 +86,6 @@ impl ProjectProfilePayload {
         self.providers.get(scope).is_some()
             || self.mcp.get(scope).is_some()
             || self.skills.get(scope).is_some()
-            || self.prompts.get(scope).is_some()
     }
 
     /// Resnapshot only the requested group, preserving the other applications.
@@ -99,7 +93,6 @@ impl ProjectProfilePayload {
         *self.providers.get_mut(scope) = other.providers.get(scope).clone();
         *self.mcp.get_mut(scope) = other.mcp.get(scope).clone();
         *self.skills.get_mut(scope) = other.skills.get(scope).clone();
-        *self.prompts.get_mut(scope) = other.prompts.get(scope).clone();
     }
 }
 
@@ -128,7 +121,6 @@ pub enum ProjectProfileCategory {
     Provider,
     Mcp,
     Skill,
-    Prompt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

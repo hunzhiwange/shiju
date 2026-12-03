@@ -12,7 +12,6 @@ pub enum AgentWorkspaceTab {
 pub struct AppsCatalogState<
     ExternalSessions,
     ProjectProfiles,
-    Prompts,
     WorkspaceFiles,
     DailyMemory,
     HermesMemory,
@@ -30,7 +29,6 @@ pub struct AppsCatalogState<
 > {
     pub external_sessions: ExternalSessions,
     pub project_profiles: ProjectProfiles,
-    pub prompts: Prompts,
     pub workspace_files: WorkspaceFiles,
     pub daily_memory: DailyMemory,
     pub hermes_memory: HermesMemory,
@@ -69,7 +67,6 @@ pub struct AppsCatalogState<
 impl<
     ExternalSessions,
     ProjectProfiles,
-    Prompts,
     WorkspaceFiles,
     DailyMemory,
     HermesMemory,
@@ -87,7 +84,6 @@ impl<
 > std::fmt::Debug for AppsCatalogState<
     ExternalSessions,
     ProjectProfiles,
-    Prompts,
     WorkspaceFiles,
     DailyMemory,
     HermesMemory,
@@ -110,7 +106,6 @@ impl<
 impl<
     ExternalSessions: Default,
     ProjectProfiles: Default,
-    Prompts: Default,
     WorkspaceFiles: Default,
     DailyMemory: Default,
     HermesMemory: Default,
@@ -128,7 +123,6 @@ impl<
 > Default for AppsCatalogState<
     ExternalSessions,
     ProjectProfiles,
-    Prompts,
     WorkspaceFiles,
     DailyMemory,
     HermesMemory,
@@ -147,7 +141,6 @@ impl<
     fn default() -> Self { Self {
         external_sessions: Default::default(),
         project_profiles: Default::default(),
-        prompts: Default::default(),
         workspace_files: Default::default(),
         daily_memory: Default::default(),
         hermes_memory: Default::default(),

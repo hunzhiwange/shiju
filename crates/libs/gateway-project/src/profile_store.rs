@@ -77,32 +77,30 @@ pub struct ProfileOperation<'a> {
 impl ProfileOperation<'_> {
     /// Called on the authorized executor with domain readers for the same scope.
     /// Creation only inserts an entity; existing host/group pointers are preserved.
-    pub fn create_from_current<P, M, S, R>(
+    pub fn create_from_current<P, M, S>(
         &self,
         name: &str,
         scope: &SnapshotScope<'_>,
         read_provider: P,
         read_mcp: M,
         read_skills: S,
-        read_prompt: R,
     ) -> Result<ProjectProfile>
     where
         P: FnOnce(&SnapshotScope<'_>) -> Result<ProviderModeStatus, SnapshotReadFailure>,
         M: FnOnce(&SnapshotScope<'_>) -> Result<Vec<String>, SnapshotReadFailure>,
         S: FnOnce(&SnapshotScope<'_>) -> Result<Vec<ProjectProfileSkillRef>, SnapshotReadFailure>,
-        R: FnOnce(&SnapshotScope<'_>) -> Result<Option<String>, SnapshotReadFailure>,
     {
         ensure!(scope.project.tenant_scope() == self.tenant, "profile operation tenant mismatch");
         ensure!(scope.target_host_id == self.store.execution_host_id, "profile host requires executor dispatch");
         app_project_profiles::create::create_from_current(
-            name, scope, read_provider, read_mcp, read_skills, read_prompt,
+            name, scope, read_provider, read_mcp, read_skills,
             |profile| self.save(scope.project.tenant_scope(), profile, None),
         ).map_err(|error| anyhow::anyhow!("{error}"))
     }
 
     /// Capture on the authorized executor, then merge under the storage transaction.
-    /// Callers must authorize the project and all four domain reads beforehand.
-    pub fn resnapshot<P, M, S, R>(
+    /// Callers must authorize the project and all domain reads beforehand.
+    pub fn resnapshot<P, M, S>(
         &self,
         id: &ProjectProfileId,
         expected_version: u64,
@@ -110,13 +108,11 @@ impl ProfileOperation<'_> {
         read_provider: P,
         read_mcp: M,
         read_skills: S,
-        read_prompt: R,
     ) -> Result<ProjectProfile>
     where
         P: FnOnce(&SnapshotScope<'_>) -> Result<ProviderModeStatus, SnapshotReadFailure>,
         M: FnOnce(&SnapshotScope<'_>) -> Result<Vec<String>, SnapshotReadFailure>,
         S: FnOnce(&SnapshotScope<'_>) -> Result<Vec<ProjectProfileSkillRef>, SnapshotReadFailure>,
-        R: FnOnce(&SnapshotScope<'_>) -> Result<Option<String>, SnapshotReadFailure>,
     {
         ensure!(scope.project.tenant_scope() == self.tenant, "profile operation tenant mismatch");
         ensure!(scope.target_host_id == self.store.execution_host_id, "profile host requires executor dispatch");
@@ -125,7 +121,7 @@ impl ProfileOperation<'_> {
             .context("project profile not found")?;
         ensure!(previous.version == expected_version, "project profile version conflict");
         let snapshot = app_project_profiles::snapshot::snapshot_current(
-            scope, read_provider, read_mcp, read_skills, read_prompt,
+            scope, read_provider, read_mcp, read_skills,
         )?;
         // Native reads never run while holding the settings transaction/record lock.
         self.mutate(scope.project.tenant_scope(), |state| {
@@ -140,20 +136,18 @@ impl ProfileOperation<'_> {
     /// Validate the target before autosaving the previous selection. Does not apply
     /// configuration or move the pointer. The operation owner must serialize the
     /// entire prepare/apply/select sequence for this authorized host/project/group.
-    pub fn prepare_switch<P, M, S, R>(
+    pub fn prepare_switch<P, M, S>(
         &self,
         target_id: &ProjectProfileId,
         scope: &SnapshotScope<'_>,
         read_provider: P,
         read_mcp: M,
         read_skills: S,
-        read_prompt: R,
     ) -> Result<app_project_profiles::autosave::PreparedProfileSwitch>
     where
         P: FnOnce(&SnapshotScope<'_>) -> Result<ProviderModeStatus, SnapshotReadFailure>,
         M: FnOnce(&SnapshotScope<'_>) -> Result<Vec<String>, SnapshotReadFailure>,
         S: FnOnce(&SnapshotScope<'_>) -> Result<Vec<ProjectProfileSkillRef>, SnapshotReadFailure>,
-        R: FnOnce(&SnapshotScope<'_>) -> Result<Option<String>, SnapshotReadFailure>,
     {
         ensure!(scope.project.tenant_scope() == self.tenant, "profile operation tenant mismatch");
         ensure!(scope.target_host_id == self.store.execution_host_id, "profile host requires executor dispatch");
@@ -167,7 +161,7 @@ impl ProfileOperation<'_> {
                 let profile = self.get(scope.project.tenant_scope(), previous)?
                     .context("previous project profile not found")?;
                 self.resnapshot(previous, profile.version, scope,
-                    read_provider, read_mcp, read_skills, read_prompt)?;
+                    read_provider, read_mcp, read_skills)?;
                 Ok(())
             },
         )
@@ -281,12 +275,12 @@ impl ProfileOperation<'_> {
 
     /// Consume prepare_switch's authorized target while this operation owns the
     /// outer lock. Domain adapters run sequentially on the same blocking worker.
-    pub fn apply_prepared<P, M, S, R>(
+    pub fn apply_prepared<P, M, S>(
         &self,
         scope: &SnapshotScope<'_>,
         operation: &super::profile_operations::ProfileApplyOperation,
         prepared: app_project_profiles::autosave::PreparedProfileSwitch,
-        provider: P, mcp: M, skills: S, prompt: R,
+        provider: P, mcp: M, skills: S,
     ) -> Result<app_project_profiles::apply::ApplyOutcome>
     where
         P: FnOnce(&SnapshotScope<'_>, &vw_api_project_profiles::ProjectProfilePayload)
@@ -296,12 +290,10 @@ impl ProfileOperation<'_> {
         S: FnOnce(&SnapshotScope<'_>, &vw_api_project_profiles::ProjectProfilePayload)
             -> Result<app_project_profiles::apply_skills::SkillsApplyResult,
                 app_project_profiles::apply_skills::SkillApplyFailure>,
-        R: FnOnce(&SnapshotScope<'_>, &vw_api_project_profiles::ProjectProfilePayload)
-            -> Option<Result<(), app_project_profiles::apply_prompt::PromptApplyFailure>>,
     {
         let version = prepared.target.version;
         app_project_profiles::apply::apply_prepared_controlled(
-            scope, prepared, provider, mcp, skills, prompt,
+            scope, prepared, provider, mcp, skills,
             |result| self.record_application(scope, version, result),
             |category| operation.boundary(category),
         )

@@ -176,13 +176,6 @@ struct Grant {
     #[cfg(target_os = "macos")]
     #[serde(default, rename = "mcp_acp_read")]
     _legacy_mcp_acp_read: Option<serde::de::IgnoredAny>,
-    /// Catalog reads include one-time inert import; no native mutation authority.
-    #[cfg(target_os = "macos")]
-    #[serde(default)]
-    prompts_read: Vec<ProjectAppPermit>,
-    #[cfg(target_os = "macos")]
-    #[serde(default)]
-    prompts_write: Vec<ProjectAppPermit>,
     platform_id: String,
     company_id: String,
     host_id: String,
@@ -570,10 +563,6 @@ enum Capability<'a> {
     ProviderConfigRead,
     #[cfg(target_os = "macos")]
     AggregationRead(&'a ProjectId, AppId),
-    #[cfg(target_os = "macos")]
-    PromptsRead(&'a ProjectId, AppId),
-    #[cfg(target_os = "macos")]
-    PromptsWrite(&'a ProjectId, AppId),
     #[cfg(target_os = "macos")]
     AggregationWrite(&'a ProjectId, AppId),
     McpCatalogWrite(Option<&'a vw_api_transport::ProjectId>),
@@ -1314,17 +1303,6 @@ pub fn authorize_hermes_dashboard(
         .map(|a| (a.host, a.principal))
 }
 
-/// Uses the existing tenant, principal and local-host policy dispatcher.
-#[cfg(target_os = "macos")]
-pub fn authorize_prompts_read(
-    path: Option<&Path>, headers: &HeaderMap,
-    project: &vw_api_transport::ProjectScope, target: &str, app: AppId,
-) -> Result<(PathBuf, Option<PathBuf>, String), StatusCode> {
-    let a = authorize_aggregation(path, headers, project, target,
-        Capability::PromptsRead(project.project_id(), app))?;
-    Ok((a.host.home, a.host.pi_directory, a.principal))
-}
-
 /// Explicit project memory grants; dashboard/provider grants do not imply access.
 pub fn authorize_hermes_memory(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
@@ -1334,28 +1312,6 @@ pub fn authorize_hermes_memory(
         Capability::HermesMemory(project.project_id(), write)).map(|a| a.host)
 }
 
-#[cfg(target_os = "macos")]
-pub fn authorize_prompts_write(
-    path: Option<&Path>, headers: &HeaderMap,
-    project: &vw_api_transport::ProjectScope, target: &str, app: AppId,
-) -> Result<(PathBuf, Option<PathBuf>, String), StatusCode> {
-    let a = authorize_aggregation(path, headers, project, target,
-        Capability::PromptsWrite(project.project_id(), app))?;
-    Ok((a.host.home, a.host.pi_directory, a.principal))
-}
-
-
-/// Activation also needs the executor's existing transaction root.
-#[cfg(target_os = "macos")]
-pub fn authorize_prompts_activation(
-    path: Option<&Path>, headers: &HeaderMap,
-    project: &vw_api_transport::ProjectScope, target: &str, app: AppId,
-) -> Result<(PathBuf, Option<PathBuf>, String, PathBuf), StatusCode> {
-    let a = authorize_aggregation(path, headers, project, target,
-        Capability::PromptsWrite(project.project_id(), app))?;
-    Ok((a.host.home, a.host.pi_directory, a.principal,
-        a.host.credential_root.ok_or(StatusCode::SERVICE_UNAVAILABLE)?))
-}
 
 /// Workspace contents need explicit project grants, independent of providers.
 pub fn authorize_workspace(

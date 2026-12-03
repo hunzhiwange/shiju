@@ -244,16 +244,6 @@ fn action_row<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
                 .on_press_maybe((!busy).then_some(message(Action::Providers(app.entry.id)))),
         );
     }
-    // Dedicated applications retain their workspace / explicit Claude Code entry.
-    if !matches!(app.entry.id, AppId::ClaudeDesktop | AppId::OpenClaw) {
-        let event = Action::Prompts(app.entry.id);
-        actions = actions.push(
-            button(text(i18n.__("提示词")).size(SETTINGS_CONTROL_TEXT_SIZE))
-                .padding([8, 11])
-                .style(rounded_action_btn_style)
-                .on_press_maybe((!busy).then_some(message(event))),
-        );
-    }
     actions.push(primary).wrap().into()
 }
 

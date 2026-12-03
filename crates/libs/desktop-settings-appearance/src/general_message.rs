@@ -19,10 +19,6 @@ pub enum GeneralSettingsMessage {
     McpLinkPreview(u64),
     #[cfg(target_os = "macos")]
     McpLinkRejected(u64),
-    #[cfg(target_os = "macos")]
-    PromptLinkPreview(u64),
-    #[cfg(target_os = "macos")]
-    PromptLinkRejected(u64),
     #[cfg(any(unix, windows))]
     InstanceTick,
     TrayTick,

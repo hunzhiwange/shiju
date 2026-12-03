@@ -43,10 +43,6 @@ impl App {
             }
         }
         self.apply_task_pet_preferences(&cfg);
-        if let Some(preferences) = cfg.get(desktop_task_board::detail::SIDEBAR_PREFS_KEY) {
-            self.task_board.detail_sidebar =
-                serde_json::from_value(preferences.clone()).unwrap_or_default();
-        }
         self.desktop_update.restore_preferences(&cfg);
         self.session_state.restore_access_preferences(&cfg);
         self.session_state.reasoning_effort = self.current_session_runtime().reasoning_effort;

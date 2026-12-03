@@ -95,7 +95,6 @@ fn execute(policy: Policy, tenant: TenantScope, database: Option<GlobalDatabase>
                 let profile = op.create_from_current(name.as_deref().unwrap_or_default(), &scope,
                     |_| Err(SnapshotReadFailure::Unavailable),
                     |_| Err(SnapshotReadFailure::Unavailable),
-                    |_| Err(SnapshotReadFailure::Unavailable),
                     |_| Err(SnapshotReadFailure::Unavailable))?;
                 serde_json::to_value(profile)?
             }

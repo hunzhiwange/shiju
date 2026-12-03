@@ -489,7 +489,6 @@ dependencies = [
  "vw-agent-apps",
  "vw-api-app-auth",
  "vw-api-app-identity",
- "vw-api-app-operations",
  "vw-api-app-provider-base",
  "vw-api-apps-usage",
  "vw-api-mcp-management",
@@ -2317,27 +2316,6 @@ dependencies = [
  "vw-api-mcp-management",
  "vw-api-project-profiles",
  "vw-api-transport",
-]
-
-[[package]]
-name = "app-prompts"
-version = "0.7.10"
-dependencies = [
- "app-auth",
- "app-config-paths",
- "app-lifecycle",
- "base64 0.23.1",
- "hex",
- "libc",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "uuid",
- "vw-api-app-identity",
- "vw-api-app-operations",
- "vw-api-app-provider-environment",
- "vw-api-transport",
- "vw-api-types",
 ]
 
 [[package]]
@@ -6352,7 +6330,6 @@ dependencies = [
  "tray-icon",
  "urlencoding",
  "vw-api-app-identity",
- "vw-api-app-operations",
  "vw-api-mcp-management",
  "winreg 0.55.0",
 ]
@@ -6937,25 +6914,16 @@ dependencies = [
  "desktop-assets",
  "desktop-chat-view",
  "desktop-i18n",
- "desktop-provider-apps",
  "desktop-ui-controls",
- "gateway-app-prompt-resources",
- "gateway-app-prompts",
  "gateway-desktop-settings",
  "iced",
  "iced_runtime",
  "image",
- "local-app-auth",
- "rfd",
  "serde_json",
  "tempfile",
  "tokio",
  "urlencoding",
- "vw-api-app-identity",
- "vw-api-app-operations",
- "vw-api-transport",
  "vw-api-types",
- "vw-gateway-client",
 ]
 
 [[package]]
@@ -8359,26 +8327,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gateway-agent-app"
-version = "0.7.10"
-dependencies = [
- "agent-app-services",
- "agent-database",
- "anyhow",
- "app-access-service",
- "axum",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
- "vw-agent-apps",
- "vw-api-app-identity",
- "vw-api-app-operations",
- "vw-api-transport",
- "vw-api-types",
-]
-
-[[package]]
 name = "gateway-agent-apps"
 version = "0.7.10"
 dependencies = [
@@ -8590,34 +8538,6 @@ dependencies = [
  "vw-api-app-operations",
  "vw-api-transport",
  "vw-api-types",
-]
-
-[[package]]
-name = "gateway-app-prompt-resources"
-version = "0.7.10"
-dependencies = [
- "gateway-app-lifecycle",
- "gateway-app-prompts",
- "gateway-http",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "vw-api-app-identity",
- "vw-api-app-operations",
- "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-app-prompts"
-version = "0.7.10"
-dependencies = [
- "gateway-http",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "vw-api-app-identity",
- "vw-api-app-operations",
- "vw-api-transport",
 ]
 
 [[package]]
@@ -9906,7 +9826,6 @@ dependencies = [
  "tokio",
  "tool-types",
  "tower",
- "vw-agent-apps",
  "vw-api-transport",
 ]
 
@@ -20400,7 +20319,6 @@ dependencies = [
  "fern",
  "flate2",
  "futures-util",
- "gateway-agent-app",
  "gateway-agent-apps",
  "gateway-agent-scheduler",
  "gateway-aggregation",
@@ -20702,7 +20620,6 @@ dependencies = [
  "app-openclaw-config-rules",
  "app-operations",
  "app-project-profiles",
- "app-prompts",
  "app-providers",
  "app-session-claude",
  "app-session-codex",
@@ -21371,8 +21288,6 @@ dependencies = [
  "gateway-app-auth",
  "gateway-app-diagnostics",
  "gateway-app-lifecycle",
- "gateway-app-prompt-resources",
- "gateway-app-prompts",
  "gateway-app-provider",
  "gateway-app-read",
  "gateway-app-settings",
@@ -21550,8 +21465,6 @@ dependencies = [
  "gateway-app-auth",
  "gateway-app-diagnostics",
  "gateway-app-lifecycle",
- "gateway-app-prompt-resources",
- "gateway-app-prompts",
  "gateway-app-provider",
  "gateway-app-read",
  "gateway-app-settings",

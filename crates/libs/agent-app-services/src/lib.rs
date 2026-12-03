@@ -9,7 +9,6 @@ pub mod usage_settings;
 pub mod store;
 mod sqlite;
 mod postgres;
-pub mod prompts_store;
 
 #[cfg(test)]
 mod store_tests;

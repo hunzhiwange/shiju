@@ -326,7 +326,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
 pub(crate) mod aggregation_omp;
 
 
-pub(crate) mod prompts;
 
 
 

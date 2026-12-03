@@ -5,7 +5,6 @@ use crate::app::components::system_settings_apps::catalog::CatalogRow;
 pub(crate) type AppsCatalogState = desktop_apps_ui::catalog_state::AppsCatalogState<
     crate::app::components::external_sessions::State,
     super::project_profiles::State,
-    crate::app::components::system_settings_prompts::State,
     crate::app::components::workspace_files::State,
     crate::app::components::daily_memory::State,
     crate::app::components::hermes_memory::State,
@@ -36,7 +35,6 @@ pub fn reset_if_context_changed(state: &mut AppsCatalogState, context: &AgentApp
     state.workspace_files.invalidate();
     state.daily_memory.invalidate();
     state.hermes_memory.invalidate();
-    state.prompts.invalidate();
     state.project_profiles.invalidate();
     true
 }
@@ -54,7 +52,6 @@ pub fn begin(state: &mut AppsCatalogState, context: AgentAppsContext) -> u64 {
     state.workspace_files.invalidate();
     state.daily_memory.invalidate();
     state.hermes_memory.invalidate();
-    state.prompts.invalidate();
     state.project_profiles.invalidate();
     crate::app::message::settings::apps_catalog::catalog_input(state).begin(context)
 }

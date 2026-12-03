@@ -21,7 +21,6 @@ task-worktree-pool = { path = "../libs/task-worktree-pool" }
 workflow-engine = { path = "../libs/workflow-engine" }
 workflow-core = { path = "../libs/workflow-core" }
 task-scheduler-core = { path = "../libs/task-scheduler-core" }
-gateway-agent-app = { path = "../libs/gateway-agent-app" }
 session-engine = { path = "../libs/session-engine" }
 agent-loop = { path = "../libs/agent-loop" }
 model-selection = { path = "../libs/model-selection" }

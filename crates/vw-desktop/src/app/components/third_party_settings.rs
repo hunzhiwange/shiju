@@ -43,9 +43,6 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         ThirdPartyPage::Skills => return workspace(app, Space::new().into()),
         ThirdPartyPage::Mcp => return workspace(app, Space::new().into()),
-        ThirdPartyPage::Prompts => {
-            return workspace(app, super::system_settings_prompts::list::page(app));
-        }
         ThirdPartyPage::Sessions => super::third_party_resources::sessions(app),
         #[cfg(not(target_arch = "wasm32"))]
         ThirdPartyPage::Authorization => {
@@ -307,7 +304,6 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             | ThirdPartyPage::AppsCatalog
             | ThirdPartyPage::Mcp
             | ThirdPartyPage::Skills => continue,
-            ThirdPartyPage::Prompts => Icon::Box,
             ThirdPartyPage::Sessions => Icon::Clock,
             ThirdPartyPage::Authorization => Icon::ShieldLock,
         };
@@ -445,9 +441,6 @@ fn sidebar_button<'a>(
 }
 
 pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
-    if super::system_settings_prompts::list::switch_blocked(&app.apps_catalog.prompts) {
-        return Task::none();
-    }
     if app.usage_center.open {
         app.usage_center.close();
     }
@@ -468,7 +461,6 @@ pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
     match page {
         ThirdPartyPage::Agents => ensure_agent_providers(app),
         ThirdPartyPage::AppsCatalog => settings::apps_catalog::update(app, AppsCatalogMessage::EnsureLoaded),
-        ThirdPartyPage::Prompts => settings::apps_catalog::update(app, AppsCatalogMessage::EnsureLoaded),
         #[cfg(target_arch = "wasm32")]
         ThirdPartyPage::Skills => settings::skills::update(app, SettingsMessage::SkillsRefresh),
         #[cfg(not(target_arch = "wasm32"))]
@@ -508,7 +500,6 @@ pub(crate) fn invalidate(app: &mut App) {
     s.openclaw_env.invalidate();
     s.openclaw_defaults.invalidate();
     s.hermes_dashboard.invalidate();
-    s.prompts.invalidate();
     s.connection_open = false;
     // Provider overlays retain their own request scope; dismiss their presentation.
     app.app_providers.scope = None;

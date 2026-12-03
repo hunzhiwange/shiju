@@ -1,5 +1,5 @@
 //! Read one group without publishing partial or fabricated snapshots.
-use {vw_api_transport::id::ProjectScope, vw_api_project_profiles::PROJECT_PROFILE_NO_ACTIVE_PROMPT, vw_api_project_profiles::ProjectProfileCategory, vw_api_project_profiles::ProjectProfilePayload, vw_api_project_profiles::ProjectProfileScope, vw_api_project_profiles::ProjectProfileSkillRef};
+use {vw_api_transport::id::ProjectScope, vw_api_project_profiles::ProjectProfileCategory, vw_api_project_profiles::ProjectProfilePayload, vw_api_project_profiles::ProjectProfileScope, vw_api_project_profiles::ProjectProfileSkillRef};
 use vw_api_app_provider_environment::mode_state::ProviderModeStatus;
 
 /// Executor-owned context, assembled after host/project and domain authorization.
@@ -37,28 +37,25 @@ impl std::error::Error for SnapshotError {}
 
 /// Invoke each authorized domain reader exactly once for the same host/group.
 /// Readers must inspect effective state: provider mode observation, native MCP
-/// bindings, deployed skill installations and the scoped active prompt reference.
+/// bindings and deployed skill installations.
 /// They must return errors for unreadable/unmanaged state, unsupported capabilities,
-/// stale projections or remote hosts without an executor. Empty collections and
-/// None prompt are successful observations only, never error fallbacks.
+/// stale projections or remote hosts without an executor. Empty collections represent successful observations.
 ///
 /// Readers are lazy so a failed category stops the operation. Nothing is persisted
 /// here; callers may save only the complete returned payload on the execution host.
 /// Native observations are sequential, not an atomic transaction across domains.
-pub fn snapshot_current<P, M, S, R>(
+pub fn snapshot_current<P, M, S>(
     scope: &SnapshotScope<'_>,
     read_provider: P,
     read_mcp: M,
     read_skills: S,
-    read_prompt: R,
 ) -> Result<ProjectProfilePayload, SnapshotError>
 where
     P: FnOnce(&SnapshotScope<'_>) -> Result<ProviderModeStatus, SnapshotReadFailure>,
     M: FnOnce(&SnapshotScope<'_>) -> Result<Vec<String>, SnapshotReadFailure>,
     S: FnOnce(&SnapshotScope<'_>) -> Result<Vec<ProjectProfileSkillRef>, SnapshotReadFailure>,
-    R: FnOnce(&SnapshotScope<'_>) -> Result<Option<String>, SnapshotReadFailure>,
 {
-    use ProjectProfileCategory::{Mcp, Prompt, Provider, Skill};
+    use ProjectProfileCategory::{Mcp, Provider, Skill};
     let error = |category, reason| SnapshotError { category, reason };
     if scope.target_host_id.trim().is_empty() {
         return Err(error(Provider, SnapshotReadFailure::Denied));
@@ -82,15 +79,9 @@ where
     }
     skills.sort_by(|a, b| a.installation_id.cmp(&b.installation_id));
     skills.dedup_by(|a, b| a.installation_id == b.installation_id);
-    let prompt = read_prompt(scope).map_err(|reason| error(Prompt, reason))?;
-    if prompt.as_ref().is_some_and(|id| id.trim().is_empty()) {
-        return Err(error(Prompt, SnapshotReadFailure::InvalidReference));
-    }
     let mut payload = ProjectProfilePayload::default();
     *payload.providers.get_mut(scope.group) = Some(provider);
     *payload.mcp.get_mut(scope.group) = Some(mcp);
     *payload.skills.get_mut(scope.group) = Some(skills);
-    *payload.prompts.get_mut(scope.group) =
-        Some(prompt.unwrap_or_else(|| PROJECT_PROFILE_NO_ACTIVE_PROMPT.to_owned()));
     Ok(payload)
 }

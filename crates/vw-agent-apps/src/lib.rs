@@ -27,8 +27,6 @@ pub use app_diagnostics as diagnostics;
 #[cfg(target_os = "macos")]
 pub mod workspace_paths;
 
-pub mod prompts;
-
 pub mod sessions;
 
 #[cfg(target_os = "macos")]

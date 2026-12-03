@@ -28,8 +28,6 @@ pub mod deep_links;
 pub(crate) mod provider_link_preview;
 #[cfg(target_os = "macos")]
 pub(crate) mod mcp_link_preview;
-#[cfg(target_os = "macos")]
-pub(crate) mod prompt_link_preview;
 #[cfg(test)]
 mod desktop_integration_46_tests;
 /// desktop_models 子模块，拆分当前领域的局部职责。

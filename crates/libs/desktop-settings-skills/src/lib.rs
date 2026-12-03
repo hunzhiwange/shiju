@@ -1,6 +1,5 @@
 pub mod browser;
 pub mod catalog;
-pub mod prompts;
 pub mod types;
 pub mod sync;
 #[derive(Clone, Debug)]

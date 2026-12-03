@@ -17,8 +17,8 @@ pub(super) fn overlay<'a, Identity>(i18n: desktop_i18n::I18n, state: &'a State<I
     if form.loading { body = body.push(text(if form.submitted { i18n.__("等待执行主机确认，尚未声明成功") } else { i18n.__("正在读取执行主机预览") })); }
     if let Some(error) = form.error { body = body.push(text(i18n.__(error))); }
     if let Some(preview) = &form.preview {
-        body = body.push(text(if !preview.captured { i18n.__("此组未拍快照：只选择为当前组合，不写入四类配置。") }
-            else { i18n.__("未拍的类别保持原状；已拍的空集合恢复为空，空提示词停止激活。") }));
+        body = body.push(text(if !preview.captured { i18n.__("此组未拍快照，仅更新选择") }
+            else { i18n.__("已拍的空集合恢复为空。") }));
         if preview.captured && preview.items.is_empty() { body = body.push(text(i18n.__("执行主机未列出差异。"))); }
         for item in &preview.items {
             let action = match item.action { PreviewAction::Select => i18n.__("选择"), PreviewAction::Enable => i18n.__("启用"), PreviewAction::Disable => i18n.__("停用"), PreviewAction::Missing => i18n.__("引用缺失") };
@@ -50,5 +50,5 @@ pub(super) fn overlay<'a, Identity>(i18n: desktop_i18n::I18n, state: &'a State<I
     settings_modal_overlay(Some(base), close, card)
 }
 fn category(i18n: desktop_i18n::I18n, category: ProjectProfileCategory) -> &'static str {
-    match category { ProjectProfileCategory::Provider => i18n.__("供应商"), ProjectProfileCategory::Mcp => "MCP", ProjectProfileCategory::Skill => i18n.__("技能"), ProjectProfileCategory::Prompt => i18n.__("提示词") }
+    match category { ProjectProfileCategory::Provider => i18n.__("供应商"), ProjectProfileCategory::Mcp => "MCP", ProjectProfileCategory::Skill => i18n.__("技能") }
 }

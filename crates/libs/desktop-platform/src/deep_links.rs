@@ -54,7 +54,16 @@ pub fn receive_arguments(args: &[String]) -> io::Result<bool> {
     let mut unsupported = false;
     for arg in args {
         if arg.starts_with("ccswitch://") || arg.starts_with("shiju://") {
-            inbox.receive(arg)?;
+            let supported = reqwest::Url::parse(arg).is_ok_and(|url| {
+                url.query_pairs().any(|(key, value)| {
+                    key == "resource" && matches!(value.as_ref(), "provider" | "mcp")
+                })
+            });
+            if supported {
+                inbox.receive(arg)?;
+            } else {
+                unsupported = true;
+            }
         } else if !arg.starts_with("-psn_") {
             unsupported = true;
         }

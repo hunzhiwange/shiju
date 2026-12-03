@@ -276,7 +276,6 @@ async fn owned(
     Ok(operation)
 }
 enum OwnedOperation {
-    External(std::sync::Arc<dyn gateway_types::app_operations::AppOperation>),
     #[cfg(unix)]
     Lifecycle(Operation),
     #[cfg(target_os = "macos")]
@@ -284,34 +283,27 @@ enum OwnedOperation {
 }
 impl OwnedOperation {
     fn operation(&self) -> &Operation {
-        match self {
-            Self::External(entry) => entry.operation(),
+        match *self {
             #[cfg(unix)]
-            Self::Lifecycle(op) => op,
+            Self::Lifecycle(ref op) => op,
             #[cfg(target_os = "macos")]
-            Self::Usage(entry) => &entry.operation,
+            Self::Usage(ref entry) => &entry.operation,
         }
     }
     fn response(&self, id: String) -> Response {
-        match self {
-            Self::External(entry) => entry.response(id),
+        match *self {
             #[cfg(unix)]
-            Self::Lifecycle(op) => Json(status(id, op)).into_response(),
+            Self::Lifecycle(ref op) => Json(status(id, op)).into_response(),
             #[cfg(target_os = "macos")]
-            Self::Usage(entry) => entry.response(),
+            Self::Usage(ref entry) => entry.response(),
         }
     }
 }
 #[cfg(target_os = "macos")]
 type UsageService = Option<Extension<Arc<super::usage_refresh::UsageRefresh>>>;
-type OperationSources = Option<Extension<gateway_types::app_operations::OperationSources>>;
 #[expect(clippy::result_large_err, reason = "Preserve the complete Axum error response")]
 async fn resolve_operation(state: &State, tenant: TenantScope, headers: HeaderMap,
-    host: &str, id: &str, sources: OperationSources, #[cfg(target_os = "macos")] usage: UsageService, cancel: bool) -> Result<OwnedOperation, Response> {
-    if let Some(Extension(sources)) = sources
-        && let Some(entry) = sources.0.resolve(tenant.clone(), headers.clone(), host.to_owned(), id.to_owned(), state.policy.clone(), cancel).await? {
-            return Ok(OwnedOperation::External(entry));
-        }
+    host: &str, id: &str, #[cfg(target_os = "macos")] usage: UsageService, cancel: bool) -> Result<OwnedOperation, Response> {
     #[cfg(target_os = "macos")]
     if let Some(Extension(service)) = usage
         && let Some(entry) = service.operations.get(id)
@@ -338,7 +330,6 @@ async fn read(
     headers: HeaderMap,
     Query(target): Query<Target>,
     Path(id): Path<String>,
-    sources: OperationSources,
     #[cfg(target_os = "macos")] usage: UsageService,
 ) -> Result<Response, Response> {
     let entry = resolve_operation(
@@ -347,7 +338,6 @@ async fn read(
         headers,
         &target.target_host_id,
         &id,
-        sources.clone(),
         #[cfg(target_os = "macos")]
         usage.clone(),
         false,
@@ -362,7 +352,6 @@ async fn events(
     headers: HeaderMap,
     Query(target): Query<Target>,
     Path(id): Path<String>,
-    sources: OperationSources,
     #[cfg(target_os = "macos")] usage: UsageService,
 ) -> Result<Response, Response> {
     let entry = resolve_operation(
@@ -371,7 +360,6 @@ async fn events(
         headers.clone(),
         &target.target_host_id,
         &id,
-        sources.clone(),
         #[cfg(target_os = "macos")]
         usage.clone(),
         false,
@@ -389,7 +377,6 @@ async fn events(
         headers,
         &target.target_host_id,
         &id,
-        sources.clone(),
         #[cfg(target_os = "macos")]
         usage.clone(),
         false,
@@ -404,7 +391,6 @@ async fn cancel(
     headers: HeaderMap,
     Query(target): Query<Target>,
     Path(id): Path<String>,
-    sources: OperationSources,
     #[cfg(target_os = "macos")] usage: UsageService,
 ) -> Result<Response, Response> {
     let entry = resolve_operation(
@@ -413,26 +399,24 @@ async fn cancel(
         headers.clone(),
         &target.target_host_id,
         &id,
-        sources.clone(),
         #[cfg(target_os = "macos")]
         usage.clone(),
         true,
     )
     .await?;
     entry.operation().cancel_and_wait().await;
+    #[cfg(target_os = "macos")]
     let entry = match entry {
-        #[cfg(unix)]
         OwnedOperation::Lifecycle(_) => entry,
-        _ => {
+        OwnedOperation::Usage(_) => {
             resolve_operation(
                 &state,
                 tenant,
                 headers,
                 &target.target_host_id,
                 &id,
-                sources.clone(),
-        #[cfg(target_os = "macos")]
-        usage.clone(),
+                #[cfg(target_os = "macos")]
+                usage.clone(),
                 true,
             )
             .await?

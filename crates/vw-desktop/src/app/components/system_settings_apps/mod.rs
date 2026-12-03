@@ -37,16 +37,6 @@ pub(crate) fn view_overlays<'a>(
     let base = crate::app::components::openclaw_env::overlay(i18n, &state.openclaw_env, base);
     let base = crate::app::components::openclaw_model::overlay(i18n, &state.openclaw_model, base);
     let base = crate::app::components::openclaw_defaults::overlay(i18n, &state.openclaw_defaults, base);
-    let base = crate::app::components::system_settings_prompts::templates::overlay(
-        i18n,
-        &state.prompts.templates,
-        base,
-    );
-    let base = crate::app::components::system_settings_prompts::pi_files::overlay(
-        i18n,
-        &state.prompts.pi_files,
-        base,
-    );
     let base = commands::overlay(i18n, state, base);
     launch::overlay(
         app, i18n, theme,
@@ -91,7 +81,6 @@ pub(super) fn domain_event(action: desktop_settings_apps::system_settings_apps::
         Action::LifecycleCancel => AppsCatalogMessage::Lifecycle(LifecycleMessage::Cancel),
         Action::Drag(value) => AppsCatalogMessage::Drag(value),
         Action::Providers(id) => AppsCatalogMessage::SelectApp(id),
-        Action::Prompts(id) => AppsCatalogMessage::SelectPromptApp(id),
         Action::Download => return Message::View(crate::app::message::ViewMessage::OpenUrlExternal(desktop_settings_apps::system_settings_apps::uninstall::MANUAL_DOWNLOAD_URL.into())),
     };
     message(value)

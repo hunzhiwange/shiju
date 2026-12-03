@@ -37,17 +37,6 @@ fn profile_t02_scopes_map_to_independent_apps() {
 }
 
 #[test]
-fn profile_t02_empty_prompt_is_explicit_deactivation() {
-    let payload: ProjectProfilePayload = serde_json::from_value(json!({
-        "prompts": {"claude-desktop": "", "codex": null}
-    })).unwrap();
-    assert_eq!(payload.prompts.claude_desktop.as_deref(), Some(PROJECT_PROFILE_NO_ACTIVE_PROMPT));
-    assert!(payload.scope_captured(ProjectProfileScope::ClaudeDesktop));
-    assert!(!payload.scope_captured(ProjectProfileScope::Codex));
-    assert_eq!(serde_json::to_value(payload).unwrap()["prompts"]["claude-desktop"], "");
-}
-
-#[test]
 fn profile_t02_unknown_groups_are_rejected() {
     use vw_api_app_identity::AppId;
     assert_eq!(ProjectProfileScope::for_app(AppId::Gemini), None);

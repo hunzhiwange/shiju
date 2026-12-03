@@ -9,8 +9,6 @@ pub mod deep_links;
 #[cfg(target_os = "macos")]
 pub mod mcp_link_preview;
 #[cfg(target_os = "macos")]
-pub mod prompt_link_preview;
-#[cfg(target_os = "macos")]
 pub mod provider_link_preview;
 #[cfg(target_os = "windows")]
 pub mod native_crash;

@@ -10,11 +10,9 @@ pub enum AppsCatalogMessage {
     SelectApp(vw_api_app_identity::AppId),
     AgentWorkspaceTab(desktop_apps_ui::catalog_state::AgentWorkspaceTab),
     ToggleAgentProviderSearch,
-    SelectPromptApp(vw_api_app_identity::AppId),
     Navigate(desktop_ui_controls::settings_navigation::ThirdPartyPage),
     ExternalSessions(crate::app::components::external_sessions::Event),
     ProjectProfiles(crate::app::message::project_profiles::Event),
-    Prompts(super::prompts::Event),
     WorkspaceFiles(crate::app::components::workspace_files::Event),
     DailyMemory(crate::app::components::daily_memory::Event),
     HermesMemory(crate::app::components::hermes_memory::Event),
@@ -100,11 +98,7 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         }
 
         AppsCatalogMessage::Commands(event) => return crate::app::components::system_settings_apps::commands::update(app, event),
-        AppsCatalogMessage::SelectPromptApp(id) => {
-            return crate::app::components::system_settings_prompts::list::select(app, id);
-        }
         AppsCatalogMessage::SelectApp(id) => {
-            if crate::app::components::system_settings_prompts::list::switch_blocked(&app.apps_catalog.prompts) { return Task::none(); }
             if !app.apps_catalog.rows.iter().any(|row| row.entry.id == id) { return Task::none(); }
             let page = desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents;
             app.apps_catalog.expanded = Some(id);
@@ -164,10 +158,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::OpenClawEnv(event) => return crate::app::components::openclaw_env::update(app, event),
         AppsCatalogMessage::OpenClawModel(event) => return crate::app::components::openclaw_model::update(app, event),
         AppsCatalogMessage::OpenClawDefaults(event) => return crate::app::components::openclaw_defaults::update(app, event),
-        AppsCatalogMessage::Prompts(super::prompts::Event::Open(id)) => {
-            return crate::app::components::system_settings_prompts::list::select(app, id);
-        }
-        AppsCatalogMessage::Prompts(event) => return super::prompts::update(app, event),
         AppsCatalogMessage::WorkspaceFiles(event) => return crate::app::components::workspace_files::update(app, event),
         AppsCatalogMessage::DailyMemory(event) => return crate::app::components::daily_memory::update(app, event),
         AppsCatalogMessage::HermesMemory(event) => return crate::app::components::hermes_memory::update(app, event),
@@ -219,7 +209,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             catalog_input(&mut app.apps_catalog).query(query);
         }
         AppsCatalogMessage::ToggleDetails(id) => {
-            if crate::app::components::system_settings_prompts::list::switch_blocked(&app.apps_catalog.prompts) { return Task::none(); }
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.openclaw_tools.invalidate();
             app.apps_catalog.openclaw_env.invalidate();
@@ -230,7 +219,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.project_profiles.application = application;
             catalog_input(&mut app.apps_catalog).toggle_details(id);
-            app.apps_catalog.prompts.invalidate();
             if app.apps_catalog.expanded == Some(id) {
                 if let Some(scope) = vw_api_project_profiles::ProjectProfileScope::for_app(id) {
                     return crate::app::message::project_profiles::update(app, crate::app::message::project_profiles::Event::Refresh(scope));
@@ -280,7 +268,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.connection_open = connection_open;
             app.apps_catalog.external_sessions.invalidate();
-            app.apps_catalog.prompts.invalidate();
             app.app_providers.model_catalog = None;
             app.apps_catalog.hermes_dashboard.invalidate();
             app.apps_catalog.openclaw_catalog.invalidate();
@@ -301,7 +288,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.connection_open = connection_open;
             app.apps_catalog.external_sessions.invalidate();
-            app.apps_catalog.prompts.invalidate();
             app.app_providers.model_catalog = None;
             app.apps_catalog.context =
                 crate::app::config::gateway_client().ok().map(|client| AgentAppsContext {
@@ -347,21 +333,13 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             }
             use desktop_settings_apps::system_settings_apps::catalog_update::RefreshDecision;
             match catalog_input(&mut app.apps_catalog).refresh_decision(use_cache, client.endpoint().is_loopback()) {
-                RefreshDecision::Skip
-                    if app.apps_catalog.third_party_page == desktop_ui_controls::settings_navigation::ThirdPartyPage::Prompts =>
-                {
-                    return crate::app::components::system_settings_prompts::list::open_selected(app);
-                }
                 RefreshDecision::Skip | RefreshDecision::OpenConnection => return Task::none(),
                 RefreshDecision::ConnectLocal => return update(app, AppsCatalogMessage::LocalConnect),
                 RefreshDecision::Load => {}
             }
             use desktop_ui_controls::settings_navigation::ThirdPartyPage;
             let selected_app = app.apps_catalog.expanded.filter(|_| {
-                matches!(
-                    app.apps_catalog.third_party_page,
-                    ThirdPartyPage::Agents | ThirdPartyPage::Prompts,
-                )
+                app.apps_catalog.third_party_page == ThirdPartyPage::Agents
             });
             let generation =
                 crate::app::state::agent_apps::begin(&mut app.apps_catalog, context.clone());
@@ -402,11 +380,7 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
                 } else {
                     Task::none()
                 };
-                let prompts = if app.apps_catalog.third_party_page == desktop_ui_controls::settings_navigation::ThirdPartyPage::Prompts {
-                    crate::app::components::system_settings_prompts::list::open_selected(app)
-                } else { Task::none() };
                 return Task::batch([
-                    prompts,
                     crate::app::components::third_party_settings::ensure_agent_providers(app),
                     navigation,
                     crate::app::components::system_settings_apps::preferences::update(

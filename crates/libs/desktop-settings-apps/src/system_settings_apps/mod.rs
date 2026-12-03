@@ -20,7 +20,7 @@ pub enum Action {
     CommandsOpen(u8),
     PreferencesOpen, SetVisible(AppId, bool), LaunchOpen(AppId, AppInstallationId),
     Preview(AppActionPreviewRequest), LifecycleClose, LifecycleConfirm, LifecycleRefresh, LifecycleCancel,
-    Drag(drag::DragMessage), Providers(AppId), Prompts(AppId), Download,
+    Drag(drag::DragMessage), Providers(AppId), Download,
 }
 pub struct ViewState<'a> {
     pub rows: &'a [catalog::CatalogRow], pub preferences: &'a preferences::PreferencesState,

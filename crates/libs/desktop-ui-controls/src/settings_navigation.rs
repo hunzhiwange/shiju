@@ -290,13 +290,12 @@ pub enum ThirdPartyPage {
     Mcp,
     Skills,
     Sessions,
-    Prompts,
     Authorization,
 }
 
 impl ThirdPartyPage {
     pub const ALL: &'static [(Self, &'static str)] = &[
         (Self::AppsCatalog, "应用"), (Self::Agents, "智能体管理"), (Self::Mcp, "MCP"), (Self::Skills, "技能"),
-        (Self::Prompts, "提示词"), (Self::Sessions, "会话"), (Self::Authorization, "授权中心"),
+        (Self::Sessions, "会话"), (Self::Authorization, "授权中心"),
     ];
 }

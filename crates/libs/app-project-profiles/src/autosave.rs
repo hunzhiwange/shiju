@@ -32,9 +32,7 @@ pub fn prepare_switch<E>(
             && payload.mcp.get(group).as_ref().is_none_or(|ids|
                 ids.iter().all(|id| !id.trim().is_empty()))
             && payload.skills.get(group).as_ref().is_none_or(|skills|
-                skills.iter().all(|skill| !skill.installation_id.trim().is_empty()))
-            && payload.prompts.get(group).as_ref().is_none_or(|id|
-                id.is_empty() || !id.trim().is_empty()),
+                skills.iter().all(|skill| !skill.installation_id.trim().is_empty())),
         "invalid target profile reference"
     );
     let warning = match current {

@@ -30,3 +30,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ## 2026-12-03 低资源准备
 
 两客体的源码制备和构建路径预检各一次通过。Python 定向 8 项通过。v7 已修复空选集环境和沙箱协议目录问题，新增 Rust 定向用例尚未运行。ARM64 固定 Rust 已就绪，AMD64 QEMU 缺固定工具链，构建可排队复用 Rosetta；详细宿主路径、复用槽位、命令、v7 正向缺口和 v6 挂载门控见 [双架构准备记录](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-03-双架构排队准备)。尚无候选 ELF 或隔离回执，保持待回归。
+
+## 2026-12-03 ARM64 构建
+
+使用同一物理 slot 1 串行完成受管候选 release 构建与薄探针构建。引擎 869 秒、退出 0，8 个文件的 ELF、依赖、摘要及权限回读通过。已释放槽锁并确认编译进程为零，交还任务 46。两次候选实机均在 ACP 握手前退出。已修复薄探针的标准流接线，并保存失败回执。下一轮仅需编译修正后的薄探针，复用现成的候选 ELF。正式只读聊天、AMD64 与 v6 Skill/MCP 保持待验。详见 [ARM64 构建证据](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-03-arm64-v7-构建与首轮候选实测)。

@@ -58,3 +58,23 @@ python3 -B "$SIGIT_INPUT/patches/acp-model-source/sigit/prepare_linux.py" build 
 ### v6 Skill/MCP
 
 v6 源码只消费请求专属的回环 HTTP 投影和已验证 Skill 路径。它不负责生产投影的生命周期。当前 Linux Skill 分派没有 siGit 入口，ACP MCP 协议门控仍要求 macOS 受管会话，v7 宿主又明确拒绝非空 Skill 和 MCP。仅启动 v6 临时候选无法覆盖生产侧文件访问、投影绑定、逐次批准、撤权与回收，亦无法替代双架构制品摘要和正式回执。继续使用既有独立候选探针，并维持生产挂载门控。
+
+## 2026-12-03 ARM64 v7 构建与首轮候选实测
+
+ARM64 Lima 的 glibc 2.35 与 Rust 1.99.1 下，从已核验的固定源码以 `--locked --release -j 1` 构建。入口与文件复制使用任务 25 交还的物理 slot 1。供应商构建退出 0，墙钟 869 秒。薄探针随后在同一个槽位从隔离的 `b1f9146212` 源码编译并复制，退出 0。确认锁已消失且 Cargo、rustc、链接器相关进程为零后交还任务 46。
+
+引擎是 57,124,936 字节 GNU AArch64 ELF，SHA-256 为 `67e35c2a2732bd9e0618ce2ec617767e463fd5daa1b1d1a8069f5719f57ea4f8`。实际 ELF interpreter 为 `/lib/ld-linux-aarch64.so.1`，闭包含该加载器及 `libc.so.6`、`libgcc_s.so.1`、`libm.so.6`，没有 RPATH 或 RUNPATH。许可、NOTICE、收据及闭包共 8 个文件，独立回读摘要、大小及权限均匹配。客体候选位于 `$HOME/acp-acceptance/sigit-task41.c0v2TW/sigit-1.7.10-linux-readonly-v7`，本机完整归档位于 `target/acp-sigit-inputs/arm64-v7-b1f9146212.tar`。[构建、闭包和失败回执](sigit-arm64-v7-build.json)
+
+使用生产受限 supervisor 的私有候选探针共尝试两次，均在 `initialize` 返回 ACP 结果前失败，探针退出 1。第二次记录到沙箱子进程退出 101，未取得可用的模型、隔离或恢复结果。薄探针原先保留了 supervisor 默认的三个管道，未把驱动的 ACP 输入、输出和诊断接入候选进程。已修正源码以继承三路标准流，独立保留每次运行的 supervisor 日志供复查。修复后的探针尚未重编，候选 ELF 无需重编。现有失败无法说明 siGit 进程退出 101 的内部原因。
+
+后续复用已复制的同一候选和物理 slot 1，先构建并复制修正后的薄探针，再用 Python 驱动。候选测试覆盖鉴权回环 Chat、同会话续轮、模型发出非请求写调用、取消后续轮、重启加载、MCP 拒绝及子进程和 socket 回收。受审表继续留空，正式网关仍缺独立正向验收；未启动 AMD64 或使用供应商账号。
+
+```sh
+python3 scripts/cargo_slot.py sh -c 'cargo build --locked -j 1 -p acp-host-io --example sigit_linux_candidate && install -m 700 "$CARGO_TARGET_DIR/debug/examples/sigit_linux_candidate" "$1"' sh "$SIGIT_INPUT/supervisor-v2"
+python3 -B scripts/verify_sigit_linux_readonly_candidate.py \
+  --supervisor "$SIGIT_INPUT/supervisor-v2" \
+  --candidate "$SIGIT_INPUT/sigit-1.7.10-linux-readonly-v7" \
+  --output "$SIGIT_INPUT/readonly-v7-native-receipt.json"
+```
+
+v6 Skill/MCP 本轮未构建、未实测。生产待补同架构受审制品、会话级投影、Skill 读路径、审批及撤权回收证据，继续维持原门控。

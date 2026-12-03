@@ -1,0 +1,105 @@
+{
+  "architecture": "aarch64",
+  "artifact": {
+    "dynamic_dependencies": {
+      "libraries/ld-linux-aarch64.so.1": [],
+      "libraries/libc.so.6": [
+        "ld-linux-aarch64.so.1"
+      ],
+      "libraries/libgcc_s.so.1": [
+        "libc.so.6"
+      ],
+      "libraries/libm.so.6": [
+        "ld-linux-aarch64.so.1",
+        "libc.so.6"
+      ],
+      "package/sigit": [
+        "ld-linux-aarch64.so.1",
+        "libc.so.6",
+        "libgcc_s.so.1",
+        "libm.so.6"
+      ]
+    },
+    "elf_interpreter": "/lib/ld-linux-aarch64.so.1",
+    "elf_machine": 183,
+    "files": {
+      "LICENSE": {
+        "executable": false,
+        "mode": "0o600",
+        "sha256": "1f25a8f40e1146c1fa9bab924aaac2217ea7a29fa6342ecf6381329487901791",
+        "size": 10560
+      },
+      "NOTICE": {
+        "executable": false,
+        "mode": "0o600",
+        "sha256": "d6b0e9de9994ca944cc5dfffc853a715c2ca1020c1e1ea68b66c7eb92abe1fa9",
+        "size": 687
+      },
+      "build-receipt.json": {
+        "executable": false,
+        "mode": "0o600",
+        "sha256": "7affb8a86cf26b5a6cda3e26d1ff0a2d1f2e3a165df5c00a57b6a80a72cba951",
+        "size": 1145
+      },
+      "libraries/ld-linux-aarch64.so.1": {
+        "executable": true,
+        "mode": "0o700",
+        "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4",
+        "size": 187776
+      },
+      "libraries/libc.so.6": {
+        "executable": false,
+        "mode": "0o600",
+        "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636",
+        "size": 1661968
+      },
+      "libraries/libgcc_s.so.1": {
+        "executable": false,
+        "mode": "0o600",
+        "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485",
+        "size": 84296
+      },
+      "libraries/libm.so.6": {
+        "executable": false,
+        "mode": "0o600",
+        "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879",
+        "size": 551064
+      },
+      "package/sigit": {
+        "executable": true,
+        "mode": "0o700",
+        "sha256": "67e35c2a2732bd9e0618ce2ec617767e463fd5daa1b1d1a8069f5719f57ea4f8",
+        "size": 57124936
+      }
+    },
+    "source_tree_sha256": "a5c1145f067fc6b9ad5c38381f323b94ad30d473dc0d4a2fda450a2735051c21"
+  },
+  "artifact_tar_sha256": "e70131acc81f33538a3d84799dd1ac0e3f914d9bf3a3317077df7f38d7f4b7b8",
+  "build_elapsed_seconds": 869,
+  "build_exit": 0,
+  "candidate_only": true,
+  "cargo_jobs": 1,
+  "engine_build_log_sha256": "9ac652512bd99e19e99f0e770513ada16585bbd87c639a28c068deb4563aebec",
+  "glibc": "2.35",
+  "kernel": "5.15.0-203-generic",
+  "physical_slot": 1,
+  "production_approved": false,
+  "runtime": {
+    "attempted": 2,
+    "confirmed_probe_defect": "piped_child_stdio_not_forwarded",
+    "corrected_supervisor_rebuild": "pending_slot",
+    "exit_codes": [
+      1,
+      1
+    ],
+    "last_supervisor_child_exit": 101,
+    "model_requests_observed": 0,
+    "passed": false,
+    "stage": "initialize_without_acp_result"
+  },
+  "rust_host": "aarch64-unknown-linux-gnu",
+  "rust_release": "1.99.1",
+  "supervisor_build_log_sha256": "ccfa487f0311c3b93f2c74646354193f19d96c2acddc9998cb063eda920e87b9",
+  "supervisor_initial_sha256": "3aadf3a2e681b3846821361123a6ac9ae0f858cc464d410feca69d214b7deee3",
+  "workspace_revision": "b1f9146212fbdce2a020fe4762e0ae54404ea4af"
+}

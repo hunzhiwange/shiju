@@ -150,9 +150,24 @@ pub(crate) fn append_skill_root(home: &Path, root: &Path) -> anyhow::Result<()> 
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("Kimi skill directory requires a UTF-8 path"))?;
     let path = home.join("config.toml");
-    let metadata = path.symlink_metadata()?;
-    anyhow::ensure!(metadata.is_file(), "unsafe Kimi config file");
-    let mut settings: toml::Table = std::fs::read_to_string(path)?.parse()?;
+    #[cfg(windows)]
+    let _directory =
+        config_runtime_paths::windows_private_dir::DirectoryGuard::open_private(home, false)?;
+    #[cfg(windows)]
+    let contents = {
+        use std::io::Read;
+        let mut file = config_runtime_paths::windows_private_dir::open_credential_file(&path, false)?;
+        let mut contents = String::new();
+        file.read_to_string(&mut contents)?;
+        contents
+    };
+    #[cfg(not(windows))]
+    let contents = {
+        let metadata = path.symlink_metadata()?;
+        anyhow::ensure!(metadata.is_file(), "unsafe Kimi config file");
+        std::fs::read_to_string(path)?
+    };
+    let mut settings: toml::Table = contents.parse()?;
     anyhow::ensure!(
         !settings.contains_key("extra_skill_dirs"),
         "conflicting Kimi skill directory settings"
@@ -162,7 +177,17 @@ pub(crate) fn append_skill_root(home: &Path, root: &Path) -> anyhow::Result<()> 
 }
 
 fn write_settings(home: &Path, settings: &str) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    let _directory =
+        config_runtime_paths::windows_private_dir::DirectoryGuard::open_private(home, false)?;
     let path = home.join("config.toml");
+    #[cfg(windows)]
+    match config_runtime_paths::windows_private_dir::open_credential_file(&path, false) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    #[cfg(not(windows))]
     if let Ok(metadata) = path.symlink_metadata() {
         anyhow::ensure!(
             metadata.is_file() && !metadata.file_type().is_symlink(),
@@ -170,9 +195,15 @@ fn write_settings(home: &Path, settings: &str) -> anyhow::Result<()> {
         );
     }
     let mut file = tempfile::NamedTempFile::new_in(home)?;
+    #[cfg(windows)]
+    config_runtime_paths::windows_private_dir::verify_credential_file(file.as_file())?;
     file.write_all(settings.as_bytes())?;
     file.as_file().sync_all()?;
-    file.persist(path).map_err(|_| anyhow::anyhow!("cannot publish Kimi configuration"))?;
+    let file = file.persist(path).map_err(|_| anyhow::anyhow!("cannot publish Kimi configuration"))?;
+    #[cfg(windows)]
+    config_runtime_paths::windows_private_dir::verify_credential_file(&file)?;
+    #[cfg(not(windows))]
+    let _ = file;
     Ok(())
 }
 
@@ -195,7 +226,11 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
         );
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        super::super::windows_private_dir::create_or_verify(path)
+    }
+    #[cfg(not(any(unix, windows)))]
     anyhow::bail!("Kimi private state ACL verification unavailable")
 }
 
@@ -210,3 +245,7 @@ mod linux_tests;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "kimi_macos_tests.rs"]
 mod macos_tests;
+
+#[cfg(all(test, windows))]
+#[path = "kimi_windows_tests.rs"]
+mod windows_tests;

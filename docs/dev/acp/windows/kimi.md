@@ -16,7 +16,7 @@ Zstandard 对照摘要为 x64 `f4bb3d749fd7f1efbdeaf53972322ddd69c1ff1f3afb6a335
 ## 任务 53 共享接线
 
 1. **安装已接线，原版模型启动待接线。** 共享 `cdbd137ec0` 支持 `archive_format: pe`。Kimi 合约固定 EXE URL、长度和摘要，复用私有暂存、PE 架构、完整目录和原子发布校验。最终入口是安装目录中的 `kimi.exe acp`。完整目录校验拒绝供应商的 `.staging` 更新目录。网关内置子进程仍由 `AcpClient::spawn_child_at` 根据所选模型来源进行验证。开放原版 `cli_local` 前，需在受审启动和 `acp --login` 子进程入口绑定同一绝对 EXE，固定 `KIMI_CODE_NO_AUTO_UPDATE`，确认非交互网关下 Git Bash 的路径、架构和现行权限策略。取消/重试、重启发现及 MSI 派生网关仍需回归。 [Windows 路由](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [启动校验](../../../../crates/libs/acp-client/src/client/process.rs) · [更新开关](https://github.com/MoonshotAI/kimi-code/blob/41c341434ae24e45bfe0f2232ec11b80531ac717/apps/kimi-code/src/cli/update/preflight.ts)
-2. **受管配置、挂载与子进程隔离。** `AcpLaunchProfile::new_for_agent` 的 Windows DACL 分支只接入 GLM，Kimi 的 `private_directory` 仅支持 Unix，技能入口只认 Darwin ARM64 摘要，共享技能校验也在 Windows 提前拒绝。由网关复用 Windows 私有目录与凭证文件校验，在验证过的根下创建和复查所有者、DACL、重解析点及配置原子替换。保留整数、模型选定和权限同步约束，隔离绑定和会话的历史目录。技能根仅在已核验的 Windows 入口和会话私有配置上生效。Linux 候选补丁显式限定 Linux，其子进程环境剥离与终端前移不能作为 Windows 证据。Windows 在打开受管模型前需证明 relay token 和启动引用不会进入 MCP、终端或本地降级子进程，缺宿主能力时明确拒绝。 [启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [Kimi 技能入口](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/kimi.rs) · [Linux 补丁](../../../../patches/acp-model-source/kimi/linux-managed-process.patch)
+2. **受管配置、挂载与子进程隔离。** `AcpLaunchProfile::new_for_agent` 的 Windows DACL 分支只接入 GLM，技能入口只认 Darwin ARM64 摘要，共享技能校验也在 Windows 提前拒绝。Kimi 私有目录及 TOML 读写已补 Windows DACL 路径（见下文），尚未获原生验证。保留整数、模型选定和权限同步约束，隔离绑定和会话的历史目录。技能根仅在已核验的 Windows 入口和会话私有配置上生效。Linux 候选补丁显式限定 Linux，其子进程环境剥离与终端前移不能作为 Windows 证据。Windows 在打开受管模型前需证明 relay token 和启动引用不会进入 MCP、终端或本地降级子进程，缺宿主能力时明确拒绝。 [启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [Kimi 技能入口](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/kimi.rs) · [Linux 补丁](../../../../patches/acp-model-source/kimi/linux-managed-process.patch)
 3. **协议与权限复验。** 当前 `kimi_access.rs` 按供应商公告的模式处理授权，并在模式切换改变模型或思考配置时拒绝提示。使用两种原生标准用户环境验证 `initialize`、新建、流式提示、取消/恢复、原会话 ID、网关重启和 Job 清理。回环模型检查私有 TOML 读回、整数及实际请求模型 ID，分别检查认证失败与无静默回退。补齐官方只读工具和 stdio MCP 的同调用 ID 续轮、撤除和拒绝后零执行，按协商验证 HTTP/SSE 和技能优先级，另以获授权账号验证真实模型。 [权限同步](../../../../crates/libs/acp-client/src/client/kimi_access.rs) · [固定版协议文档](https://github.com/MoonshotAI/kimi-code/blob/41c341434ae24e45bfe0f2232ec11b80531ac717/docs/en/reference/kimi-acp.md)
 
 ## 快速模式交付
@@ -28,4 +28,18 @@ Zstandard 对照摘要为 x64 `f4bb3d749fd7f1efbdeaf53972322ddd69c1ff1f3afb6a335
 ```powershell
 py -3 scripts/verify_acp_windows.py --agent kimi --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 py -3 -m unittest discover -s scripts/tests -p test_kimi_windows_probe.py
+```
+
+## 2026-12-03 接续实施：私有状态与配置
+
+Kimi 驱动的 `private_directory` 在 Windows 复用 `create_or_verify`，不修复或放宽已有目录权限。TOML 读取和原子替换期间持有 `DirectoryGuard`，固定目录及祖先；现有配置用 `open_credential_file` 校验当前用户 DACL、普通文件、重解析点和单链接条件。临时配置在写入前、发布后均校验文件权限。技能目录追加沿用同一读写边界，不改变固定模型、整数限额和凭据环境变量名。
+
+新增 [独立 Windows 测试](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/kimi_windows_tests.rs) 共 7 项，覆盖中文目录及历史复用、继承目录拒绝、私有配置替换与技能冲突、硬链接拒绝、目录冒充配置、模型来源持续关闭、junction 拒绝及目标不变。测试只直接调用私有状态和配置边界，不绕过产品启动门禁。
+
+实施仍阻塞：生产启动先被 Windows 合约的两个来源关闭拦截，继续受 `new_for_agent` 的 GLM 白名单约束。已尝试可行替代是先复用共享 DACL 边界补本 key 的独占代码；原版 PE 安装与诊断继续保留，Linux 补丁不移植为 Windows 支持声明。任务 53 仍需提供绑定固定 EXE 的启动/登录入口、受管启动白名单接线及不泄漏 relay token/启动引用的 Windows 子进程隔离，随后才能审查技能入口和开放能力。当前没有这条隔离实现及双架构 Windows 原生回执，不能以配置读写补齐代替完整接入。
+
+本轮依快速执行要求未运行 Cargo、单元测试、打包或实机验收；以上 7 项仅已编写，实际执行 0 项。统一回归需在两个 Windows 原生架构运行：
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_kimi_
 ```

@@ -294,6 +294,19 @@ pub async fn do_stream_request_acp<H: Host>(
             .map_err(to_api_error)?;
         }
     }
+    #[cfg(windows)]
+    if acp_agent_name == "junie" && source == AcpModelSource::SessionModel {
+        acp_agent_registry::junie_windows::validate_access(
+            parsed_options.full_access,
+            parsed_options.permission_mode.unwrap_or(acp_types::PermissionMode::ApproveReads),
+            parsed_options.desktop_workspace.is_some(),
+            !parsed_options.mcp_servers.is_empty(),
+            parsed_options.skill_view.is_some(),
+        ).map_err(to_api_error)?;
+        if merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true) {
+            return Err(acp_option_error("Junie Windows native tools require the explicit full access grant"));
+        }
+    }
     if super::model_source::LINUX_GNU && acp_agent_name == "auggie"
         && source == AcpModelSource::SessionModel && !restricted_auggie
     {

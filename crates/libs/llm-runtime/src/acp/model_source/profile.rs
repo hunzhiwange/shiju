@@ -161,6 +161,7 @@ impl AcpLaunchProfile {
         let directory = {
             anyhow::ensure!(
                 _agent == "omp" ||
+                _agent == "junie" ||
                 _agent == "grok" || _agent == "gemini" ||
                 matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak" || _agent == "mimo-code",
                 "private ACP launch directory ACL verification unavailable for this adapter"

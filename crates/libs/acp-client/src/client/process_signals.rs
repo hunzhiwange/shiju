@@ -96,6 +96,7 @@ pub(crate) struct AgentChild {
     pub(super) job: acp_host_io::windows_job::WindowsJob,
     pub(super) process: tokio::process::Child,
     pub(super) grok_launch: Option<acp_agent_registry::grok_windows::LaunchLease>,
+    pub(super) junie_launch: Option<acp_agent_registry::junie_windows::LaunchLease>,
 }
 
 #[cfg(windows)]

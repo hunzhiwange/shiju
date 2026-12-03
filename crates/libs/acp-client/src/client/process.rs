@@ -5,6 +5,10 @@
 
 use super::*;
 
+#[cfg(windows)]
+#[path = "junie_windows.rs"]
+mod junie_windows;
+
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "sigit_linux.rs"]
 mod sigit_linux;
@@ -26,7 +30,7 @@ pub(super) fn spawn_agent_process(
     {
         let job = acp_host_io::windows_job::WindowsJob::new()?;
         let process = job.spawn(command)?;
-        Ok(AgentChild { job, process, grok_launch: None })
+        Ok(AgentChild { job, process, grok_launch: None, junie_launch: None })
     }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     return command.spawn().map(AgentChild::ordinary);
@@ -134,6 +138,10 @@ impl AcpClient {
         discard_stderr: bool,
         directory: Option<&Path>,
     ) -> Result<ProcessHandles, AcpError> {
+        #[cfg(windows)]
+        if self.agent_name == "junie" && self.config.env.contains_key("SHIJU_JUNIE_CONFIG") {
+            return junie_windows::spawn(self, directory);
+        }
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
         if self.agent_name == "sigit" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
             return sigit_linux::spawn(self, directory);
@@ -1175,7 +1183,7 @@ impl AcpClient {
 
     #[cfg(windows)]
     async fn finalize_windows_child(&self, child: AgentChild) -> Option<ExitStatus> {
-        let AgentChild { job, mut process, grok_launch: _grok_launch } = child;
+        let AgentChild { job, mut process, grok_launch: _grok_launch, junie_launch: _junie_launch } = child;
         let process_id = process.id();
         let graceful_exit = timeout(Duration::from_millis(500), process.wait()).await;
         if let Err(error) = job.shutdown(Duration::from_secs(2)).await {

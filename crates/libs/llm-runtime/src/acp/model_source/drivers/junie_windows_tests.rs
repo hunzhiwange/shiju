@@ -99,26 +99,17 @@ fn windows_junie_rejects_the_stock_launcher_before_writing_model_credentials() {
         model: "provider/model".into(),
         generation: 0,
     };
-    let error = AcpLaunchProfile::new_for_agent("junie", &config, identity.clone())
-        .err()
-        .expect("Junie private launch directory remains gated");
-    assert_eq!(
-        error.to_string(),
-        "private ACP launch directory ACL verification unavailable for this adapter"
-    );
-    // GLM's existing DACL constructor is only a test fixture to reach Junie's
-    // independent driver guard; it does not authorize a Junie launch.
-    let mut profile = AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
+    let mut profile = AcpLaunchProfile::new_for_agent("junie", &config, identity).unwrap();
     let original_env = profile.config().env.clone();
     let directory = profile.directory().to_path_buf();
     let original_files = std::fs::read_dir(&directory).unwrap().count();
     profile.model_supports_tool_call = true;
 
+    let expected =
+        acp_agent_registry::verify_windows_acp_installation("junie", &config.command, &config.args)
+            .unwrap_err();
     let error = configure(&mut profile, "http://127.0.0.1:12345/", r"C:\workspace").unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Junie session_model requires reviewed Windows isolation for the ACP and MCP processes"
-    );
+    assert_eq!(error.to_string(), expected);
     assert!(!profile.directory().join("junie.json").exists());
     assert!(!profile.config().env.contains_key("SHIJU_JUNIE_CONFIG"));
     assert!(profile.session_model_id.is_none());

@@ -18,7 +18,7 @@ from acp_windows import codebuddy
 import verify_acp_windows as verifier
 
 
-def make_context(architecture, *, command="", accept_session_model=False, verified_platform=None):
+def make_context(architecture, *, accept_session_model=False, verified_platform=None):
     def rejection(reason):
         return HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": reason}).encode()))
 
@@ -27,11 +27,6 @@ def make_context(architecture, *, command="", accept_session_model=False, verifi
     context.query = "?directory=fixture"
     context.new_session = Mock(return_value="fixture")
     context.request = Mock(side_effect=[
-        json.dumps({"supported": False, "commands": [],
-                    "unavailable_reason": codebuddy.NO_ARTIFACT}),
-        rejection(codebuddy.NO_ARTIFACT),
-        json.dumps({"codebuddy": {"command": command, "args": []}}),
-        json.dumps({"codebuddy": False}),
         json.dumps({
             "connected": False,
             "verified_platform": verified_platform,
@@ -48,48 +43,43 @@ def make_context(architecture, *, command="", accept_session_model=False, verifi
 
 @patch.dict("os.environ", {codebuddy.ARCHIVES_ENV: "", codebuddy.STOCK_NODE_ENV: ""})
 class CodeBuddyWindowsProbeTests(unittest.TestCase):
-    def test_both_architectures_check_rejections_before_failing_deep(self):
+    def test_both_architectures_install_before_reporting_remaining_model_gate(self):
         for architecture in ("x64", "arm64"):
             with self.subTest(architecture=architecture):
                 context = make_context(architecture)
-                with self.assertRaisesRegex(
-                    verifier.Failure, "^codebuddy_reviewed_windows_npm_runtime_unavailable$",
-                ):
-                    codebuddy.run(context)
-                context.request.assert_any_call(codebuddy.INSTALL, None, method="POST")
+                with patch.object(codebuddy.codebuddy_install, "verify_installation") as install:
+                    with self.assertRaisesRegex(
+                        verifier.Failure, "^codebuddy_windows_model_and_restricted_execution_unverified$",
+                    ):
+                        codebuddy.run(context)
+                install.assert_called_once()
                 for source in ("cli_local", "session_model"):
                     selection = {"source": source}
                     if source == "session_model":
                         selection["model"] = "coexistence-fixture/selected-model"
                     context.request.assert_any_call(
                         "/session/fixture/acp-model-source" + context.query,
-                        {"agent": "codebuddy", "selection": selection},
-                        method="PUT",
+                        {"agent": "codebuddy", "selection": selection}, method="PUT",
                     )
 
-    def test_unreviewed_shim_stops_before_selection(self):
-        context = make_context("x64", command="codebuddy.cmd")
-        with self.assertRaisesRegex(verifier.Failure, "^codebuddy_unreviewed_launch_advertised$"):
-            codebuddy.run(context)
-        context.new_session.assert_not_called()
+    def test_failed_install_stops_before_model_selection(self):
+        context = make_context("x64")
+        with patch.object(codebuddy.codebuddy_install, "verify_installation",
+                          side_effect=verifier.Failure("cold_install_failed")):
+            with self.assertRaisesRegex(verifier.Failure, "cold_install_failed"):
+                codebuddy.run(context)
+        context.request.assert_not_called()
 
     def test_hidden_source_must_also_reject_selection(self):
         context = make_context("arm64", accept_session_model=True)
         with self.assertRaisesRegex(verifier.Failure, "^codebuddy_session_model_selection_not_rejected$"):
-            codebuddy.run(context)
+            codebuddy.verify_model_gates(context, verifier.check)
 
-    def test_pending_contract_must_not_report_a_verified_platform(self):
+    def test_installable_contract_must_not_report_a_verified_platform(self):
         context = make_context("x64", verified_platform={"os": "windows", "arch": "x86_64"})
         with self.assertRaisesRegex(verifier.Failure, "^codebuddy_unreviewed_model_identity_advertised$"):
-            codebuddy.run(context)
+            codebuddy.verify_model_gates(context, verifier.check)
         context.new_session.assert_not_called()
-
-    def test_stock_requires_the_pinned_archives(self):
-        context = make_context("arm64")
-        with patch.dict("os.environ", {codebuddy.STOCK_NODE_ENV: r"C:\fixture\node.exe"}):
-            with self.assertRaisesRegex(verifier.Failure, "^codebuddy_stock_requires_pinned_archives$"):
-                codebuddy.run(context)
-        context.request.assert_not_called()
 
     def test_archive_requires_digest_and_native_helper_machine(self):
         native = bytearray(70)

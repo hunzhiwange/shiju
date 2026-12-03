@@ -11,6 +11,8 @@ import sys
 import tarfile
 from urllib.error import HTTPError
 
+from . import codebuddy_install
+
 AGENT = "codebuddy"
 PACKAGE = "@tencent-ai/codebuddy-code"
 VERSION = "2.179.3"
@@ -170,60 +172,7 @@ def require_rejection(context, check, route, method, reason, category, body=None
         check(False, category)
 
 
-def run(context):
-    verifier = sys.modules[type(context).__module__]
-    check = verifier.check
-    contract_path = (verifier.ROOT
-                     / "crates/libs/acp-agent-registry/src/managed_runtime/windows/codebuddy.json")
-    contract = json.loads(contract_path.read_text(encoding="utf-8"))
-    arch = context.architecture
-    target = contract[{"x64": "x86_64", "arm64": "aarch64"}[arch]]
-    candidate = target["candidate"]
-    archives = candidate["archives"]
-    expected_versions = {
-        PACKAGE: VERSION,
-        "@lydell/node-pty": PTY_VERSION,
-        f"@lydell/node-pty-win32-{arch}": PTY_VERSION,
-    }
-    if arch == "x64":
-        expected_versions[SANDBOX_PACKAGE] = "5.12.0-beta.5"
-    check(contract["key"] == AGENT and target["status"] == "pending"
-          and candidate["entry"] == "bin/codebuddy" and candidate["args"] == ["--acp"]
-          and {name: artifact["version"] for name, artifact in archives.items()} ==
-          expected_versions, "codebuddy_candidate_contract_changed")
-    patch_root = verifier.ROOT / "patches/acp-model-source/codebuddy"
-    patch_inputs = candidate["patch_inputs"]
-    check(set(patch_inputs) == {"apply.py", "patch.json"}
-          and all(verifier.sha256(patch_root / name) == digest
-                  for name, digest in patch_inputs.items()), "codebuddy_candidate_patch_digest_mismatch")
-
-    local_archives = os.environ.get(ARCHIVES_ENV)
-    stock_node = os.environ.get(STOCK_NODE_ENV)
-    check(not stock_node or local_archives, "codebuddy_stock_requires_pinned_archives")
-    stock_modules = context.root / "CodeBuddy 原版" / "node_modules" if stock_node else None
-    if local_archives:
-        for package, artifact in archives.items():
-            archive = Path(local_archives) / artifact["url"].rsplit("/", 1)[-1]
-            check_archive(verifier, archive, package, artifact,
-                          stock_package=stock_modules / package if stock_modules else None)
-        context._report["codebuddy_candidate"] = {
-            "architecture": arch,
-            "version": VERSION,
-            "archives": {name: artifact["sha256"] for name, artifact in archives.items()},
-        }
-
-    instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == []
-          and instructions.get("unavailable_reason") == NO_ARTIFACT,
-          "codebuddy_unreviewed_install_advertised")
-    require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT,
-                      "codebuddy_unreviewed_install_not_rejected")
-
-    spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))
-    check(spec["command"] == "" and spec.get("args", []) == [] and installed.get(AGENT) is False,
-          "codebuddy_unreviewed_launch_advertised")
-
+def verify_model_gates(context, check):
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}
                 for source in SOURCES]
@@ -233,7 +182,6 @@ def run(context):
           "codebuddy_unreviewed_model_source_advertised")
     check(options.get("verified_cli_release") is None and options.get("verified_platform") is None,
           "codebuddy_unreviewed_model_identity_advertised")
-
     route = f"/session/{context.new_session()}/acp-model-source" + context.query
     for source in SOURCES:
         selection = {"source": source}
@@ -243,7 +191,14 @@ def run(context):
                           f"codebuddy_{source}_selection_not_rejected",
                           {"agent": AGENT, "selection": selection})
 
-    if stock_modules is not None:
-        check_stock_launch(context, verifier, Path(stock_node),
-                           stock_modules / PACKAGE / candidate["entry"], candidate["args"])
-    check(False, "codebuddy_reviewed_windows_npm_runtime_unavailable")
+
+def run(context):
+    verifier = sys.modules[type(context).__module__]
+    contract_path = (verifier.ROOT
+                     / "crates/libs/acp-agent-registry/src/managed_runtime/windows/codebuddy.json")
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    target = contract[{"x64": "x86_64", "arm64": "aarch64"}[context.architecture]]
+    verifier.check(contract["key"] == AGENT, "codebuddy_contract_identity_changed")
+    codebuddy_install.verify_installation(context, verifier, target)
+    verify_model_gates(context, verifier.check)
+    verifier.check(False, "codebuddy_windows_model_and_restricted_execution_unverified")

@@ -1,37 +1,50 @@
-# CodeBuddy 2.179.3 Windows 候选回执
+# CodeBuddy 2.179.3 Windows 固定组件安装
 
-| Windows 原生架构 | 固定 npm 候选 | 当前网关状态 |
+| Windows 原生架构 | 生产安装配方 | 保留门禁 |
 | --- | --- | --- |
-| x64 | CodeBuddy、同架构 ConPTY 与 Job Object、ripgrep 和供应商沙箱 | 托管安装与两个模型来源均待接线 |
-| ARM64 | 同一 CodeBuddy 包及原生 ConPTY 与 Job Object。包内 ripgrep 只有 x64，依赖表未声明 ARM64 Windows 沙箱 | 托管安装与两个模型来源均待接线。原生受限执行和搜索缺等效制品或证据 |
+| x64 | 官方 Node 22.22.3 ZIP、23 个固定 npm 包，9,366 个最终文件、25 个 PE | `cli_local` / `session_model`、技能与工具投射、受限执行均未获原生端到端证据 |
+| ARM64 | 同版官方 Node ARM64 ZIP、23 个固定 npm 包，9,351 个最终文件、9 个 ARM64 PE；原生 Microsoft ripgrep 替换搜索 | 同上，且供应商未提供 ARM64 沙箱与 trash 辅助程序；不使用 x64 仿真 |
 
-候选来自 [固定版本 npm 元数据](https://registry.npmjs.org/@tencent-ai%2fcodebuddy-code/2.179.3)。只读下载时核对了 npm SHA-512，计算了归档和选定成员的 SHA-256，并读取 PE Machine 字段。合约保存 URL、摘要、许可字段和架构，未安装或重新分发供应商包。CodeBuddy 的包元数据将许可指向 README，沙箱包标为 `UNLICENSED`。供应商安装指南的独立 Windows 二进制清单只列 x64。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/codebuddy.json) · [供应商安装指南](https://www.codebuddy.ai/docs/cli/installation)
+本轮解除 **生产安装入口缺失**：直接使用当前共享安装器的固定 Node ZIP + `archive_components` 合约，网关正常安装、发现与整树重验消费此配方。不需要预先上传受管 ZIP，不运行 npm、生命周期脚本或供应商代码，也不修改任务 45 正在维护的共享格式。Node 与 Gemini `9010064a0` 使用相同官方 22.22.3 可执行字节；许可证保留官方 ZIP 的 CRLF，换行归一后与 Gemini 的官方原文一致；选择共享 ZIP/成员映射分支，是因为 CodeBuddy 包含其它平台二进制及 870 个带 `%` 的 Web UI 文档路径，不能将完整上游 npm 包直接交给 Gemini 的严格整包组件分支。
 
-固定入口为 `node.exe <受管包>/bin/codebuddy --acp`。原版 launcher 根据 `--acp` 选择 `dist/codebuddy-headless.js`，三份 bundle 和现有补丁输入与仓库固定版本一致。Windows 包内加载按架构区分的 Job Object 和重建的 ConPTY 绑定。补丁输入固定 LF，确保 Windows 检出后仍可按字节核对。技能挂载驱动拒绝 Windows 环境变量的大小写别名，以保护请求的技能根和 headless bundle 选择。 [macOS 历史基线](../mcp-acceptance/codebuddy.md) · [现有补丁](../../../../patches/acp-model-source/codebuddy/patch.json)
+## 固定来源与完整依赖
 
-## 任务 53 共享接线
+[生产合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/codebuddy.json) 固定每个官方 HTTPS URL、归档长度、SHA-256、成员映射及完整最终文件树。[源配方](../../../../patches/acp-model-source/codebuddy/windows-sources.json) 另外保存 npm SHA-512、版本、许可字段、依赖与 peer 边。声明的 `@agentclientprotocol/sdk@1.9.0`、`@openai/agents-core@0.20.0`、必要 peer `zod`、所有运行传递依赖和选定原生 PTY 均已固定；无 npm 动态解析或运行时安装。来源是 npm 官方注册表、Node 官方发行与相应许可证；运行时从官方源下载到用户私有 stage，不在仓库重分发供应商二进制。供应商许可保留 `SEE LICENSE IN README.md` 与沙箱包的 `UNLICENSED` 原始字段，不更改授权声明。
 
-- **首个静态断点**。复查任务 53 的共享改动 `f1695da496` 和后续单文件安装 `cdbd137ec0`。网关已有预构建 PE、standalone ZIP 和单文件 PE 路径，`GlmCompat` 仍绑定 GLM，CodeBuddy 的 Node 入口仍无生产接线。`Pending` 拒绝安装且不发现命令。探针核对精确安装原因、安装拒绝、空默认入口、未安装状态、两个模型来源的广告与选择拒绝，以及版本和平台元数据未发布，再以 `codebuddy_reviewed_windows_npm_runtime_unavailable` 结束。
-- **最小接线**。为受审 Windows npm 制品增加共享安装、发现和重验分支。固定 Node 路径与原生 PE 架构，固定私有 npm 树、完整依赖图、已安装文件及补丁后摘要。正式启动核对 Node、JS launcher 和逐项参数，拒绝重解析点或替换。以真实安装与启动复验后，按已验证的架构和能力开启 CodeBuddy 的网关模型与技能门控。当前 Rust 技能公共门控对 Windows 拒绝请求级选中目录。x64 沙箱及 ARM64 的等效搜索、沙箱和权限语义分别取证。
-- **Shell 回调**。现有 macOS/Linux patch 把 ACP `terminal/create` 的 Shell 调用包成 `/bin/sh -c`。Windows 若直接应用会继续请求 Unix 路径。复验原版 Windows 请求形状后为 Windows 固定补丁选择受审的原生 Git Bash 路径，并按 argv 传递 POSIX 脚本文本。继续由宿主 `terminal/create` 核对 cwd、审批及 Job Object 清理，覆盖中文路径和参数引用。当前补丁只作为对照输入。
-- **会话与工具**。先对照原版和固定入口的 `initialize`、登录、`session/new`、`load`、同 ID 续轮、取消和网关重启恢复，再证明私有模型和技能配置隔离。保持默认延迟工具加载，以完整 MCP 服务和工具名核对 `ToolSearch` 到 `DeferExecuteTool`，比对来源、选中与撤除、工具结果的原调用 ID 和显式拒绝后的零调用。任务 6 的探针仅观测一般 ACP 模型续轮，CodeBuddy 需要适配 OpenAI 续轮的 `tool_call_id` 和延迟工具分派。分开记录回环、真实模型及终态后的子进程回收。
+入口是固定 Node 加绝对 `node_modules/@tencent-ai/codebuddy-code/bin/codebuddy.cjs --acp`。`.cjs` 来自原版 `bin/codebuddy` 的精确成员映射，内容摘要仍为 `c8f736a33584a55d9d4c4cf5ac9785f582c5025e384034c73fb4a840901f2907`。同目录保留 bootstrap helpers，原版 Windows Job join、bundle 路由和相对加载路径完整保留，没有直接跳过 launcher 去运行 headless bundle。
 
-## 回归入口
+按目标架构保留包内重新构建的 ConPTY、Job Object 和 `@lydell/node-pty-win32-*`。排除的 Web UI 文档与其它平台成员在 `recipe.excluded` 逐项列明，ACP 运行文件及许可证全部固定。x64 沙箱包原样保留，其中两枚 x86 DLL 是供应商用于 x86 子进程的配套成员，分别记录 `0x14c`，不冒充 x64 原生进程证据。ARM64 不带 x64 沙箱、trash 或 ripgrep.node。
 
-在两种原生标准用户 Windows 环境分别执行。若准备了合约中的 npm 归档，可选用 `SHIJU_ACP_WINDOWS_CODEBUDDY_ARCHIVES` 指向归档所在绝对路径，补充候选归档、成员和 PE 架构对照。
+## ARM64 搜索替换
 
-同时将 `SHIJU_ACP_WINDOWS_CODEBUDDY_STOCK_NODE` 指向受信的同架构 `node.exe` 绝对路径，可在私有目录展开已验摘要的候选归档。探针在含中文与空格的工作目录记录原版 `--version` 的架构、摘要、退出和进程清理，再通过私有网关诊断发送 `<launcher> --acp` 并记录握手状态。只展开已固定的包，完整传递依赖图仍待生产安装接线。握手证据限诊断路径，Shell 中文工作目录、会话、登录及工具调用仍需正式链路取证。
+消费 Qwen `6c1abf325` 已审的 `@vscode/ripgrep-win32-arm64@1.18.0`：归档 SHA-256 `d234572a1a7f2e76ab9ee4ad0dc707ed0506d5673e9cefc084bbcff3485295ea`，`rg.exe` SHA-256 `0015ba7dfb2d8b62c39332d64e50c6e85f75230125e10c50a950ed14995c79bf`，PE Machine `0xaa64`，保留 MIT 许可证。
+
+固定 CodeBuddy headless 源码 `RipGrepUtils.getDefaultBuiltinRipgrepConfig()` 对所有 Windows 返回 `vendor/ripgrep/x64-win32/rg.exe`。因此将 Microsoft 原生 ARM64 的 `package/bin/rg.exe` 映射到这个既有路径，不改 bundle、不改变工具协议、不搜索 PATH。该路径的目录名是供应商兼容约定；真实文件架构和摘要明确为 ARM64。独立测试覆盖该精确映射、摘要、全树架构、无 x64 回退及篡改拒绝。工具输出和实际搜索行为的原生运行证据仍待回归。
+
+## 实施与验证边界
+
+本轮仅下载并读取固定源归档，以 Node 官方 `SHASUMS256.txt`、既有固定摘要与 npm SHA-512 核对身份；在私有临时目录组装两套源文件树并按生产合约逐项核对。未执行 Node、CodeBuddy、安装器、Cargo、单元测试、打包或实机验收；有效运行用例数为 0。静态组装不替代原生安装或工具回执。
+
+新增 `codebuddy_recipe.py` 可从本地固定归档重建合约并选择性组装源树：
 
 ```powershell
-py -3 scripts/verify_acp_windows.py --agent codebuddy --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
-py -3 -m unittest discover -s scripts/tests -p test_codebuddy_windows_probe.py
-py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_codebuddy_
+py -3 scripts/acp_windows/codebuddy_recipe.py --archives <固定归档目录> --output <合约输出路径> --assembly-directory <私有源树目录>
 ```
 
-本轮只复查共享入口并补写原版探针和单元测试。Cargo、单元测试、打包、原生网关与供应商账号验收均未运行。运行用例数、终态和进程回收观测均待统一回归。
+新增独立测试通过下载夹具调用共享生产安装器，覆盖两个 PE 架构、stock launcher 映射、精确文件并集、ARM64 原生搜索、错误归档拒绝及无供应商子进程执行。网关探针已切换到实际安装流程，要求冷装、重装幂等、发现的绝对 Node/JS/argv、完整树摘要、各 PE 架构及 launcher/search 篡改拒绝。保持两种模型来源广告和选择拒绝，终止原因更新为 `codebuddy_windows_model_and_restricted_execution_unverified`。
 
-## 快速接续：固定补丁输出字节
+统一回归命令：
 
-复查当前共享安装器仍只接受 ZIP/PE 的独立 EXE，Node/npm 生产入口缺口未解除。本轮独立修复补丁器在 Windows 下使用默认编码及换行转换的问题：manifest 和 package.json 显式按 UTF-8 解码，三个 bundle 的补丁结果以 UTF-8 字节写入，避免 LF 被改为 CRLF。原版校验及所有 bundle 的预检顺序保留，双架构候选同步固定新版补丁器摘要。该修复不改变 Shell 补丁或开启 Windows 能力。
+```powershell
+py -3 -m unittest discover -s scripts/tests -p test_codebuddy_windows_components.py
+py -3 -m unittest discover -s scripts/tests -p test_codebuddy_windows_probe.py
+py -3 -m unittest discover -s scripts/tests -p test_codebuddy_patch.py
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_codebuddy_
+py -3 scripts/verify_acp_windows.py --agent codebuddy --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
+```
 
-新增 `scripts/tests/test_codebuddy_patch.py`，覆盖中文与 LF 精确输出、禁止默认文本 IO、后续 bundle 的摘要/上下文失败时不修改先前 bundle，以及包身份不匹配拒绝。回归命令：`py -3 -m unittest discover -s scripts/tests -p test_codebuddy_patch.py`。本轮依快速执行约定未运行测试、Cargo、打包或实机验收；执行数为 0，任务仍受上述生产入口及 ARM64 能力证据阻塞。
+## 剩余实施与原生证据
+
+模型来源继续关闭，不能以可安装推导为可启动受管模型。本卡保留 `已阻塞`，首个剩余断点是固定 Node/JS 启动与私有模型/状态、审批语义尚无完整 CodeBuddy Windows 合约。旧 macOS/Linux 技能补丁未应用于 Windows：其 Shell 回调固定 `/bin/sh -c`，必须先确认原版 Windows 请求，再接入受审 Git Bash 与宿主审批及 Job Object 清理。ARM64 还缺受限执行、trash 的等效原生能力证据。
+
+后续分别验证登录、同 ID 续轮、load/resume、取消、重启恢复、ToolSearch/DeferExecuteTool 的完整服务名/来源与原调用 ID、选集撤除、显式拒绝零调用、中文目录及进程回收。已有生产安装不再依赖任务 53 新增 Node/npm 格式；剩余共享状态/工具语义按公共归属协调。原版诊断辅助函数仅保留为历史对照，其旧环境变量不再触发当前生产安装探针的旁路。

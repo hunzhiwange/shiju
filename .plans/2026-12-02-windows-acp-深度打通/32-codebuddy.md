@@ -8,19 +8,14 @@
 - 来源 当前内置注册和历史共存审计。固定对照版本 2.179.3。
 - 会话范围 仅此 key 的 Windows 制品、适配驱动、独立测试、网关接线与回执。
 
-## 当前阻塞
+## 当前实施与剩余阻塞（固定组件接续）
 
-提交 `9ba8575aa9` 固定双架构 npm 候选，加入生产网关拒绝探针、技能环境冲突修复及单元测试。首个静态断点是生产安装器只接收独立 EXE，无法表示固定 Node 入口。ARM64 还需要等效搜索和受限执行制品或证据。共享最小接线、Shell 补丁边界及复跑命令见 [持久回执](../../docs/dev/acp/windows/codebuddy.md)，由任务 53 接续。Cargo、单元测试、打包和实机均未运行。
-
-复查共享提交 `f1695da496`、`cdbd137ec0`，ZIP 与单文件 PE 仍无法表示此 Node/npm 入口，GLM 兼容分支也不适用。提交 `439b38672b` 补齐本地固定归档的原版版本与握手探针、网关拒绝细节及单元测试。生产入口、传递依赖锁定和 ARM64 等效能力仍缺，维持阻塞。未运行验证。
-
-## 本轮接续（快速执行）
-
-- 复查当前共享 `windows.rs`：`Target` 仍仅有 Pending、AuthenticatedHost、GlmCompat、Reviewed；Reviewed 的 `ArchiveFormat` 只有 Zip/Pe，且要求 `.exe` 入口。CodeBuddy 的固定 `node.exe <JS launcher> --acp` 无可用的非 GLM 生产分支；不将 npm 候选伪装为独立 PE，也不修改任务 53 归属的共享分派器。
-- 已修复本 key 补丁器的 Windows 默认编码与 CRLF 输出问题：包元数据和 manifest 固定 UTF-8 解码，补丁输出采用 UTF-8 字节写入，保持全部 bundle 的校验先于写入。同步双架构候选的 apply.py 摘要；补写独立测试，覆盖中文/LF、后续 bundle 校验失败时无部分写入及包身份拒绝。
-- 仍缺：共享受审 Node/npm 安装与精确启动验证、完整传递依赖锁定、Windows Shell 原生补丁输入及 ARM64 等效搜索/受限执行证据。可行替代 ZIP/PE 与 GLM 分支已按当前源码复查，不能表达此入口。原版私有诊断仅能提供握手对照，不能替代生产安装与权限证明。
-- 所需后续输入：任务 53 提供支持固定 Node、JS launcher、私有依赖树及精确 argv 的生产合约分支；供应商或受审来源补齐 ARM64 等效能力制品/证据。之后在本 key 文件接入并用两架构原生环境回归。
-- 按 `$do-task-plans-speed`，本轮未运行 Cargo、单元测试、打包或实机；新增测试有效执行数为 0。统一回归追加 `py -3 -m unittest discover -s scripts/tests -p test_codebuddy_patch.py`，原回归命令保持。真实实施阻塞未解除，保留本卡 `已阻塞`。
+- 生产安装入口已实现：使用 Gemini `9010064a0` 同版官方 Node 22.22.3 字节与共享固定成员安装能力；无需修改任务 45 所有的共享格式。双架构合约现为 `reviewed`，以 Node ZIP + 固定 npm 组件直接接入正常安装/发现/整树重验。x64 固定 9,366 文件与 23 包；ARM64 固定 9,351 文件与 23 包，声明运行依赖、传递依赖和必要 peer 已闭合。
+- 保留原 launcher 全部引导逻辑，以成员重命名为 `.cjs` 满足当前共享 Node/绝对 JS 边界；内容摘要及相对目录不变。ARM64 消费 Qwen `6c1abf325` 已审的 Microsoft 原生 ripgrep，映射至供应商所有 Windows 共用的 `vendor/ripgrep/x64-win32/rg.exe`，固定来源、MIT 许可、SHA-256 与 `0xaa64` 身份，未改 bundle 或回退 PATH/x64 仿真。
+- 本轮静态读取与核对官方归档，私有组装两套完整选定源树并按生产合约逐字节核对；不运行供应商代码或安装器。补写独立生产安装器夹具测试、双架构配方/依赖闭包和 ARM64 搜索正反测试，更新真实网关探针冷装/幂等/发现/整树/篡改拒绝路径。历史补丁器 UTF-8/LF 修复保留，旧 Unix Shell 技能补丁不应用于此 stock Windows 安装。
+- 首个剩余断点：固定 Node/JS 启动的私有模型/账户状态与审批语义仍无 CodeBuddy Windows 完整合约，`cli_local` / `session_model` 保持 false。Shell 原生回调、ToolSearch/DeferExecuteTool、技能与工具投射、ARM64 受限执行/trash 等效能力仍待实施和原生取证，不以安装支持升档这些能力。
+- 不再等待共享安装格式；后续需要原生 Windows 两架构环境中的请求形状、供应商账户/回环模型与权限回执，或合法 ARM64 受限执行组件。版本、源配方和剩余清单见 [持久回执](../../docs/dev/acp/windows/codebuddy.md)。本卡因真实实施缺口保留 `已阻塞`。
+- 按 `$do-task-plans-speed` 未运行 Cargo、单元测试、打包、安装或实机；有效执行用例数 0。仅源归档身份/文件树组装、Python AST 与差异空白检查。统一回归命令见回执，新增 `py -3 -m unittest discover -s scripts/tests -p test_codebuddy_windows_components.py`。
 
 ## 文件
 

@@ -1,0 +1,371 @@
+{
+  "node": [
+    {
+      "arch": "x64",
+      "url": "https://nodejs.org/dist/v22.22.3/node-v22.22.3-win-x64.zip",
+      "sha256": "6c8d54f635feff4df76c2ca80f45332eb2ff57d25226edce36592e51a177ee33",
+      "size": 35674109
+    },
+    {
+      "arch": "arm64",
+      "url": "https://nodejs.org/dist/v22.22.3/node-v22.22.3-win-arm64.zip",
+      "sha256": "00be129a09e8872cd52d3bb8bba12412c5733d2224123a482a2dca4a6fbf2586",
+      "size": 31407336
+    }
+  ],
+  "npm": [
+    {
+      "package": "@agentclientprotocol/sdk",
+      "version": "1.9.0",
+      "url": "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-1.9.0.tgz",
+      "integrity": "sha512-saCOTPYBK1iqWqJFAYHXbg3+zCoFXyZZFoqQAwdTWkbrZZPpAETr80QOnYr2l+dzPwL0jpNhn3eDY8MoEIDbUA==",
+      "license": "Apache-2.0",
+      "size": 613980,
+      "sha256": "0d83ff229cbaed6346a1d72ae5efe2fc512b27ec9dc97e8fb1a1e14004b19c01",
+      "dependencies": {},
+      "peer_dependencies": {
+        "zod": "^3.25.0 || ^4.0.0"
+      },
+      "optional_peers": []
+    },
+    {
+      "package": "@lydell/node-pty",
+      "version": "1.2.0-beta.14",
+      "url": "https://registry.npmjs.org/@lydell/node-pty/-/node-pty-1.2.0-beta.14.tgz",
+      "size": 5108,
+      "sha256": "eee8e260e43b96aa5450f4c95f05de1b48ab24fcb3d4ef566232ec9ccff2e39e",
+      "integrity": "sha512-RjQis46eBwL9xyDvfXqVsNS2JZ5zQQK/QAYsNE5j8sYPTf4/OpG5Ghm92WGn+w4Rsk3LTpj2adpaZM9Cb8rzDA==",
+      "license": "MIT",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@modelcontextprotocol/client",
+      "version": "2.4.0",
+      "url": "https://registry.npmjs.org/@modelcontextprotocol/client/-/client-2.4.0.tgz",
+      "integrity": "sha512-LgrD2OphHuG12vfKFKz6SOnq7bKHQmhGJIAYdD+MZBn2npHEyry6uD8zvktodtl5CQM85MO0anUyD9JwmUmxww==",
+      "license": "Apache-2.0",
+      "size": 1753645,
+      "sha256": "55c36d1e1ee68f34b614f6f75cc1f5d9a3c6506faa0ab1ced833745244170de7",
+      "dependencies": {
+        "cross-spawn": "^7.0.5",
+        "eventsource": "^3.0.2",
+        "eventsource-parser": "^3.0.8",
+        "jose": "^6.1.3",
+        "pkce-challenge": "^5.0.0",
+        "zod": "^4.2.0",
+        "@modelcontextprotocol/core": "2.4.0"
+      },
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@modelcontextprotocol/core",
+      "version": "2.4.0",
+      "url": "https://registry.npmjs.org/@modelcontextprotocol/core/-/core-2.4.0.tgz",
+      "integrity": "sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==",
+      "license": "Apache-2.0",
+      "size": 157584,
+      "sha256": "e0c1eb59e43eeb6c9912e8f4dbd0c473976cdd4dda21f9473958d2bd15e3a98c",
+      "dependencies": {
+        "zod": "^4.2.0"
+      },
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@openai/agents-core",
+      "version": "0.20.0",
+      "url": "https://registry.npmjs.org/@openai/agents-core/-/agents-core-0.20.0.tgz",
+      "integrity": "sha512-9nJJ3iyQTwO2kmrZJPMqnHI61g3xp2DgtpW4V0cgNtYot5jocDqAMN5+dkjtsBo64U3Wbl7rIAV0q5kvycoIIA==",
+      "license": "MIT",
+      "size": 1700821,
+      "sha256": "c5c7473bb00b166e02717ae3521956543d6885914bae74263c734c53e1071049",
+      "dependencies": {
+        "@standard-schema/spec": "^1.1.0",
+        "debug": "^4.4.3",
+        "openai": "^7.2.0"
+      },
+      "peer_dependencies": {
+        "zod": "^4.0.0"
+      },
+      "optional_peers": [
+        "zod"
+      ]
+    },
+    {
+      "package": "@standard-schema/spec",
+      "version": "1.1.0",
+      "url": "https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz",
+      "integrity": "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==",
+      "license": "MIT",
+      "size": 4178,
+      "sha256": "a7cb7268be280ab518d450f8c3b07c86f23417225c0ab53691ed59b3067cceaf",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "cross-spawn",
+      "version": "7.1.2",
+      "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
+      "license": "MIT",
+      "size": 8790,
+      "sha256": "0410553aef3843250cad63603c4d808217ac1ed9f16381879b8617696f64c101",
+      "dependencies": {
+        "path-key": "^3.1.0",
+        "shebang-command": "^2.0.0",
+        "which": "^2.0.1"
+      },
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "debug",
+      "version": "4.4.3",
+      "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+      "license": "MIT",
+      "size": 13449,
+      "sha256": "89c1ac9c946ee8905a875837114528e97eeae35e03be3190584b2216af43e4a7",
+      "dependencies": {
+        "ms": "^2.1.3"
+      },
+      "peer_dependencies": {},
+      "optional_peers": [
+        "supports-color"
+      ]
+    },
+    {
+      "package": "eventsource",
+      "version": "3.0.7",
+      "url": "https://registry.npmjs.org/eventsource/-/eventsource-3.0.7.tgz",
+      "integrity": "sha512-CRT1WTyuQoD771GW56XEZFQ/ZoSfWid1alKGDYMmkt2yl8UXrVR4pspqWNEcqKvVIzg6PAltWjxcSSPrboA4iA==",
+      "license": "MIT",
+      "size": 24507,
+      "sha256": "7c62d4bb196e59b39c5af79e550d6fe4261649a74d9f5e605b071e1da6081c92",
+      "dependencies": {
+        "eventsource-parser": "^3.0.1"
+      },
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "eventsource-parser",
+      "version": "3.1.1",
+      "url": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.1.tgz",
+      "integrity": "sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==",
+      "license": "MIT",
+      "size": 23303,
+      "sha256": "44a0a0ca6cecea76ac47de3e73414ceb32dbbfb8f3b6408906d81170c68e36ed",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "isexe",
+      "version": "2.0.0",
+      "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
+      "integrity": "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==",
+      "license": "ISC",
+      "size": 3756,
+      "sha256": "47cfe872e088e28c53b736fef305324b57cc1cfc9f72a9b0f769f92731cb8359",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "jose",
+      "version": "6.2.19",
+      "url": "https://registry.npmjs.org/jose/-/jose-6.2.19.tgz",
+      "integrity": "sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==",
+      "license": "MIT",
+      "size": 50421,
+      "sha256": "465d4d15ed19a0be2183805897714ca1b167f3e933e247b8ba0aafd57c21417f",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "ms",
+      "version": "2.1.3",
+      "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+      "license": "MIT",
+      "size": 2967,
+      "sha256": "f6616e15e530ed552f9daa2d3ce71963947c6bc7c98c9b64fd3e673fd02622c6",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "openai",
+      "version": "7.68.0",
+      "url": "https://registry.npmjs.org/openai/-/openai-7.68.0.tgz",
+      "integrity": "sha512-39mz1phfi3O0VplxCnHXHnW7BE+yhcveF7RsLEn9s5zEXdhoknrxd56xErTNVj7NbBsuzPIM1YYCUY6zj+a8OQ==",
+      "license": "Apache-2.0",
+      "size": 3768065,
+      "sha256": "16abf2180f5ff149ec2c4fba9b72309e5843d15bc14fcaa2c6449fae0fcce856",
+      "dependencies": {},
+      "peer_dependencies": {
+        "@aws-sdk/credential-provider-node": ">=3.972.0 <4",
+        "@smithy/hash-node": ">=4.3.0 <5",
+        "@smithy/signature-v4": ">=5.4.0 <6",
+        "google-auth-library": ">=9.15.1 <12",
+        "undici": ">=5 <9",
+        "ws": "^8.21.0",
+        "zod": "^3.25 || ^4.0"
+      },
+      "optional_peers": [
+        "@aws-sdk/credential-provider-node",
+        "@smithy/hash-node",
+        "@smithy/signature-v4",
+        "google-auth-library",
+        "undici",
+        "ws",
+        "zod"
+      ]
+    },
+    {
+      "package": "path-key",
+      "version": "3.1.1",
+      "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
+      "integrity": "sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==",
+      "license": "MIT",
+      "size": 2258,
+      "sha256": "4b8999acb914830edcd3c5b8fec632b32c6bc759ac3edc86336f5a9e08ba7b92",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "pkce-challenge",
+      "version": "5.0.2",
+      "url": "https://registry.npmjs.org/pkce-challenge/-/pkce-challenge-5.0.2.tgz",
+      "integrity": "sha512-vCc54+qyIfKC5e2UN28AZKElwqjLINgiIV3RKI8pDu93TjaAJoB3QrgMzEBouy8yOKsXVXdAinO1QArJf9x5WA==",
+      "license": "MIT",
+      "size": 3298,
+      "sha256": "c3d70bf3941d9e6f27af645197330d7b820ed2ae2730cb9f1df5c1e26a709dc6",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "shebang-command",
+      "version": "2.0.0",
+      "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
+      "integrity": "sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==",
+      "license": "MIT",
+      "size": 1506,
+      "sha256": "9acba5bd18a51e9cdf5898380e4df63f803e1844def64ae1a46f88cff86d556e",
+      "dependencies": {
+        "shebang-regex": "^3.0.0"
+      },
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "shebang-regex",
+      "version": "3.0.0",
+      "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
+      "integrity": "sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==",
+      "license": "MIT",
+      "size": 1503,
+      "sha256": "fedbabaa6db26c6be0183f82777dfa852d59a62f8885de93bd32ebc28758958f",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "which",
+      "version": "2.0.2",
+      "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+      "integrity": "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==",
+      "license": "ISC",
+      "size": 4496,
+      "sha256": "a13adf5fddeb769655edce551e81fbb11904b9c9be76d95e41da8c4c499d4edc",
+      "dependencies": {
+        "isexe": "^2.0.0"
+      },
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "zod",
+      "version": "4.6.7",
+      "url": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
+      "license": "MIT",
+      "size": 1141941,
+      "sha256": "84efd155bed93270286e793fc951be270b536cbd5b0eeb111f0fa3967201d698",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@tencent-ai/codebuddy-code",
+      "version": "2.179.3",
+      "url": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.179.3.tgz",
+      "size": 65910995,
+      "sha256": "356b32f3e687ad0227f0a18a7efca67484b4b70331406b9f0ee217a7e9fb9a59",
+      "integrity": "sha512-SQy1YDuITzH2MClXCrLBVIzW93syDE8VXWsyok8g3eGmahdBE7G+1aR4tBZvQHMwjPANLasTkINM26nUKstPHQ==",
+      "license": "SEE LICENSE IN README.md",
+      "dependencies": {
+        "@agentclientprotocol/sdk": "1.9.0",
+        "@openai/agents-core": "0.20.0"
+      },
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@lydell/node-pty-win32-x64",
+      "version": "1.2.0-beta.14",
+      "url": "https://registry.npmjs.org/@lydell/node-pty-win32-x64/-/node-pty-win32-x64-1.2.0-beta.14.tgz",
+      "size": 3059097,
+      "sha256": "904504cf203a8cafe7c3d4fc66ce99b5a122a06e9571effc9ba6ab23988bfddb",
+      "integrity": "sha512-aenTbinERVvWgCQkFwqj9SOR+t/1ZVJ8RqMAk6nB9Lh7oiuRCDzVfs0fNhHRw7JtURZ4jG4i51jou0uXg2yrIw==",
+      "license": "MIT",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@tencent-ai/sandbox-cli-win32-x64",
+      "version": "5.12.0-beta.5",
+      "url": "https://registry.npmjs.org/@tencent-ai/sandbox-cli-win32-x64/-/sandbox-cli-win32-x64-5.12.0-beta.5.tgz",
+      "size": 17881639,
+      "sha256": "a5be93532567b59029f5fba4642e6427b0efbbf9dbae542f4bcd7b9183a319f5",
+      "integrity": "sha512-CqKyKEywcVbCeXPJrpXmCmoBjl6PszsXkY1ArOw8DC+dfvMjlPCeXpZumEW5LgkwUg9dmJWJcUMi0MtJtbZMhw==",
+      "license": "UNLICENSED",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@lydell/node-pty-win32-arm64",
+      "version": "1.2.0-beta.14",
+      "url": "https://registry.npmjs.org/@lydell/node-pty-win32-arm64/-/node-pty-win32-arm64-1.2.0-beta.14.tgz",
+      "size": 2803278,
+      "sha256": "d32c929b4690429ffe76d297f5b7ed8c66daad054d9a4b49ecaad07e53f0d502",
+      "integrity": "sha512-yw1R4qPtspu0w2p4YhoYuznfQQsdHrVtQnKVDKYTjyuqzF720JZyIdfTRQ0Fl8ChcNesLIrq1kIBfkDPy7CXgg==",
+      "license": "MIT",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    },
+    {
+      "package": "@vscode/ripgrep-win32-arm64",
+      "version": "1.18.0",
+      "license": "MIT",
+      "url": "https://registry.npmjs.org/@vscode/ripgrep-win32-arm64/-/ripgrep-win32-arm64-1.18.0.tgz",
+      "size": 1974934,
+      "sha256": "d234572a1a7f2e76ab9ee4ad0dc707ed0506d5673e9cefc084bbcff3485295ea",
+      "integrity": "sha512-vfTIjq1OHnzUjxZcHVQAMbnggp8dpGf+0QKFOZHwWPqFwXxQC8eCWM+5NUdoJ6yrElCeMzoUTXoK/LdZaniB+Q==",
+      "dependencies": {},
+      "peer_dependencies": {},
+      "optional_peers": []
+    }
+  ]
+}

@@ -22,7 +22,7 @@ fn windows_codebuddy_client_protocol_is_chat_for_both_upstreams() {
 }
 
 #[test]
-fn windows_codebuddy_gates_model_sources_without_a_reviewed_runtime() {
+fn windows_codebuddy_install_recipe_keeps_unverified_model_sources_gated() {
     let capabilities = super::super::capabilities("codebuddy");
     let args = ["--acp".into()];
     for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
@@ -33,8 +33,7 @@ fn windows_codebuddy_gates_model_sources_without_a_reviewed_runtime() {
         assert_eq!(
             acp_agent_registry::verify_windows_acp_launch("codebuddy", "codebuddy", &args, session_model)
                 .unwrap_err(),
-            "当前 Windows 架构暂无受审 ACP 托管制品"
+            "Windows ACP has no reviewed launch for the selected model source"
         );
     }
-    assert_eq!(acp_agent_registry::reviewed_agent_command("codebuddy").unwrap(), None);
 }

@@ -205,3 +205,5 @@ python3 scripts/verify_aionrs_linux_empty_install.py \
 ```
 
 证据父目录需已存在且规范；脚本创建新根，失败不删根、不删数据库或构建日志，不把残缺目录录入。相同参数加 `--resume` 可保留原三件套/源版本/架构与根绑定重试，每次 attempts、POST 报告和变化的进度快照均写 0600 原子日志；原失败不会被新结果覆盖，旧 gateway.log 会先归档到对应尝试，根锁拒绝并发重试。重试若已原子发布，也仍要公开复核及两次幂等。空态安装成功不会声称模型/工具或真实供应商账号已验收。独立用例覆盖进度不可提升失败、同 ID 取消、失败记录保留、两次幂等、私有日志及正式摘要拒绝；本轮只写用例和 AST 检查，未运行测试或 Cargo。AMD 默认模型链路优先用已审预置另行取证。
+
+统一回归定向执行 `python3 -m unittest discover -s scripts/tests -p 'test_aionrs_linux_empty_install.py'`：实际 7 项，0.004 秒全部通过。未触发 Cargo、真实空态安装或源码构建；仍等待独占时段。

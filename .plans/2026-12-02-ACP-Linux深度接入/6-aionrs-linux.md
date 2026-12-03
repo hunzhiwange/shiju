@@ -54,6 +54,8 @@
 
 2026-12-03 真正空态验收准备：新增独立HTTP脚本，绑定正式三件套manifest/companion及受审1.99.1字节，专属根起始无受管树+public installed=false，同ID进度、错ID不可读/不可取消、源码steps当前bridge、原子发布六文件/权限/ELF/回执/公开发现及两次不重编幂等。失败/取消保留根/DB/日志与attempt历史，同绑定--resume重试；公共物理slot1覆盖实际安装。时限沿910/2700服务端，客户端960/2800，对应469s ARM/2063s AMD实测，AMD空态需含164831bcf1。7个独立用例已写，只AST解析，未运行测试/版本/安装/Cargo；待调度给ARM独占空态时段，AMD新三件套先预置模型验收。
 
+2026-12-03 空态脚本定向回归：获调度放行后只执行test_aionrs_linux_empty_install.py，实际7项/0.004s全部通过，无失败需修；未运行Cargo、版本进程、真实空态安装或源码构建。66717558b脚本及断言已准备到ARM，等待独占时段。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

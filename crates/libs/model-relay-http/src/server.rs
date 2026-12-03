@@ -537,6 +537,10 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         if object.get("model").and_then(serde_json::Value::as_str)
             != Some(state.binding.identity().model.as_str())
         {
+            use model_transport::relay_diagnostics::{self, Phase, Rejection};
+            relay_diagnostics::reject(
+                state.binding.identity(), Phase::Request, Rejection::RequestModel, StatusCode::FORBIDDEN,
+            );
             return Err(StatusCode::FORBIDDEN);
         }
         state.backend.execute(state.binding.identity(), RelayRequest { path, body }, cancel.clone()).await

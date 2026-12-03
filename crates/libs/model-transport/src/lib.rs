@@ -22,6 +22,7 @@ pub mod gemini_oauth_transport;
 pub mod credential;
 
 pub mod routing_selection;
+pub mod relay_diagnostics;
 
 pub mod execution;
 pub mod tencent_coding;

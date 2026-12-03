@@ -14,6 +14,8 @@ mod protocol_bridge;
 mod protocol_bridge_stream;
 pub(crate) mod routing;
 mod transport;
+#[cfg(test)]
+mod relay_diagnostics_tests;
 pub use transport::ProviderRelayBackend;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use transport::{managed_model_backend, start_connection_relay};

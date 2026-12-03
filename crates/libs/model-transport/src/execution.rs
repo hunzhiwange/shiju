@@ -13,6 +13,7 @@ pub(super) async fn send(
     model_headers: &std::collections::HashMap<String, String>,
     cancel: &CancellationToken,
     credential: CredentialSource<'_>,
+    identity: &crate::RelayIdentity,
 ) -> Result<reqwest::Response, StatusCode> {
     for (name, value) in model_headers {
         let name = header::HeaderName::from_bytes(name.as_bytes())
@@ -41,7 +42,19 @@ pub(super) async fn send(
         .json(body)
         .build()
         .map_err(|_| StatusCode::BAD_GATEWAY)?;
-    let response = upstream::execute(client, &url, outgoing, cancel).await?;
+    use crate::relay_diagnostics::{self, Phase, Rejection};
+    let response = upstream::execute(client, &url, outgoing, cancel).await.inspect_err(|status| {
+        // An HTTP rejection is still a Response here. Err(403) is the target guard.
+        let reason = if *status == StatusCode::FORBIDDEN {
+            Rejection::UpstreamTarget
+        } else {
+            Rejection::Send
+        };
+        relay_diagnostics::reject(identity, Phase::Request, reason, *status);
+    })?;
+    if !response.status().is_success() {
+        relay_diagnostics::reject(identity, Phase::Request, Rejection::UpstreamHttp, response.status());
+    }
     if let Some(account) = credential.codex_quota() {
         crate::quota_gate::observe(account.clone(), response.headers());
     }

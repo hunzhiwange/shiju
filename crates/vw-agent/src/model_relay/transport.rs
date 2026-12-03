@@ -1,6 +1,8 @@
 //! Host task-scope adapter for provider transport.
 use super::{RelayBackend, RelayIdentity, RelayRequest};
 use axum::{http::StatusCode, response::Response};
+#[cfg(not(target_arch = "wasm32"))]
+use model_transport::relay_diagnostics::{self, Phase, Rejection};
 use tokio_util::sync::CancellationToken;
 
 pub struct ProviderRelayBackend(model_transport::provider_transport::ProviderTransport);
@@ -94,7 +96,7 @@ pub(crate) async fn start_connection_relay(
     let backend = ConnectionBackend::new(model, &identity, None).map_err(error)?;
     let binding = super::RelayBinding::new(identity, Duration::from_secs(900))
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?;
-    let model = backend.current_model().await.map_err(error)?;
+    let model = backend.current_model(Phase::Launch).await.map_err(error)?;
     let protocol = client_protocol(&model.api).map_err(error)?;
     let kimi_messages = protocol == ModelProtocol::Messages
         && crate::provider::connections::kimi_code::is_region(&model.provider_id)
@@ -195,7 +197,7 @@ impl ConnectionBackend {
         }
         crate::provider::connections::chatgpt::with_local(
             self.chatgpt_local.clone(),
-            self.current_model(),
+            self.current_model(Phase::Launch),
         )
         .await
         .map(|_| ())
@@ -229,12 +231,14 @@ impl ConnectionBackend {
         })
     }
 
-    async fn current_model(&self) -> Result<model_types::Model, StatusCode> {
+    async fn current_model(&self, phase: Phase) -> Result<model_types::Model, StatusCode> {
         let identity = &self.binding.relay;
-        if crate::session::ui_store::current_tenant_scope() != identity.tenant
-            || crate::project::instance::project()
-                .is_none_or(|project| project.id != identity.project)
-        {
+        if crate::session::ui_store::current_tenant_scope() != identity.tenant {
+            relay_diagnostics::reject(identity, phase, Rejection::TenantMismatch, StatusCode::FORBIDDEN);
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if crate::project::instance::project().is_none_or(|project| project.id != identity.project) {
+            relay_diagnostics::reject(identity, phase, Rejection::ProjectMismatch, StatusCode::FORBIDDEN);
             return Err(StatusCode::FORBIDDEN);
         }
         let provider = crate::provider::provider::get_provider_for_connection(
@@ -245,8 +249,12 @@ impl ConnectionBackend {
         .map_err(|error| match error {
             crate::provider::provider::CatalogError::ConnectionRequired(_) => StatusCode::CONFLICT,
             _ => StatusCode::SERVICE_UNAVAILABLE,
-        })?
-        .ok_or(StatusCode::FORBIDDEN)?;
+        })
+        .inspect_err(|status| relay_diagnostics::reject(identity, phase, Rejection::CatalogRead, *status))?
+        .ok_or_else(|| {
+            relay_diagnostics::reject(identity, phase, Rejection::ProviderMissing, StatusCode::FORBIDDEN);
+            StatusCode::FORBIDDEN
+        })?;
         let model = provider.models.get(&identity.model)
             .filter(|model| {
                 provider.id == identity.provider
@@ -254,13 +262,17 @@ impl ConnectionBackend {
                     && model.id == identity.model
                     && model.status == "active"
             })
-            .ok_or(StatusCode::FORBIDDEN)?;
+            .ok_or_else(|| {
+                relay_diagnostics::reject(identity, phase, Rejection::ModelUnavailable, StatusCode::FORBIDDEN);
+                StatusCode::FORBIDDEN
+            })?;
         if model.api != self.expected_api
             || !model.connection().is_some_and(|connection| {
                 connection.id == self.binding.connection_id
                     && connection.revision == self.binding.revision
             })
         {
+            relay_diagnostics::reject(identity, phase, Rejection::ModelSnapshot, StatusCode::CONFLICT);
             return Err(StatusCode::CONFLICT);
         }
         Ok(model.clone())
@@ -277,6 +289,7 @@ impl RelayBackend for ConnectionBackend {
         cancel: CancellationToken,
     ) -> Result<Response, StatusCode> {
         if identity != &self.binding.relay {
+            relay_diagnostics::reject(&self.binding.relay, Phase::Request, Rejection::RelayIdentity, StatusCode::FORBIDDEN);
             return Err(StatusCode::FORBIDDEN);
         }
         if let Some(protocol) = self.protocol {
@@ -288,12 +301,13 @@ impl RelayBackend for ConnectionBackend {
                     | (Gemini, "/v1beta/generateContent" | "/v1beta/streamGenerateContent"
                         | "/v1beta/models" | "/v1beta/model"))
             {
+                relay_diagnostics::reject(identity, Phase::Request, Rejection::IngressProtocol, StatusCode::FORBIDDEN);
                 return Err(StatusCode::FORBIDDEN);
             }
         }
         crate::provider::connections::chatgpt::with_local(self.chatgpt_local.clone(), async {
             if self.binding.relay.provider == crate::provider::connections::gitlab_oauth::PROVIDER {
-                let current = self.current_model().await?;
+                let current = self.current_model(Phase::BeforeCredential).await?;
                 if let Some(response) = crate::provider::connections::gitlab_oauth::relay(
                     &self.binding, &current, request.path, &request.body, cancel.clone(),
                 )
@@ -305,13 +319,13 @@ impl RelayBackend for ConnectionBackend {
             if self.binding.relay.provider == crate::provider::connections::bedrock_profile::PROVIDER
                 && crate::provider::connections::bedrock_profile::uses_sigv4(&self.expected_api)
             {
-                let current = self.current_model().await?;
+                let current = self.current_model(Phase::BeforeCredential).await?;
                 return crate::provider::connections::bedrock_profile::relay(
                     &self.binding, crate::project::instance::directory(), &current, request, cancel,
                 ).await;
             }
             if self.protocol.is_some() {
-                self.current_model().await?;
+                self.current_model(Phase::BeforeCredential).await?;
             }
             let credential = tokio::select! {
                 biased;
@@ -321,11 +335,12 @@ impl RelayBackend for ConnectionBackend {
                 ) => credential,
             };
             let credential = credential.inspect_err(|status| {
+                relay_diagnostics::reject(identity, Phase::BeforeCredential, Rejection::Credential, *status);
                 if identity.provider == "openai" {
                     tracing::warn!(status = status.as_u16(), "OpenAI relay credential resolution failed");
                 }
             })?;
-            let model = self.current_model().await.inspect_err(|status| {
+            let model = self.current_model(Phase::AfterCredential).await.inspect_err(|status| {
                 if identity.provider == "openai" {
                     tracing::warn!(status = status.as_u16(), "OpenAI relay bound model validation failed");
                 }

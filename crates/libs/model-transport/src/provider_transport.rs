@@ -411,6 +411,10 @@ impl ProviderTransport {
                 connection.id == identity.connection_id && connection.revision == identity.revision
             })
         {
+            use crate::relay_diagnostics::{self, Phase, Rejection};
+            relay_diagnostics::reject(
+                &identity.relay, Phase::Request, Rejection::BoundTransport, StatusCode::FORBIDDEN,
+            );
             return Err(StatusCode::FORBIDDEN);
         }
         validate_path(path)?;
@@ -926,7 +930,7 @@ impl ProviderTransport {
             url = crate::vertex::fixture_url(url);
         }
         let mut response = crate::execution::send(
-            &self.client, url, headers, &body, model_headers, &cancel, credential,
+            &self.client, url, headers, &body, model_headers, &cancel, credential, identity,
         ).await?;
         use reqwest::header::{CONTENT_TYPE, HeaderValue};
         if chatgpt_plan && upstream_streaming && !response.headers().contains_key(CONTENT_TYPE) {

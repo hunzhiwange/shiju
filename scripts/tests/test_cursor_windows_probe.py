@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acp_windows import cursor
@@ -188,3 +188,71 @@ class CursorWindowsProbeTests(unittest.TestCase):
             self.assertEqual(config["args"], [str(entry), "acp"])
             self.assertEqual(context._report["cursor_stock"]["initialize"], "authentication_required")
             self.assertEqual(context._report["cursor_stock"]["version_process"]["remaining_processes"], 0)
+
+    def test_bad_later_member_leaves_destination_untouched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "cursor.zip"
+            output = root / "stock"
+            manifest = candidate(path, {
+                "dist-package/index.js": b"reviewed",
+                "dist-package/later.js": b"modified",
+            })
+            manifest["files"]["dist-package/later.js"] = "0" * 64
+            with self.assertRaisesRegex(verifier.Failure, "^cursor_archive_member_digest_mismatch$"):
+                cursor.verify_archive(verifier, path, manifest, 0x8664, output)
+            self.assertFalse(output.exists())
+
+    def test_accepts_regular_archive_root_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "cursor.zip"
+            entry = ZipInfo("dist-package/")
+            entry.create_system = 3
+            entry.external_attr = 0o040755 << 16
+            manifest = candidate(path, {"dist-package/index.js": b"reviewed"}, [(entry, b"")])
+            output = root / "stock"
+            cursor.verify_archive(verifier, path, manifest, 0x8664, output)
+            self.assertEqual((output / "dist-package/index.js").read_bytes(), b"reviewed")
+
+    def test_rejects_nonempty_and_redirected_extraction_destinations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "cursor.zip"
+            manifest = candidate(path, {"dist-package/index.js": b"reviewed"})
+            output = root / "stock"
+            output.mkdir()
+            sentinel = output / "existing"
+            sentinel.write_bytes(b"preserved")
+            with self.assertRaisesRegex(verifier.Failure, "^cursor_stock_destination_not_private$"):
+                cursor.verify_archive(verifier, path, manifest, 0x8664, output)
+            self.assertEqual(sentinel.read_bytes(), b"preserved")
+            self.assertFalse((output / "dist-package").exists())
+            # Model reparse-point detection without requiring Windows symlink privileges.
+            sentinel.unlink()
+            original_linked = verifier.linked
+            with patch.object(verifier, "linked", side_effect=lambda value:
+                              value == output or original_linked(value)):
+                with self.assertRaisesRegex(verifier.Failure, "^cursor_stock_destination_not_private$"):
+                    cursor.verify_archive(verifier, path, manifest, 0x8664, output)
+            self.assertEqual(list(output.iterdir()), [])
+            with self.assertRaisesRegex(verifier.Failure, "^cursor_stock_destination_not_private$"):
+                cursor.verify_archive(verifier, path, manifest, 0x8664, Path("relative-stock"))
+
+    def test_rejects_unsafe_or_linked_directory_entries_before_extraction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "cursor.zip"
+            for name, mode, category in (
+                ("dist-package/../", 0o040755, "cursor_archive_unsafe_member"),
+                ("dist-package/linked/", 0o120777, "cursor_archive_member_missing_or_ambiguous"),
+            ):
+                with self.subTest(name=name):
+                    entry = ZipInfo(name)
+                    entry.create_system = 3
+                    entry.external_attr = mode << 16
+                    manifest = candidate(path, {"dist-package/index.js": b"reviewed"}, [(entry, b"")])
+                    output = root / "stock"
+                    with self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
+                        cursor.verify_archive(verifier, path, manifest, 0x8664, output)
+                    self.assertFalse(output.exists())

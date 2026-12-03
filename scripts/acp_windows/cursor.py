@@ -49,6 +49,16 @@ def safe_member(name):
     )
 
 
+def extraction_root(verifier, destination):
+    check = verifier.check
+    check(destination.is_absolute(), "cursor_stock_destination_not_private")
+    # Do not follow an existing junction, symlink, or redirected ancestor.
+    check(destination.resolve() == destination, "cursor_stock_destination_not_private")
+    destination.mkdir(exist_ok=True)
+    check(destination.is_dir() and not verifier.linked(destination)
+          and not any(destination.iterdir()), "cursor_stock_destination_not_private")
+
+
 def copy_member(source, digest, output=None):
     for block in iter(lambda: source.read(1024 * 1024), b""):
         digest.update(block)
@@ -69,6 +79,12 @@ def verify_archive(verifier, path, candidate, machine, destination=None):
         with ZipFile(stream) as archive:
             members = {}
             for member in archive.infolist():
+                name = member.filename[:-1] if member.is_dir() else member.filename
+                check(safe_member(name) or (member.is_dir() and name == "dist-package"),
+                      "cursor_archive_unsafe_member")
+                mode = stat.S_IFMT(member.external_attr >> 16)
+                check(mode in ((0, stat.S_IFDIR) if member.is_dir() else (0, stat.S_IFREG)),
+                      "cursor_archive_member_missing_or_ambiguous")
                 if not member.is_dir():
                     members.setdefault(member.filename.casefold(), []).append(member)
             check(members.keys() == {name.casefold() for name in candidate["files"]},
@@ -86,14 +102,21 @@ def verify_archive(verifier, path, candidate, machine, destination=None):
                     if name in candidate["native_pe"]:
                         check_pe(check, source, member.file_size, machine, Path(name).suffix)
                         source.seek(0)
-                    if destination is None:
-                        copy_member(source, digest)
-                    else:
-                        output = destination / name
-                        output.parent.mkdir(parents=True, exist_ok=True)
-                        with output.open("xb") as target:
-                            copy_member(source, digest, target)
+                    copy_member(source, digest)
                 check(digest.hexdigest() == expected, "cursor_archive_member_digest_mismatch")
+            # No bytes are installed until every pinned member has passed review.
+            if destination is not None:
+                extraction_root(verifier, destination)
+                for name, expected in candidate["files"].items():
+                    output = destination / name
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    check(output.parent.resolve() == output.parent
+                          and not verifier.linked(output.parent),
+                          "cursor_stock_destination_not_private")
+                    digest = hashlib.sha256()
+                    with archive.open(members[name.casefold()][0]) as source, output.open("xb") as target:
+                        copy_member(source, digest, target)
+                    check(digest.hexdigest() == expected, "cursor_archive_member_digest_mismatch")
 
 
 def check_stock_entry(context, verifier, candidate, destination):

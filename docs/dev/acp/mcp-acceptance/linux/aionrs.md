@@ -89,3 +89,11 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 可复核摘要与覆盖范围见 [ARM64 原生审查证据](aionrs-arm64-source-review.json)。完整日志、两份候选、逐 ELF 和文件计量在 ARM64 `evidence/424ae1067/aarch64/aionrs`；转回的证据归档 SHA 为 `64f7e6fa35a6a8f96940e472c344cf6b38bed3d653ba344a1fd4cb7e2d0c6e1d`。Cargo slot 1 已释放。源构建/复现通过尚不代表正式网关模型、权限、写回或供应商授权通过，仍由共同源码重编后执行这些用例。
 
 同时校正退役视图的提示：宿主结果未知时不再断言“已提交”；成功写入后刷新失败仍保留上下文中的明确提交提示。Linux driver 单元用例不再假设独立测试二进制旁必有打包 companion；真实安装存在时仍断言安装入口可用。这两项 Rust 改动只完成定向格式/差异检查，留待共享 Rust 回归。
+
+## ARM64 默认发现与初始化定位
+
+`5e23f61fe10686bf096ab77f26e8947ee114891f` 正式三件套版本与 SHA 全通过。使用上述已审 ARM64 源输出，按该三件套真实 packaged companion 重新展开模板，预置私有六文件；未触发源码构建。严格默认公开发现返回已审持久绝对入口、空参数，公开 installed=true；两次安装 POST 成功且文件摘要未变。安装阶段实际 7 次 API 请求、7 次断言、2 项效果断言。它证明预置后的正式发现与幂等安装，不替代空态安装。
+
+正式会话已通过无标题保留、持久选模，并由工厂换绑私有 Derived 入口。可信 bridge 实际启动，但宿主 actor 在发送 initialize 前死锁，供应商引擎与上游请求均未发生。关闭 frame arguments 的 GDB 栈定位 `Mutex<Option<HarnLinuxSession>>::lock → build_event_client(event_client.rs:139)`：同一结构体构造语句先在 `harn_read_only` 字段持临时 guard，再在 `desktop_workspace` 字段重锁。共享任务 4 唯一修复该文件，任务 6 未并写。相同 bridge 二进制独立无凭据 initialize 立即响应，排除协议解析器故障。
+
+核对实际网关 PID 的 exe inode 后发送 SIGINT，本次 runner、网关与 bridge 均已退出，公共 harness 记录 gateway_cleanup=passed；这只是本轮未进入模型/工具时的清理，不冒充实际引擎/图清理通过。原始回执和无参数栈保留在 ARM64 验证环境，摘要及脱敏归因见 [预置初始化证据](aionrs-arm64-preloaded-initialization.json)。等待集中重编后从默认发现重跑；模型、续轮、取消、Host FS、图/技能、权限撤权及实工具清理仍待验证，真实供应商授权单列。

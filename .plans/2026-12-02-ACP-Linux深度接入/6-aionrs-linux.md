@@ -34,6 +34,8 @@
 
 2026-12-03 正式 ARM64 运行定位：`3e0055ac7` 三件套版本/摘要通过，使用已审 ARM64 engine/graph 和新 companion 重算回执（SHA `82212b2b…`），预置六文件的公开安装 POST 两次成功且字节不变；未跑空态安装/供应商重编。默认发现遇共享 `native=None` 回退，安装展示又误用 native 校验，已由调度协调任务 2。显式公开配置持久入口后，正式工厂成功换绑私有 Derived，但真实 Chat 在 ACP initialize 被通用 Derived 拒绝，上游 0 请求；没有将此失败记为模型通过。补 AionRS 专属受审 host bridge 启动器，仅活跃 Derived lease、当前 reference、私有路径、固定环境/参数可用，供应商/MCP 仍走原 Bubblewrap。新增 3 项独立 Rust 用例（未执行），Python 定向 34 项通过（新增实际 exe 摘要、当前网关祖先链、私有 user/net/pid 和双 seccomp 过滤器观测的 5 项独立用例）。拒绝写入用不同内容，实际宿主文件未变才算拒绝有效。等待与共享发现修复集中重编；现有失败证据 ARM64 `3e0055ac7…/aarch64/aionrs-preloaded/attempt10.json`。预置验收入口明确区分公开发现、显式公开配置诊断、幂等安装与空态安装，默认发现失败不伪报通过。
 
+2026-12-03 ARM64 5e23 正式复验：三件套版本/SHA 通过，严格默认发现已审持久绝对入口及 installed=true，预置六文件的公开安装 POST 两次成功且摘要不变（安装阶段 7 请求/7 断言/2 效果）。真实工厂换绑与 bridge 启动通过，发送 initialize 前宿主 actor 死锁；无参数 GDB 栈确定 event_client.rs 同一 struct literal 两次锁 Harn mutex，共享任务 4 唯一修复。相同 bridge 独立 initialize 即时成功。只向 exe inode 核验过的自有网关发 SIGINT，本轮 runner/网关/bridge 已退出，harness cleanup=passed。未触发 Cargo/供应商/空态构建；未将模型0请求或未运行工具记通过。证据 `docs/dev/acp/mcp-acceptance/linux/aionrs-arm64-preloaded-initialization.json`。继续待集中修复二进制后的正式回归。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "architecture": "aarch64-unknown-linux-gnu",
+  "gateway_source": "5e23f61fe10686bf096ab77f26e8947ee114891f",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "73bf4efdebdfb7ef7e8cad157d7835a29c324bf23c5b83b20b14c8ccbd2a0f95"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "c9c4e67eac161d7ab37c258c03a69a50d46ba353c2a95b0cdd96176fb15a3024"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "c027011ed860850780075640760d8da8e90c275a79608d4873adf27b417ed524"
+    }
+  },
+  "probe_source": {
+    "harness_sha256": "6d61b0ca96281c45c8a5fb5042a040113fa4ce0746b4dce6526991f0368d0c87",
+    "driver_sha256": "6ad22de6950d332da49e0b9f9cb0109d5e08eb9c38fd289b54dc9957cecb2caa"
+  },
+  "scope": "preloaded reviewed outputs; official default discovery and idempotent installation; no empty-state build",
+  "discovery": {
+    "method": "public_default",
+    "entry": {
+      "displayName": "aionrs",
+      "command": "$PRIVATE_ROOT/config/acp-runtime/aionrs-0.2.11-linux-managed-v2/aionrs-acp"
+    },
+    "bridge_matches_packaged_companion": true
+  },
+  "runtime_sha256": {
+    "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+    "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+    "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+    "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+    "aionrs-acp": "c027011ed860850780075640760d8da8e90c275a79608d4873adf27b417ed524",
+    "build-receipt.json": "82212b2b8871b940e08784439d0d02c7cdf547e3fd70aa28f5939c305bd025fc"
+  },
+  "installation": {
+    "successful_public_idempotent_posts": 2,
+    "installed_outputs_unchanged": true,
+    "assertions": 7,
+    "gateway_requests": 7,
+    "effects": 2
+  },
+  "model": {
+    "status": "not_reached",
+    "upstream_requests": 0,
+    "supplier_engine_started": false,
+    "failure": "host actor self-deadlock before ACP initialize",
+    "frames": [
+      "Mutex<Option<HarnLinuxSession>>::lock",
+      "AcpClient::build_event_client, event_client.rs:139"
+    ],
+    "bridge_stdin": "pipe_read waiting; independent same-binary initialize responded immediately"
+  },
+  "termination": {
+    "operator_interrupt": "verified gateway executable inode before SIGINT; own runner, gateway and bridge exited",
+    "gateway_cleanup": "passed",
+    "raw_report_status": {
+      "stage": "driver",
+      "category": "unexpected_failure",
+      "status": "failed"
+    }
+  },
+  "raw_report_sha256": "7e5c228e2f83a2603beacdc280c9b7874b74f8a161d03ecad6659a0e414604ea",
+  "safe_no_arguments_stack_sha256": "0e6a7b1ea038709d7a07e840142b6ffaabdccd7ec2bb48bda18152c6b41f931c",
+  "pending": [
+    "model loopback",
+    "continuation",
+    "cancel",
+    "Host FS approval/denial",
+    "graph and skills",
+    "MCP revocation",
+    "runtime cleanup after actual model/tool execution",
+    "empty-state install",
+    "AMD64 source artifacts and runtime",
+    "supplier authorization"
+  ]
+}

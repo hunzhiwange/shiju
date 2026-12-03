@@ -1,0 +1,203 @@
+{
+  "schema": 1,
+  "binary_source_revision": "164831bcf17172c78591e72966876e83efa36f10",
+  "binary_sha256": "2643ac04af7f0da879a6d3eb73df7f9c4a4f675977004f468d7ec53198a8f914",
+  "scope": "same-root startup component with exact shared health headers",
+  "health_ready": true,
+  "health_and_shutdown_upper_bound_seconds": 58.632,
+  "final_exit_code": 0,
+  "samples": [
+    {
+      "elapsed": 0.036,
+      "exit_code": null,
+      "cpu_ticks": 2,
+      "rss": "4 kB",
+      "read_chars": 1636,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 2.107,
+      "exit_code": null,
+      "cpu_ticks": 204,
+      "rss": "23120 kB",
+      "read_chars": 139078453,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 4.127,
+      "exit_code": null,
+      "cpu_ticks": 403,
+      "rss": "23120 kB",
+      "read_chars": 301673269,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 6.138,
+      "exit_code": null,
+      "cpu_ticks": 598,
+      "rss": "23120 kB",
+      "read_chars": 435694389,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 8.15,
+      "exit_code": null,
+      "cpu_ticks": 797,
+      "rss": "23120 kB",
+      "read_chars": 581446453,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 10.166,
+      "exit_code": null,
+      "cpu_ticks": 995,
+      "rss": "23120 kB",
+      "read_chars": 726149941,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 12.19,
+      "exit_code": null,
+      "cpu_ticks": 1191,
+      "rss": "23120 kB",
+      "read_chars": 865348405,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 14.201,
+      "exit_code": null,
+      "cpu_ticks": 1377,
+      "rss": "26976 kB",
+      "read_chars": 1005642559,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 16.214,
+      "exit_code": null,
+      "cpu_ticks": 1570,
+      "rss": "33440 kB",
+      "read_chars": 1188984303,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 18.233,
+      "exit_code": null,
+      "cpu_ticks": 1771,
+      "rss": "32744 kB",
+      "read_chars": 1367515662,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 20.254,
+      "exit_code": null,
+      "cpu_ticks": 1969,
+      "rss": "32268 kB",
+      "read_chars": 1581086942,
+      "health_error_type": "URLError",
+      "health_status": null
+    },
+    {
+      "elapsed": 22.277,
+      "exit_code": null,
+      "cpu_ticks": 2168,
+      "rss": "50884 kB",
+      "read_chars": 1704394258,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 26.315,
+      "exit_code": null,
+      "cpu_ticks": 2572,
+      "rss": "50884 kB",
+      "read_chars": 2046063394,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 30.342,
+      "exit_code": null,
+      "cpu_ticks": 2974,
+      "rss": "52568 kB",
+      "read_chars": 2385676416,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 34.358,
+      "exit_code": null,
+      "cpu_ticks": 3376,
+      "rss": "53808 kB",
+      "read_chars": 2753596271,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 38.382,
+      "exit_code": null,
+      "cpu_ticks": 3779,
+      "rss": "55624 kB",
+      "read_chars": 3172775736,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 42.409,
+      "exit_code": null,
+      "cpu_ticks": 4181,
+      "rss": "56124 kB",
+      "read_chars": 3558727322,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 46.426,
+      "exit_code": null,
+      "cpu_ticks": 4582,
+      "rss": "56124 kB",
+      "read_chars": 3922780553,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 50.449,
+      "exit_code": null,
+      "cpu_ticks": 4985,
+      "rss": "57132 kB",
+      "read_chars": 4370165174,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 54.476,
+      "exit_code": null,
+      "cpu_ticks": 5386,
+      "rss": "78752 kB",
+      "read_chars": 4734188933,
+      "health_error_type": "TimeoutError",
+      "health_status": null
+    },
+    {
+      "elapsed": 58.508,
+      "exit_code": null,
+      "cpu_ticks": 5770,
+      "rss": "78940 kB",
+      "read_chars": 5142183450
+    }
+  ],
+  "raw_component_sha256": "c9f5ec51219ece798bee1a940c456f64625f118aac5d90d05ac25d2652746f45",
+  "excluded_probe": "First manual probe omitted standard tenant headers; its false health result is not product failure evidence",
+  "shared_helper_revision": "920090202",
+  "wrapper_ready_timeout_seconds": 180,
+  "real_model_and_stop_deadlines_unchanged": true
+}

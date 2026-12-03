@@ -121,3 +121,56 @@ class PreloadedReadinessTests(unittest.TestCase):
             self.assertEqual(original.call_args.kwargs['ready_timeout'], 180)
             self.assertEqual(write.call_args.args[1]['gateway_ready_timeout_seconds'], 180)
             self.assertTrue(write.call_args.args[1]['offline']['passed'])
+
+
+    def test_first_http_error_boundary_excludes_queries_headers_and_payloads(self):
+        from verify_aionrs_linux_preloaded import gateway_failure
+        from verify_acp_approval import GatewayError
+        error = GatewayError(408, '/global/config', 'sensitive response payload')
+        result = gateway_failure('session_model', '/global/config?secret=hidden',
+                                 {'key': 'sensitive request payload'}, 'PATCH', 30.1257, error)
+        self.assertEqual(result['http_status'], 408)
+        self.assertEqual(result['method'], 'PATCH')
+        self.assertEqual(result['path'], '/global/config')
+        self.assertEqual(result['elapsed_seconds'], 30.126)
+        self.assertNotIn('sensitive', json.dumps(result))
+        self.assertNotIn('hidden', json.dumps(result))
+
+    def test_configuration_only_rejects_combined_tools_before_creating_state(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        args = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', '/unused/runtime',
+                '--output', '/unused/report', '--configuration-only-diagnostic', '--tools-only-diagnostic']
+        with patch.object(sys, 'argv', args), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            runner.main()
+
+    def test_configuration_only_scope_remains_incomplete_without_model_calls(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            runtime = root / 'runtime'
+            runtime.mkdir()
+            args = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                    '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', str(runtime),
+                    '--output', str(root / 'report'), '--configuration-only-diagnostic']
+            def accept(_):
+                context = runner.harness.Context('aionrs', 'x86_64', root, root,
+                    {'HOME': str(root)}, {'gateway': root, 'acp': root, 'aionrs': root}, {})
+                self.assertTrue(context.aionrs_configuration_only)
+                self.assertFalse(context.aionrs_tools_only_diagnostic)
+                self.assertFalse(context.aionrs_text_replay_diagnostic)
+                return {'exit_code': 1, 'offline': {'passed': False, 'status': 'blocked'}}
+            with patch.object(sys, 'argv', args), patch.object(runner.Path, 'home', return_value=root):
+                with patch.object(runner.harness, 'accept', side_effect=accept), patch.object(runner.harness, 'write_report') as write:
+                    with patch.object(runner.signal, 'signal'), patch.object(runner.signal, 'setitimer'), redirect_stdout(StringIO()):
+                        self.assertEqual(runner.main(), 1)
+            report = write.call_args.args[1]
+            self.assertTrue(report['configuration_only_diagnostic'])
+            self.assertFalse(report['offline']['passed'])
+            self.assertFalse(report['full']['passed'])

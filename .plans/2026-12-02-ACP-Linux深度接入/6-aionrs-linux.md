@@ -58,6 +58,10 @@
 
 2026-12-03 ARM64空态实跑与诊断：原根首次在POST前证实无runtime但public installed=true，后续同根POST精确返回祖先不安全，均未源码编译且完整保留。实测共享acp-acceptance0775不修改，旧Stage新建自有acp-runtime0775；任务2处理公共判定/0700。显式诊断新根在HOME0700父+进程0077，真实公开冷source编译/发布/六文件与ELF/模板/权限/发现均通过，两次POST不重编且字节不变，Cargo实际身份/私有target/slot祖先取证、网关清理通过，slot已释放。engine日志4m15s，POST墙钟未单测，910s期限内成功。诊断保持false/exit1不冒称默认，错ID不可取消不等于真取消。9项Python/0.005s通过。证据aionrs-arm64-empty-install-diagnostic.json；待公共修复后默认冷装/真取消及AMD正式预置，不删除任务卡。
 
+2026-12-03 ARM64默认真正空态通过：df2三件套SHA通过，HOME新0700父的全新根、普通0002、无诊断开关；初始public false/磁盘无runtime，公开真实source新编译与原子发布/root0700/六文件权限ELF模板/发现均通过，两次POST不重编且字节不变，passed=true/exit0、网关清理通过，slot已优先释放。engine日志4m57s，POST墙钟未单测，在910契约内成功。证据aionrs-arm64-empty-install.json。QEMU组件标准health约58.632s就绪正常退，8Python通过后仅ready_timeout=180接入ed7aae0ae/共享920，保留stop期限；164默认preloaded attempt4进行中。匹配ID安装取消、AMD模型工具与真实授权仍单列待证，不删卡。
+
+2026-12-03 AMD64预置首错归档与后续准备：164完整源码+正常0002+ready180，安装7请求/7断言/2效果及CLI拒绝完成，原phase因后续异常未收束不改写；首个session_model PATCH/global/config收到服务端408，未chat/stream，精确请求耗时未测，cleanup通过。无后端进程已释放QEMU，停止旧164重跑，2207先配置单步/首错无载荷边界再默认全跑。包装器11与驱动5定向Python通过。AMD空态只读核对本任务VZ容器UID10001/1.99.1/SHA、完整/work/fixed/2207源及同/work物理槽；HOME新0700根0002/2700合同待正式三件套与独占时段。归档465仍只读，HTTP现无缓存参数不注入target；不把VZ当QEMU隔离证明，不删卡。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

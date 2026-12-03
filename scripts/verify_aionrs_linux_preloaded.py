@@ -12,9 +12,17 @@ import signal
 import os
 import stat
 import tempfile
+import time
 
 import verify_acp_linux_backend as harness
 
+
+
+
+def gateway_failure(phase, path, body, method, elapsed, error):
+    return {'phase': phase, 'method': method or ('POST' if body is not None else 'GET'),
+            'path': path.split('?', 1)[0], 'elapsed_seconds': round(elapsed, 3),
+            'http_status': getattr(error, 'status', None), 'error_type': type(error).__name__}
 
 
 def mark_preloaded_scope(report):
@@ -37,6 +45,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--explicit-reviewed-entry', action='store_true',
                         help='Diagnose runtime through public configuration when default discovery fails')
+    parser.add_argument('--configuration-only-diagnostic', action='store_true',
+                        help='Stop after verified public configuration; never claim model or tool acceptance')
     parser.add_argument('--tools-only-diagnostic', action='store_true',
                         help='Run tool diagnostics separately; model lifecycle phases remain unverified')
     parser.add_argument('--text-replay-diagnostic', action='store_true',
@@ -49,6 +59,8 @@ def main():
     args = parser.parse_args()
     if not 0 < args.gateway_ready_timeout <= 600:
         parser.error('--gateway-ready-timeout must be finite and between 0 and 600 seconds')
+    if args.configuration_only_diagnostic and (args.tools_only_diagnostic or args.text_replay_diagnostic):
+        parser.error('Configuration-only probing cannot also request tools or history replay')
     private = args.diagnostics_root if args.diagnostics_root is not None else Path.home() / '.shiju-aionrs-preloaded-diagnostics'
     if not private.is_absolute():
         raise ValueError('Diagnostics root must be absolute')
@@ -78,6 +90,16 @@ def main():
             self.aionrs_explicit_entry = args.explicit_reviewed_entry
             self.aionrs_text_replay_diagnostic = args.text_replay_diagnostic
             self.aionrs_tools_only_diagnostic = args.tools_only_diagnostic
+            self.aionrs_configuration_only = args.configuration_only_diagnostic
+
+        def request(self, phase, path, body=None, method=None, **options):
+            started = time.monotonic()
+            try:
+                return super().request(phase, path, body, method, **options)
+            except Exception as error:
+                self._candidate.setdefault('first_gateway_error', gateway_failure(
+                    phase, path, body, method, time.monotonic() - started, error))
+                raise
 
     tempfile.TemporaryDirectory = Directory
     harness.Context = Context
@@ -104,6 +126,7 @@ def main():
     report['diagnostics_root_override'] = args.diagnostics_root is not None
     report['text_replay_diagnostic'] = args.text_replay_diagnostic
     report['tools_only_diagnostic'] = args.tools_only_diagnostic
+    report['configuration_only_diagnostic'] = args.configuration_only_diagnostic
     report['private_diagnostics'] = retained
     harness.write_report(args.output, report)
     print(json.dumps({'exit_code': report['exit_code'], 'error': report.get('error'), 'diagnostics': retained}))

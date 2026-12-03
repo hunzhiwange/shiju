@@ -218,3 +218,27 @@ python3 scripts/verify_aionrs_linux_empty_install.py \
 随后在 HOME 直属0700专用父的新绝对根，明确以进程 umask0077进行诊断，不能称同根重试或默认环境证据。真实公开 source POST 从空磁盘运行固定配方，源构建进度及错 ID 读/取消拒绝经实请求校验；读取真实 Cargo SHA、私有HOME/target、到物理slot owner的进程祖先链。源码实际新编译、受审六文件原子发布、权限/链接/ELF/模板摘要及公开 installed/defaults 均通过；两次真实重复 POST 只返回平台检查步骤，没有重编，磁盘摘要不变。engine Cargo 日志报告4m15s，POST墙钟未另测，不将此前469秒复现构建冒充本轮HTTP耗时。该请求在现有910秒服务端期限内成功返回。
 
 网关清理通过，退出后slot1已释放并优先通知调度。`cold_installation_effects=passed`，整体仍明确 false/exit1。错ID DELETE=false不等于真正取消，匹配ID的安装取消尚未执行。原始回执SHA、实际编译进程证据、两次幂等和完整文件图见 [空态诊断](aionrs-arm64-empty-install-diagnostic.json)。默认环境冷装、初始安装状态合同、匹配ID取消仍待公共修复后复验；QEMU暂留任务8，不并发模型请求。
+
+
+## ARM64 默认真正空态安装通过
+
+新正式三件套 `df2b8ed2a03377f32a11749df6cea0d34eefc1c6` 摘要全通过。HOME直属新0700父下的全新根，没有任何预置运行时；普通进程 umask0002、无 bridge/路径/umask 诊断开关。起始公开 installed=false、磁盘无 runtime，公开 source POST 真正新编译并原子发布；实际新建 acp-runtime 为0700。六文件、权限/链接/ELF/动态桥接回执及公开发现全部通过，两次真实重复POST没有源码构建步骤、字节不变。整体 passed=true/exit0，网关清理通过，物理slot1已释放。见 [默认空态证据](aionrs-arm64-empty-install.json)。
+
+本轮 engine Cargo日志报告4m57s，POST墙钟未另测；请求在现有910秒服务端契约内成功。此前初始状态与0775诊断保留为历史失败，没有覆盖或升级。错ID的GET/DELETE拒绝已实测，匹配ID的安装取消未跑；模型与工具另由默认9ff预置证据覆盖，真实供应商授权单列。
+
+QEMU 164网关的同根组件，使用标准租户health请求后在58.632秒以内就绪并正常退出，活跃进程持续读约5.14GB，末样本RSS约79MB。首版组件缺标准health请求头，其180秒false不作产品失败。共享helper `920090202` 与Aion包装器 `ed7aae0ae` 将有界gateway readiness单独暴露，明确传180秒，不改模型或真实stop期限；8项定向Python通过（0.046s）。AMD完整默认预置仍继续，前两次探针缺依赖/SQL不算产品运行失败。
+
+
+## AMD64 预置发现与配置请求边界
+
+完整164源码树、普通0002、默认长路径和回放，叠加已审公共readiness helper及180秒启动等待后，`attempt4` 已完成受审持久发现、两次幂等及原CLI不支持校验：安装7请求/7断言/2效果，后续异常使原始阶段状态未最终收束，未改写原回执。首个session_model请求收到服务端HTTP408，尚未到达chat/stream，网关清理通过。按已记录该阶段唯一请求及固定驱动cd0fad68控制流，该请求为 `PATCH /global/config`；当时未测其精确墙钟，不编造30秒实测。见 [原始边界归档](aionrs-amd64-preloaded-initial.json) 与 [标准health组件](aionrs-amd64-startup-component.json)。QEMU已确认无后端进程并释放，不再重跑旧164整套。
+
+新包装器只记录首错的阶段、方法、去query路径、耗时和HTTP状态，不记录请求/响应载荷或密钥。`--configuration-only-diagnostic` 先执行同一公开PATCH并独立GET读回当前ACP、代理backend和回环provider地址，然后在任何连接凭据/会话/模型/工具操作前结束，整体保持未完成。等待新优化二进制后用此模式只复验配置，再去掉该flag跑默认完整预置；readiness180与真实stop期限继续分开。11项包装器用例（0.052s）和5项驱动用例（0.002s）均通过，未运行Cargo。
+
+## AMD64 真正空态的执行准备
+
+独立12GiB VZ/Rosetta中的本任务联网容器仍为 `shiju-aionrs-amd64-build-9ff`，UID/GID10001；真实HOME `/home/acceptance` 为0750，独立1.99.1根0700，cargo/rustc SHA仍为a670e02c…/b53b780f…。完整固定源为 `/work/fixed/2207df1a21bd0c74658f1923ac3215f6da6ea0d9/shiju`，其中空态脚本 SHA `ca194fa27fb8f792960607c260cb679bae8aeb8eae3831281192814c5e214b67`、slot脚本 `5dc3c1cf720d2414a086c0d2b06ec152d3381c94da14bc1cc9bbd0cd3801f92f`、完整schema均已只读核对。正式三件套待发布到 `/work/build-evidence/2207df1a21bd0c74658f1923ac3215f6da6ea0d9/bin`；必须等发布摘要与独占时段再运行。
+
+物理槽根传 `/work`，不是fixed源目录；两个容器共享该卷，不能从本容器PID空间推断任务1是否退出。新状态放HOME直属0700父 `.shiju-aionrs-empty-default` 下，普通0002、source POST2700/client2800，沿正式HTTP验证真正冷装与发布。不会改变/work源码或1.100.1，也不会把编译移到慢QEMU。此环境只证明x86源码构建/公开安装，内核隔离和模型工具由独立QEMU预置另证。
+
+已审465归档仍冻结在专属preflight目录；原正式HTTP配方没有外部缓存参数，仍自行新建HOME/target并核验下载，不通过环境或编译产物注入替代。若后续确需离线输入，必须另经受审输入合同接线；当前准备不冒称这些归档已被正式HTTP消费。以上仅路径与只读身份准备，尚未开始AMD空态构建。

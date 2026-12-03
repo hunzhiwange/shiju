@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 import secrets
+import time
 from threading import Event
 from urllib.parse import urlencode
 
@@ -219,6 +220,7 @@ def run(context):
     results['cli_local'] = {'status': 'not_supported', 'reason': 'unsupported_by_version'}
     query = '?' + urlencode({'directory': str(context.workspace)})
     with model_server(LinuxModelHandler, secrets.token_hex(24)) as server:
+        configured_at = time.monotonic()
         context.request('session_model', '/global/config', {
             'workspace_dir': str(context.workspace), 'acp': {AGENT: spec},
             'agents': {PROFILE: {'enabled': True, 'runtime': {'kind': 'acp', 'backend': AGENT},
@@ -229,6 +231,15 @@ def run(context):
                                     'models': {aionrs.MODEL: {'status': 'active', 'tool_call': True,
                                                              'limit': {'context': 100000, 'output': 1024}}}}},
         }, method='PATCH')
+        context._candidate['configuration_patch'] = {'method': 'PATCH', 'path': '/global/config',
+            'elapsed_seconds': round(time.monotonic() - configured_at, 3), 'success': True}
+        if getattr(context, 'aionrs_configuration_only', False):
+            configured = get(context, 'session_model', '/global/config')
+            context.check('session_model', configured['acp'][AGENT]['command'] == spec['command']
+                          and configured['agents'][PROFILE]['runtime']['backend'] == AGENT
+                          and configured['providers'][PROVIDER]['api'] == f'http://127.0.0.1:{server.server_port}/v1')
+            context._candidate['configuration_patch']['readback_verified'] = True
+            return results
         connection = get(context, 'session_model', '/provider/connections', {
             'provider_id': PROVIDER, 'method_id': 'api-key', 'input': {'key': server.key}})['connection']
         identifier = connection['connection_id']

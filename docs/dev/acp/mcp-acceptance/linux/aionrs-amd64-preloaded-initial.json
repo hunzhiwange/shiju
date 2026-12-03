@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "binary_source_revision": "164831bcf17172c78591e72966876e83efa36f10",
+  "scope": "default preloaded formal discovery; stopped before model on server HTTP408",
+  "process_umask_observed": "0002",
+  "gateway_ready_timeout_seconds": 180,
+  "explicit_replay_or_short_paths": false,
+  "probe_deployment_attempts": {
+    "attempt1": "Missing shared Kiro fixture; before any gateway start",
+    "attempt2": "Missing schema.sql in partial probe copy; before any gateway start",
+    "attempt3": "Full fixed source tree; second gateway readiness exceeded original wait",
+    "attempt4": "Full fixed source + approved bounded readiness; reached configuration PATCH"
+  },
+  "raw_report_sha256": "b80c2cf42fedabe9cf8efb2c3528b808884d63a75a85f03b3595add249efc100",
+  "raw_report_locator": "qemu:/home/ubuntu/acp-acceptance/evidence/164831bcf17172c78591e72966876e83efa36f10/x86_64-rosetta/aionrs-preloaded/attempt4.json",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "2643ac04af7f0da879a6d3eb73df7f9c4a4f675977004f468d7ec53198a8f914"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "3a95026904559731cbc8f8f321e4a4b861b5260bcddc9dbc3b76007e964c55fd"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+    }
+  },
+  "source": {
+    "harness_sha256": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
+    "driver_sha256": "cd0fad68e9c3d8dbd694d746eaac38892077d7b3d14fbfec9632d76e4a2569aa"
+  },
+  "candidate": {
+    "installation": "gateway_discovery",
+    "architecture": "x86_64",
+    "entry_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "executable_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "installation_mode": "preloaded_reviewed_outputs_then_public_discovery_and_idempotent_install",
+    "fresh_empty_install": "not_run",
+    "preloaded_source_bridge_ignored": true,
+    "preloaded_runtime_files": {
+      "aionrs": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+      "rustcodegraph": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+      "rustcodegraph-receipt.json": "77a5a0802422a983e2dd82b01e4900be68193ccc107fdf76be8095aa1d6de8d0",
+      "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+      "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+      "build-receipt.json": "773dcdc681c8e5c350f8eb7fa06ba098b1c14c53c7e55b9a6199ef849a543b58"
+    },
+    "discovered_spec": {
+      "displayName": "aionrs",
+      "command": "/home/ubuntu/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-ib24jad9/config/acp-runtime/aionrs-0.2.11-linux-managed-v2/aionrs-acp"
+    },
+    "reviewed_engine_sha256": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+    "reviewed_graph_sha256": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de"
+  },
+  "phases": {
+    "installation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 7,
+      "gateway_requests": 7,
+      "effects": 2,
+      "rejections": 0
+    },
+    "launch": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cli_local": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 1,
+      "gateway_requests": 1,
+      "effects": 0,
+      "rejections": 1
+    },
+    "session_model": {
+      "status": "failed",
+      "reason": "gateway_request_failed",
+      "assertions": 0,
+      "gateway_requests": 1,
+      "effects": 0,
+      "rejections": 0
+    },
+    "continuation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cancellation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "recovery": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "mounts": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "approval": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cleanup": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    }
+  },
+  "error": {
+    "stage": "session_model",
+    "category": "gateway_request_failed",
+    "status": "failed",
+    "http_status": 408
+  },
+  "gateway_cleanup": "passed",
+  "backend_processes_absent_after_exit": true,
+  "qemu_released": true,
+  "failure_boundary": {
+    "method": "PATCH",
+    "path": "/global/config",
+    "path_attribution": "Unique first session_model Context.request in driver cd0fad68; raw report records exactly one request in that phase",
+    "http_status": 408,
+    "elapsed_seconds": "not_measured",
+    "request_and_response_payloads": "not_recorded"
+  },
+  "model_stream": "not_reached",
+  "configuration_only_probe_prepared": true,
+  "remaining": [
+    "Repeat configuration PATCH on new optimized binary with explicit boundary recorder",
+    "Complete default model/history/cancellation/HostFS/Graph/revocation/cleanup acceptance",
+    "Real supplier account authorization"
+  ]
+}

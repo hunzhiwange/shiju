@@ -27,6 +27,12 @@ fn acp_linux_aionrs_rejects_launch_overrides_before_binding_credentials() {
     }
     let driver = linux_driver("aionrs").unwrap();
     for config in [
+        // Fixed arguments and a clean environment still require a reviewed host
+        // installation or a live, attested Derived lease.
+        agent_config::schema::AcpAgentConfig {
+            command: "/usr/bin/true".into(),
+            ..Default::default()
+        },
         agent_config::schema::AcpAgentConfig {
             command: "/usr/bin/true".into(),
             args: vec!["--override".into()],

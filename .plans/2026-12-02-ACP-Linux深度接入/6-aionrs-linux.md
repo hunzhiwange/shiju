@@ -16,6 +16,8 @@
 
 2026-12-03 统一回归首轮：调度授权定向 Python 验证，`test_aionrs_linux_*.py` 实际 12 例全通过（0.017s）；未启动 Cargo、供应商重编或实机验收。图补丁辅助模块改入 CLI 子目录，避免额外 bin 自动发现。继续待双架构原生回归。
 
+2026-12-03 ARM64 统一编译修复：Linux driver 误用仅 macOS 导出的 `verify_bound_model_executable`，改用 Linux 专用 `verify_reviewed_linux_host_entry` 校验完整命令/固定参数及活动 Derived lease，非 Linux 用编译条件排除该调用。补充无参数/无环境覆盖的未受审命令拒绝用例；未并行启动 Cargo，等待原任务 1 继续共享构建。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

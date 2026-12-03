@@ -11,7 +11,7 @@ def production_contract(target, check):
           and target["archive_url"] == target["candidate"]["node_zip"]["url"]
           and target["archive_sha256"] == target["candidate"]["node_zip"]["sha256"]
           and target["archive_size"] == target["candidate"]["node_zip"]["size"]
-          and target["cli_local"] is True and target["session_model"] is False
+          and target["cli_local"] is True and target["session_model"] is True
           and len(target.get("original", {})) == 5 and bool(target.get("patch_sha256")),
           "qwen_arm64_component_contract_mismatch")
     check(target["files"][target["bin"]]

@@ -49,7 +49,7 @@ class QwenWindowsComponentsTests(unittest.TestCase):
         self.assertEqual(target["archive_url"],
                          "https://nodejs.org/dist/v22.23.4/node-v22.23.4-win-arm64.zip")
         self.assertTrue(target["cli_local"])
-        self.assertFalse(target["session_model"])
+        self.assertTrue(target["session_model"])
         architecture = target["candidate"]["runtime_selection"]["native_files"]
         for file in (target["bin"], "qwen-code/lib/vendor/ripgrep/arm64-win32/rg.exe",
                      "qwen-code/lib/node_modules/@lydell/node-pty-win32-arm64/"
@@ -122,10 +122,10 @@ class QwenWindowsComponentsTests(unittest.TestCase):
         with patch.object(qwen, "inspect_candidate", return_value=({}, None)), \
                 patch.object(qwen, "verify_installation") as install, \
                 patch.object(qwen, "verify_model_gates") as gates:
-            with self.assertRaisesRegex(verifier.Failure, "qwen_windows_arm64_session_launch_unavailable"):
+            with self.assertRaisesRegex(verifier.Failure, qwen.X64_BLOCKER):
                 qwen.run(context)
         install.assert_called_once()
-        gates.assert_called_once_with(context, verifier.check, managed=False, cli_local=True)
+        gates.assert_called_once_with(context, verifier.check, managed=True, cli_local=True)
 
 
 if __name__ == "__main__":

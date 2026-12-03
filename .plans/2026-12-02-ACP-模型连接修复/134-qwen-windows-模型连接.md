@@ -4,9 +4,9 @@
 
 批次：【批次 3】 依赖：任务 1、7、8、9，ChatGPT 分支另依赖任务 6
 
-状态：已阻塞
+状态：待回归
 
-阻塞原因（2026-12-03 复核）：x64 已有 `reviewed` 原版安装与 Node/绝对 JS 发现入口，但两个模型来源仍关闭；`session_model` 尚缺共享私有启动 profile、驱动对已核验 JS 首参数的支持及受管补丁安装。ARM64 仍缺完整依赖闭包的受审固定 ZIP。历史目录 DACL 和管理员路径已实施，共享运行器也已允许无运行时夹具验证连接/选模拒绝，不再将这两项列为未接线。
+当前边界（扩围实施后）：x64 与 ARM64 已分别具备 1,418 / 1,403 文件的受审补丁运行树、完整 Node/JS 权限身份、原生权限握手回读，以及本卡补齐的私有 profile、主辅模型锁和实际受管启动校验。已编写双架构 Chat 正向两轮、工具 ID 回放、取消、撤权和协议/连接拒绝夹具，两个目标的 `session_model` 接线均已齐。尚未执行 Cargo、测试或原生请求，按公共计划保留本卡为待回归。任务 50 的 Windows 技能挂载和完整 MCP 共存仍单独追踪，不阻断本卡无挂载模型连接回归。
 
 提交 `de392372f` 编写了双架构 API key 选模和 ChatGPT 连接拒绝夹具、固定 Chat 协议和两种模型来源的门槛用例，并修正深度探针的选模错误文案。Cargo、单元测试、红绿灯和两种架构的原生验收均未运行。分别补验原生 Chat 正向连接及 ChatGPT 条件，命令和脱敏记录见 [Windows Qwen 静态记录](../../docs/dev/acp/model-connection-acceptance/windows/qwen.md)。
 
@@ -77,3 +77,28 @@ py -3 patches/acp-model-source/qwen/prepare_windows.py --archive "$env:SHIJU_QWE
 ```
 
 回归沿用下文定向命令，新增 `py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy windows_qwen_`。完整受管树的权限身份原生静态验证需设 `SHIJU_QWEN_WINDOWS_REVIEWED_RUNTIME` 指向上述 `runtime/`，再单独运行 `py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy windows_qwen_permission_identity_matches_reviewed_tree -- --ignored --exact`（名称需包含实际模块路径时使用定向过滤并确认命中数）。Cargo、单元测试与原生验收继续留待统一回归。
+
+
+## 共有 API 稳定后的正式接线
+
+消费任务 115 提交 `a7638e51d0` 后，已完成此前列出的 Qwen 接线：共享 profile 允许 Qwen，拒绝调用者配置环境，并保持状态根目录 guard；驱动核验完整 Node/JS，使用请求私有配置与跨修订持久历史。Windows 安装按补丁摘要分配 `qwen-0.26.7-x86_64-model-source-220d2f485696`，避免覆盖旧原版。模型 profile 的前三项基参数可用于准备检查；实际受管 spawn 必须是完整十项参数且整树权限指纹匹配，否则在进程启动前拒绝，不能回落到 CLI 本地认证。
+
+额外修复跨架构补丁选择：同一 key 的 x64 补丁不得注入未声明补丁的 ARM64 组件合同；`select` 只把当前目标声明的补丁交给验证与安装。已编写双架构真实合同用例。任务 50 正在补齐并提交 JS bootstrap pin、Windows 权限回读、本机来源和 ARM64 原版组件；本卡消费其产物，保留它的改动。
+
+x64 `acp_bound_windows_qwen` 已使用受管 Node 运行时，包含 Chat 正向两轮、glob 工具与原 ID 回放、取消、撤权后零请求，以及 Responses-only 和 ChatGPT 拒绝。ARM64 拒绝分支仍可独立执行，不依赖原生运行时。安装/配置正向用例、启动回落拒绝用例和制备补丁重放用例均已编写。仅 Python AST/JSON、差异检查与制品制造执行；Cargo、测试、供应商程序与实机验收未执行。当前回归入口、精确过滤、私有制品与实际统计边界以 [连接回执](../../docs/dev/acp/model-connection-acceptance/windows/qwen.md) 为准。
+
+
+## ARM64 等价路径已消除本卡剩余实施阻塞
+
+任务 50 最终改用官方 Node ARM64 ZIP 加四个固定 npm 归档，并对同一五文件补丁固定输入与输出；它已补完整 ARM64 权限树指纹和 Windows 双架构握手回读。复核当前正式路径，Qwen 驱动按已核验 Node/JS 参数工作，不再存在本卡专属的 ARM64 配置差异。已接续打开 ARM64 `session_model` 并改为与 x64 相同的正向回环/拒绝对照，不把仅待原生执行的条件继续记作实施阻塞。
+
+制备入口新增 `--architecture aarch64 --archives <固定输入目录>`，从已有固定来源组装生产安装树；已在 `/tmp/shiju-qwen-windows-managed-arm64-20261203` 实际制造 1,403 文件，并使用生产补丁器重新应用补丁、逐项回读摘要。完整权限指纹为 `64e27560e97f3193b2bd6dc2c1e0c72f98153e18349b037cdab39a1d9123c08b`，无供应商程序执行。ARM64 正式运行时目录为 `qwen-0.26.7-aarch64-model-source-220d2f485696`，Node 入口为 `node-v22.23.4-win-arm64/node.exe`。两个架构声明同一受审补丁，各自完整权限树独立固定；此前未打补丁组件树造成的交叉补丁断点已由这一最终制品路径消除，不再增加无当前需求的共有补丁选择规则。
+
+旧章节中的 pending 制品、1,419 文件原版组件、ARM64 权限或补丁接线缺失均属续办过程记录，以本节、当前合约与连接回执为准。本卡所有运行验证留待统一执行，原生模型请求与测试执行数仍为 0；不得据静态制备或用例编写声称原生连接已通过。
+
+
+## 收尾：认证用户历史隔离
+
+复核最新提交及共享工作区，`TenantScope.user_id` 在 serde 中跳过，现有历史目录散列只有公司租户、项目和会话，确会让同公司同项目同会话的不同认证用户使用同一目录。已显式加入 `identity.tenant.user_id()`；不回读或迁移缺少用户作用域的旧历史目录。新用例覆盖同租户异用户隔离，以及同一用户在 provider、model、generation 同时轮换后仍复用原目录。检查既有 helper 后未复用 `launch_reference`：其绑定模型、供应商与修订，且序列化 tenant 同样不携带认证用户，不满足持久历史语义；本轮没有扩成共有重构。
+
+主调度已将 x64 完整 1,418 文件树独立核验并保存到 `/Users/xiangmin/.cache/shiju-acp-bound/task134-qwen-windows-x64-20261203`，可优先复用这一持久缓存。临时制备目录与两个架构的补验命令继续见连接回执。本轮仅编写测试，仍未执行 Cargo、测试或实机验收。

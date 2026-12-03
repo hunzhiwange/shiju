@@ -741,6 +741,10 @@ fn native_root(agent: &str) -> Result<PathBuf, String> {
 
 #[cfg(windows)]
 fn native_directory(root: &Path, agent: &str, artifact: &NativeArtifact) -> PathBuf {
+    if agent == "qwen" && let Some(patch) = &artifact.contract.patch_sha256 {
+        // Keep the stock installation intact; patch revisions get a fresh tree.
+        return root.join(format!("{agent}-{}-{ARCH}-model-source-{}", artifact.contract.version, &patch[..12]));
+    }
     root.join(format!("{agent}-{}-{ARCH}", artifact.contract.version))
 }
 
@@ -838,6 +842,21 @@ pub(super) fn verify_launch(
     }
     let installed =
         discover(agent, &target)?.ok_or("Windows ACP reviewed runtime is not installed")?;
+    let args = if agent == "qwen" && session_model == Some(true) {
+        match args {
+            Some(args) if args.len() != 3 => {
+                // Before configuration the profile has only the fixed base;
+                // after configuration accept exactly the reviewed managed route.
+                if !acp_access_policy::access_policy::qwen::verified_entry(command, args) {
+                    return Err("Windows Qwen managed arguments differ from the reviewed launch".into());
+                }
+                Some(&args[..3])
+            }
+            _ => args,
+        }
+    } else {
+        args
+    };
     if matches!(&target, Target::Reviewed { artifact } if artifact.script.is_some()) {
         return verify_script_identity(installed, command, identity_arguments(agent, args, session_model));
     }
@@ -916,6 +935,10 @@ pub(super) async fn install_native(
 #[cfg(test)]
 #[path = "windows_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "windows/qwen_model_source_tests.rs"]
+mod qwen_model_source_tests;
 
 #[cfg(test)]
 #[path = "windows_components_tests.rs"]

@@ -5,6 +5,10 @@
 
 use super::*;
 
+#[cfg(all(test, windows))]
+#[path = "qwen_managed_windows_tests.rs"]
+mod qwen_managed_windows_tests;
+
 #[cfg(windows)]
 pub(super) fn windows_node_loader_environment(key: &std::ffi::OsStr) -> bool {
     let key = key.to_string_lossy().to_ascii_uppercase();
@@ -205,6 +209,15 @@ impl AcpClient {
                 .map_err(AcpError::Initialize)?;
         }
         let mut args = self.launch_args()?;
+        #[cfg(windows)]
+        if acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name) == Some("qwen")
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+            && (args.len() != 10 || !crate::access_policy::qwen::verified_entry(&self.config.command, &args))
+        {
+            // The base identity is valid during profile preparation, but a real
+            // managed spawn must never fall through to the supplier's local auth.
+            return Err(AcpError::Initialize("Windows Qwen requires the configured managed model route".into()));
+        }
         #[cfg(windows)]
         let grok_launch = if self.agent_name == "grok" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
             Some(acp_agent_registry::grok_windows::verify(self.config.command.trim(), &args, &self.config.env)

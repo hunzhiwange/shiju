@@ -153,7 +153,7 @@ impl AcpLaunchProfile {
         let directory = {
             anyhow::ensure!(
                 _agent == "grok" ||
-                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak",
+                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak",
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
             if _agent == "grok" {
@@ -177,6 +177,11 @@ impl AcpLaunchProfile {
                 acp_agent_registry::verify_windows_acp_installation(
                     _agent, &config.command, &config.args,
                 ).map_err(anyhow::Error::msg)?;
+            }
+            if _agent == "qwen" {
+                // prepare_profile verifies the installation before allocation;
+                // the driver rechecks exact Node/JS identity before settings.
+                anyhow::ensure!(config.env.is_empty(), "Windows Qwen requires a gateway-owned launch environment");
             }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
@@ -291,7 +296,7 @@ impl AcpLaunchProfile {
             self._state_root_guard = Some(config_runtime_paths::windows_private_dir::DirectoryGuard::open(&root)?);
         }
         #[cfg(windows)]
-        if matches!(_agent, "kimi" | "opencode") {
+        if matches!(_agent, "kimi" | "opencode" | "qwen") {
             // Kimi verifies the private namespace and session leaf separately.
             // Pin their existing host-owned parent and its ordinary ancestors
             // while the request-owned profile is alive.

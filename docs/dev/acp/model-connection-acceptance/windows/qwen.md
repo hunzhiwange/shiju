@@ -1,58 +1,73 @@
 # Qwen Code Windows 模型连接
 
-## 2026-12-03 受管 x64 制备与驱动实施
+任务 134，2026-12-03。双架构受管运行树、私有配置、权限身份和正式启动接线已实施，状态为待回归。共有 API 消费任务 115 的 `a7638e51d0`，本机权限和 ARM64 制品消费任务 50；两个架构的 `session_model` 均已接通。本轮未运行 Cargo、单元测试、供应商程序或实机验收，原生有效用例数为 0。
 
-本轮已实际制备受管运行树，不再停留于原版安装：生产 x64 合约固定五个原版输入和补丁输出，新增内置 `qwen.patch`（SHA-256 `220d2f4856963a2e9b0bbb08e9aa6cebec552cb550e0f4d18a3d0a9bfc09590e`）。私有制备目录为 `/tmp/shiju-qwen-windows-managed-20261203-v2`，`runtime/` 内含完整 1,418 文件，`receipt.json` 保存来源、摘要及零供应商进程执行记录。原版输入缓存 `/tmp/shiju-qwen-win.2dJQQI/qwen-win-x64.zip` 已按固定 SHA-256 回读；没有下载新版本或纳入无来源文件。
+## 双架构实施与制品
 
-制备入口 `patches/acp-model-source/qwen/prepare_windows.py` 校验 ZIP、完整原版清单、受审 recipe 和五个输出，再生成生产 unified patch 与合同。首次无上下文 diff 暴露共享补丁器对纯插入行的定位差异，现改为一行上下文，使用生产 `apply_reviewed_patch` 重新制备后 1,418 文件摘要全部一致；这是制品制造步骤，不是单元测试或实机验收。Windows 权限指纹固定整个运行树为 `40010e2b33815279b42595e4ede1f4c31713177e8afd1abfbfead88abec4ecf2`，包括 Node、脚本、权限实现及原生依赖，不只识别 Node 名称。驱动验证完整 Node/JS 安装身份，私有 QWEN_HOME 与请求凭据随 profile 回收，历史按租户/项目/会话持久化并跨模型修订保留；Windows 受管环境使用既有清空继承凭据路径。
+提交 `b39c8bdb5` 将原版安装推进为受管制品：官方 Qwen Code 0.26.7 ZIP 的 1,418 个运行文件保持完整固定，五个 JS 文件按已有受审 recipe 应用模型与认证锁。统一补丁由内置安装器消费，完整输入和输出均固定摘要。ARM64 使用 Node 官方 ZIP 加四个固定 npm 归档，同样固定五个补丁文件的原版输入与输出，共 1,403 文件。原版输入与受管运行时分目录，避免覆盖已安装的原版。安装、来源能力和已获原生回执分别记录。
 
-已编写 Windows 私有配置正向用例（主辅模型、私有中继、回收）、历史轮换隔离用例、权限身份及制备单元测试；尚未运行。`cli_local` 仍关闭。第一阶段暂不打开 `session_model`，等待本波任务 115 的共有文件写入完成后立即接续以下精确接线，避免并发覆盖：
+| 对象 | 固定摘要或位置 |
+| --- | --- |
+| 官方 ZIP | SHA-256 `e833ff403912a7621cf12669fd5d2014af2f1f6198c07f259ee5d8fc46fc533d` |
+| Node 22.23.4 x64 | SHA-256 `dccc52de28d8df2ee22d2062424f8c563070d95d8ad70c54c4bf01d590dec14f` |
+| 受管 cli-entry.js | SHA-256 `89c392458627a27448ffaed32102554f0cb72a70f4ec1e60527fa56068afb387` |
+| 生产 unified patch | SHA-256 `220d2f4856963a2e9b0bbb08e9aa6cebec552cb550e0f4d18a3d0a9bfc09590e` |
+| 完整受管运行树权限指纹 | `40010e2b33815279b42595e4ede1f4c31713177e8afd1abfbfead88abec4ecf2` |
+| ARM64 Node ZIP | SHA-256 `a8b8cd79cbbb3062435f449591d98dd63730bbbf30ce2d7cc3a6376c236cb111` |
+| ARM64 Node 22.23.4 | SHA-256 `64d9f6e69b4703870e8cd30a3477127df8b683ea04feb03660e439396549042a` |
+| ARM64 完整受管权限指纹 | `64e27560e97f3193b2bd6dc2c1e0c72f98153e18349b037cdab39a1d9123c08b` |
+| ARM64 本机制备目录 | `/tmp/shiju-qwen-windows-managed-arm64-20261203`，包含 `runtime/` 和制备回执 |
+| x64 持久缓存 | `/Users/xiangmin/.cache/shiju-acp-bound/task134-qwen-windows-x64-20261203`，由主调度独立核验完整 1,418 文件树 |
+| x64 本机制备目录 | `/tmp/shiju-qwen-windows-managed-20261203-v2`，包含 `runtime/`、`contract.json`、`reviewed.patch`、`receipt.json` |
+| 原版缓存 | `/tmp/shiju-qwen-win.2dJQQI/qwen-win-x64.zip` |
 
-- `model_source/profile.rs::new_for_agent` 允许 Qwen 分配既有私有目录，但分配前验证空配置环境与完整 Qwen 安装身份；`bind_state_root` 为 Qwen 持有状态父目录 guard。
-- `managed_runtime/windows.rs::verify_launch` 对 Qwen 受管参数先调用 `acp_access_policy::access_policy::qwen::verified_entry` 核对完整固定树与精确七项受管后缀，再用前三项基参数核对已发现安装，不放宽其它 key 或本地来源。
-- `windows.rs::native_directory` 给 Qwen 受管补丁单独的摘要目录身份，避免旧原版 0.26.7 目录与补丁版冲突；同步本卡回环夹具位置。
-- `acp-client/src/client/process.rs` 的 Qwen NPM pin 使用 Windows argv 首项的绝对 JS 作为 bootstrap，不得误把 node.exe 写入 bootstrap。
+`prepare_windows.py` 校验固定 ZIP、完整白名单、recipe 输入和全部补丁输出。已用生产 `apply_reviewed_patch` 重新制造运行树，x64 的 1,418 文件和 ARM64 的 1,403 文件摘要分别全部匹配；没有执行供应商代码。生成 patch 使用一行上下文，避免旧补丁器对零上下文插入的偏移；这属于制品制备，不计作运行测试。
 
-制备复跑（不执行供应商代码）：
+生产发现绑定绝对 Node、绝对 JS 和固定 `--acp --experimental-skills`。驱动在配置前再次核验完整安装身份，只使用私有中继令牌；`QWEN_HOME`、settings 和令牌随请求 profile 回收，历史在状态根下按租户/已认证用户/项目/会话散列分隔，跨模型修订保留。`TenantScope` 序列化不携带认证用户，因此历史散列显式加入 `tenant.user_id()`，拒绝共享旧的无用户目录；同用户跨 provider/model/generation 轮换仍可复用历史。主辅 generation 配置固定所选模型，供应商环境文件、外部认证/模型切换和更新路径不能替代受管配置。完整权限指纹包括 Node、脚本、权限实现和原生依赖。原生审批和会话回读沿用已有 Qwen 合同，不自动授予 yolo。
+
+[Windows 前序回执](../../windows/qwen.md) · [固定合约](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/qwen.json) · [驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/qwen.rs) · [制备入口](../../../../../patches/acp-model-source/qwen/prepare_windows.py)
+
+## 正式入口与回归范围
+
+| 分支 | 当前回归目标 |
+| --- | --- |
+| 两架构，API key，`qwen3-coder-plus`，Chat → Chat | 正向两轮、glob 调用及同一 ID 结果回放、取消和撤权后零请求 |
+| 两架构，API key，仅 Responses 路由 | 选模阶段明确协议拒绝，零推理请求 |
+| Windows ChatGPT，`gpt-6.1-sol` | 当前本机连接方法仍在连接阶段拒绝；本机授权接通后另核 Qwen 原生 Chat 合同，不能借原生 Responses 绑定宣称已支持 |
+| ARM64 | 固定 Node ZIP + npm 归档及受管补丁、完整权限树和握手回读均已齐，按同一 Chat 场景独立回归 |
+
+预登记入口 `acp_bound_windows_qwen` 的两个分支均使用各自受审 Node 运行时和正向场景，不再依赖 `runtime:null` 拒绝占位。固定客户端协议为 Chat，不随上游配置静默变更。两个架构均声明同一受审补丁，完整树指纹分别固定。Windows 的 verified release/platform 元数据继续不公布，等待实际原生模型请求证据。
+
+[双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/qwen.json) · [Windows 配置测试](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/qwen_windows_tests.rs) · [权限测试](../../../../../crates/libs/acp-access-policy/src/access_policy/qwen_windows_tests.rs)
+
+## 准确补验命令
+
+先在两个 Windows 原生目标分别确认 `rustc -vV`，保存实际 OS、Rust host、源码提交、CLI 版本与制品摘要。只使用私有网关与脱敏合成连接；真实账户另取获授权回执。以下命令本轮均未运行。
 
 ```powershell
 py -3 patches/acp-model-source/qwen/prepare_windows.py --archive "$env:SHIJU_QWEN_FIXED_ZIP" --output "$env:SHIJU_QWEN_PRIVATE_OUTPUT"
-```
-
-回归沿用下文定向命令，新增 `py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy windows_qwen_`。完整受管树的权限身份原生静态验证需设 `SHIJU_QWEN_WINDOWS_REVIEWED_RUNTIME` 指向上述 `runtime/`，再单独运行 `py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy windows_qwen_permission_identity_matches_reviewed_tree -- --ignored --exact`（名称需包含实际模块路径时使用定向过滤并确认命中数）。Cargo、单元测试与原生验收继续留待统一回归。
-
-任务 134 静态复核，2026-12-03。前序提交 `103ce6f7f6` 已接入 x64 原版 0.26.7 的 `reviewed` 固定 ZIP 安装与发现，固定 1,418 个文件并返回受审 Node 与绝对 JS 参数。ARM64 仍为 `pending`，缺包含原生搜索工具及完整实际依赖的受审固定 ZIP。两个模型来源保持关闭，安装与发现不证明可聊天。 [任务 50 回执](../../windows/qwen.md) · [Windows 制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/qwen.json)
-
-| 原生 Rust host | 候选 0.26.7 与启动方式 | 候选 Node 22.23.4 文件 SHA-256 |
-| --- | --- | --- |
-| `x86_64-pc-windows-msvc` | 官方 ZIP 内 `qwen-code/node/node.exe qwen-code/lib/cli-entry.js --acp --experimental-skills` | `dccc52de28d8df2ee22d2062424f8c563070d95d8ad70c54c4bf01d590dec14f` |
-| `aarch64-pc-windows-msvc` | 同版本 npm JS 与原生 Node 候选组合，启动参数为 `node.exe cli-entry.js --acp --experimental-skills` | `64d9f6e69b4703870e8cd30a3477127df8b683ea04feb03660e439396549042a` |
-
-原版 `cli-entry.js` 的合同 SHA-256 为 `113efe4104a9fc66f507d34bfd6abbd896ceb77de47f4b468a0825a327fdc6a5`，静态补丁输出为 `89c392458627a27448ffaed32102554f0cb72a70f4ec1e60527fa56068afb387`。上表来自合同，原生架构、版本和摘要仍待回读。
-
-共享提交 `5fe52fb082` 将旧流入口对 ACP 绑定连接的统一拒绝改为按平台、模型和协议准入。Qwen 正式分派的客户端协议固定为 Chat。共享驱动用私有设置固定 OpenAI Provider、会话模型别名和回环 `/v1`。补丁通过 `extra_body.model` 将主请求与辅助内容生成请求绑定到所选模型，并通过环境使用会话私有中继令牌。Windows 的完整 Node/JS 安装身份已由共享 `16d86e170a` 接通，历史目录 DACL 准备与固定管理员路径也已编写。正式 `session_model` 仍缺共享 Windows 私有启动 profile（当前只允许 GLM/Kimi）、Qwen 驱动对已核验 JS 首参数的支持及受管补丁安装。x64 生产合约交付原版 CLI，不能直接替代受管补丁运行时。`cli_local` 另缺 Node/JS 权限指纹和原版配置、信任/审批/撤权审核。 [选模入口](../../../../../crates/libs/llm-runtime/src/acp/source_selection.rs) · [协议分派](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [Qwen 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/qwen.rs) · [受审补丁](../../../../../patches/acp-model-source/qwen/patch.json)
-
-| 场景 | 两架构的静态预期 | 推理请求预期 |
-| --- | --- | --- |
-| 合成 API key，`qwen3-coder-plus`，Chat → Chat | 网关创建并选中连接，`session_model` 选模按 `UnsupportedCli` 拒绝。该场景独立于 ChatGPT 登录。 | 0 |
-| ChatGPT，`gpt-6.1-sol`，Chat → Responses | 当前 Windows 在连接阶段返回 `unsupported model connection method`。本机登录可用后，独立校验原生 Chat 路由准入，Responses 型绑定当前没有 Qwen 所需的原生 Chat 路由。 | 0 |
-| 独立 `cli_local` | 当前生产准入拒绝。受审启动接通后，用私有原版配置复验。可选原版探针只记录版本和 ACP 握手。 | 待验 |
-
-## 统一回归
-
-预登记入口 `acp_bound_windows_qwen` 的双架构夹具继续使用 `runtime: null`，表示未提供可用于模型启动的运行时，不代表 x64 缺少安装制品。共享提交 `20f8c0ed88` 已让 `parse_card` 调用 `validate_prelaunch_rejections`，接纳只含连接或选模拒绝的无运行时卡；旧 `missing reviewed runtime metadata` 解析缺口已消除。本卡两种拒绝场景可独立进入正式网关回归，无需等待正向运行时。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/qwen.json) · [预登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共享运行器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
-
-在两个原生 Windows 架构分别运行。驱动用例每架构预期命中 2 项。端到端入口每架构预期精确命中 1 项，包含独立的 API key 选模和 ChatGPT 连接拒绝。深度探针核对两个模型来源的拒绝，并按架构报告断点：x64 为 `qwen_windows_model_launch_unavailable`，ARM64 为 `qwen_windows_managed_node_entry_unavailable`。前序已有四个 `windows_qwen_` 历史目录/管理员路径用例，以及 Python 安装和探针用例，当前无需重复添加。 [驱动用例](../../../../../crates/libs/llm-runtime/tests/acp_qwen_windows.rs) · [深度探针](../../../../../scripts/acp_windows/qwen.py)
-
-```powershell
-rustc -vV
+# ARM64 使用对应 Node ZIP 与固定追加归档目录，输出目录必须未存在
+py -3 patches/acp-model-source/qwen/prepare_windows.py --architecture aarch64 --archive "$env:SHIJU_QWEN_NODE_ARM64_ZIP" --archives "$env:SHIJU_QWEN_FIXED_ARCHIVES" --output "$env:SHIJU_QWEN_PRIVATE_OUTPUT"
 py -3 -m unittest discover -s scripts/tests -p "test_qwen_windows*.py"
-py -3 scripts/verify_acp_windows.py --agent qwen --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --test acp_qwen_windows qwen_windows_
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_qwen_
-py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_qwen -- --ignored --exact --nocapture
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy windows_qwen_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-agent-registry windows_qwen_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client qwen_windows_
 ```
 
-拒绝场景、x64 安装/发现和历史目录安全分支实施已齐，待统一回归；正向连接继续受上述共享接线和制品输入阻塞。原生受管启动接通后，从正式聊天入口复验原生 Chat 正向拨通、两轮回复、工具调用和结果的同一 ID 回放、主辅模型及中继绑定、取消回收，以及错误来源和撤权时的零新增推理请求。分别留存合同拒绝、运行条件缺失、回环成功和获授权账户成功的回执。每种架构记录实际 OS、Rust host、源码与 CLI 版本、制品摘要、命令退出码、命中数、实际分支、请求协议和脱敏认证布尔值。实测零请求时将请求协议与认证记为不适用。
+两个架构的原生静态安装/配置用例需先将受管树安装进专用私有网关根。完整权限树测试的 `SHIJU_QWEN_WINDOWS_REVIEWED_RUNTIME` 指向上述 `runtime/`。以下每条精确命令预期命中 1 项，必须记录实际命中数及退出码：
 
-本轮 Cargo 检查、编译、单元测试、红绿灯、原生回环和真实账户验收均未执行，实际命中 0 项。
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib acp::model_source::drivers::qwen::windows_tests::windows_qwen_reviewed_installation_can_configure_managed_chat -- --ignored --exact --nocapture
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy access_policy::qwen::windows::tests::windows_qwen_permission_identity_matches_reviewed_tree -- --ignored --exact --nocapture
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --test acp_qwen_windows qwen_windows_installed_managed_chat_source_is_available -- --ignored --exact --nocapture
+```
+
+正式网关回环需将本架构 `runtime/` 内容放在专用根的 `config/acp-runtime/windows/qwen-0.26.7-<x86_64 或 aarch64>-model-source-220d2f485696/`，并将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向该专用根。不得指向生产账号目录。
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_qwen -- --ignored --exact --nocapture
+```
+
+每架构该入口预期命中 1 项，内部场景数另行记录。每个架构的正向场景必须得到真实 CLI 回复及工具 ID 往返；取消、撤权、错误来源必须记录零新增推理请求。深度脚本的安装、篡改和来源检查与该入口分别取证，技能挂载和完整 MCP 共存仍跟踪任务 50，不阻断本卡无挂载回归；不能用静态组装或握手替代实测。

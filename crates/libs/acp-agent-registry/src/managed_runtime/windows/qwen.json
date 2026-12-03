@@ -1436,7 +1436,7 @@
       "qwen-code/package.json": "0fda5b6f63d5f5691f2ec8445ae46000dcdcada0dc5a69b48e4022d7ba9f5978"
     },
     "cli_local": true,
-    "session_model": false,
+    "session_model": true,
     "candidate": {
       "version": "0.26.7",
       "args": [
@@ -4377,7 +4377,7 @@
       "qwen-code/lib/web-shell/sw.js": "686deafd3730211ae441cf7234510fcd149e7a075b1fbdd3b41dda13a58faf30"
     },
     "cli_local": true,
-    "session_model": false,
+    "session_model": true,
     "candidate": {
       "version": "0.26.7",
       "args": [

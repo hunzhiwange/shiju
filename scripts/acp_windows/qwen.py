@@ -503,5 +503,4 @@ def run(context):
                        cli_local=target["cli_local"])
     if runtime is not None:
         check_stock_launch(context, verifier, candidate, runtime)
-    raise verifier.Failure("qwen_windows_arm64_session_launch_unavailable"
-                           if context.architecture == "arm64" else X64_BLOCKER)
+    raise verifier.Failure(X64_BLOCKER)

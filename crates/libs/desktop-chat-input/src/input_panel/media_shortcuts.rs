@@ -63,7 +63,7 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
 
 fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     let can_select_skill = !matches!(app.installed, LoadState::Loading { .. });
-    let tile = |label, icon, message| action_tile(app.i18n.__(label), icon, message, false);
+    let tile = |label, icon, message| action_tile(app.i18n.__(label), icon, message);
     let items = column![
         shortcut_group_title(app.i18n.__("能力")),
         row![
@@ -124,7 +124,7 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
 
 fn media_actions(i18n: I18n) -> Element<'static, Message> {
     let tile = |label, icon, operation| {
-        action_tile(i18n.__(label), icon, Some(Message::OpenMediaModelPicker(operation)), true)
+        action_tile(i18n.__(label), icon, Some(Message::OpenMediaModelPicker(operation)))
     };
     column![
         row![
@@ -145,30 +145,13 @@ fn media_actions(i18n: I18n) -> Element<'static, Message> {
     .into()
 }
 
-fn action_tile(
-    label: &str,
-    icon: Icon,
-    message: Option<Message>,
-    show_chevron: bool,
-) -> Element<'_, Message> {
+fn action_tile(label: &str, icon: Icon, message: Option<Message>) -> Element<'_, Message> {
     let enabled = message.is_some();
     let icon = super::icons::icon_svg(icon, 14.0).style(move |theme: &Theme, _| svg::Style {
         color: Some(theme.palette().text.scale_alpha(if enabled { 0.72 } else { 0.38 })),
     });
-    let heading: Element<'_, Message> = if show_chevron {
-        let chevron_size = 12.0;
-        let chevron =
-            super::icons::icon_svg(Icon::ChevronRight, chevron_size).style(|theme: &Theme, _| {
-                svg::Style { color: Some(super::styles::selector_chevron_color(theme, false)) }
-            });
-        row![Space::new().width(chevron_size), container(icon).center_x(Length::Fill), chevron]
-            .align_y(Alignment::Center)
-            .into()
-    } else {
-        icon.into()
-    };
     let label = text(label).size(11).center().wrapping(text::Wrapping::WordOrGlyph);
-    let content = column![heading, label].align_x(Alignment::Center).spacing(ACTION_TILE_SPACING);
+    let content = column![icon, label].align_x(Alignment::Center).spacing(ACTION_TILE_SPACING);
     button(container(content).center(Length::Fill))
         .width(Length::Fill)
         .height(ACTION_TILE_HEIGHT)

@@ -40,6 +40,8 @@ pub enum TodoPanelSurface {
     ChatTopRight,
 }
 
+const TODO_PANEL_RADIUS: f32 = 18.0;
+
 /// 待办面板数据结构
 ///
 /// 该结构体包含待办面板显示所需的所有数据，包括任务统计信息和当前执行的任务。
@@ -60,6 +62,16 @@ pub struct TodoPanelData {
 fn todo_panel_is_dark(theme: &Theme) -> bool {
     let background = theme.palette().background;
     background.r + background.g + background.b < 1.5
+}
+
+fn input_bottom_style(theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(
+            theme.extended_palette().background.base.color.scale_alpha(0.50),
+        )),
+        border: Border { radius: TODO_PANEL_RADIUS.into(), ..Border::default() },
+        ..Default::default()
+    }
 }
 
 pub fn todo_status_pill_colors(
@@ -624,48 +636,33 @@ pub fn todo_panel(
         } else {
             Length::Fill
         };
-        let radius = if surface == TodoPanelSurface::ChatTopRight { 18.0 } else { 0.0 };
-        let border_width = if surface == TodoPanelSurface::ChatTopRight { 1.0 } else { 0.0 };
         let padding = if surface == TodoPanelSurface::ChatTopRight { [12, 14] } else { [6, 10] };
 
         container(body)
             .width(width)
             .padding(padding)
             .style(move |theme: &Theme| {
-                let ext = theme.extended_palette();
-                let is_dark = theme.palette().background.r
-                    + theme.palette().background.g
-                    + theme.palette().background.b
-                    < 1.5;
-                let background = if surface == TodoPanelSurface::ChatTopRight {
-                    if is_dark {
-                        Color::from_rgba8(37, 38, 41, 0.96)
-                    } else {
-                        Color::from_rgba8(252, 252, 253, 0.98)
-                    }
+                if surface == TodoPanelSurface::InputBottom {
+                    return input_bottom_style(theme);
+                }
+
+                let is_dark = todo_panel_is_dark(theme);
+                let (background, border_color) = if is_dark {
+                    (Color::from_rgba8(37, 38, 41, 0.96), Color::from_rgba8(78, 80, 86, 0.86))
                 } else {
-                    ext.background.base.color.scale_alpha(0.50)
-                };
-                let border_color = if is_dark {
-                    Color::from_rgba8(78, 80, 86, 0.86)
-                } else {
-                    Color::from_rgba8(220, 225, 233, 1.0)
+                    (Color::from_rgba8(252, 252, 253, 0.98), Color::from_rgba8(220, 225, 233, 1.0))
                 };
                 iced::widget::container::Style {
                     background: Some(Background::Color(background)),
                     border: Border {
-                        width: border_width,
+                        width: 1.0,
                         color: border_color,
-                        radius: radius.into(),
+                        radius: TODO_PANEL_RADIUS.into(),
                     },
-                    shadow: if surface == TodoPanelSurface::ChatTopRight {
-                        iced::Shadow {
-                            color: Color::BLACK.scale_alpha(if is_dark { 0.22 } else { 0.10 }),
-                            offset: iced::Vector::new(0.0, 10.0),
-                            blur_radius: 24.0,
-                        }
-                    } else {
-                        iced::Shadow::default()
+                    shadow: iced::Shadow {
+                        color: Color::BLACK.scale_alpha(if is_dark { 0.22 } else { 0.10 }),
+                        offset: iced::Vector::new(0.0, 10.0),
+                        blur_radius: 24.0,
                     },
                     ..Default::default()
                 }
@@ -675,19 +672,6 @@ pub fn todo_panel(
         // ========== 折叠状态：仅显示摘要和当前任务 ==========
 
         // 折叠态仅渲染头部，待展开后再渲染详细内容
-        container(header)
-            .width(Length::Fill)
-            .padding([4, 10])
-            .style(|theme: &Theme| {
-                let ext = theme.extended_palette();
-                iced::widget::container::Style {
-                    background: Some(Background::Color(
-                        ext.background.base.color.scale_alpha(0.50),
-                    )),
-                    border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
-                    ..Default::default()
-                }
-            })
-            .into()
+        container(header).width(Length::Fill).padding([4, 10]).style(input_bottom_style).into()
     }
 }

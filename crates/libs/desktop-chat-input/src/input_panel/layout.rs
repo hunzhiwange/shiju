@@ -77,6 +77,8 @@ pub fn content<'a, Message: 'a>(parts: Content<'a, Message>) -> Element<'a, Mess
     let file_refs = file_refs.map(|refs| container(refs).padding(file_padding));
 
     let (spacing, queue_panel, input_block) = if let Some(todo_panel) = todo_panel {
+        // 收起时渲染器会按高度缩小待办圆角，两侧留白使它仍在输入框圆角内。
+        let todo_panel = container(todo_panel).padding([0, 8]);
         (3, None, column![todo_panel, input, bottom_bar])
     } else {
         (6, queue_panel, column![input, bottom_bar])

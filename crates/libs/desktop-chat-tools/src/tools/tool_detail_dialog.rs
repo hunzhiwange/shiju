@@ -53,26 +53,30 @@ pub fn tool_detail_dialog_view<'a>(app: DetailInput<'a>) -> Option<Element<'a, M
         // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         color: Some(theme.extended_palette().background.base.text.scale_alpha(0.95)),
     });
-    let copy_button = |kind, label, available| {
+    let copy_button = |kind, label| {
         let label = if dialog.copied == Some(kind) { app.i18n.__("已复制") } else { label };
-        let on_press = (available && !dialog.copy_pending).then_some(Message::CopyToolDetail(kind));
+        let on_press = (!dialog.copy_pending).then_some(Message::CopyToolDetail(kind));
         button(text(label).size(12))
             .padding([3, 8])
             .style(rounded_action_btn_style)
             .on_press_maybe(on_press)
     };
-    let copy_command = copy_button(CopyKind::Command, app.i18n.__("复制命令"), dialog.has_command);
-    let copy_result = copy_button(CopyKind::Result, app.i18n.__("复制结果"), true);
+    let mut title_row = row![title];
+    if dialog.has_command {
+        title_row = title_row.push(copy_button(CopyKind::Command, app.i18n.__("复制命令")));
+    }
+    let title_row = title_row
+        .push(copy_button(CopyKind::Result, app.i18n.__("复制结果")))
+        .align_y(iced::Alignment::Center)
+        .spacing(10)
+        .wrap()
+        .vertical_spacing(4);
 
     let panel = settings_modal_card(
         column![
             row![
                 column![
-                    row![title, copy_command, copy_result]
-                        .align_y(iced::Alignment::Center)
-                        .spacing(10)
-                        .wrap()
-                        .vertical_spacing(4),
+                    title_row,
                     text(app.i18n.__("查看工具输出详情。"))
                         .size(12)
                         .style(settings_muted_text_style),

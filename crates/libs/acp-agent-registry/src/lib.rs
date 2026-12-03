@@ -57,6 +57,6 @@ pub use managed_runtime::{reviewed_windows_glm_node, verify_windows_acp_installa
 
 #[cfg(target_os = "linux")]
 pub use managed_runtime::{
-    LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, LinuxRuntimeLease, LinuxSourceRecipe,
+    LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, LinuxRuntimeLease,
     is_linux_session_runtime_entry, stage_reviewed_linux_runtime, verify_reviewed_linux_host_entry,
 };

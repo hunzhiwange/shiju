@@ -1,5 +1,5 @@
 use super::*;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 const REVISION: &str = "fixture-1.2.3-linux-v1";
 const PAYLOAD: [(&str, &[u8], bool); 2] =
@@ -12,6 +12,7 @@ fn contract() -> LinuxRuntimeContract {
         target: format!("{}-unknown-linux-gnu", std::env::consts::ARCH),
         entry: "node".into(),
         args: vec!["--acp".into()],
+        native: None,
         files: PAYLOAD
             .into_iter()
             .map(|(path, content, executable)| {
@@ -161,5 +162,68 @@ fn acp_linux_install_contract_rejects_wrong_target_escape_and_unsafe_launch_mode
     let file = contract.files.remove(Path::new("node")).unwrap();
     contract.entry = "../node".into();
     contract.files.insert(contract.entry.clone(), file);
+    assert!(validate(&contract).is_err());
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_native_wrapper_and_derived_node_have_distinct_routes() {
+    const BOTH_ENTRIES: Reviewed = Reviewed {
+        discover: |root| {
+            let command = root.join(REVISION).join("auggie");
+            Ok(Some((command.to_str().unwrap().into(), vec!["--acp".into(), "--native".into()])))
+        },
+        ..REVIEWED
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+
+    let mut contract = contract();
+    assert!(installed_native(&root, &BOTH_ENTRIES, &contract).unwrap().is_none());
+    contract.native = Some(LinuxRuntimeEntry {
+        entry: "auggie".into(),
+        args: vec!["--acp".into(), "--native".into()],
+    });
+    let source = installed(&root, &BOTH_ENTRIES, &contract).unwrap().unwrap();
+    let (wrapper, args) = installed_native(&root, &BOTH_ENTRIES, &contract).unwrap().unwrap();
+    assert_eq!(Path::new(&wrapper), root.join(REVISION).join("auggie"));
+    assert!(
+        verify_native_entry(&source, contract.native.as_ref(), Path::new(&wrapper), &args).is_ok()
+    );
+    assert!(
+        verify_native_entry(&source, contract.native.as_ref(), Path::new(&wrapper), &contract.args)
+            .is_err()
+    );
+    assert!(
+        verify_native_entry(
+            &source,
+            contract.native.as_ref(),
+            &root.join(REVISION).join("node"),
+            &args
+        )
+        .is_err()
+    );
+
+    let lease = stage("auggie", &launch, &contract, source.clone()).unwrap();
+    let binding = ACTIVE.lock().unwrap().get(lease.command()).unwrap().clone();
+    assert_eq!(lease.command(), launch.join("linux/node"));
+    assert_eq!(lease.args(), ["--acp"]);
+    assert!(is_linux_session_runtime_entry("auggie", lease.command()));
+    assert!(
+        verify_binding("auggie", lease.command(), Some(&args), &binding, &contract, &source)
+            .is_err()
+    );
+
+    contract.native.as_mut().unwrap().args.pop();
+    assert!(installed_native(&root, &BOTH_ENTRIES, &contract).is_err());
+    let changed = installed(&root, &BOTH_ENTRIES, &contract).unwrap().unwrap();
+    assert!(
+        verify_binding("auggie", lease.command(), None, &binding, &contract, &changed).is_err()
+    );
+
+    contract.native.as_mut().unwrap().entry = contract.entry.clone();
     assert!(validate(&contract).is_err());
 }

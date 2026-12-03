@@ -99,8 +99,8 @@ mod linux_session_runtime;
 
 #[cfg(target_os = "linux")]
 pub use linux_session_runtime::{
-    LinuxRuntimeContract, LinuxRuntimeFile, LinuxRuntimeLease,
-    is_linux_session_runtime_entry, stage_reviewed_linux_runtime,
+    LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, LinuxRuntimeLease,
+    is_linux_session_runtime_entry, stage_reviewed_linux_runtime, verify_reviewed_linux_host_entry,
 };
 
 pub fn linux_native_only(agent: &str) -> bool {
@@ -595,8 +595,8 @@ pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(Stri
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
-        linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile)
-        | linux_profiles::Profile::Derived { reviewed: profile, .. } => {
+        linux_profiles::Profile::Derived { .. } => return linux_session_runtime::discover_native(agent),
+        linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
             return if profile.supports_current_target() {
                 (profile.discover)(&root(agent)?)
             } else {
@@ -863,6 +863,10 @@ fn verify_reviewed_non_windows_executable(
     command: &str,
     require_contract: bool,
 ) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if matches!(linux_profiles::profile(agent), linux_profiles::Profile::Derived { .. }) {
+        return linux_session_runtime::verify_host_entry(agent, Path::new(command), None);
+    }
     #[cfg(target_os = "linux")]
     if linux_session_runtime::verify_active(agent, Path::new(command), None)? {
         return Ok(());

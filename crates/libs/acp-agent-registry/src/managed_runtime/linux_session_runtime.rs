@@ -11,7 +11,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf},
     sync::{LazyLock, Mutex},
 };
@@ -26,8 +26,17 @@ pub struct LinuxRuntimeContract {
     /// The same relative path in the versioned install and the launch tree.
     pub entry: PathBuf,
     pub args: Vec<String>,
+    /// An optional distinct wrapper for ordinary CLI-local launch.
+    #[serde(default)]
+    pub native: Option<LinuxRuntimeEntry>,
     /// Every file under each covered top-level path, including libraries and scripts.
     pub files: BTreeMap<PathBuf, LinuxRuntimeFile>,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+pub struct LinuxRuntimeEntry {
+    pub entry: PathBuf,
+    pub args: Vec<String>,
 }
 
 #[derive(serde::Deserialize, Serialize)]
@@ -102,6 +111,11 @@ fn validate(contract: &LinuxRuntimeContract) -> Result<[u8; 32], String> {
         || !cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))
         || !contract.files.get(&contract.entry).is_some_and(|file| file.executable)
         || contract.args.iter().any(|arg| arg.contains('\0'))
+        || contract.native.as_ref().is_some_and(|native| {
+            native.entry == contract.entry
+                || !contract.files.get(&native.entry).is_some_and(|file| file.executable)
+                || native.args.iter().any(|arg| arg.contains('\0'))
+        })
         || contract.files.iter().any(|(path, file)| {
             !relative_path(path)
                 || path.iter().next().is_some_and(|name| session_data(Path::new(name)))
@@ -256,6 +270,42 @@ pub(super) fn supports(reviewed: &Reviewed, runtime: ContractForTarget) -> bool 
         && runtime().is_ok_and(|value| value.is_some_and(|contract| validate(&contract).is_ok()))
 }
 
+fn verify_native_entry(
+    source: &Installation,
+    native: Option<&LinuxRuntimeEntry>,
+    command: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    if !native.is_some_and(|native| {
+        command == source.directory.join(&native.entry) && args == native.args
+    }) {
+        return Err("Invalid reviewed Linux native entry or arguments".into());
+    }
+    Ok(())
+}
+
+fn installed_native(
+    root: &Path,
+    reviewed: &Reviewed,
+    contract: &LinuxRuntimeContract,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some(native) = &contract.native else { return Ok(None) };
+    let source = installed(root, reviewed, contract)?;
+    match ((reviewed.discover)(root)?, source) {
+        (Some((entry, args)), Some(source)) => {
+            verify_native_entry(&source, Some(native), Path::new(&entry), &args)?;
+            Ok(Some((entry, args)))
+        }
+        (None, None) => Ok(None),
+        _ => Err("Linux native discovery differs from its reviewed installation".into()),
+    }
+}
+
+pub(super) fn discover_native(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some((reviewed, contract)) = selected(agent)? else { return Ok(None) };
+    installed_native(&root(agent)?, reviewed, &contract)
+}
+
 pub(super) fn verify_persistent_launch(
     agent: &str,
     command: &Path,
@@ -280,10 +330,7 @@ pub(super) fn verify_persistent_launch(
                 selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
             let source = installed(&runtime_root, reviewed, &contract)?
                 .ok_or("Reviewed Linux runtime is not installed")?;
-            if command != source.directory.join(&contract.entry) || args != contract.args {
-                return Err("Invalid reviewed Linux installed entry or arguments".into());
-            }
-            return Ok(());
+            return verify_native_entry(&source, contract.native.as_ref(), command, args);
         }
     }
     (reviewed.verify_launch)(&runtime_root, command, args)
@@ -296,6 +343,33 @@ pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>
     };
     let entry = installation.directory.join(contract.entry);
     Ok(Some((entry.to_str().ok_or("Invalid reviewed Linux entry path")?.into(), contract.args)))
+}
+
+/// Verify the host entry for model/session selection without authorizing a
+/// generic launch. The sandbox must launch the request's derived entry.
+pub fn verify_reviewed_linux_host_entry(
+    agent: &str,
+    command: &str,
+    args: &[String],
+) -> Result<(), String> {
+    verify_host_entry(agent, Path::new(command), Some(args))
+}
+
+pub(super) fn verify_host_entry(
+    agent: &str,
+    command: &Path,
+    args: Option<&[String]>,
+) -> Result<(), String> {
+    if verify_active(agent, command, args)? {
+        return Ok(());
+    }
+    if let Some((expected, fixed_args)) = discover_host(agent)?
+        && command == Path::new(&expected)
+        && args.is_none_or(|args| args == fixed_args)
+    {
+        return Ok(());
+    }
+    Err("No matching reviewed Linux host entry or arguments".into())
 }
 
 /// Derive a runtime in the request owner's fresh, private launch directory.

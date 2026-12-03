@@ -238,7 +238,7 @@ impl AcpLaunchProfile {
             .map_err(anyhow::Error::msg)?;
         let command = runtime.command().to_str()
             .ok_or_else(|| anyhow::anyhow!("Linux runtime command path is not Unicode"))?;
-        acp_agent_registry::verify_fixed_linux_cli_launch(agent, command, runtime.args())
+        acp_agent_registry::verify_reviewed_linux_host_entry(agent, command, runtime.args())
             .map_err(anyhow::Error::msg)?;
         self.config.command = command.to_owned();
         self.config.args = runtime.args().to_vec();

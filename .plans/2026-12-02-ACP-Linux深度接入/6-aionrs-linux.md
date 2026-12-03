@@ -46,6 +46,8 @@
 
 2026-12-03 x86准备迁移核验：新独立Lima/VZ的rootful nerdctl容器shiju-acp-amd64-lima已有同路径准备包和1.99.1。逐文件SHA/类型/大小/模式/UID/GID共5705条目完全一致（5230文件、1968072124字节），清单SHA c6101d9e…；根与祖先0700/10001，无链接，run-two.py固定路径/摘要未变。无需覆盖或重复传输，未启动Rust/语法生成、未写/work或1.100.1。旧Docker资料保留，新的待执行命令及完整迁移量记录于AMD64准备回执；仍待独占时段两完整候选和独立内核验收。
 
+2026-12-03 ARM64默认正式预置验收通过：9ff三件套版本/SHA通过，固定原生候选按新桥模板重算，默认长目录/权限/发现，无任何诊断开关。attempt2离线退出0、64断言，模型首轮/默认续轮/真实取消后续轮/重启可信回放、HostFS批准磁盘效果与拒绝、技能/Graph、撤权和清理全部通过，cli_local如实不支持。两Graph worker隔离与摘要取证并清理，独立复核PID已不存在；12项原callID结果关联，物理counter未测。修夹具启动等待15→120秒，stop后仍独立15秒，5测试通过；预置报告明确full因真实供应商授权/空态安装未跑而blocked，6测试通过。原始报告SHA及scope纠正单独记录于aionrs-arm64-default-preloaded.json。未Cargo；AMD64/空态安装/真实授权仍待，保留待回归。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

@@ -15,6 +15,19 @@ import tempfile
 import verify_acp_linux_backend as harness
 
 
+
+def mark_preloaded_scope(report):
+    """A successful loopback run cannot establish supplier authorization."""
+    report['installation_scope'] = 'preloaded_discovery_and_idempotent_install_only'
+    report['fresh_empty_install'] = 'not_run'
+    report['supplier_authorization'] = 'not_run'
+    report['full'] = {'status': 'blocked', 'passed': False,
+                      'authorization_gaps': ['supplier_authorization_not_run'],
+                      'installation_gaps': ['fresh_empty_install_not_run']}
+    report['passed'] = False
+    # Keep offline status and exit code exactly as measured by the harness.
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for role in ('gateway', 'acp', 'aionrs'):
@@ -77,8 +90,7 @@ def main():
         signal.signal(signal.SIGALRM, previous_alarm)
         tempfile.TemporaryDirectory = original_directory
         harness.Context = original_context
-    report['installation_scope'] = 'preloaded_discovery_and_idempotent_install_only'
-    report['fresh_empty_install'] = 'not_run'
+    mark_preloaded_scope(report)
     report['explicit_reviewed_entry'] = args.explicit_reviewed_entry
     report['diagnostics_root_override'] = args.diagnostics_root is not None
     report['text_replay_diagnostic'] = args.text_replay_diagnostic

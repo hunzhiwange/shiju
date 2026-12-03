@@ -60,3 +60,25 @@ class PreloadedTests(unittest.TestCase):
         self.contract['reviewed_receipts']['aarch64-unknown-linux-gnu']['sha256'] = '0' * 64
         with self.assertRaisesRegex(ValueError, 'Self-referential'):
             stage(self.context, self.source, self.contract)
+
+
+class PreloadedScopeTests(unittest.TestCase):
+    def test_loopback_success_does_not_claim_full_supplier_authorization(self):
+        from verify_aionrs_linux_preloaded import mark_preloaded_scope
+        report = {'exit_scope': 'offline', 'exit_code': 0, 'passed': True,
+                  'offline': {'status': 'passed', 'passed': True},
+                  'full': {'status': 'passed', 'passed': True}}
+        mark_preloaded_scope(report)
+        self.assertEqual(report['exit_code'], 0)
+        self.assertTrue(report['offline']['passed'])
+        self.assertFalse(report['passed'])
+        self.assertFalse(report['full']['passed'])
+        self.assertEqual(report['supplier_authorization'], 'not_run')
+        self.assertEqual(report['fresh_empty_install'], 'not_run')
+
+    def test_failed_offline_result_stays_failed(self):
+        from verify_aionrs_linux_preloaded import mark_preloaded_scope
+        report = {'exit_code': 1, 'offline': {'status': 'failed', 'passed': False}}
+        mark_preloaded_scope(report)
+        self.assertEqual(report['exit_code'], 1)
+        self.assertEqual(report['offline']['status'], 'failed')

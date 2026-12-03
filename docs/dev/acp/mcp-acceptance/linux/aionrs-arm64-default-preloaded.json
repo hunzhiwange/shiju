@@ -1,0 +1,448 @@
+{
+  "agent": "aionrs",
+  "architecture": "aarch64",
+  "glibc": "2.35",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "5946bcf660b11f37843b284edad2ee405e4ece8b9d9e414a59ca42e230ef7fa2"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "cf8940dbdc5f5e6260bb852ff8344798c6a7b2e5297cc71181c3c65fd3877d2b"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076"
+    }
+  },
+  "environment_kind": "native_host",
+  "source": {
+    "harness_sha256": "6d61b0ca96281c45c8a5fb5042a040113fa4ce0746b4dce6526991f0368d0c87",
+    "driver_sha256": "cd0fad68e9c3d8dbd694d746eaac38892077d7b3d14fbfec9632d76e4a2569aa"
+  },
+  "phases": {
+    "installation": {
+      "status": "passed",
+      "assertions": 7,
+      "gateway_requests": 7,
+      "effects": 2,
+      "rejections": 0
+    },
+    "launch": {
+      "status": "passed",
+      "assertions": 18,
+      "gateway_requests": 6,
+      "effects": 6,
+      "rejections": 0
+    },
+    "cli_local": {
+      "status": "not_supported",
+      "assertions": 1,
+      "gateway_requests": 1,
+      "effects": 0,
+      "rejections": 1,
+      "reason": "unsupported_by_version"
+    },
+    "session_model": {
+      "status": "passed",
+      "assertions": 6,
+      "gateway_requests": 8,
+      "effects": 2,
+      "rejections": 1,
+      "upstream": "loopback"
+    },
+    "continuation": {
+      "status": "passed",
+      "assertions": 2,
+      "gateway_requests": 2,
+      "effects": 2,
+      "rejections": 0
+    },
+    "cancellation": {
+      "status": "passed",
+      "assertions": 3,
+      "gateway_requests": 2,
+      "effects": 1,
+      "rejections": 0
+    },
+    "recovery": {
+      "status": "passed",
+      "assertions": 2,
+      "gateway_requests": 2,
+      "effects": 1,
+      "rejections": 0
+    },
+    "mounts": {
+      "status": "passed",
+      "assertions": 7,
+      "gateway_requests": 7,
+      "effects": 6,
+      "rejections": 0
+    },
+    "approval": {
+      "status": "passed",
+      "assertions": 16,
+      "gateway_requests": 4247,
+      "effects": 2,
+      "rejections": 1
+    },
+    "cleanup": {
+      "status": "passed",
+      "assertions": 2,
+      "gateway_requests": 1,
+      "effects": 1,
+      "rejections": 0
+    }
+  },
+  "gateway_cleanup": "passed",
+  "passed": false,
+  "candidate": {
+    "installation": "gateway_discovery",
+    "architecture": "aarch64",
+    "entry_sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076",
+    "executable_sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076",
+    "installation_mode": "preloaded_reviewed_outputs_then_public_discovery_and_idempotent_install",
+    "fresh_empty_install": "not_run",
+    "preloaded_source_bridge_ignored": true,
+    "preloaded_runtime_files": {
+      "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+      "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+      "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+      "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+      "aionrs-acp": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076",
+      "build-receipt.json": "a90e0708188859bbd7e0e721465ab8d81b68bc24d6e292c65cf43217d2a763c9"
+    },
+    "discovered_spec": {
+      "displayName": "aionrs",
+      "command": "/home/xiangmin.guest/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-iv8mb2cy/config/acp-runtime/aionrs-0.2.11-linux-managed-v2/aionrs-acp"
+    },
+    "reviewed_engine_sha256": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+    "reviewed_graph_sha256": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+    "gateway_process": true,
+    "sandbox": {
+      "namespaces": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "seccomp_filters_minimum": 2,
+      "bridge_sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076",
+      "engine_sha256": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d"
+    },
+    "last_chat_probe": {
+      "phase": "recovery",
+      "upstream_requests": 1,
+      "fixture_failed": false,
+      "fixture_error": null,
+      "events": [
+        "chat.step_start",
+        "chat.delta",
+        "chat.step_finish",
+        "chat.session_updated",
+        "chat.done"
+      ],
+      "errors": []
+    },
+    "loopback_models": {
+      "session_model": 1
+    },
+    "graph_processes": [
+      {
+        "worker": {
+          "pid": 131180,
+          "ppid": 131177,
+          "start": 2259852
+        },
+        "bridge_sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076",
+        "graph_sha256": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+        "namespaces": [
+          "user",
+          "net",
+          "pid"
+        ],
+        "seccomp_filters_minimum": 2,
+        "workspace_read_only": true,
+        "private_index_writable": true
+      },
+      {
+        "worker": {
+          "pid": 131964,
+          "ppid": 131961,
+          "start": 2270127
+        },
+        "bridge_sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076",
+        "graph_sha256": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+        "namespaces": [
+          "user",
+          "net",
+          "pid"
+        ],
+        "seccomp_filters_minimum": 2,
+        "workspace_read_only": true,
+        "private_index_writable": true
+      }
+    ],
+    "last_tools_probe": {
+      "upstream_requests": 3,
+      "completed_steps": 2,
+      "pending_step": null,
+      "fixture_error": null,
+      "events": [
+        "chat.step_start",
+        "chat.tool",
+        "chat.tool",
+        "chat.delta",
+        "chat.step_finish",
+        "chat.session_updated",
+        "chat.done"
+      ],
+      "original_results": [
+        {
+          "step": "write",
+          "original_call_id": "call_03dab50874561e759c552235",
+          "outcome": "rejected"
+        },
+        {
+          "step": "graph",
+          "original_call_id": "call_9fb16e98c9c7d1bd6034124e",
+          "outcome": "rejected"
+        }
+      ],
+      "approval_decisions": [
+        [
+          "write",
+          "reject"
+        ],
+        [
+          "graph",
+          "reject"
+        ]
+      ],
+      "errors": []
+    },
+    "tool_turns": [
+      {
+        "upstream_requests": 11,
+        "completed_steps": 10,
+        "pending_step": null,
+        "fixture_error": null,
+        "events": [
+          "chat.step_start",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.tool",
+          "chat.delta",
+          "chat.step_finish",
+          "chat.session_updated",
+          "chat.done"
+        ],
+        "original_results": [
+          {
+            "step": "native",
+            "original_call_id": "call_89065ad90702ebe3684f645d",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "native_read",
+            "original_call_id": "call_c353c52c5e8043f0b53753f3",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "selected",
+            "original_call_id": "call_5012d10cc1885f1db1e59427",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "selected_read",
+            "original_call_id": "call_d599fdd610512e6f7419ea25",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "read",
+            "original_call_id": "call_df34be378236ebe86112ed2b",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "edit",
+            "original_call_id": "call_482e0d5fafafb5adbb8787f4",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "edited_read",
+            "original_call_id": "call_9e5c280ac6d903849978f9d3",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "write",
+            "original_call_id": "call_77069809df64e1be5eb5153d",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "written_read",
+            "original_call_id": "call_8243b51aa0e361284366123f",
+            "outcome": "verified_result"
+          },
+          {
+            "step": "graph",
+            "original_call_id": "call_4a9df534a23af92d10c34baa",
+            "outcome": "verified_result"
+          }
+        ],
+        "approval_decisions": [
+          [
+            "native",
+            "once"
+          ],
+          [
+            "native_read",
+            "once"
+          ],
+          [
+            "selected",
+            "once"
+          ],
+          [
+            "selected_read",
+            "once"
+          ],
+          [
+            "read",
+            "once"
+          ],
+          [
+            "edit",
+            "once"
+          ],
+          [
+            "edited_read",
+            "once"
+          ],
+          [
+            "write",
+            "once"
+          ],
+          [
+            "written_read",
+            "once"
+          ],
+          [
+            "graph",
+            "once"
+          ]
+        ],
+        "errors": []
+      },
+      {
+        "upstream_requests": 3,
+        "completed_steps": 2,
+        "pending_step": null,
+        "fixture_error": null,
+        "events": [
+          "chat.step_start",
+          "chat.tool",
+          "chat.tool",
+          "chat.delta",
+          "chat.step_finish",
+          "chat.session_updated",
+          "chat.done"
+        ],
+        "original_results": [
+          {
+            "step": "write",
+            "original_call_id": "call_03dab50874561e759c552235",
+            "outcome": "rejected"
+          },
+          {
+            "step": "graph",
+            "original_call_id": "call_9fb16e98c9c7d1bd6034124e",
+            "outcome": "rejected"
+          }
+        ],
+        "approval_decisions": [
+          [
+            "write",
+            "reject"
+          ],
+          [
+            "graph",
+            "reject"
+          ]
+        ],
+        "errors": []
+      }
+    ],
+    "host_filesystem_effects": [
+      {
+        "rejected_turn": false,
+        "edited_matches_approved_content": true,
+        "written_matches_approved_content": true,
+        "rejected_write_content_absent": true
+      },
+      {
+        "rejected_turn": true,
+        "edited_matches_approved_content": true,
+        "written_matches_approved_content": true,
+        "rejected_write_content_absent": true
+      }
+    ]
+  },
+  "assertions": 64,
+  "exit_scope": "offline",
+  "exit_code": 0,
+  "full": {
+    "status": "blocked",
+    "passed": false,
+    "authorization_gaps": [
+      "supplier_authorization_not_run"
+    ],
+    "installation_gaps": [
+      "fresh_empty_install_not_run"
+    ]
+  },
+  "offline": {
+    "status": "passed",
+    "passed": true
+  },
+  "installation_scope": "preloaded_discovery_and_idempotent_install_only",
+  "fresh_empty_install": "not_run",
+  "explicit_reviewed_entry": false,
+  "diagnostics_root_override": false,
+  "text_replay_diagnostic": false,
+  "tools_only_diagnostic": false,
+  "private_diagnostics": [
+    "/home/xiangmin.guest/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-iv8mb2cy"
+  ],
+  "supplier_authorization": "not_run",
+  "binary_source_revision": "9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5",
+  "acceptance_fixture_revision": "681deefed",
+  "original_report": {
+    "path": "evidence/9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5/aarch64/aionrs-preloaded/attempt2.json",
+    "sha256": "d68adfc94687963b30cbb92c910b8d4f198af395549513581be6da7143307ea5",
+    "scope_correction": "Only report scope fields corrected using mark_preloaded_scope; phase results, counters, binary and process evidence remain measured values."
+  },
+  "independent_post_run_observation": {
+    "graph_workers_absent": [
+      131180,
+      131964
+    ]
+  },
+  "physical_function_counter": "not_measured"
+}

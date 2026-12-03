@@ -523,7 +523,7 @@
           "executable": false
         },
         "package/augment.mjs": {
-          "sha256": "e0ec168f4e6f9ddc161d138bbd15358d51ebc307e86dd90901d4a18126f19f13",
+          "sha256": "e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597",
           "executable": false
         },
         "package/linux-http.mjs": {
@@ -1084,7 +1084,7 @@
           "executable": false
         },
         "package/augment.mjs": {
-          "sha256": "e0ec168f4e6f9ddc161d138bbd15358d51ebc307e86dd90901d4a18126f19f13",
+          "sha256": "e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597",
           "executable": false
         },
         "package/linux-http.mjs": {

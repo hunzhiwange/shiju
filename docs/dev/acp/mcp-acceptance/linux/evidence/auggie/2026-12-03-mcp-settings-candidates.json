@@ -1,0 +1,17 @@
+{
+  "candidate_only": true,
+  "formal_gateway": false,
+  "architectures": {
+    "arm64": {
+      "members": 37,
+      "all_digests_match": true,
+      "augment_sha256": "e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597"
+    },
+    "x64": {
+      "members": 37,
+      "all_digests_match": true,
+      "augment_sha256": "e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597"
+    }
+  },
+  "manifest_sha256": "84ed183970fba96726ef7c1f55c8f9548371df082a45b84f6a99072085c7413d"
+}

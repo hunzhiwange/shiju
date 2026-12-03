@@ -23,6 +23,10 @@ MCP_TRANSPORT = "_createStreamableHttpTransport(e,n,r){let i=new yZe(new URL(e),
 UNIX_MCP_TRANSPORT = '_createStreamableHttpTransport(e,n,r){let i=new yZe(new URL(e),{requestInit:{headers:n},...(process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1"?{fetch:shijuAuggieLinuxMcpFetch}:r?{fetch:r}:{})});'
 MCP_CONFIG = "async function F5e(t,e,n,r,i,o){let s=_Bt(r),"
 UNIX_MCP_CONFIG = 'async function F5e(t,e,n,r,i,o){if(process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1")return {mcpServers:shijuAuggieLinuxMcpConfig().servers,warns:[]};let s=_Bt(r),'
+MCP_SETTINGS_ACCESS = "it=this.config.tools.mcpConfig&&this.config.tools.mcpConfig.length>0||R?void 0:r,"
+# PluginMcpConfigCLI re-reads settings when given an accessor, replacing its
+# constructor's server list. The restricted list already came from model.json.
+UNIX_MCP_SETTINGS_ACCESS = "it=restricted?void 0:(this.config.tools.mcpConfig&&this.config.tools.mcpConfig.length>0||R?void 0:r),"
 BRIDGE_IMPORT = b'import * as shijuAuggie from "./session-model.mjs";\n'
 
 
@@ -40,7 +44,8 @@ def apply(package):
     anchor = CALL.encode("ascii")
     if source.count(anchor) != 1:
         raise RuntimeError("Auggie Linux MCP call anchor mismatch")
-    for old in (MCP_TRANSPORT.encode("ascii"), MCP_CONFIG.encode("ascii"), BRIDGE_IMPORT):
+    for old in (MCP_TRANSPORT.encode("ascii"), MCP_CONFIG.encode("ascii"),
+                MCP_SETTINGS_ACCESS.encode("ascii"), BRIDGE_IMPORT):
         if source.count(old) != 1:
             raise RuntimeError("Auggie Linux MCP transport/config anchor mismatch")
     bridge = files["session-model.mjs"]
@@ -61,6 +66,7 @@ def apply(package):
     source = source.replace(anchor, CALL_WITH_ID.encode("ascii"), 1)
     source = source.replace(MCP_TRANSPORT.encode("ascii"), UNIX_MCP_TRANSPORT.encode("ascii"), 1)
     source = source.replace(MCP_CONFIG.encode("ascii"), UNIX_MCP_CONFIG.encode("ascii"), 1)
+    source = source.replace(MCP_SETTINGS_ACCESS.encode("ascii"), UNIX_MCP_SETTINGS_ACCESS.encode("ascii"), 1)
     source = source.replace(BRIDGE_IMPORT, BRIDGE_IMPORT
         + b'import { mcpFetch as shijuAuggieLinuxMcpFetch } from "./linux-http.mjs";\n'
         + b'import { readManagedMcp as shijuAuggieLinuxMcpConfig } from "./linux-mcp.mjs";\n', 1)

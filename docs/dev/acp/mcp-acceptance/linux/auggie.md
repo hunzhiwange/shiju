@@ -4,6 +4,10 @@
 
 最新 ARM64 产物为 `9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5`，三件套版本、摘要匹配，默认 umask 0002、正式 Bubblewrap 发现，无临时包装。旧 90 秒期限实际过短：无参数 GDB 栈停在受审树 SHA-256 校验，扩大启动等待的第三十一轮首轮/续轮实际为 94.840/105.256 秒，取消通过；第三十二轮重复普通续轮和取消通过，三个历史目录均 0700。取消后续轮已有 prompt 请求及响应，却没有新模型请求，仍失败。专属夹具改为启动等待 180 秒、传输 240 秒，取消停止 15 秒、模型释放后响应 30 秒保持独立；定向 Python 28 例通过。
 
+MCP 缺失已定位并修复：供应商的 `PluginMcpConfigCLI.getPersistedServers()` 在存在 settings accessor 时重新读取空用户设置，覆盖此前从只读会话文件构造的服务器。固定 Linux 补丁仅在 restricted 分支移除该 accessor，保留只读投影，其他原生路径不变；不在 argv 传认证材料。双架构均从原固定归档及签名 Ubuntu 库重新装配，37 成员逐一匹配，新 `package/augment.mjs` SHA-256 为 `e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597`。
+
+真实 ARM64 供应商独立 Unix 回环两轮均通过：工具目录两项均可见，各 3 个模型请求，批准读取 1 次、拒绝读取 0 次，计数读取各 1 次，实际 MCP 原调用 ID 匹配；核验私有 user/net/pid、双层 seccomp、Node 与执行锁映射摘要，无临时包装。该探针使用自有 Unix HTTP 计数夹具，不是正式宿主审批台账或网关验收，见 [独立回执](evidence/auggie/2026-12-03-arm64-mcp-settings-native.json)。正式 ARM/x86 MCP 仍需包含新固定补丁和清单的共享增量。可复用 `scripts/acp_skill_coexistence/probes/auggie_mcp_projection.py --candidate <候选> --launcher <受限薄入口> --output <回执>` 重现独立供应商路径。
+
 第三十三轮独立 MCP 诊断实际 7 个认证模型请求，原生和选中技能读取通过；后续查明缺少下一工具的失败重试提前推进了夹具步骤，不能据此宣称 read_probe 获批执行通过，独立批准/拒绝计数与撤权仍未通过。诊断不替代完整验收，详情见 [阶段计时](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-timings.json)、[无参数 SHA 栈](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-stack.txt)、[取消续轮事件](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-32-stream-events.json) 和 [MCP 失败位置](evidence/auggie/2026-12-03-arm64-9ff-independent-33-fixture-failure.json)。
 
 | 路径 | x86_64 / aarch64 GNU 实现 | 待运行证据 |

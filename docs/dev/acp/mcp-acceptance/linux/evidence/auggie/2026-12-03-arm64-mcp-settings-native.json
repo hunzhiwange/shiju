@@ -1,0 +1,126 @@
+[
+  {
+    "model_requests": 3,
+    "catalogs": [
+      {
+        "read": true,
+        "counter": true
+      },
+      {
+        "read": true,
+        "counter": true
+      },
+      {
+        "read": true,
+        "counter": true
+      }
+    ],
+    "approvals": [
+      {
+        "tool": "read_probe",
+        "denied": false,
+        "same_original_id": true
+      },
+      {
+        "tool": "execution_count",
+        "denied": false,
+        "same_original_id": true
+      }
+    ],
+    "calls": [
+      {
+        "name": "read_probe",
+        "same_original_id": true
+      },
+      {
+        "name": "execution_count",
+        "same_original_id": true
+      }
+    ],
+    "executions": 1,
+    "counter_reads": 1,
+    "denials": 0,
+    "isolation": {
+      "namespaces": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "seccomp_filters_minimum": 2,
+      "node_guard_mapping_digest_verified": true
+    },
+    "passed": true,
+    "rejected": false,
+    "elapsed_seconds": 7.037,
+    "candidate_members_verified": 37,
+    "diagnostic_only": true,
+    "formal_gateway": false,
+    "mount_wrapper": false,
+    "umask_override": false,
+    "architecture": "aarch64",
+    "counter_kind": "private_unix_http_fixture",
+    "formal_host_approval_ledger": false,
+    "launcher_sha256": "814acfc04497119d3f041ab08c05b614aa5ac6f8730afeaff9d7411517820948",
+    "probe_sha256": "6a086da7b0f0a3ffe137fb49d91338e4c37926eee4a5fcdd5d2778881af587c8"
+  },
+  {
+    "model_requests": 3,
+    "catalogs": [
+      {
+        "read": true,
+        "counter": true
+      },
+      {
+        "read": true,
+        "counter": true
+      },
+      {
+        "read": true,
+        "counter": true
+      }
+    ],
+    "approvals": [
+      {
+        "tool": "read_probe",
+        "denied": true,
+        "same_original_id": true
+      },
+      {
+        "tool": "execution_count",
+        "denied": false,
+        "same_original_id": true
+      }
+    ],
+    "calls": [
+      {
+        "name": "execution_count",
+        "same_original_id": true
+      }
+    ],
+    "executions": 0,
+    "counter_reads": 1,
+    "denials": 0,
+    "isolation": {
+      "namespaces": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "seccomp_filters_minimum": 2,
+      "node_guard_mapping_digest_verified": true
+    },
+    "passed": true,
+    "rejected": true,
+    "elapsed_seconds": 7.292,
+    "candidate_members_verified": 37,
+    "diagnostic_only": true,
+    "formal_gateway": false,
+    "mount_wrapper": false,
+    "umask_override": false,
+    "architecture": "aarch64",
+    "counter_kind": "private_unix_http_fixture",
+    "formal_host_approval_ledger": false,
+    "launcher_sha256": "814acfc04497119d3f041ab08c05b614aa5ac6f8730afeaff9d7411517820948",
+    "probe_sha256": "6a086da7b0f0a3ffe137fb49d91338e4c37926eee4a5fcdd5d2778881af587c8"
+  }
+]

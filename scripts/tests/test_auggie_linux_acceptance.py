@@ -364,6 +364,7 @@ class PatchTests(unittest.TestCase):
         self.anchor = linux_patch.CALL.encode("ascii")
         self.original = (b"#!/usr/bin/env node\r\n" + linux_patch.BRIDGE_IMPORT + self.anchor
                          + linux_patch.MCP_TRANSPORT.encode("ascii")
+                         + linux_patch.MCP_SETTINGS_ACCESS.encode("ascii")
                          + linux_patch.MCP_CONFIG.encode("ascii") + b"\r\n")
         self.entry.write_bytes(self.original)
         self.bridge_source = b"model bridge\n" + linux_patch.FETCH.encode("ascii")
@@ -381,6 +382,7 @@ class PatchTests(unittest.TestCase):
         self.assertTrue(patched.endswith(b"\r\n"))
         self.assertIn(linux_patch.UNIX_MCP_TRANSPORT.encode("ascii"), patched)
         self.assertIn(linux_patch.UNIX_MCP_CONFIG.encode("ascii"), patched)
+        self.assertIn(linux_patch.UNIX_MCP_SETTINGS_ACCESS.encode("ascii"), patched)
         self.assertIn(b'process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1"', patched)
         self.assertIn(b'"shijuCallId":n', patched)
         self.assertNotIn(b'"shiju.auggie.toolCallId"', patched)
@@ -421,7 +423,8 @@ class PatchTests(unittest.TestCase):
 
     def test_missing_native_mcp_transport_or_config_anchor_does_not_publish_patch(self):
         for anchor in [linux_patch.MCP_TRANSPORT.encode("ascii"),
-                       linux_patch.MCP_CONFIG.encode("ascii"), linux_patch.BRIDGE_IMPORT]:
+                       linux_patch.MCP_CONFIG.encode("ascii"),
+                       linux_patch.MCP_SETTINGS_ACCESS.encode("ascii"), linux_patch.BRIDGE_IMPORT]:
             with self.subTest(anchor=anchor):
                 source = self.original.replace(anchor, b"missing")
                 self.entry.write_bytes(source)

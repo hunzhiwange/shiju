@@ -6,6 +6,8 @@
 
 MCP 缺失已定位并修复：供应商的 `PluginMcpConfigCLI.getPersistedServers()` 在存在 settings accessor 时重新读取空用户设置，覆盖此前从只读会话文件构造的服务器。固定 Linux 补丁仅在 restricted 分支移除该 accessor，保留只读投影，其他原生路径不变；不在 argv 传认证材料。双架构均从原固定归档及签名 Ubuntu 库重新装配，37 成员逐一匹配，新 `package/augment.mjs` SHA-256 为 `e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597`。
 
+AMD64 旧 9ff 网关第三十九轮仍在发现阶段失败，模型未达：真实安装成功耗时 211.474 秒，随后 installed 接口于 30.245 秒返回服务端 HTTP 408，清理强杀 -9；目录均 0700，内核 oom_kill=0。此处不是客户端等待或取消期限问题，原始 [请求边界](evidence/auggie/2026-12-03-x64-9ff-model-39-request-boundaries.json) 和 [独立首错/清理回执](evidence/auggie/2026-12-03-x64-9ff-model-39.json) 已保留。共享 b5330b4d96 对精确发现路由增加 150 秒预算；Auggie 夹具该 GET 客户端为 180 秒，定向 Python 31 例通过，实际网关验证等待下一批产物。
+
 真实 ARM64 供应商独立 Unix 回环两轮均通过：工具目录两项均可见，各 3 个模型请求，批准读取 1 次、拒绝读取 0 次，计数读取各 1 次，实际 MCP 原调用 ID 匹配；核验私有 user/net/pid、双层 seccomp、Node 与执行锁映射摘要，无临时包装。该探针使用自有 Unix HTTP 计数夹具，不是正式宿主审批台账或网关验收，见 [独立回执](evidence/auggie/2026-12-03-arm64-mcp-settings-native.json)。正式 ARM/x86 MCP 仍需包含新固定补丁和清单的共享增量。可复用 `scripts/acp_skill_coexistence/probes/auggie_mcp_projection.py --candidate <候选> --launcher <受限薄入口> --output <回执>` 重现独立供应商路径。
 
 第三十三轮独立 MCP 诊断实际 7 个认证模型请求，原生和选中技能读取通过；后续查明缺少下一工具的失败重试提前推进了夹具步骤，不能据此宣称 read_probe 获批执行通过，独立批准/拒绝计数与撤权仍未通过。诊断不替代完整验收，详情见 [阶段计时](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-timings.json)、[无参数 SHA 栈](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-stack.txt)、[取消续轮事件](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-32-stream-events.json) 和 [MCP 失败位置](evidence/auggie/2026-12-03-arm64-9ff-independent-33-fixture-failure.json)。

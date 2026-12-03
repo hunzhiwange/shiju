@@ -1,0 +1,44 @@
+[
+  {
+    "phase": "installation",
+    "route_kind": "install",
+    "elapsed_seconds": 0.097,
+    "returned": true
+  },
+  {
+    "phase": "installation",
+    "route_kind": "install",
+    "elapsed_seconds": 211.474,
+    "returned": true
+  },
+  {
+    "phase": "installation",
+    "route_kind": "defaults",
+    "elapsed_seconds": 24.204,
+    "returned": true
+  },
+  {
+    "phase": "installation",
+    "route_kind": "installed",
+    "elapsed_seconds": 30.245,
+    "returned": false,
+    "error_type": "GatewayError",
+    "http_status": 408,
+    "owned_path_metadata": [
+      {
+        "kind": "cache",
+        "mode": "0o700",
+        "uid": 1000,
+        "directory": true,
+        "symlink": false
+      },
+      {
+        "kind": "runtime",
+        "mode": "0o700",
+        "uid": 1000,
+        "directory": true,
+        "symlink": false
+      }
+    ]
+  }
+]

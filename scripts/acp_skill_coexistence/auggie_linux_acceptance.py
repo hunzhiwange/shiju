@@ -111,7 +111,8 @@ def install_runtime(context, manifest):
         defaults = get(context, "installation", "/global/config/acp/defaults")["auggie"]
         context.effect("installation", defaults["command"] == str(runtime / "auggie")
                        and defaults["args"] == ["--acp"])
-        context.check("installation", get(context, "installation", "/global/config/acp/installed")["auggie"] is True)
+        context.check("installation", get(context, "installation", "/global/config/acp/installed",
+                                          timeout=180)["auggie"] is True)
     context.discover_candidate(runtime / "auggie", runtime / "node", arguments=("--acp",))
     context.record_artifact_files(runtime, target["files"])
     verify_elf(runtime / "node", context.architecture)

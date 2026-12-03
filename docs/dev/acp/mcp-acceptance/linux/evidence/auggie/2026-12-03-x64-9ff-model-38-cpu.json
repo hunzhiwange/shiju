@@ -1,0 +1,26 @@
+[
+  {
+    "elapsed_seconds": 0.91,
+    "cpu_seconds": 0.59
+  },
+  {
+    "elapsed_seconds": 5.98,
+    "cpu_seconds": 4.69
+  },
+  {
+    "elapsed_seconds": 11.01,
+    "cpu_seconds": 8.62
+  },
+  {
+    "elapsed_seconds": 16.82,
+    "cpu_seconds": 13.47
+  },
+  {
+    "elapsed_seconds": 22.47,
+    "cpu_seconds": 18.53
+  },
+  {
+    "elapsed_seconds": 28.22,
+    "cpu_seconds": 22.41
+  }
+]

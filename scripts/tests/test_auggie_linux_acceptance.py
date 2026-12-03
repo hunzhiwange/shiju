@@ -348,6 +348,25 @@ class StagingTests(unittest.TestCase):
             self.assertEqual(context.request.call_count, 1)
             context.discover_candidate.assert_not_called()
 
+    def test_installed_discovery_wait_covers_the_bounded_server_tree_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            context = Mock(architecture="x86_64", env={"VIBEWINDOW_CONFIG_DIR": directory})
+            runtime = Path(directory) / "acp-runtime/auggie-0.37.1-linux-x64-unix-v1"
+            context.request.side_effect = [json.dumps({"supported": True}),
+                json.dumps({"success": True}),
+                json.dumps({"auggie": {"command": str(runtime / "auggie"), "args": ["--acp"]}}),
+                RuntimeError("installed boundary")]
+            context.check.side_effect = lambda phase, condition: self.assertIs(condition, True)
+            with self.assertRaisesRegex(RuntimeError, "installed boundary"):
+                acceptance.install_runtime(context, {"targets": {"x64": {"files": {"node": {}}}}})
+            calls = context.request.call_args_list
+            self.assertNotIn("timeout", calls[0].kwargs)
+            self.assertEqual(calls[1].kwargs["timeout"], 600)
+            self.assertNotIn("timeout", calls[2].kwargs)
+            self.assertEqual(calls[3].args[1], "/global/config/acp/installed")
+            self.assertEqual(calls[3].kwargs["timeout"], 180)
+            context.discover_candidate.assert_not_called()
+
 
 class NodeRuntimeTests(unittest.TestCase):
     def test_requires_a_successful_stable_node_20_or_newer_version(self):

@@ -1,0 +1,10 @@
+{
+  "oom_kill": 0,
+  "memory": {
+    "MemTotal": "1745904 kB",
+    "MemAvailable": "1286204 kB",
+    "SwapTotal": "0 kB",
+    "SwapFree": "0 kB"
+  },
+  "umask": "0002"
+}

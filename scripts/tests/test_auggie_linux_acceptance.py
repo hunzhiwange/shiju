@@ -25,6 +25,29 @@ module_spec.loader.exec_module(linux_patch)
 
 
 class GatewayAcceptanceTests(unittest.TestCase):
+    def test_revoked_mcp_requires_a_real_rejection_without_a_model_request(self):
+        context = Mock(workspace=Path("/private/workspace"))
+        server = Mock()
+        context.rejection.side_effect = lambda phase, result: self.assertIs(result, True)
+        for status in (400, 403, 409):
+            context.request.side_effect = acceptance.GatewayError(status, "/chat/stream", "fixture")
+            acceptance.reject_revoked_mcp(context, "?directory=fixture", "session", server)
+            self.assertEqual(server.probe.requests, 0)
+        context.request.side_effect = None
+        context.request.return_value = 'data: {"type":"chat.error","error":"review revoked"}\n\n'
+        acceptance.reject_revoked_mcp(context, "?directory=fixture", "session", server)
+        for stream in ['data: {"type":"chat.done"}\n\n',
+                       'data: {"type":"chat.error"}\n\ndata: {"type":"chat.done"}\n\n']:
+            context.request.return_value = stream
+            with self.assertRaises(AssertionError):
+                acceptance.reject_revoked_mcp(context, "?directory=fixture", "session", server)
+        def forwarded(*args):
+            server.probe.requests += 1
+            return 'data: {"type":"chat.error"}\n\n'
+        context.request.side_effect = forwarded
+        with self.assertRaises(AssertionError):
+            acceptance.reject_revoked_mcp(context, "?directory=fixture", "session", server)
+
     def test_gateway_chat_requests_restricted_session_model_reads(self):
         context = Mock()
         context.workspace = Path("/private/workspace")

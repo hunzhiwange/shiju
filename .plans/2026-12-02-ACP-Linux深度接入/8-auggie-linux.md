@@ -102,3 +102,5 @@
 供应商 MCP 根因已修：只读投影经过 F5e 后，PluginMcpConfigCLI 的 settings accessor 又把空用户设置覆盖到受审服务器。apply-linux.py 以固定摘要/唯一锚点仅在 restricted 分支移除 accessor；非受限设置路径不改，认证不经 argv。双架构原归档/签名库重新装配 37 成员校验通过，新 augment SHA-256 e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597。Python 定向 29 例通过，含缺失设置锚点拒绝发布；未运行 Cargo。
 
 新增独立可复用供应商探针 auggie_mcp_projection.py：ARM64 真实供应商两轮各 3 个模型请求、两项工具可见；批准读取计数 1，拒绝读取计数 0，计数工具各执行 1，原调用 ID 一致。复用当前公共隔离源码与现成 libc，仅 rustc 编译薄入口，无依赖重编；正常严格 Bubblewrap 发现、私有 user/net/pid、双层 seccomp、Node/guard 映射摘要实测通过。此处计数服务是独立 Unix HTTP 夹具，不是正式宿主台账，不能替代网关批准/拒绝/撤权。正式双架构需共享增量纳入补丁与新清单后复验；旧 9ff AMD64 先继续实际模型阶段，授权模型单列。
+
+正式挂载夹具补齐独立 MCP 审查撤权：批准/拒绝计数完成后禁用当前 review，原已选会话须拒绝且模型请求为零；HTTP 错误与 SSE error 两种拒绝均支持，done 或错误前已转发模型均不得通过。随后恢复原审查，再独立测试模型 key 撤权，避免失败原因互相掩盖。定向 Python 实际 30 例通过；真实撤权待新摘要正式网关回归。

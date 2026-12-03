@@ -349,6 +349,20 @@ class MountedProbe(ChatProbe):
         return step if re.search(r"view|read", title, re.I) else None
 
 
+def reject_revoked_mcp(context, query, session, server):
+    probe = server.probe = ChatProbe()
+    try:
+        stream = context.request("approval", "/chat/stream" + query,
+                                 body(context, session, probe.prompt))
+    except GatewayError as error:
+        rejected = error.status in (400, 403, 409)
+    else:
+        rows = events(stream)
+        rejected = any(row.get("type") == "chat.error" for row in rows) and not any(
+            row.get("type") == "chat.done" for row in rows)
+    context.rejection("approval", rejected and probe.requests == 0)
+
+
 def mounts(context, query, server, target, service, policy, token):
     fixtures = {"native": make_skill(context.workspace / auggie.NATIVE_DIR, "native"),
                 "selected": make_skill(context.home / ".skills", "selected"),
@@ -379,6 +393,16 @@ def mounts(context, query, server, target, service, policy, token):
                             probe=probe, counter_service=service, rejected=rejected)
         context.check("approval", decisions.count(("read_probe", "reject" if rejected else "once")) == 1
                        and decisions.count(("execution_count", "once")) == 1)
+    review = {"projectId": allowed["projectID"], "expectedRevision": record["revision"]}
+    get(context, "approval", CATALOG + "/coexistence", {
+        **review, "linuxStdioSelection": {"action": "disable"}}, method="PUT", extra_headers=headers)
+    reject_revoked_mcp(context, query, allowed["id"], server)
+    # Restore this independent review before testing model-key revocation.
+    # Otherwise a disabled MCP review could hide a model authorization failure.
+    get(context, "approval", CATALOG + "/coexistence", {
+        **review, "linuxStdioSelection": {"action": "select", "sha256": service.executable_digest,
+                                       "allowedTools": ["read_probe", "execution_count"]}},
+        method="PUT", extra_headers=headers)
 
 
 def run(context):

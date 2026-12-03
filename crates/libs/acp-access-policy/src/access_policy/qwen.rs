@@ -40,6 +40,19 @@ pub fn verified_entry(command: &str, args: &[String]) -> bool {
     verified_npm_entry(command, args)
 }
 
+/// The bootstrap belonging to the complete reviewed launch. For Node/JS
+/// launches this is the script, never the interpreter or a caller-supplied pin.
+pub fn verified_bootstrap(command: &str, args: &[String]) -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    return windows::verified_bootstrap(command, args);
+    #[cfg(not(windows))]
+    {
+        verified_npm_entry(command, args)
+            .then(|| std::path::Path::new(command).canonicalize().ok())
+            .flatten()
+    }
+}
+
 #[cfg(not(windows))]
 fn verified_npm_entry(command: &str, args: &[String]) -> bool {
     let (base, managed) =

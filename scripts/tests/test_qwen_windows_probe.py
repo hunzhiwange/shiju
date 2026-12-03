@@ -76,14 +76,18 @@ def write_archive(path, entry, payload, extra=()):
 
 
 class QwenWindowsProbeTests(unittest.TestCase):
-    def test_pending_contract_reaches_blocker_after_both_model_source_rejections(self):
+    def test_arm64_selects_native_source_and_keeps_managed_source_closed(self):
         for arch in ("arm64",):
             with self.subTest(arch=arch), patch.dict("os.environ", {}, clear=True):
-                context = make_context(arch, gateway_replies())
-                with self.assertRaisesRegex(verifier.Failure, f"^{qwen.BLOCKER}$"):
-                    qwen.run(context)
-                self.assertEqual(context.request.call_count, 7)
-                self.assertEqual(context.request.call_args_list[1].kwargs, {"method": "POST"})
+                options = {"connected": False, "model_source_capabilities": [
+                    {"source": "cli_local", "status": "supported"},
+                    {"source": "session_model", "status": "unsupported", "reason": "unsupported_cli"},
+                ]}
+                selected = {"acp_model_source": "cli_local", "selected_model": {"source": "cli_local"}}
+                context = make_context(arch, [json.dumps(options), json.dumps(selected),
+                    rejection(qwen.NO_MODEL_SOURCE)])
+                qwen.verify_model_gates(context, verifier.check, cli_local=True)
+                self.assertEqual(context.request.call_count, 3)
                 for call, selection in zip(context.request.call_args_list[-2:], (
                     {"source": "cli_local"},
                     {"source": "session_model", "model": "qwen-fixture/qwen-windows"},
@@ -93,13 +97,11 @@ class QwenWindowsProbeTests(unittest.TestCase):
                         {"agent": "qwen", "selection": selection},
                     ))
                     self.assertEqual(call.kwargs, {"method": "PUT"})
-                self.assertFalse(context._report["qwen_candidate"]["archives_checked"])
 
     def test_fallback_and_unexpected_rejections_fail(self):
         for index, reply, category in (
-            (0, '{"supported":false,"commands":[]}', "qwen_unreviewed_install_advertised"),
-            (2, '{"qwen":{"command":"npx","args":["@qwen-code/qwen-code@latest","--acp"]}}',
-             "qwen_unreviewed_launch_advertised"),
+            (4, '{"connected":false,"model_source_capabilities":[]}',
+             "qwen_unreviewed_model_source_advertised"),
             (5, "{}", "qwen_cli_local_not_rejected"),
             (6, rejection("invalid provider"), "qwen_session_model_not_rejected"),
             (6, rejection("This CLI has no verified entry point for the selected model source"),
@@ -109,7 +111,7 @@ class QwenWindowsProbeTests(unittest.TestCase):
                 replies = gateway_replies()
                 replies[index] = reply
                 with self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
-                    qwen.run(make_context("arm64", replies))
+                    qwen.verify_model_gates(make_context("arm64", replies[4:]), verifier.check)
 
     def test_darwin_metadata_is_rejected_on_windows(self):
         replies = gateway_replies()
@@ -117,7 +119,7 @@ class QwenWindowsProbeTests(unittest.TestCase):
         replies[4] = json.dumps({**options, "verified_platform": "Darwin arm64"})
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(verifier.Failure, "^qwen_unverified_platform_metadata_advertised$"):
-                qwen.run(make_context("arm64", replies))
+                qwen.verify_model_gates(make_context("arm64", replies[4:]), verifier.check)
 
     def test_stock_mode_is_explicit_and_requires_pinned_archives(self):
         for env in ({qwen.STOCK_ENV: "1"}, {qwen.STOCK_ENV: "yes", qwen.ARTIFACTS_ENV: "unused"}):

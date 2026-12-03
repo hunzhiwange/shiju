@@ -335,20 +335,16 @@ impl AcpClient {
             env.remove("COPILOT_ALLOW_ALL");
         }
         if self.agent_name == "qwen"
-            && crate::access_policy::qwen::verified_entry(&self.config.command, &self.config.args)
+            && let Some(bootstrap) = crate::access_policy::qwen::verified_bootstrap(
+                &self.config.command, &self.config.args,
+            )
         {
-            let entry = Path::new(&self.config.command).canonicalize().map_err(AcpError::Spawn)?;
-            // The npm wrapper can redirect to an independently updated cli.js.
-            // Pin this process to the exact package that will pass identity checks.
-            env.insert(
-                "QWEN_CODE_MANAGED_NPM_PIN".into(),
-                json!({
-                    "bootstrap": entry,
-                    "version": null,
-                    "updateRoot": entry.parent().unwrap()
-                })
-                .to_string(),
-            );
+            // Pin the JS bootstrap, not node.exe: the supplier compares this
+            // field to import.meta.url before disabling its managed npm update.
+            super::qwen_launch::pin_environment(
+                &mut env, &bootstrap,
+                !self.config.args.iter().any(|arg| arg == "--shiju-model-source"),
+            ).map_err(|error| AcpError::Initialize(error.into()))?;
         }
         let path = Path::new(self.config.command.trim());
         #[cfg(windows)]

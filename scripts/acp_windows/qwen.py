@@ -14,6 +14,8 @@ import tarfile
 from urllib.error import HTTPError
 import zipfile
 
+from acp_windows import qwen_components
+
 AGENT = "qwen"
 VERSION = "0.26.7"
 NODE_VERSION = "22.23.4"
@@ -30,7 +32,7 @@ NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 SOURCES = ("cli_local", "session_model")
 BLOCKER = "qwen_windows_managed_node_entry_unavailable"
-X64_BLOCKER = "qwen_windows_model_launch_unavailable"
+X64_BLOCKER = "qwen_windows_native_roundtrip_receipt_required"
 DEFAULTS = "/global/config/acp/defaults"
 INSTALLED = "/global/config/acp/installed"
 
@@ -204,7 +206,7 @@ def inspect_candidate(context, verifier):
     arch = context.architecture
     target, machine = TARGETS[arch]
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
-    check(contract["key"] == AGENT and contract[target]["status"] == ("reviewed" if arch == "x64" else "pending"),
+    check(contract["key"] == AGENT and contract[target]["status"] == "reviewed",
           "qwen_windows_contract_changed")
     candidate = contract[target]["candidate"]
     archives = candidate_archives(candidate, arch, check)
@@ -329,10 +331,12 @@ def verify_gateway_gates(context, check):
     verify_model_gates(context, check)
 
 
-def verify_model_gates(context, check):
+def verify_model_gates(context, check, *, managed=False, cli_local=False):
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     actual = options["model_source_capabilities"]
-    expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}
+    supported = {"session_model": managed, "cli_local": cli_local}
+    expected = [({"source": source, "status": "supported"} if supported[source]
+                 else {"source": source, "status": "unsupported", "reason": "unsupported_cli"})
                 for source in SOURCES]
     check(options["connected"] is False and len(actual) == len(expected)
           and all(item in actual for item in expected), "qwen_unreviewed_model_source_advertised")
@@ -341,6 +345,18 @@ def verify_model_gates(context, check):
 
     route = f"/session/{context.new_session()}/acp-model-source" + context.query
     for source in SOURCES:
+        if cli_local and source == "cli_local":
+            result = json.loads(context.request(route, {
+                "agent": AGENT, "selection": {"source": "cli_local"},
+            }, method="PUT"))
+            check(result["acp_model_source"] == "cli_local"
+                  and result["selected_model"]["source"] == "cli_local",
+                  "qwen_native_source_selection_mismatch")
+            continue
+        if managed and source == "session_model":
+            # The native end-to-end fixture exercises positive inference; do not
+            # confuse an intentionally absent synthetic model with source rejection.
+            continue
         selection = {"source": source}
         if source == "session_model":
             selection["model"] = "qwen-fixture/qwen-windows"
@@ -349,6 +365,8 @@ def verify_model_gates(context, check):
 
 
 def production_contract(target, check):
+    if target.get("archive_components"):
+        return qwen_components.production_contract(target, check)
     candidate = target["candidate"]
     artifact = candidate["standalone"]
     check(target["status"] == "reviewed" and target["layout"] == "standalone"
@@ -359,7 +377,7 @@ def production_contract(target, check):
           and target["archive_sha256"] == artifact["sha256"]
           and target["bin"] == candidate["command"] and target["script"] == candidate["entry"]
           and target["args"] == candidate["args"]
-          and target["cli_local"] is False and target["session_model"] is False
+          and target["cli_local"] is True and isinstance(target["session_model"], bool)
           and bool(target.get("patch_sha256")) and bool(target.get("original")),
           "qwen_production_contract_mismatch")
     check(target["files"].get(target["bin"]) == artifact["members"][target["bin"]]
@@ -376,6 +394,11 @@ def production_contract(target, check):
 def discovery(context):
     return (json.loads(context.request(DEFAULTS))[AGENT],
             json.loads(context.request(INSTALLED))[AGENT])
+
+
+def runtime_name(target, architecture="x64"):
+    suffix = "-model-source-" + target["patch_sha256"][:12] if target.get("patch_sha256") else ""
+    return f"qwen-{VERSION}-{TARGETS[architecture][0]}{suffix}"
 
 
 def require_discovery(context, check, runtime, target):
@@ -399,7 +422,8 @@ def verify_installed_tree(runtime, target, verifier):
         check(verifier.sha256(path) == target["files"][name], "qwen_installed_digest_mismatch")
         if name.endswith((".exe", ".dll", ".node")):
             with path.open("rb") as source:
-                check_pe(source, name, 0x8664, check)
+                machine = target["candidate"]["runtime_selection"]["native_files"].get(name, "0x8664")
+                check_pe(source, name, int(machine, 16), check)
         actual.add(name)
     check(actual == set(target["files"]), "qwen_installed_file_missing")
 
@@ -415,7 +439,8 @@ def verify_installation(context, verifier, target):
           "qwen_expected_cold_install")
     config = context.env.get("VIBEWINDOW_CONFIG_DIR")
     base = Path(config) if config else Path(context.env["LOCALAPPDATA"]) / "shiju"
-    runtime = base / "acp-runtime" / "windows" / f"qwen-{VERSION}-x86_64"
+    architecture = getattr(context, "architecture", "x64")
+    runtime = base / "acp-runtime" / "windows" / runtime_name(target, architecture)
     check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
           "qwen_install_not_private_or_cold")
 
@@ -431,9 +456,10 @@ def verify_installation(context, verifier, target):
     check(result["success"] is True and "发布托管运行时" not in result["steps"],
           "qwen_install_not_idempotent")
 
+    platform = "arm64" if architecture == "arm64" else "x64"
     tamper = {"script": target["script"], "chunk": "qwen-code/lib/chunks/chunk-CW2OXNKS.js",
-              "native_helper": "qwen-code/lib/node_modules/@lydell/node-pty-win32-x64/"
-                               "prebuilds/win32-x64/conpty.node"}
+              "native_helper": f"qwen-code/lib/node_modules/@lydell/node-pty-win32-{platform}/"
+                               f"prebuilds/win32-{platform}/conpty.node"}
     for label, name in tamper.items():
         path = runtime / name
         with path.open("r+b") as stream:
@@ -457,23 +483,25 @@ def verify_installation(context, verifier, target):
         require_discovery(context, check, runtime, target)
     verify_installed_tree(runtime, target, verifier)
     context._report["qwen_install"] = {
-        "architecture": "x64", "version": VERSION, "archive_sha256": target["archive_sha256"],
+        "architecture": architecture, "version": VERSION,
+        "archive_sha256": target.get("archive_sha256"),
+        "component_sha256": [item.get("sha256", item.get("archive_sha256"))
+                             for item in target.get("archive_components", [])],
         "file_count": len(target["files"]), "cold_install": True, "idempotent": True,
         "tamper_rejected": list(tamper), "command": target["bin"], "script": target["script"],
-        "cli_local": False, "session_model": False,
+        "cli_local": target["cli_local"], "session_model": target["session_model"],
     }
 
 
 def run(context):
     verifier = sys.modules[type(context).__module__]
     candidate, runtime = inspect_candidate(context, verifier)
-    if context.architecture == "x64":
-        manifest = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
-        target = manifest["x86_64"]
-        verify_installation(context, verifier, target)
-        verify_model_gates(context, verifier.check)
-    else:
-        verify_gateway_gates(context, verifier.check)
+    manifest = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
+    target = manifest[TARGETS[context.architecture][0]]
+    verify_installation(context, verifier, target)
+    verify_model_gates(context, verifier.check, managed=target["session_model"],
+                       cli_local=target["cli_local"])
     if runtime is not None:
         check_stock_launch(context, verifier, candidate, runtime)
-    raise verifier.Failure(X64_BLOCKER if context.architecture == "x64" else BLOCKER)
+    raise verifier.Failure("qwen_windows_arm64_session_launch_unavailable"
+                           if context.architecture == "arm64" else X64_BLOCKER)

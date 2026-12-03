@@ -83,9 +83,9 @@ impl AcpClient {
         if !self.mcp_servers.is_empty()
             && (managed_gemini
                 || (self.agent_name == "qwen"
-                    && self.config.args.iter().any(|arg| arg == "--shiju-model-source")
-                    && crate::verify_reviewed_agent_executable("qwen", self.config.command.trim())
-                        .is_ok()))
+                    && crate::access_policy::qwen::verified_entry(
+                        &self.config.command, &self.config.args,
+                    )))
         {
             let mounted = if self.agent_name == "gemini" {
                 &mut gemini_mcp_servers
@@ -108,6 +108,7 @@ impl AcpClient {
             transient_permissions: matches!(
                 self.agent_name.as_str(),
                 "opencode"
+                    | "qwen"
                     | "copilot"
                     | "kimi"
                     | "auggie"

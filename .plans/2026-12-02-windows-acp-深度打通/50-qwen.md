@@ -84,3 +84,11 @@ py -3 patches/acp-model-source/qwen/prepare_windows.py --archive "$env:SHIJU_QWE
 ```
 
 回归沿用下文定向命令，新增 `py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy windows_qwen_`。完整受管树的权限身份原生静态验证需设 `SHIJU_QWEN_WINDOWS_REVIEWED_RUNTIME` 指向上述 `runtime/`，再单独运行 `py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-access-policy windows_qwen_permission_identity_matches_reviewed_tree -- --ignored --exact`（名称需包含实际模块路径时使用定向过滤并确认命中数）。Cargo、单元测试与原生验收继续留待统一回归。
+
+## 本轮：双架构原生账户与 ARM64 生产安装
+
+已完成两个架构的完整树权限身份、Node + 绝对 JS 启动 pin、Windows 握手后原生权限回读及工具一次性审批接线。`cli_local` 按受审身份开放，拒绝原版树冒充受管后缀、重定向入口、额外模式标志和本机来源混用模型中继环境；本机登录配置保持原生语义。新增启动环境、双来源参数/摘要和真实 ACP 授权/撤权单元用例，复用已有活动回合先取消再撤权屏障。
+
+ARM64 已直接接生产固定 ZIP + 追加归档安装器：Node 22.23.4 官方 ARM64 ZIP 作主输入，Qwen npm、ConPTY loader、ARM64 ConPTY、微软 ARM64 ripgrep 四个 npm 归档补完整清单。固定 1,403 个文件及六个 ARM64 PE，同步同一受审五文件补丁，不再缺 Node/JS/ConPTY/ripgrep。没有修改任务 41 占用的共享 Windows 安装/发现代码，没有运行重打包或供应商程序。路径范围、摘要和许可证依据见持久回执，另有独立生产安装函数与发现门禁测试。
+
+本轮只做静态源代码/语法/制品字节核对及修改文件格式化；未运行 Cargo、单元测试、打包或实机。统一回归使用持久回执命令，双架构原生执行数仍为 0。保留 `已阻塞`：原卡要求的 Windows 技能挂载仍被 `skill_mounts::validate` 公共门禁拒绝，受控 MCP 投影/共存尚须完整接线和逐能力验证；ARM64 `session_model` 保持关闭。已交付本机来源与安装的生产实现，不以这些剩余能力缺口撤回已有支持，也不将其记作深度验收成功。

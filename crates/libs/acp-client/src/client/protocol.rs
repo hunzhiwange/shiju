@@ -119,7 +119,10 @@ impl AcpClient {
             );
         self.actor_state.lock().claude_confirmed_session = None;
         self.actor_state.lock().qwen_runtime_verified = self.agent_name == "qwen"
-            && cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && cfg!(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
+            ))
             && response
                 .agent_info
                 .as_ref()

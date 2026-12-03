@@ -517,3 +517,55 @@ async fn acp_full_access_qwen_model_change_blocks_native_prompt() {
     })
     .await;
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_qwen_native_source_grant_and_revoke_keep_the_account_and_session() {
+    let agent = TestAgent::default();
+    agent.state.lock().qwen_controls = true;
+    with_fixture(agent.clone(), async |fixture| {
+        // Replace the external full-tree/handshake boundary only; controls use
+        // the real ACP JSON-RPC connection and existing grant/readback barrier.
+        prepare_qwen(fixture);
+        fixture.client.config.command = r"C:\private\qwen-code\node\node.exe".into();
+        fixture.client.config.args = vec![
+            r"C:\private\qwen-code\lib\cli-entry.js".into(),
+            "--acp".into(),
+            "--experimental-skills".into(),
+        ];
+        fixture.client.config.env.insert("QWEN_HOME".into(), r"C:\private\native-account".into());
+        let before = fixture.client.config.clone();
+        fixture.client.permission_mode = PermissionMode::ApproveAll;
+        fixture.client.full_access = true;
+        let conn = &fixture.runtime.as_ref().unwrap().conn;
+        fixture.client.sync_qwen_access(conn, "session").await.unwrap();
+        assert_eq!(
+            fixture.client.actor_state.lock().qwen_confirmed_session.as_deref(),
+            Some("session")
+        );
+        fixture.client.full_access = false;
+        fixture.client.permission_mode = PermissionMode::ApproveReads;
+        fixture.client.sync_qwen_access(conn, "session").await.unwrap();
+        assert!(fixture.client.actor_state.lock().qwen_confirmed_session.is_none());
+        fixture.client.ensure_session_controls_ready("session").unwrap();
+        assert_eq!(fixture.client.config.command, before.command);
+        assert_eq!(fixture.client.config.args, before.args);
+        assert_eq!(fixture.client.config.env, before.env);
+        assert_eq!(
+            agent.calls(),
+            vec![
+                RecordedCall::SetConfig {
+                    session_id: "session".into(),
+                    option_name: "mode".into(),
+                    value_id: "yolo".into()
+                },
+                RecordedCall::SetConfig {
+                    session_id: "session".into(),
+                    option_name: "mode".into(),
+                    value_id: "default".into()
+                },
+            ]
+        );
+    })
+    .await;
+}

@@ -7,13 +7,40 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-const FINGERPRINT: &str = "40010e2b33815279b42595e4ede1f4c31713177e8afd1abfbfead88abec4ecf2";
+const FINGERPRINT: &str = if cfg!(target_arch = "aarch64") {
+    "64e27560e97f3193b2bd6dc2c1e0c72f98153e18349b037cdab39a1d9123c08b"
+} else {
+    "40010e2b33815279b42595e4ede1f4c31713177e8afd1abfbfead88abec4ecf2"
+};
+const FILE_COUNT: usize = if cfg!(target_arch = "aarch64") { 1403 } else { 1418 };
+const NODE_ENTRY: &str = if cfg!(target_arch = "aarch64") {
+    "node-v22.23.4-win-arm64/node.exe"
+} else {
+    "qwen-code/node/node.exe"
+};
 
-pub(super) fn verified_entry(command: &str, args: &[String]) -> bool {
-    // Local-account launches remain disabled. The suffix is emitted by the
-    // request-owned driver, and its values must match the managed CLI contract.
+// Native-account mode uses the supplier route without the managed suffix.
+// Both tree hashes pin every runtime byte, including Node and native helpers.
+const NATIVE_FINGERPRINT: &str = if cfg!(target_arch = "aarch64") {
+    "c19ddfa7fadbca13862a2cec76973d696d31e12383aff1850b1b7e1161c706d8"
+} else {
+    "80b89bc22d6fc9b2c0126d003f5ab67dd0f1729eb4d7d6ce89186279e7c64df6"
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LaunchSource {
+    CliLocal,
+    SessionModel,
+}
+
+fn launch_source(args: &[String]) -> Option<LaunchSource> {
+    if args.len() < 3 || args[1..3] != ["--acp", "--experimental-skills"] {
+        return None;
+    }
+    if args.len() == 3 {
+        return Some(LaunchSource::CliLocal);
+    }
     if args.len() != 10
-        || args[1..3] != ["--acp", "--experimental-skills"]
         || args[3..7] != ["--shiju-model-source", "--auth-type", "openai", "--model"]
         || args[8] != "--openai-base-url"
         || args[7].strip_prefix("shiju-").is_none_or(|alias| {
@@ -21,10 +48,27 @@ pub(super) fn verified_entry(command: &str, args: &[String]) -> bool {
         })
         || !loopback_url(&args[9])
     {
-        return false;
+        return None;
     }
-    runtime_root(command, &args[0]).and_then(|root| fingerprint(&root)).as_deref()
-        == Some(FINGERPRINT)
+    Some(LaunchSource::SessionModel)
+}
+
+pub(super) fn verified_entry(command: &str, args: &[String]) -> bool {
+    verified_bootstrap(command, args).is_some()
+}
+
+pub(super) fn verified_bootstrap(command: &str, args: &[String]) -> Option<PathBuf> {
+    let source = launch_source(args)?;
+    let root = runtime_root(command, &args[0])?;
+    let fingerprint = fingerprint(&root)?;
+    if !accepts_fingerprint(source, &fingerprint) {
+        return None;
+    }
+    Some(root.join("qwen-code/lib/cli-entry.js"))
+}
+
+fn accepts_fingerprint(source: LaunchSource, actual: &str) -> bool {
+    actual == FINGERPRINT || (source == LaunchSource::CliLocal && actual == NATIVE_FINGERPRINT)
 }
 
 fn loopback_url(url: &str) -> bool {
@@ -42,10 +86,12 @@ fn runtime_root(command: &str, script: &str) -> Option<PathBuf> {
     if !command.is_absolute() || command.components().any(|part| part == Component::ParentDir) {
         return None;
     }
-    let root = command.parent()?.parent()?.parent()?;
-    if command != root.join("qwen-code/node/node.exe")
-        || Path::new(script) != root.join("qwen-code/lib/cli-entry.js")
-    {
+    let script = Path::new(script);
+    if !script.is_absolute() || script.components().any(|part| part == Component::ParentDir) {
+        return None;
+    }
+    let root = script.parent()?.parent()?.parent()?;
+    if command != root.join(NODE_ENTRY) || script != root.join("qwen-code/lib/cli-entry.js") {
         return None;
     }
     Some(root.to_path_buf())
@@ -79,7 +125,7 @@ fn fingerprint(root: &Path) -> Option<String> {
             }
         }
     }
-    if files.len() != 1418 {
+    if files.len() != FILE_COUNT {
         return None;
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));

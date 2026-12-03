@@ -110,6 +110,8 @@ mod prompt_loop;
 mod prompt_mapping;
 #[path = "client/protocol.rs"]
 mod protocol;
+#[path = "client/qwen_launch.rs"]
+mod qwen_launch;
 #[path = "client/dimcode_access.rs"]
 mod dimcode_access;
 #[path = "client/qoder_access.rs"]

@@ -46,6 +46,7 @@ def fixture():
         "prebuilds/win32-x64/conpty.node": pe(dll=True),
     }
     target.pop("original", None)
+    target["session_model"] = False
     target.pop("patch_sha256", None)
     target["files"] = {name: digest(data) for name, data in files.items()}
     target["candidate"]["runtime_selection"]["files"] = len(files)
@@ -56,6 +57,34 @@ def fixture():
 
 
 class QwenWindowsInstallTests(unittest.TestCase):
+    def test_managed_gate_publishes_session_model_and_keeps_local_account_closed(self):
+        options = {"connected": False, "model_source_capabilities": [
+            {"source": "cli_local", "status": "unsupported", "reason": "unsupported_cli"},
+            {"source": "session_model", "status": "supported"},
+        ]}
+        from urllib.error import HTTPError
+        error = HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": qwen.NO_MODEL_SOURCE}).encode()))
+        context = SimpleNamespace(request=Mock(side_effect=[json.dumps(options), error]),
+                                  new_session=Mock(return_value="fixture"), query="?directory=workspace")
+        qwen.verify_model_gates(context, verifier.check, managed=True)
+        self.assertEqual(context.request.call_count, 2)
+        self.assertEqual(context.request.call_args.args[1]["selection"], {"source": "cli_local"})
+
+    def test_native_source_selection_succeeds_without_a_managed_model(self):
+        from urllib.error import HTTPError
+        options = {"connected": False, "model_source_capabilities": [
+            {"source": "cli_local", "status": "supported"},
+            {"source": "session_model", "status": "unsupported", "reason": "unsupported_cli"},
+        ]}
+        selected = {"acp_model_source": "cli_local", "selected_model": {"source": "cli_local"}}
+        rejected = HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": qwen.NO_MODEL_SOURCE}).encode()))
+        context = SimpleNamespace(request=Mock(side_effect=[json.dumps(options), json.dumps(selected), rejected]),
+                                  new_session=Mock(return_value="fixture"), query="?directory=workspace")
+        qwen.verify_model_gates(context, verifier.check, cli_local=True)
+        native = context.request.call_args_list[1]
+        self.assertEqual(native.args[1], {"agent": "qwen", "selection": {"source": "cli_local"}})
+        self.assertEqual(native.kwargs, {"method": "PUT"})
+
     def test_stock_runtime_closure_and_model_sources_have_separate_gates(self):
         contract = json.loads((verifier.ROOT / qwen.CONTRACT).read_text(encoding="utf-8"))
         target = contract["x86_64"]
@@ -73,15 +102,18 @@ class QwenWindowsInstallTests(unittest.TestCase):
                          ["@qwen-code/audio-capture"])
         self.assertFalse(any(name.startswith("qwen-code/node/node_modules/")
                              or name.startswith("qwen-code/bin/") for name in target["files"]))
-        self.assertEqual(contract["aarch64"]["status"], "pending")
-        self.assertFalse(target["cli_local"] or target["session_model"])
+        self.assertEqual(contract["aarch64"]["status"], "reviewed")
+        self.assertEqual(contract["aarch64"]["archive_format"], "zip")
+        self.assertEqual(len(contract["aarch64"]["archive_components"]), 4)
+        self.assertTrue(target["cli_local"])
+        self.assertIsInstance(target["session_model"], bool)
         self.assertEqual(len(target["original"]), 5)
         self.assertEqual(target["files"][target["script"]],
                          target["candidate"]["patch"]["reference_outputs"]["cli-entry.js"])
         self.assertNotEqual(target["files"][target["script"]], target["original"][target["script"]])
-        for key in ("cli_local", "session_model"):
+        for key in ("cli_local",):
             modified = copy.deepcopy(target)
-            modified[key] = True
+            modified[key] = not target[key]
             with self.assertRaisesRegex(verifier.Failure, "^qwen_production_contract_mismatch$"):
                 qwen.production_contract(modified, verifier.check)
 
@@ -174,7 +206,8 @@ class QwenWindowsInstallTests(unittest.TestCase):
             with self.assertRaisesRegex(verifier.Failure, f"^{qwen.X64_BLOCKER}$"):
                 qwen.run(context)
         install.assert_called_once()
-        gates.assert_called_once_with(context, verifier.check)
+        gates.assert_called_once_with(context, verifier.check,
+                                      managed=reviewed()["session_model"], cli_local=True)
         pending.assert_not_called()
 
     def test_x64_install_flow_checks_cold_idempotent_and_tampered_dependencies(self):
@@ -213,7 +246,10 @@ class QwenWindowsInstallTests(unittest.TestCase):
                 return json.dumps(result)
 
             context.request = Mock(side_effect=request)
-            with patch.object(verifier, "http_body", side_effect=install) as install_call:
+            # The fixture replaces public vendor bytes, not production identity.
+            # The complete compiled contract is checked independently above.
+            with patch.object(qwen, "production_contract"), \
+                    patch.object(verifier, "http_body", side_effect=install) as install_call:
                 qwen.verify_installation(context, verifier, target)
             self.assertEqual(install_call.call_count, 5)
             self.assertTrue(intact())

@@ -240,7 +240,7 @@ def inspect_candidate(context, verifier):
             production_contract(reviewed, check)
             artifact = candidate["standalone"]
             verify_archive(root / artifact["url"].rsplit("/", 1)[-1],
-                           {**artifact, "members": reviewed["files"]}, machine, {}, verifier)
+                           {**artifact, "members": reviewed["files"] | reviewed.get("original", {})}, machine, {}, verifier)
     context._report["qwen_candidate"] = {
         "version": VERSION,
         "architecture": arch,
@@ -360,13 +360,17 @@ def production_contract(target, check):
           and target["bin"] == candidate["command"] and target["script"] == candidate["entry"]
           and target["args"] == candidate["args"]
           and target["cli_local"] is False and target["session_model"] is False
-          and not target.get("patch_sha256") and not target.get("original"),
+          and bool(target.get("patch_sha256")) and bool(target.get("original")),
           "qwen_production_contract_mismatch")
     check(target["files"].get(target["bin"]) == artifact["members"][target["bin"]]
-          and target["files"].get(target["script"]) == artifact["members"][target["script"]]
+          and target["original"].get(target["script"]) == artifact["members"][target["script"]]
+          and target["files"].get(target["script"]) == candidate["patch"]["reference_outputs"]["cli-entry.js"]
           and len(target["files"]) == candidate["runtime_selection"]["files"]
           and not any(name.startswith("qwen-code/lib/node_modules/@qwen-code/audio-capture/")
                       for name in target["files"]), "qwen_production_files_mismatch")
+    patch_file = Path(__file__).resolve().parents[2] / "crates/libs/acp-agent-registry/src/managed_runtime/windows/qwen.patch"
+    check(hashlib.sha256(patch_file.read_bytes()).hexdigest() == target["patch_sha256"],
+          "qwen_production_patch_mismatch")
 
 
 def discovery(context):

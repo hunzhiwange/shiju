@@ -34,6 +34,14 @@ pub fn advertises_mode(options: Option<&[SessionConfigOption]>, value: &str) -> 
 
 /// Hash the fixed npm package, including permission implementation chunks.
 pub fn verified_entry(command: &str, args: &[String]) -> bool {
+    #[cfg(windows)]
+    return windows::verified_entry(command, args);
+    #[cfg(not(windows))]
+    verified_npm_entry(command, args)
+}
+
+#[cfg(not(windows))]
+fn verified_npm_entry(command: &str, args: &[String]) -> bool {
     let (base, managed) =
         if let Some(index) = args.iter().position(|arg| arg == "--shiju-model-source") {
             let suffix = &args[index..];
@@ -68,6 +76,10 @@ pub fn verified_entry(command: &str, args: &[String]) -> bool {
                     == "bb52c5bcfc0c461f69dc66799856d0e4b246d47449cecb2fb55a8c0e692272e8")
     })
 }
+
+#[cfg(windows)]
+#[path = "qwen_windows.rs"]
+mod windows;
 
 /// Check the exact patched Linux tree, independent of the launch arguments.
 pub fn verified_linux_package(command: &str) -> bool {

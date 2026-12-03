@@ -45,6 +45,8 @@ def fixture():
         "qwen-code/lib/node_modules/@lydell/node-pty-win32-x64/"
         "prebuilds/win32-x64/conpty.node": pe(dll=True),
     }
+    target.pop("original", None)
+    target.pop("patch_sha256", None)
     target["files"] = {name: digest(data) for name, data in files.items()}
     target["candidate"]["runtime_selection"]["files"] = len(files)
     for key in ("bin", "script"):
@@ -73,7 +75,10 @@ class QwenWindowsInstallTests(unittest.TestCase):
                              or name.startswith("qwen-code/bin/") for name in target["files"]))
         self.assertEqual(contract["aarch64"]["status"], "pending")
         self.assertFalse(target["cli_local"] or target["session_model"])
-        self.assertNotIn("patch_sha256", target)
+        self.assertEqual(len(target["original"]), 5)
+        self.assertEqual(target["files"][target["script"]],
+                         target["candidate"]["patch"]["reference_outputs"]["cli-entry.js"])
+        self.assertNotEqual(target["files"][target["script"]], target["original"][target["script"]])
         for key in ("cli_local", "session_model"):
             modified = copy.deepcopy(target)
             modified[key] = True
@@ -84,7 +89,7 @@ class QwenWindowsInstallTests(unittest.TestCase):
         source = verifier.ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/install.py"
         tree = ast.parse(source.read_text(encoding="utf-8"))
         functions = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef)
-                                    and node.name in {"digest", "check_files", "install_windows_native"}],
+                                    and node.name in {"digest", "check_files", "install_windows_native", "extract_reviewed_windows_zip"}],
                                type_ignores=[])
         for corrupt in (False, True):
             with self.subTest(corrupt=corrupt), tempfile.TemporaryDirectory() as directory:

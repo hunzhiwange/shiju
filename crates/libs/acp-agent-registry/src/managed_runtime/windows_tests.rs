@@ -323,3 +323,33 @@ fn windows_acp_contract_checks_the_native_test_executable_architecture() {
     let foreign_arch = if ARCH == "x86_64" { "aarch64" } else { "x86_64" };
     assert!(verify_pe(&executable, foreign_arch).is_err());
 }
+
+#[test]
+fn windows_deepagents_components_pin_both_node_architectures_without_model_advertising() {
+    for arch in ["x86_64", "aarch64"] {
+        let (target, (_, patch)) = select("deepagents", arch).unwrap();
+        let Target::Reviewed { artifact } = target else { panic!("DeepAgents fixed installer missing") };
+        artifact.validate(patch).unwrap();
+        assert!(!artifact.cli_local && !artifact.session_model);
+        assert_eq!(artifact.archive_components.len(), 56);
+        assert_eq!(artifact.contract.files.len(), 4856);
+        assert_eq!(artifact.script.as_deref(), Some("node_modules/deepagents-acp/dist/cli.js"));
+        assert!(artifact.args.is_empty());
+        assert!(artifact.contract.files.contains_key(&artifact.contract.bin));
+        let expected = if arch == "x86_64" { "node-v22.22.3-win-x64/node.exe" } else { "node-v22.22.3-win-arm64/node.exe" };
+        assert_eq!(artifact.contract.bin, expected);
+        assert_eq!(artifact.original.len(), 1);
+        assert!(artifact.contract.files.keys().all(|name| !name.ends_with(".py")));
+    }
+}
+
+#[test]
+fn windows_deepagents_pnpm_paths_keep_literal_version_names_within_the_pinned_tree() {
+    assert!(node_artifact_path("node_modules/sdk/dist/node_modules/.pnpm/p-queue@9.1.0/node_modules/p-queue/index.js"));
+    for path in [
+        "node_modules/sdk@1/index.js", "node_modules/.pnpm/../outside.js",
+        "node_modules/.pnpm/p@1/../../outside.js", "node_modules/.pnpm/p@1/CON.js",
+    ] {
+        assert!(!node_artifact_path(path), "{path}");
+    }
+}

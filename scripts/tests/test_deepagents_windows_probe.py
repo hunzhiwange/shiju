@@ -24,10 +24,6 @@ def rejection(reason, status=400):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": []}),
-        rejection(deepagents.NO_ARTIFACT),
-        json.dumps({"deepagents": {"command": "", "args": []}}),
-        json.dumps({"deepagents": False}),
         json.dumps({"connected": False, "model_source_capabilities": [
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in deepagents.SOURCES
@@ -50,14 +46,16 @@ def make_context(architecture, replies):
 class DeepAgentsWindowsProbeTests(unittest.TestCase):
     def test_both_architectures_check_the_production_gates(self):
         for arch in deepagents.TARGETS:
-            with self.subTest(arch=arch), patch.dict("os.environ", {}, clear=True):
+            with self.subTest(arch=arch), patch.dict("os.environ", {}, clear=True), \
+                    patch.object(deepagents, "verify_installation") as install:
                 context = make_context(arch, gateway_replies())
                 with self.assertRaisesRegex(verifier.Failure, f"^{deepagents.FIRST_BLOCKER}$"):
                     deepagents.run(context)
                 report = context._report["deepagents_candidate"]
                 self.assertEqual(report["archives_checked"], {})
                 self.assertTrue(report["gateway_rejections_observed"])
-                self.assertEqual(context.request.call_count, 7)
+                self.assertEqual(context.request.call_count, 3)
+                install.assert_called_once_with(context, verifier)
                 for request, source in zip(context.request.call_args_list[-2:], deepagents.SOURCES):
                     self.assertEqual(request.args, (
                         "/session/fixture/acp-model-source?directory=fixture",
@@ -65,23 +63,19 @@ class DeepAgentsWindowsProbeTests(unittest.TestCase):
                     ))
                     self.assertEqual(request.kwargs, {"method": "PUT"})
 
-    def test_http_error_requires_the_specific_install_rejection(self):
-        replies = gateway_replies()
-        replies[1] = rejection(deepagents.NO_ARTIFACT, 404)
-        context = make_context("x64", replies)
-        with patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(verifier.Failure, "^deepagents_install_not_rejected$"):
-                deepagents.run(context)
+    def test_installer_must_be_advertised_before_any_install_or_model_request(self):
+        context = make_context("x64", [json.dumps({"supported": False, "commands": []})])
+        with self.assertRaisesRegex(verifier.Failure, "^deepagents_fixed_install_unavailable$"):
+            deepagents.verify_installation(context, verifier)
         context.new_session.assert_not_called()
+        self.assertEqual(context.request.call_count, 1)
 
-    def test_stock_npm_fallback_is_detected(self):
+    def test_model_gate_cannot_be_bypassed_by_install_success(self):
         replies = gateway_replies()
-        replies[2] = json.dumps({"deepagents": {
-            "command": "npx.cmd", "args": ["-y", "deepagents-acp@0.1.42"],
-        }})
+        replies[0] = json.dumps({"connected": True, "model_source_capabilities": []})
         context = make_context("arm64", replies)
-        with patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(verifier.Failure, "^deepagents_unreviewed_launch_advertised$"):
+        with patch.dict("os.environ", {}, clear=True), patch.object(deepagents, "verify_installation"):
+            with self.assertRaisesRegex(verifier.Failure, "^deepagents_unreviewed_model_source_advertised$"):
                 deepagents.run(context)
         context.new_session.assert_not_called()
 

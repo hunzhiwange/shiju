@@ -9,6 +9,7 @@ fn deepagents_selected_model_uses_chat_protocol() {
     assert_eq!(source_protocol("deepagents", &api).unwrap(), model_protocols::ModelProtocol::Chat);
 }
 
+#[cfg(not(windows))]
 fn profile() -> AcpLaunchProfile {
     let mut profile = AcpLaunchProfile::new(
         &agent_config::schema::AcpAgentConfig {
@@ -29,6 +30,7 @@ fn profile() -> AcpLaunchProfile {
     profile
 }
 
+#[cfg(not(windows))]
 #[test]
 fn deepagents_private_model_configuration_is_revoked() {
     let mut p = profile();
@@ -44,6 +46,7 @@ fn deepagents_private_model_configuration_is_revoked() {
     assert!(!binding.accepts(&token, binding.identity()));
 }
 
+#[cfg(not(windows))]
 #[test]
 fn deepagents_rejects_overrides_and_nonlocal_relays() {
     for endpoint in

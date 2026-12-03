@@ -12,6 +12,14 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    acp_agent_registry::verify_windows_acp_installation(
+        "deepagents",
+        &profile.config().command,
+        &profile.config().args,
+    )
+    .map_err(anyhow::Error::msg)?;
+    #[cfg(not(windows))]
     anyhow::ensure!(
         profile.config().args.is_empty(),
         "DeepAgents custom arguments are not verified"
@@ -39,18 +47,57 @@ pub fn configure(
             && !profile.model_alias.contains('='),
         "DeepAgents requires a selected tool-capable model with a literal model ID"
     );
+    #[cfg(windows)]
+    let private_config = {
+        let reference = &profile.config().env[super::super::profile::REFERENCE_ENV];
+        let settings = windows_launch_settings(&profile.model_alias, reference, directory)?;
+        profile.write_config("deepagents.json", &serde_json::to_vec(&settings)?)?
+    };
     profile.overlay_environment(HashMap::from([
         ("OPENAI_BASE_URL".into(), format!("{}/v1", endpoint.trim_end_matches('/'))),
         ("OPENAI_API_KEY".into(), profile.binding.bearer_token().into()),
         ("LANGCHAIN_TRACING_V2".into(), "false".into()),
         ("LANGSMITH_TRACING".into(), "false".into()),
     ]))?;
+    #[cfg(windows)]
+    {
+        // Keep the exact installed argv; bind model/workspace in a private file.
+        return profile.overlay_environment(HashMap::from([(
+            "SHIJU_DEEPAGENTS_CONFIG".into(),
+            private_config.to_string_lossy().into_owned(),
+        )]));
+    }
+    #[cfg(not(windows))]
     profile.append_arguments(&[
         "--model".into(),
         format!("openai:{}", profile.model_alias),
         "--workspace".into(),
         directory.into(),
     ])
+}
+
+#[cfg(windows)]
+fn windows_launch_settings(
+    model: &str,
+    reference: &str,
+    directory: &str,
+) -> anyhow::Result<serde_json::Value> {
+    let suffix = reference.strip_prefix("vw-session-model:").unwrap_or_default();
+    anyhow::ensure!(
+        !model.is_empty()
+            && !model.chars().any(|c| c.is_whitespace() || c.is_control() || c == '=')
+            && suffix.len() == 64
+            && suffix.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "DeepAgents requires the current private model binding"
+    );
+    let workspace = std::path::Path::new(directory);
+    anyhow::ensure!(
+        workspace.is_absolute() && workspace.is_dir(),
+        "DeepAgents workspace must be absolute"
+    );
+    Ok(
+        serde_json::json!({"model": model, "reference": reference, "workspace": workspace.canonicalize()?}),
+    )
 }
 
 #[cfg(test)]

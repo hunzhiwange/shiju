@@ -22,7 +22,8 @@ def safe_path(name):
     parent = ''
     for index, part in enumerate(parts):
         component = part[1:] if parent == 'node_modules' and part.startswith('@') and index < len(parts) - 1 else part
-        if (not re.fullmatch(r'[A-Za-z0-9._-]+', component) or component in ('.', '..')
+        pattern = r'[A-Za-z0-9._@-]+' if parent == '.pnpm' and index < len(parts) - 1 else r'[A-Za-z0-9._-]+'
+        if (not re.fullmatch(pattern, component) or component in ('.', '..')
                 or component.endswith('.') or PureWindowsPath(component).is_reserved()
                 or re.match(r'^(COM|LPT)[0-9](?:\.|$)', component, re.IGNORECASE)):
             return False

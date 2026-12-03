@@ -12,9 +12,8 @@ from zipfile import ZipFile
 AGENT = "deepagents"
 INSTALL = f"/desktop/acp-install/{AGENT}"
 INPUTS_ENV = "SHIJU_ACP_WINDOWS_DEEPAGENTS_INPUTS"
-NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
-FIRST_BLOCKER = "deepagents_reviewed_windows_runtime_unavailable"
+FIRST_BLOCKER = "deepagents_windows_model_native_acceptance_pending"
 SOURCES = ("cli_local", "session_model")
 TARGETS = {"x64": "x86_64", "arm64": "aarch64"}
 VERSIONS = {"deepagents-acp": "0.1.42", "deepagents": "1.16.5"}
@@ -33,7 +32,9 @@ def candidate_for(verifier, architecture):
     version = "22.22.3"
     stem = f"node-v{version}-win-{architecture}"
     verifier.check(
-        contract["key"] == AGENT and target["status"] == "pending"
+        contract["key"] == AGENT and target["status"] == "reviewed"
+        and target["cli_local"] is False and target["session_model"] is False
+        and target["script"] == candidate["entry"] and target["args"] == []
         and candidate["entry"] == "node_modules/deepagents-acp/dist/cli.js"
         and node["version"] == version and node["architecture"] == architecture
         and node["url"] == f"https://nodejs.org/dist/v{version}/{stem}.zip"
@@ -98,6 +99,43 @@ def reject(context, check, route, method, reason, category, body=None):
         check(False, category)
 
 
+def verify_installation(context, verifier):
+    check = verifier.check
+    path = verifier.ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/windows/deepagents.json"
+    target = json.loads(path.read_text(encoding="utf-8"))[TARGETS[context.architecture]]
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "deepagents_fixed_install_unavailable")
+    config = context.env.get("VIBEWINDOW_CONFIG_DIR")
+    base = Path(config) if config else Path(context.env["LOCALAPPDATA"]) / "shiju"
+    runtime = base / "acp-runtime/windows" / f"deepagents-{target['version']}-{TARGETS[context.architecture]}"
+    check(runtime.resolve().is_relative_to(context.root.resolve()), "deepagents_install_outside_private_probe")
+    for attempt in range(2):
+        result = json.loads(verifier.http_body(context.url, INSTALL + "?report=true", context.token,
+                                               method="POST", timeout=600))
+        check(result["success"] is True, "deepagents_fixed_install_failed")
+        if attempt:
+            check("发布托管运行时" not in result["steps"], "deepagents_install_not_idempotent")
+        actual = set()
+        for file in runtime.rglob("*"):
+            check(not verifier.linked(file), "deepagents_installed_path_redirected")
+            if file.is_dir():
+                continue
+            name = file.relative_to(runtime).as_posix()
+            check(file.is_file() and name in target["files"], "deepagents_installed_extra_file")
+            check(verifier.sha256(file) == target["files"][name], "deepagents_installed_digest_mismatch")
+            if file.suffix.lower() in (".exe", ".dll", ".node"):
+                check(verifier.pe_architecture(file) == context.architecture, "deepagents_installed_wrong_architecture")
+            actual.add(name)
+        check(actual == target["files"].keys(), "deepagents_installed_file_missing")
+        default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+        installed = json.loads(context.request("/global/config/acp/installed"))
+        check(installed[AGENT] is True and default["command"] == str(runtime / target["bin"])
+              and default["args"] == [str(runtime / target["script"])], "deepagents_installed_entry_mismatch")
+    context._report["deepagents_install"] = {"version": target["version"], "files": len(target["files"]),
+                                              "idempotent": True, "model_sources_enabled": False}
+
+
 def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
@@ -114,14 +152,7 @@ def run(context):
             check_archive(verifier, directory, name, artifact)
             receipt["archives_checked"][name] = {"version": artifact["version"], "sha256": artifact["sha256"]}
 
-    installation = json.loads(context.request(INSTALL))
-    check(installation["supported"] is False and installation["commands"] == [],
-          "deepagents_unreviewed_install_advertised")
-    reject(context, check, INSTALL, "POST", NO_ARTIFACT, "deepagents_install_not_rejected")
-    defaults = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))
-    check(defaults["command"] == "" and not defaults.get("args") and installed.get(AGENT) is False,
-          "deepagents_unreviewed_launch_advertised")
+    verify_installation(context, verifier)
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     capabilities = options["model_source_capabilities"]
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}

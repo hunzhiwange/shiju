@@ -1,0 +1,45 @@
+{
+  "preparation_only": true,
+  "native_execution": false,
+  "cargo_or_tests": false,
+  "architectures": {
+    "x86_64": {
+      "arch": "x86_64",
+      "version": "0.1.42-win-5f9b601ab785",
+      "entry": "node-v22.22.3-win-x64/node.exe",
+      "script": "node_modules/deepagents-acp/dist/cli.js",
+      "components": 56,
+      "files": 4856,
+      "native_images": [
+        "node-v22.22.3-win-x64/node.exe"
+      ],
+      "archive": "deepagents-0.1.42-win-5f9b601ab785-x86_64.zip",
+      "archive_sha256": "c8f4532abe3cdba14eb7293e415a9d1c732436fd05a8912e4dd95ac1f66a7362",
+      "contract_sha256": "4d1800dfaef67a11519c27f538ab44794fe522150234add7868d33acc07623ec",
+      "patch_sha256": "5f9b601ab7852776295823aaaaacc9781c91527d3430b5bf41aceed99f4e52eb",
+      "cli_local": false,
+      "session_model": false,
+      "native_execution": false,
+      "cargo_or_tests": false
+    },
+    "aarch64": {
+      "arch": "aarch64",
+      "version": "0.1.42-win-5f9b601ab785",
+      "entry": "node-v22.22.3-win-arm64/node.exe",
+      "script": "node_modules/deepagents-acp/dist/cli.js",
+      "components": 56,
+      "files": 4856,
+      "native_images": [
+        "node-v22.22.3-win-arm64/node.exe"
+      ],
+      "archive": "deepagents-0.1.42-win-5f9b601ab785-aarch64.zip",
+      "archive_sha256": "7059710aca98869916889cb8dde93c1762f9d8ef857b11fee1b759e95cb7c1dc",
+      "contract_sha256": "4d1800dfaef67a11519c27f538ab44794fe522150234add7868d33acc07623ec",
+      "patch_sha256": "5f9b601ab7852776295823aaaaacc9781c91527d3430b5bf41aceed99f4e52eb",
+      "cli_local": false,
+      "session_model": false,
+      "native_execution": false,
+      "cargo_or_tests": false
+    }
+  }
+}

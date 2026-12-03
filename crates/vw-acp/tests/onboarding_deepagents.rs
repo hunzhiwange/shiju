@@ -6,15 +6,21 @@ fn acp_onboarding_deepagents_registry_contract() {
     let spec = specs.get("deepagents").expect("DeepAgents must be registered");
     assert_eq!(spec.display_name, "DeepAgents");
     if cfg!(windows) {
-        assert!(spec.command.is_empty());
-        assert!(spec.args.is_empty());
+        if spec.command.is_empty() {
+            assert!(spec.args.is_empty());
+        } else {
+            assert_eq!(std::path::Path::new(&spec.command).file_name().unwrap(), "node.exe");
+            assert_eq!(spec.args.len(), 1);
+            assert!(std::path::Path::new(&spec.args[0]).is_absolute());
+            assert!(
+                std::path::Path::new(&spec.args[0])
+                    .ends_with("node_modules/deepagents-acp/dist/cli.js")
+            );
+        }
     } else if spec.command == "npx" {
         assert_eq!(spec.args, ["-y", "deepagents-acp@0.1.42"]);
     } else {
-        assert_eq!(
-            std::path::Path::new(&spec.command).file_name().unwrap(),
-            "deepagents-acp"
-        );
+        assert_eq!(std::path::Path::new(&spec.command).file_name().unwrap(), "deepagents-acp");
         assert!(spec.args.is_empty());
     }
 }
@@ -26,13 +32,13 @@ fn windows_deepagents_rejects_stock_npm_entry_for_both_model_sources() {
         builtin_agent_install_supported, verify_windows_acp_launch, windows_acp_model_sources,
     };
 
-    assert!(!builtin_agent_install_supported("deepagents"));
+    assert!(builtin_agent_install_supported("deepagents"));
     assert_eq!(windows_acp_model_sources("deepagents"), (false, false));
     let args = ["-y".into(), "deepagents-acp@0.1.42".into()];
     for session_model in [false, true] {
         let error =
             verify_windows_acp_launch("deepagents", "npx.cmd", &args, session_model).unwrap_err();
-        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+        assert_eq!(error, "Windows ACP has no reviewed launch for the selected model source");
     }
 }
 
@@ -168,7 +174,7 @@ async fn acp_onboarding_deepagents_unreviewed_launch_rejected() {
     let result = client.create_session(directory.path()).await;
     let error = result.unwrap_err().to_string();
     if cfg!(windows) {
-        assert!(error.contains("当前 Windows 架构暂无受审 ACP 托管制品"));
+        assert!(error.contains("Windows ACP has no reviewed launch for the selected model source"));
     } else {
         assert!(error.to_lowercase().contains("reviewed"));
     }

@@ -23,7 +23,7 @@ fn windows_deepagents_uses_chat_for_both_connection_protocols() {
 }
 
 #[test]
-fn windows_deepagents_requires_a_reviewed_artifact_for_both_model_sources() {
+fn windows_deepagents_keeps_both_model_sources_closed_after_install_review() {
     let advertised = capabilities("deepagents");
     for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
         assert!(
@@ -37,6 +37,37 @@ fn windows_deepagents_requires_a_reviewed_artifact_for_both_model_sources() {
             session_model,
         )
         .unwrap_err();
-        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+        assert_eq!(error, "Windows ACP has no reviewed launch for the selected model source");
     }
+}
+
+#[test]
+fn windows_deepagents_private_settings_bind_only_the_host_model_and_workspace() {
+    let workspace = tempfile::tempdir().unwrap();
+    let reference = format!("vw-session-model:{}", "a".repeat(64));
+    let settings = super::windows_launch_settings(
+        "selected-model",
+        &reference,
+        workspace.path().to_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(settings["model"], "selected-model");
+    assert_eq!(settings["reference"], reference);
+    assert_eq!(settings.as_object().unwrap().len(), 3);
+    assert_eq!(settings["workspace"], serde_json::json!(workspace.path().canonicalize().unwrap()));
+    for model in ["", "other model", "id=override", "id\0suffix", "id\nsuffix"] {
+        assert!(
+            super::windows_launch_settings(model, &reference, workspace.path().to_str().unwrap())
+                .is_err()
+        );
+    }
+    assert!(
+        super::windows_launch_settings(
+            "selected-model",
+            "stale",
+            workspace.path().to_str().unwrap()
+        )
+        .is_err()
+    );
+    assert!(super::windows_launch_settings("selected-model", &reference, "relative").is_err());
 }

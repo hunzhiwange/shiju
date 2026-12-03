@@ -270,7 +270,14 @@ fn node_artifact_path(path: &str) -> bool {
         } else {
             component
         };
-        if !file_component(name) {
+        // The reviewed LangGraph distribution carries regular bundled files
+        // under .pnpm/package@version. This remains one literal path component.
+        let valid = if parent == ".pnpm" && components.peek().is_some() {
+            file_component_with(name, b"@")
+        } else {
+            file_component(name)
+        };
+        if !valid {
             return false;
         }
         parent = component;

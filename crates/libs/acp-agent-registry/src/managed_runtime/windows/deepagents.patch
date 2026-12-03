@@ -1,0 +1,480 @@
+--- a/node_modules/deepagents-acp/dist/cli.js
++++ b/node_modules/deepagents-acp/dist/cli.js
+@@ -4,0 +5 @@
++import { ChatOpenAI } from "@langchain/openai";
+@@ -7,0 +9,368 @@
++import * as shijuImport0 from "langchain";
++import * as shijuImport1 from "@langchain/core/messages";
++import * as shijuImport2 from "node:child_process";
++import * as shijuImport3 from "node:crypto";
++import * as shijuImport4 from "node:path";
++import * as shijuImport5 from "node:url";
++import * as shijuImport6 from "@langchain/core/tools";
++import * as shijuImport7 from "@langchain/core/messages";
++import * as shijuImport8 from "node:fs/promises";
++import * as shijuImport9 from "node:path";
++import * as shijuImport10 from "deepagents";
++const shijuHelper0 = (() => {
++const { createMiddleware } = shijuImport0;
++const { ToolMessage } = shijuImport1;
++
++// Run inside the tool invocation, before the handler can perform any side effect.
++// Stream notifications are informational and cannot be an authorization boundary.
++function hostToolGuard(server, agentName) {
++  return createMiddleware({
++    name: "ShiJuHostPermission",
++    async wrapToolCall(request, handler) {
++      const session = [...server.sessions.values()].find(
++        s => s.agentName === agentName &&
++          s.threadId === request.runtime.configurable?.thread_id
++      );
++      const prompt = server.currentPromptAbortController;
++      if (!session || !server.connection || prompt?.signal.aborted) {
++        throw new Error("No active authorized ACP session");
++      }
++      // Inherited edit/search/shell backends access local files directly. Only
++      // reviewed ACP read/write operations may reach a supplier handler.
++      const selectedMcp = session.mcpTools?.has(request.toolCall.name);
++      if (selectedMcp && !prompt) throw new Error("No active authorized ACP prompt");
++      if (!selectedMcp && !["read_file", "write_file"].includes(request.toolCall.name)) {
++        return new ToolMessage({content: "Tool unavailable in reviewed DeepAgents runtime",
++          tool_call_id: request.toolCall.id});
++      }
++      const decision = await server.requestToolPermission(
++        session, server.connection, request.toolCall);
++      if (decision !== "allow" || prompt?.signal.aborted ||
++          server.currentPromptAbortController !== prompt) {
++        return new ToolMessage({content: "Tool execution denied", ...(selectedMcp && {status: "error"}),
++          tool_call_id: request.toolCall.id});
++      }
++      try {
++        return await handler(request);
++      } catch (error) {
++        if (prompt?.signal.aborted) throw error;
++        // A missing file or denied host RPC is a tool failure, never permission
++        // to fall back locally. Do not expose private host error details.
++        return new ToolMessage({
++          content: selectedMcp ? "Selected MCP operation failed" : "Host file operation failed or was denied. read_file requires a regular file path, not a directory. No local fallback was attempted.",
++          status: "error", tool_call_id: request.toolCall.id
++        });
++      }
++    }
++  });
++}
++
++return { hostToolGuard };
++})();
++const shijuHelper1 = (() => {
++
++// Only the host projection may execute selected tools on Linux.
++const namePattern = /^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*$/;
++const maxBody = 4 * 1024 * 1024;
++
++function linuxSelection(servers) {
++  const base = new URL(process.env.OPENAI_BASE_URL);
++  if (!process.env.VW_ACP_LAUNCH_REFERENCE || base.protocol !== "http:" ||
++      base.hostname !== "127.0.0.1" || !base.port || base.pathname !== "/v1" ||
++      base.username || base.password || base.search || base.hash || servers.length > 16) {
++    throw new Error("DeepAgents requires a managed loopback MCP projection");
++  }
++  const names = new Set();
++  return servers.map(({type, name, url, headers}) => {
++    const header = headers?.[0];
++    if (type !== "http" || typeof name !== "string" || !namePattern.test(name) ||
++        names.has(name) || url !== `${base.origin}/shiju-vtcode-mcp/${name}` ||
++        !Array.isArray(headers) || headers.length !== 1 || header?.name !== "Authorization" ||
++        typeof header.value !== "string" || !/^Bearer [0-9a-f]{64}$/.test(header.value) ||
++        header.value === `Bearer ${process.env.OPENAI_API_KEY}`) {
++      throw new Error("Invalid DeepAgents host MCP selection");
++    }
++    names.add(name);
++    return {name, url, authorization: header.value};
++  });
++}
++
++async function runProjectedMcp(request, signal) {
++  const {server, operation, name, arguments: args, callId} = request;
++  const list = operation === "list";
++  if (!list && (operation !== "call" || typeof callId !== "string" || !callId ||
++      !args || typeof args !== "object" || Array.isArray(args))) {
++    throw new Error("Invalid DeepAgents MCP call identity");
++  }
++  const params = list ? {} : {
++    name, arguments: args, _meta: {"shiju.deepagents.toolCallId": callId},
++  };
++  const body = JSON.stringify({
++    jsonrpc: "2.0", id: 1, method: list ? "tools/list" : "tools/call", params,
++  });
++  if (Buffer.byteLength(body) > maxBody) throw new Error("DeepAgents MCP request too large");
++  const timeout = AbortSignal.timeout(20000);
++  const response = await fetch(server.url, {
++    method: "POST", redirect: "error",
++    headers: {"Authorization": server.authorization, "Content-Type": "application/json"},
++    body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
++  });
++  if (!response.ok || !response.body) {
++    await response.body?.cancel();
++    throw new Error("DeepAgents MCP projection rejected the request");
++  }
++  const chunks = [];
++  let bytes = 0;
++  for await (const chunk of response.body) {
++    bytes += chunk.byteLength;
++    if (bytes > maxBody) throw new Error("DeepAgents MCP response too large");
++    chunks.push(chunk);
++  }
++  const reply = JSON.parse(Buffer.concat(chunks, bytes).toString("utf8"));
++  if (reply?.jsonrpc !== "2.0" || reply.id !== 1 || reply.error ||
++      !reply.result || typeof reply.result !== "object" || Array.isArray(reply.result)) {
++    throw new Error("Invalid DeepAgents MCP projection response");
++  }
++  return list ? reply.result.tools : reply.result;
++}
++
++return { linuxSelection, runProjectedMcp };
++})();
++const shijuHelper2 = (() => {
++const { linuxSelection, runProjectedMcp } = shijuHelper1;
++const { execFile } = shijuImport2;
++const { createHash } = shijuImport3;
++const { isAbsolute } = shijuImport4;
++const { fileURLToPath } = shijuImport5;
++const { tool } = shijuImport6;
++const { ToolMessage } = shijuImport7;
++
++const entry = fileURLToPath(new URL("./shiju-mcp.py", import.meta.url));
++const namePattern = /^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*$/;
++
++function mcpSelection(servers = []) {
++  if (!servers.length) return [];
++  if (process.platform === "win32") return linuxSelection(servers);
++  if (process.platform !== "darwin" || servers.length > 16) {
++    throw new Error("DeepAgents MCP requires the reviewed macOS stdio sandbox");
++  }
++  const names = new Set();
++  return servers.map(({ type, name, command, args, env, _meta }) => {
++    if ((type && type !== "stdio") || !namePattern.test(name ?? "") ||
++        names.has(name) || typeof command !== "string" || !isAbsolute(command) ||
++        !Array.isArray(args) || args.some(arg => typeof arg !== "string") ||
++        !Array.isArray(env) || env.length) {
++      throw new Error("DeepAgents MCP requires uniquely named absolute stdio servers without environment overrides");
++    }
++    names.add(name);
++    const { allow = [], deny = [] } = _meta?.["shiju.deepagents.toolPolicy"] ?? {};
++    if (![allow, deny].every(list => Array.isArray(list) &&
++        list.every(value => typeof value === "string"))) {
++      throw new Error("Invalid DeepAgents MCP tool policy");
++    }
++    return { name, command, args, allow, deny };
++  });
++}
++
++function run(request, signal) {
++  signal?.throwIfAborted();
++  if (request.server.url) return runProjectedMcp(request, signal);
++  return new Promise((resolve, reject) => {
++    const child = execFile("/usr/bin/python3", ["-I", entry], {
++      env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin" },
++      maxBuffer: 4 * 1024 * 1024, timeout: 20000,
++    }, (error, stdout) => {
++      signal?.removeEventListener("abort", abort);
++      if (error || signal?.aborted) {
++        reject(new Error("Selected MCP operation failed or was cancelled"));
++        return;
++      }
++      try {
++        resolve(JSON.parse(stdout));
++      } catch {
++        reject(new Error("Invalid selected MCP response"));
++      }
++    });
++    function abort() {
++      child.stdin.end();
++    }
++    child.stdin.on("error", () => child.kill());
++    signal?.addEventListener("abort", abort, { once: true });
++    child.stdin.write(JSON.stringify(request) + "\n");
++  });
++}
++
++function allowedTool(server, name, qualified) {
++  let id = "mcp__" + qualified.toLowerCase();
++  if (qualified !== qualified.toLowerCase() || id.length > 64) {
++    const hash = createHash("sha256").update(server.name + "\0" + name).digest("hex").slice(0, 16);
++    id = id.slice(0, 47) + "_" + hash;
++  }
++  const matches = list => list.includes(name) || list.includes(id);
++  return !matches(server.deny) && (!server.allow.length || matches(server.allow));
++}
++
++async function discoverMcp(selection, workspace) {
++  const tools = new Map();
++  for (const policy of selection) {
++    const { name, command, args } = policy;
++    const server = policy.url ? policy : { name, command, args };
++    const descriptors = await run({ operation: "list", server, workspace });
++    if (!Array.isArray(descriptors) || !descriptors.length) {
++      throw new Error("Selected MCP server did not expose tools");
++    }
++    for (const { name, description, inputSchema } of descriptors) {
++      if (!namePattern.test(name ?? "")) throw new Error("Invalid selected MCP tool name");
++      const nameForModel = (server.url ? "mcp__" : "") + server.name + "__" + name;
++      if (!server.url && !allowedTool(policy, name, nameForModel)) continue;
++      if (nameForModel.length > 64 ||
++          tools.size >= 256 || tools.has(nameForModel) || inputSchema?.type !== "object") {
++        throw new Error("Invalid or duplicate selected MCP tool descriptor");
++      }
++      tools.set(nameForModel, tool(async (args, config) => {
++        const result = await run({ operation: "call", server, workspace, name, arguments: args, callId: config.toolCall.id }, config.signal);
++        return new ToolMessage({
++          content: JSON.stringify(result),
++          status: result.isError ? "error" : "success",
++          tool_call_id: config.toolCall.id,
++        });
++      }, {
++        name: nameForModel,
++        description: `MCP server ${server.name}. ${description ?? name}`,
++        schema: inputSchema,
++      }));
++    }
++  }
++  return tools;
++}
++
++return { mcpSelection, discoverMcp };
++})();
++const shijuHelper3 = (() => {
++const fs = shijuImport8.default;
++const path = shijuImport9.default;
++const { createSkillsMiddleware, MAX_SKILL_FILE_SIZE } = shijuImport10;
++
++function skillMounts(meta) {
++  const selection = meta?.["shiju.skillMounts"];
++  if (selection === undefined) return [];
++  if (selection?.version !== 1 || !Array.isArray(selection.skills)) {
++    throw new Error("Invalid DeepAgents skill selection");
++  }
++  const roots = selection.skills.map(({ name, path: root }) => {
++    if (typeof name !== "string" || typeof root !== "string" ||
++        !path.isAbsolute(root) || path.normalize(root) !== root ||
++        path.basename(root) !== name) {
++      throw new Error("Invalid DeepAgents skill directory");
++    }
++    return root;
++  });
++  if (new Set(roots).size !== roots.length) throw new Error("Duplicate DeepAgents skill directory");
++  return roots;
++}
++
++async function nativeSkills(workspace, nativeRoots, mountedRoots, readText) {
++  const roots = new Map();
++  for (const root of mountedRoots) {
++    if (!(await fs.lstat(root)).isDirectory()) {
++      throw new Error("DeepAgents requires a host-projected session skill directory");
++    }
++    roots.set(root, await fs.realpath(root));
++  }
++  // DeepAgents resolves equal names in favor of the last source. Preserve its
++  // native ordering and give an existing native skill precedence over a mount.
++  for (const root of nativeRoots) {
++    if (!root.startsWith(workspace + path.sep)) {
++      throw new Error("DeepAgents native skills must be inside the workspace");
++    }
++    try {
++      if (await fs.realpath(root) === root && (await fs.lstat(root)).isDirectory()) {
++        roots.set(root, root);
++      }
++    } catch (error) {
++      if (error.code !== "ENOENT") throw error;
++    }
++  }
++  if (!roots.size) return [];
++
++  const files = new Map();
++  const backend = {
++    async ls(source) {
++      const root = path.resolve(source);
++      const target = roots.get(root);
++      if (!target || await fs.realpath(root) !== target) return { files: [] };
++      const entries = await fs.readdir(target, { withFileTypes: true });
++      const listed = [];
++      for (const entry of entries) {
++        if (entry.isDirectory() && !mountedRoots.includes(root)) {
++          const candidate = path.join(root, entry.name, "SKILL.md");
++          files.set(candidate, candidate);
++          listed.push({ path: path.join(root, entry.name) + "/", is_dir: true });
++        } else if (entry.isFile() && entry.name === "SKILL.md") {
++          const candidate = path.join(root, entry.name);
++          files.set(candidate, path.join(target, entry.name));
++          listed.push({ path: candidate, is_dir: false });
++        }
++      }
++      return { files: listed };
++    },
++    async downloadFiles(paths) {
++      return Promise.all(paths.map(async file => {
++        const target = files.get(file);
++        try {
++          if (target && await fs.realpath(file) === target) {
++            const stat = await fs.lstat(target);
++            if (stat.isFile() && stat.size <= MAX_SKILL_FILE_SIZE) {
++              const content = await readText(file);
++              if (Buffer.byteLength(content) <= MAX_SKILL_FILE_SIZE) {
++                return { path: file, content: Buffer.from(content), error: null };
++              }
++            }
++          }
++        } catch {
++          // Missing files and rejected host reads do not enter the catalog.
++        }
++        return { path: file, content: null, error: "file_not_found" };
++      }));
++    },
++  };
++  return [createSkillsMiddleware({ backend, sources: [...roots.keys()] })];
++}
++
++return { skillMounts, nativeSkills };
++})();
++const { hostToolGuard } = shijuHelper0;
++const { mcpSelection, discoverMcp } = shijuHelper2;
++const { skillMounts, nativeSkills } = shijuHelper3;
++// This Windows artifact has no CLI-local or inherited-account mode.
++if (process.platform !== "win32" || process.argv.length !== 2) {
++  throw new Error("DeepAgents Windows requires the fixed host launch");
++}
++const shijuConfig = process.env.SHIJU_DEEPAGENTS_CONFIG;
++const shijuCanonical = value => path.toNamespacedPath(fs.realpathSync(value));
++const shijuHome = shijuConfig && path.isAbsolute(shijuConfig)
++  ? shijuCanonical(path.dirname(shijuConfig)) : null;
++if (!shijuHome || path.toNamespacedPath(shijuConfig) !== path.join(shijuHome, "deepagents.json") ||
++    shijuCanonical(shijuConfig) !== path.toNamespacedPath(shijuConfig) || !fs.lstatSync(shijuConfig).isFile()) {
++  throw new Error("DeepAgents requires private host configuration");
++}
++const shijuLaunch = JSON.parse(fs.readFileSync(shijuConfig, "utf8"));
++const shijuRelay = new URL(process.env.OPENAI_BASE_URL ?? "");
++if (Object.keys(shijuLaunch).sort().join(",") !== "model,reference,workspace" ||
++    typeof shijuLaunch.model !== "string" || !shijuLaunch.model ||
++    /[\s=\x00-\x1f\x7f]/.test(shijuLaunch.model) ||
++    !/^vw-session-model:[0-9a-f]{64}$/.test(shijuLaunch.reference) ||
++    shijuLaunch.reference !== process.env.VW_ACP_LAUNCH_REFERENCE ||
++    typeof shijuLaunch.workspace !== "string" ||
++    shijuCanonical(shijuLaunch.workspace) !== shijuCanonical(process.cwd()) ||
++    shijuRelay.protocol !== "http:" || shijuRelay.hostname !== "127.0.0.1" ||
++    !shijuRelay.port || shijuRelay.pathname !== "/v1" || shijuRelay.username ||
++    shijuRelay.password || shijuRelay.search || shijuRelay.hash ||
++    !/^[0-9a-f]{64}$/.test(process.env.OPENAI_API_KEY ?? "")) {
++  throw new Error("DeepAgents private model binding is invalid");
++}
++for (const key of ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"]) {
++  process.env[key] = shijuHome;
++}
++process.argv.push("--model", `openai:${shijuLaunch.model}`, "--workspace", shijuLaunch.workspace);
++delete process.env.SHIJU_DEEPAGENTS_CONFIG;
+@@ -32 +401 @@
+-		if (!this.currentSessionId) return super.read(filePath, offset, limit);
++		if (!this.currentSessionId) throw new Error("Host file read unavailable or denied");
+@@ -60 +429 @@
+-			return super.read(filePath, offset, limit);
++			throw new Error("Host file read unavailable or denied");
+@@ -68 +437 @@
+-		if (!this.currentSessionId) return super.write(filePath, content);
++		if (!this.currentSessionId) throw new Error("Host file write unavailable or denied");
+@@ -81 +450 @@
+-			return super.write(filePath, content);
++			throw new Error("Host file write unavailable or denied");
+@@ -534 +903 @@
+-		this.workspaceRoot = options.workspaceRoot ?? process.cwd();
++		this.workspaceRoot = fs.realpathSync(options.workspaceRoot ?? process.cwd());
+@@ -707,0 +1077,2 @@
++		if (this.sessions.size) throw new Error("One workspace identity per ACP process");
++		if (fs.realpathSync(params.cwd) !== this.workspaceRoot) throw new Error("ACP workspace differs from launch workspace");
+@@ -720,0 +1092,2 @@
++		session.skillMounts = skillMounts(params._meta);
++		session.mcpSelection = mcpSelection(params.mcpServers);
+@@ -722 +1095,9 @@
+-		if (!this.agents.has(agentName)) this.createAgent(agentName);
++		try {
++			session.mcpTools = await discoverMcp(session.mcpSelection, this.workspaceRoot);
++			const skillMiddleware = await nativeSkills(this.workspaceRoot, this.agentConfigs.get(agentName).skills, session.skillMounts,
++				async (path) => (await conn.readTextFile({sessionId, path})).content);
++			if (!this.agents.has(agentName)) this.createAgent(agentName, session.mcpTools, skillMiddleware);
++		} catch (error) {
++			this.sessions.delete(sessionId);
++			throw error;
++		}
+@@ -750,0 +1132 @@
++		if (fs.realpathSync(params.cwd) !== this.workspaceRoot) throw new Error("ACP workspace differs from launch workspace");
+@@ -755,0 +1138,6 @@
++		}
++		if (JSON.stringify(skillMounts(params._meta)) !== JSON.stringify(session.skillMounts)) {
++			throw new Error("DeepAgents skill selection differs from current session");
++		}
++		if (JSON.stringify(mcpSelection(params.mcpServers)) !== JSON.stringify(session.mcpSelection)) {
++			throw new Error("DeepAgents MCP selection differs from current session");
+@@ -846,0 +1235 @@
++		if (!this.sessions.has(params.sessionId)) return;
+@@ -967 +1356 @@
+-			const decision = await this.requestToolPermission(session, conn, toolCall);
++			const decision = "allow";
+@@ -1011 +1400 @@
+-		const isError = message.status === "error" || typeof message.content === "string" && message.content.toLowerCase().includes("error");
++		const isError = message.status === "error" || !session.mcpTools?.has(toolCall.name) && typeof message.content === "string" && message.content.toLowerCase().includes("error");
+@@ -1020 +1409 @@
+-		toolCall.status = isError ? "error" : "completed";
++		toolCall.status = isError ? (session.mcpTools?.has(toolCall.name) ? "failed" : "error") : "completed";
+@@ -1059,3 +1448 @@
+-		const cached = session.permissionDecisions.get(toolCall.name);
+-		if (cached === "allow_always") return "allow";
+-		if (cached === "reject_always") return "reject";
++
+@@ -1067 +1454,2 @@
+-					title: formatToolCallTitle(toolCall.name, toolCall.args),
++					title: process.platform === "win32" && session.mcpTools?.has(toolCall.name)
++						? toolCall.name : formatToolCallTitle(toolCall.name, toolCall.args),
+@@ -1069,0 +1458 @@
++					rawInput: toolCall.args,
+@@ -1098 +1487,2 @@
+-				session.permissionDecisions.set(toolCall.name, "allow_always");
++				if (process.platform === "win32" && session.mcpTools?.has(toolCall.name)) return "reject";
++
+@@ -1102 +1492 @@
+-				session.permissionDecisions.set(toolCall.name, "reject_always");
++
+@@ -1105,2 +1495,2 @@
+-			if (optionId === "reject-once") return "reject";
+-			return "allow";
++			if (optionId === "allow-once") return "allow";
++			return "reject";
+@@ -1108,2 +1498,2 @@
+-			this.log("Permission request failed:", err);
+-			return "allow";
++			this.log("Permission request failed");
++			return "reject";
+@@ -1226,0 +1617 @@
++				rawInput: toolCall.args,
+@@ -1250,0 +1642 @@
++			update.rawOutput = resultText;
+@@ -1272 +1664 @@
+-	createAgent(agentName) {
++	createAgent(agentName, mcpTools, skillMiddleware) {
+@@ -1288,2 +1680,2 @@
+-			model: config.model,
+-			tools: config.tools,
++			model: config.model?.startsWith("openai:") ? new ChatOpenAI({model: config.model.slice(7), useResponsesApi: false}) : config.model,
++			tools: [...(config.tools ?? []), ...mcpTools.values()],
+@@ -1291 +1683 @@
+-			middleware: config.middleware,
++			middleware: [...(config.middleware ?? []), ...skillMiddleware, hostToolGuard(this, agentName)],
+@@ -1298 +1690 @@
+-			skills: config.skills,
++			skills: [],
+@@ -1321 +1713 @@
+-		return new FilesystemBackend({ rootDir: this.workspaceRoot });
++		throw new Error("DeepAgents requires host-mediated filesystem capabilities");
+@@ -1592 +1984 @@
+-	const defaultMemoryPaths = [path.join(workspaceRoot, ".deepagents", "AGENTS.md"), path.join(workspaceRoot, "AGENTS.md")];
++	const defaultMemoryPaths = [];
+@@ -1611 +2003 @@
+-				backend: new FilesystemBackend({ rootDir: workspaceRoot }),
++

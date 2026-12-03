@@ -12,3 +12,5 @@ mod host_migration_47_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod relay_test_support;
+
+pub use server::stakpak_windows::StakpakStdioRelay;

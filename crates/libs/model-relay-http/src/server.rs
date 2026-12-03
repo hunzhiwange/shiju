@@ -627,3 +627,6 @@ mod vtcode_tests;
 #[cfg(test)]
 #[path = "corust_tests.rs"]
 mod corust_tests;
+
+#[path = "stakpak_windows.rs"]
+pub mod stakpak_windows;

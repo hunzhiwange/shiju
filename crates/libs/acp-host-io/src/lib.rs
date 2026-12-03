@@ -22,3 +22,5 @@ pub mod windows_job;
 
 #[cfg(test)]
 mod filesystem_tests;
+
+pub mod stakpak_windows;

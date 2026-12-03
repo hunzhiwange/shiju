@@ -53,3 +53,13 @@ py -3 scripts/verify_acp_windows.py --agent stakpak --gateway "$env:SHIJU_ACP_WI
 ```powershell
 py -3 -m unittest discover -s patches/acp-model-source/stakpak -p mcp_windows_test.py
 ```
+
+## 2026-12-03 扩到前置计划的模型通路切片
+
+已实现可独立组合的宿主入口 `acp_host_io::stakpak_windows::run/dispatch` 与 `model_relay_http::StakpakStdioRelay`：复用现有 LPAC scratch、私有 stdio、Job、失败回收；在私有 ACP 扩展上传送流式 Chat。宿主直接复用正式中继 handler 的绑定模型、授权、期限、用量与撤权，不给 LPAC 外网权限，不下发供应商凭据或会话中继令牌。
+
+新增固定上游 Apache-2.0 源码清单、Windows 原生模型扩展补丁和离线制备入口 `patches/acp-model-source/stakpak/prepare_windows.py`。已从固定 revision 的归档制备候选，核对归档、许可证、Cargo.lock、Rust 1.94.1 工具链、补丁和输出摘要；候选位于 `/tmp/shiju-stakpak-windows-source/delivery-candidate`，未构建、未安装。可复现命令和组合代码见 [Windows 通路说明](../../patches/acp-model-source/stakpak/WINDOWS.md)。此前 Python 管道桥继续保留，未修改其固定身份。
+
+新增 12 个测试：宿主 stdio 3 项、中继 4 项、候选原生流 1 项、源码制备 4 项；均未运行。已做 Rust/Python 语法、补丁应用和文本差异检查，未运行 Cargo、测试或实机验收。
+
+仍需实施的是 LPAC 安全的原生初始化、宿主所选模型目录，以及工具/MCP/技能投影。原版在 ACP 初始化时创建本地 HTTP MCP/代理 listener，不能在现有无网络 LPAC 下兑现；不得据此开放网络或恢复供应商配置。随后再构建双架构 PE/ZIP、核对身份并接入正式安装与启动绑定。当前生产合约与能力均保持关闭，完整正向路径仍为已阻塞；本次传输切片及已有拒绝对照各自待统一回归。

@@ -1,0 +1,238 @@
+--- a/libs/api/src/lib.rs
++++ b/libs/api/src/lib.rs
+@@ -195,3 +195,6 @@
+     // Models
+     async fn list_models(&self) -> Vec<Model>;
+ }
++
++#[cfg(windows)]
++pub mod windows_model;
+--- a/libs/api/src/client/provider.rs
++++ b/libs/api/src/client/provider.rs
+@@ -286,6 +286,10 @@
+         ),
+         String,
+     > {
++        #[cfg(windows)]
++        if crate::windows_model::installed() {
++            return crate::windows_model::stream(model, messages, tools).await;
++        }
+         let mut ctx = HookContext::new(
+             session_id,
+             AgentState::new(model, messages, tools, metadata),
+--- a/cli/src/commands/acp/server.rs
++++ b/cli/src/commands/acp/server.rs
+@@ -1393,6 +1393,8 @@
+         // The AgentSideConnection will spawn futures onto our Tokio runtime.
+         // LocalSet and spawn_local are used because the futures from the
+         // agent-client-protocol crate are not Send.
++        #[cfg(windows)]
++        let windows_model_requests = stakpak_api::windows_model::install()?;
+         let local_set = tokio::task::LocalSet::new();
+         local_set
+             .run_until(async move {
+@@ -1467,6 +1469,38 @@
+
+                 // Wrap connection in Arc for sharing
+                 let conn_arc = Arc::new(conn);
++
++                // Candidate-only Windows stdio model transport. The host fixes
++                // the binding; no endpoint or credentials are accepted here.
++                #[cfg(windows)]
++                {
++                    let mut requests = windows_model_requests;
++                    let connection = conn_arc.clone();
++                    tokio::task::spawn_local(async move {
++                        while let Some(request) = requests.recv().await {
++                            let is_open = request.params.get("op").and_then(serde_json::Value::as_str) == Some("open");
++                            let params = match serde_json::value::to_raw_value(&request.params) {
++                                Ok(value) => Arc::from(value),
++                                Err(_) => { let _ = request.reply.send(Err("Invalid model request".into())); continue; }
++                            };
++                            let result = connection.ext_method(acp::ExtRequest::new("shiju/stakpak/model", params)).await
++                                .map_err(|_| "Host model request rejected".to_string())
++                                .and_then(|response| serde_json::from_str::<serde_json::Value>(response.0.get())
++                                    .map_err(|_| "Invalid host model response".to_string()));
++                            // A consumer cancelled while opening: close the
++                            // granted stream rather than leave an idle response.
++                            let opened = if is_open { result.as_ref().ok().and_then(|v| v.get("stream")).and_then(serde_json::Value::as_u64) } else { None };
++                            if request.reply.send(result).is_err() {
++                                if let Some(stream) = opened {
++                                    if let Ok(params) = serde_json::value::to_raw_value(&serde_json::json!({"op":"close","stream":stream})) {
++                                        let _ = connection.ext_method(acp::ExtRequest::new("shiju/stakpak/model", Arc::from(params))).await;
++                                    }
++                                }
++                            }
++                        }
++                    });
++                }
++
+
+                 // Spawn filesystem handler for native ACP filesystem operations
+                 crate::commands::acp::fs_handler::spawn_fs_handler(
+--- /dev/null
++++ b/libs/api/src/windows_model.rs
+@@ -0,0 +1,109 @@
++//! Offline Windows ACP model transport. No URL, HTTP client or credential input.
++use crate::models::ApiStreamError;
++use crate::Model;
++use futures_util::Stream;
++use serde_json::{Value, json};
++use stakpak_shared::models::integrations::openai::{ChatCompletionStreamResponse, ChatMessage, Tool};
++use std::{pin::Pin, sync::OnceLock};
++use tokio::sync::{mpsc, oneshot};
++
++pub struct Request {
++    pub params: Value,
++    pub reply: oneshot::Sender<Result<Value, String>>,
++}
++static HOST: OnceLock<mpsc::Sender<Request>> = OnceLock::new();
++const LIMIT: usize = 4 * 1024 * 1024;
++
++/// Installed exactly once by the native ACP connection, never by a provider config.
++pub fn install() -> Result<mpsc::Receiver<Request>, String> {
++    let (tx, rx) = mpsc::channel(2);
++    HOST.set(tx).map_err(|_| "Windows model transport already installed".to_string())?;
++    Ok(rx)
++}
++
++pub fn installed() -> bool { HOST.get().is_some() }
++
++async fn ask(params: Value) -> Result<Value, String> {
++    let host = HOST.get().ok_or("Windows model transport unavailable")?;
++    let (reply, result) = oneshot::channel();
++    let operation = async {
++        host.send(Request { params, reply }).await.map_err(|_| "Windows model transport closed")?;
++        result.await.map_err(|_| "Windows model transport closed")?
++    };
++    tokio::time::timeout(std::time::Duration::from_secs(120), operation).await
++        .map_err(|_| "Windows model transport timed out".to_string())?
++}
++
++struct Cancel(u64);
++impl Drop for Cancel {
++    fn drop(&mut self) {
++        if let Some(host) = HOST.get() {
++            let (reply, _) = oneshot::channel();
++            let _ = host.try_send(Request { params: json!({"op":"close","stream":self.0}), reply });
++        }
++    }
++}
++
++pub async fn stream(model: Model, messages: Vec<ChatMessage>, tools: Option<Vec<Tool>>) -> Result<(
++    Pin<Box<dyn Stream<Item = Result<ChatCompletionStreamResponse, ApiStreamError>> + Send>>,
++    Option<String>,
++), String> {
++    let mut body = json!({"model":model.id,"messages":messages,"stream":true,
++        "stream_options":{"include_usage":true}});
++    if let Some(tools) = tools { body["tools"] = serde_json::to_value(tools).map_err(|_| "Invalid tools")?; }
++    if serde_json::to_vec(&body).map_err(|_| "Invalid model request")?.len() > LIMIT {
++        return Err("Windows model request exceeds limit".into());
++    }
++    let response = ask(json!({"op":"open","request":body})).await?;
++    let id = response.get("stream").and_then(Value::as_u64).ok_or("Invalid Windows model stream")?;
++    let guard = Cancel(id);
++    let stream = async_stream::stream! {
++        let _guard = guard;
++        let mut buffer = Vec::new();
++        let mut data = Vec::new();
++        loop {
++            let response = match ask(json!({"op":"read","stream":id})).await {
++                Ok(value) => value,
++                Err(_) => { yield Err(ApiStreamError::AgentInvalidResponseStream); return; }
++            };
++            if response.get("eof") == Some(&Value::Bool(true)) {
++                // An EOF without [DONE] is an incomplete generation.
++                yield Err(ApiStreamError::AgentInvalidResponseStream); return;
++            }
++            let bytes: Vec<u8> = match serde_json::from_value(response.get("data").cloned().unwrap_or(Value::Null)) {
++                Ok(value) => value,
++                Err(_) => { yield Err(ApiStreamError::AgentInvalidResponseStream); return; }
++            };
++            if bytes.len() > 16384 { yield Err(ApiStreamError::AgentInvalidResponseStream); return; }
++            buffer.extend(bytes);
++            while let Some(end) = buffer.iter().position(|byte| *byte == b'\n') {
++                let mut line = buffer.drain(..=end).collect::<Vec<_>>();
++                line.pop();
++                if line.last() == Some(&b'\r') { line.pop(); }
++                if line.is_empty() {
++                    if data.is_empty() { continue; }
++                    data.pop();
++                    if data == b"[DONE]" { return; }
++                    match serde_json::from_slice::<ChatCompletionStreamResponse>(&data) {
++                        Ok(chunk) => yield Ok(chunk),
++                        Err(_) => { yield Err(ApiStreamError::AgentInvalidResponseStream); return; }
++                    }
++                    data.clear();
++                } else if let Some(mut value) = line.strip_prefix(b"data:") {
++                    if value.first() == Some(&b' ') { value = &value[1..]; }
++                    data.extend_from_slice(value); data.push(b'\n');
++                } else if !line.starts_with(b":") && !line.starts_with(b"event:")
++                    && !line.starts_with(b"id:") && !line.starts_with(b"retry:") {
++                    yield Err(ApiStreamError::AgentInvalidResponseStream); return;
++                }
++                if data.len() > LIMIT { yield Err(ApiStreamError::AgentInvalidResponseStream); return; }
++            }
++            if buffer.len() > LIMIT { yield Err(ApiStreamError::AgentInvalidResponseStream); return; }
++        }
++    };
++    Ok((Box::pin(stream), None))
++}
++
++#[cfg(test)]
++#[path = "windows_model_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/libs/api/src/windows_model_tests.rs
+@@ -0,0 +1,51 @@
++use super::*;
++use futures_util::StreamExt;
++
++#[tokio::test]
++async fn windows_model_stdio_stream_keeps_tool_ids_and_rejects_missing_done() {
++    let mut requests = install().unwrap();
++    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
++    let observed = calls.clone();
++    let worker = tokio::spawn(async move {
++        let wire = concat!(
++            "data: {\"id\":\"response\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"selected\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-17\",\"type\":\"function\",\"function\":{\"name\":\"view\",\"arguments\":\"{}\"}}]},\"finish_reason\":null}]}\r\n\r\n",
++            "data: [DONE]\r\n\r\n");
++        let mut generation = 0;
++        let mut offset = 0;
++        while let Some(request) = requests.recv().await {
++            let result = match request.params["op"].as_str().unwrap() {
++                "open" => {
++                    assert_eq!(request.params["request"]["model"], "selected");
++                    assert_eq!(request.params["request"]["stream"], true);
++                    generation += 1; offset = 0;
++                    json!({"stream":generation})
++                }
++                "read" if generation == 1 => {
++                    // Deliberately split JSON strings and CRLF boundaries.
++                    let end = (offset + 7).min(wire.len());
++                    let data = &wire.as_bytes()[offset..end]; offset = end;
++                    json!({"data":data})
++                }
++                "read" => json!({"eof":true}),
++                "close" => {
++                    observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++                    json!({"closed":true})
++                }
++                _ => panic!("unexpected operation"),
++            };
++            let _ = request.reply.send(Ok(result));
++        }
++    });
++    let (mut first, _) = stream(Model::custom("selected", "shiju"), Vec::new(), None).await.unwrap();
++    let chunk = first.next().await.unwrap().unwrap();
++    assert_eq!(chunk.choices[0].delta.tool_calls.as_ref().unwrap()[0].id.as_deref(), Some("call-17"));
++    assert!(first.next().await.is_none());
++    drop(first);
++    let (mut second, _) = stream(Model::custom("selected", "shiju"), Vec::new(), None).await.unwrap();
++    assert!(matches!(second.next().await, Some(Err(ApiStreamError::AgentInvalidResponseStream))));
++    drop(second);
++    tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        while calls.load(std::sync::atomic::Ordering::SeqCst) != 2 { tokio::task::yield_now().await; }
++    }).await.unwrap();
++    worker.abort();
++}

@@ -11,6 +11,33 @@ Ubuntu 22.04 GNU 为仓库 CI 基线。验收进程使用普通用户，网关�
 
 在 QEMU 客户机中仍需实际验证所需内核功能。若 Docker 默认策略或 QEMU 客户机内核缺少能力，记录受阻。内核隔离和发行结论按实际执行环境归档。
 
+## Jammy 网关的受限进程依赖
+
+ACP 的受限启动同时要求禁用嵌套用户命名空间、按文件描述符绑定挂载和安装 seccomp。Jammy ARM64 的系统 Bubblewrap 自报 `0.6.1`，实际保留了发行版回移的 FD 挂载参数，但运行下列命令仍以退出码 1 结束，回报 `bwrap: Unknown option --disable-userns`。
+
+```sh
+/usr/bin/bwrap --unshare-user --disable-userns -- /usr/bin/true
+```
+
+现有入口过滤器的仅线程模式限制 fork 和 clone；其他策略允许正常创建子进程。要用 seccomp 单独替代命名空间约束，需要覆盖两类策略的 clone、clone3、unshare 和 setns。网关继续使用 Bubblewrap 在受限入口执行前关闭嵌套用户命名空间的原有配置。
+
+新网关优先发现 `/opt/shiju/libexec/bubblewrap-0.13.1/bwrap` 的固定 0.13.1，再检查系统 `/usr/bin/bwrap`。系统版本须为 0.13.1 或更新的稳定版，且提供所需参数。可执行文件及其上级目录须由 root 控制，可执行文件须无 setuid、setgid 和文件 capabilities。桌面与 CLI 的受限 ACP 会话由网关执行该检查，失败时启动错误会列出检查路径和版本要求。
+
+运维可在对应架构的 Jammy 构建机准备固定依赖。构建脚本从官方 v0.13.1 Release 获取源码，校验发布资产 SHA-256 `0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d` 后才解包。也可提供同一份已下载归档。构建保留 SELinux 支持，产物由网关管理员安装到独立目录。[Bubblewrap v0.13.1 发布资产](https://github.com/containers/bubblewrap/releases/tag/v0.13.1)
+
+```sh
+sudo apt-get install --no-install-recommends gcc libc6-dev meson ninja-build pkg-config libcap-dev libselinux1-dev
+work=$(mktemp -d)
+sh scripts/acp-linux/prepare_bubblewrap.sh "$work/bwrap"
+sh scripts/acp-linux/probe_bubblewrap.sh "$work/bwrap"
+dest=/opt/shiju/libexec/bubblewrap-0.13.1
+sudo install -d -o root -g root -m 0755 "$dest"
+sudo install -o root -g root -m 0755 "$work/bwrap" "$dest/bwrap"
+sh scripts/acp-linux/probe_bubblewrap.sh "$dest/bwrap"
+```
+
+探针在普通用户下验证只读及可写 FD 挂载，并要求在隔离入口内的 `clone(CLONE_NEWUSER)` 和 `unshare(CLONE_NEWUSER)` 均被拒绝。ACP 会话回归使用同一已安装工具。保留系统软件包，安装步骤只发布版本专用路径中的普通可执行文件。
+
 ## 镜像准备
 
 下列命令只构建本地镜像。运行镜像安装无界面验收依赖，用于运行已构建制品。另行编译时按 [CI 清单](../../../.github/workflows/test.yml) 安装对应构建依赖。Node 用于需要 npm 的驱动。跨架构容器由当前 Docker builder 的平台列表决定。

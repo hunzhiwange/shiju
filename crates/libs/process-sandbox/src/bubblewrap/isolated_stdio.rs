@@ -15,7 +15,9 @@ use std::process::{Command, Stdio};
 #[path = "restricted_stdio_tests.rs"]
 mod restricted_stdio_tests;
 
-const BWRAP: &str = "/usr/bin/bwrap";
+#[path = "reviewed_bwrap.rs"]
+mod reviewed_bwrap;
+
 const ENTRY: &str = "/app/entry";
 const VTCODE_MODEL_FILE: &str = "vtcode.toml";
 pub const ISOLATED_UNIX_RELAY_MODEL_CONFIG: &str = "/run/shiju/vtcode.toml";
@@ -291,13 +293,7 @@ fn stdio_command(
     }
     entry.rewind()?;
 
-    let bwrap = fs::metadata(BWRAP)?;
-    if !bwrap.is_file() || bwrap.uid() != 0 || bwrap.mode() & 0o6022 != 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "isolated stdio requires a trusted non-setuid Bubblewrap",
-        ));
-    }
+    let bwrap = reviewed_bwrap::discover()?;
     let filter = stdio_filter(
         relay.is_some() || restricted.as_ref().is_some_and(|paths| paths.has_relay),
         threads_only,
@@ -315,7 +311,7 @@ fn stdio_command(
         ));
     }
 
-    let mut command = Command::new(BWRAP);
+    let mut command = Command::new(bwrap);
     command.current_dir("/").env_clear().args([
         "--unshare-user",
         "--disable-userns",

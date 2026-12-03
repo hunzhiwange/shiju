@@ -12,6 +12,33 @@ fn cc_control_18_disabled_does_not_claim_ready() {
 fn cc_control_18_locked_setting_maps_to_independent_gate() {
     assert_eq!(setting(ControlSetting::LockedUse), ControlFeature::LockedUse);
 }
+
+#[test]
+fn native_apps_connection_tracks_helper_response_independently_of_permissions() {
+    let mut native = NativeServiceReport {
+        state: NativeServiceState::Available,
+        permissions: Some(NativePermissionReport {
+            executable: "/helper".into(),
+            accessibility: true,
+            screen_recording: true,
+        }),
+    };
+    let ready = super::native_apps_status(true, &native);
+    assert_eq!(ready.connection, ControlConnection::Connected);
+    assert_eq!(ready.readiness, ControlReadiness::Ready);
+
+    native.permissions.as_mut().unwrap().screen_recording = false;
+    let unauthorized = super::native_apps_status(true, &native);
+    assert_eq!(unauthorized.connection, ControlConnection::Connected);
+    assert_eq!(unauthorized.readiness, ControlReadiness::Unauthorized);
+
+    native.state = NativeServiceState::Disconnected;
+    native.permissions = None;
+    let disconnected = super::native_apps_status(true, &native);
+    assert_eq!(disconnected.connection, ControlConnection::Disconnected);
+    assert_eq!(disconnected.readiness, ControlReadiness::Disconnected);
+}
+
 #[test]
 fn cc_control_18_locked_status_requires_helper_support_and_accessibility() {
     let mut native = NativeServiceReport {

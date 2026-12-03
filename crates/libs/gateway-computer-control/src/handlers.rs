@@ -55,22 +55,54 @@ async fn status(Extension(_t): Extension<TenantScope>, h: HeaderMap) -> Result<J
     let (native, locked_probe) = probe_native_service().await;
     let policy = runtime.control_policy().read();
     let config = policy.config().users.get(&user()).cloned().unwrap_or_default();
-    let (readiness, auth, backend, caps) = match &native.permissions {
-        Some(p) => (if p.accessibility && p.screen_recording { ControlReadiness::Ready } else { ControlReadiness::Unauthorized }, if p.accessibility && p.screen_recording { SystemAuthorization::Granted } else { SystemAuthorization::Denied }, ControlBackend::Available, vec![ControlCapability::Observe, ControlCapability::Screenshot, ControlCapability::Input]),
-        None => {
-            let (readiness, backend) = match native.state {
-                NativeServiceState::NotInstalled => (ControlReadiness::NotInstalled, ControlBackend::NotInstalled),
-                NativeServiceState::Unsupported => (ControlReadiness::Unsupported, ControlBackend::Unsupported),
-                NativeServiceState::Disconnected | NativeServiceState::Available => (ControlReadiness::Disconnected, ControlBackend::Available),
-            };
-            (readiness, SystemAuthorization::NotChecked, backend, vec![])
-        }
-    };
     Ok(Json(ComputerControlStatus {
         permission_version: policy.version(),
-        native_apps: feature(config.native_apps, readiness, auth, backend, caps),
+        native_apps: native_apps_status(config.native_apps, &native),
         locked_use: locked_use_status(config.locked_use, &native, locked_probe),
     }))
+}
+
+fn native_apps_status(enabled: bool, native: &NativeServiceReport) -> ControlFeatureStatus {
+    if let Some(permissions) = &native.permissions {
+        let (readiness, authorization) = if permissions.accessibility && permissions.screen_recording {
+            (ControlReadiness::Ready, SystemAuthorization::Granted)
+        } else {
+            (ControlReadiness::Unauthorized, SystemAuthorization::Denied)
+        };
+        return ControlFeatureStatus {
+            connection: ControlConnection::Connected,
+            ..feature(
+                enabled,
+                readiness,
+                authorization,
+                ControlBackend::Available,
+                vec![
+                    ControlCapability::Observe,
+                    ControlCapability::Screenshot,
+                    ControlCapability::Input,
+                ],
+            )
+        };
+    }
+
+    let (readiness, backend) = match native.state {
+        NativeServiceState::NotInstalled => {
+            (ControlReadiness::NotInstalled, ControlBackend::NotInstalled)
+        }
+        NativeServiceState::Unsupported => {
+            (ControlReadiness::Unsupported, ControlBackend::Unsupported)
+        }
+        NativeServiceState::Disconnected | NativeServiceState::Available => {
+            (ControlReadiness::Disconnected, ControlBackend::Available)
+        }
+    };
+    feature(
+        enabled,
+        readiness,
+        SystemAuthorization::NotChecked,
+        backend,
+        vec![],
+    )
 }
 
 fn locked_use_status(

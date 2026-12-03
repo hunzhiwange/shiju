@@ -122,10 +122,28 @@ pub fn page(i18n: I18n, state: &ComputerControlSettingsState) -> Element<'_, Eve
                 ControlBackend::Available => i18n.__("可用"),
                 ControlBackend::Unsupported => i18n.__("不支持"),
             };
+            let authorization = desktop_i18n::__!(i18n, "授权 %s", authorization)
+                .expect("valid settings message");
+            let connection = desktop_i18n::__!(i18n, "连接 %s", connection)
+                .expect("valid settings message");
+            let backend = desktop_i18n::__!(i18n, "后端 %s", backend)
+                .expect("valid settings message");
+            let connection_state = report.connection;
             details = details.push(
-                text(desktop_i18n::__!(i18n, "授权 %s  ·  连接 %s  ·  后端 %s", (authorization).to_string(), (connection).to_string(), (backend).to_string()).expect("valid settings message"))
-                    .size(11)
-                    .style(settings_muted_text_style),
+                row![
+                    text(format!("{authorization}  ·")).size(11).style(settings_muted_text_style),
+                    text(connection).size(11).style(move |theme: &iced::Theme| {
+                        let palette = theme.extended_palette();
+                        let color = match connection_state {
+                            ControlConnection::Disconnected => palette.danger.base.color,
+                            ControlConnection::Connected => palette.success.base.color,
+                        };
+                        iced::widget::text::Style { color: Some(color) }
+                    }),
+                    text(format!("·  {backend}")).size(11).style(settings_muted_text_style),
+                ]
+                .spacing(8)
+                .wrap(),
             );
             if !report.capabilities.is_empty() {
                 let capabilities = report

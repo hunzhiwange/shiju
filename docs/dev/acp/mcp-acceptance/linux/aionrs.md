@@ -1,10 +1,10 @@
 # AionRS Linux 验收记录
 
-状态：待统一回归。GNU x86_64 / aarch64 实现和独立测试已编写；定向 Python 回归 25 例通过（0.303s）；ARM64 引擎首次 release 已成功，完整图候选、Rust 单元测试和网关实机验收尚待完成。`linux.json` 两架构的独立输出摘要仍为空，因此不会安装发布、发现或启动缺证运行时。供应商登录、付费模型与回环证据分开记录，不是离线正式链路的前置。
+状态：待正式网关回归。ARM64 两份独立完整源构建已成功，六文件及回执模板逐字节一致，审查图已录入；x86_64 原生审查图仍为空。定向 Python 25 例通过（0.236s）。Rust 单元测试、正式网关安装/发现与模型、Host FS/图审批运行仍待集中重编后验证。供应商账号授权单列，不将回环或源构建证据写成真实授权已通过。
 
 | 能力 | 实现合同 | 当前证据 |
 | --- | --- | --- |
-| 安装、发现、会话私有运行时 | `SourceBuiltDerived` 固定源码和补丁，注册表重算完整文件摘要后原子发布；会话换绑私有副本 | 待原生双架构回归 |
+| 安装、发现、会话私有运行时 | `SourceBuiltDerived` 固定源码和补丁，注册表重算完整文件摘要后原子发布；会话换绑私有副本 | ARM64 制品复现通过；正式安装/发现及 x86_64 待验 |
 | `session_model` | 真实 AionRS Chat 流式引擎，经当前网关模型连接授权、取消和撤权 | 回环驱动已写，未运行 |
 | `cli_local` | 保留不支持；没有沙箱外原生凭据和网络回退 | 不宣称登录支持 |
 | 原生技能、选中技能 | 真实技能扫描与激活，独占只读技能视图，固定沙箱路径 | 驱动覆盖激活、引用读取和未选中隐藏，未运行 |
@@ -72,3 +72,20 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 2026-12-03 复现预检：b6032 图 release 成功，SHA `ce66e68e7da597513a012280928669b62ca150fd8fb198ab633ab80c686d30c5`，仅 libc/libm/libgcc/loader，无额外库。但 ELF 的 tree-sitter C 断言带随机 Cargo home 路径，故该产物不能录入审查图。完整图及 `reproducibility-preflight.json` 已保存于 ARM64 b6032 证据根；核对任务 6 owner PID/命令后仅中断该轮，退出 130，slot 1 释放。
 
 构建环境现同时固定 Rust、C、C++ 路径重映射和私有 TMPDIR，忽略继承的 CFLAGS/CXXFLAGS/TMPDIR；图和引擎输出中的实际私有根字节会在发布前拒绝，包含跨读取块的路径。ARM64 上两个独立最小 C 构建实测 __FILE__ 都为 `/build/shiju-aionrs/probe.c`，ELF SHA 均 `08e1cc5572a2f12ed32c573bcfc5b6e7f83c7fdbf135ba9be54012fa12a23d3b`。证据 `b6032a7e2/aarch64/cc-prefix-check/result.json` 另绑定固定 helper 摘要与实际 cc 摘要/版本。Python 25 例通过（0.303s）；这是原问题的局部验证，完整图和引擎仍需两次独立原生构建。
+
+## ARM64 原生审查图
+
+固定配方源码 `424ae10677ef206bd21b8e2d991bf55bd290c1c6`，普通用户、独立内核 Ubuntu 22.04、Rust 1.99.1。两个全新私有 HOME / Cargo home / target / TMPDIR 依次完成图和引擎构建，均退出 0，耗时 469.779s、468.748s。图和引擎的实际私有根残留门控通过；三份 ELF 实测 AArch64，系统闭包只有 libc、libm、libgcc 与 loader，没有额外库。六个输出文件的 SHA-256 全相同，完整构建回执模板相同。
+
+| 受审输出 | SHA-256 |
+| --- | --- |
+| aionrs | `69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d` |
+| rustcodegraph | `92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283` |
+| rustcodegraph-receipt.json | `dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2` |
+| rustcodegraph.LICENSE | `e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809` |
+
+打包桥接器使用已核验的 c0f142 三件套（与 ed76 companion 字节一致）。桥接器及完整构建回执沿受信 sibling / 独立模板计算，不录入自引用固定值。审查录入后，配方摘要仍与两份原生回执相同；用实际桥接器摘要展开模板后的完整六文件图，精确匹配原生文件图。两份真实产物传回后另行重算摘要，再由 `review_linux_candidates.py` 复核来源/目标/ELF/文件图/工具链及两份输出，录入 `aarch64-unknown-linux-gnu`；没有录入 x86_64 数据。
+
+可复核摘要与覆盖范围见 [ARM64 原生审查证据](aionrs-arm64-source-review.json)。完整日志、两份候选、逐 ELF 和文件计量在 ARM64 `evidence/424ae1067/aarch64/aionrs`；转回的证据归档 SHA 为 `64f7e6fa35a6a8f96940e472c344cf6b38bed3d653ba344a1fd4cb7e2d0c6e1d`。Cargo slot 1 已释放。源构建/复现通过尚不代表正式网关模型、权限、写回或供应商授权通过，仍由共同源码重编后执行这些用例。
+
+同时校正退役视图的提示：宿主结果未知时不再断言“已提交”；成功写入后刷新失败仍保留上下文中的明确提交提示。Linux driver 单元用例不再假设独立测试二进制旁必有打包 companion；真实安装存在时仍断言安装入口可用。这两项 Rust 改动只完成定向格式/差异检查，留待共享 Rust 回归。

@@ -30,6 +30,8 @@
 
 2026-12-03 复现边界修复：b6032 真实图编译成功（SHA `ce66e68e…`，仅基准四项系统依赖，无额外库）；ELF 预检发现 tree-sitter C 断言包含随机 Cargo home 源路径，不能独立复现，已保存完整图和预检 JSON，并核验 owner PID/命令后仅中断本轮任务 6，退出 130，slot 1 已释放。固定环境新增 CFLAGS/CXXFLAGS `-ffile-prefix-map` 与私有 TMPDIR，源码与缓存路径均归一；引擎/图输出若残留当前私有根立即拒绝。ARM64 两个独立最小 C 构建实测字节相同（SHA `08e1cc55…`），Python 25 例通过（0.303s）。该 C 证据不抵扣完整图/引擎双候选；两完整候选仍待重建。
 
+2026-12-03 ARM64 制品阶段完成：固定源码 `424ae10677ef206bd21b8e2d991bf55bd290c1c6` 的两份完整候选均退出 0（469.779s / 468.748s），六文件 SHA 与独立回执模板全部一致；实际私有路径残留、ELF 与系统闭包验证通过。引擎 `69f598ad…`，图 `92a8e7da…`，复量后由审查脚本录入 aarch64 静态文件图/模板，配方摘要不变；AMD64 仍无审查图。slot 1 已释放，无新增 Cargo。Python 25 例通过（0.236s）。补齐无打包 companion 的单测条件、退役视图未知结果的中性提示；两项 Rust 变更待共享编译/定向测试。原生制品证据不替代正式网关安装/模型、技能、写回、图审批/撤权或供应商账号授权，故任务保留“待回归”。摘要与覆盖范围见 `docs/dev/acp/mcp-acceptance/linux/aionrs-arm64-source-review.json`。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

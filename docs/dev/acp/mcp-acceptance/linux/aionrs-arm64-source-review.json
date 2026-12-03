@@ -1,0 +1,48 @@
+{
+  "all_six_files_identical": true,
+  "coverage": {
+    "formal_gateway_install_and_model": "pending",
+    "host_fs_and_graph_approval_runtime": "pending",
+    "native_source_reproduction": "passed",
+    "vendor_account_authorization": "not_run",
+    "x86_64_review": "not_recorded"
+  },
+  "engine_prepared_tree_sha256": "698a5f5fbe789bd8b3b54905508a2dbbfcc462faf19c06b0fa14936607083377",
+  "engine_source_sha256": "102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688",
+  "evidence_archive_sha256": "64f7e6fa35a6a8f96940e472c344cf6b38bed3d653ba344a1fd4cb7e2d0c6e1d",
+  "evidence_locator": "arm64-vm:evidence/424ae1067/aarch64/aionrs",
+  "extra_libraries": [],
+  "files": {
+    "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+    "aionrs-acp": "64cf62caa89680cd42ae96d0c1e4d22ffef0efb6ab54572b32fba1db31f0cbe3",
+    "build-receipt.json": "a6d470dd1196612b8979745cebb2112ff48f049ca7e4cd93a87c6ec597b2479b",
+    "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+    "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+    "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809"
+  },
+  "graph_prepared_tree_sha256": "fef61af905bc18ae83957490bbcd6cf7efd22c6cf10f8b69224ee0d576edcb68",
+  "kernel": "5.15.0-203-generic",
+  "recipe_sha256": "8935401c9d0276eaab12ca9a45448bea36c022df49559d68fe1b90d26d29191b",
+  "review_templates_identical": true,
+  "reviewed_template_expansion_matches_native_receipt": true,
+  "runs": {
+    "first": {
+      "elapsed_seconds": 469.779,
+      "exit_code": 0
+    },
+    "second": {
+      "elapsed_seconds": 468.748,
+      "exit_code": 0
+    }
+  },
+  "schema": 1,
+  "shared_bridge_revision": "c0f14246231da99880b105cde793d33ced65efbc",
+  "source_revision": "424ae10677ef206bd21b8e2d991bf55bd290c1c6",
+  "target": "aarch64-unknown-linux-gnu",
+  "toolchain": {
+    "cargo_sha256": "25b6901ec9ecffaa6a88591a77d3036a63a96ecffd1a45dd622a88385d0956af",
+    "release": "1.99.1",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-unknown-linux-gnu\nrelease: 1.99.1\nLLVM version: 23.1.1\n",
+    "rustc_sha256": "08383c36a0893aa8bb95fd43ee4616b112a5b20a181683192ca4130c3d3d603c"
+  }
+}

@@ -8,12 +8,16 @@ fn acp_linux_aionrs_registers_source_recipe_and_gates_uninstalled_mounts() {
     if !crate::acp::model_source::LINUX_GNU {
         return;
     }
-    assert!(acp_agent_registry::builtin_agent_install_supported("aionrs"));
     let driver = linux_driver("aionrs").unwrap();
     assert_eq!(driver.protocol, model_protocols::ModelProtocol::Chat);
     assert!(crate::acp::model_source::validate_linux_session_model_target("aionrs").is_ok());
     let installed =
         acp_agent_registry::reviewed_agent_command("aionrs").is_ok_and(|entry| entry.is_some());
+    // Once source pins exist, installation also needs the packaged sibling.
+    // Unit-test executables need not carry that companion beside themselves.
+    if installed {
+        assert!(acp_agent_registry::builtin_agent_install_supported("aionrs"));
+    }
     assert_eq!(crate::acp::skill_mounts::validate("aionrs", true).is_ok(), installed);
     let mounts = crate::acp::skill_mounts::linux_mounts("aionrs");
     assert_eq!(mounts.skills.is_some(), installed);

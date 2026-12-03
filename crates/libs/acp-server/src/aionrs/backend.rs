@@ -291,7 +291,7 @@ impl SessionBackend for AionrsBackend {
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))]
         if process.linux.as_ref().is_some_and(|lease| lease.poisoned.load(Ordering::SeqCst)) {
-            return Err(failure("host committed but snapshot is retired; restart the session"));
+            return Err(failure("host filesystem view is retired; restart the session"));
         }
         let msg = format!("turn-{}", self.sequence.fetch_add(1, Ordering::Relaxed));
         process.send(json!({"type":"message","msg_id":msg,"content":text})).await?;
@@ -363,7 +363,7 @@ impl SessionBackend for AionrsBackend {
                             let frame = frame?;
                             #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
                             if process.mcp.as_ref().is_some_and(|broker| !broker.filesystem_healthy()) {
-                                return Err(failure("retired filesystem snapshot after committed host write"));
+                                return Err(failure("retired filesystem snapshot after host filesystem operation"));
                             }
                             // The upstream output sink emits connection-level tool notices with
                             // an empty turn ID. Discard them before validating data-bearing events.

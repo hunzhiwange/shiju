@@ -19,12 +19,20 @@ pub const WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS: u64 = 3_600;
 
 const ACP_INSTALLED_PATH: &str = "/v1/global/config/acp/installed";
 const ACP_INSTALLED_TIMEOUT_SECS: u64 = 150;
+const AIONRS_INSTALL_PATH: &str = "/v1/desktop/acp-install/aionrs";
+const AIONRS_LINUX_X86_64_INSTALL_TIMEOUT_SECS: u64 = 2_700;
 
 pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path();
     let timeout = if req.method() == Method::GET && path == ACP_INSTALLED_PATH {
         // This read verifies installed artifact trees before returning availability.
         Duration::from_secs(ACP_INSTALLED_TIMEOUT_SECS)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))
+        && req.method() == Method::POST
+        && path == AIONRS_INSTALL_PATH
+    {
+        // The reviewed x86-64 source build took about 2,063 seconds under emulation.
+        Duration::from_secs(AIONRS_LINUX_X86_64_INSTALL_TIMEOUT_SECS)
     } else {
         request_timeout_for_path(path)
     };
@@ -44,7 +52,7 @@ pub fn request_timeout_for_path(path: &str) -> Duration {
             | "/v1/desktop/mcp-install/browse"
     ) {
         Duration::from_secs(150)
-    } else if path == "/v1/desktop/acp-install/aionrs" {
+    } else if path == AIONRS_INSTALL_PATH {
         // The pinned upstream ships source only; a cold locked build needs the managed deadline.
         Duration::from_secs(910)
     } else if path == "/v1/desktop/acp-install/cortex-code" {

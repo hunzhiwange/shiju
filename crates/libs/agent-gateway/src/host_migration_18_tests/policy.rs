@@ -258,6 +258,51 @@ fn acp_install_timeout_covers_installer_deadline_only_for_single_agent_routes() 
 }
 
 #[tokio::test(start_paused = true)]
+async fn aionrs_cold_build_timeout_is_bounded_and_specific_to_linux_x86_64_post() {
+    let install = |request: Request<Body>| async move {
+        let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        StatusCode::OK
+    };
+    let aionrs = "/v1/desktop/acp-install/aionrs";
+    let progress = "/v1/desktop/acp-install/aionrs/progress";
+    let other = "/v1/desktop/acp-install/droid";
+    let app = Router::new()
+        .route(aionrs, any(install))
+        .route(progress, any(install))
+        .route(other, any(install))
+        .layer(from_fn(request_timeout_middleware));
+    let cold_build_status = if cfg!(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        target_env = "gnu"
+    )) {
+        StatusCode::OK
+    } else {
+        StatusCode::REQUEST_TIMEOUT
+    };
+
+    for (method, path, wait, expected) in [
+        ("POST", aionrs, 469, StatusCode::OK),
+        ("POST", aionrs, 2_063, cold_build_status),
+        ("POST", aionrs, 2_699, cold_build_status),
+        ("POST", aionrs, 2_701, StatusCode::REQUEST_TIMEOUT),
+        ("GET", aionrs, 911, StatusCode::REQUEST_TIMEOUT),
+        ("DELETE", aionrs, 911, StatusCode::REQUEST_TIMEOUT),
+        ("GET", progress, 31, StatusCode::REQUEST_TIMEOUT),
+        ("POST", other, 311, StatusCode::REQUEST_TIMEOUT),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{path}?{wait}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), expected, "{method} {path} after {wait}s");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn acp_installed_timeout_is_extended_only_for_the_exact_get_and_stays_bounded() {
     let verify = |request: Request<Body>| async move {
         let wait = request.uri().query().unwrap().parse::<u64>().unwrap();

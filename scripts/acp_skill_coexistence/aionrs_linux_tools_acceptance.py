@@ -22,6 +22,7 @@ class ToolsProbe:
         self.fixtures, self.rejected = fixtures, rejected
         self.observe, self.observation_error, self.observed_results = None, None, []
         self.failure, self.requests, self.pending, self.index = None, 0, None, 0
+        self.first_post_at = None
         self.steps = ['native', 'native_read', 'selected', 'selected_read', 'read', 'edit', 'edited_read', 'write', 'written_read', 'graph']
         if rejected:
             self.steps = ['write', 'graph']
@@ -29,6 +30,8 @@ class ToolsProbe:
     def response(self, payload):
         require(payload.get('model') == aionrs.MODEL and payload.get('stream') is True, 'AionRS tools model changed')
         self.requests += 1
+        if self.first_post_at is None:
+            self.first_post_at = time.monotonic()
         if self.observe is not None:
             observe, self.observe = self.observe, None
             try:
@@ -102,35 +105,54 @@ def turn(context, query, session, server, probe):
     decisions, seen = [], set()
     request = body(context, session, probe.prompt)
     request['options']['acp_permission_mode'] = 'approve-reads'
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        pending = pool.submit(context.request, 'mounts', '/chat/stream' + query, request, timeout=240)
-        deadline = time.monotonic() + 240
-        while not pending.done():
-            require(time.monotonic() < deadline, 'AionRS mounted turn timed out')
-            for row in get(context, 'approval', '/permission' + query):
-                if row['session_id'] != session or row['id'] in seen:
-                    continue
-                metadata = row['metadata']
-                require(probe.pending is not None, 'Unexpected AionRS approval')
-                step, name, arguments, _ = probe.pending
-                require(metadata.get('title') == name and metadata.get('requested_channel') == 'desktop-acp', 'Unexpected AionRS approval identity')
-                # Workspace tools intentionally redact content in the approval UI.
-                if name in ('Skill', GRAPH_TOOL):
-                    require(metadata.get('arguments') == arguments, 'AionRS mounted approval arguments changed')
-                decision = 'reject' if probe.rejected and step in ('write', 'graph') else 'once'
-                context.check('approval', get(context, 'approval', f"/permission/{row['id']}/reply" + query, {'reply': decision}) is True)
-                decisions.append((step, decision))
-                seen.add(row['id'])
-            time.sleep(0.03)
+    from .aionrs_linux_tool_timing import Budget, failure_observation
+    budget = Budget(getattr(context, 'aionrs_tools_startup_timeout', None))
+    def request_stream():
         try:
+            return context.request('mounts', '/chat/stream' + query, request, timeout=240)
+        finally:
+            budget.finished_at = time.monotonic()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(request_stream)
+        try:
+            while not pending.done():
+                budget.check(probe)
+                for row in get(context, 'approval', '/permission' + query):
+                    if row['session_id'] != session or row['id'] in seen:
+                        continue
+                    metadata = row['metadata']
+                    require(probe.pending is not None, 'Unexpected AionRS approval')
+                    step, name, arguments, _ = probe.pending
+                    require(metadata.get('title') == name and metadata.get('requested_channel') == 'desktop-acp', 'Unexpected AionRS approval identity')
+                    # Workspace tools intentionally redact content in the approval UI.
+                    if name in ('Skill', GRAPH_TOOL):
+                        require(metadata.get('arguments') == arguments, 'AionRS mounted approval arguments changed')
+                    decision = 'reject' if probe.rejected and step in ('write', 'graph') else 'once'
+                    context.check('approval', get(context, 'approval', f"/permission/{row['id']}/reply" + query, {'reply': decision}) is True)
+                    decisions.append((step, decision))
+                    seen.add(row['id'])
+                time.sleep(0.03)
+            # A real HTTP/socket exception wins over a later polling deadline.
             rows = events(pending.result())
-        except Exception as error:
+            budget.check(probe, final=True)
+        except BaseException as error:
+            failure = failure_observation(error, budget, probe, decisions)
+            context._candidate.setdefault('first_tools_failure', failure)
+            print(json.dumps({'aionrs_tool_failure': failure}), flush=True)
             from verify_acp_approval import GatewayError
             if isinstance(error, GatewayError):
                 context._candidate['failed_gateway_route'] = {
-                    'phase': 'mounts', 'route': '/chat/stream', 'status': error.status,
-                    'reason': re.sub(r'[0-9a-fA-F]{64}', '[redacted]', str(error))[:1000]}
+                    'phase': 'mounts', 'route': '/chat/stream', 'status': error.status}
+            if not pending.done():
+                # Retire this private gateway before executor exit waits for its reader.
+                # Keep the original failure even if cleanup has its own error.
+                try:
+                    context.close_gateway()
+                except Exception:
+                    failure['gateway_cleanup_error'] = True
             raise
+        finally:
+            context._candidate.setdefault('tool_timings', []).append(budget.state(probe, final=True)[2])
     text = ''.join(row['delta'] for row in rows if row['type'] == 'chat.delta')
     context._candidate['last_tools_probe'] = {
         'upstream_requests': probe.requests, 'completed_steps': probe.index,

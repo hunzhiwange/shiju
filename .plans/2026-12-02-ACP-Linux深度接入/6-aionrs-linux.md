@@ -104,3 +104,6 @@
 
 
 2026-12-03 续期修复后离线准备：新增只读闭集catalog窗口观测和显式tools-only expiry选项，原工具/HostFS/Graph/call IDs/批准拒绝/MCP撤权断言不变。正常只工具回归，不跨300秒不冒称过期通过；独立显式模式在正常公开挂载后静默305秒，真实后台GET重置窗口、总660秒，要求同授权新GET在首POST前，不发诊断GET、不改DB/授权/目录。默认整套及CI不等待，tools_diagnostic永不改写完整验收/退出码；工具通过后新根重跑整套及凭据撤权。四文件SHA与命令旗标见Linux记录，包装器17+expiry8纯Python通过，假时钟无实等/无QEMU/Cargo。等待b982+c0df4bbde1正式产物和窗口，未预判修复，保留待回归。
+
+
+2026-12-04 旧4ca冷tools-only过期对照：静默305.001秒后工具入口+1.653秒合法新GET、+234.499秒首POST，不能当负续期样本，也不等于8de完整重启生命周期。现有Discover调用族已定位，精确调用堆栈未知。exit1/15断言，原首错AssertionError字面量丢失；376.392秒请求及240秒预算只支持待证时序假设，不冒称HTTP/socket失败。engine/Graph实时隔离只证身份，图函数/审批结果未到；cleanup与所有精确PID清空，QEMU释放。归档aionrs-amd64-old-expiry-control.json。新增可选工具首POST启动预算300，之后工具240/socket240/真实stop15不变，默认ARM/CI原240总预算不变；安全分类与先清理后等待保留首错。计时9+包装器19+驱动12=40纯Python通过，未新QEMU/Cargo。下一de725正式产物先完整同8de生命周期，不借旧对照填通过，保留待回归。

@@ -294,3 +294,49 @@ class ExpiryDiagnosticArgumentsTests(unittest.TestCase):
                 self.assertFalse(report['passed'])
                 self.assertEqual(report['exit_code'], 1)
                 self.assertEqual(report['catalog_expiry_diagnostic'], explicit)
+
+
+class ToolStartupArgumentsTests(unittest.TestCase):
+    def test_unbounded_tool_startup_is_rejected_before_state_creation(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        base = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', '/unused/runtime',
+                '--output', '/unused/report', '--tools-startup-timeout']
+        for value in ('0', 'nan', 'inf', '601'):
+            with self.subTest(value=value), patch.object(sys, 'argv', base + [value]):
+                with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    runner.main()
+
+    def test_startup_override_does_not_change_tool_or_cancellation_limits(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        for value in (None, 300):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                runtime = root / 'runtime'
+                runtime.mkdir()
+                args = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                    '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', str(runtime),
+                    '--output', str(root / 'report')]
+                if value is not None:
+                    args.extend(['--tools-startup-timeout', str(value)])
+                def accept(_):
+                    context = runner.harness.Context('aionrs', 'x86_64', root, root,
+                        {'HOME': str(root)}, {'gateway': root, 'acp': root, 'aionrs': root}, {})
+                    self.assertEqual(context.aionrs_tools_startup_timeout, value)
+                    self.assertEqual(context.aionrs_cancellation_startup_timeout, 120)
+                    return {'exit_code': 1, 'offline': {'passed': False}}
+                with patch.object(sys, 'argv', args), patch.object(runner.Path, 'home', return_value=root):
+                    with patch.object(runner.harness, 'accept', side_effect=accept), patch.object(runner.harness, 'write_report') as write:
+                        with patch.object(runner.signal, 'signal'), patch.object(runner.signal, 'setitimer'), redirect_stdout(StringIO()):
+                            runner.main()
+                report = write.call_args.args[1]
+                self.assertEqual(report['tools_startup_timeout_seconds'], value)
+                self.assertEqual(report['tools_execution_timeout_seconds'], 240)
+                self.assertEqual(report['cancellation_startup_timeout_seconds'], 120)
+                self.assertEqual(report['overall_timeout_seconds'], 240)

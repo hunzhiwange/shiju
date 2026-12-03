@@ -309,3 +309,24 @@ cleanup通过，17个采样PID及start_ticks逐一确认原进程不存在，完
 需要独立复现时，另用全新HOME加--tools-only-diagnostic --catalog-expiry-diagnostic。正常公开挂载/选模完成后静默305秒，不发诊断GET；真实后台成功GET会重置静默窗口，总等待最多660秒，单次sleep最多1秒。随后要求同授权新目录GET成功先于第一个模型POST，工具原断言全部保留；不能先用旧授权POST再靠后续GET补成通过。失败时保存原工具首错，不由诊断断言覆盖。该等待仅显式工具诊断可用，默认整套/CI不等待，过期诊断仍不等于完整验收。
 
 最窄工具验证通过后，在另一独立根去掉tools-only与expiry标志重跑适用完整验收，实际验证模型续轮/取消/重启及凭据撤权，不搬用前卷结果。当前包装器17项0.053s、独立expiry8项0.002s通过；全部等待使用假时钟，未实机/实等，未Cargo。产品续期和真实新GET/POST仍待正式产物验证。
+
+
+## 旧4ca冷工具过期对照与独立启动预算
+
+[旧版对照原始证据](aionrs-amd64-old-expiry-control.json)来自固定4ca完整独立源码、3bbc四文件夹具、新0700 HOME、普通0002和默认长路径。只运行显式tools-only/expiry，不能等同8de完整多轮、取消、重启后的mounts生命周期，也不能算完整验收。正常挂载后静默305.001秒，后台GET重置0，无额外诊断GET。工具入口时前次GET已过425.353秒；+1.653秒出现同授权新GET，GET间隔427.006秒，+234.499秒首个合法POST。旧版确实已合法发现并请求模型，不能当作续期失败的负样本。
+
+固定4ca的get_provider_for_connection使用Read，尚无新定向续查；但现有resolve_model/list/get_model经catalog_state(false)走AmbientAccounts::Discover，足以解释旧发现调用族。没有运行时堆栈/入口标签，无法唯一确认+1.653秒GET来自其中哪一调用，更不能归因于尚不存在的新修复。
+
+整套诊断exit1、15断言，工具流请求376.392秒；原始首错只保存AssertionError，具体断言字面量已丢失。没有证据把它写成HTTP过期、非2xx或socket TimeoutError；原240秒总工具预算距首次POST仅5.501秒，与实时身份观测及审批前耗尽一致，但仅为源码时序假设。审批回复断言0、工具结果摘要未到达。engine和Graph worker实时SHA/命名空间/双seccomp观测成立，Graph进程存在不等于图函数结果。闭集产品日志标签计数为0，也不能据此补出丢失的首错。cleanup通过，8个采样PID/start_ticks和额外Graph48086/2619821均不存在，完整ps产品集为空，runner/观测器结束，QEMU已释放。
+
+夹具新增可选--tools-startup-timeout 300，只从工具回合开始等待首个匹配model/stream的真实POST；POST在实时隔离观测之前记时，之后仍独立240秒工具执行预算，原socket read240和真实stop15不变。无此选项的ARM/CI继续原240秒总工具预算；缺失或超过启动预算才到达的POST不能重置预算。真实HTTP/socket错误优先于之后的轮询截止，首错立即保存固定类别/状态/计数/时间，不存动态消息或载荷。失败时先退休本次私有网关再等待reader，清理错误不覆盖首错。
+
+新五文件夹具仅本地准备，未部署旧对照、未启动新QEMU/Cargo：
+
+- `scripts/verify_aionrs_linux_preloaded.py`: `d2dec21a5a0c19a7b555817640563d1cf37f7a41109f34828fa7f93fc6216c41`
+- `scripts/acp_skill_coexistence/aionrs_linux_acceptance.py`: `951567e734f94847befbcb4f201089161b3d9e37f537a60f75e4054cd53d0583`
+- `scripts/acp_skill_coexistence/aionrs_linux_tools_acceptance.py`: `f0da0dea6b200e665ca23eb9cffdbd426b3a9c88f4e3a8f633f81c79838668ef`
+- `scripts/acp_skill_coexistence/aionrs_linux_expiry.py`: `62e41fb38005cb009b12dbb616838477b2175f08bff3b69d655c654d847735a2`
+- `scripts/acp_skill_coexistence/aionrs_linux_tool_timing.py`: `788bd0182b5de4ff88b578cd13f8f2d4cebf7a8eec852de633d68d3ba2aa4b76`
+
+纯Python定向验证：独立计时9、包装器19、模型驱动12，共40项通过。下一正式新产物窗口优先完整同8de生命周期，显式ready180/cancellation-startup300/tools-startup300/total3600，真实stop15不变；去掉tools-only与expiry。未取得工具、写回/Graph/拒绝/撤权完整AMD实证前保持待回归。

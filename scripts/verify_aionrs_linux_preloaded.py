@@ -79,12 +79,16 @@ def main():
                         help='Bound only gateway health readiness; protocol/model cancellation deadlines stay independent')
     parser.add_argument('--cancellation-startup-timeout', type=float, default=120,
                         help='Bound only the wait for the cancellation fixture upstream; stop remains 15 seconds')
+    parser.add_argument('--tools-startup-timeout', type=float,
+                        help='Opt-in first matching POST startup budget; tools after it remain bounded to 240 seconds')
     parser.add_argument('--timeout', type=int, default=240)
     args = parser.parse_args()
     if not 0 < args.gateway_ready_timeout <= 600:
         parser.error('--gateway-ready-timeout must be finite and between 0 and 600 seconds')
     if not 0 < args.cancellation_startup_timeout <= 600:
         parser.error('--cancellation-startup-timeout must be finite and between 0 and 600 seconds')
+    if args.tools_startup_timeout is not None and not 0 < args.tools_startup_timeout <= 600:
+        parser.error('--tools-startup-timeout must be finite and between 0 and 600 seconds')
     if not 0 < args.timeout <= 7200:
         parser.error('--timeout must be between 1 and 7200 seconds')
     if args.catalog_expiry_diagnostic and not args.tools_only_diagnostic:
@@ -122,6 +126,7 @@ def main():
             self.aionrs_tools_only_diagnostic = args.tools_only_diagnostic
             self.aionrs_configuration_only = args.configuration_only_diagnostic
             self.aionrs_catalog_expiry_diagnostic = args.catalog_expiry_diagnostic
+            self.aionrs_tools_startup_timeout = args.tools_startup_timeout
             self.aionrs_cancellation_startup_timeout = args.cancellation_startup_timeout
 
         def request(self, phase, path, body=None, method=None, **options):
@@ -164,6 +169,8 @@ def main():
     report['gateway_ready_timeout_seconds'] = args.gateway_ready_timeout
     report['cancellation_startup_timeout_seconds'] = args.cancellation_startup_timeout
     report['overall_timeout_seconds'] = args.timeout
+    report['tools_startup_timeout_seconds'] = args.tools_startup_timeout
+    report['tools_execution_timeout_seconds'] = 240
     report['explicit_reviewed_entry'] = args.explicit_reviewed_entry
     report['diagnostics_root_override'] = args.diagnostics_root is not None
     report['text_replay_diagnostic'] = args.text_replay_diagnostic

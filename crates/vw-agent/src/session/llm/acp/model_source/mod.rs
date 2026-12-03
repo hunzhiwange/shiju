@@ -101,6 +101,10 @@ async fn prepare_with_mounts(
         }
         None => (None, None),
     };
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if agent == "auggie" && let Some(projection) = &projection {
+        projection.verify_auggie_owner(&profile.binding)?;
+    }
     let mut routes = projection.as_ref()
         .map_or_else(axum::Router::new, |projection| projection.router.clone());
     if let Some(current) = review_is_current.clone() {
@@ -127,6 +131,13 @@ async fn prepare_with_mounts(
         // The launch and mount validators above must have accepted the fixed
         // Linux artifacts before their request can acquire a listener.
         RelayServer::start_vtcode_unix(profile.binding.clone(), backend, context, routes, catalog).await?
+    } else if agent == "auggie" {
+        #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            RelayServer::start_auggie_unix(profile.binding.clone(), backend, context, routes)?
+        }
+        #[cfg(not(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+        anyhow::bail!("Auggie requires the reviewed Linux Unix relay")
     } else {
         RelayServer::start_with_routes_and_vtcode_catalog(profile.binding.clone(), backend, context, routes, catalog).await?
     };
@@ -136,6 +147,18 @@ async fn prepare_with_mounts(
     ).await?;
     let endpoint = format!("http://{}", server.address());
     profile.attach_server(server);
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if agent == "auggie" {
+        if let Some(projection) = &projection {
+            projection.verify_auggie_owner(&profile.binding)?;
+            profile.managed_mcp = Some(projection.approval_config(&endpoint)?);
+            profile.managed_mcp_current = review_is_current;
+        }
+        llm_runtime::acp::model_source::configure_profile(
+            agent, &mut profile, &endpoint, &directory, openclaw_mcp,
+        ).await?;
+        return Ok(profile);
+    }
     if let Some(projection) = projection.as_ref().filter(|_| matches!(agent, "vtcode" | "hermes" | "auggie" | "droid" | "autohand" | "iflow" | "glm-acp-agent")) {
         llm_runtime::acp::model_source::configure_profile(agent, &mut profile, &endpoint, &directory, openclaw_mcp).await?;
         if agent == "auggie" {
@@ -190,8 +213,6 @@ async fn prepare_with_mounts(
 type ReviewValidity = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-/// Auggie callers must attach this projection to their private Unix relay.
-/// The gateway's normal launch path remains gated on the reviewed adapter and launcher.
 async fn prepare_reviewed_mcp_batch(
     agent: &str,
     servers: &[acp_types::AcpMcpServer],
@@ -279,6 +300,14 @@ async fn prepare_mcp_projection(
 ) -> anyhow::Result<(Option<mimo_mcp::Projection>, Option<ReviewValidity>)> {
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if matches!(agent, "iflow" | "glm-acp-agent") {
+        return prepare_reviewed_mcp_batch(agent, servers, directory, binding).await;
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if agent == "auggie" {
+        anyhow::ensure!(
+            llm_runtime::acp::skill_mounts::auggie_linux_gateway_mcp(),
+            "Auggie Linux MCP requires a reviewed adapter and mount contract"
+        );
         return prepare_reviewed_mcp_batch(agent, servers, directory, binding).await;
     }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]

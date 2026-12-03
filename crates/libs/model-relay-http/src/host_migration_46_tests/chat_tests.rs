@@ -255,20 +255,23 @@ async fn acp_model_source_relay_chat_roundtrip_stream_tools_and_account_isolatio
 
     server.shutdown().await.unwrap();
     #[cfg(unix)]
-    verify_vtcode_unix_relay(binding.identity().clone(), context).await;
+    verify_unix_relay(binding.identity().clone(), context.clone(), "vtcode").await;
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    verify_unix_relay(binding.identity().clone(), context, "auggie").await;
     stop.cancel();
     upstream.await.unwrap();
 }
 
 
 #[cfg(unix)]
-async fn verify_vtcode_unix_relay(
+async fn verify_unix_relay(
     mut identity: RelayIdentity,
     context: agent_project::instance::Context,
+    agent: &str,
 ) {
     use std::os::unix::fs::PermissionsExt;
 
-    identity.session = "unix:vtcode".into();
+    identity.session = format!("unix:{agent}");
     let binding = RelayBinding::new(identity, Duration::from_secs(60)).unwrap();
     // Only the external endpoint is a fixture. The model handler and its
     // provider transport are the same ones used by the TCP test above.
@@ -282,9 +285,13 @@ async fn verify_vtcode_unix_relay(
             }
         }),
     );
-    let relay = RelayServer::start_vtcode_unix(
-        binding.clone(), Arc::new(ProviderRelayBackend::new().unwrap()), context, routes,
-    ).await.unwrap();
+    let backend = Arc::new(ProviderRelayBackend::new().unwrap());
+    let relay = match agent {
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        "auggie" => RelayServer::start_auggie_unix(binding.clone(), backend, context, routes),
+        "vtcode" => RelayServer::start_vtcode_unix(binding.clone(), backend, context, routes).await,
+        _ => unreachable!(),
+    }.unwrap();
     let socket = relay.unix_socket().unwrap().to_path_buf();
     let directory = socket.parent().unwrap().to_path_buf();
     assert_eq!(socket.metadata().unwrap().permissions().mode() & 0o777, 0o600);

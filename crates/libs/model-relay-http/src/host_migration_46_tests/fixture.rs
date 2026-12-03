@@ -25,6 +25,17 @@ impl RelayServer {
         let host = Arc::new(RelayContext { context, backend });
         crate::RelayServer::start_vtcode_unix(binding, host.clone(), host, routes, Vec::new()).await.map(Self)
     }
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    pub fn start_auggie_unix(
+        binding: Arc<RelayBinding>,
+        backend: Arc<dyn RelayBackend>,
+        context: agent_project::instance::Context,
+        routes: axum::Router,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(context.project.id == binding.identity().project && !context.directory.is_empty(), "relay project mismatch");
+        let host = Arc::new(RelayContext { context, backend });
+        crate::RelayServer::start_auggie_unix(binding, host.clone(), host, routes).map(Self)
+    }
     #[cfg(unix)]
     pub fn unix_socket(&self) -> Option<&std::path::Path> { self.0.unix_socket() }
     pub fn address(&self) -> std::net::SocketAddr { self.0.address() }

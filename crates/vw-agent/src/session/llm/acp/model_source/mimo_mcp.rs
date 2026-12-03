@@ -142,6 +142,19 @@ impl Projection {
         self.access.bearer_token()
     }
 
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    pub(super) fn verify_auggie_owner(&self, launch: &Arc<RelayBinding>) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            Arc::ptr_eq(&self.launch, launch)
+                && !self.linux_owners.is_empty()
+                && self.linux_owners.values().all(|owner| *owner == LinuxMcpOwner::Auggie)
+                && self.current.is_some()
+                && review_current(launch, self.current.as_ref()),
+            "Auggie MCP projection requires its original active relay binding"
+        );
+        Ok(())
+    }
+
     pub(super) fn approval_config(&self, endpoint: &str) -> anyhow::Result<(
         Vec<AcpMcpServer>, acp_client::ManagedMcpApproval,
     )> {

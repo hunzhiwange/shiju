@@ -332,6 +332,11 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     }).await.unwrap();
 
     assert_eq!(projection.linux_owners.get("selected"), Some(&owner));
+    if owner == LinuxMcpOwner::Auggie {
+        assert!(projection.verify_auggie_owner(&launch).is_ok());
+        let other_request = binding("first:auggie");
+        assert!(projection.verify_auggie_owner(&other_request).is_err());
+    }
     let token = projection.token();
     assert!(token != launch.bearer_token());
     assert_eq!(post(&projection, ROUTE, launch.bearer_token(), "tools/list", json!({})).await.0,
@@ -390,6 +395,7 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
         assert_eq!(post(&projection, ROUTE, token, "tools/call", attempt("cancelled")).await.0, StatusCode::FORBIDDEN);
         assert!(issue(approved_tool, "revoked", &input, Box::new(|| true)));
         review_active.store(false, Ordering::SeqCst);
+        assert!(projection.verify_auggie_owner(&launch).is_err());
         assert_eq!(post(&projection, ROUTE, token, "tools/call", attempt("revoked")).await.0, StatusCode::UNAUTHORIZED);
     } else {
         launch.revoke();

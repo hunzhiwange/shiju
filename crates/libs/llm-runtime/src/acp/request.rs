@@ -596,10 +596,19 @@ pub async fn do_stream_request_acp<H: Host>(
         && parsed_options.permission_mode != Some(acp_types::PermissionMode::DenyAll)
         && merged_options.get("disable_tools").and_then(Value::as_bool) != Some(true);
     let linux_mcp = linux_mounts.mcp.filter(|_| !parsed_options.mcp_servers.is_empty());
+    use super::skill_mounts::LinuxMcpLaunch;
+    let auggie_linux_mcp = matches!(linux_mcp, Some(LinuxMcpLaunch::AuggieGateway));
     if linux_mcp.is_some()
         && (!interactive_mcp || parsed_options.permission_mode == Some(acp_types::PermissionMode::ApproveAll))
     {
         return Err(acp_option_error("Linux session MCP requires interactive tool approvals"));
+    }
+    if auggie_linux_mcp
+        && (acp_agent_name != "auggie"
+            || parsed_options.desktop_workspace.is_none()
+            || parsed_options.permission_mode != Some(acp_types::PermissionMode::ApproveReads))
+    {
+        return Err(acp_option_error("Auggie Linux MCP requires restricted read approvals"));
     }
     let vtcode_mcp = acp_agent_name == "vtcode" && !parsed_options.mcp_servers.is_empty();
     if vtcode_mcp && cfg!(target_os = "linux") {
@@ -674,7 +683,7 @@ pub async fn do_stream_request_acp<H: Host>(
                 }
                 std::future::pending::<()>().await;
             };
-            let prepare = if iflow_projection_allowed || (glm_managed && interactive_mcp) || mimo_mcp || vtcode_mcp || hermes_mcp || auggie_mcp || droid_mcp || autohand_mcp {
+            let prepare = if iflow_projection_allowed || (glm_managed && interactive_mcp) || mimo_mcp || vtcode_mcp || hermes_mcp || auggie_mcp || auggie_linux_mcp || droid_mcp || autohand_mcp {
                 H::prepare_stdio_mcp_launch(&acp_agent_name, &normalized_acp_cfg, model, &scoped_session, &cwd, &parsed_options.mcp_servers)
             } else if openclaw_mcp.is_empty() {
                 H::prepare_launch(&acp_agent_name, &normalized_acp_cfg, model, &scoped_session)
@@ -683,10 +692,18 @@ pub async fn do_stream_request_acp<H: Host>(
             };
             let prepare = async {
                 let mut profile = prepare.await?;
-                if let Some(prepare_mcp) = linux_mcp {
+                if let Some(LinuxMcpLaunch::Adapter(prepare_mcp)) = linux_mcp {
                     super::skill_mounts::prepare_linux_mcp(
                         prepare_mcp, &mut profile, &cwd, &parsed_options.mcp_servers,
                     ).await?;
+                }
+                if auggie_linux_mcp {
+                    anyhow::ensure!(
+                        profile.managed_mcp_current.is_some()
+                            && profile.managed_mcp.as_ref().is_some_and(|(servers, _)| !servers.is_empty()),
+                        "Missing reviewed Auggie Linux MCP projection"
+                    );
+                    profile.validate_managed_mcp()?;
                 }
                 Ok::<_, anyhow::Error>(profile)
             };

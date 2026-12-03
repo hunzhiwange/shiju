@@ -60,12 +60,23 @@ type PrepareLinuxMcp = for<'a> fn(
     &'a [agent_client_protocol::McpServer],
 ) -> HostFuture<'a, anyhow::Result<()>>;
 
+#[derive(Clone, Copy)]
+pub(super) enum LinuxMcpLaunch {
+    Adapter(PrepareLinuxMcp),
+    /// The driver consumes the gateway's approval configuration before spawning.
+    AuggieGateway,
+}
+
 #[derive(Default)]
 pub(super) struct LinuxMounts {
     /// Publish a read-only view of the verified skill lease into the isolated launch.
     pub(super) skills: Option<PublishLinuxSkills>,
     /// Review and project the selected servers with call-ID approvals and a revocable lease.
-    pub(super) mcp: Option<PrepareLinuxMcp>,
+    pub(super) mcp: Option<LinuxMcpLaunch>,
+}
+
+pub fn auggie_linux_gateway_mcp() -> bool {
+    matches!(linux_mounts("auggie").mcp, Some(LinuxMcpLaunch::AuggieGateway))
 }
 
 pub(super) fn linux_mounts(agent: &str) -> LinuxMounts {

@@ -113,11 +113,36 @@ impl RelayServer {
         private_routes: Router,
         vtcode_catalog: Vec<String>,
     ) -> anyhow::Result<Self> {
-        use std::os::unix::fs::PermissionsExt;
-
         anyhow::ensure!(binding.identity().session.ends_with(":vtcode"),
             "Unix model relay requires a VT Code session");
-        let directory = tempfile::Builder::new().prefix("shiju-vt-").tempdir()?;
+        Self::start_private_unix(binding, backend, host, private_routes, vtcode_catalog, "shiju-vt-")
+    }
+
+    /// Own a single socket for the approved Auggie model and MCP routes.
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    pub fn start_auggie_unix(
+        binding: Arc<RelayBinding>,
+        backend: Arc<dyn RelayBackend>,
+        host: Arc<dyn RelayHost>,
+        private_routes: Router,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(binding.identity().session.ends_with(":auggie"),
+            "Unix model relay requires an Auggie session");
+        Self::start_private_unix(binding, backend, host, private_routes, Vec::new(), "shiju-auggie-")
+    }
+
+    #[cfg(unix)]
+    fn start_private_unix(
+        binding: Arc<RelayBinding>,
+        backend: Arc<dyn RelayBackend>,
+        host: Arc<dyn RelayHost>,
+        private_routes: Router,
+        vtcode_catalog: Vec<String>,
+        prefix: &str,
+    ) -> anyhow::Result<Self> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::Builder::new().prefix(prefix).tempdir()?;
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
         let socket = directory.path().canonicalize()?.join("relay.sock");
         let listener = tokio::net::UnixListener::bind(&socket)?;

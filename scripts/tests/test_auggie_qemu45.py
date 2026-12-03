@@ -13,6 +13,54 @@ from acp_skill_coexistence.probes import auggie_qemu45 as fixture
 
 
 class Round45Tests(unittest.TestCase):
+    def test_passive_catalog_intervals_compare_real_first_and_mount_posts(self):
+        timeline = fixture.PassiveModelTimeline(0)
+        catalog = timeline.request("GET", "/v1/models", True, "selection", 20)
+        timeline.response(catalog, 200, True)
+        first = timeline.request("POST", "/v1/chat/completions", True, "first_turn", 325)
+        timeline.response(first, 200, True)
+        later_catalog = timeline.request("GET", "/v1/models", True, "mounts_selection", 330)
+        timeline.response(later_catalog, 200, True)
+        mounted = timeline.request("POST", "/v1/chat/completions", True, "mounts", 332)
+        timeline.response(mounted, 200, True)
+        rows = timeline.snapshot()["events"]
+        self.assertEqual(len(rows), 4)
+        self.assertEqual([row["stage"] for row in rows],
+                         ["selection", "first_turn", "mounts_selection", "mounts"])
+        self.assertEqual(first["seconds_since_previous_successful_models_get"], 305)
+        self.assertTrue(first["first_inference_post"])
+        self.assertTrue(first["successful_http_response_with_catalog_gap_over_300_seconds"])
+        self.assertEqual(later_catalog["seconds_since_previous_authenticated_models_get"], 310)
+        self.assertTrue(later_catalog["successful_http_response_with_catalog_gap_over_300_seconds"])
+        self.assertEqual(mounted["seconds_since_previous_successful_models_get"], 2)
+        self.assertFalse(mounted["first_inference_post"])
+
+    def test_failed_catalog_response_never_becomes_a_successful_catalog_reference(self):
+        timeline = fixture.PassiveModelTimeline(0)
+        denied = timeline.request("GET", "/v1/models", True, "selection", 0)
+        timeline.response(denied, 403, True)
+        incomplete = timeline.request("GET", "/v1/models", True, "selection", 10)
+        timeline.response(incomplete, 200, False)
+        inference = timeline.request("POST", "/v1/chat/completions", True, "first_turn", 400)
+        timeline.response(inference, 200, True)
+        self.assertEqual(inference["seconds_since_previous_authenticated_models_get"], 390)
+        self.assertIsNone(inference["seconds_since_previous_successful_models_get"])
+        self.assertFalse(inference["successful_http_response_with_catalog_gap_over_300_seconds"])
+
+    def test_timeline_snapshot_is_passive_and_excludes_unapproved_metadata(self):
+        timeline = fixture.PassiveModelTimeline(100)
+        self.assertEqual(timeline.snapshot()["events"], [])
+        self.assertIsNone(timeline.request("GET", "/v1/models", False, "selection", 101))
+        self.assertIsNone(timeline.request("GET", "/private-token", True, "selection", 102))
+        self.assertEqual(timeline.snapshot()["events"], [])
+        event = timeline.request("POST", "/v1/chat/completions", True, "private-stage", 103)
+        self.assertEqual(event["stage"], "unknown")
+        self.assertTrue(event["first_inference_post"])
+        snapshot = timeline.snapshot()
+        self.assertNotIn("private", json.dumps(snapshot))
+        snapshot["events"][0]["stage"] = "outside-mutation"
+        self.assertEqual(timeline.snapshot()["events"][0]["stage"], "unknown")
+
     def test_relay_filter_keeps_protocol_and_only_the_fixed_relay_targets(self):
         env = {"RUST_LOG": "vw_acp::protocol_boundary=debug", "untouched": "opaque"}
         fixture.enable_relay_warnings(env)

@@ -19,3 +19,22 @@ pub(super) fn driver() -> Option<LinuxDriver> {
         configure: super::auggie::configure_linux,
     })
 }
+
+/// Availability only, for a config constructed from this invocation's reviewed
+/// registry discovery. This never authorizes a launch or accepts request input.
+pub(super) fn verify_discovered_entry(
+    config: &agent_config::schema::AcpAgentConfig,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        config.args == ["--acp"] && config.env.is_empty(),
+        "Auggie discovery requires fixed ACP arguments without launch environment"
+    );
+    let command = std::path::Path::new(&config.command);
+    anyhow::ensure!(command.is_absolute(), "Auggie discovery requires an absolute entry");
+    let canonical = command.canonicalize()?;
+    anyhow::ensure!(
+        canonical == command && canonical.is_file(),
+        "Auggie discovered entry must be the canonical launcher file"
+    );
+    Ok(())
+}

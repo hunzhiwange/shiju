@@ -103,6 +103,11 @@ impl LinuxDriver {
             // never from request input. Actual launches still use verify_host.
             return linux_aionrs::verify_discovered_entry(&config).is_ok();
         }
+        if agent == "auggie" {
+            // Only this invocation's fully reviewed registry result reaches here.
+            // Preview availability never replaces the launch/spawn integrity checks.
+            return linux_auggie::verify_discovered_entry(&config).is_ok();
+        }
         self.verify_entry(agent, &config, &config.command, &config.args).is_ok()
     }
 
@@ -352,6 +357,12 @@ pub fn configure(
     launch_route(agent, profile)?;
     if let Some(driver) = linux_driver(agent) {
         driver.verify(agent, profile.config())?;
+        #[cfg(target_os = "linux")]
+        if agent == "auggie" {
+            // Same profile, immediately after the complete check above; no await
+            // or caller-supplied replacement can intervene before configuration.
+            return auggie::configure_linux_verified(profile, endpoint, directory);
+        }
         return (driver.configure)(profile, endpoint, directory);
     }
     match agent {

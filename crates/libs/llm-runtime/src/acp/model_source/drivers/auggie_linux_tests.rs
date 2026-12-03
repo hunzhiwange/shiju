@@ -5,6 +5,80 @@ use vw_api_acp_model::acp_model_source::{
 };
 
 #[test]
+fn acp_linux_auggie_discovered_availability_never_authorizes_a_launch() {
+    use super::super::linux_auggie::verify_discovered_entry;
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().canonicalize().unwrap().join("node");
+    std::fs::write(&entry, b"not a reviewed Node executable").unwrap();
+    let mut config = agent_config::schema::AcpAgentConfig {
+        command: entry.to_string_lossy().into_owned(),
+        args: vec!["--acp".into()],
+        ..Default::default()
+    };
+    assert!(verify_discovered_entry(&config).is_ok());
+    if let Some(driver) = super::super::linux_driver("auggie") {
+        assert!((driver.verify_host)(&config).is_err());
+    }
+    config.args.push("--override".into());
+    assert!(verify_discovered_entry(&config).is_err());
+    config.args.pop();
+    config.env.insert(model_source::profile::REFERENCE_ENV.into(), "old".into());
+    assert!(verify_discovered_entry(&config).is_err());
+    config.env.clear();
+    config.command = "relative/node".into();
+    assert!(verify_discovered_entry(&config).is_err());
+    let redirected = root.path().join("redirected-node");
+    std::os::unix::fs::symlink(&entry, &redirected).unwrap();
+    config.command = redirected.to_string_lossy().into_owned();
+    assert!(verify_discovered_entry(&config).is_err());
+    config.command = entry.to_string_lossy().into_owned();
+    std::fs::remove_file(entry).unwrap();
+    assert!(verify_discovered_entry(&config).is_err());
+}
+
+fn configuration_profile(
+    config: agent_config::schema::AcpAgentConfig,
+) -> super::AcpLaunchProfile {
+    let mut profile = super::AcpLaunchProfile::new(&config, model_transport::RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "auggie-config-check:auggie".into(),
+        provider: "fixture".into(),
+        model: "fixture".into(),
+        generation: 0,
+    }).unwrap();
+    profile.model_supports_tool_call = true;
+    profile
+}
+
+#[test]
+fn acp_linux_auggie_verified_config_retains_arguments_environment_and_endpoint_checks() {
+    let base = agent_config::schema::AcpAgentConfig {
+        command: "/unreviewed/node".into(),
+        args: vec!["--acp".into()],
+        ..Default::default()
+    };
+    for case in 0..3 {
+        let mut config = base.clone();
+        let endpoint = if case == 0 { "http://localhost:12345/" } else { "http://127.0.0.1:12345/" };
+        if case == 1 { config.args.push("--override".into()); }
+        if case == 2 { config.env.insert("NODE_OPTIONS".into(), "--import=/outside.mjs".into()); }
+        let mut profile = configuration_profile(config);
+        assert!(super::configure_linux_verified(&mut profile, endpoint, "/workspace").is_err());
+        assert!(!profile.directory().join("model.json").exists());
+        assert!(!profile.directory().join("session.json").exists());
+    }
+    let mut public = configuration_profile(base.clone());
+    assert!(super::configure(&mut public, "http://127.0.0.1:12345/").is_err());
+    assert!(!public.directory().join("model.json").exists());
+    // Even the internal already-verified path must derive through the registry's
+    // current reviewed source contract; it cannot stage this arbitrary command.
+    let mut internal = configuration_profile(base);
+    assert!(super::configure_linux_verified(&mut internal, "http://127.0.0.1:12345/", "/workspace").is_err());
+    assert!(!internal.directory().join("linux/package/node").exists());
+}
+
+#[test]
 fn acp_linux_auggie_managed_model_requires_the_complete_reviewed_installation() {
     let capabilities = super::super::capabilities("auggie");
     assert!(capabilities.contains(&Capability::Supported { source: Source::CliLocal }));

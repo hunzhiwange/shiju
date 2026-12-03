@@ -53,6 +53,13 @@ pub(in crate::acp) fn managed_entry(
 }
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+    validate_configuration(profile, endpoint)?;
+    acp_agent_registry::verify_reviewed_agent_executable("auggie", &profile.config().command)
+        .map_err(anyhow::Error::msg)?;
+    write_configuration(profile, endpoint)
+}
+
+fn validate_configuration(profile: &AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)?;
     anyhow::ensure!(
         url.scheme() == "http"
@@ -79,8 +86,10 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         }),
         "conflicting Auggie model or authentication environment"
     );
-    acp_agent_registry::verify_reviewed_agent_executable("auggie", &config.command)
-        .map_err(anyhow::Error::msg)?;
+    Ok(())
+}
+
+fn write_configuration(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(profile.model_supports_tool_call, "Auggie requires model tool support");
     let endpoint = if cfg!(target_os = "linux") { "http://127.0.0.1:1/" } else { endpoint };
     let model = profile.model_alias.clone();
@@ -125,6 +134,24 @@ pub(in crate::acp) fn configure_linux(
     _directory: &str,
 ) -> anyhow::Result<()> {
     configure(profile, endpoint)?;
+    configure_linux_layout(profile)
+}
+
+/// Only drivers::configure calls this immediately after LinuxDriver::verify on
+/// this exact profile. Direct/native callers retain configure's complete check.
+#[cfg(target_os = "linux")]
+pub(super) fn configure_linux_verified(
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+    _directory: &str,
+) -> anyhow::Result<()> {
+    validate_configuration(profile, endpoint)?;
+    write_configuration(profile, endpoint)?;
+    configure_linux_layout(profile)
+}
+
+#[cfg(target_os = "linux")]
+fn configure_linux_layout(profile: &mut AcpLaunchProfile) -> anyhow::Result<()> {
     profile.bind_reviewed_linux_runtime("auggie")?;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let stage = profile.directory().join("linux");

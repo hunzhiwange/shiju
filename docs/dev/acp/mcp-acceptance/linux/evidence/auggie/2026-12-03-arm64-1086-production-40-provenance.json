@@ -1,0 +1,15 @@
+{
+  "binary_commit": "1086d4184bb87e5225e93eed16a1724575e27753",
+  "fixture_commit": "9dc3bbdd167d901ee8bd0b62d96e507762b2b43a",
+  "bootstrap_sha256": "8a06158818a890e8bb1dec9729fd3d19b2f4df2bfe0a10f6a7c64a919075ef4b",
+  "fixture_archive_sha256": "c77d70bdbbcfadf9ec3919e8bd746e725c7bf7edb55e7571661fc064d134943b",
+  "production_protocol_modified": false,
+  "fixture_behavior_modified": false,
+  "additional_observation_assertions": [
+    "raw HTTP zero delta after MCP review revocation",
+    "raw HTTP zero delta after model key revocation"
+  ],
+  "all_http_methods_observed_before_authentication": true,
+  "full_driver_executed": true,
+  "cargo_run": false
+}

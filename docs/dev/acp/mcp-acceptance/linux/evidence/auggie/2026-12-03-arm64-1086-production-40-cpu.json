@@ -1,0 +1,130 @@
+[
+  {
+    "elapsed_seconds": 0.13,
+    "cpu_seconds": 0.13
+  },
+  {
+    "elapsed_seconds": 5.18,
+    "cpu_seconds": 0.9
+  },
+  {
+    "elapsed_seconds": 10.29,
+    "cpu_seconds": 5.32
+  },
+  {
+    "elapsed_seconds": 15.38,
+    "cpu_seconds": 9.42
+  },
+  {
+    "elapsed_seconds": 20.47,
+    "cpu_seconds": 14.52
+  },
+  {
+    "elapsed_seconds": 25.57,
+    "cpu_seconds": 19.63
+  },
+  {
+    "elapsed_seconds": 30.65,
+    "cpu_seconds": 24.72
+  },
+  {
+    "elapsed_seconds": 35.73,
+    "cpu_seconds": 29.81
+  },
+  {
+    "elapsed_seconds": 40.82,
+    "cpu_seconds": 35.36
+  },
+  {
+    "elapsed_seconds": 45.89,
+    "cpu_seconds": 40.45
+  },
+  {
+    "elapsed_seconds": 51.02,
+    "cpu_seconds": 41.04
+  },
+  {
+    "elapsed_seconds": 56.12,
+    "cpu_seconds": 43.86
+  },
+  {
+    "elapsed_seconds": 61.22,
+    "cpu_seconds": 51.55
+  },
+  {
+    "elapsed_seconds": 66.31,
+    "cpu_seconds": 56.67
+  },
+  {
+    "elapsed_seconds": 71.42,
+    "cpu_seconds": 62.22
+  },
+  {
+    "elapsed_seconds": 76.52,
+    "cpu_seconds": 67.27
+  },
+  {
+    "elapsed_seconds": 81.66,
+    "cpu_seconds": 67.3
+  },
+  {
+    "elapsed_seconds": 86.76,
+    "cpu_seconds": 70.91
+  },
+  {
+    "elapsed_seconds": 91.85,
+    "cpu_seconds": 76.02
+  },
+  {
+    "elapsed_seconds": 96.94,
+    "cpu_seconds": 81.39
+  },
+  {
+    "elapsed_seconds": 102.03,
+    "cpu_seconds": 86.69
+  },
+  {
+    "elapsed_seconds": 107.15,
+    "cpu_seconds": 91.48
+  },
+  {
+    "elapsed_seconds": 112.29,
+    "cpu_seconds": 91.51
+  },
+  {
+    "elapsed_seconds": 117.41,
+    "cpu_seconds": 95.86
+  },
+  {
+    "elapsed_seconds": 122.51,
+    "cpu_seconds": 100.98
+  },
+  {
+    "elapsed_seconds": 127.6,
+    "cpu_seconds": 106.52
+  },
+  {
+    "elapsed_seconds": 132.7,
+    "cpu_seconds": 111.65
+  },
+  {
+    "elapsed_seconds": 137.82,
+    "cpu_seconds": 112.94
+  },
+  {
+    "elapsed_seconds": 142.92,
+    "cpu_seconds": 115.26
+  },
+  {
+    "elapsed_seconds": 147.99,
+    "cpu_seconds": 135.31
+  },
+  {
+    "elapsed_seconds": 153.11,
+    "cpu_seconds": 140.45
+  },
+  {
+    "elapsed_seconds": 158.21,
+    "cpu_seconds": 145.57
+  }
+]

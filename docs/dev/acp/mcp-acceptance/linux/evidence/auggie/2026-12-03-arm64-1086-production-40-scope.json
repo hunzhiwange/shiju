@@ -1,0 +1,1 @@
+{"formal_gateway": true, "full_driver": true, "timing_instrumentation_only": true, "binary_source": "1086d4184bb87e5225e93eed16a1724575e27753", "fixture_source": "9dc3bbdd1", "umask_override": false, "mount_wrapper": false, "model_observation_seconds": 180, "stream_transport_seconds": 240, "history_policy_unchanged": true}

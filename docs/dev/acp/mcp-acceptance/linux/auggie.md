@@ -2,6 +2,8 @@
 
 状态：待回归。2026-12-03 已完成双架构静态制品装配与正式安装/会话接线，实施阶段未运行 Cargo、单元测试、Node/Auggie 或 Linux 实机验收；本轮已进入专属脚本回归，结果如下。静态来源、摘要和源码审阅不代表运行通过；原生供应商登录及授权模型单列，不作为离线 session_model 链路前置。
 
+ARM64 正式第四十轮已通过全部九个适用离线阶段，`exit_code=0`、`offline.passed=true`、清理通过。产物固定 `1086d4184bb87e5225e93eed16a1724575e27753`，三件套摘要逐一核验，夹具为冻结 `9dc3bbdd1`，正常环境与正式 Bubblewrap，无 umask/挂载覆盖。实际首轮、续轮、取消、取消后继续、重启恢复及批准/拒绝挂载共七个 turn 均通过；19 个认证模型 POST、2 个模型目录 GET。原生及所选技能、两个真实 MCP 工具目录和原调用 ID 通过，独立受限 stdio 计数为批准 1、拒绝 0。禁用审查后所有模型 HTTP 增量为 0，恢复审查再撤模型 key 后 HTTP 增量仍为 0，计数发生在认证/正文处理之前。完整报告见 [正式 ARM64 回执](evidence/auggie/2026-12-03-arm64-1086-production-40.json)，[来源与观测范围](evidence/auggie/2026-12-03-arm64-1086-production-40-provenance.json)。`full` 仅因 `cli_local/credential_unavailable` 单列阻塞，不代表供应商账号授权通过。AMD64 等待包含服务端发现期限修复的新三件套，任务仍待回归。
+
 最新 ARM64 产物为 `9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5`，三件套版本、摘要匹配，默认 umask 0002、正式 Bubblewrap 发现，无临时包装。旧 90 秒期限实际过短：无参数 GDB 栈停在受审树 SHA-256 校验，扩大启动等待的第三十一轮首轮/续轮实际为 94.840/105.256 秒，取消通过；第三十二轮重复普通续轮和取消通过，三个历史目录均 0700。取消后续轮已有 prompt 请求及响应，却没有新模型请求，仍失败。专属夹具改为启动等待 180 秒、传输 240 秒，取消停止 15 秒、模型释放后响应 30 秒保持独立；定向 Python 28 例通过。
 
 MCP 缺失已定位并修复：供应商的 `PluginMcpConfigCLI.getPersistedServers()` 在存在 settings accessor 时重新读取空用户设置，覆盖此前从只读会话文件构造的服务器。固定 Linux 补丁仅在 restricted 分支移除该 accessor，保留只读投影，其他原生路径不变；不在 argv 传认证材料。双架构均从原固定归档及签名 Ubuntu 库重新装配，37 成员逐一匹配，新 `package/augment.mjs` SHA-256 为 `e50c003efb22ebd87b7c03b1b1a2e7d7af5dfa0a4f6ef39fca70dac1320d5597`。

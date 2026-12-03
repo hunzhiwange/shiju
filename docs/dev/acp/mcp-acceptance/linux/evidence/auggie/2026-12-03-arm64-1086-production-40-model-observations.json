@@ -1,0 +1,75 @@
+[
+  {
+    "phase": "session_model",
+    "roles": {
+      "system": 1,
+      "user": 1
+    },
+    "previous_assistant_present": [],
+    "previous_any_role_present": []
+  },
+  {
+    "phase": "continuation",
+    "roles": {
+      "system": 1,
+      "user": 2,
+      "assistant": 1
+    },
+    "previous_assistant_present": [
+      true
+    ],
+    "previous_any_role_present": [
+      true
+    ]
+  },
+  {
+    "phase": "cancellation",
+    "roles": {
+      "system": 1,
+      "user": 3,
+      "assistant": 2
+    },
+    "previous_assistant_present": [
+      true,
+      true
+    ],
+    "previous_any_role_present": [
+      true,
+      true
+    ]
+  },
+  {
+    "phase": "cancellation",
+    "roles": {
+      "system": 1,
+      "user": 4,
+      "assistant": 3
+    },
+    "previous_assistant_present": [
+      true,
+      true
+    ],
+    "previous_any_role_present": [
+      true,
+      true
+    ]
+  },
+  {
+    "phase": "recovery",
+    "roles": {
+      "system": 1,
+      "user": 5,
+      "assistant": 4
+    },
+    "previous_assistant_present": [
+      true,
+      true,
+      true
+    ],
+    "previous_any_role_present": [
+      true,
+      true,
+      true
+    ]
+  }
+]

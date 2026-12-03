@@ -89,6 +89,33 @@ enum ArchiveFormat {
     Zip,
     Pe,
     TarGz,
+    Components,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ComponentFormat {
+    Raw,
+    NpmTgz,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ComponentFile {
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeComponent {
+    url: String,
+    sha256: String,
+    size: u64,
+    format: ComponentFormat,
+    prefix: Option<String>,
+    unpacked_size: Option<u64>,
+    files: std::collections::BTreeMap<String, ComponentFile>,
 }
 
 /// Fixed download with installed paths relative to the standalone runtime root.
@@ -96,7 +123,9 @@ enum ArchiveFormat {
 struct NativeArtifact {
     #[serde(flatten)]
     contract: Contract,
+    #[serde(default)]
     archive_url: String,
+    #[serde(default)]
     archive_sha256: String,
     #[serde(default)]
     archive_format: ArchiveFormat,
@@ -104,6 +133,8 @@ struct NativeArtifact {
     archive_unpacked_size: Option<u64>,
     archive_root: Option<String>,
     script: Option<String>,
+    #[serde(default)]
+    components: Vec<RuntimeComponent>,
     #[serde(default)]
     original: std::collections::BTreeMap<String, String>,
     args: Vec<String>,
@@ -211,16 +242,22 @@ impl NativeArtifact {
     fn validate(&self, patch: &[u8]) -> Result<(), String> {
         let contract = &self.contract;
         let is_tar = matches!(self.archive_format, ArchiveFormat::TarGz);
+        let is_components = matches!(self.archive_format, ArchiveFormat::Components);
         let version_extra: &[u8] = if is_tar { b"+" } else { b"" };
         if contract.layout != "standalone"
             || !file_component_with(&contract.version, version_extra)
             || contract.package.is_empty()
             || !contract.bin.to_ascii_lowercase().ends_with(".exe")
             || !contract.files.contains_key(&contract.bin)
-            || !sha256(&self.archive_sha256)
-            || !self.archive_url.starts_with("https://")
+            || (!is_components
+                && (!sha256(&self.archive_sha256) || !self.archive_url.starts_with("https://")))
             || self.args.iter().any(|arg| arg.contains('\0'))
         {
+            return Err(INVALID_CONTRACT.into());
+        }
+        if is_components {
+            self.validate_components(patch)?;
+        } else if !self.components.is_empty() {
             return Err(INVALID_CONTRACT.into());
         }
         if is_tar {
@@ -255,7 +292,7 @@ impl NativeArtifact {
             return Err(INVALID_CONTRACT.into());
         }
         if let Some(script) = &self.script
-            && (!matches!(self.archive_format, ArchiveFormat::Zip)
+            && (!matches!(self.archive_format, ArchiveFormat::Zip | ArchiveFormat::Components)
                 || contract.bin.rsplit('/').next() != Some("node.exe")
                 || !matches!(
                     Path::new(script).extension().and_then(|ext| ext.to_str()),
@@ -298,6 +335,69 @@ impl NativeArtifact {
         }
         Ok(())
     }
+
+    fn validate_components(&self, patch: &[u8]) -> Result<(), String> {
+        if self.components.is_empty()
+            || self.script.is_none()
+            || !self.archive_url.is_empty()
+            || !self.archive_sha256.is_empty()
+            || self.archive_size.is_some()
+            || !self.original.is_empty()
+            || self.contract.patch_sha256.is_some()
+            || !patch.is_empty()
+        {
+            return Err(INVALID_CONTRACT.into());
+        }
+        let mut outputs = std::collections::BTreeMap::new();
+        for component in &self.components {
+            if !component.url.starts_with("https://")
+                || component.size == 0
+                || !sha256(&component.sha256)
+                || component.files.is_empty()
+            {
+                return Err(INVALID_CONTRACT.into());
+            }
+            match component.format {
+                ComponentFormat::Raw => {
+                    if component.prefix.is_some()
+                        || component.unpacked_size.is_some()
+                        || component.files.len() != 1
+                        || component.files.values().any(|file| {
+                            file.sha256 != component.sha256 || file.size != component.size
+                        })
+                    {
+                        return Err(INVALID_CONTRACT.into());
+                    }
+                }
+                ComponentFormat::NpmTgz => {
+                    if component
+                        .prefix
+                        .as_ref()
+                        .is_none_or(|prefix| !node_artifact_path(prefix))
+                        || component.unpacked_size.is_none_or(|size| size < 1536 || size % 512 != 0)
+                    {
+                        return Err(INVALID_CONTRACT.into());
+                    }
+                }
+            }
+            for (name, file) in &component.files {
+                if !node_artifact_path(name) || !sha256(&file.sha256) {
+                    return Err(INVALID_CONTRACT.into());
+                }
+                let path = match &component.prefix {
+                    Some(prefix) => format!("{prefix}/{name}"),
+                    None => name.clone(),
+                };
+                if outputs.insert(path, file.sha256.clone()).is_some() {
+                    return Err(INVALID_CONTRACT.into());
+                }
+            }
+        }
+        if outputs != self.contract.files || !tar_paths_unambiguous(&outputs) {
+            return Err(INVALID_CONTRACT.into());
+        }
+        Ok(())
+    }
 }
 
 fn machine(arch: &str) -> Option<u16> {
@@ -309,6 +409,10 @@ fn machine(arch: &str) -> Option<u16> {
 }
 
 fn verify_pe(path: &Path, arch: &str) -> Result<(), String> {
+    verify_pe_image(path, arch, false)
+}
+
+fn verify_pe_image(path: &Path, arch: &str, dll: bool) -> Result<(), String> {
     let invalid = |_| "Windows ACP entry is not a native PE executable";
     let mut file = std::fs::File::open(path).map_err(invalid)?;
     let mut dos = [0u8; 64];
@@ -321,7 +425,11 @@ fn verify_pe(path: &Path, arch: &str) -> Result<(), String> {
     file.seek(SeekFrom::Start(offset.into())).map_err(invalid)?;
     file.read_exact(&mut pe).map_err(invalid)?;
     let flags = u16::from_le_bytes(pe[22..24].try_into().unwrap());
-    if &pe[..4] != b"PE\0\0" || flags & 0x2002 != 2 || pe[24..26] != [0x0b, 0x02] {
+    if &pe[..4] != b"PE\0\0"
+        || flags & 2 == 0
+        || (flags & 0x2000 != 0) != dll
+        || pe[24..26] != [0x0b, 0x02]
+    {
         return Err("Windows ACP entry is not a native PE executable".into());
     }
     let actual = u16::from_le_bytes([pe[4], pe[5]]);
@@ -417,6 +525,29 @@ fn verify_native(
         return Err("Windows ACP executable size differs from the reviewed download".into());
     }
     verify_pe(&entry, arch)?;
+    if matches!(artifact.archive_format, ArchiveFormat::Components) {
+        for component in &artifact.components {
+            for (name, file) in &component.files {
+                let path = component.prefix.as_ref().map_or_else(
+                    || directory.join(name),
+                    |prefix| directory.join(prefix).join(name),
+                );
+                if path.metadata().ok().map(|metadata| metadata.len()) != Some(file.size) {
+                    return Err("Windows ACP component file size differs from the reviewed input".into());
+                }
+                match path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .as_deref()
+                {
+                    Some("exe") => verify_pe(&path, arch)?,
+                    Some("dll" | "node") => verify_pe_image(&path, arch, true)?,
+                    _ => {}
+                }
+            }
+        }
+    }
     if let Some(engine) = &artifact.contract.engine {
         verify_pe(&directory.join(engine), arch)?;
     }
@@ -603,9 +734,13 @@ pub(super) async fn install_native(
     ] {
         std::fs::write(assets.join(name), bytes).map_err(|_| "Cannot stage Windows ACP assets")?;
     }
-    if matches!(artifact.archive_format, ArchiveFormat::TarGz) {
+    if matches!(artifact.archive_format, ArchiveFormat::TarGz | ArchiveFormat::Components) {
         std::fs::write(assets.join("windows_tar.py"), include_bytes!("windows_tar.py"))
             .map_err(|_| "Cannot stage Windows ACP TAR installer")?;
+    }
+    if matches!(artifact.archive_format, ArchiveFormat::Components) {
+        std::fs::write(assets.join("windows_components.py"), include_bytes!("windows_components.py"))
+            .map_err(|_| "Cannot stage Windows ACP component installer")?;
     }
     let installer = assets.join("install.py");
     let runtime = stage.0.join("runtime");
@@ -640,3 +775,7 @@ pub(super) async fn install_native(
 #[cfg(test)]
 #[path = "windows_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "windows_components_tests.rs"]
+mod components_tests;

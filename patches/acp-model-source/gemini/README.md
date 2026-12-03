@@ -53,7 +53,15 @@ An operator can point the managed process at an explicit native trust file using
 `GEMINI_CLI_TRUSTED_FOLDERS_PATH`. The installer does not create trust entries or
 change a user's existing Gemini settings.
 
-Windows ZIP preparation is implemented separately in `prepare_windows.py`.
+Windows production installation now consumes the fixed official component
+recipe in `managed_runtime/windows/gemini.json`, directly through the gateway's
+normal installer. It downloads pinned Node, its license and the complete Gemini
+and ConPTY npm archives into private staging, verifies every member and native
+architecture, then publishes atomically. No ZIP hosting, npm execution or
+lifecycle scripts are involved. The installed stock bundle is unpatched;
+model-source and permission gates remain closed pending their own evidence.
+
+Optional Windows ZIP preparation is implemented separately in `prepare_windows.py`.
 It consumes the fixed per-architecture Node and npm inputs in the Windows
 candidate contract, without network access, npm installation or vendor process
 execution. The stock variant preserves the original bundle; the managed variant

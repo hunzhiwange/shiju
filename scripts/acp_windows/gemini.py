@@ -27,7 +27,7 @@ INSTALL = f"/desktop/acp-install/{AGENT}"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 SOURCES = ("cli_local", "session_model")
-BLOCKER = "gemini_reviewed_zip_unavailable"
+BLOCKER = "gemini_windows_managed_state_unavailable"
 
 
 def apply_reviewed_patch(check, originals, patch, expected):
@@ -182,8 +182,9 @@ def load_candidate(verifier, architecture):
     check = verifier.check
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
     target = contract[arch]
-    check(contract["key"] == AGENT and target["status"] == "pending",
+    check(contract["key"] == AGENT and target["status"] == "reviewed",
           "gemini_windows_contract_changed")
+    production_contract(target, check)
     candidate = target["candidate"]
     node = candidate["node"]
     packages = candidate["npm"]
@@ -216,6 +217,58 @@ def load_candidate(verifier, architecture):
         "variants": ["stock", "managed"], "capabilities_enabled": False,
     }, "gemini_packaging_identity_changed")
     return candidate, patch_bytes
+
+
+def production_contract(target, check):
+    candidate = target["candidate"]
+    node = candidate["node"]
+    license = node["license_source"]
+    expected_sources = {(node["url"], node["size"], node["sha256"]),
+                        (license["url"], license["size"], license["sha256"])}
+    expected_sources.update((item["url"], item["size"], item["sha256"])
+                            for item in candidate["npm"].values())
+    check(target["archive_format"] == "components" and target["layout"] == "standalone"
+          and target["bin"] == "node.exe"
+          and target["script"] == f"node_modules/{CLI}/bundle/gemini.js"
+          and target["args"] == ["--experimental-acp"]
+          and target["cli_local"] is False and target["session_model"] is False
+          and not target.get("patch_sha256") and not target.get("original")
+          and len(target["components"]) == 5
+          and {(item["url"], item["size"], item["sha256"]) for item in target["components"]}
+              == expected_sources, "gemini_production_recipe_mismatch")
+    outputs = {}
+    for component in target["components"]:
+        for name, item in component["files"].items():
+            path = f"{component['prefix']}/{name}" if component.get("prefix") else name
+            check(path not in outputs, "gemini_production_recipe_mismatch")
+            outputs[path] = item["sha256"]
+    check(outputs == target["files"] and len(outputs) == 475, "gemini_production_recipe_mismatch")
+
+
+def install_runtime(context, verifier):
+    return json.loads(verifier.http_body(context.url, INSTALL + "?report=true", context.token,
+                                         method="POST", timeout=320))
+
+
+def verify_installed_runtime(default, target, architecture, verifier):
+    check = verifier.check
+    command = Path(default["command"])
+    root = command.parent
+    check(command.is_absolute() and root.resolve() == root and not verifier.linked(root)
+          and command.name == target["bin"]
+          and default["args"] == [str(root / target["script"]), *target["args"]],
+          "gemini_installed_launch_identity_mismatch")
+    seen = set()
+    for path in root.rglob("*"):
+        check(not verifier.linked(path), "gemini_installed_path_redirected")
+        if path.is_file():
+            name = path.relative_to(root).as_posix()
+            check(name in target["files"] and verifier.sha256(path) == target["files"][name],
+                  "gemini_installed_file_mismatch")
+            seen.add(name)
+    check(seen == set(target["files"]) and verifier.pe_architecture(command) == architecture,
+          "gemini_installed_tree_mismatch")
+    return root
 
 
 def inspect_candidate(context, verifier):
@@ -327,14 +380,21 @@ def run(context):
     check = verifier.check
     stock = inspect_candidate(context, verifier)
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == []
-          and instructions.get("unavailable_reason") == NO_ARTIFACT,
-          "gemini_unreviewed_install_advertised")
-    require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT, "gemini_install_not_rejected")
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "gemini_install_unavailable")
+    result = install_runtime(context, verifier)
+    check(result["success"] is True, "gemini_component_install_failed")
     default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
     installed = json.loads(context.request("/global/config/acp/installed"))
-    check(default["command"] == "" and not default.get("args") and installed[AGENT] is False,
-          "gemini_unreviewed_launch_advertised")
+    check(installed[AGENT] is True, "gemini_installed_runtime_not_discovered")
+    target = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))[TARGETS[context.architecture][0]]
+    root = verify_installed_runtime(default, target, context.architecture, verifier)
+    check(root.resolve().is_relative_to(context.root.resolve()), "gemini_install_outside_private_fixture")
+    repeated = install_runtime(context, verifier)
+    check(repeated["success"] is True and "发布托管运行时" not in repeated["steps"],
+          "gemini_install_not_idempotent")
+    context._report["gemini_install"] = {"files": len(target["files"]), "components": 5,
+                                          "idempotent": True, "cli_local": False, "session_model": False}
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     actual = options["model_source_capabilities"]
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}

@@ -134,12 +134,17 @@ def install_windows_native(arch):
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
     archive_format = contract.get('archive_format', 'zip')
+    opener = urllib.request.build_opener(HttpsRedirect())
+    if archive_format == 'components':
+        sys.path.insert(0, str(assets))
+        from windows_components import install
+        install(contract, assets, runtime, opener, copy_download)
+        return
     archive_path = assets / 'artifact'
     url = contract['archive_url']
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
         raise RuntimeError('Windows ACP downloads require an HTTPS release URL')
-    opener = urllib.request.build_opener(HttpsRedirect())
     expected_size = contract['archive_size'] if archive_format in ('pe', 'tar_gz') else None
     with opener.open(url, timeout=30) as response, archive_path.open('xb') as output:
         copy_download(response, output, expected_size)

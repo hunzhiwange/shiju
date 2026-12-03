@@ -1,4 +1,4 @@
-"""Cover Gemini Windows candidate identity and the pending gateway contract."""
+"""Cover Gemini Windows installation identity and separate model-source gates."""
 
 import base64
 from contextlib import contextmanager
@@ -25,10 +25,9 @@ def rejection(reason):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": [], "unavailable_reason": gemini.NO_ARTIFACT}),
-        rejection(gemini.NO_ARTIFACT),
-        json.dumps({"gemini": {"command": "", "args": []}}),
-        json.dumps({"gemini": False}),
+        json.dumps({"supported": True, "commands": []}),
+        json.dumps({"gemini": {"command": "fixed/node.exe", "args": ["fixed/entry.js"]}}),
+        json.dumps({"gemini": True}),
         json.dumps({"connected": False, "model_source_capabilities": [
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in gemini.SOURCES
@@ -43,6 +42,7 @@ def make_context(architecture, replies):
     context.architecture = architecture
     context._report = {}
     context.query = "?directory=workspace"
+    context.root = Path.cwd()
     context.request = Mock(side_effect=replies)
     context.new_session = Mock(return_value="fixture")
     return context
@@ -72,6 +72,26 @@ def write_archive(path, member, payload, extra=()):
 
 
 class GeminiWindowsProbeTests(unittest.TestCase):
+    def test_installed_identity_binds_absolute_script_and_complete_tree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            node, script = root / "node.exe", root / "bundle/gemini.js"
+            script.parent.mkdir()
+            node.write_bytes(b"node fixture")
+            script.write_bytes(b"entry fixture")
+            target = {"bin": "node.exe", "script": "bundle/gemini.js", "args": ["--experimental-acp"],
+                      "files": {name: verifier.sha256(root / name)
+                                for name in ("node.exe", "bundle/gemini.js")}}
+            default = {"command": str(node), "args": [str(script), "--experimental-acp"]}
+            with patch.object(verifier, "pe_architecture", return_value="x64"):
+                self.assertEqual(gemini.verify_installed_runtime(default, target, "x64", verifier), root)
+                bad = dict(default, args=["bundle/gemini.js", "--experimental-acp"])
+                with self.assertRaisesRegex(verifier.Failure, "gemini_installed_launch_identity_mismatch"):
+                    gemini.verify_installed_runtime(bad, target, "x64", verifier)
+                script.write_bytes(b"tampered")
+                with self.assertRaisesRegex(verifier.Failure, "gemini_installed_file_mismatch"):
+                    gemini.verify_installed_runtime(default, target, "x64", verifier)
+
     def test_exact_patch_supports_repeated_file_sections_and_keeps_stock_bytes(self):
         originals = {"bundle/main.js": b"first\nsecond\nthird\n", "bundle/entry.js": b"entry\n"}
         patch_bytes = (
@@ -112,16 +132,19 @@ class GeminiWindowsProbeTests(unittest.TestCase):
                 gemini.verify_npm(verifier, path, manifest, 0x8664,
                                   reviewed_patch=(patch_bytes, manifest["members"]))
 
-    def test_pending_contract_reaches_blocker_after_both_source_rejections(self):
+    def test_component_install_keeps_both_source_rejections(self):
         for arch in gemini.TARGETS:
-            with self.subTest(arch=arch), patch.dict("os.environ", {}, clear=True):
+            with self.subTest(arch=arch), patch.dict("os.environ", {}, clear=True), \
+                    patch.object(gemini, "install_runtime", return_value={"success": True, "steps": []}) as install, \
+                    patch.object(gemini, "verify_installed_runtime", return_value=Path.cwd()):
                 context = make_context(arch, gateway_replies())
                 with self.assertRaisesRegex(verifier.Failure, f"^{gemini.BLOCKER}$"):
                     gemini.run(context)
                 self.assertFalse(context._report["gemini_candidate"]["artifacts_checked"])
                 self.assertFalse(context._report["gemini_candidate"]["patch_outputs_checked"])
-                self.assertEqual(context.request.call_args_list[1].kwargs, {"method": "POST"})
-                self.assertEqual(context.request.call_count, 7)
+                self.assertEqual(install.call_count, 2)
+                self.assertEqual(context.request.call_count, 6)
+                self.assertEqual(context._report["gemini_install"]["files"], 475)
                 for call, source in zip(context.request.call_args_list[-2:], gemini.SOURCES):
                     selection = {"source": source}
                     if source == "session_model":
@@ -134,15 +157,16 @@ class GeminiWindowsProbeTests(unittest.TestCase):
 
     def test_rejects_fallback_or_unreviewed_selection(self):
         for index, reply, category in (
-            (0, '{"supported":false,"commands":[]}', "gemini_unreviewed_install_advertised"),
-            (2, '{"gemini":{"command":"npx","args":["@google/gemini-cli@latest","--experimental-acp"]}}',
-             "gemini_unreviewed_launch_advertised"),
-            (4, json.dumps(dict(json.loads(gateway_replies()[4]), verified_platform="Darwin arm64")),
+            (0, '{"supported":false,"commands":[]}', "gemini_install_unavailable"),
+            (2, '{"gemini":false}', "gemini_installed_runtime_not_discovered"),
+            (3, json.dumps(dict(json.loads(gateway_replies()[3]), verified_platform="Darwin arm64")),
              "gemini_unreviewed_identity_advertised"),
-            (6, "{}", "gemini_session_model_not_rejected"),
-            (6, rejection("invalid provider"), "gemini_session_model_not_rejected"),
+            (5, "{}", "gemini_session_model_not_rejected"),
+            (5, rejection("invalid provider"), "gemini_session_model_not_rejected"),
         ):
-            with self.subTest(category=category), patch.dict("os.environ", {}, clear=True):
+            with self.subTest(category=category), patch.dict("os.environ", {}, clear=True), \
+                    patch.object(gemini, "install_runtime", return_value={"success": True, "steps": []}), \
+                    patch.object(gemini, "verify_installed_runtime", return_value=Path.cwd()):
                 replies = gateway_replies()
                 replies[index] = reply
                 with self.assertRaisesRegex(verifier.Failure, f"^{category}$"):

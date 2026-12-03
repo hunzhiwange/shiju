@@ -57,6 +57,6 @@ fn windows_gemini_retains_the_reviewed_artifact_gate_for_both_sources() {
             session_model,
         )
         .unwrap_err();
-        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+        assert_eq!(error, "Windows ACP has no reviewed launch for the selected model source");
     }
 }

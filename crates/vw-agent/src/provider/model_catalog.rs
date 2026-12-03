@@ -40,6 +40,11 @@ mod connections {
     static CACHE: LazyLock<ConnectionCatalogCache> = LazyLock::new(ConnectionCatalogCache::default);
 
     #[cfg(test)]
+    tokio::task_local! {
+        pub(super) static RENEWAL_BEFORE_SEND: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    }
+
+    #[cfg(test)]
     pub(super) async fn expire_grant(model: &agent_provider::provider::Model) {
         let tenant = crate::session::ui_store::current_tenant_scope();
         let directory = agent_project::instance::directory();
@@ -226,11 +231,75 @@ mod connections {
         };
         selected_catalog(&tenant, &directory, &config, selection, false, false, Some(&expected))
             .await?;
-        let current = read_selections(&tenant, &directory).await?;
-        if !same_selection(current.get(&expected.provider_id), &Some(selection.clone())) {
-            CACHE.invalidate(&expected);
-        }
         Ok(())
+    }
+
+    async fn renew_manual_grant(
+        key: ConnectionCatalogKey,
+        selection: SelectedConnection,
+        endpoint: ApiInfo,
+        ticket: ConnectionDiscovery<'static>,
+    ) -> Result<(), Error> {
+        use std::{future::{Future, poll_fn}, task::{Context, Poll}};
+
+        #[cfg(test)]
+        if let Ok(barrier) = RENEWAL_BEFORE_SEND.try_with(Clone::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let runtime = tokio::runtime::Handle::current();
+        let waker = poll_fn(|cx| Poll::Ready(cx.waker().clone())).await;
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let _cancel_on_drop = cancel.clone().drop_guard();
+        let send_key = key.clone();
+        let send_selection = selection.clone();
+        let send_endpoint = endpoint.clone();
+        let (request, first) = crate::global_database::run_isolated(move || {
+            let store = open_store()?;
+            let owner = ConnectionOwner {
+                tenant: &send_key.scope,
+                host: &send_key.host,
+                directory: &send_key.directory,
+            };
+            store.with_current_selection(&owner, &send_selection, |credential| {
+                let ConnectionCredential::ApiKey { encrypted, target: Some(target) } = credential
+                else {
+                    return Err(gateway_types::ApiError::conflict("model connection changed"));
+                };
+                if cancel.is_cancelled() || target.url != send_endpoint.url
+                    || target.adapter != send_endpoint.adapter
+                {
+                    return Err(gateway_types::ApiError::conflict("model connection unavailable"));
+                }
+                let bearer = store.open_api_key(encrypted)?;
+                if !provider_model_discovery::is_real_bearer(&bearer) {
+                    return Err(gateway_types::ApiError::conflict("model connection unavailable"));
+                }
+                let mut request = Box::pin(async move {
+                    manual_key::discover(&send_endpoint, &bearer).await
+                });
+                // This path builds the single catalog request synchronously and first yields
+                // inside its HTTP send. The selection lock serializes that start with revocation.
+                let _entered = runtime.enter();
+                let first = request.as_mut().poll(&mut Context::from_waker(&waker));
+                Ok((request, first))
+            }).map_err(|_| unavailable())
+        })
+        .await
+        .map_err(|_| unavailable())??;
+        let models = match first {
+            Poll::Ready(models) => models,
+            Poll::Pending => request.await,
+        };
+        crate::global_database::run_isolated(move || {
+            let owner = ConnectionOwner { tenant: &key.scope, host: &key.host, directory: &key.directory };
+            open_store()?.with_current_selection(&owner, &selection, |_| {
+                ticket.finish(models.map(|ids| AuthorizedModels::with_endpoint(ids, endpoint)));
+                Ok(())
+            }).map_err(|_| unavailable())
+        })
+        .await
+        .map_err(|_| unavailable())?
     }
 
     fn key(
@@ -527,28 +596,36 @@ mod connections {
             key.endpoint_revision = Some((endpoint.url.clone(), endpoint.adapter.clone()));
             let cached = CACHE.read(&key);
             use super::super::connections::opencode_go;
-            // Static-plan branches do not revalidate an API key against an upstream catalog.
+            // Vendor-specific discovery has its own transport. Renew only through the
+            // ordinary manual-key path whose first HTTP send is guarded above.
             let renewal_allowed = renew == Some(&key)
                 && matches!(&selection.credential, ConnectionCredential::ApiKey { target: Some(_), .. })
                 && key.method_id == gateway_provider::API_KEY_METHOD_ID
                 && key.provider_id != opencode_go::PROVIDER
                 && key.provider_id != kuae_coding::PROVIDER
+                && key.provider_id != bedrock_key::PROVIDER
+                && key.provider_id != scnet_token::PROVIDER
                 && key.provider_id != tencent_coding::PROVIDER
                 && tencent_token::base(&key.provider_id).is_none()
-                && !alibaba_coding::PROVIDERS.contains(&key.provider_id.as_str());
-            let ticket = if renewal_allowed {
-                CACHE.begin_renewal(key.clone(), GRANT_TTL, RETRY_DELAY)
-            } else if discover
+                && xiaomi_token::region(&key.provider_id).is_none()
+                && minimax_token::base(&key.provider_id).is_none()
+                && !alibaba_coding::PROVIDERS.contains(&key.provider_id.as_str())
+                && alibaba_token::base(&key.provider_id).is_none()
+                && key.provider_id != openrouter_key::PROVIDER
+                && key.provider_id != volcengine_coding::PROVIDER;
+            if renewal_allowed
+                && let Some(ticket) = CACHE.begin_renewal(key.clone(), GRANT_TTL, RETRY_DELAY)
+            {
+                renew_manual_grant(key.clone(), selection.clone(), endpoint, ticket).await?;
+                return Ok(api_key_catalog(key));
+            }
+            if discover
                 && (refresh
                     || cached
                         .as_ref()
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
             {
-                CACHE.begin(key.clone())
-            } else {
-                None
-            };
-            if let Some(ticket) = ticket {
                 if key.provider_id == opencode_go::PROVIDER {
                     let catalog = provider_model_cache::snapshot().await;
                     let grants = match catalog.providers.get(opencode_go::PROVIDER) {
@@ -971,6 +1048,14 @@ pub(crate) async fn renew_connection_grant(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) async fn expire_grant_for_test(model: &agent_provider::provider::Model) {
     connections::expire_grant(model).await;
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn with_renewal_barrier_for_test<F: std::future::Future>(
+    barrier: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    future: F,
+) -> impl std::future::Future<Output = F::Output> {
+    connections::RENEWAL_BEFORE_SEND.scope(barrier, future)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

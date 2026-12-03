@@ -404,7 +404,7 @@ pub async fn get_provider_for_bound_model(
         url != &api.url || adapter != &api.adapter
     })
     {
-        return get_provider_for_connection(provider_id, &connection.id).await;
+        return Ok(provider.cloned());
     }
     let Some(renew) = installed_host().2 else {
         return Ok(provider.cloned());
@@ -688,7 +688,7 @@ async fn build_state_from_config(
     // 初始化模型基线数据源
     super::models::init();
     let mut models_dev = super::models::get().await;
-    let gateway_connections = HOST.get().is_some_and(|(_, connections)| connections.is_some());
+    let gateway_connections = HOST.get().is_some_and(|host| host.1.is_some());
     let catalog_env = gateway_connections.then(|| {
         static BUNDLED: LazyLock<HashSet<String>> = LazyLock::new(|| {
             provider_model_cache::bundled_models("provider_environment")

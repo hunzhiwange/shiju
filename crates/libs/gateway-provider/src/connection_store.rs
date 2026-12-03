@@ -707,6 +707,39 @@ impl ConnectionStore {
         self.secrets.decrypt(encrypted).map_err(|_| unavailable())
     }
 
+    /// Admit a synchronous step while selection changes and key rotation are
+    /// excluded by the same transaction used by connection writers.
+    pub fn with_current_selection<T>(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        expected: &SelectedConnection,
+        step: impl FnOnce(&ConnectionCredential) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let key = owner_key(owner)?;
+        let provider = &expected.summary.provider_id;
+        self.settings
+            .update_with_preimages(owner.tenant, NAMESPACE, &key, &[], |current| {
+                let records = Self::decode(current)?;
+                let selected = records.selection(owner.directory, provider)
+                    .and_then(|(id, revision)| {
+                        records.connections.iter().find(|record| {
+                            record.id == id
+                                && record.provider_id == *provider
+                                && record.method_id == expected.summary.method_id
+                                && record.id == expected.summary.connection_id
+                                && format!("{revision}:{}", record.revision) == expected.revision
+                                && record.credential == expected.credential
+                        })
+                    });
+                let result = match selected {
+                    Some(selected) => step(&selected.credential),
+                    None => Err(ApiError::conflict("model connection changed or was removed")),
+                };
+                Ok((result, None))
+            })
+            .map_err(|_| unavailable())?
+    }
+
     fn read(&self, owner: &ConnectionOwner<'_>) -> Result<Records, ApiError> {
         let key = owner_key(owner)?;
         let value = self.settings.get(owner.tenant, NAMESPACE, &key).map_err(|_| unavailable())?;

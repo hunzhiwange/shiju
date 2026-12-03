@@ -243,6 +243,73 @@ pub async fn model_connection_manual_key_remote_gateway_lifecycle() {
         }
 
         if provider == "fixture-openai" {
+            #[cfg(test)]
+            {
+                let barrier = std::sync::Arc::new((
+                    tokio::sync::Notify::new(),
+                    tokio::sync::Notify::new(),
+                ));
+                let connection_id = connection.connection_id.clone();
+                let renewed = crate::session::ui_store::with_tenant_scope(
+                    tenant.clone(),
+                    agent_project::instance::provide(std::env::current_dir().unwrap(), None, {
+                        let barrier = barrier.clone();
+                        move || Box::pin(async move {
+                            use crate::provider::{model_catalog, provider};
+                            let model = provider::get_model_for_connection(
+                                "fixture-openai", "fixture-model", &connection_id,
+                            ).await.unwrap();
+                            model_catalog::expire_grant_for_test(&model).await;
+                            model_catalog::with_renewal_barrier_for_test(
+                                barrier,
+                                provider::get_provider_for_bound_model(
+                                    &model.provider_id, &model.id, model.connection().unwrap(), &model.api,
+                                ),
+                            ).await
+                        })
+                    }),
+                );
+                let rotate = async {
+                    barrier.0.notified().await;
+                    let saved = client
+                        .post(format!("{gateway}/provider/connections"))
+                        .json(&json!({
+                            "provider_id": "fixture-openai", "method_id": "api-key",
+                            "input": {"key": "replacement-fixture-key"}
+                        }))
+                        .send().await.unwrap().error_for_status().unwrap()
+                        .json::<ProviderConnectResult>().await.unwrap();
+                    let ProviderConnectResult::Connected { connection: replacement } = saved
+                    else { panic!("expected replacement connection") };
+                    assert_eq!(replacement.connection_id, connection.connection_id);
+                    let providers = client.get(format!("{gateway}/provider"))
+                        .send().await.unwrap().error_for_status().unwrap()
+                        .json::<Value>().await.unwrap();
+                    assert!(providers["all"].as_array().unwrap().iter()
+                        .any(|provider| provider["id"] == "fixture-openai"));
+                    barrier.1.notify_one();
+                };
+                let (renewed, ()) = tokio::join!(renewed, rotate);
+                assert!(renewed.unwrap().is_err());
+                let (path, method, headers) = capture.try_recv().unwrap();
+                assert_eq!(path, format!("{base}/models"));
+                assert_eq!(method, Method::GET);
+                assert_auth(&headers, header, "Bearer replacement-fixture-key");
+                assert!(capture.try_recv().is_err(), "stale key started another request");
+                let model = crate::session::ui_store::with_tenant_scope(
+                    tenant.clone(),
+                    agent_project::instance::provide(std::env::current_dir().unwrap(), None, {
+                        let connection_id = connection.connection_id.clone();
+                        move || Box::pin(async move {
+                            crate::provider::provider::get_model_for_connection(
+                                "fixture-openai", "fixture-model", &connection_id,
+                            ).await
+                        })
+                    }),
+                ).await.unwrap().unwrap();
+                assert_eq!(model.id, "fixture-model");
+                assert!(capture.try_recv().is_err(), "replacement grant was overwritten");
+            }
             crate::config::update_global_for_tenant(
                 &tenant,
                 json!({"providers": {provider: {"api": format!("{upstream}/changed/v1")}}}),

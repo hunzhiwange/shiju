@@ -1,0 +1,41 @@
+{
+  "binary_source": "4ca8a49cf8fff916f39753ca6493449bfd571037",
+  "fixture_commit": "e9161e84a",
+  "fixture_sha256": "01d4a3d6fc318722d482c7dc9737f74f9acf424cd4dc0442906d3be0013d3a34",
+  "runtime_members": 37,
+  "runtime_preseeded": true,
+  "cold_install_repeated": false,
+  "native_initialize_repeated": false,
+  "umask": "0002",
+  "first_failure": {
+    "phase": "session_model",
+    "kind": "model_selection",
+    "type": "TimeoutError",
+    "elapsed_seconds": 180.117,
+    "http_status": null,
+    "location": "HTTP response status line read"
+  },
+  "formal_gateway_pid_observed": 43708,
+  "last_gateway_elapsed_seconds": 375.33,
+  "last_gateway_cpu_seconds": 326.32,
+  "process_io_collected": false,
+  "io_unavailable_after_exit": true,
+  "relay_attribution": "unknown",
+  "relay_events": [],
+  "model_posts": 0,
+  "authenticated_catalog_gets": 1,
+  "first_model_turn_reached": false,
+  "extra_model_catalog_requests_to_refresh_grant": false,
+  "ttl_hypothesis_proven": false,
+  "gateway_cleanup": "passed",
+  "gateway_exit_codes": [
+    0,
+    0
+  ],
+  "independent_release_remaining": [],
+  "qemu_released": true,
+  "concurrent_host_compilation_reported": true,
+  "concurrency_causation_proven": false,
+  "cargo_executed": false,
+  "production_or_client_deadline_changed": false
+}

@@ -1,0 +1,102 @@
+[
+  {
+    "phase": "installation",
+    "kind": "defaults",
+    "state": "started"
+  },
+  {
+    "phase": "installation",
+    "kind": "defaults",
+    "state": "returned",
+    "elapsed_seconds": 21.633
+  },
+  {
+    "phase": "installation",
+    "kind": "other",
+    "state": "started"
+  },
+  {
+    "phase": "installation",
+    "kind": "other",
+    "state": "returned",
+    "elapsed_seconds": 28.645
+  },
+  {
+    "phase": "session_model",
+    "kind": "defaults",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "defaults",
+    "state": "returned",
+    "elapsed_seconds": 16.943
+  },
+  {
+    "phase": "session_model",
+    "kind": "config",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "config",
+    "state": "returned",
+    "elapsed_seconds": 1.123
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "returned",
+    "elapsed_seconds": 10.318
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "state": "returned",
+    "elapsed_seconds": 0.148
+  },
+  {
+    "phase": "session_model",
+    "kind": "capability",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "capability",
+    "state": "returned",
+    "elapsed_seconds": 32.227
+  },
+  {
+    "phase": "session_model",
+    "kind": "session",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "session",
+    "state": "returned",
+    "elapsed_seconds": 0.139
+  },
+  {
+    "phase": "session_model",
+    "kind": "model_selection",
+    "state": "started"
+  },
+  {
+    "phase": "session_model",
+    "kind": "model_selection",
+    "state": "failed",
+    "elapsed_seconds": 180.117,
+    "type": "TimeoutError"
+  }
+]

@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "source_revision": "9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5",
+  "target": "x86_64-unknown-linux-gnu",
+  "build_environment": "Jammy x86_64 userland under Lima/VZ Rosetta; independent x86 kernel runtime acceptance is separate",
+  "all_six_files_identical": true,
+  "review_templates_identical": true,
+  "recipe_sha256": "8935401c9d0276eaab12ca9a45448bea36c022df49559d68fe1b90d26d29191b",
+  "files": {
+    "aionrs": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+    "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "build-receipt.json": "773dcdc681c8e5c350f8eb7fa06ba098b1c14c53c7e55b9a6199ef849a543b58",
+    "rustcodegraph": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+    "rustcodegraph-receipt.json": "77a5a0802422a983e2dd82b01e4900be68193ccc107fdf76be8095aa1d6de8d0",
+    "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809"
+  },
+  "elf": {
+    "aionrs": {
+      "identical": true,
+      "sha256": "22539cb7c61bf66e1b6d06d9028d770afd66bdcf49d15c1c47522f79d23b0742"
+    },
+    "aionrs-acp": {
+      "identical": true,
+      "sha256": "101ee47046bd5802209c4123ce845b719a847f88cd9c00bd28d61c714db1c0ff"
+    },
+    "rustcodegraph": {
+      "identical": true,
+      "sha256": "f5362513e77208f4ec4175ddf37812280d683fb3274b9dea69b4b85a8dbe7ccd"
+    }
+  },
+  "toolchain": {
+    "cargo_sha256": "a670e02cfa39ac2e53f77a2d911ca1fc9e2c479b0603ec956625be1daf24e3af",
+    "release": "1.99.1",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.1\nLLVM version: 23.1.1\n",
+    "rustc_sha256": "b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853"
+  },
+  "engine_linkage": {
+    "aionrs": {
+      "interpreter": [
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "needed": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "system_libraries": {
+        "ld-linux-x86-64.so.2": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a",
+        "libc.so.6": "4ebb1967c395ca547dcfeaeeab7a2819724604a331aede44e8a749a7e1a4628e",
+        "libgcc_s.so.1": "fc9d43b2f6c20e53b009238f767c5b949d202389e20de9e202ea684b4ba3729a",
+        "libm.so.6": "045fdb0436a8fb0d651f039e3444a9cbffc011d379c82b979cebf43571053eca"
+      }
+    },
+    "aionrs-acp": {
+      "interpreter": [
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "needed": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "system_libraries": {
+        "ld-linux-x86-64.so.2": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a",
+        "libc.so.6": "4ebb1967c395ca547dcfeaeeab7a2819724604a331aede44e8a749a7e1a4628e",
+        "libgcc_s.so.1": "fc9d43b2f6c20e53b009238f767c5b949d202389e20de9e202ea684b4ba3729a",
+        "libm.so.6": "045fdb0436a8fb0d651f039e3444a9cbffc011d379c82b979cebf43571053eca"
+      }
+    }
+  },
+  "graph_linkage": {
+    "interpreter": [
+      "/lib64/ld-linux-x86-64.so.2"
+    ],
+    "needed": [
+      "libgcc_s.so.1",
+      "libm.so.6",
+      "libc.so.6",
+      "ld-linux-x86-64.so.2"
+    ],
+    "system_libraries": {
+      "ld-linux-x86-64.so.2": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a",
+      "libc.so.6": "4ebb1967c395ca547dcfeaeeab7a2819724604a331aede44e8a749a7e1a4628e",
+      "libgcc_s.so.1": "fc9d43b2f6c20e53b009238f767c5b949d202389e20de9e202ea684b4ba3729a",
+      "libm.so.6": "045fdb0436a8fb0d651f039e3444a9cbffc011d379c82b979cebf43571053eca"
+    }
+  },
+  "runs": {
+    "first": {
+      "exit_code": 0,
+      "elapsed_seconds": 2063.165
+    },
+    "second": {
+      "exit_code": 0,
+      "elapsed_seconds": 1641.805,
+      "fresh_builds": [
+        {
+          "cargo_home": "/tmp/shiju-graph-build-fckx4nk4/build/cargo-home",
+          "target": "/tmp/shiju-graph-build-fckx4nk4/build/target",
+          "archives_reverified": 465
+        },
+        {
+          "cargo_home": "/tmp/shiju-aionrs-build-mrn3haah/build/cargo-home",
+          "target": "/tmp/shiju-aionrs-build-mrn3haah/build/target",
+          "archives_reverified": 465
+        }
+      ]
+    }
+  },
+  "reviewed_template_expansion_matches_both_receipts": true,
+  "coverage": {
+    "source_reproduction": "passed",
+    "native_x86_kernel_runtime": "pending",
+    "formal_gateway_install_and_model": "pending",
+    "vendor_account_authorization": "not_run",
+    "native_x86_version_execution": "passed"
+  },
+  "evidence_locator": "Lima/VZ:shiju-aionrs-amd64-build-9ff:/home/acceptance/aionrs-preflight/9ffed48cc",
+  "review_archive_sha256": "0e1aac296201ac8116e8542fa9781246d1f86674ef62c11ea57dd866fee49839",
+  "second_source_input_recovery": {
+    "operator_sha256": "4d33fccd27b6b885683397c3cbac0e89375760cde326e5a0097ed295f6d76f62",
+    "input_receipt_sha256": "7689ddbdcfba16e8af263b48dbda0338cae67479326a6a8bd7c6397820c762ef",
+    "only_uncompiled_archives": true,
+    "original_recipe_files_unchanged": true
+  },
+  "native_version_execution": {
+    "architecture": "x86_64",
+    "kernel": "5.15.0-203-generic",
+    "versions": {
+      "aionrs": {
+        "sha256": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+        "exit_code": 0,
+        "stdout": "aionrs 0.2.11",
+        "stderr": ""
+      },
+      "aionrs-acp": {
+        "sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+        "exit_code": 0,
+        "stdout": "aionrs-acp 0.8.11",
+        "stderr": ""
+      },
+      "rustcodegraph": {
+        "sha256": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+        "exit_code": 0,
+        "stdout": "2.0.0",
+        "stderr": ""
+      }
+    },
+    "scope": "version execution only; formal model and isolation acceptance pending"
+  },
+  "log_sha256": {
+    "first": "3d460b17e5a4b25c0f3e0191602c263f549ae835fe8c6ed60f379c9f5d8c5d74",
+    "second": "a38ced7af37acddedf2e55869f7e86445ac27eab93d5e720ea2749212bf30f6c"
+  }
+}

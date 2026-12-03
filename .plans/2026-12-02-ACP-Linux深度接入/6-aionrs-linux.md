@@ -50,6 +50,8 @@
 
 2026-12-03 AMD64首份完整候选通过：本任务联网Lima容器shiju-aionrs-amd64-build-9ff保持原离线builder不变，第一份exit0/2063.165s、六文件/ELF/闭包/路径检查通过。第二份图依赖下载TLS超时，118.261s退出，未编图；slot自动释放、无残留，当前让给ARM64合编。保留首份，465个锁定归档逐项复验并冻结0500/0400；只给原helper新建的私有Cargo home填未编译输入，原recipe文件/target独立性不变。恢复脚本及命令已归档，--prepare通过且未Rust；等调度释放再只重做第二份，不把首份当双构建证据，x86审查图仍空。
 
+2026-12-03 AMD64双完整候选审查完成：首份2063.165s、第二份1641.805s均exit0；第二份仅锁定未编译输入，新graph/engine HOME/target，原配方文件未变。实测六文件map、candidate-review和三份ELF报告全部一致，源码/版本/编译器/闭包/随机路径检查通过；x86四文件pins+独立receipt模板录入，recipe仍8935401c…，不影响ARM。独立QEMU x86_64内核再验SHA并执行三版本均exit0。候选4与安装4定向Python通过。slot1已释放并抢先通知，无Cargo残留；新三件套需含x86图才能做默认正式链路，AMD64网关模型/工具/清理、双架构空态安装和真实授权仍待，不删除任务卡。证据aionrs-amd64-source-review.json。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

@@ -172,3 +172,12 @@ docker exec shiju-acp-amd64-rosetta-3e0055ac \
 ```
 
 恢复成功后仍须独立比较完整六文件与 candidate-review，原始第一份不重做。x86 审查图尚未录入，Rosetta 构建不抵扣独立内核运行验收。
+
+
+## AMD64 双候选审查完成
+
+固定源码 `9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5` 的首份 2063.165 秒、第二份 1641.805 秒均退出 0。第二份只从 465 份逐次锁摘要重验的未编译归档填入原 helper 创建的新私有 Cargo home；图和引擎 target 均独立，未重做首份、未更改原配方文件。六文件的实际 SHA/map、candidate-review 模板及三份 `readelf -h/-d/-l` 报告逐字节一致，源码/编译器/图回执验证通过。三可执行的实际依赖闭包只包含受审系统 libc/libm/libgcc/loader，无额外库。完整摘要、编译器身份、耗时、原日志 SHA 和证据位置见 [AMD64 源审查](aionrs-amd64-source-review.json)。
+
+`linux.json` 只录入 x86 静态四文件图和独立回执模板；bridge 与其自引用摘要仍由已审打包 sibling 展开，recipe SHA 仍为 `8935401c9d0276eaab12ca9a45448bea36c022df49559d68fe1b90d26d29191b`。候选审查 4 项及安装校验 4 项定向 Python 测试通过。第二份退出时已优先通知调度释放 slot 1，确认无 Cargo/rustc/tree-sitter 遗留。
+
+已将六文件中的一致副本传至独立 QEMU x86_64 / Linux 5.15.0-203-generic，重新核对真实字节后，AionRS `0.2.11`、aionrs-acp `0.8.11`、RustCodeGraph `2.0.0` 的版本查询均退出 0、stderr 为空。这只是独立内核版本执行，不是正式网关模型或隔离合同验收。新 x86 审查图进入下一批正式三件套后，仍需默认公开预置发现、真实回环/多轮/取消/重启、HostFS/Graph 审批撤权与清理；全新空态源码安装与真实供应商授权单列。任务继续待回归。

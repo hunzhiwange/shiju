@@ -123,7 +123,7 @@
     "partial_generated_tree_is_not_admitted": true
   },
   "download_bytes": 297229232,
-  "cargo_compilation_started": false,
+  "cargo_compilation_started": true,
   "cargo_fetch_invoked": false,
   "cargo_version_only": true,
   "current_1_100_1_toolchain_and_work_source": "untouched",
@@ -137,11 +137,9 @@
     "usage": "run-two.py FORMAL_BRIDGE EXPECTED_SHA256 NEW_ABSOLUTE_EVIDENCE_DIRECTORY"
   },
   "pending": [
-    "coordinator heavy-slot grant",
-    "complete fresh grammar generation under exclusive memory",
-    "two independent complete source builds",
-    "native ELF/dependency review and pin admission",
-    "QEMU x86 kernel runtime acceptance"
+    "independent QEMU x86 kernel runtime acceptance",
+    "fresh empty source installation",
+    "real supplier account authorization"
   ],
   "cache_policy": "preheat receipts only; production recipe still independently verifies downloads and creates fresh private Cargo homes/targets; partial sources are not candidate evidence",
   "lima_migration": {
@@ -186,7 +184,7 @@
     "original_builder_network": "none; unchanged",
     "supplier_builder_network": "host; dedicated container resolver 127.0.0.53",
     "shared_physical_slot": "/work/target/rust-slot-1",
-    "slot_status": "released; waiting for coordinator after ARM64 build",
+    "slot_status": "released; both complete candidates exited 0",
     "bridge_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
     "first": {
       "exit_code": 0,
@@ -202,13 +200,6 @@
       },
       "elf_dependencies_and_private_path_rejection": "passed"
     },
-    "second": {
-      "exit_code": 1,
-      "elapsed_seconds": 118.261,
-      "stage": "graph dependency download before compilation",
-      "failure": "TLS EOF retries, then tree-sitter-ruby/0.23.1 0-byte transfer timeout",
-      "reviewed": false
-    },
     "source_cache_recovery": {
       "locked_archives_verified": 465,
       "mode": "0500 directories / 0400 archives",
@@ -218,7 +209,33 @@
       "compiled_inputs_copied": false,
       "production_recipe_files_modified": false,
       "fresh_private_cargo_home_and_target": true,
-      "next_action": "Only second complete candidate after shared slot release; retain first successful candidate"
-    }
+      "next_action": "Complete; matched first candidate without rebuilding it"
+    },
+    "failed_second_attempt": {
+      "exit_code": 1,
+      "elapsed_seconds": 118.261,
+      "stage": "graph dependency download before compilation",
+      "failure": "TLS EOF retries, then tree-sitter-ruby/0.23.1 0-byte transfer timeout",
+      "reviewed": false
+    },
+    "second": {
+      "exit_code": 0,
+      "elapsed_seconds": 1641.805,
+      "fresh_builds": [
+        {
+          "cargo_home": "/tmp/shiju-graph-build-fckx4nk4/build/cargo-home",
+          "target": "/tmp/shiju-graph-build-fckx4nk4/build/target",
+          "archives_reverified": 465
+        },
+        {
+          "cargo_home": "/tmp/shiju-aionrs-build-mrn3haah/build/cargo-home",
+          "target": "/tmp/shiju-aionrs-build-mrn3haah/build/target",
+          "archives_reverified": 465
+        }
+      ]
+    },
+    "all_six_files_identical": true,
+    "review_templates_identical": true,
+    "x86_source_pins": "admitted after actual byte/ELF/receipt review"
   }
 }

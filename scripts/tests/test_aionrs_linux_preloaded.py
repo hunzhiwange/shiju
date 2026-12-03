@@ -248,3 +248,49 @@ class CancellationStartupArgumentsTests(unittest.TestCase):
                             runner.main()
                 self.assertEqual(write.call_args.args[1]['cancellation_startup_timeout_seconds'], expected)
                 self.assertEqual(write.call_args.args[1]['overall_timeout_seconds'], total)
+
+
+class ExpiryDiagnosticArgumentsTests(unittest.TestCase):
+    def test_expiry_wait_requires_explicit_tools_only_before_creating_state(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        args = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', '/unused/runtime',
+                '--output', '/unused/report', '--catalog-expiry-diagnostic']
+        with patch.object(sys, 'argv', args), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            runner.main()
+
+    def test_tools_result_and_expiry_flag_never_promote_complete_acceptance(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        for explicit in (False, True):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                runtime = root / 'runtime'
+                runtime.mkdir()
+                args = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                    '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', str(runtime),
+                    '--output', str(root / 'report'), '--tools-only-diagnostic']
+                if explicit:
+                    args.append('--catalog-expiry-diagnostic')
+                def accept(_):
+                    context = runner.harness.Context('aionrs', 'x86_64', root, root,
+                        {'HOME': str(root)}, {'gateway': root, 'acp': root, 'aionrs': root}, {})
+                    self.assertEqual(context.aionrs_catalog_expiry_diagnostic, explicit)
+                    return {'exit_code': 1, 'offline': {'passed': False}, 'gateway_cleanup': 'passed',
+                            'phases': {phase: {'status': 'passed'} for phase in ('mounts', 'approval', 'cleanup')}}
+                with patch.object(sys, 'argv', args), patch.object(runner.Path, 'home', return_value=root):
+                    with patch.object(runner.harness, 'accept', side_effect=accept), patch.object(runner.harness, 'write_report') as write:
+                        with patch.object(runner.signal, 'signal'), patch.object(runner.signal, 'setitimer'), redirect_stdout(StringIO()):
+                            runner.main()
+                report = write.call_args.args[1]
+                self.assertTrue(report['tools_diagnostic']['passed'])
+                self.assertFalse(report['tools_diagnostic']['complete_backend_acceptance'])
+                self.assertFalse(report['full']['passed'])
+                self.assertFalse(report['passed'])
+                self.assertEqual(report['exit_code'], 1)
+                self.assertEqual(report['catalog_expiry_diagnostic'], explicit)

@@ -176,7 +176,17 @@ def run(context, query, server, runtime, policy, token):
         'linuxStdioSelection': {'action': 'select', 'sha256': sha256(graph), 'allowedTools': ['rustcodegraph_node']}}, method='PUT', extra_headers=headers)
     for rejected in (False, True):
         session = first if not rejected else select_session(context, 'approval', query)
-        turn(context, query, session['id'], server, ToolsProbe(fixtures, rejected=rejected))
+        if not rejected:
+            from . import aionrs_linux_expiry
+            window = aionrs_linux_expiry.begin(context, server)
+            succeeded = False
+            try:
+                turn(context, query, session['id'], server, ToolsProbe(fixtures))
+                succeeded = True
+            finally:
+                aionrs_linux_expiry.finish(context, server, window, turn_succeeded=succeeded)
+        else:
+            turn(context, query, session['id'], server, ToolsProbe(fixtures, rejected=True))
         context.effect('mounts', (context.workspace / 'edited.txt').read_text() == fixtures['after'] and (context.workspace / 'written.txt').read_text() == fixtures['written'])
         context._candidate.setdefault('host_filesystem_effects', []).append({
             'rejected_turn': rejected, 'edited_matches_approved_content': True,

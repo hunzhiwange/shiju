@@ -69,6 +69,8 @@ def main():
                         help='Stop after verified public configuration; never claim model or tool acceptance')
     parser.add_argument('--tools-only-diagnostic', action='store_true',
                         help='Run tool diagnostics separately; model lifecycle phases remain unverified')
+    parser.add_argument('--catalog-expiry-diagnostic', action='store_true',
+                        help='Tools-only opt-in: wait beyond the grant TTL without diagnostic requests')
     parser.add_argument('--text-replay-diagnostic', action='store_true',
                         help='Explicitly request public full text replay while diagnosing older binaries')
     parser.add_argument('--diagnostics-root', type=Path,
@@ -85,6 +87,8 @@ def main():
         parser.error('--cancellation-startup-timeout must be finite and between 0 and 600 seconds')
     if not 0 < args.timeout <= 7200:
         parser.error('--timeout must be between 1 and 7200 seconds')
+    if args.catalog_expiry_diagnostic and not args.tools_only_diagnostic:
+        parser.error('--catalog-expiry-diagnostic requires --tools-only-diagnostic')
     if args.configuration_only_diagnostic and (args.tools_only_diagnostic or args.text_replay_diagnostic):
         parser.error('Configuration-only probing cannot also request tools or history replay')
     private = args.diagnostics_root if args.diagnostics_root is not None else Path.home() / '.shiju-aionrs-preloaded-diagnostics'
@@ -117,6 +121,7 @@ def main():
             self.aionrs_text_replay_diagnostic = args.text_replay_diagnostic
             self.aionrs_tools_only_diagnostic = args.tools_only_diagnostic
             self.aionrs_configuration_only = args.configuration_only_diagnostic
+            self.aionrs_catalog_expiry_diagnostic = args.catalog_expiry_diagnostic
             self.aionrs_cancellation_startup_timeout = args.cancellation_startup_timeout
 
         def request(self, phase, path, body=None, method=None, **options):
@@ -164,6 +169,14 @@ def main():
     report['text_replay_diagnostic'] = args.text_replay_diagnostic
     report['tools_only_diagnostic'] = args.tools_only_diagnostic
     report['configuration_only_diagnostic'] = args.configuration_only_diagnostic
+    report['catalog_expiry_diagnostic'] = args.catalog_expiry_diagnostic
+    if args.tools_only_diagnostic:
+        phases = report.get('phases', {})
+        passed = (all(phases.get(name, {}).get('status') == 'passed'
+                      for name in ('mounts', 'approval', 'cleanup'))
+                  and report.get('gateway_cleanup') == 'passed')
+        report['tools_diagnostic'] = {'passed': passed, 'scope': 'mounted_tools_only',
+                                      'complete_backend_acceptance': False}
     report['private_diagnostics'] = retained
     harness.write_report(args.output, report)
     print(json.dumps({'exit_code': report['exit_code'], 'error': report.get('error'), 'diagnostics': retained}))

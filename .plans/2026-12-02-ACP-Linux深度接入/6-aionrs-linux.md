@@ -101,3 +101,6 @@
 
 
 2026-12-03 8de第三轮默认完整预置：实际37断言，因mounts首错exit1，保留原phase。首Chat132.853/第二113.285s通过；取消startup101.071s后真stop HTTP0.024、合并0.479s满足15秒，取消后139.688s、重启恢复144.412s及4次实时隔离检查通过。认证前GET3+POST5均匹配/status200。工具选模74.544后首Chat89.087s报ACP model connection is unavailable，上游/步骤/审批均0，Graph仅目录发现，写回/图函数/拒绝/撤权未到。17个PID/start_ticks与完整ps清空，cleanup通过，runner/观测器退出，QEMU已释放。见aionrs-amd64-cancellation-recovery.json。规范workspace与两个会话持久tenant/user/project/directory一致、模型active；内部task-local目录未观测。最后models GET到失败检测至少304.028s，8de的300秒grant过期空snapshot且Read不续查与时序吻合，待公共所有者同scope回归；未并写共享文件、不延长TTL/用旧grant。8de缺5b Rust分类，未Cargo/账号/新运行，保留待回归。
+
+
+2026-12-03 续期修复后离线准备：新增只读闭集catalog窗口观测和显式tools-only expiry选项，原工具/HostFS/Graph/call IDs/批准拒绝/MCP撤权断言不变。正常只工具回归，不跨300秒不冒称过期通过；独立显式模式在正常公开挂载后静默305秒，真实后台GET重置窗口、总660秒，要求同授权新GET在首POST前，不发诊断GET、不改DB/授权/目录。默认整套及CI不等待，tools_diagnostic永不改写完整验收/退出码；工具通过后新根重跑整套及凭据撤权。四文件SHA与命令旗标见Linux记录，包装器17+expiry8纯Python通过，假时钟无实等/无QEMU/Cargo。等待b982+c0df4bbde1正式产物和窗口，未预判修复，保留待回归。

@@ -20,6 +20,8 @@
 
 当前等待任务 1 的同源码网关二进制，本任务未运行 Cargo、公共 runner/平台回执检查或真实供应商网关验收。构建必须包含本次模块和 linux-runtime.json 摘要修复。生产门控、独立网络空间与授权限制不变；账号/付费模型仍单列。任务继续待回归，所有回归通过后再删除。
 
+2026-12-03 ARM64 生产构建反馈：任务 1 报 acp-client 的历史 checkpoint 使用 tempfile，但此前仅声明 dev-dependencies（E0433）。已按 Linux 模块编译范围补 cfg(target_os = "linux") 普通依赖，并保留跨平台测试依赖。同包其他 tempfile 调用均为测试；Cargo.lock 已含 acp-client → tempfile 及 3.27.0 解析，无需改动共享锁文件。本任务未编译，任务 1 在现有槽位继续增量重编 acp-client 和下游网关/ACP 二进制即可，不另起 Cargo check。
+
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `auggie`，历史受审版本 `0.37.1`，对照 `docs/dev/acp/mcp-acceptance/auggie.md`。

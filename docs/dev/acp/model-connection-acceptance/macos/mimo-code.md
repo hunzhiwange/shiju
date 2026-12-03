@@ -4,7 +4,7 @@
 
 | Rust host | 制品与门控 | 绑定连接回执 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | 受审 MiMo Code 0.1.17，修订 `mimo-code-0.1.17-model-source-v1`，仓库安装合约固定 Darwin arm64 Bun。夹具的可执行文件摘要来自既有原生技能验收。 | 夹具和隔离接线已齐。当前环境待提供与夹具摘要匹配的可执行文件及构建收据，之后执行原生回归。 |
+| `aarch64-apple-darwin` | 受审 MiMo Code 0.1.17，修订 `mimo-code-0.1.17-model-source-v1`，仓库安装合约固定 Darwin arm64 Bun。固定源码、补丁和 Bun 已按生产安装器重建；收据绑定来源、工具链、锁文件及实际二进制摘要。 | 已制备私有输入并接入来源校验。绑定连接原生回归待执行，组装成功不代表模型连接通过。 |
 | `x86_64-apple-darwin` | 生产能力表在发现受审制品前就以架构为条件拒绝 `session_model`。`cli_local` 仍有独立能力。 | 已写无制品网关夹具。API key 和 ChatGPT 均预期在选模阶段返回平台拒绝，上游零推理请求。待回归。 |
 
 受管驱动核验 `acp` 启动参数和构建收据，以隔离配置将 `@ai-sdk/openai-compatible` 指向私有回环 `/v1`。实际客户端端点为 `/v1/chat/completions`，只传会话中继令牌。原生技能与选集沿用既有策略，`cli_local` 使用主机自己的配置。
@@ -15,14 +15,32 @@ Intel 夹具通过 `PUT /session/{id}/acp-model-source` 提交两个已选连接
 
 任务 136 的 `18026bb05c` 将网关 HOME 与聊天工作区设为暂存根下的两个同级目录。受审可执行文件、配置和私有启动临时目录均位于 HOME，满足 MiMo 驱动的路径重叠检查。共有夹具合同覆盖工作目录和关键环境变量。 [MiMo 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mimo_code.rs) · [共有夹具](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-本轮未设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，默认受管目录 `~/.local/share/shiju/acp-runtime/mimo-code-0.1.17-model-source-v1` 不存在；在仓库 target、`/tmp` 和 `~/.shiju` 中未找到完整文件对。这是 ARM64 原生回归所缺的输入，不影响已完成的实施及 Intel 无制品拒绝分支；不据此放宽生产门槛。ARM64 回归需在该环境变量指定的无凭据目录中提供 `config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo` 和同目录的 `build-receipt.json`。可执行文件须匹配夹具中的 SHA-256。
+本轮已解决制品前置缺口。用 [制备脚本](../../../../../patches/acp-model-source/mimo-code/build-macos-reviewed.py) 调用原生产安装器，在仓库外以空 HOME 下载并核验固定源码、补丁和 Bun，再按锁文件安装依赖、组装 Darwin arm64 CLI。退出码 0；上游构建内置的 `--version` 步骤返回 0.1.17，未启动 ACP 或请求模型。
+
+- 固定源码提交 `3704f8d8854cb5c4d4a73ff82c0a1d1008b8a564`，归档 SHA-256 `b09c0045b7bac40c4f25e4d714e925d7e01908129f88d3a31e6c17588cad2eac`。
+- 原 `stdio-only.patch` SHA-256 `1d39b67e136a8bda3f5c4a87ece1a87b66a1988f1c0ed6e135dfba4e76e638ae`；Bun 1.3.14 固定归档 SHA-256 `603d327a393c32fec5d9e7165c5f57afc28f1c84ef85593448870ccc41bda636`。
+- 锁文件 SHA-256 `5d28aa8cb809436d83dfa503d3dd48ca299b835a23d2e91adf255c87136baa18`；新二进制 SHA-256 `499ce942e973c263c869953fb7fdc8fb6752aec29c670a78d9193adbd6c071b1`。
+- 可用无凭据输入根为 `$HOME/.cache/shiju-acp-bound/task13-mimo-code-macos-20261203`，内含 `config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo` 与同目录 `build-receipt.json`。该根只保留制品和组装记录，不含构建依赖或账户配置。原始下载和构建树保留在 `/private/tmp/shiju-mimo-code-macos-task13-20261203`。
+
+历史夹具摘要 `c086c1bd5c4ada962880f7636de5b07fc442db19edccf3e383887f6f3c47f7ae` 来自旧技能验收。新二进制实际包含 7 处本次构建根绝对路径，不能用旧构建摘要判断来源是否相同。MiMo 专用夹具接线先校验收据中的固定版本、源码、补丁、Bun、锁文件、原生架构和实际二进制摘要，再将该摘要用于当前隔离实例。原生产发现、构建收据、路径隔离和可执行文件校验仍照常执行。未改变生产能力表或 Intel 门槛。
+
+可重新制备到一个全新目录：
+
+```sh
+python3 patches/acp-model-source/mimo-code/build-macos-reviewed.py /private/tmp/shiju-mimo-code-macos-new-build
+```
 
 回归时分别用 `rustc -vV` 核对原生目标，再运行以下命令。每个架构预期命中 1 项。Intel 用例预期生成两条选模拒绝回执，可独立复跑。记录实际主机、源码版本、退出码、布尔回执和适用的制品元数据。Apple 芯片还需核对工具回放的消息位置、撤权拒绝及辅助请求行为。真实账户及 `cli_local` 隔离对照需单独回归。
 
 ```sh
+SHIJU_ACP_BOUND_RUNTIME_ROOT="$HOME/.cache/shiju-acp-bound/task13-mimo-code-macos-20261203" \
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_mimo_code -- --ignored --exact --nocapture
 ```
 
 [现有原生技能验收](../../skill-coexistence/mimo-code.md) · [验收夹具约定](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/README.md)
 
-本轮按 `do-task-plans-speed` 未执行 Cargo、单元测试或实机验收。上述结论仅来自源码与文件存在性核对，未产生新的运行回执；下一步在统一回归中分别补齐两种原生架构及真实账户、`cli_local` 对照。
+本轮按 `do-task-plans-speed` 未执行 Cargo、单元测试或实机验收。新增 Python 制备边界与 Rust 夹具来源校验单元测试，均未运行。新增回执仅限制品组装，未产生模型连接回执；下一步在统一回归中分别补齐两种原生架构及真实账户、`cli_local` 对照。
+
+Intel 分支仍由生产能力合同拒绝 `session_model`，现有无制品网关用例可独立运行同名定向命令（不需设置 ARM64 制品根）。本次 ARM64 制备不构成 Intel 正向隔离验收，也不改变其 `cli_local` 原生配置行为。
+
+统一回归另外执行本次新增测试：`python3 -m unittest discover -s scripts/tests -p test_mimo_code_macos_reviewed.py`；Darwin arm64 下运行 `python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support mimo_macos::tests -- --nocapture`，预期 5 项。

@@ -47,7 +47,7 @@
 - 通过任务 8 已登记的 `acp_bound_macos_mimo_code` 接入 Apple 芯片静态夹具。原生 Chat 正向场景、ChatGPT 协议拒绝、工具结果回放、续轮、取消和撤权均已写入夹具。
 - 任务 136 已接通无制品拒绝入口（`20f8c0ed88`），并在 `18026bb05c` 将 MiMo 的 HOME 与工作区分离。静态核对确认旧路径重叠阻塞已解除。
 - Intel 的生产选模在准备启动前因平台门槛返回 `UnsupportedCli`。已补无制品的 API key 与 ChatGPT 零推理请求网关用例，以及同一选模能力校验的单元用例。Intel 可按拒绝合同单独复跑。
-- ARM64 仍缺可用于本轮交接的受审制品。当前未设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，默认安装位置和可见历史暂存目录中未找到完整文件对。需提供 `config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo`（匹配夹具 SHA-256）及同目录 `build-receipt.json`，再执行定向回归。
+- ARM64 制品前置缺口现已解决：按生产固定输入在私有目录完成重建，实际可执行文件及收据位于 `$HOME/.cache/shiju-acp-bound/task13-mimo-code-macos-20261203/config/acp-runtime/mimo-code-0.1.17-model-source-v1/`。来源与实际摘要已接入专属夹具，详见下文新增实施记录；绑定连接仍待统一回归。
 - Cargo、单元测试、红灯、绿灯及原生验收本轮均未执行。
 - 具体路径、合同依据与补验命令见 [静态记录](../../docs/dev/acp/model-connection-acceptance/macos/mimo-code.md)。
 
@@ -59,3 +59,11 @@
 - 重查 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 未设置，默认 `~/.local/share/shiju/acp-runtime/mimo-code-0.1.17-model-source-v1` 不存在；仓库 target、`/tmp` 和 `~/.shiju` 中未发现完整制品文件对。保留原始缺口，但其仅影响 ARM64 原生回归，不再作为实施阻塞。
 - 独立分支：Intel 原生主机可直接执行上文无制品拒绝回归；ARM64 待提供上述固定摘要的 `mimo` 和匹配 `build-receipt.json` 后执行正反回归。真实账户与 `cli_local` 对照仍需原生条件及既有授权范围内的环境；不扩大支持门槛。
 - 本轮仅更新本卡及静态验收记录，未修改共有测试入口或其他任务的变更。定向命令沿用上文及验收记录，实际主机、退出码和测试数留统一回归填写。
+
+## 2026-12-03 扩大前置范围后的实施
+
+- 已按追加授权自行解决 ARM64 制品缺口，不再等待外部提供文件。新增 `build-macos-reviewed.py` 复用正式安装器，在仓库外空 HOME 下制备固定源码、原补丁、Bun 1.3.14 和锁文件的实际可执行文件。组装退出 0，内置版本元数据检查为 0.1.17；没有启动 ACP、运行 Cargo、单元测试或模型原生验收。
+- 原始制备树：`/private/tmp/shiju-mimo-code-macos-task13-20261203`；可直接供统一回归消费的无凭据根：`$HOME/.cache/shiju-acp-bound/task13-mimo-code-macos-20261203`。其中相对路径仍为 `config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo` 及同目录收据。
+- 新二进制 SHA-256 为 `499ce942e973c263c869953fb7fdc8fb6752aec29c670a78d9193adbd6c071b1`，检测到 7 处实际构建根绝对路径嵌入；历史固定二进制摘要不适合作为源构建身份。新增 MiMo 专属夹具来源校验模块，仅在 ARM64 隔离子进程中核对固定版本/源码/补丁/Bun/锁文件、Mach-O 架构、实际摘要后更新该次夹具摘要。继续调用原生产发现和身份校验，不修改生产合同或放宽门槛。
+- 编写 Python 正向组装与来源/路径边界测试、5 项 Rust 来源校验测试，覆盖实际摘要接入、篡改来源与二进制、错误架构、错误卡片、逃逸路径；本轮均未运行。已有 Intel 合同与无制品拒绝分支保持可独立回归；当前没有 Intel 正向受审隔离依据，不由 ARM64 构建推断其能力。
+- 状态仍为待回归，按本轮明确要求保留公共计划和卡片。准确的制备、ARM64 绑定连接、Intel 独立拒绝及新增单元回归命令见验收记录。真实账户和 `cli_local` 对照仍留统一原生回归。

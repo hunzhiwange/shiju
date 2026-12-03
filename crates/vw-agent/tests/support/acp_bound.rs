@@ -38,6 +38,10 @@ mod nova_macos;
 #[path = "employee_acp_roundtrip.rs"]
 mod employee_fixture;
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "acp_bound_mimo_macos.rs"]
+mod mimo_macos;
+
 const CHILD_CASE: &str = "SHIJU_ACP_BOUND_CHILD_CASE";
 const CHILD_STAGE: &str = "SHIJU_ACP_BOUND_CHILD_STAGE";
 const RUNTIME_ROOT: &str = "SHIJU_ACP_BOUND_RUNTIME_ROOT";
@@ -426,6 +430,12 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     if qoder && child_case.is_some() {
         bytes = qoder_macos::resolve_tool_path(&bytes, &std::env::current_dir().unwrap())
             .expect("resolve the isolated Qoder fixture tool path");
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if (platform, key) == ("macos", "mimo-code") && child_case.is_some() {
+        let stage = PathBuf::from(std::env::var_os(CHILD_STAGE).expect("MiMo staging root"));
+        bytes = mimo_macos::prepare(&bytes, &stage.join("home"))
+            .expect("verify the source-built MiMo fixture provenance");
     }
     let mut card = parse_card(&bytes, platform, key).expect("ACP connection fixture");
     let native = native_host().expect("a native release target is required");

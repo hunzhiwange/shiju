@@ -55,6 +55,8 @@ class ChatProbe:
         self.started, self.release = Event(), Event()
         self.requests = 0
         self.failure = None
+        self.observe = None
+        self.observation_error = None
 
     def response(self, body):
         require(body.get('model') == aionrs.MODEL, 'AionRS selected model changed')
@@ -67,6 +69,12 @@ class ChatProbe:
                         for row in messages), 'AionRS continuation history missing')
         self.requests += 1
         self.started.set()
+        if self.observe is not None:
+            observe, self.observe = self.observe, None
+            try:
+                observe()
+            except Exception as error:
+                self.observation_error = error
         if self.hold:
             require(self.release.wait(25), 'AionRS cancellation fixture was not released')
         return {'content': self.reply}, 'stop'
@@ -78,10 +86,20 @@ class ChatProbe:
 
 
 def body(context, session, prompt):
-    return {'session_id': session, 'agent': PROFILE, 'acp_model_source': 'session_model',
+    request = {'session_id': session, 'agent': PROFILE, 'acp_model_source': 'session_model',
             'model': f'{PROVIDER}/{aionrs.MODEL}',
             'options': {'cwd': str(context.workspace), 'full_access': False},
             'messages': [{'role': 'user', 'content': prompt}]}
+    if getattr(context, 'aionrs_text_replay_diagnostic', False):
+        request['options'].update(acp_force_new_session=True, acp_history_strategy='full')
+        if session in getattr(context, 'aionrs_completed_sessions', set()):
+            query = '?' + urlencode({'directory': str(context.workspace)})
+            persisted = get(context, 'continuation', f'/session/{session}/ui/without-raw' + query)
+            history = [{'role': row['role'].lower(), 'content': row['content']}
+                       for row in persisted['messages'] if row['role'].lower() in ('user', 'assistant')]
+            request['messages'] = history + request['messages']
+
+    return request
 
 
 def select_session(context, phase, query):
@@ -97,12 +115,15 @@ def select_session(context, phase, query):
 
 
 def turn(context, phase, query, session, server, previous=(), *, replay=False):
-    probe = server.probe = ChatProbe(previous, replay=replay)
+    probe = server.probe = ChatProbe(previous, replay=True)
+    from .aionrs_linux_observation import observe
+    probe.observe = lambda: observe(context, context._candidate_executable.with_name('aionrs'))
     rows = events(context.request(phase, '/chat/stream' + query, body(context, session, probe.prompt)))
     text = ''.join(row['delta'] for row in rows if row['type'] == 'chat.delta')
     context._candidate['last_chat_probe'] = {
         'phase': phase, 'upstream_requests': probe.requests,
         'fixture_failed': probe.failure is not None,
+        'fixture_error': str(probe.failure)[:300] if probe.failure else None,
         'events': [row['type'] for row in rows],
         'errors': [re.sub(r'[0-9a-fA-F]{64}', '[redacted]',
                        str(row.get('error', '')).replace(server.key, '[redacted]'))[:2000]
@@ -110,10 +131,11 @@ def turn(context, phase, query, session, server, previous=(), *, replay=False):
     context.effect(phase, probe.failure is None and probe.requests > 0 and probe.reply in text
                    and sum(row['type'] == 'chat.done' for row in rows) == 1
                    and all(row['type'] != 'chat.error' for row in rows))
-    from .aionrs_linux_observation import observe
-    observe(context, context._candidate_executable.with_name('aionrs'))
+    if probe.observation_error is not None:
+        raise probe.observation_error
     if phase == 'session_model':
         context.observe_loopback_model(phase, probe, after=0, model=aionrs.MODEL)
+    context.aionrs_completed_sessions = getattr(context, 'aionrs_completed_sessions', set()) | {session}
     return probe.reply
 
 

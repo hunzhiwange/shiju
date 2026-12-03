@@ -23,9 +23,15 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--explicit-reviewed-entry', action='store_true',
                         help='Diagnose runtime through public configuration when default discovery fails')
+    parser.add_argument('--text-replay-diagnostic', action='store_true',
+                        help='Explicitly request public full text replay while diagnosing older binaries')
+    parser.add_argument('--diagnostics-root', type=Path,
+                        help='Explicit private root for component diagnosis; reported separately')
     parser.add_argument('--timeout', type=int, default=240)
     args = parser.parse_args()
-    private = Path.home() / '.shiju-aionrs-preloaded-diagnostics'
+    private = args.diagnostics_root if args.diagnostics_root is not None else Path.home() / '.shiju-aionrs-preloaded-diagnostics'
+    if not private.is_absolute():
+        raise ValueError('Diagnostics root must be absolute')
     private.mkdir(mode=0o700, parents=True, exist_ok=True)
     metadata = private.lstat()
     if private.resolve(strict=True) != private or not stat.S_ISDIR(metadata.st_mode) \
@@ -49,6 +55,7 @@ def main():
             super().__init__(*values, **options)
             self.aionrs_preloaded = args.reviewed_runtime.resolve(strict=True)
             self.aionrs_explicit_entry = args.explicit_reviewed_entry
+            self.aionrs_text_replay_diagnostic = args.text_replay_diagnostic
 
     tempfile.TemporaryDirectory = Directory
     harness.Context = Context
@@ -70,6 +77,8 @@ def main():
     report['installation_scope'] = 'preloaded_discovery_and_idempotent_install_only'
     report['fresh_empty_install'] = 'not_run'
     report['explicit_reviewed_entry'] = args.explicit_reviewed_entry
+    report['diagnostics_root_override'] = args.diagnostics_root is not None
+    report['text_replay_diagnostic'] = args.text_replay_diagnostic
     report['private_diagnostics'] = retained
     harness.write_report(args.output, report)
     print(json.dumps({'exit_code': report['exit_code'], 'error': report.get('error'), 'diagnostics': retained}))

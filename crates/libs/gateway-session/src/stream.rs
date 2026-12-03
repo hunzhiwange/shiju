@@ -38,6 +38,9 @@ use session_port::PromptEvent;
 use session_port::child_agent::ChildAgentTerminalState;
 use session_ui_types as ui_models;
 
+#[path = "aionrs_history.rs"]
+mod aionrs_history;
+
 pub(crate) const COLLECTED_CHILD_SUCCEEDED: &str = "child_agent_succeeded";
 
 /// 单轮流式对话预分配的消息 id。
@@ -1497,7 +1500,7 @@ async fn start_chat_producer<H: StreamHost>(
         ).await?;
     let employee = employee.zip(delegate_overrides.employee_target.clone());
     let GatewayChatStreamRequest {
-        acp_model_source: _,
+        acp_model_source,
         session_id,
         messages,
         system: _,
@@ -1509,6 +1512,9 @@ async fn start_chat_producer<H: StreamHost>(
         options,
     } = body;
 
+    let aionrs_gateway_history = cfg!(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))
+        && acp_model_source == AcpModelSource::SessionModel
+        && delegate_overrides.acp_backend.as_deref() == Some("aionrs");
     let model = delegate_overrides.model.clone();
     let message_agent = delegate_overrides.agent.clone().unwrap_or_else(|| "gateway".to_string());
     let employee_revoked = employee.as_ref().map(|(auth, _)| auth.revoked.clone());
@@ -1562,15 +1568,29 @@ async fn start_chat_producer<H: StreamHost>(
     } else {
         Some(preallocate_stream_turn_message_ids()?)
     };
+    // Snapshot before reserve_stream_agent_session or any current-turn append.
+    // The caller supplies only the latest user message; its alleged older
+    // messages cannot replace the tenant's persisted AionRS transcript.
+    let fork_history = if aionrs_gateway_history && fork_history.is_none() {
+        Some(aionrs_history::load::<H>(
+            &tenant, app_session_scope.as_deref().expect("AionRS project scope"),
+            &root_dir, &stream_session_id,
+        ).await?)
+    } else {
+        fork_history
+    };
     let (history, query, preview, persisted_history) = match fork_history {
         Some((history, persisted)) => {
             let (query, preview) = if resume_history_only {
                 (String::new(), String::new())
             } else {
-                let message =
+                let message = if aionrs_gateway_history {
+                    aionrs_history::latest_user(&messages)?
+                } else {
                     messages.last().filter(|msg| msg["role"] == "user").ok_or_else(|| {
                         ApiError::bad_request("fork continuation requires a new user message")
-                    })?;
+                    })?
+                };
                 (
                     gateway_content_to_prompt_text(&message["content"], preserve_structured_prompt),
                     gateway_content_to_title_source(&message["content"]),

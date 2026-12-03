@@ -42,7 +42,10 @@ async fn acp_linux_aionrs_revoked_catalog_never_connects_to_the_private_broker()
 ))]
 #[tokio::test]
 async fn acp_linux_aionrs_long_socket_exchange_preserves_auth_and_revocation() {
-    use std::os::{fd::AsRawFd, unix::fs::PermissionsExt};
+    use std::os::{
+        fd::AsRawFd,
+        unix::fs::{DirBuilderExt, PermissionsExt},
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let root = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -90,7 +93,7 @@ async fn acp_linux_aionrs_long_socket_exchange_preserves_auth_and_revocation() {
 ))]
 #[tokio::test]
 async fn acp_linux_aionrs_connector_rejects_links_regular_files_and_public_socket() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
     let root = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()

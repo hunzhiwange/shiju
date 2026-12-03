@@ -38,6 +38,8 @@
 
 2026-12-03 独立组件诊断：相同已审 bridge 的 session/new 在 fork 前拒绝，metadata-only strace 定位私有 home/快照根在实际 umask0002 下为0775；现改用显式0700 Builder，创建时即私有，不改全局umask，并补独立home/root与snapshot祖先权限断言；随后沿树检查补配置目录/文件、技能快照目录与MCP scratch在创建时固定0700/0600，新增整树私有模式与create_new拒绝复用断言（未跑Rust）。仅诊断子进程采用短私有/tmp和umask0077后越过该阶段，真实 bwrap/供应商exec发生，但Tokio1.52.3 signal/unix.rs:71 的 UnixStream 初始化被EPERM拒绝，exit101；已交共享任务4处理 AF_UNIX socketpair，继续禁止网络socket/fork/后续exec。长TMPDIR的Unix路径上限也交共享任务4处理。对照不计正式模型、工具或修复后默认环境通过。
 
+2026-12-03 dc4e 默认环境：发现/幂等安装与initialize通过，session/new定位Aion自有MCP完整路径超过108字节；短私有TMPDIR、默认umask组件成功。长socket改用共享67d4无跟随目录FD接口，Broker/connector保持0700父目录、0600 socket、inode/UID/类型与撤权，补长路径/链接/替换/清理5项Rust用例（待跑）。短路径实际首轮模型1请求、预期文本/唯一done通过，在真实上游处理期间证明engine/bridge SHA、当前网关祖先、user/net/pid、NoNewPrivs与双seccomp；结束后观察时机误判已修。第二轮原生resume/load不支持保持如实声明，已沿既有Full纯文本机制补Linux受审SessionModel fresh-session；gateway在本轮append前按当前tenant查持久Info，校验原会话/项目/目录，复用可信history投影，客户端只提供最后当前user，不采其声称的历史。历史读取异常显式失败，无历史按首轮；历史工具为已执行文本、不恢复批准；fork原优先语义保留。新增6项Rust scope/replay/cancel用例待跑，Python34项通过。旧dc短路径+显式Full选项/公开UI历史读回继续诊断，不替代新默认正式证据。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

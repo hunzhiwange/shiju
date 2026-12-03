@@ -1,7 +1,7 @@
 use super::*;
 use std::{
     fs,
-    os::unix::fs::{FileTypeExt, PermissionsExt, symlink},
+    os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt, symlink},
 };
 
 fn private() -> tempfile::TempDir {

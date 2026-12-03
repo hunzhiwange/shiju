@@ -30,6 +30,21 @@ use super::session::{
 use super::updates::{AcpToolUpdates, forward_acp_message};
 use super::{acp_option_error, is_acp_session_changed_error, to_api_error};
 
+// AionRS has no native restore contract. Reconstruct only trusted gateway text
+// in a fresh, currently authorized request profile; never claim session/load.
+fn requires_aionrs_text_replay(
+    agent: &str,
+    source: vw_api_acp_model::acp_model_source::AcpModelSource,
+    has_profile: bool,
+) -> bool {
+    super::model_source::LINUX_GNU && agent == "aionrs" && has_profile
+        && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
+}
+
+#[cfg(test)]
+#[path = "request_aionrs_replay_tests.rs"]
+mod aionrs_replay_tests;
+
 /// 执行一次 ACP 流式请求并把结果转发给上层事件消费者。
 ///
 /// 参数说明：
@@ -951,12 +966,14 @@ pub async fn do_stream_request_acp<H: Host>(
         }));
     }
 
+    let aionrs_text_replay = requires_aionrs_text_replay(&acp_agent_name, source, launch_profile.is_some());
     // Server-owned fork anchors and recovered sessions take precedence over desktop rebuild hints.
     let requested_force_new_session = !employee
         && fork_replay.is_none()
         && recovered.is_none()
         && workbench_turn.is_none()
-        && (restricted_droid
+        && (aionrs_text_replay
+            || restricted_droid
             || restricted_openclaw
             || vtcode_mcp
             || vtcode_selected
@@ -966,7 +983,7 @@ pub async fn do_stream_request_acp<H: Host>(
                 .get("acp_force_new_session")
                 .and_then(Value::as_bool)
                 .unwrap_or(false));
-    let replay_strategy = if fork_history_needed {
+    let replay_strategy = if fork_history_needed || aionrs_text_replay {
         AcpReplayStrategy::Full
     } else {
         parse_replay_strategy(merged_options)

@@ -4,17 +4,15 @@
 
 批次：【批次 3】 依赖：任务 1、7、8、9
 
-状态：已阻塞
+状态：待回归
 
-原因：两种 GNU 架构的 Pi 托管修订均缺构建后完整 `managed_files` 摘要和适用于 Linux 的受审 RPC 文件、进程与网络隔离入口，生产绑定 Chat 正向链路及平台准入后的独立 ChatGPT 协议拒绝仍无法实施。协议合同单测可独立编写，已补齐，不能再将其本身列为阻塞。
+2026-12-03 用户扩大到前序 Linux 任务 37，先实现可完整约束的无工具模型候选。本轮已组装并重复生成两个 GNU 架构运行树和完整 `managed_files`，固定 Node、内部 Pi 包、exec-lock 与 Linux loader/库；已实现 `acp_host_io::pi_linux::spawn_candidate`，以离线命名空间、Node Worker 原生 Pi RPC 和私有 AF_UNIX 宿主模型桥完成候选接线。旧的“缺完整摘要、只有 Darwin 隔离入口”已不再适用于该候选。详细输入、制品路径、摘要、命令见 [Linux 候选说明](../../patches/acp-model-source/pi/LINUX.md)。
 
-2026-12-03 按 `do-task-plans-speed` 接续：核对前序任务 37 的正式 `Profile::Local` 发现、制品清单和原生探针，前序卡片已不存在；共享选模、授权与绑定验收入口已交付，不作为阻塞。现有 Pi 受限启动补丁仍只支持 Darwin arm64 的 `/usr/bin/sandbox-exec`，没有等价 Linux 受审隔离路径，不能用复制产物或上游入口摘要代替。未修改共享驱动或放宽能力。
+可独立回归：现有双连接选模拒绝、3 项 `acp_linux_pi_` 单测、原生 `cli_local` 探针；新增 4 项 Rust 边界单测、1 项 ignored 原生 ACP/Pi 两轮与活动流取消清理用例、5 项 Python 组装单测、3 项 Linux JS 合同单测。两个架构分别组装并非 authoring 重组装，4 次准备命令退出码 0、每树 20109 文件，均未执行 Linux ELF 或供应商代码。Cargo、全部单测与实机验收仍未运行，实际测试数 0。
 
-独立推进：在现有 `skill_mounts/pi_tests.rs` 补写 Chat Bearer 正向/Responses-only 路由拒绝、来源门控和未受审绝对入口拒绝后无配置残留两项 GNU 双架构单测。原有双连接平台拒绝夹具与原生 `cli_local` 探针保留。上述分支待统一回归；补验使用 `python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_pi_`，预期 3 项，绑定入口命令仍见下文，预期精确 1 项。
+范围与后续门槛：生产 `Profile::Local`、正式选模夹具及能力拒绝保持现状；候选只消费私有中继 bearer，不公开宿主工作区、原生/外部工具、Skill/MCP 或图片。下一步在两种原生 GNU 主机统一回归候选与隔离拒绝，再由共享模型/启动任务接正式注册、选模与连接撤权；没有原生回执前不得提升生产支持。真实账户另需获授权环境。原生 read 同 ID 回放、外部工具审批和跨候选实例恢复不在本轮受限范围内，继续门控，不能以模型候选替代其验收。
 
-所需输入：前序 Linux 安装/隔离交付两个 GNU 架构完整受审运行时、`managed_files` 摘要及 Linux 隔离启动入口，再补正式聊天两轮、工具同 ID 回放、取消和撤权接线与证据；真实账户分支另需获授权环境。本轮未运行 Cargo、测试或实机验收，执行测试数 0。任务仍缺实施输入，按公共规则保留已阻塞卡片。
-
-提交 `9bdbf8a4a` 补齐双架构选模拒绝夹具、协议单测与前序原生探针断言。仅做静态核对，Cargo、单元测试、红绿灯与原生验收均未执行。现有拒绝与 `cli_local` 对照的回归条件见 [静态记录](../../docs/dev/acp/model-connection-acceptance/linux/pi.md)。补齐受审启动入口后复验两轮、原生工具同 ID 结果回放、取消、撤权和协议拒绝，并另行采集获授权账户回执。
+历史提交 `9bdbf8a4a` 与 `93712eb1e` 补齐双架构选模拒绝、协议与无残留断言；其旧阻塞证据以本次候选记录修正。保留本卡跟踪统一回归和正式入口采纳，公共 plan.md/prompt.md 不变。
 
 目的：修复已授权客户端连接的误拒绝，并验收本适配器真实协议。
 

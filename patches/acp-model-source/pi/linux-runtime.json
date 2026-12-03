@@ -1,0 +1,99 @@
+{
+  "status": "candidate_pending_native_regression",
+  "revision": "pi-0.0.22-linux-model-only-v2",
+  "node_version": "24.22.3",
+  "package_lock_sha256": "aa5372cf03f253dcc3a2f31fe78c948b7a2404aa688e2296d3ef2a036524586e",
+  "assets": {
+    "linux-rpc.mjs": "d3073edec4d948b37280ea46ea64bb3ad2dacfc81dd5e09549bc44bfc6233721",
+    "linux-worker.mjs": "7974f1538cadc3e6bc399f3edd59a694609aedd610c70e06b30b3652286bd89a",
+    "linux-launch.mjs": "22dab670db4a3e4308e03e20e4962e61a16d303f301171f8a9204777d2d71ef2",
+    "linux-http.mjs": "1ce236e20a1cff98c4af88e5248938dc87bc19f8bfc77c0f008ec9d35349ef99"
+  },
+  "shared_assets": {
+    "ubuntu-closure.py": "7f395d73010424a892383ae1e83f92ddc9d679902af30b2a9b78797af0e56c8a",
+    "ubuntu-closure.json": "4aad0a85dc551656ef2926cabebbee54126e146ab99761c4f3c0bbde30df88d4",
+    "ubuntu-closure-key.asc": "85309b698b7bdac6f21de64aa1eaa998470bbd9c8c853ea274d0c27a95013210"
+  },
+  "targets": {
+    "x64": {
+      "target": "x86_64-unknown-linux-gnu",
+      "node": {
+        "archive_url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz",
+        "archive_sha256": "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb",
+        "entry": "bin/node",
+        "entry_sha256": "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
+        "elf": {
+          "elf_machine": 62,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "needed": [
+            "libdl.so.2",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libpthread.so.0",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "symbol_version_maxima": {
+            "GLIBC": [
+              "GLIBC_2.28"
+            ],
+            "GLIBCXX": [
+              "GLIBCXX_3.4.21"
+            ],
+            "CXXABI": [
+              "CXXABI_1.3.11"
+            ]
+          }
+        }
+      },
+      "guard": {
+        "path": "native/x64/exec-lock.node",
+        "sha256": "254abd4ae08dc634e1f48615e1e21f81e0602882f2e48ec5bb44389812522e12"
+      },
+      "managed_files_sha256": "46636508573e758ed62fb0ab9310625ff6e36adbb98e0aa5307e1a5694b83ccf",
+      "file_count": 20109,
+      "adapter_sha256": "f16545fdfd837a1eb1faef39bfc1427b68ec6ef472f46d76aa7ce2ec51b1dc55"
+    },
+    "arm64": {
+      "target": "aarch64-unknown-linux-gnu",
+      "node": {
+        "archive_url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.xz",
+        "archive_sha256": "6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c",
+        "entry": "bin/node",
+        "entry_sha256": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+        "elf": {
+          "elf_machine": 183,
+          "interpreter": "/lib/ld-linux-aarch64.so.1",
+          "needed": [
+            "libdl.so.2",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libpthread.so.0",
+            "libc.so.6",
+            "ld-linux-aarch64.so.1"
+          ],
+          "symbol_version_maxima": {
+            "GLIBC": [
+              "GLIBC_2.28"
+            ],
+            "GLIBCXX": [
+              "GLIBCXX_3.4.21"
+            ],
+            "CXXABI": [
+              "CXXABI_1.3.11"
+            ]
+          }
+        }
+      },
+      "guard": {
+        "path": "native/arm64/exec-lock.node",
+        "sha256": "d6e254884f64831b150e0412fa1f1ab6dbc31709041c09d292b3a2751fb5c6cf"
+      },
+      "managed_files_sha256": "164c2852cbb663201f34e10d4c6b7f682576ccfcd574acd85167602efab688a0",
+      "file_count": 20109,
+      "adapter_sha256": "f16545fdfd837a1eb1faef39bfc1427b68ec6ef472f46d76aa7ce2ec51b1dc55"
+    }
+  }
+}

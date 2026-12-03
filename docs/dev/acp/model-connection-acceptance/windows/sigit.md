@@ -17,9 +17,9 @@
 
 ## 统一回归
 
-`acp_bound_windows_sigit` 已登记，双架构夹具分别声明选模和连接拒绝，省略受审运行时字段。当前共有解析器会先返回 `missing reviewed runtime metadata`。任务 136 需允许无制品的 Windows 夹具声明连接和选模拒绝，并继续要求聊天及正向用例提供受审制品。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/sigit.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [ChatGPT 本机门槛](../../../../../crates/vw-agent/src/provider/connections/chatgpt.rs)
+`acp_bound_windows_sigit` 已登记，双架构夹具分别声明选模和连接拒绝，省略受审运行时字段。共享提交 `20f8c0ed88` 已解除旧的 `missing reviewed runtime metadata` 解析阻塞：`parse_card` 对无制品的绑定夹具调用 `validate_prelaunch_rejections`，仅允许连接或选模拒绝，聊天和正向用例仍需受审制品。执行入口在无制品时不要求 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，分别通过正式连接及选模路由断言拒绝和零上游请求。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/sigit.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [网关场景](../../../../../crates/vw-agent/src/provider/connections/acp_bound_tests.rs) · [ChatGPT 本机门槛](../../../../../crates/vw-agent/src/provider/connections/chatgpt.rs)
 
-在两种原生 Windows 目标上分别执行。驱动单测预期命中 2 项，覆盖固定 Chat 协议、两种来源门控和已有私有目录检查。共有接线就绪后，集成过滤预期命中 1 项，执行两个独立拒绝场景。
+在两种原生 Windows 目标上分别执行。驱动单测预期命中 2 项，覆盖固定 Chat 协议、两种来源门控和已有私有目录检查。集成过滤预期命中 1 项，执行两个独立拒绝场景；该分支可独立回归，无需等待受审制品或 ChatGPT 真实登录。
 
 ```powershell
 rustc -vV
@@ -30,3 +30,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 受审制品和隔离就绪后，先经正式聊天入口验供应商 API key 的流式 `POST /v1/chat/completions`。核对同一会话的两轮回复及同一工具调用 ID 的结果回放、取消关闭上游流、错误来源或撤权后零新增请求。ChatGPT 的真实授权与其他真实账户均在获授权的私有环境分别留证。
 
 2026-12-02 仅核对源码、合约和夹具。红灯、绿灯、Cargo、单元测试、Windows 原生回环和真实账户验收均未执行，实际命中数为 0。实际 OS、Rust host、源码提交、原生制品版本与摘要复核、执行分支、退出码、请求协议及认证布尔值待采集。
+
+2026-12-03 按 `$do-task-plans-speed` 复核前序交付与当前正式入口。任务 22 的 `1755173764`、`df03f7a079` 已提供固定源码和宿主边界补丁的 Windows 候选构建器及隔离 Git 环境，但候选回执明确关闭 managed launch、两种模型来源、MCP 和 skills；它不是已批准的生产制品。双架构合约仍为 `pending`，`AcpLaunchProfile::new_for_agent` 的 Windows 私有目录入口仍仅接受 GLM，siGit 无等价正向路径。任务 53 仍需接通本 key 的私有启动、逐次授权 MCP/只读索引和技能宿主读取。 [候选构建器](../../../../../patches/acp-model-source/sigit/build_windows.py) · [私有启动入口](../../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs)
+
+本卡继续 `已阻塞`，仅针对正向原生链路；两个拒绝场景及现有 2 项驱动单测已写齐，留待统一回归，不重复编写。解除实施阻塞需要 x64、ARM64 原生标准用户环境生成并审查候选 PE/依赖回执，以及任务 53 的共享接线；任务 6 的授权和真实账号回执仅影响 ChatGPT 分支。本轮仅静态核对，不运行 Cargo、测试、候选构建或实机验收，无新增运行回执。

@@ -59,15 +59,7 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     );
     anyhow::ensure!(!profile.model_alias.is_empty(), "Pi requires a selected model");
     anyhow::ensure!(
-        !profile.config().env.keys().any(|key| {
-            let key = key.to_ascii_uppercase();
-            key.starts_with("PI_")
-                || key.starts_with("VW_PI_")
-                || matches!(
-                    key.as_str(),
-                    "HOME" | "USERPROFILE" | "PATH" | "NODE_PATH" | "NODE_OPTIONS" | "BUN_OPTIONS"
-                )
-        }),
+        !profile.config().env.keys().any(|key| conflicting_environment(key)),
         "conflicting Pi model-source environment"
     );
     let url =
@@ -144,6 +136,8 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     }
     environment.insert("NO_PROXY".into(), "127.0.0.1,localhost".into());
     environment.insert("no_proxy".into(), "127.0.0.1,localhost".into());
+    #[cfg(windows)]
+    environment.extend(windows_private_environment(&native)?);
     profile.overlay_environment(environment)?;
     publish(
         &native,
@@ -169,6 +163,46 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     )?;
     profile.session_model_id = Some(format!("session-provider/{}", profile.model_alias));
     Ok(())
+}
+
+fn conflicting_environment(key: &str) -> bool {
+    let key = key.to_ascii_uppercase();
+    key.starts_with("PI_")
+        || key.starts_with("VW_PI_")
+        || matches!(
+            key.as_str(),
+            "HOME" | "USERPROFILE" | "PATH" | "NODE_PATH" | "NODE_OPTIONS" | "BUN_OPTIONS"
+        )
+        || (cfg!(windows)
+            && (key.starts_with("XDG_")
+                || matches!(key.as_str(), "APPDATA" | "LOCALAPPDATA" | "TEMP" | "TMP")))
+}
+
+// The shared launch profile must bind HOME/USERPROFILE before enabling Windows.
+// These additional supplier lookup paths also stay in the request's private directory.
+#[cfg(windows)]
+fn windows_private_environment(native: &Path) -> anyhow::Result<HashMap<String, String>> {
+    use config_runtime_paths::windows_private_dir::DirectoryGuard;
+
+    anyhow::ensure!(native.is_absolute(), "invalid Pi private configuration directory");
+    let _guard = DirectoryGuard::open(native)?;
+    private_directory(native)?;
+    let mut environment = HashMap::new();
+    for (directory, keys) in [
+        ("config", &["APPDATA", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS"][..]),
+        ("data", &["LOCALAPPDATA", "XDG_DATA_HOME", "XDG_DATA_DIRS"][..]),
+        ("state", &["XDG_STATE_HOME"][..]),
+        ("cache", &["XDG_CACHE_HOME"][..]),
+        ("runtime", &["XDG_RUNTIME_DIR"][..]),
+        ("temp", &["TEMP", "TMP"][..]),
+    ] {
+        let path = native.join(directory);
+        private_directory(&path)?;
+        for key in keys {
+            environment.insert((*key).to_owned(), path.to_string_lossy().into_owned());
+        }
+    }
+    Ok(environment)
 }
 
 fn publish(directory: &Path, name: &str, value: &serde_json::Value) -> anyhow::Result<()> {

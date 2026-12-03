@@ -23,6 +23,16 @@ Node 核对使用官方分发镜像和发行页摘要，Authenticode 信任链�
 
 ## 统一回归
 
+### 2026-12-03 接续实施
+
+重新检查当前共享实现后，首个实施断点仍在 `windows.rs` 的 `NativeArtifact`：固定参数不能绑定安装根内的脚本，`engine` 仍要求 PE，路径仍拒绝 npm scope 的 `@`。已评估现有单文件 PE 与 standalone ZIP 两条路径；前者不能承载依赖树，后者缺少 Node 加受审脚本及脚本引擎的绑定。没有可替代的受审 Pi Windows 成套制品，因此继续保留双架构 `pending` 和生产拒绝。
+
+本次在 Pi 独占驱动中补齐 Windows 的 11 个供应商目录变量：APPDATA、LOCALAPPDATA、XDG 配置/数据/状态/缓存/运行目录及搜索目录、TEMP/TMP。目录在每次启动的 `native` 下创建，持有父目录守卫并逐一执行私有 DACL 校验；拒绝已有不安全目录，复用合法目录时保留内容。配置中的这些路径（含大小写别名和 XDG 前缀）在创建状态、写入凭据前拒绝。非 Windows 行为保持原样。
+
+新增 4 个独立 `windows_pi_` 用例，覆盖变量别名、Unicode 私有目录与重复使用、继承权限目录及相对路径拒绝、模型来源继续关闭。只完成修改文件格式化及差异检查，未运行 Cargo、单元测试、打包或实机验收。
+
+共享 `AcpLaunchProfile::overlay_environment` 明确禁止 HOME/USERPROFILE 覆盖，`new_for_agent` 仍只允许 GLM。因此本次没有绕开共享安全边界；HOME/USERPROFILE 私有绑定、Node/脚本/引擎合约和受限工具隔离仍为任务 53 的实施依赖，不能将本卡改为待回归或删除。恢复实施需共享层提供以上受审入口与权限接口；原生回归还需两个架构的授权 Windows 主机和相应成套制品。扩展外部子进程无凭据环境尚未实现，不能将新增目录用例视为秘密隔离验收。
+
 两种 Windows 11 原生标准用户环境分别运行。可选环境变量 `SHIJU_ACP_WINDOWS_PI_INPUTS` 可指向含 `node.exe` 和两个原版 npm 归档的绝对目录。探针校验原包元数据和脚本摘要，记录 Node 摘要和架构，并验证当前网关安装、发现、`cli_local` 与 `session_model` 的明确拒绝以及版本与平台证据字段为空。门禁符合当前预期时，深度验收仍返回 `pi_windows_node_entry_and_engine_not_bound`。 [Windows 探针](../../../../scripts/acp_windows/pi.py) · [探针单测](../../../../scripts/tests/test_pi_windows_probe.py) · [DACL 单测](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/pi_windows_tests.rs)
 
 ```powershell

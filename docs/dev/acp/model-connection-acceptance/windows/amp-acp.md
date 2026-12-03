@@ -21,7 +21,7 @@
 
 ## 统一回归
 
-双架构夹具接入已登记的 `acp_bound_windows_amp_acp`。当前共有解析器会在缺受审启动制品时返回 `missing reviewed runtime metadata`。任务 136 需允许 Windows 无制品架构覆盖连接与选模拒绝，并继续要求启动或成功场景具备受审制品。接通后分别在两个原生 Windows 主机运行，集成入口各预期命中 1 项，包含两个独立拒绝分支。 [已登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+双架构夹具接入已登记的 `acp_bound_windows_amp_acp`。2026-12-03 复查当前共有解析器：`parse_card` 已允许非数字员工的无制品 `bound` 场景通过 `validate_prelaunch_rejections`，旧 `missing reviewed runtime metadata` 阻塞已消除，无需再等待任务 136 修改解析器。启动或成功场景仍须提供受审制品。现有连接与选模拒绝分支可独立进入统一回归，分别在两个原生 Windows 主机运行，集成入口各预期命中 1 项，包含两个独立拒绝分支。 [已登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
 ```powershell
 rustc -vV
@@ -32,3 +32,5 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 受审安装与隔离接通后，在正式聊天入口验收 API key Messages 的两轮回复、同一工具调用 ID 和结果回放、取消及撤权后零新增推理。补录两个实际 host、源码版本、Node 与运行时版本、制品摘要、命令、退出码、命中数与执行阶段。零请求分支的实际协议和上游认证记为不适用。正向分支仅记录实际协议、脱敏认证布尔值和受控回执。回环与获授权真实账户分别留证。
 
 本轮未执行 Cargo、单元测试、红绿灯或原生验收，实际运行用例数为 0。双架构回环和真实账户回执均待采集。
+
+2026-12-03 接续结论：当前 Windows 合约两架构仍为 `pending`，固定安装器仅支持 ZIP/PE 或 GLM 专用兼容入口；`AcpLaunchProfile::new_for_agent` 的 Windows 私有目录分支仍只接受 GLM，Amp 专用驱动仍在环境与状态发布前拒绝。前序任务 21 的受审 Node、双包依赖闭包、组合安装及 DACL/Worker 隔离缺口仍为正向连接的实施阻塞，不能以 PATH Node、npm shim 或其他智能体身份替代。已有三个 `windows_amp_acp_` 用例覆盖 Messages 分派、来源与技能门禁、拒绝前无环境和状态写入，无需重复编写。API key Messages 的拒绝回归不依赖 ChatGPT 登录；ChatGPT 分支另受任务 6 原生授权证据约束。本次仅更新静态结论，未执行 Cargo、测试或实机验收，运行用例数仍为 0。

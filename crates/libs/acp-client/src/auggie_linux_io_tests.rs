@@ -144,6 +144,7 @@ fn acp_linux_auggie_confirmed_reap_atomically_checkpoints_and_restores_private_h
     fs::write(staged.join("session.json"), "first turn").unwrap();
     lease.reaped();
     assert!(!root.join("DIRTY").exists());
+    assert_eq!(fs::metadata(root.join("checkpoint")).unwrap().permissions().mode() & 0o7777, 0o700);
     assert_eq!(fs::read_to_string(root.join("checkpoint/session.json")).unwrap(), "first turn");
     drop(lease);
     fs::remove_file(staged.join("session.json")).unwrap();
@@ -154,6 +155,40 @@ fn acp_linux_auggie_confirmed_reap_atomically_checkpoints_and_restores_private_h
     next.reaped();
     assert!(!root.join("DIRTY").exists());
     assert_eq!(fs::read_to_string(root.join("checkpoint/session.json")).unwrap(), "second turn");
+}
+
+#[test]
+fn acp_linux_auggie_checkpoint_is_private_under_permissive_umask() {
+    const CHILD: &str = "SHIJU_AUGGIE_CHECKPOINT_UMASK_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "auggie_linux_io::tests::acp_linux_auggie_checkpoint_is_private_under_permissive_umask",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stdout} {}", String::from_utf8_lossy(&output.stderr));
+        assert!(stdout.contains("running 1 test"), "child test filter matched no test: {stdout}");
+        return;
+    }
+    // This process runs only this test; the parent's parallel tests keep their umask.
+    unsafe { libc::umask(0) };
+    let (_directory, root, staged) = roots();
+    let mut lease = HistoryLease::restore(root.clone(), staged.clone()).unwrap();
+    lease.started();
+    fs::write(staged.join("session"), "clean previous turn").unwrap();
+    lease.reaped();
+    assert!(!root.join("DIRTY").exists());
+    assert_eq!(fs::metadata(root.join("checkpoint")).unwrap().permissions().mode() & 0o7777, 0o700);
+    drop(lease);
+    fs::remove_file(staged.join("session")).unwrap();
+    let restored = HistoryLease::restore(root, staged.clone()).unwrap();
+    assert_eq!(fs::read_to_string(staged.join("session")).unwrap(), "clean previous turn");
+    drop(restored);
 }
 
 #[test]

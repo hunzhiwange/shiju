@@ -11,7 +11,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{
             ffi::OsStrExt,
-            fs::{MetadataExt, OpenOptionsExt},
+            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
         },
     },
     path::{Component, Path, PathBuf},
@@ -330,8 +330,10 @@ impl HistoryLease {
         }
         private_directory(&root)?;
         private_directory(&staged)?;
-        let temporary =
-            tempfile::Builder::new().prefix(".checkpoint-").tempdir_in(fd_path(&root))?;
+        let temporary = tempfile::Builder::new()
+            .prefix(".checkpoint-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(fd_path(&root))?;
         let output = child(
             &root,
             temporary.path().file_name().ok_or_else(|| invalid("missing checkpoint name"))?,

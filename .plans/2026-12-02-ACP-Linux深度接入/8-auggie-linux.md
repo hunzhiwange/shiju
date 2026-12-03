@@ -80,3 +80,7 @@
 2026-12-03 5e23 正式产物继续：三件套摘要及版本全部匹配，使用同源码夹具、普通生产发现和受审下载缓存，无运行时预装或临时挂载。第二十一轮仍无模型请求、gateway_cleanup=passed；固定协议标签为空。已核对实际网关继承限定 RUST_LOG，二进制包含固定诊断标记。第二十二轮仅对当前受控网关的 vw-acp-auggie 线程取无参数 GDB 栈并 detach，真实栈为 HarnLinuxSession mutex→build_event_client(event_client.rs:139)→connect_actor_transport(runtime.rs:146)。因此准确最后边界是构造事件客户端，尚未发出 initialize；session/new、prompt、模型和 MCP 均未达到。
 
 已核对 5e23 的 spawn_actor_runtime 本来就有局部 harn 克隆（da8819c2eb），不是该处 await 临时 guard。实际问题是 event_client.rs 同一结构体表达式在第 104、139 行二次获取同一 mutex。任务 4 已独占提交 502f59c11e 修复并新增无/有 Harn 构造回归，本任务不重复改共享代码、不增绕行、不放宽权限。证据见 2026-12-03-arm64-5e-* 与 2026-12-03-arm64-auggie-before-initialize-stack.txt。等待含 502f59c11e 的最小共享增量后继续正式全链路；本任务未运行 Cargo，三项 Rust 日志测试由任务 1 执行。
+
+2026-12-03 502f 正式三件套摘要/版本核对通过，普通正式发现，无临时挂载。第二十三轮确实完成 initialize/new/prompt 三组收发；首个真实回环响应 chat.done，模型效果 2 项（回环到达与返回）及沙箱身份观察均有实际回执。续轮失败于 Auggie history/stage directory must be private and owned，后续取消/恢复/MCP 未到达；gateway_cleanup=passed，整轮不算通过。
+
+已定位 Auggie 宿主 HistoryLease::checkpoint 的 tempfile Builder 未声明目录模式，发布 checkpoint 后下一 restore 严格要求 0700。新增 permissions(0700) 在创建时保证私有；不 chmod 既有目录，不放宽验证。此处在宿主执行，不能依赖 dc4e8ab5e/dfb5485a9 的子进程 umask。新增独立子进程 umask=0000 的真实 checkpoint/恢复用例，断言子测试过滤实际命中 1 例并核对 0700，同时补已有多轮 checkpoint 模式断言；未运行 Rust/Cargo，交下一共同增量。第二十四轮补默认模式元数据，第二十五轮按授权仅给旧网关进程 umask 0077 继续后续诊断，均另记，不当默认正式通过。

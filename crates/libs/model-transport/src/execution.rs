@@ -36,12 +36,16 @@ pub(super) async fn send(
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
         headers.insert(name, value);
     }
-    let outgoing = client
-        .post(url.clone())
-        .headers(headers)
-        .json(body)
-        .build()
-        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let request = client.post(url.clone()).headers(headers);
+    #[cfg(not(target_arch = "wasm32"))]
+    let request = if credential.codex_quota().is_some() {
+        crate::codex_oauth_transport::compressed_request(request, body).await?
+    } else {
+        request.json(body)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let request = request.json(body);
+    let outgoing = request.build().map_err(|_| StatusCode::BAD_GATEWAY)?;
     use crate::relay_diagnostics::{self, Phase, Rejection};
     let response = upstream::execute(client, &url, outgoing, cancel).await.inspect_err(|status| {
         // An HTTP rejection is still a Response here. Err(403) is the target guard.
@@ -58,59 +62,96 @@ pub(super) async fn send(
     if let Some(account) = credential.codex_quota() {
         crate::quota_gate::observe(account.clone(), response.headers());
     }
-    if !response.status().is_success() {
-        // Keep authentication, access and request failures distinguishable from
-        // transient provider failures without exposing upstream bodies or headers.
-        let status = response.status();
-        let fallback = if status.is_client_error() { status } else { StatusCode::BAD_GATEWAY };
-        if matches!(
+    Ok(response)
+}
+
+pub(super) async fn reject(
+    response: reqwest::Response,
+    cancel: &CancellationToken,
+    request: &serde_json::Value,
+    credential: CredentialSource<'_>,
+    responses_request: bool,
+) -> Result<Response, StatusCode> {
+    use axum::response::IntoResponse;
+    use model_protocol::responses::UpstreamBadRequest;
+
+    let status = response.status();
+    let fallback = if status.is_client_error() { status } else { StatusCode::BAD_GATEWAY };
+    let report_reason = responses_request && status == StatusCode::BAD_REQUEST;
+    if status.is_server_error() && let Some(subscription) = credential.responses_subscription() {
+        tracing::warn!(subscription, status = status.as_u16(), "Subscription upstream returned a server error");
+    }
+    let subscription = credential.responses_subscription().filter(|_| {
+        matches!(
             status,
             StatusCode::BAD_REQUEST
                 | StatusCode::UNAUTHORIZED
                 | StatusCode::FORBIDDEN
                 | StatusCode::UNPROCESSABLE_ENTITY
                 | StatusCode::TOO_MANY_REQUESTS
-        ) && let Some(subscription) = credential.responses_subscription()
-        {
-            log_subscription_rejection(response, cancel, body, subscription).await;
-            return Err(fallback);
-        }
-        if credential.is_tencent_coding() || credential.is_tencent_token() {
-            return Err(crate::tencent_coding::error_status(response, cancel)
-                .await
-                .unwrap_or(fallback));
-        }
+        )
+    });
+    if credential.is_tencent_coding() || credential.is_tencent_token() {
+        return Err(crate::tencent_coding::error_status(response, cancel)
+            .await
+            .unwrap_or(fallback));
+    }
+    if !report_reason && subscription.is_none() {
         return Err(fallback);
     }
-    Ok(response)
-}
-
-async fn log_subscription_rejection(
-    response: reqwest::Response,
-    cancel: &CancellationToken,
-    request: &serde_json::Value,
-    subscription: &str,
-) {
-    let status = response.status().as_u16();
-    let payload = tokio::time::timeout(
-        Duration::from_millis(250),
+    let body = tokio::time::timeout(
+        Duration::from_secs(2),
         axum::body::to_bytes(upstream::response_body(response, cancel.clone()), 8 * 1024),
     )
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .and_then(|body| serde_json::from_slice::<serde_json::Value>(&body).ok());
-    let error = payload.as_ref().and_then(|body| body.get("error"));
+    .await;
+    let (payload, body_state) = match body {
+        Err(_) => (serde_json::Value::Null, "timeout"),
+        Ok(Err(_)) => (serde_json::Value::Null, "unreadable_or_oversized"),
+        Ok(Ok(bytes)) if bytes.is_empty() => (serde_json::Value::Null, "empty"),
+        Ok(Ok(bytes)) => match serde_json::from_slice(&bytes) {
+            Ok(payload) => (payload, "json"),
+            Err(_) => (serde_json::Value::Null, "non_json"),
+        },
+    };
+    let mut codes = [
+        &payload["error"]["code"],
+        &payload["detail"]["code"],
+        &payload["detail"],
+        &payload["code"],
+    ]
+    .into_iter()
+    .filter_map(serde_json::Value::as_str);
+    if let Some(subscription) = subscription {
+        log_subscription_rejection(status, &payload, codes.clone(), request, subscription, body_state);
+    }
+    if report_reason {
+        let reason = codes.find_map(UpstreamBadRequest::from_code).or_else(|| {
+            credential.codex_quota().map(|_| crate::codex_oauth_transport::rejection(&payload))
+        });
+        if let Some(reason) = reason {
+            let mut rejection = status.into_response();
+            rejection.extensions_mut().insert(reason);
+            return Ok(rejection);
+        }
+    }
+    Err(fallback)
+}
+
+fn log_subscription_rejection<'a>(
+    status: StatusCode,
+    payload: &serde_json::Value,
+    mut codes: impl Iterator<Item = &'a str>,
+    request: &serde_json::Value,
+    subscription: &str,
+    body_state: &str,
+) {
     // Provider error messages and nested parameter names can echo request data.
-    let code = payload
-        .as_ref()
-        .into_iter()
-        .flat_map(|value| [&value["error"]["code"], &value["detail"]["code"], &value["detail"], &value["code"]])
-        .filter_map(serde_json::Value::as_str)
+    let code = codes
         .find(|code| {
             matches!(
                 *code,
                 "context_length_exceeded"
+                    | "invalid_function_parameters"
                     | "invalid_json"
                     | "invalid_type"
                     | "invalid_value"
@@ -132,8 +173,8 @@ async fn log_subscription_rejection(
             )
         })
         .unwrap_or("unknown");
-    let field = error
-        .and_then(|error| error["param"].as_str())
+    let field = payload["error"]["param"]
+        .as_str()
         .and_then(|param| param.split(['.', '[']).next())
         .filter(|field| {
             matches!(
@@ -156,7 +197,8 @@ async fn log_subscription_rejection(
         .unwrap_or("unknown");
     tracing::warn!(
         subscription,
-        status,
+        status = status.as_u16(),
+        body_state,
         error_code = code,
         request_field = field,
         input_items = request["input"].as_array().map_or(0, Vec::len),

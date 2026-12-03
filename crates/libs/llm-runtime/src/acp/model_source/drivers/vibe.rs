@@ -35,14 +35,15 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         .model_api
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("Vibe requires selected model transport metadata"))?;
-    let style = match source_protocol(api)? {
+    let protocol = source_protocol(api)?;
+    let style = match protocol {
         ModelProtocol::Chat => "openai",
         ModelProtocol::Responses => "openai-responses",
         ModelProtocol::Messages => "anthropic",
         ModelProtocol::Gemini => anyhow::bail!("Vibe selected model protocol is unsupported"),
     };
     anyhow::ensure!(
-        profile.model_supports_temperature,
+        protocol == ModelProtocol::Responses || profile.model_supports_temperature,
         "Vibe requires a model supporting temperature"
     );
     anyhow::ensure!(
@@ -66,7 +67,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         "name": profile.model_alias,
         "alias": "session-selected",
         "provider": "session-provider",
-        "supports_images": false,
+        "supports_images": profile.model_supports_image_input,
         "max_context_length": if profile.model_context_limit == 0 {
             model_state::DEFAULT_MODEL_CONTEXT_LIMIT
         } else {

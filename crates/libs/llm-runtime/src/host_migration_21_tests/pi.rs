@@ -72,7 +72,24 @@ fn acp_model_source_pi_private_launch_routes_selected_model() {
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nBOUND")
             .unwrap();
     });
+    let mut model = crate::convert_test_support::test_model(
+        "provider",
+        "openai-compatible",
+        "https://example.invalid/v1/chat/completions",
+        "selected-model",
+        "Session model",
+    );
+    model.capabilities.input.image = true;
+    profile.apply_model(&model);
     configure_native(&mut profile, &endpoint).unwrap();
+    let models: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(profile.directory().join("native/models.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        models["providers"]["session-provider"]["models"][0]["input"],
+        json!(["text", "image"])
+    );
     let output = std::process::Command::new("python3").args(["-c", "import os,json,pathlib,urllib.request; p=pathlib.Path(os.environ['PI_CODING_AGENT_DIR']); v=json.loads((p/'models.json').read_text())['providers']['session-provider']; assert pathlib.Path(os.environ['PI_ACP_STATE_DIR']).is_dir(); r=urllib.request.Request(v['baseUrl']+'/chat/completions', data=json.dumps({'model':v['models'][0]['id'],'messages':[{'role':'user','content':'hello'}]}).encode(), headers={'Authorization':'Bearer '+os.environ[v['apiKey']], 'Content-Type':'application/json'}); print(urllib.request.urlopen(r).read().decode())"]).envs(&profile.config().env).output().unwrap();
     server.join().unwrap();
     assert!(output.status.success());
@@ -109,12 +126,20 @@ fn acp_model_source_pi_rotates_token_and_model_without_losing_history() {
     drop(first);
     assert!(!binding.accepts(&old_token, binding.identity()));
     let mut next = profile("second");
+    next.model_api = Some(ApiInfo {
+        id: "second".into(),
+        adapter: "openai-responses".into(),
+        url: "https://chatgpt.com/backend-api/codex".into(),
+        protocols: None,
+    });
     next.state_root = Some(state.path().to_owned());
     configure_native(&mut next, "http://127.0.0.1:12346").unwrap();
     assert_eq!(std::fs::read(acp.join("session-map.json")).unwrap(), b"history");
     assert_ne!(next.config().env["PI_CODING_AGENT_DIR"], native.to_string_lossy());
     let native = std::path::PathBuf::from(&next.config().env["PI_CODING_AGENT_DIR"]);
     let config = std::fs::read_to_string(native.join("models.json")).unwrap();
+    let models: serde_json::Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(models["providers"]["session-provider"]["api"], "openai-responses");
     assert!(config.contains("second"));
     assert!(!config.contains(&old_token));
     assert!(!config.contains(next.binding.bearer_token()));

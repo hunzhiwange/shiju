@@ -267,6 +267,44 @@ fn responses_replays_inline_sdk_assistant_message_with_null_id() {
 }
 
 #[test]
+fn responses_stateless_replays_complete_encrypted_reasoning_content() {
+    let (mut model, identity) = native_fixture();
+    let references = References::default();
+    let reasoning = json!({
+        "type":"reasoning", "id":"rs_inline", "encrypted_content":"fixture-ciphertext",
+        "summary":[{"type":"summary_text", "text":"summary"}],
+        "content":[{"type":"reasoning_text", "text":"reasoning"}]
+    });
+    let request = |item, store| {
+        serde_json::to_vec(&json!({"model":"model", "input":[item], "store":store})).unwrap()
+    };
+    let bytes = request(reasoning.clone(), false);
+    let replay = |model: &model_types::Model, bytes: &[u8]| {
+        responses::native_openai_stateless(model, &identity, bytes, &references)
+    };
+
+    assert_eq!(replay(&model, &bytes).unwrap()["input"], json!([reasoning]));
+    assert_eq!(
+        responses::native(&model, &identity, &bytes, &references),
+        Err(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(
+        replay(&model, &request(reasoning.clone(), true)),
+        Err(StatusCode::FORBIDDEN)
+    );
+
+    let mut malformed = reasoning;
+    malformed["content"][0]["id"] = json!("unowned");
+    assert_eq!(
+        replay(&model, &request(malformed, false)),
+        Err(StatusCode::FORBIDDEN)
+    );
+
+    model.capabilities.reasoning = false;
+    assert_eq!(replay(&model, &bytes), Err(StatusCode::UNPROCESSABLE_ENTITY));
+}
+
+#[test]
 fn acp_model_source_relay_responses_native_real_references_remain_identity_bound() {
     use axum::http::StatusCode;
     let (model, identity) = native_fixture();
@@ -346,4 +384,13 @@ fn model_protocol_017_plain_reasoning_roundtrip_keeps_one_assistant_turn() {
             .unwrap();
     assert_eq!(replayed["messages"].as_array().unwrap().len(), 1);
     assert_eq!(replayed["messages"][0], upstream["choices"][0]["message"]);
+}
+
+#[tokio::test]
+async fn responses_reports_provider_state_conflict() {
+    let response = crate::responses::error(StatusCode::CONFLICT);
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["error"]["code"], "provider_state_conflict");
 }

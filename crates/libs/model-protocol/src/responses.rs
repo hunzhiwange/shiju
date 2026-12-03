@@ -90,6 +90,21 @@ fn chat_content(value: &Value, role: &str, codex: bool) -> Result<Value, StatusC
     Ok(content(value, role)?.into())
 }
 
+/// Check an effort level against the selected Responses model's catalog metadata.
+pub fn supports_effort(model: &model_types::Model, effort: &str) -> bool {
+    let api = &model.api;
+    model.capabilities.reasoning
+        && model_reasoning::reasoning_levels(
+            &api.id,
+            &api.adapter,
+            &model.provider_id,
+            &api.url,
+            model.capabilities.reasoning_options.as_deref(),
+        )
+        .iter()
+        .any(|level| level == effort)
+}
+
 /// Validate an ordinary Responses reasoning request before reusing Chat controls.
 pub fn chat_effort(
     body: &mut Value,
@@ -551,10 +566,12 @@ fn prepare_native(
             return Err(UNSUPPORTED);
         }
     }
-    let inline_encrypted_reasoning = openai_stateless && body["store"] == false;
+    let allow_inline_encrypted_reasoning = openai_stateless && body["store"] == false;
     let scope = ReferenceScope(identity.clone());
     if let Some(items) = body["input"].as_array_mut() {
         for item in items {
+            let inline_reasoning =
+                allow_inline_encrypted_reasoning && is_inline_encrypted_reasoning(item);
             if let Some(id) = item.get("id") {
                 if (id.is_null() || id.as_str().is_some_and(|id| !id.is_empty()))
                     && is_complete_inline_item(item)
@@ -569,7 +586,7 @@ fn prepare_native(
                             part.remove("logprobs");
                         }
                     }
-                } else if !(inline_encrypted_reasoning && is_inline_encrypted_reasoning(item)) {
+                } else if !inline_reasoning {
                     references.check_item(&scope, id.as_str().ok_or(StatusCode::BAD_REQUEST)?)?;
                 }
             }
@@ -579,6 +596,8 @@ fn prepare_native(
                 }
                 None if !item["role"].is_string() => return Err(UNSUPPORTED),
                 Some("reasoning") if !model.capabilities.reasoning => return Err(UNSUPPORTED),
+                // Inline encrypted reasoning already has its own content schema.
+                Some("reasoning") if inline_reasoning => continue,
                 Some(
                     "function_call"
                     | "function_call_output"
@@ -652,6 +671,54 @@ pub fn native_output(
     body["model"] = identity.model.clone().into();
     Ok(body)
 }
+/// Upstream bad requests with a public, fixed Responses error message.
+#[derive(Clone, Copy)]
+pub enum UpstreamBadRequest {
+    ModelNotFound,
+    ContextLengthExceeded,
+    InvalidToolSchema,
+    UnsupportedParameter,
+    CodexRequestRejected,
+}
+
+impl UpstreamBadRequest {
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "model_not_found" => Some(Self::ModelNotFound),
+            "context_length_exceeded" => Some(Self::ContextLengthExceeded),
+            "invalid_function_parameters" => Some(Self::InvalidToolSchema),
+            "unsupported_parameter" | "unknown_parameter" => Some(Self::UnsupportedParameter),
+            _ => None,
+        }
+    }
+
+    pub fn response(self) -> axum::response::Response {
+        let (code, message) = match self {
+            Self::ModelNotFound => (
+                "model_not_found",
+                "The selected model is unavailable through the current provider connection.",
+            ),
+            Self::ContextLengthExceeded => (
+                "context_length_exceeded",
+                "The request exceeds the model's maximum context length.",
+            ),
+            Self::InvalidToolSchema => (
+                "invalid_function_parameters",
+                "The provider rejected a function tool's parameter schema.",
+            ),
+            Self::UnsupportedParameter => (
+                "unsupported_parameter",
+                "The provider does not support a parameter in this Responses request.",
+            ),
+            Self::CodexRequestRejected => (
+                "codex_request_rejected",
+                "The Codex OAuth endpoint rejected the Responses request.",
+            ),
+        };
+        error_response(StatusCode::BAD_REQUEST, "invalid_request_error", code, message)
+    }
+}
+
 pub fn error(status: StatusCode) -> axum::response::Response {
     let kind = match status.as_u16() {
         400 | 413 | 422 => "invalid_request_error",
@@ -662,12 +729,20 @@ pub fn error(status: StatusCode) -> axum::response::Response {
     };
     let (code, message) = match status {
         UNSUPPORTED => ("unsupported_capability", "Unsupported Responses capability"),
+        StatusCode::CONFLICT => (
+            "provider_state_conflict",
+            "The request conflicts with the provider's current state. Verify the selected connection before resending.",
+        ),
         StatusCode::NOT_FOUND => (
             "upstream_not_found",
             "The upstream provider returned HTTP 404. Check the selected model and provider endpoint.",
         ),
         _ => ("relay_error", "Responses relay request failed"),
     };
+    error_response(status, kind, code, message)
+}
+
+fn error_response(status: StatusCode, kind: &str, code: &str, message: &str) -> axum::response::Response {
     (status, axum::Json(json!({"error": {
         "type": kind, "code": code, "param": null, "message": message
     }}))).into_response()

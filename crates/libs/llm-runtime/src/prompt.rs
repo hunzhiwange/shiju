@@ -234,7 +234,7 @@ pub(crate) fn acp_connection_protocol(
     agent: &str,
 ) -> Result<model_protocols::ModelProtocol, &'static str> {
     use model_transport::routing_selection::{Execution, select};
-    use model_protocols::ModelProtocol::{Messages, Responses};
+    use model_protocols::ModelProtocol::{Chat, Messages, Responses};
     use provider_protocol_routes::ConversionSupport;
     use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
     use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
@@ -250,13 +250,15 @@ pub(crate) fn acp_connection_protocol(
     let source = crate::acp::model_source::drivers::source_protocol(agent, &model.api)
         .map_err(|_| Reason::UnsupportedProtocol.message())?;
     let required = [Text, Streaming, Tools];
-    let claude_responses = [ConversionSupport {
-        source: Messages,
+    let responses = [ConversionSupport {
+        source,
         target: Responses,
         capabilities: &required,
     }];
-    let conversions = if agent == "claude" && model.provider_id == "openai" {
-        &claude_responses[..]
+    let conversions = if model.provider_id == "openai"
+        && matches!((agent, source), ("claude", Messages) | ("cursor", Chat))
+    {
+        &responses[..]
     } else {
         &[]
     };
@@ -265,10 +267,15 @@ pub(crate) fn acp_connection_protocol(
     if matches!(route.endpoint.authentication, model_protocols::ProtocolAuthentication::None {}) {
         return Err(Reason::MissingCredentials.message());
     }
-    if route.conversion_required
-        && !crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route)
-    {
-        return Err(Reason::UnsupportedProtocol.message());
+    if route.conversion_required {
+        let supported = match agent {
+            "claude" => crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route),
+            "cursor" => model_transport::routing_selection::is_openai_chat_responses_bridge(&route),
+            _ => false,
+        };
+        if !supported {
+            return Err(Reason::UnsupportedProtocol.message());
+        }
     }
     Ok(source)
 }

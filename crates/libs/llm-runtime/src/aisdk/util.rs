@@ -201,11 +201,10 @@ pub fn openai_messages_to_aisdk_messages(
     let uses_anthropic_instructions = model.api.adapter.trim() == "anthropic"
         || model.api.url.trim().trim_end_matches('/').ends_with("/messages");
     // Responses 保留 developer；第三方 Chat 接口默认使用通用的 system 指令通道。
-    let preserves_developer = model.api.adapter.trim() == "openai-responses"
-        || reqwest::Url::parse(model.api.url.trim()).ok().is_some_and(|url| {
-            url.path().trim_end_matches('/').ends_with("/responses")
-                || url.host_str() == Some("api.openai.com")
-        });
+    let url = reqwest::Url::parse(model.api.url.trim()).ok();
+    let responses = model.api.adapter.trim() == "openai-responses"
+        || url.as_ref().is_some_and(|url| url.path().trim_end_matches('/').ends_with("/responses"));
+    let preserves_developer = responses || url.as_ref().and_then(reqwest::Url::host_str) == Some("api.openai.com");
 
     let tool_result_message = |obj: &Map<String, Value>, tool_names: &HashMap<String, String>| {
         let id = obj.get("tool_call_id").and_then(Value::as_str).unwrap_or_default();
@@ -283,6 +282,13 @@ pub fn openai_messages_to_aisdk_messages(
                         }),
                     ));
                 }
+            }
+
+            if responses {
+                // Responses keeps parallel calls together, followed by outputs in history order.
+                out.extend(tool_calls.into_iter().map(|(_, call)| call));
+                message_index += 1;
+                continue;
             }
 
             if !tool_calls.is_empty() {

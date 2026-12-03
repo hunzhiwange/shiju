@@ -99,10 +99,72 @@
             "client_protocol": "chat",
             "upstream_protocol": "responses",
             "expected": {
-              "outcome": "reject",
-              "phase": "selection",
-              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
-            }
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Reply with the first Cursor Responses fixture marker.",
+                  "reply": "CURSOR_RESPONSES_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_cursor_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_cursor_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_cursor_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_cursor_first","delta":"CURSOR_RESPONSES_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_cursor_first","text":"CURSOR_RESPONSES_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_cursor_first","part":{"type":"output_text","text":"CURSOR_RESPONSES_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_cursor_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CURSOR_RESPONSES_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_cursor_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_cursor_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CURSOR_RESPONSES_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session and reply with the second fixture marker.",
+                  "reply": "CURSOR_RESPONSES_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_cursor_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_cursor_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_cursor_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_cursor_second","delta":"CURSOR_RESPONSES_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_cursor_second","text":"CURSOR_RESPONSES_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_cursor_second","part":{"type":"output_text","text":"CURSOR_RESPONSES_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_cursor_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CURSOR_RESPONSES_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_cursor_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_cursor_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CURSOR_RESPONSES_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_cursor_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "model_reasoning": true
           }
         ]
       }

@@ -65,6 +65,7 @@ impl StakpakStdioRelay {
                 control_capacity: Arc::new(Semaphore::new(1)),
                 rate: parking_lot::Mutex::new((Instant::now(), 0)),
                 aionrs_mcp: Arc::new(std::sync::OnceLock::new()),
+                claude_responses_effort: Arc::new(parking_lot::Mutex::new(None)),
             }),
             active: None,
             generation: 0,

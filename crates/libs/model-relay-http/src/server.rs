@@ -1,5 +1,6 @@
-use model_transport::{RelayBinding, RelayIdentity, upstream::REQUEST_TIMEOUT};
+use model_protocol::responses::UpstreamBadRequest;
 use model_protocols::ModelProtocol as GenerationProtocol;
+use model_transport::{RelayBinding, RelayIdentity, upstream::REQUEST_TIMEOUT};
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
@@ -22,10 +23,11 @@ use tokio_util::sync::CancellationToken;
 
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
 
-/// Only protocol and body cross into the provider transport. No client headers, URL or credentials.
+/// Model input and relay-owned controls cross into the provider transport.
 pub struct RelayRequest {
     pub path: &'static str,
     pub body: Bytes,
+    pub claude_responses_effort: Option<String>,
 }
 
 /// Protocol transport boundary implemented by the low-level provider adapters.
@@ -61,6 +63,7 @@ struct ServerState {
     control_capacity: Arc<Semaphore>,
     rate: parking_lot::Mutex<(Instant, u32)>,
     aionrs_mcp: Arc<std::sync::OnceLock<crate::aionrs_mcp::Socket>>,
+    claude_responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
 }
 
 /// A dedicated listener per capability makes tokens unusable against other sessions.
@@ -72,6 +75,7 @@ pub struct RelayServer {
     #[cfg(unix)]
     unix_socket: Option<std::path::PathBuf>,
     aionrs_mcp: Arc<std::sync::OnceLock<crate::aionrs_mcp::Socket>>,
+    claude_responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
 }
 impl RelayServer {
     pub async fn start(
@@ -173,6 +177,7 @@ impl RelayServer {
             "inactive relay capability"
         );
         let aionrs_mcp = Arc::new(std::sync::OnceLock::new());
+        let claude_responses_effort = Arc::new(parking_lot::Mutex::new(None));
         let state = Arc::new(ServerState {
             vtcode_catalog,
             #[cfg(unix)]
@@ -180,6 +185,7 @@ impl RelayServer {
             #[cfg(not(unix))]
             vtcode_isolated_workspace: false,
             aionrs_mcp: aionrs_mcp.clone(),
+            claude_responses_effort: claude_responses_effort.clone(),
             binding: binding.clone(),
             backend,
             host,
@@ -232,11 +238,22 @@ impl RelayServer {
                 .await
         });
         Ok(Self {
-            address, binding, task: Some(task), aionrs_mcp,
+            address, binding, task: Some(task), aionrs_mcp, claude_responses_effort,
             #[cfg(unix)]
             unix_socket: None,
         })
     }
+
+    pub fn set_claude_responses_effort(&self, effort: Option<String>) -> anyhow::Result<()> {
+        let identity = self.binding.identity();
+        anyhow::ensure!(
+            identity.provider == "openai" && identity.session.ends_with(":claude"),
+            "Claude Responses relay binding required"
+        );
+        *self.claude_responses_effort.lock() = effort;
+        Ok(())
+    }
+
     pub fn bind_aionrs_mcp(&self, path: std::path::PathBuf, token: String) -> anyhow::Result<()> {
         anyhow::ensure!(self.binding.identity().session.ends_with(":aionrs"), "aionrs relay binding required");
         self.bind_aionrs_mcp_reviewed(path, token, None)
@@ -292,7 +309,11 @@ async fn handle_gemini(state: State<Arc<ServerState>>, request: Request) -> Resp
 
 async fn handle_responses(state: State<Arc<ServerState>>, request: Request) -> Response {
     let response = handle(state.clone(), request).await;
-    if response.status().is_success() {
+    if response.status() == StatusCode::BAD_REQUEST
+        && let Some(reason) = response.extensions().get::<UpstreamBadRequest>()
+    {
+        reason.response()
+    } else if response.status().is_success() {
         response
     } else {
         state.host.error(GenerationProtocol::Responses, response.status())
@@ -543,7 +564,13 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             );
             return Err(StatusCode::FORBIDDEN);
         }
-        state.backend.execute(state.binding.identity(), RelayRequest { path, body }, cancel.clone()).await
+        let claude_responses_effort = if path == "/v1/messages" {
+            state.claude_responses_effort.lock().clone()
+        } else {
+            None
+        };
+        let request = RelayRequest { path, body, claude_responses_effort };
+        state.backend.execute(state.binding.identity(), request, cancel.clone()).await
     };
     let response = tokio::select! {
         biased;
@@ -569,6 +596,13 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
     if !response.status().is_success() {
         if let Some(usage) = &mut guard.usage {
             usage.fail(response.status());
+        }
+        if path == "/v1/responses"
+            && response.status() == StatusCode::BAD_REQUEST
+            && response.extensions().get::<UpstreamBadRequest>().is_some()
+        {
+            // The Responses handler replaces this with the fixed error envelope.
+            return response;
         }
         return StatusCode::BAD_GATEWAY.into_response();
     }

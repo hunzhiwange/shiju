@@ -359,6 +359,15 @@ pub async fn with_loopback_vertex_express<T>(
     VERTEX_EXPRESS_FIXTURE.scope(address, test).await
 }
 
+pub const CODEX_OAUTH_RESPONSES_URL: &str = "https://chatgpt.com/backend-api/codex/responses";
+
+pub struct BoundRequest<'a> {
+    pub path: &'a str,
+    pub body: &'a [u8],
+    /// Selected by the session owner, outside the client payload.
+    pub claude_responses_effort: Option<&'a str>,
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -389,8 +398,8 @@ impl ProviderTransport {
         if info.id != identity.provider || model.provider_id != identity.provider {
             return Err(StatusCode::FORBIDDEN);
         }
-        self.execute_model(identity, model, CredentialSource::Legacy(&info), path, body, cancel)
-            .await
+        let request = BoundRequest { path, body, claude_responses_effort: None };
+        self.execute_model(identity, model, CredentialSource::Legacy(&info), request, cancel).await
     }
 
     pub async fn execute_bound(
@@ -400,6 +409,18 @@ impl ProviderTransport {
         credential: &BoundCredential,
         path: &str,
         body: &[u8],
+        cancel: CancellationToken,
+    ) -> Result<Response, StatusCode> {
+        let request = BoundRequest { path, body, claude_responses_effort: None };
+        self.execute_bound_request(identity, model, credential, request, cancel).await
+    }
+
+    pub async fn execute_bound_request(
+        &self,
+        identity: &ConnectionRelayIdentity,
+        model: &model_types::Model,
+        credential: &BoundCredential,
+        request: BoundRequest<'_>,
         cancel: CancellationToken,
     ) -> Result<Response, StatusCode> {
         if credential.vertex_target().is_some_and(|target| target.model() != model.api.id)
@@ -417,13 +438,12 @@ impl ProviderTransport {
             );
             return Err(StatusCode::FORBIDDEN);
         }
-        validate_path(path)?;
+        validate_path(request.path)?;
         self.execute_model(
             &identity.relay,
             model,
             CredentialSource::Bound(credential),
-            path,
-            body,
+            request,
             cancel,
         )
         .await
@@ -434,14 +454,15 @@ impl ProviderTransport {
         identity: &RelayIdentity,
         model: &model_types::Model,
         credential: CredentialSource<'_>,
-        path: &str,
-        body: &[u8],
+        request: BoundRequest<'_>,
         cancel: CancellationToken,
     ) -> Result<Response, StatusCode> {
         if cancel.is_cancelled() {
             return Err(StatusCode::REQUEST_TIMEOUT);
         }
+        let BoundRequest { path, body, claude_responses_effort } = request;
         let chatgpt_plan = credential.is_chatgpt_plan();
+        let claude_session = identity.session.ends_with(":claude");
         let gemini_request = path.starts_with("/v1beta/");
         let gemini_streaming = path == "/v1beta/streamGenerateContent";
 
@@ -475,6 +496,7 @@ impl ProviderTransport {
                 .map_err(|_| StatusCode::BAD_GATEWAY);
         }
         let messages_request = path == "/v1/messages";
+        let claude_messages = claude_session && messages_request && identity.provider == "openai";
         let responses_request = path == "/v1/responses";
         let source = if gemini_request {
             P::Gemini
@@ -495,7 +517,7 @@ impl ProviderTransport {
         let streaming_requested =
             if gemini_request { gemini_streaming } else { input["stream"] == true };
         let required = crate::routing_selection::required(&input, streaming_requested);
-        let conversions = crate::routing_selection::relay_conversions(identity.session.ends_with(":codex"));
+        let conversions = crate::routing_selection::relay_conversions_for_request(claude_messages);
         let route = crate::routing_selection::select(
             model,
             source,
@@ -542,23 +564,43 @@ impl ProviderTransport {
             crate::copilot_transport::Context::new(&input).apply_headers(&mut headers);
         }
         let codex_quota = credential.codex_quota();
+        let official_responses = route.target == P::Responses
+            && url.as_str() == "https://api.openai.com/v1/responses";
+        let claude_codex_oauth = claude_messages
+            && route.target == P::Responses
+            && url.as_str() == CODEX_OAUTH_RESPONSES_URL;
+        if claude_codex_oauth && codex_quota.is_none() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let claude_subscription = claude_codex_oauth
+            || (claude_messages && chatgpt_plan && official_responses);
+        let cursor_subscription = identity.session.ends_with(":cursor")
+            && (chatgpt_plan || codex_quota.is_some())
+            && crate::routing_selection::is_openai_chat_responses_bridge(&route);
         if let Some(quota) = codex_quota {
             crate::quota_gate::admit(quota)?;
-            if !native_responses || !streaming_requested {
+            if !claude_codex_oauth
+                && (!(native_responses || cursor_subscription) || !streaming_requested)
+            {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
         }
-        let claude_session = identity.session.ends_with(":claude");
-        let official_responses = route.target == P::Responses
-            && url.as_str() == "https://api.openai.com/v1/responses";
-        let claude_chatgpt = chatgpt_plan && messages_request && claude_session && official_responses;
-        let upstream_streaming = streaming_requested || claude_chatgpt;
-        if chatgpt_plan {
+        // These ACP clients use the public Responses schema with inline history.
+        // Managed Codex accounts need the same normalization as token sharing.
+        let agent = identity.session.rsplit_once(':').map(|(_, agent)| agent);
+        let responses_acp = matches!(
+            agent,
+            Some("copilot" | "kiro" | "kimi" | "opencode" | "pi" | "snow" | "vibe")
+        );
+        let normalize_responses =
+            native_responses && (chatgpt_plan || (responses_acp && codex_quota.is_some()));
+        let upstream_streaming = streaming_requested || claude_subscription;
+        if chatgpt_plan || claude_codex_oauth || cursor_subscription {
             crate::routing_selection::validate_chatgpt_plan(
                 &route,
                 &required,
                 streaming_requested,
-                claude_chatgpt,
+                claude_subscription,
             )
             .inspect_err(|status| {
                 tracing::warn!(
@@ -568,21 +610,24 @@ impl ProviderTransport {
                     "ChatGPT Responses route rejected"
                 );
             })?;
-            if native_responses {
-                prepare_chatgpt_plan(&mut input, true, identity).inspect_err(|status| {
-                    tracing::warn!(
-                        status = status.as_u16(),
-                        "ChatGPT Responses normalization failed"
-                    );
-                })?;
-            }
+        }
+        if normalize_responses {
+            prepare_chatgpt_plan(&mut input, true, identity).inspect_err(|status| {
+                tracing::warn!(
+                    status = status.as_u16(),
+                    "ChatGPT Responses normalization failed"
+                );
+            })?;
         }
         // The direct Messages bridge preserves text and tool ordering on the OpenAI
         // Responses API. A bound Claude SDK also uses it with the ChatGPT plan.
         let messages_responses = messages_request
             && matches!(&credential, CredentialSource::Bound(_))
-            && (!chatgpt_plan || claude_chatgpt)
-            && official_responses;
+            && (!chatgpt_plan || claude_subscription)
+            && (official_responses || claude_codex_oauth);
+        if claude_responses_effort.is_some() && !(claude_messages && messages_responses) {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let mut search = model_protocol::hosted_search::Search::default();
         let thinking = (messages_request
             && !native
@@ -630,14 +675,15 @@ impl ProviderTransport {
                 )?
             }
         } else if native_responses {
-            let normalized = chatgpt_plan.then(|| input.to_string());
+            let normalized = normalize_responses.then(|| input.to_string());
             let body = normalized.as_deref().map_or(body, str::as_bytes);
-            let prepare =
-                if chatgpt_plan && official_responses && identity.session.ends_with(":codex") {
-                    model_protocol::responses::native_openai_stateless
-                } else {
-                    model_protocol::responses::native
-                };
+            let subscription = (chatgpt_plan && official_responses) || codex_quota.is_some();
+            let stateless_openai = subscription && (responses_acp || agent == Some("codex"));
+            let prepare = if stateless_openai {
+                model_protocol::responses::native_openai_stateless
+            } else {
+                model_protocol::responses::native
+            };
             prepare(model, identity, body, &self.references).inspect_err(|status| {
                 if let Some(subscription) = credential.responses_subscription() {
                     tracing::warn!(
@@ -692,7 +738,7 @@ impl ProviderTransport {
             if required.contains(&C::Tools) && !model.capabilities.toolcall {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
-            let upstream_owns_sampling = claude_chatgpt
+            let upstream_owns_sampling = claude_subscription
                 || (claude_session && identity.provider == "openai" && !model.capabilities.temperature);
             if upstream_owns_sampling && input["temperature"].as_f64() == Some(1.0) {
                 // Claude's reviewed SDK supplies this default when thinking is off.
@@ -711,12 +757,14 @@ impl ProviderTransport {
                 || converted["input"].as_array().into_iter().flatten().any(|item| {
                     item["content"].as_array().into_iter().flatten().any(|part| {
                         !matches!(part["type"].as_str(), Some("input_text" | "output_text"))
+                            && !(claude_messages && model.capabilities.input.image
+                                && part["type"] == "input_image")
                     })
                 })
             {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
-            if claude_chatgpt {
+            if claude_subscription {
                 // The Messages SDK requires an output limit. Validate it against the
                 // selected model above, then let the subscription endpoint set the limit.
                 converted
@@ -777,8 +825,22 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
-        if chatgpt_plan && route.conversion_required {
+        if cursor_subscription {
+            // Chat validation already checked the limit against the bound model.
+            // Subscription Responses supplies its own generation limit.
+            body.as_object_mut()
+                .ok_or(StatusCode::BAD_REQUEST)?
+                .remove("max_output_tokens");
+        }
+        if (chatgpt_plan || claude_codex_oauth || cursor_subscription) && route.conversion_required {
             prepare_chatgpt_plan(&mut body, false, identity)?;
+        }
+        // Keep the request's Messages fields subject to the existing conversion checks.
+        if let Some(effort) = claude_responses_effort {
+            if !model_protocol::responses::supports_effort(model, effort) {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+            body["reasoning"] = serde_json::json!({"effort": effort});
         }
         if vertex.is_some() && route.target == P::Messages {
             let body = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
@@ -797,13 +859,16 @@ impl ProviderTransport {
             kimi_code::apply(&mut body, route.target, effort)?;
         }
         if codex_quota.is_some() {
+            if identity.session.ends_with(":ordinary") {
+                crate::codex_oauth_transport::prepare_sdk_input(&mut body);
+            }
             body["store"] = false.into();
             // The official subscription Responses endpoint owns sampling and output limits.
             let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
             for unsupported in ["max_output_tokens", "temperature", "top_p"] {
                 object.remove(unsupported);
             }
-            if !object.contains_key("instructions") {
+            if !identity.session.ends_with(":ordinary") && !object.contains_key("instructions") {
                 body["instructions"] = "".into();
             }
         }
@@ -855,7 +920,7 @@ impl ProviderTransport {
             url = origin;
         }
         #[cfg(feature = "test-support")]
-        if (chatgpt_plan || messages_responses)
+        if (chatgpt_plan || messages_responses || normalize_responses || cursor_subscription)
             && let Ok(mut origin) = RESPONSES_API_FIXTURE_ORIGIN.try_with(Clone::clone)
         {
             origin.set_path(url.path());
@@ -932,10 +997,16 @@ impl ProviderTransport {
         let mut response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential, identity,
         ).await?;
+        if !response.status().is_success() {
+            return crate::execution::reject(response, &cancel, &body, credential, responses_request)
+                .await;
+        }
         use reqwest::header::{CONTENT_TYPE, HeaderValue};
-        if chatgpt_plan && upstream_streaming && !response.headers().contains_key(CONTENT_TYPE) {
-            // ChatGPT plan Responses can send SSE without Content-Type. The
-            // response decoders still validate framing and completion.
+        if (chatgpt_plan || codex_quota.is_some()) && upstream_streaming
+            && !response.headers().contains_key(CONTENT_TYPE)
+        {
+            // Both ChatGPT subscription routes request SSE. The decoder still
+            // validates framing and completion when the upstream omits the header.
             response
                 .headers_mut()
                 .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
@@ -987,7 +1058,11 @@ impl ProviderTransport {
                 },
                 cancel,
             )
-            .await;
+            .await.inspect_err(|status| {
+                if codex_quota.is_some() {
+                    tracing::warn!(status = status.as_u16(), "Codex streaming response rejected after upstream success");
+                }
+            });
         }
         if messages_request {
             if let Some(context) = thinking {

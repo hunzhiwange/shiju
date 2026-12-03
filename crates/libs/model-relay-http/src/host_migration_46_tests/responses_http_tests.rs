@@ -227,6 +227,18 @@ async fn model_protocol_017_responses_http_roundtrip_stream_errors_cancel_and_ow
         async move {
             let body:Value=serde_json::from_slice(&bytes).unwrap();
             calls.lock().push((headers,body.clone()));
+            if let Some(code @ ("model_not_found" | "context_length_exceeded" | "private-code")) =
+                body["input"].as_str()
+            {
+                return Response::builder()
+                    .status(400)
+                    .header("content-type", "application/json")
+                    .header("x-upstream-secret", "private header")
+                    .body(Body::from(json!({"error": {
+                        "code": code, "message": "private upstream message", "param": "private field"
+                    }}).to_string()))
+                    .unwrap();
+            }
             let response=json!({"id":"resp-native","object":"response","model":"wire-model","status":"completed","previous_response_id":body.get("previous_response_id").cloned().unwrap_or(Value::Null),"output":[{"type":"reasoning","id":"rs-a","encrypted_content":"native-signature","summary":[]}],"usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3},"vendor_extension":{"kept":true}});
             if body["stream"]==true {
                 let frames=[json!({"type":"response.created","sequence_number":0,"response":{"id":"resp-native","object":"response","model":"wire-model","status":"in_progress","output":[]}}),json!({"type":"response.completed","sequence_number":1,"response":response})];
@@ -565,6 +577,26 @@ async fn model_protocol_017_responses_http_roundtrip_stream_errors_cancel_and_ow
     assert_eq!(result["output"][0]["encrypted_content"], "native-signature");
     assert_eq!(result["vendor_extension"]["kept"], true);
     assert_eq!(result["model"], "selected");
+    for (input, code) in [
+        ("model_not_found", "model_not_found"),
+        ("context_length_exceeded", "context_length_exceeded"),
+        ("private-code", "relay_error"),
+    ] {
+        let rejection = client
+            .post(&url)
+            .bearer_auth(binding.bearer_token())
+            .json(&json!({"model":"selected","input":input,"stream":true}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejection.status(), 400);
+        assert!(!rejection.headers().contains_key("x-upstream-secret"));
+        let error: Value = rejection.json().await.unwrap();
+        assert_eq!(error["error"]["type"], "invalid_request_error");
+        assert_eq!(error["error"]["code"], code);
+        assert!(error["error"]["param"].is_null());
+        assert!(!error.to_string().contains("private"));
+    }
     // Real Codex supplies IDs on full inline messages and carried local tool history.
     let inline = json!({"model":"selected","input":[
         {"type":"message","id":"client-developer","role":"developer","content":[{"type":"input_text","text":"policy"}]},

@@ -30,12 +30,14 @@ fn acp_model_source_vibe_private_binding_pins_primary_and_auxiliary_models() {
     let mut profile = profile();
     profile.model_context_limit = 1_000_000;
     profile.model_output_limit = 384_000;
+    profile.model_supports_image_input = true;
     configure(&mut profile, "http://127.0.0.1:12345").unwrap();
     let path = profile.directory().join("session-model.toml");
     let value: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for model in [&value["models"][0], &value["compaction_model"]] {
         assert_eq!(model["max_context_length"].as_integer(), Some(1_000_000));
         assert_eq!(model["max_output_tokens"].as_integer(), Some(384_000));
+        assert_eq!(model["supports_images"].as_bool(), Some(true));
     }
     assert_eq!(value["active_model"].as_str(), Some("session-selected"));
     assert_eq!(value["models"][0]["name"].as_str(), Some("chosen-\"模型"));
@@ -98,6 +100,7 @@ fn acp_model_source_vibe_selects_native_protocol_and_rejects_remote_relay() {
     ] {
         let mut profile = profile();
         profile.model_api.as_mut().unwrap().adapter = adapter.into();
+        profile.model_supports_temperature = expected != "openai-responses";
         configure(&mut profile, "http://127.0.0.1:12345").unwrap();
         let value: toml::Value = toml::from_str(
             &std::fs::read_to_string(profile.directory().join("session-model.toml")).unwrap(),

@@ -1,7 +1,8 @@
 use super::AcpLaunchProfile;
+use model_protocols::ModelProtocol;
+use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};
 use serde_json::json;
 use std::collections::HashMap;
-use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "copilot_linux_tests.rs"]
@@ -9,6 +10,16 @@ mod linux_tests;
 
 pub const PROJECT_SKILLS_ENV: &str = "SHIJU_COPILOT_PROJECT_SKILLS";
 const NATIVE_PROJECT_ROOTS: [&str; 3] = [".github/skills", ".claude/skills", ".agents/skills"];
+
+pub(super) fn source_protocol(api: &model_types::ApiInfo) -> anyhow::Result<ModelProtocol> {
+    match api.adapter.trim() {
+        "openai" | "openai-compatible" | "openai-responses" | "anthropic" => {
+            model_transport::routing_selection::configured_api_protocol(api)
+                .map_err(anyhow::Error::msg)
+        }
+        _ => anyhow::bail!("Copilot selected model protocol is unsupported"),
+    }
+}
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str, workspace: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)?;
@@ -77,32 +88,30 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str, workspace: &str
         .model_api
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("Copilot requires selected model transport metadata"))?;
-    let (provider_type, base_url) = match api.adapter.as_str() {
-        "anthropic" => ("anthropic", endpoint.trim_end_matches('/').to_string()),
-        "openai" | "openai-compatible" => {
-            let upstream = reqwest::Url::parse(&api.url)?;
-            anyhow::ensure!(
-                !upstream.path().trim_end_matches('/').ends_with("/responses"),
-                "Copilot Responses conversion is not verified"
-            );
-            ("openai", format!("{}/v1", endpoint.trim_end_matches('/')))
-        }
-        _ => anyhow::bail!("Copilot selected model protocol is unsupported"),
+    let protocol = source_protocol(api)?;
+    let endpoint = endpoint.trim_end_matches('/');
+    let (provider_type, base_url, wire_api) = match protocol {
+        ModelProtocol::Messages => ("anthropic", endpoint.to_owned(), "completions"),
+        ModelProtocol::Chat => ("openai", format!("{endpoint}/v1"), "completions"),
+        ModelProtocol::Responses => ("openai", format!("{endpoint}/v1"), "responses"),
+        ModelProtocol::Gemini => anyhow::bail!("Copilot selected model protocol is unsupported"),
     };
     anyhow::ensure!(
-        profile.model_supports_tool_call && profile.model_supports_temperature,
-        "Copilot requires a selected model supporting tools and temperature"
+        profile.model_supports_tool_call,
+        "Copilot requires a selected model supporting tools"
     );
-    // Both provider routes use their native wire protocol. Reasoning support is
-    // a model capability, not a request to convert or enable reasoning; the relay
-    // validates the actual request parameters against the selected model.
+    anyhow::ensure!(
+        protocol == ModelProtocol::Responses || profile.model_supports_temperature,
+        "Copilot requires temperature support for Chat and Messages models"
+    );
     let model = &profile.model_alias;
     let mut native_model = json!({"id": model, "provider": "vibewindow", "wireModel": model,
         "maxOutputTokens": profile.model_output_limit});
+    native_model["capabilities"]["supports"]["vision"] = profile.model_supports_image_input.into();
     let provider = &profile.binding.identity().provider;
     if profile.model_supports_reasoning
         && let Some(declared) = profile.model_reasoning_options.as_deref()
-        && model_protocol::endpoint_urls::chat_url(api).is_ok()
+        && matches!(protocol, ModelProtocol::Chat | ModelProtocol::Responses)
         && reasoning_profile(&api.id, &api.adapter, provider, &api.url).format
             == ReasoningFormat::OpenAi
     {
@@ -111,12 +120,12 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str, workspace: &str
         // Copilot 1.0.105 omits the Chat field for "none", leaving the upstream default.
         levels.retain(|level| level != "none");
         if !levels.is_empty() {
-            native_model["capabilities"] = json!({"supports": {"reasoning_effort": levels}});
+            native_model["capabilities"]["supports"]["reasoning_effort"] = json!(levels);
         }
     }
     let content = serde_json::to_vec(&json!({
         "providers": [{"name": "vibewindow", "type": provider_type, "baseUrl": base_url,
-            "apiKey": profile.binding.bearer_token(), "wireApi": "completions"}],
+            "apiKey": profile.binding.bearer_token(), "wireApi": wire_api}],
         "models": [native_model]
     }))?;
     let directory = profile.directory().to_string_lossy().into_owned();

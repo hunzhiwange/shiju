@@ -354,8 +354,14 @@ impl RelayBackend for ConnectionBackend {
                     tracing::warn!(status = status.as_u16(), "OpenAI relay bound model validation failed");
                 }
             })?;
-            let execute = self.transport.execute_bound(
-                &self.binding, &model, &credential, request.path, &request.body, cancel,
+            let execute = self.transport.execute_bound_request(
+                &self.binding, &model, &credential,
+                model_transport::provider_transport::BoundRequest {
+                    path: request.path,
+                    body: &request.body,
+                    claude_responses_effort: request.claude_responses_effort.as_deref(),
+                },
+                cancel,
             );
             #[cfg(any(test, feature = "model-connection-test-support"))]
             if let Some(address) = self.upstream_fixture {

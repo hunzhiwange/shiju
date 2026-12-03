@@ -2,10 +2,11 @@ use super::super::source_protocol;
 use model_protocols::ModelProtocol;
 
 #[test]
-fn pi_macos_uses_chat_for_the_private_provider() {
-    for (adapter, path) in [
-        ("openai-compatible", "chat/completions"),
-        ("openai-responses", "responses"),
+fn pi_macos_selects_the_private_provider_protocol() {
+    for (adapter, path, expected) in [
+        ("openai-compatible", "chat/completions", ModelProtocol::Chat),
+        ("openai-compatible", "responses", ModelProtocol::Responses),
+        ("openai-responses", "responses", ModelProtocol::Responses),
     ] {
         let api = serde_json::from_value(serde_json::json!({
             "id": "fixture-pi-model",
@@ -13,7 +14,7 @@ fn pi_macos_uses_chat_for_the_private_provider() {
             "url": format!("http://127.0.0.1:12345/v1/{path}")
         }))
         .unwrap();
-        assert_eq!(source_protocol("pi", &api).unwrap(), ModelProtocol::Chat);
+        assert_eq!(source_protocol("pi", &api).unwrap(), expected);
     }
 }
 

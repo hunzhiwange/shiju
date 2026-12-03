@@ -11,9 +11,9 @@ Apple 芯片 wheel SHA-256 为 `16ee71ef4481dd1b93bc47279b2c76124f6e654ad24d14c9
 
 共享提交 `5fe52fb082` 移除了聊天链路对绑定连接的统一拒绝。静态核对另发现，原选模按去除首尾空白的适配器名称推导协议，Vibe 启动按原始字符串匹配，规范化前后可出现选模通过、启动拒绝。本次让选模和启动共用 Vibe 的协议判断。驱动用例覆盖 Chat、显式或 URL 选定的 Responses、Messages，以及 Vibe 对 Gemini 的 Chat 客户端映射。Vibe 模型配置仍将主模型、压缩及标题、智能审批模型绑定到同一型号和私有中继。 [Vibe 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/vibe.rs) · [模型连接准入](../../../../../crates/libs/llm-runtime/src/prompt.rs)
 
-Apple 芯片负向对照包括 Gemini API key 和 ChatGPT。当前绑定准入要求原生协议，Gemini 上游与 Vibe 的 Chat 客户端协议不相同，预期选模拒绝。ChatGPT 的 GPT-6.1 Sol 走原生 Responses 协议判断。夹具声明工具能力，保留温度能力默认值，预期 Vibe 启动按既有温度要求拒绝。两组均要求零上游推理。ChatGPT 真实账户的型录与启动结果待验。 [绑定连接夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/vibe.json)
+Apple 芯片的 Gemini API key 对照预期在选模阶段因协议不匹配而拒绝。ChatGPT 夹具使用原生 Responses，覆盖无需 temperature 的模型、两轮对话、工具结果回放、取消和撤权。真实账户的型录与启动结果待验。 [绑定连接夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/vibe.json)
 
-Chat 正向夹具预计产生四个脚本化推理请求。若 Vibe 发送后台标题请求，夹具对其另外核对协议端点、模型和认证，并要求撤权前后计数不增加。压缩、智能审批和本地配置隔离需按历史原生入口另跑对照。 [标题请求夹具](../../../../../crates/vw-agent/src/provider/connections/acp_bound_tests/vibe_macos.rs) · [原生来源探针](../../../../shiju/acp-model-source/evidence/vibe/manifest.json)
+Chat 和 Responses 正向夹具分别预计产生四个脚本化推理请求。后台标题请求另行核对协议端点、模型和认证，并要求撤权前后计数不增加。压缩、智能审批和本地配置隔离需按历史原生入口另跑对照。 [标题请求夹具](../../../../../crates/vw-agent/src/provider/connections/acp_bound_tests/vibe_macos.rs) · [原生来源探针](../../../../shiju/acp-model-source/evidence/vibe/manifest.json)
 
 ## 统一回归
 

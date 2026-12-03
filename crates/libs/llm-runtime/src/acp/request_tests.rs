@@ -167,6 +167,7 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
 
     for (agent, adapter, expected) in [
         ("claude", "anthropic", Messages),
+        ("copilot", "openai-responses", Responses),
         ("kiro", "openai-responses", Responses),
         ("glm-acp-agent", "openai-compatible", Chat),
         ("gemini", "google", Gemini),
@@ -174,6 +175,18 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
         let model = bound_model("bound-provider", adapter);
         assert_eq!(acp_connection_protocol(&model, agent), Ok(expected));
     }
+    let mut copilot_account = bound_model("openai", "openai-responses");
+    copilot_account.id = "gpt-6.2-sol".into();
+    copilot_account.api.id = copilot_account.id.clone();
+    copilot_account.api.url = "https://chatgpt.com/backend-api/codex".into();
+    copilot_account.capabilities.temperature = false;
+    assert_eq!(acp_connection_protocol(&copilot_account, "copilot"), Ok(Responses));
+    assert_eq!(acp_connection_protocol(&copilot_account, "pi"), Ok(Responses));
+    assert_eq!(acp_connection_protocol(&copilot_account, "vibe"), Ok(Responses));
+    assert_eq!(acp_connection_protocol(&copilot_account, "cursor"), Ok(Chat));
+    assert!(acp_connection_protocol(&copilot_account, "goose").is_err());
+    copilot_account.api.url = "https://example.invalid/v1/responses".into();
+    assert!(acp_connection_protocol(&copilot_account, "cursor").is_err());
 
     let mut model = bound_model("bound-provider", "anthropic");
     let mut info = bound_provider(&model);

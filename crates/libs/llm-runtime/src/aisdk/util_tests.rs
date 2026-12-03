@@ -812,3 +812,27 @@ fn native_tool_search_core_loop_request_conversion_keeps_dedicated_items() {
             .is_err()
     );
 }
+
+#[test]
+fn responses_replays_parallel_calls_then_results_in_their_original_order() {
+    let mut model = test_model("openai", "gpt-6.2-sol", "Sol");
+    model.api.adapter = "openai-responses".into();
+    let messages = json!([
+        {"role":"assistant","tool_calls":[
+            {"id":"call_a","function":{"name":"read","arguments":"{}"}},
+            {"id":"call_b","function":{"name":"read","arguments":"{}"}}
+        ]},
+        {"role":"tool","tool_call_id":"call_b","content":"second"},
+        {"role":"tool","tool_call_id":"call_a","content":"first"}
+    ]);
+    let converted = openai_messages_to_aisdk_messages(&messages, &model).unwrap();
+    let items: Vec<_> = converted.iter().map(|item| match item {
+        Message::Assistant(message) => match &message.content {
+            LanguageModelResponseContentType::ToolCall(call) => ("call", call.tool.id.as_str()),
+            _ => panic!("expected tool call"),
+        },
+        Message::Tool(result) => ("output", result.tool.id.as_str()),
+        _ => panic!("unexpected message"),
+    }).collect();
+    assert_eq!(items, [("call","call_a"),("call","call_b"),("output","call_b"),("output","call_a")]);
+}

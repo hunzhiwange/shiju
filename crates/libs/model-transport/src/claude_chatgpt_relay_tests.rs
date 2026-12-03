@@ -1,5 +1,7 @@
 use crate::credential::BoundCredential;
-use crate::provider_transport::{ProviderTransport, with_loopback_chatgpt};
+use crate::provider_transport::{
+    BoundRequest, CODEX_OAUTH_RESPONSES_URL, ProviderTransport, with_loopback_chatgpt,
+};
 use crate::{ConnectionRelayIdentity, RelayIdentity};
 use agent_provider::provider;
 use axum::body::{Bytes, to_bytes};
@@ -107,18 +109,23 @@ async fn messages_events(response: Response) -> Vec<Value> {
 #[tokio::test]
 async fn claude_chatgpt_relay_streams_tools_within_the_bound_responses_contract() {
     let (capture, mut requests) = tokio::sync::mpsc::unbounded_channel();
-    let router = Router::new().route(
-        "/v1/responses",
-        post(move |headers: HeaderMap, bytes: Bytes| {
-            let capture = capture.clone();
-            async move {
-                let request = serde_json::from_slice::<Value>(&bytes).unwrap();
-                let stream = responses_frames(&request);
-                capture.send((headers, request)).unwrap();
-                ([("content-type", "text/event-stream")], stream)
-            }
-        }),
-    );
+    let upstream = move |headers: HeaderMap, bytes: Bytes| {
+        let capture = capture.clone();
+        async move {
+            let bytes = if headers.get("content-encoding").is_some_and(|v| v == "zstd") {
+                zstd::bulk::decompress(&bytes, 16 * 1024).unwrap().into()
+            } else {
+                bytes
+            };
+            let request = serde_json::from_slice::<Value>(&bytes).unwrap();
+            let stream = responses_frames(&request);
+            capture.send((headers, request)).unwrap();
+            ([("content-type", "text/event-stream")], stream)
+        }
+    };
+    let router = Router::new()
+        .route("/v1/responses", post(upstream.clone()))
+        .route("/backend-api/codex/responses", post(upstream));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let _server = AbortOnDropHandle::new(tokio::spawn(async move {
@@ -212,6 +219,55 @@ async fn claude_chatgpt_relay_streams_tools_within_the_bound_responses_contract(
     assert_eq!(response["model"], MODEL);
     assert_eq!(response["content"][0]["text"], r#"{"key":"value"}"#);
     assert_eq!(response["stop_reason"], "end_turn");
+
+    let mut oauth_model = model.clone();
+    oauth_model.api.url = "https://chatgpt.com/backend-api/codex".into();
+    oauth_model.capabilities.input.image = true;
+    oauth_model.capabilities.catalog_execution.as_mut().unwrap().input =
+        Some(oauth_model.capabilities.input.clone());
+    oauth_model.capabilities.reasoning = true;
+    oauth_model.capabilities.reasoning_options = Some(vec![model_types::ReasoningOption::Effort {
+        values: vec!["high".into(), "max".into()],
+    }]);
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "Bearer fixture-oauth".parse().unwrap());
+    let oauth = BoundCredential::codex(
+        CODEX_OAUTH_RESPONSES_URL.parse().unwrap(),
+        headers,
+        crate::quota_gate::Account(Default::default(), "claude".into(), "fixture".into(), "account".into()),
+    ).unwrap();
+    let mut screenshot = messages_request();
+    screenshot["messages"][0]["content"].as_array_mut().unwrap().push(json!({
+        "type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}
+    }));
+    let screenshot = screenshot.to_string();
+    for effort in [Some("max"), None, Some("low")] {
+        let result = with_loopback_chatgpt(address, transport.execute_bound_request(
+            &binding,
+            &oauth_model,
+            &oauth,
+            BoundRequest {
+                path: "/v1/messages",
+                body: screenshot.as_bytes(),
+                claude_responses_effort: effort,
+            },
+            CancellationToken::new(),
+        )).await;
+        if effort == Some("low") {
+            assert_eq!(result.unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
+            continue;
+        }
+        let events = messages_events(result.unwrap()).await;
+        let (headers, outgoing) = requests.try_recv().unwrap();
+        assert_eq!(headers["authorization"], "Bearer fixture-oauth");
+        assert_eq!(outgoing["reasoning"]["effort"].as_str(), effort);
+        assert_eq!(outgoing["input"][0]["content"][1], json!({
+            "type":"input_image","image_url":"data:image/png;base64,AAAA"
+        }));
+        assert_eq!(outgoing["model"], UPSTREAM_MODEL);
+        assert_eq!(outgoing["store"], false);
+        assert_eq!(events[events.len() - 2]["delta"]["stop_reason"], "tool_use");
+    }
 
     for (field, value) in [
         ("temperature", json!(0.2)),

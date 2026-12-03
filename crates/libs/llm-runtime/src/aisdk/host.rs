@@ -9,6 +9,9 @@ pub trait Host: Sync {
     fn relay_token(&self) -> Option<&str> {
         None
     }
+    fn uses_codex_responses(&self) -> bool {
+        false
+    }
     fn forwards_reasoning_effort(&self) -> bool {
         false
     }
@@ -45,7 +48,7 @@ impl SessionRelay {
 
 pub(crate) struct RelayHost<'a> {
     pub host: &'a dyn Host,
-    pub upstream_model: &'a str,
+    pub upstream_model: &'a model_types::Model,
     pub token: &'a str,
     pub forward_reasoning_effort: bool,
 }
@@ -53,6 +56,14 @@ pub(crate) struct RelayHost<'a> {
 impl Host for RelayHost<'_> {
     fn relay_token(&self) -> Option<&str> {
         Some(self.token)
+    }
+
+    fn uses_codex_responses(&self) -> bool {
+        self.upstream_model.provider_id == "openai"
+            && matches!(
+                self.upstream_model.api.url.trim_end_matches('/'),
+                "https://chatgpt.com/backend-api/codex" | "https://chatgpt.com/backend-api/codex/responses"
+            )
     }
 
     fn forwards_reasoning_effort(&self) -> bool {
@@ -71,6 +82,6 @@ impl Host for RelayHost<'_> {
         &'a self,
         _model: &'a str,
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<bool>> + Send + 'a>> {
-        self.host.authorize_model_request(self.upstream_model)
+        self.host.authorize_model_request(&self.upstream_model.api.id)
     }
 }

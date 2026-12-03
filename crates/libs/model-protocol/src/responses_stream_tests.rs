@@ -172,7 +172,7 @@ async fn native_responses_forward_terminal_through_loopback_http() {
         "/responses",
         get(move || {
             let bytes = bytes.clone();
-            async move { ([(CONTENT_TYPE, "text/event-stream")], bytes) }
+            async move { ([(CONTENT_TYPE, "Text/Event-Stream; charset=utf-8")], bytes) }
         }),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

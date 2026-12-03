@@ -364,11 +364,11 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
-    if (platform, key) == ("macos", "opencode") {
+    if (platform, key) == ("macos", "openclaw") {
         return stage.join("workspace");
     }
 
-    if (platform, key) == ("macos", "openclaw") {
+    if (platform, key) == ("macos", "opencode") {
         return stage.join("workspace");
     }
 

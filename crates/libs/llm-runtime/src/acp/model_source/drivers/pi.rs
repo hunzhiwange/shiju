@@ -1,7 +1,17 @@
 use super::AcpLaunchProfile;
+use model_protocols::ModelProtocol;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, io::Write, path::Path};
+
+pub(super) fn source_protocol(api: &model_types::ApiInfo) -> ModelProtocol {
+    if model_transport::routing_selection::configured_api_protocol(api) == Ok(ModelProtocol::Responses)
+    {
+        ModelProtocol::Responses
+    } else {
+        ModelProtocol::Chat
+    }
+}
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     #[cfg(windows)]
@@ -153,13 +163,19 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     profile.overlay_environment(environment)?;
     #[cfg(windows)]
     profile.isolate_connection_environment();
+    let api = if profile.model_api.as_ref().map(source_protocol) == Some(ModelProtocol::Responses) {
+        "openai-responses"
+    } else {
+        "openai-completions"
+    };
     publish(
         &native,
         "models.json",
         &json!({"providers": {"session-provider": {
-            "baseUrl": format!("{endpoint}/v1"), "api": "openai-completions",
+            "baseUrl": format!("{endpoint}/v1"), "api": api,
             "apiKey": "VW_PI_RELAY_TOKEN", "models": [{
-                "id": profile.model_alias, "reasoning": false, "input": ["text"],
+                "id": profile.model_alias, "reasoning": false,
+                "input": profile.model_input_modalities(),
                 "contextWindow": profile.model_context_limit.max(1),
                 "maxTokens": profile.model_output_limit.max(1),
                 "compat": {"supportsDeveloperRole": false, "supportsReasoningEffort": false}

@@ -1040,6 +1040,14 @@ pub async fn do_stream_request_acp<H: Host>(
     }
     let close_client_after_request =
         employee || parse_close_client_after_request(merged_options)? || launch_profile.is_some();
+    let claude_responses = launch_profile.as_ref().filter(|profile| {
+        acp_agent_name == "claude"
+            && model.connection().is_some()
+            && super::model_source::drivers::launch_route("claude", profile)
+                .is_ok_and(|route| {
+                    super::model_source::drivers::claude::is_openai_responses_bridge(&route)
+                })
+    });
     let cwd_text = cwd.to_string_lossy().into_owned();
     let walk_boundary = acp_storage::find_git_repository_root(&cwd_text)
         .map(|path| path.to_string_lossy().into_owned())
@@ -1350,7 +1358,32 @@ pub async fn do_stream_request_acp<H: Host>(
             if launch_profile.is_some() {
                 config_options.retain(|id, _| id != "model" && native_config(id).is_none());
             }
+            // Apply model controls before resolving the current model's effort choices.
+            let mut config_options = config_options.into_iter().collect::<Vec<_>>();
+            config_options.sort_by_key(|(id, _)| is_reasoning(id));
+            // The adapter may omit effort for the active model. Chat preferences can then use
+            // the model default. Explicit ACP config overrides still require confirmation.
+            let explicit_config = merged_options.get("acp_session_config").and_then(Value::as_object);
+            let use_default_effort = matches!(acp_agent_name.as_str(), "codex" | "claude")
+                && !explicit_config.is_some_and(|config| {
+                    config.iter().any(|(id, value)| {
+                        is_reasoning_config_id(id.trim())
+                            && !value.is_null()
+                            && value.as_str().is_none_or(|value| !value.trim().is_empty())
+                    })
+                });
+            let mut responses_effort = None;
             for (config_id, value) in config_options {
+                if claude_responses.is_some() && is_reasoning_config_id(&config_id) {
+                    if !model_protocol::responses::supports_effort(model, &value) {
+                        return Err(acp_option_error(format!(
+                            "The selected OpenAI model does not support reasoning effort {value}"
+                        )));
+                    }
+                    // The selected OpenAI model owns reasoning on the converted route.
+                    responses_effort = Some(value);
+                    continue;
+                }
                 if let Some(option) = native_config(&config_id)
                     && let agent_client_protocol::SessionConfigKind::Select(select) = &option.kind
                     && select.current_value.0.as_ref() == value
@@ -1363,15 +1396,22 @@ pub async fn do_stream_request_acp<H: Host>(
                     .client
                     .set_session_config_option(acp_session_id.clone(), &cwd, config_id, value)
                     .await
-                    .map_err(to_api_error)
                 {
+                    if use_default_effort
+                        && matches!(&err, AcpError::UnadvertisedReasoningOption(_))
+                    {
+                        continue;
+                    }
                     close_client_after_request_if_needed(
                         close_client_after_request,
                         &cached_client_entry,
                     )
                     .await;
-                    return Err(err);
+                    return Err(to_api_error(err));
                 }
+            }
+            if let Some(profile) = claude_responses {
+                profile.set_claude_responses_effort(responses_effort).map_err(to_api_error)?;
             }
 
             if launch_profile.is_none()

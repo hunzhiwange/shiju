@@ -18,7 +18,11 @@ pub(crate) fn is_openai_responses_bridge(route: &provider_protocol_routes::Proto
     route.binding.provider == "openai"
         && route.source == ModelProtocol::Messages
         && route.target == ModelProtocol::Responses
-        && route.endpoint.url == "https://api.openai.com/v1/responses"
+        && matches!(
+            route.endpoint.url.as_str(),
+            "https://api.openai.com/v1/responses"
+                | model_transport::provider_transport::CODEX_OAUTH_RESPONSES_URL
+        )
         && matches!(
             route.endpoint.authentication,
             ProtocolAuthentication::Bearer {} | ProtocolAuthentication::OAuthBearer {}

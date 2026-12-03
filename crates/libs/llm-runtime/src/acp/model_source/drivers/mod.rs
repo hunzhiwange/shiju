@@ -288,25 +288,14 @@ pub fn source_protocol(
         "codex" | "kiro" => P::Responses,
         "gemini" => P::Gemini,
         "corust-agent" | "cortex-code" | "aionrs" | "omp" | "mimo-code" | "junie" | "harn" | "vtcode" | "poolside" | "stakpak" | "grok" | "dimcode" | "deepagents" | "autohand" | "sigit" | "glm-acp-agent" | "dirac" | "auggie" | "cursor" | "droid"
-        | "codebuddy" | "goose" | "hermes" | "iflow" | "kilocode" | "openclaw" | "pi" | "qoder"
+        | "codebuddy" | "goose" | "hermes" | "iflow" | "kilocode" | "openclaw" | "qoder"
         | "qwen" | "trae" => P::Chat,
         "opencode" => model_transport::routing_selection::client_protocol(api)
             .map_err(|_| anyhow::anyhow!("ACP selected model has no executable HTTP contract"))?,
         "snow" | "kimi" => model_transport::routing_selection::configured_api_protocol(api)
             .map_err(|_| anyhow::anyhow!("ACP selected model protocol is unsupported"))?,
-        "copilot" => match api.adapter.as_str() {
-            "anthropic" => P::Messages,
-            "openai" | "openai-compatible" => {
-                let protocol = model_transport::routing_selection::configured_api_protocol(api)
-                    .map_err(|_| anyhow::anyhow!("ACP selected model protocol is unsupported"))?;
-                anyhow::ensure!(
-                    protocol == P::Chat,
-                    "Copilot Responses conversion is not verified"
-                );
-                P::Chat
-            }
-            _ => anyhow::bail!("Copilot selected model protocol is unsupported"),
-        },
+        "copilot" => copilot::source_protocol(api)?,
+        "pi" => pi::source_protocol(api),
         "vibe" => vibe::source_protocol(api)?,
         _ => anyhow::bail!("ACP session_model driver is not verified"),
     })

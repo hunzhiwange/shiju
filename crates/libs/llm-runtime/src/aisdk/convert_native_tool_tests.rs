@@ -66,3 +66,20 @@ fn native_tool_search_request_schema_and_identity_errors_are_explicit() {
         super::native_request_tools(&tools, false).unwrap_err().to_string().contains("duplicate")
     );
 }
+
+#[test]
+fn codex_flat_functions_keep_registered_names_optional_fields_and_open_maps() {
+    use tool_types::ToolSpec;
+    let schema = json!({"properties":{"path":{"type":"string"},"limit":{"type":"integer"}},
+        "required":["path"],"additionalProperties":{"type":"string"}});
+    let mut read = ToolSpec::new("files_read", "Read file", schema);
+    read.identity.name = "read".into();
+    read.identity.namespace = Some("files".into());
+    let tools = std::collections::HashMap::from([("files_read".into(), read)]);
+    let wire = serde_json::to_value(super::responses_request_tools(&tools, false, false).unwrap()).unwrap();
+    assert_eq!(wire, json!([{
+        "type":"function","name":"files_read","description":"Read file","strict":false,
+        "parameters":{"type":"object","properties":{"path":{"type":"string"},"limit":{"type":"integer"}},
+            "required":["path"],"additionalProperties":{"type":"string"}}
+    }]));
+}

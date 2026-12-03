@@ -85,7 +85,6 @@ impl crate::RelayHost for RelayContext {
 #[async_trait::async_trait]
 impl RelayBackend for RelayContext {
     async fn execute(&self, identity: &RelayIdentity, request: RelayRequest, cancel: CancellationToken) -> Result<Response, StatusCode> {
-        let RelayRequest { path, body } = request;
         with_tenant_scope(
             identity.tenant.clone(),
             agent_project::instance::provide_context(self.context.clone(), async {
@@ -95,7 +94,7 @@ impl RelayBackend for RelayContext {
                 )
                 .await
                 .map_err(|_| StatusCode::FORBIDDEN)?;
-                self.backend.execute(identity, RelayRequest { path, body }, cancel).await
+                self.backend.execute(identity, request, cancel).await
             }),
         ).await
     }

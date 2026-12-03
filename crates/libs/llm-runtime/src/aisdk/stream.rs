@@ -305,8 +305,15 @@ pub async fn do_stream_request_aisdk_with_model<
     // explicitly retry through a fresh admission check instead.
     builder.max_retries = Some(if guarded { 0 } else { retries.min(u64::from(u32::MAX)) as u32 });
 
+    let mut request_body = Map::new();
     // 处理工具定义
-    if native_tool_search {
+    if host.uses_codex_responses() {
+        // The SDK's ordinary tool path rewrites optional properties before the gateway sees them.
+        let definitions = super::convert::responses_request_tools(tools, false, native_tool_search)?;
+        if !definitions.is_empty() {
+            request_body.insert("tools".into(), serde_json::json!(definitions));
+        }
+    } else if native_tool_search {
         builder.native_tools =
             Some(super::convert::native_request_tools(tools, enforce_strict_tool_schema)?);
     } else if !tools.is_empty() {
@@ -364,7 +371,6 @@ pub async fn do_stream_request_aisdk_with_model<
         builder.max_output_tokens = Some(m.min(u64::from(u32::MAX)) as u32);
     }
 
-    let mut request_body = Map::new();
     if let Some(messages) = wire_messages {
         request_body.insert("messages".into(), messages);
     }

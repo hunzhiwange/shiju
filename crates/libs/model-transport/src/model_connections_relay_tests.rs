@@ -291,8 +291,11 @@ async fn model_connections_relay_streams_tool_round_trip_under_bound_credential(
             &binding.relay,
             legacy_model,
             CredentialSource::Legacy(&legacy),
-            "/v1/chat/completions",
-            body.to_string().as_bytes(),
+            BoundRequest {
+                path: "/v1/chat/completions",
+                body: body.to_string().as_bytes(),
+                claude_responses_effort: None,
+            },
             CancellationToken::new(),
         )
         .await;
@@ -574,14 +577,21 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     model.api.url = "https://api.openai.com/v1".into();
     model.api.adapter = "openai-responses".into();
     model.api.protocols = None;
+    model.capabilities.input.image = true;
+    model.capabilities.catalog_execution.as_mut().unwrap().input =
+        Some(model.capabilities.input.clone());
+    model.capabilities.reasoning = true;
     let bound = ConnectionRelayIdentity {
-        relay: identity(),
+        relay: RelayIdentity { session: "session:copilot".into(), ..identity() },
         connection_id: "subscription".into(),
         revision: "selection-a".into(),
     };
     let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
     let transport = ProviderTransport::new().unwrap();
-    let success = br#"{"model":"selected","input":[{"type":"message","role":"system","content":"instruction"}],
+    let success = br#"{"model":"selected","input":[
+        {"type":"message","role":"system","content":"instruction"},
+        {"type":"reasoning","id":"rs_fixture","summary":[],"encrypted_content":"fixture-encrypted"},
+        {"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,YQ=="}]}],
         "stream":true,"store":true,"temperature":0.2,
         "tools":[{"type":"function","name":"lookup","strict":true,"parameters":{
             "type":"object","additionalProperties":false,"required":["answers","default"],
@@ -607,6 +617,8 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     assert_eq!(headers["authorization"], "Bearer fixture-subscription");
     assert_eq!(outgoing["model"], "subscription-model");
     assert_eq!(outgoing["input"][0]["role"], "developer");
+    assert_eq!(outgoing["input"][1]["encrypted_content"], "fixture-encrypted");
+    assert_eq!(outgoing["input"][2]["content"][0]["type"], "input_image");
     assert_eq!(outgoing["store"], false);
     assert_eq!(outgoing["stream"], true);
     assert!(outgoing.get("temperature").is_none());
@@ -653,6 +665,88 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
             .is_err()
     );
     assert!(requests.try_recv().is_err());
+    server.abort();
+}
+
+#[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn model_connection_acp_routes_managed_codex_responses() {
+    let (capture, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new().route(
+        "/backend-api/codex/responses",
+        post(move |headers: HeaderMap, body: Bytes| {
+            let capture = capture.clone();
+            async move {
+                assert_eq!(headers["content-encoding"], "zstd");
+                let json = zstd::stream::decode_all(body.as_ref()).unwrap();
+                capture.send(serde_json::from_slice::<Value>(&json).unwrap()).unwrap();
+                ([("content-type", "text/event-stream")], concat!(
+                    "data: {\"type\":\"response.created\",\"response\":{\"object\":\"response\",\"status\":\"in_progress\",\"id\":\"upstream\",\"model\":\"subscription-model\"}}\n\n",
+                    "data: {\"type\":\"response.completed\",\"response\":{\"object\":\"response\",\"status\":\"completed\",\"id\":\"upstream\",\"model\":\"subscription-model\",\"output\":[],\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}}\n\n"
+                ))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.provider_id = "openai".into();
+    model.api.url = CODEX_OAUTH_RESPONSES_URL.into();
+    model.api.adapter = "openai-responses".into();
+    model.api.protocols = None;
+    model.capabilities.temperature = false;
+    model.capabilities.reasoning = true;
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "Bearer synthetic-codex-account".parse().unwrap());
+    let credential = BoundCredential::codex(
+        CODEX_OAUTH_RESPONSES_URL.parse().unwrap(),
+        headers,
+        crate::quota_gate::Account(Default::default(), "acp-test".into(), "local".into(), "pi-vibe".into()),
+    ).unwrap();
+    let transport = ProviderTransport::new().unwrap();
+    let responses = br#"{"model":"selected","input":[
+        {"role":"system","content":"instruction"},
+        {"type":"reasoning","id":"rs_fixture","summary":[],"encrypted_content":"fixture-encrypted"},
+        {"role":"user","content":"hello"}],
+        "stream":true,"store":true,"temperature":0.4,"max_output_tokens":128}"#;
+    let chat = br#"{"model":"selected","messages":[{"role":"system","content":"instruction"},
+        {"role":"user","content":"hello"}],"stream":true,"max_tokens":128}"#;
+    for (agent, path, body) in [
+        ("pi", "/v1/responses", responses.as_slice()),
+        ("vibe", "/v1/responses", responses),
+        ("kiro", "/v1/responses", responses),
+        ("kimi", "/v1/responses", responses),
+        ("opencode", "/v1/responses", responses),
+        ("snow", "/v1/responses", responses),
+        ("cursor", "/v1/chat/completions", chat),
+    ] {
+        let binding = ConnectionRelayIdentity {
+            relay: RelayIdentity {
+                session: format!("session:{agent}"), provider: "openai".into(), ..identity()
+            },
+            connection_id: "subscription".into(),
+            revision: "selection-a".into(),
+        };
+        let response = with_loopback_chatgpt(
+            address,
+            transport.execute_bound(
+                &binding, &model, &credential, path, body, CancellationToken::new(),
+            ),
+        ).await.unwrap();
+        let wire = to_bytes(response.into_body(), 8192).await.unwrap();
+        let wire = std::str::from_utf8(&wire).unwrap();
+        let terminal = if agent == "cursor" { "data: [DONE]" } else { "response.completed" };
+        assert!(wire.contains(terminal));
+        let forwarded = requests.try_recv().unwrap();
+        assert_eq!(forwarded["store"], false);
+        assert_eq!(forwarded["input"][0]["role"], "developer");
+        if agent != "cursor" {
+            assert_eq!(forwarded["input"][1]["encrypted_content"], "fixture-encrypted");
+        }
+        assert!(forwarded.get("temperature").is_none());
+        assert!(forwarded.get("max_output_tokens").is_none());
+    }
     server.abort();
 }
 

@@ -142,6 +142,21 @@ pub fn default_authentication(protocol: ModelProtocol) -> ProtocolAuthentication
     }
 }
 
+pub fn is_openai_chat_responses_bridge(route: &ProtocolRoute) -> bool {
+    route.binding.provider == "openai"
+        && route.source == ModelProtocol::Chat
+        && route.target == ModelProtocol::Responses
+        && matches!(
+            route.endpoint.url.as_str(),
+            "https://api.openai.com/v1/responses"
+                | crate::provider_transport::CODEX_OAUTH_RESPONSES_URL
+        )
+        && matches!(
+            route.endpoint.authentication,
+            ProtocolAuthentication::Bearer {} | ProtocolAuthentication::OAuthBearer {}
+        )
+}
+
 fn supported_authentication(authentication: &ProtocolAuthentication) -> bool {
     match authentication {
         ProtocolAuthentication::None {}
@@ -155,10 +170,15 @@ fn supported_authentication(authentication: &ProtocolAuthentication) -> bool {
 }
 
 pub fn relay_conversions(_codex: bool) -> [ConversionSupport<'static>; 12] {
+    relay_conversions_for_request(false)
+}
+
+pub(super) fn relay_conversions_for_request(claude_messages: bool) -> [ConversionSupport<'static>; 12] {
     use ModelProtocol as P;
     use RouteCapability as C;
     const BASIC: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput];
     const GEMINI_CHAT: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput];
+    const MESSAGES_RESPONSES: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput, C::Image];
     const THINKING: &[C] = &[
         C::Text,
         C::Tools,
@@ -172,13 +192,15 @@ pub fn relay_conversions(_codex: bool) -> [ConversionSupport<'static>; 12] {
         ConversionSupport { source: P::Messages, target: P::Chat, capabilities: THINKING },
         ConversionSupport { source: P::Responses, target: P::Chat, capabilities: THINKING },
         ConversionSupport { source: P::Gemini, target: P::Chat, capabilities: GEMINI_CHAT },
-        // Ordinary text/tool turns and validated SSE. Opaque reasoning, media,
-        // hosted tools and unsupported schema variants still fail closed.
         ConversionSupport { source: P::Chat, target: P::Messages, capabilities: BASIC },
         ConversionSupport { source: P::Responses, target: P::Messages, capabilities: BASIC },
         ConversionSupport { source: P::Gemini, target: P::Messages, capabilities: BASIC },
         ConversionSupport { source: P::Chat, target: P::Responses, capabilities: BASIC },
-        ConversionSupport { source: P::Messages, target: P::Responses, capabilities: BASIC },
+        ConversionSupport {
+            source: P::Messages,
+            target: P::Responses,
+            capabilities: if claude_messages { MESSAGES_RESPONSES } else { BASIC },
+        },
         ConversionSupport { source: P::Gemini, target: P::Responses, capabilities: BASIC },
         ConversionSupport { source: P::Chat, target: P::Gemini, capabilities: BASIC },
         ConversionSupport { source: P::Messages, target: P::Gemini, capabilities: BASIC },
@@ -198,7 +220,7 @@ pub(super) fn validate_chatgpt_plan(
         || (route.conversion_required
             && required.iter().any(|capability| {
                 !matches!(capability, C::Text | C::Tools | C::Streaming)
-                    && !(claude_messages && *capability == C::StructuredOutput)
+                    && !(claude_messages && matches!(capability, C::StructuredOutput | C::Image))
             }))
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);

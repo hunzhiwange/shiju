@@ -21,7 +21,15 @@ pub async fn execute(
     tokio::select! {
         biased;
         () = cancel.cancelled() => Err(StatusCode::REQUEST_TIMEOUT),
-        response = client.execute(request) => response.map_err(|_| StatusCode::BAD_GATEWAY),
+        response = client.execute(request) => response.map_err(|error| {
+            // Do not log the URL, headers or the error chain, which may contain credentials.
+            tracing::warn!(
+                timeout = error.is_timeout(),
+                request = error.is_request(),
+                "Model upstream transport failed before response headers"
+            );
+            StatusCode::BAD_GATEWAY
+        }),
     }
 }
 

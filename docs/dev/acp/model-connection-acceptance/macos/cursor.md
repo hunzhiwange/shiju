@@ -4,12 +4,12 @@
 
 | 原生目标 | 制品与准入 | 待验场景 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | 受审 Cursor `2026.11.11-b912975`，入口为 `cursor-2026.11.11-b912975-model-source-v6/dist-package/cursor-agent`，参数为 `acp`。合同归档 SHA-256 为 `2c60b58fb7d9a54c7cb9460f0cbb10d451d4af025d4451f252e5f1d956f8c66f`，入口 SHA-256 为 `2ccc9a8e167797641448b5e5c936f006ba137a2555f117f38c5eb76a5238a233`。 | 已选 API key 连接完成两轮 Chat，检查同 ID 的原生读取结果、取消和撤权。Responses 型 ChatGPT 连接在选模时按协议拒绝，夹具要求零推理请求。 |
+| `aarch64-apple-darwin` | 受审 Cursor `2026.11.11-b912975`，入口为 `cursor-2026.11.11-b912975-model-source-v6/dist-package/cursor-agent`，参数为 `acp`。合同归档 SHA-256 为 `2c60b58fb7d9a54c7cb9460f0cbb10d451d4af025d4451f252e5f1d956f8c66f`，入口 SHA-256 为 `2ccc9a8e167797641448b5e5c936f006ba137a2555f117f38c5eb76a5238a233`。 | 已选 API key 连接完成两轮 Chat，检查同 ID 的原生读取结果、取消和撤权。ChatGPT 登录通过网关将 Chat 转为 Responses，预期完成两轮、取消与撤权。 |
 | `x86_64-apple-darwin` | 受管合同只列 Darwin arm64 制品。现有平台门控允许 `cli_local`，拒绝 `session_model`。 | 无受审制品的隔离环境验证 API key 和 ChatGPT 均在选模时按平台拒绝，夹具要求零推理请求。独立 `cli_local` 对照待原生客户端制品与获授权账户。 |
 
 [受管制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [历史 ARM64 v6 回执](../../skill-coexistence/cursor.md) · [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/cursor.json)
 
-旧流入口曾统一拒绝已绑定供应商连接。共享提交 `5fe52fb082` 按已审平台与所选连接协议检查准入，要求认证、流式文本和工具能力。Cursor 的客户端协议为 Chat，绑定连接准入使用原生协议路由，因此 Responses 型 ChatGPT 组合预期在选模阶段被拒绝。驱动要求受审入口、固定启动参数和回环地址，并将短期中继令牌写入私有模型配置。Cursor 只向回环 `/v1/chat/completions` 请求选定模型。会话历史保存在独立的会话目录，工具 ID 与结果由补丁写入原生历史。当前静态检查沿用既有生产门控。
+旧流入口曾统一拒绝已绑定供应商连接。共享提交 `5fe52fb082` 按已审平台与所选连接协议检查准入，要求认证、流式文本和工具能力。Cursor 的客户端协议为 Chat。选定的 OpenAI 连接只提供 Responses 时，网关校验端点和鉴权后转换流式文本和工具请求。驱动要求受审入口、固定启动参数和回环地址，并将短期中继令牌写入私有模型配置。Cursor 只向回环 `/v1/chat/completions` 请求选定模型。会话历史保存在独立的会话目录，工具 ID 与结果由补丁写入原生历史。当前静态检查沿用既有生产门控。
 
 [绑定选模](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [平台与协议](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [私有启动配置](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/cursor.rs) · [原生历史与 Chat 请求](../../../../../patches/acp-model-source/cursor/session-model.cjs)
 

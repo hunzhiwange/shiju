@@ -398,6 +398,14 @@ pub fn native_request_tools(
     tools: &std::collections::HashMap<String, tool_types::ToolSpec>,
     enforce_strict: bool,
 ) -> Result<Vec<aisdk::core::NativeToolSpec>, Error> {
+    responses_request_tools(tools, enforce_strict, true)
+}
+
+pub(super) fn responses_request_tools(
+    tools: &std::collections::HashMap<String, tool_types::ToolSpec>,
+    enforce_strict: bool,
+    native_search: bool,
+) -> Result<Vec<aisdk::core::NativeToolSpec>, Error> {
     use aisdk::core::{FunctionToolSpec, NamespaceToolSpec, NativeToolSpec, ToolSearchExecution};
     let mut result = Vec::new();
     let mut namespaces = std::collections::BTreeMap::<String, Vec<FunctionToolSpec>>::new();
@@ -408,17 +416,25 @@ pub fn native_request_tools(
         if !spec.exposure.is_direct() && !spec.exposure.is_deferred() {
             continue;
         }
-        spec.identity.validate().map_err(tool_request_error)?;
-        if !identities.insert((spec.identity.namespace.clone(), spec.identity.name.clone())) {
+        let (name, namespace) = if native_search {
+            spec.identity.validate().map_err(tool_request_error)?;
+            (&spec.identity.name, spec.identity.namespace.as_ref())
+        } else {
+            (&spec.id, None)
+        };
+        if !identities.insert((namespace, name)) {
             return Err(tool_request_error("duplicate tool identity"));
         }
         let mut parameters = spec.input_schema.clone();
+        let object = parameters.as_object_mut()
+            .ok_or_else(|| tool_request_error(format!("invalid schema for tool {}", spec.id)))?;
+        object.entry("type").or_insert_with(|| "object".into());
         if enforce_strict && spec.strict {
             super::util::normalize_strict_object_required(&mut parameters);
         }
         let parameters = serde_json::from_value(parameters)
             .map_err(|_| tool_request_error(format!("invalid schema for tool {}", spec.id)))?;
-        if spec.id == "tool_search" && spec.identity.namespace.is_none() {
+        if native_search && spec.id == "tool_search" && namespace.is_none() {
             result.push(NativeToolSpec::ToolSearch {
                 execution: ToolSearchExecution::Client,
                 description: spec.description.clone(),
@@ -427,22 +443,22 @@ pub fn native_request_tools(
             continue;
         }
         let function = FunctionToolSpec {
-            name: spec.identity.name.clone(),
+            name: name.clone(),
             description: spec.description.clone(),
             parameters,
             strict: Some(enforce_strict && spec.strict),
             // Already visible tools must remain callable without another search.
             defer_loading: None,
         };
-        match &spec.identity.namespace {
+        match namespace {
             Some(namespace) => namespaces.entry(namespace.clone()).or_default().push(function),
             None => result.push(NativeToolSpec::Function(function)),
         }
     }
     for (name, tools) in namespaces {
         result.push(NativeToolSpec::Namespace(NamespaceToolSpec {
+            description: format!("Tools in the {name} namespace."),
             name,
-            description: String::new(),
             tools,
         }));
     }

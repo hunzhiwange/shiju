@@ -660,7 +660,7 @@ async fn stream_inner<H: Host>(
                 let (request_host, model, headers) = if let Some(relay) = &relay {
                     relay_host = super::aisdk::host::RelayHost {
                         host: &sdk_host,
-                        upstream_model: &input.model.api.id,
+                        upstream_model: &input.model,
                         token: &relay.token,
                         forward_reasoning_effort: relay.forward_reasoning_effort,
                     };

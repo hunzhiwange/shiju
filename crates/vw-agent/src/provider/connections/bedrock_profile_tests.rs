@@ -278,7 +278,7 @@ esac
                     crate::model_relay::RelayRequest { path: "/v1/chat/completions",
                         body: serde_json::to_vec(&json!({"model": model.id, "messages": [
                             {"role":"user","content":"verify profile"}
-                        ]})).unwrap().into() },
+                        ]})).unwrap().into(), claude_responses_effort: None },
                     CancellationToken::new(),
                     ).await }
                 };

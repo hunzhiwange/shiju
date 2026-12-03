@@ -12932,6 +12932,7 @@ dependencies = [
  "vw-agent-apps",
  "vw-api-apps-usage",
  "vw-api-transport",
+ "zstd",
 ]
 
 [[package]]

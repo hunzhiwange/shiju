@@ -170,11 +170,9 @@ impl model_relay_http::RelayHost for RelayContext {
 #[async_trait::async_trait]
 impl RelayBackend for RelayContext {
     async fn execute(&self, identity: &RelayIdentity, request: RelayRequest, cancel: CancellationToken) -> Result<Response, StatusCode> {
-        let RelayRequest { path, body } = request;
         crate::session::ui_store::with_tenant_scope(
             identity.tenant.clone(),
             crate::project::instance::provide_context(self.context.clone(), async {
-                let request = RelayRequest { path, body };
                 match &self.backend {
                     ModelRelayBackend::Bound(backend) => backend.execute(identity, request, cancel).await,
                     ModelRelayBackend::Legacy(backend) => {

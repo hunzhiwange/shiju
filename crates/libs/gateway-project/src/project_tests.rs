@@ -239,12 +239,26 @@ async fn project_get_and_update_round_trip_storage() {
         .expect("project should get");
     assert_eq!(response.project.id.0, id);
 
+    let error = project_update_v1(
+        Extension(project_host()),
+        default_tenant_scope(),
+        local_project_path(id.clone()),
+        Json(UpdateProjectRequest {
+            task_prefix: Some("DHB-".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .expect_err("project update should reject a trailing separator");
+    assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
+    assert!(error.message.contains("task prefix must "));
+
     let Json(response) = project_update_v1(Extension(project_host()),
         default_tenant_scope(),
         local_project_path(id.clone()),
         Json(UpdateProjectRequest {
             name: Some("Updated".to_string()),
-            task_prefix: Some("dhb".to_string()),
+            task_prefix: Some("DHB-1_2.3".to_string()),
             active_worktree_id: None,
             icon: Some(vw_api_project::IconUpdateDto {
                 override_icon: Some("rocket".to_string()),
@@ -259,7 +273,7 @@ async fn project_get_and_update_round_trip_storage() {
     .expect("project should update");
 
     assert_eq!(response.project.name, "Updated");
-    assert_eq!(response.task_prefix.as_deref(), Some("DHB"));
+    assert_eq!(response.task_prefix.as_deref(), Some("DHB-1_2.3"));
     remove_project(&id);
 }
 

@@ -134,7 +134,8 @@ pub struct CommandsUpdateDto {
 pub struct UpdateProjectRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Set the project's task prefix once.
+    /// Set the project's task prefix once. Use uppercase ASCII letters, digits, `-`, `_`, and `.`.
+    /// Start with a letter and end with a letter or digit. `ISSUE` is reserved for the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_prefix: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -62,6 +62,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     } else if error.contains("cannot be changed") {
                         editor.project_edit_task_prefix_target = None;
                         "此项目的任务前缀已设置，请重新打开项目编辑器。"
+                    } else if error.contains("task prefix must ") {
+                        "任务前缀须以大写英文字母开头，以字母或数字结尾，只能包含大写英文字母、数字和「-_.」。"
+                    } else if error.contains("ISSUE is reserved") {
+                        "ISSUE 为系统保留前缀。"
                     } else {
                         "保存任务前缀失败，请重试。"
                     };
@@ -383,13 +387,10 @@ fn save_task_prefix(app: &mut App) -> iced::Task<Message> {
             Some(i18n.__("读取任务前缀失败，请重新打开项目编辑器。").to_string());
         return iced::Task::none();
     }
-    let prefix = editor.project_edit_task_prefix.trim();
-    if prefix == "ISSUE" || !prefix.bytes().all(|byte| byte.is_ascii_uppercase()) {
-        editor.project_edit_tab = ProjectEditTab::General;
-        editor.project_edit_task_prefix_error = Some(i18n.__("请输入英文字母。ISSUE 为系统保留前缀。").to_string());
-        return iced::Task::none();
-    }
-    let request = UpdateProjectRequest { task_prefix: Some(prefix.to_string()), ..Default::default() };
+    let request = UpdateProjectRequest {
+        task_prefix: Some(editor.project_edit_task_prefix.clone()),
+        ..Default::default()
+    };
     editor.project_edit_task_prefix_saving = true;
     editor.project_edit_task_prefix_error = None;
     let generation = editor.project_edit_workflow_generation;

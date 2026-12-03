@@ -144,26 +144,35 @@ fn task_prefix_is_write_once_and_unique_within_a_tenant() -> Result<()> {
 
         assert_eq!(store.task_prefix(&first)?, None);
         assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "ISSUE-1");
-        store.mutate_with_task_prefix(&first, Some(" dhb "), |_| {})?;
-        assert_eq!(store.task_prefix(&first)?.as_deref(), Some("DHB"));
-        store.mutate_with_task_prefix(&first, Some("DHB"), |_| {})?;
+        let prefix = "DHB-1_2.3";
+        store.mutate_with_task_prefix(&first, Some(prefix), |_| {})?;
+        assert_eq!(store.task_prefix(&first)?.as_deref(), Some(prefix));
+        store.mutate_with_task_prefix(&first, Some(prefix), |_| {})?;
         for invalid in ["", "TRACK"] {
             assert!(store.mutate_with_task_prefix(&first, Some(invalid), |_| {}).is_err());
         }
-        for invalid in ["DHB", "ISSUE", "TRACK-1"] {
+        for invalid in [
+            prefix, "ISSUE", "track", "TRaCK", "1TRACK", "-TRACK", "_TRACK", ".TRACK", "TRACK-",
+            "TRACK_", "TRACK.", " TRACK", "TRACK ", "TR ACK", "TR/ACK", "TR任ACK",
+        ] {
             assert!(store.mutate_with_task_prefix(&second, Some(invalid), |project| {
                 project.name = None;
             }).is_err());
         }
         assert_eq!(store.task_prefix(&second)?, None);
         assert_eq!(store.get(&second)?.unwrap().name.as_deref(), Some("Second"));
-        assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "DHB-1");
+        assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "DHB-1_2.3-1");
         assert_eq!(store.next_task_number_for_directory(&tenant, second_dir.path())?, "ISSUE-2");
-        assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "DHB-2");
+        assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "DHB-1_2.3-2");
+        store.mutate_with_task_prefix(&second, Some("A"), |_| {})?;
+        assert_eq!(store.next_task_number_for_directory(&tenant, second_dir.path())?, "A-1");
 
-        store.mutate_with_task_prefix(&other, Some("DHB"), |_| {})?;
-        assert_eq!(store.task_prefix(&other)?.as_deref(), Some("DHB"));
-        assert_eq!(store.next_task_number_for_directory(&other_tenant, other_dir.path())?, "DHB-1");
+        store.mutate_with_task_prefix(&other, Some(prefix), |_| {})?;
+        assert_eq!(store.task_prefix(&other)?.as_deref(), Some(prefix));
+        assert_eq!(
+            store.next_task_number_for_directory(&other_tenant, other_dir.path())?,
+            "DHB-1_2.3-1"
+        );
         Ok(())
     })
 }

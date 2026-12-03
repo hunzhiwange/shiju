@@ -192,44 +192,93 @@ fn icon_color_controls<'a>(app: &View<'a>) -> Element<'a, Message> {
         .into()
 }
 
-pub(super) fn general_tab<'a>(app: &View<'a>, path: &'a str) -> Element<'a, Message> {
-    let app = *app;
+fn responsive_row_with_help<'a, Control>(
+    app: View<'a>,
+    label: &'a str,
+    help: &'a str,
+    control: impl Fn() -> Control + 'a,
+) -> Element<'a, Message>
+where
+    Control: Into<Element<'a, Message>>,
+{
     let i18n = I18n::new(app.desktop_locale);
-    let name_label = i18n.__("项目名称");
-    let builtin_workspace = crate::projects::is_builtin_workspace_project(path);
-    let icon_label = i18n.__("图标文本或图片路径");
-    let icon_help = i18n.__("支持 file:/// 或本地绝对路径。");
-    let icon_row = responsive(move |size| {
-        let input = settings_text_input("", &app.project_editor.project_edit_icon)
-            .on_input(|value| Message::Project(ProjectMessage::ProjectEditIconChanged(value)));
+    responsive(move |size| {
+        let control: Element<'a, Message> = control().into();
         if size.width >= 600.0 {
-            settings_flexible_row_with_help(app.help,
+            settings_flexible_row_with_help(
+                app.help,
                 i18n,
                 app.app_theme,
-                icon_label,
-                icon_help,
+                label,
+                help,
                 460.0,
-                input,
+                control,
             )
             .padding([6, 0])
             .into()
         } else {
             column![
-                settings_hover_help_label(app.help,
+                settings_hover_help_label(
+                    app.help,
                     i18n,
                     app.app_theme,
-                    icon_label,
-                    settings_field_label(icon_label),
-                    icon_help,
+                    label,
+                    settings_field_label(label),
+                    help,
                 )
                 .wrap(),
-                input,
+                control,
             ]
             .spacing(6)
             .into()
         }
     })
-    .height(Length::Shrink);
+    .height(Length::Shrink)
+    .into()
+}
+
+pub(super) fn general_tab<'a>(app: &View<'a>, path: &'a str) -> Element<'a, Message> {
+    let app = *app;
+    let i18n = I18n::new(app.desktop_locale);
+    let name_label = i18n.__("项目名称");
+    let builtin_workspace = crate::projects::is_builtin_workspace_project(path);
+    let editor = app.project_editor;
+    let task_prefix_help = if editor.project_edit_task_prefix_target.is_none()
+        && !editor.project_edit_task_prefix.is_empty()
+    {
+        i18n.__("任务前缀已保存，无法更改。")
+    } else {
+        i18n.__("可留空，默认使用 ISSUE。前缀须以大写英文字母开头，以字母或数字结尾，只能包含大写英文字母、数字和「-_.」，保存后不可更改。")
+    };
+    let task_prefix_row =
+        responsive_row_with_help(app, i18n.__("任务前缀"), task_prefix_help, move || {
+            let input = settings_text_input("ISSUE", &editor.project_edit_task_prefix);
+            if editor.project_edit_task_prefix_target.is_some()
+                && !editor.project_edit_task_prefix_saving
+            {
+                input.on_input(|value| {
+                    Message::Project(ProjectMessage::ProjectEditTaskPrefixChanged(value))
+                })
+            } else {
+                input
+            }
+        });
+    let task_prefix_error = editor.project_edit_task_prefix_error.as_deref().map(|error| {
+        text(error)
+            .size(12)
+            .style(settings_muted_text_style)
+            .width(Length::Fill)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+    });
+    let icon_row = responsive_row_with_help(
+        app,
+        i18n.__("图标文本或图片路径"),
+        i18n.__("支持 file:/// 或本地绝对路径。"),
+        move || {
+            settings_text_input("", &editor.project_edit_icon)
+                .on_input(|value| Message::Project(ProjectMessage::ProjectEditIconChanged(value)))
+        },
+    );
     column![
         settings_group_heading_with_help(app.help,
             i18n,
@@ -248,34 +297,10 @@ pub(super) fn general_tab<'a>(app: &View<'a>, path: &'a str) -> Element<'a, Mess
                     }
                 }),
                 settings_divider(),
-                column![
-                    settings_field_label(i18n.__("任务前缀")),
-                    {
-                        let editor = app.project_editor;
-                        let input = settings_text_input("ISSUE", &editor.project_edit_task_prefix);
-                        if editor.project_edit_task_prefix_target.is_some() && !editor.project_edit_task_prefix_saving {
-                            input.on_input(|value| Message::Project(ProjectMessage::ProjectEditTaskPrefixChanged(value)))
-                        } else {
-                            input
-                        }
-                    },
-                    text(app.project_editor.project_edit_task_prefix_error.as_deref().unwrap_or_else(|| {
-                        let editor = app.project_editor;
-                        if editor.project_edit_task_prefix_target.is_none()
-                            && !editor.project_edit_task_prefix.is_empty()
-                        {
-                            i18n.__("任务前缀已保存，无法更改。")
-                        } else {
-                            i18n.__("可留空，默认使用 ISSUE。仅支持英文字母，保存后不可更改。")
-                        }
-                    }))
-                    .size(12)
-                    .style(settings_muted_text_style)
+                column![task_prefix_row]
                     .width(Length::Fill)
-                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                ]
-                .width(Length::Fill)
-                .spacing(6),
+                    .spacing(6)
+                    .extend(task_prefix_error.map(Element::from)),
                 settings_divider(),
                 icon_row,
                 settings_divider(),

@@ -31,18 +31,24 @@ CREATE TABLE IF NOT EXISTS project_task_sequences (
 ";
 
 pub(super) fn normalize_task_prefix(value: &str) -> Result<Option<String>> {
-    let value = value.trim();
-    if value.is_empty() {
+    if value.trim().is_empty() {
         return Ok(None);
     }
-    let prefix = value.to_ascii_uppercase();
-    if !prefix.bytes().all(|byte| byte.is_ascii_uppercase()) {
-        bail!("task prefix must contain only uppercase English letters");
+    let bytes = value.as_bytes();
+    if !bytes.first().is_some_and(u8::is_ascii_uppercase)
+        || !bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+        || !value
+            .bytes()
+            .all(|byte| matches!(byte, b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.'))
+    {
+        bail!(
+            "task prefix must start with an uppercase English letter, end with a letter or digit, and contain only uppercase English letters, digits, '-', '_', or '.'"
+        );
     }
-    if prefix == DEFAULT_PREFIX {
+    if value == DEFAULT_PREFIX {
         bail!("ISSUE is reserved for projects without a task prefix");
     }
-    Ok(Some(prefix))
+    Ok(Some(value.to_owned()))
 }
 
 impl ProjectStore {

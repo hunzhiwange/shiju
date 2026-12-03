@@ -1,0 +1,89 @@
+{
+  "kind": "static source call-chain evidence; not a live sampled stack",
+  "source_commit": "164831bcf17172c78591e72966876e83efa36f10",
+  "observed_protocol_evidence": "2026-12-03-x64-rosetta-config-42.json",
+  "layers": [
+    "read_for_patch -> decode_tenant_config -> validate_config -> validate_agent_profiles -> built_in_agent_specs",
+    "merge_global_config_patch -> validate_config -> validate_agent_profiles -> built_in_agent_specs"
+  ],
+  "membership_only_uses": 2,
+  "installed_tree_verification_must_remain_unchanged": true,
+  "files": {
+    "crates/libs/agent-config/src/runtime.rs": {
+      "sha256": "2ce526e43b474462c55278707ebeaf5ed6045ff7c2d13e70f8d6548149aaaf7e",
+      "anchors": [
+        {
+          "line": 620,
+          "code": "pub async fn update_global_for_tenant_checked("
+        },
+        {
+          "line": 658,
+          "code": "let next = merge_global_config_patch(&current, patch.clone())?;"
+        },
+        {
+          "line": 696,
+          "code": "validate_config(&next).map_err(|error| Error::Invalid(error.to_string()))?;"
+        },
+        {
+          "line": 764,
+          "code": "validate_config(&next).map_err(|e| Error::Invalid(e.to_string()))?;"
+        }
+      ]
+    },
+    "crates/libs/agent-config/src/schema/config_load.rs": {
+      "sha256": "5fb8b199577337bb07a453725fe9d65ab5c225fb587380a983b948ad24443e6b",
+      "anchors": [
+        {
+          "line": 287,
+          "code": "pub async fn read_for_patch<S: ConfigLoadStore>(store: &S, tenant: &TenantScope, config_dir: &Path, workspace_dir: &Path, apply_env_overrides: fn(&mut Config)) -> Result<(Config, Option<String>)> {"
+        },
+        {
+          "line": 302,
+          "code": "let config = decode_tenant_config("
+        }
+      ]
+    },
+    "crates/libs/agent-config/src/schema/config_validate.rs": {
+      "sha256": "cbdfeb2444d103ec7ea31127870862d147792803a942368eaa3b929e1aed1988",
+      "anchors": [
+        {
+          "line": 306,
+          "code": "fn validate_agent_profiles(config: &Config) -> Result<()> {"
+        },
+        {
+          "line": 309,
+          "code": "let backends = acp_agent_registry::built_in_agent_specs();"
+        },
+        {
+          "line": 317,
+          "code": "key.strip_prefix(\"acp-\").filter(|backend| backends.contains_key(*backend));"
+        },
+        {
+          "line": 339,
+          "code": "&& !backends.contains_key(backend)"
+        }
+      ]
+    },
+    "crates/libs/acp-agent-registry/src/agent_registry.rs": {
+      "sha256": "9174287154bdba74de17d2d214f3c983f9748533019f18d540dc48e080b86983",
+      "anchors": [
+        {
+          "line": 243,
+          "code": "let (command, args) = built_in_agent_command(definition);"
+        },
+        {
+          "line": 731,
+          "code": "pub fn built_in_agent_specs() -> BTreeMap<String, AgentCommandSpec> {"
+        },
+        {
+          "line": 738,
+          "code": "fn built_in_agent_spec(definition: &BuiltInAgentDefinition) -> AgentCommandSpec {"
+        },
+        {
+          "line": 739,
+          "code": "let (command, args) = built_in_agent_command(definition);"
+        }
+      ]
+    }
+  }
+}

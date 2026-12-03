@@ -1,0 +1,79 @@
+{
+  "ordinary_protocol_only": true,
+  "sandbox_tested": false,
+  "model_tested": false,
+  "native_cli_tested": false,
+  "runtime_preseeded": true,
+  "cold_install_not_repeated": true,
+  "candidate_members_verified": 37,
+  "binary_identity": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "2643ac04af7f0da879a6d3eb73df7f9c4a4f675977004f468d7ec53198a8f914"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "3a95026904559731cbc8f8f321e4a4b861b5260bcddc9dbc3b76007e964c55fd"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+    }
+  },
+  "requests": [
+    {
+      "kind": "defaults",
+      "returned": true,
+      "has_auggie": true,
+      "elapsed_seconds": 14.179
+    },
+    {
+      "kind": "patch",
+      "error": {
+        "type": "GatewayError",
+        "http_status": 408,
+        "missing_auggie_key": false,
+        "frames": [
+          {
+            "function": "call",
+            "file": "config42.py",
+            "line": 32
+          },
+          {
+            "function": "request",
+            "file": "verify_acp_approval.py",
+            "line": 147
+          }
+        ]
+      },
+      "elapsed_seconds": 30.04
+    }
+  ],
+  "default_command_matches_seeded_runtime": true,
+  "first_error": {
+    "phase": "patch_config",
+    "type": "GatewayError",
+    "http_status": 408,
+    "missing_auggie_key": false,
+    "frames": [
+      {
+        "function": "<module>",
+        "file": "config42.py",
+        "line": 45
+      },
+      {
+        "function": "call",
+        "file": "config42.py",
+        "line": 32
+      },
+      {
+        "function": "request",
+        "file": "verify_acp_approval.py",
+        "line": 147
+      }
+    ]
+  },
+  "runtime_members_unchanged": true,
+  "probe_sha256": "50fa5488f3fef54113806e47740db4e22644637d506989e8790de85763242ab4",
+  "execution_kind": "VZ Rosetta ordinary protocol; not full x86_64 kernel isolation"
+}

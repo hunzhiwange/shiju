@@ -17,6 +17,98 @@ fn state_root() -> tempfile::TempDir {
     tempfile::Builder::new().prefix("shiju-acp-private-test-").tempdir_in(local_app_data()).unwrap()
 }
 
+fn kimi_identity() -> RelayIdentity {
+    RelayIdentity {
+        tenant: vw_api_transport::TenantScope::default(),
+        project: "kimi-fixture-project".into(),
+        session: "kimi-fixture-session".into(),
+        provider: "fixture-provider".into(),
+        model: "fixture-model".into(),
+        generation: 0,
+    }
+}
+
+fn kimi_model() -> model_types::Model {
+    crate::convert_test_support::test_model(
+        "fixture-provider", "openai-compatible", "https://example.test/v1",
+        "fixture-model", "Fixture Model",
+    )
+}
+
+#[test]
+fn windows_acp_private_kimi_binds_existing_dacl_state_without_persisting_the_token() {
+    let fixture = state_root();
+    let root = fixture.path().join("状态");
+    fs::create_dir(&root).unwrap();
+    let renamed = fixture.path().join("renamed");
+    let config = AcpAgentConfig { args: vec!["acp".into()], ..Default::default() };
+    let prepare = |generation| {
+        let mut identity = kimi_identity();
+        identity.generation = generation;
+        let mut profile = AcpLaunchProfile::new_for_agent("kimi", &config, identity).unwrap();
+        profile.bind_state_root("kimi", root.clone()).unwrap();
+        profile.apply_model(&kimi_model());
+        super::super::drivers::kimi::configure(&mut profile, "http://127.0.0.1:3456").unwrap();
+        profile
+    };
+
+    let first = prepare(0);
+    let request_directory = first.directory().to_owned();
+    let home = PathBuf::from(&first.config().env["KIMI_CODE_HOME"]);
+    assert!(home.starts_with(root.join("acp-kimi-state")));
+    assert!(fs::rename(&root, &renamed).is_err());
+    let path = home.join("config.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    verify_credential_file(&fs::File::open(&path).unwrap()).unwrap();
+    assert!(settings.contains("VW_KIMI_RELAY_TOKEN"));
+    let token = first.binding.bearer_token().to_owned();
+    assert!(!settings.contains(token.as_str()));
+    drop(first);
+    assert!(!request_directory.exists());
+    assert!(path.is_file());
+
+    let next = prepare(1);
+    assert_eq!(PathBuf::from(&next.config().env["KIMI_CODE_HOME"]), home);
+    assert_ne!(next.binding.bearer_token(), token.as_str());
+    drop(next);
+    fs::rename(&root, &renamed).unwrap();
+}
+
+#[test]
+fn windows_acp_private_kimi_rejects_configured_environment_and_redirected_state() {
+    let mut config = AcpAgentConfig::default();
+    config.env.insert("kimi_code_home".into(), "fixture".into());
+    assert!(AcpLaunchProfile::new_for_agent("kimi", &config, kimi_identity()).is_err());
+    config.env.clear();
+    let root = state_root();
+    let target = root.path().join("target");
+    fs::create_dir(&target).unwrap();
+    let link = root.path().join("junction");
+    fixture_script(
+        "New-Item -ItemType Junction -Path $env:SHIJU_TEST_PRIVATE_PATH -Target $env:SHIJU_TEST_PRIVATE_TARGET | Out-Null",
+        &link,
+        &target,
+    );
+    let mut profile = AcpLaunchProfile::new_for_agent("kimi", &config, kimi_identity()).unwrap();
+    assert!(profile.bind_state_root("kimi", link).is_err());
+    assert!(profile.state_root.is_none());
+    assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_acp_private_kimi_preparation_still_requires_reviewed_model_source() {
+    let config = AcpAgentConfig {
+        command: "kimi.exe".into(),
+        args: vec!["acp".into()],
+        ..Default::default()
+    };
+    let result = super::super::prepare_profile("kimi", &config, &kimi_model(), kimi_identity(), || {
+        panic!("state must not be accessed before the Windows model-source gate")
+    });
+    let error = result.err().unwrap();
+    assert!(error.to_string().contains("no reviewed launch for the selected model source"));
+}
+
 fn fixture_script(script: &str, path: &Path, target: &Path) -> Vec<u8> {
     let powershell = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");

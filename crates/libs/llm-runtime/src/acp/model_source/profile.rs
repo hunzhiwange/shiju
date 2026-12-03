@@ -87,6 +87,8 @@ pub struct AcpLaunchProfile {
         Option<Vec<model_reasoning::ReasoningOption>>,
     pub model_supports_tool_call: bool,
     pub state_root: Option<PathBuf>,
+    #[cfg(windows)]
+    _state_root_guard: Option<config_runtime_paths::windows_private_dir::DirectoryGuard>,
     pub model_api: Option<model_types::ApiInfo>,
     pub(super) model_has_connection: bool,
     /// A selected native provider/model that must be applied by ACP RPC before prompt.
@@ -142,9 +144,15 @@ impl AcpLaunchProfile {
         #[cfg(windows)]
         let directory = {
             anyhow::ensure!(
-                _agent == "glm-acp-agent",
+                matches!(_agent, "glm-acp-agent" | "kimi"),
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
+            if _agent == "kimi" {
+                anyhow::ensure!(
+                    config.env.is_empty(),
+                    "Windows Kimi requires a gateway-owned launch environment"
+                );
+            }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
                 .filter(|root| root.is_absolute())
@@ -175,6 +183,8 @@ impl AcpLaunchProfile {
                 model_reasoning_options: None,
                 model_supports_tool_call: false,
                 state_root: None,
+                #[cfg(windows)]
+                _state_root_guard: None,
                 model_api: None,
                 model_has_connection: false,
                 session_model_id: None,
@@ -207,6 +217,20 @@ impl AcpLaunchProfile {
     pub fn directory(&self) -> &Path {
         self.directory.path()
     }
+
+    pub(super) fn bind_state_root(&mut self, _agent: &str, root: PathBuf) -> anyhow::Result<()> {
+        #[cfg(windows)]
+        if _agent == "kimi" {
+            // Kimi verifies the private namespace and session leaf separately.
+            // Pin their existing host-owned parent and its ordinary ancestors
+            // while the request-owned profile is alive.
+            self._state_root_guard =
+                Some(config_runtime_paths::windows_private_dir::DirectoryGuard::open(&root)?);
+        }
+        self.state_root = Some(root);
+        Ok(())
+    }
+
     /// Persistent SDK history is separate from revocable request credentials.
     pub fn claude_state_directory(&self) -> anyhow::Result<PathBuf> {
         self.private_state_directory("acp-claude-state")

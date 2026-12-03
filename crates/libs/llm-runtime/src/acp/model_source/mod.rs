@@ -169,7 +169,7 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
     if LINUX_GNU {
         drivers::launch_route(agent, &profile)?;
     }
-    profile.state_root = Some(state_root());
+    profile.bind_state_root(agent, state_root())?;
     Ok(profile)
 }
 

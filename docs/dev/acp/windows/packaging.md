@@ -94,3 +94,15 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client --lib windows
 py -3 -m unittest discover -s scripts/tests -p test_windows_acp_tar.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-agent-registry --lib windows_acp_tar_
 ```
+
+## Kimi 私有启动与持久配置
+
+第 44 卡已有双架构固定 Kimi EXE 和驱动内的 DACL、重解析点及 TOML 文件核验。共享 `prepare_profile` 在检查固定启动身份与模型来源之后，允许 Kimi 用现有的 Windows 私有临时目录。Kimi 启动配置拒绝传入环境覆写。请求持有状态根和其普通祖先的 Windows 目录句柄，防止配置存续期间被路径替换。现有 `acp-kimi-state` 命名空间、会话身份和驱动内私有叶目录校验继续处理历史；持久 TOML 只保存环境键名，轮换令牌仍随请求撤销。
+
+Kimi 的两种模型来源及技能门禁继续按逐 key 合约判定。启用前还需在 Windows x64 和 ARM64 证明已授权登录与真实模型隔离、Git Bash/MCP/终端子进程拿不到中继令牌和启动引用，以及重启后的同会话恢复与进程回收。Grok 的受审解释器和投影锁、Pi 的私有引擎与子进程隔离仍分别取证。参见 [Kimi](kimi.md)、[Grok](grok.md) 和 [Pi](pi.md)。
+
+独立用例覆盖状态复用、令牌轮换、路径替换、环境冲突及来源拒绝。本轮未运行 Cargo、单元测试、打包或原生验收。
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_acp_private_kimi_
+```

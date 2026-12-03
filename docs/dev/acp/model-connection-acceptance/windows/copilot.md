@@ -17,7 +17,7 @@
 | Responses API key | 先在选模命中 `UnsupportedCli`。独立协议测试验证 Responses 适配器和兼容适配器的 Responses 端点都被驱动拒绝。 | 0 |
 | ChatGPT GPT-6.1 Sol | 当前在连接阶段返回 `unsupported model connection method`。本机授权具备原生回执后，继续核对 Windows 选模门槛及 Responses 限制。 | 0 |
 
-独立 JSON 夹具已由 `acp_bound_windows_copilot` 的现有入口读取。共享运行器目前通过普通目录复制受审 Windows 制品，生成的 `config/acp-runtime/windows` 缺少生产发现要求的显式私有 DACL。任务 136 需使共享运行器在复制前使用现有 Windows 私有目录入口创建该目录，并使其发现校验通过。当前夹具的四个网关拒绝场景尚未执行。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/copilot.json) · [共享运行器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [Windows 发现](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
+独立 JSON 夹具已由 `acp_bound_windows_copilot` 的现有入口读取。共享暂存 DACL 的旧阻塞已消除：`copy_runtime` 在创建 `config/acp-runtime/windows` 时调用 `config_runtime_paths::windows_private_dir::create_or_verify`，已有 Windows 定向断言通过 `DirectoryGuard::open_private` 回读保护。该实现及断言尚待原生执行，不能继续列为缺实施项。当前夹具的四个网关拒绝场景尚未执行。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/copilot.json) · [共享运行器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [Windows 发现](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
 
 ## 原生模型来源
 
@@ -27,7 +27,7 @@ Windows 深度探针复用生产安装、Job Object 和私有目录。独立 `cl
 
 ## 统一回归
 
-在两种 Windows 原生 MSVC 架构上分别运行 `rustc -vV`。为绑定夹具设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，指向无账号数据且保留 `config/acp-runtime/windows` 相对布局的安装树。共享暂存接通后，每个架构的端到端过滤预计命中 1 项；独立 Rust 协议和门槛测试在每个架构预计命中 3 项。
+在两种 Windows 原生 MSVC 架构上分别运行 `rustc -vV`。为绑定夹具设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，指向无账号数据且保留 `config/acp-runtime/windows` 相对布局的安装树。每个架构的端到端过滤预计命中 1 项；独立 Rust 协议和门槛测试在每个架构预计命中 3 项。
 
 ```powershell
 rustc -vV
@@ -38,3 +38,12 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 ```
 
 本轮未运行 Cargo 检查、编译、单测、红绿灯、Windows 回环或真实账户验收，实际执行测试数为 0。两架构分别记录 OS、Rust host、源码版本、CLI 版本和摘要、命令退出码、命中数、请求协议、脱敏认证布尔值及实际执行分支。
+
+## 121 接续核对（2026-12-03）
+
+- **受管绑定仍缺实施。** 两架构正式 ZIP 合约均为 `cli_local: true`、`session_model: false`；`drivers::capabilities` 消费该合约，因此安装发现或原生握手不会开放绑定。`AcpLaunchProfile::new_for_agent` 仍仅允许 GLM 创建 Windows 私有 profile，`copilot::preserve_history` 在非 Unix 明确拒绝。基础参数还需精确接纳固定的 `--no-auto-update` 并避免重复追加。按公共文件职责，这些共有驱动/profile 和能力接线归任务 136，121 不改写其他平台的共有实现。
+- **所缺输入与等价路径。** 正式双架构制品和夹具已存在，不缺 ZIP。仍缺任务 136 交付的受审 Windows 私有 Provider profile、按绑定身份隔离且可恢复的原生历史方案及正式启动接线。当前 Unix 软链接方案不能证明 Windows DACL、重解析点和并发回写安全；把令牌或 Provider 配置持久化到历史目录也不满足现有合同。原版 `cli_local` 可独立推进，不能替代客户端选中连接的 `session_model`。
+- **可独立回归。** 原生 `cli_local` Chat 两轮及工具 ID 回放探针、篡改恢复、选模拒绝和错误拒绝分类用例均已写。Windows Rust 集成文件已有 3 项协议/门槛测试，双架构 JSON 各有 4 个拒绝场景，现有覆盖无需重复增加。本轮只核对源码和文本差异，未执行任何测试或实机命令。
+- **ChatGPT 单独待回归。** 任务 6 已写 Windows 私有账户、租约、刷新和撤销实现及定向用例，但生产入口保持关闭，缺 x64/ARM64、异 OS 用户和获授权浏览器回执。该分支不阻断原生 API key 对照；取得授权回执也不会消除 Copilot 的 Responses 合同限制。
+
+因此保留任务卡的 `已阻塞` 仅指仍缺共有受管启动与历史实施；已具备的原生来源、拒绝门槛、协议边界和暂存 DACL 验证均待统一回归。后续先消费任务 136 的受审交付，再调整绑定成功夹具；不得仅凭关闭门槛的预期拒绝宣称绑定成功。

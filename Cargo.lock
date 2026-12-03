@@ -6128,6 +6128,7 @@ dependencies = [
  "iced-code-editor",
  "iced_runtime",
  "preview-content",
+ "pulldown-cmark 0.12.2",
  "serde",
  "serde_json",
  "tempfile",

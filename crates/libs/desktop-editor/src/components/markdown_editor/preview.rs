@@ -1,0 +1,344 @@
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use super::preview_settings;
+use desktop_i18n::I18n;
+use desktop_ui_controls::selectable_text::markdown_selection::{
+    FragmentId, FragmentStyle, Selection, SelectionMessage, fragment_with_layout, read_only_area,
+};
+use desktop_ui_controls::system_settings_common::settings_checkbox_style;
+use iced::alignment::Horizontal;
+use iced::widget::image::{Handle, Image};
+use iced::widget::scrollable::Direction;
+use iced::widget::text::{self as text_style, LineHeight, Span, Wrapping};
+use iced::widget::{checkbox, column, container, markdown, rich_text, row, scrollable, span, text};
+use iced::{ContentFit, Element, Font, Length, Pixels, Theme};
+use pulldown_cmark::{Event, Options, Parser, Tag};
+
+mod inline;
+
+use inline::{InlineMarkers, PreviewText, mark_inline_styles};
+
+const MARKDOWN_OPTIONS: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS)
+    .union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS)
+    .union(Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS);
+
+#[derive(Debug, Clone, Default)]
+pub struct PreviewDocument {
+    items: Vec<markdown::Item>,
+    markers: Option<InlineMarkers>,
+    image_urls: Vec<String>,
+}
+
+impl PreviewDocument {
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn image_urls(&self) -> &[String] {
+        &self.image_urls
+    }
+}
+
+pub fn parse_preview(source: &str) -> PreviewDocument {
+    let normalized = mark_inline_styles(source);
+    let source = normalized.as_ref().map_or(source, |(source, _)| source.as_str());
+    let items = markdown::parse(source).collect();
+    let image_urls = image_urls(source);
+    PreviewDocument { items, image_urls, markers: normalized.map(|(_, markers)| markers) }
+}
+
+fn image_urls(source: &str) -> Vec<String> {
+    if !source.contains("![") {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    Parser::new_ext(source, MARKDOWN_OPTIONS)
+        .filter_map(|event| {
+            let Event::Start(Tag::Image { dest_url, .. }) = event else { return None };
+            seen.insert(dest_url.clone()).then(|| dest_url.into_string())
+        })
+        .collect()
+}
+
+/// 渲染已解析的 Markdown。宿主提供已加载的图片，并决定如何打开链接。
+pub fn preview<'a>(
+    document: &'a PreviewDocument,
+    settings: impl Into<markdown::Settings>,
+    image_handle: impl Fn(&str) -> Option<Handle> + 'a,
+) -> Element<'a, markdown::Uri> {
+    preview_content(document, settings, image_handle, None)
+}
+
+pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
+    document: &'a PreviewDocument,
+    source: impl Into<Cow<'a, str>>,
+    settings: impl Into<markdown::Settings>,
+    i18n: I18n,
+    image_handle: impl Fn(&str) -> Option<Handle> + 'a,
+    on_link: impl Fn(markdown::Uri) -> Message + 'a,
+) -> Element<'a, Message> {
+    let selection = Selection::default();
+    let body =
+        preview_content(document, settings, image_handle, Some(selection.clone())).map(on_link);
+    read_only_area(body, selection, source, i18n, None)
+}
+
+fn preview_content<'a>(
+    document: &'a PreviewDocument,
+    settings: impl Into<markdown::Settings>,
+    image_handle: impl Fn(&str) -> Option<Handle> + 'a,
+    selection: Option<Selection>,
+) -> Element<'a, markdown::Uri> {
+    markdown::view_with(
+        &document.items,
+        preview_settings(settings),
+        &PreviewViewer {
+            markers: document.markers.as_ref(),
+            image_handle,
+            selection,
+            next_section: Cell::new(0),
+        },
+    )
+}
+
+fn render_spans<'a>(
+    spans: Arc<[Span<'static, markdown::Uri>]>,
+    size: Pixels,
+    font: Font,
+    line_height: LineHeight,
+    wrapping: Wrapping,
+    selection: Option<(Selection, FragmentId)>,
+) -> Element<'a, markdown::Uri> {
+    if let Some((selection, id)) = selection {
+        return fragment_with_layout(
+            selection,
+            id,
+            spans.to_vec(),
+            FragmentStyle {
+                size: size.0,
+                color: None,
+                font,
+                width: Length::Shrink,
+                align: text_style::Alignment::Default,
+            },
+            line_height,
+            wrapping,
+            std::convert::identity,
+        );
+    }
+    rich_text(spans)
+        .size(size)
+        .font(font)
+        .line_height(line_height)
+        .wrapping(wrapping)
+        .on_link_click(std::convert::identity)
+        .into()
+}
+
+struct PreviewViewer<'a, ResolveImage> {
+    markers: Option<&'a InlineMarkers>,
+    image_handle: ResolveImage,
+    selection: Option<Selection>,
+    next_section: Cell<usize>,
+}
+
+impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
+    fn text(&self, body: &markdown::Text, style: markdown::Style) -> PreviewText {
+        PreviewText::new(body.spans(style), self.markers)
+    }
+
+    fn next_fragment(&self) -> Option<(Selection, FragmentId)> {
+        let selection = self.selection.as_ref()?.clone();
+        let section = self.next_section.get();
+        self.next_section.set(section + 1);
+        Some((selection, FragmentId { section, row: 0, column: 0 }))
+    }
+
+    fn task_list<'a>(
+        &self,
+        settings: markdown::Settings,
+        start: Option<u64>,
+        bullets: &'a [markdown::Bullet],
+    ) -> Element<'a, markdown::Uri>
+    where
+        Self: 'a,
+    {
+        let size = settings.text_size;
+        let numbering = start.map(|first| {
+            let last = first.saturating_add(bullets.len().saturating_sub(1) as u64);
+            let digits = last.max(1).ilog10() + 1;
+            (first, size * (digits as f32 * 0.65 + 0.5))
+        });
+        let item_settings = markdown::Settings { spacing: settings.spacing * 0.6, ..settings };
+        let lines = bullets.iter().enumerate().map(|(index, bullet)| {
+            let (items, checked) = match bullet {
+                markdown::Bullet::Point { items } => (items, None),
+                markdown::Bullet::Task { items, done } => (items, Some(*done)),
+            };
+            let number: Option<Element<'a, markdown::Uri>> = numbering.map(|(first, width)| {
+                text(format!("{}.", first.saturating_add(index as u64)))
+                    .size(size)
+                    .width(width)
+                    .wrapping(Wrapping::None)
+                    .align_x(Horizontal::Right)
+                    .into()
+            });
+            let marker = checked.map(|is_checked| {
+                container(checkbox(is_checked).size(size).style(move |theme, _status| {
+                    settings_checkbox_style(theme, checkbox::Status::Active { is_checked })
+                }))
+                .center_y(text::LineHeight::default().to_absolute(size))
+                .into()
+            });
+            let marker = marker.or_else(|| start.is_none().then(|| text("•").size(size).into()));
+            row(number.into_iter().chain(marker))
+                .push(markdown::view_with(items, item_settings, self))
+                .spacing(settings.spacing)
+                .into()
+        });
+        let indent = if start.is_none() { settings.spacing.0 } else { 0.0 };
+        column(lines).padding([0.0, indent]).spacing(settings.spacing * 0.75).into()
+    }
+}
+
+impl<'a, ResolveImage> markdown::Viewer<'a, markdown::Uri> for PreviewViewer<'a, ResolveImage>
+where
+    ResolveImage: Fn(&str) -> Option<Handle> + 'a,
+{
+    fn on_link_click(url: markdown::Uri) -> markdown::Uri {
+        url
+    }
+
+    fn paragraph(
+        &self,
+        settings: markdown::Settings,
+        body: &markdown::Text,
+    ) -> Element<'a, markdown::Uri> {
+        self.text(body, settings.style).view(settings.text_size, self.next_fragment())
+    }
+
+    fn heading(
+        &self,
+        settings: markdown::Settings,
+        level: &'a markdown::HeadingLevel,
+        body: &'a markdown::Text,
+        index: usize,
+    ) -> Element<'a, markdown::Uri> {
+        let size = match level {
+            markdown::HeadingLevel::H1 => settings.h1_size,
+            markdown::HeadingLevel::H2 => settings.h2_size,
+            markdown::HeadingLevel::H3 => settings.h3_size,
+            markdown::HeadingLevel::H4 => settings.h4_size,
+            markdown::HeadingLevel::H5 => settings.h5_size,
+            markdown::HeadingLevel::H6 => settings.h6_size,
+        };
+        let top = if index > 0 { settings.text_size / 2.0 } else { Pixels::ZERO };
+        container(self.text(body, settings.style).view(size, self.next_fragment()))
+            .padding(iced::padding::top(top))
+            .into()
+    }
+
+    fn unordered_list(
+        &self,
+        settings: markdown::Settings,
+        bullets: &'a [markdown::Bullet],
+    ) -> Element<'a, markdown::Uri> {
+        if bullets.iter().any(|bullet| matches!(bullet, markdown::Bullet::Task { .. })) {
+            self.task_list(settings, None, bullets)
+        } else {
+            markdown::unordered_list(self, settings, bullets)
+        }
+    }
+
+    fn ordered_list(
+        &self,
+        settings: markdown::Settings,
+        start: u64,
+        bullets: &'a [markdown::Bullet],
+    ) -> Element<'a, markdown::Uri> {
+        if bullets.iter().any(|bullet| matches!(bullet, markdown::Bullet::Task { .. })) {
+            self.task_list(settings, Some(start), bullets)
+        } else {
+            markdown::ordered_list(self, settings, start, bullets)
+        }
+    }
+
+    fn image(
+        &self,
+        settings: markdown::Settings,
+        url: &'a markdown::Uri,
+        title: &'a str,
+        alt: &markdown::Text,
+    ) -> Element<'a, markdown::Uri> {
+        if let Some(handle) = (self.image_handle)(url) {
+            return container(Image::new(handle).content_fit(ContentFit::Contain))
+                .max_height(320)
+                .into();
+        }
+
+        let mut label = self.text(alt, settings.style);
+        if label.spans.iter().all(|span| span.text.trim().is_empty()) {
+            let fallback = if title.trim().is_empty() { url.as_str() } else { title };
+            label = PreviewText::new(Arc::from([span(fallback.to_owned())]), None);
+        }
+        for span in Arc::make_mut(&mut label.spans) {
+            if !url.is_empty() {
+                span.link = Some(url.clone());
+                span.underline = true;
+                span.color = Some(settings.style.link_color);
+            }
+        }
+        container(label.view(settings.text_size, self.next_fragment()))
+            .padding(settings.spacing.0)
+            .class(<Theme as markdown::Catalog>::code_block())
+            .into()
+    }
+
+    fn code_block(
+        &self,
+        settings: markdown::Settings,
+        _language: Option<&'a str>,
+        code: &'a str,
+        lines: &'a [markdown::Text],
+    ) -> Element<'a, markdown::Uri> {
+        let font = settings.style.code_block_font;
+        let spans = if lines.is_empty() {
+            vec![span(code.strip_suffix('\n').unwrap_or(code).to_owned())]
+        } else {
+            let mut spans = Vec::new();
+            for (index, line) in lines.iter().enumerate() {
+                if index > 0 {
+                    spans.push(span("\n"));
+                }
+                spans.extend(line.spans(settings.style).iter().cloned());
+            }
+            // 保留高亮色和字重，避免高亮器自带的等宽字体影响中文渲染。
+            for span in &mut spans {
+                if let Some(span_font) = &mut span.font {
+                    span_font.family = font.family;
+                }
+            }
+            spans
+        };
+        let content = render_spans(
+            spans.into(),
+            settings.code_size,
+            font,
+            LineHeight::default(),
+            Wrapping::None,
+            self.next_fragment(),
+        );
+        container(scrollable(container(content).padding(settings.code_size)).direction(
+            Direction::Horizontal(scrollable::Scrollbar::new().width(4).scroller_width(4)),
+        ))
+        .width(Length::Fill)
+        .padding(settings.code_size / 4)
+        .class(<Theme as markdown::Catalog>::code_block())
+        .into()
+    }
+}

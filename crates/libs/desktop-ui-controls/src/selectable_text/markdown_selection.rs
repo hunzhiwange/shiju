@@ -88,6 +88,28 @@ pub fn area<'a, Message: SelectionMessage + 'a>(
         selection,
         chat: Some(ChatOwner { session_id, has_selection, message_idx, text_idx }),
         text_menu: None,
+        on_click: None,
+    })
+}
+
+pub fn read_only_area<'a, Message: SelectionMessage + 'a>(
+    content: Element<'a, Message>,
+    selection: Selection,
+    full_text: impl Into<std::borrow::Cow<'a, str>>,
+    i18n: I18n,
+    on_click: Option<Message>,
+) -> Element<'a, Message> {
+    Element::new(Area {
+        content,
+        selection,
+        chat: None,
+        text_menu: Some(TextMenu {
+            full_text: full_text.into(),
+            i18n,
+            allow_append: false,
+            content: None,
+        }),
+        on_click,
     })
 }
 
@@ -121,6 +143,7 @@ pub fn selectable_titled_text<'a, Message: SelectionMessage + 'a>(
         selection,
         chat: None,
         text_menu: Some(TextMenu { full_text, i18n, allow_append: true, content: None }),
+        on_click: None,
     })
 }
 
@@ -129,6 +152,20 @@ pub fn selectable_readonly_text<'a, Message: SelectionMessage + 'a>(
     value: impl Into<std::borrow::Cow<'a, str>>,
     width: Length,
     font: Font,
+    highlights: &[std::ops::Range<usize>],
+    i18n: I18n,
+) -> Element<'a, Message> {
+    selectable_readonly_text_with_style(
+        value,
+        FragmentStyle { size: 13.0, color: None, font, width, align: text::Alignment::Left },
+        highlights,
+        i18n,
+    )
+}
+
+pub fn selectable_readonly_text_with_style<'a, Message: SelectionMessage + 'a>(
+    value: impl Into<std::borrow::Cow<'a, str>>,
+    style: FragmentStyle,
     highlights: &[std::ops::Range<usize>],
     i18n: I18n,
 ) -> Element<'a, Message> {
@@ -159,15 +196,10 @@ pub fn selectable_readonly_text<'a, Message: SelectionMessage + 'a>(
         selection.clone(),
         FragmentId { section: 0, row: 0, column: 0 },
         spans,
-        FragmentStyle { size: 13.0, color: None, font, width, align: text::Alignment::Left },
+        style,
         |_| Message::none(),
     );
-    Element::new(Area {
-        content,
-        selection,
-        chat: None,
-        text_menu: Some(TextMenu { full_text, i18n, allow_append: false, content: None }),
-    })
+    read_only_area(content, selection, full_text, i18n, None)
 }
 
 struct Area<'a, Message> {
@@ -175,6 +207,7 @@ struct Area<'a, Message> {
     selection: Selection,
     chat: Option<ChatOwner<'a>>,
     text_menu: Option<TextMenu<'a>>,
+    on_click: Option<Message>,
 }
 
 struct ChatOwner<'a> {
@@ -364,6 +397,14 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
                 if let Some(chat) = &self.chat {
                     chat.publish_selection(shell, selected);
                 }
+                shell.capture_event();
+            } else if !state.gesture.dragged
+                && !shell.is_event_captured()
+                && cursor.is_over(layout.bounds())
+                && cursor.is_over(*viewport)
+                && let Some(message) = &self.on_click
+            {
+                shell.publish(message.clone());
                 shell.capture_event();
             }
         }
@@ -729,47 +770,76 @@ pub fn fragment<'a, Message: Clone + 'a>(
     style: FragmentStyle,
     on_link: impl Fn(LinkTarget) -> Message + 'a,
 ) -> Element<'a, Message> {
+    fragment_with_layout(
+        selection,
+        id,
+        spans,
+        style,
+        text::LineHeight::Relative(1.6),
+        text::Wrapping::WordOrGlyph,
+        on_link,
+    )
+}
+
+pub fn fragment_with_layout<'a, Message: Clone + 'a, Link: Clone + PartialEq + 'static>(
+    selection: Selection,
+    id: FragmentId,
+    spans: Vec<Span<'a, Link>>,
+    style: FragmentStyle,
+    line_height: text::LineHeight,
+    wrapping: text::Wrapping,
+    on_link: impl Fn(Link) -> Message + 'a,
+) -> Element<'a, Message> {
     let content = iced::widget::rich_text(spans.clone())
         .size(style.size)
         .font(style.font)
         .color_maybe(style.color)
         .width(style.width)
         .align_x(style.align)
-        .line_height(text::LineHeight::Relative(1.6))
-        .wrapping(text::Wrapping::WordOrGlyph);
+        .line_height(line_height)
+        .wrapping(wrapping);
     Element::new(FragmentView {
         selection,
         id,
         spans,
         style,
+        line_height,
+        wrapping,
         content: content.into(),
         on_link: Box::new(on_link),
     })
 }
 
-struct FragmentView<'a, Message> {
+struct FragmentView<'a, Message, Link> {
     selection: Selection,
     id: FragmentId,
-    spans: Vec<Span<'a, LinkTarget>>,
+    spans: Vec<Span<'a, Link>>,
     style: FragmentStyle,
+    line_height: text::LineHeight,
+    wrapping: text::Wrapping,
     content: Element<'a, Message>,
-    on_link: Box<dyn Fn(LinkTarget) -> Message + 'a>,
+    on_link: Box<dyn Fn(Link) -> Message + 'a>,
 }
 
-#[derive(Default)]
-struct FragmentState {
+struct FragmentState<Link> {
     geometry: Option<Geometry>,
-    spans: Vec<Span<'static, LinkTarget>>,
+    spans: Vec<Span<'static, Link>>,
     pressed: Option<usize>,
 }
 
-impl<Message: Clone> Widget<Message, Theme, Renderer> for FragmentView<'_, Message> {
+impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, Renderer>
+    for FragmentView<'_, Message, Link>
+{
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<FragmentState>()
+        tree::Tag::of::<FragmentState<Link>>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(FragmentState::default())
+        tree::State::new(FragmentState::<Link> {
+            geometry: None,
+            spans: Vec::new(),
+            pressed: None,
+        })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -790,17 +860,17 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for FragmentView<'_, Messa
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let state = tree.state.downcast_mut::<FragmentState>();
+        let state = tree.state.downcast_mut::<FragmentState<Link>>();
         let shape = text::Text {
             content: self.spans.as_slice(),
             bounds: limits.width(self.style.width).max(),
             size: self.style.size.into(),
-            line_height: text::LineHeight::Relative(1.6),
+            line_height: self.line_height,
             font: self.style.font,
             align_x: self.style.align,
             align_y: iced::alignment::Vertical::Top,
             shaping: text::Shaping::Advanced,
-            wrapping: text::Wrapping::WordOrGlyph,
+            wrapping: self.wrapping,
         };
         if state.geometry.is_none() || state.spans != self.spans {
             let text: String = self.spans.iter().map(|span| span.text.as_ref()).collect();
@@ -832,7 +902,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for FragmentView<'_, Messa
         _renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        if let Some(geometry) = tree.state.downcast_mut::<FragmentState>().geometry.as_mut() {
+        if let Some(geometry) = tree.state.downcast_mut::<FragmentState<Link>>().geometry.as_mut() {
             operation.custom(None, layout.bounds(), geometry);
         }
     }
@@ -856,7 +926,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for FragmentView<'_, Messa
             cursor,
             viewport,
         );
-        let state = tree.state.downcast_ref::<FragmentState>();
+        let state = tree.state.downcast_ref::<FragmentState<Link>>();
         if let (Some(geometry), Some((a, b))) = (&state.geometry, self.selection.0.get().range) {
             let (start, end) = ordered(a, b);
             if let Some((from, to)) = fragment_range(geometry, start, end)
@@ -893,7 +963,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for FragmentView<'_, Messa
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let state = tree.state.downcast_mut::<FragmentState>();
+        let state = tree.state.downcast_mut::<FragmentState<Link>>();
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 state.pressed = self.link_at(state, layout, cursor, viewport);
@@ -921,7 +991,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for FragmentView<'_, Messa
         _renderer: &Renderer,
     ) -> mouse::Interaction {
         if self
-            .link_at(tree.state.downcast_ref::<FragmentState>(), layout, cursor, viewport)
+            .link_at(tree.state.downcast_ref::<FragmentState<Link>>(), layout, cursor, viewport)
             .is_some()
         {
             mouse::Interaction::Pointer
@@ -933,10 +1003,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for FragmentView<'_, Messa
     }
 }
 
-impl<Message> FragmentView<'_, Message> {
+impl<Message, Link> FragmentView<'_, Message, Link> {
     fn link_at(
         &self,
-        state: &FragmentState,
+        state: &FragmentState<Link>,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         viewport: &Rectangle,

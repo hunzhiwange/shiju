@@ -17,10 +17,17 @@
 //! let switch = mode_switch(current_mode, on_change);
 //! ```
 
-use iced::highlighter;
+use desktop_ui_controls::system_settings_common::settings_text_editor;
 use iced::widget::scrollable::Direction;
-use iced::widget::{button, container, markdown, row, scrollable, text, text_editor};
-use iced::{Background, Border, Color, Element, Length, Shadow, Theme, Vector};
+use iced::widget::{TextEditor, button, container, markdown, row, scrollable, text, text_editor};
+use iced::{Background, Border, Color, Element, Font, Length, Shadow, Theme, Vector, highlighter};
+
+mod formatting;
+pub use formatting::MarkdownFormat;
+
+mod preview;
+
+pub use preview::{PreviewDocument, parse_preview, preview, selectable_preview};
 
 /// Markdown 查看模式
 ///
@@ -40,6 +47,41 @@ pub enum MarkdownViewMode {
 
 fn is_dark_theme(theme: &Theme) -> bool {
     theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
+}
+
+/// 使用系统表单样式和支持中文的高亮字体构建 Markdown 源码输入框。
+pub fn source_editor<'a, Message: Clone + 'a>(
+    content: &'a text_editor::Content,
+    theme: &Theme,
+    id: Option<&'static str>,
+) -> TextEditor<'a, highlighter::Highlighter, Message> {
+    let highlight_theme = if is_dark_theme(theme) {
+        highlighter::Theme::Base16Ocean
+    } else {
+        highlighter::Theme::InspiredGitHub
+    };
+    let editor = settings_text_editor(content);
+    let editor = match id {
+        Some(id) => editor.id(id),
+        None => editor,
+    };
+    editor.line_height(1.5).highlight_with::<highlighter::Highlighter>(
+        highlighter::Settings { theme: highlight_theme, token: "md".into() },
+        |highlight, _theme| {
+            let mut format = highlight.to_format();
+            if let Some(font) = &mut format.font {
+                font.family = Font::DEFAULT.family;
+            }
+            format
+        },
+    )
+}
+
+fn preview_settings(settings: impl Into<markdown::Settings>) -> markdown::Settings {
+    let mut settings = settings.into();
+    settings.style.inline_code_font = Font::DEFAULT;
+    settings.style.code_block_font = Font::DEFAULT;
+    settings
 }
 
 fn mode_button_style(
@@ -210,22 +252,11 @@ where
     Message: Clone + 'static,
     Viewer: markdown::Viewer<'a, Message> + 'a,
 {
-    // 创建文本编辑器组件，配置占位符、动作回调、高度、字体和语法高亮
-    let is_dark =
-        theme.palette().background.r + theme.palette().background.g + theme.palette().background.b
-            < 1.5;
-    let highlight_theme =
-        if is_dark { highlighter::Theme::Base16Ocean } else { highlighter::Theme::InspiredGitHub };
-
-    let editor = text_editor(editor_content)
-        .on_action(on_editor_action)
-        .height(Length::Fill)
-        .padding(10)
-        .font(iced::Font::with_name("Noto Sans CJK SC"))
-        .highlight("markdown", highlight_theme);
+    let editor =
+        source_editor(editor_content, theme, None).on_action(on_editor_action).height(Length::Fill);
 
     // 创建 Markdown 预览区域
-    let preview = markdown::view_with(preview_content.items(), theme, viewer);
+    let preview = markdown::view_with(preview_content.items(), preview_settings(theme), viewer);
     let preview = scrollable(preview)
         .direction(Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4)))
         .spacing(10)

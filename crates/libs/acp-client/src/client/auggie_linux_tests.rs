@@ -46,11 +46,12 @@ fn client(
     relay_socket: PathBuf,
     args: Vec<String>,
 ) -> AcpClient {
-    let workspace = launch.path();
+    let workspace = launch.path().canonicalize().unwrap();
+    let workspace = workspace.as_path();
     AcpClient::new(
         "auggie",
         AcpAgentConfig {
-            command: workspace.join("node").to_string_lossy().into(),
+            command: workspace.join("linux/node").to_string_lossy().into(),
             args,
             env: HashMap::from([("VW_ACP_LAUNCH_REFERENCE".into(), "fixture-reference".into())]),
         },
@@ -74,8 +75,18 @@ fn acp_linux_auggie_launch_rejects_unreviewed_runtime_and_custom_arguments() {
     let socket = root.path().join("relay.sock");
     let extended = client(&root, socket.clone(), vec!["--acp".into(), "--allow-all".into()]);
     assert!(matches!(extended.launch_args(), Err(AcpError::Initialize(_))));
+    let stage = root.path().join("linux");
+    fs::create_dir(&stage).unwrap();
+    fs::set_permissions(&stage, Permissions::from_mode(0o700)).unwrap();
+    let node = stage.join("node");
+    fs::write(&node, b"unregistered staged Node").unwrap();
+    fs::set_permissions(&node, Permissions::from_mode(0o700)).unwrap();
     let candidate = client(&root, socket, vec!["--acp".into()]);
-    assert!(matches!(candidate.spawn_child(), Err(AcpError::Initialize(_))));
+    assert!(matches!(
+        candidate.spawn_child(),
+        Err(AcpError::Initialize(reason))
+            if reason.contains("Linux session runtime was not derived by this request host")
+    ));
     assert_eq!(candidate.protocol_workspace(root.path()), Path::new("/tmp/work"));
 }
 

@@ -147,14 +147,6 @@ mod linux {
                     "Auggie launch directory does not match its owner".into(),
                 ));
             }
-            acp_agent_registry::verify_auggie_restricted_executable(executable)
-                .map_err(AcpError::Initialize)?;
-            acp_agent_registry::verify_fixed_linux_cli_launch(
-                "auggie",
-                executable,
-                &["--acp".into()],
-            )
-            .map_err(AcpError::Initialize)?;
             let stage = self.launch.join("linux");
             let node = stage.join("node");
             if Path::new(executable) != node {
@@ -162,6 +154,12 @@ mod linux {
                     "Restricted Auggie requires its reviewed staged Node".into(),
                 ));
             }
+            acp_agent_registry::agent_registry::verify_active_linux_session_runtime(
+                "auggie",
+                &node,
+                &["--acp".into()],
+            )
+            .map_err(AcpError::Initialize)?;
 
             let stage_lease = claim_stage(&stage).map_err(AcpError::Spawn)?;
             let workspace = stage.join("workspace");

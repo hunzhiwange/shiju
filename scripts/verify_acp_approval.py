@@ -282,7 +282,8 @@ def stop_gateway_children(session_id):
 
 @contextmanager
 def gateway(binary, root, env, *, cwd=None, reuse_database=False, verify_cleanup=False,
-            on_started=None):
+            on_started=None, ready_timeout=30):
+    """Start a private gateway and allow ready_timeout seconds for its health endpoint."""
     db = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "database/vibe-window.sqlite3"
     if not (reuse_database and db.is_file()):
         db.parent.mkdir()
@@ -297,16 +298,20 @@ def gateway(binary, root, env, *, cwd=None, reuse_database=False, verify_cleanup
                                  cwd=cwd or root, env=env, stdout=log, stderr=log, start_new_session=True)
         ready = False
         try:
-            for _ in range(120):
+            ready_deadline = time.monotonic() + ready_timeout
+            while (remaining := ready_deadline - time.monotonic()) > 0:
                 if child.poll() is not None:
                     raise Unavailable(f"isolated gateway exited during startup ({child.returncode})")
                 try:
-                    request(url, "/global/health")
-                    ready = True
+                    request(url, "/global/health", timeout=remaining)
+                except (URLError, TimeoutError):
+                    remaining = ready_deadline - time.monotonic()
+                    if remaining > 0:
+                        time.sleep(min(0.25, remaining))
+                else:
+                    ready = time.monotonic() < ready_deadline
                     break
-                except URLError:
-                    time.sleep(0.25)
-            else:
+            if not ready:
                 raise Unavailable("isolated gateway did not become ready")
             if on_started is not None:
                 on_started(child.pid)

@@ -1,7 +1,7 @@
 use super::*;
 
 fn fixture(root: &Path, target: &str) -> (Manifest, PathBuf, String) {
-    let m = manifest().unwrap();
+    let mut m = manifest().unwrap();
     let directory = root.join(&m.revision);
     fs::create_dir(&directory).unwrap();
     let machine = m.targets[target];
@@ -13,6 +13,8 @@ fn fixture(root: &Path, target: &str) -> (Manifest, PathBuf, String) {
         fs::set_permissions(directory.join(name), fs::Permissions::from_mode(0o700)).unwrap();
     }
     let digest = hex::encode(Sha256::digest(header));
+    // Test-local review anchor; production intentionally has no reviewed engine yet.
+    m.reviewed_engine_sha256.insert(target.into(), digest.clone());
     let receipt = serde_json::json!({
         "version":m.version, "target":target, "source_sha256":m.source_sha256,
         "patches":m.patches, "prepared_tree_sha256":m.prepared_tree_sha256,
@@ -72,4 +74,41 @@ fn acp_linux_aionrs_source_install_is_distinct_from_old_unrestricted_runtime() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn acp_linux_aionrs_rejects_a_replaced_engine_even_with_a_matching_forged_receipt() {
+    for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (m, directory, digest) = fixture(&root, target);
+        let engine = directory.join("aionrs");
+        let mut substituted = fs::read(&engine).unwrap();
+        substituted.extend_from_slice(b"different engine with the same native ELF header");
+        fs::write(&engine, &substituted).unwrap();
+        let receipt_path = directory.join("build-receipt.json");
+        let mut receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+        receipt["engine_sha256"] = hex::encode(Sha256::digest(&substituted)).into();
+        fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        assert!(verified_entry(&root, &m, target, &digest).unwrap_err().contains("checksum"));
+    }
+}
+
+#[test]
+fn acp_linux_aionrs_no_engine_review_keeps_receipt_only_builds_out_of_production() {
+    let production = manifest().unwrap();
+    assert!(production.reviewed_engine_sha256.is_empty());
+    assert!(!supports_target());
+    for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (_, _, digest) = fixture(&root, target);
+        // All receipt fields and binary digests agree, but no independent review exists.
+        assert!(
+            verified_entry(&root, &production, target, &digest)
+                .unwrap_err()
+                .contains("independently reviewed")
+        );
+    }
 }

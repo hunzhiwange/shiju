@@ -51,6 +51,8 @@ struct Manifest {
     patches: BTreeMap<String, String>,
     prepared_tree_sha256: String,
     targets: BTreeMap<String, u16>,
+    // Compiled review data, never populated from the installed build receipt.
+    reviewed_engine_sha256: BTreeMap<String, String>,
 }
 
 fn manifest() -> Result<Manifest, String> {
@@ -68,8 +70,24 @@ fn native_target() -> String {
     format!("{}-unknown-linux-gnu", std::env::consts::ARCH)
 }
 
+fn engine_pin<'a>(manifest: &'a Manifest, target: &str) -> Result<&'a str, String> {
+    manifest
+        .reviewed_engine_sha256
+        .get(target)
+        .filter(|digest| {
+            digest.len() == 64
+                && digest.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+                && digest.bytes().any(|byte| byte != b'0')
+        })
+        .map(String::as_str)
+        .ok_or_else(|| "No independently reviewed AionRS Linux engine for this target".into())
+}
+
 fn supports_target() -> bool {
-    managed_runtime::LINUX_GNU && manifest().is_ok_and(|m| m.targets.contains_key(&native_target()))
+    managed_runtime::LINUX_GNU
+        && manifest().is_ok_and(|m| {
+            m.targets.contains_key(&native_target()) && engine_pin(&m, &native_target()).is_ok()
+        })
 }
 
 fn hash_file(path: &Path, executable: bool) -> Result<String, String> {
@@ -120,6 +138,9 @@ fn verified_entry(
     target: &str,
     bridge_digest: &str,
 ) -> Result<Option<PathBuf>, String> {
+    // Source identity and a locally editable receipt cannot attest the resulting ELF.
+    // Fail closed until this build's reviewed per-target digest independently anchors it.
+    let expected_engine = engine_pin(m, target)?;
     let root = match root.canonicalize() {
         Ok(root) => root,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -150,7 +171,8 @@ fn verified_entry(
     let machine = *m.targets.get(target).ok_or("Unsupported AionRS Linux target")?;
     for (name, field) in [("aionrs-acp", "sha256"), ("aionrs", "engine_sha256")] {
         let entry = runtime.join(name);
-        if receipt[field] != hash_file(&entry, true)? {
+        let actual = hash_file(&entry, true)?;
+        if receipt[field] != actual || (name == "aionrs" && actual != expected_engine) {
             return Err("AionRS Linux executable checksum mismatch".into());
         }
         verify_elf(&entry, machine)?;

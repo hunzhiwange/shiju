@@ -85,7 +85,18 @@ def turn(context, phase, query, session, server, previous=()):
 def run(context):
     results = {phase: {'status': 'blocked', 'reason': 'capability_unverified'} for phase in PHASES}
     contract = json.loads((ROOT / 'patches/acp-model-source/aionrs/linux.json').read_text())
-    context.check('installation', get(context, 'installation', INSTALL)['supported'] is True)
+    instructions = get(context, 'installation', INSTALL)
+    target = f'{context.architecture}-unknown-linux-gnu'
+    if target not in contract['reviewed_engine_sha256']:
+        context.rejection('installation', instructions['supported'] is False)
+        capabilities = get(context, 'session_model', '/acp-model-source/aionrs')['model_source_capabilities']
+        context.rejection('session_model', len(capabilities) == 2
+                          and {row['source'] for row in capabilities} == {'cli_local', 'session_model'}
+                          and all(row['status'] == 'unsupported' for row in capabilities))
+        results['installation']['reason'] = 'source_unverified'
+        results['session_model']['reason'] = 'source_unverified'
+        return results
+    context.check('installation', instructions['supported'] is True)
     installed = get(context, 'installation', INSTALL + '?report=true', method='POST', timeout=600)
     if not installed.get('success'):
         results['installation']['reason'] = 'artifact_unavailable'

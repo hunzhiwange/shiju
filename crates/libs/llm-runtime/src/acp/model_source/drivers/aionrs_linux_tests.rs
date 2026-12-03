@@ -8,7 +8,7 @@ fn acp_linux_aionrs_registers_only_the_read_only_chat_model_path() {
     if !crate::acp::model_source::LINUX_GNU {
         return;
     }
-    assert!(acp_agent_registry::builtin_agent_install_supported("aionrs"));
+    assert!(!acp_agent_registry::builtin_agent_install_supported("aionrs"));
     let driver = linux_driver("aionrs").unwrap();
     assert_eq!(driver.protocol, model_protocols::ModelProtocol::Chat);
     assert!(crate::acp::model_source::validate_linux_session_model_target("aionrs").is_ok());
@@ -45,4 +45,12 @@ fn acp_linux_aionrs_rejects_launch_overrides_before_binding_credentials() {
                 .contains(&Capability::Supported { source: Source::SessionModel })
         );
     }
+}
+
+#[test]
+fn acp_linux_aionrs_unreviewed_engine_exposes_neither_model_source() {
+    assert!(!capabilities("aionrs").contains(&Capability::Supported { source: Source::CliLocal }));
+    assert!(
+        !capabilities("aionrs").contains(&Capability::Supported { source: Source::SessionModel })
+    );
 }

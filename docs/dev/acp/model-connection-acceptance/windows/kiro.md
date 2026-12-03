@@ -17,7 +17,7 @@
 
 ## 统一回归
 
-已登记 `acp_bound_windows_kiro`。夹具包含两个启动前拒绝场景，双架构均缺可填写的托管制品。当前共有解析器会先报 `missing reviewed runtime metadata`。任务 136 需接通无制品的连接和选模拒绝场景，并对可启动的场景保留受审制品校验。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/kiro.json) · [测试登记](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+已登记 `acp_bound_windows_kiro`。夹具包含两个启动前拒绝场景，双架构均缺可填写的托管制品。共享提交 `20f8c0ed88` 已接通无制品的启动前拒绝场景：`parse_card` 对缺少 `runtime` 的 bound 卡调用 `validate_prelaunch_rejections`，只接受 connection / selection 拒绝；子进程无需运行时安装树即可进入真实网关。可启动场景仍要求受审制品校验。旧 `missing reviewed runtime metadata` 阻塞已消除，这两条拒绝分支可独立进入统一回归。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/kiro.json) · [测试登记](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
 ```powershell
 rustc -vV
@@ -28,3 +28,14 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 每个原生架构预期命中两项单测和一项集成测试。受审安装和私有启动接通后，从正式聊天入口补验两轮 Responses SSE、两轮保持同一绑定模型、工具调用 ID 与结果回放、取消关闭上游流、错误来源及撤权后零新增请求。回环和获授权真实账户分别记录 OS、Rust host、源码和运行时版本及摘要、退出码、有效测试数、实际协议和脱敏认证布尔值。 [macOS 原生 Responses 对照夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/kiro.json)
 
 本轮完成静态核对和用例编写。Cargo、单元测试、红绿灯、Windows 原生回环与真实账户均未执行，实际执行用例数为 0。
+
+## 2026-12-03 接续核对
+
+任务 129 保持 `已阻塞`，阻塞范围为正向原生模型连接的实施，不是上述拒绝分支。当前安装器增加了 ZIP、单文件 PE 和 tar.gz 路径，但仍无 MSI/CAB 提取；`kiro.json` 双架构仍为 `pending`。任务 45 的最新交付已补技能环境覆盖拒绝，与受管模型正向启动是独立路径，不能据此开放连接。
+
+- x64 所缺输入：任务 53 的受审 MSI/CAB 数据提取与托管发布，以及在原生 Windows 私有目录观测并固定的 V3 Node/引擎、脚本和补丁身份。现有 PE 路径不能直接消费 MSI，Darwin V3 补丁摘要不能替代 Windows 身份。
+- ARM64 所缺输入：同版原生发行制品、摘要与许可依据，或受审源码构建；随后仍需对应的 Windows V3 身份和隔离接线。
+- 正式启动还有明确拒绝点：`AcpLaunchProfile::new_for_agent` 的 Windows 私有目录仅放行 GLM；Kiro 自有 `private_directory` 在非 Unix 拒绝。应由前序平台任务/共享所有者在受审身份明确后复用 DACL、重解析点和进程隔离接通，不能只放开平台条件。
+- 可独立回归：现有两项 `windows_kiro_` 驱动单测，以及双架构 JSON 中 API key 选模拒绝、ChatGPT 连接创建拒绝。任务 6 虽已编写 Windows 授权实现和用例，生产入口仍关闭，因此 ChatGPT 拒绝期望保持不变；这不阻塞 API key 原生 Responses 的独立对照。登录门槛将来开放后应重新核对该夹具期望。
+
+本次未新增重复测试或修改共有实现。仅核对正式能力入口、驱动分派、前序交付和现有用例；未运行 Cargo、测试或实机验收，有效执行数为 0。拒绝分支按上方命令交任务 136 统一回归；正向两轮、工具回放、取消及撤权待前序输入就绪后补验，不能将本静态记录视为通过回执。

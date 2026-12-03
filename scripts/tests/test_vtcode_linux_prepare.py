@@ -93,6 +93,7 @@ class VtcodeLinuxPreparation(unittest.TestCase):
                 self.assertEqual(shlex.split(change_dir), ['cd', str(source)])
                 self.assertTrue(cargo.startswith('cargo +'))
                 self.assertIn('build --locked -j 1 --release --target ' + target, command[-1])
+                self.assertEqual(shlex.split(cargo)[-2:], ['--config', 'profile.release.lto="thin"'])
                 self.assertEqual(kwargs['env']['GIT_CEILING_DIRECTORIES'], str(prepared))
                 entry = Path(shlex.split(copy)[-1])
                 header = bytearray(20)
@@ -109,11 +110,12 @@ class VtcodeLinuxPreparation(unittest.TestCase):
                   mock.patch.object(vtcode.subprocess, 'check_output', return_value=f"host: {target}\nrelease: {pin['rust_toolchain']}\n"),
                   mock.patch.object(vtcode.subprocess, 'run', side_effect=fake_build) as run,
                   contextlib.redirect_stdout(io.StringIO()) as report):
-                vtcode.build(prepared, output, slot_root=root, slot_number=1)
+                vtcode.build(prepared, output, slot_root=root, slot_number=1, thin_lto=True)
             run.assert_called_once()
             built = json.loads((output / 'build-receipt.json').read_text())
             self.assertEqual(built['target'], target)
             self.assertEqual(built['source'], pin)
+            self.assertEqual(built['release_lto'], 'thin')
             self.assertEqual(built['executable_sha256'], vtcode.digest(output / 'vtcode'))
             summary = json.loads(report.getvalue())
             self.assertEqual(summary['build_receipt_sha256'], vtcode.digest(output / 'build-receipt.json'))

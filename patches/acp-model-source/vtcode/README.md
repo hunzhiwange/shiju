@@ -53,6 +53,8 @@ python3 patches/acp-model-source/vtcode/prepare_linux.py prepare target/acp-vtco
 python3 patches/acp-model-source/vtcode/prepare_linux.py build target/acp-vtcode-linux-prepared-v1 target/vtcode-linux-candidate
 ```
 
+若获分配的构建宿主在上游发布配置的 fat LTO 阶段内存不足，保留失败日志后可加 `--thin-lto` 重试。构建仍使用同一源码、锁文件、工具链和发布目标，收据会记录 `release_lto: "thin"`。
+
 候选收据记录固定源码合同、补丁后源码树摘要、目标、`rustc -vV` 和可执行文件 SHA-256；标准输出给出可执行文件及构建收据摘要。每种架构必须另外获得原生隔离回执 `isolation-receipt.json`，与同一目标、二进制和构建收据摘要绑定。该回执记录 `non_root: true` 以及 `checks` 中实际通过的 `bubblewrap`、`user_namespace`、`seccomp`、`readonly_config`、`unix_relay`、`revocation`、`cleanup`，并附实际命令、退出码和证据位置。不得用构建成功填充隔离成功值。
 
 审核真实回执后，才将该架构的三个 SHA-256 固定到 `linux.json` 的 `managed_runtime.targets`。这些字段当前均为 `null`，因此只发布原版安装，`session_model` 仍拒绝。安装不采信本地收据自行声明的可信摘要。将审查对应的三个文件放到 ShiJu 可执行文件旁的 `vtcode-linux-managed/<GNU triple>/`；正式安装会打开普通文件复制到私有暂存，核验摘要、来源、架构和隔离回执，再原子发布到 `config/acp-runtime/vtcode-0.183.0-linux-managed-v1/` 并回读。已装发现和启动身份校验继续核对该受管目录；原版安装不被覆盖。

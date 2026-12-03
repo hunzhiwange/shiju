@@ -112,7 +112,7 @@ def verify_elf(path, target):
         raise ValueError('VT Code ELF target mismatch')
 
 
-def build(prepared, output, *, slot_root=REPO, slot_number=None):
+def build(prepared, output, *, slot_root=REPO, slot_number=None, thin_lto=False):
     manifest = contract()
     pin = manifest['managed_source_candidate']
     target = f'{platform.machine()}-unknown-linux-gnu'
@@ -139,6 +139,8 @@ def build(prepared, output, *, slot_root=REPO, slot_number=None):
         # The existing slot wrapper owns both absolute Cargo caches and the lease.
         command = ['cargo', '+' + pin['rust_toolchain'], 'build', '--locked', '-j', '1',
                    '--release', '--target', target, '-p', 'vtcode', '--bin', 'vtcode']
+        if thin_lto:
+            command.extend(['--config', 'profile.release.lto="thin"'])
         copy_script = 'import os,pathlib,shutil,sys; shutil.copyfile(pathlib.Path(os.environ["CARGO_TARGET_DIR"])/sys.argv[1]/"release/vtcode",sys.argv[2])'
         build_command = 'cd ' + shlex.quote(str(source)) + ' && ' + shlex.join(command)
         copy_command = shlex.join(['python3', '-c', copy_script, target, str(stage / 'vtcode')])
@@ -159,6 +161,8 @@ def build(prepared, output, *, slot_root=REPO, slot_number=None):
         binary.chmod(0o700)
         verify_elf(binary, target)
         receipt.update(target=target, rustc=rust, executable_sha256=digest(binary))
+        if thin_lto:
+            receipt['release_lto'] = 'thin'
         (stage / 'build-receipt.json').write_text(json.dumps(receipt, sort_keys=True) + '\n')
         # A build receipt is candidate evidence, never a production approval.
         stage.rename(output)
@@ -178,9 +182,12 @@ if __name__ == '__main__':
     building.add_argument('output', type=Path)
     building.add_argument('--slot-root', type=Path, default=REPO)
     building.add_argument('--slot', type=int)
+    building.add_argument('--thin-lto', action='store_true',
+                          help='use and record ThinLTO if the upstream release profile exhausts memory')
     options = cli.parse_args()
     if options.mode == 'prepare':
         prepare(options.output.absolute(), options.archive)
     else:
         build(options.prepared.absolute(), options.output.absolute(),
-              slot_root=options.slot_root.absolute(), slot_number=options.slot)
+              slot_root=options.slot_root.absolute(), slot_number=options.slot,
+              thin_lto=options.thin_lto)

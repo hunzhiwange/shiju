@@ -46,3 +46,9 @@
 固定源码、原版归档及选模夹具已分别放入 ARM64 Lima 的 `$HOME/acp-acceptance/vtcode-46` 和 AMD64 VZ/Rosetta 的 `/work/vtcode-46`。已核对两处固定源码树、两份原版归档和 ELF、两套独立 Rust 1.100.0 的 GNU host 及构建依赖。修复槽位入口在错误目录运行 Cargo 的问题，并可复用调度指定的物理槽根。Python 5 项及非 Cargo 槽位探查 1 项通过。本轮未执行 Cargo 或启动网关，未占用 AMD64 QEMU。
 
 短命令、宿主入口、复用范围、待补回执见 [排队预检](../../docs/dev/acp/mcp-acceptance/linux/vtcode.md#2026-12-03-排队预检)。两架构各需 1 个串行槽位，AMD64 预计 `/work` 槽 1，ARM64 等分配。尚缺实际补丁 ELF、与制品绑定的原生隔离回执及正式安装和选模运行。保留本卡和受管生产门控。
+
+## ARM64 首轮运行与交还槽位
+
+fat LTO 遭内核 OOM。保留原始错误后按固定源码和 Rust 1.100.0 用 ThinLTO 完成 ARM64 候选与收据，并同槽编译薄启动器。槽 1 已释放，独立检查无编译或链接进程。原候选通过主机版本和 ELF 核对。只读挂载对照通过，候选因 `libstdc++.so.6` 闭包缺口在 `initialize` 前退出 127，模型请求 0。
+
+已静态核对 GNU C++ 归档并准备单独的静态链接候选源码。下次分配槽位后按 [复验命令](../../docs/dev/acp/mcp-acceptance/linux/vtcode.md#下一次排队复验) 生成 ELF 和收据，核对闭包再复跑 ACP。当前仍待 ARM64 正向、AMD64 构建与隔离，以及正式安装和选模。生产门控保留，本轮未启动 AMD64 Cargo 或 QEMU。

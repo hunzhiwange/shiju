@@ -1,0 +1,265 @@
+"""Exercise an unpinned VT Code candidate under the production Linux sandbox."""
+
+import argparse
+from http.server import BaseHTTPRequestHandler
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socketserver
+import stat
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+
+from verify_acp_integration import Process, require, text_updates
+from verify_acp_linux_backend import host_architecture, sha256, verify_elf
+
+MODEL = "vtcode-fixture"
+WORKSPACE = "/tmp/work"
+CONFIG = "/run/shiju/vtcode.toml"
+SOCKET = "/run/shiju/relay.sock"
+
+
+class Upstream(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def do_POST(self):
+        relay = self.server
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= 4 * 1024 * 1024:
+            self.send_error(400)
+            return
+        if relay.revoked or self.headers.get("Authorization") != f"Bearer {relay.token}":
+            relay.denied_count += 1
+            self.send_error(401)
+            return
+        body = json.loads(self.rfile.read(size))
+        if self.path != "/v1/chat/completions" or body.get("model") != MODEL:
+            self.send_error(400)
+            return
+        relay.requests.append(body)
+        reply = {
+            "id": "vtcode-fixture", "object": "chat.completion", "created": 1, "model": MODEL,
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": relay.reply}}],
+        }
+        payload = json.dumps(reply).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+def launch_config(token):
+    return f'''# shiju-relay-bearer = {token}
+providers_whitelist = ["fixture"]
+[agent]
+provider = "fixture"
+default_model = "{MODEL}"
+reasoning_effort = "none"
+[[custom_providers]]
+name = "fixture"
+display_name = "Fixture"
+base_url = "http://127.0.0.1:1/v1"
+model = "{MODEL}"
+models = ["{MODEL}"]
+api_format = "openai-chat"
+supports_tools = true
+[permissions]
+deny = ["bash", "write_stdin"]
+[tools]
+profile = "advanced_vtcode"
+[tools.policies]
+exec_command = "deny"
+write_stdin = "deny"
+apply_patch = "prompt"
+[acp]
+enabled = true
+[acp.zed]
+enabled = true
+transport = "stdio"
+'''
+
+
+def children(pid):
+    pending = [pid]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        for task in Path(f"/proc/{current}/task").glob("*/children"):
+            try:
+                pending.extend(map(int, task.read_text().split()))
+            except FileNotFoundError:
+                continue
+    return seen
+
+
+def observe_sandbox(launcher, diagnostics):
+    matched = re.search(r"^sandbox_pid=(\d+)$", diagnostics.read_text(), re.M)
+    require(matched is not None, "sandbox startup emitted no process ID")
+    sandbox_pid = int(matched[1])
+    pids = children(sandbox_pid)
+    require(sandbox_pid in children(launcher), "sandbox process escaped the launcher")
+    for pid in sorted(pids):
+        proc = Path(f"/proc/{pid}")
+        try:
+            if proc.joinpath("cmdline").read_bytes().split(b"\0")[:1] != [b"/app/entry"]:
+                continue
+            status = proc.joinpath("status").read_text()
+            mounts = [line.split() for line in proc.joinpath("mountinfo").read_text().splitlines()]
+        except FileNotFoundError:
+            continue
+        require(re.search(r"^NoNewPrivs:\s+1$", status, re.M) is not None, "no_new_privs absent")
+        require(re.search(r"^Seccomp:\s+2$", status, re.M) is not None, "sandbox filter absent")
+        for destination in (CONFIG, SOCKET, WORKSPACE):
+            require(any(row[4] == destination and "ro" in row[5].split(",") for row in mounts),
+                    f"read-only sandbox mount missing for {destination}")
+        require(os.readlink(proc / "ns/user") != os.readlink("/proc/self/ns/user"),
+                "candidate uses the host user namespace")
+        require(os.readlink(proc / "ns/net") != os.readlink("/proc/self/ns/net"),
+                "candidate uses the host network namespace")
+        return pids
+    raise AssertionError("could not identify the candidate inside the sandbox")
+
+
+def prompt(process, session, text):
+    return process.call("session/prompt", {
+        "sessionId": session, "prompt": [{"type": "text", "text": text}],
+    })
+
+
+def run(args, evidence, diagnostics):
+    arch, libc = host_architecture()
+    target = f"{arch}-unknown-linux-gnu"
+    exe, launcher = args.binary.resolve(strict=True), args.launcher.resolve(strict=True)
+    verify_elf(exe, arch)
+    verify_elf(launcher, arch)
+    build_receipt = args.build_receipt.resolve(strict=True)
+    receipt = json.loads(build_receipt.read_text())
+    require(receipt["target"] == target and receipt["executable_sha256"] == sha256(exe),
+            "candidate does not match the build receipt")
+    evidence.update(target=target, glibc=libc, non_root=True, executable_sha256=sha256(exe),
+                    build_receipt_sha256=sha256(build_receipt), launcher_sha256=sha256(launcher))
+    checks = evidence["checks"]
+    evidence["stage"] = "initialize"
+    with tempfile.TemporaryDirectory(prefix="vt46-", dir="/tmp") as path:
+        root = Path(path)
+        config = root / "vtcode.toml"
+        sock = root / "relay.sock"
+        token = secrets.token_hex(32)
+        data = launch_config(token).encode()
+        with open(config, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
+            out.write(data)
+        with socketserver.UnixStreamServer(str(sock), Upstream) as relay:
+            os.chmod(sock, 0o600)
+            require(stat.S_IMODE(root.stat().st_mode) == 0o700, "request directory mode")
+            require(stat.S_IMODE(sock.stat().st_mode) == 0o600, "request socket mode")
+            relay.token, relay.revoked = token, False
+            relay.requests, relay.denied_count = [], 0
+            relay.reply = "VTCODE_LINUX_" + secrets.token_hex(12)
+            thread = Thread(target=relay.serve_forever, daemon=True)
+            thread.start()
+            evidence["stage"] = "readonly_fixture"
+            try:
+                with diagnostics.with_name("readonly.stderr.log").open("wb") as stderr:
+                    readonly = subprocess.run(
+                        [str(launcher), str(launcher), str(sock), str(config)],
+                        cwd=root, env={}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=stderr, timeout=15,
+                    )
+                evidence["readonly_probe_exit"] = readonly.returncode
+                require(readonly.returncode == 0
+                        and readonly.stdout.strip() == b"vtcode-readonly-mounts-verified",
+                        "read-only mount fixture failed")
+            except Exception:
+                relay.shutdown()
+                thread.join(timeout=5)
+                raise
+            evidence["stage"] = "initialize"
+            process = Process([str(launcher), str(exe), str(sock), str(config)], root, {}, diagnostics)
+            observed = set()
+            try:
+                hello, _ = process.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+                require(hello["protocolVersion"] == 1, "ACP protocol version")
+                version = hello.get("agentInfo", {}).get("version", "")
+                require(version.split("+")[0] == receipt["version"], "candidate version")
+                evidence["acp_version"] = version
+                evidence["stage"] = "sandbox"
+                observed = observe_sandbox(process.child.pid, diagnostics)
+                checks.update(bubblewrap=True, user_namespace=True, seccomp=True, readonly_config=True)
+                evidence["stage"] = "model"
+                new, _ = process.call("session/new", {"cwd": WORKSPACE, "mcpServers": []})
+                session = new["sessionId"]
+                first = "VT Code first " + secrets.token_hex(8)
+                second = "VT Code second " + secrets.token_hex(8)
+                for text in (first, second):
+                    result, frames = prompt(process, session, text)
+                    require(result["stopReason"] == "end_turn" and relay.reply in "".join(text_updates(frames)),
+                            "candidate did not complete a model turn")
+                require(len(relay.requests) == 2, "expected one authenticated request per turn")
+                require(all(request.get("stream") is False for request in relay.requests), "unexpected model wire")
+                history = json.dumps(relay.requests[1]["messages"])
+                require(first in history and second in history, "candidate omitted prior turn")
+                checks["unix_relay"] = True
+                evidence["model_requests"] = len(relay.requests)
+                evidence["stage"] = "revocation"
+                relay.revoked = True
+                third = "VT Code revoked " + secrets.token_hex(8)
+                try:
+                    _, frames = prompt(process, session, third)
+                except AssertionError:
+                    frames = []
+                require(relay.denied_count > 0 and len(relay.requests) == 2, "revoked fixture reached upstream")
+                require(relay.reply not in "".join(text_updates(frames)), "reply after revocation")
+                checks["fixture_revocation"] = True
+                evidence["rejected_model_requests"] = relay.denied_count
+                require(config.read_bytes() == data, "request configuration changed")
+            finally:
+                observed.update(children(process.child.pid))
+                process.close()
+                evidence["launcher_exit"] = process.child.returncode
+                evidence["remaining_observed_processes"] = sum(
+                    Path(f"/proc/{pid}").exists() for pid in observed
+                )
+                relay.shutdown()
+                thread.join(timeout=5)
+            evidence["stage"] = "cleanup"
+            require(process.child.returncode == 0, "sandbox child did not exit cleanly")
+            require(evidence["remaining_observed_processes"] == 0, "sandbox left observed PIDs")
+        sock.unlink()
+    require(not root.exists(), "private fixture state still present")
+    checks["cleanup"] = True
+    evidence["stage"] = "complete"
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--binary", type=Path, required=True)
+    cli.add_argument("--build-receipt", type=Path, required=True)
+    cli.add_argument("--launcher", type=Path, required=True)
+    cli.add_argument("--output", type=Path, required=True)
+    args = cli.parse_args()
+    args.output.mkdir(mode=0o700)
+    evidence = {"scope": "real candidate and production sandbox with synthetic Unix model endpoint",
+                "checks": {}, "passed": False}
+    os.umask(0o077)
+    try:
+        run(args, evidence, args.output / "sandbox.stderr.log")
+        evidence["passed"] = True
+    except Exception as error:
+        evidence["error_type"] = type(error).__name__
+        raise
+    finally:
+        (args.output / "candidate-probe.json").write_text(json.dumps(evidence, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -65,3 +65,51 @@ python3 "$root/repo/patches/acp-model-source/vtcode/prepare_linux.py" build \
 独立内核上优先复用同档源码的三件套执行 `scripts/verify_acp_linux_backend.py --agent vtcode`，无需为原版回环再构建一套。任务 56 原版对照使用 `SHIJU_ACP_BOUND_RUNTIME_ROOT="$root/stock"` 与 [定向选模命令](../../model-connection-acceptance/linux/vtcode.md#统一回归)。受管候选还需在原生内核按实际运行收集同一 ELF 的只读配置、Unix relay、请求身份、撤权及清理证据。现有 `acp-host-io` 的 `acp_platform_isolated_model_config_` 与 `acp_platform_isolated_unix_relay_` 过滤可先核对公共沙箱边界，之后仍须对候选实测。待审查并固定三项摘要后，再验正式受管安装、发现和正向选模。
 
 本轮定向 Python 单测 5 项通过，另有 1 项真实槽位的非 Cargo 工作目录及释放探查通过。Cargo、实机网关、正式安装和选模执行数均为 0，双架构生产门控保持。
+
+## 受管候选探针
+
+候选未审查时可用 [薄启动器](../../../../../patches/acp-model-source/vtcode/probe_linux_sandbox.rs) 调用现有 `vtcode_linux_command`。在验收源码副本把该文件复制为 `crates/libs/acp-host-io/examples/vtcode_linux_candidate.rs`，用同一物理槽串行构建 `cargo +1.100.0 build --locked -j 1 -p acp-host-io --example vtcode_linux_candidate`。在槽位内复制 `$CARGO_TARGET_DIR/debug/examples/vtcode_linux_candidate`，然后释放槽位。验收回环仅绑定请求级 Unix socket，模型响应及撤权在夹具上实现。这个探针没有接入正式选模、网关的模型授权或生产安装发布。
+
+```sh
+PYTHONPATH=scripts python3 -B -m acp_skill_coexistence.vtcode_linux_candidate \
+  --binary "$root/candidate/vtcode" --build-receipt "$root/candidate/build-receipt.json" \
+  --launcher "$root/launcher" --output "$root/candidate-probe"
+```
+
+## ARM64 构建与当前首错
+
+ARM64 物理槽 1 在普通用户 Lima/Jammy 上用 GNU Rust `1.100.0` 串行构建。首轮 fat LTO 用时 866.60 秒，最终 `rustc` 收到 SIGKILL，内核 `oom_kill` 由 0 增至 1。ThinLTO 重试实际 721.78 秒，退出 0，收据明确记录 `release_lto: "thin"`。薄启动器随后用同槽构建并复制，耗时 46.52 秒。北京时间 21:35:40 独立核对槽锁已移除，Cargo、rustc、链接器均无存活进程，三份产物已复制。21:37:06 复查一致。
+
+| ARM64 实测项 | 结果 |
+| --- | --- |
+| 版本与文件 | `vtcode-core 0.183.0`，AArch64 ELF，56,994,688 字节，模式 `0700` |
+| 可执行文件 SHA-256 | `2fb7e9d04a17f30b3d50cdf6317602a9288aa92c4ab49b506abe26329cb5a4be` |
+| 构建收据 SHA-256 | `d63f1f26f78254d9fb587bb1ce7bd51a3cffbd203eef7dd46f48521c7584bbeb` |
+| 薄启动器 SHA-256 | `f77b025a13a495ffdba7ee91b3ab4f1c6d239dcb70af62002e9f90df7190dbb2` |
+| 许可声明与文本 | `MIT OR Apache-2.0`。MIT 文本 SHA-256 `d5be72fa65f676eb73d4f9499260dfc50ac4fa608ff09faa4a72ddf1e972484c`，Apache 文本 SHA-256 `c76cf47f9442b719d67c2cd7b064bfdf1e01920817259ad9b45bdb83e5585cee` |
+| 动态闭包 | 宿主 `ldd -r` 成功。解释器 `/lib/ld-linux-aarch64.so.1`，最高所需 glibc 符号版本 `2.34`。直接依赖 `libstdc++.so.6`、`libgcc_s.so.1`、`libm.so.6`、`libc.so.6` 和解释器。沙箱现有集合缺 `libstdc++.so.6` |
+
+受审 Bubblewrap `0.13.1` 上，薄探针读到请求 TOML，对 TOML 和工作区写入均收到 `EROFS`，能连接唯一 Unix socket。真实候选随后在 `initialize` 响应前退出 127，原错为 `/app/entry: error while loading shared libraries: libstdc++.so.6: cannot open shared object file: No such file or directory`。观察进程残留为 0。模型调用和撤权尚未发生。原始构建日志和产物在本机 `target/vtcode-linux-46-arm64/`，本轮结果见 [候选探针回执](evidence/vtcode/2026-12-03-arm64-candidate-probe.json)。
+
+### 下一次排队复验
+
+`simdutf` 的 C++ 归档在 ARM64 实测引用 `__gxx_personality_v0` 和 `std` 符号。GNU C++ 11.4.0 的 `libstdc++.a` 已核对含这些符号，SHA-256 为 `249064473604abf190bb4f30a39bbdd46183f6f54b035219d535959edf11b1df`。现有受管目录验收只接受二进制和两份回执。另一条既有的 `RestrictedStdioPaths::libraries` 可以挂载只读制品库，但接入 VT Code 还需要新增制品成员审查和启动接线。选用 GNU Linux 下在 vendored `simdutf` 固定静态链接 C++ 运行库，维持 VT Code 原沙箱入口与挂载范围。
+
+[静态链接候选补丁](../../../../../patches/acp-model-source/vtcode/vtcode-0.183.0-linux-static-libstdcxx.patch) 已对固定源执行正向、反向应用检查，锁文件摘要一致。待验源码已准备到 ARM64 guest 的 `$HOME/acp-acceptance/vtcode-46/static-closure`，树摘要 `ff16349039e9fc66042c54e47ba0a1e667c10b0fe85ec41b8654617506d70115`，源码收据摘要 `bf5a54a79f4200d95a154c28ec8d536a44eaafcd6698dd6d869f32555a3ea641`。这份本地合同只固定源码。仓库合同的受审字段仍为空。
+
+获得 ARM64 槽位后重新核对静态归档，再构建并先检查 ELF 闭包。该补丁及新候选当前均未编译或执行。
+
+```sh
+set -eu
+root="$HOME/acp-acceptance/vtcode-46"
+variant="$root/static-closure"
+export RUSTUP_HOME="$root/rustup" PATH="$HOME/.cargo/bin:$PATH"
+export CC=/usr/bin/gcc CXX=/usr/bin/g++
+archive=$("$CXX" -print-file-name=libstdc++.a)
+printf '%s  %s\n' 249064473604abf190bb4f30a39bbdd46183f6f54b035219d535959edf11b1df "$archive" | sha256sum -c -
+python3 "$variant/repo/patches/acp-model-source/vtcode/prepare_linux.py" build \
+  "$variant/prepared" "$variant/candidate" --slot-root "$ARM64_SLOT_ROOT" --slot "$ARM64_SLOT" --thin-lto
+readelf -dW "$variant/candidate/vtcode"
+```
+
+确认新 ELF 闭包全部在原沙箱集合内后，用上一节同一薄启动器和新构建收据复跑初始化、两轮推理和撤权。正式网关复验、生产请求授权与 AMD64 另行排队。此轮未启动 AMD64 Cargo 或 QEMU。

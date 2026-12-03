@@ -126,3 +126,20 @@ docker exec shiju-acp-amd64-rosetta-3e0055ac \
 ```
 
 入口验证正式桥接器固定摘要与规范绝对路径，然后串行调用两次原配方；每次仍新建私有 HOME/Cargo home/target，保留日志、ELF/依赖检查与完整六文件图比对。语法生成先于大型引擎，必须在供应商独占内存时段重新生成并通过固定树摘要；当前准备不抵扣任一完整构建。两份输出一致后再独立审查/录入 x86_64 图，最后交 QEMU 执行真实 Linux 隔离与网关验收。当前没有 x86_64 供应商 ELF 产物，相关能力门控保持。
+
+
+### 迁移至独立 Lima/VZ Rosetta
+
+新环境入口 `/tmp/shiju-acp-lima-rosetta-amd64/ssh-builder` 使用 rootful `nerdctl`，容器名 `shiju-acp-amd64-lima`，不是 Docker CLI。只读盘点发现专属准备根和独立 1.99.1 已完整复制；逐文件流式 SHA、大小、类型、模式、UID/GID 比对共 5705 条目（5230 个普通文件、1968072124 字节），零差异、无符号链接。两份规范清单 SHA 均为 `c6101d9ea0471b1f15a1bb45944a890f573eab5741ec2e876f4b7cf29441210f`，根及已检查祖先 0700、UID/GID 10001。无需重复传输或覆盖现有副本。运行器 SHA `ddd66575ae13ba715e5d017ac64e9aa7ec923ec553c3e6ccea55555e6819fb6d`，其固定准备路径、源码 revision 和 `/work` slot 1 引用保持不变。
+
+新的待执行命令（仍须重型时段放行）：
+
+```sh
+/tmp/shiju-acp-lima-rosetta-amd64/ssh-builder sudo -n nerdctl exec \
+  shiju-acp-amd64-lima \
+  python3 /home/acceptance/aionrs-preflight/9ffed48cc/run-two.py \
+  /absolute/formal/bin/aionrs-acp EXPECTED_FORMAL_BRIDGE_SHA256 \
+  /home/acceptance/aionrs-preflight/9ffed48cc/two-candidates
+```
+
+迁移核验没有执行 Rust、版本查询或语法生成，没有写 `/work` 或 1.100.1；旧 Docker 资料保留。原 vbnet SIGKILL 及不完整生成树原样保留，不冒充修复或完整候选。Lima Rosetta 仍只是构建环境，不能抵扣独立 x86_64 内核验收。

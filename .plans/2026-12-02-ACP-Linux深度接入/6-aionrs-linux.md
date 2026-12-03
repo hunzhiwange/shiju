@@ -44,6 +44,8 @@
 
 2026-12-03 x86_64非重型准备：专用Jammy Rosetta容器独立目录`/home/acceptance/aionrs-preflight/9ffed48cc`备齐14固定源/工具归档、官方通道与独立1.99.1 x86工具链（版本/host/ELF62/权限通过）、465锁定crate及1个锁定Git对象。未改/work或正在编译的1.100.1，未启动Cargo构建/fetch。离线语法准备在vbnet被SIGKILL，oom_kill=2，遵调度停止重试，只完成低内存下载；部分生成树不作完整候选。QEMU已停止，未为准备重启。双构建入口run-two.py已写好，复用/work slot1，但尚未执行，等待供应商独占时段及正式桥接器。最小命令与回执见Linux验收记录/aionrs-amd64-preflight.json。ARM64新9ff三件套仍待调度产出，不重复旧版诊断。
 
+2026-12-03 x86准备迁移核验：新独立Lima/VZ的rootful nerdctl容器shiju-acp-amd64-lima已有同路径准备包和1.99.1。逐文件SHA/类型/大小/模式/UID/GID共5705条目完全一致（5230文件、1968072124字节），清单SHA c6101d9e…；根与祖先0700/10001，无链接，run-two.py固定路径/摘要未变。无需覆盖或重复传输，未启动Rust/语法生成、未写/work或1.100.1。旧Docker资料保留，新的待执行命令及完整迁移量记录于AMD64准备回执；仍待独占时段两完整候选和独立内核验收。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

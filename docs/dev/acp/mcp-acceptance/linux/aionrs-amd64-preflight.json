@@ -143,5 +143,42 @@
     "native ELF/dependency review and pin admission",
     "QEMU x86 kernel runtime acceptance"
   ],
-  "cache_policy": "preheat receipts only; production recipe still independently verifies downloads and creates fresh private Cargo homes/targets; partial sources are not candidate evidence"
+  "cache_policy": "preheat receipts only; production recipe still independently verifies downloads and creates fresh private Cargo homes/targets; partial sources are not candidate evidence",
+  "lima_migration": {
+    "status": "existing_copy_verified_identical",
+    "runtime": "rootful nerdctl",
+    "ssh_entry": "/tmp/shiju-acp-lima-rosetta-amd64/ssh-builder",
+    "container": "shiju-acp-amd64-lima",
+    "source_container": "shiju-acp-amd64-rosetta-3e0055ac",
+    "inventory_sha256": "c6101d9ea0471b1f15a1bb45944a890f573eab5741ec2e876f4b7cf29441210f",
+    "inventory_contract": "Sorted JSON of relative paths, SHA-256/size for regular files, type/mode/UID/GID for every entry; no symlinks",
+    "entries": 5705,
+    "regular_files": 5230,
+    "regular_file_bytes": 1968072124,
+    "differences": 0,
+    "roots": {
+      "/home/acceptance/aionrs-preflight/9ffed48cc": {
+        "entries": 5530,
+        "regular_files": 5076,
+        "regular_file_bytes": 1347944243
+      },
+      "/home/acceptance/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu": {
+        "entries": 175,
+        "regular_files": 154,
+        "regular_file_bytes": 620127881
+      }
+    },
+    "root_and_checked_ancestors": {
+      "mode": "0700",
+      "uid": 10001,
+      "gid": 10001
+    },
+    "runner_sha256": "ddd66575ae13ba715e5d017ac64e9aa7ec923ec553c3e6ccea55555e6819fb6d",
+    "runner_paths_unchanged": true,
+    "rust_invoked": false,
+    "grammar_generation_invoked": false,
+    "work_or_1_100_1_written": false,
+    "transfer_required": false,
+    "pending": "Exclusive heavy window for two complete candidates; then independent x86 kernel acceptance"
+  }
 }

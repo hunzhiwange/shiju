@@ -69,7 +69,7 @@ def inspect_candidate(context, verifier):
     path = verifier.ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/windows/codex.json"
     contract = json.loads(path.read_text(encoding="utf-8"))
     target = contract[ARCHITECTURES[context.architecture]]
-    check(contract["key"] == AGENT and target["status"] == "pending",
+    check(contract["key"] == AGENT and target["status"] == "reviewed" and not target["cli_local"] and not target["session_model"],
           "codex_windows_contract_changed")
     candidate = target["candidate"]
     expected = {
@@ -89,12 +89,15 @@ def inspect_candidate(context, verifier):
         check((package["name"], package["version"]) == identity, "codex_package_pin_changed")
         if paths[key]:
             check_archive(verifier, Path(paths[key]), package)
+    check(hashlib.sha256((path.parent / "codex.patch").read_bytes()).hexdigest()
+          == target["patch_sha256"], "codex_combined_patch_digest_mismatch")
     context._report["codex_candidate"] = {
         "archives_checked": sum(bool(path) for path in paths.values()),
         "archives": {key: {field: candidate[key][field] for field in ("version", "sha256")}
                      for key in expected},
         "patched_entry_sha256": candidate["patched_entry_sha256"],
     }
+    return target
 
 
 def reject(context, check, route, method, reason, category, body=None):
@@ -108,20 +111,54 @@ def reject(context, check, route, method, reason, category, body=None):
         check(False, category)
 
 
+def verify_installed_tree(runtime, target, verifier, architecture):
+    check = verifier.check
+    check(runtime.is_absolute() and runtime.is_dir() and not verifier.linked(runtime),
+          "codex_installed_runtime_invalid")
+    actual = set()
+    for path in runtime.rglob("*"):
+        check(not verifier.linked(path), "codex_installed_path_redirected")
+        if path.is_dir():
+            continue
+        name = path.relative_to(runtime).as_posix()
+        check(path.is_file() and name in target["files"], "codex_installed_unreviewed_file")
+        check(verifier.sha256(path) == target["files"][name], "codex_installed_digest_mismatch")
+        if path.suffix.lower() == ".exe":
+            check(verifier.pe_architecture(path) == architecture, "codex_installed_wrong_architecture")
+        actual.add(name)
+    check(actual == target["files"].keys(), "codex_installed_file_missing")
+
+
+def verify_installation(context, verifier, target):
+    check = verifier.check
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "codex_fixed_install_unavailable")
+    config = context.env.get("VIBEWINDOW_CONFIG_DIR")
+    base = Path(config) if config else Path(context.env["LOCALAPPDATA"]) / "shiju"
+    runtime = base / "acp-runtime/windows" / f"codex-{target['version']}-{ARCHITECTURES[context.architecture]}"
+    check(runtime.resolve().is_relative_to(context.root.resolve()), "codex_install_outside_private_probe")
+    for attempt in range(2):
+        result = json.loads(verifier.http_body(context.url, INSTALL + "?report=true", context.token,
+                                               method="POST", timeout=600))
+        check(result["success"] is True, "codex_fixed_install_failed")
+        if attempt:
+            check("发布托管运行时" not in result["steps"], "codex_install_not_idempotent")
+        verify_installed_tree(runtime, target, verifier, context.architecture)
+        default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+        installed = json.loads(context.request("/global/config/acp/installed"))
+        check(installed[AGENT] is True and default["command"] == str(runtime / target["bin"])
+              and default["args"] == [str(runtime / target["script"])],
+              "codex_installed_entry_mismatch")
+    context._report["codex_install"] = {"version": target["version"], "files": len(target["files"]),
+                                         "idempotent": True, "model_sources_enabled": False}
+
+
 def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
-    inspect_candidate(context, verifier)
-
-    instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
-          "codex_unreviewed_install_advertised")
-    reject(context, check, INSTALL, "POST", NO_ARTIFACT, "codex_unreviewed_install_accepted")
-    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))
-    check(default["command"] == "" and default.get("args", []) == [] and installed[AGENT] is False,
-          "codex_unreviewed_launch_advertised")
-
+    target = inspect_candidate(context, verifier)
+    verify_installation(context, verifier, target)
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     capabilities = options["model_source_capabilities"]
     check(options["connected"] is False and len(capabilities) == len(SOURCES)
@@ -132,4 +169,4 @@ def run(context):
     for source in SOURCES:
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"codex_{source}_not_rejected",
                {"agent": AGENT, "selection": {"source": source}})
-    check(False, "codex_windows_managed_bridge_install_unavailable")
+    check(False, "codex_windows_model_native_acceptance_pending")

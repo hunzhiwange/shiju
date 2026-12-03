@@ -104,10 +104,10 @@ def apply_reviewed_patch(root, patch, reviewed_files):
             raise RuntimeError("Malformed reviewed patch")
         for hunk in hunks:
             header, *changes = hunk.splitlines(keepends=True)
-            match = re.fullmatch(r"@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@(?: .*)?\n", header)
+            match = re.fullmatch(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@(?: .*)?\n", header)
             if not match or not changes or any(line[0] not in " +-" for line in changes):
                 raise RuntimeError("Malformed reviewed patch hunk")
-            start = int(match[1]) - 1
+            start = int(match[1]) - (0 if match[2] == "0" else 1)
             before = [line[1:] for line in changes if line[0] in " -"]
             if start < cursor or source[start:start + len(before)] != before:
                 raise RuntimeError("reviewed patch does not match reviewed source")
@@ -145,7 +145,7 @@ def install_windows_native(arch):
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
         raise RuntimeError('Windows ACP downloads require an HTTPS release URL')
-    expected_size = contract['archive_size'] if archive_format in ('pe', 'tar_gz') else None
+    expected_size = contract.get('archive_size')
     with opener.open(url, timeout=30) as response, archive_path.open('xb') as output:
         copy_download(response, output, expected_size)
     if digest(archive_path) != contract['archive_sha256']:
@@ -162,15 +162,30 @@ def install_windows_native(arch):
     # Extract only pinned regular files and never materialize archive links.
     original = contract.get('original', {})
     inputs = contract['files'] | original
+    components = contract.get('archive_components', [])
+    component_paths = {name for item in components for name in item['members'].values()}
+    primary_inputs = {name: value for name, value in inputs.items() if name not in component_paths}
     if archive_format == 'tar_gz':
         sys.path.insert(0, str(assets))
         from windows_tar import extract
         extract(archive_path, runtime, inputs, contract.get('archive_root'),
                 contract['archive_unpacked_size'])
     elif archive_format == 'zip':
-        extract_reviewed_windows_zip(archive_path, runtime, inputs)
+        extract_reviewed_windows_zip(archive_path, runtime, primary_inputs)
     else:
         raise RuntimeError('Unknown Windows ACP archive format')
+    if components:
+        sys.path.insert(0, str(assets))
+        from windows_archive_components import extract_component
+        for index, component in enumerate(components):
+            url = component['archive_url']
+            parsed = urllib.parse.urlsplit(url)
+            if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
+                raise RuntimeError('Windows ACP components require an HTTPS release URL')
+            download = assets / ('component-' + str(index))
+            with opener.open(url, timeout=30) as response, download.open('xb') as output:
+                copy_download(response, output, component['archive_size'])
+            extract_component(download, runtime, component, inputs)
     check_files(runtime, inputs)
 
     patch = assets / 'reviewed.patch'

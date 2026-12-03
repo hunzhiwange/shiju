@@ -49,6 +49,11 @@ fn configure_launch(
     endpoint: &str,
     host_mcp: Option<(&str, &str)>,
 ) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    acp_agent_registry::verify_windows_acp_installation(
+        "codex", &profile.config().command, &profile.config().args,
+    ).map_err(anyhow::Error::msg)?;
+    #[cfg(not(windows))]
     anyhow::ensure!(
         profile.config().args.is_empty(),
         "Codex managed launch requires the ACP entry"

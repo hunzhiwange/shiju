@@ -146,7 +146,7 @@ impl AcpLaunchProfile {
         #[cfg(windows)]
         let directory = {
             anyhow::ensure!(
-                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode"),
+                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode") || _agent == "codex",
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
             if _agent == "kimi" {
@@ -161,6 +161,12 @@ impl AcpLaunchProfile {
                 super::drivers::opencode::reject_managed_configuration(
                     "opencode", "OPENCODE_TEST_MANAGED_CONFIG_DIR",
                 )?;
+            }
+            if _agent == "codex" {
+                anyhow::ensure!(config.env.is_empty(), "Windows Codex requires a gateway-owned launch environment");
+                acp_agent_registry::verify_windows_acp_installation(
+                    "codex", &config.command, &config.args,
+                ).map_err(anyhow::Error::msg)?;
             }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)

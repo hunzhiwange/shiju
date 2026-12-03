@@ -6,7 +6,7 @@
 
 状态：已阻塞
 
-原因：Windows x64 与 ARM64 的 Codex 合约均为 `pending`，缺少将受审 Node、ACP 桥和原生引擎接入正式安装、私有租约及进程隔离的产物和接线，工作台也暂无 Windows 受管入口。ChatGPT 本机授权仍由任务 6 单独验收。
+原因：原有双架构运行时安装实施缺口已接通，固定制品已自行下载校验并完成离线组装；仍缺 Windows x64／ARM64 原生安装、Job/DACL 与模型链路回执，本轮不获授权执行运行验收。模型来源能力继续关闭；工作台与 ChatGPT 需各自原生边界取证。
 
 目的：修复已授权客户端连接的误拒绝，并验收本适配器真实协议。
 
@@ -63,3 +63,12 @@
 提交接续：已核对本卡尚无新增提交。锁曾由 PID 9076 的 `git status --ignored --porcelain=v1 -z` 持有，等待重试期间轮换至 PID 9551；不清理其他进程的锁，继续仅提交本卡和对应证据。验证仍留待统一回归。
 
 本次提交接续结果：直接 `git add` 退出 128；等待锁消失的 40 次重试与随后 220 次定向 `git add` 重试均未取得锁（退出 2）。`lsof .git/index.lock` 最后确认持锁 PID 10200，命令仍为 `/Library/Developer/CommandLineTools/usr/bin/git -C /Users/xiangmin/worker/code/shiju/. status --ignored --porcelain=v1 -z`，父进程 32823。未终止其他进程、删除锁或采用临时索引绕过；本卡和证据文档仍待提交。
+
+## 2026-12-03 扩大前置范围后的实际实施
+
+- 用户已授权接续前序 Windows 深度任务 31／53。已取得双架构官方 Node 22.22.3 ZIP、固定 Codex ACP 2.5.0 与引擎 0.165.0 npm tgz，核对 SHA-256、npm SHA-512 integrity 与 Node 官方校验表；保留许可证和全部引擎文件。
+- 生产 Windows 安装器新增 `archive_components` 固定补充归档接线，逐归档大小／摘要和逐文件摘要匹配后应用精确组合补丁，再复用 DACL 私有暂存、整树与 PE 校验和原子发布。双架构安装合约现为 `reviewed`，各 53 个文件／33 个 PE 映像；两种模型来源仍关闭。
+- Codex Windows 私有租约校验已装 Node／绝对 JS 身份与原始空环境，驱动支持该固定前缀，启动校验只额外允许固定 `cli --shiju-model-source`。现有 Job、Node loader 清理与权限策略继续适用。
+- 已新增正向组合身份、归档提取和原生 ACP 初始化测试代码，更新安装探针至正式安装、精确发现与幂等路径；探针的剩余门槛是 `codex_windows_model_native_acceptance_pending`。修复补丁器零上下文插入偏移，并补写独立回归用例。
+- 实际执行仅限可信下载、校验、双架构离线制备和轻量静态检查。未运行 Cargo、单元测试或 Windows 实机验收。制品位置、准确回归命令与静态预期项数见证据文档；此前索引争用和候选安装阻塞记录为历史，不能覆盖本节最新实施。
+- 后续输入为双架构 Windows 原生主机及统一回归授权，先消费正式安装入口验证无账号初始化／Job 回收与安装隔离，再验证 Responses 正向回环及各模型来源。工作台 Windows 受管入口、ChatGPT 本机授权单独留证后才能发布对应能力。本卡保留以交接剩余原生门槛。

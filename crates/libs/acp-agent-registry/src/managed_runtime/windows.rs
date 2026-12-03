@@ -139,9 +139,23 @@ struct NativeArtifact {
     original: std::collections::BTreeMap<String, String>,
     args: Vec<String>,
     #[serde(default)]
+    archive_components: Vec<ArchiveComponent>,
+    #[serde(default)]
     cli_local: bool,
     #[serde(default)]
     session_model: bool,
+}
+
+/// Additional fixed upstream archives composing one installed identity. Members
+/// map exact archive names to paths already pinned by the enclosing contract.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveComponent {
+    archive_url: String,
+    archive_sha256: String,
+    archive_size: u64,
+    archive_format: String,
+    members: std::collections::BTreeMap<String, String>,
 }
 
 const NO_ARTIFACT: &str = "当前 Windows 架构暂无受审 ACP 托管制品";
@@ -302,6 +316,35 @@ impl NativeArtifact {
         {
             return Err(INVALID_CONTRACT.into());
         }
+        if !self.archive_components.is_empty() {
+            // Composite identities use the fixed Node/absolute-script boundary.
+            // Never add a second executable search path or a mutable npm install.
+            if self.script.is_none() || !matches!(self.archive_format, ArchiveFormat::Zip)
+                || self.archive_size.is_none_or(|size| size == 0)
+            {
+                return Err(INVALID_CONTRACT.into());
+            }
+            let mut destinations = std::collections::BTreeSet::new();
+            for component in &self.archive_components {
+                if !component.archive_url.starts_with("https://")
+                    || !sha256(&component.archive_sha256)
+                    || component.archive_size == 0
+                    || !matches!(component.archive_format.as_str(), "zip" | "tar_gz")
+                    || component.members.is_empty()
+                {
+                    return Err(INVALID_CONTRACT.into());
+                }
+                for (member, destination) in &component.members {
+                    if !node_artifact_path(member)
+                        || !contract.files.contains_key(destination)
+                        || destination == &contract.bin
+                        || !destinations.insert(destination)
+                    {
+                        return Err(INVALID_CONTRACT.into());
+                    }
+                }
+            }
+        }
         let valid_path: fn(&str) -> bool = if is_tar {
             tar_artifact_path
         } else if self.script.is_some() {
@@ -315,7 +358,7 @@ impl NativeArtifact {
                 return Err(INVALID_CONTRACT.into());
             }
         }
-        if is_tar && !tar_paths_unambiguous(&contract.files) {
+        if (is_tar || self.script.is_some()) && !tar_paths_unambiguous(&contract.files) {
             return Err(INVALID_CONTRACT.into());
         }
         if self
@@ -684,6 +727,24 @@ pub(super) fn sources(agent: &str) -> Result<(bool, bool), String> {
     }
 }
 
+// The profile is checked before and after Codex adds its one fixed managed
+// suffix. Interpreter switches, reordered suffixes and extra CLI flags remain
+// part of the identity check and cannot redirect the reviewed script.
+fn identity_arguments<'a>(agent: &str, args: Option<&'a [String]>, session_model: Option<bool>) -> Option<&'a [String]> {
+    if agent == "codex" && session_model == Some(true) {
+        args.map(|args| {
+            let len = args.len();
+            if len >= 3 && args[len - 2] == "cli" && args[len - 1] == "--shiju-model-source" {
+                &args[..len - 2]
+            } else {
+                args
+            }
+        })
+    } else {
+        args
+    }
+}
+
 #[cfg(windows)]
 pub(super) fn verify_launch(
     agent: &str,
@@ -702,7 +763,7 @@ pub(super) fn verify_launch(
     let installed =
         discover(agent, &target)?.ok_or("Windows ACP reviewed runtime is not installed")?;
     if matches!(&target, Target::Reviewed { artifact } if artifact.script.is_some()) {
-        return verify_script_identity(installed, command, args);
+        return verify_script_identity(installed, command, identity_arguments(agent, args, session_model));
     }
     verify_identity(installed, command, args)
 }
@@ -742,6 +803,10 @@ pub(super) async fn install_native(
         std::fs::write(assets.join("windows_components.py"), include_bytes!("windows_components.py"))
             .map_err(|_| "Cannot stage Windows ACP component installer")?;
     }
+    if !artifact.archive_components.is_empty() {
+        std::fs::write(assets.join("windows_archive_components.py"), include_bytes!("windows_archive_components.py"))
+            .map_err(|_| "Cannot stage Windows ACP component installer")?;
+    }
     let installer = assets.join("install.py");
     let runtime = stage.0.join("runtime");
     crate::install::run_installer(
@@ -779,3 +844,7 @@ mod tests;
 #[cfg(test)]
 #[path = "windows_components_tests.rs"]
 mod components_tests;
+
+#[cfg(test)]
+#[path = "windows_archive_components_tests.rs"]
+mod archive_components_tests;

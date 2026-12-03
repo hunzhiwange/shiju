@@ -23,10 +23,6 @@ def rejection(reason):
 
 def gateway_responses():
     return [
-        json.dumps({"supported": False, "commands": []}),
-        rejection(codex.NO_ARTIFACT),
-        json.dumps({"codex": {"command": "", "args": []}}),
-        json.dumps({"codex": False}),
         json.dumps({"connected": False, "model_source_capabilities": [
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in codex.SOURCES
@@ -47,13 +43,13 @@ class CodexWindowsProbeTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_current_rejections_preserve_the_install_blocker_on_both_architectures(self):
+    def test_installed_runtime_preserves_model_acceptance_gate_on_both_architectures(self):
         for architecture in ("x64", "arm64"):
             with self.subTest(architecture=architecture):
                 self.context.architecture = architecture
                 self.context.request = Mock(side_effect=gateway_responses())
-                with self.assertRaisesRegex(
-                    verifier.Failure, "^codex_windows_managed_bridge_install_unavailable$"
+                with patch.object(codex, "verify_installation"), self.assertRaisesRegex(
+                    verifier.Failure, "^codex_windows_model_native_acceptance_pending$"
                 ):
                     codex.run(self.context)
                 route = "/session/codex-fixture/acp-model-source?directory=workspace"
@@ -66,19 +62,38 @@ class CodexWindowsProbeTests(unittest.TestCase):
                 self.assertEqual(candidate["archives"]["engine"]["version"],
                                  f"0.165.0-win32-{architecture}")
 
-    def test_ambient_npx_is_detected_as_a_regression(self):
-        responses = gateway_responses()
-        responses[2] = json.dumps({"codex": {"command": "npx", "args": ["codex-acp"]}})
-        self.context.request = Mock(side_effect=responses)
-        with self.assertRaisesRegex(verifier.Failure, "^codex_unreviewed_launch_advertised$"):
-            codex.run(self.context)
-        self.context.new_session.assert_not_called()
+    def test_installer_uses_formal_gateway_and_checks_exact_node_script_discovery(self):
+        target = codex.inspect_candidate(self.context, verifier)
+        with tempfile.TemporaryDirectory() as directory:
+            self.context.root = Path(directory)
+            self.context.env = {"VIBEWINDOW_CONFIG_DIR": directory}
+            self.context.url, self.context.token = "http://localhost", "fixture-only"
+            runtime = Path(directory) / "acp-runtime/windows" / f"codex-{target['version']}-x86_64"
+            default = json.dumps({"codex": {"command": str(runtime / target["bin"]),
+                                             "args": [str(runtime / target["script"])]}})
+            responses = [json.dumps({"supported": True, "commands": []}),
+                         default, json.dumps({"codex": True}), default, json.dumps({"codex": True})]
+            self.context.request = Mock(side_effect=responses)
+            results = [json.dumps({"success": True, "steps": ["发布托管运行时"]}),
+                       json.dumps({"success": True, "steps": []})]
+            with patch.object(verifier, "http_body", side_effect=results) as install, \
+                    patch.object(codex, "verify_installed_tree") as tree:
+                codex.verify_installation(self.context, verifier, target)
+                self.assertEqual(install.call_count, 2)
+                self.assertEqual(tree.call_count, 2)
+            responses[1] = json.dumps({"codex": {"command": "npx", "args": []}})
+            self.context.request = Mock(side_effect=responses)
+            with patch.object(verifier, "http_body", return_value=results[0]), \
+                    patch.object(codex, "verify_installed_tree"), self.assertRaisesRegex(
+                        verifier.Failure, "^codex_installed_entry_mismatch$"):
+                codex.verify_installation(self.context, verifier, target)
 
     def test_accepted_session_model_is_detected_as_a_regression(self):
         responses = gateway_responses()
         responses[-1] = "{}"
         self.context.request = Mock(side_effect=responses)
-        with self.assertRaisesRegex(verifier.Failure, "^codex_session_model_not_rejected$"):
+        with patch.object(codex, "verify_installation"), self.assertRaisesRegex(
+                verifier.Failure, "^codex_session_model_not_rejected$"):
             codex.run(self.context)
 
     def test_archive_pair_is_required_before_contacting_gateway(self):

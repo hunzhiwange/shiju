@@ -12946,6 +12946,7 @@ dependencies = [
  "model-relay-state",
  "model-transport",
  "parking_lot",
+ "process-sandbox",
  "provider-protocol-routes",
  "reqwest 0.13.4",
  "serde_json",

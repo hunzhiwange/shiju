@@ -20,6 +20,14 @@ impl Socket {
     }
 }
 
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "aionrs_mcp_socket_linux.rs"]
+mod socket_linux;
+
 const LIMIT: usize = 1024 * 1024;
 
 #[cfg(unix)]
@@ -30,6 +38,17 @@ async fn exchange(channel: &Socket, mut request: Value) -> Result<Value, StatusC
     }
     request["token"] = json!(channel.token);
     let io = async {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        let mut socket = socket_linux::connect(&channel.path).await?;
+        #[cfg(not(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )))]
         let mut socket = tokio::net::UnixStream::connect(&channel.path).await?;
         socket.write_all(&serde_json::to_vec(&request)?).await?;
         socket.shutdown().await?;

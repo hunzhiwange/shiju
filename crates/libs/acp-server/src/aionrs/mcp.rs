@@ -17,6 +17,14 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "mcp_socket_linux.rs"]
+mod socket_linux;
+
 const LIMIT: usize = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -30,7 +38,18 @@ struct Approval {
 }
 
 pub struct Broker {
+    #[cfg(not(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )))]
     socket: PathBuf,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    _socket_lease: socket_linux::Lease,
     task: JoinHandle<()>,
     cancel: CancellationToken,
     catalog: Catalog,
@@ -90,12 +109,24 @@ impl Broker {
                 );
             }
         }
-        let listener = UnixListener::bind(&socket).map_err(failure)?;
-        {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        let (listener, socket_lease) = socket_linux::bind(&socket).map_err(failure)?;
+        #[cfg(not(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )))]
+        let listener = {
+            let listener = UnixListener::bind(&socket).map_err(failure)?;
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))
                 .map_err(failure)?;
-        }
+            listener
+        };
         let catalog = Catalog::default();
         let approvals = Approvals::default();
         let cancel = CancellationToken::new();
@@ -120,7 +151,18 @@ impl Broker {
             host_fs.clone(),
         ));
         Ok(Self {
+            #[cfg(not(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )))]
             socket,
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            _socket_lease: socket_lease,
             task,
             cancel,
             catalog,
@@ -208,6 +250,11 @@ impl Drop for Broker {
     fn drop(&mut self) {
         self.cancel.cancel();
         self.task.abort();
+        #[cfg(not(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )))]
         let _ = std::fs::remove_file(&self.socket);
     }
 }

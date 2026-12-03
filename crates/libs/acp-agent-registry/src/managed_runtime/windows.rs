@@ -100,6 +100,7 @@ struct NativeArtifact {
     #[serde(default)]
     archive_format: ArchiveFormat,
     archive_size: Option<u64>,
+    script: Option<String>,
     #[serde(default)]
     original: std::collections::BTreeMap<String, String>,
     args: Vec<String>,
@@ -143,20 +144,39 @@ fn sha256(value: &str) -> bool {
 }
 
 fn relative_file(path: &str) -> bool {
-    path.split('/').all(|component| {
-        let device = component.split('.').next().unwrap_or_default().to_ascii_uppercase();
-        !component.is_empty()
-            && !component.ends_with('.')
-            && component
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-            && !matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            && !["COM", "LPT"].iter().any(|prefix| {
-                device.strip_prefix(prefix).is_some_and(|suffix| {
-                    suffix.len() == 1 && suffix.bytes().all(|byte| byte.is_ascii_digit())
-                })
+    path.split('/').all(file_component)
+}
+
+fn file_component(component: &str) -> bool {
+    let device = component.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    !component.is_empty()
+        && !component.ends_with('.')
+        && component
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !["COM", "LPT"].iter().any(|prefix| {
+            device.strip_prefix(prefix).is_some_and(|suffix| {
+                suffix.len() == 1 && suffix.bytes().all(|byte| byte.is_ascii_digit())
             })
-    })
+        })
+}
+
+fn node_artifact_path(path: &str) -> bool {
+    let mut components = path.split('/').peekable();
+    let mut parent = "";
+    while let Some(component) = components.next() {
+        let name = if parent == "node_modules" && components.peek().is_some() {
+            component.strip_prefix('@').unwrap_or(component)
+        } else {
+            component
+        };
+        if !file_component(name) {
+            return false;
+        }
+        parent = component;
+    }
+    true
 }
 
 impl NativeArtifact {
@@ -188,15 +208,29 @@ impl NativeArtifact {
                 || contract.files.len() != 1
                 || contract.files[&contract.bin] != self.archive_sha256
                 || contract.engine.is_some()
+                || self.script.is_some()
                 || contract.patch_sha256.is_some()
                 || !patch.is_empty()
                 || !self.original.is_empty())
         {
             return Err(INVALID_CONTRACT.into());
         }
+        if let Some(script) = &self.script
+            && (!matches!(self.archive_format, ArchiveFormat::Zip)
+                || contract.bin.rsplit('/').next() != Some("node.exe")
+                || !matches!(
+                    Path::new(script).extension().and_then(|ext| ext.to_str()),
+                    Some("js" | "mjs" | "cjs")
+                )
+                || !contract.files.contains_key(script))
+        {
+            return Err(INVALID_CONTRACT.into());
+        }
+        let valid_path: fn(&str) -> bool =
+            if self.script.is_some() { node_artifact_path } else { relative_file };
         let mut paths = std::collections::BTreeSet::new();
         for (path, hash) in &contract.files {
-            if !relative_file(path) || !sha256(hash) || !paths.insert(path.to_ascii_lowercase()) {
+            if !valid_path(path) || !sha256(hash) || !paths.insert(path.to_ascii_lowercase()) {
                 return Err(INVALID_CONTRACT.into());
             }
         }
@@ -339,9 +373,21 @@ fn verify_native(
     if let Some(engine) = &artifact.contract.engine {
         verify_pe(&directory.join(engine), arch)?;
     }
+    let mut args = Vec::new();
+    if let Some(script) = &artifact.script {
+        if !directory.is_absolute() {
+            return Err("Reviewed Windows ACP script requires an absolute installation path".into());
+        }
+        let mut path = directory.to_path_buf();
+        path.extend(script.split('/'));
+        args.push(
+            path.into_os_string().into_string().map_err(|_| "Invalid Windows ACP script path")?,
+        );
+    }
+    args.extend(artifact.args.iter().cloned());
     Ok((
         entry.into_os_string().into_string().map_err(|_| "Invalid Windows ACP path")?,
-        artifact.args.clone(),
+        args,
     ))
 }
 
@@ -361,6 +407,17 @@ fn verify_identity(
         return Err("Windows ACP command or arguments differ from the reviewed launch".into());
     }
     Ok(expected)
+}
+
+fn verify_script_identity(
+    installed: (String, Vec<String>),
+    command: &str,
+    args: Option<&[String]>,
+) -> Result<PathBuf, String> {
+    if args.is_none() || command != installed.0 {
+        return Err("Reviewed Windows ACP script requires the exact interpreter and arguments".into());
+    }
+    verify_identity(installed, command, args)
 }
 
 #[cfg(windows)]
@@ -466,6 +523,9 @@ pub(super) fn verify_launch(
     }
     let installed =
         discover(agent, &target)?.ok_or("Windows ACP reviewed runtime is not installed")?;
+    if matches!(&target, Target::Reviewed { artifact } if artifact.script.is_some()) {
+        return verify_script_identity(installed, command, args);
+    }
     verify_identity(installed, command, args)
 }
 

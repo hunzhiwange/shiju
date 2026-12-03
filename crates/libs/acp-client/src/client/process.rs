@@ -5,6 +5,12 @@
 
 use super::*;
 
+#[cfg(windows)]
+pub(super) fn windows_node_loader_environment(key: &std::ffi::OsStr) -> bool {
+    let key = key.to_string_lossy().to_ascii_uppercase();
+    key.starts_with("NODE_") || key.starts_with("OPENSSL_")
+}
+
 pub(super) fn spawn_agent_process(
     command: &mut tokio::process::Command,
 ) -> std::io::Result<AgentChild> {
@@ -149,7 +155,9 @@ impl AcpClient {
             return Ok(ProcessHandles { child: AgentChild::with_auggie(child, lease), stderr_task: None });
         }
 
+        #[cfg(not(windows))]
         let requires_review = matches!(self.agent_name.as_str(), "deepagents" | "sigit" | "amp-acp");
+        #[cfg(not(windows))]
         if requires_review {
             // Local discovery, npx fallback and explicit overrides share this boundary.
             // Never execute the supplier's unpatched permission/file fallbacks.
@@ -619,6 +627,22 @@ impl AcpClient {
         } else if self.agent_name == "sigit" {
             cmd.env_remove("VW_ACP_LAUNCH_REFERENCE")
                 .env_remove("SIGIT_MANAGED_SKILL_DIRS");
+        }
+        #[cfg(windows)]
+        if reviewed_windows_entry.as_ref()
+            .and_then(|entry| entry.file_name())
+            .is_some_and(|name| name.eq_ignore_ascii_case("node.exe"))
+        {
+            // Do this after configuration and credentials have been applied.
+            // Neither inherited nor explicitly configured loader settings may
+            // change what the pinned interpreter loads before the script.
+            for key in std::env::vars_os().map(|(key, _)| key)
+                .chain(env.keys().map(|key| std::ffi::OsString::from(key.as_str())))
+            {
+                if windows_node_loader_environment(key.as_os_str()) {
+                    cmd.env_remove(key);
+                }
+            }
         }
         if let Some(directory) = directory.filter(|_| self.droid_sandbox.is_none() && self.auggie_sandbox.is_none() && self.kilocode_sandbox.is_none() && self.hermes_sandbox.is_none() && self.opencode_sandbox.is_none() && self.openclaw_sandbox.is_none() && !managed_vtcode && !self.managed_workspace_io()) {
             cmd.current_dir(directory);

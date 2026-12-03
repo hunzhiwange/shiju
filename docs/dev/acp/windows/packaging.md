@@ -35,7 +35,7 @@ Get-FileHash -Algorithm SHA256 $AcpMsi
 | 传输 | 公共四轮验收可使用 SSE、原生 Python stdio 或 Streamable HTTP 下游夹具。逐 key 探针仍须走实际挂载或宿主审批桥，证明原调用 ID、单次审批、实际下游读取及撤除和拒绝零调用。HTTP 夹具只记录抵达下游的证据。Codex、Dirac、Kilo Code、DeepAgents 等的受管入口和桥接按各自回执补齐。 |
 | 数字员工 | 专用回执已接入打包子命令、认证拒绝及通用模型来源拒绝的诊断。深度完成需观测认证聊天、原网关及 ACP 会话 ID、重连、停止、原生子进程身份和 Job 清空。当前 Windows 探针仍缺认证会话观测，诊断完成后保持非零。 |
 | 技能 | 网关私有视图能创建 Windows 选集，供应商挂载需另有逐 key 的受审入口、视图身份和撤除证据。GLM 当前发布代码读取 symlink 目标，Windows 视图复制内容，仍需验证扫描器契约及路径身份。请求、供应商准备和原生扫描器分派继续拒绝未受审选集。 |
-| 运行时 | Windows 安装路径支持固定 ZIP、单文件原生 PE 及 GLM 兼容入口。逐 key 合约继续约束安装和模型来源。MiMo Windows 桌面原生工具要求当前完全访问授权。 |
+| 运行时 | Windows 安装路径支持固定 ZIP（含 Node/JS）、单文件原生 PE 及 GLM 兼容入口。逐 key 合约继续约束安装和模型来源。MiMo Windows 桌面原生工具要求当前完全访问授权。 |
 | 生命周期 | 普通 ACP/终端沿用先挂起、再分配 Job 的入口。异常退出正好落在创建与分配之间仍可能留下挂起进程。现有 AppContainer 路径提供创建时入 Job，其受限标准流形状不能直接替换稳定 Rust/Tokio 的普通子进程。分离的队列 owner 另有启动窗口。详见[生命周期回执](process-lifecycle.md)。 |
 | 原生隔离 | 低权限 AppContainer 需在两种架构实证零网络能力、工作区拒绝、授权回调、取消与回收。离线标准流入口只适用于满足其文件和子进程约束的进程，涉及直接工作区、原生子进程、网络或代理投影的 key 继续依赖各自授权与隔离证据。详见[原生隔离回执](../mcp-acceptance/windows/native-isolation.md)。 |
 
@@ -60,4 +60,23 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-host-io --lib window
 
 ```powershell
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-agent-registry --lib windows_acp_raw_pe_
+```
+
+## 固定 ZIP 的 Node/JS 入口
+
+受审架构的 `reviewed`、`standalone` ZIP 合约可用 `bin` 指定随包的相对 `node.exe`，用 `script` 指定随包的相对 `.js`、`.mjs` 或 `.cjs`。把 Node、脚本、全部实际运行依赖及原生辅助文件的 SHA-256 写入 `files`。脚本合约允许 `node_modules/@scope/package/...`，仍核对路径、安装树、补丁输入输出和原生入口架构。发布时复用固定 ZIP 下载和私有原子安装，无 npm 运行步骤。需要独立原生引擎时可用既有 `engine` 核验该 PE 的架构。
+
+网关发现给出绝对 Node 命令，argv 首项是安装树内的绝对脚本，其后追加固定 `args`。启动核对命令和完整 argv 并清除继承或配置的 `NODE_*`、`OPENSSL_*` 加载器环境。仅核对命令的旧入口对脚本合约继续拒绝。各驱动须复核包的依赖闭包、Node 模块解析、原生辅助件身份，以及二次子进程或配置覆盖，保留逐 key 的模型、权限和技能门禁。
+
+| 编号 | 可继续的工作和前置证据 |
+| --- | --- |
+| 50 Qwen | x64 有官方固定 ZIP，可立即继续安装接线及运行文件逐项审定。ARM64 仍需包含同架构 Node、原生辅助件与完整依赖的固定 ZIP。受管选模与技能继续依赖私有状态、管理员配置与审批复验。 |
+| 21 Amp、26 Dirac、30 Claude、31 Codex、32 CodeBuddy、39 DeepAgents、41 Gemini、42 iFlow、48 Pi | 可恢复合约和驱动的接线准备。正式安装需各架构经授权组装或由厂商提供的完整固定 ZIP、逐文件摘要、签名与原生辅助件证据。各驱动的私有配置、登录、二次引擎启动、受控工具与子进程限制仍按各自回执取证。 |
+| 47 OpenClaw | 可对齐发现和固定 Node 命令。还需双架构完整受审 ZIP、独占 Gateway 的私有启动目录及受控进程与中继证据。 |
+
+本轮仅完成共享接线和测试编写。原生验证需 Windows x64 与 ARM64 授权环境。真实模型和登录使用逐 key 获授权的私有账户。
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-agent-registry --lib windows_acp_node_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client --lib windows_reviewed_node_
 ```

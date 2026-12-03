@@ -862,6 +862,19 @@ mod windows_process {
     };
 
     #[test]
+    fn windows_reviewed_node_filters_loader_environment_case_insensitively() {
+        use crate::client::process::windows_node_loader_environment;
+        use std::ffi::OsStr;
+
+        for key in ["NODE_OPTIONS", "node_path", "OpenSSL_Conf", "OPENSSL_MODULES"] {
+            assert!(windows_node_loader_environment(OsStr::new(key)), "{key}");
+        }
+        for key in ["PATH", "MY_NODE_OPTIONS", "SHIJU_ACP_LAUNCH_REFERENCE"] {
+            assert!(!windows_node_loader_environment(OsStr::new(key)), "{key}");
+        }
+    }
+
+    #[test]
     fn windows_acp_process_mimo_desktop_route_requires_full_access() {
         assert!(super::AcpClient::ensure_desktop_native_access("mimo-code", false).is_err());
         assert!(super::AcpClient::ensure_desktop_native_access("mimo-code", true).is_ok());

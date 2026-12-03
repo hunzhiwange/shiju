@@ -141,6 +141,93 @@ fn windows_acp_raw_pe_requires_one_unmodified_root_executable() {
     assert!(matches!(fixture(&[]).archive_format, ArchiveFormat::Zip));
 }
 
+const NODE_SCRIPT: &str = "node_modules/@fixture/adapter/dist/acp.mjs";
+const NODE_SCRIPT_BYTES: &[u8] = b"// reviewed adapter";
+
+fn node_contract(node: &[u8]) -> serde_json::Value {
+    serde_json::json!({
+        "status": "reviewed",
+        "layout": "standalone",
+        "package": "node-fixture",
+        "version": "1.0.0",
+        "bin": "runtime/node.exe",
+        "script": NODE_SCRIPT,
+        "args": ["--acp"],
+        "archive_url": "https://example.invalid/fixture.zip",
+        "archive_sha256": "a".repeat(64),
+        "files": {
+            "runtime/node.exe": hex::encode(Sha256::digest(node)),
+            (NODE_SCRIPT): hex::encode(Sha256::digest(NODE_SCRIPT_BYTES)),
+        }
+    })
+}
+
+#[test]
+fn windows_acp_node_binds_interpreter_absolute_script_and_argument_order() {
+    for (arch, other_arch) in [("x86_64", "aarch64"), ("aarch64", "x86_64")] {
+        let bytes = pe_fixture(arch);
+        let artifact = reviewed_fixture(node_contract(&bytes));
+        assert!(artifact.validate(b"").is_ok());
+        assert!(!artifact.cli_local && !artifact.session_model);
+        let runtime = tempfile::tempdir().unwrap();
+        let directory = runtime.path().join("space in path");
+        let mut script = directory.clone();
+        script.extend(NODE_SCRIPT.split('/'));
+        let node = directory.join("runtime").join("node.exe");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(node.parent().unwrap()).unwrap();
+        std::fs::write(&script, NODE_SCRIPT_BYTES).unwrap();
+        std::fs::write(&node, &bytes).unwrap();
+
+        let (command, args) = verify_native(&directory, &artifact, arch).unwrap();
+        assert_eq!(Path::new(&command), node.as_path());
+        assert_eq!(Path::new(&args[0]), script.as_path());
+        assert_eq!(&args[1..], &["--acp".to_owned()]);
+        let installed = (command.clone(), args.clone());
+        assert!(verify_script_identity(installed.clone(), &command, Some(&args)).is_ok());
+        assert!(verify_script_identity(installed.clone(), &command, None).is_err());
+        assert!(verify_script_identity(installed.clone(), "node.exe", Some(&args)).is_err());
+        let mut injected = vec!["--require=other.js".into()];
+        injected.extend(args);
+        assert!(verify_script_identity(installed.clone(), &command, Some(&injected)).is_err());
+        assert!(verify_script_identity(installed, &command, Some(&[NODE_SCRIPT.into(), "--acp".into()])).is_err());
+        assert!(verify_native(&directory, &artifact, other_arch).is_err());
+        std::fs::write(script, b"replacement script").unwrap();
+        assert!(verify_native(&directory, &artifact, arch).is_err());
+    }
+}
+
+#[test]
+fn windows_acp_node_rejects_unpinned_or_unsafe_script_layouts() {
+    let valid = node_contract(&pe_fixture("x86_64"));
+    for (field, value) in [
+        ("archive_format", serde_json::json!("pe")),
+        ("script", serde_json::json!("still-unpinned.js")),
+        ("script", serde_json::json!("runtime/node.exe")),
+        ("bin", serde_json::json!("cmd.exe")),
+        ("script", serde_json::Value::Null),
+    ] {
+        let mut contract = valid.clone();
+        contract[field] = value;
+        assert!(reviewed_fixture(contract).validate(b"").is_err(), "{field}");
+    }
+    for path in [
+        "../escape.js",
+        "C:/escape.js",
+        "node_modules/@fixture/../escape.js",
+        "node_modules/@fixture/aux.js",
+        "node_modules/@fixture",
+        "NODE_MODULES/@fixture/adapter.js",
+        "plain/@fixture/adapter.js",
+        "node_modules/@fixture/adapter/evil.js:stream",
+        "node_modules/@fixture/adapter/dist/ACP.mjs",
+    ] {
+        let mut contract = valid.clone();
+        contract["files"][path] = serde_json::json!("a".repeat(64));
+        assert!(reviewed_fixture(contract).validate(b"").is_err(), "{path}");
+    }
+}
+
 #[test]
 fn windows_acp_contract_rejects_empty_fake_and_wrong_arch_installations() {
     let staging = tempfile::tempdir().unwrap();

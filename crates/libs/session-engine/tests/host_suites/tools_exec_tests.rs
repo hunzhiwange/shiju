@@ -170,6 +170,57 @@ fn background_agent_launch_preserves_running_lifecycle_in_session_output() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn agent_tool_workers_keep_project_and_tenant_in_tool_runtime() {
+    use agent_project::instance;
+    use session_store::ui_store;
+    use tool_assembly::factory::FactoryHost;
+
+    let tenant = vw_api_transport::TenantScope::new("platform", "agent-tool-test").unwrap();
+    let project = instance::Context {
+        directory: "/workspace".into(),
+        worktree: "/worktree".into(),
+        project: agent_project::Info {
+            id: "agent-tool-project".into(),
+            worktree: "/worktree".into(),
+            vcs: None,
+            name: None,
+            icon: None,
+            commands: None,
+            time: agent_project::TimeInfo { created: 0, updated: 0, initialized: None },
+            sandboxes: Vec::new(),
+        },
+    };
+    let outcomes = ui_store::with_tenant_scope_sync(tenant.clone(), || {
+        instance::provide_context_sync(project, || {
+            let planned =
+                [json!({"action":"list_agents"}), json!({"action":"wait","condition":"activity"})]
+                    .map(|input| {
+                        super::AgentToolPlannedCall::new(
+                            "AgentTool",
+                            input.to_string(),
+                            ctx("parent-session"),
+                        )
+                    });
+            super::execute_agent_tools_parallel_with(&planned, 2, &mut |_, _| {}, &|_, _, _, _| {
+                crate::tools::context::AgentContextHost::block_on(async {
+                    assert_eq!(ui_store::explicit_tenant_scope().as_ref(), Some(&tenant));
+                    assert_eq!(instance::directory(), "/workspace");
+                    assert_eq!(instance::worktree(), "/worktree");
+                    assert_eq!(instance::project().unwrap().id, "agent-tool-project");
+                });
+                Ok(ToolCallResult::default())
+            })
+        })
+    });
+
+    assert_eq!(outcomes.len(), 2);
+    for outcome in outcomes {
+        outcome.result.expect("worker should inherit session scope");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 // 子代理并发启动，但汇总结果仍按原调用顺序稳定返回。
 fn three_agent_tool_executions_start_in_parallel_and_keep_result_order() {
     let active = Arc::new(AtomicUsize::new(0));

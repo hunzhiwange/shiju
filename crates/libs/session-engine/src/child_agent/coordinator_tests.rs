@@ -338,6 +338,67 @@ fn team_capacity_respects_config_and_preserves_in_flight_permits() {
 }
 
 #[test]
+fn team_capacity_keeps_the_stricter_workflow_ceiling() {
+    let coordinator = ChildAgentCoordinator::new(8);
+    coordinator.configure_team_capacity("workflow", 9);
+    let team = coordinator.cap_team_capacity("workflow", 3);
+    let permit = team.clone().try_acquire_owned().unwrap();
+
+    let capped = coordinator.cap_team_capacity("workflow", 5);
+    assert!(Arc::ptr_eq(&team, &capped));
+    assert_eq!(capped.available_permits(), 2);
+    drop(permit);
+    drop(capped);
+    drop(team);
+    assert_eq!(coordinator.team_capacity("workflow").available_permits(), 3);
+
+    coordinator.configure_team_capacity("smaller", 2);
+    assert_eq!(coordinator.cap_team_capacity("smaller", 5).available_permits(), 2);
+}
+
+#[tokio::test]
+async fn scoped_child_yields_capacity_and_cleans_up_only_its_own_registration() {
+    let coordinator = ChildAgentCoordinator::new(8);
+    let capacity = coordinator.cap_team_capacity("workflow", 1);
+    let execution = coordinator
+        .start_scoped_child(
+            "workflow",
+            "child",
+            "writer",
+            "workflow task",
+            capacity.clone().try_acquire_owned().unwrap(),
+        )
+        .unwrap();
+    let nested = coordinator.register("child", "nested", "reviewer", "review").unwrap();
+    let sibling = coordinator.register("workflow", "sibling", "writer", "other task").unwrap();
+
+    let team = coordinator.team_capacity("nested");
+    assert!(Arc::ptr_eq(&team, &capacity));
+    assert_eq!(team.available_permits(), 0);
+    execution.pause();
+    assert_eq!(team.available_permits(), 1);
+    execution.resume().await.unwrap();
+    assert_eq!(team.available_permits(), 0);
+    execution.finish(Some("verified"), None).unwrap();
+    let snapshot = coordinator.snapshots("workflow", &["child".into()]).unwrap();
+    assert_eq!(snapshot[0].state, ChildAgentTaskState::Succeeded);
+    drop(execution);
+
+    assert!(nested.is_cancelled());
+    assert!(!sibling.is_cancelled());
+    assert_eq!(capacity.available_permits(), 1);
+    assert!(coordinator.snapshots("workflow", &["child".into()]).is_err());
+    let repeated = coordinator.start_scoped_child(
+        "workflow",
+        "child",
+        "writer",
+        "workflow task",
+        capacity.try_acquire_owned().unwrap(),
+    );
+    assert!(repeated.is_ok());
+}
+
+#[test]
 fn agcollab_recursive_cancel_preserves_other_root_and_terminal_state() {
     let coordinator = ChildAgentCoordinator::new(8);
     coordinator.register("root", "child", "writer", "parent").unwrap();

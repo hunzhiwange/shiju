@@ -2,6 +2,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 use std::path::Path;
+use tokio_util::sync::CancellationToken;
 pub use task_plan_runner::{SessionRunRequest, SessionRunner};
 /// 默认实现：走 gateway/session processor。
 #[derive(Debug, Default, Clone)]
@@ -73,6 +74,17 @@ impl SessionRunner for GatewaySessionRunner {
         request: SessionRunRequest,
         delta_tx: Option<tokio::sync::mpsc::Sender<String>>,
     ) -> Result<String, String> {
+        self.run_session_with_cancellation(request, delta_tx, CancellationToken::new()).await
+    }
+
+    async fn run_session_with_cancellation(
+        &self,
+        request: SessionRunRequest,
+        delta_tx: Option<tokio::sync::mpsc::Sender<String>>,
+        cancellation: CancellationToken,
+    ) -> Result<String, String> {
+        let cancellation = cancellation.child_token();
+        let cancel_on_drop = cancellation.clone().drop_guard();
         let acp_full_access =
             self.acp_full_access(&request).await.map_err(|error| error.to_string())?;
         let options = gateway_session_options(&request, acp_full_access);
@@ -82,6 +94,9 @@ impl SessionRunner for GatewaySessionRunner {
                 .await
                 .map_err(|error| error.to_string())?
                 .reliability;
+        if cancellation.is_cancelled() {
+            return Err("工作流会话已取消".to_string());
+        }
         let assistant_message_id = preallocate_assistant_message_id()?;
 
         let processor_request = crate::app::agent::session::processor::Request {
@@ -100,14 +115,18 @@ impl SessionRunner for GatewaySessionRunner {
             history: Vec::new(),
             persist_app_session_artifacts: true,
             app_session_scope: None,
-            abort_token: None,
+            abort_token: Some(cancellation),
             session_tools: crate::session::runtime::SessionToolset::default(),
             session_skills: Default::default(),
         };
 
-        crate::channels::session::run_session_processor_for_channel(processor_request, delta_tx)
-            .await
-            .map_err(|error| error.to_string())
+        let result =
+            crate::channels::session::run_session_processor_for_channel(processor_request, delta_tx)
+                .await
+                .map_err(|error| error.to_string());
+        // 正常返回后，已启动的后代仍由工作流等待或取消。
+        cancel_on_drop.disarm();
+        result
     }
 }
 

@@ -26,6 +26,7 @@ struct TaskEntry {
     cancellation: CancellationToken,
     turn_cancellation: CancellationToken,
     sequence: u64,
+    scoped: bool,
 }
 
 #[derive(Debug, Default)]
@@ -41,12 +42,17 @@ struct CoordinatorState {
 #[derive(Debug)]
 struct TeamCapacity {
     configured_limit: usize,
+    ceiling: usize,
     semaphore: Arc<Semaphore>,
 }
 
 impl TeamCapacity {
     fn new(limit: usize) -> Self {
-        Self { configured_limit: limit, semaphore: Arc::new(Semaphore::new(limit)) }
+        Self {
+            configured_limit: limit,
+            ceiling: MAX_PARALLEL_SUBAGENTS,
+            semaphore: Arc::new(Semaphore::new(limit)),
+        }
     }
 }
 
@@ -62,6 +68,62 @@ struct CoordinatorInner {
 #[derive(Debug, Clone)]
 pub struct ChildAgentCoordinator {
     inner: Arc<CoordinatorInner>,
+}
+
+/// A registered child turn whose runtime entry belongs to its execution scope.
+pub struct ScopedChildExecution {
+    coordinator: ChildAgentCoordinator,
+    parent: String,
+    child: String,
+    cancellation: CancellationToken,
+}
+
+impl ScopedChildExecution {
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.cancellation.clone()
+    }
+
+    pub fn pause(&self) {
+        self.coordinator.pause_execution(&self.child);
+    }
+
+    pub async fn resume(&self) -> Result<()> {
+        self.coordinator.resume_execution(&self.child).await
+    }
+
+    pub fn finish(&self, output: Option<&str>, error: Option<&str>) -> Result<()> {
+        let state = if error.is_some() {
+            ChildAgentTaskState::Failed
+        } else {
+            ChildAgentTaskState::Succeeded
+        };
+        self.coordinator.transition(
+            &self.parent,
+            &self.child,
+            state,
+            None,
+            output.map(str::to_owned),
+            error.map(str::to_owned),
+        )?;
+        Ok(())
+    }
+}
+
+impl Drop for ScopedChildExecution {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+        let _ = self.coordinator.cancel_descendants(&self.parent, std::slice::from_ref(&self.child));
+        let version = {
+            let mut state = self.coordinator.lock_state();
+            state.execution.remove(&self.child);
+            state.tasks.remove(&self.child);
+            state.mailboxes.remove(&self.child);
+            state.continuations.remove(&self.child);
+            state.version = state.version.saturating_add(1);
+            state.version
+        };
+        self.coordinator.publish_change(version);
+    }
 }
 
 static GLOBAL_COORDINATOR: OnceLock<ChildAgentCoordinator> = OnceLock::new();
@@ -97,6 +159,15 @@ impl ChildAgentCoordinator {
 
     /// 根会话不占额度。已注册的后代共享根会话团队的执行许可。
     pub fn team_capacity(&self, session_id: &str) -> Arc<Semaphore> {
+        self.team_capacity_with_ceiling(session_id, MAX_PARALLEL_SUBAGENTS)
+    }
+
+    /// Set a ceiling before starting the team. In-flight permits retain their semaphore.
+    pub fn cap_team_capacity(&self, root: &str, max: usize) -> Arc<Semaphore> {
+        self.team_capacity_with_ceiling(root, max.clamp(1, MAX_PARALLEL_SUBAGENTS))
+    }
+
+    fn team_capacity_with_ceiling(&self, session_id: &str, ceiling: usize) -> Arc<Semaphore> {
         let mut state = self.lock_state();
         let mut root = session_id.to_string();
         let mut visited = HashSet::new();
@@ -108,13 +179,37 @@ impl ChildAgentCoordinator {
             .teams
             .entry(root)
             .or_insert_with(|| TeamCapacity::new(DEFAULT_MAX_PARALLEL_SUBAGENTS));
+        capacity.ceiling = capacity.ceiling.min(ceiling);
+        let limit = capacity.configured_limit.min(capacity.ceiling);
         // Existing permits and waiters must stay on the same semaphore.
         if let Some(semaphore) = Arc::get_mut(&mut capacity.semaphore)
-            && semaphore.available_permits() != capacity.configured_limit
+            && semaphore.available_permits() != limit
         {
-            *semaphore = Semaphore::new(capacity.configured_limit);
+            *semaphore = Semaphore::new(limit);
         }
         capacity.semaphore.clone()
+    }
+
+    pub fn start_scoped_child(
+        &self,
+        parent: &str,
+        child: &str,
+        agent: &str,
+        task: &str,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<ScopedChildExecution> {
+        let cancellation = self.register_task(parent, child, agent, task, true)?;
+        let execution = ScopedChildExecution {
+            coordinator: self.clone(),
+            parent: parent.into(),
+            child: child.into(),
+            cancellation,
+        };
+        if !self.mark_running(parent, child)? {
+            bail!("child agent execution cancelled");
+        }
+        self.track_execution(child, permit);
+        Ok(execution)
     }
 
     pub fn track_execution(
@@ -137,16 +232,41 @@ impl ChildAgentCoordinator {
     }
 
     pub async fn resume_execution(&self, session: &str) -> Result<()> {
-        let capacity = self.team_capacity(session);
-        let permit = capacity.acquire_owned().await?;
+        let (slot, cancellation) = {
+            let state = self.lock_state();
+            let Some(slot) = state.execution.get(session) else {
+                return Ok(());
+            };
+            let cancellation = state.tasks.get(session).map(|entry| entry.cancellation.clone());
+            if cancellation.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                bail!("child agent execution cancelled");
+            }
+            if slot.lock().unwrap_or_else(|error| error.into_inner()).is_some() {
+                return Ok(());
+            }
+            (slot.clone(), cancellation)
+        };
+        let acquire = self.team_capacity(session).acquire_owned();
+        let permit = if let Some(cancellation) = cancellation {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => bail!("child agent execution cancelled"),
+                permit = acquire => permit?,
+            }
+        } else {
+            acquire.await?
+        };
         let state = self.lock_state();
         if let Some(entry) = state.tasks.get(session)
             && entry.cancellation.is_cancelled()
         {
             bail!("child agent execution cancelled");
         }
-        if let Some(slot) = state.execution.get(session) {
-            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(permit);
+        if state.execution.get(session).is_some_and(|current| Arc::ptr_eq(current, &slot)) {
+            let mut slot = slot.lock().unwrap_or_else(|error| error.into_inner());
+            if slot.is_none() {
+                *slot = Some(permit);
+            }
         }
         Ok(())
     }
@@ -161,6 +281,17 @@ impl ChildAgentCoordinator {
         child_session_id: &str,
         agent: &str,
         task: &str,
+    ) -> Result<CancellationToken> {
+        self.register_task(parent_session_id, child_session_id, agent, task, false)
+    }
+
+    fn register_task(
+        &self,
+        parent_session_id: &str,
+        child_session_id: &str,
+        agent: &str,
+        task: &str,
+        scoped: bool,
     ) -> Result<CancellationToken> {
         for (name, value) in [
             ("parent session ID", parent_session_id),
@@ -215,6 +346,7 @@ impl ChildAgentCoordinator {
                     cancellation: cancellation.clone(),
                     turn_cancellation: cancellation.child_token(),
                     sequence,
+                    scoped,
                 },
             );
             state.version
@@ -495,7 +627,7 @@ impl ChildAgentCoordinator {
         parent_session_id: &str,
         child_session_ids: &[String],
     ) -> Result<usize> {
-        let (cancellations, version) = {
+        let (cancelled_count, version) = {
             let mut state = self.lock_state();
             let tasks =
                 descendant_snapshots_from_state(&state, parent_session_id, child_session_ids)?;
@@ -541,13 +673,12 @@ impl ChildAgentCoordinator {
                     self.inner.max_terminal_per_parent,
                 );
             }
-            (cancellations, state.version)
+            let cancelled_count = cancellations.len();
+            for cancellation in cancellations {
+                cancellation.cancel();
+            }
+            (cancelled_count, state.version)
         };
-
-        let cancelled_count = cancellations.len();
-        for cancellation in cancellations {
-            cancellation.cancel();
-        }
         self.publish_change(version);
         Ok(cancelled_count)
     }
@@ -813,7 +944,7 @@ fn task_subtree_is_terminal(
         visiting.remove(child_session_id);
         return true;
     };
-    if !entry.snapshot.state.is_terminal() {
+    if entry.scoped || !entry.snapshot.state.is_terminal() {
         visiting.remove(child_session_id);
         return false;
     }

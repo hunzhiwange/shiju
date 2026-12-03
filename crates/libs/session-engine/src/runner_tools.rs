@@ -134,6 +134,20 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
                 call_index += 1;
             }
             let grouped_calls = &step_out.tool_calls[group_start..call_index];
+            let coordinator = crate::child_agent::coordinator::global_child_agent_coordinator();
+            // One worker must not reclaim the parent permit while another worker
+            // from the same AgentTool group is still waiting to run a child.
+            let paused = max_parallel_subagent_calls > 1
+                && grouped_calls.len() > 1
+                && grouped_calls.iter().any(|call| {
+                    serde_json::from_str::<Value>(&call.arguments).is_ok_and(|args| {
+                        args.get("action").and_then(Value::as_str).is_some_and(|action| {
+                            let action = action.trim();
+                            action.eq_ignore_ascii_case("run") || action.eq_ignore_ascii_case("wait")
+                        })
+                    })
+                })
+                && coordinator.pause_execution(&req.session);
             let planned = grouped_calls
                 .iter()
                 .map(|grouped_call| {
@@ -157,6 +171,17 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
                     &grouped_call.id,
                     &content,
                 ));
+            }
+            if paused
+                && let Err(error) = resume_agent_execution(
+                    &coordinator,
+                    &req.session,
+                    req.abort_token.as_ref(),
+                    &tool_state.agent_background_children,
+                )
+            {
+                on_event(StreamEvent::Error(error.to_string()));
+                return false;
             }
             continue;
         } else {
@@ -223,22 +248,27 @@ pub fn integrate_agent_tool_children<H: RunnerHost>(
     budget_exhausted: bool,
 ) -> anyhow::Result<bool> {
     let coordinator = crate::child_agent::coordinator::global_child_agent_coordinator();
+    let session = context.session();
+    let mut paused = false;
     loop {
         if cancellation.is_some_and(|token| token.is_cancelled()) {
-            coordinator
-                .cancel_descendants(context.session(), &tool_state.agent_background_children)?;
+            coordinator.cancel_descendants(session, &tool_state.agent_background_children)?;
             anyhow::bail!("执行已取消：子任务结果尚未整合");
         }
-        if budget_exhausted
-            && coordinator
-                .descendant_snapshots(context.session(), &[])?
-                .iter()
-                .any(|task| !task.state.is_terminal())
-        {
-            anyhow::bail!("Maximum tool iterations reached: child tasks remain unfinished");
+        let descendants_pending = coordinator
+            .descendant_snapshots(session, &[])?
+            .iter()
+            .any(|task| !task.state.is_terminal());
+        if descendants_pending {
+            if budget_exhausted {
+                anyhow::bail!("Maximum tool iterations reached: child tasks remain unfinished");
+            }
+            if !paused {
+                paused = coordinator.pause_execution(session);
+            }
         }
         let outcome = coordinator.wait_for_descendants_blocking(
-            context.session(),
+            session,
             &[],
             std::time::Duration::from_millis(100),
         )?;
@@ -246,5 +276,33 @@ pub fn integrate_agent_tool_children<H: RunnerHost>(
             break;
         }
     }
+    if paused {
+        resume_agent_execution(
+            &coordinator, session, cancellation, &tool_state.agent_background_children,
+        )?;
+    }
     H::deliver_model_events(context, messages)
+}
+
+fn resume_agent_execution(
+    coordinator: &crate::child_agent::coordinator::ChildAgentCoordinator,
+    session: &str,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+    children: &[String],
+) -> anyhow::Result<()> {
+    prompt::block_on(async {
+        let resume = coordinator.resume_execution(session);
+        if let Some(cancellation) = cancellation {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => {
+                    coordinator.cancel_descendants(session, children)?;
+                    anyhow::bail!("执行已取消：子任务结果尚未整合");
+                }
+                result = resume => result,
+            }
+        } else {
+            resume.await
+        }
+    })
 }

@@ -10,15 +10,18 @@ use super::prompts::{
 };
 use super::session_bind::{ensure_plan_run_session_info, persist_plan_run_session_history};
 use super::{PlanTaskEntry, build_batch_stages, load_tasks_json};
-use session_engine::child_agent::coordinator::{
-    ChildAgentTaskSnapshot, ChildAgentTaskState, global_child_agent_coordinator,
-};
 use async_trait::async_trait;
-use futures_util::future::join_all;
+use futures_util::{StreamExt, stream::FuturesUnordered};
+use session_engine::child_agent::coordinator::{
+    ChildAgentTaskSnapshot, ChildAgentTaskState, ScopedChildExecution,
+    global_child_agent_coordinator,
+};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use vw_api_task::{TaskPlanRunRequest, TaskPlanRunStreamEventDto};
+
+const MAX_CONCURRENT_SUBTASKS_PER_BATCH: usize = 5;
 
 /// 子任务首次执行失败后允许的额外重试次数。
 ///
@@ -54,6 +57,19 @@ pub trait SessionRunner: Send + Sync {
         request: SessionRunRequest,
         delta_tx: Option<tokio::sync::mpsc::Sender<String>>,
     ) -> Result<String, String>;
+
+    async fn run_session_with_cancellation(
+        &self,
+        request: SessionRunRequest,
+        delta_tx: Option<tokio::sync::mpsc::Sender<String>>,
+        cancellation: CancellationToken,
+    ) -> Result<String, String> {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => Err("子任务会话已取消".to_string()),
+            result = self.run_session(request, delta_tx) => result,
+        }
+    }
 }
 
 pub fn prepare_plan_directory(
@@ -169,6 +185,9 @@ where
     };
     let plan_dir_display = path_display(&plan_abs);
     let planning_session = planning_session_id(task_id);
+    let coordinator = global_child_agent_coordinator();
+    // 规划会话是本次运行的团队根。团队可使用更低的项目并发设置。
+    coordinator.cap_team_capacity(&planning_session, MAX_CONCURRENT_SUBTASKS_PER_BATCH);
     let parent_session_id =
         request.parent_session_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
     let planning_title = format!("规划 · {task_id}");
@@ -343,6 +362,7 @@ where
     check_file(&plan_markdown_path, &mut on_event)?;
     let plan_markdown = std::fs::read_to_string(plan_markdown_path).unwrap_or_default();
     let mut combined_output = String::new();
+    let team_capacity = coordinator.team_capacity(&planning_session);
 
     for stage in stages {
         let batch = document.tasks[stage[0]].batch;
@@ -360,41 +380,12 @@ where
             return Ok(());
         }
 
-        // 先串行绑定会话并登记 SubtaskStarted、准备提示词，再并发启动子会话。
+        // 启动本批任务前，检查所有任务文件并准备提示词。
         let mut launches = Vec::with_capacity(stage.len());
-        for &index in &stage {
+        for index in stage {
             let task = &document.tasks[index];
             let task_file_abs = resolve_task_file(&plan_abs, task);
             check_file(&task_file_abs, &mut on_event)?;
-            let task_file_display = path_display(&task_file_abs);
-            let session_id = subtask_session_id(task_id, &task.id);
-            let subtask_title = task.title.clone();
-            if let Err(error) =
-                ensure_plan_run_session_info(&session_id, parent_session_id, root).await
-            {
-                tracing::warn!(
-                    target: "vw_agent::task_plan_run",
-                    task_id = %task_id,
-                    session_id = %session_id,
-                    error = %error,
-                    "绑定子任务会话 Info 失败，继续执行"
-                );
-            }
-
-            if !emit(
-                &mut on_event,
-                TaskPlanRunStreamEventDto::SubtaskStarted {
-                    task_id: task_id.to_string(),
-                    batch,
-                    subtask_id: task.id.clone(),
-                    title: task.title.clone(),
-                    task_file: task_file_display.clone(),
-                    session_id: session_id.clone(),
-                },
-            ) {
-                return Ok(());
-            }
-
             let subtask_markdown = std::fs::read_to_string(&task_file_abs).unwrap_or_default();
             let prompt = build_execution_prompt(
                 &request.query,
@@ -408,10 +399,10 @@ where
             launches.push(PreparedLaunch {
                 index,
                 task: task.clone(),
-                task_file_display,
-                session_title: subtask_title,
+                task_file_display: path_display(&task_file_abs),
+                session_title: task.title.clone(),
                 session_request: SessionRunRequest {
-                    session_id,
+                    session_id: subtask_session_id(task_id, &task.id),
                     query: prompt,
                     root: root.to_string(),
                     model: request.model.clone(),
@@ -422,99 +413,136 @@ where
         }
 
         let (stage_event_tx, mut stage_event_rx) = tokio::sync::mpsc::channel(64);
-        let stage_run = join_all(launches.into_iter().map(|launch| {
-            run_prepared_launch_with_retry(task_id, runner, launch, stage_event_tx.clone())
-        }));
-        drop(stage_event_tx);
-        tokio::pin!(stage_run);
-        let results = loop {
-            tokio::select! {
-                results = &mut stage_run => {
+        let mut launches = launches.into_iter().peekable();
+        let mut running = FuturesUnordered::new();
+        let mut stage_success = true;
+        let mut stage_evidence = Vec::with_capacity(subtask_ids.len());
+        while launches.peek().is_some() || !running.is_empty() {
+            // 等待许可的同时继续处理已启动的任务，以便它们完成并归还许可。
+            let can_launch =
+                running.len() < MAX_CONCURRENT_SUBTASKS_PER_BATCH && launches.peek().is_some();
+            let ((index, task, task_file_display, result), execution) = tokio::select! {
+                biased;
+                permit = team_capacity.clone().acquire_owned(), if can_launch => {
+                    let launch = launches.next().expect("pending workflow subtask");
+                    let session_id = &launch.session_request.session_id;
+                    if let Err(error) =
+                        ensure_plan_run_session_info(session_id, parent_session_id, root).await
+                    {
+                        tracing::warn!(
+                            target: "vw_agent::task_plan_run",
+                            task_id = %task_id,
+                            session_id = %session_id,
+                            error = %error,
+                            "绑定子任务会话 Info 失败，继续执行"
+                        );
+                    }
+                    let agent = launch.session_request.agent.as_deref()
+                        .map(str::trim)
+                        .filter(|agent| !agent.is_empty())
+                        .unwrap_or("main");
+                    let title = launch.task.title.trim();
+                    let tracked_task = if title.is_empty() { session_id.as_str() } else { title };
+                    let execution = permit
+                        .map_err(anyhow::Error::from)
+                        .and_then(|permit| {
+                            coordinator.start_scoped_child(
+                                &planning_session, session_id, agent, tracked_task, permit,
+                            )
+                        })
+                        .map_err(|error| {
+                            let message = format!("启动工作流子智能体失败: {error}");
+                            let _ = on_event(TaskPlanRunStreamEventDto::Error {
+                                task_id: Some(task_id.to_string()),
+                                message: message.clone(),
+                            });
+                            message
+                        })?;
+                    if !emit(
+                        &mut on_event,
+                        TaskPlanRunStreamEventDto::SubtaskStarted {
+                            task_id: task_id.to_string(),
+                            batch,
+                            subtask_id: launch.task.id.clone(),
+                            title: launch.task.title.clone(),
+                            task_file: launch.task_file_display.clone(),
+                            session_id: session_id.clone(),
+                        },
+                    ) {
+                        return Ok(());
+                    }
+                    let stage_event_tx = stage_event_tx.clone();
+                    running.push(async move {
+                        let result = run_prepared_launch_with_retry(
+                            task_id, runner, launch, stage_event_tx, &execution,
+                        ).await;
+                        (result, execution)
+                    });
+                    continue;
+                }
+                Some(result) = running.next(), if !running.is_empty() => {
+                    // 子任务结束事件必须在该会话已发出的增量之后。
                     while let Ok(event) = stage_event_rx.try_recv() {
                         if !emit(&mut on_event, event) {
                             return Ok(());
                         }
                     }
-                    break results;
-                },
-                event = stage_event_rx.recv() => {
-                    let Some(event) = event else {
-                        break stage_run.await;
-                    };
+                    result
+                }
+                Some(event) = stage_event_rx.recv() => {
                     if !emit(&mut on_event, event) {
                         return Ok(());
                     }
+                    continue;
                 }
-            }
-        };
+            };
 
-        let mut ordered = results;
-        ordered.sort_by_key(|(index, _, _, _)| *index);
-
-        let mut stage_failed: Option<(String, String)> = None;
-        for (_index, task, task_file_display, result) in ordered {
-            let session_id = subtask_session_id(task_id, &task.id);
-            match result {
+            let (output, error) = match result {
                 Ok(output) => {
-                    let completion_error =
-                        match inspect_goal_task_file(&plan_abs, &task, restrict_files) {
-                            Ok(GoalTaskFilesState::Complete) => None,
-                            Ok(GoalTaskFilesState::Pending(reason))
-                            | Ok(GoalTaskFilesState::Blocked(reason))
-                            | Err(reason) => Some(reason),
-                        };
-                    append_subtask_execution_evidence(
-                        &mut combined_output,
-                        &task,
-                        Some(&output),
-                        completion_error.as_deref(),
-                    );
-                    if !emit(
-                        &mut on_event,
-                        TaskPlanRunStreamEventDto::SubtaskFinished {
-                            task_id: task_id.to_string(),
-                            batch,
-                            subtask_id: task.id.clone(),
-                            title: task.title.clone(),
-                            task_file: task_file_display,
-                            success: completion_error.is_none(),
-                            output: Some(output),
-                            error: completion_error.clone(),
-                            session_id,
-                        },
-                    ) {
-                        return Ok(());
-                    }
-                    if let Some(error) = completion_error {
-                        stage_failed.get_or_insert((task.id.clone(), error));
-                    }
+                    let error = match inspect_goal_task_file(&plan_abs, &task, restrict_files) {
+                        Ok(GoalTaskFilesState::Complete) => None,
+                        Ok(GoalTaskFilesState::Pending(reason))
+                        | Ok(GoalTaskFilesState::Blocked(reason))
+                        | Err(reason) => Some(reason),
+                    };
+                    (Some(output), error)
                 }
-                Err(error) => {
-                    append_subtask_execution_evidence(
-                        &mut combined_output,
-                        &task,
-                        None,
-                        Some(&error),
-                    );
-                    if !emit(
-                        &mut on_event,
-                        TaskPlanRunStreamEventDto::SubtaskFinished {
-                            task_id: task_id.to_string(),
-                            batch,
-                            subtask_id: task.id.clone(),
-                            title: task.title.clone(),
-                            task_file: task_file_display,
-                            success: false,
-                            output: None,
-                            error: Some(error.clone()),
-                            session_id,
-                        },
-                    ) {
-                        return Ok(());
-                    }
-                    stage_failed.get_or_insert((task.id.clone(), error));
-                }
+                Err(error) => (None, Some(error)),
+            };
+            stage_evidence.push((
+                index,
+                subtask_execution_evidence(&task, output.as_deref(), error.as_deref()),
+            ));
+            let success = error.is_none();
+            stage_success &= success;
+            let session_id = subtask_session_id(task_id, &task.id);
+            if let Err(error) = execution.finish(None, error.as_deref()) {
+                tracing::warn!(%session_id, %error, "更新工作流子智能体终态失败");
             }
+            if !emit(
+                &mut on_event,
+                TaskPlanRunStreamEventDto::SubtaskFinished {
+                    task_id: task_id.to_string(),
+                    batch,
+                    subtask_id: task.id,
+                    title: task.title,
+                    task_file: task_file_display,
+                    success,
+                    output,
+                    error,
+                    session_id,
+                },
+            ) {
+                return Ok(());
+            }
+        }
+
+        stage_evidence.sort_unstable_by_key(|(index, _)| *index);
+        for (_, evidence) in stage_evidence {
+            if !combined_output.is_empty() {
+                combined_output.push_str("\n\n");
+            }
+            combined_output.push_str(&evidence);
         }
 
         if !emit(
@@ -523,7 +551,7 @@ where
                 task_id: task_id.to_string(),
                 batch,
                 subtask_ids,
-                success: stage_failed.is_none(),
+                success: stage_success,
             },
         ) {
             return Ok(());
@@ -800,6 +828,7 @@ async fn run_prepared_launch_with_retry<R>(
     runner: &R,
     launch: PreparedLaunch,
     stage_event_tx: tokio::sync::mpsc::Sender<TaskPlanRunStreamEventDto>,
+    execution: &ScopedChildExecution,
 ) -> (usize, PlanTaskEntry, String, Result<String, String>)
 where
     R: SessionRunner + ?Sized,
@@ -808,11 +837,16 @@ where
     let query = launch.session_request.query.clone();
     let root = launch.session_request.root.clone();
     let title = launch.session_title.clone();
+    let cancellation = execution.cancellation_token();
     let mut retry_attempt = 0usize;
 
     loop {
         let (delta_tx, mut delta_rx) = tokio::sync::mpsc::channel(64);
-        let session_run = runner.run_session(launch.session_request.clone(), Some(delta_tx));
+        let session_run = runner.run_session_with_cancellation(
+            launch.session_request.clone(),
+            Some(delta_tx),
+            cancellation.clone(),
+        );
         tokio::pin!(session_run);
         let result = loop {
             tokio::select! {
@@ -842,12 +876,17 @@ where
                 }
             }
         };
-        let descendants = match wait_for_session_descendants(task_id, &session_id, |event| {
-            let stage_event_tx = stage_event_tx.clone();
-            async move { stage_event_tx.send(event).await.is_ok() }
-        })
-        .await
-        {
+        // 工作流槽位仍归此任务。暂让出执行许可，供同一团队的后代使用。
+        execution.pause();
+        let descendants = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => Err("子任务会话已取消".to_string()),
+            outcome = wait_for_session_descendants(task_id, &session_id, |event| {
+                let stage_event_tx = stage_event_tx.clone();
+                async move { stage_event_tx.send(event).await.is_ok() }
+            }) => outcome,
+        };
+        let descendants = match descendants {
             Ok(Some(descendants)) => descendants,
             Ok(None) => Vec::new(),
             Err(error) => {
@@ -896,6 +935,14 @@ where
                         delta: retry_notice,
                     })
                     .await;
+                if let Err(error) = execution.resume().await {
+                    return (
+                        launch.index,
+                        launch.task,
+                        launch.task_file_display,
+                        Err(format!("无法恢复子任务会话: {error}")),
+                    );
+                }
             }
             Err(error) => {
                 return (
@@ -911,16 +958,12 @@ where
     }
 }
 
-fn append_subtask_execution_evidence(
-    evidence: &mut String,
+fn subtask_execution_evidence(
     task: &PlanTaskEntry,
     output: Option<&str>,
     error: Option<&str>,
-) {
-    if !evidence.is_empty() {
-        evidence.push_str("\n\n");
-    }
-    evidence.push_str(&format!("## 子任务 [{}] {}", task.id, task.title));
+) -> String {
+    let mut evidence = format!("## 子任务 [{}] {}", task.id, task.title);
     if let Some(output) = output {
         evidence.push_str("\n会话输出：\n");
         evidence.push_str(if output.trim().is_empty() { "（空）" } else { output.trim() });
@@ -932,6 +975,7 @@ fn append_subtask_execution_evidence(
         }
         None => evidence.push_str("\n验收结果：满足任务文件完成契约"),
     }
+    evidence
 }
 
 fn emit<F>(on_event: &mut F, event: TaskPlanRunStreamEventDto) -> bool

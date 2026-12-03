@@ -7,8 +7,9 @@ use session_engine::child_agent::coordinator::global_child_agent_coordinator;
 use async_trait::async_trait;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, mpsc};
 use vw_api_task::{TaskPlanRunRequest, TaskPlanRunStreamEventDto};
 
 #[derive(Clone)]
@@ -41,8 +42,51 @@ struct GoalSessionRunner {
 struct DescendantGatedSessionRunner {
     plan_fixture: Arc<Mutex<Option<PlanFixture>>>,
     plan_dir: PathBuf,
+    team_limit: usize,
     descendant_started: Arc<Semaphore>,
     descendant_release: Arc<Semaphore>,
+}
+
+struct BatchGatedSessionRunner {
+    fixture: PlanFixture,
+    started: mpsc::UnboundedSender<usize>,
+    release: Vec<Semaphore>,
+    active: AtomicUsize,
+}
+
+#[async_trait]
+impl SessionRunner for BatchGatedSessionRunner {
+    async fn run_session(
+        &self,
+        request: SessionRunRequest,
+        _delta_tx: Option<mpsc::Sender<String>>,
+    ) -> Result<String, String> {
+        if request.session_id.ends_with("-plan") {
+            write_plan_fixture(&request.root, &self.fixture)?;
+            return Ok("plan ready".to_string());
+        }
+
+        let task_number = request
+            .session_id
+            .rsplit('-')
+            .next()
+            .expect("task number suffix")
+            .parse::<usize>()
+            .expect("numeric task number suffix");
+        let active = self.active.fetch_add(1, Ordering::Relaxed) + 1;
+        assert!(active <= 5, "at most five subtask sessions may run at once");
+        self.started.send(task_number).expect("start observer");
+        self.release[task_number - 1].acquire().await.expect("release gate").forget();
+        self.active.fetch_sub(1, Ordering::Relaxed);
+
+        let task_file = self.fixture.plan_dir.join(&self.fixture.tasks[task_number - 1].file);
+        std::fs::write(
+            task_file,
+            "# 任务\n\n状态：已完成\n\n完成条件：子任务已实现\n\n验证命令：cargo test\n\n验证结果：退出码：0；通过\n",
+        )
+        .map_err(|error| format!("write completed task failed: {error}"))?;
+        Ok("subtask completed".to_string())
+    }
 }
 
 #[derive(Clone)]
@@ -137,10 +181,11 @@ impl GoalSessionRunner {
 }
 
 impl DescendantGatedSessionRunner {
-    fn new(plan_fixture: PlanFixture) -> Self {
+    fn new(plan_fixture: PlanFixture, team_limit: usize) -> Self {
         Self {
             plan_dir: plan_fixture.plan_dir.clone(),
             plan_fixture: Arc::new(Mutex::new(Some(plan_fixture))),
+            team_limit,
             descendant_started: Arc::new(Semaphore::new(0)),
             descendant_release: Arc::new(Semaphore::new(0)),
         }
@@ -312,14 +357,22 @@ impl SessionRunner for DescendantGatedSessionRunner {
         request: SessionRunRequest,
         _delta_tx: Option<tokio::sync::mpsc::Sender<String>>,
     ) -> Result<String, String> {
+        let coordinator = global_child_agent_coordinator();
         if request.session_id.ends_with("-plan") {
             let fixture =
                 self.plan_fixture.lock().expect("fixture lock").take().expect("planning fixture");
             write_plan_fixture(&request.root, &fixture)?;
+            coordinator.cap_team_capacity(&request.session_id, self.team_limit);
             return Ok("plan ready".to_string());
         }
 
-        let coordinator = global_child_agent_coordinator();
+        let (run_id, _) = request.session_id.rsplit_once('-').expect("subtask session ID");
+        let team_capacity = coordinator.team_capacity(&format!("{run_id}-plan"));
+        assert!(Arc::ptr_eq(&team_capacity, &coordinator.team_capacity(&request.session_id)));
+        if self.team_limit == 1 {
+            assert_eq!(team_capacity.available_permits(), 0);
+        }
+
         let child_session_id = format!("{}-child", request.session_id);
         let descendant_session_id = format!("{}-nested", request.session_id);
         coordinator
@@ -336,13 +389,17 @@ impl SessionRunner for DescendantGatedSessionRunner {
         coordinator
             .register(&child_session_id, &descendant_session_id, "reviewer", "verify parent output")
             .map_err(|error| error.to_string())?;
-        coordinator
-            .mark_running(&child_session_id, &descendant_session_id)
-            .map_err(|error| error.to_string())?;
-        self.descendant_started.add_permits(1);
+        let descendant_capacity = coordinator.team_capacity(&descendant_session_id);
+        assert!(Arc::ptr_eq(&team_capacity, &descendant_capacity));
 
+        let descendant_started = Arc::clone(&self.descendant_started);
         let descendant_release = Arc::clone(&self.descendant_release);
         tokio::spawn(async move {
+            let _permit = descendant_capacity.acquire_owned().await.expect("descendant permit");
+            coordinator
+                .mark_running(&child_session_id, &descendant_session_id)
+                .expect("descendant should start");
+            descendant_started.add_permits(1);
             descendant_release
                 .acquire()
                 .await
@@ -476,20 +533,188 @@ fn event_kind(event: &TaskPlanRunStreamEventDto) -> &'static str {
 }
 
 #[tokio::test]
+async fn run_plan_refills_five_batch_slots_as_subtasks_finish() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let task_id = "demo-rolling-batch";
+    let mut tasks = (1..=7)
+        .map(|index| {
+            entry(
+                &index.to_string(),
+                &format!("task {index}"),
+                &format!("{index}-task.md"),
+                1,
+                vec![],
+            )
+        })
+        .collect::<Vec<_>>();
+    tasks.push(entry("8", "dependent task", "8-task.md", 2, vec![1]));
+    let (started, mut started_rx) = mpsc::unbounded_channel();
+    let runner = BatchGatedSessionRunner {
+        fixture: plan_fixture(temp.path(), task_id, tasks),
+        started,
+        release: (0..8).map(|_| Semaphore::new(0)).collect(),
+        active: AtomicUsize::new(0),
+    };
+    let request = TaskPlanRunRequest {
+        query: "run tasks with rolling batch concurrency".to_string(),
+        root: temp.path().to_string_lossy().into_owned(),
+        model: None,
+        agent: None,
+        acp_agent: None,
+        parent_session_id: None,
+    };
+    let mut events = Vec::new();
+    let run = run_task_plan(task_id, &request, &runner, |event| {
+        events.push(event);
+        true
+    });
+    let drive = async {
+        let mut initial = Vec::new();
+        for _ in 0..5 {
+            initial.push(started_rx.recv().await.expect("initial subtask session"));
+        }
+        initial.sort_unstable();
+        assert_eq!(initial, [1, 2, 3, 4, 5]);
+        assert_eq!(runner.active.load(Ordering::Relaxed), 5);
+
+        runner.release[2].add_permits(1);
+        assert_eq!(started_rx.recv().await, Some(6));
+        runner.release[0].add_permits(1);
+        assert_eq!(started_rx.recv().await, Some(7));
+
+        for task_number in [2, 4, 5, 6, 7] {
+            runner.release[task_number - 1].add_permits(1);
+        }
+        assert_eq!(started_rx.recv().await, Some(8));
+        assert_eq!(runner.active.load(Ordering::Relaxed), 1);
+        runner.release[7].add_permits(1);
+    };
+
+    let (result, ()) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), async { tokio::join!(run, drive) })
+            .await
+            .expect("the batch should refill a slot while other tasks are still running");
+    result.expect("workflow should succeed");
+
+    let start = |id: &str| {
+        events
+            .iter()
+            .position(|event| {
+                matches!(event,
+                    TaskPlanRunStreamEventDto::SubtaskStarted { subtask_id, .. }
+                        if subtask_id == id
+                )
+            })
+            .expect("subtask start event")
+    };
+    let finish = |id: &str| {
+        events
+            .iter()
+            .position(|event| {
+                matches!(event,
+                    TaskPlanRunStreamEventDto::SubtaskFinished { subtask_id, success: true, .. }
+                        if subtask_id == id
+                )
+            })
+            .expect("successful subtask finish event")
+    };
+    assert!(finish("3") < start("6") && start("6") < finish("1"));
+    assert!(finish("1") < start("7") && start("7") < finish("2"));
+    let first_batch_finished = events
+        .iter()
+        .position(|event| {
+            matches!(event, TaskPlanRunStreamEventDto::BatchFinished { batch: 1, success: true, .. })
+        })
+        .expect("successful first batch finish event");
+    for task_number in 1..=7 {
+        assert!(finish(&task_number.to_string()) < first_batch_finished);
+    }
+    assert!(first_batch_finished < start("8"));
+    assert!(matches!(
+        events.last(),
+        Some(TaskPlanRunStreamEventDto::Finished { status, .. }) if status == "completed"
+    ));
+}
+
+#[tokio::test]
+async fn run_plan_shares_single_permit_with_nested_agents() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let task_id = "demo-shared-team-capacity";
+    let runner = DescendantGatedSessionRunner::new(
+        plan_fixture(
+            temp.path(),
+            task_id,
+            vec![
+                entry("1", "父任务一", "1-parent.md", 1, vec![]),
+                entry("2", "父任务二", "2-parent.md", 1, vec![]),
+            ],
+        ),
+        1,
+    );
+    let request = TaskPlanRunRequest {
+        query: "run nested agents with one team permit".to_string(),
+        root: temp.path().to_string_lossy().into_owned(),
+        model: None,
+        agent: None,
+        acp_agent: None,
+        parent_session_id: None,
+    };
+    let mut events = Vec::new();
+    let run = run_task_plan(task_id, &request, &runner, |event| {
+        events.push(event);
+        true
+    });
+    let release_descendants = async {
+        for _ in 0..2 {
+            runner.descendant_started.acquire().await.expect("descendant started").forget();
+            runner.descendant_release.add_permits(1);
+        }
+    };
+
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(run, release_descendants)
+    })
+    .await
+    .expect("descendants and ready workflow tasks should share one permit without stalling");
+    result.expect("workflow should succeed");
+
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| {
+                matches!(event, TaskPlanRunStreamEventDto::SubtaskFinished { success: true, .. })
+            })
+            .count(),
+        2
+    );
+    assert!(matches!(
+        events.last(),
+        Some(TaskPlanRunStreamEventDto::Finished { status, .. }) if status == "completed"
+    ));
+    let coordinator = global_child_agent_coordinator();
+    let planning_session_id = format!("{task_id}-plan");
+    assert_eq!(coordinator.team_capacity(&planning_session_id).available_permits(), 1);
+    assert!(coordinator.snapshots(&planning_session_id, &[]).expect("workflow team").is_empty());
+}
+
+#[tokio::test]
 async fn run_plan_delays_subtask_finished_until_nested_agents_are_terminal() {
     crate::test_host::install();
     let temp = tempfile::tempdir().expect("tempdir");
     let root = temp.path().to_string_lossy().to_string();
     let task_id = "demo-nested-barrier";
-    let runner = DescendantGatedSessionRunner::new(plan_fixture(
-        temp.path(),
-        task_id,
-        vec![
-            entry("1", "父任务一", "1-parent.md", 1, vec![]),
-            entry("2", "父任务二", "2-parent.md", 1, vec![]),
-            entry("3", "父任务三", "3-parent.md", 1, vec![]),
-        ],
-    ));
+    let runner = DescendantGatedSessionRunner::new(
+        plan_fixture(
+            temp.path(),
+            task_id,
+            vec![
+                entry("1", "父任务一", "1-parent.md", 1, vec![]),
+                entry("2", "父任务二", "2-parent.md", 1, vec![]),
+                entry("3", "父任务三", "3-parent.md", 1, vec![]),
+            ],
+        ),
+        5,
+    );
     let descendant_started = Arc::clone(&runner.descendant_started);
     let descendant_release = Arc::clone(&runner.descendant_release);
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -567,7 +792,7 @@ async fn run_plan_delays_subtask_finished_until_nested_agents_are_terminal() {
     assert!(waiting.iter().all(|(_, active)| active.len() == 1));
     assert!(waiting.iter().all(|(_, active)| active[0].ends_with("-nested")));
 
-    let finished = events
+    let mut finished = events
         .iter()
         .filter_map(|event| match event {
             TaskPlanRunStreamEventDto::SubtaskFinished {
@@ -576,6 +801,7 @@ async fn run_plan_delays_subtask_finished_until_nested_agents_are_terminal() {
             _ => None,
         })
         .collect::<Vec<_>>();
+    finished.sort_unstable_by_key(|(subtask_id, _)| *subtask_id);
     assert_eq!(
         finished.iter().map(|(subtask_id, _)| *subtask_id).collect::<Vec<_>>(),
         vec!["1", "2", "3"]

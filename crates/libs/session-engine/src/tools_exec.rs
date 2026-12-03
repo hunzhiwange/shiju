@@ -606,6 +606,44 @@ pub(crate) enum AgentToolWorkerEvent {
     },
 }
 
+// The processor's task-local scopes do not cross the worker thread boundary.
+#[cfg(not(target_arch = "wasm32"))]
+struct AgentToolWorkerScope {
+    tenant: Option<vw_api_transport::TenantScope>,
+    project: Option<agent_project::instance::Context>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl AgentToolWorkerScope {
+    fn capture() -> Self {
+        use agent_project::instance;
+
+        Self {
+            tenant: session_store::ui_store::explicit_tenant_scope(),
+            project: instance::project().map(|project| instance::Context {
+                directory: instance::directory(),
+                worktree: instance::worktree(),
+                project,
+            }),
+        }
+    }
+
+    fn run<T>(&self, execute: impl FnOnce() -> T) -> T {
+        let run_in_project = || match &self.project {
+            Some(context) => {
+                agent_project::instance::provide_context_sync(context.clone(), execute)
+            }
+            None => execute(),
+        };
+        match &self.tenant {
+            Some(tenant) => {
+                session_store::ui_store::with_tenant_scope_sync(tenant.clone(), run_in_project)
+            }
+            None => run_in_project(),
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn execute_agent_tools_parallel_with<H: ToolExecutionHost, E, C>(
     planned: &[AgentToolPlannedCall<H>],
@@ -630,12 +668,14 @@ where
         .clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS)
         .min(planned.len());
     let next_call = AtomicUsize::new(0);
+    let worker_scope = AgentToolWorkerScope::capture();
 
     std::thread::scope(|scope| {
         let (event_tx, event_rx) = std::sync::mpsc::channel();
         for _ in 0..worker_count {
             let event_tx = event_tx.clone();
             let next_call = &next_call;
+            let worker_scope = &worker_scope;
             scope.spawn(move || {
                 loop {
                     let index = next_call.fetch_add(1, Ordering::Relaxed);
@@ -654,7 +694,7 @@ where
                         },
                     );
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        executor(&call.name, &call.input, &call.ctx, callback)
+                        worker_scope.run(|| executor(&call.name, &call.input, &call.ctx, callback))
                     }))
                     .unwrap_or_else(|_| {
                         Err(ToolCallError::Failed(
@@ -763,13 +803,16 @@ pub(crate) fn execute_tool_call_with_agent_lifecycle<H: ToolExecutionHost>(
 
     #[cfg(not(target_arch = "wasm32"))]
     {
+        let worker_scope = AgentToolWorkerScope::capture();
         let (created_tx, created_rx) = std::sync::mpsc::channel();
         let callback = Arc::new(move |created| {
             let _ = created_tx.send(created);
         });
         std::thread::scope(|scope| {
-            let execution =
-                scope.spawn(move || tools::runtime::execute_agent_tool_call(name, input, ctx, callback));
+            let execution = scope.spawn(move || {
+                worker_scope
+                    .run(|| tools::runtime::execute_agent_tool_call(name, input, ctx, callback))
+            });
             let created = created_rx.recv().ok();
             if emit_ui
                 && let Some(created) = &created {

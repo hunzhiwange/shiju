@@ -91,3 +91,76 @@ class AionrsFreshReadTests(unittest.TestCase):
             probe.response(payload)
         payload['messages'][0]['content'] = '1\tACTUAL_NEW_CONTENT'
         probe.response(payload)
+
+
+class AionrsCancellationBudgetsTests(unittest.TestCase):
+    def context(self):
+        from types import SimpleNamespace
+        def check(phase, condition):
+            if not condition:
+                raise AssertionError('cancellation boundary failed')
+        return SimpleNamespace(_candidate={}, check=check, effect=check)
+
+    def test_default_and_qemu_startup_wait_do_not_request_stop_before_upstream(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        for limit in (None, 300):
+            context = self.context()
+            if limit is not None:
+                context.aionrs_cancellation_startup_timeout = limit
+            probe = SimpleNamespace(started=Mock(), requests=0)
+            probe.started.wait.return_value = False
+            with patch.object(driver.time, 'monotonic', side_effect=[10, 12]), patch.object(driver, 'get') as request:
+                with self.assertRaises(AssertionError):
+                    driver.await_cancellation_upstream(context, probe)
+                request.assert_not_called()
+            probe.started.wait.assert_called_once_with(limit or 120)
+            self.assertEqual(context._candidate['cancellation_timing']['startup_elapsed_seconds'], 2)
+            self.assertFalse(context._candidate['cancellation_timing']['stop_requested'])
+            self.assertFalse(context._candidate['cancellation_timing']['upstream_observed'])
+
+    def test_stop_requires_observed_upstream(self):
+        from unittest.mock import Mock, patch
+        context = self.context()
+        context._candidate['cancellation_timing'] = {'upstream_observed': False}
+        with patch.object(driver, 'get') as request, self.assertRaises(AssertionError):
+            driver.stop_cancellation_turn(context, '', 'current', Mock())
+        request.assert_not_called()
+
+    def test_extended_startup_does_not_extend_combined_stop_and_stream_deadline(self):
+        from unittest.mock import Mock, patch
+        context = self.context()
+        context._candidate['cancellation_timing'] = {'startup_limit_seconds': 300,
+            'upstream_observed': True, 'stop_requested': False, 'stop_limit_seconds': 15}
+        pending = Mock()
+        pending.result.return_value = 'data: {"type":"chat.error","error":"cancelled"}\n'
+        with patch.object(driver.time, 'monotonic', side_effect=[100, 102, 104]):
+            with patch.object(driver, 'get', return_value={'cancelled': True}) as request:
+                driver.stop_cancellation_turn(context, '?directory=%2Fwork', 'current', pending)
+        self.assertEqual(request.call_args.kwargs['timeout'], 15)
+        pending.result.assert_called_once_with(timeout=13)
+        self.assertEqual(context._candidate['cancellation_timing']['stop_elapsed_seconds'], 4)
+        self.assertTrue(context._candidate['cancellation_timing']['stop_requested'])
+
+    def test_slow_stop_response_cannot_receive_a_fresh_fifteen_second_stream_wait(self):
+        from unittest.mock import Mock, patch
+        context = self.context()
+        context._candidate['cancellation_timing'] = {'upstream_observed': True}
+        pending = Mock()
+        with patch.object(driver.time, 'monotonic', side_effect=[100, 116, 116]):
+            with patch.object(driver, 'get', return_value={'cancelled': True}), self.assertRaises(AssertionError):
+                driver.stop_cancellation_turn(context, '', 'current', pending)
+        pending.result.assert_not_called()
+        self.assertEqual(context._candidate['cancellation_timing']['stop_elapsed_seconds'], 16)
+
+
+    def test_deadline_uses_full_precision_even_when_display_rounds_to_fifteen(self):
+        from unittest.mock import Mock, patch
+        context = self.context()
+        context._candidate['cancellation_timing'] = {'upstream_observed': True}
+        pending = Mock()
+        pending.result.return_value = 'data: {"type":"chat.error","error":"cancelled"}\n'
+        with patch.object(driver.time, 'monotonic', side_effect=[100, 100.1, 115.0004]):
+            with patch.object(driver, 'get', return_value={'cancelled': True}), self.assertRaises(AssertionError):
+                driver.stop_cancellation_turn(context, '', 'current', pending)
+        self.assertEqual(context._candidate['cancellation_timing']['stop_elapsed_seconds'], 15)

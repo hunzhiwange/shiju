@@ -75,10 +75,16 @@ def main():
                         help='Explicit private root for component diagnosis; reported separately')
     parser.add_argument('--gateway-ready-timeout', type=float, default=30,
                         help='Bound only gateway health readiness; protocol/model cancellation deadlines stay independent')
+    parser.add_argument('--cancellation-startup-timeout', type=float, default=120,
+                        help='Bound only the wait for the cancellation fixture upstream; stop remains 15 seconds')
     parser.add_argument('--timeout', type=int, default=240)
     args = parser.parse_args()
     if not 0 < args.gateway_ready_timeout <= 600:
         parser.error('--gateway-ready-timeout must be finite and between 0 and 600 seconds')
+    if not 0 < args.cancellation_startup_timeout <= 600:
+        parser.error('--cancellation-startup-timeout must be finite and between 0 and 600 seconds')
+    if not 0 < args.timeout <= 7200:
+        parser.error('--timeout must be between 1 and 7200 seconds')
     if args.configuration_only_diagnostic and (args.tools_only_diagnostic or args.text_replay_diagnostic):
         parser.error('Configuration-only probing cannot also request tools or history replay')
     private = args.diagnostics_root if args.diagnostics_root is not None else Path.home() / '.shiju-aionrs-preloaded-diagnostics'
@@ -111,6 +117,7 @@ def main():
             self.aionrs_text_replay_diagnostic = args.text_replay_diagnostic
             self.aionrs_tools_only_diagnostic = args.tools_only_diagnostic
             self.aionrs_configuration_only = args.configuration_only_diagnostic
+            self.aionrs_cancellation_startup_timeout = args.cancellation_startup_timeout
 
         def request(self, phase, path, body=None, method=None, **options):
             started = time.monotonic()
@@ -150,6 +157,8 @@ def main():
         harness.gateway = original_gateway
     mark_preloaded_scope(report)
     report['gateway_ready_timeout_seconds'] = args.gateway_ready_timeout
+    report['cancellation_startup_timeout_seconds'] = args.cancellation_startup_timeout
+    report['overall_timeout_seconds'] = args.timeout
     report['explicit_reviewed_entry'] = args.explicit_reviewed_entry
     report['diagnostics_root_override'] = args.diagnostics_root is not None
     report['text_replay_diagnostic'] = args.text_replay_diagnostic

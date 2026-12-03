@@ -255,3 +255,14 @@ engine Cargo日志报告18m12s，整POST墙钟未另测；请求在2700秒服务
 2207正式三件套、完整源码树与41f5b7ce2验收脚本，在普通0002、默认长路径与可信回放、gateway readiness180秒下执行完整默认预置。受审发现和两次幂等安装完成7请求/7断言/2效果，CLI拒绝完成1断言；后续异常使原始phase没有最终收束，完整保留其状态。配置PATCH /global/config成功0.246秒；随后精确PUT /session/{id}/acp-model-source在40.237秒返回服务端408，客户端单独180秒，没有chat/stream请求。首错仅记录路由、方法、状态和耗时，无敏感载荷；真实stop15秒不变。见[选模边界原始归档](aionrs-amd64-preloaded-selection.json)。
 
 验收退出1、gateway_cleanup=passed；独立进程表确认shiju/acp/aionrs/bwrap/rustcodegraph及runner全部退出，QEMU已释放。此轮不将未运行的模型、工具或取消记通过，不重跑旧2207；等待含ca3d2cf39e精确路由修复的新正式x86三件套后继续默认预置。此前164配置408证据保持原样。
+
+
+## QEMU a9 真实首轮与续轮通过，取消尚未触发
+
+完整固定a9c55b9331b884f5bf07e8708936300bd6d40e89源码、同组三件套SHA验证通过，仅叠加41f5的两个已审Python文件。普通0002、默认长路径/可信回放、无诊断降级，ready180、选模客户端180。PATCH成功0.642秒，正式选模PUT成功106.644秒；真实首轮Chat203.917秒、第二轮217.832秒均得到回环上游与唯一chat.done，第二轮可信历史完整。真实上游处理期间独立验证bridge/engine摘要、当前网关祖先、user/net/pid隔离与双seccomp。原始phase因后续异常未最终收束，未将其blocked/not_run改成passed。见[AMD默认模型证据](aionrs-amd64-default-model.json)。
+
+首次失败为取消夹具等待upstream-started120秒的断言；没有发送stop，不是stop15失败。该候选流最终用时156.972秒，未单独计量上游实际到达时刻，不能把157秒称为精确上游启动实测。恢复、挂载、审批与撤权随后未执行。整体exit1，cleanup=passed；10秒闭集观测91份，主网关最大累计rchar约59.93GB，首次bridge采样在519.078秒；采样可能错过短生命供应商，因此隔离证明来自真实上游回调，不只靠进程名。最后采样为空，另以完整ps精确comm集合确认所有后端退出，runner/观测器均退出并释放QEMU。
+
+已提交9fbd90dbc复用同次companion测量，935eab7ff仅在Aion availability消费同栈受审registry发现后验证固定配置，避免立即重发现；其他后端与真正launch前完整registry/profile/active lease校验不变。两项独立Rust测试已写，仅格式化修改文件和静态检查，未Cargo/未运行Rust测试。公共installed/selected去重由任务2独占，不并写。
+
+慢QEMU下一轮显式使用`--gateway-ready-timeout 180 --cancellation-startup-timeout 300 --timeout 3600`，仅夹具启动等待与总上限；默认启动等待仍120，总上限默认240不变。300秒依据真实203.917/217.832秒首/续轮与取消流156.972秒留有界余量，不改生产期限。只有真实上游已到达才发stop；stop HTTP响应与流结束共享独立15秒预算，并记录启动和stop各自耗时。798488f06的安全实时API起止日志也保留，不含query、载荷或凭据。新包装器SHA `15d4135d29193ee00f337166d54fc27566db05a6a333e3268b7a2552ed3ea31e`、驱动SHA `4a9660eadcb2475261a537c807786f5bec82824062f7d1d85977d052eaecc03e`；包装器15项/0.034s、驱动10项/0.021s定向Python通过。下一实机轮尚未执行，不能据此声称取消/工具通过。

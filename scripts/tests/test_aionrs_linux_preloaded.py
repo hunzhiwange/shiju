@@ -205,3 +205,46 @@ class BoundaryTraceTests(unittest.TestCase):
         self.assertEqual(rows[0]['path'], '/desktop/acp-install/aionrs')
         self.assertNotIn('private', stream.getvalue())
         self.assertEqual(rows[1]['elapsed_seconds'], 2.5)
+
+
+class CancellationStartupArgumentsTests(unittest.TestCase):
+    def test_rejects_unbounded_startup_and_total_wait_before_creating_state(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        base = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', '/unused/runtime',
+                '--output', '/unused/report']
+        for flag, values in [('--cancellation-startup-timeout', ('0', 'nan', 'inf', '601')),
+                             ('--timeout', ('0', '7201'))]:
+            for value in values:
+                with self.subTest(flag=flag, value=value), patch.object(sys, 'argv', base + [flag, value]):
+                    with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                        runner.main()
+
+    def test_qemu_override_is_explicit_and_default_arm_startup_is_preserved(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        for values, expected, total in [([], 120, 240),
+                (['--cancellation-startup-timeout', '300', '--timeout', '3600'], 300, 3600)]:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                runtime = root / 'runtime'
+                runtime.mkdir()
+                args = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                    '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', str(runtime),
+                    '--output', str(root / 'report')] + values
+                def accept(_):
+                    context = runner.harness.Context('aionrs', 'x86_64', root, root,
+                        {'HOME': str(root)}, {'gateway': root, 'acp': root, 'aionrs': root}, {})
+                    self.assertEqual(context.aionrs_cancellation_startup_timeout, expected)
+                    return {'exit_code': 1, 'offline': {'passed': False}}
+                with patch.object(sys, 'argv', args), patch.object(runner.Path, 'home', return_value=root):
+                    with patch.object(runner.harness, 'accept', side_effect=accept), patch.object(runner.harness, 'write_report') as write:
+                        with patch.object(runner.signal, 'signal'), patch.object(runner.signal, 'setitimer'), redirect_stdout(StringIO()):
+                            runner.main()
+                self.assertEqual(write.call_args.args[1]['cancellation_startup_timeout_seconds'], expected)
+                self.assertEqual(write.call_args.args[1]['overall_timeout_seconds'], total)

@@ -146,6 +146,41 @@ def turn(context, phase, query, session, server, previous=(), *, replay=False):
     return probe.reply
 
 
+
+def await_cancellation_upstream(context, probe):
+    timeout = getattr(context, 'aionrs_cancellation_startup_timeout', 120)
+    started = time.monotonic()
+    observed = probe.started.wait(timeout)
+    context._candidate['cancellation_timing'] = {
+        'startup_limit_seconds': timeout,
+        'startup_elapsed_seconds': round(time.monotonic() - started, 3),
+        'upstream_observed': observed, 'upstream_requests': probe.requests,
+        'stop_requested': False, 'stop_limit_seconds': 15,
+    }
+    context.check('cancellation', observed)
+
+
+def stop_cancellation_turn(context, query, request_id, pending):
+    timing = context._candidate['cancellation_timing']
+    context.check('cancellation', timing['upstream_observed'])
+    started = time.monotonic()
+    timing['stop_requested'] = True
+    try:
+        stopped = get(context, 'cancellation', f'/chat/stream/{request_id}/stop' + query,
+                      {}, method='POST', timeout=15)
+        context.check('cancellation', stopped['cancelled'] is True)
+        remaining = 15 - (time.monotonic() - started)
+        context.check('cancellation', remaining > 0)
+        rows = events(pending.result(timeout=remaining))
+        context.effect('cancellation', sum(row['type'] == 'chat.error' and row.get('error') == 'cancelled'
+                                          for row in rows) == 1
+                       and all(row['type'] != 'chat.done' for row in rows))
+    finally:
+        elapsed = time.monotonic() - started
+        timing['stop_elapsed_seconds'] = round(elapsed, 3)
+    context.check('cancellation', elapsed <= 15)
+
+
 def run(context):
     results = {phase: {'status': 'blocked', 'reason': 'capability_unverified'} for phase in PHASES}
     contract = json.loads((ROOT / 'patches/acp-model-source/aionrs/linux.json').read_text())
@@ -266,17 +301,9 @@ def run(context):
                                   body(context, session, probe.prompt),
                                   extra_headers={'X-VW-Stream-Request-ID': request_id})
             try:
-                # A fresh reviewed runtime rehashes its executable closure before
-                # reaching the upstream. This deadline covers startup, while the
-                # cancellation response below remains separately bounded.
-                context.check('cancellation', probe.started.wait(120))
-                stopped = get(context, 'cancellation', f'/chat/stream/{request_id}/stop' + query,
-                              {}, method='POST')
-                context.check('cancellation', stopped['cancelled'] is True)
-                rows = events(pending.result(timeout=15))
-                context.effect('cancellation', sum(row['type'] == 'chat.error' and row.get('error') == 'cancelled'
-                                                  for row in rows) == 1
-                               and all(row['type'] != 'chat.done' for row in rows))
+                # Startup is separately bounded; it never extends the stop deadline.
+                await_cancellation_upstream(context, probe)
+                stop_cancellation_turn(context, query, request_id, pending)
             finally:
                 probe.release.set()
         turn(context, 'continuation', query, session, server, (first, second))

@@ -92,3 +92,6 @@
 
 
 2026-12-03 AMD64正式空态通过：2207三件套/工具链SHA核对，新0700根普通0002无诊断，初始public false/无runtime；真实固定源码HTTP构建、进度/错ID拒绝、六文件原子发布/权限ELF回执/发现、两次无重编幂等与清理全部通过，passed=true/exit0。engine Cargo18m12s，非整POST墙钟，在2700合同内成功；独立VZ仅证x86构建安装，不冒称QEMU隔离。物理/work slot1已释放。证据aionrs-amd64-empty-install.json。QEMU2207默认完整预置PATCH成功0.246s，精确选模PUT40.237s服务端408（客户端单独180s），未chat；清理通过并独立确认所有后端退出，QEMU释放。证据aionrs-amd64-preloaded-selection.json。等待ca3新二进制继续模型/工具/真实取消；匹配ID安装取消与真实供应商授权仍单列，保留待回归。
+
+
+2026-12-03 QEMU a9默认真实两轮：同组三件套与完整源/41f5脚本SHA通过，0002/长路径/可信回放无诊断；PATCH0.642s、PUT106.644s成功，首Chat203.917s和续轮217.832s真实上游/唯一done/可信历史及engine/bridge SHA、祖先/隔离/双seccomp通过。原phase因后续取消异常未收束，保留原值。取消startup120断言失败，stop根本未发；该流156.972s不冒称精确upstream到达，恢复/工具/撤权未跑。exit1/cleanup通过，91份闭集进程采样最终空、独立完整ps精确筛选无后端，QEMU已交回任务8。证据aionrs-amd64-default-model.json。自有9fbd90dbc companion同次测量复用、935eab7ff availability最小专属hook均已提交，保留实际launch/活动lease完整验证；2 Rust用例未跑。慢QEMU夹具显式startup300/总3600，ARM默认120不变，只有真实上游后stop且HTTP+流结束共15独立计时；包装器15+驱动10 Python通过，无Cargo/未新实机，保留待回归。

@@ -629,6 +629,27 @@ impl SecurityPolicy {
         false
     }
 
+    /// A verified read-only skill mount may reside below a general home or
+    /// temporary-directory boundary. Narrower denies and protected roots still apply.
+    pub fn permits_mounted_skill_read(&self, requested: &Path, resolved: &Path) -> bool {
+        let Some(requested_text) = requested.to_str() else { return false };
+        let lower = requested_text.to_ascii_lowercase();
+        requested.is_absolute()
+            && resolved.is_absolute()
+            && !lower.contains("..%2f")
+            && !lower.contains("%2f..")
+            && !self.forbidden_paths.iter().any(|rule| {
+                if matches!(rule.as_str(), "/home" | "/tmp" | "/var") {
+                    return false;
+                }
+                let forbidden = expand_user_path(rule);
+                !forbidden.as_os_str().is_empty()
+                    && (requested.starts_with(&forbidden)
+                        || resolved.starts_with(&forbidden)
+                        || forbidden.canonicalize().is_ok_and(|root| resolved.starts_with(root)))
+            })
+    }
+
     /// 构造路径逃逸提示信息。
     ///
     /// 参数 `resolved` 是被拒绝的解析后路径。返回值包含具体路径和如何配置

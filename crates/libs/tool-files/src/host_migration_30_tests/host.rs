@@ -48,6 +48,6 @@ async fn pre_hook(runner: &Self::HookRunner, name: String, input: Value) -> tool
 async fn post_hook<'a>(runner: &'a Self::HookRunner, name: &'a str, result: &'a ToolResult, duration: std::time::Duration) -> () { panic!("unused host port") }
 }
 impl crate::FileToolHost for FileReadHost {
-fn session_skill_allows_read(_: &Path) -> bool { false }
+fn session_skill_allows_read(_: &Path, _: &agent_security::SecurityPolicy) -> bool { false }
 async fn skill_directories() -> Vec<String> { vec![] }
 }

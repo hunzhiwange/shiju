@@ -31,11 +31,20 @@ pub fn prepare_skills(
         let view = prepare_skill_view(scope, session, &mounts, revision, security)
             .map_err(prepare_error)?;
         SessionSkillSources::new(view, mounts.clone())
+            .with_runtime_tenant(skill_runtime_tenant(scope.tenant()))
     };
     skills
         .extend(native_skills(), security, false)
         .map_err(prepare_error)?;
     Ok((skills, mounts))
+}
+
+pub fn skill_runtime_tenant(tenant: &vw_api_transport::TenantScope) -> String {
+    serde_json::json!([
+        tenant.platform_id().as_ref(),
+        tenant.company_id().as_ref(),
+        tenant.user_id().as_ref()
+    ]).to_string()
 }
 
 /// Rebuild the exact scope and revision used to fingerprint committed skills.

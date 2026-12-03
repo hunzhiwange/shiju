@@ -302,9 +302,11 @@ impl tool_services::BatchHost for context::AgentContextHost {
 }
 
 impl tool_files::FileToolHost for context::AgentContextHost {
-    fn session_skill_allows_read(path: &std::path::Path) -> bool {
+    fn session_skill_allows_read(
+        path: &std::path::Path, security: &crate::security::SecurityPolicy,
+    ) -> bool {
         context::current_tool_use_context().is_some_and(|context| {
-            context.session_skills().allows_read(path)
+            context::mounted_skill_allows_read(&context, security, path)
                 || {
                     #[cfg(not(target_arch = "wasm32"))]
                     { agent_skills::bundled::is_bundled_skill_file(path) }

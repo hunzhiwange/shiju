@@ -53,6 +53,11 @@ pub trait ContextHost: Clone + HostValue + 'static {
     fn can_act(security: &Self::SecurityPolicy) -> bool;
 
     fn is_path_allowed(security: &Self::SecurityPolicy, path: &str) -> bool;
+    fn session_skill_allows_file_read(
+        _context: &ToolUseContext<Self>, _security: &Self::SecurityPolicy, _path: &str,
+    ) -> bool {
+        false
+    }
     fn shell_security_decision(name: &str, input: Value, security: &Self::SecurityPolicy, command: &str, approved: bool) -> PermissionDecision;
     fn permission_hook<'a>(runner: &'a Self::HookRunner, name: &'a str, input: &'a Value) -> impl Future<Output = anyhow::Result<Option<bool>>> + HostFuture + 'a;
     fn record_approval(manager: &Self::ApprovalManager, name: &str, display: &Value, response: crate::approval::ApprovalResponse, channel: &str);

@@ -8,6 +8,7 @@ use std::{path::Path, sync::Arc};
 #[derive(Clone, Default)]
 pub struct SessionSkillSources {
     view: Option<Arc<SessionSkillView>>,
+    runtime_tenant: Option<Arc<str>>,
     mounts: Arc<Vec<SessionSkillMount>>,
     revoked: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -18,7 +19,27 @@ impl std::fmt::Debug for SessionSkillSources {
 }
 impl SessionSkillSources {
     pub fn new(view: SessionSkillView, mounts: Vec<SessionSkillMount>) -> Self {
-        Self { view: Some(Arc::new(view)), mounts: Arc::new(mounts), revoked: Default::default() }
+        Self { view: Some(Arc::new(view)), runtime_tenant: None, mounts: Arc::new(mounts), revoked: Default::default() }
+    }
+    /// Runtime owner includes the authenticated user without changing persisted fingerprints.
+    pub fn with_runtime_tenant(mut self, tenant: String) -> Self {
+        self.runtime_tenant = Some(tenant.into());
+        self
+    }
+
+    pub fn scoped_read_path(
+        &self, tenant: &str, session: &str, workspace: &Path, path: &Path,
+    ) -> Option<std::path::PathBuf> {
+        let view = self.view.as_ref()?;
+        let binding = view.binding();
+        if self.runtime_tenant.as_deref() != Some(tenant)
+            || binding.session != session
+            || workspace.canonicalize().ok().as_ref() != Some(&binding.project)
+        {
+            return None;
+        }
+        self.validate().ok()?;
+        view.resolve_read_file(path)
     }
     pub fn revoke(&self) {
         self.revoked.store(true, std::sync::atomic::Ordering::Release);

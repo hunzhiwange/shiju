@@ -49,6 +49,6 @@ impl ContextHost for Host {
 }
 
 impl crate::FileToolHost for Host {
- fn session_skill_allows_read(_: &Path) -> bool { false }
+ fn session_skill_allows_read(_: &Path, _: &agent_security::SecurityPolicy) -> bool { false }
  async fn skill_directories() -> Vec<String> { Vec::new() }
 }

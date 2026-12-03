@@ -378,7 +378,15 @@ pub fn security_decision<H: ContextHost>(
         .with_updated_input(input);
     }
 
-    if let Some(path) = blocked_path::<H>(&input, security) {
+    let mounted_read = spec.source == vw_api_tools::ToolSource::Builtin
+        && spec.id == "file_read"
+        && read_only
+        && !spec.destructive;
+    if let Some(path) = blocked_path_with(&input, |key, path| {
+        H::is_path_allowed(security, path)
+            || (mounted_read && key == Some("path")
+                && H::session_skill_allows_file_read(context, security, path))
+    }) {
         return PermissionDecision::deny(format!("Path not allowed by security policy: {path}"))
             .with_updated_input(input);
     }
@@ -387,6 +395,13 @@ pub fn security_decision<H: ContextHost>(
 }
 
 pub fn blocked_path<H: ContextHost>(input: &Value, security: &H::SecurityPolicy) -> Option<String> {
+    blocked_path_with(input, |_, path| H::is_path_allowed(security, path))
+}
+
+fn blocked_path_with(
+    input: &Value,
+    is_allowed: impl Fn(Option<&str>, &str) -> bool,
+) -> Option<String> {
     let Value::Object(map) = input else {
         return None;
     };
@@ -397,7 +412,7 @@ pub fn blocked_path<H: ContextHost>(input: &Value, security: &H::SecurityPolicy)
         };
 
         if let Some(path) = value.as_str() {
-            if !H::is_path_allowed(security, path) {
+            if !is_allowed(Some(key), path) {
                 return Some(path.to_string());
             }
             continue;
@@ -405,7 +420,7 @@ pub fn blocked_path<H: ContextHost>(input: &Value, security: &H::SecurityPolicy)
 
         if let Some(paths) = value.as_array() {
             for path in paths.iter().filter_map(Value::as_str) {
-                if !H::is_path_allowed(security, path) {
+                if !is_allowed(None, path) {
                     return Some(path.to_string());
                 }
             }

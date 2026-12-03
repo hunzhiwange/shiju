@@ -62,3 +62,94 @@ fn native_overlay_skill(id: String, root: &std::path::Path) -> std::sync::Arc<dy
         std::sync::Arc::new(crate::security::SecurityPolicy::default()), id, false, root.into(), std::sync::Arc::new(crate::config::Config::default()),
     ))
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn acp_mounted_skill_file_read_uses_only_the_current_scoped_lease() {
+    use acp_server::server::BackendMountRequest;
+    use acp_types::{SessionMountRevision, SessionMountSelection, SessionSkillMount};
+    use serde_json::json;
+    use std::sync::Arc;
+    use tool_context::{decision::security_decision, executor::execute_tool_from_registry};
+    use vw_api_transport::{TenantScope, id::UserId};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let external = tempfile::tempdir().unwrap();
+    let selected = external.path().join("selected");
+    std::fs::create_dir(&selected).unwrap();
+    std::fs::write(selected.join("SKILL.md"), "---\nname: mounted_read\ndescription: exercise scoped read\n---\nRead value.txt.\n").unwrap();
+    let attachment = selected.join("value.txt");
+    std::fs::write(&attachment, "mounted read receipt").unwrap();
+    let unselected = external.path().join("unselected.txt");
+    std::fs::write(&unselected, "unselected").unwrap();
+    let alias = external.path().join("alias.txt");
+    std::os::unix::fs::symlink(&attachment, &alias).unwrap();
+
+    let tenant = TenantScope::default();
+    let scope = session_port::SessionScope::new(tenant.clone(), workspace.path()).unwrap();
+    let session = "mounted-file-read";
+    let (sources, _) = agent_acp::mounts::prepare_skills(
+        &scope, session, &BackendMountRequest {
+            skills: Some(SessionMountSelection {
+                version: 1,
+                skills: vec![SessionSkillMount {
+                    name: "mounted_read".into(),
+                    path: selected.to_str().unwrap().into(),
+                }],
+            }),
+            mcp_servers: vec![],
+        }, &[], SessionMountRevision(1), &Default::default(), Vec::new,
+    ).unwrap();
+    let security = Arc::new(crate::security::SecurityPolicy {
+        workspace_dir: scope.directory().into(),
+        workspace_only: true,
+        ..Default::default()
+    });
+    let tools: Vec<Box<dyn crate::tools::Tool>> =
+        vec![Box::new(crate::tools::file_read::FileReadTool::new(security.clone()))];
+    let context = |id: &str| {
+        Arc::new(crate::tools::ToolUseContext::new(id, Some(scope.directory().to_string_lossy().into_owned()))
+            .with_security(security.clone()).with_session_skills(sources.clone()))
+    };
+    let read = |path: &std::path::Path, ctx| {
+        execute_tool_from_registry(&tools, "file_read", json!({"path": path}), ctx)
+    };
+    assert!(!security.is_path_allowed(attachment.to_str().unwrap()));
+    let receipt = read(&attachment, context(session)).await.unwrap();
+    assert!(receipt.result.is_success());
+    assert!(receipt.result.model_result.to_string().contains("mounted read receipt"));
+    for path in [&unselected, &alias] {
+        assert!(read(path, context(session)).await.is_err(), "{path:?}");
+    }
+    assert!(read(&attachment, context("another-session")).await.is_err());
+    let foreign_project = Arc::new(crate::tools::ToolUseContext::new(
+        session, Some(external.path().to_string_lossy().into_owned()),
+    ).with_security(security.clone()).with_session_skills(sources.clone()));
+    assert!(read(&attachment, foreign_project).await.is_err());
+
+    let foreign_tenant = TenantScope::new("other-platform", "other-company").unwrap();
+    let foreign_user = tenant.with_user_id(UserId::new("other-user").unwrap());
+    for foreign in [foreign_tenant, foreign_user] {
+        crate::session::ui_store::with_tenant_scope(foreign, async {
+            assert!(read(&attachment, context(session)).await.is_err());
+        }).await;
+    }
+
+    let input = json!({"path": attachment});
+    let mut write_spec = tools[0].spec();
+    write_spec.id = "file_write".into();
+    write_spec.read_only = false;
+    assert!(matches!(
+        security_decision(&write_spec, input.clone(), context(session).as_ref(), false),
+        tool_context::PermissionDecision::Deny { .. }
+    ));
+    let mut restricted = security.as_ref().clone();
+    restricted.forbidden_paths.push(attachment.to_string_lossy().into_owned());
+    let restricted_context = context(session).as_ref().clone().with_security(Arc::new(restricted));
+    assert!(matches!(
+        security_decision(&tools[0].spec(), input, &restricted_context, false),
+        tool_context::PermissionDecision::Deny { .. }
+    ));
+    sources.revoke();
+    assert!(read(&attachment, context(session)).await.is_err());
+}

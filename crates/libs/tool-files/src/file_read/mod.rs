@@ -1096,8 +1096,8 @@ impl<H> FileReadTool<H> {
             }));
         }
 
-        let session_skill_read =
-            H::session_skill_allows_read(&self.resolve_full_path(path));
+        let full_path = self.resolve_full_path(path);
+        let session_skill_read = H::session_skill_allows_read(&full_path, &self.security);
         if !session_skill_read && !self.security.is_path_allowed(path) {
             return Ok(Err(ToolResult {
                 success: false,
@@ -1106,7 +1106,6 @@ impl<H> FileReadTool<H> {
             }));
         }
 
-        let full_path = self.resolve_full_path(path);
         let full_str = full_path.to_string_lossy().to_string();
         if let Err(error) = external_directory::assert_external_directory::<H>(
             &self.security,
@@ -1129,6 +1128,13 @@ impl<H> FileReadTool<H> {
             Ok(path) => path,
             Err(_) => full_path.clone(),
         };
+        if session_skill_read && !H::session_skill_allows_read(&resolved_path, &self.security) {
+            return Ok(Err(ToolResult {
+                success: false,
+                output: String::new(),
+                error: Some(format!("Path not allowed by security policy: {path}")),
+            }));
+        }
 
         if !resolved_path.exists() {
             return Ok(Err(ToolResult {
@@ -1205,6 +1211,14 @@ impl<H> FileReadTool<H> {
         let bytes = tokio::fs::read(&resolved_path)
             .await
             .map_err(|error| anyhow::anyhow!("Failed to read file: {error}"))?;
+
+        if session_skill_read && !H::session_skill_allows_read(&resolved_path, &self.security) {
+            return Ok(Err(ToolResult {
+                success: false,
+                output: String::new(),
+                error: Some(format!("Path not allowed by security policy: {path}")),
+            }));
+        }
 
         let response = match Self::detect_read_kind(&resolved_path, &bytes) {
             DetectedReadKind::Text => {

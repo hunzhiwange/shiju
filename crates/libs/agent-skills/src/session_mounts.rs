@@ -175,6 +175,27 @@ impl SessionSkillView {
         &self.fingerprint
     }
 
+    pub(crate) fn resolve_read_file(&self, path: &Path) -> Option<PathBuf> {
+        if !path.is_absolute()
+            || path.components().any(|component| component == std::path::Component::ParentDir)
+        {
+            return None;
+        }
+        let canonical = path.canonicalize().ok()?;
+        #[cfg(windows)]
+        let selected = (path.starts_with(&self.root)
+            || self.root.canonicalize().is_ok_and(|root| path.starts_with(root)))
+            && self.projected_files.contains_key(&canonical);
+        #[cfg(not(windows))]
+        let selected = self.sources.iter().any(|source| {
+            let in_source = path.starts_with(&source.canonical)
+                || path.starts_with(Path::new(&source.mount.path));
+            let in_view = path.starts_with(self.root.join(&source.mount.name));
+            (in_source || in_view) && canonical.starts_with(&source.canonical)
+        });
+        (selected && canonical.is_file()).then_some(canonical)
+    }
+
     #[cfg(windows)]
     pub(crate) fn contains_projected_file(&self, path: &Path) -> bool {
         path.canonicalize().is_ok_and(|path| self.projected_files.contains_key(&path))

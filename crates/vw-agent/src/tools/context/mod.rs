@@ -57,6 +57,11 @@ impl ContextHost for AgentContextHost {
     fn can_act(security: &SecurityPolicy) -> bool { security.can_act() }
 
     fn is_path_allowed(security: &SecurityPolicy, path: &str) -> bool { security.is_path_allowed(path) }
+    fn session_skill_allows_file_read(
+        context: &ToolUseContext, security: &SecurityPolicy, path: &str,
+    ) -> bool {
+        mounted_skill_allows_read(context, security, Path::new(path))
+    }
     fn shell_security_decision(name: &str, input: Value, security: &SecurityPolicy, command: &str, approved: bool) -> tool_context::PermissionDecision { shell_policy::shell_security_decision(name, input, security, command, approved) }
     async fn permission_hook(runner: &HookRunner, name: &str, input: &Value) -> anyhow::Result<Option<bool>> { runner.run_permission_request(name, input).await }
     fn record_approval(manager: &ApprovalManager, name: &str, display: &Value, response: tool_context::approval::ApprovalResponse, channel: &str) { manager.record_decision(name, display, response, channel); }
@@ -72,6 +77,20 @@ impl ContextHost for AgentContextHost {
     }
     async fn post_hook(runner: &HookRunner, name: &str, result: &super::ToolResult, duration: std::time::Duration) { runner.fire_after_tool_call(name, result, duration).await }
 
+}
+
+pub(super) fn mounted_skill_allows_read(
+    context: &ToolUseContext, security: &SecurityPolicy, path: &Path,
+) -> bool {
+    let tenant = context.tenant_scope();
+    if tenant != AgentContextHost::current_tenant_scope() {
+        return false;
+    }
+    let Some(workspace) = context.workspace_root() else { return false };
+    let owner = agent_acp::mounts::skill_runtime_tenant(&tenant);
+    context.session_skills()
+        .scoped_read_path(&owner, context.session(), &workspace, path)
+        .is_some_and(|resolved| security.permits_mounted_skill_read(path, &resolved))
 }
 pub async fn scope_tool_use_context<F: std::future::Future>(context: Arc<ToolUseContext>, future: F) -> F::Output { tool_context::context::scope_tool_use_context(context, future).await }
 pub fn scope_tool_use_context_sync<T>(context: Arc<ToolUseContext>, body: impl FnOnce() -> T) -> T { tool_context::context::scope_tool_use_context_sync(context, body) }

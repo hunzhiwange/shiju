@@ -13,7 +13,9 @@ pub mod pdf_read;
 
 /// 宿主技能目录状态；每次检查时读取当前真实状态。
 pub trait FileToolHost: tool_context::host::ContextHost {
-    fn session_skill_allows_read(path: &std::path::Path) -> bool;
+    fn session_skill_allows_read(
+        path: &std::path::Path, security: &agent_security::SecurityPolicy,
+    ) -> bool;
     fn skill_directories() -> impl std::future::Future<Output = Vec<String>> + tool_context::host::HostFuture;
 }
 

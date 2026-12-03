@@ -55,6 +55,11 @@ impl Broker {
         {
             return Err(invalid_mount());
         }
+        // External Linux workers have no reviewed post-exec lock or library closure.
+        // Keep this separate from the model-only engine entry.
+        if cfg!(target_os = "linux") && !servers.is_empty() {
+            return Err(invalid_mount());
+        }
         let state = socket.parent().ok_or_else(invalid_mount)?;
         let mounts = servers
             .into_iter()

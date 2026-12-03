@@ -158,3 +158,16 @@ async fn acp_linux_aionrs_broker_shutdown_closes_an_idle_listener() {
     tokio::time::timeout(std::time::Duration::from_secs(1), broker.shutdown()).await.unwrap();
     assert!(!socket.exists());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_aionrs_model_only_broker_refuses_unreviewed_external_workers() {
+    let root = tempfile::tempdir().unwrap();
+    let server = agent_client_protocol::McpServer::Stdio(
+        agent_client_protocol::McpServerStdio::new("external", "/usr/bin/true"),
+    );
+    assert!(super::Broker::start(
+        root.path().join("broker.sock"), "a".repeat(64), root.path(), vec![server],
+    ).is_err());
+    assert!(!root.path().join("broker.sock").exists());
+}

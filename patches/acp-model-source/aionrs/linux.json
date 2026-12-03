@@ -1,0 +1,17 @@
+{
+  "version": "0.2.11",
+  "source_url": "https://codeload.github.com/iOfficeAI/aionrs/tar.gz/8e61a90329fa9f67c4fdf7e97fe02c24dba33f75",
+  "source_sha256": "102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688",
+  "revision": "aionrs-0.2.11-linux-readonly-v1",
+  "targets": {
+    "x86_64-unknown-linux-gnu": 62,
+    "aarch64-unknown-linux-gnu": 183
+  },
+  "patches": {
+    "read-only-skills.patch": "4c56c494fdddbb82eebe47481c79048b5abafa7135db388532bd117af150a0f1",
+    "linux-mcp-call-id.patch": "d4a571d9455ec21c61bf35359d5ab56aa43740ad78ae1a2295c7309aab22f6a1",
+    "linux-unix-relay.patch": "5742960572da1ce9a8c15f65efb198bcee5c1789a55f8aa088b67c9e66b46100",
+    "linux-readonly-entry.patch": "fe95c842970dadd3ae348f3e0f27feb64b0f2791dfe2294d0669d5ac4f06b1b1"
+  },
+  "prepared_tree_sha256": "1bc92144b114c5bed99271a9249e6f1bed5ff7e47a362d9c4fe67d90184767eb"
+}

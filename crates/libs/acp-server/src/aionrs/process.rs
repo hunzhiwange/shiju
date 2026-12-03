@@ -39,6 +39,11 @@ pub struct Process {
 impl Process {
     pub async fn spawn(cwd: &Path) -> Result<Self, BackendError> {
         let managed = std::env::var_os("SHIJU_AIONRS_SANDBOX");
+        // Linux installation is reviewed only for the private selected-model path.
+        // Never start the installed engine through the unrestricted native fallback.
+        if cfg!(target_os = "linux") && managed.is_none() {
+            return Err(failure("Linux aionrs requires a managed model binding"));
+        }
         let home = if managed.is_some() {
             let workspace = std::env::var_os("SHIJU_AIONRS_WORKSPACE")
                 .ok_or_else(|| failure("missing workspace"))?;

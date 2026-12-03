@@ -1,22 +1,50 @@
-# aionrs Linux 绑定连接静态记录
+# aionrs Linux 绑定连接记录
 
-| 原生 Rust host | 受管制品与启动 | 回环与真实账户 |
+2026-12-03：只读 `session_model` Chat 正向路径已实施，待统一回归。未运行 Cargo、单元测试或原生验收，没有成功请求或真实账户回执。
+
+## 本轮交付
+
+Linux 专属安装 profile 现在通过正式安装路由使用固定源码构建引擎，复制当前 ShiJu 包配套的 `aionrs-acp`，在私有暂存目录核验后原子发布。发现和启动重新核对两个 ELF 的架构、摘要、四补丁组合、完整源码树摘要及桥接与当前配套二进制的一致性。版本目录为 `aionrs-0.2.11-linux-readonly-v1`，与旧 macOS v3 合同分离，不使用 PATH 中的任意引擎或旧构建回执。
+
+[安装 profile](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/linux_profiles/aionrs.rs) · [制备与构建入口](../../../../../patches/acp-model-source/aionrs/install_linux.py) · [固定合同](../../../../../patches/acp-model-source/aionrs/linux.json)
+
+Linux 专属驱动注册 Chat，复用既有私有模型中继配置。正式模型来源能力只有发现到受审安装后才能发布；每次选模和启动重查身份、空参数及无额外环境覆盖。Linux 桥接拒绝无私有绑定的原生 fallback。宿主网络不可用，模型仅经请求私有 Unix 转发进入现有授权中继；写回、技能、外部 MCP 和索引能力分别保持自己的门槛。
+
+[Linux 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/linux/aionrs.rs) · [启动](../../../../../crates/libs/acp-server/src/aionrs/process.rs)
+
+新增 `linux-readonly-entry.patch` 修复此前候选的直接依赖和锁文件缺项，并在引擎创建 Tokio 线程、读取绑定配置前安装第二阶段 seccomp exec 锁。它验证继承的 no_new_privs 和 seccomp filter，以 TSYNC 叠加禁止 execve/execveat 的过滤器，拒绝非本机 ABI 和 x32；失败即退出。共享启动器继续限制线程/进程与文件、网络边界。外部 MCP 原生入口尚未具备同等启动审查，因此本轮在 broker 启动前独立拒绝，不能因模型接线一并放行。
+
+共有驱动文件本轮未修改。唯一待串行整合的最小 patch 为 [linux-model-integration.patch](../../../../../patches/acp-model-source/aionrs/linux-model-integration.patch)：在 `non_windows_model_sources` 中停止声明 Linux aionrs 的 `cli_local`。实际原生 fallback 已被桥接拒绝；此 patch 将公开能力与执行边界对齐。现有 `linux_driver` 已注册 aionrs 专属槽，不需再改共有路由或 Kilo 入口。
+
+## 制备产物与范围
+
+可信上游固定为 aionrs 0.2.11，提交 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`，归档 SHA-256 `102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688`。四补丁按 `linux.json` 顺序以 `patch --batch --forward --fuzz=0 -p1` 应用，最终树摘要 `1bc92144b114c5bed99271a9249e6f1bed5ff7e47a362d9c4fe67d90184767eb`。
+
+本地已制备并复核的源码位于仓库 `target/acp-linux-candidates/aionrs-0.2.11-readonly-v1-verified/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/`，同级上层的 `source-receipt.json` 保存源码与补丁摘要。此目录是可构建源码，**不是 ELF 制品**。两架构引擎和配套桥接仍待原生统一构建，不能虚填二进制摘要。
+
+| 原生 Rust host | 安装与 Chat 实施 | 行为证据 |
 | --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | 缺受审的 GNU x64 桥接和引擎双制品、摘要及隔离启动 | 待验 |
-| `aarch64-unknown-linux-gnu` | 缺受审的 GNU ARM64 桥接和引擎双制品、摘要及隔离启动 | 待验 |
+| `x86_64-unknown-linux-gnu` | 固定源安装/发现、只读 Chat 接线已写齐 | 待回归 |
+| `aarch64-unknown-linux-gnu` | 固定源安装/发现、只读 Chat 接线已写齐 | 待回归 |
 
-固定引擎预期为 aionrs 0.2.11，源码提交为 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`。`aionrs-acp` 是 ACP 桥，桥接版本由 `--version` 提供，引擎版本由 JSON Stream 的 `ready.version` 确认。生产安装的 Linux profile 为 `Unavailable`，模型驱动槽返回 `None`。受管引擎启动限制为 Apple 芯片 macOS，受管引擎和 MCP 子进程的启动均依赖 `sandbox-exec`。Linux 深度接入任务 6 负责双制品及隔离前序。 [安装 profile](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/linux_profiles/aionrs.rs) · [Linux 模型驱动槽](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/linux/aionrs.rs) · [引擎启动](../../../../../crates/libs/acp-server/src/aionrs/process.rs) · [MCP 启动](../../../../../crates/libs/acp-server/src/aionrs/mcp.rs) · [前序静态记录](../../mcp-acceptance/linux/aionrs.md)
+独立 Linux 验收驱动已改为真实正式安装、发现、API key 连接创建与选择、模型来源选择和 Chat 流入口；回环仅替代远端推理。编写的正向流程检查两轮历史、取消及取消后续轮、撤权零上游请求，并观察网关所属桥接进程及认证/模型记录。原生安装失败返回缺制品，能力和实机结果均不预设通过。当前仍没有工具 ID 往返、辅助请求、恢复、写回或挂载的正向验收；这些分支不可随文本 Chat 宣称成功。另一组并行写回候选不属于本次固定四补丁安装合同，也未纳入本次提交。
 
-旧版在聊天流入口统一拦截绑定连接。共享提交 `5fe52fb082` 将其改为按已审驱动与连接协议准入。当前 Linux 分支的首个生产拒绝出现在模型来源选择阶段，原因是 `UnsupportedCli`。两种架构的夹具分别定义 API key 原生 Chat 及 ChatGPT Responses 的拒绝预期。共有测试先建立并选择回环连接，再走正式选模路由，断言错误和零推理请求。2026-12-03 重查后，原有共有解析阻塞已消除：`parse_card` 在缺少 runtime 时调用 `validate_prelaunch_rejections`，仅允许连接或选模阶段拒绝，禁止无制品声明 Chat 阶段或成功回复。本卡四个用例均为选模拒绝，现有 `acp_bound_linux_aionrs` 正式注册可直接消费，不需 `SHIJU_ACP_BOUND_RUNTIME_ROOT`。共有执行器为每个用例创建独立目录与子进程，在选择回环连接后请求 `PUT /session/{id}/acp-model-source`，核对预期错误和零推理请求，并输出 `artifact=unavailable`。此独立分支实施完整，待双架构统一回归；这不是 ACP 启动或实际协议成功的证据。 [Linux 夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/linux/aionrs.json) · [选模](../../../../../crates/libs/llm-runtime/src/acp/source_selection.rs) · [共有夹具入口](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+原 `acp_bound_linux_aionrs` 双架构夹具仍保留无安装时的 API key Chat/ChatGPT Responses 选模拒绝分支。安装后的正向回归使用上述 Linux 验收入口，避免给共有 JSON 夹具填造 ELF 摘要。ChatGPT Responses 仍不在 Chat 驱动的同协议合同中；其真实拒绝回执待统一回归。
 
-现有受审驱动静态表明客户端协议基线为 Chat。它为桥接配置唯一 `PROVIDER=openai`、所选 `MODEL`、私有回环 `BASE_URL` 和会话中继令牌。中继校验每个获转发请求的模型，辅助推理和含历史工具结果的推理同样经过此检查。Linux 还无正式驱动可取证实际 wire。按当前绑定连接的同协议准入合同，若 Linux 驱动沿用 Chat，ChatGPT Responses 组合预期因协议不匹配拒绝，推理请求应为零。当前夹具断言更早触发的 Linux 平台门控。 [协议分派](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [受审驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/aionrs.rs) · [绑定准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [中继请求校验](../../../../../crates/libs/model-relay-http/src/server.rs)
+## 回归命令
 
-前序任务 6 的最新交付已包含桥接版本与发现探针、MCP 调用 ID 绑定和候选制品摘要核验，但安装 profile 与模型驱动仍拒绝 Linux。正向链路仍缺实现所需的隔离启动及正式受审双制品，不能仅以延后实机验证处理。现有 Bubblewrap 的 Unix 套接字和空只读工作区无法等价满足引擎回环 HTTP、工作区、私有可写状态、只读技能视图及 MCP 独立只读无网络进程的合同；保留任务卡的已阻塞状态，只将现有拒绝分支列为待回归。
-
-前序解阻后，在各 GNU host 上用 `rustc -vV` 核对架构并记录桥接及引擎版本、摘要和源码。补正式安装发现及原生 Chat 正向用例，分别记录两轮回复、原工具调用 ID 及结果回放、辅助请求所选模型锁、取消和撤权。另用隔离原生配置验收 `cli_local`，并留存获授权的真实账户回执。可参照 [macOS Chat 正向夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/aionrs.json) 的两轮、工具和撤权预期，Linux 请求次序以原生受管运行结果为准。
-
-本轮只更新本卡与证据记录，现有夹具和共有接线无需重复实现。未执行 Cargo、测试或实机验收。双架构均无执行记录、退出码、原生请求协议或认证布尔值。统一回归时每架构预期命中 1 项测试，内部覆盖 API key Chat 与 ChatGPT Responses 两个独立选模拒绝分支；预期输出两条 `phase=selection rejected=true inference_requests=0` 及对应的 `artifact=unavailable`，不能记录为实际 Chat/Responses wire 或真实账户认证成功。
+以下命令本轮均未执行。先由共享所有者串行应用最小能力 patch，再分别在两个非 root GNU 原生主机上核对 `rustc -vV`。配套 `aionrs-acp` 必须位于 `shiju` 同目录，安装器将核对其 ELF 架构。安装器复用槽位环境中的同一 Cargo 目标目录。
 
 ```sh
-python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_linux_aionrs -- --ignored --exact --nocapture
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-agent-registry --lib acp_linux_aionrs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_aionrs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-server --lib acp_linux_aionrs_
+python3 -m unittest discover -s scripts/tests -p test_aionrs_linux_install.py
+python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && python3 scripts/verify_acp_linux_backend.py --agent aionrs --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/aionrs-model.json"'
+```
+
+重新制备源码不执行 Cargo、测试或原生验收，使用未存在的输出目录：
+
+```sh
+python3 -I patches/acp-model-source/aionrs/install_linux.py --prepare-only --output target/acp-linux-candidates/aionrs-readonly-reprepared
 ```

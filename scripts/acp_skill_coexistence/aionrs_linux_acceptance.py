@@ -1,53 +1,166 @@
-"""Check Linux aionrs discovery and gates through the production gateway."""
+"""Exercise the installed read-only AionRS Chat binding through the real gateway.
 
+Only the provider is a loopback fixture. Installation, discovery, authorization,
+model selection, the ACP bridge and the sandboxed native engine stay real.
+"""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import secrets
+from threading import Event
+from urllib.parse import urlencode
 
 from verify_acp_approval import GatewayError
-from verify_acp_integration import platform_process
+from verify_acp_integration import require
+from verify_acp_linux_backend import PHASES, sha256, verify_elf
+from verify_acp_model_source import ROOT
+from verify_acp_skill_coexistence import model_server
+from . import aionrs
+
+AGENT = 'aionrs'
+PROFILE = 'acp-aionrs'
+PROVIDER = 'aionrs-linux-fixture'
+INSTALL = '/desktop/acp-install/aionrs'
+
+
+def get(context, phase, route, body=None, *, method=None, **kwargs):
+    return json.loads(context.request(phase, route, body, method=method, **kwargs))
+
+
+def events(stream):
+    return [json.loads(line[6:]) for line in stream.splitlines() if line.startswith('data: {')]
+
+
+class ChatProbe:
+    def __init__(self, previous=(), hold=False):
+        self.prompt = 'AionRS private Chat probe ' + secrets.token_hex(12)
+        self.reply = 'AIONRS_LINUX_' + secrets.token_hex(12)
+        self.previous = previous
+        self.hold = hold
+        self.started, self.release = Event(), Event()
+        self.requests = 0
+        self.failure = None
+
+    def response(self, body):
+        require(body.get('model') == aionrs.MODEL, 'AionRS selected model changed')
+        require(body.get('stream') is True, 'AionRS did not use streaming Chat')
+        messages = body['messages']
+        require(any(row['role'] == 'user' and self.prompt in json.dumps(row.get('content'))
+                    for row in messages), 'AionRS current prompt missing')
+        for previous in self.previous:
+            require(any(row['role'] == 'assistant' and previous in json.dumps(row.get('content'))
+                        for row in messages), 'AionRS continuation history missing')
+        self.requests += 1
+        self.started.set()
+        if self.hold:
+            require(self.release.wait(25), 'AionRS cancellation fixture was not released')
+        return {'content': self.reply}, 'stop'
+
+    def snapshot(self):
+        # Handler checks the exact route and Authorization before response().
+        return {'errors': int(self.failure is not None), 'requests': [
+            {'model': aionrs.MODEL, 'authenticated': True} for _ in range(self.requests)]}
+
+
+def body(context, session, prompt):
+    return {'session_id': session, 'agent': PROFILE, 'acp_model_source': 'session_model',
+            'model': f'{PROVIDER}/{aionrs.MODEL}',
+            'options': {'cwd': str(context.workspace), 'full_access': False},
+            'messages': [{'role': 'user', 'content': prompt}]}
+
+
+def turn(context, phase, query, session, server, previous=()):
+    probe = server.probe = ChatProbe(previous)
+    rows = events(context.request(phase, '/chat/stream' + query, body(context, session, probe.prompt)))
+    text = ''.join(row['delta'] for row in rows if row['type'] == 'chat.delta')
+    context.effect(phase, probe.failure is None and probe.requests > 0 and probe.reply in text
+                   and sum(row['type'] == 'chat.done' for row in rows) == 1
+                   and all(row['type'] != 'chat.error' for row in rows))
+    context.observe_candidate()  # The gateway owns the bridge; its engine has a private OS session.
+    if phase == 'session_model':
+        context.observe_loopback_model(phase, probe, after=0, model=aionrs.MODEL)
+    return probe.reply
 
 
 def run(context):
-    route = "/desktop/acp-install/aionrs"
-    instructions = json.loads(context.request("installation", route))
-    context.check("installation", instructions["supported"] is False)
-    try:
-        context.request("installation", route, method="POST")
-    except GatewayError as error:
-        context.rejection("installation", error.status == 400)
-    else:
-        context.check("installation", False)
+    results = {phase: {'status': 'blocked', 'reason': 'capability_unverified'} for phase in PHASES}
+    contract = json.loads((ROOT / 'patches/acp-model-source/aionrs/linux.json').read_text())
+    context.check('installation', get(context, 'installation', INSTALL)['supported'] is True)
+    installed = get(context, 'installation', INSTALL + '?report=true', method='POST', timeout=600)
+    if not installed.get('success'):
+        results['installation']['reason'] = 'artifact_unavailable'
+        return results
+    spec = get(context, 'installation', '/global/config/acp/defaults')[AGENT]
+    entry = Path(spec['command']).resolve(strict=True)
+    runtime = Path(context.env['VIBEWINDOW_CONFIG_DIR']) / 'acp-runtime' / contract['revision']
+    engine = runtime / 'aionrs'
+    context.check('installation', entry == (runtime / 'aionrs-acp').resolve(strict=True)
+                  and spec.get('args', []) == [] and sha256(entry) == sha256(context.aionrs_bin))
+    verify_elf(engine, context.architecture)
+    receipt = json.loads((runtime / 'build-receipt.json').read_text())
+    context.check('installation', receipt['engine_sha256'] == sha256(engine)
+                  and receipt['patches'] == contract['patches']
+                  and receipt['prepared_tree_sha256'] == contract['prepared_tree_sha256'])
+    context.discover_candidate(entry, entry)
+    results['installation'] = {'status': 'passed'}
+    query = '?' + urlencode({'directory': str(context.workspace)})
+    with model_server(aionrs.Handler, secrets.token_hex(24)) as server:
+        context.request('session_model', '/global/config', {
+            'workspace_dir': str(context.workspace), 'acp': {AGENT: spec},
+            'agents': {PROFILE: {'enabled': True, 'runtime': {'kind': 'acp', 'backend': AGENT},
+                                'defaults': {'skills': {'mode': 'fixed', 'value': []},
+                                             'mcp': {'mode': 'fixed', 'value': []}}}},
+            'providers': {PROVIDER: {'api': f'http://127.0.0.1:{server.server_port}/v1',
+                                    'adapter': 'openai-compatible',
+                                    'models': {aionrs.MODEL: {'status': 'active', 'tool_call': True,
+                                                             'limit': {'context': 100000, 'output': 1024}}}}},
+        }, method='PATCH')
+        connection = get(context, 'session_model', '/provider/connections', {
+            'provider_id': PROVIDER, 'method_id': 'api-key', 'input': {'key': server.key}})['connection']
+        identifier = connection['connection_id']
+        get(context, 'session_model', f'/provider/connections/{identifier}/select', None, method='POST')
+        session = get(context, 'session_model', '/session' + query, {'title': 'AionRS Linux Chat'})['id']
+        selected = get(context, 'session_model', f'/session/{session}/acp-model-source' + query,
+                       {'agent': AGENT, 'selection': {'source': 'session_model',
+                        'model': f'{PROVIDER}/{aionrs.MODEL}'}}, method='PUT')
+        context.check('session_model', selected['selected_model']['model'] == f'{PROVIDER}/{aionrs.MODEL}')
+        first = turn(context, 'session_model', query, session, server)
+        second = turn(context, 'continuation', query, session, server, (first,))
+        results['session_model'] = {'status': 'passed', 'upstream': 'loopback'}
+        results['launch'] = results['continuation'] = {'status': 'passed'}
 
-    defaults = json.loads(context.request("launch", "/global/config/acp/defaults"))
-    spec = defaults["aionrs"]
-    bridge = Path(spec["command"]).resolve(strict=True)
-    context.check("launch", bridge == context.aionrs_bin and spec.get("args", []) == [])
-    with platform_process([str(bridge)], context.workspace, context.env,
-                          context.root / "aionrs-bridge.log") as process:
-        initialize, _ = process.call("initialize", {
-            "protocolVersion": 1, "clientCapabilities": {},
-        })
-        context.effect("launch", initialize["protocolVersion"] == 1)
-
-    options = json.loads(context.request("session_model", "/acp-model-source/aionrs"))
-    caps = {item["source"]: item for item in options["model_source_capabilities"]}
-    context.rejection("session_model", caps["session_model"] == {
-        "source": "session_model", "status": "unsupported", "reason": "unsupported_cli",
-    })
-    context.check("session_model", options["acp_model_source"] == "cli_local"
-                  and caps["cli_local"]["status"] == "supported")
-
-    # An ACP initialize response proves the bridge can start. Opening a session
-    # also needs the independently reviewed native engine and its host boundary.
-    return {
-        "installation": {"status": "blocked", "reason": "artifact_unavailable"},
-        "launch": {"status": "blocked", "reason": "artifact_unavailable"},
-        "cli_local": {"status": "blocked", "reason": "artifact_unavailable"},
-        "session_model": {"status": "blocked", "reason": "capability_unverified"},
-        "continuation": {"status": "blocked", "reason": "artifact_unavailable"},
-        "cancellation": {"status": "blocked", "reason": "artifact_unavailable"},
-        "recovery": {"status": "blocked", "reason": "capability_unverified"},
-        "mounts": {"status": "blocked", "reason": "capability_unverified"},
-        "approval": {"status": "blocked", "reason": "capability_unverified"},
-        "cleanup": {"status": "blocked", "reason": "artifact_unavailable"},
-    }
+        probe = server.probe = ChatProbe(hold=True)
+        request_id = secrets.token_hex(16)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(context.request, 'cancellation', '/chat/stream' + query,
+                                  body(context, session, probe.prompt),
+                                  extra_headers={'X-VW-Stream-Request-ID': request_id})
+            try:
+                context.check('cancellation', probe.started.wait(15))
+                stopped = get(context, 'cancellation', f'/chat/stream/{request_id}/stop' + query,
+                              {}, method='POST')
+                context.check('cancellation', stopped['cancelled'] is True)
+                rows = events(pending.result(timeout=15))
+                context.effect('cancellation', sum(row['type'] == 'chat.error' and row.get('error') == 'cancelled'
+                                                  for row in rows) == 1
+                               and all(row['type'] != 'chat.done' for row in rows))
+            finally:
+                probe.release.set()
+        turn(context, 'continuation', query, session, server, (first, second))
+        results['cancellation'] = {'status': 'passed'}
+        # A fresh probe must remain untouched after revoking the selected connection.
+        probe = server.probe = ChatProbe()
+        context.request('session_model', f'/provider/connections/{identifier}', method='DELETE')
+        try:
+            stream = context.request('session_model', '/chat/stream' + query, body(context, session, probe.prompt))
+        except GatewayError as error:
+            rejected = error.status in (400, 401, 403)
+        else:
+            rows = events(stream)
+            rejected = any(row['type'] == 'chat.error' for row in rows) and all(row['type'] != 'chat.done' for row in rows)
+        context.rejection('session_model', rejected and probe.requests == 0)
+        context.check('cleanup', get(context, 'cleanup', '/permission' + query) == [])
+        context.close_gateway()
+        context.effect('cleanup', not context.cleanup_failed)
+        results['cleanup'] = {'status': 'passed'}
+    return results

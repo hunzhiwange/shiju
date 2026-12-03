@@ -1,8 +1,9 @@
 """Check fixed Claude Windows candidates and the production gateway gates."""
 
+import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import sys
@@ -54,6 +55,67 @@ def check_archives(verifier, directory, artifacts):
         check(path.is_file() and not verifier.linked(path), "claude_candidate_archive_missing")
         check(path.stat().st_size == artifact["size"], "claude_candidate_archive_size_mismatch")
         check(verifier.sha256(path) == artifact["sha256"], "claude_candidate_archive_digest_mismatch")
+
+
+def inspect_package(verifier, directory, artifact):
+    """Inventory fixed source packages without installing or executing npm code.
+
+    Dependency declarations are audit input, not a resolved dependency lock.
+    The caller must verify the archive digest before inspecting its contents.
+    """
+    check = verifier.check
+    path = directory / artifact["url"].rsplit("/", 1)[-1]
+    files = {}
+    names = set()
+    metadata = None
+    with tarfile.open(path, mode="r:gz") as archive:
+        for member in archive:
+            # npm uses package/ paths. Reject aliases before Windows extraction
+            # can merge entries or interpret backslashes/alternate data streams.
+            parts = member.name.rstrip("/").split("/")
+            check(parts[0] == "package" and all(
+                part and part not in (".", "..") and not part.endswith((".", " "))
+                and not PureWindowsPath(part).is_reserved()
+                and not any(char in part for char in '\\:<>"|?*')
+                for part in parts), "claude_candidate_package_path_invalid")
+            key = "/".join(parts).casefold()
+            check(key not in names and (member.isfile() or member.isdir()),
+                  "claude_candidate_package_layout_invalid")
+            names.add(key)
+            if member.isdir():
+                continue
+            check(len(parts) > 1, "claude_candidate_package_layout_invalid")
+            name = "/".join(parts[1:])
+            with archive.extractfile(member) as source:
+                if name == "package.json":
+                    check(member.size <= 1024 * 1024, "claude_candidate_metadata_too_large")
+                    payload = source.read()
+                    try:
+                        metadata = json.loads(payload)
+                    except (ValueError, UnicodeError):
+                        check(False, "claude_candidate_metadata_invalid")
+                    digest = hashlib.sha256(payload).hexdigest()
+                else:
+                    hasher = hashlib.sha256()
+                    for chunk in iter(lambda: source.read(65536), b""):
+                        hasher.update(chunk)
+                    digest = hasher.hexdigest()
+            files[name] = digest
+    check(all(files.get(name) == digest for name, digest in artifact["files"].items()),
+          "claude_candidate_file_digest_mismatch")
+    check(isinstance(metadata, dict) and metadata.get("name") == artifact["package"]
+          and metadata.get("version") == artifact["version"],
+          "claude_candidate_package_identity_mismatch")
+    dependencies = {}
+    for field in ("dependencies", "optionalDependencies", "peerDependencies"):
+        declared = metadata.get(field, {})
+        check(isinstance(declared, dict) and all(
+            isinstance(name, str) and isinstance(version, str)
+            for name, version in declared.items()), "claude_candidate_dependencies_invalid")
+        dependencies[field] = declared
+    return {"package": artifact["package"], "version": artifact["version"],
+            "archive_sha256": artifact["sha256"], "files": files,
+            "declared_dependencies": dependencies, "dependency_lock_complete": False}
 
 
 def extract_engine(verifier, directory, artifact, entry):
@@ -134,9 +196,11 @@ def run(context):
     check(not stock_node or archive_dir, "claude_stock_requires_pinned_archives")
     report = context._report["claude_candidate"] = {"archives_checked": False}
     if archive_dir:
-        check_archives(verifier, Path(archive_dir),
-                       (legacy["adapter"], legacy["sdk"], effort["adapter"], effort["sdk"],
-                        effort["engine"]))
+        artifacts = (legacy["adapter"], legacy["sdk"], effort["adapter"], effort["sdk"],
+                     effort["engine"])
+        check_archives(verifier, Path(archive_dir), artifacts)
+        report["packages"] = [inspect_package(verifier, Path(archive_dir), artifact)
+                              for artifact in artifacts]
         report["archives_checked"] = True
 
     instructions = json.loads(context.request(INSTALL))

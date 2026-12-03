@@ -157,6 +157,52 @@ class ClaudeWindowsProbeTests(unittest.TestCase):
             with self.assertRaisesRegex(verifier.Failure, "^claude_stock_engine_digest_mismatch$"):
                 claude.extract_engine(verifier, directory, artifact, entry)
 
+    def test_package_inventory_records_transitive_lock_gap_without_executing_scripts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            artifact = write_package(directory)
+            claude.check_archives(verifier, directory.resolve(), [artifact])
+            report = claude.inspect_package(verifier, directory, artifact)
+            self.assertEqual(report["declared_dependencies"]["dependencies"], {"fixture-sdk": "^1.0.0"})
+            self.assertEqual(report["declared_dependencies"]["optionalDependencies"], {})
+            self.assertFalse(report["dependency_lock_complete"])
+            self.assertEqual(report["files"], artifact["files"])
+
+    def test_package_inventory_rejects_version_and_file_identity_drift(self):
+        for field, value, reason in (
+            ("version", "9.0.0", "package_identity_mismatch"),
+            ("files", {"dist/index.js": "0" * 64}, "file_digest_mismatch"),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                artifact = write_package(directory)
+                artifact[field] = value
+                with self.assertRaisesRegex(verifier.Failure, f"^claude_candidate_{reason}$"):
+                    claude.inspect_package(verifier, directory, artifact)
+
+    def test_package_inventory_rejects_windows_aliases_and_link_members(self):
+        for name, link, reason in (
+            ("package/../escape.js", False, "path"),
+            ("package/dist\\escape.js", False, "path"),
+            ("package/dist/index.js:stream", False, "path"),
+            ("package/CON.js", False, "path"),
+            ("package/dist/index.js.", False, "path"),
+            ("package/dist/INDEX.js", False, "layout"),
+            ("package/link.js", True, "layout"),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                artifact = write_package(directory, extra=(name, link))
+                with self.assertRaisesRegex(verifier.Failure, f"^claude_candidate_package_{reason}_invalid$"):
+                    claude.inspect_package(verifier, directory, artifact)
+
+    def test_package_inventory_rejects_malformed_dependency_declarations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            artifact = write_package(directory, dependencies={"fixture-sdk": 1})
+            with self.assertRaisesRegex(verifier.Failure, "^claude_candidate_dependencies_invalid$"):
+                claude.inspect_package(verifier, directory, artifact)
+
     def test_stock_engine_versions_use_native_job_and_private_state(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary).resolve()
@@ -209,3 +255,26 @@ def write_archive(path, name, payload):
         archive.addfile(member, io.BytesIO(payload))
     return {"url": f"https://example.invalid/{path.name}",
             "files": {name: hashlib.sha256(payload).hexdigest()}}
+
+
+def write_package(directory, *, extra=None, dependencies=None):
+    metadata = {"name": "fixture-adapter", "version": "1.0.0",
+                "dependencies": {"fixture-sdk": "^1.0.0"} if dependencies is None else dependencies,
+                "scripts": {"postinstall": "must-never-run"}}
+    files = {"package.json": json.dumps(metadata).encode(), "dist/index.js": b"// fixture"}
+    path = directory / "fixture.tgz"
+    with tarfile.open(path, "w:gz") as archive:
+        for name, payload in files.items():
+            member = tarfile.TarInfo("package/" + name)
+            member.size = len(payload)
+            archive.addfile(member, io.BytesIO(payload))
+        if extra:
+            member = tarfile.TarInfo(extra[0])
+            if extra[1]:
+                member.type = tarfile.SYMTYPE
+                member.linkname = "dist/index.js"
+            archive.addfile(member)
+    return {"url": "https://example.invalid/fixture.tgz", "size": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "package": metadata["name"], "version": metadata["version"],
+            "files": {name: hashlib.sha256(payload).hexdigest() for name, payload in files.items()}}

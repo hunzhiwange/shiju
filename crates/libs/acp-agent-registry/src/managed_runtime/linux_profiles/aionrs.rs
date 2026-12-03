@@ -22,6 +22,10 @@ const ASSETS: &[(&str, &str)] = &[
         include_str!("../../../../../../patches/acp-model-source/aionrs/build_linux_common.py"),
     ),
     (
+        "prepare_graph_grammars.py",
+        include_str!("../../../../../../patches/acp-model-source/aionrs/prepare_graph_grammars.py"),
+    ),
+    (
         "prepare_graph_linux.py",
         include_str!("../../../../../../patches/acp-model-source/aionrs/prepare_graph_linux.py"),
     ),

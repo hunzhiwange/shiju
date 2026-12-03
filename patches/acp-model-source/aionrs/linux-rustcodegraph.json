@@ -11,5 +11,89 @@
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu"
   ],
-  "prepared_tree_sha256": "98a5928b116c035239e8beb2d987a5732f5a91d1ab20da845119f03cc9495ab8"
+  "prepared_tree_sha256": "beb31ab4abf92e0384608c5a39a9a25c9d329266ff0641f00b230177576464af",
+  "patched_tree_sha256": "98a5928b116c035239e8beb2d987a5732f5a91d1ab20da845119f03cc9495ab8",
+  "submodules": {
+    "terraform": {
+      "revision": "fad991865fee927dd1de5e172fb3f08ac674d914",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-hcl/tar.gz/fad991865fee927dd1de5e172fb3f08ac674d914",
+      "sha256": "f52f12e6a4fe991a2aa75de00f768df1aab026f6ca92eee10ca2da9ef1058ecb"
+    },
+    "solidity": {
+      "revision": "b239a95f94cfcc6e7b3e961bc73a28d55e214f02",
+      "url": "https://codeload.github.com/JoranHonig/tree-sitter-solidity/tar.gz/b239a95f94cfcc6e7b3e961bc73a28d55e214f02",
+      "sha256": "8fa25700b1db18045a034200c7cbff7e4ef9af49d546d5a0b8ba4ff5e68af103"
+    },
+    "erlang": {
+      "revision": "836aa2b6c3af2c7cef3f84049b0ed6d44485a870",
+      "url": "https://codeload.github.com/WhatsApp/tree-sitter-erlang/tar.gz/836aa2b6c3af2c7cef3f84049b0ed6d44485a870",
+      "sha256": "31c556b4f0456aa2a2d4783eafd2c1da941aab9a4391c09dfc55dd6725790099"
+    },
+    "vbnet": {
+      "revision": "538b7087bf80e86004531b392fe1186379c0a2b5",
+      "url": "https://codeload.github.com/govindbanura/tree-sitter-vbnet/tar.gz/538b7087bf80e86004531b392fe1186379c0a2b5",
+      "sha256": "9343fd4bf9a2857555921167d002e558f5024223ecc35209f0834a1539a13f60"
+    },
+    "cobol": {
+      "revision": "e99dbdc3d800d5fa2796476efd60af91f6b43d93",
+      "url": "https://codeload.github.com/yutaro-sakamoto/tree-sitter-cobol/tar.gz/e99dbdc3d800d5fa2796476efd60af91f6b43d93",
+      "sha256": "fef59bb03204b0041ea16d7b710846947566e0654fd3a9d38e7b10bf599e0a0a"
+    },
+    "cfml": {
+      "revision": "24051c091c9c1a69b36914533aee7aa3286d5526",
+      "url": "https://codeload.github.com/cfmleditor/tree-sitter-cfml/tar.gz/24051c091c9c1a69b36914533aee7aa3286d5526",
+      "sha256": "17363c4d9643b65ffe832c777d705b63501f8a714f08787070857b8e99069c1f"
+    },
+    "arkts": {
+      "revision": "56f7fc288715befe92c734d603f9e6bc3c65d2a8",
+      "url": "https://codeload.github.com/harmony-contrib/tree-sitter-arkts/tar.gz/56f7fc288715befe92c734d603f9e6bc3c65d2a8",
+      "sha256": "ee02e6dadb848d4d8a6bce837772bacc2416469efe739c4860d5883aa9658755"
+    }
+  },
+  "grammar_tools": {
+    "node_version": "22.21.1",
+    "generator_version": "0.25.10",
+    "targets": {
+      "aarch64-unknown-linux-gnu": {
+        "node": {
+          "url": "https://nodejs.org/dist/v22.21.1/node-v22.21.1-linux-arm64.tar.gz",
+          "sha256": "c86830dedf77f8941faa6c5a9c863bdfdd1927a336a46943decc06a38f80bfb2",
+          "entry": "node-v22.21.1-linux-arm64/bin/node",
+          "executable_sha256": "c8c89c91b842b5852dea0863836e24d38fec55c263a5b4377e54b40886a1cdb9"
+        },
+        "generator": {
+          "url": "https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.10/tree-sitter-linux-arm64.gz",
+          "sha256": "07fbff8ae0eeb0d3e496e14fc1a30dcc730cc2c97d70e601e5357f2e51958af5",
+          "executable_sha256": "6329ea4be486c26ef87fdc45ead60c1b1fb9ffab62fe9bd295932ec8e0645751"
+        }
+      },
+      "x86_64-unknown-linux-gnu": {
+        "node": {
+          "url": "https://nodejs.org/dist/v22.21.1/node-v22.21.1-linux-x64.tar.gz",
+          "sha256": "219a152ea859861d75adea578bdec3dce8143853c13c5187f40c40e77b0143b2",
+          "entry": "node-v22.21.1-linux-x64/bin/node",
+          "executable_sha256": "92181daccf61361e7c54d6404a3e2c2307a916d076492e3c0b388e6e5f86a854"
+        },
+        "generator": {
+          "url": "https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.10/tree-sitter-linux-x64.gz",
+          "sha256": "8283ddba69253c698f6e987ba0e2f9285e079c8db4d36ebe1394b5bb3a0ebdfd",
+          "executable_sha256": "de21a99ed95e683526b26eee456e12352752487daed0d20afc85157212ab8e3d"
+        }
+      },
+      "darwin-arm64": {
+        "node": {
+          "url": "https://nodejs.org/dist/v22.21.1/node-v22.21.1-darwin-arm64.tar.gz",
+          "sha256": "c170d6554fba83d41d25a76cdbad85487c077e51fa73519e41ac885aa429d8af",
+          "entry": "node-v22.21.1-darwin-arm64/bin/node",
+          "executable_sha256": "8179f1d4a920be531d81edef7a26df5cc5c9cb11c8b5a28fb336aa030fbfe3df"
+        },
+        "generator": {
+          "url": "https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.10/tree-sitter-macos-arm64.gz",
+          "sha256": "a6295d469669f6e901b6029ae6c129bd094df582d278c237fada413505cb9c42",
+          "executable_sha256": "374f6f9733a3f3e2dff72fcc1640b35c7d75ab60f531c8dc5865af3a12a28411"
+        }
+      }
+    },
+    "node_release_sums_sha256": "b891e9630f3d34449dc7e671a33ba69e963e14c67ddd2cb0a817d1665a1353a3"
+  }
 }

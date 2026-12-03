@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from prepare_graph_grammars import prepare as prepare_grammars
 from build_linux_common import toolchain, dependencies, reject_ambient_config
 
 HERE = Path(__file__).resolve().parent
@@ -41,7 +42,7 @@ def tree_digest(root):
     return value.hexdigest()
 
 
-def prepare(output):
+def prepare(output, target):
     contract = json.loads((HERE / "linux-rustcodegraph.json").read_text())
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     archive = output / "source.tar.gz"
@@ -82,6 +83,9 @@ def prepare(output):
                    cwd=source, stdin=subprocess.DEVNULL, check=True)
     if digest(source / "Cargo.lock") != contract["patched_lock_sha256"]:
         raise ValueError("Patched graph lockfile mismatch")
+    if tree_digest(source) != contract["patched_tree_sha256"]:
+        raise ValueError("Graph patched source tree mismatch")
+    prepare_grammars(source, output / "grammar-tools", target, contract)
     receipt = {**contract, "prepared_tree_sha256": tree_digest(source)}
     if receipt["prepared_tree_sha256"] != contract["prepared_tree_sha256"]:
         raise ValueError("Graph prepared source tree mismatch")
@@ -101,7 +105,7 @@ def build(output, target):
         stage = Path(stage)
         output = stage / "runtime"
         output.mkdir(mode=0o700)
-        source, receipt = prepare(stage / "prepared")
+        source, receipt = prepare(stage / "prepared", target)
         reject_ambient_config(source)
         cargo, env, compiler = toolchain(target, stage / "build")
         subprocess.run([str(cargo), "build", "--locked", "-j", "1", "--release",

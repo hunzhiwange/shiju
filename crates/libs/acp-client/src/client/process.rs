@@ -155,6 +155,22 @@ impl AcpClient {
             return Ok(ProcessHandles { child: AgentChild::with_auggie(child, lease), stderr_task: None });
         }
 
+        #[cfg(target_os = "linux")]
+        {
+            let agent = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name)
+                .unwrap_or(&self.agent_name);
+            let entry = Path::new(self.config.command.trim());
+            if acp_agent_registry::is_linux_session_runtime_entry(agent, entry)
+                || (!entry.is_absolute() && directory.is_some_and(|directory| {
+                    acp_agent_registry::is_linux_session_runtime_entry(agent, &directory.join(entry))
+                }))
+            {
+                return Err(AcpError::Initialize(
+                    "Derived Linux ACP runtime requires its isolated launcher".into(),
+                ));
+            }
+        }
+
         #[cfg(not(windows))]
         let requires_review = matches!(self.agent_name.as_str(), "deepagents" | "sigit" | "amp-acp");
         #[cfg(not(windows))]

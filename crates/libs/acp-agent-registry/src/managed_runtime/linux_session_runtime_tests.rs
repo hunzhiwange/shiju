@@ -1,0 +1,165 @@
+use super::*;
+use std::os::unix::fs::symlink;
+
+const REVISION: &str = "fixture-1.2.3-linux-v1";
+const PAYLOAD: [(&str, &[u8], bool); 2] =
+    [("node", b"reviewed launcher", true), ("package/launcher.js", b"reviewed script", false)];
+
+fn contract() -> LinuxRuntimeContract {
+    LinuxRuntimeContract {
+        revision: REVISION.into(),
+        version: "1.2.3".into(),
+        target: format!("{}-unknown-linux-gnu", std::env::consts::ARCH),
+        entry: "node".into(),
+        args: vec!["--acp".into()],
+        files: PAYLOAD
+            .into_iter()
+            .map(|(path, content, executable)| {
+                (
+                    PathBuf::from(path),
+                    LinuxRuntimeFile { sha256: hex::encode(Sha256::digest(content)), executable },
+                )
+            })
+            .collect(),
+    }
+}
+
+fn write_install(root: &Path) {
+    let directory = root.join(REVISION);
+    fs::create_dir_all(directory.join("package")).unwrap();
+    for (path, content, executable) in PAYLOAD {
+        let path = directory.join(path);
+        fs::write(&path, content).unwrap();
+        fs::set_permissions(
+            path,
+            fs::Permissions::from_mode(if executable { 0o700 } else { 0o600 }),
+        )
+        .unwrap();
+    }
+}
+
+const REVIEWED: Reviewed = Reviewed {
+    supports_target: || true,
+    discover: |_| Ok(None),
+    discover_host: Some(|root| {
+        let command = root.join(REVISION).join("node");
+        Ok(Some((command.to_str().unwrap().into(), vec!["--acp".into()])))
+    }),
+    install: |_| Box::pin(async { unreachable!("test uses local installed fixture") }),
+    verify_launch: |_, _, _| Ok(()),
+};
+
+fn private(path: &Path) {
+    fs::create_dir(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn acp_linux_install_contract_unregistered_private_path_cannot_pass_normal_review() {
+    let temp = tempfile::tempdir().unwrap();
+    let launch = temp.path().join("launch");
+    private(&launch);
+    private(&launch.join("linux"));
+    let forged = launch.join("linux/node");
+    fs::write(&forged, b"unregistered").unwrap();
+    let forged = forged.to_str().unwrap();
+
+    for agent in ["aionrs", "auggie"] {
+        assert!(is_linux_session_runtime_entry(agent, Path::new(forged)));
+        assert!(crate::verify_fixed_linux_cli_launch(agent, forged, &[]).is_err());
+        assert!(crate::verify_reviewed_agent_executable(agent, forged).is_err());
+        assert!(crate::verify_linux_acp_installation(agent, forged, &[]).is_err());
+    }
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_valid_stage_is_leased_and_rechecks_argv_and_content() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+    let contract = contract();
+    let source = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
+    let lease = stage("auggie", &launch, &contract, source.clone()).unwrap();
+    let command = lease.command().to_owned();
+    let binding = ACTIVE.lock().unwrap().get(&command).unwrap().clone();
+
+    assert!(
+        verify_binding("auggie", &command, Some(lease.args()), &binding, &contract, &source)
+            .is_ok()
+    );
+    assert!(verify_binding("aionrs", &command, None, &binding, &contract, &source).is_err());
+    assert!(verify_binding("auggie", &command, Some(&[]), &binding, &contract, &source).is_err());
+    assert!(stage("auggie", &launch, &contract, source.clone()).is_err());
+
+    private(&launch.join("linux/config"));
+    fs::write(launch.join("linux/config/model.json"), b"session-owned data").unwrap();
+    assert!(verify_binding("auggie", &command, None, &binding, &contract, &source).is_ok());
+
+    let extra = launch.join("linux/package/unreviewed.js");
+    fs::write(&extra, b"unexpected module").unwrap();
+    assert!(verify_binding("auggie", &command, None, &binding, &contract, &source).is_err());
+    fs::remove_file(extra).unwrap();
+    let script = launch.join("linux/package/launcher.js");
+    fs::remove_file(&script).unwrap();
+    symlink(root.join(REVISION).join("package/launcher.js"), script).unwrap();
+    assert!(verify_binding("auggie", &command, None, &binding, &contract, &source).is_err());
+
+    drop(lease);
+    assert!(!ACTIVE.lock().unwrap().contains_key(&command));
+    assert!(verify_active("auggie", &command, None).is_err());
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_stage_rejects_replaced_source_and_changed_release_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+    let mut contract = contract();
+    let initial = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
+    let lease = stage("auggie", &launch, &contract, initial.clone()).unwrap();
+    let binding = ACTIVE.lock().unwrap().get(lease.command()).unwrap().clone();
+
+    contract.version = "1.2.4".into();
+    let other_version = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
+    assert!(
+        verify_binding("auggie", lease.command(), None, &binding, &contract, &other_version)
+            .is_err()
+    );
+    contract.version = "1.2.3".into();
+    fs::rename(root.join(REVISION), root.join("old")).unwrap();
+    write_install(&root);
+    let replaced = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
+    assert!(
+        verify_binding("auggie", lease.command(), None, &binding, &contract, &replaced).is_err()
+    );
+    fs::write(root.join(REVISION).join("node"), b"wrong bytes").unwrap();
+    assert!(installed(&root, &REVIEWED, &contract).is_err());
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_rejects_wrong_target_escape_and_unsafe_launch_modes() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+    let mut contract = contract();
+    let source = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
+    fs::set_permissions(&launch, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(stage("auggie", &launch, &contract, source).is_err());
+
+    contract.target = "unknown-unknown-linux-gnu".into();
+    assert!(validate(&contract).is_err());
+    contract.target = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    let file = contract.files.remove(Path::new("node")).unwrap();
+    contract.entry = "../node".into();
+    contract.files.insert(contract.entry.clone(), file);
+    assert!(validate(&contract).is_err());
+}

@@ -1,0 +1,433 @@
+//! Binds a private launch tree to a currently installed, reviewed Linux release.
+
+use super::{
+    Stage,
+    linux_profiles::{Profile, Reviewed, profile},
+    publish_linux_runtime, root,
+};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Seek},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    path::{Component, Path, PathBuf},
+    sync::{LazyLock, Mutex},
+};
+
+/// Provider-owned, compiled release metadata. Session data never supplies this contract.
+#[derive(serde::Deserialize, Serialize)]
+pub struct LinuxRuntimeContract {
+    pub revision: String,
+    pub version: String,
+    /// The GNU target triple for the selected manifest.
+    pub target: String,
+    /// The same relative path in the versioned install and the launch tree.
+    pub entry: PathBuf,
+    pub args: Vec<String>,
+    /// Every file under each covered top-level path, including libraries and scripts.
+    pub files: BTreeMap<PathBuf, LinuxRuntimeFile>,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+pub struct LinuxRuntimeFile {
+    pub sha256: String,
+    pub executable: bool,
+}
+
+pub(super) type ContractForTarget = fn() -> Result<Option<LinuxRuntimeContract>, String>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DirectoryId(u64, u64);
+
+#[derive(Clone, PartialEq, Eq)]
+struct Installation {
+    directory: PathBuf,
+    identity: DirectoryId,
+    contract_sha256: [u8; 32],
+}
+
+#[derive(Clone)]
+struct Binding {
+    agent: String,
+    source: Installation,
+    launch_identity: DirectoryId,
+    stage_identity: DirectoryId,
+}
+
+static ACTIVE: LazyLock<Mutex<BTreeMap<PathBuf, Binding>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+/// A request-owned authorization to use the staged runtime. Drop revokes it.
+pub struct LinuxRuntimeLease {
+    command: PathBuf,
+    args: Vec<String>,
+}
+
+impl LinuxRuntimeLease {
+    pub fn command(&self) -> &Path {
+        &self.command
+    }
+
+    pub fn args(&self) -> &[String] {
+        &self.args
+    }
+}
+
+impl Drop for LinuxRuntimeLease {
+    fn drop(&mut self) {
+        if let Ok(mut bindings) = ACTIVE.lock() {
+            bindings.remove(&self.command);
+        }
+    }
+}
+
+fn session_data(path: &Path) -> bool {
+    matches!(path.to_str(), Some("workspace" | "skills" | "config" | "state"))
+}
+
+fn relative_path(path: &Path) -> bool {
+    !path.as_os_str().is_empty()
+        && path.components().all(|part| matches!(part, Component::Normal(_)))
+        && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str()
+}
+
+fn validate(contract: &LinuxRuntimeContract) -> Result<[u8; 32], String> {
+    let revision = Path::new(&contract.revision);
+    if !relative_path(revision)
+        || revision.components().count() != 1
+        || contract.version.trim().is_empty()
+        || contract.target != format!("{}-unknown-linux-gnu", std::env::consts::ARCH)
+        || !cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))
+        || !contract.files.get(&contract.entry).is_some_and(|file| file.executable)
+        || contract.args.iter().any(|arg| arg.contains('\0'))
+        || contract.files.iter().any(|(path, file)| {
+            !relative_path(path)
+                || path.iter().next().is_some_and(|name| session_data(Path::new(name)))
+                || file.sha256.len() != 64
+                || !file
+                    .sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        })
+    {
+        return Err("Invalid reviewed Linux session runtime contract".into());
+    }
+    let encoded = serde_json::to_vec(contract)
+        .map_err(|_| "Cannot encode reviewed Linux runtime identity")?;
+    Ok(Sha256::digest(encoded).into())
+}
+
+fn directory_id(path: &Path, private: bool) -> Result<DirectoryId, String> {
+    if !path.is_absolute() || path.canonicalize().ok().as_deref() != Some(path) {
+        return Err("Linux runtime directory must have a canonical path".into());
+    }
+    let uid = unsafe { libc::geteuid() };
+    let metadata = path.symlink_metadata().map_err(|_| "Cannot inspect Linux runtime directory")?;
+    if private && (metadata.uid() != uid || metadata.mode() & 0o7777 != 0o700) {
+        return Err("Linux launch directory must be private".into());
+    }
+    for ancestor in path.ancestors() {
+        let meta =
+            ancestor.symlink_metadata().map_err(|_| "Cannot inspect Linux runtime ancestor")?;
+        if !meta.is_dir()
+            || (meta.uid() != 0 && meta.uid() != uid)
+            || (meta.mode() & 0o022 != 0 && (ancestor == path || meta.mode() & 0o1000 == 0))
+        {
+            return Err("Insecure Linux runtime directory ancestry".into());
+        }
+    }
+    Ok(DirectoryId(metadata.dev(), metadata.ino()))
+}
+
+fn verified_file(path: &Path, expected: &LinuxRuntimeFile) -> Result<File, String> {
+    if path.canonicalize().ok().as_deref() != Some(path) {
+        return Err("Reviewed Linux runtime file is missing or redirected".into());
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| "Cannot open reviewed Linux runtime file")?;
+    let meta = file.metadata().map_err(|_| "Cannot inspect reviewed Linux runtime file")?;
+    let uid = unsafe { libc::geteuid() };
+    if !meta.is_file()
+        || meta.nlink() != 1
+        || (meta.uid() != 0 && meta.uid() != uid)
+        || meta.mode() & 0o7022 != 0
+        || (meta.mode() & 0o111 != 0) != expected.executable
+    {
+        return Err("Invalid reviewed Linux runtime file metadata".into());
+    }
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let size = file.read(&mut buffer).map_err(|_| "Cannot hash reviewed Linux runtime file")?;
+        if size == 0 {
+            break;
+        }
+        digest.update(&buffer[..size]);
+    }
+    if hex::encode(digest.finalize()) != expected.sha256 {
+        return Err("Reviewed Linux runtime file checksum mismatch".into());
+    }
+    file.rewind().map_err(|_| "Cannot rewind reviewed Linux runtime file")?;
+    Ok(file)
+}
+
+fn verify_tree(root: &Path, contract: &LinuxRuntimeContract, stage: bool) -> Result<(), String> {
+    fn visit(root: &Path, path: &Path, contract: &LinuxRuntimeContract) -> Result<(), String> {
+        let relative = path.strip_prefix(root).map_err(|_| "Linux runtime path escaped root")?;
+        if let Some(file) = contract.files.get(relative) {
+            verified_file(path, file)?;
+        } else {
+            if !contract.files.keys().any(|file| file.starts_with(relative)) {
+                return Err("Unexpected content in reviewed Linux runtime".into());
+            }
+            directory_id(path, false)?;
+            for item in path.read_dir().map_err(|_| "Cannot list reviewed Linux runtime")? {
+                visit(
+                    root,
+                    &item.map_err(|_| "Cannot read Linux runtime entry")?.path(),
+                    contract,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    let prefixes: std::collections::BTreeSet<_> =
+        contract.files.keys().filter_map(|file| file.iter().next()).collect();
+    for prefix in &prefixes {
+        visit(root, &root.join(prefix), contract)?;
+    }
+    // The traversal rejects additions. Independently require every declared member.
+    if !contract.files.keys().all(|file| root.join(file).is_file()) {
+        return Err("Missing content in reviewed Linux runtime".into());
+    }
+    if stage {
+        for item in root.read_dir().map_err(|_| "Cannot list Linux launch directory")? {
+            let item = item.map_err(|_| "Cannot read Linux launch entry")?;
+            let name = item.file_name();
+            if !prefixes.contains(name.as_os_str())
+                && !(session_data(Path::new(&name))
+                    && item.file_type().is_ok_and(|kind| kind.is_dir()))
+            {
+                return Err("Unexpected content in Linux launch directory".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn selected(agent: &str) -> Result<Option<(&'static Reviewed, LinuxRuntimeContract)>, String> {
+    let Profile::Derived { reviewed, runtime } = profile(agent) else { return Ok(None) };
+    if !reviewed.supports_current_target() {
+        return Ok(None);
+    }
+    let Some(contract) = runtime()? else { return Ok(None) };
+    validate(&contract)?;
+    Ok(Some((reviewed, contract)))
+}
+
+fn installed(
+    root: &Path,
+    reviewed: &Reviewed,
+    contract: &LinuxRuntimeContract,
+) -> Result<Option<Installation>, String> {
+    let discover = reviewed.discover_host.ok_or("Derived Linux runtime requires host discovery")?;
+    let Some((entry, args)) = discover(root)? else { return Ok(None) };
+    let directory = root
+        .canonicalize()
+        .map_err(|_| "Cannot resolve Linux installation root")?
+        .join(&contract.revision);
+    let identity = directory_id(&directory, false)?;
+    if Path::new(&entry) != directory.join(&contract.entry) || args != contract.args {
+        return Err("Discovered Linux installation differs from its reviewed contract".into());
+    }
+    verify_tree(&directory, contract, false)?;
+    Ok(Some(Installation { directory, identity, contract_sha256: validate(contract)? }))
+}
+
+pub(super) fn supports(reviewed: &Reviewed, runtime: ContractForTarget) -> bool {
+    reviewed.supports_current_target()
+        && reviewed.discover_host.is_some()
+        && runtime().is_ok_and(|value| value.is_some_and(|contract| validate(&contract).is_ok()))
+}
+
+pub(super) fn verify_persistent_launch(
+    agent: &str,
+    command: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    let Profile::Derived { reviewed, runtime } = profile(agent) else {
+        return Err("No reviewed Linux session runtime profile".into());
+    };
+    let runtime_root = root(agent)?;
+    if let Some(contract) = runtime()? {
+        validate(&contract)?;
+        let directory = runtime_root.join(&contract.revision);
+        let canonical_root = runtime_root.canonicalize().ok();
+        let owns = |path: &Path| {
+            path.starts_with(&directory)
+                || canonical_root
+                    .as_ref()
+                    .is_some_and(|root| path.starts_with(root.join(&contract.revision)))
+        };
+        if owns(command) || command.canonicalize().ok().as_deref().is_some_and(owns) {
+            let (reviewed, contract) =
+                selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+            let source = installed(&runtime_root, reviewed, &contract)?
+                .ok_or("Reviewed Linux runtime is not installed")?;
+            if command != source.directory.join(&contract.entry) || args != contract.args {
+                return Err("Invalid reviewed Linux installed entry or arguments".into());
+            }
+            return Ok(());
+        }
+    }
+    (reviewed.verify_launch)(&runtime_root, command, args)
+}
+
+pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some((reviewed, contract)) = selected(agent)? else { return Ok(None) };
+    let Some(installation) = installed(&root(agent)?, reviewed, &contract)? else {
+        return Ok(None);
+    };
+    let entry = installation.directory.join(contract.entry);
+    Ok(Some((entry.to_str().ok_or("Invalid reviewed Linux entry path")?.into(), contract.args)))
+}
+
+/// Derive a runtime in the request owner's fresh, private launch directory.
+/// Only the reviewed payload is copied. The caller owns workspace and state setup.
+pub fn stage_reviewed_linux_runtime(
+    agent: &str,
+    launch: &Path,
+) -> Result<LinuxRuntimeLease, String> {
+    let (reviewed, contract) =
+        selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+    let source = installed(&root(agent)?, reviewed, &contract)?
+        .ok_or("Reviewed Linux runtime is not installed")?;
+    stage(agent, launch, &contract, source)
+}
+
+fn stage(
+    agent: &str,
+    launch: &Path,
+    contract: &LinuxRuntimeContract,
+    source: Installation,
+) -> Result<LinuxRuntimeLease, String> {
+    let launch_identity = directory_id(launch, true)?;
+    let destination = launch.join("linux");
+    // A new request must derive a fresh tree. Never adopt an existing stage.
+    match destination.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        _ => return Err("Linux launch directory already exists or cannot be inspected".into()),
+    }
+    let staged = Stage::new(agent, launch)?;
+    for (relative, expected) in &contract.files {
+        let mut input = verified_file(&source.directory.join(relative), expected)?;
+        let output = staged.0.join(relative);
+        fs::create_dir_all(output.parent().ok_or("Invalid Linux runtime stage path")?)
+            .map_err(|_| "Cannot create Linux runtime stage directory")?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(if expected.executable { 0o700 } else { 0o600 })
+            .open(output)
+            .map_err(|_| "Cannot create staged Linux runtime file")?;
+        io::copy(&mut input, &mut file).map_err(|_| "Cannot stage Linux runtime file")?;
+    }
+    verify_tree(&staged.0, contract, true)?;
+    let stage_identity = directory_id(&staged.0, true)?;
+    publish_linux_runtime(&staged.0, &destination)?;
+    if directory_id(&destination, true)? != stage_identity {
+        return Err("Linux stage was replaced before publication".into());
+    }
+    let command = destination.join(&contract.entry);
+    let mut bindings = ACTIVE.lock().map_err(|_| "Cannot register Linux launch runtime")?;
+    if bindings.contains_key(&command) {
+        return Err("Linux launch runtime is already registered".into());
+    }
+    bindings.insert(
+        command.clone(),
+        Binding { agent: agent.into(), source, launch_identity, stage_identity },
+    );
+    Ok(LinuxRuntimeLease { command, args: contract.args.clone() })
+}
+
+fn reserved_path(command: &Path) -> bool {
+    command.ancestors().any(|path| {
+        path.file_name().is_some_and(|name| name == "linux")
+            && path
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "launch" || name.starts_with("shiju-acp-launch-"))
+    })
+}
+
+/// Detect an owned or reserved session entry so a generic spawn cannot use it.
+pub fn is_linux_session_runtime_entry(agent: &str, command: &Path) -> bool {
+    let canonical = command.canonicalize().ok();
+    if ACTIVE.lock().is_ok_and(|bindings| {
+        bindings.contains_key(command)
+            || canonical.as_ref().is_some_and(|path| bindings.contains_key(path))
+    }) {
+        return true;
+    }
+    (matches!(agent, "aionrs" | "auggie") || matches!(profile(agent), Profile::Derived { .. }))
+        && (reserved_path(command) || canonical.as_deref().is_some_and(reserved_path))
+}
+
+pub(super) fn verify_active(
+    agent: &str,
+    command: &Path,
+    args: Option<&[String]>,
+) -> Result<bool, String> {
+    if !is_linux_session_runtime_entry(agent, command) {
+        return Ok(false);
+    }
+    let binding = ACTIVE
+        .lock()
+        .map_err(|_| "Cannot inspect Linux launch runtime")?
+        .get(command)
+        .cloned()
+        .ok_or("Linux session runtime was not derived by this request host")?;
+    let (reviewed, contract) =
+        selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+    let source = installed(&root(agent)?, reviewed, &contract)?
+        .ok_or("Reviewed Linux runtime is no longer installed")?;
+    verify_binding(agent, command, args, &binding, &contract, &source)?;
+    Ok(true)
+}
+
+fn verify_binding(
+    agent: &str,
+    command: &Path,
+    args: Option<&[String]>,
+    binding: &Binding,
+    contract: &LinuxRuntimeContract,
+    source: &Installation,
+) -> Result<(), String> {
+    let stage = command
+        .ancestors()
+        .nth(contract.entry.components().count())
+        .ok_or("Invalid derived Linux runtime entry")?;
+    let launch = stage.parent().ok_or("Missing Linux launch directory")?;
+    if binding.agent != agent
+        || &binding.source != source
+        || args.is_some_and(|args| args != contract.args)
+        || stage.file_name().is_none_or(|name| name != "linux")
+        || stage.join(&contract.entry) != command
+        || directory_id(launch, true)? != binding.launch_identity
+        || directory_id(stage, true)? != binding.stage_identity
+    {
+        return Err("Linux session runtime does not match its reviewed installation".into());
+    }
+    verify_tree(stage, contract, true)
+}
+
+#[cfg(test)]
+#[path = "linux_session_runtime_tests.rs"]
+mod tests;

@@ -25,6 +25,12 @@ pub(super) enum Profile {
     Reviewed(&'static Reviewed),
     /// Verify the installed artifact while keeping the backend's native permission rules.
     ReviewedLocal(&'static Reviewed),
+    /// Host-owned sessions derive a fresh payload from a verified installation.
+    #[allow(dead_code, reason = "supplier opts in after its release contract is reviewed")]
+    Derived {
+        reviewed: &'static Reviewed,
+        runtime: super::linux_session_runtime::ContractForTarget,
+    },
 }
 
 pub(super) struct Reviewed {
@@ -40,6 +46,9 @@ impl Profile {
         match self {
             Self::Existing | Self::Local => None,
             Self::Unavailable => Some(false),
+            Self::Derived { reviewed, runtime } => Some(
+                super::linux_session_runtime::supports(reviewed, runtime)
+            ),
             Self::Reviewed(reviewed) | Self::ReviewedLocal(reviewed) => Some(reviewed.supports_current_target()),
         }
     }

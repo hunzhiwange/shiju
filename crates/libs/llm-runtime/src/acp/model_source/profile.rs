@@ -70,6 +70,8 @@ pub fn launch_reference(
 /// Dropping the profile revokes HTTP access before removing its private files.
 pub struct AcpLaunchProfile {
     config: AcpAgentConfig,
+    #[cfg(target_os = "linux")]
+    linux_runtime: Option<acp_agent_registry::LinuxRuntimeLease>,
     #[cfg(not(windows))]
     directory: tempfile::TempDir,
     #[cfg(windows)]
@@ -171,6 +173,8 @@ impl AcpLaunchProfile {
             config.env.insert(REFERENCE_ENV.into(), reference);
             Ok(Self {
                 config,
+                #[cfg(target_os = "linux")]
+                linux_runtime: None,
                 directory,
                 binding,
                 server: None,
@@ -216,6 +220,30 @@ impl AcpLaunchProfile {
     #[allow(dead_code)] // Shared boundary used by the subsequent CLI drivers.
     pub fn directory(&self) -> &Path {
         self.directory.path()
+    }
+
+    /// Replace the installed entry with an attested runtime in this request's
+    /// private directory. Call before creating the session's workspace/config.
+    #[cfg(target_os = "linux")]
+    pub fn bind_reviewed_linux_runtime(&mut self, agent: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(self.linux_runtime.is_none(), "Linux runtime already bound");
+        let (installed, args) = acp_agent_registry::reviewed_agent_command(agent)
+            .map_err(anyhow::Error::msg)?
+            .ok_or_else(|| anyhow::anyhow!("Missing reviewed Linux installation"))?;
+        anyhow::ensure!(
+            self.config.command == installed && self.config.args == args,
+            "Linux profile differs from the reviewed installation"
+        );
+        let runtime = acp_agent_registry::stage_reviewed_linux_runtime(agent, self.directory())
+            .map_err(anyhow::Error::msg)?;
+        let command = runtime.command().to_str()
+            .ok_or_else(|| anyhow::anyhow!("Linux runtime command path is not Unicode"))?;
+        acp_agent_registry::verify_fixed_linux_cli_launch(agent, command, runtime.args())
+            .map_err(anyhow::Error::msg)?;
+        self.config.command = command.to_owned();
+        self.config.args = runtime.args().to_vec();
+        self.linux_runtime = Some(runtime);
+        Ok(())
     }
 
     pub(super) fn bind_state_root(&mut self, _agent: &str, root: PathBuf) -> anyhow::Result<()> {

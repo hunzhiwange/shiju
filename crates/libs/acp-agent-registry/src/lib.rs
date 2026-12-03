@@ -50,3 +50,9 @@ static TEST_HOME_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_ne
 
 #[cfg(windows)]
 pub use managed_runtime::{reviewed_windows_glm_node, verify_windows_acp_installation, verify_windows_acp_launch, windows_acp_model_sources};
+
+#[cfg(target_os = "linux")]
+pub use managed_runtime::{
+    LinuxRuntimeContract, LinuxRuntimeFile, LinuxRuntimeLease,
+    is_linux_session_runtime_entry, stage_reviewed_linux_runtime,
+};

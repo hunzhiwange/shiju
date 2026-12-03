@@ -93,6 +93,16 @@ mod vibe;
 #[path = "managed_runtime/codebuddy.rs"]
 mod codebuddy;
 
+#[cfg(target_os = "linux")]
+#[path = "managed_runtime/linux_session_runtime.rs"]
+mod linux_session_runtime;
+
+#[cfg(target_os = "linux")]
+pub use linux_session_runtime::{
+    LinuxRuntimeContract, LinuxRuntimeFile, LinuxRuntimeLease,
+    is_linux_session_runtime_entry, stage_reviewed_linux_runtime,
+};
+
 pub fn linux_native_only(agent: &str) -> bool {
     #[cfg(target_os = "linux")]
     if let linux_profiles::Profile::Reviewed(profile) = linux_profiles::profile(agent) {
@@ -119,6 +129,16 @@ fn linux_cli_command(agent: &str) -> Result<Option<(String, Vec<String>)>, Strin
 
 /// Recheck a fixed Linux CLI entry before spawning it from an existing configuration.
 pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if linux_session_runtime::verify_active(agent, Path::new(command), Some(args))? {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if Path::new(command).is_absolute()
+        && matches!(linux_profiles::profile(agent), linux_profiles::Profile::Derived { .. })
+    {
+        return linux_session_runtime::verify_persistent_launch(agent, Path::new(command), args);
+    }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "stakpak" && Path::new(command).is_absolute() {
         stakpak::reject_managed_overlay(&root(agent)?, Path::new(command))?;
@@ -140,6 +160,10 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
 
 /// Verify persisted installed entries before the gateway reports them as available.
 pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if is_linux_session_runtime_entry(agent, Path::new(command)) {
+        return Err("A private Linux launch is not a persistent installation".into());
+    }
     verify_fixed_linux_cli_launch(agent, command, args)?;
     #[cfg(target_os = "linux")]
     if agent == "sigit" {
@@ -149,6 +173,7 @@ pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]
     if matches!(
         linux_profiles::profile(agent),
         linux_profiles::Profile::Reviewed(_) | linux_profiles::Profile::ReviewedLocal(_)
+            | linux_profiles::Profile::Derived { .. }
     ) {
         return Ok(());
     }
@@ -540,6 +565,7 @@ pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>
 fn reviewed_non_windows_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     #[cfg(target_os = "linux")]
     match linux_profiles::profile(agent) {
+        linux_profiles::Profile::Derived { .. } => return linux_session_runtime::discover_host(agent),
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
         linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
@@ -569,7 +595,8 @@ pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(Stri
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
-        linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
+        linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile)
+        | linux_profiles::Profile::Derived { reviewed: profile, .. } => {
             return if profile.supports_current_target() {
                 (profile.discover)(&root(agent)?)
             } else {
@@ -837,6 +864,10 @@ fn verify_reviewed_non_windows_executable(
     require_contract: bool,
 ) -> Result<(), String> {
     #[cfg(target_os = "linux")]
+    if linux_session_runtime::verify_active(agent, Path::new(command), None)? {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
     if !matches!(linux_profiles::profile(agent), linux_profiles::Profile::Existing) {
         return match reviewed_agent_command(agent)? {
             Some((entry, _))
@@ -1051,6 +1082,15 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     }
     #[cfg(target_os = "linux")]
     match linux_profiles::profile(agent) {
+        linux_profiles::Profile::Derived { reviewed, runtime } => {
+            if !linux_session_runtime::supports(reviewed, runtime) {
+                return Err("No reviewed Linux session runtime for this target".into());
+            }
+            (reviewed.install)(log).await?;
+            linux_session_runtime::discover_host(agent)?
+                .ok_or("Reviewed Linux ACP installation was not discovered")?;
+            return Ok(true);
+        }
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local => return Ok(false),
         linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile)

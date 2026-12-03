@@ -4,6 +4,10 @@ pub mod gateway;
 #[cfg(windows)]
 mod stakpak_windows;
 #[cfg(windows)]
+mod mimo_windows;
+#[cfg(windows)]
+pub use mimo_windows::bind_windows_mimo_session;
+#[cfg(windows)]
 pub use stakpak_windows::bind_windows_stakpak_session;
 pub mod drivers;
 #[cfg(windows)]

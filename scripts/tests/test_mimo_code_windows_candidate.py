@@ -46,6 +46,7 @@ class MiMoWindowsCandidateTests(unittest.TestCase):
                     entry = source / manifest["targets"][architecture]["build_entry"]
                     entry.parent.mkdir(parents=True)
                     entry.write_bytes(b"candidate-pe")
+                    (source / "packages/cli/src/cli/cmd").mkdir(parents=True)
 
                 with ExitStack() as stack:
                     for target, name, value in (
@@ -73,10 +74,10 @@ class MiMoWindowsCandidateTests(unittest.TestCase):
                 self.assertIs(receipt["candidate_only"], True)
                 self.assertIs(receipt["cli_local"], False)
                 self.assertIs(receipt["session_model"], False)
-                install = run.call_args_list[2].args[0]
+                install = run.call_args_list[3].args[0]
                 self.assertIn("--frozen-lockfile", install)
                 self.assertIn("--ignore-scripts", install)
-                self.assertEqual(run.call_args_list[3].args[0][-2:], ["--single", "--skip-install"])
+                self.assertEqual(run.call_args_list[4].args[0][-2:], ["--single", "--skip-install"])
                 self.assertEqual(set(root.iterdir()), {result})
 
     def test_source_extracts_regular_files_in_fixed_root(self):

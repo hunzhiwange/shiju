@@ -45,6 +45,9 @@ pub trait Host: Send + Sync + 'static {
     fn tenant() -> vw_api_transport::TenantScope;
     fn tool_context() -> Option<Self::TurnContext>;
     fn desktop_context(context: &Self::TurnContext) -> Option<DesktopContext>;
+    /// Non-desktop native access comes from the authenticated gateway turn,
+    /// never from JSON options. None is the default for hosts without this grant.
+    fn gateway_native_context(_context: &Self::TurnContext) -> Option<DesktopContext> { None }
     fn worktree_lease(cwd: &Path) -> anyhow::Result<Option<Arc<std::fs::File>>>;
     fn open_selection(session: &str, cwd: &str) -> anyhow::Result<super::lifecycle::Store>;
     fn fork_replay<'a>(session: &'a str, cwd: &'a str) -> HostFuture<'a, anyhow::Result<Option<super::fork_replay::ForkReplay>>>;

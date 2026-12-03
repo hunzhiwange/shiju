@@ -84,6 +84,10 @@ mod message_io;
 #[path = "client/nova_io.rs"]
 mod nova_io;
 mod stakpak_windows;
+mod mimo_windows;
+mod omp_windows;
+pub use omp_windows::OmpWindowsSession;
+pub use mimo_windows::MimoWindowsSession;
 pub use stakpak_windows::StakpakWindowsSession;
 #[path = "client/process.rs"]
 mod process;
@@ -216,6 +220,8 @@ pub struct VtcodeLinuxSandbox {
 #[derive(Clone)]
 pub struct AcpClient {
     stakpak_windows: Arc<Mutex<Option<StakpakWindowsSession>>>,
+    mimo_windows: Arc<Mutex<Option<MimoWindowsSession>>>,
+    omp_windows: Arc<Mutex<Option<OmpWindowsSession>>>,
     auggie_sandbox: Option<AuggieSandbox>,
     hermes_sandbox: Option<HermesSandbox>,
     droid_sandbox: Option<DroidSandbox>,

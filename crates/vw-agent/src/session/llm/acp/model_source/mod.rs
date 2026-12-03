@@ -95,6 +95,11 @@ async fn prepare_with_mounts(
     if agent == "vtcode" && mounts.is_some() {
         acp_agent_registry::verify_vtcode_mcp_executable(&config.command).map_err(anyhow::Error::msg)?;
     }
+    #[cfg(windows)]
+    if agent == "mimo-code" {
+        anyhow::ensure!(mounts.is_none_or(|(_, servers)| servers.is_empty())
+            && openclaw_mcp.is_empty(), "MiMo Windows private model transport does not expose tools yet");
+    }
     let (projection, review_is_current) = match mounts {
         Some((_, servers)) => {
             prepare_mcp_projection(agent, servers, &directory, profile.binding.clone()).await?
@@ -126,6 +131,13 @@ async fn prepare_with_mounts(
     let backend = managed_model_backend(&resolved, profile.binding.identity(), protocol)
         .await
         .map_err(anyhow::Error::msg)?;
+    #[cfg(windows)]
+    if agent == "mimo-code" {
+        anyhow::ensure!(mounts.is_none_or(|(_, servers)| servers.is_empty())
+            && openclaw_mcp.is_empty(), "MiMo Windows private model transport does not expose tools yet");
+        RelayServer::bind_mimo_windows(&mut profile, backend, context)?;
+        return Ok(profile);
+    }
     #[cfg(windows)]
     if agent == "stakpak" {
         anyhow::ensure!(

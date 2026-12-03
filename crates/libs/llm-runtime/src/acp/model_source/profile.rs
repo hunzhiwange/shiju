@@ -80,6 +80,8 @@ pub struct AcpLaunchProfile {
     server: Option<RelayServer>,
     #[cfg(windows)]
     pub stakpak_windows_session: Option<acp_client::StakpakWindowsSession>,
+    #[cfg(windows)]
+    pub mimo_windows_session: Option<acp_client::MimoWindowsSession>,
     pub gateway: Option<super::gateway::OwnedGateway>,
     #[allow(dead_code)] // Read by individual CLI drivers as they are verified.
     pub model_alias: String,
@@ -155,7 +157,7 @@ impl AcpLaunchProfile {
         let directory = {
             anyhow::ensure!(
                 _agent == "grok" || _agent == "gemini" ||
-                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak",
+                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak" || _agent == "mimo-code",
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
             if _agent == "grok" {
@@ -188,6 +190,9 @@ impl AcpLaunchProfile {
             if _agent == "gemini" {
                 anyhow::ensure!(config.env.is_empty(), "Windows Gemini requires a gateway-owned launch environment");
             }
+            if _agent == "mimo-code" {
+                anyhow::ensure!(config.env.is_empty(), "Windows MiMo requires a gateway-owned launch environment");
+            }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
                 .filter(|root| root.is_absolute())
@@ -213,6 +218,8 @@ impl AcpLaunchProfile {
                 server: None,
                 #[cfg(windows)]
                 stakpak_windows_session: None,
+                #[cfg(windows)]
+                mimo_windows_session: None,
                 gateway: None,
                 model_alias,
                 model_output_limit: model_state::DEFAULT_MODEL_OUTPUT_LIMIT,

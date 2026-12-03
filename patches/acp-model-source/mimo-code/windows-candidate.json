@@ -6,9 +6,9 @@
   "lock_sha256": "5d28aa8cb809436d83dfa503d3dd48ca299b835a23d2e91adf255c87136baa18",
   "patch_sha256": "1d39b67e136a8bda3f5c4a87ece1a87b66a1988f1c0ed6e135dfba4e76e638ae",
   "bun_version": "1.3.14",
-  "revision": "mimo-code-0.1.17-windows-candidate-v1",
+  "revision": "mimo-code-0.1.17-windows-candidate-v2",
   "entry": "mimo.exe",
-  "windows_patch_sha256": "49179d0cea813874ed967024de87027014f6be7e040e7219e3645fa9e3259c90",
+  "windows_patch_sha256": "8a476375a33f54f5c0d00f923e84a106666f6c31e5ba2b979cdec2ada7cf1cf7",
   "targets": {
     "x64": {
       "bun_url": "https://registry.npmjs.org/@oven/bun-windows-x64/-/bun-windows-x64-1.3.14.tgz",
@@ -20,5 +20,7 @@
       "bun_integrity": "sha512-T7s3x/BsVKQObGU6QDkZeI6wKynzqGbBH1yI77jrrj5siElclxr3DQrDIk8CV4G5/SJq2HHq4kpLyYY2DKCSmA==",
       "build_entry": "packages/cli/dist/mimocode-windows-arm64/bin/mimo.exe"
     }
-  }
+  },
+  "windows_pipe_patch_sha256": "73ae49a025761f8a6c0823569c7b2ae14adc1cfb5a6bea7c033d8a038eca1b2b",
+  "windows_bridge_sha256": "fce9ad066e0730c6cad7a8b1d0ff013310c0b3b04883f74d8fb50ab4a161adc3"
 }

@@ -31,10 +31,25 @@ impl StakpakStdioRelay {
         backend: Arc<dyn RelayBackend>,
         host: Arc<dyn RelayHost>,
     ) -> anyhow::Result<Self> {
-        anyhow::ensure!(
-            binding.identity().session.ends_with(":stakpak"),
-            "Stakpak binding required"
-        );
+        Self::for_agent(binding, backend, host, ":stakpak")
+    }
+
+    pub fn new_mimo(
+        binding: Arc<RelayBinding>, backend: Arc<dyn RelayBackend>, host: Arc<dyn RelayHost>,
+    ) -> anyhow::Result<Self> {
+        Self::for_agent(binding, backend, host, ":mimo-code")
+    }
+
+    pub fn new_omp(
+        binding: Arc<RelayBinding>, backend: Arc<dyn RelayBackend>, host: Arc<dyn RelayHost>,
+    ) -> anyhow::Result<Self> {
+        Self::for_agent(binding, backend, host, ":omp")
+    }
+
+    fn for_agent(
+        binding: Arc<RelayBinding>, backend: Arc<dyn RelayBackend>, host: Arc<dyn RelayHost>, suffix: &str,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(binding.identity().session.ends_with(suffix), "model pipe binding mismatch");
         anyhow::ensure!(
             binding.accepts(binding.bearer_token(), binding.identity()),
             "inactive binding"
@@ -154,3 +169,7 @@ impl StakpakStdioRelay {
 #[cfg(test)]
 #[path = "stakpak_windows_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mimo_windows_tests.rs"]
+mod mimo_tests;

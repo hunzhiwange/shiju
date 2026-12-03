@@ -102,7 +102,7 @@ index 596d71b..b0f2067 100644
    // Codex mode. Opt in here to expose it in every session.
    MIMOCODE_ENABLE_EXEC_TOOL: truthy("MIMOCODE_ENABLE_EXEC_TOOL"),
 +  get SHIJU_MANAGED_WINDOWS_ACP() {
-+    return process.platform === "win32" && Boolean(process.env["VW_ACP_LAUNCH_REFERENCE"])
++    return process.platform === "win32" && Boolean(process.env["SHIJU_ACP_SESSION_PIPE"])
 +  },
    // MCP tool lazy-loading: `true` (default) always defers MCP tool schemas
    // behind mcp_tool_search, `auto` defers once they exceed 10% of the context

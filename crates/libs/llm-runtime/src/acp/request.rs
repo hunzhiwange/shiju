@@ -92,6 +92,12 @@ pub async fn do_stream_request_acp<H: Host>(
 
     let tool_context = H::tool_context();
     let desktop_context = tool_context.as_ref().and_then(H::desktop_context);
+    let desktop_context = if cfg!(windows) && acp_agent_name == "mimo-code" {
+        desktop_context.or_else(|| tool_context.as_ref().and_then(H::gateway_native_context))
+    } else { desktop_context };
+    if cfg!(windows) && acp_agent_name == "mimo-code" && desktop_context.is_none() {
+        return Err(acp_option_error("MiMo Windows requires a current authenticated workspace grant"));
+    }
     let requested_cwd = merged_options
         .get("cwd")
         .and_then(Value::as_str)
@@ -274,7 +280,7 @@ pub async fn do_stream_request_acp<H: Host>(
             && merged_options.get("disable_tools").and_then(Value::as_bool) != Some(true)
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
             && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel;
-        if !restricted_droid && !restricted_auggie && !restricted_kilocode && !restricted_hermes && !restricted_opencode && !restricted_pi && !restricted_openclaw {
+        if !(cfg!(windows) && acp_agent_name == "mimo-code" && source == AcpModelSource::SessionModel) && !restricted_droid && !restricted_auggie && !restricted_kilocode && !restricted_hermes && !restricted_opencode && !restricted_pi && !restricted_openclaw {
             acp_client::AcpClient::ensure_desktop_native_access(
                 &acp_agent_name,
                 parsed_options.full_access,
@@ -1053,6 +1059,10 @@ pub async fn do_stream_request_acp<H: Host>(
         // 同一个 ACP 客户端可能被多个本地请求复用；串行化 prompt 可以避免代理端
         // 把并发输入混到同一会话流里。
         let _prompt_guard = cached_client.prompt_lock.lock().await;
+        #[cfg(windows)]
+        if let Some(session) = launch_profile.as_ref().and_then(|profile| profile.mimo_windows_session.clone()) {
+            cached_client.client.bind_mimo_windows_session(session).map_err(to_api_error)?;
+        }
         #[cfg(windows)]
         if let Some(session) = launch_profile.as_ref().and_then(|profile| profile.stakpak_windows_session.clone()) {
             cached_client.client.bind_stakpak_windows_session(session).map_err(to_api_error)?;

@@ -74,9 +74,11 @@ def build(parent):
         raise ValueError("MiMo Windows candidate build requires a standard user")
     manifest = json.loads((ASSETS / "windows-candidate.json").read_text(encoding="utf-8"))
     target = manifest["targets"][architecture]
-    patches = [ASSETS / name for name in ("stdio-only.patch", "windows-mcp-approval.patch")]
-    for patch, field in zip(patches, ("patch_sha256", "windows_patch_sha256")):
+    patches = [ASSETS / name for name in ("stdio-only.patch", "windows-mcp-approval.patch", "windows-session-pipe.patch")]
+    for patch, field in zip(patches, ("patch_sha256", "windows_patch_sha256", "windows_pipe_patch_sha256")):
         verify(patch, manifest[field])
+    bridge = ASSETS / "windows-session-pipe.ts"
+    verify(bridge, manifest["windows_bridge_sha256"])
     git = shutil.which("git.exe")
     if not git:
         raise ValueError("MiMo Windows candidate build requires Git")
@@ -101,9 +103,10 @@ def build(parent):
                "PATH": os.pathsep.join(map(str, (stage, Path(git).parent, system / "System32"))),
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                "GIT_CEILING_DIRECTORIES": str(stage), "CI": "true"}
-        for patch, flags in zip(patches, (["--unidiff-zero"], [])):
+        for patch, flags in zip(patches, (["--unidiff-zero"], [], [])):
             subprocess.run([git, "apply", *flags, str(patch)], cwd=source, env=env,
                            check=True, timeout=15)
+        shutil.copyfile(bridge, source / "packages/cli/src/cli/cmd/shiju-windows-session.ts")
         home = stage / "home"
         home.mkdir()
         temporary_files = stage / "tmp"
@@ -130,7 +133,8 @@ def build(parent):
         result.mkdir()
         shutil.copyfile(entry, result / manifest["entry"])
         fields = ("version", "revision", "entry", "source_commit", "source_sha256", "lock_sha256",
-                  "patch_sha256", "windows_patch_sha256", "bun_version")
+                  "patch_sha256", "windows_patch_sha256", "windows_pipe_patch_sha256",
+                  "windows_bridge_sha256", "bun_version")
         receipt = {key: manifest[key] for key in fields}
         receipt.update(architecture=architecture, bun_integrity=target["bun_integrity"],
                        sha256=verifier.sha256(result / manifest["entry"]), candidate_only=True,

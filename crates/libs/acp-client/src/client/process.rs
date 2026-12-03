@@ -832,6 +832,14 @@ impl AcpClient {
     /// Materialize only known official launch shapes; custom argv stays byte-for-byte intact.
     pub(super) fn launch_args(&self) -> Result<Vec<String>, AcpError> {
         let unrestricted = self.full_access && self.permission_mode == PermissionMode::ApproveAll;
+        if cfg!(windows) && self.agent_name == "mimo-code" {
+            if self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
+                return Err(AcpError::Initialize("MiMo managed launch requires its isolated session transport".into()));
+            }
+            if self.desktop_workspace.is_none() || !unrestricted {
+                return Err(AcpError::Initialize("MiMo native tools require the current host workspace and explicit full access grant".into()));
+            }
+        }
         let restricted_pi = self.managed_restricted_pi();
         if restricted_pi {
             if !cfg!(all(target_os = "macos", target_arch = "aarch64"))

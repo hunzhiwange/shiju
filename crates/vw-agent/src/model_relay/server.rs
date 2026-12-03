@@ -82,6 +82,30 @@ impl RelayServer {
         let host = Arc::new(RelayContext { context, backend, ordinary: false });
         llm_runtime::acp::model_source::bind_windows_stakpak_session(profile, host.clone(), host)
     }
+    #[cfg(windows)]
+    pub(crate) fn bind_mimo_windows(
+        profile: &mut llm_runtime::acp::model_source::profile::AcpLaunchProfile,
+        backend: ModelRelayBackend,
+        context: crate::project::instance::Context,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(context.project.id == profile.binding.identity().project
+            && !context.directory.is_empty(), "relay project mismatch");
+        let host = Arc::new(RelayContext { context, backend, ordinary: false });
+        llm_runtime::acp::model_source::bind_windows_mimo_session(profile, host.clone(), host)
+    }
+    #[cfg(windows)]
+    pub(crate) fn bind_omp_windows(
+        profile: &mut llm_runtime::acp::model_source::profile::AcpLaunchProfile,
+        backend: ModelRelayBackend,
+        context: crate::project::instance::Context,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(context.project.id == profile.binding.identity().project
+            && !context.directory.is_empty(), "relay project mismatch");
+        let host = Arc::new(RelayContext { context, backend, ordinary: false });
+        llm_runtime::acp::model_source::drivers::omp::windows::bind_windows_omp_session(
+            profile, host.clone(), host,
+        )
+    }
     pub fn address(&self) -> std::net::SocketAddr { self.0.address() }
     pub async fn shutdown(self) -> anyhow::Result<()> { self.0.shutdown().await }
 }

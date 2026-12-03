@@ -19,6 +19,11 @@ impl Host for RuntimeHost {
     fn desktop_context(context: &Self::TurnContext) -> Option<DesktopContext> {
         (context.channel() == Some("desktop")).then(|| desktop_context(context))
     }
+    fn gateway_native_context(context: &Self::TurnContext) -> Option<DesktopContext> {
+        (context.channel() != Some("desktop") && !context.session().is_empty()
+            && context.workspace_root().is_some() && context.tenant_scope() == Self::tenant())
+            .then(|| desktop_context(context))
+    }
     fn worktree_lease(cwd: &Path) -> anyhow::Result<Option<Arc<std::fs::File>>> { Ok(crate::worktree::registry::use_lease(cwd)?.map(Arc::new)) }
     fn open_selection(session: &str, cwd: &str) -> anyhow::Result<llm_runtime::acp::lifecycle::Store> { super::lifecycle::Store::open(session, cwd) }
     fn fork_replay<'a>(session: &'a str, cwd: &'a str) -> HostFuture<'a, anyhow::Result<Option<llm_runtime::acp::fork_replay::ForkReplay>>> {
@@ -162,3 +167,7 @@ pub(super) use llm_runtime::acp::request::validate_session_model;
 #[cfg(test)]
 #[path = "request_tests.rs"]
 mod request_tests;
+
+#[cfg(test)]
+#[path = "mimo_gateway_access_tests.rs"]
+mod mimo_gateway_access_tests;

@@ -40,6 +40,25 @@ py -3 -m unittest discover -s scripts/tests -p test_mimo_code_windows_candidate.
 
 ## 待回归
 
+### 生产接线续接（未运行）
+
+已消费任务 53 的 LPAC 独立继承会话句柄，并在 Stakpak actor 提交 `cc5ec9ec0d` 落地后接入 MiMo 专属会话租约。网关在创建模型监听器或 MCP 投影前拒绝本路径的工具挂载，随后绑定当前模型 backend/host，普通 ACP actor 经 duplex 连接专属 LPAC runner。runner 重新核验生产制品合约后启动 `acp --pure`，仅将会话 cwd 指向 LPAC scratch，禁止子进程请求文件、终端和审批能力。取消、断连、提示终态均关闭会话句柄并等待 Job 回收，再撤销模型 binding；缺绑定不会回退普通进程。
+
+候选 v2 新增 `windows-session-pipe.ts` 和入口补丁，构建入口固定两者摘要并复制到供应商源码。ACP 启动先从独立句柄领取一次宿主配置；模型流使用递增 RPC ID 和 open/read/close，保留 SSE 原始字节。合成 URL 只在进程内转换为私有 RPC，其他网络目标拒绝。宿主只在活动 prompt 期间转发模型请求，并沿用现有生产模型 handler 的身份、路由、用量和撤销校验。配置不携带真实令牌，所有原生工具及 MCP 默认拒绝。Bun FFI 的 Windows 原生句柄读写尚未运行验证。
+
+Windows MiMo 网关请求现在分别读取桌面上下文和非桌面的宿主作用域上下文；后者复用已核验租户、会话及工作区的 `gateway_native_context`。请求 JSON 中的 cwd/fullAccess 不构成授权。没有宿主上下文直接拒绝；原版原生入口在实际启动参数生成处还必须具备宿主绑定工作区、当前完全访问及 ApproveAll。受管模型入口只能使用隔离 actor，不能借原生授权绕行。
+
+此轮补齐的是生产模型通路及原版原生授权约束。**尚未补齐本 key 的受管文件读取、技能视图和逐次审批 MCP broker**；继承句柄本身不提供这些能力，原审批补丁也不等于工具接线。双架构补丁 EXE 尚未制备，两个生产来源继续关闭，任务保留实施阻塞。上文关于缺少模型/配置 IPC 和非桌面授权的历史记录由本节更新，工具路径缺口继续有效。
+
+新增独立 Rust 测试覆盖普通 ACP 生命周期与等待清理、零 PID、启动错误脱敏、租约撤销、无绑定禁止回退、当前原生授权、一次性配置、RPC 重放与目标拒绝、挂起模型取消和模型身份隔离；扩展候选构建夹具以包含第三份补丁及桥文件。全部未执行，不能计为通过。统一回归追加：
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client --lib windows_mimo_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-host-io --lib windows_mimo_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p model-relay-http --lib windows_mimo_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_mimo_
+```
+
 在 Windows 11 两个原生架构各执行一次。探针通过私有生产网关检查冷装、发现、重装幂等、摘要篡改拒绝、能力回读、EXE 版本和网关握手诊断。当前深度预期的首个能力缺口为 `mimo_windows_process_and_mcp_sandbox_unavailable`，前置断言失败优先报告。握手诊断不发送提示，不能作为逐工具或模型运行证据。
 
 ```powershell

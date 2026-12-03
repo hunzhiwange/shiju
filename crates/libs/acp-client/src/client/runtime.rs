@@ -57,6 +57,32 @@ impl AcpClient {
     async fn spawn_actor_runtime(&self, cwd: &Path) -> Result<ActorRuntime, AcpError> {
         type Reader = Pin<Box<dyn AsyncRead + Unpin>>;
         type Writer = Pin<Box<dyn AsyncWrite + Unpin>>;
+        let omp = self.omp_windows.lock().clone();
+        if let Some(session) = omp {
+            self.validate_omp_windows_session(&session)?;
+            let (lease, stream) = omp_windows::SessionLease::start(&session).await?;
+            let (input, output) = tokio::io::split(stream);
+            return self.connect_actor_transport(cwd, ActorChild::Omp(lease), None,
+                Box::pin(input), Box::pin(output)).await;
+        }
+        if cfg!(windows) && self.agent_name == "omp"
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+        {
+            return Err(AcpError::Initialize("Missing Windows OMP isolated transport".into()));
+        }
+        let mimo = self.mimo_windows.lock().clone();
+        if let Some(session) = mimo {
+            self.validate_mimo_windows_session(&session)?;
+            let (lease, stream) = mimo_windows::SessionLease::start(&session).await?;
+            let (input, output) = tokio::io::split(stream);
+            return self.connect_actor_transport(cwd, ActorChild::Mimo(lease), None,
+                Box::pin(input), Box::pin(output)).await;
+        }
+        if cfg!(windows) && self.agent_name == "mimo-code"
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+        {
+            return Err(AcpError::Initialize("Missing Windows MiMo isolated transport".into()));
+        }
         let session = self.stakpak_windows.lock().clone();
         let (child, stderr_task, incoming, outgoing): (ActorChild, _, Reader, Writer) =
             if let Some(session) = session {
@@ -134,7 +160,7 @@ impl AcpClient {
             Err(err) => {
                 let cleanup_targets = process_cleanup_targets(match &child {
                     ActorChild::Process(child) => child.id(),
-                    ActorChild::Stakpak(_) => None,
+                    ActorChild::Stakpak(_) | ActorChild::Mimo(_) | ActorChild::Omp(_) => None,
                 });
                 self.shutdown_io_task(io_task).await;
                 let finalized = self.finalize_actor_child(child, stderr_task, cleanup_targets).await;
@@ -161,7 +187,7 @@ impl AcpClient {
         } = runtime;
         let cleanup_targets = process_cleanup_targets(match &child {
                     ActorChild::Process(child) => child.id(),
-                    ActorChild::Stakpak(_) => None,
+                    ActorChild::Stakpak(_) | ActorChild::Mimo(_) | ActorChild::Omp(_) => None,
                 });
         drop(conn);
         drop(event_rx);
@@ -182,6 +208,8 @@ impl AcpClient {
         match child {
             ActorChild::Process(child) => self.finalize_child_with_cleanup_targets(child, stderr_task, cleanup_targets).await,
             ActorChild::Stakpak(lease) => lease.close().await,
+            ActorChild::Mimo(lease) => lease.close().await,
+            ActorChild::Omp(lease) => lease.close().await,
         }
     }
 

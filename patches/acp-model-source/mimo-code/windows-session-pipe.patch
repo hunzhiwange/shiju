@@ -1,0 +1,12 @@
+--- a/packages/cli/src/cli/cmd/acp.ts
++++ b/packages/cli/src/cli/cmd/acp.ts
+@@ -5,3 +5,4 @@
+ import { ACP } from "@/acp/agent"
+ import { Server } from "@/server/server"
+ import { createOpencodeClient } from "@mimo-ai/sdk/v2"
++import { configureWindowsHost } from "./shiju-windows-session"
+@@ -14,3 +15,4 @@
+   handler: async () => {
+     process.env.MIMOCODE_CLIENT = "acp"
++    await configureWindowsHost()
+     await bootstrap(process.cwd(), async () => {

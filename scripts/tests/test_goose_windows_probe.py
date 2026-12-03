@@ -1,4 +1,5 @@
 import hashlib
+from contextlib import contextmanager
 import io
 import json
 from pathlib import Path
@@ -50,6 +51,97 @@ def check(condition, category):
 
 
 class GooseWindowsProbeTests(unittest.TestCase):
+    def stock_fixture(self, root, *, architecture="x64", version=None, flag_status=2,
+                      remaining=0, timeout=False):
+        context = SimpleNamespace(root=root, workspace=root / "workspace", env={},
+                                  architecture="x64", _report={"goose_install": {}})
+        children = []
+
+        @contextmanager
+        def native_process(command, cwd, env, log, receipt):
+            self.assertEqual(cwd, context.workspace)
+            self.assertEqual(env, {"GOOSE_PATH_ROOT": str(root / "goose-stock"),
+                                   "GOOSE_DISABLE_KEYRING": "true"})
+            is_version = command[1:] == ["--version"]
+            if not is_version:
+                self.assertEqual(command[1:], ["acp", "--shiju-model-source"])
+            self.assertEqual(command[0], str(root / "goose.exe"))
+            log.write_text((version if version is not None else f"goose {goose.VERSION}")
+                           if is_version else "unexpected argument '--shiju-model-source'",
+                           encoding="utf-8")
+            status = 0 if is_version else flag_status
+            child = Mock(handle=object())
+            child.wait = Mock(return_value=status, side_effect=TimeoutError if timeout else None)
+            children.append(child)
+            try:
+                yield child, None
+            finally:
+                receipt.update(remaining_processes=remaining, job_terminated=timeout,
+                               process_exit_code=1 if timeout else status)
+
+        verifier = SimpleNamespace(check=check, native_process=native_process,
+                                   native_architecture=Mock(return_value=architecture))
+        return context, verifier, children
+
+    def test_stock_process_identity_and_cleanup_are_recorded_for_both_commands(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            context, verifier, children = self.stock_fixture(root)
+            goose.verify_stock_entry(context, verifier, root / "goose.exe")
+            self.assertEqual(verifier.native_architecture.call_count, 2)
+            for child in children:
+                child.wait.assert_called_once_with(timeout=15)
+            self.assertEqual(context._report["goose_install"], {
+                "version_process": {"architecture": "x64", "remaining_processes": 0,
+                                    "job_terminated": False, "process_exit_code": 0},
+                "version_exit_code": 0,
+                "flag_process": {"architecture": "x64", "remaining_processes": 0,
+                                 "job_terminated": False, "process_exit_code": 2},
+                "flag_exit_code": 2,
+            })
+
+    def test_wrong_process_architecture_is_rejected_before_waiting(self):
+        for architecture in ("arm64", "private-unexpected-value"):
+            with self.subTest(architecture=architecture), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                context, verifier, children = self.stock_fixture(root, architecture=architecture)
+                with self.assertRaisesRegex(AssertionError, "goose_stock_process_architecture_mismatch"):
+                    goose.verify_stock_entry(context, verifier, root / "goose.exe")
+                children[0].wait.assert_not_called()
+                observed = context._report["goose_install"]["version_process"]
+                self.assertEqual(observed["architecture"],
+                                 "arm64" if architecture == "arm64" else "unexpected")
+                self.assertEqual(observed["remaining_processes"], 0)
+                self.assertEqual(len(children), 1)
+
+    def test_stock_failures_retain_cleanup_evidence_without_recording_cli_output(self):
+        cases = [
+            ({"version": "private-invalid-version"}, "goose_stock_version_unverified", "version"),
+            ({"flag_status": 0}, "goose_stock_managed_flag_differs", "flag"),
+            ({"remaining": 1}, "goose_stock_cleanup_unverified", "version"),
+        ]
+        for options, reason, phase in cases:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                context, verifier, _ = self.stock_fixture(root, **options)
+                with self.assertRaisesRegex(AssertionError, reason):
+                    goose.verify_stock_entry(context, verifier, root / "goose.exe")
+                observed = context._report["goose_install"][phase + "_process"]
+                self.assertEqual(observed["remaining_processes"], options.get("remaining", 0))
+                self.assertNotIn("private-invalid-version", json.dumps(context._report))
+                self.assertNotIn(str(root), json.dumps(context._report))
+
+    def test_stock_timeout_retains_job_cleanup_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            context, verifier, children = self.stock_fixture(root, timeout=True)
+            with self.assertRaises(TimeoutError):
+                goose.verify_stock_entry(context, verifier, root / "goose.exe")
+            observed = context._report["goose_install"]["version_process"]
+            self.assertTrue(observed["job_terminated"])
+            self.assertEqual(observed["remaining_processes"], 0)
+            self.assertEqual(len(children), 1)
+
     def test_install_instructions_report_the_reviewed_architecture(self):
         for architecture, available in (("x64", True), ("arm64", False)):
             with self.subTest(architecture=architecture):

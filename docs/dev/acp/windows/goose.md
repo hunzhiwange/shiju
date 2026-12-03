@@ -24,6 +24,12 @@
 
 复查共享工作区时，网关安装接口已带 `unavailable_reason`，桌面诊断已能调用网关的 `/desktop/acp-diagnostic/{id}`。Goose 探针使用已校验的原版 PE 和私有配置执行 `initialize` 对照。诊断只记录固定状态，`connected` 或 `authentication_required` 仍只证明握手。共享启动参数、Windows 技能门禁和 MCP 入口的上述断点仍在。现有 Goose 构建输入、补丁和回执仍只有 Darwin 或 Linux 路径，未见可接入的 Windows 安全补丁产物或 ARM64 原生制品。
 
+## 本轮接续实施
+
+复查任务 33、现有回执及共享工作区后，安全模型来源仍未达到可开启条件。本轮补齐原版 CLI 对照中的运行期身份与回收取证：`--version` 和 `acp --shiju-model-source` 各自在 Job Object 内核对实际进程架构，架构不符即终止该对照；在架构拒绝、超时或 CLI 结果不符时也保存进程退出与回收字段。公开回执只保留已知架构和固定生命周期字段，不包含命令输出或私有目录。新增 4 个 Python 测试覆盖双命令身份、异架构拒绝、CLI/清理失败及超时后的证据保留。
+
+原版 x64 安装仅能作为安装与握手基线；直接套用 Darwin 历史目录校验会在非 Unix 路径失败，直接套用 Linux 会话补丁不会启用 Windows 审批/恢复门禁。这两条替代路径均不足以安全开启模型来源。首个实施断点仍为缺少已移植受管模型锁、Windows 私有历史校验、MCP 选集替换和旧审批拒绝的 v1.57.0 Windows 源码补丁及双架构固定构建产物。恢复需提供对应补丁/构建回执、x64 与 ARM64 原生 PE 摘要，再由任务 53 完成前述共享接线。本轮未构建候选、不将未生成的摘要写入安装合约、不升档能力。
+
 ## 回归
 
 从仓库根分别在 x64 和 ARM64 Windows 标准用户环境运行。
@@ -34,4 +40,4 @@ py -3 -m unittest discover -s scripts/tests -p test_goose_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_goose windows_goose_
 ```
 
-当前探针的 x64 预期先核对冷装、发现、幂等、篡改后的发现和重装拒绝、两个模型来源拒绝、原版 CLI 参数与网关握手，再以 `goose_stock_launch_lacks_safe_approval_restore` 结束。ARM64 核对安装说明原因、安装请求拒绝、发现为空及两个模型来源拒绝，以 `goose_native_arm64_release_unavailable` 结束。正式通过仍需当前双架构网关、受审 Goose、运行期进程身份、登录与模型回读、恢复、审批、MCP/技能共存、取消和清理的原生回执。已编写 6 个 Python 单元测试和 1 个 Rust 集成测试。Cargo、单元测试、网关探针、打包、原生运行及真实模型均未运行。有效原生用例数为 0，退出码和进程回收待采集。
+当前探针的 x64 预期先核对冷装、发现、幂等、篡改后的发现和重装拒绝、两个模型来源拒绝、原版 CLI 参数、实际进程架构与网关握手，再以 `goose_stock_launch_lacks_safe_approval_restore` 结束。ARM64 核对安装说明原因、安装请求拒绝、发现为空及两个模型来源拒绝，以 `goose_native_arm64_release_unavailable` 结束。正式通过仍需当前双架构网关、受审 Goose、运行期进程身份、登录与模型回读、恢复、审批、MCP/技能共存、取消和清理的原生回执。已编写 10 个 Python 单元测试和 1 个 Rust 集成测试。Cargo、单元测试、网关探针、打包、原生运行及真实模型均未运行。有效原生用例数为 0，退出码和进程回收待采集。

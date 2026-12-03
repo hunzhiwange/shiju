@@ -112,9 +112,26 @@ def verify_stock_entry(context, verifier, entry):
     for name, args in (("version", ["--version"]), ("flag", ["acp", "--shiju-model-source"])):
         log = context.root / f"goose-{name}.log"
         receipt = {}
-        with verifier.native_process([str(entry), *args], context.workspace, env, log,
-                                     receipt) as (child, _):
-            status = child.wait(timeout=15)
+        observed = {"architecture": None}
+        # Keep cleanup evidence even when identity, timeout or CLI checks fail.
+        # The public receipt contains no private paths or CLI output.
+        context._report["goose_install"][name + "_process"] = observed
+        try:
+            with verifier.native_process([str(entry), *args], context.workspace, env, log,
+                                         receipt) as (child, _):
+                architecture = verifier.native_architecture(child.handle)
+                observed["architecture"] = (
+                    architecture if architecture in ("x64", "arm64") else "unexpected"
+                )
+                check(architecture == context.architecture, "goose_stock_process_architecture_mismatch")
+                status = child.wait(timeout=15)
+        finally:
+            for field in ("job_terminated", "exit_before_cleanup", "process_exit_code",
+                          "remaining_processes", "cleanup_failed"):
+                if field in receipt:
+                    observed[field] = receipt[field]
+        check(receipt.get("remaining_processes") == 0
+              and receipt.get("cleanup_failed") is not True, "goose_stock_cleanup_unverified")
         output = log.read_text(encoding="utf-8", errors="replace").strip()
         if name == "version":
             check(status == 0 and re.fullmatch(r"(?:goose )?" + re.escape(VERSION), output),
@@ -122,7 +139,6 @@ def verify_stock_entry(context, verifier, entry):
         else:
             check(status == 2 and "unexpected argument '--shiju-model-source'" in output,
                   "goose_stock_managed_flag_differs")
-        check(receipt.get("remaining_processes") == 0, "goose_stock_cleanup_unverified")
         context._report["goose_install"][name + "_exit_code"] = status
 
 

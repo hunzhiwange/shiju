@@ -34,6 +34,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import secrets
 import signal
 import stat
 import struct
@@ -42,7 +43,7 @@ import tempfile
 
 from acp_model_source_fixture import ModelFixture
 from verify_acp_approval import GatewayError, environment, gateway, request
-from verify_acp_integration import ROOT, platform_process
+from verify_acp_integration import ROOT, owned_session_pids, platform_process
 from verify_acp_model_source import Unavailable
 from verify_acp_skill_coexistence import mcp_server
 
@@ -63,6 +64,11 @@ BLOCKED_REASONS = frozenset((
     "capability_unverified", "source_unverified", "gateway_route_unavailable",
 ))
 VERSION = r"\d{1,9}\.\d{1,9}\.\d{1,9}(?:-(?:alpha|beta|rc|dev)(?:\.\d{1,9})?)?"
+DEFAULT_TIMEOUT = 600
+
+
+class DeadlineExceeded(BaseException):
+    pass
 
 
 class AcceptanceError(Exception):
@@ -174,7 +180,7 @@ class Context:
     model_fixture = staticmethod(ModelFixture)
     mcp_server = staticmethod(mcp_server)
 
-    def __init__(self, agent, architecture, root, workspace, env, binaries, phases):
+    def __init__(self, agent, architecture, root, workspace, env, binaries, phases, candidate=None):
         self.agent = agent
         self.architecture = architecture
         self.root = root
@@ -188,31 +194,43 @@ class Context:
         self._gateway = ExitStack()
         self.gateway_url = None
         self.cleanup_failed = False
+        self._candidate = {} if candidate is None else candidate
+        self._candidate_executable = None
+        self._gateway_sid = None
+        self._observed_gateway_sid = None
+
+    def _remember_gateway(self, pid):
+        self._gateway_sid = pid
 
     def start_gateway(self):
         self.close_gateway()
         self.gateway_url = self._gateway.enter_context(gateway(
             str(self.gateway_bin), self.root, self.env, cwd=self.workspace,
-            reuse_database=True, verify_cleanup=True,
+            reuse_database=True, verify_cleanup=True, on_started=self._remember_gateway,
         ))
         return self.gateway_url
 
     def close_gateway(self):
         self.gateway_url = None
+        self._gateway_sid = None
+        self._observed_gateway_sid = None
         try:
             self._gateway.close()
+        except DeadlineExceeded:
+            raise
         except Exception as error:
             self.cleanup_failed = True
             raise AcceptanceError("gateway_cleanup_failed", phase="cleanup") from error
 
-    def request(self, phase, path, body=None, method=None, *, extra_headers=None):
+    def request(self, phase, path, body=None, method=None, *, extra_headers=None, timeout=None):
         row = self._phases[phase]
         if self.gateway_url is None or not path.startswith("/") or path.startswith("//"):
             raise AcceptanceError("invalid_gateway_request", phase=phase)
         # The launcher probes health independently. Health alone is never stage evidence.
         evidence = path.split("?", 1)[0] != "/global/health"
+        options = {} if timeout is None else {"timeout": timeout}
         try:
-            result = request(self.gateway_url, path, body, method, extra_headers=extra_headers)
+            result = request(self.gateway_url, path, body, method, extra_headers=extra_headers, **options)
         except GatewayError as error:
             row["gateway_requests"] += int(evidence)
             error.acceptance_phase = phase
@@ -236,6 +254,113 @@ class Context:
     def gateway_acp(self):
         return platform_process([str(self.gateway_bin), "acp"], self.workspace, self.env,
                                 self.root / "acp.log")
+
+    def discover_candidate(self, entry, executable, *, arguments=(), install=False):
+        """Use official installation/discovery and bind its launcher to a native payload."""
+        phase = "installation"
+        if install:
+            route = "/desktop/acp-install/" + self.agent
+            instructions = json.loads(self.request(phase, route))
+            self.check(phase, instructions["supported"] is True)
+            installed = json.loads(self.request(phase, route + "?report=true", method="POST", timeout=180))
+            self.check(phase, installed["success"] is True)
+        entry = Path(entry).resolve(strict=True)
+        executable = Path(executable).resolve(strict=True)
+        verify_elf(executable, self.architecture)
+        self.check(phase, entry.is_file() and os.access(entry, os.X_OK))
+        defaults = json.loads(self.request(phase, "/global/config/acp/defaults"))[self.agent]
+        installed = json.loads(self.request(phase, "/global/config/acp/installed"))
+        detected = Path(defaults["command"])
+        self.effect(phase, installed.get(self.agent) is True and detected.is_absolute()
+                    and detected.resolve() == entry and defaults.get("args", []) == list(arguments))
+        self._candidate_executable = executable
+        self._observed_gateway_sid = None
+        self._candidate.clear()
+        self._candidate.update(installation="gateway_install" if install else "gateway_discovery",
+                              architecture=self.architecture, entry_sha256=sha256(entry),
+                              executable_sha256=sha256(executable))
+
+    def observe_candidate(self):
+        """Confirm the real executable is alive in the private HTTP gateway's OS session."""
+        phase = "launch"
+        self.check(phase, self._gateway_sid is not None and self._candidate_executable is not None)
+        executable_stat = self._candidate_executable.stat()
+        observed = False
+        for pid in owned_session_pids(self._gateway_sid):
+            try:
+                process_image = Path(f"/proc/{pid}/exe").stat()
+                if os.getsid(pid) == self._gateway_sid and os.path.samestat(process_image, executable_stat):
+                    observed = True
+                    break
+            except (ProcessLookupError, FileNotFoundError, PermissionError):
+                continue
+        self.effect(phase, observed and sha256(self._candidate_executable)
+                    == self._candidate["executable_sha256"])
+        self._observed_gateway_sid = self._gateway_sid
+        self._candidate["gateway_process"] = True
+
+    def _candidate_observed(self):
+        return self._gateway_sid is not None and self._observed_gateway_sid == self._gateway_sid
+
+    def observe_loopback_model(self, phase, fixture, *, after, model):
+        """Count fresh authenticated fixture calls for the selected model."""
+        self.check(phase, self._candidate_observed())
+        snapshot = fixture.snapshot()
+        self.check(phase, phase in MODEL_PHASES and 0 <= after <= len(snapshot["requests"]))
+        seen = snapshot["requests"][after:]
+        self.effect(phase, bool(seen) and snapshot["errors"] == 0
+                    and all(row["authenticated"] is True and row["model"] == model for row in seen))
+        self._candidate.setdefault("loopback_models", {})[phase] = len(seen)
+
+    @contextmanager
+    def loopback_mcp(self, fixture, *, transport, prompt_marker, tool_name):
+        """Bind a private tools/call result to the model fixture's current-turn receipt."""
+        self.check("mounts", bool(prompt_marker and fixture.local_route and tool_name))
+        with tempfile.TemporaryDirectory(prefix="mcp-", dir=self.root) as directory:
+            root = Path(directory)
+            attachment, audit = root / "attachment", root / "audit"
+            challenge = secrets.token_hex(24)
+            attachment.write_text(challenge)
+            previous = fixture.mount_turn, fixture.mount_tools
+            fixture.mount_turn = (prompt_marker, ("mcp",))
+            fixture.mount_tools = {"mcp": (tool_name, challenge)}
+            snapshot = fixture.snapshot()
+            after = len(snapshot["requests"])
+            try:
+                with self.mcp_server(transport, attachment, audit) as config:
+                    yield config
+                current = fixture.snapshot()
+                rows = current["requests"][after:]
+                calls = audit.read_text().splitlines() if audit.is_file() else []
+                receipts = [row["continued_call_ids"] for row in rows
+                            if "mcp" in row.get("continued_tools", ())]
+                self.effect("mounts", self._candidate_observed()
+                            and calls == [transport] and current["errors"] == snapshot["errors"]
+                            and len(receipts) == 1 and len(receipts[0]) == 2
+                            and len(set(receipts[0])) == 2)
+                self._candidate["loopback_mcp"] = {"transport": transport, "calls": len(calls),
+                                                   "correlated_results": len(receipts)}
+            finally:
+                fixture.mount_turn, fixture.mount_tools = previous
+
+
+def check_candidate(phases, candidate):
+    requirements = {"installation": "installation", "launch": "gateway_process",
+                    "mounts": "loopback_mcp"}
+    missing = []
+    for phase, field in requirements.items():
+        if phases[phase]["status"] == "passed" and field not in candidate:
+            missing.append(phase)
+    for phase in MODEL_PHASES:
+        if phases[phase]["status"] == "passed" and (
+                phases[phase].get("upstream") != "loopback"
+                or phase not in candidate.get("loopback_models", {})):
+            missing.append(phase)
+    if missing:
+        for phase in missing:
+            phases[phase].pop("upstream", None)
+            phases[phase].update(status="blocked", reason="candidate_evidence_missing")
+        raise AcceptanceError("candidate_evidence_missing", status="blocked", phase=missing[0])
 
 
 def classify_phases(results, phases):
@@ -283,8 +408,9 @@ def accept(args):
     phases = {phase: {"status": "blocked", "reason": "not_run", "assertions": 0,
                       "gateway_requests": 0, "effects": 0, "rejections": 0} for phase in PHASES}
     report = {"agent": args.agent, "architecture": None, "glibc": None, "binaries": {},
+              "environment_kind": getattr(args, "environment_kind", "unspecified"),
               "source": {}, "phases": phases, "gateway_cleanup": "blocked", "passed": False,
-              "assertions": 0, "exit_code": 1}
+              "candidate": {}, "assertions": 0, "exit_code": 1}
     stage = "host"
     try:
         if args.agent not in canonical_keys():
@@ -334,7 +460,8 @@ def accept(args):
                     for role, command in (("gateway", "shiju"), ("acp", "acp"), ("aionrs", "aionrs-acp")):
                         (bin_dir / command).symlink_to(binaries[role])
                     env["PATH"] = os.environ["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
-                    context = Context(args.agent, architecture, root, workspace, env, binaries, phases)
+                    context = Context(args.agent, architecture, root, workspace, env, binaries, phases,
+                                      report["candidate"])
                     stage = "gateway"
                     context.start_gateway()
                     try:
@@ -348,16 +475,22 @@ def accept(args):
                         report["gateway_cleanup"] = "passed"
                     stage = "report"
                     passed = classify_phases(results, phases)
+                    if getattr(args, "require_candidate_evidence", False):
+                        check_candidate(phases, report["candidate"])
                     if not passed:
                         raise AcceptanceError("incomplete_acceptance", status=(
                             "failed" if any(row["status"] == "failed" for row in phases.values())
                             else "blocked"))
         report.update(passed=True, exit_code=0)
+    except DeadlineExceeded:
+        report.update(error={"stage": stage, "category": "deadline_exceeded", "status": "failed"},
+                      exit_code=124)
     except KeyboardInterrupt:
         report.update(error={"stage": stage, "category": "interrupted", "status": "blocked"},
                       exit_code=130)
     except AcceptanceError as error:
         if error.phase:
+            phases[error.phase].pop("upstream", None)
             phases[error.phase].update(status=error.status, reason=error.category)
         if error.category == "gateway_cleanup_failed":
             report["gateway_cleanup"] = "failed"
@@ -403,25 +536,41 @@ def interrupt(_signum, _frame):
     raise KeyboardInterrupt
 
 
+def expire(_signum, _frame):
+    raise DeadlineExceeded
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--agent", choices=canonical_keys(), required=True)
     for role in BINARIES:
         parser.add_argument("--" + role + "-bin", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--require-candidate-evidence", action="store_true")
+    parser.add_argument("--environment-kind", default="unspecified", choices=(
+        "unspecified", "native_host", "native_container", "userspace_emulation", "system_emulation",
+    ), help="execution environment declared by the operator")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="overall deadline in seconds")
     args = parser.parse_args()
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
     for role in BINARIES:
         name = role + "_bin"
         setattr(args, name, getattr(args, name).absolute())
     previous = signal.signal(signal.SIGTERM, interrupt)
+    previous_alarm = signal.signal(signal.SIGALRM, expire)
     try:
+        signal.setitimer(signal.ITIMER_REAL, args.timeout)
         report = accept(args)
+        signal.setitimer(signal.ITIMER_REAL, 0)
         try:
             write_report(args.output, report)
         except OSError:
             parser.exit(1, "Could not write Linux ACP acceptance report.\n")
         return report["exit_code"]
     finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_alarm)
         signal.signal(signal.SIGTERM, previous)
 
 

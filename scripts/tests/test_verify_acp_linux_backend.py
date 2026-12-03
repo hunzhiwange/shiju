@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +53,91 @@ class BinaryTests(unittest.TestCase):
                 run.return_value.stdout = b"vw-acp 0.8.10-SECRET\n"
                 with self.assertRaisesRegex(linux.AcceptanceError, "binary_version_unverified"):
                     linux.verify_binary(executable, "acp", "x86_64", root, env)
+
+
+class CandidateTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.engine = self.root / "engine"
+        self.engine.write_bytes(elf_header(linux.ELF_MACHINES["x86_64"]))
+        self.engine.chmod(0o700)
+        self.phases = {phase: dict(assertions=0, effects=0) for phase in linux.PHASES}
+        self.context = linux.Context("goose", "x86_64", self.root, self.root,
+                                     {"HOME": str(self.root)},
+                                     {role: self.root / role for role in linux.BINARIES}, self.phases)
+
+    def test_discovers_official_argv_and_records_native_digest(self):
+        responses = (
+            '{"supported":true}', '{"success":true}',
+            json.dumps({"goose": {"command": str(self.engine), "args": ["acp"]}}),
+            '{"goose":true}',
+        )
+        with patch.object(self.context, "request", side_effect=responses) as request:
+            self.context.discover_candidate(self.engine, self.engine, arguments=("acp",), install=True)
+        self.assertEqual(request.call_args_list[1].args,
+                         ("installation", "/desktop/acp-install/goose?report=true"))
+        self.assertEqual(request.call_args_list[1].kwargs["method"], "POST")
+        self.assertEqual(self.context._candidate["installation"], "gateway_install")
+        self.assertEqual(self.context._candidate["executable_sha256"], linux.sha256(self.engine))
+        self.assertNotIn(str(self.engine), json.dumps(self.context._candidate))
+
+    def test_loopback_model_requires_live_candidate_and_fresh_match(self):
+        snapshot = {"requests": [{"authenticated": True, "model": "earlier"},
+                                 {"authenticated": True, "model": "current"}], "errors": 0}
+        fixture = SimpleNamespace(snapshot=lambda: snapshot)
+        with self.assertRaisesRegex(linux.AcceptanceError, "assertion_failed"):
+            self.context.observe_loopback_model("cli_local", fixture, after=1, model="current")
+        self.context._gateway_sid = self.context._observed_gateway_sid = 42
+        self.context.observe_loopback_model("cli_local", fixture, after=1, model="current")
+        self.assertEqual(self.context._candidate["loopback_models"], {"cli_local": 1})
+        with self.assertRaisesRegex(linux.AcceptanceError, "assertion_failed"):
+            self.context.observe_loopback_model("cli_local", fixture, after=2, model="current")
+
+    def test_candidate_process_must_belong_to_gateway_session(self):
+        self.context._gateway_sid = 42
+        self.context._candidate_executable = self.engine
+        self.context._candidate["executable_sha256"] = linux.sha256(self.engine)
+        real_stat = Path.stat
+
+        def stat_as_candidate(path, *args, **kwargs):
+            if str(path) == "/proc/32/exe":
+                path = self.engine
+            return real_stat(path, *args, **kwargs)
+
+        with patch.object(linux, "owned_session_pids", return_value={32}), \
+             patch.object(Path, "stat", stat_as_candidate), \
+             patch.object(linux.os, "getsid", return_value=41) as session:
+            with self.assertRaisesRegex(linux.AcceptanceError, "assertion_failed"):
+                self.context.observe_candidate()
+            session.return_value = 42
+            self.context.observe_candidate()
+        self.assertTrue(self.context._candidate["gateway_process"])
+
+    def test_mcp_requires_audit_and_correlated_model_receipt(self):
+        records = []
+        fixture = SimpleNamespace(mount_turn=None, mount_tools={}, local_route="/v1/messages",
+                                  snapshot=lambda: {"requests": records, "errors": 0})
+        self.context._gateway_sid = self.context._observed_gateway_sid = 42
+
+        @contextmanager
+        def fixture_server(transport, _attachment, audit):
+            yield {}
+            audit.write_text(transport + "\n")
+
+        with patch.object(self.context, "mcp_server", side_effect=fixture_server):
+            with self.assertRaisesRegex(linux.AcceptanceError, "assertion_failed"):
+                with self.context.loopback_mcp(fixture, transport="stdio", prompt_marker="unique",
+                                               tool_name="read_probe"):
+                    pass
+            with self.context.loopback_mcp(fixture, transport="stdio", prompt_marker="unique",
+                                           tool_name="read_probe"):
+                records.append({"continued_tools": ["native", "mcp"],
+                                "continued_call_ids": ["native-id", "mcp-id"]})
+        self.assertEqual(self.context._candidate["loopback_mcp"],
+                         {"transport": "stdio", "calls": 1, "correlated_results": 1})
+        self.assertIsNone(fixture.mount_turn)
 
 
 class AcceptanceTests(unittest.TestCase):
@@ -141,6 +227,23 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(report["exit_code"], 1)
         self.assertEqual(report["assertions"], 0)
         self.assertEqual(self.gateways, ["started", "closed"])
+
+    def test_candidate_mode_requires_formal_discovery(self):
+        self.args.require_candidate_evidence = True
+        report = self.accept(self.populate)
+        self.assertEqual(report["exit_code"], 1)
+        self.assertEqual(report["error"]["stage"], "installation")
+        self.assertEqual(report["error"]["category"], "candidate_evidence_missing")
+
+    def test_deadline_closes_gateway_and_discards_temporary_state(self):
+        def driver(_context):
+            raise linux.DeadlineExceeded
+
+        report = self.accept(driver)
+        self.assertEqual(report["exit_code"], 124)
+        self.assertEqual(report["error"]["category"], "deadline_exceeded")
+        self.assertEqual(self.gateways, ["started", "closed"])
+        self.assertFalse(self.context.root.exists())
 
     def test_missing_driver_is_blocked_without_running_a_binary(self):
         with tempfile.TemporaryDirectory() as directory:

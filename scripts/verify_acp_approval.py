@@ -134,13 +134,13 @@ def environment(root):
     return env
 
 
-def request(url, path, body=None, method=None, *, extra_headers=None):
+def request(url, path, body=None, method=None, *, extra_headers=None, timeout=60):
     data = None if body is None else json.dumps(body).encode()
     headers = {"Content-Type": "application/json", "X-Platform-ID": "10000",
                "X-Company-ID": "100000000"}
     headers.update(extra_headers or {})
     try:
-        with HTTP.open(Request(url + path, data, headers, method=method), timeout=60) as response:
+        with HTTP.open(Request(url + path, data, headers, method=method), timeout=timeout) as response:
             return response.read(2_000_000).decode()
     except HTTPError as error:
         payload = error.read(1024).decode(errors="replace")
@@ -269,7 +269,7 @@ def stop_gateway_children(session_id):
     # ACP creates separate process groups for individual adapters. They still
     # share the gateway's private OS session, even after the gateway exits.
     for signum in (signal.SIGTERM, signal.SIGKILL):
-        for value in subprocess.check_output(["ps", "-axo", "pid="], text=True).split():
+        for value in subprocess.check_output(["ps", "-axo", "pid="], text=True, timeout=3).split():
             pid = int(value)
             try:
                 if os.getsid(pid) == session_id:
@@ -281,7 +281,8 @@ def stop_gateway_children(session_id):
 
 
 @contextmanager
-def gateway(binary, root, env, *, cwd=None, reuse_database=False, verify_cleanup=False):
+def gateway(binary, root, env, *, cwd=None, reuse_database=False, verify_cleanup=False,
+            on_started=None):
     db = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "database/vibe-window.sqlite3"
     if not (reuse_database and db.is_file()):
         db.parent.mkdir()
@@ -307,20 +308,22 @@ def gateway(binary, root, env, *, cwd=None, reuse_database=False, verify_cleanup
                     time.sleep(0.25)
             else:
                 raise Unavailable("isolated gateway did not become ready")
+            if on_started is not None:
+                on_started(child.pid)
             yield url
         finally:
             forced_shutdown = False
             try:
-                os.killpg(child.pid, signal.SIGINT)
-            except ProcessLookupError:
-                pass
-            try:
-                child.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                forced_shutdown = True
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
-            try:
+                try:
+                    os.killpg(child.pid, signal.SIGINT)
+                except ProcessLookupError:
+                    pass
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    forced_shutdown = True
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait(timeout=3)
                 if verify_cleanup and ready:
                     from verify_acp_integration import owned_session_pids
 
@@ -331,7 +334,12 @@ def gateway(binary, root, env, *, cwd=None, reuse_database=False, verify_cleanup
                     require(not forced_shutdown and child.returncode in (0, -signal.SIGINT),
                             "isolated gateway did not shut down on interrupt")
             finally:
-                stop_gateway_children(child.pid)
+                try:
+                    stop_gateway_children(child.pid)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=3)
 
 
 def session_turns(binary, backend, source, row, entry=None):

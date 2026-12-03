@@ -1,0 +1,122 @@
+--- a/packages/opencode/src/server/auth.ts
++++ b/packages/opencode/src/server/auth.ts
+@@ -2,0 +3 @@
++import { randomBytes } from "node:crypto"
+@@ -5,0 +7,7 @@
++
++// The managed Windows ACP is a process-owned local server, not an attach target.
++// Generate before Config.layer can snapshot the environment. Keep the credential
++// in this module so tools, MCP children, argv and profile files never inherit it.
++const owned = process.platform === "win32" && process.argv.includes("acp")
++  ? Object.freeze({ username: "opencode", password: randomBytes(32).toString("hex") })
++  : undefined
+@@ -18,2 +26,6 @@
+-  password: EffectConfig.string("OPENCODE_SERVER_PASSWORD").pipe(EffectConfig.option),
+-  username: EffectConfig.string("OPENCODE_SERVER_USERNAME").pipe(EffectConfig.withDefault("opencode")),
++  password: owned
++    ? EffectConfig.succeed(Option.some(owned.password))
++    : EffectConfig.string("OPENCODE_SERVER_PASSWORD").pipe(EffectConfig.option),
++  username: owned
++    ? EffectConfig.succeed(owned.username)
++    : EffectConfig.string("OPENCODE_SERVER_USERNAME").pipe(EffectConfig.withDefault("opencode")),
+@@ -37 +49 @@
+-  const password = credentials?.password ?? Flag.OPENCODE_SERVER_PASSWORD
++  const password = credentials?.password ?? owned?.password ?? Flag.OPENCODE_SERVER_PASSWORD
+@@ -40 +52 @@
+-  const username = credentials?.username ?? Flag.OPENCODE_SERVER_USERNAME ?? "opencode"
++  const username = credentials?.username ?? owned?.username ?? Flag.OPENCODE_SERVER_USERNAME ?? "opencode"
+--- a/packages/opencode/src/cli/cmd/acp.ts
++++ b/packages/opencode/src/cli/cmd/acp.ts
+@@ -25 +25,7 @@
+-    const server = yield* Effect.promise(() => ACPProfile.measure("cli.acp.server.listen", () => Server.listen(opts)))
++    yield* Effect.acquireUseRelease(
++      Effect.promise(() => ACPProfile.measure("cli.acp.server.listen", () => Server.listen(opts))),
++      (server) => Effect.gen(function* () {
++        const sdk = createOpencodeClient({
++          baseUrl: `http://${server.hostname}:${server.port}`,
++          headers: ServerAuth.headers(),
++        })
+@@ -27,4 +33,22 @@
+-    const sdk = createOpencodeClient({
+-      baseUrl: `http://${server.hostname}:${server.port}`,
+-      headers: ServerAuth.headers(),
+-    })
++        const input = new WritableStream<Uint8Array>({
++          write(chunk) {
++            return new Promise<void>((resolve, reject) => {
++              process.stdout.write(chunk, (err) => {
++                if (err) {
++                  reject(err)
++                } else {
++                  resolve()
++                }
++              })
++            })
++          },
++        })
++        const output = new ReadableStream<Uint8Array>({
++          start(controller) {
++            process.stdin.on("data", (chunk: Buffer) => {
++              controller.enqueue(new Uint8Array(chunk))
++            })
++            process.stdin.on("end", () => controller.close())
++            process.stdin.on("error", (err) => controller.error(err))
++          },
++        })
+@@ -32,22 +56,2 @@
+-    const input = new WritableStream<Uint8Array>({
+-      write(chunk) {
+-        return new Promise<void>((resolve, reject) => {
+-          process.stdout.write(chunk, (err) => {
+-            if (err) {
+-              reject(err)
+-            } else {
+-              resolve()
+-            }
+-          })
+-        })
+-      },
+-    })
+-    const output = new ReadableStream<Uint8Array>({
+-      start(controller) {
+-        process.stdin.on("data", (chunk: Buffer) => {
+-          controller.enqueue(new Uint8Array(chunk))
+-        })
+-        process.stdin.on("end", () => controller.close())
+-        process.stdin.on("error", (err) => controller.error(err))
+-      },
+-    })
++        const stream = ndJsonStream(input, output)
++        const agent = ACP.init({ sdk })
+@@ -55,2 +59,4 @@
+-    const stream = ndJsonStream(input, output)
+-    const agent = ACP.init({ sdk })
++        new AgentSideConnection((conn) => {
++          ACPProfile.mark("cli.acp.connection.create")
++          return agent.create(conn)
++        }, stream)
+@@ -58,13 +64,11 @@
+-    new AgentSideConnection((conn) => {
+-      ACPProfile.mark("cli.acp.connection.create")
+-      return agent.create(conn)
+-    }, stream)
+-
+-    yield* Effect.logInfo("setup connection")
+-    process.stdin.resume()
+-    yield* Effect.promise(
+-      () =>
+-        new Promise<void>((resolve, reject) => {
+-          process.stdin.on("end", () => resolve())
+-          process.stdin.on("error", reject)
+-        }),
++        yield* Effect.logInfo("setup connection")
++        process.stdin.resume()
++        yield* Effect.promise(
++          () =>
++            new Promise<void>((resolve, reject) => {
++              process.stdin.on("end", () => resolve())
++              process.stdin.on("error", reject)
++            }),
++        )
++      }),
++      (server) => Effect.promise(() => server.stop(true)),

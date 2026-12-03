@@ -1,6 +1,6 @@
 # OpenCode Windows 回执
 
-任务 46 接入 OpenCode 1.19.5 的双架构生产网关安装与发现。两份合约固定原版 `opencode.exe`，通过现有内置 ZIP 安装器核验并发布。生产会话仍阻塞于内部 HTTP 服务需要由宿主按进程注入认证，以及 Windows 私有模型配置与受限执行接线。两个模型来源保持关闭。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/opencode.json)
+任务 46 接入 OpenCode 1.19.5 的双架构生产网关安装与发现。两份合约固定原版 `opencode.exe`，通过现有内置 ZIP 安装器核验并发布。已实现 Windows 私有模型 profile，并提供内部 HTTP 服务的固定源码鉴权补丁；补丁尚未构建为受审 PE，受限执行也尚待任务 53 接通。两个模型来源保持关闭。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/opencode.json)
 
 ## 制品静态核对
 
@@ -13,32 +13,34 @@
 
 固定 npm 包 `opencode-ai@1.19.5` 随包的同名 `bin/opencode.exe` SHA-256 为 `21c366f53283d5b5e1cdbbec2aafc98286b4c1075a4c3d5afd5ce1f5c9bf46dd`。其 `postinstall.mjs` 选择并复制或硬链接对应架构的真正二进制。已按 npm 发布的 SHA-512 完整性核对 wrapper 和两个目标 npm 归档，对应架构包内的 PE 与表中 ZIP 入口逐字节同摘要。生产入口通过网关获取固定 ZIP，安装先决条件沿用 Windows 安装器的 `python.exe`，无需 npm 生命周期、Node 或 `npx`。Git、文件搜索等原生工具的实际运行依赖待复验。 [npm wrapper](https://registry.npmjs.org/opencode-ai/1.19.5) · [x64 baseline 包](https://registry.npmjs.org/opencode-windows-x64-baseline/1.19.5) · [ARM64 包](https://registry.npmjs.org/opencode-windows-arm64/1.19.5)
 
-## 任务 53 共享接线
+## 2026-12-03 生产鉴权与私有模型实施
 
-1. **认证内部 HTTP 服务是生产启动的首个实现断点。** 固定上游 `acp` 命令在接受 ACP 帧前先监听内部 HTTP，自带 SDK 会复用 `ServerAuth.headers()`。上游从全局设置读取端口、地址和 mDNS，故合约显式固定 `acp --hostname 127.0.0.1 --port 0 --no-mdns`。上游只有设置非空 `OPENCODE_SERVER_PASSWORD` 时才要求认证。Windows 已核验的启动入口在共享 `AcpClient::spawn_child_at` 内构造，需在最终子进程环境注入一次性密码，确保大小写别名或继承值无法覆盖。密码只存在于该子进程环境，避免流入可持久化的 agent 配置、会话记录与诊断。双架构验证请求无认证或凭据错误时被拒，ACP SDK 仍可连接，关闭后监听和子进程均回收。通过后再开放 `cli_local`，沿用现有全访问授权门禁，验证无授权时的拒绝。探针的隔离诊断单独使用临时密码。 [ACP 入口](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/cli/cmd/acp.ts) · [监听参数](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/cli/network.ts) · [上游认证](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/server/auth.ts) · [宿主启动](../../../../crates/libs/acp-client/src/client/process.rs)
-2. **私有模型和登录。** Windows 的共享 `AcpLaunchProfile::new_for_agent` 只给 GLM 建私有目录。OpenCode 驱动已按固定 Windows 合约校验完整监听参数，私有状态目录复用 Windows 私有 DACL、所有权及重解析点校验；管理员策略仍明确拒绝，生产 profile 也尚未接通，不能据此开放模型来源。上游从 XDG 根取配置、缓存、凭据数据和状态，通过 `OPENCODE_TEST_HOME` 定位专属扫描 home。Windows 管理员配置位于 `%ProgramData%\opencode`，应用在内联 JSON 之后。按上游顺序处理 `opencode.json` / `opencode.jsonc` 和继承覆盖，管理员配置不能保真或发生模型、账户冲突时拒绝。用授权账户验证 CLI 登录、失效、退出及切换，用私有回环模型验证 `session_model` 读回、跨租户和项目隔离、持久历史恢复及模型选择无静默回退。 [私有启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [OpenCode 驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/opencode.rs) · [上游目录](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/core/src/global.ts) · [管理员配置](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/config/managed.ts) · [加载顺序](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/config/config.ts)
-3. **受限模式、技能和工具。** Darwin v2 用受审扫描补丁追加私有技能根并保留同名原生技能优先，运行依赖 Seatbelt 和逐次审批 HTTP 中继。Windows 的 OpenCode 沙箱和共享请求门禁仍限定 Darwin arm64，通用技能门禁亦拒绝 Windows。现有 Windows Job Object 负责回收进程。需先验证 Windows 受控边界能够限制原生工具与 MCP 子进程，再在 Windows 双架构上核验专用扫描产物、受限桥接和审批撤回，之后才开放对应能力。当前原版 Windows 入口保留上游技能扫描，并显式拒绝宿主选中的技能视图。对照原版和受管版验证项目、私有及全局根的同名优先级，追加基线、挂载、撤除、拒绝和取消回合。挂载回合按原调用 ID 核对官方只读与 MCP 的真实结果，拒绝、撤除和取消不得有越权下游调用。恢复时更新选集，并记录原会话 ID、SSE 续传及进程回收。 [Darwin 共存基线](../skill-coexistence/opencode.md) · [宿主技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [OpenCode 沙箱](../../../../crates/libs/acp-client/src/client/opencode_sandbox.rs)
+本轮接通共享 `AcpLaunchProfile::new_for_agent("opencode", ...)` 的 Windows 私有目录，并在绑定历史状态时持有目录祖先句柄。OpenCode 驱动生成私有 XDG 配置、缓存、数据、状态和扫描 home；请求目录内的 `opencode.json` 只含中继令牌环境引用，内联配置与文件保持一致，所有辅助 agent 使用选中的模型。销毁 profile 时先撤销中继绑定再清理请求文件；历史按租户、项目、会话划分。路径无法准确表示为 Unicode 时拒绝，不使用有损转换。
 
-### 共享入口复查
+管理员策略改为按固定源码的 `ProgramData` 路径与空值回退检查，禁止 agent 环境重定向该路径或配置、加载器。已存在的 `opencode.json` / `opencode.jsonc`、名称占位对象、重解析路径或检查错误都明确拒绝；不覆盖、删除或绕过机器策略。生产能力仍经过既有受审制品校验和权限门禁，创建私有 profile 不代表已获得运行授权。 [驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/opencode.rs) · [profile 接线](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [固定管理员路径](https://github.com/anomalyco/opencode/blob/810c0eba1a7348036f8bdf61e6632d0c36c6876c/packages/opencode/src/config/managed.ts)
 
-任务 53 的 `f1695da496` 已增加只读 stdio、HTTP 夹具及 Windows 共享技能预检查，启动层新增的权限门禁只覆盖 MiMo。当前已核验 Windows 启动分支仍直接带配置环境创建子进程，缺少 OpenCode 一次性认证注入，私有启动目录仍只接受 GLM。第 9 卡的原生隔离入口限制子进程及网络，OpenCode 的内部 HTTP 监听和原生子工具需要其他受审边界。`886ceb1f76` 的 OpenCode 扫描产物是 Linux ELF，`cdbd137ec0` 的单文件 PE 安装扩展无需替换现有官方 ZIP，也未提供受限启动或认证接线。两个模型来源继续关闭。 [共享打包回执](packaging.md) · [原生隔离回执](../mcp-acceptance/windows/native-isolation.md) · [Linux 回执](../mcp-acceptance/linux/opencode.md)
+### 真实源码补丁与制备入口
+
+固定提交 `810c0eba1a7348036f8bdf61e6632d0c36c6876c`，Bun `1.4.4`。补丁让 Windows `acp` 进程在模块初始化时生成 256 位随机密码，通过原有 Effect `ServerAuth.Config` 与 SDK `ServerAuth.headers()` 使用同一凭据。密码不写环境、argv、宿主配置、文件、回执或日志，原生工具及 MCP 子进程无法继承该密码；继承的账号或密码不能覆盖它。非 ACP 命令保持原行为。ACP 监听以 `Effect.acquireUseRelease` 关闭，覆盖 EOF、初始化失败和中断；崩溃与子工具仍由宿主 Job 负责。该接线避免在 handler 内晚改环境后，SDK 已捕获的 Flag 与服务端配置不同步。 [上游认证](https://github.com/anomalyco/opencode/blob/810c0eba1a7348036f8bdf61e6632d0c36c6876c/packages/opencode/src/server/auth.ts) · [Flag 捕获](https://github.com/anomalyco/opencode/blob/810c0eba1a7348036f8bdf61e6632d0c36c6876c/packages/core/src/flag/flag.ts)
+
+已编写实际 TypeScript 差异、固定源码/补丁/测试模板哈希合约、源码导出脚本、原生 Windows 构建入口和供应商单元测试。源码导出不改上游工作区，忽略未提交内容；构建入口固定版本，关闭发布、禁止仿真，检查 PE 架构，产物回执仅标记 `built_not_reviewed`。本轮均未执行制备、依赖安装、构建或测试。 [补丁与完整制备说明](../../../../patches/acp-model-source/opencode/WINDOWS.md) · [源码合约](../../../../patches/acp-model-source/opencode/windows-source.json)
+
+### 与任务 53 的边界及剩余断点
+
+无需争写共享 `process.rs` 或把 OpenCode HTTP 密码交给 LPAC 环境：候选产物在供应商进程内部完成鉴权。已核验的生产 ZIP 仍为原版，不包含本补丁，不能据此打开两个模型来源。下一个制品断点是按固定入口构建并核验 x64 baseline、ARM64 两份候选 PE，再将真实哈希接入现有安装合约；当前实现阶段禁止构建，未伪造二进制摘要或评审状态。
+
+任务 53 仍需提供与内部回环监听、必要原生工具相容的受审 Windows LPAC/IPC 边界。原有全访问授权、工具审批和拒绝门禁保留；Windows 专用技能扫描产物、受限 MCP 桥接、撤权及恢复仍未齐备，当前不发布这些能力。原版探针继续验证安装身份与两个模型来源拒绝，不能用候选源码替代真实启动证据。原生登录、同名技能优先级、挂载/撤除与恢复均留待后续受审产物和运行边界就绪后验证。
 
 ## 待统一执行
 
-### 2026-12-03 快速实施续接
-
-本轮修改限于 OpenCode 独占驱动及独立测试：Windows 接受且仅接受双架构安装合约的完整参数，拒绝裸 `acp`、外网监听、固定端口、mDNS 和重复参数；Unix 仍沿用裸 `acp`。私有状态目录改用现有 Windows 私有目录实现，已有不安全 DACL 或文件占位明确失败，不修改原权限或历史。新增 `opencode_windows_tests.rs` 的 5 个测试覆盖合约参数、防止监听覆盖、私有目录重用、不安全目录/文件拒绝和模型来源门禁。本轮仅编写，实际执行数为 0。
-
-首个生产断点仍是共享 `process.rs::spawn_child_at` 缺少子进程最终环境认证注入。按公共文件归属，本卡不修改任务 53 冻结文件；认证必须在最终环境合并后生成并设置、清除大小写别名，避免配置或继承值替换。共享 `profile.rs` 的 OpenCode 私有启动目录放行也需与管理员策略和受限边界一起接入。驱动中的 Windows 管理员策略拒绝保留，避免仅根据可创建私有目录就错误开放模型能力。将新测试纳入任务 53 的 Windows 双架构统一回归；生产认证、管理员策略处理、专用扫描制品与受限执行仍属实现阻塞，编号卡继续保留 `已阻塞`。未运行 Cargo、单元测试、打包或实机验收。
-
-从仓库根在 Windows 11 x64 和 ARM64 原生标准用户环境分别执行。探针从生产网关检查冷装、发现、幂等、篡改拒绝与恢复，确认原版版本和进程架构。随后从独立 Windows Job 内向原版发出 `initialize`，记录 ACP 版本、加载和恢复声明、HTTP/SSE 声明、认证方法数量、退出码和回收计数，并独立检查网关诊断。两个模型来源被拒绝后，探针预期以 `opencode_windows_authenticated_launch_unavailable` 报告生产会话断点。握手回执仅记录声明，实际 MCP 调用、会话恢复、无认证 HTTP 请求拒绝，以及安装取消与重试、网关重启后发现、MSI PATH 和签名信任链仍待取证。后续深度回归需按架构记录固定制品与网关身份、回环及真实服务用例数、流终态、退出码和 Job 回收。
+本轮 Rust 独立测试由 5 项增至 8 项，新增机器策略保留、环境重定向拒绝，以及真正走 `new_for_agent -> bind_state_root -> configure -> drop` 的私有模型文件、同会话历史保留、不同会话隔离、令牌撤销与请求目录清理。新增 Python 源码制备测试 6 项，覆盖固定提交导出、不带入本地修改、摘要篡改拒绝、失败清理和不覆盖原目录；供应商测试 2 项覆盖同进程 SDK/Effect 凭据一致性、错误凭据拒绝、继承值不能覆盖、跨进程随机性和非 ACP 基线。实际执行数均为 0。
 
 ```powershell
+py -3 -m unittest discover -s scripts/tests -p test_opencode_windows_source.py
 py -3 -m unittest discover -s scripts/tests -p test_opencode_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test opencode_resolution windows_opencode_
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_opencode_
-py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib -- opencode
 py -3 scripts/verify_acp_windows.py --agent opencode --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 ```
 
-本轮仅静态核对了制品与固定源码，完成安装合约、网关探针和单元测试编写。Cargo、单测、打包、Windows 实机均未运行。双架构原生回环与真实模型执行数均为 0，握手、终态及 Job 回收未观测。
+当前探针仍针对原版 ZIP，预计在安装身份与独立 ACP 协商后以 `opencode_windows_authenticated_launch_unavailable` 报告生产能力关闭。候选产物的原生无认证/错误认证 HTTP 请求、真实 ACP/MCP/工具三轮共存、模型实际路由、会话恢复和 Job 回收都尚未观测。双架构原生回环与真实模型执行数为 0。本轮仅源码实施和静态差异检查，未运行 Cargo、单测、打包或实机验收。编号卡保留 `已阻塞`，不升级支持矩阵。

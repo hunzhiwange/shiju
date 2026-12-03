@@ -146,7 +146,7 @@ impl AcpLaunchProfile {
         #[cfg(windows)]
         let directory = {
             anyhow::ensure!(
-                matches!(_agent, "glm-acp-agent" | "kimi"),
+                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode"),
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
             if _agent == "kimi" {
@@ -154,6 +154,13 @@ impl AcpLaunchProfile {
                     config.env.is_empty(),
                     "Windows Kimi requires a gateway-owned launch environment"
                 );
+            }
+            if _agent == "opencode" {
+                // Keep policy/config checks ahead of request material creation.
+                super::drivers::opencode::validate_windows_environment(&config.env)?;
+                super::drivers::opencode::reject_managed_configuration(
+                    "opencode", "OPENCODE_TEST_MANAGED_CONFIG_DIR",
+                )?;
             }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
@@ -248,7 +255,7 @@ impl AcpLaunchProfile {
 
     pub(super) fn bind_state_root(&mut self, _agent: &str, root: PathBuf) -> anyhow::Result<()> {
         #[cfg(windows)]
-        if _agent == "kimi" {
+        if matches!(_agent, "kimi" | "opencode") {
             // Kimi verifies the private namespace and session leaf separately.
             // Pin their existing host-owned parent and its ordinary ancestors
             // while the request-owned profile is alive.

@@ -1,0 +1,26 @@
+{
+  "version": "1.19.5",
+  "revision": "opencode-1.19.5-windows-auth-v1",
+  "source_repository": "https://github.com/anomalyco/opencode",
+  "source_commit": "810c0eba1a7348036f8bdf61e6632d0c36c6876c",
+  "bun": "1.4.4",
+  "patch_sha256": "37a29b9f4ba3022bfe1f7a86a31ae1de6b93d9641549bb649564627aa1c5e797",
+  "files": [
+    {
+      "path": "packages/opencode/src/server/auth.ts",
+      "original_sha256": "01c45e05eecac32628acc263be84a563386c39c78a33aa67d9a8114f86a57a41",
+      "prepared_sha256": "66cab14a96d60323d5b7ba5453724af873885d67a9016e763625c19f0a532fdc"
+    },
+    {
+      "path": "packages/opencode/src/cli/cmd/acp.ts",
+      "original_sha256": "104d1dfe498154fca38c5971deec8330be4793cedf122e36c5a38589089e1b23",
+      "prepared_sha256": "67845c0a454462ee96ddf5835133a93ec28c2792a8fe3dbaa8aeb9eb4cd8517f"
+    }
+  ],
+  "targets": [
+    "opencode-windows-x64-baseline",
+    "opencode-windows-arm64"
+  ],
+  "status": "source_only_not_built",
+  "test_sha256": "ef47da90318b649f4b29c0ae7b2f798ce639c54f12540629ae69f3912674e332"
+}

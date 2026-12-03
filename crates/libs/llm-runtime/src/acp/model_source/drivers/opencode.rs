@@ -7,6 +7,8 @@ use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};
 /// Isolate both XDG state and its dedicated home lookup; never change the tool HOME.
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     validate_launch_arguments(&profile.config().args)?;
+    #[cfg(windows)]
+    validate_windows_environment(&profile.config().env)?;
     // OpenCode substitutes environment/file references before parsing inline JSON.
     anyhow::ensure!(
         !profile.model_alias.is_empty() && !profile.model_alias.contains(['{', '}', '\0']),
@@ -128,7 +130,12 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     ] {
         let path = if persistent { state.join(name) } else { profile.directory().join(name) };
         private_directory(&path)?;
-        env.insert(key.into(), path.to_string_lossy().into_owned());
+        env.insert(
+            key.into(),
+            path.to_str()
+                .ok_or_else(|| anyhow::anyhow!("OpenCode state path is not valid Unicode"))?
+                .into(),
+        );
     }
     for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]
     {
@@ -136,6 +143,18 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     }
     env.insert("NO_PROXY".into(), "127.0.0.1,localhost".into());
     env.insert("no_proxy".into(), "127.0.0.1,localhost".into());
+    #[cfg(windows)]
+    {
+        // The file contains only the environment reference, never the request
+        // bearer. Profile teardown revokes that bearer before deleting the file.
+        let file = profile.write_config("opencode.json", &serde_json::to_vec(&config)?)?;
+        env.insert(
+            "OPENCODE_CONFIG".into(),
+            file.to_str()
+                .ok_or_else(|| anyhow::anyhow!("OpenCode config path is not valid Unicode"))?
+                .into(),
+        );
+    }
     profile.overlay_environment(env)
 }
 
@@ -222,7 +241,71 @@ pub(super) fn reject_managed_configuration(name: &str, override_key: &str) -> an
     reject_existing_configuration(&paths)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub(in crate::acp::model_source) fn validate_windows_environment(
+    env: &HashMap<String, String>,
+) -> anyhow::Result<()> {
+    // ProgramData redirects machine policy in the supplier. Other loader/env
+    // overrides can also escape a private profile; accept only our request tag.
+    anyhow::ensure!(
+        env.keys().all(|key| key == super::super::profile::REFERENCE_ENV),
+        "Windows OpenCode requires a gateway-owned launch environment"
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(in crate::acp::model_source) fn reject_managed_configuration(
+    name: &str,
+    override_key: &str,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        name == "opencode",
+        "OpenCode managed policy isolation is unverified on this platform"
+    );
+    anyhow::ensure!(
+        std::env::var_os(override_key).is_none_or(|value| value.is_empty()),
+        "OpenCode inherited managed configuration override is unsupported"
+    );
+    // Match the fixed supplier's path resolution, including its empty-value
+    // fallback. Never redirect policy to an empty request-owned directory.
+    let root = std::env::var_os("ProgramData")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\ProgramData"));
+    reject_windows_policy_at(&root, name)
+}
+
+#[cfg(windows)]
+fn reject_windows_policy_at(root: &Path, name: &str) -> anyhow::Result<()> {
+    use config_runtime_paths::windows_private_dir::DirectoryGuard;
+    anyhow::ensure!(
+        root.is_absolute() && root.to_str().is_some() && name == "opencode",
+        "OpenCode managed policy directory is unsupported"
+    );
+    let _root = DirectoryGuard::open(root)?;
+    let directory = root.join(name);
+    match std::fs::symlink_metadata(&directory) {
+        Ok(_) => {
+            let _directory = DirectoryGuard::open(&directory)?;
+            for suffix in ["json", "jsonc"] {
+                match std::fs::symlink_metadata(directory.join(format!("{name}.{suffix}"))) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    // Any existing object, including a dangling link, is policy.
+                    Ok(_) => {
+                        anyhow::bail!("OpenCode system-managed configuration cannot be isolated")
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(super) fn reject_managed_configuration(_name: &str, _override_key: &str) -> anyhow::Result<()> {
     anyhow::bail!("OpenCode managed policy isolation is unverified on this platform")
 }

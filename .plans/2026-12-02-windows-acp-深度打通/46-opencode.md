@@ -59,3 +59,13 @@
 首个断点仍在冻结共享文件 `acp-client/src/client/process.rs::spawn_child_at`：最终子进程环境尚无 OpenCode 进程专属认证注入。可行替代已落地到本 key 驱动的参数和私有目录保护；不把密码写入配置，不复用探针临时凭据、不放宽认证或隔离。共享 `model_source/profile.rs::new_for_agent` 仍只允许 GLM，Windows 管理员策略和受限工具边界也缺受审实现，故不能开放两个模型来源。需任务 53 按公共归属完成上述接线，并提供支持内部回环服务及必要原生工具的受审 Windows 执行边界；后续在授权的 x64/ARM64 Windows 主机统一验证。无需新增供应商账号即可继续共享代码实施，真实模型验收仍需既有授权账户。
 
 状态保持 `已阻塞`，实施未齐备，保留本卡。按本轮指令未运行 Cargo、单元测试、打包或实机验收，新增测试实际执行数为 0。统一复跑命令见持久回执；本轮仅做定向差异和补丁空白检查。
+
+### 2026-12-03 扩大计划内实施范围续接
+
+按新增授权，实际接入 OpenCode 的 Windows `new_for_agent` 私有 profile、状态祖先句柄、请求 `opencode.json` 与现有中继环境引用；驱动按上游 ProgramData 解析检查管理员策略，拒绝重定向、既有策略及不安全路径，不再对整个 Windows 平台直接拒绝管理员检查。独立 Rust 测试现有 8 项，新增真实 profile 配置/撤销/清理及历史隔离用例，未执行。
+
+认证根因已实现为固定供应商源码补丁，而非再次要求在共享 process.rs 注入密码：Windows ACP 模块生成进程专属随机凭据，直接接原有 ServerAuth.Config 与 SDK headers，不进入环境或任何持久宿主对象；acquireUseRelease 关闭实际监听。提供固定提交和前后源码哈希的 windows-source.json、windows-auth.patch、prepare-windows.py、build-windows.ps1、供应商测试模板（2 项），以及本仓源码制备测试（6 项）。制备入口包含真实源码差异，不改用户上游 checkout，不夹带其工作区内容；构建入口固定 Bun/版本并禁止自动发布。所有新入口和测试均只编写，未运行。
+
+生产仍安装原版 ZIP；剩余首个断点变为双架构候选 PE 尚未按上述源码入口构建、记录哈希并进入受审安装合约。当前指令禁止构建，因此不伪造产物或打开来源。任务 53 正在实现的 Windows LPAC/IPC 仍需支持 OpenCode 内部回环及受控工具；Windows 技能扫描与受限 MCP 共存也尚未完成。保持既有权限门槛和两个来源关闭。需后续构建阶段按固定入口提供 x64 baseline/ARM64 产物及对应运行边界后推进；不需要为这轮源码实施新增账号或系统授权。
+
+保留 `已阻塞` 编号卡。共享 profile.rs 只提交本项 OpenCode 接线行，保留其他会话的 Codex/Linux 变更；未修改任务 53 正在操作的共享进程或沙箱入口。未运行 Cargo、单元测试、源码制备、依赖安装、打包或实机验收。当前回执与复跑入口见持久回执及 patches/acp-model-source/opencode/WINDOWS.md。

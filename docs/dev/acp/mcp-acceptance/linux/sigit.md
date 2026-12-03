@@ -92,3 +92,17 @@ v6 Skill/MCP 本轮未构建、未实测。生产待补同架构受审制品、�
 受管模式创建推理后端时跳过默认系统证书客户端。流式聊天和历史压缩走同一客户端选择逻辑，私有 Unix HTTP 路径使用 Harn 已实测的 `tls_certs_only(std::iter::empty())`，并维持原先的固定 origin、模型、令牌、禁用代理和禁止重定向检查。原生 CLI 仍以原方式创建默认客户端和校验证书。沙箱权限、CA 挂载、上游账号及生产审批均无变更。
 
 固定补丁 SHA-256 为 `824995db836a1851c4ce9ed6f2b5065992f77037383aefa5c28fd7125c9824a0`。本机与 ARM64 客体分别从固定源归档重新应用补丁，源码树一致为 `5952d70bd3321dfcb6ca7fbcb613b6d42a23ac455020ec124a7135802c24ea9e`。Python 制备测试 8 项通过，补丁后的 Rust 文件完成语法解析。ARM64 下次从 `$HOME/acp-acceptance/sigit-task41.c0v2TW/unix-client-prepared.dnoYWN/prepared` 构建到同一私有父目录下的新候选输出，可复用已编译的 v2 薄探针。修正后尚未执行 Cargo、候选运行、AMD64 或正式网关验收，旧八文件候选及其失败回执独立保留。
+
+## 2026-12-03 ARM64 v7 私有 Unix 中继验收
+
+从 `2c9735952` 的固定源码树用 Rust 1.99.1 在 ARM64 物理 slot 1 执行 `--locked -j 1 --release`。供应商构建及产物复制退出 0，墙钟 1220 秒。现有标准流已修正的薄探针直接复用。构建后独立确认槽锁已释放，Cargo、rustc 和链接进程为零，再执行候选实测。构建日志 SHA-256 为 `2f030243b8d31f720619f33bd312e481e12c0f1a593fd5ba1cbe13ebaeb6ce8a`。
+
+首轮已收到 ACP `initialize` 结果，随后探针把命令行中包含候选参数的 Bubblewrap 父进程误认为负载。对祖先进程图的诊断显示两个 Bubblewrap 进程分别有零层和一层 seccomp，真实 `/app/entry` 负载有两层。探针改为锁定真实加载器的完整 argv 后，用原 ELF 和原薄探针运行两轮，均退出 0，回执字节一致。两轮未见旧系统 CA panic。每轮独立通过：
+
+- ACP `initialize`、`session/new` 及五次认证的回环 Chat 请求。四轮流式回复成功，并核对同会话续轮和重启加载。
+- 一次取消。取消后会话可继续，上游写尾帧时记录断管。一次显式 MCP 拒绝。模型未收到工具目录，主动返回的文件写调用被抑制，未产生宿主回调或文件。
+- 真实负载的 `NoNewPrivs=1`、`CapEff=0`、`Seccomp=2` 与两层过滤。两次子进程退出和两个 relay socket 回收均已核对。
+
+引擎 SHA-256 为 `b5fedbc8c154e38089e3f1428a702683f3ddc386abe8052d5180ccfb9e6951d0`。八文件归档已逐项回读摘要、权限和大小。归档保存于本机 `target/acp-sigit-inputs/arm64-v7-unix-client-2c9735952.tar`，SHA-256 为 `214dd9eac72661cff728d77361a3a12d6f7c2a0ed180704a882a9d36a9d1e8d0`。[双轮一致的原生回执](sigit-arm64-v7-native.json)
+
+以上通过范围是 ARM64 私有候选和现有受限 supervisor。生产审查表继续留空，正式网关安装和正向选模、AMD64 原生回执、真实账号及 v6 Skill/MCP 保持独立待验。

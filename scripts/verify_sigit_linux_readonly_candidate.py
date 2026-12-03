@@ -185,7 +185,10 @@ def candidate_status(parent):
             continue
         try:
             argv = (directory / "cmdline").read_bytes().split(b"\0")
-            if b"/app/package/sigit" not in argv or argv[-2:] != [b"--acp", b""]:
+            # Bubblewrap's own supervisor argv also contains the payload and its flags.
+            # Match the namespace payload's executed loader argv before checking seccomp.
+            if argv != [b"/app/entry", b"--inhibit-cache", b"--library-path",
+                        b"/app/libraries", b"/app/package/sigit", b"--acp", b""]:
                 continue
             status = dict(line.split(":", 1) for line in (directory / "status").read_text().splitlines())
             ancestor = int(status["PPid"])

@@ -1,0 +1,93 @@
+{
+  "architecture": "aarch64",
+  "authenticated_chat_requests": 5,
+  "cancelled_turns": 1,
+  "candidate_only": true,
+  "dynamic_dependencies": {
+    "libraries/ld-linux-aarch64.so.1": [],
+    "libraries/libc.so.6": [
+      "ld-linux-aarch64.so.1"
+    ],
+    "libraries/libgcc_s.so.1": [
+      "libc.so.6"
+    ],
+    "libraries/libm.so.6": [
+      "ld-linux-aarch64.so.1",
+      "libc.so.6"
+    ],
+    "package/sigit": [
+      "ld-linux-aarch64.so.1",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ]
+  },
+  "elf_interpreter": "/lib/ld-linux-aarch64.so.1",
+  "elf_machine": 183,
+  "files": {
+    "LICENSE": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "1f25a8f40e1146c1fa9bab924aaac2217ea7a29fa6342ecf6381329487901791",
+      "size": 10560
+    },
+    "NOTICE": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "d6b0e9de9994ca944cc5dfffc853a715c2ca1020c1e1ea68b66c7eb92abe1fa9",
+      "size": 687
+    },
+    "build-receipt.json": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "2f130dbfc19293ce246819186798ac99212e3c273bb71e4be9c74f52697d0cfa",
+      "size": 1145
+    },
+    "libraries/ld-linux-aarch64.so.1": {
+      "executable": true,
+      "mode": "0o700",
+      "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4",
+      "size": 187776
+    },
+    "libraries/libc.so.6": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636",
+      "size": 1661968
+    },
+    "libraries/libgcc_s.so.1": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485",
+      "size": 84296
+    },
+    "libraries/libm.so.6": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879",
+      "size": 551064
+    },
+    "package/sigit": {
+      "executable": true,
+      "mode": "0o700",
+      "sha256": "b5fedbc8c154e38089e3f1428a702683f3ddc386abe8052d5180ccfb9e6951d0",
+      "size": 57215048
+    }
+  },
+  "formal_gateway": false,
+  "mcp_rejections": 1,
+  "model_tools_visible": false,
+  "process_status": {
+    "CapEff": "0000000000000000",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2"
+  },
+  "reaped_processes": 2,
+  "recovery": true,
+  "removed_relay_sockets": 2,
+  "source_tree_sha256": "5952d70bd3321dfcb6ca7fbcb613b6d42a23ac455020ec124a7135802c24ea9e",
+  "successful_turns": 4,
+  "supervisor_sha256": "bd2e02ee0540fd96fdbdfc956d3befacc9057766d47375c29b69d6c99390574f",
+  "unrequested_write_suppressed": true
+}

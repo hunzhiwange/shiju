@@ -42,3 +42,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ## 2026-12-03 受管 Unix HTTP 修正
 
 参照 Harn 已实测的空专用信任库，将 siGit 受管模式的聊天及压缩路径与默认 CA 客户端解耦。开发机和 ARM64 均从固定归档制备通过，Python 8 项通过。补丁和源码树新摘要与既有原生失败回执见 [siGit ARM64 构建证据](../../docs/dev/acp/mcp-acceptance/linux/sigit-arm64-v7-build.json)。待分配槽位重编供应商，旧候选不得替代修正后回执。
+
+## 2026-12-03 ARM64 修正版私有候选验收
+
+修正后的供应商候选在同一物理 slot 1 以 Rust 1.99.1 串行构建，1220 秒、退出 0。复制后确认槽锁和编译进程全部释放。复用已编译薄探针，修正 Python 对 Bubblewrap 父进程的误识别后，两次受限候选闭环通过，回执一致。每轮五次认证合成请求、四轮回复、取消后续轮、重启加载、MCP 拒绝、文件写调用抑制及进程和 socket 清理均有实测。生产审查表未更新，AMD64、正式网关、真实账号和 v6 Skill/MCP 待验。[ARM64 原生候选回执](../../docs/dev/acp/mcp-acceptance/linux/sigit-arm64-v7-native.json)

@@ -196,3 +196,9 @@ ARM40与AMD64回环目标离线比较：ARM40的9dc夹具与a9模型配置block�
 授权专属去重已独立提交de725506b，未部署到4ca：drivers/mod.rs仅Auggie两个hunk，可用性使用函数内本次reviewed_agent_command生成的固定config，只查绝对/规范普通launcher、--acp与空env；实际launch仍完整verify_host。配置分支保留driver.verify对同一profile的完整检查，无await后仅Auggie进入pub(super)已验配置助手；原公开configure、直接configure_linux、其他适配器仍走原完整验证，布局派生和真实spawn的独立核验不删。新增两项独立Rust边界测试（发现不授权、重定向/参数/env拒绝、原公开入口及派生安全门保留），未运行Cargo/Rust测试。任务2提供的25遍持久树/2遍私有树与本改预计减少2+2遍均为静态调用链估算，绝非实机哈希计数。后续统一构建涉及llm-runtime及下游网关。
 
 第48轮经调度确认无重型窗口后已独立启动：保持4ca/e916字节与三SHA不变，仅使用新auggie-round48输出目录，内部production-47文件名保留并在归档时区分轮次。附加观察器以实际fixture父PID/start为根，每2秒只读其网关/供应商后代CPU、进程IO数字、NNP/seccomp与等待状态，不访问API、不续grant、不更换身份或扩资源；观察器SHA c6789553ecc3b7b1d2ece35b3d1266cd569f27d6ea0d96f7c914348708ee4a98。仍保持选模180秒和原全部权限/期限；结果待实际取证，未抢跑下一编译或部署去重源码。
+
+第48轮实际选模129.083秒成功，已即时报告调度；观察器根PID44720/ppid44719/start2417948、正式网关44834/start2429970。两次外部观察均见选模started，样本elapsed256.260→339.768秒，CPU105.11→189.22秒（+84.11），逻辑rchar增加6,866,789,652字节、物理read_bytes仅增加5,296,128字节，说明该观察段主要CPU受限，但不是具体函数栈或哈希遍数实测。原4ca与选模180门控不变，de725去重未部署。
+
+首轮真正取得13条相同闭集拒绝：phase=before_credential、reason=provider_missing、status=403；session/new已响应、prompt已发，上游认证目录GET1、推理POST0。这把边界缩到当前provider目录缺失、读取凭据之前，不是upstream_target、请求模型字段或120秒deadline；TTL300具体因果仍交共享grant生命周期证据，不因相似现象与AionRS硬并。本轮没有额外模型目录GET/续grant。重复拒绝已足够完成诊断后，核对父PID/ppid/start完全相等，再只向本fixture发送SIGINT收束重试；操作记录独立保留，不冒认自然流完成。原夹具stop API0.293秒返回cancelled=true，chat447.029秒返回取消，turn447.069秒；最终report interrupted/blocked、exit130，不是原取消用例或模型通过。
+
+两网关均exit0、gateway_cleanup passed，观察器身份剩余为空，另按精确4ca路径及全部观察PID复核remaining为空，已即时正式释放QEMU。340份2秒只读样本共6个归属身份完整压缩保存为observer.json.gz，原JSON SHA与两份选模样本见observer-summary；实际observer脚本、e916未改字节、API/闭集标签、操作中断及独立清理见evidence/auggie/2026-12-03-x64-4ca-production-48*。内部producer的47文件名/round字段按原字节保留，归档轮次48由外层目录和provenance明确区分。任务保持待回归，需共享当前provider/grant修复和统一重建后再验证完整模型/恢复/MCP；没有运行Cargo、使用账号或放宽权限。

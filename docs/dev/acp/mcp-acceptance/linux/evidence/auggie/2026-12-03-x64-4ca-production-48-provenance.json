@@ -1,0 +1,45 @@
+{
+  "binary_source": "4ca8a49cf8fff916f39753ca6493449bfd571037",
+  "fixture_commit": "e9161e84a",
+  "fixture_sha256": "01d4a3d6fc318722d482c7dc9737f74f9acf424cd4dc0442906d3be0013d3a34",
+  "execution_scope": "round48 directory; frozen producer filenames and internal scope remain production47/round47 without byte edits",
+  "observer_sha256": "c6789553ecc3b7b1d2ece35b3d1266cd569f27d6ea0d96f7c914348708ee4a98",
+  "umask": "0002",
+  "runtime_members": 37,
+  "cold_install_repeated": false,
+  "native_initialize_repeated": false,
+  "selection_returned_seconds": 129.083,
+  "observed_rejection_labels": 13,
+  "rejection": {
+    "phase": "before_credential",
+    "reason": "provider_missing",
+    "status": 403
+  },
+  "upstream_posts": 0,
+  "authenticated_catalog_gets": 1,
+  "ttl300_causation_proven": false,
+  "extra_model_catalog_queries_or_grant_renewal": false,
+  "operator_stopped_after_repeated_rejection": true,
+  "natural_stream_completion_claimed": false,
+  "operator_target_identity": {
+    "pid": 44720,
+    "ppid": 44719,
+    "start": 2417948
+  },
+  "resulting_report_category": "interrupted",
+  "fixture_exit": 130,
+  "stop_api_returned_seconds": 0.293,
+  "stop_api_cancelled": true,
+  "original_cancellation_test_passed": false,
+  "gateway_exit_codes": [
+    0,
+    0
+  ],
+  "gateway_cleanup": "passed",
+  "observer_remaining_identities": [],
+  "independent_remaining_owned_candidates": [],
+  "qemu_released": true,
+  "dedup_commit_deployed": false,
+  "dedup_commit": "de725506b",
+  "cargo_executed": false
+}

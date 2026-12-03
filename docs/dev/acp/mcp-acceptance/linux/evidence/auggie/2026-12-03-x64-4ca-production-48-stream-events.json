@@ -1,0 +1,17 @@
+[
+  {
+    "phase": "session_model",
+    "types": [
+      "chat.step_start",
+      "chat.session_updated",
+      "chat.cancelled_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "cancelled"
+    ],
+    "model_http_statuses": [
+      null
+    ]
+  }
+]

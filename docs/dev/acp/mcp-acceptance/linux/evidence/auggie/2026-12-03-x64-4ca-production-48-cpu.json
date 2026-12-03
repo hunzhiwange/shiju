@@ -1,0 +1,498 @@
+[
+  {
+    "elapsed_seconds": 0.49,
+    "cpu_seconds": 0.48
+  },
+  {
+    "elapsed_seconds": 5.77,
+    "cpu_seconds": 5.75
+  },
+  {
+    "elapsed_seconds": 11.05,
+    "cpu_seconds": 11.0
+  },
+  {
+    "elapsed_seconds": 16.75,
+    "cpu_seconds": 14.83
+  },
+  {
+    "elapsed_seconds": 22.32,
+    "cpu_seconds": 18.04
+  },
+  {
+    "elapsed_seconds": 27.98,
+    "cpu_seconds": 23.63
+  },
+  {
+    "elapsed_seconds": 33.45,
+    "cpu_seconds": 29.32
+  },
+  {
+    "elapsed_seconds": 38.95,
+    "cpu_seconds": 34.41
+  },
+  {
+    "elapsed_seconds": 44.91,
+    "cpu_seconds": 39.51
+  },
+  {
+    "elapsed_seconds": 50.97,
+    "cpu_seconds": 43.98
+  },
+  {
+    "elapsed_seconds": 56.37,
+    "cpu_seconds": 49.56
+  },
+  {
+    "elapsed_seconds": 62.0,
+    "cpu_seconds": 52.03
+  },
+  {
+    "elapsed_seconds": 67.56,
+    "cpu_seconds": 52.24
+  },
+  {
+    "elapsed_seconds": 72.99,
+    "cpu_seconds": 52.51
+  },
+  {
+    "elapsed_seconds": 78.44,
+    "cpu_seconds": 52.7
+  },
+  {
+    "elapsed_seconds": 83.96,
+    "cpu_seconds": 55.1
+  },
+  {
+    "elapsed_seconds": 89.38,
+    "cpu_seconds": 60.47
+  },
+  {
+    "elapsed_seconds": 94.77,
+    "cpu_seconds": 65.91
+  },
+  {
+    "elapsed_seconds": 100.21,
+    "cpu_seconds": 70.91
+  },
+  {
+    "elapsed_seconds": 105.87,
+    "cpu_seconds": 76.67
+  },
+  {
+    "elapsed_seconds": 111.37,
+    "cpu_seconds": 82.02
+  },
+  {
+    "elapsed_seconds": 116.82,
+    "cpu_seconds": 87.73
+  },
+  {
+    "elapsed_seconds": 122.2,
+    "cpu_seconds": 93.31
+  },
+  {
+    "elapsed_seconds": 127.99,
+    "cpu_seconds": 98.4
+  },
+  {
+    "elapsed_seconds": 133.81,
+    "cpu_seconds": 103.3
+  },
+  {
+    "elapsed_seconds": 139.4,
+    "cpu_seconds": 108.43
+  },
+  {
+    "elapsed_seconds": 144.89,
+    "cpu_seconds": 114.23
+  },
+  {
+    "elapsed_seconds": 150.47,
+    "cpu_seconds": 119.94
+  },
+  {
+    "elapsed_seconds": 156.03,
+    "cpu_seconds": 125.59
+  },
+  {
+    "elapsed_seconds": 161.36,
+    "cpu_seconds": 131.16
+  },
+  {
+    "elapsed_seconds": 166.93,
+    "cpu_seconds": 136.94
+  },
+  {
+    "elapsed_seconds": 172.3,
+    "cpu_seconds": 142.39
+  },
+  {
+    "elapsed_seconds": 177.76,
+    "cpu_seconds": 148.16
+  },
+  {
+    "elapsed_seconds": 183.2,
+    "cpu_seconds": 153.78
+  },
+  {
+    "elapsed_seconds": 188.78,
+    "cpu_seconds": 159.56
+  },
+  {
+    "elapsed_seconds": 194.31,
+    "cpu_seconds": 165.23
+  },
+  {
+    "elapsed_seconds": 199.86,
+    "cpu_seconds": 170.97
+  },
+  {
+    "elapsed_seconds": 205.28,
+    "cpu_seconds": 176.63
+  },
+  {
+    "elapsed_seconds": 210.87,
+    "cpu_seconds": 182.36
+  },
+  {
+    "elapsed_seconds": 216.85,
+    "cpu_seconds": 187.21
+  },
+  {
+    "elapsed_seconds": 222.74,
+    "cpu_seconds": 192.11
+  },
+  {
+    "elapsed_seconds": 228.21,
+    "cpu_seconds": 197.68
+  },
+  {
+    "elapsed_seconds": 233.6,
+    "cpu_seconds": 203.24
+  },
+  {
+    "elapsed_seconds": 239.32,
+    "cpu_seconds": 208.94
+  },
+  {
+    "elapsed_seconds": 244.74,
+    "cpu_seconds": 214.47
+  },
+  {
+    "elapsed_seconds": 250.24,
+    "cpu_seconds": 220.28
+  },
+  {
+    "elapsed_seconds": 255.88,
+    "cpu_seconds": 225.37
+  },
+  {
+    "elapsed_seconds": 261.28,
+    "cpu_seconds": 230.99
+  },
+  {
+    "elapsed_seconds": 266.8,
+    "cpu_seconds": 236.81
+  },
+  {
+    "elapsed_seconds": 272.27,
+    "cpu_seconds": 242.49
+  },
+  {
+    "elapsed_seconds": 277.86,
+    "cpu_seconds": 248.35
+  },
+  {
+    "elapsed_seconds": 283.38,
+    "cpu_seconds": 254.13
+  },
+  {
+    "elapsed_seconds": 288.88,
+    "cpu_seconds": 259.95
+  },
+  {
+    "elapsed_seconds": 294.66,
+    "cpu_seconds": 265.73
+  },
+  {
+    "elapsed_seconds": 300.24,
+    "cpu_seconds": 271.39
+  },
+  {
+    "elapsed_seconds": 305.84,
+    "cpu_seconds": 277.3
+  },
+  {
+    "elapsed_seconds": 311.33,
+    "cpu_seconds": 283.06
+  },
+  {
+    "elapsed_seconds": 317.01,
+    "cpu_seconds": 288.8
+  },
+  {
+    "elapsed_seconds": 322.42,
+    "cpu_seconds": 294.38
+  },
+  {
+    "elapsed_seconds": 328.14,
+    "cpu_seconds": 299.51
+  },
+  {
+    "elapsed_seconds": 334.01,
+    "cpu_seconds": 304.98
+  },
+  {
+    "elapsed_seconds": 339.48,
+    "cpu_seconds": 310.7
+  },
+  {
+    "elapsed_seconds": 345.08,
+    "cpu_seconds": 316.33
+  },
+  {
+    "elapsed_seconds": 350.58,
+    "cpu_seconds": 322.12
+  },
+  {
+    "elapsed_seconds": 356.21,
+    "cpu_seconds": 328.1
+  },
+  {
+    "elapsed_seconds": 361.97,
+    "cpu_seconds": 333.93
+  },
+  {
+    "elapsed_seconds": 367.56,
+    "cpu_seconds": 339.78
+  },
+  {
+    "elapsed_seconds": 373.05,
+    "cpu_seconds": 345.54
+  },
+  {
+    "elapsed_seconds": 378.68,
+    "cpu_seconds": 351.39
+  },
+  {
+    "elapsed_seconds": 384.36,
+    "cpu_seconds": 357.15
+  },
+  {
+    "elapsed_seconds": 390.09,
+    "cpu_seconds": 363.03
+  },
+  {
+    "elapsed_seconds": 395.72,
+    "cpu_seconds": 368.68
+  },
+  {
+    "elapsed_seconds": 401.35,
+    "cpu_seconds": 374.41
+  },
+  {
+    "elapsed_seconds": 406.95,
+    "cpu_seconds": 379.98
+  },
+  {
+    "elapsed_seconds": 412.55,
+    "cpu_seconds": 385.67
+  },
+  {
+    "elapsed_seconds": 418.17,
+    "cpu_seconds": 391.3
+  },
+  {
+    "elapsed_seconds": 423.9,
+    "cpu_seconds": 393.74
+  },
+  {
+    "elapsed_seconds": 429.67,
+    "cpu_seconds": 394.09
+  },
+  {
+    "elapsed_seconds": 435.01,
+    "cpu_seconds": 394.67
+  },
+  {
+    "elapsed_seconds": 440.63,
+    "cpu_seconds": 395.26
+  },
+  {
+    "elapsed_seconds": 446.09,
+    "cpu_seconds": 396.17
+  },
+  {
+    "elapsed_seconds": 451.62,
+    "cpu_seconds": 398.18
+  },
+  {
+    "elapsed_seconds": 457.6,
+    "cpu_seconds": 399.42
+  },
+  {
+    "elapsed_seconds": 463.87,
+    "cpu_seconds": 400.89
+  },
+  {
+    "elapsed_seconds": 469.19,
+    "cpu_seconds": 401.24
+  },
+  {
+    "elapsed_seconds": 474.77,
+    "cpu_seconds": 402.19
+  },
+  {
+    "elapsed_seconds": 480.13,
+    "cpu_seconds": 402.46
+  },
+  {
+    "elapsed_seconds": 485.49,
+    "cpu_seconds": 402.79
+  },
+  {
+    "elapsed_seconds": 491.01,
+    "cpu_seconds": 403.78
+  },
+  {
+    "elapsed_seconds": 496.54,
+    "cpu_seconds": 404.07
+  },
+  {
+    "elapsed_seconds": 502.01,
+    "cpu_seconds": 404.43
+  },
+  {
+    "elapsed_seconds": 507.48,
+    "cpu_seconds": 404.71
+  },
+  {
+    "elapsed_seconds": 513.07,
+    "cpu_seconds": 405.16
+  },
+  {
+    "elapsed_seconds": 518.47,
+    "cpu_seconds": 405.43
+  },
+  {
+    "elapsed_seconds": 524.15,
+    "cpu_seconds": 406.3
+  },
+  {
+    "elapsed_seconds": 529.76,
+    "cpu_seconds": 406.66
+  },
+  {
+    "elapsed_seconds": 535.08,
+    "cpu_seconds": 406.93
+  },
+  {
+    "elapsed_seconds": 540.5,
+    "cpu_seconds": 407.22
+  },
+  {
+    "elapsed_seconds": 545.98,
+    "cpu_seconds": 407.59
+  },
+  {
+    "elapsed_seconds": 551.62,
+    "cpu_seconds": 408.76
+  },
+  {
+    "elapsed_seconds": 557.72,
+    "cpu_seconds": 409.17
+  },
+  {
+    "elapsed_seconds": 563.68,
+    "cpu_seconds": 409.65
+  },
+  {
+    "elapsed_seconds": 569.05,
+    "cpu_seconds": 409.98
+  },
+  {
+    "elapsed_seconds": 574.46,
+    "cpu_seconds": 410.3
+  },
+  {
+    "elapsed_seconds": 579.93,
+    "cpu_seconds": 410.73
+  },
+  {
+    "elapsed_seconds": 585.43,
+    "cpu_seconds": 412.05
+  },
+  {
+    "elapsed_seconds": 590.96,
+    "cpu_seconds": 412.43
+  },
+  {
+    "elapsed_seconds": 596.6,
+    "cpu_seconds": 412.87
+  },
+  {
+    "elapsed_seconds": 602.26,
+    "cpu_seconds": 413.33
+  },
+  {
+    "elapsed_seconds": 607.58,
+    "cpu_seconds": 413.6
+  },
+  {
+    "elapsed_seconds": 613.3,
+    "cpu_seconds": 414.0
+  },
+  {
+    "elapsed_seconds": 618.42,
+    "cpu_seconds": 415.17
+  },
+  {
+    "elapsed_seconds": 623.8,
+    "cpu_seconds": 415.77
+  },
+  {
+    "elapsed_seconds": 629.32,
+    "cpu_seconds": 416.11
+  },
+  {
+    "elapsed_seconds": 635.36,
+    "cpu_seconds": 416.63
+  },
+  {
+    "elapsed_seconds": 641.35,
+    "cpu_seconds": 417.17
+  },
+  {
+    "elapsed_seconds": 647.02,
+    "cpu_seconds": 418.61
+  },
+  {
+    "elapsed_seconds": 652.43,
+    "cpu_seconds": 418.91
+  },
+  {
+    "elapsed_seconds": 658.06,
+    "cpu_seconds": 419.29
+  },
+  {
+    "elapsed_seconds": 663.53,
+    "cpu_seconds": 419.64
+  },
+  {
+    "elapsed_seconds": 669.32,
+    "cpu_seconds": 420.0
+  },
+  {
+    "elapsed_seconds": 674.81,
+    "cpu_seconds": 420.39
+  },
+  {
+    "elapsed_seconds": 680.46,
+    "cpu_seconds": 421.48
+  },
+  {
+    "elapsed_seconds": 686.48,
+    "cpu_seconds": 421.95
+  }
+]

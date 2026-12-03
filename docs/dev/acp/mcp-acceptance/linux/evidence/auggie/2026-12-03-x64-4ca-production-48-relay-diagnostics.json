@@ -1,0 +1,70 @@
+{
+  "attribution": "observed",
+  "events": [
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    },
+    {
+      "phase": "before_credential",
+      "reason": "provider_missing",
+      "status": 403
+    }
+  ]
+}

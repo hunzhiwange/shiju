@@ -1,0 +1,11 @@
+{
+  "signal": "SIGINT",
+  "target_identity": {
+    "pid": 44720,
+    "ppid": 44719,
+    "start": 2417948
+  },
+  "reason": "repeated observed before_credential provider_missing HTTP403; bounded diagnostic collection complete",
+  "observed_rejection_labels": 13,
+  "natural_stream_completion_claimed": false
+}

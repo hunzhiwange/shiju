@@ -1,0 +1,140 @@
+[
+  {
+    "pid": 44834,
+    "state": "S",
+    "executable": "shiju",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 45679,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 45680,
+    "state": "S",
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 45681,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 45681,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 45681,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 265,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 45681,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  },
+  {
+    "pid": 45681,
+    "state": "R",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 45681,
+    "state": "S",
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  }
+]

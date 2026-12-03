@@ -1,0 +1,37 @@
+{
+  "type": "KeyboardInterrupt",
+  "http_status": null,
+  "missing_auggie_key": false,
+  "frames": [
+    {
+      "function": "observed_driver",
+      "file": "auggie_qemu47.py",
+      "line": 408
+    },
+    {
+      "function": "run",
+      "file": "auggie-preseeded-full-model-and-mcp",
+      "line": 31
+    },
+    {
+      "function": "timed_turn",
+      "file": "auggie_qemu47.py",
+      "line": 400
+    },
+    {
+      "function": "turn",
+      "file": "auggie-round45-startup-only",
+      "line": 14
+    },
+    {
+      "function": "wait",
+      "file": "threading.py",
+      "line": 607
+    },
+    {
+      "function": "wait",
+      "file": "threading.py",
+      "line": 324
+    }
+  ]
+}

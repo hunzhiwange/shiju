@@ -1,0 +1,108 @@
+{
+  "root_identity": {
+    "pid": 44720,
+    "ppid": 44719,
+    "start": 2417948
+  },
+  "interval_seconds": 2,
+  "read_only_metadata": true,
+  "sample_count": 340,
+  "fixture_exit": 130,
+  "identities_observed": [
+    {
+      "pid": 44720,
+      "ppid": 44719,
+      "start": 2417948,
+      "role": "fixture"
+    },
+    {
+      "pid": 44789,
+      "ppid": 44720,
+      "start": 2428346,
+      "role": "gateway"
+    },
+    {
+      "pid": 44834,
+      "ppid": 44720,
+      "start": 2429970,
+      "role": "gateway"
+    },
+    {
+      "pid": 45679,
+      "ppid": 44834,
+      "start": 2471999,
+      "role": "bwrap"
+    },
+    {
+      "pid": 45680,
+      "ppid": 45679,
+      "start": 2472009,
+      "role": "bwrap"
+    },
+    {
+      "pid": 45681,
+      "ppid": 45680,
+      "start": 2472014,
+      "role": "supplier"
+    }
+  ],
+  "raw_json_sha256": "79147f2b24dd757e9f92e7fba786f1bdb95494f8a67cb65d5bb1527f8d8fb206",
+  "raw_json_compressed_file": "2026-12-03-x64-4ca-production-48-observer.json.gz",
+  "selection_observation_samples": [
+    {
+      "observer_elapsed_seconds": 256.26,
+      "gateway": {
+        "pid": 44834,
+        "ppid": 44720,
+        "start": 2429970,
+        "role": "gateway",
+        "state": "S",
+        "cpu_seconds": 105.11,
+        "NoNewPrivs": 0,
+        "Seccomp": 0,
+        "Seccomp_filters": 0,
+        "io": {
+          "rchar": 6497214294,
+          "wchar": 527561,
+          "syscr": 106801,
+          "syscw": 3235,
+          "read_bytes": 173469696,
+          "write_bytes": 11472896,
+          "cancelled_write_bytes": 10878976
+        },
+        "wait_channel": "futex_wait_queue_me"
+      }
+    },
+    {
+      "observer_elapsed_seconds": 339.768,
+      "gateway": {
+        "pid": 44834,
+        "ppid": 44720,
+        "start": 2429970,
+        "role": "gateway",
+        "state": "S",
+        "cpu_seconds": 189.22,
+        "NoNewPrivs": 0,
+        "Seccomp": 0,
+        "Seccomp_filters": 0,
+        "io": {
+          "rchar": 13364003946,
+          "wchar": 529521,
+          "syscr": 216137,
+          "syscw": 4687,
+          "read_bytes": 178765824,
+          "write_bytes": 17313792,
+          "cancelled_write_bytes": 16711680
+        },
+        "wait_channel": "futex_wait_queue_me"
+      }
+    }
+  ],
+  "sample_comparison": {
+    "wall_seconds": 83.508,
+    "cpu_seconds": 84.11,
+    "logical_rchar_bytes": 6866789652,
+    "physical_read_bytes": 5296128
+  },
+  "sample_phase_annotation": "External API observations associated these two samples with model_selection started; not a live function stack or count of tree verifications."
+}

@@ -1,0 +1,37 @@
+[
+  {
+    "role": "history_root",
+    "mode": "0o700",
+    "uid": 1000,
+    "dirty": false,
+    "entries": 0
+  },
+  {
+    "role": "staged_history",
+    "mode": "0o700",
+    "uid": 1000,
+    "dirty": false,
+    "entries": 0
+  },
+  {
+    "role": "history_root",
+    "mode": "0o700",
+    "uid": 1000,
+    "dirty": true,
+    "entries": 1
+  },
+  {
+    "role": "staged_history",
+    "mode": "0o700",
+    "uid": 1000,
+    "dirty": false,
+    "entries": 1
+  },
+  {
+    "role": "staged_history",
+    "mode": "0o700",
+    "uid": 1000,
+    "dirty": false,
+    "entries": 3
+  }
+]

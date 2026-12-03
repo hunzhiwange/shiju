@@ -24,10 +24,9 @@ def rejection(reason):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": [], "unavailable_reason": claude.NO_ARTIFACT}),
-        rejection(claude.NO_ARTIFACT),
-        json.dumps({claude.AGENT: {"command": "", "args": []}}),
-        json.dumps({claude.AGENT: False}),
+        json.dumps({"supported": True, "commands": []}),
+        json.dumps({claude.AGENT: {"command": "/fixture/node.exe", "args": []}}),
+        json.dumps({claude.AGENT: True}),
         json.dumps({"connected": False, "model_source_capabilities": [
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in claude.SOURCES
@@ -43,19 +42,28 @@ def make_context(architecture, replies):
     context.query = "?directory=workspace"
     context.request = Mock(side_effect=replies)
     context.new_session = Mock(return_value="fixture")
+    context.root = Path.cwd()
     context._report = {}
     return context
 
 
 class ClaudeWindowsProbeTests(unittest.TestCase):
-    def test_pending_architectures_reject_install_and_model_sources(self):
+    def setUp(self):
+        self.actual_verify = claude.verify_installed_runtime
+        self.install = self.enterContext(patch.object(claude, "install_runtime",
+                                                       return_value={"success": True, "steps": []}))
+        self.verify_install = self.enterContext(patch.object(claude, "verify_installed_runtime",
+                                                              return_value=Path.cwd()))
+
+    def test_reviewed_architectures_install_but_reject_model_sources(self):
         for architecture in ("x64", "arm64"):
             with self.subTest(architecture=architecture), patch.dict("os.environ", {}, clear=True):
                 context = make_context(architecture, gateway_replies())
                 with self.assertRaisesRegex(verifier.Failure, f"^{claude.FIRST_BLOCKER}$"):
                     claude.run(context)
-                self.assertEqual(context.request.call_count, 7)
-                self.assertEqual(context.request.call_args_list[1].kwargs, {"method": "POST"})
+                self.assertEqual(context.request.call_count, 6)
+                self.assertEqual(self.install.call_count, 2)
+                self.install.reset_mock()
                 for call, source in zip(context.request.call_args_list[-2:], claude.SOURCES):
                     selection = {"source": source}
                     if source == "session_model":
@@ -65,16 +73,18 @@ class ClaudeWindowsProbeTests(unittest.TestCase):
                         {"agent": claude.AGENT, "selection": selection},
                     ))
                     self.assertEqual(call.kwargs, {"method": "PUT"})
-                self.assertEqual(context._report["claude_candidate"], {"archives_checked": False})
+                self.assertFalse(context._report["claude_candidate"]["archives_checked"])
+                self.assertTrue(context._report["claude_candidate"]["installation"]["idempotent"])
 
-    def test_pending_npx_entry_is_detected_before_model_selection(self):
+    def test_npx_entry_is_detected_before_model_selection(self):
+        self.verify_install.side_effect = self.actual_verify
         replies = gateway_replies()
-        replies[2] = json.dumps({claude.AGENT: {
+        replies[1] = json.dumps({claude.AGENT: {
             "command": "npx", "args": ["-y", "@agentclientprotocol/claude-agent-acp@^0.26.0"],
         }})
         context = make_context("x64", replies)
         with patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(verifier.Failure, "^claude_unreviewed_launch_advertised$"):
+            with self.assertRaisesRegex(verifier.Failure, "^claude_installed_launch_identity_mismatch$"):
                 claude.run(context)
         context.new_session.assert_not_called()
 
@@ -86,12 +96,12 @@ class ClaudeWindowsProbeTests(unittest.TestCase):
             with self.assertRaisesRegex(verifier.Failure, "^claude_session_model_not_rejected$"):
                 claude.run(context)
 
-    def test_pending_candidate_cannot_advertise_verified_identity(self):
+    def test_stock_install_cannot_advertise_verified_model_identity(self):
         for field, value in (("verified_cli_release", "0.26.0"),
                              ("verified_platform", "Darwin arm64")):
             with self.subTest(field=field), patch.dict("os.environ", {}, clear=True):
                 replies = gateway_replies()
-                replies[4] = json.dumps({**json.loads(replies[4]), field: value})
+                replies[3] = json.dumps({**json.loads(replies[3]), field: value})
                 context = make_context("arm64", replies)
                 with self.assertRaisesRegex(verifier.Failure, "^claude_unreviewed_identity_advertised$"):
                     claude.run(context)

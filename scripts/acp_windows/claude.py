@@ -1,6 +1,7 @@
 """Check fixed Claude Windows candidates and the production gateway gates."""
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -16,7 +17,7 @@ INSTALL = f"/desktop/acp-install/{AGENT}"
 SOURCES = ("cli_local", "session_model")
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
-FIRST_BLOCKER = "claude_managed_npm_install_unavailable"
+FIRST_BLOCKER = "claude_windows_managed_state_unavailable"
 CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/claude.json"
 ARCHIVES_ENV = "SHIJU_ACP_WINDOWS_CLAUDE_ARCHIVES"
 STOCK_NODE_ENV = "SHIJU_ACP_WINDOWS_CLAUDE_STOCK_NODE"
@@ -27,7 +28,7 @@ def candidate_artifacts(verifier, architecture):
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
     target = contract[{"x64": "x86_64", "arm64": "aarch64"}[architecture]]
     check = verifier.check
-    check(contract["key"] == AGENT and target["status"] == "pending", "claude_contract_changed")
+    check(contract["key"] == AGENT and target["status"] == "reviewed", "claude_contract_changed")
     legacy, effort = (target["candidate"][name] for name in ("legacy", "effort"))
     check(
         (legacy["adapter"]["version"], legacy["sdk"]["version"], legacy["code_version"])
@@ -43,6 +44,95 @@ def candidate_artifacts(verifier, architecture):
         "claude_candidate_route_or_identity_changed",
     )
     return legacy, effort
+
+
+def production_contract(verifier, architecture):
+    check = verifier.check
+    arch = {"x64": "x86_64", "arm64": "aarch64"}[architecture]
+    target = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))[arch]
+    source = verifier.ROOT / "patches/acp-model-source/claude/freeze_windows.py"
+    spec = importlib.util.spec_from_file_location("claude_windows_freeze", source)
+    freeze = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(freeze)
+    lock = freeze.read_lock()
+    paths, excluded, edges = freeze.closure(lock, architecture)
+    audit = target["dependency_lock"]
+    check(target["status"] == "reviewed" and target["archive_format"] == "components"
+          and target["layout"] == "standalone" and target["package"] == freeze.ADAPTER
+          and target["version"] == "0.31.0-windows-stock-components-v1"
+          and target["bin"] == "node.exe" and target["script"] == freeze.ENTRY
+          and target["engine"] == f"node_modules/{freeze.SDK}-win32-{architecture}/claude.exe"
+          and target["args"] == [] and target["cli_local"] is False and target["session_model"] is False
+          and not target.get("patch_sha256") and not target.get("original")
+          and not target.get("engine_version"), "claude_production_recipe_mismatch")
+    check(audit["source"] == freeze.LOCK_URL and audit["sha256"] == freeze.LOCK_SHA256
+          and audit["node_version"] == freeze.NODE_VERSION
+          and (audit["adapter_version"], audit["sdk_version"], audit["code_version"])
+              == ("0.31.0", "0.2.119", "2.1.119")
+          and audit["edges"] == edges and audit["excluded"] == excluded
+          and audit["lifecycle_scripts_executed"] is False
+          and audit["assembly_scope"] == "user_gateway_only", "claude_dependency_lock_mismatch")
+    adapter_path = f"node_modules/{freeze.ADAPTER}"
+    records = {path: lock["packages"][path] for path in paths}
+    records[adapter_path] = {"version": "0.31.0", "integrity": freeze.ADAPTER_INTEGRITY,
+                             "resolved": target["candidate"]["effort"]["adapter"]["url"]}
+    check(set(audit["packages"]) == set(records)
+          and len(target["components"]) == len(records) + 2, "claude_dependency_closure_mismatch")
+    outputs, prefixes = {}, set()
+    for component in target["components"]:
+        prefix = component.get("prefix")
+        if prefix:
+            check(prefix in records and prefix not in prefixes and component["format"] == "npm_tgz",
+                  "claude_dependency_closure_mismatch")
+            prefixes.add(prefix)
+            record, package = records[prefix], audit["packages"][prefix]
+            check(component["url"] == record["resolved"] and package["version"] == record["version"]
+                  and package["integrity"] == record["integrity"]
+                  and package["name"] == freeze.package_name(prefix)
+                  and package["metadata_sha256"] == component["files"]["package.json"]["sha256"],
+                  "claude_dependency_identity_mismatch")
+        else:
+            name, = component["files"]
+            expected_url = (f"https://nodejs.org/dist/v{freeze.NODE_VERSION}/win-{architecture}/node.exe"
+                            if name == "node.exe" else
+                            f"https://raw.githubusercontent.com/nodejs/node/v{freeze.NODE_VERSION}/LICENSE")
+            expected_hash = (freeze.NODE_SHA256[architecture] if name == "node.exe" else
+                             "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4")
+            check(name in ("node.exe", "LICENSE.node") and component["format"] == "raw"
+                  and component["url"] == expected_url and component["sha256"] == expected_hash,
+                  "claude_node_identity_mismatch")
+        for name, item in component["files"].items():
+            path = f"{prefix}/{name}" if prefix else name
+            check(path not in outputs, "claude_component_overlap")
+            outputs[path] = item["sha256"]
+    check(prefixes == set(records) and outputs == target["files"], "claude_production_tree_mismatch")
+    return target
+
+
+def install_runtime(context, verifier):
+    return json.loads(verifier.http_body(context.url, INSTALL + "?report=true", context.token,
+                                         method="POST", timeout=600))
+
+
+def verify_installed_runtime(default, target, architecture, verifier):
+    check = verifier.check
+    command = Path(default["command"])
+    root = command.parent
+    check(command.is_absolute() and root.resolve() == root and not verifier.linked(root)
+          and command.name == "node.exe" and default["args"] == [str(root / target["script"])],
+          "claude_installed_launch_identity_mismatch")
+    seen = set()
+    for path in root.rglob("*"):
+        check(not verifier.linked(path), "claude_installed_path_redirected")
+        if path.is_file():
+            name = path.relative_to(root).as_posix()
+            check(name in target["files"] and verifier.sha256(path) == target["files"][name],
+                  "claude_installed_file_mismatch")
+            seen.add(name)
+            if name.endswith(".exe"):
+                check(verifier.pe_architecture(path) == architecture, "claude_installed_pe_mismatch")
+    check(seen == set(target["files"]), "claude_installed_tree_mismatch")
+    return root
 
 
 def check_archives(verifier, directory, artifacts):
@@ -191,6 +281,7 @@ def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
     legacy, effort = candidate_artifacts(verifier, context.architecture)
+    target = production_contract(verifier, context.architecture)
     archive_dir = os.environ.get(ARCHIVES_ENV)
     stock_node = os.environ.get(STOCK_NODE_ENV)
     check(not stock_node or archive_dir, "claude_stock_requires_pinned_archives")
@@ -204,15 +295,23 @@ def run(context):
         report["archives_checked"] = True
 
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == []
-          and instructions.get("unavailable_reason") == NO_ARTIFACT,
-          "claude_unreviewed_install_advertised")
-    reject(context, check, INSTALL, "POST", NO_ARTIFACT, "claude_install_not_rejected")
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "claude_install_unavailable")
+    result = install_runtime(context, verifier)
+    check(result["success"] is True, "claude_component_install_failed")
     spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    check(spec["command"] == "" and spec.get("args", []) == [],
-          "claude_unreviewed_launch_advertised")
-    check(json.loads(context.request("/global/config/acp/installed"))[AGENT] is False,
-          "claude_unreviewed_install_discovered")
+    check(json.loads(context.request("/global/config/acp/installed"))[AGENT] is True,
+          "claude_installed_runtime_not_discovered")
+    root = verify_installed_runtime(spec, target, context.architecture, verifier)
+    check(root.resolve().is_relative_to(context.root.resolve()), "claude_install_outside_private_fixture")
+    repeated = install_runtime(context, verifier)
+    check(repeated["success"] is True and "发布托管运行时" not in repeated["steps"],
+          "claude_install_not_idempotent")
+    report["installation"] = {"files": len(target["files"]), "components": len(target["components"]),
+                              "packages": len(target["dependency_lock"]["packages"]),
+                              "dependency_lock_complete": True,
+                              "adapter": "0.31.0", "sdk": "0.2.119", "engine": "2.1.119",
+                              "idempotent": True, "cli_local": False, "session_model": False}
 
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     sources = options["model_source_capabilities"]

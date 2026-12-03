@@ -1,4 +1,41 @@
-# Claude 0.26.0 GNU model-only candidate
+# Claude fixed runtime sources
+
+## Windows official components
+
+`windows-upstream-package-lock.json` is the unmodified upstream ACP 0.31.0
+lock from commit `84e05eecc51f354a35205f7b3f9ab6caf0699927`; its fixed SHA-256
+is checked by `freeze_windows.py`. The published adapter's package metadata
+matches this source tag. The freezer follows runtime and peer dependency edges
+through the original npm nested layout, excluding development-only packages and
+the seven non-target optional engine platforms per architecture. It never
+selects a version from a range or executes npm, lifecycle scripts, or vendor code.
+
+The production recipe in `managed_runtime/windows/claude.json` uses the existing
+official-component installer. Each gateway downloads official Node 22.22.3,
+the Node license, ACP 0.31.0, SDK 0.2.119, native Code 2.1.119 and their locked
+runtime dependencies into its own private stage, then verifies the exact tree
+before atomic publication. The fixed entry is `node.exe` with one absolute
+argument pointing to `node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js`.
+The SDK's platform-specific engine and its nested Anthropic SDK 0.81.0 retain
+their original resolution paths. No global npm prefix, `.cmd`, `npx` or PATH
+Node is used. All original package files, including their license notices,
+are retained. Source components are assembled locally for the user; this
+repository does not redistribute Anthropic's proprietary executable or SDK.
+Use remains subject to the legal agreements linked by their retained notices.
+
+To regenerate source inventories only, without installing or executing code:
+
+```sh
+python3 patches/acp-model-source/claude/freeze_windows.py --cache /absolute/private/source-cache --contract crates/libs/acp-agent-registry/src/managed_runtime/windows/claude.json
+```
+
+Both model-source flags remain false. Installation identity does not establish
+enterprise-policy handling, login, managed models, tools, skills or native
+Windows acceptance. These gates require their own implementation and receipts.
+ACP 0.26.0 remains a historical conversion-control candidate only; the Windows
+installation recipe selects exactly 0.31.0 and applies no GNU model-only patch.
+
+## Claude 0.26.0 GNU model-only candidate
 
 Use an isolated npm prefix with the pinned Claude ACP 0.26.0 adapter and
 Claude Agent SDK 0.2.96. Apply `apply-model-only.py <package-directory>` to

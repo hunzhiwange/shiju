@@ -56,6 +56,8 @@
 
 2026-12-03 空态脚本定向回归：获调度放行后只执行test_aionrs_linux_empty_install.py，实际7项/0.004s全部通过，无失败需修；未运行Cargo、版本进程、真实空态安装或源码构建。66717558b脚本及断言已准备到ARM，等待独占时段。
 
+2026-12-03 ARM64空态实跑与诊断：原根首次在POST前证实无runtime但public installed=true，后续同根POST精确返回祖先不安全，均未源码编译且完整保留。实测共享acp-acceptance0775不修改，旧Stage新建自有acp-runtime0775；任务2处理公共判定/0700。显式诊断新根在HOME0700父+进程0077，真实公开冷source编译/发布/六文件与ELF/模板/权限/发现均通过，两次POST不重编且字节不变，Cargo实际身份/私有target/slot祖先取证、网关清理通过，slot已释放。engine日志4m15s，POST墙钟未单测，910s期限内成功。诊断保持false/exit1不冒称默认，错ID不可取消不等于真取消。9项Python/0.005s通过。证据aionrs-arm64-empty-install-diagnostic.json；待公共修复后默认冷装/真取消及AMD正式预置，不删除任务卡。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

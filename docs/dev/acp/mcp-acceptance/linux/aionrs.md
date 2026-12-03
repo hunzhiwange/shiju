@@ -207,3 +207,14 @@ python3 scripts/verify_aionrs_linux_empty_install.py \
 证据父目录需已存在且规范；脚本创建新根，失败不删根、不删数据库或构建日志，不把残缺目录录入。相同参数加 `--resume` 可保留原三件套/源版本/架构与根绑定重试，每次 attempts、POST 报告和变化的进度快照均写 0600 原子日志；原失败不会被新结果覆盖，旧 gateway.log 会先归档到对应尝试，根锁拒绝并发重试。重试若已原子发布，也仍要公开复核及两次幂等。空态安装成功不会声称模型/工具或真实供应商账号已验收。独立用例覆盖进度不可提升失败、同 ID 取消、失败记录保留、两次幂等、私有日志及正式摘要拒绝；本轮只写用例和 AST 检查，未运行测试或 Cargo。AMD 默认模型链路优先用已审预置另行取证。
 
 统一回归定向执行 `python3 -m unittest discover -s scripts/tests -p 'test_aionrs_linux_empty_install.py'`：实际 7 项，0.004 秒全部通过。未触发 Cargo、真实空态安装或源码构建；仍等待独占时段。
+
+
+## ARM64 真正空态安装分阶段诊断
+
+固定 9ff 三件套摘要再验通过，原 evidence 专用根初始没有受管树。默认夹具在 POST 前保留失败：公开 installed=true，但磁盘无 runtime；默认项仅指本次 PATH 中的正式 bridge 别名。新增显式 `--bridge-installed-diagnostic` 只允许继续取证，原始布尔值和 defaults 原样保存，完成也保持 passed=false/exit=1。9 项定向 Python 测试通过（0.005 秒），覆盖默认拒绝及诊断不可提升通过。
+
+同根第二次正式 POST 返回 success=false / `Insecure Linux runtime directory ancestry`，尚未源码编译。实测共享 `acp-acceptance` 祖先 0775，以及旧安装器本任务 `config/acp-runtime` 新建为 0775；自有 state/config 均0700。没有改共享祖先或放宽校验。原根、两次错误与原日志完整保留，公共任务 2 负责已安装判定和 Stage 根的创建模式。
+
+随后在 HOME 直属0700专用父的新绝对根，明确以进程 umask0077进行诊断，不能称同根重试或默认环境证据。真实公开 source POST 从空磁盘运行固定配方，源构建进度及错 ID 读/取消拒绝经实请求校验；读取真实 Cargo SHA、私有HOME/target、到物理slot owner的进程祖先链。源码实际新编译、受审六文件原子发布、权限/链接/ELF/模板摘要及公开 installed/defaults 均通过；两次真实重复 POST 只返回平台检查步骤，没有重编，磁盘摘要不变。engine Cargo 日志报告4m15s，POST墙钟未另测，不将此前469秒复现构建冒充本轮HTTP耗时。该请求在现有910秒服务端期限内成功返回。
+
+网关清理通过，退出后slot1已释放并优先通知调度。`cold_installation_effects=passed`，整体仍明确 false/exit1。错ID DELETE=false不等于真正取消，匹配ID的安装取消尚未执行。原始回执SHA、实际编译进程证据、两次幂等和完整文件图见 [空态诊断](aionrs-arm64-empty-install-diagnostic.json)。默认环境冷装、初始安装状态合同、匹配ID取消仍待公共修复后复验；QEMU暂留任务8，不并发模型请求。

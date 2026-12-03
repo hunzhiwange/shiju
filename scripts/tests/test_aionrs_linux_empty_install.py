@@ -50,7 +50,8 @@ class EmptyInstallTests(unittest.TestCase):
         previous = {'status': 'failed', 'error_type': 'TimeoutError', 'progress': [{'stage': 'old'}]}
         current = {'status': 'running', 'progress': []}
         report = {'attempts': [previous, current], 'current_attempt': current,
-                  'initial_runtime_absent': True, 'initial_empty_http_observation': True}
+                  'initial_runtime_absent': True, 'initial_empty_http_observation': True,
+                  'initial_disk_empty_http_observation': True}
         checkpoints = []
         with patch.object(probe, 'install_once', return_value=({'success': False}, True, True)):
             with self.assertRaisesRegex(ValueError, 'retained state'):
@@ -111,3 +112,38 @@ class EmptyInstallTests(unittest.TestCase):
             self.assertEqual(log.read_text(), '')
             self.assertEqual(log.stat().st_mode & 0o777, 0o600)
             self.assertEqual(current['gateway_log'], 'gateway.log')
+
+
+    def test_installed_bridge_with_empty_disk_is_recorded_and_refused_by_default(self):
+        current = {'progress': []}
+        report = {'attempts': [current], 'current_attempt': current, 'initial_runtime_absent': True}
+        def call(path, **_):
+            return {'aionrs': True} if path.endswith('/installed') else {'aionrs': {'command': 'aionrs-acp'}}
+        with patch.object(probe, 'install_once') as post:
+            with self.assertRaisesRegex(ValueError, 'installed=false'):
+                probe.exercise(call, Path('/unused/runtime'), {}, 'aarch64',
+                               Path('/unused/bridge'), report, lambda: None)
+        post.assert_not_called()
+        self.assertTrue(current['before_install']['public_installed'])
+        self.assertFalse(current['before_install']['runtime_exists'])
+
+    def test_initial_api_mismatch_cold_diagnostic_cannot_be_reported_as_passed(self):
+        current = {'progress': []}
+        report = {'attempts': [current], 'current_attempt': current, 'initial_runtime_absent': True,
+                  'bridge_installed_diagnostic': True}
+        def call(path, **_):
+            if path.endswith('/installed'):
+                return {'aionrs': True}
+            return {'aionrs': {'command': '/unused/runtime/aionrs-acp', 'args': []}}
+        with patch.object(probe, 'install_once', side_effect=[
+            ({'success': True, 'steps': ['install_linux.py --bridge /unused/bridge']}, True, True),
+            ({'success': True, 'steps': []}, False, False),
+            ({'success': True, 'steps': []}, False, False)]):
+            with patch.object(probe, 'measured_runtime', return_value={'aionrs': 'reviewed'}):
+                probe.exercise(call, Path('/unused/runtime'), {}, 'aarch64',
+                               Path('/unused/bridge'), report, lambda: None)
+        probe.complete_scope(report)
+        self.assertEqual(report['cold_installation_effects'], 'passed')
+        self.assertFalse(report['passed'])
+        self.assertEqual(report['exit_code'], 1)
+        self.assertFalse(report['initial_empty_http_observation'])

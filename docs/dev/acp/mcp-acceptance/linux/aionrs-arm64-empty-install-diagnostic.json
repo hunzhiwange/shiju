@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "binary_source_revision": "9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5",
+  "scope": "diagnostic cold source installation, not default full acceptance",
+  "initial_evidence_root": "arm64:/home/xiangmin.guest/acp-acceptance/evidence/9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5/aarch64/aionrs-empty/attempt1",
+  "initial_attempts": [
+    {
+      "status": "failed",
+      "progress": [],
+      "gateway_log": "gateway-before-attempt-2-32645467.log",
+      "error_type": "ValueError",
+      "error": "First observation must have no managed runtime payload and installed=false"
+    },
+    {
+      "status": "failed",
+      "progress": [],
+      "gateway_log": "gateway.log",
+      "before_install": {
+        "public_installed": true,
+        "runtime_exists": false
+      },
+      "post_report": {
+        "success": false,
+        "message": "Insecure Linux runtime directory ancestry",
+        "steps": [
+          "检查网关平台与安装方式"
+        ]
+      },
+      "active_progress_observed": false,
+      "foreign_install_id_rejected": false,
+      "error_type": "ValueError",
+      "error": "Public source installation failed; retained state may be resumed"
+    }
+  ],
+  "initial_raw_report_sha256": "a905dd7056ee9282e64be8d094d0311838018c497948f010cfd0cc3852e4885b",
+  "directory_findings": {
+    "shared_acp_acceptance_ancestor": "0775; unchanged",
+    "private_old_state_and_config": "0700",
+    "runtime_root_created_by_old_installer": "0775; rejected by existing ancestor guard"
+  },
+  "cold_evidence_root": "arm64:/home/xiangmin.guest/.shiju-aionrs-empty-diagnostics/cold-9ff-umask077",
+  "new_absolute_root_not_same_root_retry": true,
+  "process_umask": "0077",
+  "identity": {
+    "binaries": {
+      "gateway": {
+        "version": "0.7.10",
+        "sha256": "5946bcf660b11f37843b284edad2ee405e4ece8b9d9e414a59ca42e230ef7fa2"
+      },
+      "acp": {
+        "version": "0.8.11",
+        "sha256": "cf8940dbdc5f5e6260bb852ff8344798c6a7b2e5297cc71181c3c65fd3877d2b"
+      },
+      "aionrs": {
+        "version": "0.8.11",
+        "sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076"
+      }
+    },
+    "source_revision": "9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5",
+    "architecture": "aarch64",
+    "toolchain": {
+      "cargo": "25b6901ec9ecffaa6a88591a77d3036a63a96ecffd1a45dd622a88385d0956af",
+      "rustc": "08383c36a0893aa8bb95fd43ee4616b112a5b20a181683192ca4130c3d3d603c"
+    }
+  },
+  "initial_runtime_absent": true,
+  "initial_public_observation": {
+    "public_installed": true,
+    "runtime_exists": false
+  },
+  "initial_discovered_spec": {
+    "displayName": "aionrs",
+    "command": "/home/xiangmin.guest/.shiju-aionrs-empty-diagnostics/cold-9ff-umask077/bin/aionrs-acp"
+  },
+  "progress": [
+    {
+      "stage": "Build pinned AionRS Linux runtime",
+      "download": null
+    },
+    null
+  ],
+  "foreign_install_id_rejected": true,
+  "matching_install_cancel": "not_run",
+  "post_success": true,
+  "source_recipe_invocation": [
+    "/usr/bin/python3 -I /home/xiangmin.guest/.shiju-aionrs-empty-diagnostics/cold-9ff-umask077/config/acp-runtime/.install-aionrs-145440-1796293668960529342/install_linux.py --output /home/xiangmin.guest/.shiju-aionrs-empty-diagnostics/cold-9ff-umask077/config/acp-runtime/.install-aionrs-145440-1796293668960529342 --bridge /home/xiangmin.guest/acp-acceptance/evidence/9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5/aarch64/bin/aionrs-acp"
+  ],
+  "source_step_labels": [
+    "检查网关平台与安装方式",
+    "Build pinned AionRS Linux runtime",
+    "exit status: 0"
+  ],
+  "engine_compilation_reported": [
+    "Finished `release` profile [optimized] target(s) in 4m 15s"
+  ],
+  "post_wall_seconds": "not_measured",
+  "timeouts": {
+    "server_seconds": 910,
+    "client_seconds": 960
+  },
+  "idempotent_repeats": [
+    {
+      "success": true,
+      "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+      "steps": [
+        "检查网关平台与安装方式"
+      ]
+    },
+    {
+      "success": true,
+      "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+      "steps": [
+        "检查网关平台与安装方式"
+      ]
+    }
+  ],
+  "files": {
+    "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+    "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+    "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+    "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+    "build-receipt.json": "a90e0708188859bbd7e0e721465ab8d81b68bc24d6e292c65cf43217d2a763c9",
+    "aionrs-acp": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076"
+  },
+  "source_process_observation": [
+    {
+      "cargo_sha256": "25b6901ec9ecffaa6a88591a77d3036a63a96ecffd1a45dd622a88385d0956af",
+      "chain": [
+        {
+          "pid": 147858,
+          "ppid": 145483,
+          "start": 3255950,
+          "executable": "/home/xiangmin.guest/.rustup/toolchains/1.99.1-aarch64-unknown-linux-gnu/bin/cargo"
+        },
+        {
+          "pid": 145483,
+          "ppid": 145440,
+          "start": 3231056,
+          "executable": "/usr/bin/python3.10"
+        },
+        {
+          "pid": 145440,
+          "ppid": 145428,
+          "start": 3230865,
+          "executable": "/home/xiangmin.guest/acp-acceptance/evidence/9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5/aarch64/bin/shiju"
+        },
+        {
+          "pid": 145428,
+          "ppid": 145424,
+          "start": 3230759,
+          "executable": "/usr/bin/python3.10"
+        }
+      ],
+      "slot_owner_pid": 145428,
+      "private_build_environment": {
+        "HOME": "/tmp/shiju-aionrs-build-021r6muq/build/home",
+        "CARGO_HOME": "/tmp/shiju-aionrs-build-021r6muq/build/cargo-home",
+        "CARGO_TARGET_DIR": "/tmp/shiju-aionrs-build-021r6muq/build/target",
+        "RUSTC": "/home/xiangmin.guest/.rustup/toolchains/1.99.1-aarch64-unknown-linux-gnu/bin/rustc"
+      }
+    }
+  ],
+  "gateway_cleanup": "passed",
+  "slot_released": true,
+  "cold_installation_effects": "passed",
+  "passed": false,
+  "exit_code": 1,
+  "raw_cold_report_sha256": "390f3ba19d92da393bfa6354659b886ddef49e48f3f2abb886d928ebb4489473",
+  "remaining": [
+    "initial installed API false contract or explicit capability distinction",
+    "private runtime root creation under default umask",
+    "default-environment cold installation after shared fixes",
+    "matching-ID installation cancellation",
+    "AMD64 default model/tools preloaded acceptance",
+    "real supplier authorization"
+  ],
+  "runner_sha256": "ca194fa27fb8f792960607c260cb679bae8aeb8eae3831281192814c5e214b67",
+  "source_process_observation_sha256": "dfc705c8040b3283a3370847c6163b5535c784206a229eb1a8f8956b6a97404f"
+}

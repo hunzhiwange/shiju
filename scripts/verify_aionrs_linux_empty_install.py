@@ -179,11 +179,21 @@ def exercise(call, runtime, contract, architecture, bridge, report, checkpoint):
         if not snapshots or snapshots[-1] != value:
             snapshots.append(value)
             checkpoint()
-    installed = call('/global/config/acp/installed', timeout=180).get('aionrs') is True
-    if not report.get('initial_empty_http_observation'):
-        require(report['initial_runtime_absent'] and not installed and not os.path.lexists(runtime),
-                'First observation must have no managed runtime payload and installed=false')
-        report['initial_empty_http_observation'] = True
+    installed_value = call('/global/config/acp/installed', timeout=180).get('aionrs')
+    installed = installed_value is True
+    cold = not os.path.lexists(runtime)
+    report['current_attempt']['before_install'] = {'public_installed': installed_value,
+        'runtime_exists': not cold}
+    checkpoint()
+    if not report.get('initial_disk_empty_http_observation'):
+        require(report['initial_runtime_absent'] and cold,
+                'First observation must have no managed runtime payload')
+        report['initial_empty_http_observation'] = not installed
+        report['initial_discovered_spec'] = call('/global/config/acp/defaults', timeout=180)['aionrs']
+        checkpoint()
+        require(not installed or report.get('bridge_installed_diagnostic', False),
+                'First observation must have installed=false; raw state retained')
+        report['initial_disk_empty_http_observation'] = True
     checkpoint()
     initial, observed, scoped = install_once(call, secrets.token_hex(16),
         timeout=CLIENT_SECONDS[architecture], remember=remember)
@@ -191,7 +201,7 @@ def exercise(call, runtime, contract, architecture, bridge, report, checkpoint):
                                      foreign_install_id_rejected=scoped)
     checkpoint()
     require(initial['success'], 'Public source installation failed; retained state may be resumed')
-    if not installed:
+    if cold:
         require(observed and scoped, 'Cold installation lacked live, scoped public progress')
         require(any('install_linux.py' in str(step) and str(bridge) in str(step)
                     for step in initial.get('steps', [])),
@@ -213,6 +223,13 @@ def exercise(call, runtime, contract, architecture, bridge, report, checkpoint):
         repeats.append(result)
     report['current_attempt'].update(status='passed', idempotent_repeats=repeats, files=before)
     return before
+
+
+
+def complete_scope(report):
+    report['cold_installation_effects'] = 'passed'
+    report['passed'] = report.get('initial_empty_http_observation') is True and not report.get('bridge_installed_diagnostic', False)
+    report['exit_code'] = 0 if report['passed'] else 1
 
 
 def prepare_gateway_log(root, report, attempt):
@@ -240,6 +257,8 @@ def main():
     parser.add_argument('--cargo-slot-root', type=Path, required=True)
     parser.add_argument('--source-revision', required=True)
     parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--bridge-installed-diagnostic', action='store_true',
+                        help='Record initial installed=true with no runtime; diagnostic success never passes the full check')
     args = parser.parse_args()
     root = args.state_root.absolute()
     private_directory(root, create=not args.resume)
@@ -255,7 +274,13 @@ def main():
     report['attempts'].append(attempt)
     report['current_attempt'] = attempt
     report.update(installation_scope='fresh_empty_source_install_and_two_idempotent_repeats',
-                  supplier_authorization='not_run', model_and_tools='not_run', exit_code=1)
+                  supplier_authorization='not_run', model_and_tools='not_run', exit_code=1,
+                  bridge_installed_diagnostic=args.bridge_installed_diagnostic, passed=False)
+    report['state_directory_ancestry'] = [
+        {'path': str(path), 'uid': path.stat().st_uid, 'mode': oct(stat.S_IMODE(path.stat().st_mode))}
+        for path in (root, *root.parents)]
+    report['process_umask'] = next((line.partition(':')[2].strip()
+        for line in Path('/proc/self/status').read_text().splitlines() if line.startswith('Umask:')), 'unavailable')
     checkpoint = lambda: save(report_path, report)
     checkpoint()
     try:
@@ -299,7 +324,7 @@ def main():
                 runtime = Path(env['VIBEWINDOW_CONFIG_DIR']) / 'acp-runtime' / contract['revision']
                 exercise(call, runtime, contract, architecture, binaries['aionrs'], report, checkpoint)
             report['gateway_cleanup'] = 'passed'
-        report['exit_code'] = 0
+        complete_scope(report)
     except (Exception, KeyboardInterrupt) as error:
         report['exit_code'] = 130 if isinstance(error, KeyboardInterrupt) else 1
         attempt.update(status='failed', error_type=type(error).__name__, error=str(error)[:2000])

@@ -25,10 +25,14 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
                 == ["--acp", "--experimental-skills", "--approval-mode", "yolo"]),
         "Qwen requires the pinned ACP arguments"
     );
-    configure_private(profile, endpoint)
+    configure_private(profile, endpoint, administrator_settings_path())
 }
 
-fn configure_private(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+fn configure_private(
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+    system: &std::path::Path,
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         !profile.config().env.keys().any(|key| {
             let key = key.to_ascii_uppercase();
@@ -56,7 +60,6 @@ fn configure_private(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::
         .join("shiju-acp-qwen-history")
         .join(reference);
     prepare_runtime_directory(&runtime)?;
-    let system = administrator_settings_path();
     let defaults = system.with_file_name("system-defaults.json");
     let mut administrator = json!({});
     for path in [&defaults, &system.to_path_buf()] {
@@ -170,7 +173,8 @@ fn windows_history_directory(profile: &AcpLaunchProfile) -> anyhow::Result<std::
     let identity = profile.binding.identity();
     // Relay/model rotation must not discard history, nor share it across tenants.
     let session = hex::encode(Sha256::digest(serde_json::to_vec(&json!({
-        "tenant": identity.tenant, "project": identity.project, "session": identity.session,
+        "tenant": identity.tenant, "user": identity.tenant.user_id(),
+        "project": identity.project, "session": identity.session,
     }))?));
     let runtime = root.join("shiju-acp-qwen-history").join(session);
     prepare_runtime_directory(&runtime)?;

@@ -51,7 +51,24 @@ fn windows_qwen_administrator_settings_follow_the_pinned_supplier_path() {
     );
 }
 
-fn profile(root: &Path, tenant: &str, generation: u64) -> super::AcpLaunchProfile {
+fn profile(root: &Path, project: &str, generation: u64) -> super::AcpLaunchProfile {
+    profile_with_identity(
+        root,
+        model_transport::RelayIdentity {
+            tenant: Default::default(),
+            project: project.into(),
+            session: "session".into(),
+            provider: "fixture".into(),
+            model: "qwen3-coder-plus".into(),
+            generation,
+        },
+    )
+}
+
+fn profile_with_identity(
+    root: &Path,
+    identity: model_transport::RelayIdentity,
+) -> super::AcpLaunchProfile {
     let mut profile = super::AcpLaunchProfile::new_for_agent(
         "qwen",
         &agent_config::schema::AcpAgentConfig {
@@ -63,14 +80,7 @@ fn profile(root: &Path, tenant: &str, generation: u64) -> super::AcpLaunchProfil
             ],
             ..Default::default()
         },
-        model_transport::RelayIdentity {
-            tenant: Default::default(),
-            project: tenant.into(),
-            session: "session".into(),
-            provider: "fixture".into(),
-            model: "qwen3-coder-plus".into(),
-            generation,
-        },
+        identity,
     )
     .unwrap();
     profile.bind_state_root("qwen", root.to_path_buf()).unwrap();
@@ -90,11 +100,47 @@ fn windows_qwen_history_survives_rotation_and_separates_projects() {
 }
 
 #[test]
+fn windows_qwen_history_separates_authenticated_users_and_preserves_model_rotation() {
+    use vw_api_transport::id::{TenantScope, UserId};
+    let root = private_root();
+    let mut identity = model_transport::RelayIdentity {
+        tenant: TenantScope::new("platform", "company")
+            .unwrap()
+            .with_user_id(UserId::new("user-a").unwrap()),
+        project: "same-project".into(),
+        session: "same-session".into(),
+        provider: "provider-a".into(),
+        model: "model-a".into(),
+        generation: 0,
+    };
+    let first =
+        windows_history_directory(&profile_with_identity(root.path(), identity.clone())).unwrap();
+    fs::write(first.join("history.json"), b"user-a history").unwrap();
+    identity.tenant = identity.tenant.clone().with_user_id(UserId::new("user-b").unwrap());
+    let other =
+        windows_history_directory(&profile_with_identity(root.path(), identity.clone())).unwrap();
+    assert_ne!(first, other);
+    assert!(!other.join("history.json").exists());
+    identity.tenant = identity.tenant.with_user_id(UserId::new("user-a").unwrap());
+    identity.provider = "provider-b".into();
+    identity.model = "model-b".into();
+    identity.generation = 1;
+    let rotated = windows_history_directory(&profile_with_identity(root.path(), identity)).unwrap();
+    assert_eq!(first, rotated);
+    assert_eq!(fs::read(rotated.join("history.json")).unwrap(), b"user-a history");
+}
+
+#[test]
 fn windows_qwen_private_configuration_binds_main_and_auxiliary_model() {
     // Exercise private configuration after the separate installation gate.
     let root = private_root();
     let mut launch = profile(root.path(), "project", 0);
-    super::configure_private(&mut launch, "http://127.0.0.1:12345").unwrap();
+    super::configure_private(
+        &mut launch,
+        "http://127.0.0.1:12345",
+        &root.path().join("administrator.json"),
+    )
+    .unwrap();
     let env = &launch.config().env;
     let settings = fs::read(&env["QWEN_CODE_SYSTEM_SETTINGS_PATH"]).unwrap();
     let value: serde_json::Value = serde_json::from_slice(&settings).unwrap();
@@ -122,4 +168,37 @@ fn windows_qwen_private_configuration_binds_main_and_auxiliary_model() {
     assert!(!home.exists());
     assert!(history.is_dir());
     assert!(!binding.accepts(&token, binding.identity()));
+}
+
+#[test]
+#[ignore = "requires the installed reviewed Qwen tree on native Windows"]
+fn windows_qwen_reviewed_installation_can_configure_managed_chat() {
+    let (command, args) = acp_agent_registry::reviewed_agent_command("qwen")
+        .unwrap()
+        .expect("install the fixed managed runtime in the private gateway root");
+    let root = private_root();
+    let mut launch = super::AcpLaunchProfile::new_for_agent(
+        "qwen",
+        &agent_config::schema::AcpAgentConfig { command, args, ..Default::default() },
+        model_transport::RelayIdentity {
+            tenant: Default::default(),
+            project: "native-reviewed".into(),
+            session: "fixture".into(),
+            provider: "fixture".into(),
+            model: "qwen3-coder-plus".into(),
+            generation: 0,
+        },
+    )
+    .unwrap();
+    launch.bind_state_root("qwen", root.path().to_path_buf()).unwrap();
+    super::configure(&mut launch, "http://127.0.0.1:12345").unwrap();
+    acp_agent_registry::verify_windows_acp_launch(
+        "qwen",
+        &launch.config().command,
+        &launch.config().args,
+        true,
+    )
+    .unwrap();
+    assert_eq!(launch.config().env["SHIJU_QWEN_MODEL_LOCK"], "qwen3-coder-plus");
+    assert!(Path::new(&launch.config().env["QWEN_HOME"]).is_absolute());
 }

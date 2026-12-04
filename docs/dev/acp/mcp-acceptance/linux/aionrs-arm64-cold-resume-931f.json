@@ -1,0 +1,342 @@
+{
+  "schema": 1,
+  "environment": "ARM64 Ubuntu 22.04 Lima, native 931f artifacts",
+  "operator_repo_revision": "1f04eade1",
+  "operator_sha256": "5cb4372875216d826727dd6cde3868e8efc8b12e1a32d04c620ee2da3a13f9f0",
+  "source_recipe_sha256": "22e5eec056586ca2e7347feb2d6342320915443af844a8b03c3dd502ceba93f8",
+  "guest_evidence_locator": "arm64:/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH",
+  "scope": "cold source transport failure followed by production source publication on the same private configuration root",
+  "host_preflight": {
+    "cpu_idle_percent": 56.6,
+    "memory_pressure_free_percent": 70
+  },
+  "guest_preflight": {
+    "available_memory_GiB": 7.3,
+    "state_filesystem_free_bytes": 17018150912,
+    "architecture": "aarch64",
+    "regular_uid": 502,
+    "physical_slot_1_before": "free",
+    "fixed_origin_head_http_status": {
+      "graph": 200,
+      "engine": 200,
+      "cargo_index": 200,
+      "crate_download": 200,
+      "node": 200,
+      "tree_sitter": 200
+    }
+  },
+  "production_assertions": {
+    "first_real_source_connects": 1,
+    "first_public_transport_failure_status": 503,
+    "same_original_state_and_configuration_inodes": true,
+    "audited_artifacts_preplaced": false,
+    "fresh_source_compilation": true,
+    "verified_six_file_publication": true,
+    "default_gateway_discovery": true,
+    "idempotent_install_count": 2,
+    "gateway_cleanup": "passed",
+    "compiler_reported_engine_release_seconds": 288
+  },
+  "process_samples_sha256": "a1cda3e447304659a783b565c4fac9b26a5482bbdcf695b0cee4252e1d736a69",
+  "independent_verification": {
+    "cleanup": {
+      "sample_count": 106,
+      "elapsed_seconds": 526.001,
+      "minimum_free_bytes": 14837329920,
+      "observed_processes_by_name": {
+        "shiju": 1,
+        "python3": 1,
+        "node": 1,
+        "tree-sitter": 2,
+        "cargo": 2,
+        "rustc": 47,
+        "build-script-bu": 7,
+        "cc": 19,
+        "cc1": 12,
+        "collect2": 3,
+        "ld": 3,
+        "build-script-ma": 1,
+        "as": 1
+      },
+      "cargo_exact_flags_and_nice_15": true,
+      "remaining_product_pid_start_ticks": [],
+      "physical_slot_1_released": true,
+      "runner_exit": 0,
+      "observer_exit": 0
+    },
+    "independent_files": {
+      "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+      "aionrs-acp": "48c369991a44253ce00155bf5d4a14d046c53bb7f3227ba88f15594a67d95b2f",
+      "build-receipt.json": "5fc3482877d0ddfe430a718bbe562c28e40b8e752bc09b720fc404043888c180",
+      "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+      "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+      "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809"
+    },
+    "inode_readback": {
+      "state": [
+        64513,
+        608832
+      ],
+      "config": [
+        64513,
+        608836
+      ]
+    }
+  },
+  "original_failure_raw_sha256": "5e36b1f347fe79239afe89c6614ab2170a5d8686f5eccd623ef6e4d9461c28d3",
+  "final_report_raw_sha256": "6c7ac9a005c63ac0508d425ffc683f5ce5ee0cb1119d582bed7dec11ebcbe7fc",
+  "two_phase_proof": {
+    "source_revision": "931f85e1b34be302242c87b7064b14f00ea0c04d",
+    "input_digests": {
+      "scripts/verify_aionrs_linux_empty_install.py": "ca194fa27fb8f792960607c260cb679bae8aeb8eae3831281192814c5e214b67",
+      "scripts/verify_aionrs_linux_install_interruptions.py": "c195515bdbe31cff11d161e77e0881af1f24279e1fb18049bc6b3dbdb3cce2ac",
+      "scripts/verify_acp_approval.py": "fdd256158f1f6ebb1b5ed4c0b3d5dc9e20e870973afb19bc8fa934ec4746e49e",
+      "scripts/verify_acp_integration.py": "efb235cfa49b7fa938bc97d0988600a08f008d993c0b0f939d43d1b6d7536df7",
+      "scripts/verify_acp_linux_backend.py": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
+      "scripts/cargo_slot.py": "5dc3c1cf720d2414a086c0d2b06ec152d3381c94da14bc1cc9bbd0cd3801f92f",
+      "patches/acp-model-source/aionrs/linux.json": "ac8bc80e9de86b086e8f83005a4c184ad1d5d32820394e4a0d221404a7f210eb",
+      "patches/acp-model-source/aionrs/linux-rustcodegraph.json": "b83059bfa18a44690e90edcf27b916272ec4b03da7df05c4f4d3101b807dd36f"
+    },
+    "state": "/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state",
+    "slot_root": "/home/xiangmin.guest/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju",
+    "free_bytes_before": {
+      "state_parent": 17018150912,
+      "slot_root": 17018150912
+    },
+    "passed": true,
+    "first_attempt": {
+      "exit_code": 1,
+      "connects": 1,
+      "original_report_sha256": "5e36b1f347fe79239afe89c6614ab2170a5d8686f5eccd623ef6e4d9461c28d3",
+      "gateway_pids": [
+        71086
+      ],
+      "remaining_processes_after_exit": []
+    },
+    "resume": {
+      "exit_code": 0,
+      "report_sha256": "6c7ac9a005c63ac0508d425ffc683f5ce5ee0cb1119d582bed7dec11ebcbe7fc",
+      "identity": {
+        "state": [
+          64513,
+          608832
+        ],
+        "config": [
+          64513,
+          608836
+        ]
+      },
+      "gateway_pids": [
+        71151
+      ],
+      "remaining_processes_after_exit": []
+    },
+    "free_bytes_after": {
+      "state_parent": 16938741760,
+      "slot_root": 16938741760
+    }
+  },
+  "official_report": {
+    "attempts": [
+      {
+        "status": "failed",
+        "progress": [],
+        "gateway_log": "gateway-before-attempt-2-ae56979a.log",
+        "before_install": {
+          "public_installed": false,
+          "runtime_exists": false
+        },
+        "post_report": {
+          "success": false,
+          "message": "Build pinned AionRS Linux runtime失败（exit status: 1）",
+          "steps": [
+            "检查网关平台与安装方式",
+            "Build pinned AionRS Linux runtime",
+            "/usr/bin/python3 -I /home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71086-1796369162163339529/install_linux.py --output /home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71086-1796369162163339529 --bridge /home/xiangmin.guest/acp-acceptance/evidence/931f85e1b34be302242c87b7064b14f00ea0c04d/aarch64/bin/aionrs-acp",
+            "stderr\nTraceback (most recent call last):\n  File \"/usr/lib/python3.10/urllib/request.py\", line 1348, in do_open\n    h.request(req.get_method(), req.selector, req.data, headers,\n  File \"/usr/lib/python3.10/http/client.py\", line 1312, in request\n    self._send_request(method, url, body, headers, encode_chunked)\n  File \"/usr/lib/python3.10/http/client.py\", line 1358, in _send_request\n    self.endheaders(body, encode_chunked=encode_chunked)\n  File \"/usr/lib/python3.10/http/client.py\", line 1307, in endheaders\n    self._send_output(message_body, encode_chunked=encode_chunked)\n  File \"/usr/lib/python3.10/http/client.py\", line 1067, in _send_output\n    self.send(msg)\n  File \"/usr/lib/python3.10/http/client.py\", line 1005, in send\n    self.connect()\n  File \"/usr/lib/python3.10/http/client.py\", line 1477, in connect\n    super().connect()\n  File \"/usr/lib/python3.10/http/client.py\", line 981, in connect\n    self._tunnel()\n  File \"/usr/lib/python3.10/http/client.py\", line 954, in _tunnel\n    raise OSError(f\"Tunnel connection failed: {code} {message.strip()}\")\nOSError: Tunnel connection failed: 503 Service Unavailable\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71086-1796369162163339529/install_linux.py\", line 203, in <module>\n    main()\n  File \"/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71086-1796369162163339529/install_linux.py\", line 199, in main\n    install(output, args.bridge.absolute(), contract)\n  File \"/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71086-1796369162163339529/install_linux.py\", line 129, in install\n    graph_receipt = build_graph(graph, target, scratch_parent=temporary)\n  File \"/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71086-1796369162163339529/prepare_graph_linux.py\", line 116, in build\n    source, receipt = prepare(stage / \"prepared\", target)\n  File \"/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71086-1796369162163339529/prepare_graph_linux.py\", line 51, in prepare\n    with urlopen(contract[\"source_url\"], timeout=60) as source, archive.open(\"xb\") as destination:\n  File \"/usr/lib/python3.10/urllib/request.py\", line 216, in urlopen\n    return opener.open(url, data, timeout)\n  File \"/usr/lib/python3.10/urllib/request.py\", line 519, in open\n    response = self._open(req, data)\n  File \"/usr/lib/python3.10/urllib/request.py\", line 536, in _open\n    result = self._call_chain(self.handle_open, protocol, protocol +\n  File \"/usr/lib/python3.10/urllib/request.py\", line 496, in _call_chain\n    result = func(*args)\n  File \"/usr/lib/python3.10/urllib/request.py\", line 1391, in https_open\n    return self.do_open(http.client.HTTPSConnection, req,\n  File \"/usr/lib/python3.10/urllib/request.py\", line 1351, in do_open\n    raise URLError(err)\nurllib.error.URLError: <urlopen error Tunnel connection failed: 503 Service Unavailable>",
+            "exit status: 1"
+          ]
+        },
+        "active_progress_observed": false,
+        "foreign_install_id_rejected": false,
+        "error_type": "ValueError",
+        "error": "Public source installation failed; retained state may be resumed"
+      },
+      {
+        "status": "passed",
+        "progress": [
+          {
+            "stage": "Build pinned AionRS Linux runtime",
+            "download": null
+          },
+          null
+        ],
+        "gateway_log": "gateway.log",
+        "before_install": {
+          "public_installed": false,
+          "runtime_exists": false
+        },
+        "post_report": {
+          "success": true,
+          "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+          "steps": [
+            "检查网关平台与安装方式",
+            "Build pinned AionRS Linux runtime",
+            "/usr/bin/python3 -I /home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/install_linux.py --output /home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918 --bridge /home/xiangmin.guest/acp-acceptance/evidence/931f85e1b34be302242c87b7064b14f00ea0c04d/aarch64/bin/aionrs-acp",
+            "stdout\npatching file src/bin/rustcodegraph.rs\npatching file src/bin/rustcodegraph/shiju_exec.rs\npatching file src/bin/rustcodegraph/shiju_exec_native.rs\npatching file src/bin/rustcodegraph/shiju_exec_tests.rs\nterraform: prepared\nsolidity: prepared\nerlang: prepared\narkts: prepared\ncfml: prepared\nWarning: unnecessary conflicts\n  `aggregate_element`, `into_element`\n  `lambda_expression`, `expression_statement`\n  `group_by_clause`\n  `class_declaration`, `structure_declaration`, `interface_declaration`, `enum_declaration`, `delegate_declaration`, `interface_method_declaration`, `interface_property_declaration`, `interface_event_declaration`\nvbnet: prepared\ncobol: prepared\npatching file crates/aion-agent/src/bootstrap.rs\npatching file crates/aion-agent/src/skill_tool.rs\npatching file crates/aion-cli/src/bootstrap.rs\npatching file crates/aion-mcp/src/tool_proxy.rs\npatching file crates/aion-tools/src/tool.rs\npatching file crates/aion-agent/src/orchestration.rs\npatching file crates/aion-mcp/src/manager.rs\npatching file crates/aion-providers/src/transport.rs\npatching file crates/aion-mcp/src/transport/streamable_http.rs\npatching file crates/aion-providers/src/shiju_unix_relay_tests.rs\npatching file crates/aion-mcp/src/transport/shiju_unix_relay_tests.rs\npatching file crates/aion-cli/src/main.rs\npatching file crates/aion-cli/src/shiju_managed.rs\npatching file crates/aion-cli/src/shiju_managed_tests.rs\npatching file crates/aion-cli/Cargo.toml\npatching file Cargo.lock\npatching file crates/aion-cli/src/shiju_managed.rs\npatching file crates/aion-tools/Cargo.toml\npatching file Cargo.lock\nHunk #1 succeeded at 245 (offset 3 lines).\npatching file crates/aion-tools/src/lib.rs\npatching file crates/aion-tools/src/write.rs\npatching file crates/aion-tools/src/edit.rs\npatching file crates/aion-tools/src/shiju_host_fs.rs",
+            "stderr（仅保留输出末尾）\n   Compiling hyper-rustls v0.27.9\n   Compiling der v0.7.10\n   Compiling zerotrie v0.2.4\n   Compiling potential_utf v0.1.5\n   Compiling utf8_iter v1.0.4\n   Compiling icu_normalizer_data v2.2.0\n   Compiling winnow v1.0.3\n   Compiling icu_properties_data v2.2.0\n   Compiling toml_parser v1.1.2+spec-1.1.0\n   Compiling icu_collections v2.2.0\n   Compiling icu_provider v2.2.0\n   Compiling spki v0.7.3\n   Compiling toml_datetime v1.1.1+spec-1.1.0\n   Compiling bitflags v2.13.0\n   Compiling workspace-hack v0.1.0 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/workspace-hack)\n   Compiling pkcs8 v0.10.2\n   Compiling ff v0.13.1\n   Compiling hybrid-array v0.4.10\n   Compiling base16ct v0.2.0\n   Compiling sec1 v0.7.3\n   Compiling group v0.13.0\n   Compiling icu_properties v2.2.0\n   Compiling icu_normalizer v2.2.0\n   Compiling crypto-bigint v0.5.5\n   Compiling cmov v0.5.3\n   Compiling thiserror v2.0.18\n   Compiling ctutils v0.4.2\n   Compiling elliptic-curve v0.13.8\n   Compiling idna_adapter v1.2.1\n   Compiling block-buffer v0.12.0\n   Compiling crypto-common v0.2.1\n   Compiling signature v2.2.0\n   Compiling aws-smithy-schema v0.2.0\n   Compiling hmac v0.12.1\n   Compiling cpufeatures v0.2.17\n   Compiling thiserror-impl v2.0.18\n   Compiling semver v1.0.28\n   Compiling crossbeam-utils v0.8.21\n   Compiling const-oid v0.10.2\n   Compiling digest v0.11.2\n   Compiling rustc_version v0.4.1\n   Compiling rfc6979 v0.4.0\n   Compiling idna v1.1.0\n   Compiling syn v3.0.3\n   Compiling iana-time-zone v0.1.65\n   Compiling lazy_static v1.5.0\n   Compiling sharded-slab v0.1.7\n   Compiling chrono v0.4.45\n   Compiling async-trait v0.1.91\n   Compiling url v2.5.8\n   Compiling ecdsa v0.16.9\n   Compiling aws-types v1.4.0\n   Compiling sha2 v0.10.9\n   Compiling primeorder v0.13.6\n   Compiling matchers v0.2.0\n[已隐藏可能包含凭据的输出]\n   Compiling aws-smithy-http v0.64.0\n   Compiling tracing-serde v0.2.0\n   Compiling tracing-log v0.2.0\n   Compiling thread_local v1.1.9\n   Compiling cpufeatures v0.3.0\n   Compiling anyhow v1.0.104\n   Compiling rustversion v1.0.22\n   Compiling nu-ansi-term v0.50.3\n   Compiling iri-string v0.7.12\n   Compiling option-ext v0.2.0\n   Compiling dirs-sys v0.5.0\n   Compiling tower-http v0.6.8\n   Compiling tracing-subscriber v0.3.23\n   Compiling sha2 v0.11.0\n   Compiling p256 v0.13.2\n   Compiling crossbeam-channel v0.5.15\n   Compiling aion-types v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-types)\n   Compiling hmac v0.13.0\n   Compiling aws-smithy-http-client v1.2.0\n   Compiling serde_urlencoded v0.7.1\n   Compiling regex v1.13.1\n   Compiling aws-smithy-observability v0.3.0\n   Compiling serde_spanned v1.1.1\n   Compiling fastrand v2.4.1\n   Compiling hex v0.4.3\n   Compiling symlink v0.1.0\n   Compiling toml_writer v1.1.1+spec-1.1.0\n   Compiling toml v1.1.2+spec-1.1.0\n   Compiling tracing-appender v0.2.5\n   Compiling aws-sigv4 v1.5.1\n   Compiling aws-smithy-runtime v1.12.0\n   Compiling aion-compact v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-compact)\n   Compiling reqwest v0.12.28\n   Compiling dirs v6.0.0\n   Compiling aion-process v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-process)\n   Compiling which v8.0.4\n   Compiling glob v0.3.3\n   Compiling aion-config v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-config)\n   Compiling arc-swap v1.9.1\n   Compiling aws-runtime v1.8.1\n   Compiling aws-smithy-json v0.63.0\n   Compiling futures-executor v0.3.32\n   Compiling allocator-api2 v0.2.21\n   Compiling regex-lite v0.1.9\n   Compiling foldhash v0.2.0\n   Compiling hashbrown v0.17.0\n   Compiling futures v0.3.32\n   Compiling xmlparser v0.13.6\n   Compiling unicode-segmentation v1.13.2\n   Compiling urlencoding v2.1.3\n   Compiling signal-hook v0.3.18\n   Compiling aws-smithy-query v0.61.1\n   Compiling convert_case v0.10.0\n   Compiling aws-smithy-xml v0.61.1\n   Compiling lru v0.18.2\n   Compiling aion-protocol v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-protocol)\n   Compiling num-bigint v0.4.6\n   Compiling inotify-sys v0.1.5\n   Compiling utf8parse v0.2.2\n   Compiling same-file v1.0.6\n   Compiling unsafe-libyaml v0.2.11\n   Compiling rustix v1.1.4\n   Compiling serde_yaml v0.9.34+deprecated\n   Compiling walkdir v2.5.0\n   Compiling anstyle-parse v1.0.0\n   Compiling inotify v0.11.1\n   Compiling simple_asn1 v0.6.4\n   Compiling aion-tools v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-tools)\n   Compiling aws-sdk-sts v1.108.0\n   Compiling derive_more-impl v2.1.1\n   Compiling aws-sdk-ssooidc v1.105.0\n   Compiling aws-sdk-sso v1.103.0\n   Compiling sha1 v0.10.6\n   Compiling notify-types v2.1.0\n   Compiling pem v3.0.6\n   Compiling is_terminal_polyfill v1.70.2\n   Compiling colorchoice v1.0.5\n   Compiling anstyle v1.0.14\n   Compiling linux-raw-sys v0.12.1\n   Compiling anstyle-query v1.1.5\n   Compiling litrs v1.0.0\n   Compiling document-features v0.2.12\n   Compiling anstream v1.0.0\n[已隐藏可能包含凭据的输出]\n   Compiling notify v8.2.0\n   Compiling aws-config v1.9.0\n   Compiling signal-hook-mio v0.2.5\n   Compiling derive_more v2.1.1\n   Compiling aion-mcp v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-mcp)\n   Compiling clap_lex v1.1.0\n   Compiling heck v0.5.0\n   Compiling unicode-width v0.2.2\n   Compiling strsim v0.11.1\n   Compiling clap_builder v4.6.0\n   Compiling aion-skills v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-skills)\n   Compiling clap_derive v4.6.1\n   Compiling crossterm v0.29.0\n   Compiling aion-providers v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-providers)\n   Compiling aion-memory v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-memory)\n   Compiling is-terminal v0.4.17\n   Compiling aion-agent v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-agent)\n   Compiling clap v4.6.1\n   Compiling aion-cli v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-cli)\n    Finished `release` profile [optimized] target(s) in 4m 48s",
+            "exit status: 0"
+          ]
+        },
+        "active_progress_observed": true,
+        "foreign_install_id_rejected": true,
+        "idempotent_repeats": [
+          {
+            "success": true,
+            "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+            "steps": [
+              "检查网关平台与安装方式"
+            ]
+          },
+          {
+            "success": true,
+            "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+            "steps": [
+              "检查网关平台与安装方式"
+            ]
+          }
+        ],
+        "files": {
+          "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+          "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+          "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+          "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+          "build-receipt.json": "5fc3482877d0ddfe430a718bbe562c28e40b8e752bc09b720fc404043888c180",
+          "aionrs-acp": "48c369991a44253ce00155bf5d4a14d046c53bb7f3227ba88f15594a67d95b2f"
+        }
+      }
+    ],
+    "current_attempt": {
+      "status": "passed",
+      "progress": [
+        {
+          "stage": "Build pinned AionRS Linux runtime",
+          "download": null
+        },
+        null
+      ],
+      "gateway_log": "gateway.log",
+      "before_install": {
+        "public_installed": false,
+        "runtime_exists": false
+      },
+      "post_report": {
+        "success": true,
+        "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+        "steps": [
+          "检查网关平台与安装方式",
+          "Build pinned AionRS Linux runtime",
+          "/usr/bin/python3 -I /home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/install_linux.py --output /home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918 --bridge /home/xiangmin.guest/acp-acceptance/evidence/931f85e1b34be302242c87b7064b14f00ea0c04d/aarch64/bin/aionrs-acp",
+          "stdout\npatching file src/bin/rustcodegraph.rs\npatching file src/bin/rustcodegraph/shiju_exec.rs\npatching file src/bin/rustcodegraph/shiju_exec_native.rs\npatching file src/bin/rustcodegraph/shiju_exec_tests.rs\nterraform: prepared\nsolidity: prepared\nerlang: prepared\narkts: prepared\ncfml: prepared\nWarning: unnecessary conflicts\n  `aggregate_element`, `into_element`\n  `lambda_expression`, `expression_statement`\n  `group_by_clause`\n  `class_declaration`, `structure_declaration`, `interface_declaration`, `enum_declaration`, `delegate_declaration`, `interface_method_declaration`, `interface_property_declaration`, `interface_event_declaration`\nvbnet: prepared\ncobol: prepared\npatching file crates/aion-agent/src/bootstrap.rs\npatching file crates/aion-agent/src/skill_tool.rs\npatching file crates/aion-cli/src/bootstrap.rs\npatching file crates/aion-mcp/src/tool_proxy.rs\npatching file crates/aion-tools/src/tool.rs\npatching file crates/aion-agent/src/orchestration.rs\npatching file crates/aion-mcp/src/manager.rs\npatching file crates/aion-providers/src/transport.rs\npatching file crates/aion-mcp/src/transport/streamable_http.rs\npatching file crates/aion-providers/src/shiju_unix_relay_tests.rs\npatching file crates/aion-mcp/src/transport/shiju_unix_relay_tests.rs\npatching file crates/aion-cli/src/main.rs\npatching file crates/aion-cli/src/shiju_managed.rs\npatching file crates/aion-cli/src/shiju_managed_tests.rs\npatching file crates/aion-cli/Cargo.toml\npatching file Cargo.lock\npatching file crates/aion-cli/src/shiju_managed.rs\npatching file crates/aion-tools/Cargo.toml\npatching file Cargo.lock\nHunk #1 succeeded at 245 (offset 3 lines).\npatching file crates/aion-tools/src/lib.rs\npatching file crates/aion-tools/src/write.rs\npatching file crates/aion-tools/src/edit.rs\npatching file crates/aion-tools/src/shiju_host_fs.rs",
+          "stderr（仅保留输出末尾）\n   Compiling hyper-rustls v0.27.9\n   Compiling der v0.7.10\n   Compiling zerotrie v0.2.4\n   Compiling potential_utf v0.1.5\n   Compiling utf8_iter v1.0.4\n   Compiling icu_normalizer_data v2.2.0\n   Compiling winnow v1.0.3\n   Compiling icu_properties_data v2.2.0\n   Compiling toml_parser v1.1.2+spec-1.1.0\n   Compiling icu_collections v2.2.0\n   Compiling icu_provider v2.2.0\n   Compiling spki v0.7.3\n   Compiling toml_datetime v1.1.1+spec-1.1.0\n   Compiling bitflags v2.13.0\n   Compiling workspace-hack v0.1.0 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/workspace-hack)\n   Compiling pkcs8 v0.10.2\n   Compiling ff v0.13.1\n   Compiling hybrid-array v0.4.10\n   Compiling base16ct v0.2.0\n   Compiling sec1 v0.7.3\n   Compiling group v0.13.0\n   Compiling icu_properties v2.2.0\n   Compiling icu_normalizer v2.2.0\n   Compiling crypto-bigint v0.5.5\n   Compiling cmov v0.5.3\n   Compiling thiserror v2.0.18\n   Compiling ctutils v0.4.2\n   Compiling elliptic-curve v0.13.8\n   Compiling idna_adapter v1.2.1\n   Compiling block-buffer v0.12.0\n   Compiling crypto-common v0.2.1\n   Compiling signature v2.2.0\n   Compiling aws-smithy-schema v0.2.0\n   Compiling hmac v0.12.1\n   Compiling cpufeatures v0.2.17\n   Compiling thiserror-impl v2.0.18\n   Compiling semver v1.0.28\n   Compiling crossbeam-utils v0.8.21\n   Compiling const-oid v0.10.2\n   Compiling digest v0.11.2\n   Compiling rustc_version v0.4.1\n   Compiling rfc6979 v0.4.0\n   Compiling idna v1.1.0\n   Compiling syn v3.0.3\n   Compiling iana-time-zone v0.1.65\n   Compiling lazy_static v1.5.0\n   Compiling sharded-slab v0.1.7\n   Compiling chrono v0.4.45\n   Compiling async-trait v0.1.91\n   Compiling url v2.5.8\n   Compiling ecdsa v0.16.9\n   Compiling aws-types v1.4.0\n   Compiling sha2 v0.10.9\n   Compiling primeorder v0.13.6\n   Compiling matchers v0.2.0\n[已隐藏可能包含凭据的输出]\n   Compiling aws-smithy-http v0.64.0\n   Compiling tracing-serde v0.2.0\n   Compiling tracing-log v0.2.0\n   Compiling thread_local v1.1.9\n   Compiling cpufeatures v0.3.0\n   Compiling anyhow v1.0.104\n   Compiling rustversion v1.0.22\n   Compiling nu-ansi-term v0.50.3\n   Compiling iri-string v0.7.12\n   Compiling option-ext v0.2.0\n   Compiling dirs-sys v0.5.0\n   Compiling tower-http v0.6.8\n   Compiling tracing-subscriber v0.3.23\n   Compiling sha2 v0.11.0\n   Compiling p256 v0.13.2\n   Compiling crossbeam-channel v0.5.15\n   Compiling aion-types v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-types)\n   Compiling hmac v0.13.0\n   Compiling aws-smithy-http-client v1.2.0\n   Compiling serde_urlencoded v0.7.1\n   Compiling regex v1.13.1\n   Compiling aws-smithy-observability v0.3.0\n   Compiling serde_spanned v1.1.1\n   Compiling fastrand v2.4.1\n   Compiling hex v0.4.3\n   Compiling symlink v0.1.0\n   Compiling toml_writer v1.1.1+spec-1.1.0\n   Compiling toml v1.1.2+spec-1.1.0\n   Compiling tracing-appender v0.2.5\n   Compiling aws-sigv4 v1.5.1\n   Compiling aws-smithy-runtime v1.12.0\n   Compiling aion-compact v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-compact)\n   Compiling reqwest v0.12.28\n   Compiling dirs v6.0.0\n   Compiling aion-process v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-process)\n   Compiling which v8.0.4\n   Compiling glob v0.3.3\n   Compiling aion-config v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-config)\n   Compiling arc-swap v1.9.1\n   Compiling aws-runtime v1.8.1\n   Compiling aws-smithy-json v0.63.0\n   Compiling futures-executor v0.3.32\n   Compiling allocator-api2 v0.2.21\n   Compiling regex-lite v0.1.9\n   Compiling foldhash v0.2.0\n   Compiling hashbrown v0.17.0\n   Compiling futures v0.3.32\n   Compiling xmlparser v0.13.6\n   Compiling unicode-segmentation v1.13.2\n   Compiling urlencoding v2.1.3\n   Compiling signal-hook v0.3.18\n   Compiling aws-smithy-query v0.61.1\n   Compiling convert_case v0.10.0\n   Compiling aws-smithy-xml v0.61.1\n   Compiling lru v0.18.2\n   Compiling aion-protocol v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-protocol)\n   Compiling num-bigint v0.4.6\n   Compiling inotify-sys v0.1.5\n   Compiling utf8parse v0.2.2\n   Compiling same-file v1.0.6\n   Compiling unsafe-libyaml v0.2.11\n   Compiling rustix v1.1.4\n   Compiling serde_yaml v0.9.34+deprecated\n   Compiling walkdir v2.5.0\n   Compiling anstyle-parse v1.0.0\n   Compiling inotify v0.11.1\n   Compiling simple_asn1 v0.6.4\n   Compiling aion-tools v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-tools)\n   Compiling aws-sdk-sts v1.108.0\n   Compiling derive_more-impl v2.1.1\n   Compiling aws-sdk-ssooidc v1.105.0\n   Compiling aws-sdk-sso v1.103.0\n   Compiling sha1 v0.10.6\n   Compiling notify-types v2.1.0\n   Compiling pem v3.0.6\n   Compiling is_terminal_polyfill v1.70.2\n   Compiling colorchoice v1.0.5\n   Compiling anstyle v1.0.14\n   Compiling linux-raw-sys v0.12.1\n   Compiling anstyle-query v1.1.5\n   Compiling litrs v1.0.0\n   Compiling document-features v0.2.12\n   Compiling anstream v1.0.0\n[已隐藏可能包含凭据的输出]\n   Compiling notify v8.2.0\n   Compiling aws-config v1.9.0\n   Compiling signal-hook-mio v0.2.5\n   Compiling derive_more v2.1.1\n   Compiling aion-mcp v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-mcp)\n   Compiling clap_lex v1.1.0\n   Compiling heck v0.5.0\n   Compiling unicode-width v0.2.2\n   Compiling strsim v0.11.1\n   Compiling clap_builder v4.6.0\n   Compiling aion-skills v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-skills)\n   Compiling clap_derive v4.6.1\n   Compiling crossterm v0.29.0\n   Compiling aion-providers v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-providers)\n   Compiling aion-memory v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-memory)\n   Compiling is-terminal v0.4.17\n   Compiling aion-agent v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-agent)\n   Compiling clap v4.6.1\n   Compiling aion-cli v0.2.11 (/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state/config/acp-runtime/.install-aionrs-71151-1796369164279300918/shiju-aionrs-build-6ivqp4df/prepared/source/aionrs-8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/crates/aion-cli)\n    Finished `release` profile [optimized] target(s) in 4m 48s",
+          "exit status: 0"
+        ]
+      },
+      "active_progress_observed": true,
+      "foreign_install_id_rejected": true,
+      "idempotent_repeats": [
+        {
+          "success": true,
+          "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+          "steps": [
+            "检查网关平台与安装方式"
+          ]
+        },
+        {
+          "success": true,
+          "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+          "steps": [
+            "检查网关平台与安装方式"
+          ]
+        }
+      ],
+      "files": {
+        "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+        "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+        "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+        "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+        "build-receipt.json": "5fc3482877d0ddfe430a718bbe562c28e40b8e752bc09b720fc404043888c180",
+        "aionrs-acp": "48c369991a44253ce00155bf5d4a14d046c53bb7f3227ba88f15594a67d95b2f"
+      }
+    },
+    "installation_scope": "fresh_empty_source_install_and_two_idempotent_repeats",
+    "supplier_authorization": "not_run",
+    "model_and_tools": "not_run",
+    "exit_code": 0,
+    "bridge_installed_diagnostic": false,
+    "passed": true,
+    "state_directory_ancestry": [
+      {
+        "path": "/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH/state",
+        "uid": 502,
+        "mode": "0o700"
+      },
+      {
+        "path": "/home/xiangmin.guest/.shiju-aionrs-cold-931f.LE64MH",
+        "uid": 502,
+        "mode": "0o700"
+      },
+      {
+        "path": "/home/xiangmin.guest",
+        "uid": 502,
+        "mode": "0o750"
+      },
+      {
+        "path": "/home",
+        "uid": 0,
+        "mode": "0o755"
+      },
+      {
+        "path": "/",
+        "uid": 0,
+        "mode": "0o755"
+      }
+    ],
+    "process_umask": "0002",
+    "identity": {
+      "binaries": {
+        "gateway": {
+          "version": "0.7.10",
+          "sha256": "21758f3d4453bc4cd1b77c24d4f474cb08d3abf7494622e84d5f4ec97e4e2334"
+        },
+        "acp": {
+          "version": "0.8.13",
+          "sha256": "d25dfc952e7d8ca73e5441372d68e8188d1721c9c2aeac072f54846830a7a107"
+        },
+        "aionrs": {
+          "version": "0.8.13",
+          "sha256": "48c369991a44253ce00155bf5d4a14d046c53bb7f3227ba88f15594a67d95b2f"
+        }
+      },
+      "source_revision": "931f85e1b34be302242c87b7064b14f00ea0c04d",
+      "architecture": "aarch64",
+      "toolchain": {
+        "cargo": "25b6901ec9ecffaa6a88591a77d3036a63a96ecffd1a45dd622a88385d0956af",
+        "rustc": "08383c36a0893aa8bb95fd43ee4616b112a5b20a181683192ca4130c3d3d603c"
+      }
+    },
+    "initial_runtime_absent": true,
+    "timeouts": {
+      "server_seconds": 910,
+      "client_seconds": 960
+    },
+    "initial_empty_http_observation": true,
+    "initial_discovered_spec": {
+      "displayName": "aionrs",
+      "command": ""
+    },
+    "initial_disk_empty_http_observation": true,
+    "gateway_cleanup": "passed",
+    "cold_installation_effects": "passed"
+  }
+}

@@ -22,22 +22,20 @@ const MIN_DETAIL_WIDTH: f32 = 334.0;
 
 pub(in crate::app::views::task_board) fn view<'a>(
     app: &'a App,
-    tasks: Vec<&'a Task>,
-    project_name: String,
-    other_projects: Vec<(&'a str, String, Vec<&'a Task>)>,
+    projects: Vec<(&'a str, String, Vec<&'a Task>)>,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let selected = board.task_board_viewing_logs.as_ref().filter(|_| board.work_detail_inline);
-    if tasks.is_empty() && other_projects.is_empty() && selected.is_none() {
+    if projects.is_empty() && selected.is_none() {
         return centered_note(i18n.__("暂无任务"));
     }
 
     let project = app.navigation_tabs.project_path.as_deref().unwrap_or_default();
-    let awaiting_detail = !tasks.is_empty();
-    let list = move || task_list(i18n, project, &project_name, &tasks, &other_projects, selected);
+    let awaiting_detail = projects.iter().any(|(path, _, _)| *path == project);
+    let list = move || task_list(i18n, project, &projects, selected);
     let detail = move || match selected {
-        Some(task) => detail::inline_view(app, task),
+        Some(task) => detail::view(app, task),
         None if awaiting_detail => centered_note(i18n.__("正在加载任务…")),
         None => centered_note(i18n.__("请选择任务")),
     };
@@ -85,32 +83,28 @@ pub(in crate::app::views::task_board) fn view<'a>(
 fn task_list<'a>(
     i18n: I18n,
     project: &str,
-    project_name: &str,
-    tasks: &[&Task],
-    other_projects: &[(&str, String, Vec<&Task>)],
+    projects: &[(&str, String, Vec<&Task>)],
     selected: Option<&Task>,
 ) -> Element<'a, Message> {
-    let content = if tasks.is_empty() && other_projects.is_empty() {
+    let content = if projects.is_empty() {
         centered_note(i18n.__("暂无任务"))
     } else {
         let mut rows = column![].spacing(3).width(Length::Fill);
-        if !tasks.is_empty() && !other_projects.is_empty() {
-            rows = rows.push(project_heading(project_name));
-        }
-        rows = rows.extend(tasks.iter().map(|task| {
-            task_row(i18n, task, selected.is_some_and(|selected| selected.id == task.id),
-                TaskBoardMessage::SelectWorkDetailedTask {
-                    project_path: project.to_owned(),
-                    task_id: task.id.clone(),
-                })
-        }));
-        for (path, name, tasks) in other_projects {
-            rows = rows.push(project_heading(name));
+        for (path, name, tasks) in projects {
+            let current = *path == project;
+            if projects.len() > 1 || !current {
+                rows = rows.push(project_heading(name));
+            }
             rows = rows.extend(tasks.iter().map(|task| {
-                task_row(i18n, task, false, TaskBoardMessage::OpenSidebarProjectTask {
-                    project_path: (*path).to_owned(),
-                    task_id: task.id.clone(),
-                })
+                task_row(
+                    i18n,
+                    task,
+                    current && selected.is_some_and(|selected| selected.id == task.id),
+                    TaskBoardMessage::SelectWorkDetailedTask {
+                        project_path: (*path).to_owned(),
+                        task_id: task.id.clone(),
+                    },
+                )
             }));
         }
         scrollable(container(rows).width(Length::Fill).padding([4.0, style::SCROLL_INSET]))

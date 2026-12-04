@@ -298,6 +298,7 @@ fn work_views_saved_round_trip_and_invalid_priority_range() {
     table.table_grouping = TableGrouping::Property("release".into());
     table.table_hierarchy = false;
     table.table_columns = vec![TableColumn::Number, TableColumn::StartDate, TableColumn::Labels];
+    table.table_property_ids = vec!["estimate".into(), "team".into()];
     table.ascending = true;
     let swimlane = options.get_mut(TaskBoardViewMode::Swimlane);
     swimlane.lane_grouping = LaneGrouping::ParentTask;
@@ -326,6 +327,9 @@ fn work_views_saved_round_trip_and_invalid_priority_range() {
     let display = view.display.as_ref().unwrap();
     assert!(!view.has_changes(&view.filter, display.mode, &display.options));
     assert!(view.has_changes(&view.filter, TaskBoardViewMode::List, &display.options));
+    let mut changed = display.options.clone();
+    changed.get_mut(TaskBoardViewMode::Table).table_property_ids.swap(0, 1);
+    assert!(view.has_changes(&view.filter, display.mode, &changed));
     let mut changed = display.options.clone();
     changed.get_mut(TaskBoardViewMode::Swimlane).card_property_ids.clear();
     assert!(view.has_changes(&view.filter, display.mode, &changed));
@@ -386,7 +390,15 @@ fn work_view_display_profiles_migrate_shared_options() {
     assert_eq!(kanban.hidden_statuses, [desktop_task_model::TaskStatus::Pool]);
     assert_eq!(kanban.card_fields, [KanbanCardField::DueDate]);
     let list = saved.options.get(TaskBoardViewMode::List);
-    assert_eq!(list.card_fields, [KanbanCardField::Priority, KanbanCardField::Assignee]);
+    assert_eq!(
+        list.card_fields,
+        [
+            KanbanCardField::Priority,
+            KanbanCardField::Assignee,
+            KanbanCardField::DueDate,
+            KanbanCardField::Labels,
+        ],
+    );
     let table = saved.options.get(TaskBoardViewMode::Table);
     assert_eq!(table.table_grouping, TableGrouping::Status);
     assert!(table.table_hierarchy);
@@ -417,6 +429,8 @@ fn work_view_display_profiles_migrate_legacy_grouping_inside_table_profile() {
                 TableColumn::Status,
                 TableColumn::Priority,
                 TableColumn::Assignee,
+                TableColumn::DueDate,
+                TableColumn::Labels,
                 TableColumn::Resolution,
                 TableColumn::Archive,
                 TableColumn::Updated,

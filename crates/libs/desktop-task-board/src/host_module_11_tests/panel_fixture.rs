@@ -273,6 +273,8 @@ fn board(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
             reasoning_effort: Rc::new(|| None),
             bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
             list_bulk_toolbar: Rc::new(|_| iced::widget::Space::new().into()),
+            list_cell_editor: None,
+            table_column_picker: None,
             context_menu: Rc::new(move |task| {
                 crate::modals::build_context_menu(desktop_i18n::I18n::new(app.desktop_locale), task)
                     .map(M::TaskBoard)

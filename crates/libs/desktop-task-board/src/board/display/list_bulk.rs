@@ -1,12 +1,19 @@
-use crate::board::{BoardView, task_selection_checkbox_style};
+use crate::board::{BoardView, ListCellEditor, task_selection_checkbox_style};
 use crate::message::TaskBoardMessage;
 use desktop_i18n::I18n;
 use desktop_task_model::Task;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{checkbox, column, container, text, tooltip};
 use iced::{Element, Font, Length};
+use std::rc::Rc;
 
 const SELECTION_COLUMN_WIDTH: u32 = 32;
+
+pub(super) fn cell_editor<'a, 'view, M>(
+    app: &'view BoardView<'a, M>,
+) -> Option<&'view Rc<ListCellEditor<'a, M>>> {
+    app.slots.list_cell_editor.as_ref().filter(|_| app.foreign_project_path.is_none())
+}
 
 pub(in crate::board) fn with_toolbar<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,

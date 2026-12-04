@@ -38,7 +38,6 @@ pub enum Event {
     Input(Input, String),
     Description(text_editor::Action),
     RemainingMode(RemainingMode),
-    LogHelp(bool),
     OpenDatePicker(Input),
     DatePicker(PickerEvent),
     Close,
@@ -78,7 +77,6 @@ pub struct LogDraft {
 }
 
 pub enum Overlay {
-    LogHelp,
     DatePicker(Input, DateTimePicker),
 }
 

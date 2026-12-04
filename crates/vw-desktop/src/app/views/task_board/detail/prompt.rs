@@ -1,4 +1,4 @@
-use super::{event, heading, muted, property_rows, toolbar, toolbar_action};
+use super::{event, heading, muted, property_rows, toolbar};
 use crate::app::components::markdown_editor::{self, MarkdownFormat, PreviewDocument};
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
@@ -49,24 +49,9 @@ const HEADING_LEVELS: [(HeadingLevel, &str); 6] = [
 pub(super) fn view<'a>(app: &'a App, i18n: I18n, task: &'a Task) -> Element<'a, Message> {
     let state = &app.task_board.detail;
     let theme = &app.appearance.app_theme;
-    let editable = !task.archived && !task.deleted;
-    let pending = state.write_pending();
-    let mut header = row![heading(i18n.__("任务需求"), 15), Space::new().width(Length::Fill)]
-        .align_y(Alignment::Center);
-
-    if editable {
-        header = header.height(30).extend(state.prompt_hovered.then(|| {
-            toolbar_action(Icon::Pencil, i18n.__("编辑"))
-                .on_press_maybe((!pending).then_some(event(Event::StartPromptEdit)))
-                .into()
-        }));
-    }
     let body =
         render(i18n, theme, Some(state), &state.prompt_markdown.document, task.prompt.as_str());
-    mouse_area(column![header, body].spacing(8).width(Length::Fill))
-        .on_enter(event(Event::HoverPrompt(true)))
-        .on_exit(event(Event::HoverPrompt(false)))
-        .into()
+    column![heading(i18n.__("任务需求"), 15), body].spacing(8).width(Length::Fill).into()
 }
 
 type EditorMessage = fn(PromptEditorEvent) -> Message;

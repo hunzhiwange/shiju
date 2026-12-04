@@ -54,6 +54,105 @@ fn kanban_uses_shared_bulk_selection_and_delete_confirmation() {
 }
 
 #[test]
+fn list_cell_edit_requires_the_open_task_and_field_and_keeps_bulk_selection() {
+    use desktop_task_board::bulk::{ListBulkAction, ListBulkPicker, ListBulkResult};
+
+    let (mut app, _) = App::new();
+    let project_path = "/project-a".to_owned();
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    app.navigation_tabs.project_path = Some(project_path.clone());
+    dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::List));
+    let task = Task::new(20);
+    let other = Task::new(20);
+    let task_id = task.id.clone();
+    let other_id = other.id.clone();
+    app.task_board.task_board_tasks = vec![task, other];
+    app.task_board.task_board_selected_tasks.extend([task_id.clone(), other_id.clone()]);
+
+    dispatch(&mut app, TaskBoardMessage::ShowListCellPicker {
+        task_id: task_id.clone(),
+        picker: ListBulkPicker::Priority,
+    });
+    assert_eq!(app.task_board.list_cell_picker, Some((task_id.clone(), ListBulkPicker::Priority)));
+    for (id, action) in [
+        (other_id.clone(), ListBulkAction::SetPriority(100)),
+        (task_id.clone(), ListBulkAction::SetAssignee("someone".into())),
+    ] {
+        dispatch(&mut app, TaskBoardMessage::ApplyListCellAction { task_id: id, action });
+        assert!(app.task_board.list_bulk_pending.is_none());
+    }
+
+    dispatch(&mut app, TaskBoardMessage::ApplyListCellAction {
+        task_id: task_id.clone(),
+        action: ListBulkAction::SetPriority(100),
+    });
+    let generation = app.task_board.list_bulk_pending.expect("cell edit was submitted");
+    dispatch(&mut app, TaskBoardMessage::ListBulkActionCompleted {
+        project_path,
+        generation,
+        assignee: None,
+        deleted: false,
+        single: true,
+        result: Ok(ListBulkResult { succeeded: vec![task_id.clone()], failed: 0, updated_task: None }),
+    });
+    assert!(app.task_board.list_cell_picker.is_none());
+    assert!(app.task_board.list_bulk_pending.is_none());
+    let selected = &app.task_board.task_board_selected_tasks;
+    assert_eq!(selected.len(), 2);
+    assert!(selected.contains(&task_id) && selected.contains(&other_id));
+}
+
+#[test]
+fn table_property_cell_edits_keep_the_open_field_and_task_scope() {
+    use desktop_task_board::bulk::{ListBulkAction, ListBulkPicker};
+    use desktop_task_board::work_views::WorkTableColumnsAnchor;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyKind as Kind,
+        AgentSchedulerTaskPropertyValue as Value,
+    };
+
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    app.navigation_tabs.project_path = Some("/project-a".into());
+    dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::Table));
+    let header = WorkTableColumnsAnchor::Header(None);
+    dispatch(&mut app, TaskBoardMessage::ShowWorkTableColumns(Some(header.clone())));
+    dispatch(&mut app, TaskBoardMessage::SearchWorkTableColumns("estimate".into()));
+    assert_eq!(app.task_board.work_table_columns_menu, Some((header, "estimate".into())));
+
+    let field_id = "estimate".to_owned();
+    app.task_board.task_properties.push(AgentSchedulerTaskPropertyDto {
+        id: field_id.clone(),
+        name: "Estimate".to_owned(),
+        kind: Kind::Number,
+        icon: Default::default(),
+        description: String::new(),
+        options: Vec::new(),
+        archived: false,
+    });
+    let mut options = app.task_board.work_display_options().clone();
+    options.table_property_ids.push(field_id.clone());
+    dispatch(&mut app, TaskBoardMessage::ChangeWorkDisplay(options));
+    let task = Task::new(999);
+    let task_id = task.id.clone();
+    app.task_board.task_board_tasks.push(task);
+    dispatch(&mut app, TaskBoardMessage::ShowListCellPicker {
+        task_id: task_id.clone(),
+        picker: ListBulkPicker::Property(field_id.clone()),
+    });
+    assert!(app.task_board.work_table_columns_menu.is_none());
+    dispatch(&mut app, TaskBoardMessage::ApplyListCellAction {
+        task_id,
+        action: ListBulkAction::SetProperty { field_id: "other".into(), value: None },
+    });
+    assert!(app.task_board.list_bulk_pending.is_none());
+    dispatch(&mut app, TaskBoardMessage::DraftListBulkProperty(Some(Value::Number("2.5".into()))));
+    dispatch(&mut app, TaskBoardMessage::SubmitListBulkProperty);
+    assert!(app.task_board.list_bulk_pending.is_some());
+    assert!(app.task_board.task_board_selected_tasks.is_empty());
+}
+
+#[test]
 fn work_sidebar_personal_marks_are_project_scoped() {
     let (mut app, _) = App::new();
     app.navigation_tabs.project_path = Some("/project-a".into());
@@ -216,6 +315,112 @@ fn work_sidebar_project_message_opens_work_and_clears_snapshot() {
     dispatch(&mut app, TaskBoardMessage::SelectWorkView(BuiltinWorkView::AllTasks));
     assert!(app.task_board.work_project.is_none());
     assert_eq!(app.task_board.work_display_mode(), TaskBoardViewMode::Detailed);
+}
+
+#[test]
+fn task_detail_breadcrumb_opens_project_tasks() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().to_string_lossy().into_owned();
+
+    for from_project_overview in [true, false] {
+        let (mut app, _) = App::new();
+        app.navigation_tabs.screen = Screen::TaskBoard;
+        app.navigation_tabs.project_path = Some(path.clone());
+        if from_project_overview {
+            dispatch(&mut app, TaskBoardMessage::OpenWorkProject(path.clone()));
+            assert_eq!(app.task_board.work_project.as_ref().unwrap().tab, WorkProjectTab::Overview);
+        }
+        let task = Task::new(20);
+        let task_id = task.id.clone();
+        app.task_board.task_board_tasks = vec![task];
+        dispatch(&mut app, TaskBoardMessage::OpenTaskDetail { project_path: path.clone(), task_id });
+        assert!(app.task_board.task_board_viewing_logs.is_some());
+        assert!(!app.task_board.work_detail_inline);
+
+        dispatch(&mut app, TaskBoardMessage::BackToProjectTasks);
+
+        assert_eq!(app.navigation_tabs.project_path.as_ref(), Some(&path));
+        assert_eq!(app.task_board.work_project.as_ref().unwrap().tab, WorkProjectTab::Tasks);
+        assert!(app.task_board.task_board_viewing_logs.is_none() || app.task_board.work_detail_inline);
+    }
+}
+
+#[test]
+fn all_tasks_detailed_keeps_both_projects_visible_on_first_cross_project_click() {
+    use desktop_task_board::state::WorkProjectSnapshot;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let first = workspace.path().join("first");
+    let second = workspace.path().join("second");
+    std::fs::create_dir(&first).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    let first = first.to_string_lossy().into_owned();
+    let second = second.to_string_lossy().into_owned();
+    let mut first_task = Task::new(20);
+    first_task.id = "first-task".into();
+    let mut second_task = Task::new(20);
+    second_task.id = "second-task".into();
+
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    app.navigation_tabs.project_path = Some(first.clone());
+    app.task_board.work_prefs_project = Some(first.clone());
+    app.task_board.work_snapshot_project_id = Some("first".into());
+    app.task_board.work_viewer_id = None;
+    app.task_board.task_board_worktree_pixel_office = false;
+    app.task_board.switch_work_view(BuiltinWorkView::AllTasks);
+    *app.task_board.work_display_mode_mut() = TaskBoardViewMode::Detailed;
+    app.task_board.work_filter.priority_min = Some(0);
+    let all_tasks = SidebarWorkView::Builtin(BuiltinWorkView::AllTasks);
+    app.task_board.work_sidebar_view_expansion.insert(all_tasks.clone(), true);
+    app.task_board.work_read_task_ids.insert(first_task.id.clone());
+    app.task_board.task_board_tasks = vec![first_task.clone()];
+    app.task_board.work_project_snapshots = vec![WorkProjectSnapshot {
+        project_id: "second".into(),
+        directory: second.clone(),
+        name: None,
+        settings: Default::default(),
+        tasks: vec![second_task.clone()],
+        task_parent_ids: Default::default(),
+        read_model: Default::default(),
+        read_task_ids: [second_task.id.clone()].into(),
+        viewed_at_ms: Default::default(),
+        personal_task_ids: Default::default(),
+        subscribed_task_ids: Default::default(),
+    }];
+
+    for (project_path, task_id, message) in [
+        (
+            &second,
+            &second_task.id,
+            TaskBoardMessage::SelectWorkDetailedTask {
+                project_path: second.clone(),
+                task_id: second_task.id.clone(),
+            },
+        ),
+        (
+            &first,
+            &first_task.id,
+            TaskBoardMessage::OpenSidebarProjectTask {
+                project_path: first.clone(),
+                task_id: first_task.id.clone(),
+            },
+        ),
+    ] {
+        dispatch(&mut app, message);
+
+        let board = &app.task_board;
+        assert_eq!(app.navigation_tabs.project_path.as_ref(), Some(project_path));
+        assert!(board.work_project.is_none());
+        assert_eq!(board.work_view, BuiltinWorkView::AllTasks);
+        assert_eq!(board.work_filter.priority_min, Some(0));
+        assert!(board.work_sidebar_view_expanded(&all_tasks));
+        assert!(board.work_detail_inline);
+        assert_eq!(&board.detail.project, project_path);
+        assert_eq!(&board.detail.task_id, task_id);
+        assert!(super::detailed_task_visible(&app, &first, &first_task.id));
+        assert!(super::detailed_task_visible(&app, &second, &second_task.id));
+    }
 }
 
 #[test]

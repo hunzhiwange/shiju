@@ -144,6 +144,11 @@ fn header(
     let heading_icon = container(icon_svg(Icon::Clock, 17.0).style(muted_icon))
         .center(32)
         .style(|theme: &Theme| outlined_surface(theme, 0.05, 8.0));
+    // The title glyphs sit slightly above the center of their line box.
+    let heading_title =
+        container(SingleLineLabel::new(i18n.__("工时记录").to_owned(), 20.0).font(semibold()))
+            .width(Length::Fill)
+            .padding(Padding::ZERO.top(4));
     let mut add_label =
         row![icon_svg(Icon::Plus, 14.0).style(primary_icon)].spacing(5).align_y(Alignment::Center);
     if !compact {
@@ -155,7 +160,7 @@ fn header(
         if compact { dark_tooltip(add_button, i18n.__("记录工时")) } else { add_button.into() };
     row![
         heading_icon,
-        SingleLineLabel::new(i18n.__("工时记录").to_owned(), 20.0).font(semibold()),
+        heading_title,
         add_button,
         icon_button(
             Icon::ArrowClockwise,

@@ -1,8 +1,12 @@
+use crate::app::Message;
+use crate::app::components::system_settings_common::icon_svg;
+use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_segment_button_style,
 };
-use iced::widget::{button, container, svg};
-use iced::{Border, Color, Theme};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::{button, container, svg, text, tooltip};
+use iced::{Border, Color, Element, Theme};
 
 pub(super) const HEADER_HEIGHT: f32 = 48.0;
 pub(super) const PANEL_INSET: f32 = 18.0;
@@ -74,6 +78,27 @@ pub(super) fn toolbar_icon_button(theme: &Theme, status: button::Status, active:
         style.background = Some(theme.palette().text.scale_alpha(tint).into());
     }
     style
+}
+
+pub(super) fn toolbar_icon_action<'a>(
+    icon: Icon,
+    label: &'a str,
+    active: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let trigger = button(container(icon_svg(icon, 14.0).style(muted_icon)).center(16.0))
+        .padding(7)
+        .style(move |theme, status| toolbar_icon_button(theme, status, active))
+        .on_press_maybe(on_press);
+    if active {
+        trigger.into()
+    } else {
+        tooltip(trigger, text(label).size(12), tooltip::Position::Bottom)
+            .gap(5)
+            .padding(6)
+            .style(tooltip_dark_style)
+            .into()
+    }
 }
 
 pub(super) fn filter_count_surface(theme: &Theme) -> container::Style {

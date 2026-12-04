@@ -125,7 +125,11 @@ fn member_pill<'a>(name: &str) -> Element<'a, Message> {
     ].spacing(4).align_y(Alignment::Center))
 }
 
-fn summary<'a>(i18n: I18n, property: &Property, value: Option<&Value>) -> Element<'a, Message> {
+pub(in crate::app::views::task_board) fn summary<'a>(
+    i18n: I18n,
+    property: &Property,
+    value: Option<&Value>,
+) -> Element<'a, Message> {
     match value {
         None => Space::new().height(16).into(),
         Some(Value::SingleSelect(id)) => {
@@ -215,6 +219,14 @@ pub(in crate::app::views::task_board) struct PickerInput<'a> {
     pub input_id: &'static str,
     pub creator: Option<&'a str>,
     pub mixed: bool,
+}
+
+pub(in crate::app::views::task_board) fn valid_property_input(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Number(raw)) => raw.trim().parse::<serde_json::Number>().is_ok(),
+        Some(Value::Link(raw)) => crate::app::message::task_board::attachment_link(raw).is_some(),
+        _ => true,
+    }
 }
 
 pub(in crate::app::views::task_board) fn picker_with_input<'a>(
@@ -322,11 +334,7 @@ pub(in crate::app::views::task_board) fn picker_with_input<'a>(
                 _ => "",
             };
             let numeric = property.kind == Kind::Number;
-            let valid = match current {
-                Some(Value::Number(raw)) => raw.trim().parse::<serde_json::Number>().is_ok(),
-                Some(Value::Link(raw)) => crate::app::message::task_board::attachment_link(raw).is_some(),
-                _ => true,
-            };
+            let valid = valid_property_input(current);
             let draft = move |value| {
                 TaskBoardMessage::EditingTaskPropertyChanged {
                     task_id: task.id.clone(),

@@ -7,6 +7,7 @@ use crate::app::components::system_settings_common::{
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
+use crate::app::project_order::ordered_projects;
 use crate::app::{App, Message};
 use chrono::NaiveDate;
 use desktop_assets::assets::Icon;
@@ -16,13 +17,18 @@ use desktop_task_board::panel::CREATE_TITLE_INPUT_ID;
 use desktop_task_board::task_type;
 use desktop_task_model::{TaskStatus, TaskVersionField, TaskWorkflow};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::{icon_svg, icons::icon_btn_svg_style};
 use iced::widget::{
     button, column, container, responsive, row, scrollable, text, text_input,
 };
 use iced::{Alignment, Border, Element, Font, Length, Padding, Theme};
 use vw_api_task_lifecycle::TaskLifecycleStepHandoffDto;
 
-use super::super::detail::{discussion::with_tooltip, prompt, property_rows as ui};
+use super::super::{
+    detail::{discussion::with_tooltip, prompt, property_rows as ui},
+    project::PROJECT_LIST,
+    title_color,
+};
 
 #[path = "create_properties.rs"]
 mod properties;
@@ -114,12 +120,16 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
             "描述（可选）"
         }),
     );
-    let color_action = super::super::color_menu::palette_button(
-        i18n.__("标题颜色"),
-        create.editor == Some(Field::TitleColor),
-        (!create.submitting).then(|| event(Event::EditField(Some(Field::TitleColor)))),
+    let color_action = title_color::control(
+        i18n,
+        (create.editor == Some(Field::TitleColor)).then_some(create.input.as_str()),
+        !create.submitting,
+        event(Event::EditField(Some(Field::TitleColor))),
+        event(Event::EditField(None)),
+        |value| event(Event::Input(value)),
+        |color| event(Event::SetTitleColor(color)),
     );
-    let title_row = row![title, color_action].spacing(6).align_y(Alignment::Center);
+    let title_row = row![title, color_action].spacing(8).align_y(Alignment::Center);
     let fields = column![title_row, description].spacing(12).width(Length::Fill);
     let editor = scrollable(container(fields).padding([0, 7]).width(Length::Fill))
         .direction(scrollable::Direction::Vertical(
@@ -508,21 +518,33 @@ fn project_label(app: &App, path: &str) -> String {
 fn project_picker(app: &App, i18n: I18n) -> Element<'_, Message> {
     let create = &app.task_board.create;
     let query = create.input.trim().to_lowercase();
-    let paths = &app.workspace_state.recent_projects;
-    let active = app.navigation_tabs.project_path.as_ref().filter(|path| !paths.contains(path));
-    let choices = paths
-        .iter()
-        .chain(active)
-        .filter_map(|path| {
-            let label = project_label(app, path);
-            (label.to_lowercase().contains(&query) || path.to_lowercase().contains(&query)).then(
-                || {
-                    ui::choice(
-                        ui::value(ui::project_marker(app, Some(path), &label), label, false),
-                        create.project_path.as_ref() == Some(path),
-                        Some(event(Event::PickProject(path.clone()))),
-                    )
-                },
+    let mut projects = ordered_projects(app, PROJECT_LIST, false);
+    let active = app
+        .navigation_tabs
+        .project_path
+        .as_deref()
+        .filter(|active| !projects.iter().any(|(path, _)| path == active));
+    let active_label = active.map(|path| project_label(app, path));
+    if let Some(project) = active.zip(active_label.as_deref()) {
+        projects.push(project);
+        app.project_order.sort(&mut projects, |(path, _)| path);
+    }
+    let order = app.project_order.order();
+    let choices = projects
+        .into_iter()
+        .filter(|(path, label)| {
+            label.to_lowercase().contains(&query) || path.to_lowercase().contains(&query)
+        })
+        .map(|(path, label)| {
+            let value = ui::value(ui::project_marker(app, Some(path), label), label, false);
+            let mut content = row![value].spacing(7).align_y(Alignment::Center);
+            if order.is_some_and(|order| order.is_pinned(path)) {
+                content = content.push(icon_svg(Icon::StarFill, 11.0).style(icon_btn_svg_style));
+            }
+            ui::choice(
+                content,
+                create.project_path.as_deref() == Some(path),
+                Some(event(Event::PickProject(path.to_owned()))),
             )
         })
         .collect::<Vec<_>>();

@@ -1,12 +1,10 @@
-use super::color_menu::{DEFAULT_COLOR, color_picker_panel_on_select};
+use super::color_menu::{DEFAULT_COLOR, color_picker_panel_on_select, palette_button};
 use crate::app::Message;
-use crate::app::components::system_settings_common::{
-    rounded_action_btn_style, settings_close_button, settings_modal_card, settings_modal_header,
-};
+use crate::app::components::system_settings_common::rounded_action_btn_style;
 use crate::app::i18n::I18n;
-use desktop_ui_controls::system_settings_common::settings_modal_overlay_with_escape_and_backdrop_dismiss;
-use iced::widget::{button, column, container, text};
-use iced::{Element, Font, Length};
+use desktop_ui_controls::overlays::BelowOverlay;
+use iced::Element;
+use iced::widget::{button, text};
 
 pub(in crate::app) fn draft_value(color: Option<[u8; 3]>) -> String {
     color.map_or_else(
@@ -15,9 +13,30 @@ pub(in crate::app) fn draft_value(color: Option<[u8; 3]>) -> String {
     )
 }
 
-pub(super) fn modal<'a>(
+pub(super) fn control<'a>(
     i18n: I18n,
-    base: Element<'a, Message>,
+    value: Option<&'a str>,
+    enabled: bool,
+    open: Message,
+    close: Message,
+    change: impl Fn(String) -> Message + Clone + 'a,
+    save: impl Fn(Option<[u8; 3]>) -> Message + Clone + 'a,
+) -> Element<'a, Message> {
+    let expanded = value.is_some();
+    let trigger = palette_button(
+        i18n.__("标题颜色"),
+        expanded,
+        enabled.then(|| if expanded { close.clone() } else { open }),
+    );
+    match value {
+        Some(value) => popover(i18n, trigger, value, close, change, save, !enabled),
+        None => trigger,
+    }
+}
+
+pub(super) fn popover<'a>(
+    i18n: I18n,
+    trigger: Element<'a, Message>,
     value: &'a str,
     close: Message,
     change: impl Fn(String) -> Message + Clone + 'a,
@@ -34,19 +53,13 @@ pub(super) fn modal<'a>(
             save(Some([red, green, blue]))
         })
     };
-    let header = settings_modal_header(
-        text(i18n.__("标题颜色"))
-            .size(15)
-            .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
-        settings_close_button(close.clone()),
-    );
-    let picker = color_picker_panel_on_select(i18n, value, change, select, Some(reset.into()))
-        .width(Length::Fill)
-        .padding(0)
-        .style(|_| container::Style::default());
-    let card = settings_modal_card(column![header, picker].spacing(12))
-        .padding(14)
-        .width(Length::Fill)
-        .max_width(302);
-    settings_modal_overlay_with_escape_and_backdrop_dismiss(base, close, card)
+    let picker = color_picker_panel_on_select(i18n, value, change, select, Some(reset.into()));
+    BelowOverlay::new(trigger, picker)
+        .show(true)
+        .gap(6.0)
+        .within_window()
+        .capture_keyboard()
+        .dismiss_on_escape()
+        .on_close(close)
+        .into()
 }

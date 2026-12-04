@@ -100,7 +100,6 @@ impl SidebarPreferences {
 pub enum Field {
     Title,
     InlineTitle,
-    TitleColor,
     Delete,
     TaskType,
     Status,
@@ -127,11 +126,30 @@ pub enum Field {
 pub enum ToolbarPage {
     Actions,
     Property(Field),
+    WorkflowResolution,
     QuickActions,
     Relations,
     Parent,
     Child,
     Duplicate,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToolbarAnchor {
+    #[default]
+    Header,
+    More,
+    Assignee,
+    Workflow,
+}
+
+impl ToolbarAnchor {
+    pub fn initial_page(self) -> ToolbarPage {
+        match self {
+            Self::Header | Self::More | Self::Workflow => ToolbarPage::Actions,
+            Self::Assignee => ToolbarPage::Property(Field::Assignee),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -167,11 +185,9 @@ pub enum Event {
     TimeTracking(time_tracking::Event),
     IssueLinks(issue_links::Event),
     Subtasks(subtasks::Event),
-    HoverTitle(bool),
     CopyTitle,
     TitleCopyFinished { request: u64, result: Result<(), String> },
     TitleCopyExpired(u64),
-    HoverPrompt(bool),
     StartPromptEdit,
     EditPrompt(text_editor::Action),
     EditPromptTextColor(String),
@@ -232,10 +248,10 @@ pub enum Event {
     TaskAttachmentDownloaded(Result<bool, String>),
     TaskAttachmentPreviewed(Result<(), String>),
     DeleteTaskAttachment(String),
+    OpenToolbar(ToolbarAnchor),
     ShowToolbar(Option<ToolbarPage>),
     DismissToolbarSubmenu(ToolbarPage),
     ToggleSidebar,
-    ResizeSidebar(iced::widget::pane_grid::ResizeEvent),
     CreateSubtask,
     CopyTask,
     TaskCopied {
@@ -256,6 +272,8 @@ pub enum Event {
         request: u64,
         result: Result<String, String>,
     },
+    ShowTitleColor(bool),
+    TitleColorInput(String),
     SetTitleColor(Option<[u8; 3]>),
     TitleColorSaved {
         project_path: String,
@@ -306,8 +324,19 @@ pub enum Event {
         result: Result<desktop_task_model::TaskType, String>,
     },
     PickStatus(desktop_task_model::TaskStatus),
+    TaskStatusSaved {
+        project_path: String,
+        request: u64,
+        status: desktop_task_model::TaskStatus,
+        result: Result<(), String>,
+    },
     SetTaskFlag(crate::work_views::TaskFlagValue),
-    TaskFlagSaved { project_path: String, request: u64, result: Result<(), String> },
+    TaskFlagSaved {
+        project_path: String,
+        request: u64,
+        value: crate::work_views::TaskFlagValue,
+        result: Result<Box<vw_api_agent_scheduler::AgentSchedulerTaskBoardTaskDto>, String>,
+    },
     ShiftCalendar(i32),
     DragSidebarSection(SidebarSection),
     DropSidebarSection(SidebarSection),
@@ -348,6 +377,7 @@ pub enum Operation {
     StopReply,
     SaveField,
     SaveTaskType,
+    SaveTaskStatus,
     SaveFollowers,
     SaveTaskFlag,
     Rename,
@@ -512,10 +542,9 @@ pub struct State {
     pub subtasks: subtasks::State,
     pub project: String,
     pub task_id: String,
-    pub title_hovered: bool,
     pub title_copy: Option<TitleCopy>,
+    pub title_color_input: Option<String>,
     pub prompt_markdown: PromptMarkdown,
-    pub prompt_hovered: bool,
     pub prompt_draft: Option<PromptDraft>,
     pub prompt_images: HashMap<String, PromptImage>,
     pub data: Option<AgentSchedulerTaskDetailDto>,
@@ -536,6 +565,7 @@ pub struct State {
     pub expanded_resolved_threads: HashSet<String>,
     pub expanded_reply_executions: HashSet<String>,
     pub toolbar: Option<ToolbarPage>,
+    pub toolbar_anchor: ToolbarAnchor,
     pub reaction_picker: Option<ReactionPicker>,
     pub locate_in_sidebar: bool,
     pub editor: Option<Field>,

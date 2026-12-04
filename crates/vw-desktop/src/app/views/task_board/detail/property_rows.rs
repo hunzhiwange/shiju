@@ -41,6 +41,23 @@ pub(in crate::app::views::task_board) fn task_flag_select<'a>(
         .disabled(!enabled)
 }
 
+pub(super) fn task_flag_choices(
+    i18n: I18n,
+    task: &Task,
+    flag: TaskFlag,
+    enabled: bool,
+) -> impl Iterator<Item = Element<'static, Message>> {
+    let current = flag.value(task);
+    let marker = super::super::work_filter_scope::field_icon(flag.scope());
+    flag.options().iter().copied().map(move |selected| {
+        choice(
+            value(super::icon(marker), i18n.__(selected.label()), false),
+            selected == current,
+            enabled.then(|| event(Event::SetTaskFlag(selected))),
+        )
+    })
+}
+
 pub(in crate::app::views::task_board) fn mark(icon: Icon) -> Element<'static, Message> {
     icon_svg(icon, 14.0).style(muted_icon).into()
 }
@@ -64,13 +81,18 @@ pub(in crate::app::views::task_board) fn value<'a>(
     placeholder: bool,
 ) -> Element<'a, Message> {
     let text = text(label.into()).size(13).wrapping(text::Wrapping::WordOrGlyph);
-    row![
-        container(marker).width(20).align_x(Alignment::Center),
-        if placeholder { text.style(settings_muted_text_style) } else { text }
-    ]
-    .spacing(7)
-    .align_y(Alignment::Center)
-    .into()
+    value_row(marker, if placeholder { text.style(settings_muted_text_style) } else { text })
+}
+
+pub(super) fn value_row<'a>(
+    marker: impl Into<Element<'a, Message>>,
+    label: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    row![container(marker).width(20).align_x(Alignment::Center)]
+        .push(label)
+        .spacing(7)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 pub(in crate::app::views::task_board) fn trigger<'a>(
@@ -559,11 +581,25 @@ pub(in crate::app::views::task_board) fn priority_options<'a>(
     current: Option<u32>,
     on_pick: impl Fn(u32) -> Option<Message>,
 ) -> Column<'a, Message> {
+    priority_picker_options(i18n, current, false, on_pick)
+}
+
+pub(in crate::app::views::task_board) fn priority_picker_options<'a>(
+    i18n: I18n,
+    current: Option<u32>,
+    show_badge: bool,
+    on_pick: impl Fn(u32) -> Option<Message>,
+) -> Column<'a, Message> {
     let level = current.map(WorkPriorityLevel::for_priority);
     column(WorkPriorityLevel::ALL.into_iter().zip([999, 100, 250, 500, 750]).map(|(candidate, rank)| {
         let selected = level == Some(candidate);
         let rank = current.filter(|_| selected).unwrap_or(rank);
-        choice(priority_value(i18n, rank), selected, on_pick(rank))
+        let value = if show_badge {
+            desktop_task_board::board::task_priority_badge(i18n, rank)
+        } else {
+            priority_value(i18n, rank)
+        };
+        choice(value, selected, on_pick(rank))
     }))
     .spacing(2)
 }
@@ -652,7 +688,7 @@ pub(super) fn date(
     editor(app, target, summary, editable, 252.0, || date_picker(app, i18n, raw, target, editable))
 }
 
-pub(super) fn date_label(i18n: I18n, raw: &str) -> String {
+pub(in crate::app::views::task_board) fn date_label(i18n: I18n, raw: &str) -> String {
     raw.parse::<NaiveDate>()
         .ok()
         .filter(|date| date.year() == Local::now().year())

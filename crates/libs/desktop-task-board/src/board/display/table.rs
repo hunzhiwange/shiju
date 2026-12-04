@@ -1,8 +1,10 @@
 use super::{
     BoardView, DisplayView, columns_with_archived, empty, group_button, list_bulk, scrollbar,
-    status_field, status_heading, strong, task_flag_badge, task_label_badge, task_row_button,
-    task_row_title, updated_at,
+    status_field, status_heading, strong, task_flag_badge, task_label_badge, task_priority_badge,
+    task_row_button, task_row_title, task_row_with_menu, updated_at,
 };
+use super::super::task_property_value_label;
+use crate::bulk::ListBulkPicker;
 use crate::message::TaskBoardMessage;
 use crate::task_type;
 use crate::work_views::{TableColumn, TableGrouping, TaskFlag, WorkDisplayGroup};
@@ -11,7 +13,7 @@ use desktop_i18n::{I18n, chat_time::format_chat_time_label};
 use desktop_task_model::{Task, TaskStatus};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
-    icons::icon_btn_with_tooltip_position, settings_muted_text_style,
+    icon_svg, icons::icon_btn_with_tooltip_position, settings_muted_text_style,
 };
 use iced::widget::{Space, column, container, mouse_area, row, scrollable, text, tooltip};
 use iced::{Alignment, Border, Element, Length, Theme};
@@ -25,6 +27,7 @@ const SELECTION_WIDTH: u32 = 40;
 const TITLE_WIDTH: u32 = 290;
 const ROW_HEIGHT: u32 = 36;
 const TITLE_ACTIONS_WIDTH: u32 = 54;
+const PROPERTY_WIDTH: u32 = 160;
 
 #[derive(Clone, Copy)]
 pub(super) struct Entry<'a> {
@@ -52,8 +55,12 @@ pub(super) fn view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         .into_iter()
         .filter(|column| options.shows_table_column(*column))
         .collect::<Vec<_>>();
-    let width =
-        SELECTION_WIDTH + TITLE_WIDTH + columns.iter().copied().map(column_width).sum::<u32>();
+    let properties = options.table_property_ids.iter().filter_map(|id| {
+        display.task_properties.iter().find(|field| !field.archived && &field.id == id)
+    }).collect::<Vec<_>>();
+    let width = SELECTION_WIDTH + TITLE_WIDTH
+        + columns.iter().copied().map(column_width).sum::<u32>()
+        + PROPERTY_WIDTH * properties.len() as u32;
     let entries =
         table_entries(tasks, app.task_parent_ids, options.table_hierarchy && options.show_subtasks);
     let selected_tasks: Vec<_> = entries
@@ -75,7 +82,7 @@ pub(super) fn view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             task_ids.push(entry.task.id.clone());
             selected_count += usize::from(app.task_board_selected_tasks.contains(&entry.task.id));
         }
-        task_row(app, display, &columns, entry, i18n)
+        task_row(app, display, &columns, &properties, entry, i18n)
     };
     let mut rows = column![].width(width);
     match groups {
@@ -124,7 +131,14 @@ pub(super) fn view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
                     .iter()
                     .copied()
                     .map(|column| cell(heading(column.label()), column_width(column), true)),
-            );
+            )
+            .extend(properties.iter().map(|field| {
+                cell(
+                    SingleLineLabel::new(field.name.clone(), 12.0).font(strong()).shrink(),
+                    PROPERTY_WIDTH,
+                    true,
+                )
+            }));
     let body = scrollable(container(rows).padding([0, 7]))
         .direction(scrollable::Direction::Vertical(scrollbar()))
         .width(Length::Fill)
@@ -135,6 +149,10 @@ pub(super) fn view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     .direction(scrollable::Direction::Horizontal(scrollbar()))
     .width(Length::Fill)
     .height(Length::Fill);
+    let add_column = app.slots.table_column_picker.as_ref().map(|picker| {
+        cell(picker(app.foreign_project_path), 46, true)
+    });
+    let table = row![table].extend(add_column).height(Length::Fill);
     list_bulk::with_toolbar(app, table, &selected_tasks, display.list_bulk_pending)
 }
 
@@ -333,45 +351,76 @@ fn task_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,
     display: &DisplayView<'a>,
     columns: &[TableColumn],
+    fields: &[&'a Property],
     entry: Entry<'a>,
     i18n: I18n,
 ) -> Element<'a, M> {
     let task = entry.task;
     let selectable = app.task_selectable(task);
     let editable = selectable && !display.list_bulk_pending;
+    let editor = list_bulk::cell_editor(app);
     let actions: Option<Element<'a, M>> = selectable.then(|| {
-        if editable && display.table_hovered_row == Some(task.id.as_str()) {
-            container(
-                row![
-                    row_action(
-                        Icon::Plus,
-                        i18n.__("创建子任务"),
-                        TaskBoardMessage::CreateTaskChild(task.id.clone())
-                    ),
-                    row_action(
-                        Icon::Pencil,
-                        i18n.__("重命名任务"),
-                        TaskBoardMessage::RenameTask(task.id.clone())
-                    ),
-                ]
-                .spacing(2),
+        let add_child = if editable && display.table_hovered_row == Some(task.id.as_str()) {
+            row_action(
+                Icon::Plus,
+                i18n.__("创建子任务"),
+                TaskBoardMessage::CreateTaskChild(task.id.clone()),
             )
+        } else {
+            Space::new().width(TITLE_ACTIONS_WIDTH / 2).into()
+        };
+        let rename = editor.map(|editor| {
+            editor(task, ListBulkPicker::Title, icon_svg(Icon::Pencil, 14.0).into(), Length::Shrink)
+        });
+        container(row![add_child].extend(rename).spacing(2).align_y(Alignment::Center))
             .center_x(TITLE_ACTIONS_WIDTH)
             .into()
-        } else {
-            Space::new().width(TITLE_ACTIONS_WIDTH).into()
-        }
     });
-    let title = row![
+    let headline = row![
         Space::new().width(entry.depth.min(7) as f32 * 14.0),
         container(task_row_title(task, i18n)).width(Length::Fill),
     ]
-    .extend(actions)
     .align_y(Alignment::Center);
-    let details =
-        row![cell(title, TITLE_WIDTH, false)].extend(columns.iter().copied().map(|column| {
-            cell(column_value(app, display, task, i18n, column), column_width(column), false)
-        }));
+    let title = row![task_row_button(app.task_open_message(task), headline.into())]
+        .extend(actions)
+        .align_y(Alignment::Center);
+    let properties = columns.iter().copied().map(|column| {
+        let value = column_value(app, display, task, i18n, column);
+        let picker = match column {
+            TableColumn::TaskType => Some(ListBulkPicker::TaskType),
+            TableColumn::Status => Some(ListBulkPicker::Status),
+            TableColumn::Priority => Some(ListBulkPicker::Priority),
+            TableColumn::Assignee => Some(ListBulkPicker::Assignee),
+            TableColumn::Labels => Some(ListBulkPicker::Labels),
+            TableColumn::StartDate => Some(ListBulkPicker::StartCalendar),
+            TableColumn::DueDate => Some(ListBulkPicker::DueDate),
+            TableColumn::Resolution => Some(ListBulkPicker::Flag(TaskFlag::Resolution)),
+            TableColumn::Archive => Some(ListBulkPicker::Flag(TaskFlag::Archive)),
+            _ => None,
+        };
+        let value = match (editor, picker) {
+            (Some(editor), Some(picker)) if picker.can_edit_cell(task) => {
+                editor(task, picker, value, Length::Fill)
+            }
+            _ => task_row_button(app.task_open_message(task), value),
+        };
+        cell(value, column_width(column), false)
+    });
+    let custom = fields.iter().map(|field| {
+        let label = task.properties.get(&field.id).map_or_else(
+            || i18n.__("未设置").to_owned(),
+            |value| task_property_value_label(i18n, Some(field), value),
+        );
+        let value = value_text(label);
+        let picker = ListBulkPicker::Property(field.id.clone());
+        let value = match editor {
+            Some(editor) if picker.can_edit_cell(task) => editor(task, picker, value, Length::Fill),
+            _ => value,
+        };
+        cell(value, PROPERTY_WIDTH, false)
+    });
+    let details = row![cell(title, TITLE_WIDTH, false)].extend(properties).extend(custom);
+    let details = task_row_with_menu(app, task, details.into());
     let selected = selectable && app.task_board_selected_tasks.contains(&task.id);
     let selection = list_bulk::selection_control(
         i18n,
@@ -381,7 +430,7 @@ fn task_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         false,
     );
     let row = container(
-        row![cell(selection, SELECTION_WIDTH, false), task_row_button(app, task, details.into()),]
+        row![cell(selection, SELECTION_WIDTH, false), details]
             .width(Length::Fill)
             .align_y(Alignment::Center),
     )
@@ -436,7 +485,7 @@ fn column_value<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         TableColumn::Status => {
             status_field(task.status, super::super::task_status_label(app, task.status), false)
         }
-        TableColumn::Priority => value_text(format!("P{}", task.priority)),
+        TableColumn::Priority => task_priority_badge(i18n, task.priority),
         TableColumn::Assignee if !task.assignee.trim().is_empty() => {
             value_text(assignee_label(display, i18n, task.assignee.trim()).to_owned())
         }
@@ -460,10 +509,22 @@ fn column_value<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         TableColumn::DueDate => value_text(date(task.due_date.as_deref())),
         TableColumn::Resolution => task_flag_badge(i18n, TaskFlag::Resolution, task),
         TableColumn::Archive => task_flag_badge(i18n, TaskFlag::Archive, task),
+        TableColumn::Created => value_text(match task.created_at_ms {
+            0 => "—".into(),
+            time => format_chat_time_label(time),
+        }),
         TableColumn::Updated => value_text(match updated_at(task) {
             0 => "—".to_owned(),
             time => format_chat_time_label(time),
         }),
+        TableColumn::SubtaskProgress => value_text(super::subtask_progress(app, &task.id)
+            .map_or_else(|| "—".into(), |(done, total)| format!("{done}/{total}"))),
+        TableColumn::PullRequest => {
+            let count = task.pull_requests.iter().filter(|link| !link.trim().is_empty()).count();
+            value_text(if count == 0 { "—".into() } else { count.to_string() })
+        }
+        TableColumn::Creator => value_text(task.created_by.as_deref().filter(|id| !id.is_empty())
+            .map_or("—", |id| assignee_label(display, i18n, id)).to_owned()),
     }
 }
 
@@ -476,12 +537,13 @@ fn column_width(column: TableColumn) -> u32 {
         TableColumn::Resolution => 154,
         TableColumn::Number | TableColumn::Archive => 94,
         TableColumn::TaskType => 156,
-        TableColumn::Status | TableColumn::Assignee => 120,
-        TableColumn::Priority => 78,
+        TableColumn::Status | TableColumn::Assignee | TableColumn::Creator => 120,
+        TableColumn::Priority => 134,
         TableColumn::Labels => 156,
         TableColumn::Project => 142,
         TableColumn::StartDate | TableColumn::DueDate => 108,
-        TableColumn::Updated => 122,
+        TableColumn::Created | TableColumn::Updated => 122,
+        TableColumn::SubtaskProgress | TableColumn::PullRequest => 110,
     }
 }
 

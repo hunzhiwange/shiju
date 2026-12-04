@@ -525,6 +525,8 @@ impl App {
                 reasoning_effort: Rc::new(|| None),
                 bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
                 list_bulk_toolbar: Rc::new(|_| iced::widget::Space::new().into()),
+                list_cell_editor: None,
+                table_column_picker: None,
                 context_menu: Rc::new(|_| iced::widget::Space::new().into()),
             },
         }

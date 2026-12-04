@@ -272,6 +272,7 @@ impl App {
         self.task_board.task_board_selected_task = None;
         self.task_board.task_board_viewing_logs = None;
         self.task_board.work_detail_inline = false;
+        self.task_board.work_detail_automatic = false;
         self.task_board.task_board_detail_tab = Default::default();
         self.task_board.task_board_log_cache.clear();
         self.task_board.task_board_editing_task_id = None;

@@ -1,6 +1,8 @@
 use super::{
-    attachment_link, load_task_board_snapshot, next_agent_scheduler_status_generation, persist_task_flag_via_gateway,
-    persist_task_releases_via_gateway, persist_task_labels_via_gateway, persist_task_modules_via_gateway, resolve_task_board_scheduler_scope,
+    attachment_link, load_task_board_snapshot, move_task_status_via_gateway,
+    next_agent_scheduler_status_generation, persist_detail_task_flag_via_gateway,
+    persist_task_labels_via_gateway, persist_task_modules_via_gateway,
+    persist_task_releases_via_gateway, resolve_task_board_scheduler_scope,
     sync_task_board_gateway_snapshot,
 };
 use crate::app::components::markdown_editor;
@@ -11,8 +13,10 @@ use desktop_task_board::detail::{
     COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft, CommentTarget, Event, Field, Operation,
     PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptDraft, PromptToolbarMenu, PropertySubmission,
     REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
-    State, TITLE_INPUT_ID, TitleCopy, ToolbarPage, can_manage_comment,
+    State, TITLE_INPUT_ID, TitleCopy, ToolbarAnchor, ToolbarPage, can_manage_comment,
 };
+use desktop_task_board::update::projection::apply_agent_scheduler_task_snapshot;
+use desktop_task_board::work_views::TaskFlagValue;
 use iced::Task;
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
@@ -113,20 +117,55 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             board.task_board_workflow_generation = next_agent_scheduler_status_generation();
             return Task::batch([polling, sync_task_board_gateway_snapshot(project_path)]);
         }
-        Event::TaskFlagSaved { project_path, request, result } => {
+        Event::TaskStatusSaved { project_path, request, status, result } => {
             if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
                 return Task::none();
             }
             let state = &mut app.task_board.detail;
-            let polling = if state.request == Some((request, Operation::SaveTaskFlag)) {
+            let polling = if state.request == Some((request, Operation::SaveTaskStatus)) {
                 state.request = None;
+                state.reply_poll_generation = request;
                 poll_replies(state)
             } else {
                 Task::none()
             };
-            app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+            let completion =
+                TaskBoardMessage::MoveTaskStatusCompleted { target_status: status, result };
+            return Task::batch([polling, super::update(app, completion)]);
+        }
+        Event::TaskFlagSaved { project_path, request, value, result } => {
+            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+                return Task::none();
+            }
+            let board = &mut app.task_board;
+            let state = &mut board.detail;
+            let polling = if state.request == Some((request, Operation::SaveTaskFlag)) {
+                state.request = None;
+                state.reply_poll_generation = request;
+                poll_replies(state)
+            } else {
+                Task::none()
+            };
+            board.task_board_workflow_generation = next_agent_scheduler_status_generation();
             let feedback = match result {
-                Ok(()) => Task::none(),
+                Ok(snapshot) => {
+                    let task_id = snapshot.task_id.as_ref();
+                    let updated_at = u64::try_from(snapshot.updated_at_ms.0).unwrap_or_default();
+                    for task in board
+                        .task_board_tasks
+                        .iter_mut()
+                        .chain(&mut board.task_board_viewing_logs)
+                        .filter(|task| task.id == task_id && task.updated_at_ms <= updated_at)
+                    {
+                        apply_agent_scheduler_task_snapshot(task, &snapshot);
+                    }
+                    let label = match value {
+                        TaskFlagValue::Archive(true) => "已归档",
+                        TaskFlagValue::Archive(false) => "未归档",
+                        TaskFlagValue::Resolution(_) => "任务已更新",
+                    };
+                    app.show_localized_toast(crate::app::state::ToastKind::Success, label, vec![])
+                }
                 Err(error) => app.show_error_toast(error),
             };
             return Task::batch([polling, feedback, sync_task_board_gateway_snapshot(project_path)]);
@@ -139,19 +178,24 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             let state = &mut board.detail;
             let current = state.request == Some((request, Operation::SaveTitleColor))
                 && state.task_id == task_id;
-            let polling = if current {
+            let follow_up = if current {
                 state.request = None;
                 state.reply_poll_generation = request;
-                if result.is_ok() {
-                    close_property_picker(state);
-                }
-                poll_replies(state)
+                let focus = if result.is_ok() {
+                    dismiss_title_color(state)
+                } else {
+                    Task::none()
+                };
+                Task::batch([poll_replies(state), focus])
             } else {
                 Task::none()
             };
             let color = match result {
                 Ok(color) => color,
-                Err(error) => return Task::batch([polling, app.show_error_toast(error)]),
+                Err(error) if current => {
+                    return Task::batch([follow_up, app.show_error_toast(error)]);
+                }
+                Err(_) => return Task::none(),
             };
             if current {
                 if let Some(task) = board.task_board_tasks.iter_mut().find(|task| task.id == task_id) {
@@ -162,7 +206,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
             board.task_board_workflow_generation = next_agent_scheduler_status_generation();
-            return Task::batch([polling, sync_task_board_gateway_snapshot(project_path)]);
+            return Task::batch([follow_up, sync_task_board_gateway_snapshot(project_path)]);
         }
         event => event,
     };
@@ -181,7 +225,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             let editable = !task.archived && !task.deleted;
             return time_tracking::update(app, event, editable);
         }
-        Event::HoverTitle(hovered) => state.title_hovered = hovered,
         Event::CopyTitle if state.title_copy.as_ref().is_none_or(|copy| copy.copied) => {
             let text = desktop_task_board::board::full_task_title(task).to_owned();
             let request = next_agent_scheduler_status_generation();
@@ -217,13 +260,12 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 state.title_copy = None;
             }
         }
-        Event::HoverPrompt(hovered) => state.prompt_hovered = hovered,
         Event::StartPromptEdit
             if state.prompt_draft.is_none() && !state.write_pending() && !task.archived && !task.deleted =>
         {
-            state.prompt_hovered = false;
             state.editor = None;
             state.toolbar = None;
+            state.title_color_input = None;
             state.prompt_draft = Some(PromptDraft {
                 body: text_editor::Content::with_text(&task.prompt),
                 preview: None,
@@ -617,6 +659,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 && state.data.is_some()
                 && target.as_ref().is_none_or(|target| state.comment_target_exists(target)) =>
         {
+            state.toolbar = None;
             let remaining = state.data.as_ref().map_or(0, |detail| {
                 vw_api_agent_scheduler::MAX_TASK_ATTACHMENTS
                     .saturating_sub(detail.attachments.len())
@@ -628,7 +671,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                     vec![],
                 );
             }
-            state.toolbar = None;
             state.reaction_picker = None;
             state.thread_menu = None;
             state.reply_menu_target = None;
@@ -747,19 +789,28 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.attachment_menu = None;
             return request(app, Operation::DeleteAttachment, Some(Change::DeleteAttachment { id }));
         }
+        Event::OpenToolbar(anchor) if !state.write_pending() => {
+            let page = anchor.initial_page();
+            if matches!(page, ToolbarPage::Property(_)) && (task.archived || task.deleted) {
+                return Task::none();
+            }
+            state.toolbar_anchor = anchor;
+            return update(app, Event::ShowToolbar(Some(page)));
+        }
         Event::DismissToolbarSubmenu(page)
             if state.toolbar == Some(page) && page != ToolbarPage::Actions =>
         {
             return update(app, Event::ShowToolbar(Some(ToolbarPage::Actions)));
         }
         Event::ShowToolbar(page)
-            if !state.write_pending()
+            if (page.is_none() || !state.write_pending())
                 && state.toolbar != page
-                && (state.toolbar.is_some() || page == Some(ToolbarPage::Actions)) =>
+                && (state.toolbar.is_some() || page == Some(state.toolbar_anchor.initial_page())) =>
         {
             state.toolbar = page;
             state.thread_menu = None;
             state.editor = None;
+            state.title_color_input = None;
             state.reply_menu_target = None;
             state.reaction_picker = None;
             state.input.clear();
@@ -789,11 +840,8 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 state.input.clear();
                 state.sidebar_drag = None;
             }
-            app.task_board.set_detail_sidebar_collapsed(!app.task_board.detail_sidebar.collapsed);
+            app.task_board.detail_sidebar.collapsed = !app.task_board.detail_sidebar.collapsed;
             return persist_sidebar(app);
-        }
-        Event::ResizeSidebar(resize) => {
-            app.task_board.detail_layout.resize(resize.split, resize.ratio);
         }
         Event::CreateSubtask if !state.write_pending() && !task.archived && !task.deleted => {
             state.toolbar = None;
@@ -1244,6 +1292,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         Event::StopReply(id) if !state.write_pending() => {
             return request(app, Operation::StopReply, Some(Change::StopReply { id }));
         }
+        Event::EditField(None) if state.title_color_input.is_some() && !state.write_pending() => {
+            return dismiss_title_color(state);
+        }
         Event::EditField(None)
             if !state.write_pending()
                 || matches!(state.editor, Some(Field::Sidebar | Field::Followers)) =>
@@ -1293,12 +1344,14 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::ResetSidebar if state.editor == Some(Field::Sidebar) => {
             app.task_board.detail_sidebar = Default::default();
-            app.task_board.set_detail_sidebar_collapsed(false);
             return persist_sidebar(app);
         }
         Event::SetTaskFlag(value) if !state.write_pending() && !task.deleted => {
             close_property_picker(state);
-            state.toolbar = None;
+            let keep_workflow_menu = matches!(value, TaskFlagValue::Archive(_))
+                && state.toolbar_anchor == ToolbarAnchor::Workflow
+                && state.toolbar.is_some();
+            state.toolbar = keep_workflow_menu.then_some(ToolbarPage::Actions);
             if value.field().value(task) == value {
                 return Task::none();
             }
@@ -1306,11 +1359,11 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.request = Some((request, Operation::SaveTaskFlag));
             let project_path = state.project.clone();
             let reply_project = project_path.clone();
-            let ids = [task.id.clone()];
+            let task_id = task.id.clone();
             return Task::perform(
-                async move { persist_task_flag_via_gateway(&project_path, &ids, value).await },
+                async move { persist_detail_task_flag_via_gateway(&project_path, &task_id, value).await },
                 move |result| TaskBoardMessage::Detail(Event::TaskFlagSaved {
-                    project_path: reply_project.clone(), request, result,
+                    project_path: reply_project.clone(), request, value, result,
                 }).into(),
             );
         }
@@ -1320,7 +1373,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 && !task.archived && !task.deleted =>
         {
             state.toolbar = None;
-            state.title_hovered = false;
             state.editor = Some(field);
             state.input = if task.description.trim().is_empty() {
                 desktop_task_board::board::task_title(task)
@@ -1332,16 +1384,36 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::EditField(Some(Field::Delete)) if !state.write_pending() && !task.deleted => {
             state.toolbar = None;
+            state.title_color_input = None;
             state.editor = Some(Field::Delete);
         }
+        Event::ShowTitleColor(true) if !state.write_pending() && !task.archived && !task.deleted => {
+            state.toolbar = None;
+            if !matches!(state.editor, Some(Field::Title | Field::InlineTitle)) {
+                close_property_picker(state);
+            }
+            state.title_color_input = Some(
+                crate::app::views::task_board::title_color::draft_value(task.title_color),
+            );
+        }
+        Event::ShowTitleColor(false) if !state.write_pending() => {
+            return dismiss_title_color(state);
+        }
+        Event::TitleColorInput(value) if !state.write_pending() => {
+            if let Some(input) = state.title_color_input.as_mut() {
+                *input = value;
+            }
+        }
         Event::SetTitleColor(color)
-            if state.editor == Some(Field::TitleColor)
+            if state.title_color_input.is_some()
                 && !state.write_pending()
                 && !task.archived
                 && !task.deleted =>
         {
             if color.is_some() {
-                state.input = crate::app::views::task_board::title_color::draft_value(color);
+                state.title_color_input = Some(
+                    crate::app::views::task_board::title_color::draft_value(color),
+                );
             }
             return save_title_color(app, color);
         }
@@ -1357,10 +1429,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         Event::EditField(field) if !state.write_pending() && !task.archived && !task.deleted => {
             let data = state.data.as_ref();
             state.input = match field {
-                Some(Field::TitleColor) => {
-                    state.toolbar = None;
-                    crate::app::views::task_board::title_color::draft_value(task.title_color)
-                }
                 Some(Field::Priority) => {
                     data.and_then(|detail| detail.priority).unwrap_or(task.priority).to_string()
                 }
@@ -1660,16 +1728,32 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             return save_task_type(app, task_type);
         }
         Event::PickStatus(new_status)
-            if state.editor == Some(Field::Status)
-                && !state.write_pending()
-                && !task.archived
-                && !task.deleted =>
+            if !state.write_pending() && !task.archived && !task.deleted =>
         {
-            state.editor = None;
+            let Some(workflow) = app.task_board.task_board_settings.workflow() else {
+                return Task::none();
+            };
+            if !workflow.selectable_statuses().any(|definition| definition.status == new_status) {
+                return Task::none();
+            }
+            close_property_picker(state);
             state.toolbar = None;
-            state.input.clear();
-            return Task::done(
-                TaskBoardMessage::TaskStatusChanged { task_id: task.id.clone(), new_status }.into(),
+            if task.status == new_status {
+                return Task::none();
+            }
+            let request = next_agent_scheduler_status_generation();
+            state.request = Some((request, Operation::SaveTaskStatus));
+            let path = state.project.clone();
+            let reply_project = path.clone();
+            let task_id = task.id.clone();
+            let workflow_id = workflow.id().to_owned();
+            return Task::perform(
+                async move {
+                    move_task_status_via_gateway(&path, &task_id, new_status, &workflow_id, None).await
+                },
+                move |result| TaskBoardMessage::Detail(Event::TaskStatusSaved {
+                    project_path: reply_project.clone(), request, status: new_status, result,
+                }).into(),
             );
         }
         Event::FieldInput(value)
@@ -1683,7 +1767,10 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.input = value;
         }
         Event::SaveField | Event::ClearField | Event::PickField(_, _)
-            if !state.write_pending() && !task.archived && !task.deleted =>
+            if !state.write_pending()
+                && state.title_color_input.is_none()
+                && !task.archived
+                && !task.deleted =>
         {
             if let Event::PickField(expected, ref value) = event {
                 if state.editor != Some(expected) {
@@ -1835,6 +1922,16 @@ pub(super) fn close_property_picker(state: &mut State) {
     state.editor = None;
     state.property_id = None;
     state.input.clear();
+}
+
+fn dismiss_title_color(state: &mut State) -> Task<Message> {
+    if state.title_color_input.take().is_some()
+        && matches!(state.editor, Some(Field::Title | Field::InlineTitle))
+    {
+        iced::widget::operation::focus(TITLE_INPUT_ID)
+    } else {
+        Task::none()
+    }
 }
 
 fn persist_sidebar(app: &mut App) -> Task<Message> {

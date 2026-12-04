@@ -28,7 +28,7 @@ mod work_log;
 mod work_sidebar;
 mod work_view_editor;
 
-pub(in crate::app) use board::detailed_tasks;
+pub(in crate::app) use board::{detailed_task_visible, detailed_tasks};
 pub(in crate::app) use search::{SEARCH_INPUT_ID, with_search_modal};
 pub(in crate::app) use work_display::{WORK_TABLE_COLUMNS_SEARCH_ID, WORK_VIEW_NAME_INPUT_ID};
 pub(in crate::app) use work_filter_picker::{WORK_FILTER_SEARCH_INPUT_ID, inherited_filter_query};
@@ -134,7 +134,7 @@ pub(in crate::app) fn with_create_modal<'a>(
         return base;
     }
 
-    use desktop_task_board::creation::{Event, Field};
+    use desktop_task_board::creation::Event;
 
     let create = &app.task_board.create;
     let close = if app.task_board.form_prompt.toolbar_menu.is_some() {
@@ -149,17 +149,5 @@ pub(in crate::app) fn with_create_modal<'a>(
         close.into(),
         panel::build_create_panel(app),
     );
-    if create.editor == Some(Field::TitleColor) && !app.task_board.task_board_is_import_mode {
-        let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-        return title_color::modal(
-            i18n,
-            modal,
-            &create.input,
-            TaskBoardMessage::Creation(Event::EditField(None)).into(),
-            |value| TaskBoardMessage::Creation(Event::Input(value)).into(),
-            |color| TaskBoardMessage::Creation(Event::SetTitleColor(color)).into(),
-            create.submitting,
-        );
-    }
     crate::app::components::system_settings::task_settings::releases::overlay(app, modal)
 }

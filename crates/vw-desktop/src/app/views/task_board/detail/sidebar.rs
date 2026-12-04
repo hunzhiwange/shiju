@@ -6,13 +6,12 @@ use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::detail::{Event, Field, SidebarSection};
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
-use iced::{Alignment, Element, Length, Theme, mouse};
+use iced::{Alignment, Element, Length, Padding, Theme, mouse};
 
 pub(super) fn header(app: &App, i18n: I18n) -> Element<'_, Message> {
     let state = &app.task_board.detail;
     let title = disclosure(
         i18n.__("属性"),
-        16,
         state.properties_collapsed,
         None,
         Event::ToggleProperties,
@@ -44,7 +43,7 @@ pub(super) fn quick_actions<'a>(
     let (count, entries) = super::super::modals::quick_actions::sidebar_entries(app, task_id);
     #[cfg(target_arch = "wasm32")]
     let (count, entries) = (None, None);
-    let title = disclosure(i18n.__("快捷操作"), 14, collapsed, count, Event::ToggleQuickActions);
+    let title = disclosure(i18n.__("快捷操作"), collapsed, count, Event::ToggleQuickActions);
 
     let mut section = column![title].spacing(4).width(Length::Fill);
     if !collapsed {
@@ -66,15 +65,13 @@ pub(super) fn quick_actions<'a>(
 
 pub(super) fn disclosure<'a>(
     title: &'a str,
-    size: u16,
     collapsed: bool,
     count: Option<usize>,
     action: Event,
 ) -> iced::widget::Button<'a, Message> {
     let chevron = if collapsed { Icon::ChevronRight } else { Icon::ChevronDown };
-    let mut label = row![heading(title, size), ui::mark(chevron)]
-        .spacing(6)
-        .align_y(Alignment::Center);
+    let title = container(heading(title, 14)).padding(Padding::ZERO.top(2));
+    let mut label = row![title, ui::mark(chevron)].spacing(6).align_y(Alignment::Center);
     if let Some(count) = count {
         label = label.push(
             container(muted(count.to_string()))

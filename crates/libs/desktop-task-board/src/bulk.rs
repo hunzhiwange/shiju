@@ -1,8 +1,12 @@
-use desktop_task_model::{Task, TaskStatus, normalize_task_model_input};
+use crate::work_views::{TaskFlag, TaskFlagValue};
+use desktop_task_model::{Task, TaskStatus, TaskType, normalize_task_model_input};
 use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListBulkAction {
+    Rename(String),
+    SetTaskType(TaskType),
+    SetFlag(TaskFlagValue),
     Move(TaskStatus),
     SetPriority(u32),
     SetTitleColor(Option<[u8; 3]>),
@@ -28,10 +32,14 @@ pub enum ListBulkAction {
 pub struct ListBulkResult {
     pub succeeded: Vec<String>,
     pub failed: usize,
+    pub updated_task: Option<Box<vw_api_agent_scheduler::AgentSchedulerTaskBoardTaskDto>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListBulkPicker {
+    Title,
+    TaskType,
+    Flag(TaskFlag),
     Status,
     Priority,
     TitleColor,
@@ -45,6 +53,39 @@ pub enum ListBulkPicker {
     Properties,
     Property(String),
     Delete,
+}
+
+impl ListBulkPicker {
+    pub fn can_edit_cell(&self, task: &Task) -> bool {
+        match self {
+            Self::Flag(_) => !task.deleted,
+            Self::Title | Self::TaskType | Self::Status | Self::Priority | Self::Assignee
+            | Self::Labels | Self::StartCalendar | Self::DueDate | Self::Property(_) => {
+                list_task_selectable(task)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl ListBulkAction {
+    pub fn cell_picker(&self) -> Option<ListBulkPicker> {
+        Some(match self {
+            Self::Rename(_) => ListBulkPicker::Title,
+            Self::SetTaskType(_) => ListBulkPicker::TaskType,
+            Self::SetFlag(value) => ListBulkPicker::Flag(value.field()),
+            Self::Move(_) => ListBulkPicker::Status,
+            Self::SetPriority(_) => ListBulkPicker::Priority,
+            Self::SetAssignee(_) => ListBulkPicker::Assignee,
+            Self::SetLabel { .. } | Self::ClearLabels => ListBulkPicker::Labels,
+            Self::SetStartDate(_) => ListBulkPicker::StartCalendar,
+            Self::SetDueDate(_) => ListBulkPicker::DueDate,
+            Self::SetProperty { field_id, .. } | Self::AppendPropertyItem { field_id, .. } => {
+                ListBulkPicker::Property(field_id.clone())
+            }
+            _ => return None,
+        })
+    }
 }
 
 pub fn list_task_selectable(task: &Task) -> bool {

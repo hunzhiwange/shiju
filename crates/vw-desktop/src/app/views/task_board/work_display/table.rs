@@ -2,16 +2,19 @@ use super::{
     Choice, available_choice, change, select_choices, setting, style, toolbar_icon,
     translated_choices, work_filter_picker,
 };
-use crate::app::Message;
 use crate::app::components::system_settings_common::{
-    settings_muted_text_style, settings_text_input, settings_toggle,
+    settings_divider, settings_muted_text_style, settings_text_input, settings_toggle,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
+use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::work_views::{TableColumn, TableGrouping, WorkDisplay};
+use desktop_task_board::work_views::{
+    TableColumn, TableGrouping, WorkDisplay, WorkTableColumnsAnchor,
+};
 use desktop_ui_controls::overlays::BelowOverlay;
-use iced::widget::{Row, Space, button, column, container, row, text};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::{Row, Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Font, Length, Theme};
 use vw_api_agent_scheduler::{AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyKind};
 
@@ -57,9 +60,9 @@ pub(super) fn grouping<'a>(
 }
 
 pub(super) fn options<'a>(
+    app: &'a App,
     i18n: I18n,
     display: &'a WorkDisplay,
-    columns_query: Option<&'a str>,
 ) -> Element<'a, Message> {
     let hierarchy = row![
         column![
@@ -79,22 +82,23 @@ pub(super) fn options<'a>(
             .size(14)
             .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
         hierarchy,
-        setting(i18n.__("列"), column_picker(i18n, display, columns_query)),
+        setting(i18n.__("列"), column_picker(app, i18n, display)),
     ]
     .spacing(11)
     .into()
 }
 
-fn column_picker<'a>(
-    i18n: I18n,
-    display: &'a WorkDisplay,
-    query: Option<&'a str>,
-) -> Element<'a, Message> {
-    let visible = 1 + TableColumn::ALL
-        .into_iter()
-        .filter(|column| display.shows_table_column(*column))
-        .count();
+fn column_picker<'a>(app: &'a App, i18n: I18n, display: &'a WorkDisplay) -> Element<'a, Message> {
+    let properties = &app.task_board.task_properties;
+    let visible = 1
+        + TableColumn::ALL.into_iter().filter(|column| display.shows_table_column(*column)).count()
+        + properties
+            .iter()
+            .filter(|field| !field.archived && display.table_property_ids.contains(&field.id))
+            .count();
     let label = i18n.format("显示 %u 列", &[visible.into()]).expect("valid table column count");
+    let anchor = WorkTableColumnsAnchor::Options;
+    let query = column_query(app, &anchor);
     let open = query.is_some();
     let trigger = button(
         row![text(label).size(13).width(Length::Fill), toolbar_icon(Icon::ChevronDown, 12.0),]
@@ -113,19 +117,68 @@ fn column_picker<'a>(
         }
         style
     })
-    .on_press(TaskBoardMessage::ShowWorkTableColumns(!open).into());
+    .on_press(TaskBoardMessage::ShowWorkTableColumns((!open).then_some(anchor)).into());
     let Some(query) = query else { return trigger.into() };
-    BelowOverlay::new(trigger, column_menu(i18n, display, query))
+    column_overlay(trigger.into(), column_menu(i18n, display, properties, query))
+}
+
+pub(in crate::app::views::task_board) fn header_column_picker<'a>(
+    app: &'a App,
+    foreign_project_path: Option<&str>,
+) -> Element<'a, Message> {
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let anchor = WorkTableColumnsAnchor::Header(foreign_project_path.map(str::to_owned));
+    let query = column_query(app, &anchor);
+    let trigger = button(toolbar_icon(Icon::Plus, 14.0))
+        .padding(6)
+        .style(style::quiet_action)
+        .on_press(TaskBoardMessage::ShowWorkTableColumns(query.is_none().then_some(anchor)).into());
+    if let Some(query) = query {
+        let properties = if foreign_project_path.is_none() {
+            app.task_board.task_properties.as_slice()
+        } else {
+            &[]
+        };
+        column_overlay(
+            trigger.into(),
+            column_menu(i18n, app.task_board.work_display_options(), properties, query),
+        )
+    } else {
+        tooltip(trigger, text(i18n.__("添加列")).size(12), tooltip::Position::Top)
+            .gap(4)
+            .padding(6)
+            .style(tooltip_dark_style)
+            .into()
+    }
+}
+
+fn column_query<'a>(app: &'a App, anchor: &WorkTableColumnsAnchor) -> Option<&'a str> {
+    app.task_board
+        .work_table_columns_menu
+        .as_ref()
+        .and_then(|(open, query)| (open == anchor).then_some(query.as_str()))
+}
+
+fn column_overlay<'a>(
+    anchor: Element<'a, Message>,
+    menu: Element<'a, Message>,
+) -> Element<'a, Message> {
+    BelowOverlay::new(anchor, menu)
         .show(true)
         .align_right(true)
         .within_window()
         .gap(4.0)
         .dismiss_on_escape()
-        .on_close(TaskBoardMessage::ShowWorkTableColumns(false).into())
+        .on_close(TaskBoardMessage::ShowWorkTableColumns(None).into())
         .into()
 }
 
-fn column_menu<'a>(i18n: I18n, display: &WorkDisplay, query: &'a str) -> Element<'a, Message> {
+fn column_menu<'a>(
+    i18n: I18n,
+    display: &WorkDisplay,
+    properties: &[AgentSchedulerTaskPropertyDto],
+    query: &str,
+) -> Element<'a, Message> {
     let search = settings_text_input(i18n.__("搜索列…"), query)
         .id(WORK_TABLE_COLUMNS_SEARCH_ID)
         .width(Length::Fill)
@@ -133,8 +186,9 @@ fn column_menu<'a>(i18n: I18n, display: &WorkDisplay, query: &'a str) -> Element
     let query = query.trim().to_lowercase();
     let title = i18n.__("任务");
     let mut options = column![].spacing(1).width(Length::Fill);
-    let mut matches = title.to_lowercase().contains(&query);
-    if matches {
+    let mut has_builtin = title.to_lowercase().contains(&query);
+    if has_builtin {
+        options = options.push(section(i18n.__("任务属性")));
         options = options.push(column_choice(title, true, None));
     }
     for field in TableColumn::ALL {
@@ -142,7 +196,10 @@ fn column_menu<'a>(i18n: I18n, display: &WorkDisplay, query: &'a str) -> Element
         if !label.to_lowercase().contains(&query) {
             continue;
         }
-        matches = true;
+        if !has_builtin {
+            options = options.push(section(i18n.__("任务属性")));
+            has_builtin = true;
+        }
         let visible = display.shows_table_column(field);
         let action = (!field.is_required()).then(|| {
             change(display, |options| {
@@ -160,7 +217,27 @@ fn column_menu<'a>(i18n: I18n, display: &WorkDisplay, query: &'a str) -> Element
         });
         options = options.push(column_choice(label, visible, action));
     }
-    if !matches {
+    let mut properties = properties
+        .iter()
+        .filter(|field| !field.archived && field.name.to_lowercase().contains(&query))
+        .peekable();
+    if properties.peek().is_some() {
+        if has_builtin {
+            options = options.push(settings_divider());
+        }
+        options = options.push(section(i18n.__("自定义属性")));
+        for field in properties {
+            let visible = display.table_property_ids.contains(&field.id);
+            let toggle = change(display, |options| {
+                if visible {
+                    options.table_property_ids.retain(|id| id != &field.id);
+                } else {
+                    options.table_property_ids.push(field.id.clone());
+                }
+            });
+            options = options.push(column_choice(field.name.clone(), visible, Some(toggle)));
+        }
+    } else if !has_builtin {
         options = options.push(
             container(text(i18n.__("无匹配选项")).size(12).style(settings_muted_text_style))
                 .padding([8, 7]),
@@ -169,8 +246,7 @@ fn column_menu<'a>(i18n: I18n, display: &WorkDisplay, query: &'a str) -> Element
     container(
         column![
             container(search).padding([2, 8]),
-            container(text(i18n.__("任务属性")).size(12).style(settings_muted_text_style))
-                .padding([3, 14]),
+            settings_divider(),
             work_filter_picker::scroll_options(options.into(), 282),
         ]
         .spacing(3),
@@ -181,8 +257,12 @@ fn column_menu<'a>(i18n: I18n, display: &WorkDisplay, query: &'a str) -> Element
     .into()
 }
 
+fn section(label: &'static str) -> Element<'static, Message> {
+    container(text(label).size(12).style(settings_muted_text_style)).padding([4, 7]).into()
+}
+
 fn column_choice(
-    label: &'static str,
+    label: impl Into<String>,
     checked: bool,
     message: Option<Message>,
 ) -> Element<'static, Message> {
@@ -191,8 +271,9 @@ fn column_choice(
     } else {
         Space::new().width(13).into()
     };
-    let row =
-        row![text(label).size(13).width(Length::Fill), mark].spacing(6).align_y(Alignment::Center);
+    let row = row![text(label.into()).size(13).width(Length::Fill), mark]
+        .spacing(6)
+        .align_y(Alignment::Center);
     if let Some(message) = message {
         button(row)
             .width(Length::Fill)

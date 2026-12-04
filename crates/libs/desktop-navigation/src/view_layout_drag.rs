@@ -40,6 +40,7 @@ pub struct State {
     pub work_file_manager_width: Option<f32>,
     pub git_workbench_file_manager_width: Option<f32>,
     pub task_board_sidebar_width: Option<f32>,
+    pub task_board_properties_width: Option<f32>,
     pub horizontal_pane_drag: Option<HorizontalPaneDrag>,
 }
 
@@ -48,6 +49,7 @@ pub enum HorizontalPane {
     WorkResources,
     GitWorkbench,
     TaskBoardSidebar,
+    TaskBoardProperties,
 }
 
 pub struct HorizontalPaneDrag {
@@ -185,6 +187,9 @@ pub fn update(
                     }
                     HorizontalPane::TaskBoardSidebar => {
                         (drag.width + delta, &mut app.task_board_sidebar_width)
+                    }
+                    HorizontalPane::TaskBoardProperties => {
+                        (drag.width - delta, &mut app.task_board_properties_width)
                     }
                 };
                 *target = Some(width.clamp(drag.min_width, drag.max_width));

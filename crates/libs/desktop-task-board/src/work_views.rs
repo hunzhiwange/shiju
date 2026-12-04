@@ -725,11 +725,15 @@ pub enum TableColumn {
     DueDate,
     Resolution,
     Archive,
+    Created,
     Updated,
+    SubtaskProgress,
+    PullRequest,
+    Creator,
 }
 
 impl TableColumn {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 16] = [
         Self::Number,
         Self::TaskType,
         Self::Status,
@@ -741,7 +745,11 @@ impl TableColumn {
         Self::DueDate,
         Self::Resolution,
         Self::Archive,
+        Self::Created,
         Self::Updated,
+        Self::SubtaskProgress,
+        Self::PullRequest,
+        Self::Creator,
     ];
 
     pub fn is_required(self) -> bool {
@@ -761,9 +769,19 @@ impl TableColumn {
             Self::DueDate => WorkScopeField::DueDate.label(),
             Self::Resolution => WorkScopeField::Resolution.label(),
             Self::Archive => WorkScopeField::Archive.label(),
+            Self::Created => "创建时间",
             Self::Updated => "更新时间",
+            Self::SubtaskProgress => "子任务进度",
+            Self::PullRequest => "拉取请求",
+            Self::Creator => "创建者",
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkTableColumnsAnchor {
+    Options,
+    Header(Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -791,6 +809,8 @@ pub struct WorkDisplay {
     pub table_grouping: TableGrouping,
     pub table_hierarchy: bool,
     pub table_columns: Vec<TableColumn>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub table_property_ids: Vec<String>,
     pub lane_grouping: LaneGrouping,
     pub hide_empty_statuses: bool,
     pub kanban_grouping: KanbanGrouping,
@@ -831,10 +851,13 @@ impl Default for WorkDisplay {
                 TableColumn::Status,
                 TableColumn::Priority,
                 TableColumn::Assignee,
+                TableColumn::DueDate,
+                TableColumn::Labels,
                 TableColumn::Resolution,
                 TableColumn::Archive,
                 TableColumn::Updated,
             ],
+            table_property_ids: Vec::new(),
             lane_grouping: LaneGrouping::Assignee,
             hide_empty_statuses: false,
             kanban_grouping: KanbanGrouping::Status,
@@ -869,7 +892,12 @@ impl Default for WorkDisplayProfiles {
             detailed: WorkDisplay::default(),
             kanban: WorkDisplay::default(),
             list: WorkDisplay {
-                card_fields: vec![KanbanCardField::Priority, KanbanCardField::Assignee],
+                card_fields: vec![
+                    KanbanCardField::Priority,
+                    KanbanCardField::Assignee,
+                    KanbanCardField::DueDate,
+                    KanbanCardField::Labels,
+                ],
                 ..WorkDisplay::default()
             },
             table: WorkDisplay::default(),
@@ -917,6 +945,7 @@ impl WorkDisplayProfiles {
         std::mem::swap(&mut profiles.table.table_grouping, &mut options.table_grouping);
         std::mem::swap(&mut profiles.table.table_hierarchy, &mut options.table_hierarchy);
         std::mem::swap(&mut profiles.table.table_columns, &mut options.table_columns);
+        std::mem::swap(&mut profiles.table.table_property_ids, &mut options.table_property_ids);
         profiles.swimlane.lane_grouping = options.lane_grouping;
         profiles.swimlane.card_fields.clone_from(&options.card_fields);
         profiles.swimlane.card_property_ids.clone_from(&options.card_property_ids);

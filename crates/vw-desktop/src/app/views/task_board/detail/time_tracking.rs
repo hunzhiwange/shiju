@@ -16,10 +16,13 @@ use desktop_task_board::detail::time_tracking::{
 };
 use desktop_task_board::detail::{Event as DetailEvent, State};
 use desktop_task_model::Task;
-use desktop_ui_controls::system_settings_common::help::settings_hover_help;
+use desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text;
+use desktop_ui_controls::system_settings_common::help::{
+    settings_hover_help, settings_interactive_hover_help,
+};
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
-    SETTINGS_CONTROL_PADDING, icon_btn, icon_svg, primary_action_btn_style, rounded_action_btn_style,
+    SETTINGS_CONTROL_PADDING, icon_svg, primary_action_btn_style, rounded_action_btn_style,
     settings_close_button, settings_error_banner, settings_field_label,
     settings_flexible_row_with_label, settings_modal_card_style, settings_modal_header,
     settings_modal_layout, settings_modal_overlay_with_escape,
@@ -28,7 +31,7 @@ use desktop_ui_controls::system_settings_common::{
 };
 use iced::widget::{
     Column, Space, Svg, TextInput, button, column, container, mouse_area, progress_bar, responsive,
-    row, text,
+    row, scrollable, text,
 };
 use iced::{Alignment, Background, Element, Length, Theme};
 use vw_api_agent_scheduler::{
@@ -231,7 +234,6 @@ pub(super) fn modal<'a>(
         .height(height);
     let base = settings_modal_overlay_with_escape(base, close, card);
     match &editor.overlay {
-        Some(Overlay::LogHelp) => work_log_help(i18n, base),
         Some(Overlay::DatePicker(field, picker)) => {
             let label = match (&editor.draft, field) {
                 (Draft::Log(_), _) => "工作开始时间",
@@ -277,16 +279,9 @@ fn work_log_form<'a>(
 ) -> Element<'a, Message> {
     let remaining = tracking.and_then(Tracking::remaining_seconds);
     time_form(move |wide| {
-        let spent_label = row![
-            settings_field_label(i18n.__("工时")),
-            icon_btn(
-                Icon::QuestionCircle,
-                duration_hint(i18n),
-                enabled.then(|| message(Event::LogHelp(true))),
-            ),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center);
+        let spent_label = row![settings_field_label(i18n.__("工时")), work_log_help(i18n)]
+            .spacing(4)
+            .align_y(Alignment::Center);
         let spent = input(Input::Spent, "1h 30m", &draft.spent, enabled).id(FIRST_INPUT_ID);
         let start = date_control(
             i18n,
@@ -445,42 +440,27 @@ fn remaining_adjustment<'a>(
     adjustment.width(Length::Fill)
 }
 
-fn work_log_help(i18n: I18n, base: Element<'_, Message>) -> Element<'_, Message> {
-    let close = message(Event::LogHelp(false));
-    let header = settings_modal_header(
-        heading(i18n.__("工作日志与时间追踪"), 18),
-        settings_close_button(close.clone()),
-    );
-    let section = |title, paragraphs: &[&'static str]| {
-        paragraphs.iter().fold(column![heading(i18n.__(title), 14)].spacing(6), |group, &key| {
-            group.push(muted(i18n.__(key)).line_height(1.45).wrapping(text::Wrapping::WordOrGlyph))
-        })
-    };
-    let body = column![
-        section("工作日志", &[
-            "填写本次实际投入的工时，按本地时间选择工作开始日期和时间。可在工作描述中简要记录完成的内容。",
-        ]),
-        section("剩余时间", &[
-            "自动调整会从剩余预估中扣除本次工时，最低为 0。编辑日志时按工时差额调整。",
-            "保持不变会沿用当前剩余预估。未设置时会保持未设置。",
-            "设为可直接指定新的剩余时间。",
-            "缩减会按指定时长扣减剩余预估，最低为 0。未设置剩余预估时按 0 计算。",
-        ]),
-        section("时间追踪", &[
-            "预估时间是预计完成任务所需的总时长。剩余时间是从现在起预计还需要的时长。",
-        ]),
-        section("工时输入格式", &[
-            "纯数字按小时计算，例如 8 表示 8 小时，8.5 表示 8 小时 30 分钟。最多支持 3 位小数，换算后舍去不足 1 秒的部分。",
-            "可用 w、d、h、m、s 分别表示周、天、小时、分钟和秒，例如 1h 30m。1 周按 5 个工作日计算，1 天按 8 小时计算。",
-        ]),
+fn work_log_help(i18n: I18n) -> Element<'static, Message> {
+    let description = [
+        i18n.__("纯数字按小时计算，例如 8 表示 8 小时，8.5 表示 8 小时 30 分钟。最多支持 3 位小数，换算后舍去不足 1 秒的部分。"),
+        i18n.__("可用 w、d、h、m、s 分别表示周、天、小时、分钟和秒，例如 1h 30m。1 周按 5 个工作日计算，1 天按 8 小时计算。"),
+        "",
+        i18n.__("填写本次实际投入的工时，按本地时间选择工作开始日期和时间。可在工作描述中简要记录完成的内容。"),
+        "",
+        i18n.__("预估时间是预计完成任务所需的总时长。剩余时间是从现在起预计还需要的时长。"),
+        i18n.__("自动调整会从剩余预估中扣除本次工时，最低为 0。编辑日志时按工时差额调整。"),
+        i18n.__("保持不变会沿用当前剩余预估。未设置时会保持未设置。"),
+        i18n.__("设为可直接指定新的剩余时间。"),
+        i18n.__("缩减会按指定时长扣减剩余预估，最低为 0。未设置剩余预估时按 0 计算。"),
     ]
-    .spacing(16);
-    let card = settings_modal_layout(header, body, None)
-        .width(Length::Fill)
-        .max_width(560.0)
-        .height(500.0)
-        .style(opaque_card_style);
-    settings_modal_overlay_with_escape_and_backdrop_dismiss(base, close, card)
+    .join("\n");
+    let body = selectable_titled_text(i18n.__("工作日志与时间追踪"), description, None, i18n);
+    let scroll = scrollable(container(body).padding([0, 7]))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
+        .height(Length::Shrink);
+    settings_interactive_hover_help(container(scroll).max_height(440).into())
 }
 
 fn opaque_card_style(theme: &Theme) -> container::Style {

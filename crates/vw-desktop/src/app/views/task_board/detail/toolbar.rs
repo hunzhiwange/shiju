@@ -1,42 +1,199 @@
-use super::{discussion, event, icon, muted, property_rows as ui, quiet_action};
-use crate::app::components::system_settings_common::settings_divider;
+use super::{event, icon, muted, property_rows as ui, quiet_action, toolbar_icon_action};
+use crate::app::components::system_settings_common::{rounded_action_btn_style, settings_divider};
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
-use desktop_task_board::detail::{Event, Field, ToolbarPage};
+use desktop_task_board::detail::{
+    CommentTarget, Event, Field, ToolbarAnchor, ToolbarPage, time_tracking,
+};
 use desktop_task_board::task_type;
-use desktop_task_board::work_views::WorkPriorityLevel;
-use desktop_task_model::{Task, TaskWorkflow};
-use desktop_ui_controls::{overlays::SideOverlay, single_line_label::SingleLineLabel};
-use iced::widget::{Container, button, column, container, mouse_area, row, text};
-use iced::{Alignment, Element, Length};
+use desktop_task_board::work_views::{TaskFlag, TaskFlagValue, WorkPriorityLevel};
+use desktop_task_model::{Task, TaskStatus, TaskWorkflow};
+use desktop_ui_controls::overlays::{BelowOverlay, SideOverlay};
+use desktop_ui_controls::single_line_label::SingleLineLabel;
+use iced::widget::{Container, Row, button, column, container, mouse_area, row, text};
+use iced::{Alignment, Element, Length, border};
 
-pub(super) fn menu<'a>(
-    app: &App,
+#[derive(Clone, Copy)]
+enum Segment {
+    Single,
+    First,
+    Middle,
+    Last,
+}
+
+pub(super) fn view<'a>(
+    app: &'a App,
     i18n: I18n,
     task: &Task,
     workflow: Option<&TaskWorkflow>,
 ) -> Element<'a, Message> {
     let state = &app.task_board.detail;
-    let page = state.toolbar;
-    let close = event(Event::ShowToolbar(None));
-    let anchor = discussion::with_tooltip(
-        button(icon(Icon::DotsThreeHorizontal))
-            .padding(8)
-            .style(move |theme, status| {
-                let mut style = quiet_action(theme, status);
-                if page.is_some() && status == button::Status::Active {
-                    style.background = Some(theme.palette().text.scale_alpha(0.08).into());
-                }
-                style
-            })
-            .on_press_maybe((!state.write_pending()).then(|| {
-                if page.is_some() { close.clone() } else { show(ToolbarPage::Actions) }
-            })),
-        i18n.__("更多操作"),
+    let editable = !task.archived && !task.deleted && !state.write_pending();
+    let assignee =
+        state.data.as_ref().and_then(|detail| detail.assignee.as_deref()).unwrap_or(&task.assignee);
+    let assign_open = state.toolbar_anchor == ToolbarAnchor::Assignee
+        && state.toolbar == Some(ToolbarAnchor::Assignee.initial_page());
+    let assign = dropdown_button(
+        row![icon(Icon::Person), text(i18n.__("分配给")).size(13)],
+        assign_open,
+        toggle(ToolbarAnchor::Assignee, assign_open, editable),
+        Segment::First,
+    )
+    .padding([5, 20]);
+    let assign: Element<'_, Message> = if assign_open {
+        dropdown(assign.into(), ui::assignee_picker(app, i18n, assignee, editable), 270.0, false)
+    } else {
+        assign.into()
+    };
+    row![
+        shortcut(
+            row![icon(Icon::Pencil), text(i18n.__("编辑")).size(13)],
+            false,
+            editable.then(|| event(Event::StartPromptEdit)),
+            Segment::Single,
+        ),
+        shortcut(
+            row![icon(Icon::ChatTextFill), text(i18n.__("备注")).size(13)],
+            false,
+            (editable && !state.load_failed && state.comment_target_exists(&CommentTarget::Task))
+                .then(|| event(Event::ExpandComment(CommentTarget::Task))),
+            Segment::Single,
+        )
+        .padding([5, 20]),
+        row![assign, menu(app, i18n, task, workflow, ToolbarAnchor::More)]
+            .align_y(Alignment::Center),
+        workflow_group(app, i18n, task, workflow, editable),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .wrap()
+    .into()
+}
+
+fn workflow_group<'a>(
+    app: &App,
+    i18n: I18n,
+    task: &Task,
+    workflow: Option<&TaskWorkflow>,
+    editable: bool,
+) -> Element<'a, Message> {
+    let statuses: Vec<_> = workflow
+        .filter(|_| !task.archived && !task.deleted)
+        .into_iter()
+        .flat_map(|workflow| workflow.selectable_statuses_after(task.status).rev())
+        .map(|definition| definition.status)
+        .collect();
+    let (quick, remaining) = statuses.split_at(statuses.len().min(2));
+    let mut group = row![].align_y(Alignment::Center);
+    for (index, &status) in quick.iter().enumerate() {
+        let label = ui::workflow_status_label(i18n, status, workflow);
+        group = group.push(shortcut(
+            row![
+                task_status_marker(status),
+                container(SingleLineLabel::new(label, 13.0).shrink()).max_width(112),
+            ],
+            false,
+            editable.then(|| event(Event::PickStatus(status))),
+            if index == 0 { Segment::First } else { Segment::Middle },
+        ));
+    }
+
+    let state = &app.task_board.detail;
+    let source = ToolbarAnchor::Workflow;
+    let page = state.toolbar.filter(|_| state.toolbar_anchor == source);
+    let open = page.is_some();
+    let can_set_flags = !task.deleted && !state.write_pending();
+    let segment = if quick.is_empty() { Segment::Single } else { Segment::Last };
+    let anchor = dropdown_button(
+        row![text(i18n.__("更多工作流动作")).size(13)],
+        open,
+        toggle(source, open, can_set_flags),
+        segment,
     );
+    let more = if let Some(page) = page {
+        let actions =
+            workflow_actions(i18n, task, workflow, remaining, page, editable, can_set_flags);
+        dropdown(anchor.into(), actions, 254.0, false)
+    } else {
+        anchor.into()
+    };
+    group.push(more).wrap().vertical_spacing(3).into()
+}
+
+fn workflow_actions(
+    i18n: I18n,
+    task: &Task,
+    workflow: Option<&TaskWorkflow>,
+    statuses: &[TaskStatus],
+    page: ToolbarPage,
+    editable: bool,
+    can_set_flags: bool,
+) -> Element<'static, Message> {
+    let mut actions = column![].spacing(3);
+    if !statuses.is_empty() {
+        let choices = column(statuses.iter().copied().map(|status| {
+            ui::choice(
+                ui::status_value(i18n, status, workflow),
+                false,
+                editable.then(|| event(Event::PickStatus(status))),
+            )
+        }))
+        .spacing(2);
+        actions = actions.push(ui::options(choices, 224.0)).push(settings_divider());
+    }
+    let archive_label = if task.archived { "撤掉归档" } else { "归档" };
+    let archive = command(
+        Icon::Archive,
+        i18n.__(archive_label),
+        can_set_flags.then(|| event(Event::SetTaskFlag(TaskFlagValue::Archive(!task.archived)))),
+    );
+    let resolution = ToolbarPage::WorkflowResolution;
+    let resolution_menu = submenu(
+        item(icon(Icon::CheckCircle), i18n.__("解决结果"), None, true),
+        resolution,
+        (page == resolution).then_some(page),
+        can_set_flags,
+        || {
+            let choices =
+                column(ui::task_flag_choices(i18n, task, TaskFlag::Resolution, can_set_flags))
+                    .spacing(2);
+            ui::picker_panel(ui::options(choices, 292.0), 238.0)
+        },
+    );
+    actions
+        .push(container(column![archive, settings_divider(), resolution_menu].spacing(3)).padding([0, 7]))
+        .into()
+}
+
+pub(super) fn header_menu<'a>(
+    app: &App,
+    i18n: I18n,
+    task: &Task,
+    workflow: Option<&TaskWorkflow>,
+) -> Element<'a, Message> {
+    menu(app, i18n, task, workflow, ToolbarAnchor::Header)
+}
+
+fn menu<'a>(
+    app: &App,
+    i18n: I18n,
+    task: &Task,
+    workflow: Option<&TaskWorkflow>,
+    source: ToolbarAnchor,
+) -> Element<'a, Message> {
+    let state = &app.task_board.detail;
+    let page = state.toolbar.filter(|_| state.toolbar_anchor == source);
+    let open = page.is_some();
+    let in_header = source == ToolbarAnchor::Header;
+    let message = toggle(source, open, !state.write_pending());
+    let anchor = if in_header {
+        toolbar_icon_action(Icon::DotsThreeHorizontal, i18n.__("更多操作"), open, message)
+    } else {
+        dropdown_button(row![text(i18n.__("更多")).size(13)], open, message, Segment::Last).into()
+    };
     let Some(page) = page else { return anchor };
     let editable = !task.archived && !task.deleted && !state.write_pending();
     let detail = state.data.as_ref();
@@ -46,32 +203,45 @@ pub(super) fn menu<'a>(
     let start = detail.and_then(|detail| detail.collaboration.start_date.as_deref());
     let due = detail.and_then(|detail| detail.collaboration.due_date.as_deref());
     let level = WorkPriorityLevel::for_priority(priority);
-    let quick_actions = submenu(
-        item(icon(Icon::Play), i18n.__("快捷操作"), None, true),
-        ToolbarPage::QuickActions,
-        (page == ToolbarPage::QuickActions).then_some(page),
-        cfg!(not(target_arch = "wasm32")),
-        || {
-            #[cfg(not(target_arch = "wasm32"))]
-            let entries = super::super::modals::quick_actions::toolbar_entries(app, &task.id);
-            #[cfg(target_arch = "wasm32")]
-            let entries = None;
-            let entries = column(entries);
-            ui::picker_panel(ui::options(entries, 360.0), 238.0)
-        },
-    );
-    let mut actions = column![
-        command(
+    let collaboration = editable && detail.is_some();
+    let mut actions = column![].spacing(3);
+    if in_header {
+        actions = actions.push(command(
             Icon::Pencil,
             i18n.__("重命名任务"),
             editable.then(|| event(Event::EditField(Some(Field::Title)))),
-        ),
+        ));
+    }
+    actions = actions.extend([
         command(Icon::Copy, i18n.__("复制任务"), editable.then(|| event(Event::CopyTask))),
-        command(Icon::Plus, i18n.__("创建子任务"), editable.then(|| event(Event::CreateSubtask)),),
-        quick_actions,
-        settings_divider(),
-    ]
-    .spacing(3);
+        command(Icon::Plus, i18n.__("创建子任务"), editable.then(|| event(Event::CreateSubtask))),
+        command(
+            Icon::Clock,
+            i18n.__("记录工时"),
+            collaboration.then(|| event(Event::TimeTracking(time_tracking::Event::AddLog))),
+        ),
+    ]);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        actions = actions
+            .push(command(
+                Icon::Paperclip,
+                i18n.__("添加附件"),
+                collaboration.then(|| event(Event::PickAttachment(None))),
+            ))
+            .push(submenu(
+                item(icon(Icon::Play), i18n.__("快捷操作"), None, true),
+                ToolbarPage::QuickActions,
+                (page == ToolbarPage::QuickActions).then_some(page),
+                true,
+                || {
+                    let entries =
+                        super::super::modals::quick_actions::toolbar_entries(app, &task.id);
+                    ui::picker_panel(ui::options(column(entries), 360.0), 238.0)
+                },
+            ));
+    }
+    actions = actions.push(settings_divider());
 
     let properties = [
         (
@@ -118,6 +288,9 @@ pub(super) fn menu<'a>(
         ),
     ];
     for (field, marker, label, value, available) in properties {
+        if !in_header && matches!(field, Field::Assignee | Field::Status) {
+            continue;
+        }
         let target = ToolbarPage::Property(field);
         actions = actions.push(submenu(
             item(marker, i18n.__(label), value, true),
@@ -126,9 +299,7 @@ pub(super) fn menu<'a>(
             editable && available,
             || {
                 let (body, width) = match field {
-                    Field::TaskType => {
-                        (ui::task_type_picker(app, i18n, kind, editable), 230.0)
-                    }
+                    Field::TaskType => (ui::task_type_picker(app, i18n, kind, editable), 230.0),
                     Field::Status => {
                         (ui::status_picker(app, i18n, task.status, workflow, editable), 236.0)
                     }
@@ -180,7 +351,69 @@ pub(super) fn menu<'a>(
             (!task.deleted && !state.write_pending())
                 .then(|| event(Event::EditField(Some(Field::Delete)))),
         ));
-    ui::picker_popup(anchor, ui::options(actions, 460.0), 278.0, close, false)
+    dropdown(anchor, ui::options(actions, 460.0), 278.0, in_header)
+}
+
+fn dropdown_button<'a>(
+    label: Row<'a, Message>,
+    open: bool,
+    message: Option<Message>,
+    segment: Segment,
+) -> button::Button<'a, Message> {
+    shortcut(label.push(icon(Icon::ChevronDown)), open, message, segment)
+}
+
+fn toggle(source: ToolbarAnchor, open: bool, enabled: bool) -> Option<Message> {
+    if open {
+        Some(event(Event::ShowToolbar(None)))
+    } else {
+        enabled.then(|| event(Event::OpenToolbar(source)))
+    }
+}
+
+fn shortcut<'a>(
+    label: Row<'a, Message>,
+    highlighted: bool,
+    message: Option<Message>,
+    segment: Segment,
+) -> button::Button<'a, Message> {
+    button(label.spacing(6).align_y(Alignment::Center))
+        .padding([5, 9])
+        .style(move |theme, status| {
+            let status = if highlighted
+                && matches!(status, button::Status::Active | button::Status::Disabled)
+            {
+                button::Status::Pressed
+            } else {
+                status
+            };
+            let mut style = rounded_action_btn_style(theme, status);
+            style.border.radius = match segment {
+                Segment::Single => border::radius(6),
+                Segment::First => border::top_left(6).bottom_left(6),
+                Segment::Middle => border::radius(0),
+                Segment::Last => border::top_right(6).bottom_right(6),
+            };
+            style
+        })
+        .on_press_maybe(message)
+}
+
+fn dropdown<'a>(
+    anchor: Element<'a, Message>,
+    body: Element<'a, Message>,
+    width: f32,
+    align_right: bool,
+) -> Element<'a, Message> {
+    BelowOverlay::new(anchor, ui::picker_panel(body, width))
+        .show(true)
+        .within_window()
+        .align_right(align_right)
+        .gap(4.0)
+        .dismiss_on_escape()
+        .capture_keyboard()
+        .on_close(event(Event::ShowToolbar(None)))
+        .into()
 }
 
 fn show(page: ToolbarPage) -> Message {

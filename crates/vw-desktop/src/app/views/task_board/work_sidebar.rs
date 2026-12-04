@@ -1,7 +1,6 @@
 use super::style::{HEADER_HEIGHT, PANEL_INSET, SCROLL_INSET, muted_icon, quiet_action};
 use crate::app::components::system_settings_common::{
-    icon_svg, rounded_action_btn_style, settings_divider, settings_muted_text_style,
-    settings_segment_button_style, settings_toggle,
+    icon_svg, settings_divider, settings_muted_text_style, settings_toggle,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::{TaskBoardMessage, ViewMessage};
@@ -229,9 +228,7 @@ fn work_log_button(app: &App, i18n: I18n) -> Element<'static, Message> {
         .project_path
         .is_some()
         .then(|| TaskBoardMessage::WorkLog(WorkLogEvent::Toggle).into());
-    let control = work_header_button(Icon::Clock, active)
-        .style(move |theme, status| super::style::toolbar_icon_button(theme, status, active))
-        .on_press_maybe(action);
+    let control = work_header_button(Icon::Clock, active).on_press_maybe(action);
     tooltip(control, text(i18n.__("工时记录")).size(12), tooltip::Position::Bottom)
         .gap(7)
         .padding(7)
@@ -243,15 +240,6 @@ fn actions_button(app: &App, i18n: I18n) -> Element<'_, Message> {
     let menu = WorkToolbarMenu::Actions;
     let open = app.task_board.work_toolbar_menu == Some(menu);
     let control = work_header_button(Icon::Sliders, open)
-        .style(move |theme, status| {
-            if open {
-                settings_segment_button_style(theme, status, true)
-            } else {
-                let mut style = rounded_action_btn_style(theme, status);
-                style.border.radius = 12.0.into();
-                style
-            }
-        })
         .on_press(TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(menu)).into());
     if open {
         return BelowOverlay::new(control, super::control::build_control_buttons(app))
@@ -279,6 +267,7 @@ fn work_header_button<'a>(icon: Icon, active: bool) -> button::Button<'a, Messag
         }
     }))
     .padding(5)
+    .style(move |theme, status| super::style::toolbar_icon_button(theme, status, active))
 }
 
 fn view_group<'a>(
@@ -583,7 +572,7 @@ fn task_entry<'a>(
     .style(move |theme, status| super::style::task_entry_button(theme, status, current))
     .width(Length::Fill)
     .on_press(
-        TaskBoardMessage::OpenTaskDetail {
+        TaskBoardMessage::OpenSidebarProjectTask {
             project_path: project.to_owned(),
             task_id: task.id.clone(),
         }

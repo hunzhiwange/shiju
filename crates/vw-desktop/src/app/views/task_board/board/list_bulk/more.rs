@@ -1,10 +1,12 @@
 use super::super::super::{
     detail::{custom_properties, subtasks, toolbar},
-    search, title_color,
+    search,
 };
 use super::{LIST_BULK_INPUT_ID, catalog, ui};
 use crate::app::components::system_settings::task_settings::properties::property_icon;
-use crate::app::components::system_settings_common::{settings_divider, settings_muted_text_style};
+use crate::app::components::system_settings_common::{
+    primary_action_btn_style, settings_divider, settings_muted_text_style,
+};
 use crate::app::i18n::I18n;
 use crate::app::message::{TaskBoardMessage as Board, task_board};
 use crate::app::{App, Message};
@@ -14,8 +16,12 @@ use desktop_task_board::bulk::{ListBulkAction as Action, ListBulkPicker as Picke
 use desktop_task_board::detail::{Event as DetailEvent, subtasks::shared};
 use desktop_task_model::Task;
 use desktop_ui_controls::overlays::SideOverlay;
-use iced::widget::{Space, column, container, row, text};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
+use vw_api_agent_scheduler::{
+    AgentSchedulerTaskPropertyDto as Property, AgentSchedulerTaskPropertyKind as Kind,
+    AgentSchedulerTaskPropertyValue as Value,
+};
 
 pub(super) fn contains(picker: &Picker) -> bool {
     matches!(
@@ -32,9 +38,12 @@ pub(super) fn view<'a>(
 ) -> (Element<'a, Message>, f32) {
     let board = &app.task_board;
     match picker {
-        Picker::StartCalendar => {
-            (catalog::start_date(i18n, tasks, board.list_bulk_calendar_month), 260.0)
-        }
+        Picker::StartCalendar => (
+            catalog::start_date(i18n, tasks, board.list_bulk_calendar_month, |action| {
+                Board::ApplyListBulkAction(action).into()
+            }),
+            260.0,
+        ),
         Picker::Properties => {
             let mut fields =
                 board.task_properties.iter().filter(|field| !field.archived).peekable();
@@ -64,33 +73,56 @@ pub(super) fn view<'a>(
             let (Some(field), Some(&task)) = (field, tasks.first()) else {
                 return (Space::new().into(), 274.0);
             };
-            let current = board
-                .list_bulk_property_draft
-                .as_ref()
-                .map(Option::as_ref)
-                .or_else(|| shared(tasks, |task| task.properties.get(id)));
-            let input = custom_properties::PickerInput {
-                query: &board.list_bulk_query,
-                text: &board.list_bulk_property_text,
-                month: board.list_bulk_calendar_month,
-                input_id: LIST_BULK_INPUT_ID,
-                creator: task.created_by.as_deref(),
-                mixed: current.is_none(),
-            };
-            let month = input.month.unwrap_or_else(|| Local::now().date_naive());
-            let editor = custom_properties::picker_with_input(
-                app,
-                task,
-                i18n,
-                field,
-                current.flatten(),
-                true,
-                input,
-            )
-            .map(move |message| property_message(month, message));
+            let stored = shared(tasks, |task| task.properties.get(id));
+            let editor = property_editor(app, i18n, field, task, stored, false);
             (page(&field.name, Picker::Properties, editor), 274.0)
         }
         _ => (commands(app, tasks, i18n, picker == &Picker::StartDate), 248.0),
+    }
+}
+
+pub(super) fn property_editor<'a>(
+    app: &'a App,
+    i18n: I18n,
+    field: &'a Property,
+    task: &'a Task,
+    stored: Option<Option<&'a Value>>,
+    inline: bool,
+) -> Element<'a, Message> {
+    let board = &app.task_board;
+    let enabled = board.list_bulk_pending.is_none();
+    let draft = board.list_bulk_property_draft.as_ref().map(Option::as_ref);
+    let current = draft.or(stored);
+    let input = custom_properties::PickerInput {
+        query: &board.list_bulk_query,
+        text: &board.list_bulk_property_text,
+        month: board.list_bulk_calendar_month,
+        input_id: LIST_BULK_INPUT_ID,
+        creator: task.created_by.as_deref(),
+        mixed: current.is_none(),
+    };
+    let month = input.month.unwrap_or_else(|| Local::now().date_naive());
+    let task_id = inline.then_some(task.id.as_str());
+    let editor = custom_properties::picker_with_input(app, task, i18n, field, current.flatten(), enabled, input)
+        .map(move |message| property_message(month, task_id, message));
+    if inline && matches!(field.kind, Kind::Text | Kind::Number | Kind::Link) {
+        let save = (enabled && draft.is_some_and(custom_properties::valid_property_input))
+            .then(|| Board::SubmitListBulkProperty.into());
+        column![
+            editor,
+            button(text(i18n.__("保存")).size(13))
+                .padding([5, 10])
+                .style(|theme, status| {
+                    let mut style = primary_action_btn_style(theme, status);
+                    style.border.radius = 6.0.into();
+                    style
+                })
+                .on_press_maybe(save),
+        ]
+        .spacing(6)
+        .into()
+    } else {
+        editor
     }
 }
 
@@ -161,11 +193,15 @@ fn apply(action: Action) -> Message {
     Board::ApplyListBulkAction(action).into()
 }
 
-fn property_message(month: NaiveDate, message: Message) -> Message {
+fn property_message(month: NaiveDate, task_id: Option<&str>, message: Message) -> Message {
     match message {
         Message::TaskBoard(Board::Detail(action)) => match action {
             DetailEvent::PickProperty { field_id, value } => {
-                apply(Action::SetProperty { field_id, value })
+                let action = Action::SetProperty { field_id, value };
+                match task_id {
+                    Some(task_id) => Board::ApplyListCellAction { task_id: task_id.to_owned(), action }.into(),
+                    None => apply(action),
+                }
             }
             DetailEvent::FieldInput(input) => Board::SearchListBulkPicker(input).into(),
             DetailEvent::ShiftCalendar(step) => {
@@ -197,17 +233,6 @@ pub(in crate::app::views::task_board) fn with_list_bulk_modal<'a>(
     }
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let close = Board::ShowListBulkPicker(None).into();
-    if task_board::list_bulk_title_color_open(app) {
-        return title_color::modal(
-            i18n,
-            base,
-            &app.task_board.list_bulk_query,
-            close,
-            |value| Board::SearchListBulkPicker(value).into(),
-            |color| apply(Action::SetTitleColor(color)),
-            false,
-        );
-    }
     if task_board::list_bulk_parent_open(app) {
         let query = &app.task_board.list_bulk_query;
         return search::task_picker_modal(

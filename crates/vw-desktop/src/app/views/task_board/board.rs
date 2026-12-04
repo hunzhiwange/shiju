@@ -41,6 +41,12 @@ fn view(app: &App) -> BoardView<'_, Message> {
             reasoning_effort: Rc::new(move || super::panel::build_bulk_reasoning_effort_selector(app)),
             bulk_catalog: Rc::new(move |status| bulk_catalog(app, status)),
             list_bulk_toolbar: Rc::new(move |tasks| list_bulk::toolbar(app, tasks)),
+            list_cell_editor: Some(Rc::new(move |task, picker, value, width| {
+                list_bulk::cell(app, task, picker, value, width)
+            })),
+            table_column_picker: Some(Rc::new(move |project_path| {
+                super::work_display::header_column_picker(app, project_path)
+            })),
             context_menu: Rc::new(move |task| super::modals::build_context_menu(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), task)),
         },
     }
@@ -106,16 +112,18 @@ pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
         local_path,
     );
     if board.work_display_mode() == TaskBoardViewMode::Detailed {
-        let projects = foreign_projects.into_iter().map(|project| {
-            let tasks = desktop_task_board::board::detailed_tasks(
-                &project_view(app, project),
-                board.work_display_options(),
-                &project.read_model.properties,
-                &project.viewed_at_ms,
-            );
-            (project.directory.as_str(), super::project::snapshot_name(app, project), tasks)
-        }).filter(|(_, _, tasks)| !tasks.is_empty()).collect();
-        return super::work_display::detailed_view(app, detailed_tasks(app), local_label, projects);
+        let mut projects = std::iter::once((local_path, local_label, detailed_tasks(app)))
+            .chain(foreign_projects.into_iter().map(|project| {
+                (
+                    project.directory.as_str(),
+                    super::project::snapshot_name(app, project),
+                    detailed_project_tasks(app, project),
+                )
+            }))
+            .filter(|(_, _, tasks)| !tasks.is_empty())
+            .collect::<Vec<_>>();
+        projects.sort_by(|left, right| left.0.cmp(right.0));
+        return super::work_display::detailed_view(app, projects);
     }
 
     let local_display = display(app, None, local_label.clone());
@@ -222,6 +230,33 @@ pub(in crate::app) fn detailed_tasks(app: &App) -> Vec<&desktop_task_model::Task
         &board.task_properties,
         &board.work_viewed_at_ms,
     )
+}
+
+fn detailed_project_tasks<'a>(
+    app: &'a App,
+    project: &'a WorkProjectSnapshot,
+) -> Vec<&'a desktop_task_model::Task> {
+    desktop_task_board::board::detailed_tasks(
+        &project_view(app, project),
+        app.task_board.work_display_options(),
+        &project.read_model.properties,
+        &project.viewed_at_ms,
+    )
+}
+
+pub(in crate::app) fn detailed_task_visible(app: &App, path: &str, id: &str) -> bool {
+    let tasks = if app.navigation_tabs.project_path.as_deref() == Some(path) {
+        detailed_tasks(app)
+    } else if app.task_board.work_project.is_none() {
+        app.task_board
+            .work_project_snapshots
+            .iter()
+            .find(|project| project.directory == path)
+            .map_or_else(Vec::new, |project| detailed_project_tasks(app, project))
+    } else {
+        return false;
+    };
+    tasks.iter().any(|task| task.id == id)
 }
 
 #[cfg(test)]

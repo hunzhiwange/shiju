@@ -7,7 +7,7 @@ use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::work_views::{SavedWorkView, WorkToolbarMenu};
+use desktop_task_board::work_views::{BuiltinWorkView, SavedWorkView, WorkToolbarMenu};
 use desktop_ui_controls::{
     overlays::BelowOverlay, single_line_label::SingleLineLabel,
     system_settings_common::icons::icon_btn_svg_style,
@@ -22,6 +22,7 @@ mod options;
 pub(super) use detailed::view as detailed_view;
 pub(super) use options::{display_options, mode_icon};
 pub(in crate::app) use options::WORK_TABLE_COLUMNS_SEARCH_ID;
+pub(super) use options::header_column_picker;
 
 fn toolbar_icon(icon: Icon, size: f32) -> Svg<'static> {
     icon_svg(icon, size).style(icon_btn_svg_style)
@@ -35,17 +36,22 @@ pub(super) fn view(app: &App, narrow: bool, show_sidebar: bool) -> Element<'_, M
         .saved_work_views
         .iter()
         .find(|view| board.selected_work_view.as_ref() == Some(&view.id));
-    let mut actions = view_controls(app, i18n).push(toolbar_menu(
-        board.work_toolbar_menu,
-        WorkToolbarMenu::Display,
-        row![
-            toolbar_icon(mode_icon(board.work_display_mode()), 14.0),
-            text(i18n.__("显示设置")).size(13),
-        ]
-        .spacing(7)
-        .align_y(Alignment::Center),
-        || display_options(app, i18n),
-    ));
+    let display = if board.work_view == BuiltinWorkView::AllTasks && saved_view.is_none() {
+        display_action(app, i18n)
+    } else {
+        toolbar_menu(
+            board.work_toolbar_menu,
+            WorkToolbarMenu::Display,
+            row![
+                toolbar_icon(mode_icon(board.work_display_mode()), 14.0),
+                text(i18n.__("显示设置")).size(13),
+            ]
+            .spacing(7)
+            .align_y(Alignment::Center),
+            || display_options(app, i18n),
+        )
+    };
+    let mut actions = view_controls(app, i18n).push(display);
     if !show_sidebar && !compact {
         actions = actions.push(super::work_sidebar::work_buttons(app, i18n));
     }
@@ -109,6 +115,21 @@ pub(super) fn view(app: &App, narrow: bool, show_sidebar: bool) -> Element<'_, M
 
 pub(super) fn project_tasks(app: &App) -> Element<'_, Message> {
     task_content(app, column![])
+}
+
+fn display_action(app: &App, i18n: I18n) -> Element<'_, Message> {
+    let menu = WorkToolbarMenu::Display;
+    let open = app.task_board.work_toolbar_menu == Some(menu);
+    let anchor = super::style::toolbar_icon_action(
+        mode_icon(app.task_board.work_display_mode()),
+        i18n.__("显示设置"),
+        open,
+        Some(TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(menu)).into()),
+    );
+    if !open {
+        return anchor;
+    }
+    toolbar_popup(anchor, display_options(app, i18n), menu)
 }
 
 pub(super) fn view_controls<'a>(app: &'a App, i18n: I18n) -> Row<'a, Message> {
@@ -264,16 +285,23 @@ fn toolbar_menu<'a>(
             }
         })
         .on_press(TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(menu)).into());
-    if open {
-        BelowOverlay::new(anchor, content())
-            .show(true)
-            .align_right(menu == WorkToolbarMenu::Display)
-            .within_window()
-            .gap(5.0)
-            .dismiss_on_escape()
-            .on_close(TaskBoardMessage::ShowWorkToolbarMenu(None).into())
-            .into()
-    } else {
-        anchor.into()
+    if !open {
+        return anchor.into();
     }
+    toolbar_popup(anchor, content(), menu)
+}
+
+fn toolbar_popup<'a>(
+    anchor: impl Into<Element<'a, Message>>,
+    content: Element<'a, Message>,
+    menu: WorkToolbarMenu,
+) -> Element<'a, Message> {
+    BelowOverlay::new(anchor, content)
+        .show(true)
+        .align_right(menu == WorkToolbarMenu::Display)
+        .within_window()
+        .gap(5.0)
+        .dismiss_on_escape()
+        .on_close(TaskBoardMessage::ShowWorkToolbarMenu(None).into())
+        .into()
 }

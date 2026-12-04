@@ -13,7 +13,12 @@ use desktop_task_model::Task;
 use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
 
-pub(super) fn labels<'a>(app: &App, tasks: &[&Task], i18n: I18n) -> Element<'a, Message> {
+pub(super) fn labels<'a>(
+    app: &App,
+    tasks: &[&Task],
+    i18n: I18n,
+    apply: impl Fn(Action) -> Message,
+) -> Element<'a, Message> {
     let board = &app.task_board;
     let query = &board.list_bulk_query;
     let normalized = query.trim().to_lowercase();
@@ -74,16 +79,32 @@ pub(super) fn start_date<'a>(
     i18n: I18n,
     tasks: &[&Task],
     month: Option<NaiveDate>,
+    apply: impl Fn(Action) -> Message,
 ) -> Element<'a, Message> {
-    date(i18n, tasks, month, "无开始日期", |task| task.start_date.as_deref(), Action::SetStartDate)
+    date(
+        i18n,
+        tasks,
+        month,
+        "无开始日期",
+        |task| task.start_date.as_deref(),
+        |date| apply(Action::SetStartDate(date)),
+    )
 }
 
 pub(super) fn due_date<'a>(
     i18n: I18n,
     tasks: &[&Task],
     month: Option<NaiveDate>,
+    apply: impl Fn(Action) -> Message,
 ) -> Element<'a, Message> {
-    date(i18n, tasks, month, "无截止日期", |task| task.due_date.as_deref(), Action::SetDueDate)
+    date(
+        i18n,
+        tasks,
+        month,
+        "无截止日期",
+        |task| task.due_date.as_deref(),
+        |date| apply(Action::SetDueDate(date)),
+    )
 }
 
 fn date<'a>(
@@ -92,7 +113,7 @@ fn date<'a>(
     month: Option<NaiveDate>,
     empty: &str,
     value: impl Fn(&Task) -> Option<&str>,
-    action: impl Fn(Option<String>) -> Action,
+    apply: impl Fn(Option<String>) -> Message,
 ) -> Element<'a, Message> {
     let current = shared(tasks, &value).and_then(|raw| match raw {
         Some(raw) => raw.parse::<NaiveDate>().ok().map(Some),
@@ -100,7 +121,7 @@ fn date<'a>(
     });
     let month = month.or(current.flatten()).unwrap_or_else(|| Local::now().date_naive());
     let base = month.with_day(1).unwrap_or(month);
-    let clear = tasks.iter().any(|task| value(task).is_some()).then(|| apply(action(None)));
+    let clear = tasks.iter().any(|task| value(task).is_some()).then(|| apply(None));
     ui::calendar_picker_for_selection(
         i18n,
         Some(base),
@@ -112,7 +133,7 @@ fn date<'a>(
             if current == Some(Some(date)) {
                 Board::ShowListBulkPicker(None).into()
             } else {
-                apply(action(Some(date.to_string())))
+                apply(Some(date.to_string()))
             }
         },
     )
@@ -124,8 +145,4 @@ pub(super) fn shift_month(month: NaiveDate, offset: i32) -> NaiveDate {
     let next =
         if offset < 0 { base.checked_sub_months(step) } else { base.checked_add_months(step) };
     next.unwrap_or(base)
-}
-
-fn apply(action: Action) -> Message {
-    Board::ApplyListBulkAction(action).into()
 }

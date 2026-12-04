@@ -1,6 +1,7 @@
 use super::{
     apply_list_bulk_via_gateway, next_agent_scheduler_status_generation,
     recycle_worktrees_for_project_removal, sync_agent_scheduler_status, task_board_project_matches,
+    task_flag_command,
 };
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::ToastKind;
@@ -19,6 +20,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerCommandKindDto as Command, AgentSchedulerCommandPayloadDto as Payload,
     AgentSchedulerMoveTaskPayloadDto, AgentSchedulerTaskBoardDetailUpdate as DetailUpdate,
     AgentSchedulerTaskMetadataPatchDto as MetadataPatch, AgentSchedulerTaskTitleColorChange,
+    AgentSchedulerTaskPropertyKind as PropertyKind,
 };
 
 pub(super) fn update(
@@ -63,14 +65,33 @@ pub(super) fn update(
             }
             Task::none()
         }
-        TaskBoardMessage::ApplyListBulkAction(action) => apply(app, action),
+        TaskBoardMessage::ApplyListBulkAction(action) => match action {
+            ListBulkAction::Rename(_)
+            | ListBulkAction::SetTaskType(_)
+            | ListBulkAction::SetFlag(_) => Task::none(),
+            action => apply(app, action, None),
+        },
+        TaskBoardMessage::ApplyListCellAction { task_id, action } => {
+            let Some((id, picker)) = app.task_board.list_cell_picker.as_ref() else {
+                return Ok(Task::none());
+            };
+            if !super::list_bulk_editor::cell_ready(app)
+                || id != &task_id
+                || action.cell_picker().as_ref() != Some(picker)
+                || editable_cell_task(app, &task_id, picker).is_none()
+            {
+                return Ok(Task::none());
+            }
+            apply(app, action, Some(&task_id))
+        }
         TaskBoardMessage::ListBulkActionCompleted {
             project_path,
             generation,
             assignee,
             deleted,
+            single,
             result,
-        } => completed(app, project_path, generation, assignee, deleted, result),
+        } => completed(app, project_path, generation, assignee, deleted, single, result),
         other => return Err(other),
     };
     Ok(action)
@@ -102,6 +123,24 @@ pub(super) fn is_visible_selectable_task(app: &App, task_id: &str) -> bool {
     let workflow = list_workflow(app);
     app.task_board.task_board_tasks.iter().any(|task| {
         task.id == task_id && selectable(app, project_path, &workflow, task)
+    })
+}
+
+pub(super) fn editable_cell_task<'a>(
+    app: &'a App,
+    task_id: &str,
+    picker: &ListBulkPicker,
+) -> Option<&'a BoardTask> {
+    let project_path = app.navigation_tabs.project_path.as_deref()?;
+    if let ListBulkPicker::Property(id) = picker
+        && !app.task_board.task_properties.iter().any(|field| field.id == *id && !field.archived)
+    {
+        return None;
+    }
+    app.task_board.task_board_tasks.iter().find(|task| {
+        task.id == task_id
+            && picker.can_edit_cell(task)
+            && app.task_board.work_task_visible(project_path, task, configured_work_agent(app, task))
     })
 }
 
@@ -157,8 +196,11 @@ fn selectable(app: &App, project_path: &str, workflow: &TaskWorkflow, task: &Boa
         && app.task_board.work_task_visible(project_path, task, configured_work_agent(app, task))
 }
 
-fn apply(app: &mut App, action: ListBulkAction) -> Task<Message> {
-    if !list_ready(app) {
+fn apply(app: &mut App, action: ListBulkAction, cell_task_id: Option<&str>) -> Task<Message> {
+    if !list_ready(app) || cell_task_id.is_none() && app.task_board.list_cell_picker.is_some() {
+        return Task::none();
+    }
+    if matches!(&action, ListBulkAction::Rename(title) if title.trim().is_empty()) {
         return Task::none();
     }
     let deleted = action == ListBulkAction::Delete;
@@ -177,12 +219,44 @@ fn apply(app: &mut App, action: ListBulkAction) -> Task<Message> {
     {
         return Task::none();
     }
-    app.task_board.close_list_bulk_picker();
+    let keep_property_open = cell_task_id.is_some()
+        && app.task_board.list_cell_picker.as_ref().is_some_and(|(_, picker)| {
+            let ListBulkPicker::Property(id) = picker else { return false };
+            app.task_board.task_properties.iter().any(|field| {
+                field.id == *id && matches!(field.kind,
+                    PropertyKind::MultiSelect | PropertyKind::MultiMember
+                    | PropertyKind::TextList | PropertyKind::LinkList)
+            })
+        });
+    if keep_property_open {
+        if matches!(&action, ListBulkAction::AppendPropertyItem { .. }) {
+            app.task_board.list_bulk_query.clear();
+        }
+    } else {
+        app.task_board.close_list_bulk_picker();
+    }
     let Some(project_path) = app.navigation_tabs.project_path.clone() else {
         return Task::none();
     };
     let workflow = list_workflow(app);
     let (command, reason, payload) = match action {
+        ListBulkAction::Rename(title) => (
+            Command::UpdateMetadata,
+            "修改任务标题",
+            metadata_payload(MetadataPatch {
+                title: Some(title.trim().to_owned()),
+                ..Default::default()
+            }),
+        ),
+        ListBulkAction::SetTaskType(task_type) => (
+            Command::UpdateMetadata,
+            "更新任务类型",
+            metadata_payload(MetadataPatch { task_type: Some(task_type), ..Default::default() }),
+        ),
+        ListBulkAction::SetFlag(value) => {
+            let (command, payload, reason) = task_flag_command(value);
+            (command, reason, payload)
+        }
         ListBulkAction::Move(target) => {
             let Some(status) = workflow
                 .selectable_statuses()
@@ -270,7 +344,15 @@ fn apply(app: &mut App, action: ListBulkAction) -> Task<Message> {
         ListBulkAction::Delete => (Command::SoftDelete, "删除任务", Payload::default()),
     };
     let assignee = payload.assignee.clone().filter(|assignee| !assignee.is_empty());
-    let commands: Vec<_> = selected_tasks(app)
+    let single = cell_task_id.is_some();
+    let tasks = match cell_task_id {
+        Some(id) => {
+            app.task_board.task_board_tasks.iter().find(|task| task.id == id).into_iter().collect()
+        }
+        None => selected_tasks(app),
+    };
+    let reason = if single { reason.strip_prefix("批量").unwrap_or(reason) } else { reason };
+    let commands: Vec<_> = tasks
         .into_iter()
         .filter_map(|task| {
             let mut payload = payload.clone();
@@ -294,13 +376,14 @@ fn apply(app: &mut App, action: ListBulkAction) -> Task<Message> {
     app.task_board.list_bulk_pending = Some(generation);
     let reply_project = project_path.clone();
     Task::perform(
-        async move { apply_list_bulk_via_gateway(&project_path, commands).await },
+        async move { apply_list_bulk_via_gateway(&project_path, commands, single).await },
         move |result| {
             TaskBoardMessage::ListBulkActionCompleted {
                 project_path: reply_project.clone(),
                 generation,
                 assignee: assignee.clone(),
                 deleted,
+                single,
                 result,
             }
             .into()
@@ -322,6 +405,7 @@ fn completed(
     generation: u64,
     assignee: Option<String>,
     deleted: bool,
+    single: bool,
     result: Result<ListBulkResult, String>,
 ) -> Task<Message> {
     let recycle = if deleted && let Ok(result) = &result {
@@ -338,7 +422,18 @@ fn completed(
     app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
     let feedback = match result {
         Err(error) => app.show_error_toast(error),
-        Ok(ListBulkResult { succeeded, failed }) => {
+        Ok(ListBulkResult { succeeded, failed, updated_task }) => {
+            if let Some(snapshot) = updated_task
+                && let Some(task) = app.task_board.task_board_tasks.iter_mut().find(|task| {
+                    task.id == snapshot.task_id.as_ref()
+                        && task.updated_at_ms
+                            <= u64::try_from(snapshot.updated_at_ms.0).unwrap_or_default()
+                })
+            {
+                desktop_task_board::update::projection::apply_agent_scheduler_task_snapshot(
+                    task, &snapshot,
+                );
+            }
             if !succeeded.is_empty()
                 && let Some(assignee) = assignee
             {
@@ -347,10 +442,17 @@ fn completed(
                 recent.insert(0, assignee);
                 recent.truncate(5);
             }
-            if app.task_board.work_display_mode().supports_bulk_editing() {
+            if !single && app.task_board.work_display_mode().supports_bulk_editing() {
                 clear_selected_task_ids(&mut app.task_board.task_board_selected_tasks, &succeeded);
             }
-            if failed == 0 {
+            if single {
+                let (kind, key) = if failed == 0 {
+                    (ToastKind::Success, "任务已更新")
+                } else {
+                    (ToastKind::Error, "更新任务失败")
+                };
+                app.show_localized_toast(kind, key, vec![])
+            } else if failed == 0 {
                 app.show_localized_toast(
                     ToastKind::Success,
                     "批量操作完成：成功 %u 项",

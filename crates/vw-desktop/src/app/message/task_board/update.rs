@@ -21,7 +21,6 @@ mod list_bulk;
 #[path = "update/list_bulk_editor.rs"]
 mod list_bulk_editor;
 pub(crate) use list_bulk::{list_bulk_parent_candidates, list_bulk_parent_open};
-pub(crate) use list_bulk_editor::title_color_open as list_bulk_title_color_open;
 pub(crate) use list_bulk_editor::delete_count as list_bulk_delete_count;
 #[path = "update/sidebar_projects.rs"]
 mod sidebar_projects;
@@ -86,6 +85,14 @@ fn open_work_project(app: &mut App, path: &str, show_overview: bool) -> iced::Ta
     iced::Task::batch([close_detail, open])
 }
 
+fn work_project_unavailable(app: &mut App) -> iced::Task<Message> {
+    app.show_localized_toast(
+        crate::app::state::ToastKind::Error,
+        "项目目录不存在或不可访问",
+        vec![],
+    )
+}
+
 pub(crate) fn activate_tab(app: &mut App, project_changed: bool) -> iced::Task<Message> {
     let Some(path) = app.navigation_tabs.project_path.clone() else {
         return iced::Task::none();
@@ -127,7 +134,7 @@ pub(crate) fn close_tab(app: &mut App) {
     app.task_board.work_sidebar_opening_task = None;
     app.task_board.work_search = None;
     app.task_board.work_toolbar_menu = None;
-    app.task_board.work_table_columns_query = None;
+    app.task_board.work_table_columns_menu = None;
     app.task_board.task_table_hovered_row = None;
     super::advanced_filter::discard(&mut app.task_board);
     app.task_board.work_sidebar_menu = None;
@@ -269,7 +276,6 @@ pub fn update(
         TaskBoardMessage::SelectWorkDetailedTask { project_path, task_id } => {
             let board = &app.task_board;
             if !detailed_view_active(app)
-                || !task_board_project_matches(app, &project_path)
                 || board.task_board_create_modal_open
                 || board.task_board_settings_modal_open
                 || board.task_board_viewing_logs.is_some() && !board.work_detail_inline
@@ -277,17 +283,22 @@ pub fn update(
             {
                 return iced::Task::none();
             }
-            if board.work_detail_inline && board.detail.task_id == task_id {
+            let local = task_board_project_matches(app, &project_path);
+            if local && board.work_detail_inline && board.detail.task_id == task_id {
                 return super::work_view_prefs::record_task_view(app, &task_id);
             }
             if detail_mutation_pending(app)
-                || !crate::app::views::task_board::detailed_tasks(app)
-                    .iter()
-                    .any(|task| task.id == task_id)
+                || !crate::app::views::task_board::detailed_task_visible(app, &project_path, &task_id)
             {
                 return iced::Task::none();
             }
-            return open_detailed_task(app, project_path, task_id, false);
+            if local {
+                return open_detailed_task(app, project_path, task_id, false);
+            }
+            if all_tasks_detailed(app) {
+                return work_projects::open_detailed_task(app, project_path, task_id);
+            }
+            return sidebar_projects::open_task(app, project_path, task_id);
         }
         TaskBoardMessage::ResizeWorkDetailed(event) => {
             app.task_board.work_detailed_layout.resize(event.split, event.ratio);
@@ -331,9 +342,18 @@ pub fn update(
     let completing_detail_mutation = matches!(&message, TaskBoardMessage::Detail(_))
         && app.task_board.work_detail_inline
         && detail_mutation_pending(app);
+    let preserve_archived_detail = matches!(
+        &message,
+        TaskBoardMessage::AgentSchedulerStatusLoaded { .. }
+            | TaskBoardMessage::TasksLoaded { .. }
+            | TaskBoardMessage::Detail(taskboard::detail::Event::TaskFlagSaved { .. })
+    );
     let task = update_with_parent(app, message, None, DetailPresentation::Page);
     if reconcile || completing_detail_mutation && !detail_mutation_pending(app) {
-        return iced::Task::batch([task, reconcile_detailed_selection(app)]);
+        return iced::Task::batch([
+            task,
+            reconcile_detailed_selection(app, preserve_archived_detail),
+        ]);
     }
     task
 }
@@ -382,6 +402,14 @@ fn detailed_view_active(app: &App) -> bool {
         && !board.task_board_worktree_pixel_office
 }
 
+fn all_tasks_detailed(app: &App) -> bool {
+    let board = &app.task_board;
+    board.work_project.is_none()
+        && board.work_view == BuiltinWorkView::AllTasks
+        && board.selected_work_view.is_none()
+        && detailed_view_active(app)
+}
+
 fn detail_mutation_pending(app: &App) -> bool {
     use taskboard::detail::Operation;
 
@@ -390,7 +418,10 @@ fn detail_mutation_pending(app: &App) -> bool {
     })
 }
 
-fn reconcile_detailed_selection(app: &mut App) -> iced::Task<Message> {
+fn reconcile_detailed_selection(
+    app: &mut App,
+    preserve_archived_detail: bool,
+) -> iced::Task<Message> {
     let board = &app.task_board;
     if app.navigation_tabs.screen != Screen::TaskBoard {
         return iced::Task::none();
@@ -414,6 +445,12 @@ fn reconcile_detailed_selection(app: &mut App) -> iced::Task<Message> {
     let Some(project_path) = app.navigation_tabs.project_path.as_ref() else {
         return iced::Task::none();
     };
+    if preserve_archived_detail
+        && board.work_detail_inline
+        && board.task_board_viewing_logs.as_ref().is_some_and(|task| task.archived && !task.deleted)
+    {
+        return iced::Task::none();
+    }
     let tasks = crate::app::views::task_board::detailed_tasks(app);
     if board.work_detail_inline && tasks.iter().any(|task| task.id == board.detail.task_id) {
         return iced::Task::none();
@@ -526,6 +563,12 @@ fn update_with_parent(
             return iced::Task::none();
         }
         TaskBoardMessage::OpenSidebarProjectTask { project_path, task_id } => {
+            if all_tasks_detailed(app)
+                && (app.task_board.task_board_viewing_logs.is_none() || app.task_board.work_detail_inline)
+                && crate::app::views::task_board::detailed_task_visible(app, &project_path, &task_id)
+            {
+                return update(app, TaskBoardMessage::SelectWorkDetailedTask { project_path, task_id });
+            }
             return sidebar_projects::open_task(app, project_path, task_id);
         }
         TaskBoardMessage::CreateTaskSubmitted if !app.task_board.task_board_is_import_mode => {
@@ -663,6 +706,7 @@ fn update_with_parent(
             | TaskBoardMessage::ToggleWorktreePixelOffice(_)
     ) {
         app.task_board.work_toolbar_menu = None;
+        app.task_board.work_table_columns_menu = None;
         super::advanced_filter::discard(&mut app.task_board);
     }
     if opens_detail_page || matches!(
@@ -676,6 +720,12 @@ fn update_with_parent(
             | TaskBoardMessage::ExecuteTask { .. }
     ) {
         app.task_board.work_sidebar_menu = None;
+        app.task_board.work_table_columns_menu = None;
+    }
+    if app.task_board.list_cell_picker.is_some()
+        && (opens_detail_page || matches!(&message, TaskBoardMessage::ContextMenuOpened { .. }))
+    {
+        app.task_board.close_list_bulk_picker();
     }
     if opens_detail_page {
         app.task_board.work_sidebar_opening_task = None;
@@ -725,7 +775,7 @@ fn update_with_parent(
             }
             let board = &mut app.task_board;
             board.work_toolbar_menu = *menu;
-            board.work_table_columns_query = None;
+            board.work_table_columns_menu = None;
             super::advanced_filter::discard(board);
             if menu.is_some() {
                 board.task_board_context_menu = None;
@@ -750,6 +800,7 @@ fn update_with_parent(
             if menu.is_some() {
                 app.task_board.task_board_context_menu = None;
                 app.task_board.work_toolbar_menu = None;
+                app.task_board.work_table_columns_menu = None;
             }
             return iced::Task::none();
         }
@@ -769,7 +820,7 @@ fn update_with_parent(
             let current = board.work_display_mode_mut();
             if *current != *mode {
                 *current = *mode;
-                board.work_table_columns_query = None;
+                board.work_table_columns_menu = None;
                 board.task_table_hovered_row = None;
                 board.task_board_selected_tasks.clear();
                 board.close_list_bulk_picker();
@@ -780,14 +831,27 @@ fn update_with_parent(
             }
             return iced::Task::none();
         }
-        TaskBoardMessage::ShowWorkTableColumns(show) => {
-            use taskboard::work_views::{TaskBoardViewMode, WorkToolbarMenu};
+        TaskBoardMessage::ShowWorkTableColumns(anchor) => {
+            use taskboard::work_views::{TaskBoardViewMode, WorkTableColumnsAnchor, WorkToolbarMenu};
             let board = &mut app.task_board;
-            let open = *show
-                && board.work_display_mode() == TaskBoardViewMode::Table
-                && board.work_toolbar_menu == Some(WorkToolbarMenu::Display);
-            board.work_table_columns_query = open.then(String::new);
-            if open {
+            let anchor = anchor.as_ref().filter(|anchor| {
+                board.work_display_mode() == TaskBoardViewMode::Table
+                    && match anchor {
+                        WorkTableColumnsAnchor::Options => {
+                            board.work_toolbar_menu == Some(WorkToolbarMenu::Display)
+                        }
+                        WorkTableColumnsAnchor::Header(_) => true,
+                    }
+            });
+            board.work_table_columns_menu = anchor.cloned().map(|anchor| (anchor, String::new()));
+            if let Some(anchor) = anchor {
+                if matches!(anchor, WorkTableColumnsAnchor::Header(_)) {
+                    board.work_toolbar_menu = None;
+                    super::advanced_filter::discard(board);
+                }
+                board.task_board_context_menu = None;
+                board.work_sidebar_menu = None;
+                board.close_list_bulk_picker();
                 return iced::widget::operation::focus(
                     crate::app::views::task_board::WORK_TABLE_COLUMNS_SEARCH_ID,
                 );
@@ -795,7 +859,7 @@ fn update_with_parent(
             return iced::Task::none();
         }
         TaskBoardMessage::SearchWorkTableColumns(value) => {
-            if let Some(query) = &mut app.task_board.work_table_columns_query {
+            if let Some((_, query)) = &mut app.task_board.work_table_columns_menu {
                 query.clone_from(value);
             }
             return iced::Task::none();
@@ -822,6 +886,21 @@ fn update_with_parent(
             }
             return iced::Task::none();
         }
+        TaskBoardMessage::BackToProjectTasks => {
+            let close = close_task_detail(app);
+            let Some(path) = app.navigation_tabs.project_path.as_ref() else {
+                return close;
+            };
+            let board = &mut app.task_board;
+            if board.work_project.is_none() {
+                board.switch_work_view(BuiltinWorkView::AllTasks);
+                board.work_editor_open = false;
+                board.work_sidebar_projects.entry(path.clone()).or_default();
+                board.work_project = Some(WorkProjectView::default());
+            }
+            let select = update(app, TaskBoardMessage::SelectWorkProjectTab(WorkProjectTab::Tasks));
+            return iced::Task::batch([close, select]);
+        }
         TaskBoardMessage::SelectWorkProjectTab(tab) => {
             let board = &mut app.task_board;
             board.work_sidebar_opening_task = None;
@@ -830,7 +909,7 @@ fn update_with_parent(
                 board.task_table_hovered_row = None;
                 board.close_list_bulk_picker();
                 board.work_toolbar_menu = None;
-                board.work_table_columns_query = None;
+                board.work_table_columns_menu = None;
                 board.work_sidebar_menu = None;
                 board.task_board_context_menu = None;
                 board.task_board_drag_pending = None;
@@ -2003,6 +2082,7 @@ fn apply_local_effect(
         LocalEffect::OpenDetail(task) => {
             let automatic = matches!(presentation, DetailPresentation::Inline { automatic: true });
             app.task_board.work_detail_inline = matches!(presentation, DetailPresentation::Inline { .. });
+            app.task_board.work_detail_automatic = automatic;
             app.task_board.work_log = None;
             app.task_board.form_prompt = Default::default();
             #[cfg(not(target_arch = "wasm32"))]
@@ -2066,6 +2146,7 @@ fn apply_local_effect(
         LocalEffect::None => iced::Task::none(),
         LocalEffect::CloseDetail => {
             app.task_board.work_detail_inline = false;
+            app.task_board.work_detail_automatic = false;
             app.task_board.detail = Default::default();
             app.task_board.form_prompt = Default::default();
             #[cfg(not(target_arch = "wasm32"))]

@@ -11,11 +11,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub use crate::work_views::TaskBoardViewMode;
 
-pub enum DetailPane {
-    Content,
-    Properties,
-}
-
 pub enum WorkDetailedPane {
     List,
     Detail,
@@ -65,8 +60,8 @@ pub struct State {
     pub detail: crate::detail::State,
     pub create: crate::creation::State,
     pub detail_sidebar: crate::detail::SidebarPreferences,
-    pub detail_layout: pane_grid::State<DetailPane>,
     pub work_detail_inline: bool,
+    pub work_detail_automatic: bool,
     pub work_detailed_layout: pane_grid::State<WorkDetailedPane>,
     pub subtask_display: crate::detail::subtasks::DisplayPreferences,
     pub task_parent_ids: HashMap<String, String>,
@@ -144,7 +139,7 @@ pub struct State {
     pub task_board_view_mode: TaskBoardViewMode,
     pub work_display: WorkDisplayProfiles,
     builtin_work_display: Option<SavedWorkDisplay>,
-    pub work_table_columns_query: Option<String>,
+    pub work_table_columns_menu: Option<(crate::work_views::WorkTableColumnsAnchor, String)>,
     pub work_toolbar_menu: Option<WorkToolbarMenu>,
     pub work_filter_field: Option<WorkFilterField>,
     pub work_filter_query: String,
@@ -185,6 +180,7 @@ pub struct State {
     pub bulk_catalog_pending: Option<u64>,
     pub list_bulk_pending: Option<u64>,
     pub list_bulk_picker: Option<crate::bulk::ListBulkPicker>,
+    pub list_cell_picker: Option<(String, crate::bulk::ListBulkPicker)>,
     pub list_bulk_query: String,
     pub list_bulk_calendar_month: Option<chrono::NaiveDate>,
     pub list_bulk_property_text: iced::widget::text_editor::Content,
@@ -324,13 +320,8 @@ impl State {
             work_prefs_project: None,
             detail: Default::default(),
             detail_sidebar: Default::default(),
-            detail_layout: pane_grid::State::with_configuration(pane_grid::Configuration::Split {
-                axis: pane_grid::Axis::Vertical,
-                ratio: 2.0 / 3.0,
-                a: Box::new(pane_grid::Configuration::Pane(DetailPane::Content)),
-                b: Box::new(pane_grid::Configuration::Pane(DetailPane::Properties)),
-            }),
             work_detail_inline: false,
+            work_detail_automatic: false,
             work_detailed_layout: pane_grid::State::with_configuration(
                 pane_grid::Configuration::Split {
                     axis: pane_grid::Axis::Vertical,
@@ -415,7 +406,7 @@ impl State {
                 ..Default::default()
             }),
             builtin_work_display: None,
-            work_table_columns_query: None,
+            work_table_columns_menu: None,
             work_toolbar_menu: None,
             work_filter_field: None,
             work_filter_query: String::new(),
@@ -457,6 +448,7 @@ impl State {
             bulk_catalog_pending: None,
             list_bulk_pending: None,
             list_bulk_picker: None,
+            list_cell_picker: None,
             list_bulk_query: String::new(),
             list_bulk_calendar_month: None,
             list_bulk_property_text: iced::widget::text_editor::Content::new(),
@@ -551,25 +543,9 @@ impl State {
 }
 
 impl State {
-    pub fn set_detail_sidebar_collapsed(&mut self, collapsed: bool) {
-        self.detail_sidebar.collapsed = collapsed;
-        if collapsed {
-            let content = self
-                .detail_layout
-                .iter()
-                .find_map(|(&pane, detail)| matches!(detail, DetailPane::Content).then_some(pane));
-            if let Some(content) = content {
-                self.detail_layout.maximize(content);
-            }
-        } else {
-            self.detail_layout.restore();
-        }
-    }
-
     pub fn apply_preferences(&mut self, cfg: &serde_json::Value) {
         if let Some(preferences) = cfg.get(crate::detail::SIDEBAR_PREFS_KEY) {
             self.detail_sidebar = serde_json::from_value(preferences.clone()).unwrap_or_default();
-            self.set_detail_sidebar_collapsed(self.detail_sidebar.collapsed);
         }
         if let Some(preferences) = cfg.get(crate::detail::subtasks::DISPLAY_PREFS_KEY)
             && let Ok(preferences) = serde_json::from_value(preferences.clone())
@@ -737,6 +713,7 @@ impl State {
     }
     pub fn close_list_bulk_picker(&mut self) {
         self.list_bulk_picker = None;
+        self.list_cell_picker = None;
         self.list_bulk_query.clear();
         self.list_bulk_calendar_month = None;
         self.list_bulk_property_text = iced::widget::text_editor::Content::new();
@@ -807,7 +784,7 @@ impl State {
         self.work_search = None;
         self.work_toolbar_menu = None;
         self.work_sidebar_menu = None;
-        self.work_table_columns_query = None;
+        self.work_table_columns_menu = None;
         self.collapsed_work_groups.clear();
         self.task_table_hovered_row = None;
         self.task_board_selected_tasks.clear();

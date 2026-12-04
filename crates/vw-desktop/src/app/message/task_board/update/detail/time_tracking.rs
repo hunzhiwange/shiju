@@ -2,13 +2,12 @@ use super::request;
 use crate::app::{App, Message};
 use desktop_settings_cron::system_settings_cron::date_time::PickerEvent;
 use desktop_task_board::detail::Operation;
-use desktop_task_board::detail::time_tracking::{Draft, Editor, Event, FIRST_INPUT_ID, Overlay};
+use desktop_task_board::detail::time_tracking::{Draft, Editor, Event, FIRST_INPUT_ID};
 use iced::Task;
 
 pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Message> {
     let state = &mut app.task_board.detail;
-    let dismiss_overlay =
-        matches!(event, Event::LogHelp(false) | Event::DatePicker(PickerEvent::Cancel));
+    let dismiss_overlay = matches!(event, Event::DatePicker(PickerEvent::Cancel));
     if state.write_pending() && !dismiss_overlay {
         return Task::none();
     }
@@ -56,11 +55,6 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
                         draft.remaining_mode = mode;
                     }
                 }
-                Event::LogHelp(open) => {
-                    if matches!(editor.draft, Draft::Log(_)) {
-                        editor.overlay = open.then_some(Overlay::LogHelp);
-                    }
-                }
                 Event::OpenDatePicker(field) => editor.open_date_picker(field),
                 Event::DatePicker(event) => editor.update_date_picker(event),
                 Event::Save => {
@@ -80,6 +74,7 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
     };
 
     if let Some(editor) = open {
+        state.toolbar = None;
         state.hovered_work_log = None;
         state.time_tracking_editor = Some(editor);
         return iced::widget::operation::focus(FIRST_INPUT_ID);

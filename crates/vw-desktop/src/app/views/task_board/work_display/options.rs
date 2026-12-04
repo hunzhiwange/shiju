@@ -23,6 +23,7 @@ use vw_api_agent_scheduler::{AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPr
 #[path = "table.rs"]
 mod table;
 pub(in crate::app) use table::WORK_TABLE_COLUMNS_SEARCH_ID;
+pub(in crate::app::views::task_board) use table::header_column_picker;
 
 const MODES: [(TaskBoardViewMode, &str); 6] = [
     (TaskBoardViewMode::Detailed, "详细"),
@@ -170,7 +171,7 @@ pub(in crate::app::views::task_board) fn display_options(
         controls = controls.push(options.push(card_options(app, i18n, mode, display)));
     } else if mode == TaskBoardViewMode::Table {
         controls =
-            controls.push(table::options(i18n, display, board.work_table_columns_query.as_deref()));
+            controls.push(table::options(app, i18n, display));
     }
 
     container(
@@ -310,6 +311,7 @@ fn select_choices<'a, T: Clone + PartialEq + 'static>(
     let selected = choices.iter().find(|choice| &choice.value == current).cloned();
     settings_select(choices, selected, move |choice| on_change(choice.value))
         .width(145)
+        .roomy_menu(true)
         .align_menu_right()
         .into()
 }
@@ -372,7 +374,10 @@ fn card_options<'a>(
 ) -> Element<'a, Message> {
     let visible_fields = CARD_FIELDS.into_iter().filter(|(field, _)| match field {
         KanbanCardField::Description => mode != TaskBoardViewMode::List,
-        KanbanCardField::StartDate | KanbanCardField::Project | KanbanCardField::PullRequest => {
+        KanbanCardField::StartDate => {
+            matches!(mode, TaskBoardViewMode::List | TaskBoardViewMode::Swimlane)
+        }
+        KanbanCardField::Project | KanbanCardField::PullRequest => {
             mode == TaskBoardViewMode::Swimlane
         }
         _ => true,
@@ -391,7 +396,7 @@ fn card_options<'a>(
             })),
         )
     }));
-    if mode == TaskBoardViewMode::Swimlane {
+    if matches!(mode, TaskBoardViewMode::List | TaskBoardViewMode::Swimlane) {
         fields = fields.extend(
             app.task_board.task_properties.iter().filter(|property| !property.archived).map(
                 |property| {

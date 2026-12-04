@@ -14,14 +14,19 @@ pub(super) const WIDTH: f32 = RAIL_WIDTH + DIVIDER_WIDTH;
 
 pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
-    let create = entry(
-        Icon::Plus,
-        i18n.__("新建"),
+    let board = &app.task_board;
+    let detail_project = (board.task_board_viewing_logs.is_some()
+        && board.work_log.is_none()
+        && !board.task_board_worktree_pixel_office
+        && !board.detail.project.is_empty())
+        .then_some(board.detail.project.as_str());
+    let project = detail_project.or_else(|| super::project::selected_project_path(app));
+    let create_task = project.map(|path| TaskBoardMessage::CreateTaskInProject(path.to_owned()));
+    let create_task = create_task.or_else(|| {
         (app.navigation_tabs.project_path.is_some() || !app.workspace_state.recent_projects.is_empty())
-            .then_some(TaskBoardMessage::CreateTask.into()),
-        false,
-        true,
-    );
+            .then_some(TaskBoardMessage::CreateTask)
+    });
+    let create = entry(Icon::Plus, i18n.__("新建"), create_task.map(Message::TaskBoard), false, true);
     let rail = column![
         create,
         entry(
@@ -47,8 +52,6 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             true,
             false,
         ),
-        (!app.task_board.task_board_worktree_pixel_office)
-            .then(|| sidebar_toggle(i18n, sidebar_visible)),
         entry(Icon::ChatTextFill, i18n.__("聊天"), Some(open_chat(app)), false, false,),
         entry(
             Icon::Clock,
@@ -64,6 +67,9 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             false,
             false,
         ),
+        Space::new().height(Length::Fill),
+        (!app.task_board.task_board_worktree_pixel_office)
+            .then(|| sidebar_toggle(i18n, sidebar_visible)),
     ]
     .spacing(4)
     .width(Length::Fill)

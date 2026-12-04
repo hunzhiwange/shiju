@@ -128,8 +128,13 @@ pub struct BoardSlots<'a, M> {
     pub reasoning_effort: std::rc::Rc<dyn Fn() -> Option<Element<'a, M>> + 'a>,
     pub bulk_catalog: std::rc::Rc<dyn Fn(TaskStatus) -> Element<'a, M> + 'a>,
     pub list_bulk_toolbar: std::rc::Rc<dyn Fn(&[&'a Task]) -> Element<'a, M> + 'a>,
+    pub list_cell_editor: Option<std::rc::Rc<ListCellEditor<'a, M>>>,
+    pub table_column_picker: Option<std::rc::Rc<dyn Fn(Option<&str>) -> Element<'a, M> + 'a>>,
     pub context_menu: std::rc::Rc<dyn Fn(Task) -> Element<'a, M> + 'a>,
 }
+
+pub type ListCellEditor<'a, M> =
+    dyn Fn(&'a Task, crate::bulk::ListBulkPicker, Element<'a, M>, Length) -> Element<'a, M> + 'a;
 mod card_properties;
 mod display;
 pub use card_properties::{
@@ -843,6 +848,57 @@ pub fn task_flag_badge<'a, M: 'a>(
             ..Default::default()
         })
         .into()
+}
+
+pub fn task_priority_badge<'a, M: 'a>(
+    i18n: desktop_i18n::I18n,
+    priority: u32,
+) -> Element<'a, M> {
+    use crate::work_views::WorkPriorityLevel as Level;
+
+    let level = Level::for_priority(priority);
+    let accent = match level {
+        Level::None => None,
+        Level::Urgent => Some(Color::from_rgb8(218, 59, 65)),
+        Level::High => Some(Color::from_rgb8(201, 95, 16)),
+        Level::Medium => Some(Color::from_rgb8(161, 111, 8)),
+        Level::Low => Some(Color::from_rgb8(49, 112, 183)),
+    };
+    let marker: Element<'a, M> = match level {
+        Level::None => text("−").size(13).into(),
+        Level::Urgent => text("!").size(13).font(iced::Font {
+            weight: iced::font::Weight::Bold,
+            ..iced::Font::DEFAULT
+        }).into(),
+        _ => icon_svg(Icon::BarChartFill, 12.0)
+            .style(move |theme, _| iced::widget::svg::Style {
+                color: accent.map(|color| priority_accent(theme, color)),
+            })
+            .into(),
+    };
+    container(row![
+        container(marker).center_x(13),
+        text(i18n.__(level.label())).size(12).wrapping(text::Wrapping::None),
+    ].spacing(4).align_y(Alignment::Center))
+    .padding([2, 5])
+    .style(move |theme: &Theme| {
+        let color = accent.map_or(theme.palette().text, |color| priority_accent(theme, color));
+        container::Style {
+            background: Some(color.scale_alpha(if accent.is_some() { 0.13 } else { 0.07 }).into()),
+            text_color: Some(color),
+            border: iced::border::rounded(4),
+            ..Default::default()
+        }
+    })
+    .into()
+}
+
+fn priority_accent(theme: &Theme, color: Color) -> Color {
+    if desktop_ui_controls::system_settings_common::theme::is_dark_theme(theme) {
+        Color::from_rgb(color.r * 0.65 + 0.35, color.g * 0.65 + 0.35, color.b * 0.65 + 0.35)
+    } else {
+        color
+    }
 }
 
 pub fn task_label_badge<'a, M: 'a>(

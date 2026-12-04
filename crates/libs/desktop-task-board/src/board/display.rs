@@ -1,8 +1,10 @@
 use super::{
     BoardView, build_task_card, card_field_value, columns_with_archived, kanban_board,
     kanban_columns, now_ms, schedule_marker, sort_task_cards, subtask_progress, task_flag_badge,
-    task_label_badge, task_status_marker, task_title, task_title_color, with_task_menu,
+    task_label_badge, task_priority_badge, task_status_marker, task_title, task_title_color,
+    with_task_menu,
 };
+use crate::bulk::ListBulkPicker;
 use crate::message::TaskBoardMessage;
 use crate::task_type;
 use crate::work_views::{
@@ -15,7 +17,7 @@ use desktop_i18n::I18n;
 use desktop_task_model::{Task, TaskStatus, TaskWorkflow};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
-    settings_muted_text_style, settings_segment_button_style,
+    icon_svg, settings_muted_text_style, settings_segment_button_style,
 };
 use iced::widget::{button, column, container, responsive, row, scrollable, text};
 use iced::{Alignment, Border, Element, Font, Length, Theme};
@@ -481,7 +483,8 @@ fn selectable_list_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         display.list_bulk_pending,
         false,
     );
-    let detail = task_row_button(app, task, list_row(app, task, i18n, &display.options.card_fields));
+    let detail = list_row(app, display, task, i18n);
+    let detail = task_row_with_menu(app, task, detail);
     container(row![selection, detail].align_y(Alignment::Center).width(Length::Fill))
         .width(Length::Fill)
         .style(move |theme: &Theme| container::Style {
@@ -493,11 +496,10 @@ fn selectable_list_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
 }
 
 fn task_row_button<'a, M: Clone + From<TaskBoardMessage> + 'a>(
-    app: &BoardView<'a, M>,
-    task: &Task,
+    open: TaskBoardMessage,
     content: Element<'a, M>,
 ) -> Element<'a, M> {
-    let row = button(content)
+    button(content)
         .padding(0)
         .width(Length::Fill)
         .style(|theme, status| {
@@ -510,8 +512,15 @@ fn task_row_button<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             };
             style
         })
-        .on_press(M::from(app.task_open_message(task)))
-        .into();
+        .on_press(M::from(open))
+        .into()
+}
+
+fn task_row_with_menu<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+    app: &BoardView<'a, M>,
+    task: &Task,
+    row: Element<'a, M>,
+) -> Element<'a, M> {
     if task.archived {
         row
     } else {
@@ -540,68 +549,128 @@ fn task_row_title<'a, M: 'a>(task: &Task, i18n: I18n) -> Element<'a, M> {
     .into()
 }
 
-fn list_row<'a, M: 'a>(
+fn list_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     app: &BoardView<'a, M>,
+    display: &DisplayView<'a>,
     task: &'a Task,
     i18n: I18n,
-    fields: &[KanbanCardField],
 ) -> Element<'a, M> {
+    let fields = &display.options.card_fields;
+    let editor = list_bulk::cell_editor(app).cloned();
+    let open = app.task_open_message(task);
+    let status = super::task_status_label(app, task.status);
     let priority = fields.contains(&KanbanCardField::Priority).then_some(task.priority);
     let assignee = fields
         .contains(&KanbanCardField::Assignee)
-        .then(|| task.assignee.trim())
-        .filter(|name| !name.is_empty());
-    let due = task.due_date.as_deref().map(str::trim).filter(|date| {
-        !date.is_empty() && fields.contains(&KanbanCardField::DueDate)
+        .then(|| assignee_label(task.assignee.trim(), i18n));
+    let start = fields.contains(&KanbanCardField::StartDate).then(|| {
+        task.start_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|date| !date.is_empty())
+            .unwrap_or_else(|| i18n.__("开始日期"))
     });
-    let labels: Vec<_> = if fields.contains(&KanbanCardField::Labels) {
+    let due = fields.contains(&KanbanCardField::DueDate).then(|| {
+        task.due_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|date| !date.is_empty())
+            .unwrap_or_else(|| i18n.__("截止日期"))
+    });
+    let labels: Option<Vec<_>> = fields.contains(&KanbanCardField::Labels).then(|| {
         app.task_labels.iter().filter(|label| task.label_ids.contains(&label.id)).collect()
-    } else {
-        Vec::new()
-    };
+    });
     let progress = fields
         .contains(&KanbanCardField::SubtaskProgress)
         .then(|| subtask_progress(app, &task.id))
         .flatten();
+    let properties = display.task_properties.iter().filter(|field| {
+        !field.archived && display.options.card_property_ids.contains(&field.id)
+    }).collect::<Vec<_>>();
     responsive(move |size| {
+        let field = |picker: ListBulkPicker, value: Element<'a, M>| match &editor {
+            Some(editor) if picker.can_edit_cell(task) => {
+                editor(task, picker, value, Length::Shrink)
+            }
+            _ => value,
+        };
         let compact = size.width < 560.0;
         let kind = if compact {
             task_type::marker(i18n, task.task_type)
         } else {
             task_type::badge(i18n, task.task_type)
         };
+        let rename = editor.as_ref().filter(|_| ListBulkPicker::Title.can_edit_cell(task)).map(
+            |editor| {
+                editor(
+                    task,
+                    ListBulkPicker::Title,
+                    icon_svg(Icon::Pencil, 14.0).into(),
+                    Length::Shrink,
+                )
+            },
+        );
         let headline = row![
             task_row_id(task, if compact { 66 } else { 82 }),
-            kind,
-            container(task_row_title(task, i18n)).width(Length::Fill).clip(true),
+            field(ListBulkPicker::TaskType, kind),
+            task_row_button(open.clone(), task_row_title(task, i18n)),
         ]
+        .extend(rename)
         .spacing(7)
         .align_y(Alignment::Center)
         .width(Length::Fill);
-        let mut metadata = row![].spacing(7).align_y(Alignment::Center);
+        let status =
+            field(ListBulkPicker::Status, status_field(task.status, status.clone(), false));
+        let mut metadata = row![status].spacing(7).align_y(Alignment::Center);
         if let Some(priority) = priority {
-            metadata = metadata.push(
-                text(format!("P{priority}")).size(11).style(settings_muted_text_style),
-            );
+            metadata =
+                metadata.push(field(ListBulkPicker::Priority, task_priority_badge(i18n, priority)));
         }
         if let Some(name) = assignee {
-            metadata = metadata.push(
-                container(SingleLineLabel::new(name.to_owned(), 12.0).shrink()).max_width(94),
-            );
+            let value =
+                container(SingleLineLabel::new(name.to_owned(), 12.0).shrink()).max_width(94);
+            metadata = metadata.push(field(ListBulkPicker::Assignee, value.into()));
+        }
+        if let Some(start) = start {
+            metadata = metadata.push(field(
+                ListBulkPicker::StartCalendar,
+                card_field_value(Icon::Calendar, start.to_owned()),
+            ));
         }
         if let Some(due) = due {
-            metadata = metadata.push(card_field_value(Icon::Calendar, due.to_owned()));
+            metadata = metadata.push(field(
+                ListBulkPicker::DueDate,
+                card_field_value(Icon::Calendar, due.to_owned()),
+            ));
         }
         if let Some((done, total)) = progress {
             let value = format!("{} {done}/{total}", i18n.__("子任务进度"));
             metadata = metadata.push(card_field_value(Icon::CheckSquare, value));
         }
-        metadata = metadata.extend(labels.iter().copied().map(|label| {
-            container(task_label_badge(label)).max_width(110).clip(true).into()
-        }));
-        metadata = metadata
-            .push(task_flag_badge(i18n, TaskFlag::Resolution, task))
-            .push(task_flag_badge(i18n, TaskFlag::Archive, task));
+        if let Some(labels) = &labels {
+            let value = if labels.is_empty() {
+                text(i18n.__("标签")).size(12).style(settings_muted_text_style).into()
+            } else {
+                container(row(labels.iter().copied().map(task_label_badge)).spacing(4))
+                    .max_width(156)
+                    .clip(true)
+                    .into()
+            };
+            metadata = metadata.push(field(ListBulkPicker::Labels, value));
+        }
+        for flag in TaskFlag::ALL {
+            metadata =
+                metadata.push(field(ListBulkPicker::Flag(flag), task_flag_badge(i18n, flag, task)));
+        }
+        for property in &properties {
+            let value = task.properties.get(&property.id).map_or_else(
+                || i18n.__("未设置").to_owned(),
+                |value| super::task_property_value_label(i18n, Some(property), value),
+            );
+            let label = format!("{} · {value}", property.name);
+            let label = container(card_field_value(Icon::Sliders, label)).max_width(168).clip(true);
+            metadata = metadata.push(field(ListBulkPicker::Property(property.id.clone()), label.into()));
+        }
         let metadata = metadata.wrap().vertical_spacing(3);
         if compact {
             column![headline, metadata].spacing(3).padding([6, 9]).into()

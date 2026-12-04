@@ -160,3 +160,22 @@ fn visible_task_ids_filter_status_deleted_and_archived_while_preserving_order() 
         vec!["T-first".to_string(), "T-last".to_string()]
     );
 }
+
+#[test]
+fn archived_rows_can_restore_through_the_archive_cell() {
+    use crate::bulk::{ListBulkAction, ListBulkPicker};
+    use crate::work_views::{TaskFlag, TaskFlagValue};
+
+    let mut task = Task::new(999);
+    task.archived = true;
+    let picker = ListBulkPicker::Flag(TaskFlag::Archive);
+    assert_eq!(
+        ListBulkAction::SetFlag(TaskFlagValue::Archive(false)).cell_picker(),
+        Some(picker.clone()),
+    );
+    assert!(picker.can_edit_cell(&task));
+    assert!(!ListBulkPicker::Title.can_edit_cell(&task));
+
+    task.deleted = true;
+    assert!(!picker.can_edit_cell(&task));
+}

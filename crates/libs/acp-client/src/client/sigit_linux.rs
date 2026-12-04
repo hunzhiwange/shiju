@@ -133,13 +133,12 @@ fn launch_root(client: &AcpClient) -> Result<&Path, AcpError> {
         .ok_or_else(|| AcpError::Initialize("Missing siGit private runtime root".into()))
 }
 
-fn reviewed_mcp_socket(client: &AcpClient) -> Result<Option<&Path>, AcpError> {
+fn mcp_projection_socket(client: &AcpClient) -> Result<Option<&Path>, AcpError> {
     let socket = client.config.env.get(MCP_SOCKET_ENV).map(Path::new);
     if client.mcp_servers.is_empty() && socket.is_none() {
         return Ok(None);
     }
     if client.mcp_servers.is_empty()
-        || !acp_agent_registry::sigit_linux_unix_mcp_reviewed()
         || client.config.args != ["--acp"]
         || client.full_access
         || client.permission_mode != PermissionMode::ApproveReads
@@ -157,7 +156,12 @@ fn reviewed_mcp_socket(client: &AcpClient) -> Result<Option<&Path>, AcpError> {
 }
 
 pub(in crate::client) fn validate_session_mcp(client: &AcpClient) -> Result<(), AcpError> {
-    reviewed_mcp_socket(client)?;
+    if !acp_agent_registry::sigit_linux_unix_mcp_reviewed() {
+        return Err(AcpError::Initialize(
+            "siGit Linux does not support MCP without its independently reviewed runtime".into(),
+        ));
+    }
+    mcp_projection_socket(client)?;
     verify_config(&launch_root(client)?.join("config"), &client.mcp_servers)
 }
 
@@ -185,20 +189,23 @@ pub(super) fn spawn(
             "siGit Linux supports only its fixed read-only chat launch".into(),
         ));
     }
-    let mcp_socket = reviewed_mcp_socket(client)?;
+    let mcp_socket = mcp_projection_socket(client)?;
     let root = launch_root(client)?;
-    if Path::new(&client.config.command) != root.join("package/sigit")
-        || directory.is_some_and(|path| root.starts_with(path))
+    let command = Path::new(&client.config.command);
+    if command != root.join("package/sigit") || directory.is_some_and(|path| root.starts_with(path))
     {
         return Err(AcpError::Initialize(
             "siGit executable or workspace overlaps its private stage".into(),
         ));
     }
-    acp_agent_registry::agent_registry::verify_active_linux_session_runtime(
-        "sigit",
-        Path::new(&client.config.command),
-        &client.config.args,
-    )
+    let args = &client.config.args;
+    if mcp_socket.is_some() {
+        acp_agent_registry::verify_sigit_linux_unix_mcp_launch(command, args)
+    } else {
+        acp_agent_registry::agent_registry::verify_active_linux_session_runtime(
+            "sigit", command, args,
+        )
+    }
     .map_err(AcpError::Initialize)?;
     let stage = private_stage(root)?;
     let workspace = root.join("workspace");

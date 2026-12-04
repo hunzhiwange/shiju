@@ -58,6 +58,42 @@ fn sigit_linux_spawn_requires_the_active_lease_for_the_exact_staged_entry() {
 }
 
 #[test]
+fn sigit_linux_mcp_spawn_rejects_persistent_v7_and_unleased_stage() {
+    use agent_client_protocol::{HttpHeader, McpServerHttp};
+    use std::sync::Arc;
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let server = McpServer::Http(
+        McpServerHttp::new("selected", "http://127.0.0.1:1/shiju-vtcode-mcp/selected")
+            .headers(vec![HttpHeader::new("Authorization", format!("Bearer {}", "a".repeat(64)))]),
+    );
+    for runtime in [root.join("sigit-1.7.10-linux-readonly-v7"), root.join("launch/linux")] {
+        let entry = runtime.join("package/sigit");
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        fs::write(&entry, b"unleased fixture").unwrap();
+        let config = crate::types::AcpAgentConfig {
+            command: entry.to_str().unwrap().into(),
+            args: vec!["--acp".into()],
+            env: std::collections::HashMap::from([
+                ("VW_ACP_LAUNCH_REFERENCE".into(), "vw-session-model:abcd".into()),
+                ("SHIJU_SIGIT_LINUX_ROOT".into(), runtime.to_str().unwrap().into()),
+                (MCP_SOCKET_ENV.into(), root.join("mcp.sock").to_str().unwrap().into()),
+            ]),
+        };
+        let client = AcpClient::new("sigit", config)
+            .with_permission_mode(PermissionMode::ApproveReads)
+            .with_mcp_servers(vec![server.clone()])
+            .with_permission_confirmation(Arc::new(|_, _| Box::pin(async { false })))
+            .with_managed_mcp_approval(Some(Arc::new(|_, _, _, _| false)));
+        assert!(matches!(
+            client.spawn_child(),
+            Err(AcpError::Initialize(reason)) if reason.contains("was not derived by this request host")
+        ));
+    }
+}
+
+#[test]
 fn sigit_linux_config_requires_private_fixed_model_data() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("sigit.json");

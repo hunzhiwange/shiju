@@ -1,0 +1,116 @@
+[
+  {
+    "ordinal": 1,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "unknown"
+  },
+  {
+    "ordinal": 2,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "session_model"
+  },
+  {
+    "ordinal": 3,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "session_model"
+  },
+  {
+    "ordinal": 4,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 5,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 6,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 7,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 8,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 9,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 10,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 11,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 12,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 13,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 14,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 15,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 16,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 17,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 18,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  },
+  {
+    "ordinal": 19,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "mounts"
+  }
+]

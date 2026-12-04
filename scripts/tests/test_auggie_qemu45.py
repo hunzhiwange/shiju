@@ -1,9 +1,11 @@
 """Round 45 fixture checks; never start a gateway, supplier or VM."""
 import inspect
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -30,6 +32,70 @@ class Round45Tests(unittest.TestCase):
             with self.subTest(stage=stage):
                 self.assertEqual(fixture.review_preflight_error_stage(f"acp: {error}"), stage)
         self.assertIsNone(fixture.review_preflight_error_stage("gateway session record lookup failed"))
+
+    def test_mounted_probe_rejection_emits_only_closed_labels(self):
+        probe = SimpleNamespace(pending={"step": "read_probe", "id": "private call identifier"},
+                                rejected=False, failure="Auggie read approval result changed")
+        self.assertEqual(fixture.mounted_probe_rejection(probe), {
+            "expected_review": "approved", "pending_step": "read_probe",
+            "fixture_check": "read_approval_result_mismatch",
+        })
+        probe.pending["step"] = "private tool name"
+        probe.failure = "private fixture error"
+        probe.rejected = True
+        self.assertEqual(fixture.mounted_probe_rejection(probe), {
+            "expected_review": "denied", "pending_step": None,
+            "fixture_check": "unclassified_fixture_failure",
+        })
+
+    def test_sixth_mounted_request_checks_the_reviewed_read_before_the_counter(self):
+        fixtures = {kind: {"name": kind + "-skill", "body": kind + "-body",
+                           "attachment": kind + "-attachment"}
+                    for kind in ("native", "selected", "unselected")}
+        service = SimpleNamespace(read_nonce="fixed-read", counter_nonce="fixed-counter")
+        locations = {"native": Path("/tmp/work") / acceptance.auggie.NATIVE_DIR,
+                     "selected": Path("/run/shiju/skills")}
+        definitions = "\n".join(json.dumps({"name": fixtures[kind]["name"],
+                                            "location": str(root / fixtures[kind]["name"] / "SKILL.md")})
+                                for kind, root in locations.items())
+
+        def post(probe, body):
+            raw = json.dumps(body).encode()
+            handler = Mock(headers={"Authorization": "Bearer fixed-key", "Content-Length": str(len(raw))},
+                           path=acceptance.auggie.MODEL_ENDPOINT, rfile=BytesIO(raw),
+                           wfile=BytesIO(), server=SimpleNamespace(probe=probe, key="fixed-key"))
+            acceptance.LinuxModelHandler.do_POST(handler)
+            return handler
+
+        for failure, expected in ((None, None), ("changed_id", "tool_result_id_mismatch"),
+                                  ("failed_read", "read_approval_result_mismatch"),
+                                  ("missing_counter", "tool_not_advertised")):
+            with self.subTest(failure=failure):
+                probe = acceptance.MountedProbe(fixtures, service, False)
+                probe.prompt = "fixed mounted prompt"
+                body = {"model": acceptance.auggie.MODEL, "stream": True,
+                        "messages": [{"role": "system", "content": definitions},
+                                     {"role": "user", "content": probe.prompt}],
+                        "tools": [{"function": {"name": name}} for name in
+                                  ("view", "read_probe_coexistence", "execution_count_coexistence")]}
+                for content in ("native-body", "native-attachment", "selected-body", "selected-attachment"):
+                    post(probe, body).send_response.assert_called_once_with(200)
+                    body["messages"].append({"role": "tool", "tool_call_id": probe.pending["id"],
+                                             "content": content})
+                post(probe, body).send_response.assert_called_once_with(200)
+                self.assertEqual(probe.pending["name"], "read_probe_coexistence")
+                body["messages"].append({"role": "tool",
+                                         "tool_call_id": "other-call" if failure == "changed_id" else probe.pending["id"],
+                                         "content": "denied" if failure == "failed_read" else "fixed-read:1"})
+                if failure == "missing_counter":
+                    body["tools"].pop()
+                reply = post(probe, body)
+                if expected is None:
+                    reply.send_response.assert_called_once_with(200)
+                    self.assertEqual(probe.pending["name"], "execution_count_coexistence")
+                else:
+                    reply.send_error.assert_called_once_with(422, "probe rejected model request")
+                    self.assertEqual(fixture.mounted_probe_rejection(probe)["fixture_check"], expected)
 
     def test_review_first_keeps_real_mounts_and_both_revocations(self):
         original = inspect.getsource(acceptance.run)

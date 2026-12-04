@@ -1,0 +1,15 @@
+[
+  {
+    "phase": "session_model",
+    "started": true,
+    "cancel_requested": false,
+    "returned": true,
+    "elapsed_seconds": 197.437
+  },
+  {
+    "phase": "mounts",
+    "started": true,
+    "cancel_requested": false,
+    "elapsed_seconds": 567.655
+  }
+]

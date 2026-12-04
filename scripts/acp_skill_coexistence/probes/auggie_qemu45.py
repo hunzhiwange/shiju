@@ -137,6 +137,29 @@ def review_preflight_error_stage(error):
     return next((stage for marker, stage in markers.items() if marker in str(error)), None)
 
 
+def mounted_probe_rejection(probe):
+    checks = {
+        "Auggie mount model changed": "wrong_model_or_stream",
+        "Auggie did not preserve the original tool result ID": "tool_result_id_mismatch",
+        "Auggie skill read did not return the actual fixture content": "skill_content_mismatch",
+        "Auggie read approval result changed": "read_approval_result_mismatch",
+        "Auggie did not return the independent MCP execution counter": "counter_result_mismatch",
+        "Auggie bypassed the native or selected skill scanner": "skill_discovery_mismatch",
+        "Auggie activated a skill before reading it": "skill_preloaded",
+        "Auggie exposed an unselected global skill": "unselected_skill_visible",
+        "Auggie mount proof was not observed": "fixture_release_timeout",
+        "Auggie did not advertise the selected native/managed tool": "tool_not_advertised",
+        "invalid Auggie Chat Completions envelope": "invalid_chat_envelope",
+    }
+    pending_step = probe.pending.get("step") if probe.pending is not None else None
+    known_steps = {"native", "native_read", "selected", "selected_read", "read_probe", "execution_count"}
+    return {
+        "expected_review": "denied" if probe.rejected else "approved",
+        "pending_step": pending_step if pending_step in known_steps else None,
+        "fixture_check": checks.get(probe.failure, "unclassified_fixture_failure"),
+    }
+
+
 def enable_relay_warnings(env):
     env["RUST_LOG"] = ("vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn,"
                        "acp_model_relay_diagnostic=debug")
@@ -541,6 +564,8 @@ def run(args):
      run=module.run
      digest=hashlib.sha256((derived+Path(__file__).read_text()).encode()).hexdigest()
      original_handler=runner.CounterMcpService.handler
+     first_mount_rejections={}
+     mount_rejections_lock=threading.Lock()
      def counted_handler(service,base):
       parent=original_handler(service,base)
       class ObservedHandler(parent):
@@ -559,6 +584,7 @@ def run(args):
          snapshots=process_snapshot(Path('/proc'),owner,runner)
          (out/'production-51-first-model-process.json').write_text(json.dumps({'elapsed_seconds':round(time.monotonic()-run_began,3),'turn_elapsed_seconds':round(time.monotonic()-getattr(self.server.probe,'round45_started_at',run_began),3),'processes':snapshots},indent=2)+'\n') if not (out/'production-51-first-model-process.json').exists() else None
        def observed_http(self,method):
+        probe=self.server.probe
         self._observed_http_status=None
         self.count(method);completed=False
         try:
@@ -566,6 +592,13 @@ def run(args):
         finally:
          model_timeline.response(self._timeline_row,self._observed_http_status,completed)
          save_model_timeline()
+         if method=='POST' and self._observed_http_status==422 and isinstance(probe,module.MountedProbe):
+          rejection=mounted_probe_rejection(probe)
+          review=rejection['expected_review']
+          with mount_rejections_lock:
+           if review not in first_mount_rejections:
+            first_mount_rejections[review]=rejection
+            (out/'production-51-first-mount-rejections.json').write_text(json.dumps(first_mount_rejections,indent=2)+'\n')
        def do_POST(self):return self.observed_http('POST')
        def do_GET(self):return self.observed_http('GET')
       return ObservedHandler

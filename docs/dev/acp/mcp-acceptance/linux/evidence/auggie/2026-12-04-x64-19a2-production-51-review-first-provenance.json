@@ -1,0 +1,167 @@
+{
+  "built_commit": "19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2",
+  "binary_manifest": {
+    "shiju": "82698e4be39be8599138ed3ec2299e36c7e56c4110c0ad95b77429353d270117",
+    "acp": "283fe7393ae4507c4adfc229eaf0d66b7d529ccef6ea84d3b17f88eadb863db3",
+    "aionrs-acp": "3128036b140ba40904daf7de508e30e83db73d50869e4fd508f6acf4cd9d78c6"
+  },
+  "guest_manifest_and_rehashed_delivery_match_host": true,
+  "guest_pinned_source_members_matched": 20,
+  "executed_fixture_commit": "a0d9455f837b121ea4aafa7cbe891a12878e7c19",
+  "executed_fixture_sha256": "49fb756594121a45b759789fd80683489a4814fd319f4358e7149d86ea069575",
+  "scope": "review-first",
+  "formal_run_launched": "2026-12-04T13:04:04+0800",
+  "umask": "0002",
+  "preseeded_reviewed_runtime_members": 37,
+  "fresh_private_root": true,
+  "host_pressure_level_at_launch": 1,
+  "rosetta_vm_stopped_before_launch": true,
+  "runner_exit": 1,
+  "formal_report_error": {
+    "stage": "mounts",
+    "category": "assertion_failed",
+    "status": "failed"
+  },
+  "api_events_original_sha256": "bb3983cbf1e835e5d1573e6a19dbef5e03ef99f1bf75c074b6a6b1d2665e75c9",
+  "selection_elapsed_seconds": 113.193,
+  "ordinary_turn": {
+    "phase": "session_model",
+    "started": true,
+    "cancel_requested": false,
+    "returned": true,
+    "elapsed_seconds": 197.437
+  },
+  "ordinary_turn_events": [
+    "chat.step_start",
+    "chat.delta",
+    "chat.step_finish",
+    "chat.session_updated",
+    "chat.done"
+  ],
+  "ordinary_model_http": {
+    "ordinal": 2,
+    "kind": "inference_post",
+    "stage": "first_turn",
+    "elapsed_seconds": 476.161,
+    "seconds_since_previous_authenticated_models_get": 287.569,
+    "seconds_since_previous_successful_models_get": 287.568,
+    "seconds_since_first_successful_models_get": 287.568,
+    "first_inference_post": true,
+    "http_status": 200,
+    "response_completed": true,
+    "successful_http_response": true,
+    "successful_http_response_with_catalog_gap_over_300_seconds": false
+  },
+  "mount_attempt": {
+    "phase": "mounts",
+    "started": true,
+    "cancel_requested": false,
+    "elapsed_seconds": 567.655
+  },
+  "mount_stream_tool_event_count": 10,
+  "mount_inference_http_statuses": {
+    "200": 5,
+    "422": 9
+  },
+  "first_mount_rejection": {
+    "ordinal": 10,
+    "kind": "inference_post",
+    "stage": "mounts",
+    "elapsed_seconds": 1098.079,
+    "seconds_since_previous_authenticated_models_get": 262.745,
+    "seconds_since_previous_successful_models_get": 262.744,
+    "seconds_since_first_successful_models_get": 909.486,
+    "first_inference_post": false,
+    "http_status": 422,
+    "response_completed": true,
+    "successful_http_response": false,
+    "successful_http_response_with_catalog_gap_over_300_seconds": false
+  },
+  "last_accepted_mount_request": {
+    "ordinal": 9,
+    "kind": "inference_post",
+    "stage": "mounts",
+    "elapsed_seconds": 1088.396,
+    "seconds_since_previous_authenticated_models_get": 253.061,
+    "seconds_since_previous_successful_models_get": 253.061,
+    "seconds_since_first_successful_models_get": 899.803,
+    "first_inference_post": false,
+    "http_status": 200,
+    "response_completed": true,
+    "successful_http_response": true,
+    "successful_http_response_with_catalog_gap_over_300_seconds": false
+  },
+  "first_rejection_seconds_after_previous_success": 9.683,
+  "first_rejection_observed_stage": {
+    "relay_phase": "request",
+    "relay_reason": "upstream_http",
+    "http_status": 422,
+    "upstream": "authenticated_test_fixture",
+    "inferred_probe_transition": "reviewed_read_result_to_independent_counter",
+    "support": "Five preceding successful requests in the first mounted turn and ten tool events align with four skill reads and the first reviewed stdio read. The sixth request is the first to consume that read result before asking for the counter. The archived stream and request metadata carry no tool/result IDs, fixture assertion or result payload.",
+    "exact_fixture_check_proven": false
+  },
+  "live_private_counter_sample": {
+    "sampled_at_utc": "2026-12-04T05:25:38.877398+00:00",
+    "mode": "0600",
+    "observations_by_process_category": [
+      {
+        "process": "dash",
+        "count": 0,
+        "instances": 2
+      },
+      {
+        "process": "sandbox",
+        "count": 0,
+        "instances": 4
+      },
+      {
+        "process": "sandbox",
+        "count": 1,
+        "instances": 2
+      }
+    ],
+    "same_call_id_correlated": false,
+    "counts_are_formal_tool_outcomes": false
+  },
+  "reference_round49": {
+    "built_commit": "de725506bb138fbee0a833681e4982598594f273",
+    "mount_post_count_200": 14,
+    "mount_successful_turns": 2,
+    "actual_mcp_approved": 1,
+    "actual_mcp_rejected": 0,
+    "distinct_original_call_ids": 4
+  },
+  "stop_after_mount_deadline": {
+    "phase": "mounts",
+    "kind": "stop",
+    "state": "returned",
+    "elapsed_seconds": 0.718,
+    "cancelled": true
+  },
+  "stdio_approval_denial_completed": false,
+  "mcp_review_revocation_reached": false,
+  "model_key_revocation_reached": false,
+  "full_scope_started": false,
+  "gateway_cleanup": "passed",
+  "gateway_exit_codes": [
+    0,
+    0
+  ],
+  "release": {
+    "observed_identities_checked": 11,
+    "observed_processes_remaining": [],
+    "exact_delivery_processes_remaining": [],
+    "guest_product_or_build_processes_remaining": [],
+    "private_acceptance_roots_remaining": [],
+    "guest_oom_kills": 0
+  },
+  "qemu_released": true,
+  "next_diagnostic": {
+    "fixture_sha256": "02af3ad9163fe673d914982335dee9dc2863b8144946e34d85bc97b766dec4f5",
+    "tests_passed": 20,
+    "fixed_local_experiment": "Five fixed model POSTs pass. A matching reviewed read result lets POST six request the independent counter. A missing/mismatched original ID, rejected read content despite approved expectation, and absent counter advertisement each independently return 422 with distinct closed labels.",
+    "production_change": false,
+    "real_followup_started": false
+  }
+}

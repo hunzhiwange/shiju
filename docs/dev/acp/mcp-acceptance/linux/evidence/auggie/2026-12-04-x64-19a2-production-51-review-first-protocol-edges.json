@@ -1,0 +1,46 @@
+[
+  {
+    "direction": "Outbound",
+    "stage": "initialize_request"
+  },
+  {
+    "direction": "Inbound",
+    "stage": "initialize_response"
+  },
+  {
+    "direction": "Outbound",
+    "stage": "session_new_request"
+  },
+  {
+    "direction": "Inbound",
+    "stage": "session_response"
+  },
+  {
+    "direction": "Outbound",
+    "stage": "session_prompt_request"
+  },
+  {
+    "direction": "Inbound",
+    "stage": "session_prompt_response"
+  },
+  {
+    "direction": "Outbound",
+    "stage": "initialize_request"
+  },
+  {
+    "direction": "Inbound",
+    "stage": "initialize_response"
+  },
+  {
+    "direction": "Outbound",
+    "stage": "session_new_request"
+  },
+  {
+    "direction": "Inbound",
+    "stage": "session_response"
+  },
+  {
+    "direction": "Outbound",
+    "stage": "session_prompt_request"
+  }
+]

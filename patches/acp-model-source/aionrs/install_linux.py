@@ -19,7 +19,10 @@ from urllib.request import urlopen
 HERE = Path(__file__).resolve().parent
 # -I deliberately removes local imports. Load only the co-staged, digest-bound helpers.
 sys.path.insert(0, str(HERE))
-from build_linux_common import toolchain, dependencies, file_map, reject_ambient_config, reject_build_paths
+from build_linux_common import (
+    toolchain, dependencies, file_map, reject_ambient_config, reject_build_paths,
+    require_private_build_stage,
+)
 from prepare_graph_linux import build as build_graph
 
 
@@ -117,13 +120,13 @@ def install(output, bridge, contract):
             raise ValueError('AionRS build helper checksum mismatch')
     machine = contract['targets'][target]
     verify_elf(bridge, machine)
-    # Explicit current-user request supersedes the development slot default for
-    # installed source builds: private cache, fixed toolchain and no inherited cfg.
-    with tempfile.TemporaryDirectory(prefix='shiju-aionrs-build-', dir='/tmp') as temporary:
+    require_private_build_stage(output)
+    # The registry removes this entire stage when cancelling the installer group.
+    with tempfile.TemporaryDirectory(prefix='shiju-aionrs-build-', dir=output) as temporary:
         temporary = Path(temporary)
         # Validate and build the graph dependency before the much larger engine.
         graph = temporary / 'graph'
-        graph_receipt = build_graph(graph, target)
+        graph_receipt = build_graph(graph, target, scratch_parent=temporary)
         source, receipt = prepare(temporary / 'prepared', contract)
         reject_ambient_config(source)
         cargo, env, compiler = toolchain(target, temporary / 'build')

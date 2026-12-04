@@ -18,7 +18,9 @@ import tempfile
 from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare_graph_grammars import prepare as prepare_grammars
-from build_linux_common import toolchain, dependencies, reject_ambient_config, reject_build_paths
+from build_linux_common import (
+    toolchain, dependencies, reject_ambient_config, reject_build_paths, require_private_build_stage,
+)
 
 HERE = Path(__file__).resolve().parent
 
@@ -92,7 +94,7 @@ def prepare(output, target):
     return source, receipt
 
 
-def build(output, target):
+def build(output, target, *, scratch_parent=None):
     if platform.system() != "Linux" or f"{platform.machine()}-unknown-linux-gnu" != target:
         raise ValueError("Graph worker requires its native GNU Linux host")
     if target not in json.loads((HERE / "linux-rustcodegraph.json").read_text())["targets"]:
@@ -100,8 +102,14 @@ def build(output, target):
     destination = output
     if os.path.lexists(destination):
         raise FileExistsError(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="shiju-graph-build-", dir="/tmp") as stage:
+    if scratch_parent is None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        scratch_parent = Path("/tmp")
+    else:
+        require_private_build_stage(scratch_parent)
+        if destination.parent != scratch_parent:
+            raise ValueError("Managed graph output must stay in its private build stage")
+    with tempfile.TemporaryDirectory(prefix="shiju-graph-build-", dir=scratch_parent) as stage:
         stage = Path(stage)
         output = stage / "runtime"
         output.mkdir(mode=0o700)

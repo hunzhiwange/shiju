@@ -67,7 +67,7 @@ class AionrsLinuxInstallTest(unittest.TestCase):
     def test_graph_preparation_failure_precedes_engine_extraction_and_cargo(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(installer.platform, 'system', return_value='Linux'), patch.object(installer.platform, 'machine', return_value='aarch64'), patch.object(installer, 'verify_elf'), patch.object(installer, 'build_graph', side_effect=ValueError('grammar preflight failed')) as graph, patch.object(installer, 'prepare') as engine_source, patch.object(installer, 'toolchain') as engine_compiler:
             with self.assertRaisesRegex(ValueError, 'grammar preflight'):
-                installer.install(Path(temporary), Path(temporary) / 'bridge', installer.manifest())
+                installer.install(Path(temporary).resolve(), Path(temporary) / 'bridge', installer.manifest())
             graph.assert_called_once()
             engine_source.assert_not_called()
             engine_compiler.assert_not_called()

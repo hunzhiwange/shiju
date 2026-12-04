@@ -20,6 +20,17 @@ def digest(path):
     return value.hexdigest()
 
 
+def require_private_build_stage(path):
+    try:
+        metadata = path.lstat()
+        canonical = path.is_absolute() and path.resolve(strict=True) == path
+    except (OSError, RuntimeError) as error:
+        raise ValueError("AionRS build stage must be a canonical private directory") from error
+    if (not canonical or not stat.S_ISDIR(metadata.st_mode)
+            or metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o700):
+        raise ValueError("AionRS build stage must be a canonical private directory")
+
+
 def trusted(path, executable=True):
     path = Path(path).resolve(strict=True)
     for item in (path, *path.parents):

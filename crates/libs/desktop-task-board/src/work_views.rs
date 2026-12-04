@@ -50,8 +50,6 @@ pub enum WorkProjectSidebarSection {
 #[derive(Default)]
 pub struct WorkProjectView {
     pub tab: WorkProjectTab,
-    pub mode: TaskBoardViewMode,
-    pub display: WorkDisplayProfiles,
     pub sidebar_open: bool,
     pub collapsed_sidebar_sections: BTreeSet<WorkProjectSidebarSection>,
     pub breakdown_by_label: bool,
@@ -1076,7 +1074,7 @@ pub fn task_matches_search(task: &Task, query: &str) -> bool {
         .any(|value| value.to_lowercase().contains(&query))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BuiltinWorkView {
     MyTasks,
@@ -1421,6 +1419,31 @@ pub struct SavedWorkView {
 pub struct SavedWorkDisplay {
     pub mode: TaskBoardViewMode,
     pub options: WorkDisplayProfiles,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkDisplayPreferences {
+    pub board: SavedWorkDisplay,
+    pub project_tasks: SavedWorkDisplay,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub builtins: BTreeMap<BuiltinWorkView, SavedWorkDisplay>,
+}
+
+impl Default for WorkDisplayPreferences {
+    fn default() -> Self {
+        Self {
+            board: SavedWorkDisplay {
+                mode: TaskBoardViewMode::default(),
+                options: WorkDisplayProfiles::from_shared(WorkDisplay {
+                    hide_empty_statuses: true,
+                    ..WorkDisplay::default()
+                }),
+            },
+            project_tasks: SavedWorkDisplay::default(),
+            builtins: BTreeMap::new(),
+        }
+    }
 }
 
 impl SavedWorkView {

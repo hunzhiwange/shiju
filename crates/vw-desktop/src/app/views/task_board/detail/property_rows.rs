@@ -1,4 +1,4 @@
-use super::{discussion, display_author, event, muted, muted_icon, quiet_action};
+use super::{TextRow, discussion, display_author, event, muted, muted_icon, quiet_action};
 use crate::app::components::system_settings::task_settings::catalog;
 use crate::app::components::system_settings_common::{
     icon_svg, settings_divider, settings_muted_text_style, settings_panel_style, settings_select,
@@ -93,6 +93,21 @@ pub(super) fn value_row<'a>(
         .spacing(7)
         .align_y(Alignment::Center)
         .into()
+}
+
+pub(super) fn selectable_value<'a>(
+    selected: &TextRow,
+    marker: impl Into<Element<'a, Message>>,
+    label: impl Into<String>,
+    placeholder: bool,
+) -> Element<'a, Message> {
+    let label: String = label.into();
+    let label = if placeholder {
+        selected.muted(label, 13.0, Length::Shrink)
+    } else {
+        selected.text(label, 13.0, Length::Shrink)
+    };
+    value_row(marker, label)
 }
 
 pub(in crate::app::views::task_board) fn trigger<'a>(
@@ -214,8 +229,15 @@ pub(super) fn task_type_editor<'a>(
     i18n: I18n,
     current: AgentSchedulerTaskType,
     editable: bool,
+    selected: &TextRow,
 ) -> Element<'a, Message> {
-    editor(app, Field::TaskType, task_type_value(i18n, current), editable, 230.0, || {
+    let value = selectable_value(
+        selected,
+        task_type::icon(current),
+        task_type::label(i18n, current),
+        false,
+    );
+    editor(app, Field::TaskType, value, editable, 230.0, || {
         task_type_picker(app, i18n, current, editable)
     })
 }
@@ -268,11 +290,17 @@ pub(super) fn status<'a>(
     task: &'a Task,
     workflow: Option<&TaskWorkflow>,
     editable: bool,
+    selected: &TextRow,
 ) -> Element<'a, Message> {
     editor(
         app,
         Field::Status,
-        status_value(i18n, task.status, workflow),
+        selectable_value(
+            selected,
+            task_status_marker(task.status),
+            workflow_status_label(i18n, task.status, workflow),
+            false,
+        ),
         editable && workflow.is_some(),
         236.0,
         || status_picker(app, i18n, task.status, workflow, editable),
@@ -382,10 +410,17 @@ pub(super) fn assignee<'a>(
     i18n: I18n,
     current: &'a str,
     editable: bool,
+    selected: &TextRow,
 ) -> Element<'a, Message> {
-    editor(app, Field::Assignee, assignee_value(i18n, current), editable, 250.0, || {
-        assignee_picker(app, i18n, current, editable)
-    })
+    let (marker, label, unset) = assignee_display(i18n, current);
+    editor(
+        app,
+        Field::Assignee,
+        selectable_value(selected, marker, label, unset),
+        editable,
+        250.0,
+        || assignee_picker(app, i18n, current, editable),
+    )
 }
 
 pub(super) fn assignee_picker<'a>(
@@ -457,11 +492,16 @@ pub(in crate::app::views::task_board) fn assignee_value(
     i18n: I18n,
     current: &str,
 ) -> Element<'static, Message> {
+    let (marker, label, unset) = assignee_display(i18n, current);
+    value(marker, label, unset)
+}
+
+fn assignee_display(i18n: I18n, current: &str) -> (Element<'static, Message>, &str, bool) {
     if current.trim().is_empty() {
-        value(mark(Icon::Person), i18n.__("未分配"), true)
+        (mark(Icon::Person), i18n.__("未分配"), true)
     } else {
         let name = display_author(i18n, current);
-        value(discussion::avatar_with_size(name, 20), name, false)
+        (discussion::avatar_with_size(name, 20), name, false)
     }
 }
 
@@ -542,8 +582,16 @@ pub(super) fn priority(
     i18n: I18n,
     current: u32,
     editable: bool,
+    selected: &TextRow,
 ) -> Element<'static, Message> {
-    editor(app, Field::Priority, priority_value(i18n, current), editable, 204.0, || {
+    let level = WorkPriorityLevel::for_priority(current);
+    let value = selectable_value(
+        selected,
+        super::super::work_filter_picker::priority_marker(level),
+        i18n.__(level.label()),
+        false,
+    );
+    editor(app, Field::Priority, value, editable, 204.0, || {
         priority_picker(app, i18n, current, editable)
     })
 }
@@ -662,6 +710,7 @@ pub(super) fn date(
     target: Field,
     editable: bool,
     mark_overdue: bool,
+    selected: &TextRow,
 ) -> Element<'static, Message> {
     let date = raw.and_then(|day| day.parse::<NaiveDate>().ok());
     let overdue = mark_overdue
@@ -673,7 +722,7 @@ pub(super) fn date(
     let unset = raw.is_none();
     let summary = row![
         container(mark(Icon::Calendar)).width(20).align_x(Alignment::Center),
-        text(label).size(13).style(move |theme: &Theme| {
+        selected.styled(label, 13.0, Length::Shrink, move |theme: &Theme| {
             if overdue {
                 text::Style { color: Some(theme.extended_palette().danger.base.color) }
             } else if unset {
@@ -779,6 +828,17 @@ pub(in crate::app::views::task_board) fn catalog_field<'a>(
     editable: bool,
     field: Field,
 ) -> Element<'a, Message> {
+    catalog_field_with_selection(app, i18n, task, editable, field, None)
+}
+
+pub(super) fn catalog_field_with_selection<'a>(
+    app: &'a App,
+    i18n: I18n,
+    task: &'a Task,
+    editable: bool,
+    field: Field,
+    text_row: Option<&TextRow>,
+) -> Element<'a, Message> {
     use desktop_settings_shell::SystemTab;
 
     let board = &app.task_board;
@@ -828,12 +888,13 @@ pub(in crate::app::views::task_board) fn catalog_field<'a>(
             const REMOVE_BUTTON_WIDTH: f32 = 18.0;
 
             let color = label_color(tag);
-            let label = button(SingleLineLabel::new(tag.name.clone(), 12.0).shrink())
-                .padding(3)
-                .style(quiet_action)
-                .on_press_maybe(toggle());
-            let remove_action =
-                enabled.then(|| event(set(tag.id.clone(), false)));
+            let label = SingleLineLabel::new(tag.name.clone(), 12.0).shrink();
+            let label = match text_row {
+                Some(selected) => selected.single_line(label),
+                None => label,
+            };
+            let label = button(label).padding(3).style(quiet_action).on_press_maybe(toggle());
+            let remove_action = enabled.then(|| event(set(tag.id.clone(), false)));
             let remove = discussion::with_tooltip(
                 button(icon_svg(Icon::X, 12.0).style(muted_icon))
                     .width(REMOVE_BUTTON_WIDTH)
@@ -858,7 +919,12 @@ pub(in crate::app::views::task_board) fn catalog_field<'a>(
         })
         .collect::<Vec<Element<'_, Message>>>();
     let anchor: Element<'a, Message> = if chips.is_empty() {
-        trigger(value(mark(Icon::Plus), i18n.__(add_text), true), toggle(), open)
+        let label = i18n.__(add_text);
+        let contents = match text_row {
+            Some(selected) => selectable_value(selected, mark(Icon::Plus), label, true),
+            None => value(mark(Icon::Plus), label, true),
+        };
+        trigger(contents, toggle(), open)
     } else {
         let add = discussion::with_tooltip(
             button(mark(Icon::Plus)).padding(4).style(quiet_action).on_press_maybe(toggle()),

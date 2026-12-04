@@ -1,6 +1,7 @@
 use crate::app::{App, Message};
 use crate::app::message::TaskBoardMessage;
 use desktop_task_board::board::{BoardView, BoardSlots, DisplayView};
+use desktop_task_board::bulk::ListBulkPicker;
 use desktop_task_board::state::WorkProjectSnapshot;
 use desktop_task_board::work_views::{
     BuiltinWorkView, KanbanGrouping, TaskBoardViewMode, WorkSort, WorkViewFilter,
@@ -219,6 +220,10 @@ fn display<'a>(app: &'a App, project: Option<&'a WorkProjectSnapshot>, project_l
         allow_legacy_reorder,
         list_bulk_pending: project.is_none() && board.list_bulk_pending.is_some(),
         table_hovered_row: board.task_table_hovered_row.as_deref().filter(|_| project.is_none()),
+        table_renaming_row: match &board.list_cell_picker {
+            Some((id, ListBulkPicker::Title)) if project.is_none() => Some(id.as_str()),
+            _ => None,
+        },
     }
 }
 

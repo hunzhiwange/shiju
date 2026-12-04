@@ -14,6 +14,7 @@ pub mod composer_icons;
 
 pub mod text_editor_context_menu;
 pub mod text_editor_scroll_panel;
+pub mod text_input_blur;
 pub mod right_click_area;
 #[cfg(test)] mod text_editor_context_menu_tests;
 

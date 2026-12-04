@@ -151,6 +151,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::EditField(field) => {
             state.editor = field;
             board.form_prompt.toolbar_menu = None;
+            board.form_prompt.context_menu = Default::default();
             if let Some(Field::Versions(version_field)) = field {
                 state.release_status = version_field.initial_status();
             }
@@ -638,6 +639,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
     state.error = None;
     state.editor = None;
     board.form_prompt.toolbar_menu = None;
+    board.form_prompt.context_menu = Default::default();
     Task::perform(
         async move {
             let scope = resolve_task_board_scheduler_scope(&path).await?;

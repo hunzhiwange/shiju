@@ -1,11 +1,13 @@
 //! Single-line labels are measured in the same font used to draw them.
 
+use crate::selectable_text::markdown_selection::{FragmentId, Geometry, Selection};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
 use iced::advanced::{Layout, Widget, layout, mouse, renderer, widget};
 use iced::{Color, Element, Font, Length, Pixels, Rectangle, Renderer, Size, Theme, alignment};
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
+#[derive(Clone)]
 pub struct SingleLineLabel {
     value: String,
     size: Pixels,
@@ -13,6 +15,7 @@ pub struct SingleLineLabel {
     color: Option<Color>,
     width: Length,
     centered: bool,
+    selection: Option<(Selection, FragmentId)>,
 }
 
 impl SingleLineLabel {
@@ -31,6 +34,7 @@ impl SingleLineLabel {
             color: None,
             width: Length::Fill,
             centered: false,
+            selection: None,
         }
     }
 
@@ -53,6 +57,11 @@ impl SingleLineLabel {
         self.centered = true;
         self
     }
+
+    pub fn selectable(mut self, selection: Selection, id: FragmentId) -> Self {
+        self.selection = Some((selection, id));
+        self
+    }
 }
 
 struct State {
@@ -61,6 +70,7 @@ struct State {
     size: Pixels,
     font: Font,
     paragraph: Paragraph,
+    geometry: Option<Geometry>,
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
@@ -75,6 +85,7 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
             size: Pixels(0.0),
             font: Font::DEFAULT,
             paragraph: Paragraph::default(),
+            geometry: None,
         })
     }
 
@@ -98,6 +109,7 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
             || state.size != size
             || state.font != font
             || state.label != self.value
+            || state.geometry.is_some() != self.selection.is_some()
         {
             let format = text::Text {
                 content: self.value.as_str(),
@@ -111,14 +123,17 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
                 wrapping: text::Wrapping::None,
             };
             let full = Paragraph::with_text(format);
+            let mut visible = std::borrow::Cow::Borrowed(self.value.as_str());
             state.paragraph = if full.min_width() <= width {
                 full
             } else {
                 let cuts: Vec<_> = self.value.char_indices().map(|(index, _)| index).collect();
                 let mut shortest = Paragraph::with_text(format.with_content("…"));
                 if shortest.min_width() > width {
+                    visible = "".into();
                     shortest = Paragraph::default();
                 } else {
+                    visible = "…".into();
                     let mut low = 1;
                     let mut high = cuts.len();
                     while low < high {
@@ -128,6 +143,7 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
                             Paragraph::with_text(format.with_content(candidate.as_str()));
                         if paragraph.min_width() <= width {
                             shortest = paragraph;
+                            visible = candidate.into();
                             low = mid + 1;
                         } else {
                             high = mid;
@@ -136,10 +152,16 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
                 }
                 shortest
             };
+            state.geometry = self.selection.as_ref().map(|(_, id)| {
+                Geometry::new(*id, &visible, state.paragraph.clone()).with_full_text(&self.value)
+            });
             state.label.clone_from(&self.value);
             state.width = width;
             state.size = size;
             state.font = font;
+        }
+        if let (Some(geometry), Some((_, id))) = (&mut state.geometry, &self.selection) {
+            geometry.id = *id;
         }
         let intrinsic_width =
             if self.width == Length::Shrink { state.paragraph.min_width() } else { width };
@@ -152,19 +174,31 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
 
     fn operate(
         &mut self,
-        _tree: &mut widget::Tree,
+        tree: &mut widget::Tree,
         layout: Layout<'_>,
         _renderer: &Renderer,
         operation: &mut dyn widget::Operation,
     ) {
         operation.text(None, layout.bounds(), &self.value);
+        let state = tree.state.downcast_mut::<State>();
+        let width = state.paragraph.min_width();
+        if let Some(geometry) = &mut state.geometry
+            && width > 0.0
+        {
+            let mut bounds = layout.bounds();
+            if self.centered {
+                bounds.x += (bounds.width - width) / 2.0;
+            }
+            bounds.width = width.min(bounds.width);
+            operation.custom(None, bounds, geometry);
+        }
     }
 
     fn draw(
         &self,
         tree: &widget::Tree,
         renderer: &mut Renderer,
-        _theme: &Theme,
+        theme: &Theme,
         style: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
@@ -172,7 +206,8 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
     ) {
         let bounds = layout.bounds();
         if let Some(clip) = bounds.intersection(viewport) {
-            let paragraph = &tree.state.downcast_ref::<State>().paragraph;
+            let state = tree.state.downcast_ref::<State>();
+            let paragraph = &state.paragraph;
             let mut position = layout.position();
             if self.centered {
                 position.x += (bounds.width - paragraph.min_width()) / 2.0;
@@ -183,7 +218,32 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
                 self.color.unwrap_or(style.text_color),
                 clip,
             );
+            if let (Some(geometry), Some((selection, _))) = (&state.geometry, &self.selection) {
+                geometry.draw_selection(selection, renderer, theme, position, clip);
+            }
         }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &widget::Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        if self.selection.is_some() && cursor.is_over(*viewport) {
+            let mut bounds = layout.bounds();
+            let width = tree.state.downcast_ref::<State>().paragraph.min_width();
+            if self.centered {
+                bounds.x += (bounds.width - width) / 2.0;
+            }
+            bounds.width = width.min(bounds.width);
+            if bounds.width > 0.0 && cursor.is_over(bounds) {
+                return mouse::Interaction::Text;
+            }
+        }
+        mouse::Interaction::None
     }
 }
 

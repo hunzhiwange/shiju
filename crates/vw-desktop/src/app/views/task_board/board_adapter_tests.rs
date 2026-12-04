@@ -457,6 +457,50 @@ fn project_display_switch_preserves_independent_board_and_list_options() {
 }
 
 #[test]
+fn task_board_display_preferences_restore_in_a_fresh_app() {
+    use desktop_task_board::work_views::{TableColumn, TableGrouping};
+
+    let _process_state = crate::app::TEST_PROCESS_STATE_LOCK.lock().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().to_string_lossy().into_owned();
+    let open_board = || {
+        let (mut app, _) = App::new();
+        app.navigation_tabs.screen = Screen::TaskBoard;
+        app.navigation_tabs.project_path = Some(path.clone());
+        dispatch(&mut app, TaskBoardMessage::LoadTasks);
+        app
+    };
+
+    let mut app = open_board();
+    dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::List));
+    let mut list = app.task_board.work_display_options().clone();
+    list.sort = WorkSort::Title;
+    dispatch(&mut app, TaskBoardMessage::ChangeWorkDisplay(list.clone()));
+
+    dispatch(&mut app, TaskBoardMessage::OpenWorkProjectTasks(path.clone()));
+    dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::Table));
+    let mut table = app.task_board.work_display_options().clone();
+    table.table_columns = vec![TableColumn::Number, TableColumn::Assignee];
+    table.table_grouping = TableGrouping::Assignee;
+    dispatch(&mut app, TaskBoardMessage::ChangeWorkDisplay(table.clone()));
+
+    let recent = BuiltinWorkView::RecentlyViewed;
+    dispatch(&mut app, TaskBoardMessage::SelectWorkView(recent));
+    dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::Kanban));
+    dispatch(&mut app, TaskBoardMessage::ShowWorkSidebarCounts(false));
+    drop(app);
+
+    let mut restored = open_board();
+    assert_eq!(restored.task_board.work_display_mode(), TaskBoardViewMode::List);
+    assert_eq!(restored.task_board.work_display_options(), &list);
+    dispatch(&mut restored, TaskBoardMessage::OpenWorkProjectTasks(path));
+    assert_eq!(restored.task_board.work_display_mode(), TaskBoardViewMode::Table);
+    assert_eq!(restored.task_board.work_display_options(), &table);
+    dispatch(&mut restored, TaskBoardMessage::SelectWorkView(recent));
+    assert_eq!(restored.task_board.work_display_mode(), TaskBoardViewMode::Kanban);
+}
+
+#[test]
 fn swimlane_column_visibility_yields_to_the_status_filter() {
     let (mut app, _) = App::new();
     app.task_board.work_project = Some(Default::default());

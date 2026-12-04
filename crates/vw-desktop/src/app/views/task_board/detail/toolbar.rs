@@ -16,6 +16,8 @@ use desktop_ui_controls::single_line_label::SingleLineLabel;
 use iced::widget::{Container, Row, button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Length, border};
 
+const SHORTCUT_BORDER_WIDTH: f32 = 1.0;
+
 #[derive(Clone, Copy)]
 enum Segment {
     Single,
@@ -64,6 +66,7 @@ pub(super) fn view<'a>(
         )
         .padding([5, 20]),
         row![assign, menu(app, i18n, task, workflow, ToolbarAnchor::More)]
+            .spacing(-SHORTCUT_BORDER_WIDTH)
             .align_y(Alignment::Center),
         workflow_group(app, i18n, task, workflow, editable),
     ]
@@ -87,7 +90,7 @@ fn workflow_group<'a>(
         .map(|definition| definition.status)
         .collect();
     let (quick, remaining) = statuses.split_at(statuses.len().min(2));
-    let mut group = row![].align_y(Alignment::Center);
+    let mut group = row![].spacing(-SHORTCUT_BORDER_WIDTH).align_y(Alignment::Center);
     for (index, &status) in quick.iter().enumerate() {
         let label = ui::workflow_status_label(i18n, status, workflow);
         group = group.push(shortcut(
@@ -388,6 +391,8 @@ fn shortcut<'a>(
                 status
             };
             let mut style = rounded_action_btn_style(theme, status);
+            // Adjacent segments overlap by this width to form a single divider.
+            style.border.width = SHORTCUT_BORDER_WIDTH;
             style.border.radius = match segment {
                 Segment::Single => border::radius(6),
                 Segment::First => border::top_left(6).bottom_left(6),

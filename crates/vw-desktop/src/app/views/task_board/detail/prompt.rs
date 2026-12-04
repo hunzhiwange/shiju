@@ -13,8 +13,8 @@ use crate::app::views::task_board::style::{muted_icon, quiet_action, toolbar_ico
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::detail::{
-    Event, FORM_PROMPT_EDITOR_ID, PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX, PromptDraft,
-    PromptEditorEvent, PromptImage, PromptToolbarMenu, State,
+    Event, FORM_PROMPT_EDITOR_ID, PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX,
+    PromptContextMenuEvent, PromptDraft, PromptEditorEvent, PromptImage, PromptToolbarMenu, State,
 };
 use desktop_task_model::Task;
 use desktop_ui_controls::overlays::PointBelowOverlay;
@@ -22,6 +22,9 @@ use desktop_ui_controls::selectable_text::markdown_selection::{
     FragmentStyle, selectable_readonly_text_with_style,
 };
 use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_with_escape;
+use desktop_ui_controls::text_editor_context_menu::{
+    TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
+};
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::markdown::HeadingLevel;
@@ -60,6 +63,7 @@ struct EditorField<'a> {
     body: &'a text_editor::Content,
     preview: Option<&'a PreviewDocument>,
     menu: Option<PromptToolbarMenu>,
+    context_menu: TextEditorContextMenuState,
     text_color: Option<&'a str>,
     detail: Option<&'a State>,
     id: &'static str,
@@ -97,6 +101,7 @@ pub(in crate::app::views::task_board) fn form_editor<'a>(
             body: &board.task_board_prompt_editor,
             preview: board.form_prompt.preview.as_ref(),
             menu: board.form_prompt.toolbar_menu,
+            context_menu: board.form_prompt.context_menu.menu,
             text_color: board.form_prompt.text_color.as_deref(),
             detail,
             id: FORM_PROMPT_EDITOR_ID,
@@ -118,7 +123,9 @@ pub(super) fn modal<'a>(
     let pending = state.write_pending();
     let can_save = !pending && !draft.body.text().trim().is_empty();
     let close = event(Event::CancelPromptEdit);
-    let dismiss = if draft.toolbar_menu.is_some() {
+    let dismiss = if draft.context_menu.menu.open {
+        event(Event::PromptContextMenu(PromptContextMenuEvent::Close))
+    } else if draft.toolbar_menu.is_some() {
         event(Event::SetPromptToolbarMenu(None))
     } else {
         close.clone()
@@ -137,6 +144,7 @@ pub(super) fn modal<'a>(
                 body: &draft.body,
                 preview: draft.preview.as_ref(),
                 menu: draft.toolbar_menu,
+                context_menu: draft.context_menu.menu,
                 text_color: draft.text_color.as_deref(),
                 detail: Some(state),
                 id: PROMPT_EDITOR_ID,
@@ -178,6 +186,7 @@ pub(super) fn modal<'a>(
 fn detail_editor_message(action: PromptEditorEvent) -> Message {
     event(match action {
         PromptEditorEvent::Edit(action) => Event::EditPrompt(action),
+        PromptEditorEvent::ContextMenu(action) => Event::PromptContextMenu(action),
         PromptEditorEvent::Format(format) => Event::FormatPrompt(format),
         PromptEditorEvent::SetMenu(menu) => Event::SetPromptToolbarMenu(menu),
         PromptEditorEvent::EditTextColor(color) => Event::EditPromptTextColor(color),
@@ -213,16 +222,37 @@ fn editor_field<'a>(
             .placeholder(field.placeholder)
             .height(field.height);
         if field.enabled {
-            input
+            let context_menu = move |action| send(PromptEditorEvent::ContextMenu(action));
+            let menu_open = field.context_menu.open;
+            let input = input
                 .on_action(move |action| send(PromptEditorEvent::Edit(action)))
                 .key_binding(move |press| {
+                    if menu_open && press.key.as_ref() == Key::Named(Named::Escape) {
+                        return Some(text_editor::Binding::Custom(context_menu(
+                            PromptContextMenuEvent::Close,
+                        )));
+                    }
                     MarkdownFormat::from_key_press(&press.key, press.modifiers)
                         .map(|format| {
                             text_editor::Binding::Custom(send(PromptEditorEvent::Format(format)))
                         })
                         .or_else(|| text_editor::Binding::from_key_press(press))
-                })
-                .into()
+                });
+            wrap_with_context_menu(
+                i18n,
+                input,
+                field.context_menu,
+                move |point| context_menu(PromptContextMenuEvent::Open(point)),
+                TextEditorContextMenuMessages {
+                    close: context_menu(PromptContextMenuEvent::Close),
+                    undo: None,
+                    redo: None,
+                    copy: context_menu(PromptContextMenuEvent::Copy),
+                    cut: context_menu(PromptContextMenuEvent::Cut),
+                    paste: context_menu(PromptContextMenuEvent::Paste),
+                    delete: context_menu(PromptContextMenuEvent::Delete),
+                },
+            )
         } else {
             input.into()
         }

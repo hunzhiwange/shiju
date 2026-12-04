@@ -1,10 +1,11 @@
 //! Task-board state ownership and initial values, independent of the desktop App.
 use crate::message::{TaskBoardDetailTab, TaskBoardSettingsModalTab};
 use crate::work_views::{
-    BuiltinWorkView, SavedWorkDisplay, SidebarProject, SidebarWorkView, TableGrouping, WorkDateCalendar,
-    WorkDateField, WorkDateRange, WorkDisplay, WorkDisplayProfiles, WorkFilterField,
-    WorkAdvancedFilterDraft, WorkFilterContext, WorkPriorityLevel, WorkScopeField, WorkScopeSelection, WorkSidebarMenu,
-    WorkProjectView, WorkToolbarMenu,
+    BuiltinWorkView, SavedWorkDisplay, SidebarProject, SidebarWorkView, TableGrouping,
+    WorkAdvancedFilterDraft, WorkDateCalendar, WorkDateField, WorkDateRange, WorkDisplay,
+    WorkDisplayPreferences, WorkDisplayProfiles, WorkFilterContext, WorkFilterField,
+    WorkPriorityLevel, WorkProjectView, WorkScopeField, WorkScopeSelection, WorkSidebarMenu,
+    WorkToolbarMenu,
 };
 use iced::widget::{Id, pane_grid, text_editor};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -20,6 +21,7 @@ pub enum WorkDetailedPane {
 pub struct FormPromptState {
     pub preview: Option<desktop_editor::components::markdown_editor::PreviewDocument>,
     pub toolbar_menu: Option<crate::detail::PromptToolbarMenu>,
+    pub context_menu: crate::detail::PromptContextMenu,
     pub text_color: Option<String>,
 }
 
@@ -135,10 +137,8 @@ pub struct State {
     pub task_board_loading: bool,
     pub task_board_workflow_generation: u64,
     pub scheduled_tasks_refresh: Option<(String, u64)>,
-    /// 任务看板当前视图模式
-    pub task_board_view_mode: TaskBoardViewMode,
-    pub work_display: WorkDisplayProfiles,
-    builtin_work_display: Option<SavedWorkDisplay>,
+    pub work_display_preferences: WorkDisplayPreferences,
+    work_view_display: Option<SavedWorkDisplay>,
     pub work_table_columns_menu: Option<(crate::work_views::WorkTableColumnsAnchor, String)>,
     pub work_toolbar_menu: Option<WorkToolbarMenu>,
     pub work_filter_field: Option<WorkFilterField>,
@@ -400,12 +400,8 @@ impl State {
             task_board_loading: false,
             task_board_workflow_generation: 0,
             scheduled_tasks_refresh: None,
-            task_board_view_mode: TaskBoardViewMode::default(),
-            work_display: WorkDisplayProfiles::from_shared(WorkDisplay {
-                hide_empty_statuses: true,
-                ..Default::default()
-            }),
-            builtin_work_display: None,
+            work_display_preferences: WorkDisplayPreferences::default(),
+            work_view_display: None,
             work_table_columns_menu: None,
             work_toolbar_menu: None,
             work_filter_field: None,
@@ -569,39 +565,53 @@ impl State {
 }
 
 impl State {
+    pub fn work_display(&self) -> &SavedWorkDisplay {
+        if self.work_project.is_some() {
+            &self.work_display_preferences.project_tasks
+        } else {
+            self.work_view_display.as_ref().unwrap_or(&self.work_display_preferences.board)
+        }
+    }
+
+    fn work_display_mut(&mut self) -> &mut SavedWorkDisplay {
+        if self.work_project.is_some() {
+            &mut self.work_display_preferences.project_tasks
+        } else {
+            self.work_view_display.as_mut().unwrap_or(&mut self.work_display_preferences.board)
+        }
+    }
+
+    pub fn use_saved_work_display(&mut self, display: Option<SavedWorkDisplay>) {
+        self.work_view_display = Some(display.unwrap_or_else(|| self.work_display().clone()));
+    }
+
+    pub fn remember_work_display(&mut self) -> Option<&WorkDisplayPreferences> {
+        if self.work_project.is_none() {
+            // Named views keep their explicit save action.
+            if self.selected_work_view.is_some() {
+                return None;
+            }
+            if let Some(display) = &self.work_view_display {
+                self.work_display_preferences.builtins.insert(self.work_view, display.clone());
+            }
+        }
+        Some(&self.work_display_preferences)
+    }
+
     pub fn work_display_mode(&self) -> TaskBoardViewMode {
-        self.work_project.as_ref().map_or_else(
-            || self.builtin_work_display.as_ref().map_or(self.task_board_view_mode, |display| display.mode),
-            |project| project.mode,
-        )
+        self.work_display().mode
     }
 
     pub fn work_display_mode_mut(&mut self) -> &mut TaskBoardViewMode {
-        match &mut self.work_project {
-            Some(project) => &mut project.mode,
-            None => match &mut self.builtin_work_display {
-                Some(display) => &mut display.mode,
-                None => &mut self.task_board_view_mode,
-            },
-        }
+        &mut self.work_display_mut().mode
     }
 
     pub fn work_display_profiles(&self) -> &WorkDisplayProfiles {
-        self.work_project.as_ref().map_or_else(
-            || self.builtin_work_display.as_ref()
-                .map_or(&self.work_display, |display| &display.options),
-            |project| &project.display,
-        )
+        &self.work_display().options
     }
 
     pub fn work_display_profiles_mut(&mut self) -> &mut WorkDisplayProfiles {
-        match &mut self.work_project {
-            Some(project) => &mut project.display,
-            None => match &mut self.builtin_work_display {
-                Some(display) => &mut display.options,
-                None => &mut self.work_display,
-            },
-        }
+        &mut self.work_display_mut().options
     }
 
     pub fn work_display_options(&self) -> &WorkDisplay {
@@ -726,8 +736,10 @@ impl State {
 
     pub fn switch_work_view(&mut self, view: BuiltinWorkView) {
         self.work_view = view;
-        self.builtin_work_display = view.default_sort().map(|sort| {
-            let mut profiles = self.work_display.clone();
+        let saved = self.work_display_preferences.builtins.get(&view).cloned();
+        self.work_view_display = saved.or_else(|| {
+            let sort = view.default_sort()?;
+            let mut profiles = self.work_display_preferences.board.options.clone();
             for mode in [
                 TaskBoardViewMode::Detailed,
                 TaskBoardViewMode::Kanban,
@@ -749,9 +761,9 @@ impl State {
                 table.table_hierarchy = false;
                 TaskBoardViewMode::Table
             } else {
-                self.task_board_view_mode
+                self.work_display_preferences.board.mode
             };
-            SavedWorkDisplay { mode, options: profiles }
+            Some(SavedWorkDisplay { mode, options: profiles })
         });
         self.selected_work_view = None;
         self.work_filter = Default::default();

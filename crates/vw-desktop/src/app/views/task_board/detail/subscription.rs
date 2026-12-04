@@ -1,4 +1,6 @@
-use super::{discussion, display_author, event, heading, muted, property_rows as ui, quiet_action};
+use super::{
+    TextRow, discussion, display_author, event, heading, muted, property_rows as ui, quiet_action,
+};
 use crate::app::components::system_settings_common::{
     icon_btn, primary_action_btn_style, settings_close_button, settings_divider,
     settings_text_input,
@@ -12,13 +14,18 @@ use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length, Theme};
 use std::collections::BTreeSet;
 
-pub(super) fn property<'a>(app: &App, task: &Task, i18n: I18n) -> Element<'a, Message> {
+pub(super) fn property<'a>(
+    app: &App,
+    task: &Task,
+    i18n: I18n,
+    selected: &TextRow,
+) -> Element<'a, Message> {
     let board = &app.task_board;
     let subscribers = board.task_followers(task);
     let enabled = can_edit(app, task);
     let open = board.detail.editor == Some(Field::Followers) && board.detail.toolbar.is_none();
     let highlighted = open || board.work_task_subscribed(task);
-    let badge = button(text(subscribers.len().to_string()).size(12))
+    let badge = button(selected.text(subscribers.len().to_string(), 12.0, Length::Shrink))
         .padding([4, 8])
         .style(move |theme: &Theme, status| {
             let palette = theme.extended_palette();

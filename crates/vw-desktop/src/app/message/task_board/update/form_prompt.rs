@@ -1,10 +1,17 @@
+use super::next_agent_scheduler_status_generation;
+use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_editor::components::markdown_editor::{MarkdownFormat, parse_preview};
 use desktop_task_board::detail::{
-    FORM_PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX, PromptEditorEvent, PromptToolbarMenu,
+    FORM_PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX, PromptContextMenu,
+    PromptContextMenuEvent, PromptEditorEvent, PromptToolbarMenu,
+};
+use desktop_ui_controls::text_editor_context_menu::{
+    SelectionActionOutcome, close_menu, focus_editor_task, open_menu, paste_action, paste_task,
+    selection_copy_task, selection_cut_task, selection_delete_task,
 };
 use iced::Task;
-use iced::widget::operation;
+use iced::widget::{operation, text_editor};
 
 pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
     let board = &mut app.task_board;
@@ -28,6 +35,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
     match event {
         PromptEditorEvent::Preview(preview) => {
             form.toolbar_menu = None;
+            form.context_menu = PromptContextMenu::default();
             form.preview = preview.then(|| parse_preview(&body.text()));
             return if !preview {
                 operation::focus(FORM_PROMPT_EDITOR_ID)
@@ -38,6 +46,22 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             };
         }
         _ if form.preview.is_some() => return Task::none(),
+        PromptEditorEvent::ContextMenu(event) => {
+            if matches!(&event, PromptContextMenuEvent::Open(_)) {
+                form.toolbar_menu = None;
+            }
+            let (changed, task) = update_context_menu(
+                &mut form.context_menu,
+                body,
+                FORM_PROMPT_EDITOR_ID,
+                event,
+                |event| TaskBoardMessage::FormPrompt(PromptEditorEvent::ContextMenu(event)).into(),
+            );
+            if changed {
+                board.task_board_draft.prompt = body.text();
+            }
+            return task;
+        }
         PromptEditorEvent::Edit(action) => {
             let changed = action.is_edit();
             body.perform(action);
@@ -57,6 +81,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             return operation::focus(FORM_PROMPT_EDITOR_ID);
         }
         PromptEditorEvent::SetMenu(menu) => {
+            close_menu(&mut form.context_menu.menu);
             form.toolbar_menu = menu;
             if menu.is_none() {
                 return operation::focus(FORM_PROMPT_EDITOR_ID);
@@ -85,4 +110,48 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
         }
     }
     Task::none()
+}
+
+pub(super) fn update_context_menu(
+    state: &mut PromptContextMenu,
+    body: &mut text_editor::Content,
+    id: &'static str,
+    event: PromptContextMenuEvent,
+    send: impl Fn(PromptContextMenuEvent) -> Message + Send + 'static,
+) -> (bool, Task<Message>) {
+    use PromptContextMenuEvent::*;
+
+    let editor_id = id.into();
+    match event {
+        Open(point) => {
+            open_menu(&mut state.menu, point);
+            return (false, focus_editor_task(&editor_id));
+        }
+        Pasted { request, text } => {
+            if state.pending_paste != Some(request) {
+                return (false, Task::none());
+            }
+            state.pending_paste = None;
+            if text.is_empty() {
+                return (false, Task::none());
+            }
+            body.perform(paste_action(text));
+            return (true, Task::none());
+        }
+        _ if !state.menu.open => return (false, Task::none()),
+        _ => close_menu(&mut state.menu),
+    }
+
+    let (outcome, task) = match event {
+        Copy => selection_copy_task(body, &editor_id),
+        Cut => selection_cut_task(body, &editor_id),
+        Delete => selection_delete_task(body, &editor_id),
+        Paste => {
+            let request = next_agent_scheduler_status_generation();
+            state.pending_paste = Some(request);
+            return (false, paste_task(&editor_id, move |text| send(Pasted { request, text })));
+        }
+        _ => return (false, Task::none()),
+    };
+    (matches!(outcome, SelectionActionOutcome::Cut | SelectionActionOutcome::Deleted), task)
 }

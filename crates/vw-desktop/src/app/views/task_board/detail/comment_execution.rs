@@ -1,5 +1,5 @@
 use super::{
-    AVATAR_GAP, COMMENT_AVATAR_SIZE, body_text, event, heading, icon, icon_button, icon_svg, muted,
+    AVATAR_GAP, COMMENT_AVATAR_SIZE, TextBlock, event, icon, icon_button, icon_svg, muted,
     quiet_action,
 };
 use crate::app::Message;
@@ -9,7 +9,7 @@ use desktop_task_board::detail::{Event, State};
 use desktop_ui_controls::icons::acp_agent_icon;
 use desktop_ui_controls::system_settings_common::settings_icon_tile_style;
 use iced::widget::{button, column, container, row, svg};
-use iced::{Alignment, Element, Length, Padding};
+use iced::{Alignment, Element, Font, Length};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskAgentTurnDto as Turn, AgentSchedulerTaskAgentTurnStatus as Status,
 };
@@ -19,6 +19,7 @@ pub(super) fn view<'a>(
     state: &State,
     comment_id: &str,
     turn: &'a Turn,
+    selection: &TextBlock,
 ) -> Element<'a, Message> {
     let (mark, label) = match turn.status {
         Status::Queued => (Icon::Clock, "等待 ACP 会话"),
@@ -35,7 +36,12 @@ pub(super) fn view<'a>(
         icon(mark)
     };
     let agent = desktop_task_board::draft::task_acp_agent_label(Some(&turn.agent));
-    let metadata = row![heading(agent, 13), status_mark, muted(i18n.__(label))]
+    let selected = selection.row();
+    let metadata = row![
+        selected.heading(agent, 13.0, Length::Shrink),
+        status_mark,
+        selected.muted(i18n.__(label), 12.0, Length::Shrink),
+    ]
         .spacing(6)
         .align_y(Alignment::Center)
         .width(Length::Fill)
@@ -72,23 +78,31 @@ pub(super) fn view<'a>(
             .style(quiet_action)
             .on_press(event(Event::ToggleReplyExecution(comment_id.to_owned())));
             tools_width = Length::FillPortion(2);
-            tools = tools.push(toggle).push(muted(step_count));
+            tools = tools.push(toggle).push(selected.muted(step_count, 12.0, Length::Shrink));
             if expanded {
                 body = body.push(
                     column(execution.steps.iter().map(|step| {
                         let title = i18n
                             .format("步骤 %u", &[(u64::from(step.index) + 1).into()])
                             .expect("valid execution step number");
+                        let selected = selection.row();
                         row![
                             icon(if step.completed { Icon::Check } else { Icon::Clock }),
-                            muted(title).width(Length::Fill),
-                            muted(i18n.__(if step.completed {
-                                "已完成"
-                            } else {
-                                "步骤未完成"
-                            })),
+                            selected.muted(title, 12.0, Length::Fill),
+                            selected.muted(
+                                i18n.__(if step.completed {
+                                    "已完成"
+                                } else {
+                                    "步骤未完成"
+                                }),
+                                12.0,
+                                Length::Shrink
+                            ),
                         ]
-                        .extend(step.duration_ms.map(|ms| muted(duration(i18n, ms)).into()))
+                        .extend(
+                            step.duration_ms
+                                .map(|ms| selected.muted(duration(i18n, ms), 12.0, Length::Shrink)),
+                        )
                         .spacing(8)
                         .align_y(Alignment::Center)
                         .into()
@@ -98,7 +112,8 @@ pub(super) fn view<'a>(
                 );
             }
         }
-        tools = tools.push(muted(duration(i18n, execution.duration_ms)));
+        tools =
+            tools.push(selected.muted(duration(i18n, execution.duration_ms), 12.0, Length::Shrink));
     }
     if state.data.as_ref().and_then(|detail| detail.reply_active_turn_id.as_deref())
         == Some(comment_id)
@@ -110,7 +125,13 @@ pub(super) fn view<'a>(
         ));
     }
     if !turn.response.is_empty() {
-        body = body.push(body_text(&turn.response));
+        body = body.push(selection.row().formatted(
+            turn.response.as_str(),
+            14.0,
+            Length::Fill,
+            Font::DEFAULT,
+            1.5.into(),
+        ));
     }
     let tools =
         container(tools.wrap().align_x(Alignment::End)).align_x(Alignment::End).width(tools_width);

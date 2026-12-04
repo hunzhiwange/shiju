@@ -1,5 +1,5 @@
 use super::super::properties::{option_color, selected_label, value_label};
-use super::{discussion, display_author, event, muted, property_rows as ui, quiet_action};
+use super::{TextRow, discussion, display_author, event, muted, property_rows as ui, quiet_action};
 use crate::app::components::system_settings::task_settings::{catalog, properties};
 use crate::app::components::system_settings_common::{
     settings_divider, settings_text_editor, settings_text_input,
@@ -34,33 +34,47 @@ pub(super) fn add(app: &App, task: &Task, i18n: I18n, enabled: bool) -> Element<
         enabled,
         213.0,
         || {
-            let mut kinds = properties::KINDS
-                .into_iter()
-                .filter(|kind| !visible(app, task).any(|property| property.kind == *kind))
+            let board = &app.task_board;
+            let enabled = enabled && board.task_property_save_in_progress.is_none();
+            let mut available = board
+                .task_properties
+                .iter()
+                .filter(|property| !property.archived)
                 .peekable();
-            let mut menu = column![].spacing(4);
-            if kinds.peek().is_some() {
-                let items = column(kinds.map(|kind| {
+            let items = if available.peek().is_some() {
+                let choices = column(available.map(|property| {
+                    let has_value = board
+                        .task_board_draft
+                        .property_changes
+                        .get(&property.id)
+                        .map_or_else(|| task.properties.contains_key(&property.id), Option::is_some);
                     ui::choice(
                         ui::value(
-                            ui::mark(Icon::Sliders),
-                            properties::kind_label(i18n, kind),
+                            ui::mark(properties::property_icon(property.icon)),
+                            &property.name,
                             false,
                         ),
-                        false,
-                        Some(event(Event::CreateProperty(kind))),
+                        has_value,
+                        enabled.then(|| event(Event::EditProperty(property.id.clone()))),
                     )
                 }))
                 .spacing(2);
-                menu = menu.push(ui::options(items, 323.0)).push(settings_divider());
-            }
-            menu.push(ui::choice(
-                ui::value(ui::mark(Icon::Sliders), i18n.__("管理任务属性"), false),
-                false,
-                Some(Message::View(ViewMessage::OpenSystemSettingsTab(
-                    desktop_settings_shell::SystemTab::TaskProperties,
-                ))),
-            ))
+                ui::options(choices, 323.0)
+            } else {
+                container(muted(i18n.__("项目暂无属性"))).padding([5, 9]).into()
+            };
+            column![
+                items,
+                settings_divider(),
+                ui::choice(
+                    ui::value(ui::mark(Icon::Sliders), i18n.__("管理任务属性"), false),
+                    false,
+                    Some(Message::View(ViewMessage::OpenSystemSettingsTab(
+                        desktop_settings_shell::SystemTab::TaskProperties,
+                    ))),
+                ),
+            ]
+            .spacing(4)
             .into()
         },
     )
@@ -72,6 +86,7 @@ pub(super) fn editor<'a>(
     i18n: I18n,
     property: &'a Property,
     editable: bool,
+    selected: &TextRow,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
     let stored = task.properties.get(&property.id);
@@ -82,7 +97,7 @@ pub(super) fn editor<'a>(
         && board.detail.editor == Some(Field::Custom)
         && board.detail.property_id.as_ref() == Some(&property.id);
     let anchor = ui::trigger(
-        summary(i18n, property, value),
+        summary_with_selection(i18n, property, value, Some(selected)),
         enabled.then(|| {
             if open {
                 event(Event::EditField(None))
@@ -118,11 +133,8 @@ fn pill<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .into()
 }
 
-fn member_pill<'a>(name: &str) -> Element<'a, Message> {
-    pill(row![
-        discussion::avatar_with_size(name, 16),
-        text(name.to_owned()).size(12).wrapping(text::Wrapping::WordOrGlyph),
-    ].spacing(4).align_y(Alignment::Center))
+fn member_pill<'a>(name: &str, label: Element<'a, Message>) -> Element<'a, Message> {
+    pill(row![discussion::avatar_with_size(name, 16), label,].spacing(4).align_y(Alignment::Center))
 }
 
 pub(in crate::app::views::task_board) fn summary<'a>(
@@ -130,21 +142,35 @@ pub(in crate::app::views::task_board) fn summary<'a>(
     property: &Property,
     value: Option<&Value>,
 ) -> Element<'a, Message> {
+    summary_with_selection(i18n, property, value, None)
+}
+
+fn summary_with_selection<'a>(
+    i18n: I18n,
+    property: &Property,
+    value: Option<&Value>,
+    selected: Option<&TextRow>,
+) -> Element<'a, Message> {
+    let marked = |marker: Element<'static, Message>, label: String| match selected {
+        Some(selected) => ui::selectable_value(selected, marker, label, false),
+        None => ui::value(marker, label, false),
+    };
+    let label = |value: String| match selected {
+        Some(selected) => selected.text(value, 12.0, Length::Shrink),
+        None => text(value).size(12).wrapping(text::Wrapping::WordOrGlyph).into(),
+    };
     match value {
         None => Space::new().height(16).into(),
         Some(Value::SingleSelect(id)) => {
-            ui::value(marker(property, id), selected_label(i18n, Some(property), id), false)
+            marked(marker(property, id), selected_label(i18n, Some(property), id))
         }
         Some(Value::MultiSelect(ids)) => row(ids
             .iter()
             .map(|id| {
                 pill(
-                    row![
-                        marker(property, id),
-                        text(selected_label(i18n, Some(property), id)).size(12)
-                    ]
-                    .spacing(4)
-                    .align_y(Alignment::Center),
+                    row![marker(property, id), label(selected_label(i18n, Some(property), id))]
+                        .spacing(4)
+                        .align_y(Alignment::Center),
                 )
             })
             .collect::<Vec<_>>())
@@ -153,34 +179,32 @@ pub(in crate::app::views::task_board) fn summary<'a>(
         .into(),
         Some(Value::Member(id)) => {
             let name = display_author(i18n, id);
-            ui::value(discussion::avatar_with_size(name, 20), name, false)
+            marked(discussion::avatar_with_size(name, 20), name.to_owned())
         }
         Some(Value::MultiMember(ids) | Value::TextList(ids) | Value::LinkList(ids)) => {
             let kind = property.kind;
             row(ids
                 .iter()
-                .map(|item| {
-                    let line =
-                        || text(item.clone()).size(12).wrapping(text::Wrapping::WordOrGlyph);
-                    match kind {
-                        Kind::LinkList => pill(
-                            row![ui::mark(Icon::Link45Deg), line()]
-                                .spacing(4)
-                                .align_y(Alignment::Center),
-                        ),
-                        Kind::MultiMember => member_pill(display_author(i18n, item)),
-                        _ => pill(line()),
+                .map(|item| match kind {
+                    Kind::LinkList => pill(
+                        row![ui::mark(Icon::Link45Deg), label(item.clone())]
+                            .spacing(4)
+                            .align_y(Alignment::Center),
+                    ),
+                    Kind::MultiMember => {
+                        let name = display_author(i18n, item);
+                        member_pill(name, label(name.to_owned()))
                     }
+                    _ => pill(label(item.clone())),
                 })
                 .collect::<Vec<_>>())
             .spacing(4)
             .wrap()
             .into()
         }
-        Some(value) => ui::value(
+        Some(value) => marked(
             ui::mark(properties::property_icon(property.icon)),
             value_label(i18n, Some(property), value),
-            false,
         ),
     }
 }

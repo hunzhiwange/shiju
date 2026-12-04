@@ -248,6 +248,52 @@ async fn kanban_board_draws_dragging_card_and_column_styles() {
     draw_element(&mut element, &mut renderer, &Theme::Dark);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn expanded_swimlane_cards_extend_the_scrollable_content() {
+    use crate::work_views::{LaneGrouping, TaskBoardViewMode, WorkDisplay};
+
+    let renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .expect("tiny-skia headless renderer should be available");
+    let mut app = app();
+    app.task_board_tasks = vec![
+        task("first", TaskStatus::Pool, 100),
+        task("second", TaskStatus::Pool, 100),
+        task("third", TaskStatus::Pool, 100),
+    ];
+    let board = BoardView { foreign_project_path: Some("/project"), ..app.view() };
+    let collapsed = Default::default();
+    let viewed_at_ms = Default::default();
+    let display = super::DisplayView {
+        mode: TaskBoardViewMode::Swimlane,
+        options: WorkDisplay {
+            lane_grouping: LaneGrouping::Assignee,
+            hide_empty_statuses: true,
+            ..Default::default()
+        },
+        collapsed: &collapsed,
+        agent_labels: Default::default(),
+        project_label: None,
+        show_project_heading: false,
+        task_properties: &[],
+        viewed_at_ms: &viewed_at_ms,
+        status_filtered: false,
+        allow_legacy_reorder: false,
+        list_bulk_pending: false,
+        table_hovered_row: None,
+        table_renaming_row: None,
+    };
+    let mut element = super::build_work_display(&board, display, |_| {
+        unreachable!("swimlane mode does not render the detailed view")
+    });
+    let mut tree = Tree::new(element.as_widget());
+    let limits = layout::Limits::new(Size::ZERO, Size::new(320.0, 180.0));
+    let node = element.as_widget_mut().layout(&mut tree, &renderer, &limits);
+
+    assert!(node.children()[0].size().height > node.size().height);
+}
+
 #[test]
 fn status_column_builds_empty_and_selected_bulk_modes() {
     let mut app = app();

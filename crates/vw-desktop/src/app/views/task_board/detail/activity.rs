@@ -1,7 +1,7 @@
 use super::super::style::navigation_button;
 use super::{
-    discussion, display_author, event, heading, icon, muted, property_rows, quiet_action,
-    subscription, time_tracking,
+    TextBlock, discussion, display_author, event, heading, icon, muted, property_rows,
+    quiet_action, subscription, time_tracking,
 };
 use crate::app::i18n::I18n;
 use crate::app::{App, Message};
@@ -43,7 +43,7 @@ impl Entry<'_> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum EntryKey {
     Created,
     Log(usize),
@@ -130,6 +130,8 @@ pub(super) fn view<'a>(
 
     let today = Local::now().date_naive();
     let mut last_day = None;
+    let selection = TextBlock::default();
+    let mut order = DefaultHasher::new();
     // Iced diffs keyed children directly, even when their widget types change.
     // A column keeps each entry root stable and checks the tag of its content.
     let mut timeline = keyed_column([]).spacing(6).width(Length::Fill);
@@ -138,7 +140,7 @@ pub(super) fn view<'a>(
         if activity_feed {
             let day = local_date(timestamp);
             if last_day != Some(day) {
-                let heading = day_heading(i18n, today, day);
+                let heading = day_heading(i18n, &selection, today, day);
                 timeline = timeline.push(EntryKey::Day(day), column![heading]);
                 last_day = Some(day);
             }
@@ -146,48 +148,14 @@ pub(super) fn view<'a>(
 
         let (key, body) = match *entry {
             Entry::Created { author, .. } => {
-                (EntryKey::Created, creation_row(app, i18n, author, timestamp))
+                (EntryKey::Created, creation_row(app, i18n, &selection, author, timestamp))
             }
             Entry::Log { index, log } => {
-                let status = status_change(log);
-                let body = match (activity_feed, &log.field_changes, &log.title_change, status) {
-                    (true, Some(changes), _, _) => {
-                        let author = display_author(i18n, &changes.details.author);
-                        let message = format!("{author} · {}", log_changes::summary(i18n, &changes.details));
-                        event_row(i18n, icon(Icon::Journals).into(), message, timestamp)
-                    }
-                    (false, Some(changes), _, _) => change_row(
-                        i18n,
-                        "任务属性变更",
-                        Some(display_author(i18n, &changes.details.author)),
-                        changes.details.changes.iter().map(|change| log_changes::row(i18n, change)),
-                        timestamp,
-                    ),
-                    (false, None, Some(change), _) => change_row(
-                        i18n,
-                        "标题变更",
-                        None,
-                        [(i18n.__("标题").to_owned(), change.from.clone(), change.to.clone())],
-                        timestamp,
-                    ),
-                    (false, None, None, Some((from, to))) => change_row(
-                        i18n,
-                        "状态变更",
-                        None,
-                        [(
-                            i18n.__("状态").to_owned(),
-                            property_rows::workflow_status_label(i18n, from, workflow),
-                            property_rows::workflow_status_label(i18n, to, workflow),
-                        )],
-                        timestamp,
-                    ),
-                    _ => log_row(i18n, workflow, log, status),
-                };
-                (EntryKey::Log(index), body)
+                (EntryKey::Log(index), log_row(i18n, &selection, workflow, log))
             }
             Entry::Note(comment) if activity_feed => (
                 EntryKey::Note(entry_id_key(&comment.id)),
-                discussion::activity_entry(i18n, state, comment),
+                discussion::activity_entry(i18n, state, comment, &selection),
             ),
             Entry::Note(comment) => (
                 EntryKey::Thread(entry_id_key(&comment.id)),
@@ -197,13 +165,15 @@ pub(super) fn view<'a>(
                     task,
                     comment,
                     replies.get(comment.id.as_str()).map(Vec::as_slice).unwrap_or_default(),
+                    &selection,
                 ),
             ),
             Entry::WorkLog(log) => (
                 EntryKey::WorkLog(entry_id_key(&log.id)),
-                time_tracking::entry(i18n, log, state, editable),
+                time_tracking::entry(i18n, log, state, editable, &selection),
             ),
         };
+        key.hash(&mut order);
         timeline = timeline.push(key, column![body]);
     }
 
@@ -238,7 +208,7 @@ pub(super) fn view<'a>(
                 .then(|| time_tracking::add_button(i18n, editable)),
         )
         .extend(status)
-        .push(timeline)
+        .push(keyed_column([((tab, newest_first, order.finish()), selection.view(i18n, timeline))]))
         .spacing(10)
         .width(Length::Fill)
         .into()
@@ -278,63 +248,37 @@ fn local_date(timestamp: u64) -> Option<NaiveDate> {
     DateTime::from_timestamp_millis(millis).map(|time| time.with_timezone(&Local).date_naive())
 }
 
-fn day_heading(i18n: I18n, today: NaiveDate, day: Option<NaiveDate>) -> Element<'static, Message> {
+fn day_heading(
+    i18n: I18n,
+    selection: &TextBlock,
+    today: NaiveDate,
+    day: Option<NaiveDate>,
+) -> Element<'static, Message> {
     let label = match day {
         Some(day) if day == today => i18n.__("今天").to_owned(),
         Some(day) if today.pred_opt() == Some(day) => i18n.__("昨天").to_owned(),
         Some(day) => day.format("%Y-%m-%d").to_string(),
         None => i18n.__("未知时间").to_owned(),
     };
-    column![container(muted(label)).padding([5, 7]), settings_divider(),].width(Length::Fill).into()
+    column![
+        container(selection.row().muted(label, 12.0, Length::Shrink)).padding([5, 7]),
+        settings_divider()
+    ]
+    .width(Length::Fill)
+    .into()
 }
 
-pub(in crate::app::views::task_board) fn status_change(log: &TaskLogEntry) -> Option<(TaskStatus, TaskStatus)> {
+pub(in crate::app::views::task_board) fn status_change(
+    log: &TaskLogEntry,
+) -> Option<(TaskStatus, TaskStatus)> {
     let (from, to) = (log.status_from?, log.status_to?);
     (from != to).then_some((from, to))
-}
-
-fn change_row(
-    i18n: I18n,
-    heading_label: &str,
-    author: Option<&str>,
-    changes: impl IntoIterator<Item = (String, String, String)>,
-    timestamp: u64,
-) -> Element<'static, Message> {
-    let cells = |field, from, to, header: bool| {
-        let cell = |value, width| {
-            let label = if header { muted(value) } else { text(value).size(13) };
-            label.wrapping(text::Wrapping::WordOrGlyph).width(Length::FillPortion(width))
-        };
-        row![cell(field, 2), cell(from, 3), cell(to, 3)].spacing(10).width(Length::Fill)
-    };
-    let values = column![cells(
-        i18n.__("字段").to_owned(),
-        i18n.__("原值").to_owned(),
-        i18n.__("新值").to_owned(),
-        true,
-    )]
-    .extend(changes.into_iter().map(|(field, from, to)| cells(field, from, to, false).into()))
-    .spacing(5)
-    .width(Length::Fill);
-
-    let heading = row![icon(Icon::Journals), heading(i18n.__(heading_label), 13).width(Length::Fill)]
-        .extend(author.map(|author| muted(author.to_owned()).into()))
-        .push(muted(time_label(i18n, timestamp)))
-        .spacing(7)
-        .align_y(Alignment::Center);
-
-    container(
-        column![heading, settings_divider(), values].spacing(8),
-    )
-    .padding([9, 10])
-    .width(Length::Fill)
-    .style(super::surface)
-    .into()
 }
 
 fn creation_row(
     app: &App,
     i18n: I18n,
+    selection: &TextBlock,
     author: Option<&str>,
     timestamp: u64,
 ) -> Element<'static, Message> {
@@ -346,40 +290,57 @@ fn creation_row(
         ),
         None => (icon(Icon::Clock).into(), i18n.__("任务创建").to_owned()),
     };
-    event_row(i18n, lead, message, timestamp)
+    event_row(i18n, selection, lead, message, timestamp)
 }
 
 fn log_row(
     i18n: I18n,
+    selection: &TextBlock,
     workflow: Option<&TaskWorkflow>,
     log: &TaskLogEntry,
-    change: Option<(TaskStatus, TaskStatus)>,
 ) -> Element<'static, Message> {
+    if let Some(changes) = &log.field_changes {
+        let author = display_author(i18n, &changes.details.author);
+        let summary = log_changes::summary(i18n, &changes.details);
+        return event_row(
+            i18n,
+            selection,
+            icon(Icon::Journals).into(),
+            format!("{author} · {summary}"),
+            log.timestamp_ms,
+        );
+    }
+
+    let change = status_change(log);
     let transition = change.map(|(from, to)| {
         let label = |status| property_rows::workflow_status_label(i18n, status, workflow);
         (label(from), label(to))
     });
     let message = desktop_task_model::i18n::log_message_with_transition(i18n, log, transition);
+    let message = if log.title_change.is_none() && change.is_none() {
+        truncate_for_ui(&message, 1000)
+    } else {
+        message
+    };
     let lead = log
         .status_to
         .filter(|to| log.status_from != Some(*to))
         .map_or_else(|| Element::from(icon(Icon::Journals)), task_status_marker);
-    event_row(i18n, lead, message, log.timestamp_ms)
+    event_row(i18n, selection, lead, message, log.timestamp_ms)
 }
 
 fn event_row(
     i18n: I18n,
+    selection: &TextBlock,
     lead: Element<'static, Message>,
     message: String,
     timestamp: u64,
 ) -> Element<'static, Message> {
+    let selected = selection.row();
     row![
         container(lead).center_x(22),
-        muted(truncate_for_ui(&message, 1000))
-            .size(13)
-            .width(Length::Fill)
-            .wrapping(text::Wrapping::WordOrGlyph),
-        muted(time_label(i18n, timestamp)),
+        selected.muted(message, 13.0, Length::Fill),
+        selected.muted(time_label(i18n, timestamp), 12.0, Length::Shrink),
     ]
     .spacing(7)
     .padding([5, 7])

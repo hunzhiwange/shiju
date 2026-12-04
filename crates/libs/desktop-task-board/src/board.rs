@@ -82,6 +82,10 @@ pub fn full_task_title(task: &Task) -> &str {
         .unwrap_or(&task.id)
 }
 
+pub fn numbered_title(id: &str, title: &str) -> String {
+    if title == id { id.to_owned() } else { format!("{id} {title}") }
+}
+
 pub fn task_title_color(task: &Task) -> Option<Color> {
     task.title_color.map(|[r, g, b]| Color::from_rgb8(r, g, b))
 }

@@ -1,7 +1,7 @@
 use super::super::style::quiet_action;
 use super::{
-    activity::time_label, attachments, display_author, event, heading, icon, muted, property_rows,
-    reactions,
+    TextBlock, activity::time_label, attachments, display_author, event, heading, icon, muted,
+    property_rows, reactions,
 };
 use crate::app::components::system_settings_common::{
     danger_action_btn_style, icon_svg, primary_action_btn_style, rounded_action_btn_style,
@@ -13,18 +13,21 @@ use crate::app::i18n::I18n;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::detail::{
-    AttachmentLocation, COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft, CommentTarget,
-    Event, ReactionTarget, State, can_manage_comment,
+    AttachmentLocation, COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft,
+    CommentEditorMenuAction, CommentTarget, Event, ReactionTarget, State, can_manage_comment,
 };
 use desktop_task_model::Task;
 use desktop_ui_controls::icons::acp_agent_icon;
-use desktop_ui_controls::overlays::{AboveOverlay, BelowOverlay};
+use desktop_ui_controls::overlays::{AboveOverlay, BelowOverlay, PointBelowOverlay};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::panels::{
     settings_modal_overlay_with_escape, with_settings_modal_escape,
 };
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE,
+};
+use desktop_ui_controls::text_editor_context_menu::{
+    TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
 };
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{
@@ -52,10 +55,20 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
     if task.archived || task.deleted || state.load_failed {
         return Space::new().into();
     }
-    container(composer_body(app, i18n, CommentTarget::Task))
+    let target = CommentTarget::Task;
+    let card = container(composer_body(app, i18n, target.clone()))
         .padding([8.0, CARD_INSET])
         .width(Length::Fill)
-        .style(discussion_surface)
+        .style(discussion_surface);
+    let dismiss_on_outside = state.can_collapse_comment(&target)
+        && state.reply_menu_target.as_ref() != Some(&target)
+        && comment_editor_menu_position(state, &target).is_none();
+
+    // The empty overlay observes outside presses while the clicked control still receives them.
+    PointBelowOverlay::new(card, Space::new())
+        .show(dismiss_on_outside)
+        .capture_outside_click(false)
+        .on_close(event(Event::CollapseComment(target)))
         .into()
 }
 
@@ -63,7 +76,7 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     let board = &app.task_board;
     let state = &board.detail;
     let inline = matches!(&target, CommentTarget::Reply(_));
-    let text_inset = if inline { 8.0 } else { 0.0 };
+    let text_inset = 8.0;
     let placeholder = i18n.__(if inline { "回复…" } else { "添加备注…" });
     let draft = state.comment_drafts.get(&target);
     let pending = state.posting_comment.as_ref() == Some(&target);
@@ -95,11 +108,15 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     };
 
     let can_post = state.can_post(draft);
-    let can_collapse = draft.is_empty();
+    let can_collapse = state.can_collapse_comment(&target);
+    let menu_position = comment_editor_menu_position(state, &target);
     let submit = event(Event::PostComment(target.clone()));
     let collapse = event(Event::CollapseComment(target.clone()));
     let keyboard_submit = submit.clone();
     let keyboard_collapse = collapse.clone();
+    let close_menu =
+        event(Event::CommentEditorMenu(target.clone(), CommentEditorMenuAction::Close));
+    let keyboard_close_menu = close_menu.clone();
     let mut input = settings_text_editor(&draft.body)
         .id(target.editor_id())
         .placeholder(placeholder)
@@ -112,15 +129,41 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
             Key::Named(Named::Enter) if press.modifiers.command() => {
                 can_post.then(|| text_editor::Binding::Custom(keyboard_submit.clone()))
             }
+            Key::Named(Named::Escape) if menu_position.is_some() => {
+                Some(text_editor::Binding::Custom(keyboard_close_menu.clone()))
+            }
             Key::Named(Named::Escape) if can_collapse => {
                 Some(text_editor::Binding::Custom(keyboard_collapse.clone()))
             }
             _ => text_editor::Binding::from_key_press(press),
         });
-    if !pending {
-        let target = target.clone();
-        input = input.on_action(move |action| event(Event::EditComment(target.clone(), action)));
-    }
+    let input: Element<'_, Message> = if pending {
+        input.into()
+    } else {
+        let edit_target = target.clone();
+        input =
+            input.on_action(move |action| event(Event::EditComment(edit_target.clone(), action)));
+        let open_target = target.clone();
+        let menu_action = |action| event(Event::CommentEditorMenu(target.clone(), action));
+        wrap_with_context_menu(
+            i18n,
+            input,
+            TextEditorContextMenuState {
+                open: menu_position.is_some(),
+                position: menu_position.map(|point| (point.x, point.y)),
+            },
+            move |point| event(Event::OpenCommentEditorMenu(open_target.clone(), point)),
+            TextEditorContextMenuMessages {
+                close: close_menu,
+                undo: None,
+                redo: None,
+                copy: menu_action(CommentEditorMenuAction::Copy),
+                cut: menu_action(CommentEditorMenuAction::Cut),
+                paste: menu_action(CommentEditorMenuAction::Paste),
+                delete: menu_action(CommentEditorMenuAction::Delete),
+            },
+        )
+    };
 
     let mut content = column![input].spacing(6).width(Length::Fill);
     if draft.body.text().trim().chars().count() > 4000 {
@@ -179,11 +222,15 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     .on_press_maybe(can_post.then_some(submit));
     let mut toolbar =
         row![container(delivery).width(Length::Fill)].spacing(6).align_y(Alignment::Center);
-    if inline && can_collapse {
+    if can_collapse {
         toolbar = toolbar.push(icon_button(Icon::X, i18n.__("收起"), Some(collapse)));
     }
     toolbar = toolbar.push(attach).push(with_tooltip(send, send_label));
     layout.push(content.push(toolbar)).into()
+}
+
+fn comment_editor_menu_position(state: &State, target: &CommentTarget) -> Option<iced::Point> {
+    state.comment_editor_menu.as_ref().and_then(|(active, point)| (active == target).then_some(*point))
 }
 
 fn reply_menu<'a>(
@@ -316,8 +363,9 @@ pub(super) fn activity_entry<'a>(
     i18n: I18n,
     state: &'a State,
     comment: &'a Comment,
+    selection: &TextBlock,
 ) -> Element<'a, Message> {
-    container(comment_entry(i18n, state, comment, false, CARD_INSET, false))
+    container(comment_entry(i18n, state, comment, false, CARD_INSET, false, selection))
         .width(Length::Fill)
         .style(discussion_surface)
         .into()
@@ -329,6 +377,7 @@ pub(super) fn thread<'a>(
     task: &Task,
     comment: &'a Comment,
     replies: &[&'a Comment],
+    selection: &TextBlock,
 ) -> Element<'a, Message> {
     let state = &app.task_board.detail;
     let editable = !task.archived && !task.deleted;
@@ -337,16 +386,17 @@ pub(super) fn thread<'a>(
     // Iced's keyed timeline diffs entry roots without checking their widget tags.
     let mut thread = column![].width(Length::Fill);
     if resolved {
-        thread = thread.push(resolved_summary(i18n, comment, replies, expanded));
+        thread = thread.push(resolved_summary(i18n, comment, replies, expanded, selection));
         if !expanded {
             return container(thread).width(Length::Fill).style(discussion_surface).into();
         }
         thread = thread.push(settings_divider());
     } else if state.collapsed_comment_threads.contains(&comment.id) {
-        thread = thread.push(collapsed_summary(i18n, state, comment));
+        thread = thread.push(collapsed_summary(i18n, state, comment, selection));
         return container(thread).width(Length::Fill).style(discussion_surface).into();
     }
-    thread = thread.push(comment_entry(i18n, state, comment, editable, CARD_INSET, true));
+    thread =
+        thread.push(comment_entry(i18n, state, comment, editable, CARD_INSET, true, selection));
     for &reply in replies {
         thread = thread.push(settings_divider()).push(comment_entry(
             i18n,
@@ -355,6 +405,7 @@ pub(super) fn thread<'a>(
             editable,
             CARD_INSET + 12.0,
             true,
+            selection,
         ));
     }
     if editable && !resolved {
@@ -366,7 +417,12 @@ pub(super) fn thread<'a>(
     container(thread).width(Length::Fill).style(discussion_surface).into()
 }
 
-fn collapsed_summary(i18n: I18n, state: &State, root: &Comment) -> Element<'static, Message> {
+fn collapsed_summary(
+    i18n: I18n,
+    state: &State,
+    root: &Comment,
+    selection: &TextBlock,
+) -> Element<'static, Message> {
     let author =
         if root.deleted { i18n.__("评论已删除") } else { display_author(i18n, &root.author) };
     let timestamp = u64::try_from(root.created_at_ms.0).unwrap_or_default();
@@ -382,14 +438,23 @@ fn collapsed_summary(i18n: I18n, state: &State, root: &Comment) -> Element<'stat
     } else {
         preview
     };
+    let selected = selection.row();
     let name = container(
-        SingleLineLabel::new(author.to_owned(), 13.0)
-            .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
-            .shrink(),
+        selected.single_line(
+            SingleLineLabel::new(author.to_owned(), 13.0)
+                .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
+                .shrink(),
+        ),
     )
     .max_width(144);
-    let preview =
-        container(SingleLineLabel::new(preview.to_owned(), 13.0)).style(|theme| container::Style {
+    let time =
+        selected.single_line(SingleLineLabel::new(time_label(i18n, timestamp), 12.0).shrink());
+    let time = container(time).style(|theme| container::Style {
+        text_color: settings_muted_text_style(theme).color,
+        ..Default::default()
+    });
+    let preview = container(selected.single_line(SingleLineLabel::new(preview.to_owned(), 13.0)))
+        .style(|theme| container::Style {
             text_color: settings_muted_text_style(theme).color,
             ..Default::default()
         });
@@ -397,14 +462,7 @@ fn collapsed_summary(i18n: I18n, state: &State, root: &Comment) -> Element<'stat
         button(
             row![
                 comment_avatar(author, root.deleted),
-                row![
-                    name,
-                    muted(time_label(i18n, timestamp)).wrapping(text::Wrapping::None),
-                    preview
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .width(Length::Fill),
+                row![name, time, preview].spacing(8).align_y(Alignment::Center).width(Length::Fill),
                 container(icon(Icon::ChevronRight)).center_x(30).center_y(30).style(
                     |theme: &Theme| {
                         container::Style {
@@ -434,6 +492,7 @@ fn resolved_summary(
     root: &Comment,
     replies: &[&Comment],
     expanded: bool,
+    selection: &TextBlock,
 ) -> Element<'static, Message> {
     let mut authors = Vec::new();
     let mut count = 0usize;
@@ -470,7 +529,7 @@ fn resolved_summary(
     button(
         row![
             icon(Icon::CheckCircle),
-            muted(label).size(13).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph),
+            selection.row().muted(label, 13.0, Length::Fill),
             icon(if expanded { Icon::ChevronUp } else { Icon::ChevronDown }),
         ]
         .spacing(9)
@@ -490,6 +549,7 @@ fn comment_entry<'a>(
     editable: bool,
     inset: f32,
     in_thread: bool,
+    selection: &TextBlock,
 ) -> Element<'a, Message> {
     let author = if comment.deleted {
         i18n.__("评论已删除")
@@ -498,13 +558,21 @@ fn comment_entry<'a>(
     };
     let timestamp = u64::try_from(comment.created_at_ms.0).unwrap_or_default();
     let is_root = comment.reply_to.is_none();
+    let selected = selection.row();
+    let author_label = selected.heading(author, 13.0, Length::Shrink);
     let action = (!comment.deleted && (is_root || !in_thread)).then(|| {
-        muted(i18n.__(if is_root { "添加了备注" } else { "回复了备注" })).into()
+        selected.muted(
+            i18n.__(if is_root { "添加了备注" } else { "回复了备注" }),
+            12.0,
+            Length::Shrink,
+        )
     });
-    let metadata = row![heading(author, 13).wrapping(text::Wrapping::WordOrGlyph)]
+    let metadata = row![author_label]
         .extend(action)
-        .push(muted(time_label(i18n, timestamp)))
-        .extend(comment.edited_at_ms.map(|_| muted(i18n.__("已编辑")).into()))
+        .push(selected.muted(time_label(i18n, timestamp), 12.0, Length::Shrink))
+        .extend(
+            comment.edited_at_ms.map(|_| selected.muted(i18n.__("已编辑"), 12.0, Length::Shrink)),
+        )
         .spacing(8)
         .align_y(Alignment::Center)
         .width(Length::Fill)
@@ -545,9 +613,15 @@ fn comment_entry<'a>(
     {
         content = content.push(edit_comment(i18n, state, draft, comment));
     } else if !comment.body.is_empty() {
-        content = content.push(body_text(&comment.body));
+        content = content.push(selection.row().formatted(
+            comment.body.as_str(),
+            14.0,
+            Length::Fill,
+            Font::DEFAULT,
+            1.5.into(),
+        ));
     }
-    content = content.extend(comment.attachments.iter().map(link_button));
+    content = content.extend(comment.attachments.iter().map(|link| link_button(link, selection)));
     if !comment.file_ids.is_empty() {
         content = content.push(
             row(attachments::for_ids(state, &comment.file_ids).map(|file| {
@@ -581,7 +655,8 @@ fn comment_entry<'a>(
     column![
         entry,
         settings_divider(),
-        container(comment_execution::view(i18n, state, &comment.id, turn)).padding([11.0, inset]),
+        container(comment_execution::view(i18n, state, &comment.id, turn, selection))
+            .padding([11.0, inset]),
     ]
     .width(Length::Fill)
     .into()
@@ -801,10 +876,6 @@ fn comment_avatar<'a>(name: &str, deleted: bool) -> Element<'a, Message> {
     }
 }
 
-fn body_text(value: &str) -> iced::widget::Text<'_> {
-    text(value).size(14).line_height(1.5).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph)
-}
-
 fn avatar<'a>(name: &str) -> Element<'a, Message> {
     avatar_with_size(name, COMMENT_AVATAR_SIZE)
 }
@@ -823,15 +894,12 @@ pub(in crate::app::views::task_board) fn avatar_with_size<'a>(name: &str, size: 
         .into()
 }
 
-fn link_button(link: &String) -> Element<'_, Message> {
+fn link_button<'a>(link: &'a String, selection: &TextBlock) -> Element<'a, Message> {
     use crate::app::message::ViewMessage;
     button(
-        row![
-            icon(Icon::Link45Deg),
-            text(link).size(12).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph)
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
+        row![icon(Icon::Link45Deg), selection.row().text(link.as_str(), 12.0, Length::Fill)]
+            .spacing(6)
+            .align_y(Alignment::Center),
     )
     .width(Length::Fill)
     .padding([4, 6])

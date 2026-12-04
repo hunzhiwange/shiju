@@ -1,5 +1,5 @@
 use super::{
-    custom_properties, discussion, event as detail_event, heading, icon, muted,
+    TextBlock, custom_properties, discussion, event as detail_event, heading, icon, muted,
     property_rows as ui, quiet_action, surface, toolbar,
 };
 use crate::app::components::system_settings_common::{
@@ -161,6 +161,7 @@ pub(super) fn view<'a>(
             && board.task_subtask_phases.contains_key(id.as_str())
     });
     let mut rows = column![].width(Length::Fill);
+    let text_selection = TextBlock::default();
     let mut previous_group = None;
     for (id, task) in children {
         let archived = task.is_some_and(|task| task.archived);
@@ -175,13 +176,17 @@ pub(super) fn view<'a>(
             } else {
                 super::super::phases::label(i18n, phase)
             };
-            rows = rows.push(
-                container(muted(label).size(12))
-                    .width(Length::Fill)
-                    .padding([6, 11])
-                    .style(|theme: &iced::Theme| container::Style::default()
-                        .background(theme.palette().text.scale_alpha(0.035))),
-            ).push(settings_divider());
+            rows = rows
+                .push(
+                    container(text_selection.row().muted(label, 12.0, Length::Shrink))
+                        .width(Length::Fill)
+                        .padding([6, 11])
+                        .style(|theme: &iced::Theme| {
+                            container::Style::default()
+                                .background(theme.palette().text.scale_alpha(0.035))
+                        }),
+                )
+                .push(settings_divider());
         }
         previous_group = Some(group);
         let hovered = state.hovered_row.as_ref() == Some(id);
@@ -206,6 +211,7 @@ pub(super) fn view<'a>(
             .center(18),
         ];
         let mut content = row![].spacing(8).align_y(Alignment::Center);
+        let text_row = text_selection.row();
         if let Some(task) = task {
             if show_task_type {
                 content = content.push(task_type::marker(i18n, task.task_type));
@@ -214,7 +220,7 @@ pub(super) fn view<'a>(
         }
         if show_identifier && task.is_some() {
             content = content.push(
-                container(SingleLineLabel::new(id.clone(), 12.0).shrink())
+                container(text_row.single_line(SingleLineLabel::new(id.clone(), 12.0).shrink()))
                     .max_width(104)
                     .style(|theme| container::Style {
                         text_color: super::settings_muted_text_style(theme).color,
@@ -223,16 +229,17 @@ pub(super) fn view<'a>(
             );
         }
         let title = task.map_or(id.as_str(), full_task_title).to_owned();
+        let title_display = text_row.single_line(
+            SingleLineLabel::new(title.clone(), 14.0).color_maybe(task.and_then(task_title_color)),
+        );
         let blocked_phase = board.blocked_subtask_phases.get(id.as_str()).copied();
         let progress = child_progress.get(id.as_str()).copied();
         content = content.push(
             responsive(move |size| {
-                let title_display = SingleLineLabel::new(title.clone(), 14.0)
-                    .color_maybe(task.and_then(task_title_color));
                 let title_preview =
                     container(text(title.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph))
                         .max_width(380);
-                let title = tooltip(title_display, title_preview, tooltip::Position::Top)
+                let title = tooltip(title_display.clone(), title_preview, tooltip::Position::Top)
                     .delay(Duration::from_millis(400))
                     .gap(6)
                     .padding(8)
@@ -251,12 +258,14 @@ pub(super) fn view<'a>(
                 content = content.push(
                     row![
                         icon(Icon::Calendar),
-                        container(SingleLineLabel::new(ui::date_label(i18n, date), 12.0).shrink())
-                            .max_width(96)
-                            .style(|theme| container::Style {
-                                text_color: super::settings_muted_text_style(theme).color,
-                                ..Default::default()
-                            }),
+                        container(text_row.single_line(
+                            SingleLineLabel::new(ui::date_label(i18n, date), 12.0).shrink()
+                        ))
+                        .max_width(96)
+                        .style(|theme| container::Style {
+                            text_color: super::settings_muted_text_style(theme).color,
+                            ..Default::default()
+                        }),
                     ]
                     .spacing(4)
                     .align_y(Alignment::Center),
@@ -308,7 +317,9 @@ pub(super) fn view<'a>(
             .on_exit(event(Event::HoverRow(id.clone(), false))),
         );
     }
-    hover_section(section.push(container(rows).width(Length::Fill).style(surface)))
+    hover_section(
+        section.push(text_selection.view(i18n, container(rows).width(Length::Fill).style(surface))),
+    )
 }
 
 fn subtask_badges<'a>(

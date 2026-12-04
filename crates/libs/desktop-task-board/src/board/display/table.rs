@@ -13,10 +13,15 @@ use desktop_i18n::{I18n, chat_time::format_chat_time_label};
 use desktop_task_model::{Task, TaskStatus};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
-    icon_svg, icons::icon_btn_with_tooltip_position, settings_muted_text_style,
+    icon_svg,
+    icons::{icon_btn_style, icon_btn_tooltip_style},
+    settings_muted_text_style,
+    theme::is_dark_theme,
 };
-use iced::widget::{Space, column, container, mouse_area, row, scrollable, text, tooltip};
-use iced::{Alignment, Border, Element, Length, Theme};
+use iced::widget::{
+    Space, button, column, container, mouse_area, row, scrollable, svg, text, tooltip,
+};
+use iced::{Alignment, Border, Color, Element, Length, Theme};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskPropertyDto as Property, AgentSchedulerTaskPropertyKind as PropertyKind,
@@ -26,7 +31,7 @@ use vw_api_agent_scheduler::{
 const SELECTION_WIDTH: u32 = 40;
 const TITLE_WIDTH: u32 = 290;
 const ROW_HEIGHT: u32 = 36;
-const TITLE_ACTIONS_WIDTH: u32 = 54;
+const TITLE_ACTION_WIDTH: u32 = 26;
 const PROPERTY_WIDTH: u32 = 160;
 
 #[derive(Clone, Copy)]
@@ -357,24 +362,34 @@ fn task_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
 ) -> Element<'a, M> {
     let task = entry.task;
     let selectable = app.task_selectable(task);
-    let editable = selectable && !display.list_bulk_pending;
+    let show_actions =
+        !display.list_bulk_pending && display.table_hovered_row == Some(task.id.as_str());
+    let renaming = display.table_renaming_row == Some(task.id.as_str());
     let editor = list_bulk::cell_editor(app);
     let actions: Option<Element<'a, M>> = selectable.then(|| {
-        let add_child = if editable && display.table_hovered_row == Some(task.id.as_str()) {
+        let add_child = show_actions.then(|| {
             row_action(
                 Icon::Plus,
                 i18n.__("创建子任务"),
                 TaskBoardMessage::CreateTaskChild(task.id.clone()),
             )
-        } else {
-            Space::new().width(TITLE_ACTIONS_WIDTH / 2).into()
-        };
-        let rename = editor.map(|editor| {
-            editor(task, ListBulkPicker::Title, icon_svg(Icon::Pencil, 14.0).into(), Length::Shrink)
         });
-        container(row![add_child].extend(rename).spacing(2).align_y(Alignment::Center))
-            .center_x(TITLE_ACTIONS_WIDTH)
-            .into()
+        // The rename popup needs its anchor when the pointer leaves the task row.
+        let rename = editor.filter(|_| show_actions || renaming).map(|editor| {
+            editor(
+                task,
+                ListBulkPicker::Title,
+                row_action_icon(Icon::Pencil).into(),
+                Length::Shrink,
+            )
+        });
+        row![
+            container(row![].extend(add_child)).center_x(TITLE_ACTION_WIDTH),
+            container(row![].extend(rename)).center_x(TITLE_ACTION_WIDTH),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center)
+        .into()
     });
     let headline = row![
         Space::new().width(entry.depth.min(7) as f32 * 14.0),
@@ -455,14 +470,23 @@ fn task_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     }
 }
 
-fn row_action<'a, M: From<TaskBoardMessage> + 'a>(
+fn row_action_icon(icon: Icon) -> svg::Svg<'static> {
+    icon_svg(icon, 14.0).style(|theme, _| svg::Style {
+        color: Some(if is_dark_theme(theme) { Color::WHITE } else { theme.palette().text }),
+    })
+}
+
+fn row_action<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     icon: Icon,
     label: &'static str,
     message: TaskBoardMessage,
 ) -> Element<'a, M> {
-    let control: Element<'a, TaskBoardMessage> =
-        icon_btn_with_tooltip_position(icon, label, Some(message), tooltip::Position::Top);
-    control.map(M::from)
+    let trigger = button(row_action_icon(icon))
+        .padding([4, 6])
+        .style(icon_btn_style)
+        .on_press(M::from(message));
+    let tip = container(text(label).size(12)).padding([6, 10]).style(icon_btn_tooltip_style);
+    tooltip(trigger, tip, tooltip::Position::Top).gap(6).into()
 }
 
 fn column_value<'a, M: Clone + From<TaskBoardMessage> + 'a>(

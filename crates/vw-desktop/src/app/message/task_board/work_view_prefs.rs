@@ -5,12 +5,13 @@ use chrono::{Datelike, Local, Months};
 use desktop_task_model::TaskVersionField;
 use desktop_task_board::work_views::{
     BuiltinWorkView, ExecutionAgent, SavedWorkDisplay, SavedWorkView, SidebarWorkView,
-    WorkDateCalendar, WorkDateFilter, WorkDateRange, WorkPriorityLevel, WorkToolbarMenu,
-    WorkViewFilter,
+    WorkDateCalendar, WorkDateFilter, WorkDateRange, WorkDisplayPreferences, WorkPriorityLevel,
+    WorkToolbarMenu, WorkViewFilter,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Mutex;
 
 type TaskViewTimes = BTreeMap<String, u64>;
 type ProjectViewHistory = BTreeMap<String, BTreeMap<String, TaskViewTimes>>;
@@ -33,6 +34,8 @@ struct ProjectPrefs {
     hidden_sidebar_views: Vec<SidebarWorkView>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     sidebar_show_counts: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display: Option<WorkDisplayPreferences>,
 }
 type Preferences = BTreeMap<String, ProjectPrefs>;
 
@@ -48,6 +51,7 @@ impl ProjectPrefs {
             subscriptions: board.work_subscriptions.clone(),
             hidden_sidebar_views: board.hidden_work_sidebar_views.clone(),
             sidebar_show_counts: board.work_sidebar_show_counts,
+            display: None,
         }
     }
 }
@@ -111,6 +115,8 @@ fn edit_project_prefs(
     project: &str,
     edit: impl FnOnce(&mut ProjectPrefs),
 ) -> Result<(), desktop_i18n::workflow::Feedback> {
+    static WRITE_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // 每次先读取：损坏的原文件不能被默认值覆盖。
     let mut all = read(path)?;
     let prefs = all.entry(project.to_owned()).or_insert_with(|| ProjectPrefs {
@@ -143,8 +149,34 @@ fn edit_project_prefs(
 fn save(path: &Path, project: &str, mut prefs: ProjectPrefs) -> Result<(), desktop_i18n::workflow::Feedback> {
     edit_project_prefs(path, project, |stored| {
         prefs.task_view_history = std::mem::take(&mut stored.task_view_history);
+        prefs.display = stored.display.take();
         *stored = prefs;
     })
+}
+
+pub(super) fn save_work_display(app: &mut App) -> iced::Task<Message> {
+    let Some(project) = app.navigation_tabs.project_path.as_deref() else {
+        return iced::Task::none();
+    };
+    let Some(display) = app.task_board.remember_work_display() else {
+        return iced::Task::none();
+    };
+    let Some(dirs) = crate::app::project_dirs() else {
+        return app.show_localized_toast(
+            crate::app::state::ToastKind::Error,
+            "无法定位工作视图配置目录",
+            vec![],
+        );
+    };
+    let result = edit_project_prefs(
+        &dirs.config_dir().join("work_views.json"),
+        &project_identity(project),
+        |prefs| prefs.display = Some(display.clone()),
+    );
+    match result {
+        Ok(()) => iced::Task::none(),
+        Err(error) => app.show_message_toast(crate::app::state::ToastKind::Error, error.message()),
+    }
 }
 
 fn store_view(
@@ -292,10 +324,7 @@ pub(super) fn load_filter_draft(
 }
 
 fn current_work_display(app: &App) -> SavedWorkDisplay {
-    SavedWorkDisplay {
-        mode: app.task_board.work_display_mode(),
-        options: app.task_board.work_display_profiles().clone(),
-    }
+    app.task_board.work_display().clone()
 }
 
 fn current_work_preset(board: &desktop_task_board::state::State) -> Option<BuiltinWorkView> {
@@ -313,10 +342,7 @@ fn select_saved_view(app: &mut App, view: SavedWorkView) {
     let board = &mut app.task_board;
     board.switch_work_view(view.preset.unwrap_or(BuiltinWorkView::AllTasks));
     load_filter_draft(board, &view.filter);
-    if let Some(display) = view.display {
-        *board.work_display_mode_mut() = display.mode;
-        *board.work_display_profiles_mut() = display.options;
-    }
+    board.use_saved_work_display(view.display);
     board.selected_work_view = Some(view.id);
     board.work_view_name = view.name;
     board.work_filter = view.filter;
@@ -427,7 +453,8 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
     // 文件内以规范路径标识项目；界面标记仍以导航路径索引。
     let identity = project_identity(&project);
     if app.task_board.work_prefs_project.as_ref() != Some(&project) {
-        app.task_board.switch_work_view(desktop_task_board::work_views::BuiltinWorkView::AllTasks);
+        app.task_board.work_display_preferences = Default::default();
+        app.task_board.switch_work_view(BuiltinWorkView::AllTasks);
         app.task_board.work_editor_open = false;
         app.task_board.saved_work_views.clear();
         app.task_board.hidden_work_sidebar_views.clear();
@@ -455,6 +482,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 app.task_board.saved_work_views = prefs.views;
                 app.task_board.hidden_work_sidebar_views = prefs.hidden_sidebar_views;
                 app.task_board.work_sidebar_show_counts = prefs.sidebar_show_counts;
+                app.task_board.work_display_preferences = prefs.display.unwrap_or_default();
                 app.task_board.personal_tasks.insert(project.clone(), prefs.personal_task_ids);
                 app.task_board.pinned_tasks = prefs.pinned_task_ids;
                 app.task_board.work_read_task_ids = prefs.read_task_ids;
@@ -795,17 +823,19 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                     app.task_board.selected_work_view.clone().ok_or("请先打开一个保存视图")?
                 };
                 let preset = current_work_preset(&app.task_board);
+                let display = current_work_display(app);
                 let view = SavedWorkView {
                     id: id.clone(),
                     name: name.clone(),
                     filter: filter.clone(),
-                    display: Some(current_work_display(app)),
+                    display: Some(display.clone()),
                     preset,
                 };
                 store_view(app, &project, &path, &identity, view)?;
                 let board = &mut app.task_board;
                 board.task_board_selected_tasks.clear();
                 board.work_view = preset.unwrap_or(BuiltinWorkView::AllTasks);
+                board.use_saved_work_display(Some(display));
                 board.selected_work_view = Some(id);
                 board.work_view_name = name;
                 board.work_view_name_editing = false;

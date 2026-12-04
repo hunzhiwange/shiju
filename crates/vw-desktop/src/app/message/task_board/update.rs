@@ -882,6 +882,7 @@ fn update_with_parent(
                 board.task_board_drag_pending = None;
                 board.task_board_dragging = None;
                 board.task_board_context_menu = None;
+                return super::work_view_prefs::save_work_display(app);
             }
             return iced::Task::none();
         }
@@ -922,15 +923,16 @@ fn update_with_parent(
             let board = &mut app.task_board;
             let mode = board.work_display_mode();
             let current = board.work_display_profiles_mut().get_mut(mode);
+            if *current == *display {
+                return iced::Task::none();
+            }
             let visibility_changed = current.show_subtasks != display.show_subtasks
                 || current.hidden_statuses != display.hidden_statuses
                 || current.kanban_grouping != display.kanban_grouping
                 || current.gantt_show_completed != display.gantt_show_completed;
-            if *current != *display {
-                *current = display.clone();
-                board.task_board_drag_pending = None;
-                board.task_board_dragging = None;
-            }
+            *current = display.clone();
+            board.task_board_drag_pending = None;
+            board.task_board_dragging = None;
             if visibility_changed {
                 board.task_board_selected_tasks.clear();
                 board.task_table_hovered_row = None;
@@ -938,7 +940,7 @@ fn update_with_parent(
                 board.task_board_bulk_active_status = None;
                 board.task_board_context_menu = None;
             }
-            return iced::Task::none();
+            return super::work_view_prefs::save_work_display(app);
         }
         TaskBoardMessage::BackToProjectTasks => {
             let close = close_task_detail(app);

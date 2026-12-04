@@ -7,7 +7,7 @@ use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::work_views::{BuiltinWorkView, SavedWorkView, WorkToolbarMenu};
+use desktop_task_board::work_views::{SavedWorkView, WorkToolbarMenu};
 use desktop_ui_controls::{
     overlays::BelowOverlay, single_line_label::SingleLineLabel,
     system_settings_common::icons::icon_btn_svg_style,
@@ -36,22 +36,7 @@ pub(super) fn view(app: &App, narrow: bool, show_sidebar: bool) -> Element<'_, M
         .saved_work_views
         .iter()
         .find(|view| board.selected_work_view.as_ref() == Some(&view.id));
-    let display = if board.work_view == BuiltinWorkView::AllTasks && saved_view.is_none() {
-        display_action(app, i18n)
-    } else {
-        toolbar_menu(
-            board.work_toolbar_menu,
-            WorkToolbarMenu::Display,
-            row![
-                toolbar_icon(mode_icon(board.work_display_mode()), 14.0),
-                text(i18n.__("显示设置")).size(13),
-            ]
-            .spacing(7)
-            .align_y(Alignment::Center),
-            || display_options(app, i18n),
-        )
-    };
-    let mut actions = view_controls(app, i18n).push(display);
+    let mut actions = view_controls(app, i18n).push(display_action(app, i18n));
     if !show_sidebar && !compact {
         actions = actions.push(super::work_sidebar::work_buttons(app, i18n));
     }

@@ -56,7 +56,7 @@ struct AreaState {
     owner: (Option<String>, usize, usize),
     gesture: Gesture,
     press: Option<Point>,
-    selected: bool,
+    selected: Option<String>,
     text_menu: TextMenuState,
     readonly_text: Option<String>,
 }
@@ -69,7 +69,7 @@ struct TextMenuState {
 }
 
 struct TextMenu<'a> {
-    full_text: std::borrow::Cow<'a, str>,
+    full_text: Option<std::borrow::Cow<'a, str>>,
     i18n: I18n,
     allow_append: bool,
     content: Option<Element<'static, TextContextAction>>,
@@ -104,12 +104,27 @@ pub fn read_only_area<'a, Message: SelectionMessage + 'a>(
         selection,
         chat: None,
         text_menu: Some(TextMenu {
-            full_text: full_text.into(),
+            full_text: Some(full_text.into()),
             i18n,
             allow_append: false,
             content: None,
         }),
         on_click,
+    })
+}
+
+/// Groups read-only fragments in a widget tree into one independent selection.
+pub fn read_only_block<'a, Message: SelectionMessage + 'a>(
+    content: Element<'a, Message>,
+    selection: Selection,
+    i18n: I18n,
+) -> Element<'a, Message> {
+    Element::new(Area {
+        content,
+        selection,
+        chat: None,
+        text_menu: Some(TextMenu { full_text: None, i18n, allow_append: false, content: None }),
+        on_click: None,
     })
 }
 
@@ -142,7 +157,12 @@ pub fn selectable_titled_text<'a, Message: SelectionMessage + 'a>(
         content,
         selection,
         chat: None,
-        text_menu: Some(TextMenu { full_text, i18n, allow_append: true, content: None }),
+        text_menu: Some(TextMenu {
+            full_text: Some(full_text),
+            i18n,
+            allow_append: true,
+            content: None,
+        }),
         on_click: None,
     })
 }
@@ -255,15 +275,15 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
             }
             if state.press.is_none() && !chat.has_selection() {
                 state.gesture = Gesture::default();
-                state.selected = false;
+                state.selected = None;
             }
         }
         if let Some(menu) = &self.text_menu
             && !menu.allow_append
-            && state.readonly_text.as_deref() != Some(menu.full_text.as_ref())
+            && state.readonly_text.as_deref() != menu.full_text.as_deref()
         {
             *state = AreaState {
-                readonly_text: Some(menu.full_text.to_string()),
+                readonly_text: menu.full_text.as_deref().map(str::to_owned),
                 ..AreaState::default()
             };
         }
@@ -298,6 +318,7 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
         let child = &mut tree.children[0];
         let position = cursor.position();
         let mut fragments = Fragments::new(*viewport);
+        let is_block = self.text_menu.as_ref().is_some_and(|menu| menu.full_text.is_none());
         if let Some(menu) = &self.text_menu {
             let menu_state = &mut state.text_menu;
             if let Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) = event {
@@ -316,27 +337,27 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
             let copy_shortcut = matches!(event, Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
                 if modifiers.command() && !modifiers.alt()
                     && matches!(key.as_ref(), keyboard::Key::Character("c" | "C")));
-            if menu_position.is_some() || (copy_shortcut && state.selected) {
-                let selected = state.gesture.range.and_then(|(a, b)| {
+            if let Some(position) = menu_position {
+                let fallback = if let Some(text) = menu.full_text.as_deref() {
+                    Some(text)
+                } else {
                     self.content.as_widget_mut().operate(child, layout, renderer, &mut fragments);
-                    fragments.selected(a, b)
-                });
-                if let Some(position) = menu_position {
-                    let text = selected.unwrap_or_else(|| menu.full_text.to_string());
+                    fragments.text_at(position)
+                };
+                if let Some(fallback) = fallback {
+                    let text = state.selected.as_deref().unwrap_or(fallback).to_owned();
                     menu_state.request = Some((position - layout.position(), text));
                     menu_state.tree = None;
-                } else if let Some(text) = selected {
-                    menu_state.request = None;
-                    shell.publish(Message::copy(text));
+                    shell.invalidate_layout();
+                    shell.request_redraw();
+                    shell.capture_event();
+                    return;
                 }
-                shell.invalidate_layout();
-                shell.request_redraw();
-                shell.capture_event();
-                return;
-            }
-            if matches!(event, Event::Mouse(ButtonPressed(Left)))
-                && menu_state.request.take().is_some()
+            } else if copy_shortcut
+                && let Some(text) = &state.selected
             {
+                menu_state.request = None;
+                shell.publish(Message::copy(text.clone()));
                 shell.invalidate_layout();
                 shell.request_redraw();
                 shell.capture_event();
@@ -356,7 +377,7 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
 
         match event {
             Event::Mouse(ButtonPressed(Left)) => {
-                if state.selected {
+                if state.selected.take().is_some() {
                     if let Some(chat) = &self.chat {
                         chat.publish_selection(shell, None);
                     }
@@ -364,7 +385,6 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
                 }
                 state.gesture = Gesture::default();
                 state.press = None;
-                state.selected = false;
                 if let Some(point) = position
                     && let Some(position) = fragments.position(point, true)
                 {
@@ -386,16 +406,32 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
         }
         self.selection.0.set(state.gesture);
 
-        self.content
-            .as_widget_mut()
-            .update(child, event, layout, cursor, renderer, clipboard, shell, viewport);
+        // Let pressed buttons reset on release without treating a text drag as a click.
+        let child_cursor = if is_block
+            && state.press.is_some()
+            && state.gesture.dragged
+            && matches!(event, Event::Mouse(ButtonReleased(Left)))
+        {
+            mouse::Cursor::Unavailable
+        } else {
+            cursor
+        };
+        self.content.as_widget_mut().update(
+            child,
+            event,
+            layout,
+            child_cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
 
         if matches!(event, Event::Mouse(ButtonReleased(Left))) && state.press.take().is_some() {
-            let selected = state.gesture.range.and_then(|(a, b)| fragments.selected(a, b));
-            state.selected = selected.is_some();
-            if state.selected {
+            state.selected = state.gesture.range.and_then(|(a, b)| fragments.selected(a, b));
+            if state.selected.is_some() {
                 if let Some(chat) = &self.chat {
-                    chat.publish_selection(shell, selected);
+                    chat.publish_selection(shell, state.selected.clone());
                 }
                 shell.capture_event();
             } else if !state.gesture.dragged
@@ -456,9 +492,11 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<iced::advanced::overlay::Element<'a, Message, Theme, Renderer>> {
-        if let Some(config) = &mut self.text_menu {
-            let state = &mut tree.state.downcast_mut::<AreaState>().text_menu;
-            let offset = state.request.as_ref()?.0;
+        let state = &mut tree.state.downcast_mut::<AreaState>().text_menu;
+        if let Some(config) = &mut self.text_menu
+            && let Some((offset, _)) = &state.request
+        {
+            let offset = *offset;
             let content = config.content.get_or_insert_with(|| {
                 selectable_menu(config.i18n, config.allow_append, |action| action)
             });
@@ -513,13 +551,17 @@ impl<Message: SelectionMessage> overlay::Overlay<Message, Theme, Renderer> for T
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
-        if matches!(
+        let bounds = layout.bounds();
+        let outside_press = matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)))
+            && !cursor.is_over(bounds);
+        let escape = matches!(
             event,
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
                 ..
             })
-        ) {
+        );
+        if outside_press || escape {
             *self.request = None;
             shell.invalidate_layout();
             shell.request_redraw();
@@ -527,7 +569,6 @@ impl<Message: SelectionMessage> overlay::Overlay<Message, Theme, Renderer> for T
             return;
         }
 
-        let bounds = layout.bounds();
         let mut actions = Vec::new();
         let mut menu_shell = Shell::new(&mut actions);
         self.content.as_widget_mut().update(
@@ -605,14 +646,73 @@ impl ChatOwner<'_> {
 }
 
 #[derive(Clone)]
-struct Geometry {
-    id: FragmentId,
+pub(crate) struct Geometry {
+    pub(crate) id: FragmentId,
     text: Arc<str>,
+    full_text: Option<Arc<str>>,
     line_starts: Arc<[usize]>,
     paragraph: Paragraph,
 }
 
 impl Geometry {
+    pub(crate) fn new(id: FragmentId, text: &str, paragraph: Paragraph) -> Self {
+        let line_starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(index, _)| index + 1))
+            .collect::<Vec<_>>();
+        Self { id, text: text.into(), full_text: None, line_starts: line_starts.into(), paragraph }
+    }
+
+    pub(crate) fn with_full_text(mut self, full_text: &str) -> Self {
+        if self.text.as_ref() != full_text {
+            self.full_text = Some(full_text.into());
+        }
+        self
+    }
+
+    fn text_in_range(&self, from: usize, to: usize) -> Option<&str> {
+        if from >= to {
+            return None;
+        }
+        if let Some(full_text) = &self.full_text {
+            let prefix = self.text.strip_suffix('…').unwrap_or(&self.text).len();
+            let end = if to == self.text.len() { full_text.len() } else { to.min(prefix) };
+            return full_text.get(from.min(prefix)..end).filter(|text| !text.is_empty());
+        }
+        self.text.get(from..to)
+    }
+
+    pub(crate) fn draw_selection(
+        &self,
+        selection: &Selection,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        position: Point,
+        viewport: Rectangle,
+    ) {
+        let Some((a, b)) = selection.0.get().range else { return };
+        let (start, end) = ordered(a, b);
+        let Some((from, to)) = fragment_range(self, start, end).filter(|(from, to)| from < to)
+        else {
+            return;
+        };
+        let from = self.cursor_at(from);
+        let to = self.cursor_at(to);
+        for run in self.paragraph.buffer().layout_runs() {
+            if let Some((x, width)) = run.highlight(from, to) {
+                let bounds = Rectangle::new(
+                    Point::new(position.x + x, position.y + run.line_top),
+                    Size::new(width, run.line_height),
+                );
+                if let Some(bounds) = bounds.intersection(&viewport) {
+                    renderer.fill_quad(
+                        renderer::Quad { bounds, ..Default::default() },
+                        chat_text_selection_color(theme).scale_alpha(0.72),
+                    );
+                }
+            }
+        }
+    }
+
     fn byte_at(&self, point: Point) -> usize {
         if point.y < 0.0 {
             return 0;
@@ -654,6 +754,14 @@ impl Fragments {
         Self { items: Vec::new(), clip, translation: Vector::ZERO, scroll: None }
     }
 
+    fn text_at(&self, point: Point) -> Option<&str> {
+        self.items.iter().find_map(|fragment| {
+            fragment.visible.filter(|bounds| bounds.contains(point))?;
+            let geometry = &fragment.geometry;
+            Some(geometry.full_text.as_deref().unwrap_or(&geometry.text))
+        })
+    }
+
     fn position(&self, point: Point, inside: bool) -> Option<Position> {
         let fragment = self
             .items
@@ -683,7 +791,7 @@ impl Fragments {
         for fragment in &self.items {
             let geometry = &fragment.geometry;
             let Some((from, to)) = fragment_range(geometry, start, end) else { continue };
-            let Some(text) = geometry.text.get(from..to) else { continue };
+            let Some(text) = geometry.text_in_range(from, to) else { continue };
             if let Some(previous) = previous {
                 output.push_str(if previous.section != geometry.id.section {
                     "\n\n"
@@ -874,15 +982,7 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
         };
         if state.geometry.is_none() || state.spans != self.spans {
             let text: String = self.spans.iter().map(|span| span.text.as_ref()).collect();
-            let starts = std::iter::once(0)
-                .chain(text.match_indices('\n').map(|(index, _)| index + 1))
-                .collect::<Vec<_>>();
-            state.geometry = Some(Geometry {
-                id: self.id,
-                text: text.into(),
-                line_starts: starts.into(),
-                paragraph: Paragraph::with_spans(shape),
-            });
+            state.geometry = Some(Geometry::new(self.id, &text, Paragraph::with_spans(shape)));
             state.spans = self.spans.iter().cloned().map(Span::to_static).collect();
         } else if let Some(geometry) = &mut state.geometry {
             geometry.id = self.id;
@@ -927,28 +1027,8 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
             viewport,
         );
         let state = tree.state.downcast_ref::<FragmentState<Link>>();
-        if let (Some(geometry), Some((a, b))) = (&state.geometry, self.selection.0.get().range) {
-            let (start, end) = ordered(a, b);
-            if let Some((from, to)) = fragment_range(geometry, start, end)
-                && from < to
-            {
-                let from = geometry.cursor_at(from);
-                let to = geometry.cursor_at(to);
-                for run in geometry.paragraph.buffer().layout_runs() {
-                    if let Some((x, width)) = run.highlight(from, to) {
-                        let bounds = Rectangle::new(
-                            Point::new(layout.position().x + x, layout.position().y + run.line_top),
-                            Size::new(width, run.line_height),
-                        );
-                        if let Some(bounds) = bounds.intersection(viewport) {
-                            renderer.fill_quad(
-                                renderer::Quad { bounds, ..Default::default() },
-                                chat_text_selection_color(theme).scale_alpha(0.72),
-                            );
-                        }
-                    }
-                }
-            }
+        if let Some(geometry) = &state.geometry {
+            geometry.draw_selection(&self.selection, renderer, theme, layout.position(), *viewport);
         }
     }
 

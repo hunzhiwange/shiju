@@ -12,7 +12,9 @@ use crate::app::state::TaskBoardDetailTab;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_navigation::view_layout::drag::HorizontalPane;
-use desktop_task_board::board::{full_task_title, task_status_marker, task_title, task_title_color};
+use desktop_task_board::board::{
+    full_task_title, numbered_title, task_status_marker, task_title, task_title_color,
+};
 use desktop_task_board::detail::subtasks::editable;
 use desktop_task_board::detail::{ActivityTab, Event, Field, SidebarSection, State, TITLE_INPUT_ID};
 use desktop_task_board::task_type;
@@ -25,6 +27,7 @@ use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, settings_divider_style,
 };
+use desktop_ui_controls::text_input_blur::on_blur;
 use iced::widget::{
     Column, Space, Svg, Text, button, column, container, keyed_column, mouse_area, responsive, row,
     scrollable, span, table, text, text_input, tooltip,
@@ -71,6 +74,11 @@ mod issue_links;
 
 #[path = "detail/time_tracking.rs"]
 mod time_tracking;
+
+#[path = "detail/selection.rs"]
+mod selection;
+
+use selection::{TextBlock, TextRow};
 
 const WIDE_LAYOUT_MIN_WIDTH: f32 = 680.0;
 const DEFAULT_PROPERTIES_WIDTH: f32 = 248.0;
@@ -377,7 +385,7 @@ fn task_heading<'a>(
             .on_input_maybe((!pending).then_some(|value| event(Event::FieldInput(value))))
             .on_submit_maybe(save.clone());
         return row![
-            input,
+            on_blur(input, event(Event::InlineTitleBlurred)),
             color_action,
             button(text(i18n.__("保存")).size(13))
                 .padding([7, 12])
@@ -395,7 +403,8 @@ fn task_heading<'a>(
     }
 
     let title = full_task_title(task);
-    let copied = state.title_copy.as_ref().is_some_and(|copy| copy.copied && copy.text == title);
+    let copy_text = numbered_title(&task.id, title);
+    let copied = state.title_copy.as_ref().is_some_and(|copy| copy.copied && copy.text == copy_text);
     let copying = state.title_copy.as_ref().is_some_and(|copy| !copy.copied);
     let selection = Selection::default();
     let size = f32::from(size);
@@ -416,7 +425,7 @@ fn task_heading<'a>(
         |()| Message::None,
     );
     let edit = (editable && !pending).then(|| event(Event::EditField(Some(Field::InlineTitle))));
-    let title = read_only_area(text, selection, title, i18n, edit);
+    let title = read_only_area(text, selection, copy_text, i18n, edit);
     let title = if editable && !pending {
         discussion::with_tooltip_at(title, i18n.__("点击编辑"), tooltip::Position::Bottom)
     } else {
@@ -505,23 +514,23 @@ pub(super) fn display_author<'a>(i18n: I18n, id: &'a str) -> &'a str {
 }
 
 fn field<'a>(
+    selected: &TextRow,
     label: impl Into<String>,
-    value: impl Into<Element<'a, Message>>,
+    value: impl Into<String>,
 ) -> Element<'a, Message> {
+    let label: String = label.into();
+    let value: String = value.into();
     row![
-        muted(label).width(66).wrapping(text::Wrapping::WordOrGlyph),
-        container(value).width(Length::Fill),
+        selected.muted(label, 12.0, Length::Fixed(66.0)),
+        container(selected.text(value, 13.0, Length::Shrink))
+            .padding([5.0, PROPERTY_VALUE_INSET])
+            .width(Length::Fill),
     ]
     .spacing(4)
     .padding([0, 7])
     .width(Length::Fill)
     .align_y(Alignment::Center)
     .into()
-}
-
-fn property_text<'a>(value: impl Into<String>) -> iced::widget::Container<'a, Message> {
-    container(text(value.into()).size(13).wrapping(text::Wrapping::WordOrGlyph))
-        .padding([5.0, PROPERTY_VALUE_INSET])
 }
 
 fn property_grid<'a>(
@@ -532,7 +541,7 @@ fn property_grid<'a>(
     workflow: Option<TaskWorkflow>,
     editable: bool,
 ) -> Element<'a, Message> {
-    use property_rows::{mark, value};
+    use property_rows::{mark, selectable_value};
 
     #[derive(Clone, Copy)]
     enum PropertyRow<'a> {
@@ -574,8 +583,10 @@ fn property_grid<'a>(
 
         let columns_width = (size.width - 2.0 * OUTER_PADDING_X - 4.0 * CELL_PADDING_X).max(0.0);
         let label_limit = (columns_width * 0.44).min(176.0);
-        let title_cell = |label: &str| {
-            container(muted(label).wrapping(text::Wrapping::WordOrGlyph)).max_width(label_limit)
+        let selection = TextBlock::default();
+        let title_cell = |index, label: &str| {
+            container(selection.row_at(index, 0).muted(label.to_owned(), 12.0, Length::Shrink))
+                .max_width(label_limit)
         };
         let readonly = |value: Element<'a, Message>| container(value).padding([5, 7]);
         let builtin = [
@@ -610,30 +621,50 @@ fn property_grid<'a>(
         let custom = custom_properties::visible(app, task)
             .map(|property| (property.name.as_str(), PropertyRow::Custom(property)));
         let columns = [
-            table::column(title_cell(i18n.__("任务类型")), |(label, _)| title_cell(label))
-                .align_y(Alignment::Center),
+            table::column(title_cell(0, i18n.__("任务类型")), |(index, (label, _))| {
+                title_cell(index, label)
+            })
+            .align_y(Alignment::Center),
             table::column(
-                property_rows::task_type_editor(app, i18n, kind, editable),
-                |(_, property)| {
+                property_rows::task_type_editor(app, i18n, kind, editable, &selection.row_at(0, 1)),
+                |(index, (_, property))| {
+                    let selected = selection.row_at(index, 1);
+                    let catalog = |field| {
+                        property_rows::catalog_field_with_selection(
+                            app,
+                            i18n,
+                            task,
+                            editable,
+                            field,
+                            Some(&selected),
+                        )
+                    };
                     let cell: Element<'a, Message> = match property {
-                        PropertyRow::Status => {
-                            property_rows::status(app, i18n, task, workflow.as_ref(), editable)
-                        }
+                        PropertyRow::Status => property_rows::status(
+                            app,
+                            i18n,
+                            task,
+                            workflow.as_ref(),
+                            editable,
+                            &selected,
+                        ),
                         PropertyRow::Assignee => {
-                            property_rows::assignee(app, i18n, assignee, editable)
+                            property_rows::assignee(app, i18n, assignee, editable, &selected)
                         }
-                        PropertyRow::Subscribers => subscription::property(app, task, i18n),
+                        PropertyRow::Subscribers => {
+                            subscription::property(app, task, i18n, &selected)
+                        }
                         PropertyRow::Project => {
                             let marker = property_rows::project_marker(
                                 app,
                                 app.navigation_tabs.project_path.as_deref(),
                                 &project_name,
                             );
-                            let name = container(
-                                text(project_name.clone())
-                                    .size(13)
-                                    .wrapping(text::Wrapping::WordOrGlyph),
-                            )
+                            let name = container(selected.text(
+                                project_name.clone(),
+                                13.0,
+                                Length::Shrink,
+                            ))
                             .padding(Padding::ZERO.bottom(4));
                             readonly(property_rows::value_row(marker, name)).into()
                         }
@@ -643,7 +674,12 @@ fn property_grid<'a>(
                                 |workflow| i18n.__(workflow.label()).to_owned(),
                             );
                             property_rows::trigger(
-                                value(mark(Icon::GitBranch), name, workflow.is_none()),
+                                selectable_value(
+                                    &selected,
+                                    mark(Icon::GitBranch),
+                                    name,
+                                    workflow.is_none(),
+                                ),
                                 Some(Message::View(
                                     crate::app::message::ViewMessage::OpenWorkflowManager,
                                 )),
@@ -656,11 +692,13 @@ fn property_grid<'a>(
                             parent,
                             phase,
                             editable && task.status != TaskStatus::Running,
+                            &selected,
                         ),
                         PropertyRow::Priority => {
-                            property_rows::priority(app, i18n, priority, editable)
+                            property_rows::priority(app, i18n, priority, editable, &selected)
                         }
-                        PropertyRow::Model => readonly(value(
+                        PropertyRow::Model => readonly(selectable_value(
+                            &selected,
                             mark(Icon::Robot),
                             desktop_task_board::model_selector::model_display_label(
                                 i18n,
@@ -677,14 +715,17 @@ fn property_grid<'a>(
                             field,
                             editable && data.is_some(),
                             active,
+                            &selected,
                         ),
-                        PropertyRow::Flag(flag) => task_flag_property(app, i18n, task, flag),
-                        PropertyRow::Labels => property_rows::catalog_field(app, i18n, task, editable, Field::Labels),
-                        PropertyRow::Versions(field) => property_rows::catalog_field(app, i18n, task, editable, Field::Versions(field)),
-                        PropertyRow::Modules => property_rows::catalog_field(app, i18n, task, editable, Field::Modules),
-                        PropertyRow::Custom(property) => {
-                            custom_properties::editor(app, task, i18n, property, editable)
+                        PropertyRow::Flag(flag) => {
+                            task_flag_property(app, i18n, task, flag, &selected)
                         }
+                        PropertyRow::Labels => catalog(Field::Labels),
+                        PropertyRow::Versions(field) => catalog(Field::Versions(field)),
+                        PropertyRow::Modules => catalog(Field::Modules),
+                        PropertyRow::Custom(property) => custom_properties::editor(
+                            app, task, i18n, property, editable, &selected,
+                        ),
                     };
                     container(cell).width(Length::Fill)
                 },
@@ -692,14 +733,17 @@ fn property_grid<'a>(
             .width(Length::Fill)
             .align_y(Alignment::Center),
         ];
-        container(
-            table(columns, builtin.into_iter().chain(phase).chain(custom))
-                .padding_x(CELL_PADDING_X)
-                .padding_y(1.5)
-                .separator(0),
+        let rows = builtin
+            .into_iter()
+            .chain(phase)
+            .chain(custom)
+            .enumerate()
+            .map(|(index, property)| (index + 1, property));
+        selection.view(
+            i18n,
+            container(table(columns, rows).padding_x(CELL_PADDING_X).padding_y(1.5).separator(0))
+                .padding([0.0, OUTER_PADDING_X]),
         )
-        .padding([0.0, OUTER_PADDING_X])
-        .into()
     })
     .height(Length::Shrink)
     .into()
@@ -794,16 +838,19 @@ fn sidebar_body<'a>(
         ),
     ]
     .spacing(6);
+    let execution_selection = TextBlock::default();
     if let Some(duration_ms) = task.display_execution_duration_ms(runtime_time::now_ms()) {
         let duration = display_format::format_duration((duration_ms / 1000) as i64);
         let duration = if duration.is_empty() { "0s".into() } else { duration };
-        execution = execution.push(field(i18n.__("执行时长"), property_text(duration)));
+        execution =
+            execution.push(field(&execution_selection.row(), i18n.__("执行时长"), duration));
     }
     if let Some(branch) =
         task.selected_worktree_branch.as_deref().filter(|branch| !branch.is_empty())
     {
-        execution = execution.push(field(i18n.__("工作树"), property_text(branch)));
+        execution = execution.push(field(&execution_selection.row(), i18n.__("工作树"), branch));
     }
+    let details_selection = TextBlock::default();
     let mut details = column![sidebar::disclosure(
         i18n.__(SidebarSection::Details.label()),
         state.details_collapsed,
@@ -815,29 +862,30 @@ fn sidebar_body<'a>(
     if !state.details_collapsed && let Some(detail) = data {
         details = details
             .push(field(
+                &details_selection.row(),
                 i18n.__("创建者"),
-                property_text(
-                    detail.created_by.as_deref().map_or("—", |id| display_author(i18n, id)),
-                ),
+                detail.created_by.as_deref().map_or("—", |id| display_author(i18n, id)),
             ))
             .push(field(
+                &details_selection.row(),
                 i18n.__("创建时间"),
-                property_text(time(u64::try_from(detail.created_at_ms.0).unwrap_or_default())),
+                time(u64::try_from(detail.created_at_ms.0).unwrap_or_default()),
             ))
             .push(field(
+                &details_selection.row(),
                 i18n.__("更新时间"),
-                property_text(time(
+                time(
                     task.updated_at_ms
                         .max(u64::try_from(detail.updated_at_ms.0).unwrap_or_default()),
-                )),
+                ),
             ));
     }
     let mut sections = [
-        (SidebarSection::QuickActions, Some(actions)),
-        (SidebarSection::PullRequests, Some(pull_requests)),
+        (SidebarSection::QuickActions, Some(actions.into())),
+        (SidebarSection::PullRequests, Some(pull_requests.into())),
         (SidebarSection::TimeTracking, Some(time_tracking::section(i18n, state, editable))),
-        (SidebarSection::Execution, Some(execution)),
-        (SidebarSection::Details, Some(details)),
+        (SidebarSection::Execution, Some(execution_selection.view(i18n, execution))),
+        (SidebarSection::Details, Some(details_selection.view(i18n, details))),
     ];
     let preferences = &app.task_board.detail_sidebar;
     let mut needs_divider = !state.properties_collapsed;
@@ -856,10 +904,6 @@ fn sidebar_body<'a>(
         }
     }
     sidebar
-}
-
-fn numbered_title(id: &str, title: &str) -> String {
-    if title == id { id.to_owned() } else { format!("{id} {title}") }
 }
 
 fn parent_summary<'a>(
@@ -926,14 +970,14 @@ fn task_flag_property(
     i18n: I18n,
     task: &Task,
     flag: TaskFlag,
+    selected: &TextRow,
 ) -> Element<'static, Message> {
     let enabled = !task.deleted && !app.task_board.detail.write_pending();
     let current = flag.value(task);
     let marker = super::work_filter_scope::field_icon(flag.scope());
-    let value = |selected: desktop_task_board::work_views::TaskFlagValue| {
-        property_rows::value(icon(marker), i18n.__(selected.label()), false)
-    };
-    property_rows::editor(app, Field::Flag(flag), value(current), enabled, 210.0, || {
+    let value =
+        property_rows::selectable_value(selected, icon(marker), i18n.__(current.label()), false);
+    property_rows::editor(app, Field::Flag(flag), value, enabled, 210.0, || {
         let choices = column(property_rows::task_flag_choices(i18n, task, flag, enabled)).spacing(2);
         property_rows::options(choices, 240.0)
     })
@@ -945,12 +989,18 @@ fn phase_property<'a>(
     parent_id: &str,
     phase: Option<u16>,
     enabled: bool,
+    selected: &TextRow,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
     let state = &board.detail;
     let open = state.phase_picker_open && enabled;
     let control = property_rows::trigger(
-        property_rows::value(icon(Icon::Signpost), super::phases::label(i18n, phase), phase.is_none()),
+        property_rows::selectable_value(
+            selected,
+            icon(Icon::Signpost),
+            super::phases::label(i18n, phase),
+            phase.is_none(),
+        ),
         enabled.then(|| event(Event::ShowSubtaskPhase(!open))),
         open,
     );
@@ -1030,11 +1080,6 @@ pub(super) fn with_field_modal<'a>(
         Field::Title => ("重命名任务", "任务标题"),
         Field::Delete => ("删除任务", ""),
         Field::PullRequest => ("关联 PR", "粘贴 PR 链接"),
-        Field::PropertyDefinition => {
-            return crate::app::components::system_settings::task_settings::properties::overlay(
-                app, base,
-            );
-        }
         Field::LabelDefinition => {
             return crate::app::components::system_settings::task_settings::labels::overlay(
                 app, base,

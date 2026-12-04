@@ -142,9 +142,10 @@ pub(super) fn view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
                     )
                 }))
             };
+            // 滚动区按内容测量泳道高度，整行状态格都用 Fill 会被压成零高。
             let cell = container(cards.spacing(7).width(Length::Fill))
                 .width(COLUMN_WIDTH)
-                .height(Length::Fill)
+                .height(Length::Shrink)
                 .padding(8)
                 .style(move |theme| well_style(theme, target));
             let cell: Element<'_, M> = if target {

@@ -2,20 +2,21 @@ use super::{discussion, event, heading, icon, muted, property_rows, quiet_action
 use crate::app::components::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_divider,
     settings_field_label, settings_modal_header, settings_modal_layout, settings_muted_text_style,
-    settings_tab_button, settings_tab_row, settings_text_editor, settings_text_input,
+    settings_select, settings_tab_button, settings_tab_row, settings_text_editor,
+    settings_text_input,
 };
 use crate::app::i18n::I18n;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::detail::Event as DetailEvent;
-use desktop_task_board::detail::issue_links::{Draft, Event, Kind};
+use desktop_task_board::detail::issue_links::{Draft, Event, Kind, ProjectFilter, TaskTarget};
 use desktop_task_board::task_type;
 use desktop_task_model::{Task, TaskWorkflow};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     icons::icon_btn_tooltip_style, settings_flexible_row_with_label,
-    select::settings_project_select, settings_modal_overlay_with_escape,
+    settings_modal_overlay_with_escape,
 };
 use iced::widget::{Container, Space, Text, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Length, Theme};
@@ -195,27 +196,10 @@ pub(super) fn modal<'a>(
     .spacing(12);
     let body = match draft.kind {
         Kind::Task => {
-            let current = &app.task_board.detail.project;
-            let paths = std::iter::once(current.clone())
-                .chain(
-                    app.workspace_state.recent_projects.iter()
-                        .filter(|path| *path != current)
-                        .cloned(),
-                )
-                .collect();
-            let project = settings_project_select(
-                paths,
-                Some(draft.project_path.as_ref().unwrap_or(current).clone()),
-                |path| {
-                    app.workspace_state.recent_projects_meta.iter()
-                        .find(|project| project.path == path)
-                        .map(|project| project.name.as_str())
-                },
-                |path| message(Event::SelectProject(path)),
-            )
-            .width(Length::Fill)
-            .disabled(!editable);
-            header = header.push(form_row(settings_field_label(i18n.__("项目")), project));
+            header = header.push(form_row(
+                settings_field_label(i18n.__("项目")),
+                project_picker(app, i18n, &draft.project, editable),
+            ));
             let mut search =
                 settings_text_input(i18n.__("搜索任务…"), &draft.search).width(Length::Fill);
             if editable {
@@ -246,6 +230,52 @@ pub(super) fn modal<'a>(
     settings_modal_overlay_with_escape(base, close, card)
 }
 
+fn project_picker(
+    app: &App,
+    i18n: I18n,
+    selected: &ProjectFilter,
+    editable: bool,
+) -> Element<'static, Message> {
+    let current = &app.task_board.detail.project;
+    let other_paths =
+        || app.workspace_state.recent_projects.iter().filter(move |path| *path != current);
+    let project_name = |path: &str| {
+        app.workspace_state
+            .recent_projects_meta
+            .iter()
+            .find(|project| project.path == path)
+            .map(|project| project.name.as_str())
+    };
+    let options = [ProjectFilter::All, ProjectFilter::Current]
+        .into_iter()
+        .chain(other_paths().cloned().map(ProjectFilter::Other));
+    settings_select(options, Some(selected.clone()), |project| {
+        message(Event::SelectProject(project))
+    })
+    .format_labels(|project| {
+        let path = match project {
+            ProjectFilter::All => return i18n.__("全部项目").to_owned(),
+            ProjectFilter::Current => current,
+            ProjectFilter::Other(path) => path,
+        };
+        match project_name(path) {
+            Some(name)
+                if std::iter::once(current)
+                    .chain(other_paths())
+                    .filter(|path| project_name(path) == Some(name))
+                    .count()
+                    == 1 =>
+            {
+                name.to_owned()
+            }
+            _ => path.clone(),
+        }
+    })
+    .width(Length::Fill)
+    .disabled(!editable)
+    .into()
+}
+
 fn task_picker<'a>(
     app: &'a App,
     i18n: I18n,
@@ -260,51 +290,99 @@ fn task_picker<'a>(
         .as_ref()
         .map(|detail| detail.collaboration.issue_links.as_slice())
         .unwrap_or_default();
-    let tasks = match (&draft.project_path, &draft.project_tasks) {
-        (None, _) => &app.task_board.task_board_tasks,
-        (Some(_), Some(Ok(project))) => &project.tasks,
-        (Some(path), Some(Err(_))) => {
-            return button(text(i18n.__("任务加载失败，重试")).size(13))
+    let show_all = draft.project == ProjectFilter::All;
+    let projects = draft
+        .project_tasks
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let loading = draft.project != ProjectFilter::Current && draft.project_tasks.is_none();
+    let problem = match &draft.project_tasks {
+        Some(Err(_)) => Some("任务加载失败，重试"),
+        Some(Ok(_)) if projects.iter().any(|project| project.tasks.is_none()) => {
+            Some("部分项目的任务加载失败，重试")
+        }
+        _ => None,
+    };
+    let mut choices = column![].spacing(5).width(Length::Fill);
+    if loading {
+        choices = choices.push(muted(i18n.__("加载中…")));
+    } else if let Some(problem) = problem {
+        choices = choices.push(
+            button(text(i18n.__(problem)).size(13))
                 .padding([6, 10])
                 .style(rounded_action_btn_style)
-                .on_press_maybe(editable.then(|| message(Event::SelectProject(path.clone()))))
-                .into();
-        }
-        (Some(_), None) => return muted(i18n.__("加载中…")).into(),
-    };
-    let project_id = draft.project_id();
-    let query = draft.search.trim().to_lowercase();
-    let mut choices = column![].spacing(5).width(Length::Fill);
-    let mut has_matches = false;
-    for candidate in tasks {
-        if candidate.deleted || (project_id.is_none() && candidate.id == task.id) {
-            continue;
-        }
-        let label = task_label(candidate);
-        if !label.to_lowercase().contains(&query)
-            || links
-                .iter()
-                .any(|link| matches!(link, IssueLink::Task { task_id, project_id: target }
-                    if target.as_ref() == project_id && task_id == &candidate.id))
-        {
-            continue;
-        }
-        has_matches = true;
-        let selected = draft.task_id.as_ref() == Some(&candidate.id);
-        let label = row![
-            task_type::marker(i18n, candidate.task_type),
-            task_status_marker(candidate.status),
-            wrapped(label, 13).color_maybe(task_title_color(candidate)),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        choices = choices.push(property_rows::choice(
-            label,
-            selected,
-            editable.then(|| message(Event::Pick(candidate.id.clone()))),
-        ));
+                .on_press_maybe(
+                    editable.then(|| message(Event::SelectProject(draft.project.clone()))),
+                ),
+        );
     }
-    if !has_matches {
+    let name_for_path = |path: &str| {
+        desktop_workspace::basic::display_name_for_path(
+            &app.workspace_state.recent_projects_meta,
+            path,
+        )
+    };
+    let current = (show_all || draft.project == ProjectFilter::Current).then(|| {
+        (
+            None,
+            show_all.then(|| name_for_path(&app.task_board.detail.project)),
+            app.task_board.task_board_tasks.as_slice(),
+        )
+    });
+    let remote = projects.iter().filter_map(|project| {
+        let tasks = project.tasks.as_deref()?;
+        let name = show_all.then(|| {
+            project
+                .name
+                .as_ref()
+                .filter(|name| !name.trim().is_empty())
+                .cloned()
+                .unwrap_or_else(|| name_for_path(&project.directory))
+        });
+        Some((Some(&project.project_id), name, tasks))
+    });
+    let query = draft.search.trim().to_lowercase();
+    let mut has_matches = false;
+    for (project_id, name, tasks) in current.into_iter().chain(remote) {
+        for candidate in tasks {
+            if candidate.deleted || (project_id.is_none() && candidate.id == task.id) {
+                continue;
+            }
+            let label = task_label(candidate);
+            if !label.to_lowercase().contains(&query)
+                || links.iter().any(|link| {
+                    matches!(link, IssueLink::Task { task_id, project_id: target }
+                    if target.as_ref() == project_id && task_id == &candidate.id)
+                })
+            {
+                continue;
+            }
+            has_matches = true;
+            let target =
+                TaskTarget { project_id: project_id.cloned(), task_id: candidate.id.clone() };
+            let selected = draft.target.as_ref() == Some(&target);
+            let mut label =
+                column![wrapped(label, 13).color_maybe(task_title_color(candidate))].spacing(2);
+            if let Some(name) = &name {
+                label = label.push(muted_line(SingleLineLabel::new(name.clone(), 12.0).shrink()));
+            }
+            let label = row![
+                task_type::marker(i18n, candidate.task_type),
+                task_status_marker(candidate.status),
+                label,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            choices = choices.push(property_rows::choice(
+                label,
+                selected,
+                editable.then(|| message(Event::Pick(target))),
+            ));
+        }
+    }
+    if !has_matches && !loading && problem.is_none() {
         choices = choices.push(container(muted(i18n.__("无匹配选项"))).padding([7, 0]));
     }
     choices.into()

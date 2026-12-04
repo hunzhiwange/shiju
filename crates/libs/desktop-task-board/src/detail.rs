@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use desktop_editor::components::markdown_editor::{MarkdownFormat, PreviewDocument, parse_preview};
+use desktop_ui_controls::text_editor_context_menu::TextEditorContextMenuState;
 use iced::widget::{Id, text_editor};
 use vw_api_agent_scheduler::{
     AgentSchedulerCopyTaskResponse, AgentSchedulerTaskAgentTurnStatus, AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCommentDto,
@@ -112,7 +113,6 @@ pub enum Field {
     PullRequest,
     Properties,
     Custom,
-    PropertyDefinition,
     LabelDefinition,
     ReleaseDefinition(desktop_task_model::TaskVersionField),
     ModuleDefinition,
@@ -173,11 +173,29 @@ pub enum PromptToolbarMenu {
 #[derive(Debug, Clone)]
 pub enum PromptEditorEvent {
     Edit(text_editor::Action),
+    ContextMenu(PromptContextMenuEvent),
     EditTextColor(String),
     Format(MarkdownFormat),
     SetMenu(Option<PromptToolbarMenu>),
     Preview(bool),
     InsertImage(String),
+}
+
+#[derive(Debug, Clone)]
+pub enum PromptContextMenuEvent {
+    Open(iced::Point),
+    Close,
+    Copy,
+    Cut,
+    Paste,
+    Delete,
+    Pasted { request: u64, text: String },
+}
+
+#[derive(Default)]
+pub struct PromptContextMenu {
+    pub menu: TextEditorContextMenuState,
+    pub pending_paste: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -188,8 +206,10 @@ pub enum Event {
     CopyTitle,
     TitleCopyFinished { request: u64, result: Result<(), String> },
     TitleCopyExpired(u64),
+    InlineTitleBlurred,
     StartPromptEdit,
     EditPrompt(text_editor::Action),
+    PromptContextMenu(PromptContextMenuEvent),
     EditPromptTextColor(String),
     FormatPrompt(MarkdownFormat),
     SetPromptToolbarMenu(Option<PromptToolbarMenu>),
@@ -286,6 +306,9 @@ pub enum Event {
     ExpandComment(CommentTarget),
     CollapseComment(CommentTarget),
     EditComment(CommentTarget, text_editor::Action),
+    OpenCommentEditorMenu(CommentTarget, iced::Point),
+    CommentEditorMenu(CommentTarget, CommentEditorMenuAction),
+    PasteCommentText(CommentTarget, u64, String),
     PostComment(CommentTarget),
     StopReply(String),
     ToggleReplyMenu(CommentTarget),
@@ -293,7 +316,6 @@ pub enum Event {
     SelectReplyMode(CommentTarget, Option<AgentSchedulerTaskReplyMode>),
     EditField(Option<Field>),
     EditProperty(String),
-    CreateProperty(vw_api_agent_scheduler::AgentSchedulerTaskPropertyKind),
     CreateLabel,
     LabelCreated { task_id: String, label_id: String },
     SetLabel { id: String, selected: bool },
@@ -402,6 +424,15 @@ pub enum CommentTarget {
     Reply(String),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum CommentEditorMenuAction {
+    Close,
+    Copy,
+    Cut,
+    Paste,
+    Delete,
+}
+
 #[derive(Debug, Clone)]
 pub struct AttachmentUploadProgress {
     pub target: Option<CommentTarget>,
@@ -449,6 +480,7 @@ pub struct CommentDraft {
     pub file_ids: Vec<String>,
     pub reply_mode: Option<AgentSchedulerTaskReplyMode>,
     pub restart_turn_id: Option<String>,
+    pub pending_paste: Option<u64>,
 }
 
 pub struct CommentEditDraft {
@@ -503,6 +535,7 @@ impl CommentDraft {
 
 pub struct PromptDraft {
     pub body: text_editor::Content,
+    pub context_menu: PromptContextMenu,
     pub preview: Option<PreviewDocument>,
     pub toolbar_menu: Option<PromptToolbarMenu>,
     pub text_color: Option<String>,
@@ -544,6 +577,7 @@ pub struct State {
     pub task_id: String,
     pub title_copy: Option<TitleCopy>,
     pub title_color_input: Option<String>,
+    pub inline_title_original: Option<String>,
     pub prompt_markdown: PromptMarkdown,
     pub prompt_draft: Option<PromptDraft>,
     pub prompt_images: HashMap<String, PromptImage>,
@@ -554,6 +588,7 @@ pub struct State {
     pub load_failed: bool,
     pub reply_poll_generation: u64,
     pub comment_drafts: HashMap<CommentTarget, CommentDraft>,
+    pub comment_editor_menu: Option<(CommentTarget, iced::Point)>,
     pub attachment_menu: Option<AttachmentMenuTarget>,
     pub attachment_upload: Option<AttachmentUploadProgress>,
     pub posting_comment: Option<CommentTarget>,
@@ -633,6 +668,14 @@ impl State {
             ReactionTarget::Task => self.data.is_some(),
             ReactionTarget::Comment(id) => self.comment(id).is_some_and(|comment| !comment.deleted),
         }
+    }
+
+    pub fn can_collapse_comment(&self, target: &CommentTarget) -> bool {
+        self.request.is_none_or(|(_, operation)| operation != Operation::UploadAttachment)
+            && self.posting_comment.as_ref() != Some(target)
+            && self.comment_drafts.get(target).is_some_and(|draft| {
+                draft.pending_paste.is_none() && draft.is_empty()
+            })
     }
 
     pub fn can_post(&self, draft: &CommentDraft) -> bool {

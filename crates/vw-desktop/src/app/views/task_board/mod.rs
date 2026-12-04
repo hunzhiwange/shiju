@@ -138,10 +138,13 @@ pub(in crate::app) fn with_create_modal<'a>(
     }
 
     use desktop_task_board::creation::Event;
+    use desktop_task_board::detail::{PromptContextMenuEvent, PromptEditorEvent};
 
     let create = &app.task_board.create;
-    let close = if app.task_board.form_prompt.toolbar_menu.is_some() {
-        TaskBoardMessage::FormPrompt(desktop_task_board::detail::PromptEditorEvent::SetMenu(None))
+    let close = if app.task_board.form_prompt.context_menu.menu.open {
+        TaskBoardMessage::FormPrompt(PromptEditorEvent::ContextMenu(PromptContextMenuEvent::Close))
+    } else if app.task_board.form_prompt.toolbar_menu.is_some() {
+        TaskBoardMessage::FormPrompt(PromptEditorEvent::SetMenu(None))
     } else if create.editor.is_some() {
         TaskBoardMessage::Creation(Event::EditField(None))
     } else {

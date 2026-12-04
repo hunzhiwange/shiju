@@ -51,6 +51,7 @@ pub struct DisplayView<'a> {
     pub allow_legacy_reorder: bool,
     pub list_bulk_pending: bool,
     pub table_hovered_row: Option<&'a str>,
+    pub table_renaming_row: Option<&'a str>,
 }
 
 pub fn build_work_display<'a, M: Clone + From<TaskBoardMessage> + 'a>(

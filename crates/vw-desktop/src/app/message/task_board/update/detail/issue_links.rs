@@ -1,10 +1,12 @@
 use crate::app::{App, Message};
 use desktop_task_board::detail::Operation;
-use desktop_task_board::detail::issue_links::{Event, ProjectTasks};
+use desktop_task_board::detail::issue_links::{Event, ProjectFilter, ProjectTasks};
 use desktop_task_board::update::projection::task_from_agent_scheduler_snapshot;
+use desktop_task_model::Task as BoardTask;
 use iced::Task;
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as IssueLink,
+    AgentSchedulerTaskBoardStatusResponse, AgentSchedulerTaskDetailChange as Change,
+    AgentSchedulerTaskIssueLink as IssueLink,
 };
 use vw_api_transport::{ProjectId, ProjectScope};
 
@@ -17,6 +19,15 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
             if let Some(draft) = app.task_board.detail.issue_link_draft.as_mut()
                 && draft.project_request == request
             {
+                #[cfg(not(target_arch = "wasm32"))]
+                let result = result.map(|mut projects| {
+                    if draft.project == ProjectFilter::All
+                        && let Some(removed) = app.workbench_projects.active_removed()
+                    {
+                        projects.retain(|project| !removed.contains(&project.directory));
+                    }
+                    projects
+                });
                 let error = result.as_ref().err().cloned();
                 draft.project_tasks = Some(result);
                 if let Some(error) = error {
@@ -83,33 +94,43 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
             };
             match event {
                 Event::Switch(kind) => draft.kind = kind,
-                Event::SelectProject(path) => {
-                    if path != state.project && !app.workspace_state.recent_projects.contains(&path)
+                Event::SelectProject(project) => {
+                    if let ProjectFilter::Other(path) = &project
+                        && (path == &state.project
+                            || !app.workspace_state.recent_projects.contains(path))
                     {
                         return Task::none();
                     }
-                    draft.task_id = None;
+                    let request = super::next_agent_scheduler_status_generation();
+                    draft.project = project.clone();
+                    draft.project_request = request;
+                    draft.target = None;
                     draft.project_tasks = None;
-                    if path == state.project {
-                        draft.project_path = None;
-                        draft.project_request = 0;
-                    } else {
-                        let request = super::next_agent_scheduler_status_generation();
-                        draft.project_path = Some(path.clone());
-                        draft.project_request = request;
-                        return Task::perform(
-                            async move { load_project_tasks(&path).await },
-                            move |result| {
-                                detail_event(Event::ProjectTasksLoaded { request, result })
-                            },
-                        );
-                    }
+                    let loaded =
+                        move |result| detail_event(Event::ProjectTasksLoaded { request, result });
+                    return match project {
+                        ProjectFilter::Current => Task::none(),
+                        ProjectFilter::All => {
+                            let current_id = app
+                                .task_board
+                                .work_snapshot_project_id
+                                .as_deref()
+                                .map(ProjectId::from);
+                            Task::perform(
+                                load_all_project_tasks(state.project.clone(), current_id),
+                                loaded,
+                            )
+                        }
+                        ProjectFilter::Other(path) => {
+                            Task::perform(load_project_tasks(path), loaded)
+                        }
+                    };
                 }
                 Event::Search(value) => {
                     draft.search = value;
-                    draft.task_id = None;
+                    draft.target = None;
                 }
-                Event::Pick(task_id) => draft.task_id = Some(task_id),
+                Event::Pick(target) => draft.target = Some(target),
                 Event::Url(value) => draft.url = value,
                 Event::Title(value) => draft.title = value,
                 Event::Note(action) => draft.note.perform(action),
@@ -129,15 +150,44 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
     Task::none()
 }
 
-async fn load_project_tasks(path: &str) -> Result<ProjectTasks, String> {
-    let snapshot = super::load_task_board_snapshot(path).await?;
-    let tasks = snapshot
+async fn load_project_tasks(path: String) -> Result<Vec<ProjectTasks>, String> {
+    let snapshot = super::load_task_board_snapshot(&path).await?;
+    let tasks = snapshot_tasks(&snapshot);
+    Ok(vec![ProjectTasks {
+        project_id: snapshot.project_id,
+        directory: path,
+        name: None,
+        tasks: Some(tasks),
+    }])
+}
+
+async fn load_all_project_tasks(
+    current_path: String,
+    current_id: Option<ProjectId>,
+) -> Result<Vec<ProjectTasks>, String> {
+    let client = crate::app::config::gateway_client()?;
+    let projects = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+        .agent_scheduler_work_tasks(current_id.as_ref())
+        .await?;
+    Ok(projects
+        .into_iter()
+        .filter(|project| project.directory != current_path)
+        .map(|project| ProjectTasks {
+            project_id: project.project_id,
+            directory: project.directory,
+            name: project.name,
+            tasks: project.snapshot.as_ref().map(snapshot_tasks),
+        })
+        .collect())
+}
+
+fn snapshot_tasks(snapshot: &AgentSchedulerTaskBoardStatusResponse) -> Vec<BoardTask> {
+    snapshot
         .tasks
         .iter()
         .chain(&snapshot.read_model.archived_tasks)
         .map(task_from_agent_scheduler_snapshot)
-        .collect();
-    Ok(ProjectTasks { project_id: snapshot.project_id, tasks })
+        .collect()
 }
 
 fn open_project_task(app: &mut App, project_id: ProjectId, task_id: String) -> Task<Message> {

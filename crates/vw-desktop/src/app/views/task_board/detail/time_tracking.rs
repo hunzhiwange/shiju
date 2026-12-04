@@ -1,5 +1,5 @@
 use super::{
-    discussion, display_author, event, field, heading, icon, muted, muted_icon, property_text,
+    TextBlock, TextRow, discussion, display_author, event, field, heading, icon, muted, muted_icon,
     quiet_action,
 };
 use crate::app::i18n::I18n;
@@ -40,7 +40,7 @@ use vw_api_agent_scheduler::{
 
 const ACTION_SIZE: u32 = 26;
 
-pub(super) fn section<'a>(i18n: I18n, state: &State, editable: bool) -> Column<'a, Message> {
+pub(super) fn section<'a>(i18n: I18n, state: &State, editable: bool) -> Element<'a, Message> {
     let available = editable && state.data.is_some();
     let header = row![
         heading(i18n.__("时间追踪"), 14).width(Length::Fill),
@@ -50,7 +50,7 @@ pub(super) fn section<'a>(i18n: I18n, state: &State, editable: bool) -> Column<'
     .spacing(3)
     .align_y(Alignment::Center);
     let content = column![header].spacing(7).width(Length::Fill);
-    let Some(detail) = &state.data else { return content };
+    let Some(detail) = &state.data else { return content.into() };
     let tracking = &detail.collaboration.time_tracking;
     let start = time_input(tracking.started_at_ms);
     let end = time_input(tracking.ended_at_ms);
@@ -63,16 +63,26 @@ pub(super) fn section<'a>(i18n: I18n, state: &State, editable: bool) -> Column<'
         .max(estimate.unwrap_or_default())
         .max(1);
 
-    content
-        .push(field(i18n.__("开始时间"), property_text(display_time(start))))
-        .push(field(i18n.__("结束时间"), property_text(display_time(end))))
-        .push(meter(i18n, "预估时间", estimate, scale, progress_bar::primary))
-        .push(meter(i18n, "剩余时间", remaining, scale, progress_bar::warning))
-        .push(meter(i18n, "已登记工时", Some(spent), scale, progress_bar::success))
+    let selection = TextBlock::default();
+    let content = content
+        .push(field(&selection.row(), i18n.__("开始时间"), display_time(start)))
+        .push(field(&selection.row(), i18n.__("结束时间"), display_time(end)))
+        .push(meter(i18n, &selection.row(), "预估时间", estimate, scale, progress_bar::primary))
+        .push(meter(i18n, &selection.row(), "剩余时间", remaining, scale, progress_bar::warning))
+        .push(meter(
+            i18n,
+            &selection.row(),
+            "已登记工时",
+            Some(spent),
+            scale,
+            progress_bar::success,
+        ));
+    selection.view(i18n, content)
 }
 
 fn meter<'a>(
     i18n: I18n,
+    selected: &TextRow,
     label: &'static str,
     seconds: Option<u64>,
     scale: u64,
@@ -82,9 +92,12 @@ fn meter<'a>(
     let amount = seconds.unwrap_or_default() as f32;
     container(
         column![
-            row![muted(i18n.__(label)).width(Length::Fill), text(value).size(12),]
-                .spacing(6)
-                .align_y(Alignment::Center),
+            row![
+                selected.muted(i18n.__(label), 12.0, Length::Fill),
+                selected.text(value, 12.0, Length::Shrink)
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
             progress_bar(0.0..=scale as f32, amount).girth(4).style(style),
         ]
         .spacing(4),
@@ -111,16 +124,22 @@ pub(super) fn entry<'a>(
     log: &'a WorkLog,
     state: &State,
     editable: bool,
+    selection: &TextBlock,
 ) -> Element<'a, Message> {
     let author = display_author(i18n, &log.author);
     let date = time_input(Some(log.created_at_ms));
     let can_edit = log.can_manage && editable;
     let tracks_hover = can_edit && state.time_tracking_editor.is_none();
-    let mut metadata = row![heading(author, 13), muted(i18n.__("添加了工作日志")), muted(date),]
-        .spacing(7)
-        .align_y(Alignment::Center)
-        .extend(log.edited_at_ms.map(|_| muted(i18n.__("已编辑")).into()))
-        .width(Length::Fill);
+    let selected = selection.row();
+    let mut metadata = row![
+        selected.heading(author, 13.0, Length::Shrink),
+        selected.muted(i18n.__("添加了工作日志"), 12.0, Length::Shrink),
+        selected.muted(date, 12.0, Length::Shrink),
+    ]
+    .spacing(7)
+    .align_y(Alignment::Center)
+    .extend(log.edited_at_ms.map(|_| selected.muted(i18n.__("已编辑"), 12.0, Length::Shrink)))
+    .width(Length::Fill);
     if can_edit {
         let edit = if tracks_hover && state.hovered_work_log.as_ref() == Some(&log.id) {
             action(edit_icon(), i18n.__("编辑工作日志"), true, Event::EditLog(log.id.clone()))
@@ -129,11 +148,12 @@ pub(super) fn entry<'a>(
         };
         metadata = metadata.push(edit);
     }
+    let selected = selection.row();
     let mut work = column![
         row![
-            heading(duration_label(i18n, log.spent_seconds()), 15),
-            muted(i18n.__("工作开始时间")),
-            muted(time_input(Some(log.started_at_ms))),
+            selected.heading(duration_label(i18n, log.spent_seconds()), 15.0, Length::Shrink),
+            selected.muted(i18n.__("工作开始时间"), 12.0, Length::Shrink),
+            selected.muted(time_input(Some(log.started_at_ms)), 12.0, Length::Shrink),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -141,9 +161,13 @@ pub(super) fn entry<'a>(
     ]
     .spacing(6);
     if !log.description.is_empty() {
-        work = work.push(
-            text(&log.description).size(13).line_height(1.45).wrapping(text::Wrapping::WordOrGlyph),
-        );
+        work = work.push(selection.row().formatted(
+            log.description.as_str(),
+            13.0,
+            Length::Shrink,
+            iced::Font::DEFAULT,
+            1.45.into(),
+        ));
     }
     let card = container(
         column![

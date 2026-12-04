@@ -8,15 +8,21 @@ use super::{
 use crate::app::components::markdown_editor;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
+use desktop_task_board::board::{full_task_title, numbered_title};
 use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::{
-    COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft, CommentTarget, Event, Field, Operation,
-    PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptDraft, PromptToolbarMenu, PropertySubmission,
+    COMMENT_EDIT_INPUT_ID, CommentEditDraft, CommentEditorMenuAction, CommentTarget, Event, Field,
+    Operation, PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptContextMenuEvent, PromptDraft,
+    PromptToolbarMenu, PropertySubmission,
     REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
     State, TITLE_INPUT_ID, TitleCopy, ToolbarAnchor, ToolbarPage, can_manage_comment,
 };
 use desktop_task_board::update::projection::apply_agent_scheduler_task_snapshot;
 use desktop_task_board::work_views::TaskFlagValue;
+use desktop_ui_controls::text_editor_context_menu::{
+    SelectionActionOutcome, close_menu, focus_editor_task, paste_action, paste_task, selection_copy_task,
+    selection_cut_task, selection_delete_task,
+};
 use iced::Task;
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
@@ -226,7 +232,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             return time_tracking::update(app, event, editable);
         }
         Event::CopyTitle if state.title_copy.as_ref().is_none_or(|copy| copy.copied) => {
-            let text = desktop_task_board::board::full_task_title(task).to_owned();
+            let text = numbered_title(&task.id, full_task_title(task));
             let request = next_agent_scheduler_status_generation();
             state.title_copy = Some(TitleCopy { request, text: text.clone(), copied: false });
             #[cfg(not(target_arch = "wasm32"))]
@@ -268,6 +274,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.title_color_input = None;
             state.prompt_draft = Some(PromptDraft {
                 body: text_editor::Content::with_text(&task.prompt),
+                context_menu: Default::default(),
                 preview: None,
                 toolbar_menu: None,
                 text_color: None,
@@ -278,6 +285,25 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
                 draft.body.perform(action);
             }
+        }
+        Event::PromptContextMenu(event)
+            if !state.write_pending() && !task.archived && !task.deleted =>
+        {
+            let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none())
+            else {
+                return Task::none();
+            };
+            if matches!(&event, PromptContextMenuEvent::Open(_)) {
+                draft.toolbar_menu = None;
+            }
+            return super::form_prompt::update_context_menu(
+                &mut draft.context_menu,
+                &mut draft.body,
+                PROMPT_EDITOR_ID,
+                event,
+                |event| TaskBoardMessage::Detail(Event::PromptContextMenu(event)).into(),
+            )
+            .1;
         }
         Event::EditPromptTextColor(color)
             if !state.write_pending() && !task.archived && !task.deleted =>
@@ -301,6 +327,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             if !state.write_pending() && !task.archived && !task.deleted =>
         {
             if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
+                close_menu(&mut draft.context_menu.menu);
                 draft.toolbar_menu = menu;
                 if menu.is_none() {
                     return iced::widget::operation::focus(PROMPT_EDITOR_ID);
@@ -327,6 +354,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         Event::PreviewPrompt(preview) if !state.write_pending() && !task.archived && !task.deleted => {
             if let Some(draft) = &mut state.prompt_draft {
                 draft.toolbar_menu = None;
+                draft.context_menu = Default::default();
                 draft.preview = preview.then(|| markdown_editor::parse_preview(&draft.body.text()));
                 if !preview {
                     return iced::widget::operation::focus(PROMPT_EDITOR_ID);
@@ -337,6 +365,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         Event::SavePrompt if !state.write_pending() && !task.archived && !task.deleted => {
             if let Some(draft) = &mut state.prompt_draft {
                 draft.toolbar_menu = None;
+                draft.context_menu = Default::default();
                 let prompt = draft.body.text();
                 if prompt == task.prompt {
                     state.prompt_draft = None;
@@ -969,6 +998,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             };
             state.editor = None;
             state.input.clear();
+            state.inline_title_original = None;
             let project = state.project.clone();
             let id = state.task_id.as_str();
             if let Some(task) =
@@ -1118,6 +1148,11 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 task.pull_requests.clone_from(pull_requests);
             }
             state.data = Some(data);
+            if state.comment_editor_menu.as_ref().is_some_and(|(target, _)| {
+                !state.comment_drafts.contains_key(target) || !state.comment_target_exists(target)
+            }) {
+                state.comment_editor_menu = None;
+            }
             if operation == Operation::SaveFollowers {
                 app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
                 return Task::batch([poll_replies(state), sync_task_board_gateway_snapshot(state.project.clone())]);
@@ -1189,16 +1224,18 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             if !task.archived && !task.deleted && state.comment_target_exists(&target) =>
         {
             state.thread_menu = None;
+            state.comment_editor_menu = None;
             let editor_id = target.editor_id();
             state.comment_drafts.entry(target).or_default();
             return iced::widget::operation::focus(editor_id);
         }
-        Event::CollapseComment(target)
-            if state.comment_drafts.get(&target).is_some_and(CommentDraft::is_empty) =>
-        {
+        Event::CollapseComment(target) if state.can_collapse_comment(&target) => {
             state.comment_drafts.remove(&target);
             if state.reply_menu_target.as_ref() == Some(&target) {
                 state.reply_menu_target = None;
+            }
+            if state.comment_editor_menu.as_ref().is_some_and(|(active, _)| active == &target) {
+                state.comment_editor_menu = None;
             }
         }
         Event::EditComment(target, action)
@@ -1211,6 +1248,67 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                     draft.comment_id = None;
                 }
                 draft.body.perform(action);
+            }
+        }
+        Event::OpenCommentEditorMenu(target, point)
+            if !task.archived
+                && !task.deleted
+                && state.posting_comment.as_ref() != Some(&target)
+                && state.comment_target_exists(&target)
+                && state.comment_drafts.contains_key(&target) =>
+        {
+            let editor_id = target.editor_id();
+            state.reply_menu_target = None;
+            state.comment_editor_menu = Some((target, point));
+            return focus_editor_task(&editor_id);
+        }
+        Event::CommentEditorMenu(target, action)
+            if state.comment_editor_menu.as_ref().is_some_and(|(active, _)| active == &target) =>
+        {
+            state.comment_editor_menu = None;
+            if task.archived
+                || task.deleted
+                || state.posting_comment.as_ref() == Some(&target)
+                || !state.comment_target_exists(&target)
+            {
+                return Task::none();
+            }
+            let Some(draft) = state.comment_drafts.get_mut(&target) else { return Task::none() };
+            let editor_id = target.editor_id();
+            let (outcome, task) = match action {
+                CommentEditorMenuAction::Close => return Task::none(),
+                CommentEditorMenuAction::Copy => selection_copy_task(&draft.body, &editor_id),
+                CommentEditorMenuAction::Cut => selection_cut_task(&mut draft.body, &editor_id),
+                CommentEditorMenuAction::Delete => selection_delete_task(&mut draft.body, &editor_id),
+                CommentEditorMenuAction::Paste => {
+                    let request = next_agent_scheduler_status_generation();
+                    draft.pending_paste = Some(request);
+                    return paste_task(&editor_id, move |text| {
+                        TaskBoardMessage::Detail(Event::PasteCommentText(
+                            target.clone(), request, text,
+                        ))
+                        .into()
+                    });
+                }
+            };
+            if matches!(outcome, SelectionActionOutcome::Cut | SelectionActionOutcome::Deleted) {
+                draft.comment_id = None;
+            }
+            return task;
+        }
+        Event::PasteCommentText(target, request, text) => {
+            let editable = !task.archived
+                && !task.deleted
+                && state.posting_comment.as_ref() != Some(&target)
+                && state.comment_target_exists(&target);
+            if let Some(draft) = state.comment_drafts.get_mut(&target)
+                && draft.pending_paste == Some(request)
+            {
+                draft.pending_paste = None;
+                if editable && !text.is_empty() {
+                    draft.comment_id = None;
+                    draft.body.perform(paste_action(text));
+                }
             }
         }
         Event::RemoveCommentAttachment(target, file_id) if !state.write_pending() => {
@@ -1229,6 +1327,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 && state.comment_drafts.contains_key(&target)
                 && state.data.as_ref().is_some_and(|detail| detail.reply_agent.is_some()) =>
         {
+            state.comment_editor_menu = None;
             state.reply_menu_target =
                 (state.reply_menu_target.as_ref() != Some(&target)).then_some(target);
         }
@@ -1286,6 +1385,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 delivery,
             };
             state.reply_menu_target = None;
+            state.comment_editor_menu = None;
             state.posting_comment = Some(target);
             return request(app, Operation::PostComment, Some(change));
         }
@@ -1308,6 +1408,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.editor = None;
             state.input.clear();
             state.property_id = None;
+            state.inline_title_original = None;
             state.sidebar_drag = None;
         }
         Event::EditField(Some(Field::Followers))
@@ -1379,8 +1480,16 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             } else {
                 task.description.trim().to_owned()
             };
+            state.inline_title_original = (field == Field::InlineTitle).then(|| state.input.clone());
             return iced::widget::operation::focus(TITLE_INPUT_ID)
                 .chain(iced::widget::operation::select_all(TITLE_INPUT_ID));
+        }
+        Event::InlineTitleBlurred
+            if state.editor == Some(Field::InlineTitle)
+                && state.inline_title_original.as_ref() == Some(&state.input)
+                && state.request.is_none_or(|(_, operation)| operation != Operation::Rename) =>
+        {
+            close_property_picker(state);
         }
         Event::EditField(Some(Field::Delete)) if !state.write_pending() && !task.deleted => {
             state.toolbar = None;
@@ -1482,16 +1591,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 state.property_id = Some(property.id.clone());
                 return iced::widget::operation::focus(PROPERTY_INPUT_ID);
             }
-        }
-        Event::CreateProperty(kind)
-            if state.editor == Some(Field::Properties)
-                && !state.write_pending()
-                && !task.archived
-                && !task.deleted =>
-        {
-            use crate::app::components::system_settings::task_settings::properties;
-            state.editor = Some(Field::PropertyDefinition);
-            return properties::update(app, properties::Event::NewOfKind(kind));
         }
         Event::CreateLabel
             if state.editor == Some(Field::Labels)
@@ -1922,6 +2021,7 @@ pub(super) fn close_property_picker(state: &mut State) {
     state.editor = None;
     state.property_id = None;
     state.input.clear();
+    state.inline_title_original = None;
 }
 
 fn dismiss_title_color(state: &mut State) -> Task<Message> {

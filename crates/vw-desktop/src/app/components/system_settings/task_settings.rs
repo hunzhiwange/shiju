@@ -62,8 +62,7 @@ pub(in crate::app) fn project_path(app: &App) -> Option<&str> {
         app.task_board.create.project_path.as_deref()
     } else if matches!(
         app.task_board.detail.editor,
-        Some(desktop_task_board::detail::Field::PropertyDefinition
-            | desktop_task_board::detail::Field::ReleaseDefinition(_)
+        Some(desktop_task_board::detail::Field::ReleaseDefinition(_)
             | desktop_task_board::detail::Field::LabelDefinition
             | desktop_task_board::detail::Field::ModuleDefinition)
     ) && app.navigation_tabs.project_path.as_deref() == Some(app.task_board.detail.project.as_str())

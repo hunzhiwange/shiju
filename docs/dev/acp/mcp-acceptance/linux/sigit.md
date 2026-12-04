@@ -316,6 +316,16 @@ python3 -B "$source/scripts/verify_sigit_linux_unix_mcp.py" formal \
   --output "$experiment/formal-mcp.json"
 ```
 
+### ARM64 v6 Unix MCP 正式实验通过
+
+使用提交 `3e464a0712` 的隔离网关 `0.7.10`，ELF SHA-256 为 `10c7c7de54bea0e6afa5962c112c198c50e33d7a2a7d4d39a0a76d3e0ba59022`。在原生 ARM64 Linux 5.15.0-204 客体复量网关、受审候选、两份原生回执及 v6 MCP 编译审查表 `5fa0bb8831f1dd0f6c89fb8e588b7c3a342e12fd12a36c24a35eaf0985782c29`。每轮使用独立 HOME、数据库、配置、回环端口和合成模型。
+
+首轮通过冷装、缺件、篡改与链接拒绝、幂等和发现，并到达实际待批。旧探针在全局 `/tmp` 寻找 MCP socket，实际 MCP 监听位于该网关的私有 `TMPDIR`。该观察断言使审批未获回复，超过等待窗口后只向本轮实验网关进程组发出中断。已核对临时目录和进程退出。修正后的探针以原始挂载 inode 分别核对模型和 MCP socket，探针观察异常时拒绝未决审批以便结束请求。定向 Python 28 项通过。[首轮回执](sigit-arm64-v6-formal-probe-failure.json)
+
+修正探针 SHA-256 为 `c3e6b630ac8ff46ef4bf560383249b94a1c93bf3fce884837085df8a87ccdb8a`。同一网关与候选重新冷装和选模后，真实 MCP 回调按原模型调用 ID 完成一次，另一次拒绝后返回失败。待批时撤除审查，该轮无模型续请求，原会话新提示的模型请求为零。三个原审批回复重放均获 HTTP 404，移除选集的新会话只读聊天通过。六条已观测私有 socket、网关进程树和本轮隔离目录均已清理。成功回执 SHA-256 为 `727a8ffe394dd2654dcd48b48243d61e051a918b7bf6ac283805a967bc535532`。[正式实验成功回执](sigit-arm64-v6-formal-mcp.json)
+
+本轮未启动 Cargo 或 QEMU。三份生产审查表留空。当前回执范围为 ARM64 v6 Unix MCP 实验网关，AMD64、Skill 与 v7 使用各自的验收流程。
+
 ### Skill 只读视图与文件回调交接
 
 - **供应商路径**。受审 v6 候选固定了空 `SIGIT_MANAGED_SKILL_DIRS`，受管模型工具表只取当前 MCP 投影。固定供应商的 `skills::activate_managed_skill` 先从本轮目录匹配名字，再经 ACP 主机回调读取 `SKILL.md` 并复核发现时的元数据。因此 Skill 需要单独固定的候选入口，以沙箱内快照路径选择本轮目录，按原审批激活并限制附件读取。现有 v6 候选和回执保持原样。[供应商 Skills 补丁](../../../../../patches/acp-model-source/sigit/linux-skills.patch) · [v6 受管工具目录](../../../../../patches/acp-model-source/sigit/linux-unix-mcp.patch)

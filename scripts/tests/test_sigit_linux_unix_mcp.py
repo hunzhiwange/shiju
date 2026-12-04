@@ -111,6 +111,28 @@ class SigitUnixMcpTests(unittest.TestCase):
                 self.assertEqual(server.grant.executions, 1)
             self.assertFalse(path.exists())
 
+    def test_mounted_socket_is_matched_under_the_gateway_private_tmpdir(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+            root = Path(folder)
+            proc = root / "proc"
+            mount = proc / "17/root/run/shiju/mcp.sock"
+            mount.parent.mkdir(parents=True)
+            private = root / "private"
+            other = root / "other"
+            wanted = private / "shiju-sigit-mcp-1/mcp.sock"
+            unrelated = other / "shiju-sigit-mcp-2/mcp.sock"
+            wanted.parent.mkdir(parents=True)
+            unrelated.parent.mkdir(parents=True)
+            with socket.socket(socket.AF_UNIX) as exact, socket.socket(socket.AF_UNIX) as different:
+                exact.bind(str(wanted))
+                different.bind(str(unrelated))
+                mount.symlink_to(wanted)
+                with patch.object(probe, "Path", side_effect=lambda name: proc if name == "/proc" else Path(name)):
+                    self.assertEqual(probe.mounted_socket(17, "mcp.sock", "shiju-sigit-mcp-*",
+                                                          parent=private), wanted)
+                    with self.assertRaisesRegex(AssertionError, "host socket"):
+                        probe.mounted_socket(17, "mcp.sock", "shiju-sigit-mcp-*", parent=other)
+
     def test_review_binds_distinct_native_receipts_to_the_same_engine(self):
         variant = probe.read_json(probe.sigit.ROOT / probe.SOURCE)["unix_mcp_candidate"]
         source = variant["prepared_tree_sha256"]

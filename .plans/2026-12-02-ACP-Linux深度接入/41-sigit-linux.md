@@ -86,3 +86,7 @@ v6 三补丁可独立制备，锁定源码树摘要，错用 v7 验证会拒绝�
 ## 2026-12-04 v6 Skill 独立构建与验收就绪
 
 共享宿主回调与独立架构审查已由任务 4 和任务 2 接入。补齐固定源码的串行构建、原生双回执及独立实验网关入口。定向 Python 27 项通过，v6 MCP 与 v7 的既有 ARM64 构建回执均被 Skill 验证拒绝。三份生产审查表为空，待分配重型槽取得 Skill 原生制品及正式回执。本轮未运行 Cargo 或 QEMU。[构建及验收入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#skill-独立构建与回执入口)。
+
+## 2026-12-04 ARM64 v6 Unix MCP 正式实验通过
+
+复量隔离网关与候选后完成冷装、篡改与链接拒绝、幂等发现和选模。首轮已到待批，因探针查错 MCP socket 所在目录而中断。修正后以同一网关复验通过，原 ID 批准和拒绝各一次，重放拒绝三次，撤权后零模型请求，六条私有 socket 和进程已清理。定向 Python 28 项通过。生产审查均为空，本轮未运行 Cargo 或 QEMU。AMD64、Skill、v7 继续独立验收。[ARM64 正式实验回执](../../docs/dev/acp/mcp-acceptance/linux/sigit-arm64-v6-formal-mcp.json)。

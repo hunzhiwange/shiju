@@ -1,0 +1,14 @@
+{
+  "assertion": "could not bind the private relay to the actual siGit process",
+  "cold_install_tamper_link_and_idempotence": true,
+  "error_type": "AssertionError",
+  "experimental_gateway_passed": false,
+  "experimental_only": true,
+  "gateway": {
+    "sha256": "10c7c7de54bea0e6afa5962c112c198c50e33d7a2a7d4d39a0a76d3e0ba59022",
+    "version": "0.7.10"
+  },
+  "production_approved": false,
+  "revision": "sigit-1.7.10-model-source-v6-unix-mcp",
+  "stage": "approval"
+}

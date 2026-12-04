@@ -365,22 +365,22 @@ def catalog(url, session, root, env, policy_token, value):
     return review, select
 
 
-def mounted_socket(pid, filename, directories):
+def mounted_socket(pid, filename, directories, *, parent=Path("/tmp")):
     inside = (Path("/proc") / str(pid) / "root/run/shiju" / filename).stat()
     require(stat.S_ISSOCK(inside.st_mode), "siGit relay mount is not a Unix socket")
     matches = []
-    for path in Path("/tmp").glob(f"{directories}/{filename}"):
+    for path in parent.glob(f"{directories}/{filename}"):
         try:
             if os.path.samestat(path.stat(), inside):
                 matches.append(path)
         except FileNotFoundError:
             continue
-    require(len(matches) == 1, "could not bind the private relay to the actual siGit process")
+    require(len(matches) == 1, f"could not identify the host socket for the siGit {filename} mount")
     return matches[0]
 
 
 def formal_turn(url, query, sid, model, value, identity, contract, workers, sockets, *,
-                approve, disable=None):
+                mcp_parent, approve, disable=None):
     probe = model.probe = ToolTurn(outcome=approve)
     probe.value = value
     permission = None
@@ -398,18 +398,25 @@ def formal_turn(url, query, sid, model, value, identity, contract, workers, sock
             require(metadata["requested_channel"] == "desktop-acp" and metadata["title"] == TOOL_NAME
                     and metadata["arguments"] == TOOL_ARGS,
                     "formal permission does not bind the current MCP name and arguments")
-            chain = observe_gateway_process(identity, contract)
-            for worker in chain:
-                workers.add((worker["pid"], worker["start"]))
-            pid = chain[0]["pid"]
-            sockets.update((mounted_socket(pid, "relay.sock", "shiju-acp-relay-*"),
-                            mounted_socket(pid, "mcp.sock", "shiju-sigit-mcp-*")))
             permission = f"/permission/{row['id']}/reply" + query
-            if disable is None:
-                require(get(url, permission, {"reply": "once" if approve else "reject"}) is True,
-                        "gateway did not acknowledge its permission reply")
-            else:
-                disable()
+            try:
+                chain = observe_gateway_process(identity, contract)
+                for worker in chain:
+                    workers.add((worker["pid"], worker["start"]))
+                pid = chain[0]["pid"]
+                sockets.update((mounted_socket(pid, "relay.sock", "shiju-acp-relay-*"),
+                                mounted_socket(pid, "mcp.sock", "shiju-sigit-mcp-*", parent=mcp_parent)))
+                if disable is None:
+                    require(get(url, permission, {"reply": "once" if approve else "reject"}) is True,
+                            "gateway did not acknowledge its permission reply")
+                else:
+                    disable()
+            except Exception:
+                try:
+                    get(url, permission, {"reply": "reject"}, timeout=5)
+                except (GatewayError, OSError):
+                    pass
+                raise
         rows = events(pending.result(timeout=30))
     require(permission is not None and probe.failure is None, "siGit bypassed formal MCP approval")
     kinds = [row["type"] for row in rows]
@@ -453,6 +460,7 @@ def formal(args, approval, report):
         workspace = root / "workspace"
         workspace.mkdir(mode=0o700)
         env = environment(root)
+        mcp_parent = Path(env["TMPDIR"])
         policy_token = secrets.token_urlsafe(32)
         env["SHIJU_AGENT_APPS_ACCESS_FILE"] = str(root / "access.json")
         binary, report["gateway"] = verify_binary(args.gateway_bin, "gateway", arch, workspace, env)
@@ -483,14 +491,17 @@ def formal(args, approval, report):
                 sid = select_draft_model(url, query, project["projectID"])
                 report["stage"] = "approval"
                 allowed = formal_turn(url, query, sid, model, value + "|execution=1|",
-                                      identity, contract, workers, sockets, approve=True)
+                                      identity, contract, workers, sockets, mcp_parent=mcp_parent, approve=True)
                 denied = formal_turn(url, query, sid, model, value, identity, contract, workers, sockets,
-                                     approve=False)
+                                     mcp_parent=mcp_parent, approve=False)
                 require(allowed != denied, "a second turn reused an approved call")
                 report["approved_calls"] = report["denied_calls"] = 1
                 report["stage"] = "revoke_pending"
-                formal_turn(url, query, sid, model, value, identity, contract, workers, sockets, approve=False,
-                            disable=lambda: review("disable"))
+                revoked = formal_turn(url, query, sid, model, value, identity, contract, workers, sockets,
+                                      mcp_parent=mcp_parent, approve=False, disable=lambda: review("disable"))
+                require(revoked not in (allowed, denied), "revocation reused another turn's call")
+                report["call_ids"] = {"approved": allowed, "denied": denied, "revoked": revoked}
+                report["permission_replays_rejected"] = 3
                 before = dict(model.requests)
                 try:
                     rejected = events(request(url, "/chat/stream" + query, body(sid, secrets.token_hex(12))))

@@ -421,3 +421,28 @@ sudo -n /usr/bin/unshare --mount --propagation private --net /bin/sh -c '
 完整复验退出 0。两次匹配 ID 均在真正下载前收到 `ACP 安装已取消`，原安装器及连接退出，活动进度清空，均无发布、无受管 Stage、无新增临时内容。中间一次实际 503 失败也没有暂存残留。失败后的新 ID 在同一个配置根重新进入源工序。最终独立复核两个安装器的 PID/start、网关 PID、Stage 及私有 `/tmp` 均清空，配置根设备号和 inode 一致。四个复量候选只用于最后的预置恢复，当前桥接及展开回执重新计算后，正式发现与两次幂等 POST 通过。见 [原始回执及独立清理](aionrs-arm64-install-interruptions-931f.json)。
 
 任务卡仍需双架构当前配方的真实冷源码发布证据。新配方移动了实际构建路径，发布时必须看到当前产物复量仍匹配之前的架构专属受审摘要。旧配方的两架构冷安装和本次预置均不能代替。各目标在专属构建时段用 `verify_aionrs_linux_empty_install.py` 建立真实空根。第一轮在仅回环命名空间让固定源请求失败并保留该脚本的报告。再以相同正式三件套、源版本、架构、工具链和私有根，在正常网络上加 `--resume` 调用。记录当次新源码构建、六文件发布、公开发现与幂等。各架构原受审输出全部命中时无需重新做两份独立审查。任一输出漂移时保持拒绝并重新审查。ARM64 取消清理已复验，本轮未运行 Cargo 或 QEMU。
+
+## 双架构同根冷发布的执行入口
+
+以下已静态核对，待调度分配串行构建时段后执行。本轮没有启动构建、Rosetta 或 QEMU。输入固定为 `931f85e1b34be302242c87b7064b14f00ea0c04d` 和配方 `22e5eec056586ca2e7347feb2d6342320915443af844a8b03c3dd502ceba93f8`。前节 `96865b1be` 的真实 ARM64 取消和零残留证据继续独立归档。
+
+| 架构 | 后续目标与资源 |
+| --- | --- |
+| ARM64 | 原生 AArch64 Lima，源 `/home/xiangmin.guest/acp-acceptance/build/931f85e1b34be302242c87b7064b14f00ea0c04d/shiju`，制品基准 `/home/xiangmin.guest/acp-acceptance/evidence/931f85e1b34be302242c87b7064b14f00ea0c04d/aarch64`，原物理槽根 `/home/xiangmin.guest/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju`。正式三件套已交付。交付时客体根盘约余 19 GiB，开跑前复测。 |
+| AMD64 | 既有联网的 VZ/Rosetta Jammy 专用容器 `shiju-aionrs-amd64-build-9ff`，沿其非 root UID 10001。等当批 AMD64 三件套和冻结源交付，再确认该容器能读同一 `/work` 卷上的正式清单、源树和共享物理槽。既有合批槽根是 `/work/fixed/5e23f61fe10686bf096ab77f26e8947ee114891f/shiju`。以当次调度回读的物理锁位置为准，不用另一个 `/work/target` 代替。QEMU 的旧证据不用于这次源码构建。 |
+
+获配独占时段后，到相应目标以普通用户复查 `uname -m`、`df -hP`（状态根候选、正式源和物理槽卷）、`free -h`、实际重型进程和同一物理槽的 `slot-1.lock`。空间要覆盖下载、多份展开树和新私有 Cargo 目标。本次运行的构建工作树现在位于状态根的文件系统，所以不能用只有旧 `/tmp` 或缓存卷的可用空间判断。首次提交使用固定 Graph 归档主机的回环 503 注入，第二次恢复默认网络，须允许固定来源和 Cargo.lock 所列依赖的正常下载。协议、源和工具的摘要仍由原配方校验。禁止给两轮复制已有受审 ELF 或复用编译缓存。1.99.1 工具链从真实账号的固定路径量测。已有未编译归档留存，但正式入口仍用每次构建单独的 HOME、注册目录、目标和临时目录，避免继承用户 Cargo 配置。已有父目录 Cargo 配置时在启动前停止，保留原配置。
+
+只需把 [两阶段入口](../../../../../scripts/verify_aionrs_linux_cold_resume.py) 传到目标的私有工具目录。冻结树中的正式验收器保持原样。下面命令中的 `frozen_source`、`release_dir`、`physical_slot_root` 和 `probe` 均为目标机已核验绝对路径，`release_dir` 包含交付的 `bin/` 与 `binaries.sha256`。从正常具备固定来源下载连通的目标环境执行。
+
+```sh
+run_parent=$(mktemp -d "$HOME/.shiju-aionrs-cold-931f.XXXXXX") &&
+umask 0002 &&
+PYTHONDONTWRITEBYTECODE=1 python3 "$probe" \
+  --source-root "$frozen_source" --artifacts "$release_dir" \
+  --cargo-slot-root "$physical_slot_root" --state-root "$run_parent/state"
+```
+
+入口在同一个物理槽 1 租约内执行两次原验收器。首轮从真实空配置根开始，仅对该网关进程设置回环下载代理，在实际固定 Graph 源 CONNECT 上返回一次 503。必须有正式 POST 的实际失败回执、公开未安装、没有 Stage 或发布、网关和安装子进程已退。失败原 JSON 原样另存为 `state/cold-original-failure.json`，并记录 SHA。第二轮关闭代理，保持 state 与 config 的设备号和 inode，使用相同二进制、源、工具链和状态根调用正式 `--resume`。两架构原 POST 预算分别为服务端 910/2700 秒、客户端 960/2800 秒。断连和中断走原取消、网关清理和槽租约机制，实际发现仍有归属进程时保留槽而不是并行开新编译。
+
+成功条件是恢复前仍无 runtime，真实源码工序有可见进度和正确 ID 隔离，正式发布六件套独立实测符合当前配方、当前 bridge 与四个受审旧文件摘要。随后正式发现与两次无编译 POST 成功，旧失败仍在报告，状态根 inode 一致，进程和 Stage 清空。证明入口保存 `state.cold-resume.json`、`state/empty-install-report.json`，旧网关日志由原夹具归档。异常保留原根和回执。摘要漂移时立即停止在原发布门控，单列重新审查，旧构建回执不重标。

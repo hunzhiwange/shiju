@@ -9,6 +9,11 @@
   "linux_patch_sha256": "5814eaad8c4dfb17d2efb73b626197ff0d7b48d75aa549172f76b7375f92d5c8",
   "linux_mcp_patch_sha256": "b9824b7dc8d5bdaa2f013b22ce9bfed1c1b5df3ada61b824246eec2dffe73eaf",
   "prepared_tree_sha256": "5acc90ab7926e1a80e74cbcc39d510e6d6ad9e767022e0e8ee9612dabef85ee6",
+  "unix_mcp_candidate": {
+    "revision": "sigit-1.7.10-model-source-v6-unix-mcp",
+    "patch_sha256": "290fcaa37a85733686e9c239f95df1822bdbcdecea8412143826b51d5b2d3545",
+    "prepared_tree_sha256": "dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c"
+  },
   "targets": {
     "x86_64": {
       "rust_target": "x86_64-unknown-linux-gnu",

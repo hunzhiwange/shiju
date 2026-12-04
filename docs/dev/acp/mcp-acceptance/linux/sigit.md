@@ -184,3 +184,21 @@ python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6 "$S
 ```
 
 待分配各架构原生构建后，按本页私有候选约定放置固定 ELF 和构建回执，再用 `verify_acp_linux_backend.py --agent sigit` 执行直连合成夹具。正式挂载还需独立受审制品、只读 Skill 视图和受约束的文件回调、与沙箱兼容的私有 MCP 中继，以及宿主消费同一调用 ID、服务名、参数和当前租约的接线。验收须实测拒绝与撤权后服务零调用、加载和分叉只使用新选集、取消和退出回收工具及 socket。本轮未运行 Cargo、QEMU 或 v6 原生候选，生产门控保持关闭。
+
+## 2026-12-04 v6 私有 Unix MCP 候选
+
+新增独立候选 `sigit-1.7.10-model-source-v6-unix-mcp`。在已固定的 Linux 启动约束上叠加候选补丁。模型和 MCP 分别使用 `/run/shiju/relay.sock` 和 `/run/shiju/mcp.sock`。候选只在启动锁成功后从 0600 私有配置读取可选的独立 `mcp_token`，要求 64 位小写十六进制且不同于模型令牌。投影只接受 `http://127.0.0.1:1/shiju-vtcode-mcp/<service>` 和对应单一 Authorization，禁用代理、重定向和自动重试。受管模型只收到当前投影目录。执行沿用 ACP 逐次确认，携带相同的工具名、参数和 `_meta.shijuCallId`，投影缺失时直接失败。此候选的受管工具目录仅包含 MCP，Skill 文件回调、原生写入及终端仍关闭。[候选补丁](../../../../../patches/acp-model-source/sigit/linux-unix-mcp.patch)
+
+```sh
+python3 -B patches/acp-model-source/sigit/prepare_linux.py prepare --v6-unix-mcp "$SIGIT_V6_INPUT/unix-mcp" --archive "$SIGIT_ARCHIVE"
+python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6-unix-mcp "$SIGIT_V6_INPUT/unix-mcp"
+```
+
+独立源码树为 `dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c`。从固定归档重放并复核 3 套源码，3 项错版验证均拒绝。候选涉及的 7 个 Rust 文件语法解析通过，定向 Python 12 项通过。新增 Rust 用例覆盖固定 URL/令牌、调用 ID 和对象参数、模型与 MCP 令牌隔离，待原生槽位编译后执行。当前未启动 Cargo、QEMU 或候选，v7 验收输入与生产审批表保持原样。
+
+### 共享接线交接
+
+- **任务 3 · 模型和挂载分派** 在 `prepare_mcp_projection` 增加独立受审 siGit 所有者，复用 `prepare_linux_stdio_many` 的固定制品、目录和当前审查检查；只将 MCP 路由交给请求专属 Unix 监听。复用 `approval_config` 和 `managed_mcp_current`，逻辑 origin 固定为 `http://127.0.0.1:1`。共享投影已按服务、工具名、原调用 ID、精确参数和当前授权核销一次，现有工具别名 `mcp__<service>__<tool>` 与候选一致。文件回调和只读 Skill 视图仍需独立审查。[分派](../../../../../crates/vw-agent/src/session/llm/acp/model_source/mod.rs) · [共享投影](../../../../../crates/vw-agent/src/session/llm/acp/model_source/mimo_mcp.rs)
+- **任务 4 · ACP 启动和协议** 在 `validate_mcp_contract` 只为明确受审的挂载候选识别上述固定 HTTP 声明，要求请求拥有审批回调、交互确认和当前租约。将两个不同的 socket 交给 `RestrictedStdioPaths`，MCP bearer 只写入该候选的私有配置。现有隔离实现已独立挂载两个路径并拒绝同一 inode。复用 `event_client` 的显式确认与绑定，确保撤权、取消、握手失败和退出同时收回投影、子进程及 socket。[协议门控](../../../../../crates/libs/acp-client/src/client/protocol.rs) · [MCP 审批](../../../../../crates/libs/acp-client/src/client/event_client.rs) · [隔离挂载](../../../../../crates/libs/process-sandbox/src/bubblewrap/isolated_stdio.rs)
+
+以上共享文件本轮未修改。完成这些接线后，仍需分别取得 ARM64 和 AMD64 的受审制品及真实隔离回执，证明取消、错误 ID/参数、重复调用和撤权后均零服务调用，再考虑正式挂载。

@@ -94,6 +94,20 @@ class SigitLinuxPrepareTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'source release differs'):
                 builder.v6_source_manifest()
 
+    def test_v6_unix_mcp_candidate_pins_a_separate_tree_and_no_approval(self):
+        candidate = builder.v6_source_manifest(unix_mcp=True)
+        standalone = builder.v6_source_manifest()
+        readonly = builder.manifest()
+        self.assertEqual(candidate['revision'], 'sigit-1.7.10-model-source-v6-unix-mcp')
+        self.assertEqual(candidate['patches'][:-1], readonly['patches'])
+        self.assertEqual(candidate['patches'][-1]['file'], 'linux-unix-mcp.patch')
+        self.assertEqual(candidate['patches'][:3], standalone['patches'])
+        extra = candidate['patches'][-1]
+        builder.verify(ASSETS / extra['file'], extra['sha256'])
+        self.assertNotIn(candidate['prepared_tree_sha256'],
+                         [standalone['prepared_tree_sha256'], readonly['prepared_tree_sha256']])
+        self.assertNotIn('reviewed_runtimes', candidate)
+
     def test_library_inspection_never_executes_elf_and_rejects_search_overrides(self):
         with patch.object(builder.subprocess, 'check_output', return_value=' (RUNPATH) [/tmp/injected]') as inspect:
             with self.assertRaisesRegex(ValueError, 'search path'):

@@ -33,12 +33,12 @@ def manifest():
     return json.loads((ASSETS / 'linux-readonly.json').read_text())
 
 
-def v6_source_manifest():
+def v6_source_manifest(*, unix_mcp=False):
     shared = manifest()
     v6 = json.loads((ASSETS / 'linux.json').read_text())
     if v6['version'] != shared['version'] or v6['source_sha256'] != shared['source_sha256']:
         raise ValueError('siGit source release differs between v6 and v7')
-    return {
+    contract = {
         **{name: shared[name] for name in ['source_root', 'lock_sha256', 'license_sha256', 'notice_sha256']},
         **{name: v6[name] for name in ['revision', 'source_url', 'source_sha256', 'prepared_tree_sha256']},
         'patches': [
@@ -50,6 +50,15 @@ def v6_source_manifest():
             ]
         ],
     }
+    if unix_mcp:
+        variant = v6['unix_mcp_candidate']
+        contract['revision'] = variant['revision']
+        contract['prepared_tree_sha256'] = variant['prepared_tree_sha256']
+        contract['patches'].extend([
+            next(patch for patch in shared['patches'] if patch['file'] == 'linux-readonly.patch'),
+            {'file': 'linux-unix-mcp.patch', 'sha256': variant['patch_sha256']},
+        ])
+    return contract
 
 
 def unpack(archive, destination, root):
@@ -272,15 +281,18 @@ if __name__ == '__main__':
     prep = modes.add_parser('prepare'); prep.add_argument('output', type=Path); prep.add_argument('--archive', type=Path)
     check = modes.add_parser('check-source'); check.add_argument('prepared', type=Path)
     for source_mode in [prep, check]:
-        source_mode.add_argument('--v6', action='store_true', help='use the standalone Skill/MCP candidate source')
+        candidate = source_mode.add_mutually_exclusive_group()
+        candidate.add_argument('--v6', action='store_true', help='use the standalone Skill/MCP candidate source')
+        candidate.add_argument('--v6-unix-mcp', action='store_true', help='use the isolated v6 Unix MCP candidate source')
     native = modes.add_parser('build'); native.add_argument('prepared', type=Path); native.add_argument('output', type=Path)
     native.add_argument('--cargo-slot-root', type=Path, default=REPO)
     options = cli.parse_args()
+    if options.mode in ('prepare', 'check-source'):
+        contract = (v6_source_manifest(unix_mcp=options.v6_unix_mcp)
+                    if options.v6 or options.v6_unix_mcp else manifest())
     if options.mode == 'prepare':
-        contract = v6_source_manifest() if options.v6 else manifest()
         prepare(options.output.absolute(), options.archive, contract=contract)
     elif options.mode == 'check-source':
-        contract = v6_source_manifest() if options.v6 else manifest()
         check_source(options.prepared.absolute(), contract)
         print(contract['prepared_tree_sha256'])
     else:

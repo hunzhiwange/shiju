@@ -58,3 +58,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ## 2026-12-04 v6 Skill/MCP 边界复核
 
 v6 三补丁可独立制备，锁定源码树摘要，错用 v7 验证会拒绝。修正通用探针在 Linux 误用 stdio 夹具的入口，定向 Python 11 项通过。缺双架构 v6 ELF 及原生回执，正式 Linux 仍缺私有投影、调用 ID 对接和受管 Skill 文件回调。v6 保持阻塞，v7 继续待回归。本轮未启动 Cargo 或 QEMU。[断点及重验入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-v6-skillmcp-独立复核)。
+
+## 2026-12-04 v6 私有 Unix MCP 候选
+
+候选使用隔离的 MCP Unix socket、独立 bearer 和同一 `shijuCallId`，受管目录仅发布本次投影。固定候选树可重放，3 个错版对照拒绝，定向 Python 12 项通过。任务 3 需接入受审网关投影和撤权租约，任务 4 需接入专属启动、审批和第二个 socket。生产挂载继续阻塞，Skill 单独待审，v7 继续待回归。本轮未启动 Cargo 或 QEMU。[候选与共享接线](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-v6-私有-unix-mcp-候选)。

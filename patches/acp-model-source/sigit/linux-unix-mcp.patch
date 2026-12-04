@@ -1,0 +1,272 @@
+--- a/crates/cli/src/shiju_linux.rs
++++ b/crates/cli/src/shiju_linux.rs
+@@ -1 +1 @@
+-//! Fixed read-only Linux entry. This module never authorizes an installation.
++//! Fixed Linux entry with an optional, request-owned MCP projection.
+@@ -9 +9,5 @@
+-struct Config { model: String, token: String }
++struct Config {
++    model: String,
++    token: String,
++    mcp_token: Option<String>,
++}
+@@ -15,0 +20,4 @@
++        && config.mcp_token.as_ref().is_none_or(|token| {
++            token != &config.token && token.len() == 64
++                && token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
++        })
+@@ -18,0 +27,4 @@
++
++pub fn mcp_token() -> Option<&'static str> {
++    ACTIVE.get()?.mcp_token.as_deref()
++}
+--- a/crates/cli/src/main.rs
++++ b/crates/cli/src/main.rs
+@@ -858,0 +859,4 @@
++    #[cfg(target_os = "linux")]
++    if shiju_linux::active() {
++        return mcp::projected_tool_specs();
++    }
+@@ -3730,5 +3734,11 @@
+-                log::info!(
+-                    "  → {}({})",
+-                    tc.name,
+-                    tc.arguments.chars().take(120).collect::<String>()
+-                );
++                #[cfg(target_os = "linux")]
++                let log_arguments = !shiju_linux::active();
++                #[cfg(not(target_os = "linux"))]
++                let log_arguments = true;
++                if log_arguments {
++                    log::info!(
++                        "  → {}({})",
++                        tc.name,
++                        tc.arguments.chars().take(120).collect::<String>()
++                    );
++                }
+@@ -4260,2 +4270,2 @@
+-        if shiju_linux::active() {
+-            return PermissionVerdict::Denied("Managed read-only chat disables tools".into());
++        if shiju_linux::active() && !mcp::is_projected_tool(tool_name) {
++            return PermissionVerdict::Denied("Tool is outside the managed MCP catalog".into());
+--- a/crates/cli/src/backend.rs
++++ b/crates/cli/src/backend.rs
+@@ -1166 +1166,3 @@
+-        let allow_tool_calls = allow_tool_calls && !crate::shiju_linux::active();
++        let allow_tool_calls = allow_tool_calls
++            && (!crate::shiju_linux::active()
++                || (crate::shiju_linux::mcp_token().is_some() && !tools.is_empty()));
+--- a/crates/cli/src/mcp.rs
++++ b/crates/cli/src/mcp.rs
+@@ -1101,0 +1102,4 @@
++        #[cfg(target_os = "linux")]
++        if crate::shiju_linux::active() {
++            return Err("No current siGit MCP projection".into());
++        }
+@@ -1136,0 +1141,23 @@
++#[cfg(target_os = "linux")]
++pub fn is_projected_tool(name: &str) -> bool {
++    session_servers().1.is_some_and(|projection| {
++        projection.tools().any(|tool| tool.full_name == name)
++    })
++}
++
++#[cfg(target_os = "linux")]
++pub fn projected_tool_specs() -> Vec<ToolSpec> {
++    let Some(projection) = session_servers().1 else {
++        return Vec::new();
++    };
++    projection.tools().map(projected_tool_spec).collect()
++}
++
++fn projected_tool_spec(tool: &McpTool) -> ToolSpec {
++    ToolSpec {
++        name: tool.full_name.clone(),
++        description: tool.description.clone(),
++        parameters_schema: tool.parameters_schema.clone(),
++    }
++}
++
+@@ -1154,5 +1181 @@
+-        specs.extend(projection.tools().map(|tool| ToolSpec {
+-            name: tool.full_name.clone(),
+-            description: tool.description.clone(),
+-            parameters_schema: tool.parameters_schema.clone(),
+-        }));
++        specs.extend(projection.tools().map(projected_tool_spec));
+--- a/crates/cli/src/mcp/shiju_projection.rs
++++ b/crates/cli/src/mcp/shiju_projection.rs
+@@ -4 +4 @@
+-use agent_client_protocol::schema::v1::McpServer;
++use agent_client_protocol::schema::v1::{McpServer, McpServerHttp};
+@@ -9,0 +10 @@
++const ORIGIN: &str = "http://127.0.0.1:1";
+@@ -13 +13,0 @@
+-    relay: Url,
+@@ -19,5 +19,14 @@
+-        if !cfg!(all(
+-            target_os = "linux",
+-            target_env = "gnu",
+-            any(target_arch = "x86_64", target_arch = "aarch64")
+-        )) || std::env::var_os("VW_ACP_LAUNCH_REFERENCE").is_none()
++        #[cfg(target_os = "linux")]
++        return crate::shiju_linux::mcp_token().map(|bearer| Self { bearer: bearer.into() });
++        #[cfg(not(target_os = "linux"))]
++        None
++    }
++
++    fn endpoint(&self, server: &McpServerHttp) -> Result<Url, &'static str> {
++        let name = server.name.as_str();
++        let expected = format!("{ORIGIN}{PREFIX}{name}");
++        if !valid_component(name)
++            || server.url != expected
++            || server.headers.len() != 1
++            || !server.headers[0].name.eq_ignore_ascii_case("authorization")
++            || server.headers[0].value != format!("Bearer {}", self.bearer)
+@@ -25,18 +34,19 @@
+-            return None;
+-        }
+-        let relay = Url::parse(&std::env::var("OPENAI_BASE_URL").ok()?).ok()?;
+-        let bearer = std::env::var("SIGIT_MANAGED_MCP_TOKEN").ok()?;
+-        let model_bearer = std::env::var("OPENAI_API_KEY").ok()?;
+-        (relay.scheme() == "http"
+-            && relay.host_str() == Some("127.0.0.1")
+-            && relay.port().is_some()
+-            && relay.path() == "/v1"
+-            && relay.username().is_empty()
+-            && relay.password().is_none()
+-            && relay.query().is_none()
+-            && relay.fragment().is_none()
+-            && bearer.len() == 64
+-            && bearer.bytes().all(|byte| byte.is_ascii_hexdigit())
+-            && bearer != model_bearer)
+-            .then_some(Self { relay, bearer })
+-    }
++            return Err("siGit MCP service does not match the active host projection");
++        }
++        Url::parse(&expected).map_err(|_| "Invalid siGit host MCP projection")
++    }
++}
++
++fn projection_client() -> Result<reqwest::Client, &'static str> {
++    #[cfg(target_os = "linux")]
++    return reqwest::Client::builder()
++        .tls_certs_only(std::iter::empty())
++        .unix_socket("/run/shiju/mcp.sock")
++        .no_proxy()
++        .redirect(reqwest::redirect::Policy::none())
++        .retry(reqwest::retry::never())
++        .timeout(CALL_TIMEOUT)
++        .build()
++        .map_err(|_| "Could not configure siGit MCP projection");
++    #[cfg(not(target_os = "linux"))]
++    Err("siGit MCP requires its Linux Unix relay")
+@@ -80,0 +91 @@
++                let endpoint = scope.endpoint(server)?;
+@@ -82,11 +93,2 @@
+-                if !valid_component(name) || !names.insert(name) {
+-                    return Err("Invalid or duplicate siGit MCP service name");
+-                }
+-                let mut endpoint = scope.relay.clone();
+-                endpoint.set_path(&format!("{PREFIX}{name}"));
+-                if server.url != endpoint.as_str()
+-                    || server.headers.len() != 1
+-                    || !server.headers[0].name.eq_ignore_ascii_case("authorization")
+-                    || server.headers[0].value != format!("Bearer {}", scope.bearer)
+-                {
+-                    return Err("siGit MCP service does not match the active host projection");
++                if !names.insert(name) {
++                    return Err("Duplicate siGit MCP service name");
+@@ -99,7 +101 @@
+-            client: reqwest::Client::builder()
+-                .no_proxy()
+-                .redirect(reqwest::redirect::Policy::none())
+-                .retry(reqwest::retry::never())
+-                .timeout(CALL_TIMEOUT)
+-                .build()
+-                .map_err(|_| "Could not configure siGit MCP projection")?,
++            client: projection_client()?,
+@@ -159,3 +154,0 @@
+-        if call_id.is_empty() || call_id.len() > 256 {
+-            return Err("Missing or invalid siGit MCP call identity");
+-        }
+@@ -176,5 +169 @@
+-            json!({
+-                "name": tool.remote_name,
+-                "arguments": arguments,
+-                "_meta": { "shiju.sigit.toolCallId": call_id }
+-            }),
++            call_params(&tool.remote_name, arguments, call_id)?,
+@@ -215,0 +205,15 @@
++
++fn call_params(name: &str, arguments: Value, call_id: &str) -> Result<Value, &'static str> {
++    if call_id.is_empty() || call_id.len() > 256 || !arguments.is_object() {
++        return Err("Invalid siGit MCP approval identity or arguments");
++    }
++    Ok(json!({
++        "name": name,
++        "arguments": arguments,
++        "_meta": { "shijuCallId": call_id },
++    }))
++}
++
++#[cfg(test)]
++#[path = "shiju_projection_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/crates/cli/src/mcp/shiju_projection_tests.rs
+@@ -0,0 +1,34 @@
++use super::{Scope, call_params};
++use agent_client_protocol::schema::v1::{HttpHeader, McpServerHttp};
++use serde_json::json;
++
++fn server(url: &str, token: &str) -> McpServerHttp {
++    McpServerHttp::new("reviewed", url)
++        .headers(vec![HttpHeader::new("Authorization", format!("Bearer {token}"))])
++}
++
++#[test]
++fn only_the_fixed_origin_and_scope_bearer_are_accepted() {
++    let scope = Scope { bearer: "a".repeat(64) };
++    let url = "http://127.0.0.1:1/shiju-vtcode-mcp/reviewed";
++    assert_eq!(scope.endpoint(&server(url, &scope.bearer)).unwrap().as_str(), url);
++    for url in [
++        "http://127.0.0.1:2/shiju-vtcode-mcp/reviewed",
++        "http://127.0.0.1:1/shiju-vtcode-mcp/other",
++        "http://127.0.0.1:1/shiju-vtcode-mcp/reviewed?redirect=1",
++    ] {
++        assert!(scope.endpoint(&server(url, &scope.bearer)).is_err());
++    }
++    assert!(scope.endpoint(&server(url, &"b".repeat(64))).is_err());
++}
++
++#[test]
++fn call_keeps_the_approval_id_and_exact_object_arguments() {
++    let arguments = json!({"nested": {"a": [1, 2]}});
++    assert_eq!(
++        call_params("echo", arguments.clone(), "call-23").unwrap(),
++        json!({"name": "echo", "arguments": arguments, "_meta": {"shijuCallId": "call-23"}}),
++    );
++    assert!(call_params("echo", json!({}), "").is_err());
++    assert!(call_params("echo", json!([1]), "call-23").is_err());
++}
+--- a/crates/cli/src/shiju_linux_tests.rs
++++ b/crates/cli/src/shiju_linux_tests.rs
+@@ -5 +5,3 @@
+-    let mut config = Config { model: "fixture".into(), token: "a".repeat(32) };
++    let mut config = Config {
++        model: "fixture".into(), token: "a".repeat(32), mcp_token: None,
++    };
+@@ -19,0 +22,12 @@
++
++#[test]
++fn mcp_bearer_is_optional_and_distinct_from_model_bearer() {
++    let mut config = Config { model: "fixture".into(), token: "a".repeat(64), mcp_token: None };
++    assert!(valid(&config));
++    config.mcp_token = Some(config.token.clone());
++    assert!(!valid(&config));
++    config.mcp_token = Some("B".repeat(64));
++    assert!(!valid(&config));
++    config.mcp_token = Some("b".repeat(64));
++    assert!(valid(&config));
++}

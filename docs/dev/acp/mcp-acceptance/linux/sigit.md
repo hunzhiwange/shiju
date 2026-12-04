@@ -329,3 +329,25 @@ Skill 继续阻塞。验收至少要证明选中与原生 Skill 的预期目录�
 Unix MCP 选用独立的 [逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json)。每个 GNU 目标须登记固定的 v6 源码树摘要、两份独立的隔离审查回执摘要，以及同一修订、版本、目标、固定入口与参数的完整可安装文件清单。候选树内的构建回执只列入完整性清单。v7 继续由原只读审查表维护。
 
 先对固定候选和隔离行为取得逐架构审查证据，再核对投影和宿主均按该次请求的 Unix MCP 运行时发放权限。宿主实际启动投影时调用 `verify_sigit_linux_unix_mcp_launch` 核验有效租约及两份文件树，`sigit_linux_unix_mcp_reviewed` 仅用于目标能力预判。完成独立证据和宿主接线后，才可登记相应目标并走公开安装、重发现、隔离启动及取消撤权回归。空表继续拒绝 Unix MCP。
+
+## 2026-12-04 v6 Skill 快照候选
+
+Skill 源码候选在已固定的 v6 Unix MCP 五补丁树上叠加第六个补丁。候选修订为 `sigit-1.7.10-model-source-v6-skill-snapshot`，树 SHA-256 为 `17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d`。供应商只在所选路径下读取有界的 YAML 前置元数据。模型激活 Skill 或读取附件时，正文由宿主通过审批后的 ACP 回调提供。受管模式拒绝通过提示的 `resource_link` 直接读取本地文件。仅接受符合 siGit 命名规则的小写 ASCII kebab-case 目录，且目录名须等于 `SKILL.md` 的 `name`。通用 Skill 快照若使用别名或其它命名，此候选会拒绝。正式接线时应先验证命名和 4 KiB 私有配置上限。[固定清单](../../../../../patches/acp-model-source/sigit/linux-skill-snapshot.json) · [供应商补丁与用例](../../../../../patches/acp-model-source/sigit/linux-skill-snapshot.patch)
+
+用既有固定归档离线重放，Skill 与 Unix MCP 两份树的摘要各自吻合。Skill 树以 Unix MCP 或 v7 校验会拒绝，Unix MCP 树以 Skill 校验也会拒绝。定向 Python 22 项通过，7 个供应商 Rust 文件通过语法解析。Rust 用例、原生构建和真实 ACP Skill 回调仍待验证。本轮未启动 Cargo 或 QEMU。现有 v6 Unix MCP 和 v7 ARM64 回执的适用范围各自独立。
+
+```sh
+stage=$(mktemp -d /tmp/shiju-sigit-skill.XXXXXXXX)
+stage=$(cd "$stage" && pwd -P)
+python3 -B patches/acp-model-source/sigit/prepare_linux.py prepare --v6-skill-snapshot \
+  "$stage/skill" --archive target/acp-sigit-inputs/source.tar.gz
+python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6-skill-snapshot "$stage/skill"
+```
+
+### 任务 4 的 ACP 宿主接线
+
+- **启动与能力**。从已审候选和当前请求的 `ReviewedSkillSnapshot` 取 `selected_sandbox_directories()`，核对其与私有 `sigit.json` 的 `skill_directories` 精确一致。将经复验的 `mount_source()` 接到 `RestrictedStdioPaths.skills`，挂载到 `/run/shiju/skills` 并维持空工作区。运行时准备与选集均用当前 `scoped_session`，现有 `launch_identity` 再追加 `:sigit`，应继续按这一完整身份核对。仅此受审模式在 `initialize.params.clientCapabilities` 发出 `fs.readTextFile=true`、`fs.writeTextFile=false`、`terminal=false`、`_meta["shiju.sigit.skillSnapshot.v1"]=true`。快照绑定到首个有效 ACP 原生会话，加载或分叉到不同原生会话须走对应的新进程及已授权租约。[快照及身份验证](../../../../../crates/libs/llm-runtime/src/acp/skill_mounts/reviewed_snapshot.rs) · [请求会话范围](../../../../../crates/libs/llm-runtime/src/acp/request.rs) · [siGit 启动和配置核验](../../../../../crates/libs/acp-client/src/client/sigit_linux.rs)
+- **批准与消费**。`session/request_permission` 的 `toolCall.toolCallId` 必须是原模型调用 ID，最长 256 UTF-8 字节且无控制字符，选项只接受 `allow_once` 和 `reject_once`。根据精确的 `toolCall.title` 和完整 `toolCall.rawInput` 绑定审批路径。`skill` 接受 `{"name":"<selected>"}`，对应所选目录的 `SKILL.md`。`read_file` 接受 `{"path":"/run/shiju/skills/<selected>/..."}`，仅限所选目录下的附件。审批成功后，宿主在同一 ACP 会话和活动提示中只接受一次精确匹配的 `fs/read_text_file`。回调参数是 `sessionId`、绝对 `path`、`_meta.shijuCallId`，无 `line` 或 `limit`。缺 ID、原提示外、错租户、错会话、错路径、重放或者撤权一律拒绝。具体回调分支在现有沙箱通用 FS 拒绝之前分派，且须保留后者。[会话所有权与 FS 分派](../../../../../crates/libs/acp-client/src/client/event_client.rs) · [握手能力](../../../../../crates/libs/acp-client/src/client/protocol.rs)
+- **读取与撤权**。在活动提示和租约下原子消费批准，确保并发回调至多一次。`resolve_read` 返回当前快照根描述符和相对路径，宿主须先比较原始路径的规范形式和原审批路径，再逐项以 `O_NOFOLLOW` 从描述符打开。只返回至多 64 KiB 的普通 UTF-8 文件，读前和返回前都复验提示、选集及租约。取消、关闭、撤权和进程退出须同时清空待批及未消费批准。带正负对照的原生与正式回归至少需覆盖所选扫描、正文及附件各一次批准、无选集、错 ID/会话/路径、符号链接、重放、撤权竞态以及进程和快照清理。[快照描述符入口](../../../../../crates/libs/llm-runtime/src/acp/skill_mounts/reviewed_snapshot.rs)
+
+生产审批表仍关闭。当前缺口是共享宿主接线、独立 Skill 制品审查和双架构正式回执。

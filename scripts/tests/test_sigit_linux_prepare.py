@@ -122,6 +122,27 @@ class SigitLinuxPrepareTests(unittest.TestCase):
             self.assertEqual(check.call_args.args[1]['revision'], 'sigit-1.7.10-model-source-v6-unix-mcp')
             run.assert_not_called()
 
+    def test_skill_snapshot_has_its_own_pinned_source_and_no_runtime_approval(self):
+        skill = builder.skill_snapshot_manifest()
+        mcp = builder.v6_source_manifest(unix_mcp=True)
+        readonly = builder.manifest()
+        self.assertEqual(skill['revision'], 'sigit-1.7.10-model-source-v6-skill-snapshot')
+        self.assertEqual(skill['patches'][:-1], mcp['patches'])
+        self.assertEqual(skill['patches'][-1]['file'], 'linux-skill-snapshot.patch')
+        self.assertEqual(skill['source_sha256'], mcp['source_sha256'])
+        self.assertNotIn(skill['prepared_tree_sha256'],
+                         [mcp['prepared_tree_sha256'], readonly['prepared_tree_sha256']])
+        self.assertNotIn('reviewed_runtimes', skill)
+        for source_patch in skill['patches']:
+            builder.verify(ASSETS / source_patch['file'], source_patch['sha256'])
+
+    def test_skill_snapshot_rejects_a_different_v6_tree(self):
+        base = builder.v6_source_manifest(unix_mcp=True)
+        base['prepared_tree_sha256'] = '0' * 64
+        with patch.object(builder, 'v6_source_manifest', return_value=base):
+            with self.assertRaisesRegex(ValueError, 'Skill snapshot base differs'):
+                builder.skill_snapshot_manifest()
+
     def test_retry_reuses_only_owned_private_unconfigured_cargo_cache(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name).resolve()

@@ -1,0 +1,548 @@
+--- a/crates/cli/src/backend.rs
++++ b/crates/cli/src/backend.rs
+@@ -1168 +1168 @@
+-                || (crate::shiju_linux::mcp_token().is_some() && !tools.is_empty()));
++                || !tools.is_empty());
+--- a/crates/cli/src/main.rs
++++ b/crates/cli/src/main.rs
+@@ -861 +861,3 @@
+-        return mcp::projected_tool_specs();
++        let mut specs = mcp::projected_tool_specs();
++        specs.extend(skills::reviewed_linux::tool_specs(discovered));
++        return specs;
+@@ -2201 +2203,7 @@
+-        if client_fs::disabled_by_env() {
++        #[cfg(target_os = "linux")]
++        let private_linux = shiju_linux::active();
++        #[cfg(not(target_os = "linux"))]
++        let private_linux = false;
++        #[cfg(target_os = "linux")]
++        skills::reviewed_linux::negotiate(&req.client_capabilities)?;
++        if private_linux || client_fs::disabled_by_env() {
+@@ -2219 +2227 @@
+-        if client_terminal::disabled_by_env() {
++        if private_linux || client_terminal::disabled_by_env() {
+@@ -3261,0 +3270,8 @@
++        #[cfg(target_os = "linux")]
++        let selected_skill_view = !shiju_linux::skill_directories().is_empty();
++        #[cfg(not(target_os = "linux"))]
++        let selected_skill_view = false;
++        #[cfg(target_os = "linux")]
++        if selected_skill_view {
++            skills::reviewed_linux::validate_prompt_blocks(&args.prompt)?;
++        }
+@@ -3300,0 +3317,7 @@
++        #[cfg(target_os = "linux")]
++        let reviewed_skills = if shiju_linux::active() {
++            Some(skills::reviewed_linux::catalog(&session_id)?)
++        } else {
++            None
++        };
++
+@@ -3309 +3332,2 @@
+-        for (i, block) in args.prompt.iter().enumerate() {
++        let logged_prompt: &[ContentBlock] = if selected_skill_view { &[] } else { &args.prompt };
++        for (i, block) in logged_prompt.iter().enumerate() {
+@@ -3500,5 +3524,7 @@
+-        log::info!(
+-            "prompt({}): \"{}\"",
+-            session_id,
+-            user_text.chars().take(80).collect::<String>()
+-        );
++        if !selected_skill_view {
++            log::info!(
++                "prompt({}): \"{}\"",
++                session_id,
++                user_text.chars().take(80).collect::<String>()
++            );
++        }
+@@ -3548,0 +3575,3 @@
++        #[cfg(target_os = "linux")]
++        let discovered_skills = reviewed_skills.unwrap_or_else(skills::discover_managed_skills);
++        #[cfg(not(target_os = "linux"))]
+@@ -3879,0 +3909 @@
++                                    &discovered_skills,
+@@ -3914 +3944,24 @@
+-                                    if tc.name == skills::SKILL_TOOL_NAME {
++                                    #[cfg(target_os = "linux")]
++                                    let skill_result = if shiju_linux::active()
++                                        && skills::reviewed_linux::is_skill_tool(&tc.name)
++                                    {
++                                        let result = tokio::select! {
++                                            biased;
++                                            _ = cancellation.cancelled() => Err("Skill read cancelled".into()),
++                                            value = skills::reviewed_linux::read(
++                                                cx, &session_id, &tc.id, &tc.name,
++                                                &tc.arguments, &discovered_skills,
++                                            ) => value,
++                                        };
++                                        Some(result)
++                                    } else {
++                                        None
++                                    };
++                                    #[cfg(not(target_os = "linux"))]
++                                    let skill_result: Option<Result<String, String>> = None;
++                                    if let Some(result) = skill_result {
++                                        match result {
++                                            Ok(output) => (output, true),
++                                            Err(error) => (error, false),
++                                        }
++                                    } else if tc.name == skills::SKILL_TOOL_NAME {
+@@ -4267,0 +4321 @@
++        _discovered_skills: &[skills::Skill],
+@@ -4270,2 +4324,9 @@
+-        if shiju_linux::active() && !mcp::is_projected_tool(tool_name) {
+-            return PermissionVerdict::Denied("Tool is outside the managed MCP catalog".into());
++        let reviewed_skill = shiju_linux::active()
++            && skills::reviewed_linux::permits(
++                session_id, tool_call_id, tool_name, arguments, _discovered_skills,
++            );
++        #[cfg(not(target_os = "linux"))]
++        let reviewed_skill = false;
++        #[cfg(target_os = "linux")]
++        if shiju_linux::active() && !reviewed_skill && !mcp::is_projected_tool(tool_name) {
++            return PermissionVerdict::Denied("Tool is outside the reviewed launch catalog".into());
+@@ -4279 +4340,2 @@
+-        let title = if projected_mcp || args_preview.is_empty() {
++        let one_time = projected_mcp || reviewed_skill;
++        let title = if one_time || args_preview.is_empty() {
+@@ -4303 +4365 @@
+-        if projected_mcp {
++        if one_time {
+@@ -4328 +4390 @@
+-                        "allow_session" if !projected_mcp => {
++                        "allow_session" if !one_time => {
+@@ -4336 +4398 @@
+-                        "reject_session" if !projected_mcp => {
++                        "reject_session" if !one_time => {
+--- a/crates/cli/src/shiju_linux.rs
++++ b/crates/cli/src/shiju_linux.rs
+@@ -12,0 +13,2 @@
++    #[serde(default)]
++    skill_directories: Vec<std::path::PathBuf>,
+@@ -23,0 +26 @@
++        && crate::skills::reviewed_linux::valid_directories(&config.skill_directories)
+@@ -29,0 +33,4 @@
++}
++
++pub fn skill_directories() -> &'static [std::path::PathBuf] {
++    ACTIVE.get().map_or(&[], |config| config.skill_directories.as_slice())
+--- a/crates/cli/src/shiju_linux_tests.rs
++++ b/crates/cli/src/shiju_linux_tests.rs
+@@ -6 +6 @@
+-        model: "fixture".into(), token: "a".repeat(32), mcp_token: None,
++        model: "fixture".into(), token: "a".repeat(32), mcp_token: None, skill_directories: Vec::new(),
+@@ -25 +25,3 @@
+-    let mut config = Config { model: "fixture".into(), token: "a".repeat(64), mcp_token: None };
++    let mut config = Config {
++        model: "fixture".into(), token: "a".repeat(64), mcp_token: None, skill_directories: Vec::new(),
++    };
+--- a/crates/cli/src/skills.rs
++++ b/crates/cli/src/skills.rs
+@@ -29,0 +30,3 @@
++#[cfg(target_os = "linux")]
++pub(crate) mod reviewed_linux;
++
+@@ -193,5 +196 @@
+-#[cfg(all(
+-    target_os = "linux",
+-    target_env = "gnu",
+-    any(target_arch = "x86_64", target_arch = "aarch64")
+-))]
++#[cfg(target_os = "linux")]
+@@ -233,0 +233,25 @@
++#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "linux"))]
++fn managed_skill_metadata(dir: &Path) -> Option<Skill> {
++    use std::io::{BufRead, BufReader, Read};
++    const LIMIT: u64 = 16 * 1024;
++    let file = open_managed_skill_file(&dir.join("SKILL.md"))?;
++    if !file.metadata().ok()?.is_file() {
++        return None;
++    }
++    let mut reader = BufReader::new(file.take(LIMIT));
++    let mut header = String::new();
++    reader.read_line(&mut header).ok()?;
++    if header.trim_end() != "---" {
++        return None;
++    }
++    loop {
++        let start = header.len();
++        if reader.read_line(&mut header).ok()? == 0 {
++            return None;
++        }
++        if header[start..].trim_end() == "---" {
++            return parse_skill(&header, dir).ok();
++        }
++    }
++}
++
+@@ -244,24 +267,0 @@
+-    use std::io::{BufRead, BufReader, Read};
+-    fn metadata(dir: &Path) -> Option<Skill> {
+-        const LIMIT: u64 = 16 * 1024;
+-        let file = open_managed_skill_file(&dir.join("SKILL.md"))?;
+-        if !file.metadata().ok()?.is_file() {
+-            return None;
+-        }
+-        let mut reader = BufReader::new(file.take(LIMIT));
+-        let mut header = String::new();
+-        reader.read_line(&mut header).ok()?;
+-        if header.trim_end() != "---" {
+-            return None;
+-        }
+-        loop {
+-            let start = header.len();
+-            if reader.read_line(&mut header).ok()? == 0 {
+-                return None;
+-            }
+-            if header[start..].trim_end() == "---" {
+-                return parse_skill(&header, dir).ok();
+-            }
+-        }
+-    }
+-
+@@ -280 +280 @@
+-        if let Some(skill) = metadata(&directory)
++        if let Some(skill) = managed_skill_metadata(&directory)
+--- /dev/null
++++ b/crates/cli/src/skills/reviewed_linux.rs
+@@ -0,0 +1,251 @@
++//! Selected Skill snapshots on the managed Linux ACP connection.
++use std::collections::BTreeSet;
++use std::path::{Path, PathBuf};
++use std::sync::{
++    OnceLock,
++    atomic::{AtomicBool, Ordering},
++};
++use std::time::Duration;
++
++use agent_client_protocol::schema::v1::{
++    ClientCapabilities, ContentBlock, Meta, ReadTextFileRequest, SessionId,
++};
++use agent_client_protocol::{Client, ConnectionTo};
++use serde::Deserialize;
++use serde_json::{Value, json};
++
++use super::{SKILL_TOOL_NAME, Skill, managed_skill_metadata};
++use crate::backend::ToolSpec;
++
++const ROOT: &str = "/run/shiju/skills";
++const READ_FILE: &str = "read_file";
++const CAPABILITY: &str = "shiju.sigit.skillSnapshot.v1";
++const MAX_BYTES: u64 = 64 * 1024;
++static READ_READY: AtomicBool = AtomicBool::new(false);
++static SESSION: OnceLock<String> = OnceLock::new();
++
++pub(crate) fn validate_prompt_blocks(blocks: &[ContentBlock]) -> agent_client_protocol::Result<()> {
++    if blocks.iter().any(|block| matches!(block, ContentBlock::ResourceLink(_))) {
++        return Err(agent_client_protocol::Error::invalid_params()
++            .data("Skill snapshot reads require an approved ACP tool"));
++    }
++    Ok(())
++}
++
++pub(crate) fn valid_directories(directories: &[PathBuf]) -> bool {
++    let mut seen = BTreeSet::new();
++    let root = Path::new(ROOT);
++    directories.len() <= super::MAX_ADVERTISED_SKILLS
++        && directories.iter().all(|directory| {
++            let Some(name) = directory.file_name().and_then(|name| name.to_str()) else {
++                return false;
++            };
++            super::validate_name(name).is_ok()
++                && directory.as_os_str() == root.join(name).as_os_str()
++                && seen.insert(name)
++        })
++}
++
++fn has_read_capability(capabilities: &ClientCapabilities) -> bool {
++    capabilities.fs.read_text_file
++        && !capabilities.fs.write_text_file
++        && !capabilities.terminal
++        && capabilities.meta.as_ref().and_then(|meta| meta.get(CAPABILITY)).and_then(Value::as_bool)
++            == Some(true)
++}
++
++pub(crate) fn negotiate(capabilities: &ClientCapabilities) -> agent_client_protocol::Result<()> {
++    let selected = !crate::shiju_linux::skill_directories().is_empty();
++    let available = has_read_capability(capabilities);
++    READ_READY.store(selected && available, Ordering::Release);
++    if selected && !available {
++        return Err(agent_client_protocol::Error::invalid_params()
++            .data("The selected Skill snapshot requires the reviewed host read callback"));
++    }
++    Ok(())
++}
++
++pub(crate) fn catalog(session: &SessionId) -> agent_client_protocol::Result<Vec<Skill>> {
++    let directories = crate::shiju_linux::skill_directories();
++    if directories.is_empty() {
++        return Ok(Vec::new());
++    }
++    if !READ_READY.load(Ordering::Acquire) {
++        return Err(agent_client_protocol::Error::invalid_params()
++            .data("Skill snapshot read was not negotiated"));
++    }
++    let session = session.to_string();
++    if SESSION.get_or_init(|| session.clone()) != &session {
++        return Err(agent_client_protocol::Error::invalid_params()
++            .data("Skill snapshot belongs to another ACP session"));
++    }
++    directories
++        .iter()
++        .map(|directory| {
++            // The approved name can be resolved to its snapshot path by the host.
++            managed_skill_metadata(directory)
++                .filter(|skill| {
++                    directory.file_name().and_then(|name| name.to_str())
++                        == Some(skill.name.as_str())
++                })
++                .ok_or_else(|| {
++                    agent_client_protocol::Error::invalid_params()
++                        .data("Invalid selected Skill snapshot entry")
++                })
++        })
++        .collect()
++}
++
++pub(crate) fn tool_specs(discovered: &[Skill]) -> Vec<ToolSpec> {
++    if discovered.is_empty() {
++        return Vec::new();
++    }
++    vec![
++        ToolSpec {
++            name: SKILL_TOOL_NAME.into(),
++            description: super::skill_tool_description(discovered),
++            parameters_schema: super::skill_tool_schema().to_string(),
++        },
++        ToolSpec {
++            name: READ_FILE.into(),
++            description:
++                "Read one text attachment from a selected Skill using its absolute snapshot path."
++                    .into(),
++            parameters_schema: json!({
++                "type": "object", "properties": {"path": {"type": "string"}},
++                "required": ["path"], "additionalProperties": false,
++            })
++            .to_string(),
++        },
++    ]
++}
++
++pub(crate) fn is_skill_tool(name: &str) -> bool {
++    matches!(name, SKILL_TOOL_NAME | READ_FILE)
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Activation {
++    name: String,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Attachment {
++    path: String,
++}
++
++enum SkillRead<'a> {
++    Activate(&'a Skill),
++    Attachment(PathBuf),
++}
++
++impl SkillRead<'_> {
++    fn path(&self) -> PathBuf {
++        match self {
++            Self::Activate(skill) => skill.skill_md(),
++            Self::Attachment(path) => path.clone(),
++        }
++    }
++}
++
++fn attachment_path<'a>(raw: &'a str, discovered: &[Skill]) -> Option<&'a Path> {
++    let relative = raw.strip_prefix("/run/shiju/skills/")?;
++    if raw.len() > 4096
++        || raw.chars().any(|c| c.is_control() || c == '\\')
++        || relative.split('/').any(|part| part.is_empty() || matches!(part, "." | ".."))
++    {
++        return None;
++    }
++    let path = Path::new(raw);
++    discovered
++        .iter()
++        .any(|skill| path.starts_with(&skill.dir) && path != skill.dir && path != skill.skill_md())
++        .then_some(path)
++}
++
++fn plan<'a>(tool: &str, arguments: &str, discovered: &'a [Skill]) -> Option<SkillRead<'a>> {
++    match tool {
++        SKILL_TOOL_NAME => {
++            let activation = serde_json::from_str::<Activation>(arguments).ok()?;
++            Some(SkillRead::Activate(
++                discovered.iter().find(|skill| skill.name == activation.name)?,
++            ))
++        }
++        READ_FILE => {
++            let attachment = serde_json::from_str::<Attachment>(arguments).ok()?;
++            Some(SkillRead::Attachment(
++                attachment_path(&attachment.path, discovered)?.to_path_buf(),
++            ))
++        }
++        _ => None,
++    }
++}
++
++fn owns_session(session: &SessionId) -> bool {
++    READ_READY.load(Ordering::Acquire)
++        && SESSION.get().is_some_and(|current| current == &session.to_string())
++}
++
++fn valid_call_id(call_id: &str) -> bool {
++    !call_id.trim().is_empty() && call_id.len() <= 256 && !call_id.chars().any(char::is_control)
++}
++
++pub(crate) fn permits(
++    session: &SessionId,
++    call_id: &str,
++    tool: &str,
++    arguments: &str,
++    discovered: &[Skill],
++) -> bool {
++    owns_session(session) && valid_call_id(call_id) && plan(tool, arguments, discovered).is_some()
++}
++
++fn read_request(session: &SessionId, path: PathBuf, call_id: &str) -> Option<ReadTextFileRequest> {
++    if !valid_call_id(call_id) {
++        return None;
++    }
++    let mut meta = Meta::new();
++    meta.insert("shijuCallId".into(), Value::String(call_id.into()));
++    Some(ReadTextFileRequest::new(session.clone(), path).meta(meta))
++}
++
++pub(crate) async fn read(
++    cx: &ConnectionTo<Client>,
++    session: &SessionId,
++    call_id: &str,
++    tool: &str,
++    arguments: &str,
++    discovered: &[Skill],
++) -> Result<String, String> {
++    if !owns_session(session) {
++        return Err("No current Skill snapshot for this ACP session".into());
++    }
++    let read =
++        plan(tool, arguments, discovered).ok_or("Skill file is outside the reviewed snapshot")?;
++    let request =
++        read_request(session, read.path(), call_id).ok_or("Invalid Skill approval identity")?;
++    let response =
++        tokio::time::timeout(Duration::from_secs(30), cx.send_request(request).block_task())
++            .await
++            .map_err(|_| "Host Skill read timed out")?
++            .map_err(|_| "Host denied the Skill read")?;
++    if !owns_session(session) || response.content.len() as u64 > MAX_BYTES {
++        return Err("Skill read is no longer current or exceeds the limit".into());
++    }
++    match read {
++        SkillRead::Activate(skill) => {
++            let current = super::parse_skill(&response.content, &skill.dir)?;
++            if current != *skill {
++                return Err("Skill metadata changed since discovery".into());
++            }
++            Ok(super::format_activation(skill, super::strip_frontmatter(&response.content).trim()))
++        }
++        SkillRead::Attachment(_) => Ok(response.content),
++    }
++}
++
++#[cfg(test)]
++#[path = "reviewed_linux_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/crates/cli/src/skills/reviewed_linux_tests.rs
+@@ -0,0 +1,85 @@
++use super::*;
++use agent_client_protocol::schema::v1::FileSystemCapabilities;
++
++fn selected() -> Skill {
++    Skill {
++        name: "chosen".into(),
++        description: "fixture Skill".into(),
++        license: None,
++        compatibility: None,
++        dir: Path::new(ROOT).join("chosen"),
++    }
++}
++
++#[test]
++fn selection_requires_exact_directories_below_the_snapshot_root() {
++    let directory = selected().dir;
++    assert!(valid_directories(std::slice::from_ref(&directory)));
++    assert!(!valid_directories(&[directory.clone(), directory]));
++    for name in [
++        "/run/shiju/skills/../chosen",
++        "/run/shiju/skills/./chosen",
++        "/run/shiju/skills//chosen",
++        "/run/shiju/skills-other/chosen",
++        "/run/shiju/skills/team/chosen",
++        "/tmp/work/chosen",
++    ] {
++        assert!(!valid_directories(&[name.into()]));
++    }
++}
++
++#[test]
++fn only_selected_attachment_paths_are_routed() {
++    let discovered = [selected()];
++    assert!(attachment_path("/run/shiju/skills/chosen/references/value.md", &discovered).is_some());
++    for path in [
++        "/run/shiju/skills/chosen",
++        "/run/shiju/skills/chosen/SKILL.md",
++        "/run/shiju/skills/chosen/../hidden/value.md",
++        "/run/shiju/skills/chosen/./value.md",
++        "/run/shiju/skills/chosen//value.md",
++        "/run/shiju/skills/hidden/value.md",
++        "/tmp/work/value.md",
++    ] {
++        assert!(attachment_path(path, &discovered).is_none(), "{path}");
++    }
++    assert!(tool_specs(&[]).is_empty());
++    assert_eq!(
++        tool_specs(&discovered).iter().map(|spec| spec.name.as_str()).collect::<Vec<_>>(),
++        ["skill", "read_file"],
++    );
++}
++
++#[test]
++fn scoped_read_requires_explicit_host_capability_and_keeps_the_approval_id() {
++    let caps = ClientCapabilities::new().fs(FileSystemCapabilities::new().read_text_file(true));
++    assert!(!has_read_capability(&caps));
++    let mut metadata = Meta::new();
++    metadata.insert(CAPABILITY.into(), true.into());
++    let caps = caps.meta(metadata);
++    assert!(has_read_capability(&caps));
++    assert!(!has_read_capability(&caps.terminal(true)));
++    let session = SessionId::new("owned-session");
++    let path = selected().skill_md();
++    assert!(read_request(&session, path.clone(), "").is_none());
++    assert_eq!(
++        serde_json::to_value(read_request(&session, path, "approved-call").unwrap()).unwrap(),
++        json!({
++            "sessionId": "owned-session",
++            "path": "/run/shiju/skills/chosen/SKILL.md",
++            "_meta": {"shijuCallId": "approved-call"},
++        }),
++    );
++}
++
++#[test]
++fn local_resource_links_are_refused_before_the_prompt_can_read_the_snapshot() {
++    let link: ContentBlock = serde_json::from_value(json!({
++        "type": "resource_link",
++        "name": "Skill body",
++        "uri": "file:///run/shiju/skills/chosen/SKILL.md",
++    }))
++    .unwrap();
++    assert!(validate_prompt_blocks(&[link]).is_err());
++    assert!(validate_prompt_blocks(&[]).is_ok());
++}

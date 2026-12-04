@@ -1,0 +1,7 @@
+{
+  "revision": "sigit-1.7.10-model-source-v6-skill-snapshot",
+  "base_revision": "sigit-1.7.10-model-source-v6-unix-mcp",
+  "base_prepared_tree_sha256": "dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c",
+  "patch_sha256": "bbb10182b4dcc641a9f62abbf7506715b465c94b68df4192207c95f0d266161e",
+  "prepared_tree_sha256": "17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d"
+}

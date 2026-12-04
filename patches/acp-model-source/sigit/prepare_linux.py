@@ -65,6 +65,20 @@ def v6_source_manifest(*, unix_mcp=False):
     return contract
 
 
+def skill_snapshot_manifest():
+    base = v6_source_manifest(unix_mcp=True)
+    variant = json.loads((ASSETS / 'linux-skill-snapshot.json').read_text())
+    if (base['revision'], base['prepared_tree_sha256']) != (
+            variant['base_revision'], variant['base_prepared_tree_sha256']):
+        raise ValueError('siGit Skill snapshot base differs from the fixed v6 Unix MCP source')
+    return {
+        **base,
+        'revision': variant['revision'],
+        'prepared_tree_sha256': variant['prepared_tree_sha256'],
+        'patches': [*base['patches'], {'file': 'linux-skill-snapshot.patch', 'sha256': variant['patch_sha256']}],
+    }
+
+
 def unpack(archive, destination, root):
     with tarfile.open(archive) as package:
         members = package.getmembers()
@@ -326,6 +340,7 @@ if __name__ == '__main__':
         candidate = source_mode.add_mutually_exclusive_group()
         candidate.add_argument('--v6', action='store_true', help='use the standalone Skill/MCP candidate source')
         candidate.add_argument('--v6-unix-mcp', action='store_true', help='use the isolated v6 Unix MCP candidate source')
+        candidate.add_argument('--v6-skill-snapshot', action='store_true', help='prepare the independent v6 Skill snapshot source')
     native = modes.add_parser('build'); native.add_argument('prepared', type=Path); native.add_argument('output', type=Path)
     native.add_argument('--cargo-slot-root', type=Path, default=REPO)
     native.add_argument('--cargo-slot', type=int, choices=range(1, 21), metavar='NUMBER')
@@ -333,8 +348,12 @@ if __name__ == '__main__':
     native.add_argument('--reuse-cargo-home', type=Path, help='retry v6 offline with its existing private Cargo cache')
     options = cli.parse_args()
     if options.mode in ('prepare', 'check-source'):
-        contract = (v6_source_manifest(unix_mcp=options.v6_unix_mcp)
-                    if options.v6 or options.v6_unix_mcp else manifest())
+        if options.v6_skill_snapshot:
+            contract = skill_snapshot_manifest()
+        elif options.v6 or options.v6_unix_mcp:
+            contract = v6_source_manifest(unix_mcp=options.v6_unix_mcp)
+        else:
+            contract = manifest()
     if options.mode == 'prepare':
         prepare(options.output.absolute(), options.archive, contract=contract)
     elif options.mode == 'check-source':

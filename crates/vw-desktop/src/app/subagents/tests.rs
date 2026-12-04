@@ -38,6 +38,36 @@ fn work_overview_opens_child_alongside_the_current_chat() {
 }
 
 #[test]
+fn work_resources_only_show_subagents_from_the_current_nonempty_roster() {
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.mobile_layout.select(crate::app::state::LayoutPreference::Desktop);
+    app.navigation_workspace.work_resources_visible = true;
+    app.navigation_workspace.work_resource_mode = WorkResourceMode::WorkspaceFiles;
+    app.session_state.active_session_id = Some("parent".into());
+
+    assert!(!has_subagents(&app));
+    assert!(should_poll(&app));
+    let complete = |app: &mut App, rows| {
+        let _ = refresh_visible(app);
+        let request = app.subagents.roster.pending.expect("roster request");
+        let _ = update(app, Event::RosterLoaded(request, Some(rows)));
+    };
+    complete(&mut app, vec![]);
+    assert!(!has_subagents(&app));
+
+    complete(&mut app, vec![finished_subagent()]);
+    assert!(has_subagents(&app));
+    complete(&mut app, vec![]);
+    assert!(!has_subagents(&app));
+
+    complete(&mut app, vec![finished_subagent()]);
+    app.session_state.active_session_id = Some("other-parent".into());
+    assert!(!has_subagents(&app));
+}
+
+#[test]
 fn switching_subagents_preserves_each_draft_and_rejects_events_from_the_previous_detail() {
     let (mut app, _) = App::new();
     app.navigation_tabs.screen = Screen::Project;
@@ -63,9 +93,8 @@ fn switching_subagents_preserves_each_draft_and_rejects_events_from_the_previous
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("parent"));
 }
 
-#[test]
-fn subagent_elapsed_uses_terminal_time_only_when_known() {
-    let mut summary = GatewaySubagentSummary {
+fn finished_subagent() -> GatewaySubagentSummary {
+    GatewaySubagentSummary {
         session_id: String::from("child"),
         title: String::new(),
         agent: None,
@@ -78,7 +107,12 @@ fn subagent_elapsed_uses_terminal_time_only_when_known() {
         turn: None,
         can_followup: false,
         can_interrupt: false,
-    };
+    }
+}
+
+#[test]
+fn subagent_elapsed_uses_terminal_time_only_when_known() {
+    let mut summary = finished_subagent();
     assert_eq!(projected(&summary, 80_000).elapsed, Some(20));
     summary.finished_at_ms = None;
     assert_eq!(projected(&summary, 80_000).elapsed, None);

@@ -4,11 +4,10 @@ use crate::app::subagents;
 use desktop_navigation::view_layout::drag::HorizontalPane;
 use desktop_workspace::views::project::layout::work_resources as resources;
 pub(super) use resources::ResourceBodyKind;
-pub(super) fn body_kind(app: &App) -> ResourceBodyKind { mode(app.navigation_workspace.work_resource_mode) }
-fn mode(mode: WorkResourceMode) -> ResourceBodyKind {
+pub(super) fn body_kind(mode: WorkResourceMode, has_subagents: bool) -> ResourceBodyKind {
     match mode {
-        WorkResourceMode::Overview => ResourceBodyKind::Overview,
-        WorkResourceMode::Subagents => ResourceBodyKind::Subagents,
+        WorkResourceMode::Subagents if has_subagents => ResourceBodyKind::Subagents,
+        WorkResourceMode::Overview | WorkResourceMode::Subagents => ResourceBodyKind::Overview,
         WorkResourceMode::WorkspaceFiles => ResourceBodyKind::WorkspaceFiles,
         WorkResourceMode::Browser => ResourceBodyKind::Browser,
     }
@@ -37,11 +36,12 @@ fn event(event: resources::ResourceEvent) -> Message { Message::View(match event
     resources::ResourceEvent::FullscreenToggled=>ViewMessage::WorkResourceFullscreenToggled,
 }) }
 pub(super) fn view(app: &App, _radius: f32) -> iced::Element<'_,Message> {
-    let kind = body_kind(app);
+    let has_subagents = subagents::has_subagents(app);
+    let kind = body_kind(app.navigation_workspace.work_resource_mode, has_subagents);
     let body = match kind {
         ResourceBodyKind::Overview => {
             let overview = resources::overview(overview_model(app), app.general_settings.desktop_locale);
-            if app.session_state.active_session_id.is_some() {
+            if has_subagents {
                 iced::widget::column![overview, subagents::overview(app)].spacing(12).into()
             } else {
                 overview
@@ -55,8 +55,7 @@ pub(super) fn view(app: &App, _radius: f32) -> iced::Element<'_,Message> {
         ),
         ResourceBodyKind::Browser=>crate::app::message::view::panel::work_browser::view(app),
     };
-    let refresh = (kind == ResourceBodyKind::Subagents && app.session_state.active_session_id.is_some())
-        .then(|| subagents::message(subagents::Event::Refresh));
+    let refresh = has_subagents.then(|| subagents::message(subagents::Event::Refresh));
     resources::view(
         kind,
         app.navigation_workspace.work_resource_fullscreen,

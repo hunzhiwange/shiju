@@ -261,27 +261,36 @@ pub fn view<'a, Message: Clone + 'static>(
     let [expand_left_icon, contract_right_icon, half_fullscreen_icon, fullscreen_icon] =
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
-    let modes = row![
-        selector_button(
-            desktop_i18n::I18n::new(locale).__("概览"),
-            ResourceBodyKind::Overview,
-            resource_mode, event
-        ),
-        selector_button(i18n.__("子智能体列表"), ResourceBodyKind::Subagents, resource_mode, event),
-        selector_button(
-            desktop_i18n::I18n::new(locale).__("工作空间文件"),
+    let mut modes = row![selector_button(
+        i18n.__("概览"),
+        ResourceBodyKind::Overview,
+        resource_mode,
+        event,
+    )];
+    if subagent_refresh.is_some() {
+        modes = modes.push(selector_button(
+            i18n.__("子智能体列表"),
+            ResourceBodyKind::Subagents,
+            resource_mode,
+            event,
+        ));
+    }
+    let modes = modes
+        .push(selector_button(
+            i18n.__("工作空间文件"),
             ResourceBodyKind::WorkspaceFiles,
-            resource_mode, event
-        ),
-        selector_button(
-            desktop_i18n::I18n::new(locale).__("浏览器"),
+            resource_mode,
+            event,
+        ))
+        .push(selector_button(
+            i18n.__("浏览器"),
             ResourceBodyKind::Browser,
-            resource_mode, event
-        ),
-    ]
-    .spacing(4)
-    .wrap()
-    .vertical_spacing(4);
+            resource_mode,
+            event,
+        ))
+        .spacing(4)
+        .wrap()
+        .vertical_spacing(4);
     let mut controls = row![
         resource_header_icon_button(
             expand_left_icon,

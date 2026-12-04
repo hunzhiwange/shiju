@@ -153,6 +153,11 @@ pub(crate) fn separate_visible(app: &App) -> bool {
     app.subagents.separate_visible && app.subagents.is_current(app)
 }
 
+pub(crate) fn has_subagents(app: &App) -> bool {
+    app.subagents.is_current(app)
+        && app.subagents.roster.value.as_ref().is_some_and(|rows| !rows.is_empty())
+}
+
 pub(crate) fn selected_text(app: &App) -> Option<&str> {
     if !detail_visible(app) || !app.subagents.is_current(app) {
         return None;
@@ -180,10 +185,6 @@ pub(crate) fn should_poll(app: &App) -> bool {
             app.navigation_workspace.work_resources_visible
                 && !app.navigation_workspace.work_chat_fullscreen
                 && !app.navigation_workspace.work_chat_half_fullscreen
-                && matches!(
-                    app.navigation_workspace.work_resource_mode,
-                    WorkResourceMode::Overview | WorkResourceMode::Subagents
-                )
         } else {
             separate_visible(app)
         }

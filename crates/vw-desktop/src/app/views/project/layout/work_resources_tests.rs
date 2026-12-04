@@ -35,14 +35,18 @@ fn work_resource_panel_routes_overview_workspace_files_and_browser() {
 
     for (mode, expected) in [
         (WorkResourceMode::Overview, ResourceBodyKind::Overview),
-        (WorkResourceMode::Subagents, ResourceBodyKind::Subagents),
+        (WorkResourceMode::Subagents, ResourceBodyKind::Overview),
         (WorkResourceMode::WorkspaceFiles, ResourceBodyKind::WorkspaceFiles),
         (WorkResourceMode::Browser, ResourceBodyKind::Browser),
     ] {
         app.navigation_workspace.work_resource_mode = mode;
-        assert_eq!(work_resources::body_kind(&app), expected);
+        assert_eq!(work_resources::body_kind(mode, false), expected);
         let _ = work_resources::view(&app, 12.0);
     }
+    assert_eq!(
+        work_resources::body_kind(WorkResourceMode::Subagents, true),
+        ResourceBodyKind::Subagents,
+    );
 
     let overview = work_resources::overview_model(&app);
     assert_eq!(overview.project_path, project.path().to_string_lossy());

@@ -1,0 +1,89 @@
+[
+  {
+    "phase": "session_model",
+    "types": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": [],
+    "model_http_statuses": []
+  },
+  {
+    "phase": "mounts",
+    "types": [
+      "chat.step_start",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": [],
+    "model_http_statuses": []
+  },
+  {
+    "phase": "mounts",
+    "types": [
+      "chat.step_start",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": [],
+    "model_http_statuses": []
+  },
+  {
+    "phase": "approval",
+    "types": [
+      "chat.failed_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "review_denied"
+    ],
+    "model_http_statuses": [
+      null
+    ]
+  },
+  {
+    "phase": "session_model",
+    "types": [
+      "chat.model_recovery",
+      "chat.failed_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "unclassified_runtime_error"
+    ],
+    "model_http_statuses": [
+      null
+    ]
+  }
+]

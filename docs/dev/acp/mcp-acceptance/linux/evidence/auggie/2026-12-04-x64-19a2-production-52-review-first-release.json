@@ -1,0 +1,8 @@
+{
+  "observed_identities_checked": 18,
+  "observed_processes_remaining": [],
+  "exact_delivery_processes_remaining": [],
+  "guest_product_or_build_processes_remaining": [],
+  "private_acceptance_roots_remaining": [],
+  "guest_oom_kills": 0
+}

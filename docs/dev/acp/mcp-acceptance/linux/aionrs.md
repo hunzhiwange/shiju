@@ -338,3 +338,29 @@ cleanup通过，17个采样PID及start_ticks逐一确认原进程不存在，完
 该版本上 Auggie 实测在 MCP 审查撤权后仍向上游发送了一次目录 GET。AionRS 也经过共享模型解析，且原 `prepare_with_mounts` 在 AionRS 专属 MCP 审查前调用可续查的 `get_provider_for_bound_model`。AionRS 自身是否发生外发仍待实测。两个撤权回合现均以撤权请求完成后到 Chat 返回间的上游 HTTP 入口计数为准。任何新增 HTTP 都会使断言失败，包括目录 GET 和认证失败的请求。原网关拒绝和匹配推理 POST 为零的断言仍同时检查。报告保存各回合所对应的闭集请求索引与计数，不保存凭据或载荷。模型驱动 15、计时 9、包装器 19，共 43 项定向 Python 测试通过。
 
 下一完整预置运行在新私有 HOME 下复制完整冻结树，重验三件套和候选，然后以默认长路径、默认历史和 umask 0002 执行 `verify_aionrs_linux_preloaded.py`，参数为 `--gateway-ready-timeout 180 --cancellation-startup-timeout 300 --tools-startup-timeout 300 --timeout 3600`。de725 可用作生命周期和工具对照，MCP 撤权的正式回归使用包含共享前置审查修复的合批。两架构均有默认空态成功及错安装 ID 拒绝证据，匹配 ID 的取消及失败后同根重试待独立资源窗口。AionRS 引擎以当前绑定的 Chat 模型运行。付费上游的实际请求仍需明确授权的连接和费用范围。
+
+## 4bdcabac 双架构正式回归预检
+
+固定源 `4bdcabac7a0427475bb4d79d395e966e81106b68` 包含前置审查 `b9171ff44a`、撤权断言 `1b0265b5e` 和手动模型目录续期重验 `c0df4bbde1`。核对冻结源码确认桌面 Chat 走 `desktop` runner，AionRS 带选中 MCP 的会话在模型发现前先查当前审查，同时保留绑定启动前和实际 MCP 请求时的检查。全量首轮、续轮、取消和重启也覆盖无挂载分支。
+
+源码归档实际 SHA-256 为 `6f51e8f0f635236052c81c4b592532689943644613a2acbd33dc9e6ef6d4ab84`。由固定 Git 对象冻结的 [15 份关键夹具及合同摘要](aionrs-4bdcabac-fixtures.sha256) 整表 SHA-256 为 `72fd5f8fc5ff87b966ddfed804ad02aa2adae9423c6b127bfb212dea792a8bd1`，14 份 Python 已解析。两架构直接使用同一冻结树的夹具。二进制按本批交付清单现场重验，清单及三件套尚待交付。
+
+| 执行环境 | 冻结源码和受审候选 | 运行参数 |
+| --- | --- | --- |
+| AMD64 Ubuntu 22.04 QEMU | 交付的 `/home/ubuntu/acp-acceptance/build/4bdcabac7a0427475bb4d79d395e966e81106b68/shiju`，候选 `/home/ubuntu/acp-acceptance/aionrs-source-review-9ff/aionrs-0.2.11-linux-managed-v2` | `--gateway-ready-timeout 180 --cancellation-startup-timeout 300 --tools-startup-timeout 300 --timeout 3600` |
+| ARM64 Ubuntu 22.04 Lima | `/home/xiangmin.guest/acp-acceptance/build/4bdcabac7a0427475bb4d79d395e966e81106b68/shiju`，候选 `/home/xiangmin.guest/acp-acceptance/evidence/424ae1067/aarch64/aionrs/first/aionrs-0.2.11-linux-managed-v2` | 默认 readiness、取消启动和工具预算，整轮 `--timeout 900` |
+
+`linux.json` 与 de725 字节一致，两架构四项固定文件均同时匹配双候选审查和已通过的空态安装记录。ARM64 两份留存候选实际六文件重新量测一致。AMD64 交接后从目标机复量候选。预置只复用独立受审的引擎、图工具、图回执和许可证。相邻 `aionrs-acp` 取本组合批实际制品，`build-receipt.json` 用当前 bridge SHA 从受审模板展开，再走公开发现和两次幂等安装。两架构这一轮均复用已有的独立源码复现和空态安装证据。
+
+每架构先检查交付三件套和 15 项摘要，复制完整冻结源码到独立运行根。使用新的 0700 HOME、umask 0002、默认目录和默认可信历史。`source`、`bin`、`reviewed`、`run_home`、`evidence` 和 `fixture_sha256` 为该架构本次的绝对路径。以下使用 AMD64 参数，ARM64 换用表中的参数。
+
+```sh
+cd "$source" && sha256sum -c "$fixture_sha256" || exit
+umask 0002
+env HOME="$run_home" PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify_aionrs_linux_preloaded.py \
+  --gateway-bin "$bin/shiju" --acp-bin "$bin/acp" --aionrs-bin "$bin/aionrs-acp" \
+  --reviewed-runtime "$reviewed" --output "$evidence/full.json" \
+  --gateway-ready-timeout 180 --cancellation-startup-timeout 300 --tools-startup-timeout 300 --timeout 3600
+```
+
+一轮依次覆盖正式发现与选模、首轮和续轮、真实上游到达后 15 秒取消、取消后续轮、重启后历史、原生/选中技能、宿主磁盘 Edit/Write、图源码结果及隔离、批准/拒绝原 call ID、MCP 审查撤权、模型连接撤权和清理。两种撤权分别读取 `candidate.revocation_upstream` 的 `mcp_review` 和 `model_connection`。另以原始 `candidate.fixture_http.requests` 对各自索引区间复量，要求区间为空、网关拒绝、验证过的推理 POST 为零，前段应实测成功的 GET 和 POST。索引顺序、原始 JSON SHA 和两个独立结果随归档保存。缺少任一记录即标未达该阶段。活跃进程和退出后 PID/start_ticks 另行取证，按实机环境记录 QEMU 或 Lima。AMD64 整轮预计 25–40 分钟，3600 秒封顶，ARM64 的 900 秒只约束整轮。此预检未运行 Cargo、QEMU 或实机，任务仍待回归。

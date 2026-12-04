@@ -122,6 +122,39 @@ class SigitLinuxPrepareTests(unittest.TestCase):
             self.assertEqual(check.call_args.args[1]['revision'], 'sigit-1.7.10-model-source-v6-unix-mcp')
             run.assert_not_called()
 
+    def test_retry_reuses_only_owned_private_unconfigured_cargo_cache(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name).resolve()
+            scratch = root / '.sigit-build-recovery'
+            scratch.mkdir(mode=0o700)
+            cargo = scratch / 'cargo-home'
+            cargo.mkdir(mode=0o700)
+            for name in ['cache', 'index', 'src']:
+                (cargo / 'registry' / name).mkdir(parents=True)
+            (cargo / '.package-cache').touch()
+            self.assertEqual(builder.checked_cargo_cache(cargo, root), cargo)
+            config = cargo / 'config.toml'
+            config.touch()
+            with self.assertRaisesRegex(ValueError, 'unexpected content'):
+                builder.checked_cargo_cache(cargo, root)
+            config.unlink()
+            cargo.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, 'cache directory'):
+                builder.checked_cargo_cache(cargo, root)
+
+    def test_retry_rejects_an_aliased_registry_directory(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name).resolve()
+            scratch = root / '.sigit-build-recovery'
+            scratch.mkdir(mode=0o700)
+            cargo = scratch / 'cargo-home'
+            cargo.mkdir(mode=0o700)
+            registry = cargo / 'registry'
+            registry.mkdir()
+            (registry / 'cache').symlink_to(root)
+            with self.assertRaisesRegex(ValueError, 'retry registry'):
+                builder.checked_cargo_cache(cargo, root)
+
     def test_library_inspection_never_executes_elf_and_rejects_search_overrides(self):
         with patch.object(builder.subprocess, 'check_output', return_value=' (RUNPATH) [/tmp/injected]') as inspect:
             with self.assertRaisesRegex(ValueError, 'search path'):

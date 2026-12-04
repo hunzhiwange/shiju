@@ -259,6 +259,20 @@ python3 -B scripts/verify_sigit_linux_unix_mcp.py formal \
 
 13:27:18 独立确认 ARM64 物理槽 1 已释放，客体 Cargo、rustc 和链接进程均为零。物理槽约 19 GiB、私有构建目录约 565 MiB Cargo 缓存均原地保留。准备目录为 `$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR`，其中 `.sigit-build-8a5uzyfb/cargo-home` 为中断时的注册表缓存，`probe-source.pycjuWUs` 是固定 `830d2c5a61` 的薄探针源码。未启动 AMD64/QEMU。待宿主压力回落并重新分配窗口后先完成 v6 ELF 和薄探针，再取两个独立原生回执。生产表仍为空，既有 v7 ARM64 回执继续独立使用。
 
+### 同槽离线续跑
+
+确认宿主有持续余量、外部编译未挤满 CPU 且 ARM64 物理槽 1 空闲后，用 `--reuse-cargo-home` 复用同批保留的私有注册表。该入口复验源码，拒绝位于任务目录外、带 Cargo 配置、凭据或重定向目录的缓存，并以 `--offline` 构建。新运行使用独立输出暂存目录，保留上次中断日志和现场。
+
+```sh
+cd "$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR"
+slotroot="$HOME/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju"
+timeout --signal=INT --kill-after=30s 26m nice -n 10 ionice -c 3 \
+  python3 -B patches/acp-model-source/sigit/prepare_linux_retry.py build --v6-unix-mcp \
+  "$PWD/prepared" "$PWD/sigit-1.7.10-model-source-v6-unix-mcp" \
+  --cargo-slot-root "$slotroot" --cargo-slot 1 \
+  --reuse-cargo-home "$PWD/.sigit-build-8a5uzyfb/cargo-home"
+```
+
 ### 生产注册与正式验收
 
 Unix MCP 选用独立的 [逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json)。每个 GNU 目标须登记固定的 v6 源码树摘要、两份独立的隔离审查回执摘要，以及同一修订、版本、目标、固定入口与参数的完整可安装文件清单。候选树内的构建回执只列入完整性清单。v7 继续由原只读审查表维护。

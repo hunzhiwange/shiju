@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -209,7 +210,36 @@ def check_source(prepared, contract):
     return source
 
 
-def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, cargo_slot=None):
+def checked_cargo_cache(cache, output_parent):
+    scratch = cache.parent
+    if (cache.name != 'cargo-home' or not scratch.name.startswith('.sigit-build-')
+            or scratch.parent != output_parent.resolve(strict=True)
+            or cache.resolve(strict=True) != cache):
+        raise ValueError('siGit retry requires its original private Cargo cache')
+    uid = os.geteuid()
+    for directory in [scratch, cache]:
+        metadata = directory.stat()
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != uid or stat.S_IMODE(metadata.st_mode) != 0o700:
+            raise ValueError('Untrusted siGit retry cache directory')
+    files = {'.global-cache', '.package-cache', '.package-cache-mutate'}
+    for path in cache.iterdir():
+        metadata = path.lstat()
+        expected = (stat.S_ISDIR(metadata.st_mode) if path.name == 'registry'
+                    else path.name in files and stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1)
+        if not expected or metadata.st_uid != uid:
+            raise ValueError('siGit retry cache has unexpected content')
+    registry = cache / 'registry'
+    if not registry.is_dir():
+        raise ValueError('siGit retry Cargo registry is missing')
+    for name in ['cache', 'index', 'src']:
+        path = registry / name
+        metadata = path.lstat()
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != uid:
+            raise ValueError('Untrusted siGit retry registry')
+    return cache
+
+
+def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, cargo_slot=None, reuse_cargo_home=None):
     contract = v6_source_manifest(unix_mcp=True) if unix_mcp else manifest()
     target = platform.machine() + '-unknown-linux-gnu'
     if (platform.system() != 'Linux' or os.geteuid() == 0 or target not in contract['targets']
@@ -217,6 +247,8 @@ def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, cargo_slot=
         raise ValueError('siGit build requires a non-root native GNU Linux host')
     if os.path.lexists(output):
         raise FileExistsError(output)
+    if reuse_cargo_home is not None and not unix_mcp:
+        raise ValueError('Private Cargo cache reuse is for the v6 Unix MCP candidate')
     source = check_source(prepared, contract)
     if cargo_slot_root.resolve(strict=True) != cargo_slot_root or not cargo_slot_root.is_dir():
         raise ValueError('siGit Cargo slot root must be an existing canonical directory')
@@ -231,9 +263,13 @@ def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, cargo_slot=
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # The repository slot owns both caches and process cleanup. Preserve this
     # private source tree on failure: a retained slot may still have children.
+    cargo_home = checked_cargo_cache(reuse_cargo_home, output.parent) if reuse_cargo_home is not None else None
     private = Path(tempfile.mkdtemp(prefix='.sigit-build-', dir=output.parent))
-    home, cargo_home = private / 'home', private / 'cargo-home'
-    home.mkdir(mode=0o700); cargo_home.mkdir(mode=0o700)
+    home = private / 'home'
+    home.mkdir(mode=0o700)
+    if cargo_home is None:
+        cargo_home = private / 'cargo-home'
+        cargo_home.mkdir(mode=0o700)
     env = {'PATH': '/usr/bin:/bin', 'HOME': str(home), 'CARGO_HOME': str(cargo_home),
            'RUSTC': str(toolbin / 'rustc'), 'RUSTC_WRAPPER': '', 'RUSTC_WORKSPACE_WRAPPER': '',
            'RUSTFLAGS': '--remap-path-prefix=' + str(prepared) + '=/build/shiju-sigit',
@@ -247,6 +283,8 @@ def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, cargo_slot=
     import shlex
     command = [str(toolbin / 'cargo'), 'build', '--locked', '-j', '1', '--release',
                '--target', target, '-p', 'sigit', '--bin', 'sigit']
+    if reuse_cargo_home is not None:
+        command.append('--offline')
     copier = 'import os,pathlib,shutil,sys; shutil.copyfile(pathlib.Path(os.environ["CARGO_TARGET_DIR"])/sys.argv[1]/"release/sigit",sys.argv[2])'
     commands = ('cd ' + shlex.quote(str(source)) + ' && ' + shlex.join(command) + ' && '
                 + shlex.join(['/usr/bin/python3', '-c', copier, target, str(stage / 'package/sigit')]))
@@ -292,6 +330,7 @@ if __name__ == '__main__':
     native.add_argument('--cargo-slot-root', type=Path, default=REPO)
     native.add_argument('--cargo-slot', type=int, choices=range(1, 21), metavar='NUMBER')
     native.add_argument('--v6-unix-mcp', action='store_true', help='build the independent Unix MCP candidate')
+    native.add_argument('--reuse-cargo-home', type=Path, help='retry v6 offline with its existing private Cargo cache')
     options = cli.parse_args()
     if options.mode in ('prepare', 'check-source'):
         contract = (v6_source_manifest(unix_mcp=options.v6_unix_mcp)
@@ -303,4 +342,5 @@ if __name__ == '__main__':
         print(contract['prepared_tree_sha256'])
     else:
         build(options.prepared.absolute(), options.output.absolute(), options.cargo_slot_root.absolute(),
-              unix_mcp=options.v6_unix_mcp, cargo_slot=options.cargo_slot)
+              unix_mcp=options.v6_unix_mcp, cargo_slot=options.cargo_slot,
+              reuse_cargo_home=options.reuse_cargo_home.absolute() if options.reuse_cargo_home else None)

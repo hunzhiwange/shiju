@@ -4,64 +4,70 @@ use super::super::{
     linux_profiles::{Profile, Reviewed},
 };
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs, io::Read, os::unix::fs::MetadataExt, path::Path};
+use std::{collections::BTreeMap, fs, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
 
-const ASSETS: &[(&str, &str)] = &[
-    ("linux.json", include_str!("../../../../../patches/acp-model-source/harn/linux.json")),
-    ("build_linux.py", include_str!("../../../../../patches/acp-model-source/harn/build_linux.py")),
-    ("skills.patch", include_str!("../../../../../patches/acp-model-source/harn/skills.patch")),
-    (
-        "linux-launcher.patch",
-        include_str!("../../../../../patches/acp-model-source/harn/linux-launcher.patch"),
-    ),
-    (
-        "linux-unix-relay.patch",
-        include_str!("../../../../../patches/acp-model-source/harn/linux-unix-relay.patch"),
-    ),
-    ("launcher.py", include_str!("../../../../../patches/acp-model-source/harn/launcher.py")),
-    ("agent.harn", include_str!("../../../../../patches/acp-model-source/harn/agent.harn")),
-    (
-        "shiju_stdio.py",
-        include_str!("../../../../../patches/acp-model-source/cortex-code/mcp_bridge.py"),
-    ),
-];
+const MANIFEST: &str = include_str!("../../../../../patches/acp-model-source/harn/linux.json");
+const REVIEWED_METADATA: [&str; 3] = ["LICENSE-APACHE", "LICENSE-MIT", "build-receipt.json"];
 
 #[derive(serde::Deserialize)]
 struct Manifest {
     directory: String,
     files: BTreeMap<String, String>,
     reviewed_engine_sha256: BTreeMap<String, String>,
+    reviewed_prebuilt_files: BTreeMap<String, BTreeMap<String, String>>,
     reviewed_install_targets: Vec<String>,
     reviewed_model_targets: Vec<String>,
 }
 
 fn manifest() -> Result<Manifest, String> {
-    serde_json::from_str(ASSETS[0].1).map_err(|_| "Invalid Harn Linux contract".into())
+    serde_json::from_str(MANIFEST).map_err(|_| "Invalid Harn Linux contract".into())
 }
 
 fn target() -> String {
     format!("{}-unknown-linux-gnu", std::env::consts::ARCH)
 }
 
-fn engine_pin(manifest: &Manifest, target: &str) -> Result<String, String> {
+fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest.bytes().any(|byte| byte != b'0')
+        && digest.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+}
+
+fn engine_pin<'a>(manifest: &'a Manifest, target: &str) -> Result<&'a str, String> {
     if !manifest.reviewed_install_targets.iter().any(|reviewed| reviewed == target) {
         return Err("Harn Linux install awaits native isolation review".into());
     }
     manifest
         .reviewed_engine_sha256
         .get(target)
-        .filter(|digest| {
-            digest.len() == 64
-                && digest.bytes().any(|b| b != b'0')
-                && digest.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-        })
-        .cloned()
+        .map(String::as_str)
+        .filter(|digest| valid_digest(digest))
         .ok_or_else(|| "Harn Linux engine lacks an independent reviewed digest".into())
+}
+
+fn prebuilt_files<'a>(
+    manifest: &'a Manifest,
+    target: &str,
+) -> Result<&'a BTreeMap<String, String>, String> {
+    manifest
+        .reviewed_prebuilt_files
+        .get(target)
+        .filter(|files| {
+            files.len() == REVIEWED_METADATA.len()
+                && REVIEWED_METADATA
+                    .iter()
+                    .all(|name| files.get(*name).is_some_and(|digest| valid_digest(digest)))
+        })
+        .ok_or_else(|| "Harn Linux awaits an independently reviewed prebuilt bundle".into())
 }
 
 fn supports_target() -> bool {
     runtime::LINUX_GNU
-        && manifest().is_ok_and(|m| engine_pin(&m, &target()).is_ok() && model_reviewed(&m))
+        && manifest().is_ok_and(|m| {
+            engine_pin(&m, &target()).is_ok()
+                && prebuilt_files(&m, &target()).is_ok()
+                && model_reviewed(&m)
+        })
 }
 
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
@@ -74,7 +80,8 @@ pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
 });
 
 fn model_reviewed(manifest: &Manifest) -> bool {
-    manifest.reviewed_model_targets.iter().any(|reviewed| *reviewed == target())
+    let target = target();
+    runtime::LINUX_GNU && manifest.reviewed_model_targets.iter().any(|reviewed| reviewed == &target)
 }
 
 fn discover_model(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
@@ -86,59 +93,68 @@ fn discover_model(root: &Path) -> Result<Option<(String, Vec<String>)>, String> 
     discover(root)
 }
 
-fn checked_file(path: &Path, executable: bool) -> Result<String, String> {
-    let mut file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|_| "Missing Harn Linux runtime file")?;
-    let m = file.metadata().map_err(|_| "Cannot inspect Harn Linux runtime file")?;
-    if !m.is_file()
-        || m.nlink() != 1
-        || m.mode() & 0o7022 != 0
-        || (m.mode() & 0o111 != 0) != executable
-        || (m.uid() != unsafe { libc::geteuid() } && m.uid() != 0)
-        || path.canonicalize().ok().as_deref() != Some(path)
-    {
-        return Err("Invalid Harn Linux runtime file".into());
-    }
-    let mut hash = Sha256::new();
-    let mut buffer = [0; 65536];
-    loop {
-        let count = file.read(&mut buffer).map_err(|_| "Cannot hash Harn Linux runtime")?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-    }
-    Ok(hex::encode(hash.finalize()))
-}
-use std::os::unix::fs::OpenOptionsExt;
-
 fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
     let manifest = manifest()?;
-    // A mutable build receipt alone is never authority for discovery.
-    let pin = engine_pin(&manifest, &target())?;
+    engine_pin(&manifest, &target())?;
+    prebuilt_files(&manifest, &target())?;
     let root = match root.canonicalize() {
         Ok(root) => root,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err("Cannot resolve Harn Linux installation root".into()),
     };
     let directory = root.join(&manifest.directory);
-    if !directory.try_exists().map_err(|_| "Cannot inspect Harn Linux installation")? {
+    if !runtime::installed_runtime_exists(&directory)? {
         return Ok(None);
     }
-    runtime::linux_session_runtime::directory_id(&directory, true)?;
-    let receipt_path = directory.join("build-receipt.json");
-    checked_file(&receipt_path, false)?;
-    let bytes = fs::read(&receipt_path).map_err(|_| "Cannot read Harn Linux build receipt")?;
+    verify_bundle(&directory, &manifest)?;
+    Ok(Some((directory.join("harn").to_str().ok_or("Invalid Harn Linux entry")?.into(), vec![])))
+}
+
+fn verify_bundle(directory: &Path, manifest: &Manifest) -> Result<(), String> {
+    let target = target();
+    let pin = engine_pin(manifest, &target)?;
+    let metadata = prebuilt_files(manifest, &target)?;
+    let identity = runtime::linux_session_runtime::directory_id(directory, true)?;
+    let mut entries = 0;
+    for entry in directory.read_dir().map_err(|_| "Cannot list Harn Linux bundle")? {
+        let entry = entry.map_err(|_| "Cannot read Harn Linux bundle entry")?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or("Invalid Harn Linux bundle entry")?;
+        let expected = if name == "harn-native" {
+            Some(pin)
+        } else {
+            manifest.files.get(name).or_else(|| metadata.get(name)).map(String::as_str)
+        }
+        .ok_or("Unexpected Harn Linux bundle entry")?;
+        if runtime::linux_session_runtime::measure_file(
+            &entry.path(),
+            matches!(name, "harn" | "harn-native"),
+        )? != expected
+        {
+            return Err("Harn Linux runtime checksum mismatch".into());
+        }
+        entries += 1;
+    }
+    if entries != manifest.files.len() + metadata.len() + 1 {
+        return Err("Incomplete Harn Linux prebuilt bundle".into());
+    }
+    let mut bytes = Vec::new();
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join("build-receipt.json"))
+        .and_then(|file| file.take(16385).read_to_end(&mut bytes))
+        .map_err(|_| "Cannot read Harn Linux build receipt")?;
     if bytes.len() > 16384 {
         return Err("Oversized Harn Linux build receipt".into());
+    }
+    if metadata.get("build-receipt.json") != Some(&hex::encode(Sha256::digest(&bytes))) {
+        return Err("Harn Linux build receipt checksum mismatch".into());
     }
     let receipt: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| "Invalid Harn Linux build receipt")?;
     let expected: serde_json::Value =
-        serde_json::from_str(ASSETS[0].1).map_err(|_| "Invalid Harn Linux contract")?;
+        serde_json::from_str(MANIFEST).map_err(|_| "Invalid Harn Linux contract")?;
     for field in [
         "version",
         "source_revision",
@@ -148,24 +164,20 @@ fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
         "unix_relay_patch_sha256",
         "cargo_lock_sha256",
         "rust_toolchain",
+        "build_recipe",
     ] {
         if receipt[field] != expected[field] {
             return Err("Harn Linux build recipe mismatch".into());
         }
     }
-    if receipt["target"] != target() || receipt["engine_sha256"] != pin {
+    if receipt["target"] != target || receipt["engine_sha256"] != pin {
         return Err("Harn Linux build target or reviewed engine mismatch".into());
     }
-    let engine = String::from("harn-native");
-    for (name, digest) in manifest.files.iter().chain(std::iter::once((&engine, &pin))) {
-        if checked_file(&directory.join(name), matches!(name.as_str(), "harn" | "harn-native"))?
-            != *digest
-        {
-            return Err("Harn Linux runtime checksum mismatch".into());
-        }
-    }
     super::verify_linux_engine(&directory.join("harn-native"), &receipt)?;
-    Ok(Some((directory.join("harn").to_str().ok_or("Invalid Harn Linux entry")?.into(), vec![])))
+    if runtime::linux_session_runtime::directory_id(directory, true)? != identity {
+        return Err("Harn Linux bundle changed during verification".into());
+    }
+    Ok(())
 }
 
 fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), String> {
@@ -178,6 +190,9 @@ fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), Str
     if !owned(command) && !command.canonicalize().ok().as_deref().is_some_and(owned) {
         return Ok(());
     }
+    if !model_reviewed(&manifest) {
+        return Err("Harn Linux launch awaits native model isolation review".into());
+    }
     if !args.is_empty() {
         return Err("Harn Linux custom launch arguments are not reviewed".into());
     }
@@ -189,35 +204,46 @@ fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), Str
 }
 
 async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
-    engine_pin(&manifest()?, &target())?;
-    let root = runtime::root("harn")?;
-    if discover(&root)?.is_some() {
-        return Ok(());
+    let manifest = manifest()?;
+    if !model_reviewed(&manifest) {
+        return Err("Harn Linux prebuilt install awaits native model isolation review".into());
     }
-    let stage = runtime::Stage::new("harn", &root)?;
-    let assets = stage.0.join("assets");
-    fs::create_dir(&assets).map_err(|_| "Cannot stage Harn Linux installer")?;
-    for (name, contents) in ASSETS {
-        fs::write(assets.join(name), contents)
-            .map_err(|_| "Cannot stage Harn Linux build inputs")?;
-    }
-    let output = stage.0.join(manifest()?.directory);
-    let script = assets.join("build_linux.py");
-    crate::install::run_installer(
-        log,
-        "Build pinned Harn Linux runtime",
-        "python3",
-        &[
-            "-I",
-            script.to_str().ok_or("Invalid Harn installer path")?,
-            output.to_str().ok_or("Invalid Harn build path")?,
-        ],
-    )
-    .await?;
-    discover(&stage.0)?.ok_or("Missing verified Harn Linux build output")?;
-    runtime::publish_linux_runtime(&output, &root.join(manifest()?.directory))?;
-    discover(&root)?.ok_or("Missing verified Harn Linux installation")?;
+    install_prebuilt(&runtime::root("harn")?, &manifest)?;
+    log.steps.push("Installed reviewed Harn Linux prebuilt runtime".into());
     Ok(())
+}
+
+fn install_prebuilt(root: &Path, manifest: &Manifest) -> Result<(), String> {
+    engine_pin(manifest, &target())?;
+    prebuilt_files(manifest, &target())?;
+    let root = root.canonicalize().map_err(|_| "Missing Harn Linux prebuilt cache")?;
+    let destination = root.join(&manifest.directory);
+    if runtime::installed_runtime_exists(&destination)? {
+        return verify_bundle(&destination, manifest);
+    }
+    let cache = root.join("candidates");
+    let candidate = cache.join(&manifest.directory);
+    // As with siGit, the cache is only a transport for the compiled-in pins.
+    if !runtime::installed_runtime_exists(&candidate)? {
+        return if runtime::installed_runtime_exists(&destination)? {
+            verify_bundle(&destination, manifest)
+        } else {
+            Err("Missing reviewed Harn Linux prebuilt candidate".into())
+        };
+    }
+    runtime::linux_session_runtime::directory_id(&cache, true)?;
+    match verify_bundle(&candidate, manifest) {
+        Ok(()) => {
+            if let Err(error) = runtime::publish_linux_runtime(&candidate, &destination) {
+                if !runtime::installed_runtime_exists(&destination)? {
+                    return Err(error);
+                }
+            }
+        }
+        Err(error) if !runtime::installed_runtime_exists(&destination)? => return Err(error),
+        Err(_) => {} // A concurrent installer may have consumed this candidate.
+    }
+    verify_bundle(&destination, manifest)
 }
 
 #[cfg(test)]

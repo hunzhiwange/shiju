@@ -153,3 +153,81 @@ SHIJU_HARN_TEST_ELF="${HARN_V6_ENGINE:?}" \
 SHIJU_HARN_TEST_SHA256=3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5 \
   "${HARN_WORKER_TEST_BIN:?}" --ignored --exact harn_v6_native_readonly_worker --nocapture
 ```
+
+## 2026-12-04 可复现预构建安装
+
+ARM64 冷候选构建用时 746 秒，超过公开安装 POST 的 310 秒预算。旧 ARM64 和 AMD64 资产保留作对照，两份 ELF 均实读到私有构建路径。公开安装现在从配置目录的 `acp-runtime/candidates/harn-0.10.201-model-source-v6-linux` 读取预构建制品，校验全部七个文件和私有目录后，在同文件系统原子发布到 `acp-runtime/harn-0.10.201-model-source-v6-linux`。重复安装复验当前已安装制品。文件校验使用内置摘要，收据和双许可使用同架构独立复量的 `reviewed_prebuilt_files`。独立原生引擎摘要、宿主安装和只读模型隔离三项审查仍须各自具备。当前审查表为空。
+
+构建配方 `harn-v6-remapped-1` 使用固定 Rust 1.99.1，清理继承的 Cargo 配置、环境及编译状态。Rust 与 C/C++ 将私有构建根映射为 `/build/shiju-harn`，产物仍含真实构建根时停止。构建器将可执行文件设为 0700，其余五项设为 0600。指定的源码归档、锁文件和补丁摘要未变。
+
+Harn 定向 Python 回归 12 项通过，包含默认 `umask 0002` 下的包装、跨块私有路径检测、旧配方与候选差异拒绝。ARM64 Jammy 实际在该 umask 下完成 `--prepare-only`，用固定 Rust `rustc -vV` 核对 1.99.1 和 `aarch64-unknown-linux-gnu`。`/tmp/harn-review-recipe.4G8N1Y/prepared/prepare-receipt.json` 的 SHA-256 为 `48203e8021b2cd5cc83e2edf201f8ccf50aff7b4300b87f4f9f8324b2dcb9a44`，收据记录 `compiled=false`。本轮未运行 Cargo、Rust 用例、QEMU 或正式网关。生产制品的字节一致性和新的正式正向验收仍待实测。
+
+### 独立复现命令
+
+获配 Rust 物理槽位后，在各自 GNU 宿主使用同一固定归档。`HARN_FIRST_ROOT` 和 `HARN_SECOND_ROOT` 分别指向不同的私有构建环境中的输出父目录。两次使用各自的干净 Cargo home 和编译目录，记录源码、工具链和系统 C/C++ 工具的实际摘要、构建日志、版本及退出码。AMD64 可用已登记 Rosetta 容器构建，完整内核验证另取 QEMU 时段。两份候选汇集到同一审查宿主后执行对比。
+
+```bash
+python3 scripts/cargo_slot.py python3 patches/acp-model-source/harn/build_linux.py \
+  "${HARN_FIRST_ROOT:?}/bundle" --source-archive "${HARN_SOURCE_ARCHIVE:?}"
+python3 scripts/cargo_slot.py python3 patches/acp-model-source/harn/build_linux.py \
+  "${HARN_SECOND_ROOT:?}/bundle" --source-archive "$HARN_SOURCE_ARCHIVE"
+python3 patches/acp-model-source/harn/review_linux_candidates.py \
+  --first "$HARN_FIRST_ROOT/bundle" --second "$HARN_SECOND_ROOT/bundle"
+```
+
+独立对比相同才记录两张摘要表的候选值。分别实测 ELF 架构、解释器、动态库闭包、系统库最低版本、权限及链接数，并复查原始路径未泄露。对比命令只能生成拟审摘要。宿主安装和只读模型审查另存实际回执。
+
+### 正式网关正向命令
+
+在每架构专用非 root 验收宿主，用该架构审查用网关二进制和私有配置启动正式网关。该二进制在隔离验收构建中固定独立核验的制品摘要及验收范围内的审查输入。`HARN_GATEWAY_URL` 用现有验收 helper 返回的 loopback 地址，含 `/v1`。冷安装使用空的 `VIBEWINDOW_CONFIG_DIR`，网关和下列命令使用同一配置目录及用户。先将制品放入候选目录，再执行真实 POST 与幂等重试。
+
+```bash
+set -euo pipefail
+runtime="${VIBEWINDOW_CONFIG_DIR:?}/acp-runtime"
+revision=harn-0.10.201-model-source-v6-linux
+cache="$runtime/candidates"
+test ! -e "$runtime/$revision"
+test ! -L "$runtime/$revision"
+test ! -e "$cache/$revision"
+test ! -L "$cache/$revision"
+install -d -m 0700 "$runtime" "$cache"
+staged=$(mktemp -d "$cache/.harn-copy.XXXXXX")
+cp -pR "${HARN_REVIEWED_BUNDLE:?}" "$staged/bundle"
+mv -T "$staged/bundle" "$cache/$revision"
+rmdir "$staged"
+
+harn_http() {
+  curl --noproxy '*' --max-time 310 -fsS \
+    -H 'X-Platform-ID: 10000' -H 'X-Company-ID: 100000000' "$@"
+}
+api="${HARN_GATEWAY_URL:?}"
+route="$api/desktop/acp-install/harn"
+harn_http "$route" | python3 -c 'import json, sys; assert json.load(sys.stdin)["supported"] is True'
+time harn_http -X POST "$route?report=true" \
+  | python3 -c 'import json, sys; assert json.load(sys.stdin)["success"] is True'
+test ! -e "$cache/$revision"
+harn_http -X POST "$route?report=true" \
+  | python3 -c 'import json, sys; assert json.load(sys.stdin)["success"] is True'
+harn_http "$api/global/config/acp/installed" \
+  | python3 -c 'import json, sys; assert json.load(sys.stdin)["harn"] is True'
+harn_http "$api/global/config/acp/defaults" \
+  | python3 -c 'import json, sys; actual = json.load(sys.stdin)["harn"]; assert (actual["command"], actual["args"]) == (sys.argv[1], [])' \
+  "$(realpath "$runtime/$revision/harn")"
+(cd "$runtime/$revision" && sha256sum *)
+```
+
+同架构另用空配置跑篡改文件、错架构、链接、失败重试及一次原子发布观察。对照独立摘要和宿主回执，安装后目录应只有已审成员。`verify_acp_linux_backend.py --agent harn --offline-only` 现有正式网关分支用于此前的闭门负向断言。
+
+正向选模预检使用同一验收网关、真实合成 Chat 账户绑定与私有工作区。`HARN_MODEL_ID` 为合成 fixture 的完整 `provider/model` 标识。沿用上述变量和 `harn_http`。
+
+```bash
+source_route="$api/acp-model-source/harn"
+harn_http "$source_route" \
+  | python3 -c 'import json, sys; rows = json.load(sys.stdin)["model_source_capabilities"]; assert any(r["source"] == "session_model" and r["status"] == "supported" for r in rows)'
+query=$(python3 -c 'from urllib.parse import urlencode; import sys; print(urlencode({"directory": sys.argv[1]}))' "${HARN_WORKSPACE:?}")
+selection=$(python3 -c 'import json, sys; print(json.dumps({"source": "session_model", "model": sys.argv[1]}))' "${HARN_MODEL_ID:?}")
+harn_http -H 'Content-Type: application/json' --data-binary "$selection" "$source_route?$query" \
+  | python3 -c 'import json, sys; selected = json.load(sys.stdin)["selected_model"]; assert selected["source"] == "session_model" and selected["model"] == sys.argv[1]' "$HARN_MODEL_ID"
+```
+
+预检只核对能力和模型选择。正式模型回执须从启用独立审查的 `acp_bound_linux_harn` 正向 fixture 进入真实网关流，观察合成 Chat 请求、原工具 ID、取消、撤权和进程清理。当前任务 60 的该用例用于未审拒绝，正向用例和 AMD64 独立内核实测仍待接续。批准写入、MCP、恢复与供应商帐户保留既有门控。

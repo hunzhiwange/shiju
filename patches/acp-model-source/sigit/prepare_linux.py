@@ -253,16 +253,22 @@ def checked_cargo_cache(cache, output_parent):
     return cache
 
 
-def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, cargo_slot=None, reuse_cargo_home=None):
-    contract = v6_source_manifest(unix_mcp=True) if unix_mcp else manifest()
+def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, skill_snapshot=False,
+          cargo_slot=None, reuse_cargo_home=None):
+    if unix_mcp and skill_snapshot:
+        raise ValueError('Select one siGit candidate build')
+    if skill_snapshot:
+        contract = skill_snapshot_manifest()
+    else:
+        contract = v6_source_manifest(unix_mcp=True) if unix_mcp else manifest()
     target = platform.machine() + '-unknown-linux-gnu'
     if (platform.system() != 'Linux' or os.geteuid() == 0 or target not in contract['targets']
             or not (os.confstr('CS_GNU_LIBC_VERSION') or '').startswith('glibc ')):
         raise ValueError('siGit build requires a non-root native GNU Linux host')
     if os.path.lexists(output):
         raise FileExistsError(output)
-    if reuse_cargo_home is not None and not unix_mcp:
-        raise ValueError('Private Cargo cache reuse is for the v6 Unix MCP candidate')
+    if reuse_cargo_home is not None and not (unix_mcp or skill_snapshot):
+        raise ValueError('Private Cargo cache reuse requires an independent v6 candidate')
     source = check_source(prepared, contract)
     if cargo_slot_root.resolve(strict=True) != cargo_slot_root or not cargo_slot_root.is_dir():
         raise ValueError('siGit Cargo slot root must be an existing canonical directory')
@@ -314,7 +320,10 @@ sys.exit(run(sys.argv[4:], root=Path(sys.argv[2]), number=int(sys.argv[3]) if sy
     subprocess.run(['/usr/bin/python3', '-I', '-c', runner, str(REPO / 'scripts'),
                     str(cargo_slot_root), '' if cargo_slot is None else str(cargo_slot),
                     'sh', '-c', commands], env=env, check=True)
-    source_identity(source, contract)
+    if skill_snapshot:
+        check_source(prepared, contract)
+    else:
+        source_identity(source, contract)
     binary = stage / 'package/sigit'; binary.chmod(0o700)
     verify_elf(binary, contract['targets'][target])
     loader = bundle_libraries(binary, stage / 'libraries', target, env)
@@ -344,7 +353,9 @@ if __name__ == '__main__':
     native = modes.add_parser('build'); native.add_argument('prepared', type=Path); native.add_argument('output', type=Path)
     native.add_argument('--cargo-slot-root', type=Path, default=REPO)
     native.add_argument('--cargo-slot', type=int, choices=range(1, 21), metavar='NUMBER')
-    native.add_argument('--v6-unix-mcp', action='store_true', help='build the independent Unix MCP candidate')
+    native_candidate = native.add_mutually_exclusive_group()
+    native_candidate.add_argument('--v6-unix-mcp', action='store_true', help='build the independent Unix MCP candidate')
+    native_candidate.add_argument('--v6-skill-snapshot', action='store_true', help='build the independent Skill snapshot candidate')
     native.add_argument('--reuse-cargo-home', type=Path, help='retry v6 offline with its existing private Cargo cache')
     options = cli.parse_args()
     if options.mode in ('prepare', 'check-source'):
@@ -361,5 +372,5 @@ if __name__ == '__main__':
         print(contract['prepared_tree_sha256'])
     else:
         build(options.prepared.absolute(), options.output.absolute(), options.cargo_slot_root.absolute(),
-              unix_mcp=options.v6_unix_mcp, cargo_slot=options.cargo_slot,
+              unix_mcp=options.v6_unix_mcp, skill_snapshot=options.v6_skill_snapshot, cargo_slot=options.cargo_slot,
               reuse_cargo_home=options.reuse_cargo_home.absolute() if options.reuse_cargo_home else None)

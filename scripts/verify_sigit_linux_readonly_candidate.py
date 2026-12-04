@@ -24,6 +24,7 @@ WORKSPACE = "/tmp/work"
 MODEL = sigit.MODEL
 REVISION = "sigit-1.7.10-linux-readonly-v7"
 MCP_REVISION = "sigit-1.7.10-model-source-v6-unix-mcp"
+SKILL_REVISION = "sigit-1.7.10-model-source-v6-skill-snapshot"
 INTERPRETERS = {
     "aarch64": "/lib/ld-linux-aarch64.so.1",
     "x86_64": "/lib64/ld-linux-x86-64.so.2",
@@ -62,16 +63,22 @@ def dynamic_closure(root, entry, loader, files):
     return dependencies
 
 
-def inspect_artifact(candidate, architecture, *, unix_mcp=False):
+def inspect_artifact(candidate, architecture, *, unix_mcp=False, skill_snapshot=False):
     require(candidate.resolve(strict=True) == candidate and candidate.is_dir(),
             "candidate path must be canonical")
     root_metadata = candidate.stat()
     require(root_metadata.st_uid == os.geteuid() and stat.S_IMODE(root_metadata.st_mode) == 0o700,
             "siGit candidate root must be private and owned")
-    manifest = json.loads((sigit.ROOT / "patches/acp-model-source/sigit/linux-readonly.json").read_text())
-    source = (json.loads((sigit.ROOT / "patches/acp-model-source/sigit/linux.json").read_text())
-              ["unix_mcp_candidate"] if unix_mcp else manifest)
-    revision = MCP_REVISION if unix_mcp else REVISION
+    require(not (unix_mcp and skill_snapshot), "select one siGit candidate inspection")
+    assets = sigit.ROOT / "patches/acp-model-source/sigit"
+    manifest = json.loads((assets / "linux-readonly.json").read_text())
+    source, revision = manifest, REVISION
+    if unix_mcp:
+        source = json.loads((assets / "linux.json").read_text())["unix_mcp_candidate"]
+        revision = MCP_REVISION
+    if skill_snapshot:
+        source = json.loads((assets / "linux-skill-snapshot.json").read_text())
+        revision = SKILL_REVISION
     target = architecture + "-unknown-linux-gnu"
     machine = manifest["targets"][target]
     expected_interpreter = INTERPRETERS[architecture]

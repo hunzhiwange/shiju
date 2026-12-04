@@ -1,6 +1,6 @@
 //! Run a private siGit candidate with the production supervisor and test relays.
-//! Usage: <stage> <loopback-model-port> or <stage> --unix-sockets <model> <mcp>.
-//! In dual-socket mode the caller owns the two request listeners and their lifetimes.
+//! Usage: <stage> <loopback-model-port>, <stage> --unix-sockets <model> <mcp>,
+//! or <stage> --skill-snapshot <model>. In Unix modes the caller owns the listeners.
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",
@@ -25,7 +25,7 @@ async fn main() -> std::io::Result<()> {
         return Err(ErrorKind::InvalidInput.into());
     }
     let args: Vec<_> = args.collect();
-    let (relay, model_socket, mcp_socket) = match args.as_slice() {
+    let (relay, model_socket, mcp_socket, skills) = match args.as_slice() {
         [port] => {
             let port = port
                 .to_str()
@@ -34,16 +34,22 @@ async fn main() -> std::io::Result<()> {
                 .ok_or(ErrorKind::InvalidInput)?;
             let relay = PrivateStdioRelay::start(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))?;
             let socket = relay.socket_path().to_owned();
-            (Some(relay), socket, None)
+            (Some(relay), socket, None, None)
         }
         [flag, model, mcp] if flag == "--unix-sockets" => {
-            (None, PathBuf::from(model), Some(PathBuf::from(mcp)))
+            (None, PathBuf::from(model), Some(PathBuf::from(mcp)), None)
+        }
+        [flag, model] if flag == "--skill-snapshot" => {
+            (None, PathBuf::from(model), None, Some(stage.join("skills")))
         }
         _ => return Err(ErrorKind::InvalidInput.into()),
     };
     let workspace = stage.join("workspace");
-    if mcp_socket.is_some() && workspace.read_dir()?.next().is_some() {
-        return Err(Error::new(ErrorKind::InvalidInput, "siGit MCP requires an empty workspace"));
+    if (mcp_socket.is_some() || skills.is_some()) && workspace.read_dir()?.next().is_some() {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "siGit tool candidate requires an empty workspace",
+        ));
     }
     let libraries = stage.join("libraries");
     let loader =
@@ -64,6 +70,7 @@ async fn main() -> std::io::Result<()> {
             libraries: Some(&libraries),
             model_socket: Some(&model_socket),
             mcp_socket: mcp_socket.as_deref(),
+            skills: skills.as_deref(),
             threads_only: true,
             ..RestrictedStdioPaths::new(&workspace)
         },

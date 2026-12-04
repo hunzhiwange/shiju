@@ -143,6 +143,21 @@ class SigitLinuxPrepareTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Skill snapshot base differs'):
                 builder.skill_snapshot_manifest()
 
+    def test_skill_snapshot_build_checks_its_fixed_tree_before_any_process(self):
+        with (patch.object(builder.platform, 'system', return_value='Linux'),
+              patch.object(builder.platform, 'machine', return_value='x86_64'),
+              patch.object(builder.os, 'geteuid', return_value=1000),
+              patch.object(builder.os, 'confstr', return_value='glibc 2.35'),
+              patch.object(builder, 'check_source', side_effect=ValueError('wrong tree')) as check_source,
+              patch.object(builder.subprocess, 'run') as run):
+            with self.assertRaisesRegex(ValueError, 'wrong tree'):
+                builder.build(Path('/not-a-tree'), Path('/not-an-output'), skill_snapshot=True)
+            self.assertEqual(check_source.call_args.args[1], builder.skill_snapshot_manifest())
+            with self.assertRaisesRegex(ValueError, 'Select one'):
+                builder.build(Path('/not-a-tree'), Path('/not-an-output'),
+                              unix_mcp=True, skill_snapshot=True)
+            run.assert_not_called()
+
     def test_retry_reuses_only_owned_private_unconfigured_cargo_cache(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name).resolve()

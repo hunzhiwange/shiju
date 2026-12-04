@@ -78,7 +78,7 @@ def get(url, route, body=None, *, method=None, timeout=60):
     return json.loads(request(url, route, body, method, timeout=timeout))
 
 
-def check_installation(url, root, candidate, runtime, *, unix_mcp=False):
+def check_installation(url, root, candidate, runtime, *, unix_mcp=False, skill_snapshot=False):
     installed = root / runtime["revision"]
     offered = root / "candidates" / runtime["revision"]
     require(not root.exists() and get(url, INSTALL)["supported"] is True
@@ -114,8 +114,9 @@ def check_installation(url, root, candidate, runtime, *, unix_mcp=False):
             and spec.get("args") == runtime["args"] and not spec.get("env"),
             "siGit installation and rediscovery disagree")
     architecture = runtime["target"].removesuffix("-unknown-linux-gnu")
-    verify_files(inspect_artifact(installed, architecture, unix_mcp=unix_mcp), runtime,
-                 expected_files=None if unix_mcp else 8)
+    verify_files(inspect_artifact(installed, architecture, unix_mcp=unix_mcp,
+                                 skill_snapshot=skill_snapshot), runtime,
+                 expected_files=None if unix_mcp or skill_snapshot else 8)
 
 
 class ModelHandler(sigit.Handler):

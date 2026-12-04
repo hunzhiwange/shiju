@@ -357,3 +357,62 @@ python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6-ski
 [Skill 快照逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-skill-snapshot-reviewed.json) 现为空。每个 GNU 目标须提供 `prepared_tree_sha256`、该 Skill 修订的 `isolation_receipt_sha256` 与 `skill_snapshot_isolation_receipt_sha256`，以及绑定版本、修订、架构、`package/sigit --acp` 和全部文件摘要及执行位的 `runtime`。原生回执与 Skill 回执须各自绑定相同制品。构建回执作为完整性清单成员，已有 v6 Unix MCP 与 v7 只读回执继续用于各自修订。
 
 Skill 宿主启动复验该修订的已审持久文件树、派生文件树和活动租约。当前 Skill 与 Unix MCP 使用各自的启动审批，同一请求中的组合保持拒绝。只审 Skill 的实验网关可走公开安装和发现，再取只读 Skill 正负用例。已有 Unix MCP 审查时默认优先该修订，精确配置的 Skill 安装路径仍按自身合同核验。原生双架构制品和正式网关回执仍待取得。
+
+### Skill 独立构建与回执入口
+
+固定 `60e445ab92` 的供应商树 SHA-256 为 `17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d`。`build --v6-skill-snapshot` 在编译前后验整树，复用本机 GNU 1.99.1 和分配的物理槽串行构建。收据包含独立 Skill 修订、逐文件摘要、执行位、GNU ELF 目标和动态库闭包。27 项定向 Python 用例通过，固定源码从缓存归档离线重放吻合，既有 ARM64 v6 Unix MCP 和 v7 制品的构建回执均被 Skill 制品检查拒绝。薄探针已通过语法解析。本轮未运行 Cargo 或 QEMU，待实机验证以下两段。
+
+在每个 GNU 目标取得独占时段后，从仓库根执行。变量 `SIGIT_RUN` 指向独立的私有目录，`source` 使用上节制备的固定源码，`SHARED_SLOT_ROOT` 与 `SHARED_SLOT` 由调度指定。
+
+```sh
+revision=sigit-1.7.10-model-source-v6-skill-snapshot
+python3 -B patches/acp-model-source/sigit/prepare_linux.py build --v6-skill-snapshot \
+  "$SIGIT_RUN/source" "$SIGIT_RUN/$revision" \
+  --cargo-slot-root "$SHARED_SLOT_ROOT" --cargo-slot "$SHARED_SLOT"
+python3 -I - "$PWD" "$SHARED_SLOT_ROOT" "$SHARED_SLOT" "$SIGIT_RUN/supervisor" <<'PY'
+from pathlib import Path
+import sys
+source, root, slot, output = sys.argv[1:]
+sys.path.insert(0, str(Path(source) / "scripts"))
+from cargo_slot import run
+command = 'cd "$1" && cargo build --locked -j 1 -p acp-host-io --example sigit_linux_candidate && install -m 700 "$CARGO_TARGET_DIR/debug/examples/sigit_linux_candidate" "$2"'
+sys.exit(run(["sh", "-c", command, "sh", source, output], root=Path(root), number=int(slot)))
+PY
+```
+
+构建和复制结束后先确认物理槽锁和编译进程退出，再运行原生验收。
+
+```sh
+python3 -B scripts/verify_sigit_linux_skill_snapshot.py inspect \
+  --candidate "$SIGIT_RUN/$revision" --output "$SIGIT_RUN/inspect.json"
+python3 -B scripts/verify_sigit_linux_skill_snapshot.py native \
+  --candidate "$SIGIT_RUN/$revision" --supervisor "$SIGIT_RUN/supervisor" \
+  --isolation "$SIGIT_RUN/native-isolation.json" --skill "$SIGIT_RUN/native-skill.json"
+```
+
+原生阶段运行真实供应商进程、Bubblewrap、私有模型 Unix socket 和 ACP 文件回调。合成宿主只向与原 ID、原路径匹配的单次批准返回文件。回执核对所选元数据、正文与附件、未选条目、拒绝、错误 ID 与路径、撤权、不接受 MCP 声明、空选集以及进程和 socket 清理。该阶段的审批核销由合成宿主提供。
+
+独立审查者核对制品、两个原生回执及逐架构清单后，提交包含 `experimental_only=true` 和 `reviewed_runtime` 的审批文件。先用 `prepare` 只在隔离 Git 归档写入一个目标的 Skill 审批，再用分配的槽编译该实验网关的 `-p vw-cli --bin shiju`。生产表均为空。
+
+```sh
+python3 -B scripts/verify_sigit_linux_skill_snapshot.py prepare "$SIGIT_GATEWAY_SOURCE" \
+  --approval "$SIGIT_RUN/experiment.json" \
+  --isolation "$SIGIT_RUN/native-isolation.json" --skill "$SIGIT_RUN/native-skill.json"
+python3 -I - "$SIGIT_GATEWAY_SOURCE" "$SHARED_SLOT_ROOT" "$SHARED_SLOT" "$SIGIT_RUN/shiju-skill" <<'PY'
+from pathlib import Path
+import sys
+source, root, slot, output = sys.argv[1:]
+sys.path.insert(0, str(Path(source) / "scripts"))
+from cargo_slot import run
+command = 'cd "$1" && cargo build --locked -j 1 -p vw-cli --bin shiju && install -m 700 "$CARGO_TARGET_DIR/debug/shiju" "$2"'
+sys.exit(run(["sh", "-c", command, "sh", source, output], root=Path(root), number=int(slot)))
+PY
+SIGIT_GATEWAY_SHA256=$(sha256sum "$SIGIT_RUN/shiju-skill" | cut -d ' ' -f 1)
+python3 -B scripts/verify_sigit_linux_skill_snapshot.py formal \
+  --gateway-bin "$SIGIT_RUN/shiju-skill" --gateway-sha256 "$SIGIT_GATEWAY_SHA256" \
+  --candidate "$SIGIT_RUN/$revision" --approval "$SIGIT_RUN/experiment.json" \
+  --isolation "$SIGIT_RUN/native-isolation.json" --skill "$SIGIT_RUN/native-skill.json" \
+  --output "$SIGIT_RUN/formal-skill.json"
+```
+
+正式阶段核对冷安装、篡改与链接拒绝、幂等、选模、活动私有挂载和真实宿主审批。仅在正文及附件分别批准后，模型可收到对应的合成正文标记。未选与拒绝的请求没有返回标记，批准回复不可重放。持久撤权在批准待处理时提交，随后同会话须在无挂载状态完成对话，停机后核对实际进程、Unix socket 和快照目录。共享宿主的错误回调及混挂继续由针对 `sigit_skill_callback_requires_original_approval_for_one_read` 和 `sigit_linux_skill_config_cannot_borrow_a_separate_mcp_review` 的 Rust 用例检验，待后续槽位执行。[验收入口](../../../../../scripts/verify_sigit_linux_skill_snapshot.py)

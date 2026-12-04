@@ -65,3 +65,7 @@ AMD64 Rosetta 固定 v6 构建退出 0，实际版本、ELF、库闭包、归档
 宿主恢复正常后，在完整 x86_64 内核验证两个候选文件摘要。首轮单项退出 101，Worker 拒绝 0775 祖先。迁入可信主目录后的有效复测命中 1 项、通过 0 项，47.27 秒退出 101，首错为 Worker 断开。独立观察到 Bubblewrap 两层 PID 命名空间及 `NoNewPrivs=1`，未观测到 Harn 原生进程或双层 seccomp。进程和中继均清理，12:09:42 已交回 QEMU。仍待原生首错取证、成功的 AMD64 Worker 回执、新配方双架构复现与正式正向验收。 [内核对照与回收记录](../../docs/dev/acp/mcp-acceptance/linux/harn-amd64-worker-qemu.json)
 
 离线核对后，优先验证旧 892.82 MiB ELF 在 `-m 1792` 客户机被整份复制进 Bubblewrap 默认 tmpfs 的容量边界。现场只有 Worker 读端 EOF，缺实际 `MemTotal` 与 Bubblewrap stderr，容量原因还需小文件和原 ELF 装载对照。两种装载均使用不存在的执行标记，保留 stderr、退出码和实际内存读数，之后才视结果重跑原 Worker。未再借用 QEMU 或启动编译。 [精确复验命令](../../docs/dev/acp/mcp-acceptance/linux/harn.md#退出-101-的离线判读与复验命令)
+
+## 候选调试信息剥离
+
+Harn 专属配方升级到 `harn-v6-remapped-2`，使用固定 Rust dev 配方禁用生成调试信息并剥离残留调试节。旧 AMD64 ELF 调试节占 35.50%，离线诊断副本由 892.82 MiB 降到 572.21 MiB。原 ELF、新诊断副本和两次 QEMU 日志均保留。定向 Python 13 项通过，本轮无 Cargo 或原生运行。新配方双架构独立复现、原生版本与库闭包、AMD64 Worker 及正式正向门控仍待回归。 [离线剥离收据](../../docs/dev/acp/mcp-acceptance/linux/harn-amd64-debug-strip-offline.json)

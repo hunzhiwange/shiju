@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 from shutil import copytree
-import struct
 import sys
 import tempfile
 import unittest
@@ -16,6 +15,19 @@ ASSETS = ROOT / 'patches/acp-model-source/harn'
 SPEC = importlib.util.spec_from_file_location('harn_linux_builder', ASSETS / 'build_linux.py')
 builder = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(builder)
+
+
+def fixture_engine(section_name=b".text", machine=183):
+    names = b"\0.shstrtab\0" + section_name + b"\0"
+    section_start = builder.ELF_HEADER.size
+    name_start = section_start + 3 * builder.SECTION_HEADER.size
+    header = builder.ELF_HEADER.pack(b"\x7fELF\x02\x01\x01", 3, machine, 1, 0, 0,
+                                     section_start, 0, section_start, 0, 0,
+                                     builder.SECTION_HEADER.size, 3, 1)
+    null = bytes(builder.SECTION_HEADER.size)
+    strings = builder.SECTION_HEADER.pack(1, 3, 0, 0, name_start, len(names), 0, 0, 1, 0)
+    contents = builder.SECTION_HEADER.pack(11, 1, 0, 0, name_start + len(names), 1, 0, 0, 1, 0)
+    return header + null + strings + contents + names + b"\0"
 
 
 class HarnLinuxBuildTests(unittest.TestCase):
@@ -81,10 +93,7 @@ class HarnLinuxReviewTests(unittest.TestCase):
             value = name.encode()
             (first / name).write_bytes(value)
             self.contract["files"][name] = hashlib.sha256(value).hexdigest()
-        engine = bytearray(64)
-        engine[:7] = b"\x7fELF\x02\x01\x01"
-        struct.pack_into("<HHI", engine, 16, 3, 183, 1)
-        struct.pack_into("<H", engine, 52, 64)
+        engine = fixture_engine()
         (first / "harn-native").write_bytes(engine)
         for name in ("LICENSE-APACHE", "LICENSE-MIT"):
             (first / name).write_text(name)
@@ -129,6 +138,21 @@ class HarnLinuxReviewTests(unittest.TestCase):
 
 
 class HarnLinuxReproducibleBuildTests(unittest.TestCase):
+    def test_engine_review_rejects_residual_debug_and_wrong_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = Path(directory) / "harn"
+            target = "aarch64-unknown-linux-gnu"
+            engine.write_bytes(fixture_engine())
+            builder.verify_engine(engine, target)
+            for section in (b".debug_info", b".zdebug_line", b".gnu_debuglink"):
+                with self.subTest(section=section):
+                    engine.write_bytes(fixture_engine(section))
+                    with self.assertRaisesRegex(ValueError, "Debug sections remain"):
+                        builder.verify_engine(engine, target)
+            engine.write_bytes(fixture_engine(machine=62))
+            with self.assertRaisesRegex(ValueError, "type or architecture"):
+                builder.verify_engine(engine, target)
+
     def test_build_path_audit_catches_a_path_split_across_blocks(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
@@ -148,7 +172,9 @@ class HarnLinuxReproducibleBuildTests(unittest.TestCase):
             source = stage / "source"
             source.mkdir()
             target = "aarch64-unknown-linux-gnu"
-            with (patch.dict(os.environ, {"RUSTFLAGS": "ambient", "CARGO_HOME": "/external"}),
+            with (patch.dict(os.environ, {"RUSTFLAGS": "ambient", "CARGO_HOME": "/external",
+                                          "CARGO_PROFILE_DEV_DEBUG": "2",
+                                          "CARGO_PROFILE_DEV_STRIP": "none"}),
                   patch.object(builder, "trusted_tool", side_effect=lambda path: path),
                   patch.object(builder, "sha256", return_value="1" * 64),
                   patch.object(builder.subprocess, "check_output",
@@ -156,6 +182,8 @@ class HarnLinuxReproducibleBuildTests(unittest.TestCase):
                 _, _, env, _ = builder.build_environment(stage, source, contract, target)
             self.assertNotIn("RUSTFLAGS", env)
             self.assertEqual(env["CARGO_HOME"], str(stage / "cargo-home"))
+            self.assertEqual(env["CARGO_PROFILE_DEV_DEBUG"], "0")
+            self.assertEqual(env["CARGO_PROFILE_DEV_STRIP"], "debuginfo")
             self.assertEqual(env["CARGO_ENCODED_RUSTFLAGS"],
                              f"--remap-path-prefix={stage}=/build/shiju-harn")
             self.assertIn(f"-ffile-prefix-map={stage}=/build/shiju-harn", env["CFLAGS"])
@@ -190,7 +218,7 @@ class HarnLinuxReproducibleBuildTests(unittest.TestCase):
                 output = stage / "cargo-target"
                 engine = output / target / "debug/harn"
                 engine.parent.mkdir(parents=True)
-                engine.write_bytes(b"fixture")
+                engine.write_bytes(fixture_engine())
                 return Path("/fixture/cargo"), output, {}, {"cargo": "a" * 64, "rustc": "b" * 64}
 
             previous = os.umask(0o002)

@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import shlex
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -19,6 +20,9 @@ PATCHES = Path(__file__).resolve().parent
 RECIPE_FIELDS = ("version", "source_revision", "source_sha256", "patch_sha256",
                  "launcher_patch_sha256", "unix_relay_patch_sha256", "cargo_lock_sha256",
                  "rust_toolchain", "build_recipe")
+ELF_MACHINES = {"aarch64-unknown-linux-gnu": 183, "x86_64-unknown-linux-gnu": 62}
+ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
+SECTION_HEADER = struct.Struct("<IIQQQQIIQQ")
 
 
 def sha256(path):
@@ -106,6 +110,7 @@ def build_environment(stage, source, contract, target):
         "PATH": "/usr/bin:/bin", "HOME": str(home), "CARGO_HOME": str(cache),
         "CARGO_TARGET_DIR": str(output), "CARGO_BUILD_BUILD_DIR": str(output), "TMPDIR": str(temp),
         "RUSTC": str(rustc), "CARGO_INCREMENTAL": "0",
+        "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_DEV_STRIP": "debuginfo",
         "CARGO_ENCODED_RUSTFLAGS": f"--remap-path-prefix={mapping}",
         "CC": "/usr/bin/cc", "CXX": "/usr/bin/c++", "AR": "/usr/bin/ar",
         "CFLAGS": native_flags, "CXXFLAGS": native_flags, "CC_SHELL_ESCAPED_FLAGS": "1",
@@ -116,6 +121,36 @@ def build_environment(stage, source, contract, target):
     if f"release: {version}" not in compiler.splitlines() or f"host: {target}" not in compiler.splitlines():
         raise ValueError("Harn Rust toolchain release or host mismatch")
     return cargo, output, env, {"rustc": sha256(rustc), "cargo": sha256(cargo)}
+
+
+def verify_engine(binary, target):
+    with binary.open("rb") as stream:
+        header = stream.read(ELF_HEADER.size)
+        if len(header) != ELF_HEADER.size:
+            raise ValueError("Missing Harn ELF header")
+        ident, kind, machine, version, _, _, offset, _, header_size, _, _, size, count, names = (
+            ELF_HEADER.unpack(header)
+        )
+        if (ident[:7] != b"\x7fELF\x02\x01\x01" or kind != 3 or version != 1
+                or machine != ELF_MACHINES.get(target) or header_size != ELF_HEADER.size):
+            raise ValueError("Unexpected Harn ELF type or architecture")
+        length = os.fstat(stream.fileno()).st_size
+        if (offset < header_size or size != SECTION_HEADER.size or not 0 < names < count
+                or offset + size * count > length):
+            raise ValueError("Invalid Harn ELF section table")
+        stream.seek(offset)
+        sections = list(SECTION_HEADER.iter_unpack(stream.read(size * count)))
+        _, table_type, _, _, table_offset, table_size, *_ = sections[names]
+        if table_type != 3 or not table_size or table_offset + table_size > length:
+            raise ValueError("Invalid Harn ELF section names")
+        for section in sections:
+            index = section[0]
+            if index >= table_size:
+                raise ValueError("Invalid Harn ELF section name")
+            stream.seek(table_offset + index)
+            name = stream.read(min(32, table_size - index)).split(b"\0", 1)[0]
+            if name.startswith((b".debug_", b".zdebug_", b".gnu_debug", b".stab")) or name == b".gdb_index":
+                raise ValueError("Debug sections remain in Harn ELF")
 
 
 def reject_build_path(binary, stage):
@@ -155,6 +190,7 @@ def build(destination, prepare_only=False, archive=None):
                         "--target", target, "-p", "harn-cli", "--bin", "harn"],
                        cwd=source, env=env, stdin=subprocess.DEVNULL, check=True)
         engine = cargo_target / target / "debug/harn"
+        verify_engine(engine, target)
         reject_build_path(engine, stage)
         runtime = stage / "runtime"
         runtime.mkdir(mode=0o700)

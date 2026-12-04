@@ -22,7 +22,7 @@
   },
   "unix_relay_patch_sha256": "4bae5e54437d452256aba642aeff6c11816e02822986a0b3060a283a17129e37",
   "cargo_lock_sha256": "847fdd1d35c684aa8d7e29cc7165cffe3fc61f578e3aa25710a7a965159a170e",
-  "build_recipe": "harn-v6-remapped-1",
+  "build_recipe": "harn-v6-remapped-2",
   "reviewed_engine_sha256": {},
   "reviewed_prebuilt_files": {},
   "reviewed_install_targets": [],

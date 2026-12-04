@@ -6,15 +6,10 @@ import os
 from pathlib import Path
 import re
 import stat
-import struct
 
-from build_linux import PATCHES, RECIPE_FIELDS, sha256
+from build_linux import ELF_MACHINES, PATCHES, RECIPE_FIELDS, sha256, verify_engine
 
 
-MACHINES = {
-    "aarch64-unknown-linux-gnu": 183,
-    "x86_64-unknown-linux-gnu": 62,
-}
 METADATA = {"LICENSE-APACHE", "LICENSE-MIT", "build-receipt.json"}
 
 
@@ -50,16 +45,9 @@ def inspect(root, contract):
     ):
         raise ValueError("Invalid Harn toolchain measurements")
     target = receipt.get("target")
-    if target not in MACHINES or target not in contract["targets"]:
+    if target not in ELF_MACHINES or target not in contract["targets"]:
         raise ValueError("Unsupported Harn bundle target")
-    with (root / "harn-native").open("rb") as engine:
-        header = engine.read(64)
-    if (
-        len(header) != 64 or header[:7] != b"\x7fELF\x02\x01\x01"
-        or struct.unpack_from("<HHI", header, 16) != (3, MACHINES[target], 1)
-        or struct.unpack_from("<H", header, 52)[0] != 64
-    ):
-        raise ValueError("Unexpected Harn ELF type or architecture")
+    verify_engine(root / "harn-native", target)
     if receipt.get("engine_sha256") != files["harn-native"]:
         raise ValueError("Harn receipt disagrees with measured engine bytes")
     return target, files

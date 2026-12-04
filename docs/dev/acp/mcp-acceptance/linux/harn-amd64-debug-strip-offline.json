@@ -1,0 +1,48 @@
+{
+  "scope": "Offline x86_64 ELF debug-section comparison using the old QEMU candidate as input",
+  "artifact_root": "/Users/xiangmin/worker/acceptance/harn-amd64-strip-20261204.XHTrv1Z2",
+  "command": "llvm-objcopy --strip-debug original.elf debug-stripped.elf",
+  "host_llvm_version": "Homebrew LLVM 23.1.4",
+  "llvm_objcopy_sha256": "9b4b6714ccf3c4b7cdb7f38c5a868a0bb064165e6ff9ebee1a34b7bf7785f3eb",
+  "old_candidate": {
+    "file": "elf-diagnostic/original.elf",
+    "sha256": "3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5",
+    "bytes": 936192272,
+    "debug_section_bytes": 332329263,
+    "debug_section_percent": 35.498,
+    "readelf_sha256": "353b2b135284ecd12b67653d052b16dfcf71edc1b0b839a4a9f7eb017be7d0ca",
+    "previously_observed_version": "harn 0.10.201"
+  },
+  "diagnostic_copy": {
+    "file": "elf-diagnostic/debug-stripped.elf",
+    "sha256": "e12ddca8bd8c4bf212b64eaa9f949bd3b11731fb25f11059f4a94a6950970e7b",
+    "bytes": 600004096,
+    "size_reduction_percent": 35.910,
+    "debug_section_bytes": 0,
+    "readelf_sha256": "241c34ad7ae789224fd1acbb49501e76784192e3166904966be796df875a108d",
+    "observed_version": null
+  },
+  "static_equivalence": {
+    "type": "x86_64 ELF64 PIE",
+    "linux_abi": "3.2.0",
+    "build_id": "515df97038e70699951f43d39cf75e987a554b2a",
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "program_headers_match": true,
+    "load_segments": 4,
+    "load_segment_bytes_compared_and_equal": 364612382,
+    "comparison_exclusions": ["64-byte ELF header with updated section table fields", "34 bytes of GDB auto-load metadata"],
+    "runtime_unwind_sections_preserved": [".eh_frame", ".eh_frame_hdr"],
+    "dynamic_tags_match": true,
+    "needed": ["libgcc_s.so.1", "libm.so.6", "libc.so.6", "ld-linux-x86-64.so.2"],
+    "highest_glibc_requirement": "GLIBC_2.34",
+    "source_license_sha256": {
+      "LICENSE-APACHE": "9d76cc919a35adc1886de5cba35ca298a9c08f22dd601db9ff2e79cf10b9390b",
+      "LICENSE-MIT": "5dd385784746f992ae1662b9a89d7506e93d99a2c411a5e56de78063de1c51b8"
+    }
+  },
+  "new_build_recipe": "harn-v6-remapped-2",
+  "new_recipe_build_executed": false,
+  "new_recipe_independently_reviewed": false,
+  "diagnostic_native_execution": false,
+  "tmpfs_cause_confirmed": false
+}

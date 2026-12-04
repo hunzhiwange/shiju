@@ -283,3 +283,11 @@ stage_payload harn "$engine"
 ```
 
 小文件应到达找不到 `/.shiju-stage-complete` 的错误。若原 ELF 在写 `/payload` 时实报 `No space left on device`，即可区分容量限制与后续执行。若两次都到达标记，再用同一私有根、两个固定 SHA 和现成 `harn-linux-worker`，以 `RUST_BACKTRACE=1` 重试原单项并保留同一有界运行和清理，定位是哪条 ACP 请求遇到 EOF。若仍需区分 Bubblewrap 执行与 Harn 启动，另取诊断窗口只跟踪 `execve` 和子进程退出状态。所有对照仅作为诊断，生产门控维持关闭。
+
+## 2026-12-04 Harn 制品调试信息剥离
+
+固定 Harn 源码的 dev 配方默认保留行表，dist 配方对调试信息和符号采用更彻底的 `strip = "symbols"`。本仓库 dev 配方也用 `line-tables-only`。Harn 专属候选 `harn-v6-remapped-2` 沿用现有 dev 构建和固定 Rust 1.99.1，显式设置 `CARGO_PROFILE_DEV_DEBUG=0` 与 `CARGO_PROFILE_DEV_STRIP=debuginfo`。编译后和独立制品审查时均检查 ELF 架构、节表与残留调试节。原生引擎、七项文件摘要、宿主安装与只读模型审查继续按原入口判定。
+
+旧 AMD64 ELF 的调试节实测 332329263 字节，占 35.50%。宿主 LLVM 23.1.4 离线剥离诊断副本，892.82 MiB 降至 572.21 MiB。对照两份 ELF 的程序头、动态链接信息、GLIBC 版本集、ABI note、Build ID、运行时展开节。四个装载段扣除 ELF 节表索引头和 34 字节 GDB 元数据后，共 364612382 字节一致。固定源码重新核对双许可 SHA-256，均吻合旧回执。已保留旧 ELF、诊断副本、两份 readelf 结果及两次 QEMU 原始日志。Harn `0.10.201` 是旧原生制品的已实测版本，诊断副本与新配方的版本执行及实际库文件闭包仍待各自在 GNU 宿主读取。[离线制品与校验回执](harn-amd64-debug-strip-offline.json)
+
+Python 定向回归 13 项通过，含错误架构、保留调试节和环境覆盖拒绝。未调用 Cargo 或重新占用 QEMU。新配方沿本页独立复现命令为每个 GNU 目标重建两次。逐次用 `readelf -WhlSdV` 保存头、段、节、动态链接与版本信息，用 `harn-native --version` 和 `ldd` 原生核对版本及解析闭包，记录库文件和七个候选成员的 SHA-256，最后对照独立审查。AMD64 另需在原生内核核对真实 tmpfs 断点及 Worker。当前没有根因确认、独立新配方摘要或生产授权。

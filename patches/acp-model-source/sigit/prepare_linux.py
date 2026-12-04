@@ -267,8 +267,6 @@ def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, skill_snaps
         raise ValueError('siGit build requires a non-root native GNU Linux host')
     if os.path.lexists(output):
         raise FileExistsError(output)
-    if reuse_cargo_home is not None and not (unix_mcp or skill_snapshot):
-        raise ValueError('Private Cargo cache reuse requires an independent v6 candidate')
     source = check_source(prepared, contract)
     if cargo_slot_root.resolve(strict=True) != cargo_slot_root or not cargo_slot_root.is_dir():
         raise ValueError('siGit Cargo slot root must be an existing canonical directory')
@@ -356,7 +354,8 @@ if __name__ == '__main__':
     native_candidate = native.add_mutually_exclusive_group()
     native_candidate.add_argument('--v6-unix-mcp', action='store_true', help='build the independent Unix MCP candidate')
     native_candidate.add_argument('--v6-skill-snapshot', action='store_true', help='build the independent Skill snapshot candidate')
-    native.add_argument('--reuse-cargo-home', type=Path, help='retry v6 offline with its existing private Cargo cache')
+    native.add_argument('--reuse-cargo-home', type=Path,
+                        help='build offline with an existing private siGit Cargo cache')
     options = cli.parse_args()
     if options.mode in ('prepare', 'check-source'):
         if options.v6_skill_snapshot:

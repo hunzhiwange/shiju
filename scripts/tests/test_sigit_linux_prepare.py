@@ -158,6 +158,21 @@ class SigitLinuxPrepareTests(unittest.TestCase):
                               unix_mcp=True, skill_snapshot=True)
             run.assert_not_called()
 
+    def test_readonly_build_accepts_a_private_cache_and_checks_its_own_source_first(self):
+        with (patch.object(builder.platform, 'system', return_value='Linux'),
+              patch.object(builder.platform, 'machine', return_value='x86_64'),
+              patch.object(builder.os, 'geteuid', return_value=1000),
+              patch.object(builder.os, 'confstr', return_value='glibc 2.35'),
+              patch.object(builder, 'check_source', side_effect=ValueError('wrong tree')) as source,
+              patch.object(builder, 'checked_cargo_cache') as cache,
+              patch.object(builder.subprocess, 'run') as run):
+            with self.assertRaisesRegex(ValueError, 'wrong tree'):
+                builder.build(Path('/not-a-tree'), Path('/not-an-output'),
+                              reuse_cargo_home=Path('/private/cargo-home'))
+            self.assertEqual(source.call_args.args[1], builder.manifest())
+            cache.assert_not_called()
+            run.assert_not_called()
+
     def test_retry_reuses_only_owned_private_unconfigured_cargo_cache(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name).resolve()

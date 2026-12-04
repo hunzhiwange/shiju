@@ -471,3 +471,102 @@ test "$status" -eq 0
 探针首轮误把桌面审批显示 ID 当作 ACP 调用 ID。撤权对照还需区分 `chat.done` 结束帧、`chat.step_finish=cancelled` 和历史重放。诊断轮发现两条内容只出现在此前已批准 ID 的历史 `chat.tool/start`。最后一轮用从未批准过的独立附件，在待审批时撤权。原调用终态为失败，步骤取消，无该附件内容、无模型续请求，同会话下一轮无挂载继续。七条 socket、六个请求快照和网关进程树均已清理，另查客体实验临时根和所属进程为零。
 
 成功回执 SHA-256 为 `b4653a20067e48bed53eb70799740c71bf542d32099e17f66a50b87154450edf`。本机归档 `target/acp-sigit-inputs/arm64-v6-skill-formal-206f3f2a12.tar` 保存全部原始回执与日志。定向 Python 32 项通过。直接 ACP 错回调 ID、跨 ACP 会话与链接读取仍待宿主 Rust 测试。本轮无 Cargo 或 QEMU，三份生产表为空。v6 MCP、v7 和 AMD64 继续独立验收。
+
+### AMD64 三修订构建与验收排队
+
+宿主已从同一固定归档离线制备 v7、v6 Unix MCP 和 v6 Skill，三树的 `Cargo.lock` SHA-256 均为 `f1eb9ba4c4ed3bf26ef7004318ea74ab79de8bb61b263ea409315903822d70a0`。三树分别复验通过，六个交叉配方均被拒绝。可传输的已制备输入为 `target/acp-sigit-inputs/amd64-sigit-fixed-inputs.tar`，SHA-256 为 `aa409d5aeb3fedf6404ac8b1d02805e7b1f36092b74bff17f6a3d0e8ad8b1a02`，含三棵独立源码及未编译收据。35 项 Python 测试通过。本轮仅在宿主操作，未登入或启动客体，未执行 Cargo。当前未核验 AMD64 私有依赖缓存齐备，未发现任一 AMD64 siGit ELF 或正式回执。
+
+| 制品 | 固定源码树 | AMD64 独立验收 |
+| --- | --- | --- |
+| v7 只读 | `5952d70bd3321dfcb6ca7fbcb613b6d42a23ac455020ec124a7135802c24ea9e` | 原生只读回执、AMD64 v7 审查、只启 v7 的实验网关 |
+| v6 Unix MCP | `dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c` | 原生隔离与双 Unix MCP 回执、AMD64 MCP 审查、只启 Unix MCP 的实验网关 |
+| v6 Skill | `17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d` | 原生隔离与只读快照回执、AMD64 Skill 审查、只启 Skill 的实验网关 |
+
+**构建窗口。** 排到独占时段后，使用曾验真的 Jammy VZ/Rosetta 构建容器 `shiju-aionrs-amd64-build-9ff`、非 root UID 10001 和固定 Rust 1.99.1。用调度当次回读的同一物理锁根和槽 1。历史合批根为 `/work/fixed/5e23f61fe10686bf096ab77f26e8947ee114891f/shiju`，早期 `/work/target` 是不同路径。启动前复核空锁、编译进程、宿主压力、可用空间以及目标编译器 SHA、GNU ABI 和工具。VT Code 仍使用当前 AMD64 重型时段。[既有工具链复量](aionrs-amd64-preflight.json)
+
+三次构建可安全共用同一私有、无 Cargo 配置的 `cargo-home` 和物理 target 槽。可用时采用该任务已复量的缓存。缺依赖时，在分配的构建容器从固定锁文件只预取一次 AMD64 依赖，再顺序以 `--offline --locked -j 1` 构建三份。为提高 Cargo 指纹命中率，每轮用同一个规范的临时编译路径和单份私有缓存，从独立制备树复制时刷新源文件时间。每次检查该轮源码摘要，成功后保留单独的制品、源码和日志再进入下一轮。实际依赖编译命中率仍待 AMD64 构建量测。
+
+```sh
+# 在已分配的 AMD64 构建容器，SIGIT_RUN 是仓库外已建的规范 0700 目录。
+# SIGIT_SOURCE 是包含本节配方的隔离 ShiJu 源码根。
+set -eu
+umask 077
+tar -xf "$SIGIT_INPUTS" -C "$SIGIT_RUN"
+cd "$SIGIT_RUN"
+recipe="$SIGIT_SOURCE/patches/acp-model-source/sigit/prepare_linux.py"
+tool="$HOME/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin"
+cache="$SIGIT_RUN/.sigit-build-deps/cargo-home"
+# 仅当尚未备齐本任务私有缓存时，在构建窗口预取一次。
+install -d -m 700 "$SIGIT_RUN/.sigit-build-deps" "$cache" "$cache/registry/src" "$SIGIT_RUN/fetch-home"
+env -i PATH=/usr/bin:/bin HOME="$SIGIT_RUN/fetch-home" CARGO_HOME="$cache" RUSTC="$tool/rustc" \
+  "$tool/cargo" fetch --locked --target x86_64-unknown-linux-gnu \
+  --manifest-path "$SIGIT_RUN/readonly/source/Cargo.toml"
+for recipe_name in readonly unix-mcp skill; do
+  case "$recipe_name" in
+    readonly) revision=sigit-1.7.10-linux-readonly-v7; set -- ;;
+    unix-mcp) revision=sigit-1.7.10-model-source-v6-unix-mcp; set -- --v6-unix-mcp ;;
+    skill) revision=sigit-1.7.10-model-source-v6-skill-snapshot; set -- --v6-skill-snapshot ;;
+  esac
+  active="$SIGIT_RUN/build-input"
+  test ! -e "$active" && test ! -L "$active"
+  cp -R --preserve=mode "$SIGIT_RUN/$recipe_name" "$active"
+  find "$active/source" -type f -exec touch {} +
+  python3 -B "$recipe" build "$@" "$active" "$SIGIT_RUN/$revision" \
+    --cargo-slot-root "$SHARED_SLOT_ROOT" --cargo-slot 1 --reuse-cargo-home "$cache"
+  python3 -B "$recipe" check-source "$@" "$active"
+  mv "$active" "$SIGIT_RUN/built-$recipe_name"
+done
+```
+
+同一个物理窗口只再编译一次 `-p acp-host-io --example sigit_linux_candidate`。`SIGIT_WS_TOOLBIN` 和 `SIGIT_WS_CARGO_HOME` 指向已经复核的工作区工具和离线缓存，历史路径为 `/work/toolchain/bin` 和 `/work/cargo-offline`。供应商 Rust 1.99.1 与这套工作区缓存独立。
+
+```sh
+PATH="$SIGIT_WS_TOOLBIN:/usr/bin:/bin" CARGO_HOME="$SIGIT_WS_CARGO_HOME" \
+  python3 -I - "$SIGIT_SOURCE" "$SHARED_SLOT_ROOT" "$SIGIT_RUN/supervisor" <<'PY'
+from pathlib import Path
+import sys
+source, root, output = sys.argv[1:]
+sys.path.insert(0, str(Path(source) / "scripts"))
+from cargo_slot import run
+command = ('cd "$1" && cargo build --offline --locked -j 1 -p acp-host-io '
+           '--example sigit_linux_candidate && '
+           'install -m 700 "$CARGO_TARGET_DIR/debug/examples/sigit_linux_candidate" "$2"')
+sys.exit(run(["sh", "-c", command, "sh", source, output], root=Path(root), number=1))
+PY
+```
+
+复制后先确认槽锁和编译进程退出。Rosetta 构建只证明 x86_64 GNU ELF 和闭包，所有实际隔离和网关测试均在同一 AMD64 QEMU 客体的独立 x86_64 内核执行。
+
+**两个 QEMU 窗口。** 第一个窗口连续运行以下三项原生入口。三次均核对候选、同架构薄探针和 GNU ELF 闭包，并在实际 Bubblewrap 下验证权限、进程及 socket 清理。v6 MCP 和 Skill 另回读实际命名空间及映射文件。每个脚本保留自己的输出目录与退出码，结束后释放 QEMU 供独立审查和实验网关编译。
+
+```sh
+python3 -B "$SIGIT_SOURCE/scripts/verify_sigit_linux_readonly_candidate.py" \
+  --candidate "$SIGIT_QEMU/sigit-1.7.10-linux-readonly-v7" --supervisor "$SIGIT_QEMU/supervisor" \
+  --output "$SIGIT_QEMU/v7-native.json"
+python3 -B "$SIGIT_SOURCE/scripts/verify_sigit_linux_unix_mcp.py" native \
+  --candidate "$SIGIT_QEMU/sigit-1.7.10-model-source-v6-unix-mcp" --supervisor "$SIGIT_QEMU/supervisor" \
+  --isolation "$SIGIT_QEMU/mcp-isolation.json" --mcp "$SIGIT_QEMU/mcp-native.json"
+python3 -B "$SIGIT_SOURCE/scripts/verify_sigit_linux_skill_snapshot.py" native \
+  --candidate "$SIGIT_QEMU/sigit-1.7.10-model-source-v6-skill-snapshot" --supervisor "$SIGIT_QEMU/supervisor" \
+  --isolation "$SIGIT_QEMU/skill-isolation.json" --skill "$SIGIT_QEMU/skill-native.json"
+```
+
+三份审查各绑定 AMD64 原生文件图和本修订回执。各自使用 `prepare` 写入独立的隔离 Git 归档，另两份 siGit 同架构条目留空。用同一个构建槽依次仅编译 `-p vw-cli --bin shiju`，逐份复制并记录网关摘要。默认安装优先 Unix MCP，其次 Skill，再到 v7。同架构的多个 siGit 审查会改变默认冷安装选择。三个网关安排在第二个 QEMU 窗口，以各自独立 HOME、配置、回环端口和日志串行运行。v7 入口是 `verify_sigit_linux_reviewed_gateway.py run --review <amd64-experiment.json> --isolation <v7-native.json>`。v6 Unix MCP 与 Skill 继续使用各自的 `formal` 入口及双回执参数。全部正式入口都必须提供对应实验网关实测 SHA 和独立输出。
+
+```sh
+cd "$SIGIT_QEMU"
+python3 -B "$SIGIT_SOURCE/scripts/verify_sigit_linux_reviewed_gateway.py" run \
+  --gateway-bin "$SIGIT_V7_GATEWAY" --gateway-sha256 "$SIGIT_V7_SHA256" \
+  --candidate "$PWD/sigit-1.7.10-linux-readonly-v7" \
+  --review v7-experiment.json --isolation v7-native.json --output v7-formal.json
+python3 -B "$SIGIT_SOURCE/scripts/verify_sigit_linux_unix_mcp.py" formal \
+  --gateway-bin "$SIGIT_MCP_GATEWAY" --gateway-sha256 "$SIGIT_MCP_SHA256" \
+  --candidate "$PWD/sigit-1.7.10-model-source-v6-unix-mcp" \
+  --review mcp-experiment.json --isolation mcp-isolation.json --mcp mcp-native.json --output mcp-formal.json
+python3 -B "$SIGIT_SOURCE/scripts/verify_sigit_linux_skill_snapshot.py" formal \
+  --gateway-bin "$SIGIT_SKILL_GATEWAY" --gateway-sha256 "$SIGIT_SKILL_SHA256" \
+  --candidate "$PWD/sigit-1.7.10-model-source-v6-skill-snapshot" \
+  --approval skill-experiment.json --isolation skill-isolation.json --skill skill-native.json --output skill-formal.json
+```
+
+**v7 正向缺口。** 现有 ARM64 v7 只到独立复核的八文件、两轮原生候选和正式负向。ARM64 审查输入已准备，可复用原 ELF，仍缺仅启 v7 的实验网关实测。AMD64 还缺构建和原生证据。现有正式正向探针可查冷装/拒绝/幂等发现、选模、两轮和写调用抑制、重启恢复、连接撤权零请求和清理，但正式取消后续轮、错模型与旁路会话仍无对应探针或通过证据。ARM64 v6 MCP 与 Skill 的正式正向回执各自有效，三份生产表保持空。

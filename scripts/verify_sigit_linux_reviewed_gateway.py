@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare or test the ARM64 siGit approval in an isolated gateway build."""
+"""Prepare or test an architecture-specific siGit v7 approval in an isolated gateway build."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -25,7 +25,8 @@ from verify_sigit_linux_readonly_candidate import (
 
 RECIPE = Path("patches/acp-model-source/sigit/linux-readonly.json")
 EVIDENCE = sigit.ROOT / "docs/dev/acp/mcp-acceptance/linux"
-TARGET = "aarch64-unknown-linux-gnu"
+PEER_TABLES = (RECIPE.with_name("linux-unix-mcp-reviewed.json"),
+               RECIPE.with_name("linux-skill-snapshot-reviewed.json"))
 INSTALL = "/desktop/acp-install/sigit"
 INSTALLED = "/global/config/acp/installed"
 DEFAULTS = "/global/config/acp/defaults"
@@ -34,22 +35,30 @@ PROVIDER = "sigit-readonly-experiment"
 MODEL_ID = f"{PROVIDER}/{sigit.MODEL}"
 
 
-def review_inputs():
+def review_inputs(approval_file=None, receipt_file=None):
+    require((approval_file is None) == (receipt_file is None),
+            "provide both siGit v7 approval and native isolation receipt")
     recipe = json.loads((sigit.ROOT / RECIPE).read_text())
-    approval = json.loads((EVIDENCE / "sigit-arm64-v7-experiment.json").read_text())
-    receipt_file = EVIDENCE / "sigit-arm64-v7-native.json"
+    approval_file = approval_file or EVIDENCE / "sigit-arm64-v7-experiment.json"
+    receipt_file = receipt_file or EVIDENCE / "sigit-arm64-v7-native.json"
+    approval = json.loads(approval_file.read_text())
     receipt = json.loads(receipt_file.read_text())
     review = approval["reviewed_runtime"]
     runtime = review["runtime"]
+    arch = receipt.get("architecture")
+    target = f"{arch}-unknown-linux-gnu"
     require(approval["experimental_only"] is True
             and review["isolation_receipt_sha256"] == sha256(receipt_file)
-            and receipt["architecture"] == "aarch64" and receipt["formal_gateway"] is False
+            and arch in INTERPRETERS and target in recipe["targets"]
+            and receipt.get("elf_machine") == recipe["targets"][target]
+            and receipt.get("elf_interpreter") == INTERPRETERS[arch]
+            and receipt.get("candidate_only") is True and receipt["formal_gateway"] is False
             and approval["source_tree_sha256"] == receipt["source_tree_sha256"]
             == recipe["prepared_tree_sha256"]
             and runtime["revision"] == recipe["revision"] and runtime["version"] == recipe["version"]
-            and runtime["target"] == TARGET and runtime["entry"] == "package/sigit"
+            and runtime["target"] == target and runtime["entry"] == "package/sigit"
             and runtime["args"] == ["--acp"] and runtime.get("native") is None,
-            "siGit experiment does not match the independent ARM64 review")
+            "siGit experiment does not match the independent v7 target review")
     verify_files(receipt, runtime)
     return recipe, review
 
@@ -61,15 +70,24 @@ def verify_files(report, runtime, *, expected_files=8):
     } == runtime["files"], "siGit artifact files differ from the independent review")
 
 
-def prepare(checkout):
+def prepare(checkout, approval_file=None, receipt_file=None):
     require(checkout.resolve(strict=True) == checkout and checkout != sigit.ROOT
             and not (checkout / ".git").exists(), "use a separate git archive checkout")
-    recipe, review = review_inputs()
+    recipe, review = review_inputs(approval_file, receipt_file)
     manifest = checkout / RECIPE
     require(manifest.resolve(strict=True) == manifest
             and json.loads(manifest.read_text()) == recipe and recipe["reviewed_runtimes"] == {},
             "checkout must carry the unchanged production recipe")
-    recipe["reviewed_runtimes"][TARGET] = review
+    target = review["runtime"]["target"]
+    for relative in PEER_TABLES:
+        peer = checkout / relative
+        # Historical ARM64 archives predate the independent v6 tables.
+        if not os.path.lexists(peer) and target == "aarch64-unknown-linux-gnu":
+            continue
+        require(peer.is_file() and peer.resolve(strict=True) == peer
+                and target not in json.loads(peer.read_text())["reviewed_runtimes"],
+                "v7 requires both peer siGit approvals to be absent on the reviewed target")
+    recipe["reviewed_runtimes"][target] = review
     manifest.write_text(json.dumps(recipe, indent=2) + "\n")
     print(sha256(manifest))
 
@@ -228,11 +246,14 @@ def configure(url, workspace, server):
 
 
 def run(args, report):
-    require(host_architecture() == "aarch64", "siGit experiment requires a native ARM64 guest")
-    recipe, review = review_inputs()
+    arch = host_architecture()
+    recipe, review = review_inputs(args.review, args.isolation)
     runtime = review["runtime"]
-    verify_files(inspect_artifact(args.candidate.absolute(), "aarch64"), runtime)
+    require(runtime["target"] == f"{arch}-unknown-linux-gnu",
+            "siGit v7 gateway and reviewed runtime must use the same architecture")
+    verify_files(inspect_artifact(args.candidate.absolute(), arch), runtime)
     require(sha256(args.gateway_bin) == args.gateway_sha256, "unexpected experimental gateway binary")
+    report.update(architecture=arch, revision=runtime["revision"], gateway_sha256=args.gateway_sha256)
     owner = {}
     workers = set()
     with tempfile.TemporaryDirectory(prefix="sigit-reviewed-gateway-") as folder:
@@ -240,7 +261,7 @@ def run(args, report):
         workspace = root / "workspace"
         workspace.mkdir(mode=0o700)
         env = environment(root)
-        binary, report["gateway"] = verify_binary(args.gateway_bin, "gateway", "aarch64", workspace, env)
+        binary, report["gateway"] = verify_binary(args.gateway_bin, "gateway", arch, workspace, env)
         query = "?" + urlencode({"directory": str(workspace)})
 
         def started(pid):
@@ -314,12 +335,15 @@ def main():
     stamp = commands.add_parser("prepare")
     stamp.add_argument("checkout", type=Path)
     integration = commands.add_parser("run")
+    for mode in (stamp, integration):
+        mode.add_argument("--review", type=Path, help="independent v7 experiment approval")
+        mode.add_argument("--isolation", type=Path, help="native v7 isolation receipt for the same target")
     for name in ("gateway-bin", "candidate", "output"):
         integration.add_argument("--" + name, required=True, type=Path)
     integration.add_argument("--gateway-sha256", required=True)
     args = parser.parse_args()
     if args.mode == "prepare":
-        prepare(args.checkout.absolute())
+        prepare(args.checkout.absolute(), args.review, args.isolation)
         return
     report = {"stage": "inputs", "experimental_only": True,
               "experimental_install_and_session_passed": False, "production_approved": False}

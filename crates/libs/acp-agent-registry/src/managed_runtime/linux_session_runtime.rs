@@ -529,6 +529,43 @@ pub fn verify_reviewed_linux_host_entry(
     verify_host_entry(agent, Path::new(command), Some(args))
 }
 
+/// Attest the exact persistent Auggie Node entry in one installation check.
+/// The request host still derives and rechecks its private runtime for execution.
+pub fn verify_auggie_linux_persistent_host_entry(
+    command: &str,
+    args: &[String],
+) -> Result<(), String> {
+    let selected = selected("auggie")?.ok_or("No installed reviewed Auggie Linux entry")?;
+    verify_persistent_host_command(&root("auggie")?, &selected, Path::new(command), args)
+}
+
+fn verify_persistent_host_command(
+    root: &Path,
+    selected: &Selection,
+    command: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    let directory = root
+        .canonicalize()
+        .map_err(|_| "Cannot resolve reviewed Auggie Linux installation root")?
+        .join(&selected.contract.revision);
+    let expected = directory.join(&selected.contract.entry);
+    if command != expected
+        || args != selected.contract.args
+        || is_linux_session_runtime_entry("auggie", command)
+    {
+        return Err("Auggie Linux launch differs from the reviewed persistent entry".into());
+    }
+    let source = selected.installed(root)?.ok_or("No installed reviewed Auggie Linux entry")?;
+    if source.directory != directory
+        || directory_id(&directory, false)? != source.identity
+        || command.canonicalize().ok().as_deref() != Some(expected.as_path())
+    {
+        return Err("Reviewed Auggie Linux entry changed during verification".into());
+    }
+    Ok(())
+}
+
 pub(super) fn verify_host_entry(
     agent: &str,
     command: &Path,

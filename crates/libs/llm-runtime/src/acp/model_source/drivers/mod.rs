@@ -85,6 +85,14 @@ impl LinuxDriver {
         agent: &str,
         config: &agent_config::schema::AcpAgentConfig,
     ) -> anyhow::Result<()> {
+        #[cfg(target_os = "linux")]
+        if agent == "auggie" {
+            return acp_agent_registry::verify_auggie_linux_persistent_host_entry(
+                &config.command,
+                &config.args,
+            )
+            .map_err(anyhow::Error::msg);
+        }
         let (command, args) = acp_agent_registry::reviewed_agent_command(agent)
             .map_err(anyhow::Error::msg)?
             .ok_or_else(|| anyhow::anyhow!("{agent}: no installed reviewed Linux entry"))?;

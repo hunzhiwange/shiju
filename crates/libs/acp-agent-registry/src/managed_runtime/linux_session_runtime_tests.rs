@@ -313,6 +313,81 @@ fn acp_linux_install_contract_derives_only_the_checked_host_entry() {
 
 #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
+fn auggie_linux_persistent_host_entry_uses_one_complete_installation_check() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static DISCOVERIES: AtomicUsize = AtomicUsize::new(0);
+    const COUNTED_REVIEW: Reviewed = Reviewed {
+        discover_host: Some(|root| {
+            DISCOVERIES.fetch_add(1, Ordering::Relaxed);
+            (REVIEWED.discover_host.unwrap())(root)
+        }),
+        ..REVIEWED
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let directory = root.join(REVISION);
+    private(&directory);
+    private(&directory.join("package"));
+    write_install(&root);
+
+    let mut contract = contract();
+    contract.native = Some(LinuxRuntimeEntry { entry: "wrapper".into(), args: contract.args.clone() });
+    let wrapper = directory.join("wrapper");
+    fs::write(&wrapper, b"reviewed wrapper").unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    contract.files.insert(
+        "wrapper".into(),
+        LinuxRuntimeFile { sha256: hex::encode(Sha256::digest(b"reviewed wrapper")), executable: true },
+    );
+    let selected = Selection { reviewed: &COUNTED_REVIEW, contract, source: None };
+    let command = directory.join("node");
+    let args = &selected.contract.args;
+    let verify = |command: &Path, args: &[String]| {
+        verify_persistent_host_command(&root, &selected, command, args)
+    };
+
+    let alias = root.join("node-alias");
+    symlink(&command, &alias).unwrap();
+    assert!(verify(&alias, args).is_err());
+    assert!(verify(&wrapper, args).is_err());
+    assert!(verify(&command, &["--other".into()]).is_err());
+    assert_eq!(DISCOVERIES.load(Ordering::Relaxed), 0);
+    assert!(verify(&command, args).is_ok());
+    assert_eq!(DISCOVERIES.load(Ordering::Relaxed), 1);
+
+    let launch = root.join("launch");
+    private(&launch);
+    let source = selected.installed(&root).unwrap().unwrap();
+    let lease = stage("auggie", &launch, &selected.contract, source).unwrap();
+    assert!(verify(lease.command(), args).is_err());
+
+    let script = directory.join("package/launcher.js");
+    let content = fs::read(&script).unwrap();
+    fs::write(&script, b"truncated").unwrap();
+    assert!(verify(&command, args).unwrap_err().contains("checksum mismatch"));
+    fs::write(&script, &content).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o660)).unwrap();
+    assert!(verify(&command, args).unwrap_err().contains("metadata"));
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o600)).unwrap();
+    let hard_link = root.join("hard-link.js");
+    fs::hard_link(&script, &hard_link).unwrap();
+    assert!(verify(&command, args).unwrap_err().contains("metadata"));
+    fs::remove_file(hard_link).unwrap();
+
+    let extra = script.with_file_name("extra.js");
+    fs::write(&extra, &content).unwrap();
+    assert!(verify(&command, args).unwrap_err().contains("Unexpected content"));
+    let redirected = root.join("extra.js");
+    fs::rename(extra, &redirected).unwrap();
+    fs::remove_file(&script).unwrap();
+    symlink(redirected, &script).unwrap();
+    assert!(verify(&command, args).unwrap_err().contains("missing or redirected"));
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
 fn acp_linux_install_contract_valid_stage_is_leased_and_rechecks_argv_and_content() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();

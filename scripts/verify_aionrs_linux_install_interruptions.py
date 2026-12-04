@@ -50,7 +50,7 @@ def process_identity(pid):
     try:
         fields = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()
         return int(fields[19]), int(fields[1])
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return None
 
 
@@ -64,7 +64,7 @@ def installer_identity(gateway_pid):
             continue
         try:
             arguments = (entry / 'cmdline').read_bytes().split(b'\0')
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
         if arguments[:2] == [b'/usr/bin/python3', b'-I'] and b'install_linux.py' in arguments[2]:
             return pid, identity[0]

@@ -62,3 +62,7 @@ v6 三补丁可独立制备，锁定源码树摘要，错用 v7 验证会拒绝�
 ## 2026-12-04 v6 私有 Unix MCP 候选
 
 候选使用隔离的 MCP Unix socket、独立 bearer 和同一 `shijuCallId`，受管目录仅发布本次投影。固定候选树可重放，3 个错版对照拒绝，定向 Python 12 项通过。任务 3 需接入受审网关投影和撤权租约，任务 4 需接入专属启动、审批和第二个 socket。生产挂载继续阻塞，Skill 单独待审，v7 继续待回归。本轮未启动 Cargo 或 QEMU。[候选与共享接线](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-v6-私有-unix-mcp-候选)。
+
+## 2026-12-04 v6 全链预检
+
+已核对共享投影、隔离启动、独立逐架构登记及活动 v6 租约接线。补齐候选构建、双 Unix 原生隔离和实验网关入口。本机及 ARM64 客体源码复验通过，定向 Python 16 项通过。v6、v7 生产审批表留空，v6 待双架构原生制品、独立审查和正式网关回执，Skill 仍阻塞。v7 单独待回归。本轮未启动 Cargo 或 QEMU。[构建与验收入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-v6-正式与独立验收入口)。

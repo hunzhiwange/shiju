@@ -53,7 +53,10 @@ def v6_source_manifest(*, unix_mcp=False):
     if unix_mcp:
         variant = v6['unix_mcp_candidate']
         contract['revision'] = variant['revision']
+        contract['version'] = v6['version']
         contract['prepared_tree_sha256'] = variant['prepared_tree_sha256']
+        contract['rust_toolchain'] = shared['rust_toolchain']
+        contract['targets'] = shared['targets']
         contract['patches'].extend([
             next(patch for patch in shared['patches'] if patch['file'] == 'linux-readonly.patch'),
             {'file': 'linux-unix-mcp.patch', 'sha256': variant['patch_sha256']},
@@ -206,8 +209,8 @@ def check_source(prepared, contract):
     return source
 
 
-def build(prepared, output, cargo_slot_root=REPO):
-    contract = manifest()
+def build(prepared, output, cargo_slot_root=REPO, *, unix_mcp=False, cargo_slot=None):
+    contract = v6_source_manifest(unix_mcp=True) if unix_mcp else manifest()
     target = platform.machine() + '-unknown-linux-gnu'
     if (platform.system() != 'Linux' or os.geteuid() == 0 or target not in contract['targets']
             or not (os.confstr('CS_GNU_LIBC_VERSION') or '').startswith('glibc ')):
@@ -254,10 +257,11 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from cargo_slot import run
 
-sys.exit(run(sys.argv[3:], root=Path(sys.argv[2])))
+sys.exit(run(sys.argv[4:], root=Path(sys.argv[2]), number=int(sys.argv[3]) if sys.argv[3] else None))
 """
     subprocess.run(['/usr/bin/python3', '-I', '-c', runner, str(REPO / 'scripts'),
-                    str(cargo_slot_root), 'sh', '-c', commands], env=env, check=True)
+                    str(cargo_slot_root), '' if cargo_slot is None else str(cargo_slot),
+                    'sh', '-c', commands], env=env, check=True)
     source_identity(source, contract)
     binary = stage / 'package/sigit'; binary.chmod(0o700)
     verify_elf(binary, contract['targets'][target])
@@ -286,6 +290,8 @@ if __name__ == '__main__':
         candidate.add_argument('--v6-unix-mcp', action='store_true', help='use the isolated v6 Unix MCP candidate source')
     native = modes.add_parser('build'); native.add_argument('prepared', type=Path); native.add_argument('output', type=Path)
     native.add_argument('--cargo-slot-root', type=Path, default=REPO)
+    native.add_argument('--cargo-slot', type=int, choices=range(1, 21), metavar='NUMBER')
+    native.add_argument('--v6-unix-mcp', action='store_true', help='build the independent Unix MCP candidate')
     options = cli.parse_args()
     if options.mode in ('prepare', 'check-source'):
         contract = (v6_source_manifest(unix_mcp=options.v6_unix_mcp)
@@ -296,4 +302,5 @@ if __name__ == '__main__':
         check_source(options.prepared.absolute(), contract)
         print(contract['prepared_tree_sha256'])
     else:
-        build(options.prepared.absolute(), options.output.absolute(), options.cargo_slot_root.absolute())
+        build(options.prepared.absolute(), options.output.absolute(), options.cargo_slot_root.absolute(),
+              unix_mcp=options.v6_unix_mcp, cargo_slot=options.cargo_slot)

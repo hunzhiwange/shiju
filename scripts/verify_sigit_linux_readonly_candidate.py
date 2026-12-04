@@ -23,6 +23,7 @@ from verify_acp_skill_coexistence import model_server
 WORKSPACE = "/tmp/work"
 MODEL = sigit.MODEL
 REVISION = "sigit-1.7.10-linux-readonly-v7"
+MCP_REVISION = "sigit-1.7.10-model-source-v6-unix-mcp"
 INTERPRETERS = {
     "aarch64": "/lib/ld-linux-aarch64.so.1",
     "x86_64": "/lib64/ld-linux-x86-64.so.2",
@@ -61,22 +62,25 @@ def dynamic_closure(root, entry, loader, files):
     return dependencies
 
 
-def inspect_artifact(candidate, architecture):
+def inspect_artifact(candidate, architecture, *, unix_mcp=False):
     require(candidate.resolve(strict=True) == candidate and candidate.is_dir(),
             "candidate path must be canonical")
     root_metadata = candidate.stat()
     require(root_metadata.st_uid == os.geteuid() and stat.S_IMODE(root_metadata.st_mode) == 0o700,
             "siGit candidate root must be private and owned")
     manifest = json.loads((sigit.ROOT / "patches/acp-model-source/sigit/linux-readonly.json").read_text())
+    source = (json.loads((sigit.ROOT / "patches/acp-model-source/sigit/linux.json").read_text())
+              ["unix_mcp_candidate"] if unix_mcp else manifest)
+    revision = MCP_REVISION if unix_mcp else REVISION
     target = architecture + "-unknown-linux-gnu"
     machine = manifest["targets"][target]
     expected_interpreter = INTERPRETERS[architecture]
     receipt_file = candidate / "build-receipt.json"
     require(receipt_file.is_file() and not receipt_file.is_symlink(), "missing siGit build receipt")
     receipt = json.loads(receipt_file.read_text())
-    require(receipt["revision"] == REVISION and receipt["version"] == sigit.VERSION
+    require(receipt["revision"] == source["revision"] == revision and receipt["version"] == sigit.VERSION
             and receipt["target"] == target
-            and receipt["prepared_tree_sha256"] == manifest["prepared_tree_sha256"]
+            and receipt["prepared_tree_sha256"] == source["prepared_tree_sha256"]
             and receipt["candidate_only"] is True and receipt["managed_launch"] is False,
             "unexpected siGit receipt")
     loader = "libraries/" + Path(expected_interpreter).name

@@ -203,6 +203,56 @@ python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6-uni
 
 以上共享文件本轮未修改。完成这些接线后，仍需分别取得 ARM64 和 AMD64 的受审制品及真实隔离回执，证明取消、错误 ID/参数、重复调用和撤权后均零服务调用，再考虑正式挂载。
 
+## 2026-12-04 v6 正式与独立验收入口
+
+共享投影、双 socket 启动、逐架构审批与活动租约校验已分别接入 `5dc307e42b`、`efece46056`、`e0512c0f58`、`c85b3a4be8`。静态回读确认安装从 v6 专属编译审批表取当前架构审批，选模用该制品派生请求目录，MCP 启动再次校验活动 v6 租约。审批绑定本轮工具名、原调用 ID、精确参数与当前会话，单次消费。审查撤除触发模型和投影租约失效，网关关闭 Unix 监听，ACP 清理阶段等待子进程退出。v6 批准记录须有独立的原生隔离与 Unix MCP 隔离回执摘要、固定源码树及完整文件清单。v6 与 v7 生产审批表均为空，Skill 文件回调仍关闭。[逐架构合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/linux_profiles/sigit.rs) · [启动租约](../../../../../crates/libs/acp-client/src/client/sigit_linux.rs) · [共享投影](../../../../../crates/vw-agent/src/session/llm/acp/model_source/mimo_mcp.rs)
+
+本机与运行中的 ARM64 客体均重放固定归档并核对源码树 `dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c`。ARM64 输入在 `$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR`，固定 Rust 1.99.1 确认为 GNU ARM64，回读时余约 32 GiB。v7 校验路径拒绝 v6 源。定向 Python 16 项通过，其中实际本地 Unix fixture 对照覆盖错 bearer、无批准、错调用 ID、错参数、批准后重复以及撤权，只发生一次执行。此记录为轻量验收准备，Cargo、QEMU、实物 v6 ACP 或正式网关未运行。
+
+### 取得独占时段后构建与原生取证
+
+在非 root GNU 目标用调度实际分配的 `SHARED_SLOT_ROOT` 和 `SHARED_SLOT`，从上述私有输入根构建独立 v6 制品。AMD64 仍需同架构固定源制备和独立内核。从含上述四个提交的源码编译双 socket 薄探针，在同一物理槽串行复制后释放槽位。以下命令在该网关源码根执行，沿用客体既有 Rust 环境。旧 v7 薄探针及其隔离回执继续用于 v7。
+
+```sh
+revision=sigit-1.7.10-model-source-v6-unix-mcp
+python3 -B "$SIGIT_V6_INPUT/patches/acp-model-source/sigit/prepare_linux.py" build \
+  --v6-unix-mcp "$SIGIT_V6_INPUT/prepared" "$SIGIT_V6_INPUT/$revision" \
+  --cargo-slot-root "$SHARED_SLOT_ROOT" --cargo-slot "$SHARED_SLOT"
+python3 -I - "$PWD" "$SHARED_SLOT_ROOT" "$SHARED_SLOT" "$SIGIT_V6_INPUT/supervisor" <<'PY'
+from pathlib import Path
+import sys
+source, root, slot, output = sys.argv[1:]
+sys.path.insert(0, str(Path(source) / "scripts"))
+from cargo_slot import run
+sys.exit(run(["sh", "-c", 'cd "$1" && cargo build --locked -j 1 -p acp-host-io --example sigit_linux_candidate && install -m 700 "$CARGO_TARGET_DIR/debug/examples/sigit_linux_candidate" "$2"',
+              "sh", source, output], root=Path(root), number=int(slot)))
+PY
+python3 -B scripts/verify_sigit_linux_unix_mcp.py inspect \
+  --candidate "$SIGIT_V6_INPUT/$revision" --output "$SIGIT_V6_INPUT/files.json"
+python3 -B scripts/verify_sigit_linux_unix_mcp.py native \
+  --supervisor "$SIGIT_V6_INPUT/supervisor" --candidate "$SIGIT_V6_INPUT/$revision" \
+  --isolation "$SIGIT_V6_INPUT/native-isolation.json" --mcp "$SIGIT_V6_INPUT/native-mcp.json"
+```
+
+探针从私有目录使用真实 Bubblewrap 和双合成 Unix HTTP 监听。覆盖 ACP 握手与建会、按原 ID 批准一次、拒绝零请求、撤权零执行、重新加载后的空目录、子进程和两条 socket 清理。两份证据绑定同一架构、源码树、候选 ELF 与薄探针。记录只供独立审查引用。
+
+### 同架构实验网关
+
+在独立审查两份原生回执和完整输出文件图后，准备实验输入 `{"experimental_only": true, "reviewed_runtime": {...}}`。内层字段按逐架构合同填写，`runtime.files` 从独立回读时取得的完整文件图构成。将实验审批写入独立 `git archive` 源码树，使用调度槽构建 `-p vw-cli --bin shiju` 并复制，另存 SHA-256。仓库审批表及已冻结的 v7 实验源码与回执分别保留。
+
+```sh
+python3 -B scripts/verify_sigit_linux_unix_mcp.py prepare "$SIGIT_GATEWAY_SOURCE" \
+  --review "$SIGIT_REVIEW" --isolation "$SIGIT_V6_INPUT/native-isolation.json" \
+  --mcp "$SIGIT_V6_INPUT/native-mcp.json"
+python3 -B scripts/verify_sigit_linux_unix_mcp.py formal \
+  --gateway-bin "$SIGIT_GATEWAY_BIN" --gateway-sha256 "$SIGIT_GATEWAY_SHA256" \
+  --candidate "$SIGIT_V6_INPUT/$revision" --review "$SIGIT_REVIEW" \
+  --isolation "$SIGIT_V6_INPUT/native-isolation.json" --mcp "$SIGIT_V6_INPUT/native-mcp.json" \
+  --output "$SIGIT_V6_INPUT/formal-mcp.json"
+```
+
+正式探针先查冷态、篡改与链接拒绝、幂等安装和发现，再选合成 Chat 模型与已审项目 MCP。检查批准和拒绝的关联 ID、已消费批准不可重放、待审批时撤除审查、撤权后模型零请求，以及移除选集后续轮只读、正式进程和隔离 socket 清理。准入前仍须两架构实测。v7 的早先只读回执所含工具拒绝仅约束 v7，v6 的新入口也仅用于 MCP，Skill 继续独立阻塞。
+
 ### 生产注册与正式验收
 
 Unix MCP 选用独立的 [逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json)。每个 GNU 目标须登记固定的 v6 源码树摘要、两份独立的隔离审查回执摘要，以及同一修订、版本、目标、固定入口与参数的完整可安装文件清单。候选树内的构建回执只列入完整性清单。v7 继续由原只读审查表维护。

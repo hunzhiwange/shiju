@@ -107,6 +107,20 @@ class SigitLinuxPrepareTests(unittest.TestCase):
         self.assertNotIn(candidate['prepared_tree_sha256'],
                          [standalone['prepared_tree_sha256'], readonly['prepared_tree_sha256']])
         self.assertNotIn('reviewed_runtimes', candidate)
+        self.assertEqual(candidate['targets'], readonly['targets'])
+        self.assertEqual(candidate['rust_toolchain'], readonly['rust_toolchain'])
+
+    def test_unix_mcp_build_seals_its_own_tree_before_any_compilation(self):
+        with (patch.object(builder.platform, 'system', return_value='Linux'),
+              patch.object(builder.platform, 'machine', return_value='aarch64'),
+              patch.object(builder.os, 'geteuid', return_value=1000),
+              patch.object(builder.os, 'confstr', return_value='glibc 2.35'),
+              patch.object(builder, 'check_source', side_effect=ValueError('wrong tree')) as check,
+              patch.object(builder.subprocess, 'run') as run):
+            with self.assertRaisesRegex(ValueError, 'wrong tree'):
+                builder.build(Path('/not-a-tree'), Path('/not-an-output'), unix_mcp=True)
+            self.assertEqual(check.call_args.args[1]['revision'], 'sigit-1.7.10-model-source-v6-unix-mcp')
+            run.assert_not_called()
 
     def test_library_inspection_never_executes_elf_and_rejects_search_overrides(self):
         with patch.object(builder.subprocess, 'check_output', return_value=' (RUNPATH) [/tmp/injected]') as inspect:

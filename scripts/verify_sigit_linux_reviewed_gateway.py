@@ -54,8 +54,8 @@ def review_inputs():
     return recipe, review
 
 
-def verify_files(report, runtime):
-    require(len(report["files"]) == 8 and {
+def verify_files(report, runtime, *, expected_files=8):
+    require((expected_files is None or len(report["files"]) == expected_files) and {
         name: {key: value[key] for key in ("sha256", "executable")}
         for name, value in report["files"].items()
     } == runtime["files"], "siGit artifact files differ from the independent review")
@@ -78,7 +78,7 @@ def get(url, route, body=None, *, method=None, timeout=60):
     return json.loads(request(url, route, body, method, timeout=timeout))
 
 
-def check_installation(url, root, candidate, runtime):
+def check_installation(url, root, candidate, runtime, *, unix_mcp=False):
     installed = root / runtime["revision"]
     offered = root / "candidates" / runtime["revision"]
     require(not root.exists() and get(url, INSTALL)["supported"] is True
@@ -113,7 +113,9 @@ def check_installation(url, root, candidate, runtime):
             and installed.stat().st_ino == inode and Path(spec["command"]) == installed / runtime["entry"]
             and spec.get("args") == runtime["args"] and not spec.get("env"),
             "siGit installation and rediscovery disagree")
-    verify_files(inspect_artifact(installed, "aarch64"), runtime)
+    architecture = runtime["target"].removesuffix("-unknown-linux-gnu")
+    verify_files(inspect_artifact(installed, architecture, unix_mcp=unix_mcp), runtime,
+                 expected_files=None if unix_mcp else 8)
 
 
 class ModelHandler(sigit.Handler):
@@ -157,7 +159,8 @@ def observe_gateway_process(owner, runtime):
     identities = linux_descendant_chain(proc, pid, owner)
     linux_isolation(proc, pid, owner, os.geteuid(), filters=2)
     files = runtime["files"]
-    loader = Path(INTERPRETERS["aarch64"]).name
+    architecture = runtime["target"].removesuffix("-unknown-linux-gnu")
+    loader = Path(INTERPRETERS[architecture]).name
     require(sha256(proc / str(pid) / "exe") == files["libraries/" + loader]["sha256"],
             "siGit mapped loader differs from the approved output")
     linux_executable_mapping(proc, pid, "app/package/sigit", files["package/sigit"]["sha256"])

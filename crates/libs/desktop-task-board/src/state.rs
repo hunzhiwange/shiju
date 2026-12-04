@@ -616,6 +616,10 @@ impl State {
         self.work_project_snapshots.clear();
         self.work_projects_request = None;
         self.work_projects_load_failed = false;
+        if let Some(project) = &mut self.work_project {
+            project.progress = Default::default();
+            project.activity = Default::default();
+        }
     }
 
     pub fn work_task_visible(&self, project: &str, task: &desktop_task_model::Task, configured_agent: bool) -> bool {

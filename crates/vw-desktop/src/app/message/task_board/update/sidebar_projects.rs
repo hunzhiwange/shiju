@@ -100,13 +100,10 @@ pub(super) fn open_task(app: &mut App, project_path: String, task_id: String) ->
     if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
         return update(app, TaskBoardMessage::OpenTaskDetail { project_path, task_id });
     }
-    let open = open_work_project(app, &project_path, true);
+    let open = open_work_project(app, &project_path, Some(WorkProjectTab::Tasks));
     if app.navigation_tabs.screen == Screen::TaskBoard
         && app.navigation_tabs.project_path.as_ref() == Some(&project_path)
     {
-        if let Some(project) = &mut app.task_board.work_project {
-            project.tab = WorkProjectTab::Tasks;
-        }
         app.task_board.work_sidebar_opening_task = Some((project_path, task_id));
     }
     open

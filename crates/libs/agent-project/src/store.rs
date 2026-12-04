@@ -19,7 +19,10 @@ use agent_database::GlobalDatabase;
 use agent_database::config::DatabaseProvider;
 
 mod postgres;
+mod access;
 pub mod task_numbers;
+mod work_properties;
+pub use access::AccessUpdate;
 
 use postgres::PostgresProjectStore;
 
@@ -112,6 +115,8 @@ impl ProjectStore {
                         .execute_batch(PROJECTS_SCHEMA)
                         .context("initialize SQLite projects schema")?;
                     connection.execute_batch(task_numbers::TASK_NUMBER_SCHEMA)?;
+                    connection.execute_batch(work_properties::SCHEMA)?;
+                    connection.execute_batch(access::SCHEMA)?;
                     Ok(())
                 })?;
                 ProjectStoreProvider::Sqlite(database)
@@ -125,14 +130,40 @@ impl ProjectStore {
 
     /// 在指定租户下创建项目；重复作用域返回数据库约束错误。
     pub fn create(&self, tenant: &TenantScope, info: &Info) -> Result<()> {
-        validate_info(info)?;
+        let scope = ProjectScope::new(tenant.clone(), info.id.as_str().into())?;
+        self.create_project(&scope, info, None)
+    }
+
+    pub(crate) fn create_with_work_properties(
+        &self,
+        scope: &ProjectScope,
+        info: &Info,
+        properties: &project_types::WorkProjectProperties,
+    ) -> Result<()> {
+        self.create_project(scope, info, Some(properties))
+    }
+
+    fn create_project(
+        &self,
+        scope: &ProjectScope,
+        info: &Info,
+        properties: Option<&project_types::WorkProjectProperties>,
+    ) -> Result<()> {
+        validate_matching_info(scope, info)?;
         match &self.provider {
             ProjectStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                insert_project(&connection, tenant, info)?;
-                Ok(())
+                database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
+                    insert_project(transaction, scope.tenant_scope(), info)?;
+                    if let Some(access) = access::new_owner(scope) {
+                        access::write_sqlite(transaction, scope, &access)?;
+                    }
+                    if let Some(properties) = properties {
+                        work_properties::write_sqlite(transaction, scope, properties)?;
+                    }
+                    Ok(())
+                })
             }
-            ProjectStoreProvider::Postgres(store) => store.create(tenant, info),
+            ProjectStoreProvider::Postgres(store) => store.create(scope, info, properties),
         }
     }
 

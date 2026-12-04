@@ -86,6 +86,33 @@ impl GatewaySchedulerClient {
             .await
     }
 
+    pub async fn agent_scheduler_project_progress(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        utc_offset_minutes: i16,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerProjectProgressHistory, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!("{}/progress", agent_scheduler_project_path(scope));
+        self.transport
+            .get_json(&path, &[("utc_offset_minutes".into(), utc_offset_minutes.to_string())])
+            .await
+    }
+
+    pub async fn agent_scheduler_project_activity(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        before: Option<&vw_api_agent_scheduler::AgentSchedulerProjectActivityCursor>,
+        limit: usize,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerProjectActivityPage, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!("{}/activity", agent_scheduler_project_path(scope));
+        let mut query = vec![("limit".to_owned(), limit.to_string())];
+        if let Some(cursor) = before {
+            query.push(("before".to_owned(), serde_json::to_string(cursor).map_err(|error| error.to_string())?));
+        }
+        self.transport.get_json(&path, &query).await
+    }
+
     /// 拉取 Agent Scheduler 项目任务图及实时就绪性快照。
     pub async fn agent_scheduler_task_graph(
         &self,

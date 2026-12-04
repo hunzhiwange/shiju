@@ -399,6 +399,21 @@ pub struct AgentSchedulerTaskBoardStatusResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerProjectProgressHistory {
+    pub points: Vec<AgentSchedulerProjectProgressPoint>,
+    pub estimated_completion_day_ms: Option<TimestampMs>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerProjectProgressPoint {
+    /// The report's calendar date, encoded as midnight UTC.
+    pub day_ms: TimestampMs,
+    pub scope: usize,
+    pub started: usize,
+    pub completed: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerWorkProjectSnapshotDto {
     pub project_id: ProjectId,
     pub directory: String,
@@ -914,6 +929,33 @@ pub struct AgentSchedulerTaskBoardEventDto {
 pub struct AgentSchedulerTaskBoardEventsResponse {
     pub cursor: i64,
     pub events: Vec<AgentSchedulerTaskBoardEventDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerProjectActivityCursor {
+    pub timestamp_ms: TimestampMs,
+    pub task_id: TaskId,
+    pub seq_no: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentSchedulerProjectActivityKind {
+    Created { author: Option<String> },
+    StatusChanged { from_status_key: String, to_status_key: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerProjectActivityEntry {
+    pub cursor: AgentSchedulerProjectActivityCursor,
+    pub task_title: String,
+    pub activity: AgentSchedulerProjectActivityKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerProjectActivityPage {
+    pub entries: Vec<AgentSchedulerProjectActivityEntry>,
+    pub next_cursor: Option<AgentSchedulerProjectActivityCursor>,
 }
 
 /// Agent Scheduler 桌面任务板日志条目。

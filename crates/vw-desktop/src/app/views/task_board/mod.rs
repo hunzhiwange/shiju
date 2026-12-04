@@ -14,6 +14,9 @@ mod navigation;
 mod panel;
 mod phases;
 mod project;
+pub(in crate::app) use project::access::{is_open as project_access_open, with_dialog as with_project_access_dialog};
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) use project::create::with_dialog as with_new_project_dialog;
 mod properties;
 mod search;
 mod style;

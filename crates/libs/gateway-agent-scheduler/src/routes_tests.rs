@@ -70,6 +70,51 @@ async fn scheduler_project_route_wrappers_resolve_context_before_gateway_calls()
     );
 }
 
+#[tokio::test]
+async fn restricted_project_is_hidden_from_scheduler_list_detail_and_attachments() {
+    use vw_api_transport::{ProjectScope, UserId};
+
+    let directory = tempfile::tempdir().expect("project directory");
+    let project_id = scheduler_project_id(directory.path());
+    let tenant = project::default_tenant_scope();
+    let owner = tenant.clone().with_user_id(UserId::new("acl-owner").unwrap());
+    let scope = ProjectScope::new(owner, project_id.as_str().into()).unwrap();
+    let store = project::runtime_store().unwrap();
+    let access = store.project_access(&scope).unwrap().unwrap();
+    let request = serde_json::from_value(json!({
+        "expected": access,
+        "visibility": "members",
+        "members": ["acl-member"],
+    })).unwrap();
+    assert!(matches!(
+        store.update_project_access(&scope, request).unwrap(),
+        project::store::AccessUpdate::Saved(_)
+    ));
+
+    let router = router_with_gateway::<()>(Arc::new(MinimalGateway));
+    let outsider = router.clone().layer(Extension(tenant.clone()));
+    for path in [
+        format!("/agent-scheduler/projects/{project_id}/tasks/task-a/detail"),
+        format!("/agent-scheduler/projects/{project_id}/tasks/task-a/attachments/attachment-a"),
+    ] {
+        let response = outsider.clone().oneshot(
+            Request::builder().uri(path).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    let member = tenant.with_user_id(UserId::new("acl-member").unwrap());
+    for (app, visible) in [(outsider, false), (router.layer(Extension(member)), true)] {
+        let response = app.oneshot(
+            Request::builder().uri("/agent-scheduler/tasks").body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let payload = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let projects: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(projects.as_array().unwrap().iter().any(|item| item["project_id"] == project_id), visible);
+    }
+}
+
 #[derive(Default)]
 struct MinimalGateway;
 

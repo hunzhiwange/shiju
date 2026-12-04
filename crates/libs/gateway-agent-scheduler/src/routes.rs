@@ -111,6 +111,14 @@ where
                 .post(agent_scheduler_project_create_task),
         )
         .route(
+            "/agent-scheduler/projects/{project_id}/progress",
+            axum::routing::get(agent_scheduler_project_progress),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/activity",
+            axum::routing::get(agent_scheduler_project_activity),
+        )
+        .route(
             "/agent-scheduler/projects/{project_id}/task-graph",
             axum::routing::get(agent_scheduler_project_task_graph)
                 .put(agent_scheduler_project_replace_task_graph),
@@ -315,6 +323,45 @@ async fn agent_scheduler_project_tasks(
 }
 
 #[derive(serde::Deserialize)]
+struct ProjectProgressQuery {
+    #[serde(default)]
+    utc_offset_minutes: i16,
+}
+
+async fn agent_scheduler_project_progress(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Query(query): Query<ProjectProgressQuery>,
+) -> Result<Json<vw_api_agent_scheduler::AgentSchedulerProjectProgressHistory>, ApiError> {
+    if !(-14 * 60..=14 * 60).contains(&query.utc_offset_minutes) {
+        return Err(ApiError::bad_request("invalid UTC offset"));
+    }
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.project_progress_history(context, query.utc_offset_minutes).await.map(Json)
+}
+
+#[derive(serde::Deserialize)]
+struct ProjectActivityQuery {
+    before: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn agent_scheduler_project_activity(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Query(query): Query<ProjectActivityQuery>,
+) -> Result<Json<vw_api_agent_scheduler::AgentSchedulerProjectActivityPage>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    let before = query.before.as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|_| ApiError::bad_request("invalid project activity cursor"))?;
+    gateway.project_activity(context, before, query.limit.unwrap_or(30)).await.map(Json)
+}
+
+#[derive(serde::Deserialize)]
 struct WorkTasksQuery {
     exclude_project_id: Option<ProjectId>,
 }
@@ -324,7 +371,7 @@ async fn agent_scheduler_work_tasks(
     Extension(gateway): Extension<SharedAgentSchedulerGateway>,
     Query(query): Query<WorkTasksQuery>,
 ) -> Result<Json<Vec<AgentSchedulerWorkProjectSnapshotDto>>, ApiError> {
-    let projects = project::list(&tenant)
+    let projects = project::accessible_projects(&tenant)
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
     let projects = projects.into_iter().filter(|project| {
@@ -567,7 +614,7 @@ async fn resolve_project_context(
 ) -> Result<AgentSchedulerContext, ApiError> {
     let project_scope = ProjectScope::new(tenant, ProjectId::from(project_id))
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let project = project::get(&project_scope)
+    let project = project::visible_project(&project_scope)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?
         .ok_or_else(|| ApiError::not_found("project not found"))?;

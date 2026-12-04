@@ -7037,6 +7037,7 @@ dependencies = [
  "tracing",
  "vw-api-agent-scheduler",
  "vw-api-chat-identity",
+ "vw-api-project",
  "vw-api-task",
  "vw-api-task-lifecycle",
  "vw-api-transport",
@@ -15093,6 +15094,7 @@ name = "project-types"
 version = "0.7.10"
 dependencies = [
  "anyhow",
+ "chrono",
  "serde",
  "serde_json",
  "storage-types",
@@ -20938,6 +20940,8 @@ dependencies = [
 name = "vw-api-project"
 version = "0.7.10"
 dependencies = [
+ "chrono",
+ "project-types",
  "serde",
  "serde_json",
  "vw-api-session",

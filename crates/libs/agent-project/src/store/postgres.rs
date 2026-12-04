@@ -87,7 +87,7 @@ const PROJECT_COLUMNS: &str = "project_id, worktree, vcs, name, icon_json, comma
 #[derive(Debug, Clone)]
 /// 项目注册表的 PostgreSQL 后端。
 pub(super) struct PostgresProjectStore {
-    database: GlobalDatabase,
+    pub(super) database: GlobalDatabase,
 }
 
 impl PostgresProjectStore {
@@ -98,16 +98,30 @@ impl PostgresProjectStore {
                 .batch_execute(PROJECTS_SCHEMA)
                 .context("initialize PostgreSQL projects schema")?;
             transaction.batch_execute(task_numbers::TASK_NUMBER_SCHEMA)?;
+            transaction.batch_execute(super::work_properties::SCHEMA)?;
+            transaction.batch_execute(super::access::SCHEMA)?;
             Ok(())
         })?;
         Ok(Self { database })
     }
 
     /// 在租户作用域内创建项目。
-    pub(super) fn create(&self, tenant: &TenantScope, info: &Info) -> Result<()> {
+    pub(super) fn create(
+        &self,
+        scope: &ProjectScope,
+        info: &Info,
+        properties: Option<&project_types::WorkProjectProperties>,
+    ) -> Result<()> {
         let mut connection = self.database.connect_postgres()?;
-        insert_project(&mut *connection, tenant, info)
-            .context("create scoped PostgreSQL project")?;
+        let mut transaction = connection.transaction()?;
+        insert_project(&mut transaction, scope.tenant_scope(), info)?;
+        if let Some(access) = super::access::new_owner(scope) {
+            super::access::write_postgres(&mut transaction, scope, &access)?;
+        }
+        if let Some(properties) = properties {
+            super::work_properties::write_postgres(&mut transaction, scope, properties)?;
+        }
+        transaction.commit()?;
         Ok(())
     }
 

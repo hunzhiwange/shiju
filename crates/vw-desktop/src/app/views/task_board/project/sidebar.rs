@@ -39,14 +39,16 @@ pub(super) fn view<'a>(
             Properties,
             i18n.__("属性"),
             Some(settings_close_button(close).into()),
-            || { properties::view(app, i18n, path) }
+            || { properties::view(app, i18n, path, &project.properties) }
         ),
-        section(project, Progress, i18n.__("进度"), None, || progress::view(app, i18n)),
+        section(project, Progress, i18n.__("进度"), None, || {
+            progress::view(app, i18n, &project.progress)
+        }),
         section(project, Breakdown, i18n.__("分布"), None, || {
             breakdown::view(app, i18n, project.breakdown_by_label)
         }),
         section(project, Activity, i18n.__("动态"), view_all, || {
-            activity_list(app, i18n, path, Some(5)).into()
+            activity_list(app, i18n, path, true).into()
         }),
     ]
     .width(Length::Fill)

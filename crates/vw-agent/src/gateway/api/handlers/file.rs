@@ -31,6 +31,7 @@ where
     S: Clone + Send + Sync + 'static,
 {
     gateway_file::router::<S, FileHost>()
+        .route_layer(axum::middleware::from_fn(crate::gateway::user_scope::session_user))
 }
 
 // Production middleware coverage belongs to the composed gateway host.

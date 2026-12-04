@@ -9,8 +9,8 @@
 use vw_api_transport::common::OperationAck;
 use vw_api_project::{
     GetProjectResponse, ListProjectChangeRecordsResponse, ListProjectsRequest,
-    ListProjectsResponse, ProjectDto, ProjectScopeDto, ResolveProjectRequest, ResolveProjectResponse,
-    TenantScopeDto, UpdateProjectRequest,
+    ListProjectsResponse, ProjectDto, ProjectScopeDto, RegisterWorkProjectRequest, ResolveProjectRequest, ResolveProjectResponse,
+    ProjectAccessResponse, TenantScopeDto, UpdateProjectAccessRequest, UpdateProjectRequest, WorkProjectProperties, WorkProjectPropertyChange,
 };
 use vw_api_worktree::{
     CreateWorktreeRequest, CreateWorktreeResponse, DeleteWorktreeRequest, GetWorktreeResponse,
@@ -86,6 +86,15 @@ impl GatewayProjectClient {
         self.transport.post_json("/v1/projects/resolve-workspace", &[], &()).await
     }
 
+    pub async fn project_register_work_project(
+        &self,
+        scope: &TenantScopeDto,
+        request: &RegisterWorkProjectRequest,
+    ) -> Result<ResolveProjectResponse, String> {
+        self.ensure_tenant_scope(scope)?;
+        self.transport.post_json("/v1/projects/register-work-project", &[], request).await
+    }
+
     /// 读取单个项目详情。
     ///
     /// `project_id` 必须是网关已登记项目的稳定标识。
@@ -115,6 +124,37 @@ impl GatewayProjectClient {
         request: &UpdateProjectRequest,
     ) -> Result<GetProjectResponse, String> {
         self.transport.patch_json(&self.project_scope_path(scope)?, &[], request).await
+    }
+
+    pub async fn project_work_properties(
+        &self,
+        scope: &ProjectScopeDto,
+    ) -> Result<WorkProjectProperties, String> {
+        self.transport
+            .get_json(&format!("{}/work-properties", self.project_scope_path(scope)?), &[])
+            .await
+    }
+
+    pub async fn project_access(&self, scope: &ProjectScopeDto) -> Result<ProjectAccessResponse, String> {
+        self.transport.get_json(&format!("{}/access", self.project_scope_path(scope)?), &[]).await
+    }
+
+    pub async fn project_update_access(
+        &self,
+        scope: &ProjectScopeDto,
+        request: &UpdateProjectAccessRequest,
+    ) -> Result<ProjectAccessResponse, String> {
+        self.transport.put_json(&format!("{}/access", self.project_scope_path(scope)?), &[], request).await
+    }
+
+    pub async fn project_update_work_properties(
+        &self,
+        scope: &ProjectScopeDto,
+        change: &WorkProjectPropertyChange,
+    ) -> Result<WorkProjectProperties, String> {
+        self.transport
+            .patch_json(&format!("{}/work-properties", self.project_scope_path(scope)?), &[], change)
+            .await
     }
 
     /// 列出项目下的全部 worktree。

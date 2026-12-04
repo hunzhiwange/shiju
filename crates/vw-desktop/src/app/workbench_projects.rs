@@ -1,12 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use chrono::NaiveDate;
 use desktop_terminal::workspace::{read_json, write_json};
+use desktop_task_board::work_views::{WorkProjectMember, WorkProjectProperty};
 use desktop_workspace::views::modals::recent_project_remove;
 use iced::widget::pane_grid::ResizeEvent;
 use iced::{Element, Point, Task};
 use sha2::{Digest, Sha256};
-use vw_api_project::{GetProjectResponse, ProjectDto};
+use vw_api_project::{
+    GetProjectResponse, ProjectDto, RegisterWorkProjectRequest, WorkProjectProperties,
+    WorkProjectPropertyChange,
+};
 use vw_api_types::cli_workbench::CliWorkbenchProject;
 use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 
@@ -38,6 +43,18 @@ pub(crate) enum Event {
     RemoveCanceled,
     RemoveConfirmed(String),
     Add(ProjectList),
+    NewProjectFolderPicked {
+        scope: String,
+        result: Result<Option<String>, String>,
+    },
+    NewProjectMemberLoaded(u64, Option<WorkProjectMember>),
+    NewProjectEdit(Option<WorkProjectProperty>),
+    NewProjectLeadSearch(String),
+    NewProjectProperty(WorkProjectPropertyChange),
+    NewProjectShiftCalendar(i32),
+    NewProjectCancel,
+    NewProjectSubmit,
+    NewProjectRegistered(u64, Result<ProjectDto, String>),
     Added {
         scope: String,
         from_picker: bool,
@@ -56,6 +73,7 @@ pub(crate) enum Event {
 }
 
 pub(crate) const SEARCH_INPUT: &str = "workbench-project-search";
+pub(crate) const NEW_PROJECT_LEAD_INPUT: &str = "new-work-project-lead";
 
 impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -76,10 +94,26 @@ pub(crate) struct Search {
     pub(crate) query: String,
 }
 
+pub(crate) struct NewWorkProject {
+    scope: String,
+    generation: u64,
+    pub(crate) directory: String,
+    pub(crate) properties: WorkProjectProperties,
+    pub(crate) calendar_month: Option<NaiveDate>,
+    pub(crate) member: Option<WorkProjectMember>,
+    pub(crate) fallback_member: String,
+    pub(crate) editor: Option<WorkProjectProperty>,
+    pub(crate) search: String,
+    pub(crate) saving: bool,
+    pub(crate) error: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) menu: Option<Menu>,
     pub(crate) adding: bool,
+    pub(crate) new_project: Option<NewWorkProject>,
+    new_project_generation: u64,
     search: Option<Search>,
     pub(super) switcher_screen: Option<Screen>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
@@ -128,6 +162,7 @@ impl State {
             self.menu = None;
             self.removing = None;
             self.editing = None;
+            self.new_project = None;
             self.search = None;
             self.switcher_screen = None;
             self.catalog = None;
@@ -306,12 +341,77 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::RemoveCanceled => app.workbench_projects.removing = None,
         Event::RemoveConfirmed(path) => return remove(app, path),
         Event::Add(list) if list.is_visible(app) => {
+            if list.is_task_board() {
+                return pick_new_work_project(app);
+            }
             let destination = match list {
                 ProjectList::Terminal => AddDestination::Catalog,
-                list if list.is_task_board() => AddDestination::TaskBoard,
                 _ => AddDestination::Chat,
             };
             return pick_folder(app, destination);
+        }
+        Event::NewProjectFolderPicked { scope, result } => {
+            return open_new_work_project(app, scope, result);
+        }
+        Event::NewProjectMemberLoaded(generation, member) => {
+            if let Some(draft) = app.workbench_projects.new_project.as_mut()
+                .filter(|draft| draft.generation == generation)
+            {
+                draft.member = member;
+            }
+        }
+        Event::NewProjectEdit(editor) => {
+            if let Some(draft) = app.workbench_projects.new_project.as_mut().filter(|draft| !draft.saving) {
+                draft.editor = editor;
+                draft.search.clear();
+                draft.calendar_month = match editor {
+                    Some(WorkProjectProperty::StartDate) => draft.properties.start_date,
+                    Some(WorkProjectProperty::DueDate) => draft.properties.due_date,
+                    _ => None,
+                };
+                if editor == Some(WorkProjectProperty::Lead) {
+                    return iced::widget::operation::focus(NEW_PROJECT_LEAD_INPUT);
+                }
+            }
+        }
+        Event::NewProjectLeadSearch(query) => {
+            if let Some(draft) = app.workbench_projects.new_project.as_mut()
+                .filter(|draft| draft.editor == Some(WorkProjectProperty::Lead))
+            {
+                draft.search = query;
+            }
+        }
+        Event::NewProjectProperty(change) => {
+            if let Some(draft) = app.workbench_projects.new_project.as_mut().filter(|draft| !draft.saving) {
+                draft.editor = None;
+                match draft.properties.clone().apply(change) {
+                    Ok(properties) => {
+                        draft.properties = properties;
+                        draft.error = None;
+                    }
+                    Err(_) => draft.error = Some("截止日期不能早于开始日期".into()),
+                }
+            }
+        }
+        Event::NewProjectShiftCalendar(offset) => {
+            if let Some(draft) = app.workbench_projects.new_project.as_mut().filter(|draft| {
+                !draft.saving && matches!(
+                    draft.editor, Some(WorkProjectProperty::StartDate | WorkProjectProperty::DueDate)
+                )
+            }) {
+                draft.calendar_month = Some(task_board::shift_project_calendar_month(
+                    draft.calendar_month, offset,
+                ));
+            }
+        }
+        Event::NewProjectCancel => {
+            if app.workbench_projects.new_project.as_ref().is_some_and(|draft| !draft.saving) {
+                app.workbench_projects.new_project = None;
+            }
+        }
+        Event::NewProjectSubmit => return register_new_work_project(app),
+        Event::NewProjectRegistered(generation, result) => {
+            return finish_new_work_project(app, generation, result);
         }
         Event::Added { scope, from_picker, destination, result } => {
             if from_picker {
@@ -350,7 +450,14 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     } else {
                         Task::none()
                     };
-                    return Task::batch([open, refresh_lists(app)]);
+                    let properties = if list.is_visible(app)
+                        && app.task_board.work_project.as_ref().is_some_and(|project| !project.sidebar_open)
+                    {
+                        task_board::update(app, TaskBoardMessage::ToggleWorkProjectSidebar)
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([open, properties, refresh_lists(app)]);
                 }
                 AddDestination::Chat => {}
             }
@@ -484,10 +591,140 @@ pub(crate) fn pick_project_folder(app: &mut App) -> Task<Message> {
 }
 
 fn pick_folder(app: &mut App, destination: AddDestination) -> Task<Message> {
-    if app.workbench_projects.adding {
+    if app.workbench_projects.adding || app.workbench_projects.new_project.is_some() {
         Task::none()
     } else {
         add(app, None, destination)
+    }
+}
+
+async fn select_project_folder() -> Result<Option<String>, String> {
+    let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
+        return Ok(None);
+    };
+    folder.path().to_str().map(|path| Some(path.to_owned())).ok_or_else(|| "Invalid project path".into())
+}
+
+fn pick_new_work_project(app: &mut App) -> Task<Message> {
+    if app.workbench_projects.adding || app.workbench_projects.new_project.is_some() {
+        return Task::none();
+    }
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    if !crate::app::config::is_native_loopback_gateway(&endpoint) {
+        return app.show_localized_toast(ToastKind::Error, "远程网关不支持选择本机目录。", vec![]);
+    }
+    app.workbench_projects.adding = true;
+    let scope = scope_key(&endpoint);
+    Task::perform(select_project_folder(), move |result| {
+        Message::WorkbenchProjects(Event::NewProjectFolderPicked { scope: scope.clone(), result })
+    })
+}
+
+fn open_new_work_project(
+    app: &mut App,
+    scope: String,
+    result: Result<Option<String>, String>,
+) -> Task<Message> {
+    app.workbench_projects.adding = false;
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    if scope != scope_key(&endpoint) || !ProjectList::Page(Screen::TaskBoard).is_visible(app) {
+        return Task::none();
+    }
+    let directory = match result {
+        Ok(Some(directory)) => directory,
+        Ok(None) => return Task::none(),
+        Err(_) => return app.show_localized_toast(ToastKind::Error, "添加项目失败", vec![]),
+    };
+    let state = &mut app.workbench_projects;
+    state.new_project_generation = state.new_project_generation.wrapping_add(1);
+    let generation = state.new_project_generation;
+    state.new_project = Some(NewWorkProject {
+        scope,
+        generation,
+        directory,
+        properties: WorkProjectProperties::default(),
+        calendar_month: None,
+        member: None,
+        fallback_member: endpoint.user_id().as_ref().to_owned(),
+        editor: None,
+        search: String::new(),
+        saving: false,
+        error: None,
+    });
+    app.task_board.work_toolbar_menu = None;
+    Task::perform(task_board::project_lead_member(app, endpoint), move |member| {
+        Message::WorkbenchProjects(Event::NewProjectMemberLoaded(generation, member))
+    })
+}
+
+fn register_new_work_project(app: &mut App) -> Task<Message> {
+    if !ProjectList::Page(Screen::TaskBoard).is_visible(app) {
+        return Task::none();
+    }
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let Some(draft) = app.workbench_projects.new_project.as_mut().filter(|draft| {
+        !draft.saving && draft.scope == scope_key(&endpoint)
+    }) else {
+        return Task::none();
+    };
+    if !std::path::Path::new(&draft.directory).is_dir() {
+        draft.error = Some("项目目录不存在或不可访问".into());
+        return Task::none();
+    }
+    let default_properties = draft.properties == WorkProjectProperties::default();
+    let request = RegisterWorkProjectRequest {
+        directory: draft.directory.clone(),
+        priority: draft.properties.priority,
+        lead: draft.properties.lead.clone(),
+        start_date: draft.properties.start_date,
+        due_date: draft.properties.due_date,
+    };
+    draft.saving = true;
+    draft.editor = None;
+    draft.error = None;
+    let generation = draft.generation;
+    Task::perform(async move {
+        let client = GatewayClient::new(endpoint)?;
+        let tenant = client.endpoint().tenant_scope();
+        if default_properties {
+            return desktop_workspace::project_message::gateway::resolve_gateway_project(
+                &client, tenant, &request.directory,
+            ).await;
+        }
+        gateway_project::GatewayProjectClient::new(client.transport().clone())
+            .project_register_work_project(tenant, &request).await.map(|response| response.project)
+    }, move |result| Message::WorkbenchProjects(Event::NewProjectRegistered(generation, result)))
+}
+
+fn finish_new_work_project(
+    app: &mut App,
+    generation: u64,
+    result: Result<ProjectDto, String>,
+) -> Task<Message> {
+    let Some(draft) = app.workbench_projects.new_project.as_mut().filter(|draft| {
+        draft.generation == generation && draft.saving
+    }) else {
+        return Task::none();
+    };
+    match result {
+        Ok(project) => {
+            let scope = draft.scope.clone();
+            let picked = draft.directory.clone();
+            app.workbench_projects.new_project = None;
+            update(app, Event::Added {
+                scope, from_picker: false, destination: AddDestination::TaskBoard,
+                result: Ok(Some((project, picked))),
+            })
+        }
+        Err(error) => {
+            draft.saving = false;
+            draft.error = Some(if error.starts_with("gateway request failed: 409 ") {
+                "项目已登记，请在属性栏修改。".into()
+            } else {
+                error
+            });
+            Task::none()
+        }
     }
 }
 
@@ -514,10 +751,10 @@ fn add(app: &mut App, directory: Option<String>, destination: AddDestination) ->
             let directory = match directory {
                 Some(directory) => directory,
                 None => {
-                    let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
+                    let Some(folder) = select_project_folder().await? else {
                         return Ok(None);
                     };
-                    folder.path().to_str().ok_or("Invalid project path")?.to_owned()
+                    folder
                 }
             };
             let client = GatewayClient::new(endpoint)?;

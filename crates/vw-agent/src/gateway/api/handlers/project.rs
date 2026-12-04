@@ -12,7 +12,9 @@ fn project_host() -> gateway_project::ProjectHost {
 pub(crate) fn router<S>() -> axum::Router<S>
 where S: Clone + Send + Sync + 'static,
 {
-    gateway_project::router(project_host()).merge(super::worktree_management::router())
+    gateway_project::router(project_host())
+        .merge(super::worktree_management::router())
+        .route_layer(axum::middleware::from_fn(crate::gateway::user_scope::session_user))
 }
 
 #[cfg(test)]

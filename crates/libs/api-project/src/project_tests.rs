@@ -3,7 +3,7 @@
 use vw_api_transport::id::ProjectId;
 use crate::project::{
     ListProjectsRequest, ProjectGitStateDto, ProjectScopeDto, ProjectStatus, TenantScopeDto,
-    UpdateProjectRequest,
+    RegisterWorkProjectRequest, UpdateProjectRequest,
 };
 use serde_json::json;
 
@@ -30,6 +30,27 @@ fn project_requests_default_optional_fields() {
         behind: Some(1),
     };
     assert_eq!(serde_json::to_value(git).expect("serialize")["behind"], json!(1));
+}
+
+#[test]
+fn project_registration_dates_are_optional_calendar_days() {
+    let legacy: RegisterWorkProjectRequest =
+        serde_json::from_value(json!({"directory": "/workspace/project"})).expect("valid registration");
+    assert_eq!(legacy.start_date, None);
+    assert_eq!(legacy.due_date, None);
+
+    let scheduled = RegisterWorkProjectRequest {
+        start_date: Some("2026-12-04".parse().unwrap()),
+        due_date: Some("2026-12-18".parse().unwrap()),
+        ..legacy
+    };
+    let json = serde_json::to_value(&scheduled).expect("serialize registration");
+    assert_eq!(json["start_date"], "2026-12-04");
+    assert_eq!(json["due_date"], "2026-12-18");
+    assert_eq!(
+        serde_json::from_value::<RegisterWorkProjectRequest>(json).expect("valid registration"),
+        scheduled
+    );
 }
 
 // DTO 构造器只拒绝空作用域标识，不对有效标识施加额外字符限制。

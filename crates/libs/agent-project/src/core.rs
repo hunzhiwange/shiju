@@ -216,6 +216,25 @@ pub async fn from_directory(
     tenant: &TenantScope,
     directory: impl AsRef<Path>,
 ) -> Result<(Info, String), Error> {
+    discover_directory(tenant, directory, None, false).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn from_directory_with_work_properties(
+    tenant: &TenantScope,
+    directory: impl AsRef<Path>,
+    initial_properties: Option<project_types::WorkProjectProperties>,
+) -> Result<(Info, String), Error> {
+    discover_directory(tenant, directory, initial_properties, true).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn discover_directory(
+    tenant: &TenantScope,
+    directory: impl AsRef<Path>,
+    initial_properties: Option<project_types::WorkProjectProperties>,
+    enforce_access: bool,
+) -> Result<(Info, String), Error> {
     let directory = directory.as_ref().to_path_buf();
     let local_project_id = local_project_id_from_path(&directory);
     let builtin_workspace = is_builtin_workspace_project(&directory);
@@ -277,6 +296,9 @@ pub async fn from_directory(
         let store = super::runtime_store()?;
         let scope = ProjectScope::new(tenant.clone(), ProjectId::from(id.as_str()))?;
         let existing = store.get(&scope)?;
+        if enforce_access && !store.project_access(&scope)?.is_none_or(|access| access.allows(scope.user_id())) {
+            return Err(anyhow::anyhow!("project not found").into());
+        }
         let is_new_project = existing.is_none();
         let mut result = existing.unwrap_or_else(|| {
             let now = now_ms();
@@ -317,11 +339,19 @@ pub async fn from_directory(
         if changed {
             result.time.updated = now_ms();
             if is_new_project {
-                if let Err(error) = store.create(&tenant, &result) {
+                let created = if let Some(properties) = &initial_properties {
+                    store.create_with_work_properties(&scope, &result, properties)
+                } else {
+                    store.create(&tenant, &result)
+                };
+                if let Err(error) = created {
                     if let Some(registered) = store.get(&scope)?
                         && registered.worktree == result.worktree
                         && (sandbox_s == registered.worktree || registered.sandboxes.contains(&sandbox_s))
                     {
+                        if enforce_access && !store.project_access(&scope)?.is_none_or(|access| access.allows(scope.user_id())) {
+                            return Err(anyhow::anyhow!("project not found").into());
+                        }
                         return Ok((registered, scope, sandbox_s, false));
                     }
                     return Err(error.into());
@@ -347,6 +377,40 @@ pub async fn from_directory(
     }
 
     Ok((result, sandbox_s))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn accessible_projects(tenant: &TenantScope) -> Result<Vec<Info>, Error> {
+    let tenant = tenant.clone();
+    run_storage_operation(move || {
+        let store = super::runtime_store()?;
+        let mut projects = store.list(&tenant)?;
+        let denied = store.inaccessible_projects(&tenant)?;
+        projects.retain(|project| !denied.contains(&project.id));
+        Ok(projects)
+    })
+    .await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn visible_project(scope: &ProjectScope) -> Result<Option<Info>, Error> {
+    let scope = scope.clone();
+    run_storage_operation(move || {
+        let store = super::runtime_store()?;
+        let project = store.get(&scope)?;
+        let access = store.project_access(&scope)?;
+        Ok(project.filter(|_| access.is_none_or(|access| access.allows(scope.user_id()))))
+    })
+    .await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn project_is_accessible(scope: &ProjectScope) -> Result<bool, Error> {
+    let scope = scope.clone();
+    run_storage_operation(move || {
+        Ok(super::runtime_store()?.project_access(&scope)?.is_none_or(|access| access.allows(scope.user_id())))
+    })
+    .await
 }
 
 /// 标记项目已完成初始化。

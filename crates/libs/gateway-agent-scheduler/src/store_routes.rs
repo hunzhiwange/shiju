@@ -434,6 +434,36 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .map_err(|error| error.downcast::<ApiError>().unwrap_or_else(map_scheduler_error))
     }
 
+    async fn project_progress_history(
+        &self,
+        context: AgentSchedulerContext,
+        utc_offset_minutes: i16,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerProjectProgressHistory, ApiError> {
+        let dispatch_lock = self.project_dispatch_lock(&context);
+        let _dispatch_guard = dispatch_lock.lock().await;
+        super::project_progress::load(&self.store, &context, utc_offset_minutes)
+            .map_err(map_scheduler_error)
+    }
+
+    async fn project_activity(
+        &self,
+        context: AgentSchedulerContext,
+        before: Option<vw_api_agent_scheduler::AgentSchedulerProjectActivityCursor>,
+        limit: usize,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerProjectActivityPage, ApiError> {
+        let limit = limit.clamp(1, 100);
+        let mut entries = self.store
+            .list_project_activity(&context, before.as_ref(), (limit + 1) as i64)
+            .map_err(map_scheduler_error)?;
+        let next_cursor = if entries.len() > limit {
+            entries.truncate(limit);
+            entries.last().map(|entry| entry.cursor.clone())
+        } else {
+            None
+        };
+        Ok(vw_api_agent_scheduler::AgentSchedulerProjectActivityPage { entries, next_cursor })
+    }
+
     async fn task_board_status(
         &self,
         project_id: String,

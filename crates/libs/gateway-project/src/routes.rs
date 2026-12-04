@@ -22,7 +22,8 @@ use {
 use vw_api_project::{
     GetProjectResponse, ListProjectChangeRecordsRequest, ListProjectChangeRecordsResponse,
     ListProjectsRequest, ProjectChangeRecordDto, ProjectDto, ProjectGitStateDto, ProjectStatus,
-    ResolveProjectRequest, ResolveProjectResponse, UpdateProjectRequest,
+    RegisterWorkProjectRequest, ResolveProjectRequest, ResolveProjectResponse, UpdateProjectRequest, WorkProjectProperties,
+    ProjectAccessResponse, UpdateProjectAccessRequest, WorkProjectPropertyChange,
 };
 use vw_api_worktree::{
     CreateWorktreeRequest, CreateWorktreeResponse, DeleteWorktreeRequest, GetWorktreeResponse,
@@ -42,8 +43,14 @@ where
     Router::new()
         .route("/projects", get(project_list_v1))
         .route("/projects/resolve", post(project_resolve_v1))
+        .route("/projects/register-work-project", post(project_register_work_project_v1))
         .route("/projects/resolve-workspace", post(project_resolve_workspace_v1))
         .route("/projects/{project_id}", get(project_get_v1).patch(project_update_v1))
+        .route(
+            "/projects/{project_id}/work-properties",
+            get(project_work_properties_v1).patch(project_update_work_properties_v1),
+        )
+        .route("/projects/{project_id}/access", get(project_access).put(update_project_access))
         .route("/projects/{project_id}/change-records", get(project_change_records_v1))
         .route(
             "/projects/{project_id}/git-worktrees/{worktree_id}",
@@ -84,7 +91,7 @@ pub fn project_context_directory(info: &project::Info) -> Result<String, ApiErro
 
 pub async fn list_project_catalog(tenant: &TenantScope) -> Result<Vec<project::Info>, ApiError> {
     let mut projects =
-        project::list(tenant).await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+        project::accessible_projects(tenant).await.map_err(|_| ApiError::internal("project catalog unavailable"))?;
     projects.retain(|info| project_context_directory(info).is_ok());
     projects.sort_by(|left, right| {
         right.time.updated.cmp(&left.time.updated).then_with(|| left.id.cmp(&right.id))
@@ -245,7 +252,7 @@ pub fn project_scope(
 }
 
 pub async fn load_project(scope: &ProjectScope) -> Result<project::Info, ApiError> {
-    project::get(scope)
+    project::visible_project(scope)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?
         .ok_or_else(|| ApiError::not_found("project not found"))
@@ -338,9 +345,12 @@ async fn project_resolve_workspace_v1(
     Extension(host): Extension<ProjectHost>,
     Extension(tenant): Extension<TenantScope>,
 ) -> Result<Json<ResolveProjectResponse>, ApiError> {
-    let (info, _) = project::from_directory(&tenant, project::builtin_workspace_project_dir())
+    let (info, _) = project::from_directory_with_work_properties(
+        &tenant, project::builtin_workspace_project_dir(), None,
+    )
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    ensure_project_access(&project_scope(tenant, info.id.clone())?).await?;
     resolved_project(info, host).await
 }
 
@@ -349,11 +359,59 @@ pub async fn project_resolve_v1(
     Extension(tenant): Extension<TenantScope>,
     Json(body): Json<ResolveProjectRequest>,
 ) -> Result<Json<ResolveProjectResponse>, ApiError> {
-    let registered = project::list(&tenant)
+    let info = resolve_project(&tenant, body, None).await?;
+    resolved_project(info, host).await
+}
+
+async fn project_register_work_project_v1(
+    Extension(host): Extension<ProjectHost>,
+    Extension(tenant): Extension<TenantScope>,
+    Json(body): Json<RegisterWorkProjectRequest>,
+) -> Result<Json<ResolveProjectResponse>, ApiError> {
+    let requested = WorkProjectProperties {
+        priority: body.priority,
+        start_date: body.start_date,
+        due_date: body.due_date,
+        ..Default::default()
+    }
+        .apply(WorkProjectPropertyChange::Lead(body.lead))
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let info = resolve_project(
+        &tenant,
+        ResolveProjectRequest { directory: body.directory, create_if_missing: true },
+        Some(requested.clone()),
+    ).await?;
+    let scope = project_scope(tenant, info.id.clone())?;
+    let actual = agent_database::run_isolated(move || {
+        project::runtime_store()?.work_properties(&scope).map_err(project::Error::from)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
+    .map_err(|error| ApiError::internal(error.to_string()))?
+    .ok_or_else(|| ApiError::not_found("project not found"))?;
+    if requested.lead.is_some() && actual.lead != requested.lead
+        || requested.priority != Default::default() && actual.priority != requested.priority
+        || requested.start_date.is_some() && actual.start_date != requested.start_date
+        || requested.due_date.is_some() && actual.due_date != requested.due_date
+    {
+        return Err(ApiError::conflict("项目已登记，请在属性栏修改。"));
+    }
+    resolved_project(info, host).await
+}
+
+async fn resolve_project(
+    tenant: &TenantScope,
+    body: ResolveProjectRequest,
+    initial_properties: Option<WorkProjectProperties>,
+) -> Result<project::Info, ApiError> {
+    let registered = project::list(tenant)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?
         .into_iter()
         .find(|info| project_owns_directory(info, &body.directory));
+    if let Some(info) = &registered {
+        ensure_project_access(&project_scope(tenant.clone(), info.id.clone())?).await?;
+    }
     let registered = if body.create_if_missing
         && let Some(info) = registered.as_ref()
         && matches!(info.vcs, Some(project::Vcs::Git))
@@ -381,14 +439,15 @@ pub async fn project_resolve_v1(
         registered
     };
     let info = match registered {
-        Some(info) => info,
-        None if body.create_if_missing => project::from_directory(&tenant, body.directory)
+        Some(info) => Ok(info),
+        None if body.create_if_missing => project::from_directory_with_work_properties(tenant, body.directory, initial_properties)
             .await
             .map(|(info, _)| info)
-            .map_err(|error| ApiError::bad_request(error.to_string()))?,
-        None => return Err(ApiError::not_found("project directory not found")),
-    };
-    resolved_project(info, host).await
+            .map_err(|error| ApiError::bad_request(error.to_string())),
+        None => Err(ApiError::not_found("project directory not found")),
+    }?;
+    ensure_project_access(&project_scope(tenant.clone(), info.id.clone())?).await?;
+    Ok(info)
 }
 
 async fn resolved_project(
@@ -469,6 +528,7 @@ pub async fn project_update_v1(
     Json(body): Json<UpdateProjectRequest>,
 ) -> Result<Json<GetProjectResponse>, ApiError> {
     let scope = project_scope(tenant, project_id.clone())?;
+    ensure_project_access(&scope).await?;
     let updated = project::update_with_task_prefix(
         &scope,
         project::UpdateInput {
@@ -492,6 +552,89 @@ pub async fn project_update_v1(
         .map(|c| vw_api_project::CommandsUpdateDto { start: c.start.clone() });
     let (project, task_prefix) = project_details(scope, updated, host).await?;
     Ok(Json(GetProjectResponse { project, task_prefix, icon, commands }))
+}
+
+async fn project_work_properties_v1(
+    Extension(tenant): Extension<TenantScope>,
+    Path(project_id): Path<String>,
+) -> Result<Json<WorkProjectProperties>, ApiError> {
+    let scope = project_scope(tenant, project_id)?;
+    ensure_project_access(&scope).await?;
+    let properties = agent_database::run_isolated(move || {
+        Ok::<_, anyhow::Error>(project::runtime_store()?.work_properties(&scope)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
+    .map_err(|error| ApiError::internal(error.to_string()))?;
+    properties.map(Json).ok_or_else(|| ApiError::not_found("project not found"))
+}
+
+async fn project_update_work_properties_v1(
+    Extension(tenant): Extension<TenantScope>,
+    Path(project_id): Path<String>,
+    Json(change): Json<WorkProjectPropertyChange>,
+) -> Result<Json<WorkProjectProperties>, ApiError> {
+    let scope = project_scope(tenant, project_id)?;
+    ensure_project_access(&scope).await?;
+    let properties = agent_database::run_isolated(move || {
+        Ok::<_, anyhow::Error>(project::runtime_store()?.update_work_properties(&scope, change)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
+    .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    properties.map(Json).ok_or_else(|| ApiError::not_found("project not found"))
+}
+
+async fn ensure_project_access(scope: &ProjectScope) -> Result<(), ApiError> {
+    if project::project_is_accessible(scope).await
+        .map_err(|_| ApiError::internal("project access unavailable"))?
+    {
+        Ok(())
+    } else {
+        Err(ApiError::not_found("project not found"))
+    }
+}
+
+async fn project_access(
+    Extension(tenant): Extension<TenantScope>,
+    Path(project_id): Path<String>,
+) -> Result<Json<ProjectAccessResponse>, ApiError> {
+    let scope = project_scope(tenant, project_id)?;
+    let user = scope.user_id().clone();
+    let access = agent_database::run_isolated(move || {
+        project::runtime_store()?.project_access(&scope).map_err(project::Error::from)
+    })
+    .await.map_err(|_| ApiError::internal("project access unavailable"))?
+    .map_err(|_| ApiError::internal("project access unavailable"))?
+    .filter(|access| access.allows(&user))
+    .ok_or_else(|| ApiError::not_found("project not found"))?;
+    let can_manage = access.can_manage(&user);
+    Ok(Json(ProjectAccessResponse { access, user, can_manage }))
+}
+
+async fn update_project_access(
+    Extension(tenant): Extension<TenantScope>,
+    Path(project_id): Path<String>,
+    Json(request): Json<UpdateProjectAccessRequest>,
+) -> Result<Json<ProjectAccessResponse>, ApiError> {
+    use project::store::AccessUpdate;
+
+    let scope = project_scope(tenant, project_id)?;
+    let user = scope.user_id().clone();
+    let result = agent_database::run_isolated(move || {
+        project::runtime_store()?.update_project_access(&scope, request).map_err(project::Error::from)
+    })
+    .await.map_err(|_| ApiError::internal("project access unavailable"))?
+    .map_err(|_| ApiError::bad_request("could not update project access"))?;
+    match result {
+        AccessUpdate::Saved(access) => Ok(Json(ProjectAccessResponse { access, user, can_manage: true })),
+        AccessUpdate::Missing => Err(ApiError::not_found("project not found")),
+        AccessUpdate::Forbidden => Err(ApiError {
+            status: axum::http::StatusCode::FORBIDDEN,
+            message: "project access management requires the owner".into(),
+        }),
+        AccessUpdate::Conflict => Err(ApiError::conflict("project access has changed")),
+    }
 }
 
 pub async fn project_worktrees_v1(

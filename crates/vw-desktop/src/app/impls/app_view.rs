@@ -346,6 +346,7 @@ impl App {
         let root_content = views::task_board::with_search_modal(self, root_content);
         let root_content = views::task_board::with_work_log_modal(self, root_content);
         let root_content = views::workflow_manager::with_project_drawer(self, root_content);
+        let root_content = views::task_board::with_project_access_dialog(self, root_content);
 
         // 如果显示了"关于"模态框，则在根内容之上叠加
         let root_content: Element<'_, Message> = if self.navigation_panels.show_about_modal {
@@ -393,6 +394,8 @@ impl App {
         let root_content = app_view_modals::with_recent_project_remove_confirm(self, root_content);
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = crate::app::workbench_projects::with_remove_confirmation(self, root_content);
+        #[cfg(not(target_arch = "wasm32"))]
+        let root_content = views::task_board::with_new_project_dialog(self, root_content);
         let root_content =
             components::system_settings_skills::with_plugin_install(self, root_content);
         // 确认对话框（问题模态框）

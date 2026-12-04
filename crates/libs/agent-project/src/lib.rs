@@ -60,7 +60,9 @@ pub use core::{
     update_with_task_prefix,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use core::builtin_workspace_project_dir;
+pub use core::{builtin_workspace_project_dir, from_directory_with_work_properties};
+#[cfg(not(target_arch = "wasm32"))]
+pub use core::{accessible_projects, project_is_accessible, visible_project};
 pub use icon_discovery::discover;
 #[cfg(not(target_arch = "wasm32"))]
 pub use migration::{MigrationOutcome, migrate_project_registry};

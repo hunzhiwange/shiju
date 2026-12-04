@@ -320,14 +320,18 @@ async fn resolve_project(
         canonical.ancestors().find_map(|directory| registered_project_at(records, directory))
     };
     let records = agent_project::list(&tenant).await.map_err(|_| unavailable())?;
-    if let Some(project) = find_project(&records) {
-        return Ok(Json(project));
+    if let Some(id) = find_project(&records) {
+        let scope = project_scope(tenant.clone(), id.clone())?;
+        if agent_project::project_is_accessible(&scope).await.map_err(|_| unavailable())? {
+            return Ok(Json(id));
+        }
+        return Err(error(StatusCode::NOT_FOUND, ErrorCode::InvalidRequest, "project not found"));
     }
-    if let Ok((project, _)) = agent_project::from_directory(&tenant, &canonical).await {
+    if let Ok((project, _)) = agent_project::from_directory_with_work_properties(&tenant, &canonical, None).await {
         return Ok(Json(project.id.as_str().to_owned()));
     }
     // Another request may have registered the same directory while this one was creating it.
-    let records = agent_project::list(&tenant).await.map_err(|_| unavailable())?;
+    let records = agent_project::accessible_projects(&tenant).await.map_err(|_| unavailable())?;
     find_project(&records).map(Json).ok_or_else(unavailable)
 }
 

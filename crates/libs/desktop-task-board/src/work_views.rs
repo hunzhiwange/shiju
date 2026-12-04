@@ -6,7 +6,12 @@ use desktop_task_model::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use vw_api_agent_scheduler::AgentSchedulerProjectProgress;
+use vw_api_agent_scheduler::{
+    AgentSchedulerProjectActivityCursor, AgentSchedulerProjectActivityEntry,
+    AgentSchedulerProjectProgress, AgentSchedulerProjectProgressHistory,
+};
+use vw_api_project::{ProjectAccessResponse, ProjectVisibility, WorkProjectProperties};
+use vw_api_transport::{ProjectScope, UserId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -50,7 +55,77 @@ pub struct WorkProjectView {
     pub sidebar_open: bool,
     pub collapsed_sidebar_sections: BTreeSet<WorkProjectSidebarSection>,
     pub breakdown_by_label: bool,
+    pub properties: WorkProjectPropertiesState,
+    pub progress: WorkProjectProgressState,
+    pub activity: WorkProjectActivityState,
 }
+
+#[derive(Default)]
+pub struct WorkProjectActivityState {
+    pub entries: Vec<AgentSchedulerProjectActivityEntry>,
+    pub next_cursor: Option<AgentSchedulerProjectActivityCursor>,
+    pub pending: Option<(u64, usize)>,
+    pub retry_append: Option<bool>,
+}
+
+pub const WORK_PROJECT_ACTIVITY_PREVIEW_SIZE: usize = 5;
+
+#[derive(Default)]
+pub struct WorkProjectProgressState {
+    pub revision: Option<u64>,
+    pub pending: Option<u64>,
+    pub history: Option<Result<AgentSchedulerProjectProgressHistory, ()>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkProjectProperty {
+    Status,
+    Priority,
+    Lead,
+    StartDate,
+    DueDate,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkProjectPropertiesSnapshot {
+    pub project_path: String,
+    pub gateway_url: String,
+    pub scope: ProjectScope,
+    pub value: WorkProjectProperties,
+    pub access: Option<ProjectAccessResponse>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkProjectMember {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Default)]
+pub struct WorkProjectPropertiesState {
+    pub snapshot: Option<WorkProjectPropertiesSnapshot>,
+    pub request: Option<u64>,
+    pub member: Option<WorkProjectMember>,
+    pub member_request: Option<u64>,
+    pub editor: Option<WorkProjectProperty>,
+    pub search: String,
+    pub calendar_month: Option<NaiveDate>,
+    pub access_editor: Option<WorkProjectAccessEditor>,
+}
+
+#[derive(Default)]
+pub struct WorkProjectAccessEditor {
+    pub visibility: ProjectVisibility,
+    pub members: Vec<UserId>,
+    pub input: String,
+    pub request: Option<u64>,
+    pub saving: bool,
+    pub error: Option<&'static str>,
+}
+
+pub const WORK_PROJECT_ACCESS_MEMBER_INPUT_ID: &str = "work-project-access-member";
+
+pub const WORK_PROJECT_LEAD_INPUT_ID: &str = "work-project-lead";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkToolbarMenu {

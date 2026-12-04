@@ -26,6 +26,17 @@ pub(crate) use list_bulk_editor::delete_count as list_bulk_delete_count;
 mod sidebar_projects;
 #[path = "update/work_projects.rs"]
 mod work_projects;
+#[path = "update/work_project_activity.rs"]
+mod work_project_activity;
+#[path = "update/work_project_progress.rs"]
+mod work_project_progress;
+#[path = "update/work_project_properties.rs"]
+mod work_project_properties;
+#[path = "update/project_access.rs"]
+mod project_access;
+pub(in crate::app) use work_project_properties::project_lead_member;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) use work_project_properties::shift_project_calendar_month;
 #[path = "update/work_log.rs"]
 mod work_log;
 
@@ -54,13 +65,9 @@ fn open_tab(app: &mut App, project_path: String) -> iced::Task<Message> {
     crate::app::message::view::update(app, ViewMessage::TabSelected(TAB_ID.into()))
 }
 
-fn open_work_project(app: &mut App, path: &str, show_overview: bool) -> iced::Task<Message> {
+fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> iced::Task<Message> {
     if !std::path::Path::new(path).is_dir() {
-        return app.show_localized_toast(
-            crate::app::state::ToastKind::Error,
-            "项目目录不存在或不可访问",
-            vec![],
-        );
+        return work_project_unavailable(app);
     }
     let same_board = app.navigation_tabs.screen == Screen::TaskBoard
         && app.navigation_tabs.project_path.as_deref() == Some(path);
@@ -75,14 +82,14 @@ fn open_work_project(app: &mut App, path: &str, show_overview: bool) -> iced::Ta
         let project = app.open_project_and_index(path.to_owned());
         iced::Task::batch([project, open_tab(app, path.to_owned())])
     };
-    if show_overview {
+    if let Some(tab) = tab {
         let project = app.task_board.work_project.get_or_insert_with(WorkProjectView::default);
-        project.tab = Default::default();
+        project.tab = tab;
         app.task_board.work_sidebar_projects.entry(path.to_owned()).or_default();
     } else {
         app.task_board.work_project = None;
     }
-    iced::Task::batch([close_detail, open])
+    iced::Task::batch([close_detail, open, work_project_activity::refresh_preview(app)])
 }
 
 fn work_project_unavailable(app: &mut App) -> iced::Task<Message> {
@@ -98,6 +105,12 @@ pub(crate) fn activate_tab(app: &mut App, project_changed: bool) -> iced::Task<M
         return iced::Task::none();
     };
     if project_changed {
+        app.workflow_manager.close_project_drawer();
+        if let Some(project) = &mut app.task_board.work_project {
+            project.properties = Default::default();
+            project.progress = Default::default();
+            project.activity = Default::default();
+        }
         app.task_board.task_board_settings =
             desktop_workspace::projects::project_board_settings(
                 &app.workspace_state.recent_projects_meta,
@@ -117,12 +130,15 @@ pub(crate) fn activate_tab(app: &mut App, project_changed: bool) -> iced::Task<M
         maybe_schedule_worktree_snapshot_refresh(app, true),
         sync_task_board_gateway_snapshot(path),
         work_projects,
+        work_project_properties::load(app),
+        work_project_activity::load(app, false),
         #[cfg(not(target_arch = "wasm32"))]
         quick_actions,
     ])
 }
 
 pub(crate) fn close_tab(app: &mut App) {
+    app.workflow_manager.close_project_drawer();
     if app.task_board.work_detail_inline {
         let _ = close_task_detail(app);
     }
@@ -273,6 +289,39 @@ pub fn update(
     use taskboard::{creation, message::AdvancedWorkFilterAction, work_log::Event as WorkLogEvent};
 
     let message = match message {
+        TaskBoardMessage::LoadWorkProjectActivity { append } => {
+            return work_project_activity::load(app, append);
+        }
+        TaskBoardMessage::WorkProjectActivityLoaded { project_path, generation, append, result } => {
+            work_project_activity::loaded(app, &project_path, generation, append, result);
+            return iced::Task::none();
+        }
+        TaskBoardMessage::WorkProjectProgressLoaded { project_path, generation, result } => {
+            return work_project_progress::loaded(app, &project_path, generation, result);
+        }
+        TaskBoardMessage::LoadWorkProjectProperties => return work_project_properties::load(app),
+        TaskBoardMessage::WorkProjectPropertiesLoaded { generation, result } => {
+            return work_project_properties::loaded(app, generation, result);
+        }
+        TaskBoardMessage::WorkProjectMemberLoaded(generation, member) => {
+            work_project_properties::member_loaded(app, generation, member);
+            return iced::Task::none();
+        }
+        TaskBoardMessage::WorkProjectAccess(event) => return project_access::update(app, event),
+        TaskBoardMessage::EditWorkProjectProperty(editor) => {
+            return work_project_properties::edit(app, editor);
+        }
+        TaskBoardMessage::SearchWorkProjectLead(query) => {
+            work_project_properties::search(app, query);
+            return iced::Task::none();
+        }
+        TaskBoardMessage::ShiftWorkProjectCalendar(offset) => {
+            work_project_properties::shift_calendar(app, offset);
+            return iced::Task::none();
+        }
+        TaskBoardMessage::SaveWorkProjectProperty(change) => {
+            return work_project_properties::save(app, change);
+        }
         TaskBoardMessage::SelectWorkDetailedTask { project_path, task_id } => {
             let board = &app.task_board;
             if !detailed_view_active(app)
@@ -315,6 +364,7 @@ pub fn update(
             | TaskBoardMessage::ChangeWorkDisplay(_)
             | TaskBoardMessage::SelectWorkView(_)
             | TaskBoardMessage::SelectWorkProjectTab(_)
+            | TaskBoardMessage::OpenWorkProjectTasks(_)
             | TaskBoardMessage::OpenSavedWorkView(_)
             | TaskBoardMessage::DuplicateWorkView
             | TaskBoardMessage::DeleteWorkView
@@ -759,6 +809,7 @@ fn update_with_parent(
         app.task_board.work_log = None;
         app.task_board.work_sidebar_opening_task = None;
         if app.task_board.work_project.take().is_some() {
+            app.workflow_manager.close_project_drawer();
             app.task_board.work_toolbar_menu = None;
             super::advanced_filter::discard(&mut app.task_board);
             refresh_work_projects = work_projects::refresh(app);
@@ -904,8 +955,11 @@ fn update_with_parent(
         TaskBoardMessage::SelectWorkProjectTab(tab) => {
             let board = &mut app.task_board;
             board.work_sidebar_opening_task = None;
+            let mut changed = false;
             if let Some(project) = &mut board.work_project {
+                changed = project.tab != *tab;
                 project.tab = *tab;
+                project.properties.editor = None;
                 board.task_table_hovered_row = None;
                 board.close_list_bulk_picker();
                 board.work_toolbar_menu = None;
@@ -916,19 +970,36 @@ fn update_with_parent(
                 board.task_board_dragging = None;
                 super::advanced_filter::discard(board);
             }
-            return iced::Task::none();
+            return if changed { work_project_activity::load(app, false) } else { iced::Task::none() };
         }
         TaskBoardMessage::ToggleWorkProjectSidebar => {
             if let Some(project) = &mut app.task_board.work_project {
                 project.sidebar_open = !project.sidebar_open;
+                project.properties.editor = None;
             }
-            return iced::Task::none();
+            return iced::Task::batch([
+                work_project_properties::load(app),
+                work_project_progress::load(app, true),
+                work_project_activity::refresh_preview(app),
+            ]);
         }
         TaskBoardMessage::ToggleWorkProjectSidebarSection(section) => {
-            if let Some(project) = &mut app.task_board.work_project
-                && !project.collapsed_sidebar_sections.remove(section)
-            {
-                project.collapsed_sidebar_sections.insert(*section);
+            if let Some(project) = &mut app.task_board.work_project {
+                if !project.collapsed_sidebar_sections.remove(section) {
+                    project.collapsed_sidebar_sections.insert(*section);
+                }
+                if *section == taskboard::work_views::WorkProjectSidebarSection::Properties {
+                    project.properties.editor = None;
+                    if project.properties.snapshot.is_none() {
+                        return work_project_properties::load(app);
+                    }
+                }
+            }
+            if *section == taskboard::work_views::WorkProjectSidebarSection::Progress {
+                return work_project_progress::load(app, true);
+            }
+            if *section == taskboard::work_views::WorkProjectSidebarSection::Activity {
+                return work_project_activity::refresh_preview(app);
             }
             return iced::Task::none();
         }
@@ -993,7 +1064,7 @@ fn update_with_parent(
                 .find(|path| std::path::Path::new(path.as_str()).is_dir())
                 .cloned();
             return match project {
-                Some(path) => open_work_project(app, &path, false),
+                Some(path) => open_work_project(app, &path, None),
                 None => app.show_localized_toast(
                     crate::app::state::ToastKind::Info,
                     "请先打开项目",
@@ -1002,7 +1073,10 @@ fn update_with_parent(
             };
         }
         TaskBoardMessage::OpenWorkProject(path) => {
-            return open_work_project(app, path, true);
+            return open_work_project(app, path, Some(WorkProjectTab::Overview));
+        }
+        TaskBoardMessage::OpenWorkProjectTasks(path) => {
+            return open_work_project(app, path, Some(WorkProjectTab::Tasks));
         }
         TaskBoardMessage::SelectAllTasksInStatus(status) | TaskBoardMessage::InvertTaskSelectionInStatus(status) => {
             let path = app.navigation_tabs.project_path.as_deref().unwrap_or("");
@@ -1917,6 +1991,8 @@ fn update_with_parent(
             let close_detail = close_missing_detail(app);
             let open_sidebar_task = sidebar_projects::open_loaded_task(app, &project_path);
             let refresh_prompt_images = detail_update::refresh_prompt_images(app);
+            let refresh_progress = work_project_progress::load(app, false);
+            let refresh_activity = work_project_activity::refresh_preview(app);
             let viewed_task = app.task_board.task_board_viewing_logs.as_ref().map(|task| task.id.clone());
             iced::Task::batch(vec![
                 sync_agent_scheduler_logs(project_path, response_project_id, generation, viewed_task),
@@ -1925,6 +2001,8 @@ fn update_with_parent(
                 close_detail,
                 open_sidebar_task,
                 refresh_prompt_images,
+                refresh_progress,
+                refresh_activity,
             ])
         }
         TaskBoardMessage::TaskResultPersistenceCompleted { project_path, task_id, result } => {

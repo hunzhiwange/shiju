@@ -194,6 +194,23 @@ pub trait AgentSchedulerGateway: Send + Sync {
         Err(ApiError::not_implemented("agent scheduler task properties are not configured"))
     }
 
+    async fn project_progress_history(
+        &self,
+        _context: AgentSchedulerContext,
+        _utc_offset_minutes: i16,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerProjectProgressHistory, ApiError> {
+        Err(ApiError::not_implemented("agent scheduler progress history is not configured"))
+    }
+
+    async fn project_activity(
+        &self,
+        _context: AgentSchedulerContext,
+        _before: Option<vw_api_agent_scheduler::AgentSchedulerProjectActivityCursor>,
+        _limit: usize,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerProjectActivityPage, ApiError> {
+        Err(ApiError::not_implemented("agent scheduler project activity is not configured"))
+    }
+
     async fn task_board_status(
         &self,
         _project_id: String,

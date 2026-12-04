@@ -14,6 +14,7 @@ use super::domain::AgentSchedulerContext;
 use agent_database::GlobalDatabase;
 use agent_database::config::DatabaseProvider;
 
+mod activity;
 pub mod artifacts;
 mod attachments;
 pub mod dependencies;

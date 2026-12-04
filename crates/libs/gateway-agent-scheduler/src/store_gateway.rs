@@ -287,6 +287,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
 mod routes;
 #[path = "task_replies.rs"]
 mod task_replies;
+#[path = "project_progress.rs"]
+mod project_progress;
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     async fn apply_policy_tick(

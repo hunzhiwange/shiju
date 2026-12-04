@@ -49,6 +49,19 @@ pub enum AdvancedWorkFilterAction {
 }
 
 #[derive(Debug, Clone)]
+pub enum WorkProjectAccessEvent {
+    Open,
+    Close,
+    Reload,
+    Loaded(u64, Result<vw_api_project::ProjectAccessResponse, String>),
+    Select(vw_api_project::ProjectVisibility),
+    MemberInput(String),
+    AddMember,
+    RemoveMember(vw_api_transport::UserId),
+    Save,
+}
+
+#[derive(Debug, Clone)]
 /// 描述 TaskBoardMessage 支持的离散状态或消息分支。
 pub enum TaskBoardMessage {
     Detail(crate::detail::Event),
@@ -121,6 +134,7 @@ pub enum TaskBoardMessage {
     TogglePersonalTask(String),
     TogglePinnedTask(String),
     OpenWorkProject(String),
+    OpenWorkProjectTasks(String),
     ToggleSidebarProject(String),
     LoadMoreSidebarProjectTasks(String),
     ReloadSidebarProjectTasks(String),
@@ -133,8 +147,31 @@ pub enum TaskBoardMessage {
     CreateTaskInProject(String),
     CreateTaskChild(String),
     SelectWorkProjectTab(crate::work_views::WorkProjectTab),
+    LoadWorkProjectActivity { append: bool },
+    WorkProjectActivityLoaded {
+        project_path: String,
+        generation: u64,
+        append: bool,
+        result: Result<vw_api_agent_scheduler::AgentSchedulerProjectActivityPage, String>,
+    },
     ToggleWorkProjectSidebar,
     ToggleWorkProjectSidebarSection(crate::work_views::WorkProjectSidebarSection),
+    WorkProjectProgressLoaded {
+        project_path: String,
+        generation: u64,
+        result: Result<vw_api_agent_scheduler::AgentSchedulerProjectProgressHistory, String>,
+    },
+    LoadWorkProjectProperties,
+    WorkProjectPropertiesLoaded {
+        generation: u64,
+        result: Result<crate::work_views::WorkProjectPropertiesSnapshot, String>,
+    },
+    WorkProjectMemberLoaded(u64, Option<crate::work_views::WorkProjectMember>),
+    WorkProjectAccess(WorkProjectAccessEvent),
+    EditWorkProjectProperty(Option<crate::work_views::WorkProjectProperty>),
+    SearchWorkProjectLead(String),
+    ShiftWorkProjectCalendar(i32),
+    SaveWorkProjectProperty(vw_api_project::WorkProjectPropertyChange),
     ShowWorkProjectLabelBreakdown(bool),
     #[cfg(not(target_arch = "wasm32"))]
     OpenFromHome,

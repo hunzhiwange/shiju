@@ -8,10 +8,14 @@ use {
     vw_api_transport::id::ProjectId,
     vw_api_transport::id::ProjectScope,
     vw_api_transport::id::TenantScope,
+    vw_api_transport::id::UserId,
 };
-use project_types::{Commands, Icon, Info, TimeInfo, Vcs};
+use project_types::{
+    Commands, Icon, Info, ProjectVisibility, TimeInfo, UpdateProjectAccessRequest, Vcs,
+    WorkProjectPriority, WorkProjectProperties, WorkProjectPropertyChange, WorkProjectStatus,
+};
 
-use super::ProjectStore;
+use super::{AccessUpdate, ProjectStore};
 use agent_database::GlobalDatabase;
 use agent_database::config::DatabaseProvider;
 
@@ -77,6 +81,135 @@ fn project_store_initializes_default_platform_and_company() -> Result<()> {
 fn project_store_round_trips_info_with_full_tenant_isolation() -> Result<()> {
     for_each_project_store_provider(project_store_round_trip)?;
     Ok(())
+}
+
+#[test]
+fn work_project_property_edits_preserve_other_fields_and_tenant_scope() -> Result<()> {
+    use WorkProjectPropertyChange::{DueDate, Lead, Priority, StartDate, Status};
+
+    for_each_project_store_provider(|store| {
+        let tenant = TenantScope::new("platform-a", "company-a")?;
+        let other_tenant = TenantScope::new("platform-a", "company-b")?;
+        let id = "work-properties";
+        let scope = project_scope(&tenant, id)?;
+        let other_scope = project_scope(&other_tenant, id)?;
+        let defaults = WorkProjectProperties::default();
+
+        assert_eq!(store.work_properties(&scope)?, None);
+        assert_eq!(
+            store.update_work_properties(&scope, Status(WorkProjectStatus::Paused))?,
+            None
+        );
+        store.create(&tenant, &full_info(id, "/workspace/a", "Project A"))?;
+        store.create(&other_tenant, &full_info(id, "/workspace/b", "Project B"))?;
+        assert_eq!(store.work_properties(&scope)?, Some(defaults.clone()));
+
+        let start = "2026-12-04".parse()?;
+        let due = "2026-12-07".parse()?;
+        store.update_work_properties(&scope, Status(WorkProjectStatus::Paused))?;
+        store.update_work_properties(&scope, Priority(WorkProjectPriority::High))?;
+        store.update_work_properties(&scope, Lead(Some("Lead".into())))?;
+        store.update_work_properties(&scope, StartDate(Some(start)))?;
+        store.update_work_properties(&scope, DueDate(Some(due)))?;
+        assert!(store.update_work_properties(&scope, DueDate(Some("2026-12-03".parse()?))).is_err());
+
+        let expected = WorkProjectProperties {
+            status: WorkProjectStatus::Paused,
+            priority: WorkProjectPriority::High,
+            lead: Some("Lead".into()),
+            start_date: Some(start),
+            due_date: Some(due),
+        };
+        assert_eq!(store.work_properties(&scope)?, Some(expected.clone()));
+        store.update_work_properties(&scope, DueDate(None))?;
+        store.update_work_properties(&scope, Lead(None))?;
+        assert_eq!(
+            store.work_properties(&scope)?,
+            Some(WorkProjectProperties { lead: None, due_date: None, ..expected })
+        );
+        assert_eq!(store.work_properties(&other_scope)?, Some(defaults.clone()));
+
+        assert!(store.delete(&scope)?);
+        store.create(&tenant, &full_info(id, "/workspace/a", "Project A"))?;
+        assert_eq!(store.work_properties(&scope)?, Some(defaults));
+        Ok(())
+    })
+}
+
+#[test]
+fn project_initial_designation_is_saved_once_with_registration() -> Result<()> {
+    for_each_project_store_provider(|store| {
+        let tenant = TenantScope::default();
+        let scope = project_scope(&tenant, "initial-project-properties")?;
+        let project = full_info(scope.project_id().as_ref(), "/workspace/new", "New project");
+        let chosen = WorkProjectProperties {
+            lead: Some("member-1".into()),
+            priority: WorkProjectPriority::High,
+            start_date: Some("2026-12-04".parse()?),
+            due_date: Some("2026-12-18".parse()?),
+            ..Default::default()
+        };
+        store.create_with_work_properties(&scope, &project, &chosen)?;
+        assert_eq!(store.get(&scope)?, Some(project.clone()));
+        assert_eq!(store.work_properties(&scope)?, Some(chosen.clone()));
+
+        let duplicate = store.create_with_work_properties(&scope, &project, &Default::default());
+        assert!(duplicate.is_err());
+        assert_eq!(store.work_properties(&scope)?, Some(chosen));
+        Ok(())
+    })
+}
+
+#[test]
+fn project_access_is_owner_managed_and_filters_revoked_members() -> Result<()> {
+    for_each_project_store_provider(|store| {
+        let id = "restricted-project";
+        let tenant = TenantScope::new("platform-a", "company-a")?;
+        let owner = UserId::new("owner")?;
+        let member = UserId::new("member")?;
+        let outsider = UserId::new("outsider")?;
+        let owned_tenant = tenant.clone().with_user_id(owner.clone());
+        let owner_scope = project_scope(&owned_tenant, id)?;
+        let member_scope = project_scope(&tenant.clone().with_user_id(member.clone()), id)?;
+        let outsider_scope = project_scope(&tenant.clone().with_user_id(outsider), id)?;
+        let anonymous_scope = project_scope(&tenant, id)?;
+        store.create(&owned_tenant, &full_info(id, "/workspace/private", "Project"))?;
+        let initial = store.project_access(&owner_scope)?.unwrap();
+        assert_eq!(initial.owner.as_ref(), Some(&owner));
+        assert_eq!(initial.visibility, ProjectVisibility::All);
+        assert!(store.inaccessible_projects(&tenant)?.is_empty());
+
+        let request = UpdateProjectAccessRequest {
+            expected: initial.clone(),
+            visibility: ProjectVisibility::Members,
+            members: vec![member.clone(), owner],
+        };
+        for scope in [&member_scope, &outsider_scope, &anonymous_scope] {
+            assert!(matches!(store.update_project_access(scope, request.clone())?, AccessUpdate::Forbidden));
+        }
+        let AccessUpdate::Saved(private) = store.update_project_access(&owner_scope, request.clone())? else {
+            panic!("owner should be able to restrict access");
+        };
+        assert_eq!(private.members, vec![member]);
+        assert!(!store.inaccessible_projects(owner_scope.tenant_scope())?.contains(id));
+        assert!(!store.inaccessible_projects(member_scope.tenant_scope())?.contains(id));
+        assert!(store.inaccessible_projects(outsider_scope.tenant_scope())?.contains(id));
+        assert!(store.inaccessible_projects(&tenant)?.contains(id));
+        assert!(matches!(store.update_project_access(&owner_scope, request.clone())?, AccessUpdate::Conflict));
+        assert!(matches!(store.update_project_access(&outsider_scope, request)?, AccessUpdate::Missing));
+
+        let revoke = UpdateProjectAccessRequest {
+            expected: private,
+            visibility: ProjectVisibility::Members,
+            members: Vec::new(),
+        };
+        assert!(matches!(store.update_project_access(&owner_scope, revoke)?, AccessUpdate::Saved(_)));
+        assert!(store.inaccessible_projects(member_scope.tenant_scope())?.contains(id));
+        let other = TenantScope::new("platform-a", "company-b")?;
+        store.create(&other, &full_info(id, "/workspace/other", "Other project"))?;
+        assert!(store.inaccessible_projects(&other)?.is_empty());
+        Ok(())
+    })
 }
 
 fn project_store_round_trip(store: &ProjectStore) -> Result<()> {

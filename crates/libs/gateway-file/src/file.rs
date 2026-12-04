@@ -973,7 +973,7 @@ async fn resolve_file_root<H: crate::Host>(
 ) -> Result<String, ApiError> {
     let scope = ProjectScope::new(tenant.clone(), project_id.into())
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let info = agent_project::get(&scope)
+    let info = agent_project::visible_project(&scope)
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?
         .ok_or_else(|| ApiError::not_found("project not found"))?;

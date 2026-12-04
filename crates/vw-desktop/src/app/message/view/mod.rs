@@ -1379,6 +1379,8 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
 
     let board = &app.task_board;
     if app.navigation_tabs.screen != crate::app::Screen::TaskBoard
+        || crate::app::views::workflow_manager::active_drawer_path(app).is_some()
+        || crate::app::views::task_board::project_access_open(app)
         || app.task_pet_window_id == Some(window)
         || app.main_window_id.is_some_and(|main| main != window)
         || !board.work_project.as_ref().is_some_and(|project| project.tab == WorkProjectTab::Tasks)
@@ -1419,6 +1421,7 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
     if crate::app::webview_runtime::overlay_obscures_webview(app, false)
         || crate::app::cli_workbench::terminal_panel_visible(app)
         || app.workbench_projects.has_remove_confirmation()
+        || app.workbench_projects.new_project.is_some()
     {
         return Task::none();
     }
@@ -1477,6 +1480,19 @@ fn handle_global_key(
     }
 
     if let Some(message) = global_command_message(&key, modifiers) {
+        if matches!(message, Message::Search(crate::app::message::SearchMessage::Open)) {
+            if crate::app::views::workflow_manager::active_drawer_path(app).is_some()
+                || crate::app::views::task_board::project_access_open(app)
+            {
+                return Task::none();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.workbench_projects.new_project.is_some()
+                && crate::app::project_order::ProjectList::Page(crate::app::Screen::TaskBoard).is_visible(app)
+            {
+                return Task::none();
+            }
+        }
         return Task::done(message);
     }
 

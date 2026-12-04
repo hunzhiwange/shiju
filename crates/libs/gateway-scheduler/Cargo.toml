@@ -6,6 +6,7 @@ license = "MIT"
 
 [dependencies]
 gateway-http = { path = "../gateway-http" }
+serde_json = "1"
 vw-api-agent-scheduler = { path = "../api-agent-scheduler" }
 vw-api-transport = { path = "../api-transport" }
 
@@ -17,5 +18,4 @@ reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 [dev-dependencies]
 gateway-endpoint = { path = "../gateway-endpoint" }
 vw-api-task = { path = "../api-task" }
-serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

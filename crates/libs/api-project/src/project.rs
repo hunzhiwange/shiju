@@ -113,6 +113,19 @@ pub struct ResolveProjectResponse {
     pub project: ProjectDto,
 }
 
+/// Register a task-pool project with its initial properties.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisterWorkProjectRequest {
+    pub directory: String,
+    #[serde(default)]
+    pub priority: crate::WorkProjectPriority,
+    pub lead: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<chrono::NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_date: Option<chrono::NaiveDate>,
+}
+
 /// 项目图标相关更新字段。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct IconUpdateDto {

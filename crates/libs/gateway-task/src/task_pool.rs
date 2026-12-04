@@ -1,10 +1,10 @@
 //! 任务池 worktree 池路由模块。
 
-use axum::Json;
+use axum::{Extension, Json};
 use axum::Router;
 use axum::routing::post;
 use std::sync::LazyLock;
-use vw_api_transport::id::TaskId;
+use vw_api_transport::id::{ProjectScope, TaskId, TenantScope};
 use vw_api_task::{
     TaskPoolWorktreeAcquireRequest, TaskPoolWorktreeAcquireResponse,
     TaskPoolWorktreeMaintenanceRequest, TaskPoolWorktreeMaintenanceResponse,
@@ -45,9 +45,10 @@ where
 }
 
 pub async fn handle_api_task_pool_worktree_snapshot(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeSnapshotRequest>,
 ) -> Result<Json<TaskPoolWorktreeSnapshotResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
         .snapshot(&project)
         .await
@@ -56,9 +57,10 @@ pub async fn handle_api_task_pool_worktree_snapshot(
 }
 
 pub async fn handle_api_task_pool_worktree_maintain(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeMaintenanceRequest>,
 ) -> Result<Json<TaskPoolWorktreeMaintenanceResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
         .maintain(&project, body.desired_capacity)
         .await
@@ -67,9 +69,10 @@ pub async fn handle_api_task_pool_worktree_maintain(
 }
 
 pub async fn handle_api_task_pool_worktree_acquire(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeAcquireRequest>,
 ) -> Result<Json<TaskPoolWorktreeAcquireResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
         .acquire_and_prepare(&project, &body.task_id)
         .await
@@ -78,9 +81,10 @@ pub async fn handle_api_task_pool_worktree_acquire(
 }
 
 pub async fn handle_api_task_pool_worktree_release(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeReleaseRequest>,
 ) -> Result<Json<TaskPoolWorktreeReleaseResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
         .release_task_slot(&project, &body.task_id)
         .await
@@ -89,9 +93,10 @@ pub async fn handle_api_task_pool_worktree_release(
 }
 
 pub async fn handle_api_task_pool_worktree_recycle(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeRecycleRequest>,
 ) -> Result<Json<TaskPoolWorktreeRecycleResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
         .recycle_task_slot(&project, &body.task_id, body.taint_reason)
         .await
@@ -100,9 +105,10 @@ pub async fn handle_api_task_pool_worktree_recycle(
 }
 
 pub async fn handle_api_task_pool_worktree_slot_recycle(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeSlotRecycleRequest>,
 ) -> Result<Json<TaskPoolWorktreeSlotRecycleResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
         .recycle_slot(&project, &body.slot_id)
         .await
@@ -111,9 +117,10 @@ pub async fn handle_api_task_pool_worktree_slot_recycle(
 }
 
 pub async fn handle_api_task_pool_worktree_merge_lock(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeMergeLockRequest>,
 ) -> Result<Json<TaskPoolWorktreeMergeLockResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
         .try_lock_merge_target(&project, &body.task_id, &body.target_branch)
         .await
@@ -122,9 +129,10 @@ pub async fn handle_api_task_pool_worktree_merge_lock(
 }
 
 pub async fn handle_api_task_pool_worktree_merge_unlock(
+    Extension(tenant): Extension<TenantScope>,
     Json(body): Json<TaskPoolWorktreeMergeUnlockRequest>,
 ) -> Result<Json<TaskPoolWorktreeMergeUnlockResponse>, ApiError> {
-    let project = load_project(body.project_id.as_ref()).await?;
+    let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let holder_before = merge_lock_holder(&project, &body.target_branch).await?;
     let response = task_worktree_pool_service()
         .unlock_merge_target(&project, &body.task_id, &body.target_branch)
@@ -138,6 +146,15 @@ pub async fn handle_api_task_pool_worktree_merge_unlock(
 
 pub fn task_worktree_pool_service() -> &'static TaskWorktreePoolService {
     &TASK_WORKTREE_POOL_SERVICE
+}
+
+async fn load_visible_project(tenant: TenantScope, project_id: &str) -> Result<project::Info, ApiError> {
+    let scope = ProjectScope::new(tenant, project_id.into())
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    project::visible_project(&scope)
+        .await
+        .map_err(|_| ApiError::internal("project access unavailable"))?
+        .ok_or_else(|| ApiError::not_found("project not found"))
 }
 
 pub async fn load_project(project_id: &str) -> Result<project::Info, ApiError> {

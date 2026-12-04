@@ -703,6 +703,15 @@ fn update_navigation(
             Task::done(Message::Project(ProjectMessage::ProjectCreateSession(path)))
         }
         Some(domain::Effect::NewProject) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let list = crate::app::project_order::ProjectList::Page(crate::app::Screen::TaskBoard);
+                if list.is_visible(app) {
+                    return crate::app::workbench_projects::update(
+                        app, crate::app::workbench_projects::Event::Add(list),
+                    );
+                }
+            }
             Task::done(Message::Project(ProjectMessage::OpenFolderPressed))
         }
         Some(domain::Effect::SaveAllFiles) => {

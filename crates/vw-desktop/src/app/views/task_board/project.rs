@@ -11,7 +11,9 @@ use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::task_type;
-use desktop_task_board::work_views::{BuiltinWorkView, WorkProjectTab, WorkScopeField, WorkToolbarMenu};
+use desktop_task_board::work_views::{
+    BuiltinWorkView, WORK_PROJECT_ACTIVITY_PREVIEW_SIZE, WorkProjectTab, WorkScopeField, WorkToolbarMenu,
+};
 use desktop_task_model::{Task, TaskStatus};
 use desktop_ui_controls::{
     overlays::BelowOverlay, single_line_label::SingleLineLabel,
@@ -22,9 +24,15 @@ use iced::widget::{
     tooltip,
 };
 use iced::{Alignment, Color, Element, Font, Length, Padding};
-use std::cmp::Reverse;
+use std::collections::HashMap;
+use vw_api_agent_scheduler::{
+    AgentSchedulerProjectActivityEntry, AgentSchedulerProjectActivityKind as ActivityKind,
+};
 
+pub(in crate::app) mod access;
 mod breakdown;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) mod create;
 mod progress;
 mod properties;
 mod sidebar;
@@ -347,18 +355,18 @@ pub(super) fn picker<'a>(app: &'a App, current: Option<(&str, &str)>) -> Element
         ],
     };
     let close = TaskBoardMessage::ShowWorkToolbarMenu(None);
-    let anchor = button(
-        label
-            .push(icon_svg(Icon::ChevronDown, 12.0).style(muted_icon))
-            .spacing(7)
-            .align_y(Alignment::Center),
-    )
-    .height(32)
-    .padding([5, 8])
-    .style(move |theme, status| navigation_button(theme, status, open))
-    .on_press(
-        TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::Projects)).into(),
-    );
+    let label = label
+        .push(icon_svg(Icon::ChevronDown, 12.0).style(muted_icon))
+        .spacing(7)
+        .align_y(Alignment::Center);
+    let anchor = button(container(label).center_y(Length::Fill))
+        .height(32)
+        .padding([5, 8])
+        .style(move |theme, status| navigation_button(theme, status, open))
+        .on_press(
+            TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::Projects))
+                .into(),
+        );
     if !open {
         return anchor.into();
     }
@@ -427,7 +435,7 @@ pub(super) fn navigation_rows(
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        let action = project_selection(path, selected && in_picker);
+        let action = project_selection(path, in_picker, selected);
         let link = button(label)
             .padding(if in_picker { [6, 8] } else { [5, 6] })
             .width(Length::Fill)
@@ -484,7 +492,7 @@ pub(super) fn managed_list<'a>(
             path,
             id,
             selected && in_picker,
-            Some(project_selection(path, selected && in_picker)),
+            Some(project_selection(path, in_picker, selected)),
             tooltip,
         );
         rows = rows.push(if in_picker {
@@ -496,12 +504,13 @@ pub(super) fn managed_list<'a>(
     (header, rows)
 }
 
-fn project_selection(path: &str, close_picker: bool) -> Message {
-    if close_picker {
-        TaskBoardMessage::ShowWorkToolbarMenu(None).into()
-    } else {
-        TaskBoardMessage::OpenWorkProject(path.to_owned()).into()
+fn project_selection(path: &str, in_picker: bool, selected: bool) -> Message {
+    match (in_picker, selected) {
+        (true, true) => TaskBoardMessage::ShowWorkToolbarMenu(None),
+        (true, false) => TaskBoardMessage::OpenWorkProject(path.to_owned()),
+        (false, _) => TaskBoardMessage::OpenWorkProjectTasks(path.to_owned()),
     }
+    .into()
 }
 
 fn page(content: Element<'_, Message>) -> Element<'_, Message> {
@@ -607,69 +616,103 @@ fn timeline<'a>(app: &'a App, i18n: I18n, path: &str) -> Element<'a, Message> {
             .size(13)
             .style(settings_muted_text_style)
             .wrapping(text::Wrapping::WordOrGlyph),
-        activity_list(app, i18n, path, None),
+        activity_list(app, i18n, path, false),
     ]
     .spacing(8)
     .width(Length::Fill)
     .into()
 }
 
-fn activity_list<'a>(
-    app: &'a App,
-    i18n: I18n,
-    path: &str,
-    limit: Option<usize>,
-) -> Column<'a, Message> {
+fn activity_list<'a>(app: &'a App, i18n: I18n, path: &str, compact: bool) -> Column<'a, Message> {
     let board = &app.task_board;
-    let workflow = board.task_board_settings.workflow();
-    let mut entries = Vec::new();
-    for task in board.task_board_tasks.iter().filter(|task| !task.deleted) {
-        if task.created_at_ms > 0 {
-            entries.push((task.created_at_ms, task, None));
-        }
-        entries.extend(
-            task.logs.iter().filter_map(|log| {
-                Some((log.timestamp_ms, task, Some(activity::status_change(log)?)))
-            }),
-        );
-    }
-    entries.sort_by_key(|(timestamp, _, _)| Reverse(*timestamp));
-
-    let compact = limit.is_some();
     let mut content = column![].spacing(if compact { 4 } else { 8 }).width(Length::Fill);
-    if entries.is_empty() {
-        let label =
-            if board.task_board_loading { "正在加载任务…" } else { "暂无项目活动" };
-        return content.push(
+    let Some(state) = board.work_project.as_ref().map(|project| &project.activity) else {
+        return content;
+    };
+    if state.entries.is_empty() {
+        let label = if state.pending.is_some() {
+            "加载中"
+        } else if state.retry_append.is_some() {
+            "加载失败"
+        } else {
+            "暂无项目活动"
+        };
+        content = content.push(
             container(text(i18n.__(label)).size(13).style(settings_muted_text_style))
                 .padding([if compact { 4 } else { 15 }, 0]),
         );
     }
-    for (timestamp, task, transition) in entries.into_iter().take(limit.unwrap_or(usize::MAX)) {
-        let (marker, description, status) = match transition {
-            Some((from, to)) => {
+    let tasks: HashMap<_, _> = board
+        .task_board_tasks
+        .iter()
+        .filter(|task| !task.deleted)
+        .map(|task| (task.id.as_str(), task))
+        .collect();
+    let workflow = board.task_board_settings.workflow();
+    let limit = if compact { WORK_PROJECT_ACTIVITY_PREVIEW_SIZE } else { state.entries.len() };
+    for entry in state.entries.iter().take(limit) {
+        let task = tasks.get(entry.cursor.task_id.as_ref()).copied();
+        let (marker, description, status) = match &entry.activity {
+            ActivityKind::StatusChanged { from_status_key, to_status_key } => {
+                let (Some(from), Some(to)) =
+                    (TaskStatus::parse_key(from_status_key), TaskStatus::parse_key(to_status_key))
+                else {
+                    continue;
+                };
+                if from == to {
+                    continue;
+                }
                 let label =
                     |status| property_rows::workflow_status_label(i18n, status, workflow.as_ref());
                 let change = i18n
                     .format("状态从 %s 改为 %s", &[label(from).into(), label(to).into()])
                     .expect("valid status change message");
-                (property_rows::mark(Icon::Journals), change, to)
+                (property_rows::mark(Icon::Journals), change, Some(to))
             }
-            None => match task.created_by.as_deref().filter(|author| !author.trim().is_empty()) {
-                Some(author) => (
-                    property_rows::assignee_avatar(app, i18n, author),
-                    i18n.format("%s 创建了任务", &[display_author(i18n, author).into()])
-                        .expect("valid task creation message"),
-                    task.status,
-                ),
-                None => {
-                    (property_rows::mark(Icon::Clock), i18n.__("任务创建").to_owned(), task.status)
+            ActivityKind::Created { author } => {
+                match author.as_deref().filter(|author| !author.trim().is_empty()) {
+                    Some(author) => (
+                        property_rows::assignee_avatar(app, i18n, author),
+                        i18n.format("%s 创建了任务", &[display_author(i18n, author).into()])
+                            .expect("valid task creation message"),
+                        task.map(|task| task.status),
+                    ),
+                    None => (
+                        property_rows::mark(Icon::Clock),
+                        i18n.__("任务创建").to_owned(),
+                        task.map(|task| task.status),
+                    ),
                 }
-            },
+            }
         };
         content = content.push(activity_row(
-            i18n, path, timestamp, task, marker, description, status, compact,
+            i18n,
+            path,
+            entry,
+            task,
+            marker,
+            description,
+            status,
+            compact,
         ));
+    }
+    if !compact {
+        let action = match (state.pending, state.retry_append, state.next_cursor.is_some()) {
+            (Some(_), _, _) if !state.entries.is_empty() => Some(("加载中", None)),
+            (None, Some(append), _) => Some(("重试", Some(append))),
+            (None, None, true) => Some(("加载更多", Some(true))),
+            _ => None,
+        };
+        if let Some((label, append)) = action {
+            let button = button(text(i18n.__(label)).size(13))
+                .padding([6, 10])
+                .style(quiet_action)
+                .on_press_maybe(
+                    append
+                        .map(|append| TaskBoardMessage::LoadWorkProjectActivity { append }.into()),
+                );
+            content = content.push(container(button).center_x(Length::Fill).padding([5, 0]));
+        }
     }
     content
 }
@@ -677,27 +720,33 @@ fn activity_list<'a>(
 fn activity_row<'a>(
     i18n: I18n,
     path: &str,
-    timestamp: u64,
-    task: &'a Task,
+    entry: &'a AgentSchedulerProjectActivityEntry,
+    task: Option<&Task>,
     marker: Element<'static, Message>,
     description: String,
-    status: TaskStatus,
+    status: Option<TaskStatus>,
     compact: bool,
 ) -> Element<'a, Message> {
+    let task_id = entry.cursor.task_id.as_ref();
+    let title = task.map_or_else(|| entry.task_title.clone(), task_title);
+    let mut link_content = row![].spacing(6).align_y(Alignment::Center);
+    if let Some(task) = task {
+        link_content = link_content.push(task_type::marker(i18n, task.task_type));
+    }
+    if let Some(status) = status {
+        link_content = link_content.push(task_status_marker(status));
+    }
     let task_link = button(
-        row![
-            task_type::marker(i18n, task.task_type),
-            task_status_marker(status),
-            container(SingleLineLabel::new(task.id.clone(), 12.0).shrink()).max_width(104).style(
-                |theme| iced::widget::container::Style {
-                    text_color: settings_muted_text_style(theme).color,
-                    ..Default::default()
-                }
-            ),
-            SingleLineLabel::new(task_title(task), 12.0).color_maybe(task_title_color(task)),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
+        link_content
+            .push(
+                container(SingleLineLabel::new(task_id.to_owned(), 12.0).shrink())
+                    .max_width(104)
+                    .style(|theme| iced::widget::container::Style {
+                        text_color: settings_muted_text_style(theme).color,
+                        ..Default::default()
+                    }),
+            )
+            .push(SingleLineLabel::new(title, 12.0).color_maybe(task.and_then(task_title_color))),
     )
     .width(Length::Fill)
     .padding([4, 5])
@@ -705,13 +754,13 @@ fn activity_row<'a>(
     .on_press(
         TaskBoardMessage::OpenTaskDetail {
             project_path: path.to_owned(),
-            task_id: task.id.clone(),
+            task_id: task_id.to_owned(),
         }
         .into(),
     );
-    let description = text(description)
-        .size(if compact { 12 } else { 14 })
-        .wrapping(text::Wrapping::WordOrGlyph);
+    let description =
+        text(description).size(if compact { 12 } else { 14 }).wrapping(text::Wrapping::WordOrGlyph);
+    let timestamp = u64::try_from(entry.cursor.timestamp_ms.0).unwrap_or_default();
     let time = text(activity::time_label(i18n, timestamp))
         .size(if compact { 11 } else { 12 })
         .style(settings_muted_text_style);
@@ -719,12 +768,9 @@ fn activity_row<'a>(
     let entry = if compact {
         row![
             marker.padding(Padding::ZERO.top(2)),
-            column![
-                description,
-                row![task_link, time].spacing(4).align_y(Alignment::Center),
-            ]
-            .spacing(2)
-            .width(Length::Fill),
+            column![description, row![task_link, time].spacing(4).align_y(Alignment::Center),]
+                .spacing(2)
+                .width(Length::Fill),
         ]
     } else {
         row![marker, column![description, task_link].spacing(2).width(Length::Fill), time]

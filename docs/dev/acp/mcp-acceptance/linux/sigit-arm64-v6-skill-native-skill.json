@@ -1,0 +1,22 @@
+{
+  "architecture": "aarch64",
+  "candidate_only": true,
+  "engine_sha256": "e3f0d57236af12db18e8104a0977209c2dc5488c9935a40a9d1c72f074cf8bb6",
+  "formal_gateway": false,
+  "mounted_read_only": true,
+  "observed_cases": {
+    "activated": 1,
+    "attachments_read": 1,
+    "mcp_rejections": 1,
+    "rejected_reads": 0,
+    "revoked_reads": 0,
+    "unmounted_turns": 1,
+    "unselected_calls": 2,
+    "wrong_id_reads": 0,
+    "wrong_path_reads": 0
+  },
+  "removed_socket_paths": 1,
+  "revision": "sigit-1.7.10-model-source-v6-skill-snapshot",
+  "source_tree_sha256": "17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d",
+  "supervisor_sha256": "3c2e347d46e666966f6f9d14dbca9585b8c784f5bfdbe56a88eecc4a0e2c25af"
+}

@@ -426,3 +426,13 @@ python3 -B scripts/verify_sigit_linux_skill_snapshot.py formal \
 ```
 
 正式阶段核对冷安装、篡改与链接拒绝、幂等、选模、活动私有挂载和真实宿主审批。仅在正文及附件分别批准后，模型可收到对应的合成正文标记。未选与拒绝的请求没有返回标记，批准回复不可重放。持久撤权在批准待处理时提交，随后同会话须在无挂载状态完成对话，停机后核对实际进程、Unix socket 和快照目录。共享宿主的错误回调及混挂继续由针对 `sigit_skill_callback_requires_original_approval_for_one_read` 和 `sigit_linux_skill_config_cannot_borrow_a_separate_mcp_review` 的 Rust 用例检验，待后续槽位执行。[验收入口](../../../../../scripts/verify_sigit_linux_skill_snapshot.py)
+
+### 2026-12-04 ARM64 v6 Skill 原生候选通过
+
+按 `2a9e131ba2` 制备独立 Skill 源码，核对源码树和 `Cargo.lock` 中的 691 个缓存归档。ARM64 物理槽 1 使用 Rust 1.99.1、离线和 `-j1` 构建供应商引擎，799.25 秒退出 0。薄探针首次在非登录 shell 未找到 Cargo，退出 127。修正该次 shell 的 PATH 后，复用槽 1 和 Rust 1.100.1 离线编译薄探针，9.99 秒退出 0。15:52:28 完成复制并释放物理槽，15:52:40 独立复核锁已移除且 Cargo、rustc 和链接进程为零。[构建及退出码](sigit-arm64-v6-skill-build.json)
+
+引擎为 57,346,200 字节 GNU AArch64 ELF，SHA-256 为 `e3f0d57236af12db18e8104a0977209c2dc5488c9935a40a9d1c72f074cf8bb6`。动态闭包包含加载器 `/lib/ld-linux-aarch64.so.1`、`libc.so.6`、`libgcc_s.so.1` 和 `libm.so.6`，无 RPATH 或 RUNPATH。开发机从候选归档重算八文件摘要、模式、大小和 ELF 架构。归档 `target/acp-sigit-inputs/arm64-v6-skill-snapshot-2a9e131ba2.tar` 的主客体 SHA-256 均为 `ba1dc5153dbafb952d3a7ed4a61a611aca1ccf2732b10c4883e75ed947f12980`。[原生隔离与文件图](sigit-arm64-v6-skill-native-isolation.json)
+
+原生 ARM64 内核和真实 Bubblewrap 下的两个独立实验都退出 0，两类回执逐字节一致。每轮核对所选 Skill 的目录和只读挂载，实际 ACP 进程经合成宿主按原调用 ID 与精确路径各批准一次正文和附件读取。未选 Skill 和附件均被拒绝，拒批、错 ID、错路径和撤权均未执行文件读取。组合 MCP 声明被拒绝，空选集没有工具。探针核对进程、私有模型 Unix socket 及快照夹具目录已清理。[原生 Skill 回调回执](sigit-arm64-v6-skill-native-skill.json)
+
+下一步按该架构独立审查完整制品、文件图和原生双回执，再用隔离网关实测正式宿主的权限核销与撤权。三份生产审查表仍为空。AMD64 QEMU、本轮正式 Skill 网关和真实账号未运行。已通过的 v6 MCP ARM64 实验及 v7 回执各自保留。

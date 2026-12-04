@@ -69,3 +69,7 @@ AMD64 Rosetta 固定 v6 构建退出 0，实际版本、ELF、库闭包、归档
 ## 候选调试信息剥离
 
 Harn 专属配方升级到 `harn-v6-remapped-2`，使用固定 Rust dev 配方禁用生成调试信息并剥离残留调试节。旧 AMD64 ELF 调试节占 35.50%，离线诊断副本由 892.82 MiB 降到 572.21 MiB。原 ELF、新诊断副本和两次 QEMU 日志均保留。定向 Python 13 项通过，本轮无 Cargo 或原生运行。新配方双架构独立复现、原生版本与库闭包、AMD64 Worker 及正式正向门控仍待回归。 [离线剥离收据](../../docs/dev/acp/mcp-acceptance/linux/harn-amd64-debug-strip-offline.json)
+
+## AMD64 tmpfs 与剥离 Worker 对照
+
+旧 ELF 复制在同一 AMD64 QEMU 的默认 tmpfs 实报 `ENOSPC`，小文件到达执行标记。同源剥离诊断 ELF 通过原生启动隔离，实测两层 PID 命名空间及双 seccomp，Worker 单项 120.90 秒超时退出 101，具体 ACP 阶段未记录。物料继续单独留档，进程与 relay 均回收，12:26:36 已交回 QEMU。待新配方双架构独立重建，并补足单项流程分阶段回执及正式正向验收。 [QEMU 原生对照](../../docs/dev/acp/mcp-acceptance/linux/harn-amd64-tmpfs-control.json)

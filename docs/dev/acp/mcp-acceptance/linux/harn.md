@@ -291,3 +291,9 @@ stage_payload harn "$engine"
 旧 AMD64 ELF 的调试节实测 332329263 字节，占 35.50%。宿主 LLVM 23.1.4 离线剥离诊断副本，892.82 MiB 降至 572.21 MiB。对照两份 ELF 的程序头、动态链接信息、GLIBC 版本集、ABI note、Build ID、运行时展开节。四个装载段扣除 ELF 节表索引头和 34 字节 GDB 元数据后，共 364612382 字节一致。固定源码重新核对双许可 SHA-256，均吻合旧回执。已保留旧 ELF、诊断副本、两份 readelf 结果及两次 QEMU 原始日志。Harn `0.10.201` 是旧原生制品的已实测版本，诊断副本与新配方的版本执行及实际库文件闭包仍待各自在 GNU 宿主读取。[离线制品与校验回执](harn-amd64-debug-strip-offline.json)
 
 Python 定向回归 13 项通过，含错误架构、保留调试节和环境覆盖拒绝。未调用 Cargo 或重新占用 QEMU。新配方沿本页独立复现命令为每个 GNU 目标重建两次。逐次用 `readelf -WhlSdV` 保存头、段、节、动态链接与版本信息，用 `harn-native --version` 和 `ldd` 原生核对版本及解析闭包，记录库文件和七个候选成员的 SHA-256，最后对照独立审查。AMD64 另需在原生内核核对真实 tmpfs 断点及 Worker。当前没有根因确认、独立新配方摘要或生产授权。
+
+## 2026-12-04 AMD64 tmpfs 对照与剥离 Worker
+
+宿主两次内存压力均为正常，CPU 空闲 64.33% 和 61.99%。在同一 AMD64 QEMU 5.15 内核与固定 Bubblewrap 0.13.1 下，以非 root 在主目录直属 0700 根运行。客户机 `MemTotal` 实测 `1745904 kB`，页长为 4096 字节，默认 tmpfs 上限按可用物理页计算为 `872952 kB`。小文件对照到达预设执行标记，旧 892.82 MiB ELF 明确在只读数据复制时返回 `No space left on device`。这复现了旧 ELF 在该客户机的容量限制。 [对照回执](harn-amd64-tmpfs-control.json)
+
+同源 572.21 MiB 诊断 ELF 在客户机复核 SHA-256 后运行原单项 Worker。观察到真实 Harn 进程存在两层 PID 命名空间，`NoNewPrivs=1`、`Seccomp=2`、`Seccomp_filters=2`。单项 0 通过，120.90 秒触发探针内部超时并退出 101，未触发外层超时。闭集结果为 `probe_deadline_elapsed`，进度日志没有细分到具体 ACP 阶段，认证 Chat 请求数无记录。六个观测进程身份全部退出，私有 relay 最终为 0。北京时间 12:26:36 已交回 QEMU，宿主压力仍正常。前两次回执保留原样。未运行 Cargo 或正式网关，诊断副本未登记为生产制品。 [Worker 与清理回执](harn-amd64-tmpfs-control.json)

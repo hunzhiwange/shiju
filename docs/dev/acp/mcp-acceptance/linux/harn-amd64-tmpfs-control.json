@@ -1,0 +1,88 @@
+{
+  "scope": "Same QEMU guest, old ELF staging control and stripped diagnostic ELF through the fixed Worker probe",
+  "environment_kind": "system_emulation",
+  "host_preflight": [
+    {"at": "2026-12-04T12:21:42+08:00", "memory_pressure_level": 1, "free_memory_percent": 64, "cpu_idle_percent": 64.33},
+    {"at": "2026-12-04T12:21:46+08:00", "memory_pressure_level": 1, "free_memory_percent": 65, "cpu_idle_percent": 61.99}
+  ],
+  "guest": {
+    "architecture": "x86_64",
+    "kernel": "5.15.0-203-generic",
+    "glibc": "2.35",
+    "selected_bubblewrap": "/opt/shiju/libexec/bubblewrap-0.13.1/bwrap",
+    "bubblewrap_version": "0.13.1",
+    "uid": 1000,
+    "staging_mode": "0700",
+    "configured_memory_mib": 1792,
+    "page_bytes": 4096,
+    "mem_total_kib": 1745904,
+    "mem_available_kib": 1380404,
+    "swap_free_kib": 0,
+    "default_tmpfs_limit_kib_from_total_pages": 872952
+  },
+  "verified_inputs": {
+    "original_elf_sha256": "3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5",
+    "original_elf_bytes": 936192272,
+    "diagnostic_elf_sha256": "e12ddca8bd8c4bf212b64eaa9f949bd3b11731fb25f11059f4a94a6950970e7b",
+    "diagnostic_elf_bytes": 600004096,
+    "probe_sha256": "7705e3686dfdc50d49fa926f15d0ea7c4a75c760035cf67ebbb2eb52b3cc7caf"
+  },
+  "copy_controls": {
+    "timeout_seconds_each": 55,
+    "small": {
+      "exit_code": 1,
+      "result": "copy_reached_exec_marker",
+      "stderr": "bwrap: execvp /.shiju-stage-complete: No such file or directory"
+    },
+    "original_elf": {
+      "exit_code": 1,
+      "result": "payload_copy_enospc",
+      "stderr": "bwrap: Can't write data to file /payload: No space left on device"
+    }
+  },
+  "diagnostic_worker": {
+    "filter": "--ignored --exact harn_v6_native_readonly_worker --nocapture",
+    "started_at_utc": "2026-12-04T04:24:27Z",
+    "finished_at_utc": "2026-12-04T04:26:28Z",
+    "run": 1,
+    "passed": 0,
+    "failed": 1,
+    "exit_code": 101,
+    "probe_timeout_seconds": 120,
+    "outer_timeout_seconds": 140,
+    "duration_seconds": 120.90,
+    "result": "probe_deadline_elapsed",
+    "first_error": "Harn acceptance timed out: Elapsed(())",
+    "timeout_source_line": 214,
+    "timed_out_subphase": null,
+    "authenticated_chat_requests": null,
+    "two_turn_read_and_cancellation_verified": false
+  },
+  "independent_lifecycle_observation": {
+    "observed_identities": [
+      {"pid": 60576, "start_ticks": 7194667, "role": "bwrap"},
+      {"pid": 60577, "start_ticks": 7194669, "role": "bwrap"},
+      {"pid": 60581, "start_ticks": 7196132, "role": "harn-linux-work"},
+      {"pid": 60585, "start_ticks": 7197281, "role": "bwrap"},
+      {"pid": 60586, "start_ticks": 7197284, "role": "bwrap"},
+      {"pid": 60587, "start_ticks": 7197916, "role": "harn-native"}
+    ],
+    "native_worker_status": {"pid": 60587, "pid_namespace_levels": 2, "no_new_privs": 1, "seccomp": 2, "seccomp_filters": 2},
+    "relay_directories_observed": 1,
+    "relay_sockets_remaining": 0,
+    "remaining_process_identities": [],
+    "cleanup_finished_at_utc": "2026-12-04T04:26:28Z"
+  },
+  "qemu_released_at": "2026-12-04T12:26:36+08:00",
+  "host_memory_pressure_at_release": "normal",
+  "raw_log_directory_in_offline_artifact_root": "qemu-tmpfs-control",
+  "raw_evidence_sha256": {
+    "preflight.log": "d840340857a247e75ba93f060d3e7a9bb983ef28ce0323fcfd0d1fc4a020ad0f",
+    "guest-root.txt": "d840340857a247e75ba93f060d3e7a9bb983ef28ce0323fcfd0d1fc4a020ad0f",
+    "run.log": "57b5134d6d0b6b6e2d9c2c90306a653e5efa78676b1d8997707b4bf656c5fad0",
+    "observer.json": "233a0639c2b8966bf57c999970af9c0fa14cdeb45f6d2d0b41777d4f18a9992a"
+  },
+  "ran_cargo": false,
+  "ran_formal_gateway": false,
+  "production_artifact_authorized": false
+}

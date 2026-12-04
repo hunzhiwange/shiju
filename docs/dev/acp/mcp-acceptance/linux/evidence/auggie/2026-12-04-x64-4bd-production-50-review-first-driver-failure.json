@@ -1,0 +1,42 @@
+{
+  "type": "AcceptanceError",
+  "http_status": null,
+  "missing_auggie_key": false,
+  "frames": [
+    {
+      "function": "observed_driver",
+      "file": "auggie_qemu50.py",
+      "line": 585
+    },
+    {
+      "function": "run",
+      "file": "auggie-preseeded-full-model-and-mcp",
+      "line": 31
+    },
+    {
+      "function": "timed_turn",
+      "file": "auggie_qemu50.py",
+      "line": 577
+    },
+    {
+      "function": "turn",
+      "file": "auggie-round45-startup-only",
+      "line": 16
+    },
+    {
+      "function": "complete",
+      "file": "auggie_linux_acceptance.py",
+      "line": 198
+    },
+    {
+      "function": "effect",
+      "file": "verify_acp_linux_backend.py",
+      "line": 420
+    },
+    {
+      "function": "check",
+      "file": "verify_acp_linux_backend.py",
+      "line": 417
+    }
+  ]
+}

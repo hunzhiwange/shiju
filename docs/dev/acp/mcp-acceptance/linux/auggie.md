@@ -223,3 +223,8 @@ de725合批的第49轮完整入口已离线冻结，仍沿用auggie_qemu45.py历
 可先用 `--scope review-first`。它执行正式发现、真实首轮和完整批准/拒绝工具回合，核对受限stdio计数1/0与四个不同原调用ID，再按原顺序禁用审查、确认拒绝和零总HTTP、恢复审查、删除模型key并再次确认拒绝和零总HTTP。两条撤权各记总数、GET和POST，结束验证网关清理及观察过的进程身份。定向回执 `production-50-review-first-result.json` 仅覆盖实际运行的阶段。随后用另一个新输出目录运行 `--scope full`，重跑同样的撤权并补齐续轮、取消、取消后继续和重启回放。第49轮的其他成功效果只作对照。离线16项Python测试、help和两份源码固定值核验通过。实际验收等待同源共享三件套及独占窗口，任务仍待回归。准备记录见 `evidence/auggie/2026-12-04-review-preflight-readiness.json`。
 
 第50轮正式交付源已确定为 `4bdcabac7a0427475bb4d79d395e966e81106b68`，入口现仅接受该完整提交。逐一核对14份关键源码/清单，均与先前已审 b9171ff44a 完全一致。最终脚本 SHA 为 `1d85b2a4715b88e1e3e75ff16905ec243ceb1b5a22d6702f980e0360b916b9a4`，两个运行作用域及显式三制品摘要校验保持启用。16项定向Python测试及入口帮助检查通过，源码摘要见 `evidence/auggie/2026-12-04-4bd-final-regression-source.json`。实际运行等待三件套摘要和独占窗口。
+
+
+第50轮定向实机退出1。4bd三件套由宿主、交付清单和客体实际摘要三方核对，夹具执行SHA为 `1d85b2a4715b88e1e3e75ff16905ec243ceb1b5a22d6702f980e0360b916b9a4`，客体默认0002。正式选模155.256秒成功。普通首轮 chat 在2.182秒返回 `chat.failed_turn_persisted` 和 `chat.error`，无 `chat.step_start`、ACP 协议边界、中继拒绝标签或推理POST。整轮唯一上游请求是选模期间完成的认证目录GET200。真实工具及两条撤权均未到达，完整模式仍待运行。标准回执首错维持 `session_model/assertion_failed`，冻结夹具只保存了 `unclassified_runtime_error`。两个网关退出0，正式清理通过，独立复核无所属进程、客体活动产品或Rust进程，也无本租户临时验收根。已正式释放QEMU。证据见 `evidence/auggie/2026-12-04-x64-4bd-production-50-review-first*`。
+
+共享源码排查定位到上下文顺序。普通网关入口可能在没有继承或媒体认证工具上下文时进入 runner，f430 前置检查立即要求该 task-local 上下文。原 session-engine 路径在解析模型后才建立正常的 admitted context，并在执行 ACP 前安装它。此差异与第50轮的早期失败吻合，具体拒绝分支仍缺运行标签。已交共享所有者核对已授权会话/项目作用域的传递，维持目录发现前审查和未授权请求拒绝。专属夹具现从固定报错提取闭集标签，仍只保存标签。新增后17项Python通过，后续夹具SHA为 `eb3145f4728bf820ade11094527bd71e5d750f90e8bd4aa09c3724a1712b64bb`，第50轮归档仍保留实际执行字节。任务保持待回归。

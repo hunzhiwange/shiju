@@ -112,6 +112,22 @@ def bridge_http_status(error):
     return int(match[1]) if match else None
 
 
+def review_preflight_error_stage(error):
+    markers = {
+        "Auggie Linux requires a bound agent profile": "profile_required",
+        "Auggie Linux requires an authenticated workspace turn": "turn_context_required",
+        "Auggie Linux requires a current project": "project_required",
+        "Auggie Linux ACP cwd does not match the authenticated workspace": "workspace_mismatch",
+        "ACP cwd does not match the host session workspace": "workspace_mismatch",
+        "Reviewed MCP session ownership mismatch": "review_owner_mismatch",
+        "Reviewed MCP selection was revoked": "review_revoked",
+        "reviewed MCP selection: NotFound": "review_not_found",
+        "reviewed MCP selection: PermissionDenied": "review_denied",
+        "reviewed MCP selection: StaleRevision": "review_stale",
+    }
+    return next((stage for marker, stage in markers.items() if marker in str(error)), None)
+
+
 def enable_relay_warnings(env):
     env["RUST_LOG"] = ("vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn,"
                        "acp_model_relay_diagnostic=debug")
@@ -372,6 +388,8 @@ def run(args):
      threading.Thread(target=watch,daemon=True).start()
      return env
     def classify_error(error):
+     preflight_stage=review_preflight_error_stage(error)
+     if preflight_stage is not None:return preflight_stage
      text=str(error)
      if text=='cancelled':return 'cancelled'
      bridge_markers=['incomplete tool results','unmatched tool result','unsupported tool result content','unsupported request content','duplicate tool ID','unsupported response content','selected model mismatch','unsupported system prompt replacements','invalid model stream','model stream failed','truncated model stream','unsupported model stop reason','inconsistent tool completion','invalid returned tool','read is outside the approved roots','model request failed']

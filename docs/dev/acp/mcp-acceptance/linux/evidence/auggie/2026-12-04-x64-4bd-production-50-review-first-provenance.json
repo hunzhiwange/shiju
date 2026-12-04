@@ -1,0 +1,72 @@
+{
+  "built_commit": "4bdcabac7a0427475bb4d79d395e966e81106b68",
+  "binary_manifest": {
+    "shiju": "0d7c68a047cc678760af71672196a15e6483cfed2d3a2289cf78dcdff5f76115",
+    "acp": "aae02baede53b9cd86267f0fccb6cc244889a0d9873b4b7cd2748037000415fe",
+    "aionrs-acp": "3128036b140ba40904daf7de508e30e83db73d50869e4fd508f6acf4cd9d78c6"
+  },
+  "guest_binary_manifest_matched_host_and_rehashed_bytes": true,
+  "fixture_commit": "44db3d1bd",
+  "executed_fixture_sha256": "1d85b2a4715b88e1e3e75ff16905ec243ceb1b5a22d6702f980e0360b916b9a4",
+  "next_diagnostics_fixture_sha256": "eb3145f4728bf820ade11094527bd71e5d750f90e8bd4aa09c3724a1712b64bb",
+  "scope": "review-first",
+  "umask": "0002",
+  "preseeded_reviewed_runtime_members": 37,
+  "fresh_private_root": true,
+  "host_pressure_level_at_launch": 1,
+  "rosetta_build_slot_free_at_launch": true,
+  "selection": {
+    "phase": "session_model",
+    "kind": "model_selection",
+    "state": "returned",
+    "elapsed_seconds": 155.256
+  },
+  "first_chat": {
+    "phase": "session_model",
+    "kind": "chat",
+    "state": "returned",
+    "elapsed_seconds": 2.182
+  },
+  "stream_events": [
+    {
+      "phase": "session_model",
+      "types": [
+        "chat.failed_turn_persisted",
+        "chat.error"
+      ],
+      "errors": [
+        "unclassified_runtime_error"
+      ],
+      "model_http_statuses": [
+        null
+      ]
+    }
+  ],
+  "upstream_authenticated_gets": 1,
+  "upstream_inference_posts": 0,
+  "closed_relay_labels": [],
+  "stdio_tool_outcomes_reached": false,
+  "mcp_review_revocation_reached": false,
+  "model_key_revocation_reached": false,
+  "full_scope_started": false,
+  "runner_exit": 1,
+  "gateway_cleanup": "passed",
+  "gateway_exit_codes": [
+    0,
+    0
+  ],
+  "independent_observed_processes_remaining": [],
+  "independent_guest_product_and_build_processes_remaining": [],
+  "independent_guest_private_fixture_roots_remaining": [],
+  "qemu_released": true,
+  "static_candidate": "The gateway can start an ordinary session with no inherited media-authenticated ToolUseContext. Preflight requires it before session-engine resolves the model or creates its admitted context. This ordering is consistent with the early failure, whose specific reason was not retained.",
+  "static_source_paths": [
+    "crates/vw-agent/src/gateway/api/handlers/session/stream.rs",
+    "crates/vw-agent/src/session/processor/runner.rs",
+    "crates/vw-agent/src/session/llm/acp/config.rs",
+    "crates/libs/session-engine/src/runtime/prompt.rs",
+    "crates/libs/session-engine/src/runner.rs"
+  ],
+  "first_rejection_branch_confirmed": false,
+  "next_diagnostics_python_tests_passed": 17
+}

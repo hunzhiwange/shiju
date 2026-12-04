@@ -1,0 +1,19 @@
+{
+  "scope": "passive_authenticated_http_metadata",
+  "events": [
+    {
+      "ordinal": 1,
+      "kind": "models_get",
+      "stage": "selection",
+      "elapsed_seconds": 197.407,
+      "seconds_since_previous_authenticated_models_get": null,
+      "seconds_since_previous_successful_models_get": null,
+      "seconds_since_first_successful_models_get": null,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": false
+    }
+  ]
+}

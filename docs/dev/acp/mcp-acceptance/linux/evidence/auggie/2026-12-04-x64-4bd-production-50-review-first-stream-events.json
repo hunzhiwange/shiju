@@ -1,0 +1,15 @@
+[
+  {
+    "phase": "session_model",
+    "types": [
+      "chat.failed_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "unclassified_runtime_error"
+    ],
+    "model_http_statuses": [
+      null
+    ]
+  }
+]

@@ -13,6 +13,13 @@ from acp_skill_coexistence.probes import auggie_qemu45 as fixture
 
 
 class Round45Tests(unittest.TestCase):
+    def test_review_preflight_errors_preserve_a_closed_stage(self):
+        self.assertEqual(fixture.review_preflight_error_stage(
+            "acp: Auggie Linux requires an authenticated workspace turn"), "turn_context_required")
+        self.assertEqual(fixture.review_preflight_error_stage(
+            "acp: reviewed MCP selection: PermissionDenied"), "review_denied")
+        self.assertIsNone(fixture.review_preflight_error_stage("acp: unfamiliar private error"))
+
     def test_review_first_keeps_real_mounts_and_both_revocations(self):
         original = inspect.getsource(acceptance.run)
         full = fixture.acceptance_driver_source(original, "full")

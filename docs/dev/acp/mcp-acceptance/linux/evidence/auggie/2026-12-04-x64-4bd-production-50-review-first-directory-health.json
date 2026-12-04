@@ -1,0 +1,9 @@
+[
+  {
+    "role": "history_root",
+    "mode": "0o700",
+    "uid": 1000,
+    "dirty": false,
+    "entries": 0
+  }
+]

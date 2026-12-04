@@ -104,6 +104,12 @@ impl AcpClient {
         // would live through the other fields and deadlock on a second lock.
         let harn_read_only = self.harn_linux.lock().is_some();
         AcpEventClient {
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            sigit_skill: self.sigit_skill.clone().filter(|_| self.managed_sigit_linux()),
             harn_read_only,
             managed_workspace_io,
             sandboxed_native_io: self.sandboxed_native_io(),
@@ -227,6 +233,23 @@ impl acp::Client for AcpEventClient {
         if !crate::permissions::has_unambiguous_permission_options(&args) {
             self.permission_stats.lock().cancelled += 1;
             return Ok(cancelled_permission_response());
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if let Some(access) = &self.sigit_skill
+            && matches!(args.tool_call.fields.title.as_deref(), Some("skill" | "read_file"))
+        {
+            let response = self.approve_sigit_skill(access, &args).await;
+            let mut stats = self.permission_stats.lock();
+            match classify_permission_decision(&args, &response) {
+                PermissionDecision::Approved => stats.approved += 1,
+                PermissionDecision::Denied => stats.denied += 1,
+                PermissionDecision::Cancelled => stats.cancelled += 1,
+            }
+            return Ok(response);
         }
         let iflow_tool = args.meta.as_ref()
             .and_then(|meta| meta.get(crate::access_policy::iflow::LINUX_TOOL_APPROVAL));
@@ -527,6 +550,14 @@ impl acp::Client for AcpEventClient {
         &self,
         args: acp::ReadTextFileRequest,
     ) -> acp::Result<acp::ReadTextFileResponse> {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if let Some(access) = &self.sigit_skill {
+            return self.read_sigit_skill(access, &args);
+        }
         if self.sandboxed_native_io || self.managed_workspace_io {
             return Err(acp::Error::method_not_found());
         }
@@ -613,6 +644,18 @@ impl acp::Client for AcpEventClient {
     }
 
     async fn session_notification(&self, args: acp::SessionNotification) -> acp::Result<()> {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if self
+            .sigit_skill
+            .as_ref()
+            .is_some_and(|access| !access.compatible_session(args.session_id.0.as_ref()))
+        {
+            return Ok(());
+        }
         if self.desktop_workspace.is_some()
             && self
                 .expected_session_id
@@ -695,7 +738,7 @@ impl AcpEventClient {
         Ok(())
     }
 
-    fn owns_active_prompt(&self, session_id: &acp::SessionId) -> bool {
+    pub(super) fn owns_active_prompt(&self, session_id: &acp::SessionId) -> bool {
         let session_id = session_id.0.as_ref();
         self.expected_session_id.lock().as_deref() == Some(session_id)
             && self.active_prompt.lock().as_ref().is_some_and(|prompt| {
@@ -705,7 +748,7 @@ impl AcpEventClient {
     }
 }
 
-fn prompt_is_current(
+pub(super) fn prompt_is_current(
     active: &Mutex<Option<ActivePromptControl>>,
     expected: &ActivePromptControl,
 ) -> bool {

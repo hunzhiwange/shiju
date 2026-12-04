@@ -22,6 +22,11 @@ pub use managed_runtime::{sigit_linux_unix_mcp_reviewed, verify_sigit_linux_unix
 #[cfg(target_os = "macos")]
 pub use managed_runtime::verify_bound_model_executable;
 
+#[cfg(target_os = "linux")]
+pub use managed_runtime::{
+    sigit_linux_skill_snapshot_reviewed, verify_sigit_linux_skill_snapshot_launch,
+};
+
 /// Resolve the native CLI that serves the built-in Employee ACP stdio protocol.
 pub fn employee_acp_executable() -> std::io::Result<std::path::PathBuf> {
     #[cfg(all(unix, debug_assertions))]

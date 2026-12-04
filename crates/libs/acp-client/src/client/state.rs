@@ -22,6 +22,12 @@ pub(super) struct ActivePromptControl {
     pub(super) cancel_tx: watch::Sender<bool>,
     pub(super) completed_rx: watch::Receiver<bool>,
     pub(super) approval_calls: Arc<Mutex<HashSet<String>>>,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub(super) sigit_reads: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 
 impl ActivePromptControl {
@@ -30,7 +36,18 @@ impl ActivePromptControl {
         cancel_tx: watch::Sender<bool>,
         completed_rx: watch::Receiver<bool>,
     ) -> Self {
-        Self { session_id, cancel_tx, completed_rx, approval_calls: Arc::default() }
+        Self {
+            session_id,
+            cancel_tx,
+            completed_rx,
+            approval_calls: Arc::default(),
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            sigit_reads: Arc::default(),
+        }
     }
 
     pub(super) fn accepts_approvals(&self) -> bool {
@@ -39,6 +56,12 @@ impl ActivePromptControl {
 }
 
 pub(super) struct AcpEventClient {
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub(super) sigit_skill: Option<Arc<super::sigit_skill::SkillAccess>>,
     pub(super) harn_read_only: bool,
     pub(super) sandboxed_native_io: bool,
     pub(super) aionrs_host_write: bool,

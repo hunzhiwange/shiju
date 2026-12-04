@@ -45,3 +45,10 @@ pub type ManagedMcpApproval = std::sync::Arc<
 
 /// Checks that the original prompt still owns an issued approval.
 pub type ApprovalValidity = Box<dyn Fn() -> bool + Send + Sync>;
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub use client::SigitSkillSnapshot;

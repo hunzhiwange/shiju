@@ -3,6 +3,21 @@
 use super::*;
 
 impl AcpClient {
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub fn with_sigit_skill_snapshot(
+        mut self,
+        snapshot: Arc<dyn crate::SigitSkillSnapshot>,
+    ) -> Self {
+        self.skill_mounts = None;
+        self.skill_mount_lease = None;
+        self.sigit_skill = Some(Arc::new(super::sigit_skill::SkillAccess::new(snapshot)));
+        self
+    }
+
     pub fn with_kilocode_sandbox(mut self, sandbox: Option<super::KilocodeSandbox>) -> Self {
         self.kilocode_sandbox = sandbox;
         self
@@ -98,6 +113,12 @@ impl AcpClient {
             session_options: None,
             skill_mounts: None,
             skill_mount_lease: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            sigit_skill: None,
             verbose: false,
             on_acp_message: None,
             on_acp_output_message: None,

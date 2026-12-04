@@ -27,6 +27,12 @@ fn event_client(
     expected_session_id: Option<String>,
 ) -> AcpEventClient {
     AcpEventClient {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        sigit_skill: None,
         harn_read_only: false,
         sandboxed_native_io: false,
         aionrs_host_write: false,
@@ -68,6 +74,12 @@ fn event_client_with_cwd(
     cwd: PathBuf,
 ) -> AcpEventClient {
     AcpEventClient {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        sigit_skill: None,
         harn_read_only: false,
         sandboxed_native_io: false,
         aionrs_host_write: false,

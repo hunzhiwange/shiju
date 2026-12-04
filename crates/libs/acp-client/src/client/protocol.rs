@@ -18,6 +18,24 @@ impl AcpClient {
                 .read_text_file(native_io && !self.managed_workspace_io())
                 .write_text_file(native_io || self.aionrs_host_write()))
             .terminal(native_io && !self.managed_workspace_io());
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if let Some(access) = &self.sigit_skill {
+            if !self.managed_sigit_linux()
+                || !acp_agent_registry::sigit_linux_skill_snapshot_reviewed()
+            {
+                return Err(AcpError::Initialize(
+                    "siGit Skill snapshot requires its reviewed launch".into(),
+                ));
+            }
+            access.snapshot.mount_source().map_err(AcpError::Spawn)?;
+            capabilities = acp::ClientCapabilities::new()
+                .fs(acp::FileSystemCapabilities::new().read_text_file(true))
+                .meta(Map::from_iter([(super::sigit_skill::CAPABILITY.into(), json!(true))]));
+        }
         if self.agent_name == "nova" {
             capabilities = capabilities
                 .meta(Map::from_iter([("compass.owner-approval.v1".into(), json!(true))]));
@@ -511,6 +529,16 @@ impl AcpClient {
         cwd: &Path,
     ) -> Result<SessionInfo, AcpError> {
         self.validate_mcp_contract()?;
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if self.sigit_skill.as_ref().is_some_and(|access| !access.compatible_session("")) {
+            return Err(AcpError::NewSession(
+                "siGit Skill snapshot already belongs to another session".into(),
+            ));
+        }
         let mut request = acp::NewSessionRequest::new(self.protocol_workspace(cwd)).mcp_servers(self.mcp_servers.clone());
         if let Some(meta) = self.mounted_session_meta() {
             request = request.meta(meta);
@@ -527,6 +555,20 @@ impl AcpClient {
         } else {
             conn.new_session(request).await.map_err(|err| AcpError::NewSession(err.to_string()))?
         };
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if self
+            .sigit_skill
+            .as_ref()
+            .is_some_and(|access| !access.bind_session(session.session_id.0.as_ref()))
+        {
+            return Err(AcpError::NewSession(
+                "siGit Skill snapshot already belongs to another session".into(),
+            ));
+        }
         if self.agent_name == "nova"
             && serde_json::to_value(&session).map_err(|e| AcpError::NewSession(e.to_string()))?["_meta"]
                 ["ownerApprovalRequired"]
@@ -570,6 +612,16 @@ impl AcpClient {
         session_id: String,
     ) -> Result<SessionInfo, AcpError> {
         self.validate_mcp_contract()?;
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if self.sigit_skill.as_ref().is_some_and(|access| !access.compatible_session(&session_id)) {
+            return Err(AcpError::LoadSession(
+                "siGit Skill snapshot already belongs to another session".into(),
+            ));
+        }
         let mut request = acp::LoadSessionRequest::new(session_id.clone(), self.protocol_workspace(cwd))
             .mcp_servers(self.mcp_servers.clone());
         if (managed_claude_settings(&self.config).is_some()
@@ -583,6 +635,16 @@ impl AcpClient {
             .load_session(request)
             .await
             .map_err(|err| AcpError::LoadSession(err.to_string()))?;
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if self.sigit_skill.as_ref().is_some_and(|access| !access.bind_session(&session_id)) {
+            return Err(AcpError::LoadSession(
+                "siGit Skill snapshot already belongs to another session".into(),
+            ));
+        }
         if self.agent_name == "nova"
             && serde_json::to_value(&response).map_err(|e| AcpError::LoadSession(e.to_string()))?["_meta"]["conversationHistoryLength"].as_u64().unwrap_or(0) == 0
         {
@@ -625,6 +687,14 @@ impl AcpClient {
     ) -> Result<SessionInfo, AcpError> {
         // Restore Kiro and Nova through load so the current client approval
         // contract accompanies restoration.
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if self.sigit_skill.is_some() {
+            return self.load_session_info(conn, cwd, session_id).await;
+        }
         if matches!(self.agent_name.as_str(), "kiro" | "nova") {
             return self.load_session_info(conn, cwd, session_id).await;
         }

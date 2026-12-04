@@ -142,6 +142,8 @@ pub(super) fn linux_reviewed_skill_target(agent: &str) -> bool {
         && match agent {
             "glm-acp-agent" => glm_acp_agent::supports_session_view_target(),
             "iflow" => true,
+            #[cfg(target_os = "linux")]
+            "sigit" => acp_agent_registry::sigit_linux_skill_snapshot_reviewed(),
             _ => linux_mounts(agent).skills.is_some(),
         }
 }
@@ -239,6 +241,18 @@ impl super::host::SkillLease for MountedSkills {
         self.validate()?;
         self.0.snapshot(destination).map_err(super::to_api_error)?;
         self.validate()
+    }
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    fn reviewed_sigit_snapshot(
+        &self,
+        launch: std::sync::Arc<model_transport::RelayBinding>,
+        workspace: &Path,
+    ) -> anyhow::Result<ReviewedSkillSnapshot> {
+        self.snapshot_for_reviewed_launch(launch, workspace)
     }
 }
 impl MountedSkills {

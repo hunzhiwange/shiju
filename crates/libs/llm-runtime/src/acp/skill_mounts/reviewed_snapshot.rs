@@ -116,6 +116,21 @@ impl ReviewedSkillSnapshot {
     }
 }
 
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+impl acp_client::SigitSkillSnapshot for ReviewedSkillSnapshot {
+    fn mount_source(&self) -> std::io::Result<&Path> {
+        self.mount_source().map_err(std::io::Error::other)
+    }
+
+    fn selected_sandbox_directories(&self) -> std::io::Result<Vec<PathBuf>> {
+        self.selected_sandbox_directories().map_err(std::io::Error::other)
+    }
+
+    fn resolve_read(&self, path: &Path) -> std::io::Result<(&File, PathBuf)> {
+        self.resolve_read(path).map_err(std::io::Error::other)
+    }
+}
+
 #[cfg(test)]
 #[path = "reviewed_snapshot_tests.rs"]
 mod tests;

@@ -156,6 +156,16 @@ impl AcpClient {
         if self.agent_name == "junie" && self.config.env.contains_key("SHIJU_JUNIE_CONFIG") {
             return junie_windows::spawn(self, directory);
         }
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if self.sigit_skill.is_some() && !self.managed_sigit_linux() {
+            return Err(AcpError::Initialize(
+                "siGit Skill snapshot requires its restricted launch".into(),
+            ));
+        }
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
         if self.managed_sigit_linux() {
             return sigit_linux::spawn(self, directory);

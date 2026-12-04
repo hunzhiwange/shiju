@@ -20,6 +20,7 @@ struct Lease {
     _stage: File,
     _relay: PrivateStdioRelay,
     _state: File,
+    _skills: Option<std::sync::Arc<dyn crate::SigitSkillSnapshot>>,
 }
 impl crate::auggie_linux_io::ProcessLease for Lease {}
 
@@ -72,7 +73,7 @@ fn valid_mcp_projection(servers: &[McpServer], token: &str) -> bool {
         })
 }
 
-fn verify_config(config: &Path, servers: &[McpServer]) -> Result<(), AcpError> {
+fn verify_config(config: &Path, servers: &[McpServer], skills: &[PathBuf]) -> Result<(), AcpError> {
     use std::io::Read;
     let entries = fs::read_dir(config)
         .map_err(AcpError::Spawn)?
@@ -99,7 +100,7 @@ fn verify_config(config: &Path, servers: &[McpServer]) -> Result<(), AcpError> {
     file.take(4097).read_to_end(&mut bytes).map_err(AcpError::Spawn)?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| AcpError::Initialize("Invalid siGit model binding".into()))?;
-    let expected_fields = if servers.is_empty() { 2 } else { 3 };
+    let expected_fields = 2 + (!servers.is_empty() as usize) + (!skills.is_empty() as usize);
     if !value.as_object().is_some_and(|object| object.len() == expected_fields)
         || !value["model"].as_str().is_some_and(|model| {
             !model.is_empty() && model.len() <= 256 && !model.chars().any(char::is_control)
@@ -121,7 +122,34 @@ fn verify_config(config: &Path, servers: &[McpServer]) -> Result<(), AcpError> {
     {
         return Err(AcpError::Initialize("Invalid siGit private MCP projection".into()));
     }
+    if !skills.is_empty() {
+        let selection = serde_json::to_value(skills)
+            .map_err(|_| AcpError::Initialize("Invalid siGit private Skill selection".into()))?;
+        if value.get("skill_directories") != Some(&selection) {
+            return Err(AcpError::Initialize("Invalid siGit private Skill selection".into()));
+        }
+    }
     Ok(())
+}
+
+fn selected_skills(client: &AcpClient) -> Result<Vec<PathBuf>, AcpError> {
+    let Some(access) = &client.sigit_skill else { return Ok(Vec::new()) };
+    let directories = access.snapshot.selected_sandbox_directories().map_err(AcpError::Spawn)?;
+    let root = Path::new(acp_host_io::isolated_stdio::RESTRICTED_STDIO_SKILLS);
+    let mut names = std::collections::HashSet::new();
+    if directories.is_empty()
+        || directories.len() > 100
+        || !directories.iter().all(|path| {
+            path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+                super::super::sigit_skill::valid_name(name)
+                    && path.as_os_str() == root.join(name).as_os_str()
+                    && names.insert(name)
+            })
+        })
+    {
+        return Err(AcpError::Initialize("Invalid siGit selected Skill directories".into()));
+    }
+    Ok(directories)
 }
 
 fn launch_root(client: &AcpClient) -> Result<&Path, AcpError> {
@@ -156,13 +184,20 @@ fn mcp_projection_socket(client: &AcpClient) -> Result<Option<&Path>, AcpError> 
 }
 
 pub(in crate::client) fn validate_session_mcp(client: &AcpClient) -> Result<(), AcpError> {
-    if !acp_agent_registry::sigit_linux_unix_mcp_reviewed() {
+    if !acp_agent_registry::sigit_linux_unix_mcp_reviewed()
+        && !(client.sigit_skill.is_some()
+            && acp_agent_registry::sigit_linux_skill_snapshot_reviewed())
+    {
         return Err(AcpError::Initialize(
             "siGit Linux does not support MCP without its independently reviewed runtime".into(),
         ));
     }
     mcp_projection_socket(client)?;
-    verify_config(&launch_root(client)?.join("config"), &client.mcp_servers)
+    verify_config(
+        &launch_root(client)?.join("config"),
+        &client.mcp_servers,
+        &selected_skills(client)?,
+    )
 }
 
 pub(super) fn spawn(
@@ -173,6 +208,9 @@ pub(super) fn spawn(
         || client.permission_mode != PermissionMode::ApproveReads
         || client.config.args != ["--acp"]
         || client.skill_mounts.is_some()
+        || (client.sigit_skill.is_some()
+            && (client.permission_confirmation.is_none()
+                || client.non_interactive_permissions.is_some()))
         || client.config.env.keys().any(|key| {
             !matches!(
                 key.as_str(),
@@ -199,7 +237,9 @@ pub(super) fn spawn(
         ));
     }
     let args = &client.config.args;
-    if mcp_socket.is_some() {
+    if client.sigit_skill.is_some() {
+        acp_agent_registry::verify_sigit_linux_skill_snapshot_launch(command, args)
+    } else if mcp_socket.is_some() {
         acp_agent_registry::verify_sigit_linux_unix_mcp_launch(command, args)
     } else {
         acp_agent_registry::agent_registry::verify_active_linux_session_runtime(
@@ -215,7 +255,13 @@ pub(super) fn spawn(
         ));
     }
     let config = root.join("config");
-    verify_config(&config, &client.mcp_servers)?;
+    verify_config(&config, &client.mcp_servers, &selected_skills(client)?)?;
+    let skills = client
+        .sigit_skill
+        .as_ref()
+        .map(|access| access.snapshot.mount_source())
+        .transpose()
+        .map_err(AcpError::Spawn)?;
     let state = client
         .config
         .env
@@ -250,6 +296,7 @@ pub(super) fn spawn(
     let relay = PrivateStdioRelay::start(relay(endpoint)?).map_err(AcpError::Spawn)?;
     let paths = RestrictedStdioPaths {
         state: Some(&state),
+        skills,
         config: Some(&config),
         package: Some(&package),
         libraries: Some(&libraries),
@@ -279,7 +326,12 @@ pub(super) fn spawn(
     Ok(ProcessHandles {
         child: AgentChild::with_auggie(
             child,
-            Lease { _stage: stage, _relay: relay, _state: state_lease },
+            Lease {
+                _stage: stage,
+                _relay: relay,
+                _state: state_lease,
+                _skills: client.sigit_skill.as_ref().map(|access| access.snapshot.clone()),
+            },
         ),
         stderr_task: None,
     })

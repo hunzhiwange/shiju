@@ -104,16 +104,36 @@ fn sigit_linux_config_requires_private_fixed_model_data() {
     )
     .unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(verify_config(root.path(), &[]).is_ok());
+    assert!(verify_config(root.path(), &[], &[]).is_ok());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(verify_config(root.path(), &[]).is_err());
+    assert!(verify_config(root.path(), &[], &[]).is_err());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(root.path().join("extra"), b"config").unwrap();
-    assert!(verify_config(root.path(), &[]).is_err());
+    assert!(verify_config(root.path(), &[], &[]).is_err());
     fs::remove_file(root.path().join("extra")).unwrap();
     fs::rename(&path, root.path().join("target")).unwrap();
     symlink(root.path().join("target"), &path).unwrap();
-    assert!(verify_config(root.path(), &[]).is_err());
+    assert!(verify_config(root.path(), &[], &[]).is_err());
+}
+
+#[test]
+fn sigit_linux_config_requires_exact_skill_snapshot_directories() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("sigit.json");
+    fs::write(
+        &config,
+        serde_json::json!({
+            "model": "fixture",
+            "token": "a".repeat(64),
+            "skill_directories": ["/run/shiju/skills/chosen"],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::set_permissions(&config, Permissions::from_mode(0o600)).unwrap();
+    assert!(verify_config(root.path(), &[], &["/run/shiju/skills/chosen".into()]).is_ok());
+    assert!(verify_config(root.path(), &[], &["/run/shiju/skills/unselected".into()]).is_err());
+    assert!(verify_config(root.path(), &[], &[]).is_err());
 }
 
 #[test]
@@ -143,21 +163,22 @@ fn sigit_linux_config_binds_the_distinct_mcp_bearer_to_the_fixed_http_projection
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     };
     config(&mcp);
-    assert!(verify_config(root.path(), &[selected(url, &mcp)]).is_ok());
-    assert!(verify_config(root.path(), &[]).is_err());
-    assert!(verify_config(root.path(), &[selected(url, &model)]).is_err());
-    assert!(verify_config(root.path(), &[selected(url, &mcp), selected(url, &mcp)]).is_err());
+    assert!(verify_config(root.path(), &[selected(url, &mcp)], &[]).is_ok());
+    assert!(verify_config(root.path(), &[], &[]).is_err());
+    assert!(verify_config(root.path(), &[selected(url, &model)], &[]).is_err());
+    assert!(verify_config(root.path(), &[selected(url, &mcp), selected(url, &mcp)], &[]).is_err());
     assert!(
         verify_config(
             root.path(),
-            &[selected("http://127.0.0.1:2/shiju-vtcode-mcp/selected", &mcp)]
+            &[selected("http://127.0.0.1:2/shiju-vtcode-mcp/selected", &mcp)],
+            &[]
         )
         .is_err()
     );
     let stdio = McpServer::Stdio(McpServerStdio::new("selected", "/host/bin/service"));
-    assert!(verify_config(root.path(), &[stdio]).is_err());
+    assert!(verify_config(root.path(), &[stdio], &[]).is_err());
     config(&model);
-    assert!(verify_config(root.path(), &[selected(url, &model)]).is_err());
+    assert!(verify_config(root.path(), &[selected(url, &model)], &[]).is_err());
 }
 
 #[test]

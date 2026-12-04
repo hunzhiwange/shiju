@@ -67,6 +67,18 @@ mod commands;
 mod error_context;
 #[path = "client/event_client.rs"]
 mod event_client;
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod sigit_skill;
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub use sigit_skill::SigitSkillSnapshot;
 #[path = "client/goose_access.rs"]
 mod goose_access;
 #[path = "client/helpers.rs"]
@@ -247,6 +259,12 @@ pub struct AcpClient {
     session_options: Option<AcpSessionOptions>,
     skill_mounts: Option<crate::SessionMountSelection>,
     skill_mount_lease: Option<Arc<dyn SkillMountLease>>,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    sigit_skill: Option<Arc<sigit_skill::SkillAccess>>,
     verbose: bool,
     on_acp_message: Option<AcpMessageCallback>,
     on_acp_output_message: Option<AcpMessageCallback>,

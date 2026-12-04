@@ -199,6 +199,9 @@ fn sigit_unix_mcp_cannot_use_a_read_only_lease_or_candidate_with_no_release_revi
             recipe_identity: None,
         };
         let lease = stage("sigit", &launch, &contract, source).unwrap();
+        assert!(
+            crate::verify_sigit_linux_skill_snapshot_launch(lease.command(), lease.args()).is_err()
+        );
         assert_eq!(
             crate::verify_sigit_linux_unix_mcp_launch(lease.command(), lease.args()).unwrap_err(),
             error,

@@ -113,6 +113,12 @@ pub struct AcpLaunchProfile {
     /// A selected native provider/model that must be applied by ACP RPC before prompt.
     pub session_model_id: Option<String>,
     pub(in crate::acp) vtcode_linux_sandbox: Option<acp_client::VtcodeLinuxSandbox>,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub(in crate::acp) sigit_skill: Option<Arc<dyn acp_client::SigitSkillSnapshot>>,
     pub managed_mcp_current: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub managed_mcp: Option<(Vec<agent_client_protocol::McpServer>, acp_client::ManagedMcpApproval)>,
 }
@@ -264,6 +270,12 @@ impl AcpLaunchProfile {
                 model_has_connection: false,
                 session_model_id: None,
                 vtcode_linux_sandbox: None,
+                #[cfg(all(
+                    target_os = "linux",
+                    target_env = "gnu",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                sigit_skill: None,
                 managed_mcp_current: None,
                 managed_mcp: None,
             })

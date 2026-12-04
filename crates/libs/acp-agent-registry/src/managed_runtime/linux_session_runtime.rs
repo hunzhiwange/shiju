@@ -742,6 +742,31 @@ fn registered_installation(
     Ok((selected.contract, source))
 }
 
+const SIGIT_SKILL_SNAPSHOT: &str = "sigit-1.7.10-model-source-v6-skill-snapshot";
+
+pub(super) fn sigit_skill_snapshot_reviewed() -> bool {
+    sigit::profile_for_revision(SIGIT_SKILL_SNAPSHOT.as_ref()).is_some_and(|profile| {
+        selected_profile(profile).is_ok_and(|selection| {
+            selection.is_some_and(|selection| selection.contract.revision == SIGIT_SKILL_SNAPSHOT)
+        })
+    })
+}
+
+pub(super) fn verify_sigit_skill_snapshot(command: &Path, args: &[String]) -> Result<(), String> {
+    verify_registered("sigit", command, Some(args), |binding| {
+        let revision = binding.source.directory.file_name();
+        let profile = revision
+            .filter(|revision| *revision == SIGIT_SKILL_SNAPSHOT)
+            .and_then(sigit::profile_for_revision)
+            .ok_or("siGit Skill snapshot requires its independently reviewed runtime")?;
+        let (contract, source) = registered_installation("sigit", profile)?;
+        if contract.revision != SIGIT_SKILL_SNAPSHOT {
+            return Err("siGit Skill snapshot revision does not match its lease".into());
+        }
+        Ok((contract, source))
+    })
+}
+
 fn verify_registered(
     agent: &str,
     command: &Path,

@@ -13,6 +13,18 @@ pub trait SkillLease: Clone + Send + Sync + 'static {
     fn snapshot(&self, _destination: &Path) -> Result<(), Error> {
         Err(super::acp_option_error("The host cannot snapshot this skill lease"))
     }
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    fn reviewed_sigit_snapshot(
+        &self,
+        _launch: Arc<model_transport::RelayBinding>,
+        _workspace: &Path,
+    ) -> anyhow::Result<super::skill_mounts::ReviewedSkillSnapshot> {
+        anyhow::bail!("The host cannot bind a reviewed siGit Skill snapshot")
+    }
 }
 
 pub struct DesktopContext {

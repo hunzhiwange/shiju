@@ -29,6 +29,7 @@ use acp_access_policy::session_mode_preference::set_desired_mode_id;
 
 use agent_config as config;
 use super::host::{Host, SkillLease};
+use super::model_source::profile::AcpLaunchProfile;
 use super::options::ParsedAcpOptions;
 use crate::Error;
 
@@ -173,7 +174,18 @@ pub fn build_cached_acp_client<H: Host>(
     acp_cfg: &config::schema::AcpAgentConfig,
     parsed_options: &ParsedAcpOptions<H::Skills>,
 ) -> Arc<CachedAcpClient> {
-    build_cached_acp_client_with_approval::<H>(acp_agent_name, acp_cfg, parsed_options, None, None, None, None, None, None, None, None)
+    build_cached_acp_client_with_approval::<H>(
+        acp_agent_name,
+        acp_cfg,
+        parsed_options,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
 }
 
 #[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
@@ -187,8 +199,7 @@ fn build_cached_acp_client_with_approval<H: Host>(
     kilocode_sandbox: Option<acp_client::KilocodeSandbox>,
     opencode_sandbox: Option<acp_client::OpenCodeSandbox>,
     openclaw_sandbox: Option<acp_client::OpenClawSandbox>,
-    vtcode_linux_sandbox: Option<acp_client::VtcodeLinuxSandbox>,
-    approval: Option<acp_client::ManagedMcpApproval>,
+    profile: Option<&AcpLaunchProfile>,
 ) -> Arc<CachedAcpClient> {
     let permission_confirmation =
         Arc::new(parking_lot::Mutex::new(None::<acp_host_io::permissions::PermissionConfirmation>));
@@ -246,8 +257,12 @@ fn build_cached_acp_client_with_approval<H: Host>(
     .with_kilocode_sandbox(kilocode_sandbox)
     .with_opencode_sandbox(opencode_sandbox)
     .with_openclaw_sandbox(openclaw_sandbox)
-    .with_vtcode_linux_sandbox(vtcode_linux_sandbox)
-    .with_managed_mcp_approval(approval)
+    .with_vtcode_linux_sandbox(profile.and_then(|profile| profile.vtcode_linux_sandbox.clone()))
+    .with_managed_mcp_approval(
+        profile
+            .and_then(|profile| profile.managed_mcp.as_ref())
+            .map(|(_, approve)| approve.clone()),
+    )
     .with_permission_mode(parsed_options.permission_mode.unwrap_or(if parsed_options.full_access {
         PermissionMode::ApproveAll
     } else {
@@ -268,6 +283,17 @@ fn build_cached_acp_client_with_approval<H: Host>(
     .with_session_options(parsed_options.session_options.clone())
     .with_acp_output_message_callback(Some(callback))
     .with_verbose(false);
+
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    let client = if let Some(snapshot) = profile.and_then(|profile| profile.sigit_skill.clone()) {
+        client.with_sigit_skill_snapshot(snapshot)
+    } else {
+        client
+    };
 
     Arc::new(CachedAcpClient {
         worktree_use: Default::default(),
@@ -292,7 +318,19 @@ pub fn get_cached_acp_client<H: Host>(
     cwd: &Path,
     parsed_options: &ParsedAcpOptions<H::Skills>,
 ) -> CachedAcpClientEntry {
-    get_cached_acp_client_with_approval::<H>(acp_agent_name, acp_cfg, cwd, parsed_options, None, None, None, None, None, None, None, None)
+    get_cached_acp_client_with_approval::<H>(
+        acp_agent_name,
+        acp_cfg,
+        cwd,
+        parsed_options,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
 }
 
 #[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
@@ -307,11 +345,10 @@ pub(super) fn get_cached_acp_client_with_approval<H: Host>(
     kilocode_sandbox: Option<acp_client::KilocodeSandbox>,
     opencode_sandbox: Option<acp_client::OpenCodeSandbox>,
     openclaw_sandbox: Option<acp_client::OpenClawSandbox>,
-    vtcode_linux_sandbox: Option<acp_client::VtcodeLinuxSandbox>,
-    approval: Option<acp_client::ManagedMcpApproval>,
+    profile: Option<&AcpLaunchProfile>,
 ) -> CachedAcpClientEntry {
     let mut key = acp_client_cache_key::<H>(acp_agent_name, acp_cfg, cwd, parsed_options);
-    if let Some(sandbox) = &vtcode_linux_sandbox {
+    if let Some(sandbox) = profile.and_then(|profile| profile.vtcode_linux_sandbox.as_ref()) {
         // The stable launch reference is persisted, but the sandbox files belong to this request.
         key.push_str(&super::model_source::fingerprint(
             sandbox.model_config.as_os_str().as_encoded_bytes(),
@@ -326,7 +363,18 @@ pub(super) fn get_cached_acp_client_with_approval<H: Host>(
         };
     }
 
-    let client = build_cached_acp_client_with_approval::<H>(acp_agent_name, acp_cfg, parsed_options, auggie_sandbox, hermes_sandbox, droid_sandbox, kilocode_sandbox, opencode_sandbox, openclaw_sandbox, vtcode_linux_sandbox, approval);
+    let client = build_cached_acp_client_with_approval::<H>(
+        acp_agent_name,
+        acp_cfg,
+        parsed_options,
+        auggie_sandbox,
+        hermes_sandbox,
+        droid_sandbox,
+        kilocode_sandbox,
+        opencode_sandbox,
+        openclaw_sandbox,
+        profile,
+    );
     cache.insert(key.clone(), client.clone());
     CachedAcpClientEntry { request_owned: launch_reference(acp_cfg).is_some(), key, client }
 }

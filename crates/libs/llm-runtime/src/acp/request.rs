@@ -862,7 +862,25 @@ pub async fn do_stream_request_acp<H: Host>(
     {
         super::skill_mounts::dimcode::configure(profile, parsed_options.skill_view.as_ref())?;
     }
-    if acp_agent_name == "sigit" && let Some(profile) = launch_profile.as_mut() {
+    if acp_agent_name == "sigit"
+        && let Some(profile) = launch_profile.as_mut()
+    {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        super::skill_mounts::sigit::configure_linux(
+            profile,
+            &cwd,
+            parsed_options.skill_view.as_ref(),
+        )
+        .map_err(to_api_error)?;
+        #[cfg(not(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )))]
         super::skill_mounts::sigit::configure(profile, parsed_options.skill_view.as_ref())?;
     }
     if acp_agent_name == "stakpak" && let Some(profile) = launch_profile.as_ref() {
@@ -1109,12 +1127,19 @@ pub async fn do_stream_request_acp<H: Host>(
                 launch_profile.as_ref(), &parsed_options.mcp_servers,
             ).map_err(to_api_error)?;
         }
-        let cached_client_entry =
-            get_cached_acp_client_with_approval::<H>(
-                &acp_agent_name, &normalized_acp_cfg, &cwd, &parsed_options, auggie_sandbox.clone(), hermes_sandbox.clone(), droid_sandbox.clone(), kilocode_sandbox.clone(), opencode_sandbox.clone(), openclaw_sandbox.clone(),
-                launch_profile.as_ref().and_then(|profile| profile.vtcode_linux_sandbox.clone()),
-                launch_profile.as_ref().and_then(|profile| profile.managed_mcp.as_ref()).map(|(_, approve)| approve.clone()),
-            );
+        let cached_client_entry = get_cached_acp_client_with_approval::<H>(
+            &acp_agent_name,
+            &normalized_acp_cfg,
+            &cwd,
+            &parsed_options,
+            auggie_sandbox.clone(),
+            hermes_sandbox.clone(),
+            droid_sandbox.clone(),
+            kilocode_sandbox.clone(),
+            opencode_sandbox.clone(),
+            openclaw_sandbox.clone(),
+            launch_profile.as_ref(),
+        );
         let _request_cleanup = super::session::RequestClientCleanup::new(&cached_client_entry);
         let cached_client = &cached_client_entry.client;
         if let Some(lease) = &worktree_use {

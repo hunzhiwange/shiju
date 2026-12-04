@@ -26,6 +26,12 @@ impl AcpClient {
         }
 
         self.cancelling_session_ids.lock().insert(session_id.to_string());
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        active_prompt.sigit_reads.lock().clear();
         active_prompt.cancel_tx.send(true).map_err(|err| AcpError::Cancel(err.to_string()))?;
         Ok(true)
     }
@@ -75,6 +81,14 @@ impl AcpClient {
     pub(super) fn clear_active_prompt(&self, session_id: &str) {
         let mut active = self.active_prompt.lock();
         if active.as_ref().is_some_and(|prompt| prompt.session_id == session_id) {
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            if let Some(prompt) = active.as_ref() {
+                prompt.sigit_reads.lock().clear();
+            }
             *active = None;
         }
     }
@@ -83,6 +97,12 @@ impl AcpClient {
         if let Some(active_prompt) = self.active_prompt.lock().as_mut()
             && active_prompt.session_id == expected
         {
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            active_prompt.sigit_reads.lock().clear();
             active_prompt.session_id = actual;
         }
     }

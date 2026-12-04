@@ -58,19 +58,20 @@ class Upstream(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-def launch_config(token):
+def launch_config(token, provider="fixture", model=MODEL):
+    provider, model = json.dumps(provider), json.dumps(model)
     return f'''# shiju-relay-bearer = {token}
-providers_whitelist = ["fixture"]
+providers_whitelist = [{provider}]
 [agent]
-provider = "fixture"
-default_model = "{MODEL}"
+provider = {provider}
+default_model = {model}
 reasoning_effort = "none"
 [[custom_providers]]
-name = "fixture"
-display_name = "Fixture"
+name = {provider}
+display_name = {provider}
 base_url = "http://127.0.0.1:1/v1"
-model = "{MODEL}"
-models = ["{MODEL}"]
+model = {model}
+models = [{model}]
 api_format = "openai-chat"
 supports_tools = true
 [permissions]
@@ -122,6 +123,11 @@ def observe_sandbox(launcher, diagnostics, expect_exec_lock):
     sandbox_pid = int(matched[1])
     pids = children(sandbox_pid)
     require(sandbox_pid in children(launcher), "sandbox process escaped the launcher")
+    _, count = sandbox_process(pids, expect_exec_lock)
+    return pids, count
+
+
+def sandbox_process(pids, expect_exec_lock):
     for pid in sorted(pids):
         proc = Path(f"/proc/{pid}")
         try:
@@ -154,7 +160,7 @@ def observe_sandbox(launcher, diagnostics, expect_exec_lock):
             count = seccomp_filters(status)
             baseline = seccomp_filters((host / "status").read_text())
             require(count >= baseline + 2, "candidate lacks its second seccomp filter")
-        return pids, count
+        return pid, count
     raise AssertionError("could not identify the candidate inside the sandbox")
 
 

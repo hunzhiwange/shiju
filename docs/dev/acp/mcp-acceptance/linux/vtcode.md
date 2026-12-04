@@ -218,4 +218,78 @@ PYTHONPATH="$probe/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_can
 
 同一真实候选完成 ACP 0.183.0 握手和两轮带历史的非流式合成模型请求。夹具在撤权后拒绝 1 次认证请求。仅线程及执行锁夹具、只读配置、用户及网络隔离均通过，实际候选内核状态报告叠加了两层 seccomp。首轮旧退出逻辑只关闭 stdin，超时杀死薄启动器时仍观察到两个沙箱进程。随后独立查验两者均已退出。探针改用产品的 EOF、TERM、KILL 顺序，通过 pidfd 只向本次沙箱后代发信号。复跑经 SIGTERM 收敛，无需 SIGKILL，最终观察进程残留为 0。[首轮回执](evidence/vtcode/2026-12-04-arm64-exec-lock-first.json) · [完整候选回执](evidence/vtcode/2026-12-04-arm64-exec-lock-candidate.json)
 
+## ARM64 网关撤权与正式入口排期
+
+独立复量已覆盖上述 ELF 与构建收据。薄探针回执的 `fixture_revocation` 来自合成 Unix 上游，正式隔离合同仍缺 `checks.revocation`。下一轮先取实际连接撤权证据，随后由独立审查绑定隔离回执，最后验证公开安装和选模。
+
+ARM64 客户机私有源码已落盘于 `$HOME/acp-acceptance/vtcode-46/gateway-713a8f71cb-AxzXdn/source`。基础 Git 修订为 `713a8f71cb496e1ff57221d4e50fdc99051bd3ac`，归档 SHA-256 为 `47c9f465f1b6d624dc1612f817391326afda78c7a4c265cd4707aa865b26dd78`。验收入口叠加归档 SHA-256 为 `e54a3bfd5104f266e24e6a304b12e13a26412ba37d8dbd6f2cc7a97b98c602cd`。私有 `linux.json` 的 SHA-256 为 `9127bf6b483e9ed4eedc05f31e2642018b88d23c3716546330a1678f2c4fc3be`。其 `managed_source_candidate` 直接取自独立复量的构建收据。七补丁顺序逐项核验，在原五个补丁后追加静态 libstdc++ 和二阶段 exec 锁，将补丁后源码树由 `917a7183…` 固定到 `5093cbaf…`。ARM64 和 AMD64 的三个审查摘要均为空，仓库生产合同继续固定旧五补丁与空审查表。
+
+### 第一次槽位只编译连接撤权测试
+
+测试通过真实网关新增、选定与删除私有合成连接，从同一租户和项目解析当前连接及模型，调用正式 `managed_model_backend` 和 `start_vtcode_unix`。已核验的固定 ARM64 候选通过原薄启动器完成真实隔离握手和一次模型请求。同一 Unix socket 与请求令牌上用完全相同的请求做撤权前后对照。删除后令牌和 socket 仍有效，现有连接校验须返回 403 或 409，上游 GET 和 POST 增量须为 0。退出须验证薄启动器及沙箱无残留、relay 目录移除。这个测试入口位于发布发现之后的内部传输边界，正式发现和选模仍受空审查表约束。
+
+分配 ARM64 物理槽 1 后，从已冻结目录运行以下两个阶段。Cargo 测试目标只编一次，运行发生在制品复制并释放槽位之后。
+
+```sh
+set -eu
+umask 077
+task="$HOME/acp-acceptance/vtcode-46"
+gate="$task/gateway-713a8f71cb-AxzXdn"
+source="$gate/source"
+slotroot="$HOME/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju"
+export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_HOME="$task/rustup"
+nice -n 15 python3 -B - "$source" "$slotroot" "$gate" <<'PY'
+import runpy, sys
+from pathlib import Path
+source, slotroot, gate = map(Path, sys.argv[1:])
+run = runpy.run_path(str(source / "scripts/cargo_slot.py"))["run"]
+command = '''set -eu
+cd "$1"
+cargo +1.100.0 test --locked -j 1 -p vw-agent --features model-connection-test-support \
+  --test model_connections_end_to_end --no-run --message-format=json-render-diagnostics > "$2/test-artifacts.jsonl"
+python3 - "$2" <<'COPY'
+import json, os, shutil, sys
+from pathlib import Path
+gate = Path(sys.argv[1])
+with (gate / "test-artifacts.jsonl").open() as stream:
+    rows = [json.loads(line) for line in stream if line.startswith("{")]
+matches = [row["executable"] for row in rows if row.get("reason") == "compiler-artifact"
+           and row.get("executable") and row["target"]["kind"] == ["test"]
+           and row["target"]["name"] == "model_connections_end_to_end"]
+assert len(matches) == 1, matches
+os.chmod(shutil.copyfile(matches[0], gate / "binding-test"), 0o700)
+COPY
+'''
+sys.exit(run(["sh", "-c", command, "_", str(source), str(gate)], slotroot, 1))
+PY
+PYTHONPATH="$source/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_reviewed revocation \
+  --test-bin "$gate/binding-test" --payload "$task/exec-lock/candidate" \
+  --launcher "$task/exec-lock/launcher" --output "$gate/binding-evidence.json"
+```
+
+### 第二次槽位编译带独立审查合同的正式网关
+
+独立审查应将实际连接撤权、目标、ELF 和构建收据与既有原生隔离及清理交叉复核，再交付对应 `isolation-receipt.json` 和三项摘要。仅把审核交付的 ARM64 三项摘要写到另一私有源码副本的 `managed_runtime.targets.aarch64-unknown-linux-gnu`。该副本保留已核对的七补丁源码合同。包目录包含获审的 `vtcode`、`build-receipt.json`、`isolation-receipt.json`。保留第一轮源码及绑定回执。取得审查交付后，在 ARM64 物理槽 1 复用同一缓存，运行以下命令。`source` 指带独立审查摘要的私有源码副本，`payload` 指三件套绝对路径。
+
+```sh
+nice -n 15 python3 -B - "$source" "$slotroot" "$gate" <<'PY'
+import runpy, sys
+from pathlib import Path
+source, slotroot, gate = map(Path, sys.argv[1:])
+run = runpy.run_path(str(source / "scripts/cargo_slot.py"))["run"]
+command = '''set -eu
+cd "$1"
+cargo +1.100.0 build --locked -j 1 -p vw-cli --bin shiju
+install -m 0700 "$CARGO_TARGET_DIR/debug/shiju" "$2/reviewed-shiju"
+'''
+sys.exit(run(["sh", "-c", command, "_", str(source), str(gate)], slotroot, 1))
+PY
+PYTHONPATH="$source/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_reviewed public \
+  --gateway-bin "$gate/reviewed-shiju" --payload "$payload" --output "$gate/public-evidence.json"
+```
+
+正式入口先核验内嵌合同与三件套身份。新 HOME 中通过公开入口验证三个打包成员各自改动一字节后均安装失败，且没有发布目录或遗留暂存。恢复后验证原子安装、同 inode 重装、`vtcode acp` 默认发现、三个已装成员篡改分别阻断发现与选模、选择回读、真实 ACP 合成首轮。退出前验证撤权之后原会话拒绝模型请求，上游新增 0，最后核对实际沙箱后代 PID 及启动时间、Unix socket 和只读配置目录清理。
+
+本轮通过 5 项制备检查，客体已回读源码合同，剩余约 30 GiB。撤权测试目标与正式网关各需一次串行构建，实耗待排期。AMD64 客体处于停止状态。已复核原版 x86_64 归档 SHA-256 为 `83be7b4ba9b8e44e7991195cf56c33aec9f058b9bf54bfc916ffdf6699e435e6`，固定准备仍按 [双架构排期](#执行锁双架构排期) 使用 `/work` 槽 1 和 `--thin-lto`。获分配后应先把 `713a8f71cb` 的修订探针及薄启动器源码同步到 AMD64 私有构建树。AMD64 候选构建、QEMU 实测及独立审查待分配。
+
 原始日志、完整 ELF 审查与候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。当前证据覆盖候选进程、正式沙箱入口和合成 Unix 上游。正式网关选择与发布回执和 AMD64 回归仍待分配，保留生产门控。AMD64 先前暂存的探针源码需要同步本轮的 `execveat` 签名修复和进程清理逻辑。

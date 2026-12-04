@@ -3,6 +3,13 @@
 
 use vw_agent::provider::model_connection_test_support as suite;
 
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
+#[tokio::test]
+#[ignore = "requires the fixed ARM64 VT Code candidate and an isolated acceptance account"]
+async fn vtcode_linux_arm64_gateway_binding_revocation() {
+    suite::vtcode_linux_arm64_gateway_binding_revocation().await;
+}
+
 #[test]
 fn model_connections_end_to_end_registry_covers_every_method() {
     suite::model_connections_end_to_end_registry_covers_every_method();

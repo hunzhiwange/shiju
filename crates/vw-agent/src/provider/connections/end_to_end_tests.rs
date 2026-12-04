@@ -891,6 +891,12 @@ pub use super::bedrock_key_tests::model_connection_bedrock_key_gateway_uses_sele
 pub use super::environment_key_tests::model_connection_environment_key_gateway_keeps_host_key_off_custom_endpoint;
 pub use super::kimi_code_tests::model_connection_kimi_code_gateway_routes_selected_account;
 pub use super::manual_key_tests::model_connection_manual_key_remote_gateway_lifecycle;
+
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
+#[path = "vtcode_linux_revocation.rs"]
+mod vtcode_linux_revocation;
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
+pub use vtcode_linux_revocation::vtcode_linux_arm64_gateway_binding_revocation;
 pub use super::openrouter_key_tests::model_connection_openrouter_key_gateway;
 pub use super::vertex_express_key_tests::model_connection_vertex_express_key_gateway;
 

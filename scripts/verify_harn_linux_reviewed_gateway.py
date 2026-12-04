@@ -8,6 +8,7 @@ import json
 import mmap
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import stat
@@ -37,7 +38,9 @@ PROVIDER = "harn-readonly-experiment"
 PROFILE = "acp-harn"
 MODEL_ID = f"{PROVIDER}/{harn.MODEL}"
 READ_CALL = "call_harn_gateway_fixture_read"
+LOW_FIXTURE_OUTPUT_LIMIT = 1024
 PROC = Path("/proc")
+CONFIG_SCHEMA = "crates/libs/agent-config/src/store/schema.sql"
 
 
 def review_inputs():
@@ -49,6 +52,7 @@ def review_inputs():
     comparison, worker = receipt["comparison"], receipt["worker"]
     require(envelope["experimental_only"] is True and envelope["production_approved"] is False
             and envelope["gateway_executed"] is False and envelope["target"] == TARGET
+            and re.fullmatch(r"[0-9a-f]{40}", envelope["snapshot_revision"]) is not None
             and sha256(receipt_path) == envelope["native_receipt_sha256"]
             and sha256(manifest_path) == envelope["production_manifest_sha256"]
             and receipt["inputs"]["rust_host"] == TARGET
@@ -71,8 +75,16 @@ def review_inputs():
             "incomplete Harn review inputs")
     overlay = dict(production, reviewed_engine_sha256={TARGET: envelope["engine_sha256"]},
                    reviewed_prebuilt_files={TARGET: envelope["prebuilt_files"]},
-                   reviewed_install_targets=[TARGET], reviewed_model_targets=[TARGET])
+                   reviewed_install_targets=[TARGET], reviewed_model_targets=[TARGET],
+                   experimental_snapshot_revision=envelope["snapshot_revision"])
     return envelope, overlay, (json.dumps(overlay, indent=2) + "\n").encode()
+
+
+def verify_snapshot_files(checkout, files):
+    for name, expected in files.items():
+        source = checkout / name
+        require(source.resolve(strict=True) == source and sha256(source) == expected,
+                f"experimental Harn snapshot source differs from the fixed input: {name}")
 
 
 def prepare(checkout):
@@ -80,10 +92,7 @@ def prepare(checkout):
             and not any(os.path.lexists(path / ".git") for path in (checkout, *checkout.parents)),
             "experimental Harn manifest requires a separate extracted git archive")
     envelope, _, content = review_inputs()
-    for name, expected in envelope["snapshot_files"].items():
-        source = checkout / name
-        require(source.resolve(strict=True) == source and sha256(source) == expected,
-                "experimental Harn snapshot source differs from the fixed input")
+    verify_snapshot_files(checkout, envelope["snapshot_files"])
     manifest = checkout / MANIFEST
     require(manifest.resolve(strict=True) == manifest and manifest.stat().st_nlink == 1
             and sha256(manifest) == envelope["production_manifest_sha256"],
@@ -311,14 +320,14 @@ def active_turn(url, query, data, server, probe, observe):
             probe.release.set()
 
 
-def configure(url, workspace, query, server):
+def configure(url, workspace, query, server, output_limit):
     endpoint = f"http://127.0.0.1:{server.server_port}/v1"
     get(url, "/global/config", {"workspace_dir": str(workspace),
         "agents": {PROFILE: {"enabled": True, "runtime": {"kind": "acp", "backend": "harn"},
             "defaults": {"skills": {"mode": "fixed", "value": []}, "mcp": {"mode": "fixed", "value": []}}}},
         "providers": {PROVIDER: {"api": endpoint, "adapter": "openai-compatible",
             "models": {harn.MODEL: {"status": "active", "tool_call": True,
-                                     "limit": {"context": 100000, "output": harn.MODEL_OUTPUT_LIMIT}}}}},
+                                     "limit": {"context": 100000, "output": output_limit}}}}},
     }, method="PATCH")
     connection = get(url, "/provider/connections", {"provider_id": PROVIDER, "method_id": "api-key",
                         "input": {"key": server.key}})["connection"]["connection_id"]
@@ -338,8 +347,8 @@ def configure(url, workspace, query, server):
     return connection, session
 
 
-def model_checks(url, query, workspace, server, observe, evidence, *, first_turn_only=False):
-    connection, session = configure(url, workspace, query, server)
+def model_checks(url, query, workspace, server, observe, evidence, *, first_turn_only, output_limit):
+    connection, session = configure(url, workspace, query, server, output_limit)
     read_marker = secrets.token_hex(24)
     (workspace / "probe.txt").write_text(read_marker)
     first = Chat(read_value=read_marker)
@@ -412,6 +421,8 @@ def require_denial(stream):
 def run(args, evidence):
     require(host_architecture()[0] == "aarch64", "Harn experiment requires an ARM64 GNU guest")
     envelope, overlay, content = review_inputs()
+    verify_snapshot_files(ROOT, {name: digest for name, digest in envelope["snapshot_files"].items()
+                                if name.startswith("scripts/") or name == CONFIG_SCHEMA})
     verify_bundle(args.candidate, overlay)
     require(args.gateway_bin.resolve(strict=True) == args.gateway_bin
             and sha256(args.gateway_bin) == args.gateway_sha256, "unexpected experimental gateway binary")
@@ -443,7 +454,7 @@ def run(args, evidence):
                                    args.candidate, overlay, evidence)
                     evidence["stage"] = "bound_selection"
                     model_checks(url, query, workspace, server, observe, evidence,
-                                 first_turn_only=args.first_turn_only)
+                                 first_turn_only=args.first_turn_only, output_limit=args.fixture_output_limit)
             finally:
                 failed = sys.exc_info()[0] is not None
                 if not failed:
@@ -475,6 +486,8 @@ def main():
         launch.add_argument("--" + name, required=True, type=Path)
     launch.add_argument("--gateway-sha256", required=True)
     launch.add_argument("--first-turn-only", action="store_true")
+    launch.add_argument("--fixture-output-limit", type=int, choices=(LOW_FIXTURE_OUTPUT_LIMIT, harn.MODEL_OUTPUT_LIMIT),
+                        default=harn.MODEL_OUTPUT_LIMIT, help="declared output limit for the synthetic Chat model")
     args = parser.parse_args()
     os.umask(0o077)
     if args.mode == "prepare":
@@ -482,6 +495,7 @@ def main():
         return
     evidence = {"stage": "inputs", "experimental_only": True,
                 "first_turn_only": args.first_turn_only, "first_turn_passed": False,
+                "fixture_output_limit": args.fixture_output_limit,
                 "experimental_passed": False, "production_approved": False}
     with args.output.open("x") as output:
         try:

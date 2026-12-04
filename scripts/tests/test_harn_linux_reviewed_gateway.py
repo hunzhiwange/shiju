@@ -15,6 +15,7 @@ class HarnGatewayExperimentTests(unittest.TestCase):
     def test_frozen_inputs_open_only_the_arm64_experiment(self):
         envelope, overlay, content = experiment.review_inputs()
         self.assertEqual(json.loads(content), overlay)
+        self.assertEqual(overlay["experimental_snapshot_revision"], envelope["snapshot_revision"])
         for field in ("reviewed_engine_sha256", "reviewed_prebuilt_files",
                       "reviewed_install_targets", "reviewed_model_targets"):
             self.assertEqual(list(overlay[field]), [experiment.TARGET])
@@ -135,14 +136,14 @@ class HarnGatewayExperimentTests(unittest.TestCase):
         responses = [{}, {"connection": {"connection_id": "fixture"}}, {},
                      {"model_source_capabilities": capabilities}, {"id": "draft"}, {},
                      {"selected_model": selection}]
-        with patch.object(experiment, "get", side_effect=responses) as get:
-            self.assertEqual(experiment.configure("url", Path("/fixture"), "?directory=x", server),
-                             ("fixture", "draft"))
-        provider = get.call_args_list[0].args[2]["providers"][experiment.PROVIDER]
-        self.assertEqual(provider["models"][experiment.harn.MODEL]["limit"]["output"],
-                         experiment.harn.MODEL_OUTPUT_LIMIT)
-        self.assertEqual(get.call_args_list[4].args, ("url", "/session?directory=x", {}))
-        self.assertEqual(get.call_args_list[5].kwargs["method"], "PUT")
+        for limit in (experiment.LOW_FIXTURE_OUTPUT_LIMIT, experiment.harn.MODEL_OUTPUT_LIMIT):
+            with self.subTest(limit=limit), patch.object(experiment, "get", side_effect=responses) as get:
+                self.assertEqual(experiment.configure("url", Path("/fixture"), "?directory=x", server, limit),
+                                 ("fixture", "draft"))
+                provider = get.call_args_list[0].args[2]["providers"][experiment.PROVIDER]
+                self.assertEqual(provider["models"][experiment.harn.MODEL]["limit"]["output"], limit)
+                self.assertEqual(get.call_args_list[4].args, ("url", "/session?directory=x", {}))
+                self.assertEqual(get.call_args_list[5].kwargs["method"], "PUT")
 
     def test_first_turn_only_stops_at_readback(self):
         @contextmanager
@@ -158,12 +159,13 @@ class HarnGatewayExperimentTests(unittest.TestCase):
         summary = {"agent_binding": {"acp_agent": "harn"}, "full_access": False}
         evidence = {}
         with tempfile.TemporaryDirectory() as directory, \
-                patch.object(experiment, "configure", return_value=("connection", "session")), \
+                patch.object(experiment, "configure", return_value=("connection", "session")) as configure, \
                 patch.object(experiment, "active_turn", side_effect=first_turn) as active, \
                 patch.object(experiment, "get", return_value=summary) as get:
             experiment.model_checks("url", "?directory=x", Path(directory), object(), None,
-                                    evidence, first_turn_only=True)
+                                    evidence, first_turn_only=True, output_limit=experiment.LOW_FIXTURE_OUTPUT_LIMIT)
         active.assert_called_once()
+        self.assertEqual(configure.call_args.args[-1], experiment.LOW_FIXTURE_OUTPUT_LIMIT)
         get.assert_called_once_with("url", "/session/session/ui/summary?directory=x")
         self.assertEqual(evidence, {"completed_turns": 1, "stage": "first_turn",
                                     "read_call_correlated": True, "authenticated_completed_turn_requests": 2})

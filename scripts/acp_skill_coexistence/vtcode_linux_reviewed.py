@@ -214,13 +214,20 @@ def stream_events(stream):
     return [json.loads(line[6:]) for line in stream.splitlines() if line.startswith("data: {")]
 
 
+def redact(text):
+    text = re.sub(r"(/(?:session|provider/connections)/)[^/ ?]+", r"\1[id]", text)
+    return re.sub(r"(?i)\bbearer\s+\S+|\b[0-9a-f]{48,64}\b", "[redacted]", text)
+
+
 def public_gateway(args, evidence):
     contract = read_json(CONTRACT)
     runtime, review = preflight(args.payload, contract)
     verify_elf(args.gateway_bin, ARCH)
     with args.gateway_bin.open("rb") as binary, mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as elf:
         require(elf.find(CONTRACT.read_bytes()) >= 0, "gateway ELF lacks the exact private review contract")
-    evidence.update(target=TARGET, review=review, gateway_sha256=sha256(args.gateway_bin), checks={}, phase="startup")
+    evidence.update(target=TARGET, review=review, gateway_sha256=sha256(args.gateway_bin), checks={}, phase="startup",
+                    experimental_only=True, production_approved=False,
+                    launch_entry="configured_reviewed" if args.configured_entry else "default_reviewed")
     with tempfile.TemporaryDirectory(prefix="vt46-api-", dir="/tmp") as temp:
         root = Path(temp).resolve()
         env = environment(root)
@@ -247,27 +254,41 @@ def public_gateway(args, evidence):
                 except FileNotFoundError:
                     return True
 
-            until(lambda: all(gone(pid, start) for pid, start in observed.items())
-                  and not any(path.exists() for path in resources), "sandbox or request resource leaked")
+            identities = dict(observed)
+            if owner:
+                identities[owner["pid"]] = owner["start"]
+            until(lambda: all(gone(pid, start) for pid, start in identities.items())
+                  and not any(path.exists() for path in resources)
+                  and not list(private_tmp.glob("shiju-vt-*"))
+                  and not list(private_tmp.glob("shiju-acp-launch-*")), "gateway, sandbox or request resource leaked")
 
         try:
             with gateway(binary, root, env, cwd=workspace, verify_cleanup=True, ready_timeout=90,
                          on_started=lambda pid: owner.update(linux_process_stat(proc, pid))) as url:
-                run_public(url, workspace, package, installed, private_tmp, owner, observed, resources, evidence)
+                run_public(url, workspace, package, installed, private_tmp, owner, observed, resources, evidence,
+                           configured_entry=args.configured_entry)
         except Exception:
             try:
                 reap_check()
-                evidence["checks"]["observed_processes_reaped_after_failure"] = bool(observed)
+                evidence["checks"]["failure_cleanup"] = {"gateway_exited": bool(owner),
+                                                          "observed_sandbox_processes_reaped": len(observed),
+                                                          "request_resources_remaining": 0}
             except AssertionError:
-                evidence["checks"]["observed_processes_reaped_after_failure"] = False
+                evidence["checks"]["failure_cleanup"] = {"error": "gateway, sandbox or request resource leaked"}
             raise
+        finally:
+            gateway_log = root / "gateway.log"
+            if args.gateway_log is not None and gateway_log.is_file():
+                with args.gateway_log.open("x") as output, gateway_log.open(encoding="utf-8", errors="replace") as log:
+                    for line in log:
+                        output.write(redact(line))
         evidence["phase"] = "cleanup"
         reap_check()
         evidence["checks"]["cleanup"] = {"verified_processes_exited": len(observed),
                                          "private_resources_removed": len(resources)}
 
 
-def run_public(url, workspace, package, installed, private_tmp, owner, observed, resources, evidence):
+def run_public(url, workspace, package, installed, private_tmp, owner, observed, resources, evidence, *, configured_entry):
     def api(route, body=None, method=None):
         return json.loads(request(url, route, body, method, timeout=90))
 
@@ -325,6 +346,24 @@ def run_public(url, workspace, package, installed, private_tmp, owner, observed,
         session = api("/session" + query, {})["id"]
         option = f"/session/{session}/acp-model-source" + query
         selection = {"agent": AGENT, "selection": {"source": "session_model", "model": MODEL}}
+        if configured_entry:
+            evidence["phase"] = "default_selection_control"
+            require(spec["env"] == {"VT_ACP_ENABLED": "1", "VT_ACP_ZED_ENABLED": "1"},
+                    "unexpected default VT Code environment")
+            try:
+                api(option, selection, "PUT")
+            except GatewayError as error:
+                require(error.status == 400 and "Bound ACP launches require a gateway-owned model environment" in str(error),
+                        "unexpected default VT Code selection failure")
+                checks["default_selection_rejected"] = {"status": error.status, "reason": redact(str(error))}
+            else:
+                raise AssertionError("default VT Code selection works; run the default acceptance entry")
+            override = {"command": spec["command"], "args": spec["args"], "env": {}}
+            api("/global/config", {"acp": {AGENT: override}}, "PATCH")
+            saved = api("/global/config")["acp"][AGENT]
+            require(all(saved.get(name, {}) == value for name, value in override.items()),
+                    "configured VT Code entry did not preserve the verified path, args and empty environment")
+            checks["configured_entry_readback"] = True
         checks["installed_tamper_rejected"] = []
         evidence["phase"] = "installed_tamper"
         for name in PINS:
@@ -342,13 +381,34 @@ def run_public(url, workspace, package, installed, private_tmp, owner, observed,
         evidence["phase"] = "session_model"
         require(installed_identity() == baseline and visible(), "fixture did not restore the installed payload")
         selected = api(option, selection, "PUT")["selected_model"]
+        evidence["phase"] = "session_model_readback"
         readback = api(f"/session/{session}/acp-options" + query)["selected_model"]
         require(all(item["source"] == "session_model" and item["model"] == MODEL for item in (selected, readback)),
                 "selected connection did not round-trip")
+        checks["session_model_selection_readback"] = True
         chat = {"session_id": session, "agent": "acp-vtcode", "model": MODEL, "acp_model_source": "session_model",
                 "options": {"cwd": str(workspace), "full_access": False},
                 "messages": [{"role": "user", "content": server.probe.prompt}]}
         route = "/chat/stream" + query
+
+        def observe_revocation():
+            request(url, connection_path, method="DELETE", timeout=90)
+            revoked = dict(chat, messages=[{"role": "user", "content": "VT Code revoked " + secrets.token_hex(16)}])
+            seen = len(server.observations)
+            try:
+                rows = stream_events(request(url, route, revoked, timeout=90))
+                kinds = {row["type"] for row in rows}
+                result = {"rejected": "chat.error" in kinds and "chat.done" not in kinds,
+                          "errors": [redact(str(row.get("error", "")))[:1024]
+                                     for row in rows if row["type"] == "chat.error"]}
+            except GatewayError as error:
+                result = {"rejected": error.status in (400, 401, 403, 409),
+                          "gateway_status": error.status, "error": redact(str(error))[:1024]}
+            result.update(connection_deleted=True, upstream_calls=len(server.observations) - seen)
+            return result
+
+        evidence["phase"] = "chat"
+        before_turn = len(server.observations)
         with ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(request, url, route, chat, timeout=90)
             try:
@@ -356,6 +416,18 @@ def run_public(url, workspace, package, installed, private_tmp, owner, observed,
                 if not server.probe.started.is_set():
                     rows = stream_events(pending.result())
                     evidence["stream_event_types"] = [row["type"] for row in rows]
+                    evidence["stream_errors"] = [redact(str(row.get("error", "")))[:1024]
+                                                 for row in rows if row["type"] == "chat.error"]
+                    evidence["turn_upstream_calls"] = len(server.observations) - before_turn
+                    if configured_entry and not evidence["turn_upstream_calls"] and any(
+                        "vtcode on Linux requires a current full access grant for native tools" in reason
+                        for reason in evidence["stream_errors"]
+                    ):
+                        # Keep the launch failure while measuring public connection invalidation.
+                        try:
+                            checks["revocation_after_chat_blocked"] = observe_revocation()
+                        except GatewayError as error:
+                            checks["revocation_after_chat_blocked"] = {"error": redact(str(error))[:1024]}
                     raise AssertionError("gateway turn ended before the selected model")
                 sandbox_pid, filters = sandbox_process(children(owner["pid"]) - {owner["pid"]}, True)
                 proc = Path("/proc")
@@ -387,18 +459,9 @@ def run_public(url, workspace, package, installed, private_tmp, owner, observed,
         checks["session_model"] = True
 
         evidence["phase"] = "session_revocation"
-        api(connection_path, method="DELETE")
-        chat["messages"] = [{"role": "user", "content": "VT Code revoked " + secrets.token_hex(16)}]
-        seen = len(server.observations)
-        try:
-            rows = stream_events(request(url, route, chat, timeout=90))
-            kinds = {row["type"] for row in rows}
-            denied = "chat.error" in kinds and "chat.done" not in kinds
-        except GatewayError as error:
-            denied = error.status in (400, 401, 403, 409)
-        forwarded = len(server.observations) - seen
-        checks["session_revocation"] = {"rejected": denied, "upstream_calls": forwarded}
-        require(denied and forwarded == 0, "revoked selection reached the provider or was not rejected")
+        revoke = checks["session_revocation"] = observe_revocation()
+        require(revoke["rejected"] and revoke["upstream_calls"] == 0,
+                "revoked selection reached the provider or was not rejected")
 
 
 def main():
@@ -414,6 +477,9 @@ def main():
         command.add_argument("--output", type=Path, required=True)
         if name == "revocation":
             command.add_argument("--launcher", type=Path, required=True)
+        else:
+            command.add_argument("--gateway-log", type=Path)
+            command.add_argument("--configured-entry", action="store_true")
     candidate = commands.add_parser("binding-candidate")
     for name in ("candidate", "launcher", "socket", "root"):
         candidate.add_argument(name, type=Path)
@@ -430,6 +496,8 @@ def main():
         evidence["error_type"] = type(error).__name__
         if isinstance(error, GatewayError):
             evidence["gateway_status"] = error.status
+            if args.mode == "public":
+                evidence["gateway_error"] = redact(str(error))[:1024]
         elif isinstance(error, AssertionError) and args.mode != "binding-candidate":
             evidence["reason"] = str(error)
     output = json.dumps(evidence, indent=2, sort_keys=True) + "\n"

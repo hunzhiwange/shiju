@@ -1,0 +1,29 @@
+{
+  "checks": {
+    "installed_tamper_rejected": [
+      "vtcode",
+      "build-receipt.json",
+      "isolation-receipt.json"
+    ],
+    "observed_processes_reaped_after_failure": false,
+    "packaged_tamper_rejected": [
+      "vtcode",
+      "build-receipt.json",
+      "isolation-receipt.json"
+    ],
+    "repeat_install_and_default_discovery": true
+  },
+  "error_type": "GatewayError",
+  "gateway_error": "/session/[id]/acp-model-source HTTP 400: {\"error\":\"Bound ACP launches require a gateway-owned model environment\"}",
+  "gateway_sha256": "10c7c7de54bea0e6afa5962c112c198c50e33d7a2a7d4d39a0a76d3e0ba59022",
+  "gateway_status": 400,
+  "mode": "public",
+  "phase": "session_model",
+  "review": {
+    "build_receipt_sha256": "01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9",
+    "executable_sha256": "f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679",
+    "isolation_receipt_sha256": "776a07d9b7f13e8bd8490977c7ee6110b0f99abd692867e17e562fa3411f05ad"
+  },
+  "status": "failed",
+  "target": "aarch64-unknown-linux-gnu"
+}

@@ -1,0 +1,60 @@
+{
+  "checks": {
+    "configured_entry_readback": true,
+    "default_selection_rejected": {
+      "reason": "/session/[id]/acp-model-source HTTP 400: {\"error\":\"Bound ACP launches require a gateway-owned model environment\"}",
+      "status": 400
+    },
+    "failure_cleanup": {
+      "gateway_exited": true,
+      "observed_sandbox_processes_reaped": 0,
+      "request_resources_remaining": 0
+    },
+    "installed_tamper_rejected": [
+      "vtcode",
+      "build-receipt.json",
+      "isolation-receipt.json"
+    ],
+    "packaged_tamper_rejected": [
+      "vtcode",
+      "build-receipt.json",
+      "isolation-receipt.json"
+    ],
+    "repeat_install_and_default_discovery": true,
+    "revocation_after_chat_blocked": {
+      "connection_deleted": true,
+      "errors": [
+        "\u672a\u627e\u5230\u6a21\u578b\uff1avtcode-linux-fixture/deepseek-v4.1-flash-1017"
+      ],
+      "rejected": true,
+      "upstream_calls": 0
+    },
+    "session_model_selection_readback": true
+  },
+  "error_type": "AssertionError",
+  "experimental_only": true,
+  "gateway_sha256": "10c7c7de54bea0e6afa5962c112c198c50e33d7a2a7d4d39a0a76d3e0ba59022",
+  "launch_entry": "configured_reviewed",
+  "mode": "public",
+  "phase": "chat",
+  "production_approved": false,
+  "reason": "gateway turn ended before the selected model",
+  "review": {
+    "build_receipt_sha256": "01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9",
+    "executable_sha256": "f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679",
+    "isolation_receipt_sha256": "776a07d9b7f13e8bd8490977c7ee6110b0f99abd692867e17e562fa3411f05ad"
+  },
+  "status": "failed",
+  "stream_errors": [
+    "{\"name\":\"Unknown\",\"message\":\"acp: acp initialize failed: vtcode on Linux requires a current full access grant for native tools\"}"
+  ],
+  "stream_event_types": [
+    "chat.step_start",
+    "chat.model_recovery",
+    "chat.session_updated",
+    "chat.failed_turn_persisted",
+    "chat.error"
+  ],
+  "target": "aarch64-unknown-linux-gnu",
+  "turn_upstream_calls": 0
+}

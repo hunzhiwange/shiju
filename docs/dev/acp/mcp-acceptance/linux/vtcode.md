@@ -325,4 +325,20 @@ PYTHONPATH="$source/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_re
 
 实测套件占用约 62 MiB，其中三件套约 55 MiB。ARM64 物理槽 1 缓存约 23 GiB，客体当时剩约 22 GiB。旧 VT Code 见证测试和冻结树另占约 1.6 GiB。本轮完成制备与客体回读，正式构建、正式网关运行和 AMD64 QEMU 继续按统一排期。
 
+## 2026-12-04 ARM64 共享实验网关部分通过
+
+复量共享网关 SHA-256 `10c7c7de54bea0e6afa5962c112c198c50e33d7a2a7d4d39a0a76d3e0ba59022`。交付文件为 AArch64 ELF64 PIE，1,041,538,568 字节，模式 `0700`。逐字确认 VT Code、siGit 和 Harn 三份实验合同均嵌入该 ELF。VT Code 只使用前述已审三件套。本轮使用独立 HOME、SQLite 配置、工作区、回环地址与日志，复用交付 ELF，无新增构建。首个夹具启动缺少 `agent-config` 的 SQLite schema，补入同一归档源码中的文件后网关启动。
+
+| 公开入口 | ARM64 实测 |
+| --- | --- |
+| 冷安装与默认发现 | 冷安装发布三件套，重装保留每个成员的摘要和 inode，默认发现返回固定已审路径和 `acp`。 |
+| 篡改 | 打包态和已安装态逐件变更 ELF、构建收据、隔离回执。三次打包安装拒绝且无遗留暂存。三次已装篡改均拒绝发现与选模，恢复后显式配置的正向选模和回读通过。 |
+| 默认选模 | `PUT /session/{id}/acp-model-source` 返回 400 `Bound ACP launches require a gateway-owned model environment`。默认规格仍带 `VT_ACP_ENABLED=1` 和 `VT_ACP_ZED_ENABLED=1`，绑定前的环境校验拒绝这两个键。 |
+| 显式已审入口 | 通过公开配置使用相同的已审命令和 `acp` 参数，环境为空。选模和回读通过。保持无全访问授权时，首轮返回 `vtcode on Linux requires a current full access grant for native tools`，上游新增 0，未进入沙箱。 |
+| 撤权与清理 | 首轮受阻后，通过公开入口删除连接，再请求原会话收到“未找到模型”，上游新增 0。网关进程退出，私有请求资源残留为 0。另查回环监听和 `vt46-api-*` 目录均已释放。 |
+
+15:26 的默认失败与 15:30 的显式入口诊断分别使用回环端口 `36853` 和 `32971`。两份原始结果、夹具重试与脱敏日志保存在 `target/vtcode-linux-46-official.AxzXdn/public-gateway-evidence/runs.tar.gz`，归档 SHA-256 为 `04f85ae8f2ccb16ccd4d106e9e0bf86d759dd6e054d8e9a5f981581daa43dffd`。脱敏日志可由验收入口 `--gateway-log` 另存。`--configured-entry` 先保留默认选模拒绝，再显式验证同一已审入口。 [默认选模回执](evidence/vtcode/2026-12-04-arm64-public-default-selection-blocked.json) · [显式入口回执](evidence/vtcode/2026-12-04-arm64-public-configured-chat-blocked.json)
+
+后续需让已审核的 VT Code Linux 会话模型路径使用网关自有环境，并打通桌面请求到只读请求级沙箱的接线。当前 `bind_desktop_access` 总是保留 `desktop_workspace`，VT Code 的 Linux 沙箱启动入口拒绝此字段。首轮 ACP 聊天与沙箱生命周期仍待修复后实测。先前 `200/409` 的活动 Unix 绑定撤权回执继续有效，本轮公开撤权是在首轮受阻后的目录拒绝证据。生产审批表仍为空，AMD64 验收待排期。
+
 原始日志、完整 ELF 审查与候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。当前证据覆盖候选进程、正式沙箱入口和合成 Unix 上游。正式网关选择与发布回执和 AMD64 回归仍待分配，保留生产门控。AMD64 先前暂存的探针源码需要同步本轮的 `execveat` 签名修复和进程清理逻辑。

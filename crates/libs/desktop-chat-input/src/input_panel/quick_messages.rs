@@ -4,6 +4,7 @@ use desktop_assets::assets::Icon;
 use desktop_ui_controls::overlays::AboveOverlay;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_session::message::chat::input::popovers::ComposerScene;
+use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_divider, settings_muted_text_style,
     settings_text_input_style,
@@ -12,6 +13,7 @@ use desktop_ui_controls::system_settings_common::{
 use desktop_skill_hub::skill_hub::{
     InstalledSkill, LoadState, ShijuPackageRefreshState, ShijuPackageStatus, version_is_newer,
 };
+use desktop_workspace::{project_message::edit_meta::RecentProjectMeta, project_order::ProjectOrder};
 
 use super::quick_message::Message;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -796,10 +798,11 @@ fn shiju_menu(app: QuickInput<'_>) -> Element<'_, Message> {
         .into()
 }
 
-pub struct WorkspacePicker<'a> {
+pub struct WorkspacePicker<'a, M> {
     pub i18n: desktop_i18n::I18n,
     pub projects: &'a [String],
     pub project_labels: &'a [String],
+    pub project_style: Option<WorkspaceProjectStyle<'a, M>>,
     pub selected: Option<&'a str>,
     pub current: Option<&'a str>,
     pub query: &'a str,
@@ -807,13 +810,59 @@ pub struct WorkspacePicker<'a> {
     pub within_window: bool,
 }
 
-fn workspace_label(app: &WorkspacePicker<'_>, path: &str) -> String {
+#[derive(Clone)]
+pub struct WorkspaceProjectStyle<'a, M> {
+    pub order: Option<&'a ProjectOrder>,
+    pub workbench_order: Vec<&'a str>,
+    pub metadata: &'a [RecentProjectMeta],
+    pub avatar: fn(&str, &str, Option<&str>, Option<&str>, f32) -> Element<'a, M>,
+}
+
+impl<'a, M: 'a> WorkspaceProjectStyle<'a, M> {
+    fn project_meta(&self, path: &str) -> Option<&RecentProjectMeta> {
+        self.metadata.iter().find(|meta| meta.path == path)
+    }
+
+    fn avatar(&self, label: &str, path: &str, size: f32) -> Element<'a, M> {
+        let meta = self.project_meta(path);
+        let icon = meta.and_then(|meta| meta.icon.as_deref());
+        let color = meta.and_then(|meta| meta.icon_color.as_deref());
+        (self.avatar)(label, path, icon, color, size)
+    }
+
+    fn is_pinned(&self, path: &str) -> bool {
+        self.order.is_some_and(|order| order.is_pinned(path))
+    }
+
+    fn sort(&self, projects: &mut [&str]) {
+        if !self.workbench_order.is_empty() {
+            let positions: std::collections::HashMap<_, _> = self
+                .workbench_order
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(index, path)| (path, index))
+                .collect();
+            projects.sort_by_cached_key(|path| positions.get(path).copied().unwrap_or(usize::MAX));
+        }
+        if let Some(order) = self.order {
+            order.sort(projects, |path| path);
+        }
+    }
+}
+
+fn workspace_label<'a, M: 'a>(app: &WorkspacePicker<'a, M>, path: &str) -> String {
     app.projects
         .iter()
         .position(|candidate| candidate == path)
         .and_then(|index| app.project_labels.get(index))
-        .map(|label| label.trim())
+        .map(String::as_str)
+        .map(str::trim)
         .filter(|label| !label.is_empty())
+        .or_else(|| {
+            let name = app.project_style.as_ref()?.project_meta(path)?.name.trim();
+            (!name.is_empty()).then_some(name)
+        })
         .map(str::to_string)
         .or_else(|| {
             std::path::Path::new(path)
@@ -877,7 +926,7 @@ pub fn workspace_results_id() -> iced::widget::Id {
 }
 
 fn workspace_menu_view<'a, M: Clone + 'a>(
-    app: &WorkspacePicker<'a>,
+    app: &WorkspacePicker<'a, M>,
     search_changed: impl Fn(String) -> M + 'a,
     select: impl Fn(String) -> M,
     clear: Option<M>,
@@ -885,17 +934,22 @@ fn workspace_menu_view<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let query = app.query.trim().to_lowercase();
     let extra = app.current.into_iter().chain(app.selected.filter(|path| Some(*path) != app.current));
-    let projects = app.projects.iter().map(String::as_str).chain(
-        extra.filter(|path| !app.projects.iter().any(|item| item.as_str() == *path)),
-    );
-    let default_label = app.i18n.__("默认工作区");
-    let mut project_count = usize::from(clear.is_some());
-    let matches: Vec<_> = projects
+    let mut projects: Vec<_> = app
+        .projects
+        .iter()
+        .map(String::as_str)
+        .chain(extra.filter(|path| !app.projects.iter().any(|item| item.as_str() == *path)))
         .filter(|path| !path.trim().is_empty())
-        .map(|path| {
-            project_count += 1;
-            (path, workspace_label(app, path))
-        })
+        .collect();
+    let project_style = app.project_style.as_ref();
+    if let Some(style) = project_style {
+        style.sort(&mut projects);
+    }
+    let default_label = app.i18n.__("默认工作区");
+    let project_count = projects.len() + usize::from(clear.is_some());
+    let matches: Vec<_> = projects
+        .into_iter()
+        .map(|path| (path, workspace_label(app, path)))
         .filter(|(path, label)| {
             query.is_empty()
                 || label.to_lowercase().contains(&query)
@@ -926,13 +980,25 @@ fn workspace_menu_view<'a, M: Clone + 'a>(
     }
     for (path, label) in matches {
         let selected = app.selected == Some(path);
-        let mut content = row![
-            super::icons::icon_svg(Icon::FolderOpen, 13.0),
-            text(label.clone())
-                .size(13)
-                .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
-                .width(Length::Fill),
-        ]
+        let mut content = if let Some(style) = project_style {
+            let mut project = row![
+                style.avatar(&label, path, 23.0),
+                SingleLineLabel::new(label.clone(), 13.0),
+            ];
+            if style.is_pinned(path) {
+                project = project
+                    .push(super::icons::icon_svg(Icon::StarFill, 11.0).style(icon_btn_svg_style));
+            }
+            project
+        } else {
+            row![
+                super::icons::icon_svg(Icon::FolderOpen, 13.0),
+                text(label.clone())
+                    .size(13)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                    .width(Length::Fill),
+            ]
+        }
         .spacing(8)
         .align_y(iced::Alignment::Center);
         if selected {
@@ -970,7 +1036,8 @@ fn workspace_menu_view<'a, M: Clone + 'a>(
                 .scroller_width(QUICK_MESSAGE_MENU_SCROLLBAR_WIDTH)
                 .spacing(QUICK_MESSAGE_MENU_SCROLLBAR_GAP),
         ));
-    let list_height = (project_count.max(1) as f32 * 36.0).min(QUICK_MESSAGE_MENU_MAX_HEIGHT);
+    let row_height = if project_style.is_some() { 42.0 } else { 36.0 };
+    let list_height = (project_count.max(1) as f32 * row_height).min(QUICK_MESSAGE_MENU_MAX_HEIGHT);
     let mut menu = column![search, items].spacing(6).width(Length::Fill);
     let header_footer_height = if let Some(add) = add {
         menu = menu.push(workspace_menu_divider()).push(workspace_add_button(app.i18n, add));
@@ -986,12 +1053,16 @@ fn workspace_menu_view<'a, M: Clone + 'a>(
         .into()
 }
 
-pub fn workspace_menu(app: QuickInput<'_>) -> Element<'_, Message> {
+pub fn workspace_menu<'a>(
+    app: QuickInput<'a>,
+    project_style: Option<WorkspaceProjectStyle<'a, Message>>,
+) -> Element<'a, Message> {
     workspace_picker(
         WorkspacePicker {
             i18n: app.i18n,
             projects: app.recent_projects,
             project_labels: app.recent_projects_edits,
+            project_style,
             selected: app.project_path,
             current: None,
             query: app.workspace_query,
@@ -1008,7 +1079,7 @@ pub fn workspace_menu(app: QuickInput<'_>) -> Element<'_, Message> {
 }
 
 pub fn workspace_picker<'a, M: Clone + 'a>(
-    app: WorkspacePicker<'a>,
+    app: WorkspacePicker<'a, M>,
     toggle: M,
     close: M,
     search_changed: impl Fn(String) -> M + 'a,
@@ -1022,28 +1093,33 @@ pub fn workspace_picker<'a, M: Clone + 'a>(
         .map(|path| workspace_label(&app, path))
         .unwrap_or_else(|| app.i18n.__("选择空间").to_string());
     let short_label = desktop_chat_tools::text_layout::truncate_chars(&label, 25);
-    let workspace_icon = super::icons::icon_svg(Icon::FolderOpen, 14.0)
-        .style(move |theme: &Theme, _| iced::widget::svg::Style {
-            color: Some(super::styles::selector_text_color(theme, active).scale_alpha(0.88)),
-        });
+    let project = app.selected.zip(app.project_style.as_ref());
+    let workspace_icon = if let Some((path, style)) = project {
+        style.avatar(&label, path, 20.0)
+    } else {
+        super::icons::icon_svg(Icon::FolderOpen, 14.0)
+            .style(move |theme: &Theme, _| iced::widget::svg::Style {
+                color: Some(super::styles::selector_text_color(theme, active).scale_alpha(0.88)),
+            })
+            .into()
+    };
     let chevron =
         super::icons::icon_svg(if active { Icon::ChevronUp } else { Icon::ChevronDown }, 10.0)
             .style(move |theme: &Theme, _| iced::widget::svg::Style {
                 color: Some(super::styles::selector_chevron_color(theme, active)),
             });
-    let trigger = button(
-        container(
-            row![workspace_icon, text(short_label).size(12), chevron]
-                .spacing(7)
-                .align_y(iced::Alignment::Center),
-        )
-        .center_y(BOTTOM_BAR_ICON_BUTTON_SIZE),
-    )
-    .on_press(toggle)
-    .padding([0, 9])
-    .style(move |theme: &Theme, status| {
-        super::styles::selector_pill_button_style(theme, status, active)
-    });
+    let mut trigger_content = row![workspace_icon, text(short_label).size(12)];
+    if project.is_some_and(|(path, style)| style.is_pinned(path)) {
+        trigger_content = trigger_content
+            .push(super::icons::icon_svg(Icon::StarFill, 11.0).style(icon_btn_svg_style));
+    }
+    let trigger_content = trigger_content.push(chevron).spacing(7).align_y(iced::Alignment::Center);
+    let trigger = button(container(trigger_content).center_y(BOTTOM_BAR_ICON_BUTTON_SIZE))
+        .on_press(toggle)
+        .padding([0, 9])
+        .style(move |theme: &Theme, status| {
+            super::styles::selector_pill_button_style(theme, status, active)
+        });
     let trigger = match app.selected.filter(|_| !active) {
         Some(path) => desktop_ui_controls::tooltip::project_tooltip(
             trigger,

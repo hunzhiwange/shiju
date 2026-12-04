@@ -5989,6 +5989,7 @@ dependencies = [
  "desktop-theme",
  "desktop-ui-controls",
  "desktop-voice-ui",
+ "desktop-workspace",
  "iced",
  "iced_runtime",
  "image",

@@ -14,6 +14,7 @@ iced = { version = "0.14", features = ["image", "svg", "advanced"] }
 desktop-assets = { path = "../desktop-assets" }
 desktop-i18n = { path = "../desktop-i18n" }
 desktop-ui-controls = { path = "../desktop-ui-controls" }
+desktop-workspace = { path = "../desktop-workspace" }
 
 desktop-settings-providers = { path = "../desktop-settings-providers" }
 

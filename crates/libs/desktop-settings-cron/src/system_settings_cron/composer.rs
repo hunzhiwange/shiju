@@ -26,6 +26,7 @@ pub(super) fn view<'a>(
             i18n,
             projects: app.recent_projects,
             project_labels: app.recent_project_labels,
+            project_style: app.workspace_project_style.clone(),
             selected: (!project.is_empty()).then_some(project),
             current: app.project_path,
             query: &draft.editor_picker_query,

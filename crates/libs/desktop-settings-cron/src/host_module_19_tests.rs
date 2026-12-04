@@ -158,6 +158,7 @@ fn data(app: &Fixture) -> domain::ViewData<'_> {
         project_path: app.project_path.as_deref(),
         recent_projects: &app.recent_projects,
         recent_project_labels: &[],
+        workspace_project_style: None,
         agents: app.acp_agents.iter().map(|id| domain::AgentChoice {
             id: id.clone(),
             label: id.clone(),

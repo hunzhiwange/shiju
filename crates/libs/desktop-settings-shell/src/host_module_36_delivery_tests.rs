@@ -48,6 +48,8 @@ async fn cron_wecom_form_renders_add_edit_and_configuration() {
                             app_theme: &theme,
                             project_path: None,
                             recent_projects: &[],
+                            recent_project_labels: &[],
+                            workspace_project_style: None,
                             agents: Vec::new(),
                             model_providers: &[],
                             models: Vec::new(),

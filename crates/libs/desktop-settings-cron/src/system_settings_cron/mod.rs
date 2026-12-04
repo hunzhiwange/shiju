@@ -15,6 +15,7 @@ use desktop_ui_controls::system_settings_common::{
 };
 
 use desktop_i18n::I18n;
+use desktop_chat_input::input_panel::quick_messages::WorkspaceProjectStyle;
 use crate::state::{CronAddJobType, CronSettingsTab};
 use crate::message::{self, Message};
 
@@ -71,6 +72,7 @@ pub struct ViewData<'a> {
     pub project_path: Option<&'a str>,
     pub recent_projects: &'a [String],
     pub recent_project_labels: &'a [String],
+    pub workspace_project_style: Option<WorkspaceProjectStyle<'a, Message>>,
     pub agents: Vec<AgentChoice>,
     pub models: Vec<ModelGroup>,
     pub model_providers: &'a [desktop_settings_providers::state::ProviderModelsSummary],

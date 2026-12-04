@@ -142,5 +142,6 @@ pub(super) fn recommendations(app: &App, is_new_chat: bool) -> Option<iced::Elem
 }
 
 pub(super) fn workspace(app: &App) -> iced::Element<'_, Message> {
-    domain::workspace_menu(input(app)).map(map_message)
+    let style = crate::app::components::system_settings_projects::workspace_project_style(app);
+    domain::workspace_menu(input(app), Some(style)).map(map_message)
 }

@@ -93,6 +93,7 @@ fn data(app: &App) -> domain::ViewData<'_> {
         project_path: app.navigation_tabs.project_path.as_deref(),
         recent_projects: &app.workspace_state.recent_projects,
         recent_project_labels: &app.workspace_state.recent_projects_edits,
+        workspace_project_style: Some(super::system_settings_projects::workspace_project_style(app)),
         agents,
         model_providers: &app.model_settings.providers,
         models: app

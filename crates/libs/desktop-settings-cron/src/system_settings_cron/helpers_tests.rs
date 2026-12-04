@@ -26,6 +26,7 @@ pub(super) fn data(app: &TestApp) -> ViewData<'_> {
         project_path: app.project_path.as_deref(),
         recent_projects: &app.recent_projects,
         recent_project_labels: &[],
+        workspace_project_style: None,
         agents: vec![],
         model_providers: &[],
         models: vec![],

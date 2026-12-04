@@ -265,7 +265,7 @@ fn space_picker_routes_selection_and_renders_without_quick_messages() {
     app.recent_projects = vec!["/workspace/alpha".into(), "/workspace/beta".into()];
     app.project_path = Some("/workspace/alpha".into());
 
-    let picker = workspace_menu(app.input());
+    let picker = workspace_menu(app.input(), None);
     assert!(!Tree::new(picker.as_widget()).children.is_empty());
     let Message::Batch(messages) = workspace_select_message("/workspace/beta".to_string()) else {
         panic!("workspace selection should close the picker and switch the project");
@@ -280,13 +280,38 @@ fn space_picker_routes_selection_and_renders_without_quick_messages() {
 }
 
 #[test]
+fn space_picker_keeps_workbench_order_for_unranked_projects() {
+    let pinned = "/workspace/pinned";
+    let ranked = "/workspace/ranked";
+    let earlier = "/workspace/earlier";
+    let later = "/workspace/later";
+    let outside_workbench = "/workspace/outside";
+    let mut order = ProjectOrder::default();
+    order.sort_by_name(&[(ranked, "Ranked")]);
+    order.toggle_pin(pinned);
+    let style: WorkspaceProjectStyle<'_, Message> = WorkspaceProjectStyle {
+        order: Some(&order),
+        workbench_order: vec![earlier, later, ranked, pinned],
+        metadata: &[],
+        avatar: |label, _, _, _, _| text(label.to_owned()).into(),
+    };
+    let mut projects = [later, outside_workbench, ranked, pinned, earlier];
+
+    style.sort(&mut projects);
+
+    assert_eq!(projects, [pinned, ranked, earlier, later, outside_workbench]);
+    assert!(style.is_pinned(pinned));
+    assert!(!style.is_pinned(ranked));
+}
+
+#[test]
 fn space_picker_add_project_closes_and_opens_folder() {
     let mut app = Fixture::new().0;
     app.work_space_picker_open = true;
     app.quick_messages.clear();
     app.recent_projects.clear();
 
-    assert!(!Tree::new(workspace_menu(app.input()).as_widget()).children.is_empty());
+    assert!(!Tree::new(workspace_menu(app.input(), None).as_widget()).children.is_empty());
     let Message::Batch(messages) = workspace_add_message() else {
         panic!("add project should close the picker and open a folder dialog");
     };

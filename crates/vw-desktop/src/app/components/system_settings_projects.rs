@@ -2,6 +2,7 @@
 use crate::app::{App, Message, Screen, project_order};
 use crate::app::message::{SettingsMessage, ProjectMessage};
 use crate::app::views::home::{project_avatar, parse_hex_color};
+use desktop_chat_input::input_panel::quick_messages::WorkspaceProjectStyle;
 use desktop_settings_workspace::system_settings_projects::{self as domain, Event, ViewState};
 use desktop_settings_workspace::{messages::WorktreeSettingsMessage as WorktreeEvent, project_worktrees};
 use desktop_ui_controls::system_settings_common::{
@@ -35,14 +36,49 @@ fn message(event: Event) -> Message {
         Event::DragProject(event) => Message::ProjectOrdering(project_order::Event::Drag(project_order::ProjectList::Page(Screen::Projects), event)),
     }
 }
-fn avatar<'a>(
+fn avatar<'a, M: Clone + 'static>(
     name: &str,
     path: &str,
     icon: Option<&str>,
     color: Option<&str>,
     size: f32,
-) -> Element<'a, Message> {
+) -> Element<'a, M> {
     project_avatar(name, path, icon, color.and_then(parse_hex_color), size)
+}
+
+pub(crate) fn workspace_project_style<M: Clone + 'static>(
+    app: &App,
+) -> WorkspaceProjectStyle<'_, M> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let workbench_order = {
+        let projects = project_order::ordered_projects(
+            app,
+            project_order::ProjectList::Page(Screen::CliWorkbench),
+            false,
+        );
+        if projects.is_empty() {
+            // 工作台加载前，按项目 ID 还原其默认顺序。
+            let mut catalog: Vec<_> = app
+                .workbench_projects
+                .catalog()
+                .into_iter()
+                .flat_map(|catalog| catalog.values())
+                .collect();
+            catalog.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+            catalog.into_iter().map(|project| project.directory.as_str()).collect()
+        } else {
+            projects.into_iter().map(|(path, _)| path).collect()
+        }
+    };
+    WorkspaceProjectStyle {
+        order: app.project_order.order(),
+        #[cfg(not(target_arch = "wasm32"))]
+        workbench_order,
+        #[cfg(target_arch = "wasm32")]
+        workbench_order: Vec::new(),
+        metadata: &app.workspace_state.recent_projects_meta,
+        avatar,
+    }
 }
 
 fn appearance<'a>(app: &'a App, path: &str) -> (Option<&'a str>, Option<&'a str>) {

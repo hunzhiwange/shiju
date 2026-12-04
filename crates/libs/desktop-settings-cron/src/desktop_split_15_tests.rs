@@ -31,6 +31,7 @@ fn data(app: &Fixture) -> domain::ViewData<'_> {
         project_path: app.project_path.as_deref(),
         recent_projects: &app.recent_projects,
         recent_project_labels: &[],
+        workspace_project_style: None,
         agents: Vec::new(),
         model_providers: &[],
         models: Vec::new(),

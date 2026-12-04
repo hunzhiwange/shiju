@@ -28,6 +28,7 @@ pub(crate) fn overlay<'a>(
                     i18n,
                     projects: &app.workspace_state.recent_projects,
                     project_labels: &app.workspace_state.recent_projects_edits,
+                    project_style: None,
                     selected,
                     current: app.navigation_tabs.project_path.as_deref(),
                     query: &catalog.launch.project_query,

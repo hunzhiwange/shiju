@@ -60,7 +60,7 @@ def review_inputs(approval_file, isolation_file, skill_file):
     isolation, skill = read_json(isolation_file), read_json(skill_file)
     source = read_json(sigit.ROOT / SOURCE)
     require(approval_record["experimental_only"] is True
-            and isolation["revision"] == skill["revision"] == source["revision"] == SKILL_REVISION
+            and isolation.get("revision") == skill.get("revision") == source["revision"] == SKILL_REVISION
             and isolation["candidate_only"] is skill["candidate_only"] is True
             and isolation["formal_gateway"] is skill["formal_gateway"] is False
             and isolation["architecture"] == skill["architecture"] and skill["architecture"] in INTERPRETERS
@@ -326,32 +326,59 @@ def match_snapshot_backing(pid, selected, parent):
     return matches[0]
 
 
-def run_formal_turn(url, query, session, probe, owner, contract, env, resources, *, approve=None, revoke=None):
+def check_permission_scope(url, query, session, row, probe, scope):
+    metadata = row["metadata"]
+    require(row["session_id"] == session and metadata["requested_channel"] == "desktop-acp"
+            and metadata["title"] == probe.action and metadata["arguments"] == probe.arguments,
+            "Skill approval does not bind the selected session, path or name")
+    require(row["id"] != probe.call_id, "gateway confused approval and ACP call identities")
+    if row.get("tool") is not None:
+        require(row["tool"]["call_id"] == probe.call_id, "gateway approval lost the original ACP call ID")
+    if scope is None:
+        return
+    foreign_query, foreign_session = scope
+    route = f"/permission/{row['id']}/reply"
+    expect_reply_error(url, f"/permission/{probe.call_id}/reply" + query, "once", 404)
+    foreign = get(url, "/permission" + foreign_query)
+    require(foreign_session != session and all(entry["id"] != row["id"] for entry in foreign),
+            "foreign session workspace can observe the pending Skill approval")
+    expect_reply_error(url, route + foreign_query, "once", 404)
+    expect_reply_error(url, route + query, "always", 400)
+    current = [entry["id"] for entry in get(url, "/permission" + query)
+               if entry["session_id"] == session]
+    require(current == [row["id"]], "a rejected reply consumed the original Skill approval")
+
+
+def run_formal_turn(url, query, session, probe, owner, contract, env, resources, *,
+                    scope=None, approve=None, revoke=None):
     approval = None
     worker_ids, sockets, snapshots = resources
+    request_id = secrets.token_hex(16)
+    headers = {"X-VW-Stream-Request-ID": request_id}
     probe.serve.clear()
     with ThreadPoolExecutor(max_workers=1) as executor:
-        pending = executor.submit(request, url, "/chat/stream" + query, body(session, probe.marker), timeout=65)
-        startup_deadline = time.monotonic() + 25
+        pending = executor.submit(request, url, "/chat/stream" + query, body(session, probe.marker),
+                                  timeout=65, extra_headers=headers)
         try:
-            while not probe.arrived.wait(0.05):
-                if pending.done():
-                    pending.result()
-                    raise AssertionError("formal Skill turn ended before reaching the synthetic model")
-                require(time.monotonic() < startup_deadline, "formal Skill turn did not reach the model")
-            chain = observe_gateway_process(owner, contract)
-            worker_ids.update((worker["pid"], worker["start"]) for worker in chain)
-            pid = chain[0]["pid"]
-            sockets.add(mounted_socket(pid, "relay.sock", "shiju-acp-relay-*"))
-            if probe.selected is not None:
-                snapshots.add(match_snapshot_backing(pid, probe.selected, Path(env["TMPDIR"])))
-            else:
-                require(not (Path("/proc") / str(pid) / "root/run/shiju/skills").exists(),
-                        "formal gateway retained a removed Skill snapshot mount")
-        finally:
-            probe.serve.set()
-        deadline = time.monotonic() + 40
-        try:
+            startup_deadline = time.monotonic() + 25
+            try:
+                while not probe.arrived.wait(0.05):
+                    if pending.done():
+                        pending.result()
+                        raise AssertionError("formal Skill turn ended before reaching the synthetic model")
+                    require(time.monotonic() < startup_deadline, "formal Skill turn did not reach the model")
+                chain = observe_gateway_process(owner, contract)
+                worker_ids.update((worker["pid"], worker["start"]) for worker in chain)
+                pid = chain[0]["pid"]
+                sockets.add(mounted_socket(pid, "relay.sock", "shiju-acp-relay-*"))
+                if probe.selected is not None:
+                    snapshots.add(match_snapshot_backing(pid, probe.selected, Path(env["TMPDIR"])))
+                else:
+                    require(not (Path("/proc") / str(pid) / "root/run/shiju/skills").exists(),
+                            "formal gateway retained a removed Skill snapshot mount")
+            finally:
+                probe.serve.set()
+            deadline = time.monotonic() + 40
             while not pending.done() and approval is None:
                 rows = [row for row in get(url, "/permission" + query) if row["session_id"] == session]
                 require(len(rows) <= 1 and time.monotonic() < deadline, "unexpected pending Skill approvals")
@@ -360,11 +387,8 @@ def run_formal_turn(url, query, session, probe, owner, contract, env, resources,
                     continue
                 require(approve is not None, "gateway requested approval for an unselected Skill")
                 row, = rows
-                metadata = row["metadata"]
-                require(metadata["requested_channel"] == "desktop-acp" and metadata["title"] == probe.action
-                        and metadata["arguments"] == probe.arguments,
-                        "Skill approval does not bind the exact selected path or name")
                 approval = f"/permission/{row['id']}/reply" + query
+                check_permission_scope(url, query, session, row, probe, scope)
                 if revoke is not None:
                     revoke()
                 try:
@@ -375,10 +399,10 @@ def run_formal_turn(url, query, session, probe, owner, contract, env, resources,
                             "Skill permission vanished without a revision change")
             stream = events(pending.result(timeout=25))
         finally:
-            if not pending.done() and approval is not None:
+            if not pending.done():
                 try:
-                    get(url, approval, {"reply": "reject"})
-                except GatewayError:
+                    get(url, f"/chat/stream/{request_id}/stop" + query, {}, method="POST", timeout=5)
+                except (GatewayError, OSError):
                     pass
     require((approval is not None) is (approve is not None) and probe.failure is None,
             "gateway bypassed the requested Skill approval or returned an invalid model result")
@@ -397,6 +421,7 @@ def run_formal_turn(url, query, session, probe, owner, contract, env, resources,
                 "formal gateway changed the Skill call ID or terminal status")
     if approval is not None:
         expect_reply_error(url, approval, "once", 404)
+    return probe.call_id
 
 
 def select_profile(url, selected):
@@ -407,21 +432,51 @@ def select_profile(url, selected):
     }}}, method="PATCH")
 
 
-def run_formal(args, approval):
+def expect_link_rejection(url, query, session, model, selected, hidden, root):
+    original = selected["path"] / "references/value.txt"
+    backup = root / "original-skill-attachment"
+    original.rename(backup)
+    before = dict(model.requests)
+    try:
+        original.symlink_to(hidden["path"] / "references/value.txt")
+        payload = body(session, "SIGIT-LINK-FIXTURE-" + secrets.token_hex(12))
+        reason = "symbolic links inside skill sources are unsupported"
+        try:
+            stream = events(request(url, "/chat/stream" + query, payload, timeout=30))
+        except GatewayError as error:
+            require(error.status == 400 and reason in str(error), "gateway returned an unrelated link error")
+        else:
+            require(all(row["type"] != "chat.done" for row in stream) and
+                    any(reason in str(row.get("error")) for row in stream if row["type"] == "chat.error"),
+                    "gateway did not reject the linked Skill source during admission")
+        require(model.requests == before and get(url, "/permission" + query) == [],
+                "linked Skill reached model or approval dispatch")
+    finally:
+        original.unlink(missing_ok=True)
+        backup.rename(original)
+    require(original.read_text() == selected["attachment"], "regular Skill fixture was not restored")
+
+
+def run_formal(args, approval, report):
     arch = host_architecture()
     runtime = approval["runtime"]
     require(runtime_contract(inspect_artifact(args.candidate, arch, skill_snapshot=True)) == runtime,
             "siGit Skill candidate differs from the independent review")
     require(sha256(args.gateway_bin) == args.gateway_sha256, "experimental gateway binary digest differs")
+    report.update(architecture=arch, source_tree_sha256=approval["prepared_tree_sha256"],
+                  engine_sha256=runtime["files"]["package/sigit"]["sha256"], gateway_sha256=args.gateway_sha256)
     with tempfile.TemporaryDirectory(prefix="sigit-skill-gateway-") as folder:
         root = Path(folder).resolve()
         workspace = root / "workspace"
         workspace.mkdir(mode=0o700)
+        foreign_workspace = root / "foreign-workspace"
+        foreign_workspace.mkdir(mode=0o700)
         env = environment(root)
-        binary, gateway_evidence = verify_binary(args.gateway_bin, "gateway", arch, workspace, env)
+        binary, report["gateway"] = verify_binary(args.gateway_bin, "gateway", arch, workspace, env)
         owner, workers, sockets, snapshots = {}, set(), set(), set()
         resources = (workers, sockets, snapshots)
         query = "?" + urlencode({"directory": str(workspace)})
+        foreign_query = "?" + urlencode({"directory": str(foreign_workspace)})
         selected = make_skill(workspace / ".shiju-harness/skills", "chosen")
         hidden = make_skill(workspace / ".shiju-harness/skills", "hidden")
 
@@ -431,8 +486,11 @@ def run_formal(args, approval):
         with model_server(ModelHandler, secrets.token_hex(32)) as model:
             model.requests, model.probe = {"get": 0, "post": 0}, SkillTurn(None, hidden)
             with gateway(str(binary), root, env, cwd=workspace, on_started=started, verify_cleanup=True) as url:
+                report["stage"] = "install"
                 check_installation(url, Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime",
                                    args.candidate, runtime, skill_snapshot=True)
+                report["cold_install_tamper_link_idempotence"] = True
+                report["stage"] = "model_and_selection"
                 configure(url, workspace, model)
                 caps = get(url, "/acp-model-source/sigit")["model_source_capabilities"]
                 require({"source": "session_model", "status": "supported"} in caps
@@ -441,32 +499,46 @@ def run_formal(args, approval):
                 select_profile(url, selected)
                 project = get(url, "/session" + query, {})
                 session = select_draft_model(url, query, project["projectID"])
+                foreign = get(url, "/session" + foreign_query, {})
+                require(foreign["id"] != session, "foreign draft reused the selected Skill session")
+                report["stage"] = "one_time_approval"
+                accepted = {}
                 for action, expected in (("skill", "body"), ("read_file", "attachment")):
                     probe = model.probe = SkillTurn(selected, hidden, action=action)
                     probe.expected = selected[expected]
-                    run_formal_turn(url, query, session, probe, owner, runtime, env, resources, approve=True)
+                    accepted[action] = run_formal_turn(
+                        url, query, session, probe, owner, runtime, env, resources,
+                        approve=True, scope=(foreign_query, foreign["id"]),
+                    )
+                require(len(set(accepted.values())) == 2, "Skill and attachment reused the same ACP call ID")
+                report.update(original_approved_call_ids=accepted, wrong_http_ids_rejected=2,
+                              foreign_session_workspace_replies_rejected=2, persistent_replies_rejected=2)
+                report["stage"] = "link_admission"
+                link_session = select_draft_model(url, query, project["projectID"])
+                require(link_session != session, "link check reused the selected Skill session")
+                expect_link_rejection(url, query, link_session, model, selected, hidden, root)
+                report["linked_skill_sources_rejected_before_model"] = 1
+                report["stage"] = "unselected_and_denied"
                 for action in ("skill", "read_file"):
                     probe = model.probe = SkillTurn(selected, hidden, action=action, request_name=hidden["name"])
                     run_formal_turn(url, query, session, probe, owner, runtime, env, resources)
                 probe = model.probe = SkillTurn(selected, hidden, action="read_file")
                 run_formal_turn(url, query, session, probe, owner, runtime, env, resources, approve=False)
+                report["stage"] = "revoke_pending"
                 probe = model.probe = SkillTurn(selected, hidden, action="read_file")
                 run_formal_turn(url, query, session, probe, owner, runtime, env, resources, approve=True,
                                 revoke=lambda: replace_session_mount(binary, root, env, workspace, session, []))
                 require(get(url, "/permission" + query) == [], "revoked Skill left a permission pending")
                 probe = model.probe = SkillTurn(None, hidden)
                 run_formal_turn(url, query, session, probe, owner, runtime, env, resources)
+                report["stage"] = "cleanup"
             check_reaped(workers)
             require(workers and sockets and snapshots and
                     all(not path.exists() for path in sockets | snapshots),
                     "siGit Skill process, Unix socket, or snapshot survived gateway cleanup")
-    return {"revision": SKILL_REVISION, "architecture": arch,
-            "source_tree_sha256": approval["prepared_tree_sha256"],
-            "engine_sha256": runtime["files"]["package/sigit"]["sha256"], "gateway": gateway_evidence,
-            "gateway_sha256": args.gateway_sha256,
-            "experimental_only": True, "formal_gateway": True, "cold_install_tamper_link_idempotence": True,
-            "selected": 2, "unselected": 2, "denied_contents_returned": 0, "revoked_contents_returned": 0,
-            "unmounted_turns": 1, "reaped_relay_sockets": len(sockets), "removed_snapshots": len(snapshots)}
+    report.update(stage="complete", experimental_gateway_passed=True, selected=2, unselected=2,
+                  denied_contents_returned=0, revoked_contents_returned=0, permission_replays_rejected=4,
+                  unmounted_turns=1, reaped_relay_sockets=len(sockets), removed_snapshots=len(snapshots))
 
 
 def main():
@@ -500,12 +572,23 @@ def main():
     elif args.mode == "inspect":
         write_json(args.output, dict(inspect_artifact(args.candidate, host_architecture(), skill_snapshot=True),
                                      revision=SKILL_REVISION))
-    else:
+    elif args.mode == "prepare":
         approval = review_inputs(args.approval, args.isolation, args.skill)
-        if args.mode == "prepare":
-            prepare(args.checkout, approval)
-        else:
-            write_json(args.output, run_formal(args, approval))
+        prepare(args.checkout, approval)
+    else:
+        report = {"stage": "inputs", "revision": SKILL_REVISION, "experimental_only": True,
+                  "experimental_gateway_passed": False, "formal_gateway": True, "production_approved": False}
+        try:
+            run_formal(args, review_inputs(args.approval, args.isolation, args.skill), report)
+        except Exception as error:
+            report["error_type"] = type(error).__name__
+            if isinstance(error, AssertionError):
+                report["assertion"] = str(error)
+            if isinstance(error, GatewayError):
+                report["http_status"] = error.status
+            raise SystemExit(f"siGit Skill experiment failed at {report['stage']}: {report['error_type']}") from None
+        finally:
+            write_json(args.output, report)
 
 
 if __name__ == "__main__":

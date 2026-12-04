@@ -436,3 +436,28 @@ python3 -B scripts/verify_sigit_linux_skill_snapshot.py formal \
 原生 ARM64 内核和真实 Bubblewrap 下的两个独立实验都退出 0，两类回执逐字节一致。每轮核对所选 Skill 的目录和只读挂载，实际 ACP 进程经合成宿主按原调用 ID 与精确路径各批准一次正文和附件读取。未选 Skill 和附件均被拒绝，拒批、错 ID、错路径和撤权均未执行文件读取。组合 MCP 声明被拒绝，空选集没有工具。探针核对进程、私有模型 Unix socket 及快照夹具目录已清理。[原生 Skill 回调回执](sigit-arm64-v6-skill-native-skill.json)
 
 下一步按该架构独立审查完整制品、文件图和原生双回执，再用隔离网关实测正式宿主的权限核销与撤权。三份生产审查表仍为空。AMD64 QEMU、本轮正式 Skill 网关和真实账号未运行。已通过的 v6 MCP ARM64 实验及 v7 回执各自保留。
+
+### ARM64 v6 Skill 正式实验输入
+
+任务 2 独立复量后，仅按 ARM64 Skill 修订生成实验审批。审批文件 SHA-256 为 `a16fc75a7f87813fd16ac39131fddab6cd6a7b5c3982f7aaded014707aa8075b`，绑定树 `17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d`、隔离回执 `b6a744f9c43d6fa796da0f1c812756d8115f84bff1a8e17cfc2596d52d69b38e`、Skill 回调回执 `bd015895cd6f428cc2070611816b52829d6bcf75b501166d6045b46b76476528` 及八文件。用真实 v7 和 v6 MCP 隔离回执替换 Skill 隔离回执均被拒绝。[实验审批](sigit-arm64-v6-skill-experiment.json)
+
+便携归档 `target/acp-sigit-inputs/arm64-v6-skill-experiment-overlay.tar` 的 SHA-256 为 `3798e27728381fd1d62cdc2fc55df6e53638b19545e8831a1a16e2f29c2f1d4e`，仅含 `patches/acp-model-source/sigit/linux-skill-snapshot-reviewed.json`，文件 SHA-256 为 `74110d726101d3ef3e89639cc58747c806716dded108bb2e59592a60ae37cffa`。可叠加到含 Harn 和 VT Code 实验审查的隔离源码树。叠加前须复验两份相邻 siGit 表为空且 Skill 源码与补丁固定，叠加后复验只有 `aarch64-unknown-linux-gnu` 的 Skill 条目。保持 siGit v6 Unix MCP 与 v7 同架构审批空置，以便默认安装准确选到 Skill 制品。仓库三份生产表均为空。
+
+ARM64 客体已备正式实验输入，`formal-inputs/skill-only-overlay.tar`、`experiment.json` 和正式探针 `probe.py` 均在以下目录。探针 SHA-256 为 `348b4939442695814103d2492eb4e781bc8682e1dcbfb0cac4fd406519cbd71d`，从该目录的固定源码加载辅助脚本。待隔离实验网关编译和复量后执行，`SIGIT_GATEWAY_BIN` 和 `SIGIT_GATEWAY_SHA256` 取该次产物和实测摘要。
+
+```sh
+bundle="$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR"
+run="$bundle/skill-arm64.UeoU4b5F"
+output=$(mktemp -d "$run/formal.XXXXXXXX")
+PYTHONPATH="$run/shiju/scripts" python3 -B "$run/formal-inputs/probe.py" formal \
+  --gateway-bin "$SIGIT_GATEWAY_BIN" --gateway-sha256 "$SIGIT_GATEWAY_SHA256" \
+  --candidate "$bundle/sigit-1.7.10-model-source-v6-skill-snapshot" \
+  --approval "$run/formal-inputs/experiment.json" \
+  --isolation "$run/native-isolation-1.json" --skill "$run/native-skill-1.json" \
+  --output "$output/formal-skill.json" > "$output/formal.log" 2>&1
+status=$?
+printf '%s\n' "$status" > "$output/exit"
+test "$status" -eq 0
+```
+
+正式流量验收要求正文和附件各自匹配原 ACP 模型调用 ID、审批参数和一次性结果。用 ACP 调用 ID 代替 HTTP 审批 ID、从另一工作区会话回复、持久化批准及重放均应拒绝，原批准应保持可用直到消费。链接对照建立另一草稿，短暂替换合成附件为链接，核对源选择拒绝且模型与审批均未收到请求，再恢复原文件。撤权在待审批时提交，并核对后续同会话无挂载及清理。直接传给 `fs/read_text_file` 的错调用 ID、错 ACP 会话和链接路径属于宿主回调测试 `sigit_skill_callback_requires_original_approval_for_one_read`，该用例需在分配的槽内另行运行。定向 Python 31 项通过，正式网关与 Rust 用例待跑，本轮未启动 Cargo 或 QEMU。

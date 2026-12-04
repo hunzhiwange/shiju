@@ -7,6 +7,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verify_sigit_linux_skill_snapshot as probe
@@ -115,6 +116,18 @@ class SkillSnapshotTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "two siGit Skill receipts"):
                     probe.review_inputs(review, isolate, skill)
 
+    def test_review_uses_the_real_skill_receipts_and_rejects_mcp_and_readonly_receipts(self):
+        evidence = probe.sigit.ROOT / "docs/dev/acp/mcp-acceptance/linux"
+        approved = evidence / "sigit-arm64-v6-skill-experiment.json"
+        isolated = evidence / "sigit-arm64-v6-skill-native-isolation.json"
+        skill = evidence / "sigit-arm64-v6-skill-native-skill.json"
+        contract = probe.review_inputs(approved, isolated, skill)
+        self.assertEqual(contract["runtime"]["target"], "aarch64-unknown-linux-gnu")
+        self.assertEqual(len(contract["runtime"]["files"]), 8)
+        for other in ("sigit-arm64-v6-native-isolation.json", "sigit-arm64-v7-native.json"):
+            with self.subTest(other=other), self.assertRaisesRegex(AssertionError, "two siGit Skill receipts"):
+                probe.review_inputs(approved, evidence / other, skill)
+
     def test_prepare_changes_only_the_skill_table_in_an_isolated_archive(self):
         files = (probe.SOURCE, probe.ASSETS / "linux-skill-snapshot.patch", probe.ASSETS / "linux.json",
                  probe.ASSETS / "linux-readonly.json", probe.ASSETS / "linux-unix-mcp-reviewed.json",
@@ -131,6 +144,15 @@ class SkillSnapshotTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "unmodified siGit"):
                 probe.prepare(root, approval)
             patch.write_bytes((probe.sigit.ROOT / files[1]).read_bytes())
+            for name in ("linux-readonly.json", "linux-unix-mcp-reviewed.json"):
+                peer = root / probe.ASSETS / name
+                original = peer.read_bytes()
+                modified = json.loads(original)
+                modified["reviewed_runtimes"] = {target: {"runtime": {}}}
+                peer.write_text(json.dumps(modified))
+                with self.assertRaisesRegex(AssertionError, "unmodified siGit"):
+                    probe.prepare(root, approval)
+                peer.write_bytes(original)
             with redirect_stdout(StringIO()):
                 probe.prepare(root, approval)
             self.assertEqual(probe.read_json(root / probe.REVIEW), {"reviewed_runtimes": {target: approval}})
@@ -138,6 +160,54 @@ class SkillSnapshotTests(unittest.TestCase):
                 self.assertEqual((root / file).read_bytes(), (probe.sigit.ROOT / file).read_bytes())
             with self.assertRaisesRegex(AssertionError, "unmodified siGit"):
                 probe.prepare(root, approval)
+
+    def test_permission_scope_rejects_wrong_ids_foreign_replies_and_persistent_approval(self):
+        skill = probe.SkillTurn(fixture("chosen"), fixture("hidden"), action="read_file")
+        row = {"id": "pending-approval", "session_id": "own-session",
+               "metadata": {"requested_channel": "desktop-acp", "title": skill.action,
+                            "arguments": skill.arguments},
+               "tool": {"call_id": skill.call_id}}
+        own_query, foreign_query = "?directory=own", "?directory=other"
+        with (patch.object(probe, "get", side_effect=[[], [row]]),
+              patch.object(probe, "expect_reply_error") as reject):
+            probe.check_permission_scope("http://gateway", own_query, "own-session", row, skill,
+                                         (foreign_query, "other-session"))
+        self.assertEqual(reject.call_args_list, [
+            call("http://gateway", f"/permission/{skill.call_id}/reply" + own_query, "once", 404),
+            call("http://gateway", "/permission/pending-approval/reply" + foreign_query, "once", 404),
+            call("http://gateway", "/permission/pending-approval/reply" + own_query, "always", 400),
+        ])
+        with patch.object(probe, "expect_reply_error") as reject:
+            with self.assertRaisesRegex(AssertionError, "original ACP call ID"):
+                probe.check_permission_scope("http://gateway", own_query, "own-session",
+                                             dict(row, tool={"call_id": "another-call"}), skill,
+                                             (foreign_query, "other-session"))
+            reject.assert_not_called()
+
+    def test_link_rejection_requires_an_admission_error_and_restores_the_regular_attachment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            chosen = probe.make_skill(root, "chosen")
+            hidden = probe.make_skill(root, "hidden")
+            file = chosen["path"] / "references/value.txt"
+            model = SimpleNamespace(requests={"get": 0, "post": 0})
+
+            def request(*args, **kwargs):
+                self.assertTrue(file.is_symlink())
+                self.assertEqual(file.resolve(), hidden["path"] / "references/value.txt")
+                return 'data: {"type":"chat.error","error":"acp: symbolic links inside skill sources are unsupported"}\n'
+
+            with patch.object(probe, "request", side_effect=request), patch.object(probe, "get", return_value=[]):
+                probe.expect_link_rejection("http://gateway", "?directory=own", "draft",
+                                            model, chosen, hidden, root)
+            self.assertFalse(file.is_symlink())
+            self.assertEqual(file.read_text(), chosen["attachment"])
+            with patch.object(probe, "request", return_value='data: {"type":"chat.error","error":"unrelated"}\n'):
+                with self.assertRaisesRegex(AssertionError, "linked Skill source"):
+                    probe.expect_link_rejection("http://gateway", "?directory=own", "draft",
+                                                model, chosen, hidden, root)
+            self.assertFalse(file.is_symlink())
+            self.assertEqual(file.read_text(), chosen["attachment"])
 
 
 if __name__ == "__main__":

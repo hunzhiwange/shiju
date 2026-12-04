@@ -1,0 +1,57 @@
+{
+  "experimental_only": true,
+  "review_basis": {
+    "candidate_archive_sha256": "ba1dc5153dbafb952d3a7ed4a61a611aca1ccf2732b10c4883e75ed947f12980",
+    "candidate_inspection_sha256": "0c1db2072be782a2258be9349f78273bf184adca59f5215fa0019fe334b7daa3",
+    "confirmed_by": "task-2 independent review reported by the scheduler",
+    "evidence_commit": "ec3e32b4ad"
+  },
+  "reviewed_runtime": {
+    "isolation_receipt_sha256": "b6a744f9c43d6fa796da0f1c812756d8115f84bff1a8e17cfc2596d52d69b38e",
+    "prepared_tree_sha256": "17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d",
+    "runtime": {
+      "args": [
+        "--acp"
+      ],
+      "entry": "package/sigit",
+      "files": {
+        "LICENSE": {
+          "executable": false,
+          "sha256": "1f25a8f40e1146c1fa9bab924aaac2217ea7a29fa6342ecf6381329487901791"
+        },
+        "NOTICE": {
+          "executable": false,
+          "sha256": "d6b0e9de9994ca944cc5dfffc853a715c2ca1020c1e1ea68b66c7eb92abe1fa9"
+        },
+        "build-receipt.json": {
+          "executable": false,
+          "sha256": "30bd03b7cb83a1cb2e56f7dd620fd20e1372e38bbe7f5a4e6f2d2857b264bee1"
+        },
+        "libraries/ld-linux-aarch64.so.1": {
+          "executable": true,
+          "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4"
+        },
+        "libraries/libc.so.6": {
+          "executable": false,
+          "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636"
+        },
+        "libraries/libgcc_s.so.1": {
+          "executable": false,
+          "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485"
+        },
+        "libraries/libm.so.6": {
+          "executable": false,
+          "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879"
+        },
+        "package/sigit": {
+          "executable": true,
+          "sha256": "e3f0d57236af12db18e8104a0977209c2dc5488c9935a40a9d1c72f074cf8bb6"
+        }
+      },
+      "revision": "sigit-1.7.10-model-source-v6-skill-snapshot",
+      "target": "aarch64-unknown-linux-gnu",
+      "version": "1.7.10"
+    },
+    "skill_snapshot_isolation_receipt_sha256": "bd015895cd6f428cc2070611816b52829d6bcf75b501166d6045b46b76476528"
+  }
+}

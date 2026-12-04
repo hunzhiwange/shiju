@@ -61,3 +61,7 @@
 上轮提交交接：`git diff --check`（持久证据文档）通过；多次等待重试 `git add` 均退出 128，提示 `.git/index.lock` 已存在。`lsof` 确认其他 Git 进程持锁，观察到的持锁命令为应用后台 `git status --ignored --porcelain=v1 -z`；未删除锁、未操作他人进程或暂存内容。当时两份任务变更未能提交。
 
 本轮提交收尾：核对历史仅有先前夹具提交 `ff4b8d8082`，上轮证据变更尚未提交。本次仅补交本卡与 `docs/dev/acp/model-connection-acceptance/windows/vibe.md`，保留上述阻塞与索引锁历史证据；未运行 Cargo、测试或实机验收，验证仍待统一回归。
+
+前轮提交失败证据：首次 `git add` 成功，暂存范围仅本卡与 Vibe 持久证据，`git diff --cached --check` 通过。随后 `git commit --only` 遇索引锁退出 128；等待 15 秒重试、再每 5 秒重试 12 次，仍被锁拒绝；随后按秒观察锁释放共 90 秒，未获得提交窗口。`lsof .git/index.lock` 依次确认 PID 11683、12240、15079 的后台 Git 扫描持锁；最后核对 PID 15079、父 PID 32823，命令为 `/Library/Developer/CommandLineTools/usr/bin/git -C /Users/xiangmin/worker/code/shiju/. status --ignored --porcelain=v1 -z`。未删除锁或停止其他进程，未更改他人暂存内容。任务仍待提交；本段补充可能尚未进入索引，恢复后重新暂存本卡再执行上述仅含两文件的提交。
+
+最终提交收尾：通过仓库外临时 `GIT_INDEX_FILE` 从当前 HEAD 初始化，仅复制主索引中本任务两路径的 stage-0 条目，完成普通提交 `a09fc878896dbdeebab900f097dc5f291587c9a7`（`docs(acp): 更新 Vibe Windows 连接阻塞与回归边界`）。提交前后主索引全部条目逐字节核对一致，两任务路径无反向暂存；其他任务索引未改。前述失败记录作为历史证据保留。本卡最新索引争用与收尾记录依指示保留未暂存，实际证据文档已提交。仍未运行 Cargo、测试或实机验收，正向制品阻塞与统一回归安排不变。

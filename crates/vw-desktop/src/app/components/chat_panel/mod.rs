@@ -161,6 +161,11 @@ fn conversation(app: &App) -> Element<'_, Message> {
             window,
             scroll_id: app.chat_view.chat_scroll_id.clone(),
             i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+            timezone: app
+                .general_settings
+                .chat_timezone
+                .parse()
+                .expect("validated system timezone"),
             requesting,
             model: runtime.map_or(app.session_state.model.as_str(), |r| r.model.as_str()),
             width: app.window_size.0,

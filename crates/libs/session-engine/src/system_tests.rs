@@ -66,7 +66,7 @@ fn yes_no_en_is_stable() {
 
 #[test]
 fn environment_text_contains_core_fields() {
-    let text = environment_text("gpt-5", "openai", "/tmp/work", true, "no extra dirs");
+    let text = environment_text("gpt-5", "openai", "/tmp/work", true, "no extra dirs", None);
     assert!(text.contains("gpt-5"));
     assert!(text.contains("openai/gpt-5"));
     assert!(text.contains("/tmp/work"));
@@ -111,7 +111,14 @@ fn instructions_render_unified_prompt_defaults() {
 
 #[test]
 fn environment_text_preserves_structure_for_non_git_workspace() {
-    let text = environment_text("model", "provider", "/workspace", false, "");
+    let text = environment_text(
+        "model",
+        "provider",
+        "/workspace",
+        false,
+        "",
+        Some("2026-01-15 08:30:00 +08:00 (Asia/Shanghai)"),
+    );
     let lines = text.lines().collect::<Vec<_>>();
 
     assert_eq!(lines.len(), 11);
@@ -121,20 +128,9 @@ fn environment_text_preserves_structure_for_non_git_workspace() {
     assert_eq!(lines[3], "  Working directory: /workspace");
     assert_eq!(lines[4], "  Is Git repository: No");
     assert_eq!(lines[5], format!("  Platform: {}", platform()));
-    assert!(lines[6].starts_with("  Today's date: "));
+    assert_eq!(lines[6], "  Current date and time: 2026-01-15 08:30:00 +08:00 (Asia/Shanghai)");
     assert_eq!(lines[7], "</env>");
     assert_eq!(lines[8], "<directories>");
     assert_eq!(lines[9], "  ");
     assert_eq!(lines[10], "</directories>");
-}
-
-#[test]
-fn today_date_string_uses_documented_four_component_format() {
-    let date = today_date_string();
-    let components = date.split_whitespace().collect::<Vec<_>>();
-
-    assert_eq!(components.len(), 4);
-    assert_eq!(components[0].len(), 3);
-    assert_eq!(components[1].len(), 3);
-    assert_eq!(components[3].len(), 4);
 }

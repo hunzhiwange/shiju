@@ -41,6 +41,23 @@ fn desktop_gettext_area_8_cached_message_metadata_switches_zero_timestamp() {
 }
 
 #[test]
+fn message_metadata_uses_the_selected_timezone_across_midnight() {
+    let source = super::chat::MessageMeta::Model {
+        model: "model".to_string(),
+        time_ms: Some(1_704_067_200_000),
+    };
+    let i18n = I18n::new(DesktopLocale::English);
+    assert_eq!(
+        source.render_in_timezone(i18n, runtime_time::zones::SHANGHAI),
+        "model · 2024-01-01 08:00"
+    );
+    assert_eq!(
+        source.render_in_timezone(i18n, runtime_time::zones::NEW_YORK),
+        "model · 2023-12-31 19:00"
+    );
+}
+
+#[test]
 fn desktop_gettext_area_8_semantic_time_switches_locale() {
     let bucket = (1, 7);
     assert_eq!(

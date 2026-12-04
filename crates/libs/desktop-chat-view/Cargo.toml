@@ -12,7 +12,7 @@ desktop-file-tree = { path = "../desktop-file-tree" }
 directories = "6"
 gateway-chat-stream = { path = "../gateway-chat-stream" }
 question-types = { path = "../question-types" }
-runtime-time = { path = "../runtime-time" }
+runtime-time = { path = "../runtime-time", features = ["named-time-zones"] }
 iced = { version = "0.14", features = ["image", "svg", "advanced"] }
 serde_json = "1"
 desktop-assets = { path = "../desktop-assets" }

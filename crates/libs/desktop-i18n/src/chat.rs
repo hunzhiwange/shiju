@@ -1,5 +1,6 @@
 //! Chat labels are rendered from semantic values with the caller's locale.
 use super::I18n;
+use runtime_time::zones::{NamedTimeZone, UTC};
 
 pub fn elapsed(i18n: I18n, seconds: u64) -> String {
     if seconds >= 60 {
@@ -130,6 +131,10 @@ pub enum MessageMeta {
 }
 impl MessageMeta {
     pub fn render(&self, i18n: I18n) -> String {
+        self.render_in_timezone(i18n, UTC)
+    }
+
+    pub fn render_in_timezone(&self, i18n: I18n, timezone: NamedTimeZone) -> String {
         match self {
             Self::TaskSource => i18n
                 .__(session_text::TASK_SESSION_SOURCE_DISPLAY_LABEL)
@@ -137,7 +142,7 @@ impl MessageMeta {
             Self::Model { model, time_ms: None } => model.clone(),
             Self::Model { model, time_ms: Some(timestamp) } => {
                 let time =
-                    crate::chat_time::format_chat_time_label(*timestamp);
+                    crate::chat_time::format_chat_time_label_in_timezone(*timestamp, timezone);
                 let time = if time == "刚刚" { i18n.__("刚刚") } else { &time };
                 format!("{model} · {time}")
             }

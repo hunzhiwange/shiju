@@ -10,6 +10,7 @@ doctest = false
 [dependencies]
 chrono = "0.4"
 config-ui = { path = "../config-ui" }
+runtime-time = { path = "../runtime-time", features = ["named-time-zones"] }
 session-text = { path = "../session-text" }
 serde = "1"
 serde_json = "1"

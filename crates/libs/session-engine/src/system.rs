@@ -19,7 +19,7 @@
 //! ```ignore
 //! let prompt = system::instructions();
 //! let prompts = system::provider(&model);
-//! let env = system::environment_from_ref(Some("openai/gpt-4"), None).await;
+//! let env = system::environment_from_ref(Some("openai/gpt-4"), None, None).await;
 //! ```
 
 use agent_project::instance;
@@ -27,7 +27,6 @@ use agent_provider::provider;
 use agent_log as log;
 // Capability sets are handled by session-engine::system_prompt.
 use std::path::Path;
-use time::format_description;
 
 /// 统一的会话系统提示模板
 ///
@@ -168,34 +167,6 @@ pub fn platform() -> &'static str {
     }
 }
 
-/// 获取今日日期的格式化字符串
-///
-/// 返回当前 UTC 日期的格式化字符串，格式为：
-/// `周几 月份 日期 年份`（例如: `Thu Mar 19 2026`）
-///
-/// # 返回值
-///
-/// 返回格式化后的日期字符串，如果格式化失败则返回 ISO 日期格式
-///
-/// # 示例
-///
-/// ```ignore
-/// let date = today_date_string();
-/// println!("今日: {}", date); // 例如: "Thu Mar 19 2026"
-/// ```
-pub fn today_date_string() -> String {
-    let now = time::OffsetDateTime::now_utc();
-
-    // 定义日期格式：简写周几、简写月份、日期、年份
-    let fmt = format_description::parse_borrowed::<2>(
-        "[weekday repr:short] [month repr:short] [day] [year]",
-    )
-    .unwrap_or_default();
-
-    // 格式化日期，失败时回退到 ISO 日期格式
-    now.format(&fmt).unwrap_or_else(|_| now.date().to_string())
-}
-
 /// 生成环境信息文本
 ///
 /// 创建包含模型信息、工作目录、Git 状态、平台和日期的
@@ -208,6 +179,7 @@ pub fn today_date_string() -> String {
 /// - `cwd`: 当前工作目录路径
 /// - `is_git`: 是否为 Git 仓库
 /// - `dirs`: 目录信息字符串
+/// - `current_datetime`: 宿主按聊天时区格式化的当前日期和时间
 ///
 /// # 返回值
 ///
@@ -219,7 +191,7 @@ pub fn today_date_string() -> String {
 ///   Working directory: <cwd>
 ///   Is Git repository: <Yes/No>
 ///   Platform: <platform>
-///   Today's date: <date>
+///   Current date and time: <date, time, offset and IANA zone>
 /// </env>
 /// <directories>
 ///   <dirs>
@@ -231,6 +203,7 @@ pub fn environment_text(
     cwd: &str,
     is_git: bool,
     dirs: &str,
+    current_datetime: Option<&str>,
 ) -> String {
     [
         format!(
@@ -242,7 +215,7 @@ pub fn environment_text(
         format!("  Working directory: {}", cwd),
         format!("  Is Git repository: {}", yes_no_en(is_git)),
         format!("  Platform: {}", platform()),
-        format!("  Today's date: {}", today_date_string()),
+        format!("  Current date and time: {}", current_datetime.unwrap_or("unavailable")),
         "</env>".to_string(),
         "<directories>".to_string(),
         format!("  {}", dirs),
@@ -347,6 +320,7 @@ pub fn resolve_is_git(cwd: &str) -> bool {
 ///
 /// - `model`: 可选的模型标识符（格式: `provider_id/model_id`）
 /// - `root`: 可选的项目根目录路径
+/// - `current_datetime`: 宿主按聊天时区格式化的当前日期和时间
 ///
 /// # 返回值
 ///
@@ -363,10 +337,13 @@ pub fn resolve_is_git(cwd: &str) -> bool {
 /// # 示例
 ///
 /// ```ignore
-/// let env = environment_from_ref(Some("openai/gpt-4"), Some("/project")).await;
-/// let env = environment_from_ref(None, None).await;  // 使用默认配置
+/// let env = environment_from_ref(Some("openai/gpt-4"), Some("/project"), None).await;
 /// ```
-pub async fn environment_from_ref(model: Option<&str>, root: Option<&str>) -> String {
+pub async fn environment_from_ref(
+    model: Option<&str>,
+    root: Option<&str>,
+    current_datetime: Option<&str>,
+) -> String {
     // 解析工作目录
     let cwd = resolve_cwd(root);
 
@@ -378,7 +355,7 @@ pub async fn environment_from_ref(model: Option<&str>, root: Option<&str>) -> St
 
     // 如果未提供模型标识符，返回基础环境信息
     let Some(model) = model else {
-        return environment_text("unknown", "unknown", &cwd, is_git, &dirs);
+        return environment_text("unknown", "unknown", &cwd, is_git, &dirs, current_datetime);
     };
 
     // 解析模型标识符（格式: provider_id/model_id）
@@ -386,14 +363,21 @@ pub async fn environment_from_ref(model: Option<&str>, root: Option<&str>) -> St
 
     // 如果解析失败，使用原始字符串作为模型名
     if parsed.provider_id.is_empty() || parsed.model_id.is_empty() {
-        return environment_text(model, "unknown", &cwd, is_git, &dirs);
+        return environment_text(model, "unknown", &cwd, is_git, &dirs, current_datetime);
     }
 
     // 尝试获取模型详细信息
     match provider::get_model(&parsed.provider_id, &parsed.model_id).await {
         Ok(m) => {
             // 成功获取模型信息，使用完整的模型 ID
-            environment_text(m.api.id.as_str(), m.provider_id.as_str(), &cwd, is_git, &dirs)
+            environment_text(
+                m.api.id.as_str(),
+                m.provider_id.as_str(),
+                &cwd,
+                is_git,
+                &dirs,
+                current_datetime,
+            )
         }
         Err(_) => {
             // 获取失败，使用解析后的信息
@@ -403,6 +387,7 @@ pub async fn environment_from_ref(model: Option<&str>, root: Option<&str>) -> St
                 &cwd,
                 is_git,
                 &dirs,
+                current_datetime,
             )
         }
     }

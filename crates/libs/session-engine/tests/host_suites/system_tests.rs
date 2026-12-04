@@ -137,6 +137,38 @@ async fn environment_from_ref_handles_missing_and_malformed_model_refs() {
 }
 
 #[tokio::test]
+async fn environment_uses_the_latest_saved_chat_timezone() {
+    let tenant = vw_api_transport::TenantScope::new(
+        "session-timezone-test",
+        uuid::Uuid::new_v4().to_string(),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    let mut config = crate::config::Config {
+        config_path: dir.path().join("config.json"),
+        workspace_dir: dir.path().join("workspace"),
+        ..Default::default()
+    };
+    std::fs::create_dir(&config.workspace_dir).unwrap();
+
+    crate::session::ui_store::with_tenant_scope(tenant.clone(), async {
+        for (timezone, suffix) in
+            [("Asia/Kathmandu", "+05:45 (Asia/Kathmandu)"), ("UTC", "+00:00 (UTC)")]
+        {
+            config.app_ui.system_settings.timezone = timezone.into();
+            crate::config::schema::save_config_for_tenant(&config, &tenant).await.unwrap();
+
+            let environment = environment_from_ref(None, Some(root)).await;
+            assert!(environment.lines().any(|line| {
+                line.starts_with("  Current date and time: ") && line.ends_with(suffix)
+            }));
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn environment_from_ref_preserves_parsed_ids_when_model_lookup_fails() {
     let root = "/tmp/vw-agent-env-missing-model";
 

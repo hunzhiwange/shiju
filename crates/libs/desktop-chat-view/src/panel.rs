@@ -487,6 +487,7 @@ pub struct ConversationInput<'a> {
     pub window: crate::virtualizer::ChatVirtualWindow,
     pub scroll_id: iced::widget::Id,
     pub i18n: desktop_i18n::I18n,
+    pub timezone: runtime_time::zones::NamedTimeZone,
     pub requesting: bool,
     pub model: &'a str,
     pub width: f32,
@@ -531,7 +532,7 @@ pub fn conversation_window<'a, M: Clone + 'static>(
             .metadata
             .get(i)
             .and_then(Option::as_ref)
-            .map(|meta| meta.render(input.i18n))
+            .map(|meta| meta.render_in_timezone(input.i18n, input.timezone))
             .or_else(|| {
                 live_message_meta_fallback(
                     input.i18n,

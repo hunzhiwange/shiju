@@ -1,0 +1,38 @@
+{
+  "approved_history_entries_replayed": 2,
+  "architecture": "aarch64",
+  "cold_install_tamper_link_idempotence": true,
+  "denied_contents_returned": 0,
+  "engine_sha256": "e3f0d57236af12db18e8104a0977209c2dc5488c9935a40a9d1c72f074cf8bb6",
+  "experimental_gateway_passed": true,
+  "experimental_only": true,
+  "foreign_session_workspace_replies_rejected": 2,
+  "formal_gateway": true,
+  "gateway": {
+    "sha256": "0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f",
+    "version": "0.7.10"
+  },
+  "gateway_sha256": "0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f",
+  "linked_skill_sources_rejected_before_model": 1,
+  "original_approved_call_ids": {
+    "read_file": "skill_902447eb11607fefd95a13db",
+    "skill": "skill_97443a558fc970de5d8a7564"
+  },
+  "permission_replays_rejected": 4,
+  "persistent_replies_rejected": 2,
+  "production_approved": false,
+  "reaped_relay_sockets": 7,
+  "removed_snapshots": 6,
+  "revision": "sigit-1.7.10-model-source-v6-skill-snapshot",
+  "revoked_call_id": "skill_6db14f8d9d1ace79948092f2",
+  "revoked_call_status": "failed",
+  "revoked_contents_returned": 0,
+  "revoked_finish_reason": "cancelled",
+  "revoked_model_continuations": 0,
+  "selected": 2,
+  "source_tree_sha256": "17de10b9594568b1fc771683ff739b1e9e6974e59b926e97d57259d3b5f8b34d",
+  "stage": "complete",
+  "unmounted_turns": 1,
+  "unselected": 2,
+  "wrong_http_ids_rejected": 2
+}

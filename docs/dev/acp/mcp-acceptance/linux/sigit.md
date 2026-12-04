@@ -443,13 +443,13 @@ python3 -B scripts/verify_sigit_linux_skill_snapshot.py formal \
 
 便携归档 `target/acp-sigit-inputs/arm64-v6-skill-experiment-overlay.tar` 的 SHA-256 为 `3798e27728381fd1d62cdc2fc55df6e53638b19545e8831a1a16e2f29c2f1d4e`，仅含 `patches/acp-model-source/sigit/linux-skill-snapshot-reviewed.json`，文件 SHA-256 为 `74110d726101d3ef3e89639cc58747c806716dded108bb2e59592a60ae37cffa`。可叠加到含 Harn 和 VT Code 实验审查的隔离源码树。叠加前须复验两份相邻 siGit 表为空且 Skill 源码与补丁固定，叠加后复验只有 `aarch64-unknown-linux-gnu` 的 Skill 条目。保持 siGit v6 Unix MCP 与 v7 同架构审批空置，以便默认安装准确选到 Skill 制品。仓库三份生产表均为空。
 
-ARM64 客体已备正式实验输入，`formal-inputs/skill-only-overlay.tar`、`experiment.json` 和正式探针 `probe.py` 均在以下目录。探针 SHA-256 为 `348b4939442695814103d2492eb4e781bc8682e1dcbfb0cac4fd406519cbd71d`，从该目录的固定源码加载辅助脚本。待隔离实验网关编译和复量后执行，`SIGIT_GATEWAY_BIN` 和 `SIGIT_GATEWAY_SHA256` 取该次产物和实测摘要。
+ARM64 客体已备正式实验输入，`formal-inputs/skill-only-overlay.tar`、`experiment.json` 和通过正式验收的探针 `probe-v7.py` 均在以下目录。探针 SHA-256 为 `4a41b9b140f5651306ddf72b096f498113c18f1e87d9248ecc0a28d83125d417`，从该目录的固定源码加载辅助脚本。`SIGIT_GATEWAY_BIN` 和 `SIGIT_GATEWAY_SHA256` 取隔离实验网关及其实测摘要。
 
 ```sh
 bundle="$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR"
 run="$bundle/skill-arm64.UeoU4b5F"
 output=$(mktemp -d "$run/formal.XXXXXXXX")
-PYTHONPATH="$run/shiju/scripts" python3 -B "$run/formal-inputs/probe.py" formal \
+PYTHONPATH="$run/shiju/scripts" python3 -B "$run/formal-inputs/probe-v7.py" formal \
   --gateway-bin "$SIGIT_GATEWAY_BIN" --gateway-sha256 "$SIGIT_GATEWAY_SHA256" \
   --candidate "$bundle/sigit-1.7.10-model-source-v6-skill-snapshot" \
   --approval "$run/formal-inputs/experiment.json" \
@@ -461,3 +461,13 @@ test "$status" -eq 0
 ```
 
 正式流量验收要求正文和附件各自匹配原 ACP 模型调用 ID、审批参数和一次性结果。用 ACP 调用 ID 代替 HTTP 审批 ID、从另一工作区会话回复、持久化批准及重放均应拒绝，原批准应保持可用直到消费。链接对照建立另一草稿，短暂替换合成附件为链接，核对源选择拒绝且模型与审批均未收到请求，再恢复原文件。撤权在待审批时提交，并核对后续同会话无挂载及清理。直接传给 `fs/read_text_file` 的错调用 ID、错 ACP 会话和链接路径属于宿主回调测试 `sigit_skill_callback_requires_original_approval_for_one_read`，该用例需在分配的槽内另行运行。定向 Python 31 项通过，正式网关与 Rust 用例待跑，本轮未启动 Cargo 或 QEMU。
+
+### 2026-12-04 ARM64 v6 Skill 正式实验通过
+
+在 ARM64 复量隔离网关 `206f3f2a12`、Skill 审查、候选引擎和两份原生回执。网关 `0.7.10` 的 SHA-256 为 `0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f`。其 siGit 审查恰含一个 ARM64 Skill 条目，v6 MCP 和 v7 表为空。每轮使用独立 HOME、配置、回环端口和日志。[七轮退出码、探针摘要和首错](sigit-arm64-v6-skill-formal-observations.json)
+
+冷安装、缺件/篡改/链接拒绝、幂等发现和选模均通过。已选正文和附件各批准一次，真实宿主返回相应内容，模型回传与终态各自匹配原 ACP 调用 ID。错审批 ID 和跨工作区回复各拒绝两次，持久批准拒绝两次，四次已消费或已撤除回复的重放均获 HTTP 404。未选正文和附件均拒绝，所选附件的拒批未返回文件内容，链接来源在零模型、零待批的条件下被拒绝。[正式实验成功回执](sigit-arm64-v6-skill-formal.json)
+
+探针首轮误把桌面审批显示 ID 当作 ACP 调用 ID。撤权对照还需区分 `chat.done` 结束帧、`chat.step_finish=cancelled` 和历史重放。诊断轮发现两条内容只出现在此前已批准 ID 的历史 `chat.tool/start`。最后一轮用从未批准过的独立附件，在待审批时撤权。原调用终态为失败，步骤取消，无该附件内容、无模型续请求，同会话下一轮无挂载继续。七条 socket、六个请求快照和网关进程树均已清理，另查客体实验临时根和所属进程为零。
+
+成功回执 SHA-256 为 `b4653a20067e48bed53eb70799740c71bf542d32099e17f66a50b87154450edf`。本机归档 `target/acp-sigit-inputs/arm64-v6-skill-formal-206f3f2a12.tar` 保存全部原始回执与日志。定向 Python 32 项通过。直接 ACP 错回调 ID、跨 ACP 会话与链接读取仍待宿主 Rust 测试。本轮无 Cargo 或 QEMU，三份生产表为空。v6 MCP、v7 和 AMD64 继续独立验收。

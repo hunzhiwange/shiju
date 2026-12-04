@@ -1,0 +1,84 @@
+{
+  "archive_path": "target/acp-sigit-inputs/arm64-v6-skill-formal-206f3f2a12.tar",
+  "archive_sha256": "5625cc15131e2ce1efaaedbe1d0f318fa6b49d39a0b2c82fec2ed5a19a4f55cc",
+  "attempts": [
+    {
+      "assertion": "gateway approval lost the original ACP call ID",
+      "attempt": 1,
+      "end": "2026-12-04T17:38:51+08:00",
+      "exit": 1,
+      "probe_sha256": "348b4939442695814103d2492eb4e781bc8682e1dcbfb0cac4fd406519cbd71d",
+      "receipt_sha256": "3cf4ffeb360f2ee7907c7b1f8676525293417a5273d10724dc77754acb6ed0f0",
+      "stage": "one_time_approval",
+      "start": "2026-12-04T17:38:44+08:00"
+    },
+    {
+      "assertion": "formal gateway Skill turn did not return the expected synthetic result",
+      "attempt": 2,
+      "end": "2026-12-04T17:40:07+08:00",
+      "exit": 1,
+      "probe_sha256": "db48507adea77d6a5ae9f2a6a0b0c58ba9cd36271ff36c5578dde1697658085e",
+      "receipt_sha256": "aaf469884b572b44af6049406e42b81038ac76d24995ae0c73b9261ff16ca0ee",
+      "stage": "revoke_pending",
+      "start": "2026-12-04T17:39:45+08:00"
+    },
+    {
+      "assertion": "formal gateway Skill turn did not return the expected synthetic result: events=['chat.step_start', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.tool', 'chat.step_finish', 'chat.session_updated', 'chat.done'], model_requests=1, fixture_reply=False",
+      "attempt": 3,
+      "end": "2026-12-04T17:41:32+08:00",
+      "exit": 1,
+      "probe_sha256": "174230d4be53d7d057dba009fe559f5b62e8cb797531eaebe2caab0df73ebd5b",
+      "receipt_sha256": "e5eee381820dec069b6b2c61b536176930fa1e3073b9719d3d629eae019b7362",
+      "stage": "revoke_pending",
+      "start": "2026-12-04T17:41:11+08:00"
+    },
+    {
+      "assertion": "revoked Skill did not cancel its original call without reading or reaching model continuation: events=['chat.step_start', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.tool', 'chat.step_finish', 'chat.session_updated', 'chat.done'], finish=['cancelled'], model_requests=1, fixture_reply=False",
+      "attempt": 4,
+      "end": "2026-12-04T17:42:50+08:00",
+      "exit": 1,
+      "probe_sha256": "ce9c1a29c8b302bd6941b3109472262a21f0c7a2a1db3727adbbb768d5c2f9bd",
+      "receipt_sha256": "66898ffc56b27d10b70222fd0c00b012fef16e21fe0076406d8d9b707c3d335a",
+      "stage": "revoke_pending",
+      "start": "2026-12-04T17:42:28+08:00"
+    },
+    {
+      "assertion": "revoked Skill did not cancel its original call without reading or reaching model continuation: events=['chat.step_start', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.tool', 'chat.step_finish', 'chat.session_updated', 'chat.done'], finish=['cancelled'], model_requests=1, fixture_reply=False, terminal=[('skill_3f7ee3d138abdf7245eda9ae', 'failed')], expected_id=skill_3f7ee3d138abdf7245eda9ae, skill_contents=True",
+      "attempt": 5,
+      "end": "2026-12-04T17:43:36+08:00",
+      "exit": 1,
+      "probe_sha256": "e22314e560c04366c89954e75eaf494fd32c7d328729fd68ab11d8040de0d05a",
+      "receipt_sha256": "11a115fdcb1314832a5b3434d65aca670e37ed15c053b44da70c2a8fb1a67ae3",
+      "stage": "revoke_pending",
+      "start": "2026-12-04T17:43:14+08:00"
+    },
+    {
+      "assertion": "revoked Skill did not cancel its original call without reading or reaching model continuation: events=['chat.step_start', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.delta', 'chat.tool', 'chat.tool', 'chat.step_finish', 'chat.session_updated', 'chat.done'], finish=['cancelled'], model_requests=1, fixture_reply=False, terminal=[('skill_53be2121ca7cff1a919b066f', 'failed')], expected_id=skill_53be2121ca7cff1a919b066f, content_events=[['chat.tool', 'start', 'skill_4cfb1db1191bca059c7ba618', [0]], ['chat.tool', 'start', 'skill_16330b6c27edb6594dd887d1', [1]]]",
+      "attempt": 6,
+      "end": "2026-12-04T17:44:37+08:00",
+      "exit": 1,
+      "probe_sha256": "fe41994aafd5c8ee72edd1d7c75d3dafa30740bb088a35df6198c61a867cdb6f",
+      "receipt_sha256": "0526ca436f2699bf5c125461c3cdca5d44a50e7d8d7fbb0b763b119410fff5b1",
+      "stage": "revoke_pending",
+      "start": "2026-12-04T17:44:17+08:00"
+    },
+    {
+      "attempt": 7,
+      "end": "2026-12-04T17:46:04+08:00",
+      "exit": 0,
+      "probe_sha256": "4a41b9b140f5651306ddf72b096f498113c18f1e87d9248ecc0a28d83125d417",
+      "receipt_sha256": "b4653a20067e48bed53eb70799740c71bf542d32099e17f66a50b87154450edf",
+      "stage": "complete",
+      "start": "2026-12-04T17:45:37+08:00"
+    }
+  ],
+  "experimental_approval_sha256": "a16fc75a7f87813fd16ac39131fddab6cd6a7b5c3982f7aaded014707aa8075b",
+  "experimental_manifest_sha256": "74110d726101d3ef3e89639cc58747c806716dded108bb2e59592a60ae37cffa",
+  "experimental_only": true,
+  "gateway_input_commit": "206f3f2a12",
+  "gateway_sha256": "0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f",
+  "guest_experiment_roots_and_processes_remaining": 0,
+  "production_approved": false,
+  "revision": "sigit-1.7.10-model-source-v6-skill-snapshot",
+  "target": "aarch64-unknown-linux-gnu"
+}

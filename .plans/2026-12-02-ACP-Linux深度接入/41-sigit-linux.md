@@ -98,3 +98,7 @@ v6 三补丁可独立制备，锁定源码树摘要，错用 v7 验证会拒绝�
 ## 2026-12-04 ARM64 v6 Skill 正式实验输入就绪
 
 任务 2 已独立复量八文件和双回执。仅为 ARM64 Skill 生成可叠加审批，客体已复验。正式探针补错审批 ID、另一工作区会话、链接来源、待审批撤权和清理。Python 31 项通过。三份生产表空，未启动 Cargo 或 QEMU。待共享实验网关构建后执行。[实验清单及客体命令](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#arm64-v6-skill-正式实验输入)。
+
+## 2026-12-04 ARM64 v6 Skill 正式实验通过
+
+真实宿主正文与附件均按原 ACP ID 核销。错审批、跨工作区、持久回复、重放、未选和链接来源均拒绝。待批撤权取消原调用，未返回新附件及模型续请求，同会话取消挂载后续轮通过。七 socket、六快照及进程已清理。初轮探针断点见回执。Python 32 项通过，生产表为空。本轮未启 Cargo 或 QEMU，直接 ACP 回调负向 Rust 用例仍待回归。[正式成功回执](../../docs/dev/acp/mcp-acceptance/linux/sigit-arm64-v6-skill-formal.json)。

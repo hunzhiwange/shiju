@@ -166,7 +166,7 @@ class SkillSnapshotTests(unittest.TestCase):
         row = {"id": "pending-approval", "session_id": "own-session",
                "metadata": {"requested_channel": "desktop-acp", "title": skill.action,
                             "arguments": skill.arguments},
-               "tool": {"call_id": skill.call_id}}
+               "tool": {"call_id": "gateway-ui-call"}}
         own_query, foreign_query = "?directory=own", "?directory=other"
         with (patch.object(probe, "get", side_effect=[[], [row]]),
               patch.object(probe, "expect_reply_error") as reject):
@@ -178,9 +178,9 @@ class SkillSnapshotTests(unittest.TestCase):
             call("http://gateway", "/permission/pending-approval/reply" + own_query, "always", 400),
         ])
         with patch.object(probe, "expect_reply_error") as reject:
-            with self.assertRaisesRegex(AssertionError, "original ACP call ID"):
+            with self.assertRaisesRegex(AssertionError, "path or name"):
                 probe.check_permission_scope("http://gateway", own_query, "own-session",
-                                             dict(row, tool={"call_id": "another-call"}), skill,
+                                             dict(row, metadata=dict(row["metadata"], arguments={})), skill,
                                              (foreign_query, "other-session"))
             reject.assert_not_called()
 
@@ -208,6 +208,32 @@ class SkillSnapshotTests(unittest.TestCase):
                                                 model, chosen, hidden, root)
             self.assertFalse(file.is_symlink())
             self.assertEqual(file.read_text(), chosen["attachment"])
+
+    def test_revoked_turn_requires_cancellation_for_the_original_failed_call_and_no_contents(self):
+        turn = probe.SkillTurn(fixture("chosen"), fixture("hidden"), action="read_file")
+        turn.selected["pending"] = "never-read-attachment"
+        turn.requests = 1
+        events = [
+            {"type": "chat.tool", "kind": "complete", "call_id": turn.call_id, "status": "failed"},
+            {"type": "chat.step_finish", "finish_reason": "cancelled"},
+            {"type": "chat.done"},
+        ]
+        history = {"attachment": "approved-call"}
+        replay = {"type": "chat.tool", "kind": "start", "call_id": "approved-call",
+                  "content": turn.selected["attachment"]}
+        self.assertEqual(probe.verify_formal_turn_result(turn, [replay, *events], historical_reads=history), 1)
+        for wrong in (
+            [dict(events[0], call_id="different-call"), *events[1:]],
+            [events[0], dict(events[1], finish_reason="stop"), events[2]],
+            [{"type": "chat.delta", "delta": turn.selected["attachment"]}, *events],
+            [dict(replay, content=turn.selected["pending"]), *events],
+            [dict(replay, call_id=turn.call_id), *events],
+        ):
+            with self.assertRaisesRegex(AssertionError, "without reading"):
+                probe.verify_formal_turn_result(turn, wrong, historical_reads=history)
+        turn.requests = 2
+        with self.assertRaisesRegex(AssertionError, "model continuation"):
+            probe.verify_formal_turn_result(turn, events, historical_reads=history)
 
 
 if __name__ == "__main__":

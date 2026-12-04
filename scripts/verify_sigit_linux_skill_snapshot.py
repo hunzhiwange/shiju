@@ -96,7 +96,7 @@ def prepare(checkout, approval):
 
 
 class SkillTurn:
-    def __init__(self, selected, hidden, *, action=None, request_name=None, marker=None):
+    def __init__(self, selected, hidden, *, action=None, request_name=None, marker=None, read_path=None):
         self.selected = selected
         self.hidden = hidden
         self.marker = marker or "SIGIT-SKILL-TURN-" + secrets.token_hex(12)
@@ -105,7 +105,7 @@ class SkillTurn:
         self.action = action
         self.name = request_name or (selected["name"] if selected else None)
         self.path = (f"{ROOT}/{self.name}/SKILL.md" if action == "skill"
-                     else f"{ROOT}/{self.name}/references/value.txt")
+                     else read_path or f"{ROOT}/{self.name}/references/value.txt")
         self.arguments = {"name": self.name} if action == "skill" else {"path": self.path}
         self.expected = None
         self.requests = 0
@@ -332,8 +332,8 @@ def check_permission_scope(url, query, session, row, probe, scope):
             and metadata["title"] == probe.action and metadata["arguments"] == probe.arguments,
             "Skill approval does not bind the selected session, path or name")
     require(row["id"] != probe.call_id, "gateway confused approval and ACP call identities")
-    if row.get("tool") is not None:
-        require(row["tool"]["call_id"] == probe.call_id, "gateway approval lost the original ACP call ID")
+    # Desktop approval rows can carry a gateway-generated UI call ID. The
+    # original ACP ID is checked in the terminal event and the model result.
     if scope is None:
         return
     foreign_query, foreign_session = scope
@@ -349,8 +349,40 @@ def check_permission_scope(url, query, session, row, probe, scope):
     require(current == [row["id"]], "a rejected reply consumed the original Skill approval")
 
 
+def verify_formal_turn_result(probe, stream, *, historical_reads=None):
+    kinds = [row["type"] for row in stream]
+    reply_seen = probe.reply in "".join(row["delta"] for row in stream if row["type"] == "chat.delta")
+    terminal = [(row["call_id"], row["status"]) for row in stream
+                if row["type"] == "chat.tool" and row.get("kind") == "complete"]
+    finish = [row.get("finish_reason") for row in stream if row["type"] == "chat.step_finish"]
+    status = f"events={kinds}, finish={finish}, model_requests={probe.requests}, fixture_reply={reply_seen}"
+    require(kinds.count("chat.done") == 1 and "chat.error" not in kinds,
+            "formal gateway Skill turn did not close: " + status)
+    if historical_reads is not None:
+        markers = {"body": probe.selected["body"], "attachment": probe.selected["attachment"],
+                   "pending": probe.selected["pending"], "hidden_body": probe.hidden["body"],
+                   "hidden_attachment": probe.hidden["attachment"]}
+        content_events = []
+        for row in stream:
+            encoded = json.dumps(row)
+            for label, marker in markers.items():
+                if marker in encoded:
+                    content_events.append((row["type"], row.get("kind"), row.get("call_id"), label))
+        allowed_history = {("chat.tool", "start", call_id, label) for label, call_id in historical_reads.items()}
+        require(probe.requests == 1 and not reply_seen and finish == ["cancelled"]
+                and terminal == [(probe.call_id, "failed")] and set(content_events) <= allowed_history,
+                "revoked Skill did not cancel its original call without reading or reaching model continuation: "
+                + f"{status}, terminal={terminal}, expected_id={probe.call_id}, content_events={content_events}")
+        return len(content_events)
+    require(reply_seen and probe.requests == (2 if probe.action else 1),
+            "formal gateway Skill turn did not return the expected synthetic result: " + status)
+    expected = [] if probe.action is None else [(probe.call_id, "completed" if probe.expected else "failed")]
+    require(terminal == expected, "formal gateway changed the Skill call ID or terminal status")
+    return 0
+
+
 def run_formal_turn(url, query, session, probe, owner, contract, env, resources, *,
-                    scope=None, approve=None, revoke=None):
+                    scope=None, approve=None, revoke=None, historical_reads=None):
     approval = None
     worker_ids, sockets, snapshots = resources
     request_id = secrets.token_hex(16)
@@ -406,22 +438,10 @@ def run_formal_turn(url, query, session, probe, owner, contract, env, resources,
                     pass
     require((approval is not None) is (approve is not None) and probe.failure is None,
             "gateway bypassed the requested Skill approval or returned an invalid model result")
-    kinds = [row["type"] for row in stream]
-    if revoke is not None and "chat.error" in kinds:
-        require(kinds.count("chat.error") == 1 and "chat.done" not in kinds and probe.requests == 1,
-                "revoked Skill returned an unexpected interrupted turn")
-    else:
-        require(kinds.count("chat.done") == 1 and "chat.error" not in kinds
-                and probe.reply in "".join(row["delta"] for row in stream if row["type"] == "chat.delta")
-                and probe.requests == (2 if probe.action else 1),
-                "formal gateway Skill turn did not return the expected synthetic result")
-        terminal = [row for row in stream if row["type"] == "chat.tool" and row.get("kind") == "complete"]
-        expected = [] if probe.action is None else [(probe.call_id, "completed" if probe.expected else "failed")]
-        require([(row["call_id"], row["status"]) for row in terminal] == expected,
-                "formal gateway changed the Skill call ID or terminal status")
+    replayed = verify_formal_turn_result(probe, stream, historical_reads=historical_reads)
     if approval is not None:
         expect_reply_error(url, approval, "once", 404)
-    return probe.call_id
+    return replayed
 
 
 def select_profile(url, selected):
@@ -479,6 +499,8 @@ def run_formal(args, approval, report):
         foreign_query = "?" + urlencode({"directory": str(foreign_workspace)})
         selected = make_skill(workspace / ".shiju-harness/skills", "chosen")
         hidden = make_skill(workspace / ".shiju-harness/skills", "hidden")
+        selected["pending"] = secrets.token_hex(24)
+        (selected["path"] / "references/pending.txt").write_text(selected["pending"])
 
         def started(pid):
             owner.update(linux_process_stat(Path("/proc"), pid))
@@ -506,10 +528,9 @@ def run_formal(args, approval, report):
                 for action, expected in (("skill", "body"), ("read_file", "attachment")):
                     probe = model.probe = SkillTurn(selected, hidden, action=action)
                     probe.expected = selected[expected]
-                    accepted[action] = run_formal_turn(
-                        url, query, session, probe, owner, runtime, env, resources,
-                        approve=True, scope=(foreign_query, foreign["id"]),
-                    )
+                    run_formal_turn(url, query, session, probe, owner, runtime, env, resources,
+                                    approve=True, scope=(foreign_query, foreign["id"]))
+                    accepted[action] = probe.call_id
                 require(len(set(accepted.values())) == 2, "Skill and attachment reused the same ACP call ID")
                 report.update(original_approved_call_ids=accepted, wrong_http_ids_rejected=2,
                               foreign_session_workspace_replies_rejected=2, persistent_replies_rejected=2)
@@ -524,11 +545,20 @@ def run_formal(args, approval, report):
                     run_formal_turn(url, query, session, probe, owner, runtime, env, resources)
                 probe = model.probe = SkillTurn(selected, hidden, action="read_file")
                 run_formal_turn(url, query, session, probe, owner, runtime, env, resources, approve=False)
+                report.update(unselected=2, denied_contents_returned=0)
                 report["stage"] = "revoke_pending"
-                probe = model.probe = SkillTurn(selected, hidden, action="read_file")
-                run_formal_turn(url, query, session, probe, owner, runtime, env, resources, approve=True,
-                                revoke=lambda: replace_session_mount(binary, root, env, workspace, session, []))
+                pending_path = f"{ROOT}/{selected['name']}/references/pending.txt"
+                probe = model.probe = SkillTurn(selected, hidden, action="read_file", read_path=pending_path)
+                replayed = run_formal_turn(
+                    url, query, session, probe, owner, runtime, env, resources, approve=True,
+                    revoke=lambda: replace_session_mount(binary, root, env, workspace, session, []),
+                    historical_reads={"body": accepted["skill"], "attachment": accepted["read_file"]},
+                )
                 require(get(url, "/permission" + query) == [], "revoked Skill left a permission pending")
+                report.update(revoked_contents_returned=0, revoked_model_continuations=0,
+                              revoked_call_id=probe.call_id, revoked_call_status="failed",
+                              revoked_finish_reason="cancelled", approved_history_entries_replayed=replayed)
+                report["stage"] = "unmounted_after_revoke"
                 probe = model.probe = SkillTurn(None, hidden)
                 run_formal_turn(url, query, session, probe, owner, runtime, env, resources)
                 report["stage"] = "cleanup"

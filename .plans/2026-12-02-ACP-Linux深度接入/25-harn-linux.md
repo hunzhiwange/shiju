@@ -95,3 +95,7 @@ Harn 专属配方升级到 `harn-v6-remapped-2`，使用固定 Rust dev 配方�
 ## ARM64 只读首轮复验接续
 
 静态确认 `a545026427` 延后原始通用门控，并在客户端前核对活动模型身份、私有 relay、制品与 `ApproveReads`。另发现成品配置会把通用 relay 标记和技能根带到只接受启动引用的 Harn 专用客户端，已在 `c3d45446e` 修正并补定向用例。复用七文件制品与同一实验清单字节，快照已固定至修复提交。先按公开空草稿路线运行 `--first-turn-only`，要求认证 Chat、原读取 ID、只读绑定与清理。定向用例和新网关本轮未运行，生产审查保持关闭。 [固定快照和复验命令](../../docs/dev/acp/mcp-acceptance/linux/harn.md#arm64-只读首轮复验准备)
+
+## AMD64 双复现与内核接续
+
+现有配方归档的 SHA 与 ARM64 双复现回执一致。沿联网 Rosetta 使用已测的原生 1.99.1 工具链，只复用不可变输入和调度确认的物理锁。两次引擎编译独立准备和落盘，工作区缓存只给定向 Worker 探针。Rosetta 暂估峰值新增磁盘 12–18 GiB，首轮实测后重估。双份七文件一致后，完整 x86_64 QEMU 仅收新 ELF 和新探针，逐段记录启动隔离、ACP、认证 Chat、工具 ID、取消与清理。旧 `ENOSPC` 和剥离版 120 秒超时保留为对照。本轮未启动 Rosetta、Cargo 或 QEMU，AMD64 实测 0 项。 [现场命令与取证边界](../../docs/dev/acp/mcp-acceptance/linux/harn.md#amd64-双复现与完整内核验收接续)

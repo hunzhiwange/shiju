@@ -401,3 +401,126 @@ timeout -k 15s 600s python3 -B "$experiment/reference/scripts/verify_harn_linux_
 ```
 
 正向通过要求同一空草稿和公开选模、实际 Worker 及 relay、首轮两次认证 Chat、原读取调用 ID、一次 `chat.done`、无 `chat.error`，并清理进程、relay 与暂存。首轮通过回执的 `first_turn_only` 和 `first_turn_passed` 为 `true`，`experimental_passed` 与 `production_approved` 为 `false`。再去掉 `--first-turn-only` 并使用新回执路径补两轮、取消和撤权。当前只做源码、Python 语法、Rust 解析和快照检查，新增定向用例、Cargo、VM 与 QEMU 均未运行。 [固定复验输入](harn-arm64-gateway-experiment.json)
+
+## AMD64 双复现与完整内核验收接续
+
+本轮离线读取到 `acp-rosetta-jammy` 为 `Stopped`，宿主数据卷约余 124 GiB，Rosetta 100 GiB 磁盘文件当前分配约 53 GiB，QEMU overlay 约 34 GiB。实际客体可用空间以获配时的 `df` 为准。配方沿 ARM64 已复现的 `dfa37fd67dc01813384c46c40a9bcdae6e227412`。宿主现存 `/tmp/shiju-harn-arm64-repro.qYhahvjH/recipe.tar` 实测 `e06ba49efd2e8cc673326159bc0433e83346e02f142e5f7c84cd9dce54df9041`，与 ARM64 回执一致。源码归档可取旧 Rosetta Harn 缓存或 ARM64 已核验副本，均须通过 `26aca7b48967035e57924268ba86fce9b0adc8b687d006346deb755d662f7d2f`。 [原配方回执](harn-arm64-remapped-repro.json)
+
+### 获配 Rosetta 槽位后
+
+从 `/tmp/shiju-acp-lima-rosetta-amd64/ssh-builder` 进入已有联网容器 `sudo -n nerdctl exec -it --user 10001:10001 shiju-aionrs-amd64-build-9ff bash`。在容器中的新建 0700 `HARN_ROOT` 放置 `recipe.tar`、固定 `source.tar.gz`，以及 `git show dfa37fd67d:scripts/cargo_slot.py` 导出的槽脚本。`HARN_SLOT_ROOT` 指向调度确认的共享物理锁根，槽号为 1。旧 Harn 回执用 `/work`，后续合批回执用 `/work/fixed/5e23f61fe10686bf096ab77f26e8947ee114891f/shiju`。只使用当次调度确认的根。两次独立构建可共用固定归档、Rust/Cargo 1.99.1 与系统工具；构建器自己从归档解出独立源码，创建全新 `HOME`、Cargo home、target 和临时目录，并固定路径映射与去调试配方。旧源码树、Cargo 配置、registry 缓存、`.rlib`、incremental 和旧 ELF 均不传入两次构建。工作区的离线依赖和已编译依赖仅用于随后单独的探针编译。 [既有 AMD64 回执](harn-amd64-fixed-v6.json) · [Rosetta 工具链摘要](aionrs-amd64-preflight.json)
+
+按峰值新增 **12–18 GiB** 为两次串行构建及薄探针排期，建议容器工作卷预留 20 GiB，QEMU 用户目录预留约 2 GiB。估算参考旧工作区槽约 4.5 GiB、诊断 ELF 572.21 MiB、历史探针约 19 MiB，并为单次 Rust/C 依赖、链接临时文件和首份保留包留余量。此数为排期估计，首次新构建须采样 `df -B1` 与 `/proc/meminfo` 后校正。旧同架构构建 35m23s、旧探针 3m55s，可暂按 80–90 分钟串行时段计划，实际首轮结束后再估第二轮。取得槽后先记录宿主资源与同一客体内 `$HARN_ROOT`、`$HARN_SLOT_ROOT` 两处剩余空间和下列固定输入。
+
+```bash
+set -euo pipefail
+umask 077
+cd "${HARN_ROOT:?}"
+test "$(uname -m):$(getconf GNU_LIBC_VERSION)" = 'x86_64:glibc 2.35'
+test "$(id -u)" = 10001
+account=$(getent passwd "$(id -u)" | cut -d: -f6)
+tool="$account/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin"
+printf '%s  %s\n' \
+  e06ba49efd2e8cc673326159bc0433e83346e02f142e5f7c84cd9dce54df9041 recipe.tar \
+  26aca7b48967035e57924268ba86fce9b0adc8b687d006346deb755d662f7d2f source.tar.gz \
+  5dc3c1cf720d2414a086c0d2b06ec152d3381c94da14bc1cc9bbd0cd3801f92f cargo_slot.py \
+  a670e02cfa39ac2e53f77a2d911ca1fc9e2c479b0603ec956625be1daf24e3af "$tool/cargo" \
+  b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853 "$tool/rustc" | sha256sum -c
+{ "$tool/rustc" -vV; sha256sum /usr/bin/{cc,c++,ar,ld,readelf,patch}; df -B1 . "$HARN_SLOT_ROOT"; } > inputs.txt
+mkdir recipe first second
+tar -xf recipe.tar -C recipe
+entry="$PWD/recipe/patches/acp-model-source/harn"
+slot() {
+  env -u CARGO_TARGET_DIR -u CARGO_BUILD_BUILD_DIR -u SHIJU_CARGO_SLOT_TOKEN PYTHONPATH="$HARN_ROOT" \
+    python3 -B -c 'from cargo_slot import run; from pathlib import Path; import sys; sys.exit(run(sys.argv[2:], root=Path(sys.argv[1]), number=1))' \
+    "$HARN_SLOT_ROOT" "$@"
+}
+for run in first second; do
+  mkdir "$run/review"
+  python3 -B "$entry/build_linux.py" "$PWD/$run/prepared" --source-archive "$PWD/source.tar.gz" --prepare-only \
+    > "$run/review/prepare.log" 2>&1
+  sha256sum "$run/prepared/prepare-receipt.json" > "$run/review/prepare.sha256"
+  date -u +%FT%TZ > "$run/review/build.started"
+  status=0
+  slot nice -n 10 ionice -c 3 python3 -B "$entry/build_linux.py" "$PWD/$run/bundle" --source-archive "$PWD/source.tar.gz" \
+    > "$run/review/build.log" 2>&1 || status=$?
+  date -u +%FT%TZ > "$run/review/build.finished"
+  printf '%s\n' "$status" > "$run/review/build.exit"
+  test "$status" -eq 0
+  engine="$run/bundle/harn-native"
+  "$engine" --version > "$run/review/version.txt"
+  grep -Fx 'harn 0.10.201' "$run/review/version.txt"
+  readelf -WhlSdV "$engine" > "$run/review/elf.txt"
+  ldd "$engine" > "$run/review/ldd.txt"
+  if grep -F 'not found' "$run/review/ldd.txt"; then exit 1; fi
+  awk '$3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' "$run/review/ldd.txt" | sort -u | xargs -r sha256sum \
+    > "$run/review/closure.sha256"
+  stat -c '%a %u %h %s %n' "$run/bundle" "$run/bundle/"* > "$run/review/files.txt"
+done
+cmp first/bundle/harn-native second/bundle/harn-native
+cmp first/review/closure.sha256 second/review/closure.sha256
+python3 -B "$entry/review_linux_candidates.py" --first "$PWD/first/bundle" --second "$PWD/second/bundle" > reviewed-pins.json
+```
+
+任一次构建或验真失败即保留首错、状态和空间样本，再决定是否进入下一份。复核两份 `elf.txt` 的 AMD64 ELF64 PIE、解释器、GLIBC 上限、固定动态库、GNU RELRO、不可执行栈、无 RPATH/RUNPATH 和调试节。对比脚本逐个检查七成员、权限、链接数、收据和摘要，构建器验证无私有随机构建路径。七文件和闭包一致后，复用同一物理时段编译一次探针。`HARN_PROBE_TREE` 指向固定 `c3d45446e` 的闭门 ShiJu 快照，探针源码 SHA 为 `e8f902d070f81edffde3db4b27fd112405106a2a507276c8ac73c5fd1a18cd8e`，与 `dfa37fd67d` 一致。沿历史工作区缓存 `/work/cargo-offline` 和 `/work/toolchain/bin`，记录实际 Rust 版本。保留 Cargo JSON 产物记录，从本次 `compiler-artifact` 的 `executable` 取文件，避免用目录 glob 误取旧探针。
+
+```bash
+export CARGO_HOME=/work/cargo-offline
+export PATH="/work/toolchain/bin:$PATH"
+rustc -vV > probe-rustc.txt
+probe_status=0
+slot sh -ec 'cd "$1"; exec cargo test --offline --locked -j 1 -p acp-host-io --test harn_linux_worker --no-run --message-format=json' \
+  sh "${HARN_PROBE_TREE:?}" > probe-cargo.jsonl 2> probe-build.stderr || probe_status=$?
+printf '%s\n' "$probe_status" > probe-build.exit
+test "$probe_status" -eq 0
+probe=$(python3 -c 'import json,sys; rows=map(json.loads,sys.stdin); hits={r["executable"] for r in rows if r.get("reason")=="compiler-artifact" and r["target"]["name"]=="harn_linux_worker" and r.get("executable")}; assert len(hits)==1; print(hits.pop())' < probe-cargo.jsonl)
+install -m 0700 "$probe" harn-linux-worker
+sha256sum first/bundle/harn-native harn-linux-worker > qemu-inputs.sha256
+test ! -e "$HARN_SLOT_ROOT/target/rust-slot-locks/slot-1.lock"
+```
+
+独立确认本任务的 Cargo、rustc、C/C++ 链接进程退出并交回槽。保留两份 bundle、两组审查文件与新探针。两次候选的编译过程互不读写对方的输出。旧 Rosetta 892.82 MiB ELF 含随机私有路径，旧配方也未消除调试节。旧 QEMU 的 `MemTotal=1745904 kB` 和 4096 字节页给出约 852.49 MiB 的默认 tmpfs 上限，旧 ELF 实际整份复制并报 `ENOSPC`。离线剥离副本能越过复制并启动原生进程，但沿用旧编译输入，缺少新配方双份审查且 120.90 秒内未完成协议。两份旧字节都保留原始对照身份。 [旧 ELF 与剥离对照](harn-amd64-tmpfs-control.json)
+
+### 另获完整 x86_64 QEMU 后
+
+宿主连续两次确认内存压力正常并取得 QEMU 独占。沿 `/tmp/shiju-acp-amd64.U9nv63u8/ssh-amd64`，将新双复现选定 ELF、新探针及摘要放入普通用户主目录直属 0700 `HARN_QEMU_ROOT`，保持摘要中的 `first/bundle/harn-native` 和 `harn-linux-worker` 路径。保留客体版本、内存、页长、磁盘、摘要与权限。复核固定 `/opt/shiju/libexec/bubblewrap-0.13.1/bwrap` 并记下实际运行的 `/proc/<pid>/exe`。仅运行一个精确筛选的用例，保留测试和日志管道各自的退出码。
+
+```bash
+set -euo pipefail
+umask 077
+cd "${HARN_QEMU_ROOT:?}"
+test "$(id -u)" -ne 0
+test "$(stat -c '%u %a' "$PWD")" = "$(id -u) 700"
+test "$(uname -m)" = x86_64
+bwrap=/opt/shiju/libexec/bubblewrap-0.13.1/bwrap
+test "$(stat -c '%u %a' "$bwrap")" = '0 755'
+test "$("$bwrap" --version)" = 'bubblewrap 0.13.1'
+engine="$PWD/first/bundle/harn-native"
+for binary in "$engine" "$PWD/harn-linux-worker"; do
+  test "$(realpath "$binary")" = "$binary"
+  test "$(stat -c '%u %a %h' "$binary")" = "$(id -u) 700 1"
+done
+{ uname -mr; getconf GNU_LIBC_VERSION; getconf PAGE_SIZE; awk '/^(MemTotal|MemAvailable|SwapFree):/' /proc/meminfo; df -B1 .; stat -c '%u %a %h %s %n' "$engine" harn-linux-worker; } > guest-preflight.txt
+sha256sum -c qemu-inputs.sha256 | tee input-verify.log
+ldd "$engine" > guest-ldd.txt
+tmp=$(mktemp -d "$PWD/tmp.XXXXXXXX")
+set +e
+TMPDIR="$tmp" SHIJU_HARN_TEST_ELF="$engine" \
+  SHIJU_HARN_TEST_SHA256="$(awk '$2 == "first/bundle/harn-native" {print $1}' qemu-inputs.sha256)" \
+  SHIJU_HARN_TEST_TIMEOUT_SECS=240 timeout -k 8s 255s ./harn-linux-worker \
+    --ignored --exact harn_v6_native_readonly_worker --nocapture 2>&1 | tee worker.log
+codes=("${PIPESTATUS[@]}")
+set -e
+printf 'probe=%s log=%s\n' "${codes[@]}" > worker.exit
+test "${codes[0]}" -eq 0
+test "${codes[1]}" -eq 0
+```
+
+| 阶段 | 独立证据 |
+| --- | --- |
+| 预检与复制 | 新 ELF 字节、页对齐大小和当前 tmpfs 容量。只有新 ELF 在启动前失联时，才借用现有 `/payload` 到 `/.shiju-stage-complete` 的小文件和新 ELF 纯复制对照，保留 stderr 和退出码。 |
+| 启动与隔离 | `ArtifactVerified`、`WorkerSpawned`、`NativeSandboxVerified`。用探针进程树记录 PID 与启动时钟、实际 bwrap 和原生 ELF、`NSpid`、`NoNewPrivs=1`、`Seccomp=2`、`Seccomp_filters=2` 及私有 relay inode。 |
+| ACP 与模型 | 对齐每条 `AcpSending`、`AcpSent`、`AcpReply`，从 `Initialize` 到选模和两轮。逐条核对 `RelayConnected` 与五条 `RelayRequestValidated`，保留原读取 `call_harn_native_fixture_read` 的回传、`RelayReplyWritten`、流结果及取消，避免把连通或 socket 存在记作认证请求。 |
+| 退场 | 单项命中量、实际退出码、首错和最后一个事件。通过须有 `CleanupVerified` 和 `Completed`，独立复核所有已观察 PID/启动时钟及私有 relay 与暂存目录清除。超时保留原阶段并回收，不计通过。完成即交还 QEMU。 |
+
+本轮离线核对配方归档、回执和本机路径，未运行 Rosetta、Cargo 或 QEMU。AMD64 Worker 回执只证明内核和只读输运，后续正式网关冷装和模型审查另取回执。

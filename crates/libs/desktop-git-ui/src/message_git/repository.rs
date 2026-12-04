@@ -1,6 +1,9 @@
 //! 仓库历史和远端同步的局部更新；宿主只映射跨域效果。
 use crate::git_panel::repository_ops;
 use iced::Task;
+
+pub mod history;
+
 #[derive(Debug, Clone)]
 pub enum RepositoryMessage {
     RemoteAnimationTick,
@@ -14,6 +17,7 @@ pub enum RepositoryMessage {
             Result<repository_ops::RepositorySnapshot, desktop_i18n::workflow::Feedback>,
     },
     SelectHistoryCommit(String),
+    History(history::Message),
     HistoryDetailReady {
         path: String,
         generation: u64,
@@ -34,6 +38,8 @@ pub enum RepositoryMessage {
 }
 pub enum Effect {
     CopyCode(String),
+    CopyHistoryHash(history::HashCopy, String),
+    ScheduleHashCopyExpiry(history::HashCopy),
     PreviewSnapshot { key: String, path: String, title: String, content: String },
     Toast { success: bool, message: desktop_i18n::workflow::Feedback },
     RefreshAfterMutation,
@@ -55,12 +61,34 @@ async fn gateway_context(
     Ok(context)
 }
 
+type Gateway = Result<
+    (vw_gateway_client::GatewayClient, vw_api_project::TenantScopeDto),
+    desktop_i18n::workflow::Feedback,
+>;
+
+async fn load_history_detail(
+    gateway: Gateway,
+    path: &str,
+    sha: &str,
+) -> Result<repository_ops::HistoryDetail, desktop_i18n::workflow::Feedback> {
+    let (client, tenant_scope) = gateway?;
+    let context = gateway_context(&client, &tenant_scope, path).await?;
+    gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .git_history_detail(&vw_api_git::GitHistoryDetailRequest {
+            project_id: context.project_id,
+            worktree_id: context.worktree_id,
+            sha: sha.to_owned(),
+        })
+        .await
+        .map_err(Into::into)
+}
+
 pub fn update(
     state: &mut repository_ops::RepositoryState,
     selected_branch: &mut Option<String>,
     current_path: Option<String>,
     commit_in_progress: bool,
-    gateway: Result<(vw_gateway_client::GatewayClient, vw_api_project::TenantScopeDto), desktop_i18n::workflow::Feedback>,
+    gateway: Gateway,
     effects: &mut Vec<Effect>,
     message: RepositoryMessage,
 ) -> Task<RepositoryMessage> {
@@ -76,7 +104,12 @@ pub fn update(
         }
         RepositoryMessage::ShowHistory(history) => {
             state.history = history && current_path.clone().is_some();
+            state.commit_menu = None;
             Task::done(RepositoryMessage::RefreshRepository)
+        }
+        RepositoryMessage::History(message) => {
+            history::update(state, current_path.as_deref(), gateway, effects, message)
+                .map(RepositoryMessage::History)
         }
         RepositoryMessage::LoadMoreHistory => {
             if state.loading {
@@ -99,6 +132,7 @@ pub fn update(
                     remote_busy,
                     remote_action,
                     generation,
+                    copy_request: state.copy_request,
                     ..Default::default()
                 };
             }
@@ -162,6 +196,8 @@ pub fn update(
                     }
                     state.selected = None;
                     state.detail = None;
+                    state.show_full_hash = false;
+                    state.commit_menu = None;
                 }
                 Err(error) => state.error = Some(error),
             }
@@ -177,28 +213,19 @@ pub fn update(
             {
                 return Task::none();
             }
+            if state.selected.as_deref() != Some(&sha) {
+                state.show_full_hash = false;
+            }
             state.selected = Some(sha.clone());
             state.detail = None;
             state.selected_file = None;
             state.file_menu = None;
+            state.commit_menu = None;
             state.detail_loading = true;
             let generation = state.generation;
             Task::perform(
                 async move {
-                    let result = async {
-                        let (client, tenant_scope) = gateway?;
-                        let context = gateway_context(&client, &tenant_scope, &path).await?;
-                        gateway_project::GatewayProjectClient::new(client.transport().clone())
-                            .git_history_detail(
-                                &vw_api_git::GitHistoryDetailRequest {
-                                    project_id: context.project_id,
-                                    worktree_id: context.worktree_id,
-                                    sha: sha.clone(),
-                                },
-                            )
-                            .await.map_err(Into::into)
-                    }
-                    .await;
+                    let result = load_history_detail(gateway, &path, &sha).await;
                     (path, generation, sha, result)
                 },
                 |(path, generation, sha, result)| {
@@ -261,7 +288,7 @@ pub fn update(
                 let title = format!(
                     "{} @ {}",
                     std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy(),
-                    sha.chars().take(8).collect::<String>()
+                    repository_ops::short_commit_sha(sha)
                 );
                 let key = format!(
                     "git-history://{}/{sha}/{path}",

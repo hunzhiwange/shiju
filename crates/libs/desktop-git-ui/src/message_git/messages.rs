@@ -32,6 +32,7 @@ pub enum GitMessage {
             Result<crate::git_panel::repository_ops::RepositorySnapshot, desktop_i18n::workflow::Feedback>,
     },
     SelectHistoryCommit(String),
+    History(super::repository::history::Message),
     HistoryDetailReady {
         path: String,
         generation: u64,

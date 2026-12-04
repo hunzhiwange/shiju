@@ -37,6 +37,7 @@ pub(super) fn map(value: UiMessage<Message>) -> Message {
         UiMessage::SelectHistoryCommit(value) => {
             Message::Git(message::GitMessage::SelectHistoryCommit(value))
         }
+        UiMessage::History(value) => Message::Git(message::GitMessage::History(value)),
         UiMessage::ShowHistory(value) => Message::Git(message::GitMessage::ShowHistory(value)),
         UiMessage::ToggleFilterOptions(value) => {
             Message::Git(message::GitMessage::ToggleFilterOptions(value))

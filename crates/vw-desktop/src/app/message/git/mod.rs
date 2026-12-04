@@ -101,6 +101,7 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
         | GitMessage::LoadMoreHistory
         | GitMessage::RepositoryReady { .. }
         | GitMessage::SelectHistoryCommit(_)
+        | GitMessage::History(_)
         | GitMessage::HistoryDetailReady { .. }
         | GitMessage::OpenHistoryFileMenu(_)
         | GitMessage::CloseHistoryFileMenu

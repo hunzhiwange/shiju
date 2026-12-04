@@ -13,6 +13,9 @@ use iced::widget::{Space, button, column, container, responsive, row, scrollable
 use iced::{Alignment, Border, Color, Element, Font, Length, font};
 use unicode_width::UnicodeWidthChar;
 
+#[path = "repository_history_actions.rs"]
+mod history_actions;
+
 const HISTORY_TITLE_FONT: Font =
     Font { weight: font::Weight::Bold, ..Font::with_name("Noto Sans CJK SC") };
 
@@ -258,7 +261,7 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
             .unwrap_or_default();
         let caption = format!("{} · {time}", commit.author);
         let full = format!("{}\n\n{} · {}\n{}", commit.summary, commit.author, time, commit.sha);
-        commits = commits.push(hint(
+        let commit_row = hint(
             button(
                 column![
                     SingleLineLabel::new(commit.summary.clone(), 13.0).font(HISTORY_TITLE_FONT),
@@ -281,6 +284,9 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
             .on_press(Message::SelectHistoryCommit(commit.sha.clone())),
             full,
             width - log_width,
+        );
+        commits = commits.push(history_actions::with_commit_menu(
+            i18n, state, &commit.sha, commit_row,
         ));
     }
     if state.loading || state.snapshot.commits.is_empty() {
@@ -295,15 +301,21 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
             false,
         ));
     }
+    let hashes = state
+        .selected
+        .as_deref()
+        .map(|sha| history_actions::hashes(i18n, state, sha));
     let details: Element<'_, Message<External>> = if state.detail_loading {
-        container(text(i18n.__("正在加载提交详情…"))).into()
+        scroll(column![hashes, text(i18n.__("正在加载提交详情…"))].spacing(10))
     } else if let Some(detail) = &state.detail {
         let (subject, body) = detail.message.split_once('\n').unwrap_or((&detail.message, ""));
         let mut files = column![
             column![
                 text(subject.trim_end_matches('\r')).size(13).font(HISTORY_TITLE_FONT),
+                hashes,
                 (!body.is_empty()).then(|| text(body).size(13).style(secondary_text_style)),
-            ],
+            ]
+            .spacing(5),
             text(copy.changed_files.clone().unwrap_or_default())
                 .size(11)
                 .style(settings_muted_text_style)
@@ -314,7 +326,7 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
         }
         scroll(files)
     } else {
-        container(text(i18n.__("选择提交查看变更文件"))).into()
+        scroll(column![hashes, text(i18n.__("选择提交查看变更文件"))].spacing(10))
     };
     row![container(scroll(commits)).width(log_width), container(details).width(Length::Fill)]
         .spacing(8)

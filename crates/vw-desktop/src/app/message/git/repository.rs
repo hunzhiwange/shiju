@@ -1,6 +1,7 @@
 //! Git 历史与同步的宿主消息及跨域效果映射。
 use super::{GitMessage, Source};
 use crate::app::{App, Message};
+use desktop_git_ui::message_git::repository::history::{self, HashCopy};
 use desktop_git_ui::message_git::repository::{self, Effect, RepositoryMessage as Local};
 use iced::Task;
 
@@ -14,6 +15,7 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
             Local::RepositoryReady { path, generation, result }
         }
         GitMessage::SelectHistoryCommit(value) => Local::SelectHistoryCommit(value),
+        GitMessage::History(value) => Local::History(value),
         GitMessage::HistoryDetailReady { path, generation, sha, result } => {
             Local::HistoryDetailReady { path, generation, sha, result }
         }
@@ -54,6 +56,7 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
                 GitMessage::RepositoryReady { path, generation, result }
             }
             Local::SelectHistoryCommit(value) => GitMessage::SelectHistoryCommit(value),
+            Local::History(value) => GitMessage::History(value),
             Local::HistoryDetailReady { path, generation, sha, result } => {
                 GitMessage::HistoryDetailReady { path, generation, sha, result }
             }
@@ -72,6 +75,11 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
     for effect in effects {
         let task = match effect {
             Effect::CopyCode(content) => Task::done(Message::CopyCode(content)),
+            Effect::CopyHistoryHash(copy, text) => copy_history_hash(source, copy, text),
+            Effect::ScheduleHashCopyExpiry(copy) => crate::app::message::after(
+                std::time::Duration::from_secs(2),
+                source.message(GitMessage::History(history::Message::HashCopyExpired(copy))),
+            ),
             Effect::PreviewSnapshot { key, path, title, content } => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if !source.is_inline() {
@@ -106,4 +114,15 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
         tasks.push(task);
     }
     Task::batch(tasks)
+}
+
+fn copy_history_hash(source: Source, copy: HashCopy, text: String) -> Task<Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let task = crate::app::message::write_native_clipboard(text).map(|result| result.is_ok());
+    #[cfg(target_arch = "wasm32")]
+    let task = iced::clipboard::write(text).chain(Task::done(true));
+
+    task.map(move |success| {
+        source.message(GitMessage::History(history::Message::HashCopyFinished(copy.clone(), success)))
+    })
 }

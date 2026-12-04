@@ -1,5 +1,7 @@
-use iced::widget::text_editor;
 use super::types::*;
+use crate::message_git::repository::history;
+use iced::widget::text_editor;
+
 #[derive(Debug, Clone)]
 pub enum UiMessage<External> {
     CommitDescriptionEditorAction(text_editor::Action),
@@ -16,6 +18,7 @@ pub enum UiMessage<External> {
     SetVisibleFilesSelected { files: Vec<String>, selected: bool },
     SelectGitWorktree(GitWorktreeOption),
     SelectHistoryCommit(String),
+    History(history::Message),
     ShowHistory(bool),
     ToggleFilterOptions(bool),
     ToggleFullscreen,

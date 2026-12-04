@@ -599,6 +599,14 @@ fn refresh_checkout(state: &mut Workbench) -> Task<Message> {
     Task::batch(tasks)
 }
 
+pub(super) fn finish_diff_drag(app: &mut App) -> Task<Message> {
+    if app.git_workbench.git.git_diff_dragging {
+        update_git(app, GitMessage::DiffDragSelectEnd)
+    } else {
+        Task::none()
+    }
+}
+
 fn update_git(app: &mut App, event: GitMessage) -> Task<Message> {
     let state = &mut app.git_workbench;
     match event {

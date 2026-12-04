@@ -13,6 +13,10 @@ use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, settings_close_button, settings_text_editor_style,
     settings_text_input_style,
 };
+
+#[path = "panel_drag_scroll.rs"]
+mod drag_scroll;
+
 #[derive(Debug, Clone)]
 pub enum ViewMessage<E> {
     External(E),
@@ -72,6 +76,7 @@ pub struct ViewSlots<'a, E> {
     pub commit_panel: Option<Element<'a, ViewMessage<E>>>,
     pub custom_diff: Option<Element<'a, ViewMessage<E>>>,
     pub chat_diff: Option<Element<'a, ViewMessage<E>>>,
+    pub drag_scroll_active: bool,
 }
 pub struct FileProjection {
     pub diff_files: Vec<DiffFileMeta>,
@@ -416,6 +421,7 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
         })
         .height(Length::Fill)
         .width(Length::Fill);
+    let diff = drag_scroll::view(diff, slots.drag_scroll_active);
     let col = column![header, slots.toolbar, diff, slots.commit_panel].spacing(10);
 
     // 包装为 MouseArea 以处理拖拽选择结束事件

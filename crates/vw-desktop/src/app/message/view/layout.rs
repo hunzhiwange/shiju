@@ -70,6 +70,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     super::super::preview::tab::window_unfocused(app),
                     #[cfg(not(target_arch = "wasm32"))]
                     crate::app::git_workbench::window_unfocused(app),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    crate::app::git_workbench::finish_diff_drag(app),
                 ]);
             }
             Task::none()
@@ -179,6 +181,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 crate::app::message::terminal::workspace::checkpoint(app);
             }
             app.terminal.finish_pointer_resize();
+            #[cfg(not(target_arch = "wasm32"))]
+            let save = Task::batch([save, crate::app::git_workbench::finish_diff_drag(app)]);
             if app.git.git_diff_dragging {
                 return Task::batch([
                     save,

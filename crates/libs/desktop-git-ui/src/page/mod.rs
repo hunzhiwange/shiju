@@ -312,6 +312,7 @@ fn view_layout<'a>(
             .then(|| left_panel::view(app).map(Local::External)),
         custom_diff,
         chat_diff,
+        drag_scroll_active: workbench && app.git.git_diff_dragging,
     };
     let base = domain::view(&input, projection, slots).map(|event| match event {
         Local::External(event) => event,

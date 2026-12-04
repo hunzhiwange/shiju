@@ -302,4 +302,27 @@ PYTHONPATH="$source/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_re
 
 回执 SHA-256 为 `c929cd35183476de727764686e06f1ad1678d84dc4697a9b94f877657062b8fc`。它与此前的原生隔离、ELF 及构建收据共同交独立审查。当前生产审批表仍为空，正式安装、发现、篡改和选模以独立隔离回执为前提。AMD64 与 QEMU 仍按原排期。
 
+## ARM64 共享实验网关交接
+
+两份原始实测回执已合成 ARM64 隔离合同。`bubblewrap`、`user_namespace`、`seccomp`、`readonly_config` 和 `unix_relay` 取自原生沙箱回执。`revocation` 取自实际网关删除连接 200、同一有效 Unix 绑定重放 409、上游新增 0。`cleanup` 核对两次观察进程均为 0 及网关绑定 relay 目录已移除。回执内保存两份原始文件摘要、共同的 ELF、构建收据与薄启动器身份，以及实际网关绑定测试 ELF 摘要，供独立复核。隔离回执 SHA-256 为 `776a07d9b7f13e8bd8490977c7ee6110b0f99abd692867e17e562fa3411f05ad`。[隔离回执](evidence/vtcode/2026-12-04-arm64-isolation-receipt.json)
+
+任务 1 可从 ARM64 客体 `/home/xiangmin.guest/acp-acceptance/vtcode-46/shared-arm64-gateway-776a07d9` 复用 `payload/` 与 `reference/`。`payload/` 内固定三件套已复量，`vtcode-linux.reviewed.json` 是经制备入口实际输出的合同，SHA-256 为 `fae513987076787a6b8f4ba672aca26270958d26156a08d2161b2343a9608ef5`。该合同采用固定七补丁、源码树 `5093cbaf…`，仅含 ARM64 实验摘要。实验输入绑定闭门的生产合同、制品摘要和三个 VT Code 相关的编译源码文件。4 项客体摘要回读通过。9 项轻量制备检查包含原始回执篡改拒绝、撤权后上游有请求时拒绝、七补丁摘要拒绝、工作树拒绝与重复写入拒绝。仓库生产合同与双架构空审批表已回读。[实验输入](vtcode-arm64-gateway-experiment.json)
+
+将 `$source` 设为任务 1 与 siGit、Harn 共用的绝对路径归档源码树。VT Code 准备入口只写该归档的 VT Code 清单，支持其他两个实验清单独立叠加。确认独立复核结果与调度许可后，共享网关只构建一次 `-p vw-cli --bin shiju --locked -j 1`，沿用 ARM64 物理槽、Rust 1.100.1 和 LLD。复用已有 VT Code ELF、薄启动器和绑定测试数据。将 `$gateway_bin` 设为构建后复制出的共享 `shiju` 绝对路径。复制并确认槽释放后，各实验分别从独立临时 HOME 运行。下列 VT Code 公共入口验证走打包安装、默认发现、篡改拒绝、选模、首轮、撤权和清理。
+
+```sh
+set -eu
+kit="$HOME/acp-acceptance/vtcode-46/shared-arm64-gateway-776a07d9"
+(cd "$kit" && sha256sum -c SHA256SUMS)
+PYTHONPATH="$kit/reference/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_experiment prepare \
+  --checkout "$source" --payload "$kit/payload"
+cmp "$source/patches/acp-model-source/vtcode/linux.json" "$kit/vtcode-linux.reviewed.json"
+
+# 共用 shiju 已生成、复制并释放共享槽位后运行。
+PYTHONPATH="$source/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_reviewed public \
+  --gateway-bin "$gateway_bin" --payload "$kit/payload" --output "$kit/public-vtcode-arm64.json"
+```
+
+实测套件占用约 62 MiB，其中三件套约 55 MiB。ARM64 物理槽 1 缓存约 23 GiB，客体当时剩约 22 GiB。旧 VT Code 见证测试和冻结树另占约 1.6 GiB。本轮完成制备与客体回读，正式构建、正式网关运行和 AMD64 QEMU 继续按统一排期。
+
 原始日志、完整 ELF 审查与候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。当前证据覆盖候选进程、正式沙箱入口和合成 Unix 上游。正式网关选择与发布回执和 AMD64 回归仍待分配，保留生产门控。AMD64 先前暂存的探针源码需要同步本轮的 `execveat` 签名修复和进程清理逻辑。

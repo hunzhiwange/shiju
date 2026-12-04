@@ -56,11 +56,17 @@ def verify_candidate(payload):
 def source_only(payload, manifest):
     """Prepare a source contract in a disposable export. Do not add release pins."""
     require(manifest.resolve() != CONTRACT.resolve(), "source preparation requires an exported manifest")
+    manifest.write_text(json.dumps(source_contract(payload, manifest), indent=2) + "\n")
+
+
+def source_contract(payload, manifest):
     contract = read_json(manifest)
     require(all(value is None for review in contract["managed_runtime"]["targets"].values()
                 for value in review.values()), "exported manifest already has review pins")
     old = contract["managed_source_candidate"]
-    source = verify_candidate(payload)["source"]
+    build = verify_candidate(payload)
+    source = build["source"]
+    require(build["patched_tree_sha256"] == source["patched_tree_sha256"], "build source tree identity mismatch")
     fixed_patches = source["patches_in_order"]
     require(len(old["patches_in_order"]) == 5 and len(fixed_patches) == 7
             and fixed_patches[:5] == old["patches_in_order"], "source patch order mismatch")
@@ -69,7 +75,7 @@ def source_only(payload, manifest):
     for patch in fixed_patches:
         require(sha256(manifest.parent / patch["file"]) == patch["sha256"], "source patch digest mismatch")
     contract["managed_source_candidate"] = source
-    manifest.write_text(json.dumps(contract, indent=2) + "\n")
+    return contract
 
 
 def preflight(payload, contract):

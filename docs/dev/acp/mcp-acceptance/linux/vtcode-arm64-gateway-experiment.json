@@ -1,0 +1,19 @@
+{
+  "experimental_only": true,
+  "production_approved": false,
+  "target": "aarch64-unknown-linux-gnu",
+  "snapshot_reference": "1e86e74e5bec2785bede23c170f292599a60a018",
+  "snapshot_files": {
+    "crates/libs/acp-agent-registry/src/managed_runtime/vtcode_managed.rs": "d88f5d04ce17f9b2073611c361d77e28dd9c929b7f66b211476012b94ac23046",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/vtcode.rs": "232958432a3bbcaa7ea4107878a25e5e0b59084640b714372bbd9646360daaba",
+    "crates/libs/acp-host-io/src/isolated_stdio.rs": "fefe8f0f6625f56c3c2be97c4dfb3659d5766e465465a2d754f999aa0cd9ddeb"
+  },
+  "production_manifest_sha256": "1c73e100f72027e914d9ee5f1c3f119d7a1e89f34dac4ac6ee014d18e9cdd9ed",
+  "source_tree_sha256": "5093cbafb5a7fb2cae4b35d3ba8551ab67c35d8c4dbc2a64060bd0ecd39f98cd",
+  "experiment_manifest_sha256": "fae513987076787a6b8f4ba672aca26270958d26156a08d2161b2343a9608ef5",
+  "review": {
+    "executable_sha256": "f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679",
+    "build_receipt_sha256": "01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9",
+    "isolation_receipt_sha256": "776a07d9b7f13e8bd8490977c7ee6110b0f99abd692867e17e562fa3411f05ad"
+  }
+}

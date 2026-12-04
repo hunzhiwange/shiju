@@ -1,0 +1,21 @@
+{
+  "target": "aarch64-unknown-linux-gnu",
+  "non_root": true,
+  "executable_sha256": "f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679",
+  "build_receipt_sha256": "01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9",
+  "checks": {
+    "bubblewrap": true,
+    "user_namespace": true,
+    "seccomp": true,
+    "readonly_config": true,
+    "unix_relay": true,
+    "revocation": true,
+    "cleanup": true
+  },
+  "evidence_sha256": {
+    "2026-12-04-arm64-exec-lock-candidate.json": "7c49a9be9c65ea9f1acc2a9eb481c025618b08061ac190ba4b46a840d1cbe6c7",
+    "2026-12-04-arm64-gateway-binding-revocation.json": "c929cd35183476de727764686e06f1ad1678d84dc4697a9b94f877657062b8fc"
+  },
+  "launcher_sha256": "7a9b98adf09916d26eba6676023e34b79d5261a8bf17fa48296b8b9bfaee54b0",
+  "gateway_binding_test_sha256": "c03ccbac4c08ec22fe52b9bbb28b9fc533d3aa13f9a82013b5773ea2f3c9ba3e"
+}

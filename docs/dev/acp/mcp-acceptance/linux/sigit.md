@@ -167,3 +167,20 @@ python3 -B "$source/scripts/verify_sigit_linux_reviewed_gateway.py" run \
 ```
 
 探针使用私有网关配置和正式 HTTP 路由。先核对空态与缺失候选拒绝，再测试篡改文件及符号链接拒绝，恢复原文件后正式安装、重复安装和发现。随后核对来源能力、草稿选模和两轮认证 Chat 请求，观察实际进程的命名空间及 ELF 映射，检查只读边界。最后重启网关并续轮，删除合成连接后核对上游零新增 GET/POST，检查网关和隔离子进程退出。此流程尚未运行，ARM64 正式正向验收继续待回归。本轮没有 Cargo 或 QEMU，AMD64 固定源码和 v6 Skill/MCP 状态沿用。
+
+## 2026-12-04 v6 Skill/MCP 独立复核
+
+当前工作区与运行中的 ARM64 构建客体的任务证据目录都没有 v6 ELF 或原生 Skill/MCP 回执，也未取得 AMD64 v6 制品。现有正式负向回执在安装和两种选模入口收到 3 次预期拒绝。ARM64 v7 原生回执另记录一次非空 MCP 拒绝。v6 本轮首次可复现的断点是候选制品缺失，未观察到 v6 ACP 握手或投影请求。[正式负向回执](sigit-arm64-v7-gateway-negative.json) · [v7 原生回执](sigit-arm64-v7-native.json)
+
+固定 1.7.10 源码应用三补丁后，`session/new`、`session/load`、`session/fork` 都以本次请求的清单重新准备目录。供应商补丁在 `mcp/shiju_projection.rs` 的 `Scope::from_launch` 和 `Projection::prepare` 只接受 `OPENAI_BASE_URL` 同源的 `127.0.0.1:<端口>/shiju-vtcode-mcp/<服务>`，凭据须与模型令牌不同，调用附带 `_meta["shiju.sigit.toolCallId"]`。直接复用现有正式投影的路径也无法完成调用。`mimo_mcp::dispatch` 对须批准的调用按 `_meta["shijuCallId"]` 消费一次授权，Linux 受审所有者也没有 siGit。固定源码含会话入口，当前缺口在 Linux 私有传输、宿主投影和授权连接。[上游固定源码](https://github.com/getsigit/sigit/blob/v1.7.10/crates/cli/src/main.rs) · [v6 供应商补丁](../../../../../patches/acp-model-source/sigit/linux-mcp.patch) · [网关投影](../../../../../crates/vw-agent/src/session/llm/acp/model_source/mimo_mcp.rs)
+
+Skill 扫描会无链接打开原生和宿主验证的选中条目，激活和附件读取依赖 ACP 文件回调。Linux 宿主目前在 `skill_mounts::sigit::configure` 拒绝非空选集，`validate_mcp_contract` 的 siGit 例外只接受 macOS 受管 stdio。现有 Linux v7 `sigit_linux::spawn` 进一步拒绝非空 Skill 或 MCP，仅挂载空工作区和私有模型 Unix 中继。直接注入宿主目录、转发原始 stdio 声明或给隔离进程开放 TCP 都无法提供当前要求的逐次授权和撤权边界。[Skill 分派](../../../../../crates/libs/llm-runtime/src/acp/skill_mounts/sigit.rs) · [ACP 协议门控](../../../../../crates/libs/acp-client/src/client/protocol.rs) · [Linux 启动门控](../../../../../crates/libs/acp-client/src/client/sigit_linux.rs)
+
+可独立制备并复核 v6 源码输入。下列入口只解包、应用三个固定补丁和度量源码。v6 树为 `5acc90ab7926e1a80e74cbcc39d510e6d6ad9e767022e0e8ee9612dabef85ee6`，保持锁文件及许可证摘要。v6、v7 分别重放和复核通过，双向错版检查均拒绝，定向 Python 11 项通过。通用共存驱动在 Linux 提前指出专用驱动，避免用 macOS stdio 夹具验证只接受 HTTP 的 v6 候选。
+
+```sh
+python3 -B patches/acp-model-source/sigit/prepare_linux.py prepare --v6 "$SIGIT_V6_INPUT/source-pin" --archive "$SIGIT_ARCHIVE"
+python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6 "$SIGIT_V6_INPUT/source-pin"
+```
+
+待分配各架构原生构建后，按本页私有候选约定放置固定 ELF 和构建回执，再用 `verify_acp_linux_backend.py --agent sigit` 执行直连合成夹具。正式挂载还需独立受审制品、只读 Skill 视图和受约束的文件回调、与沙箱兼容的私有 MCP 中继，以及宿主消费同一调用 ID、服务名、参数和当前租约的接线。验收须实测拒绝与撤权后服务零调用、加载和分叉只使用新选集、取消和退出回收工具及 socket。本轮未运行 Cargo、QEMU 或 v6 原生候选，生产门控保持关闭。

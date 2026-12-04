@@ -34,12 +34,12 @@ def launch(env, *, candidate=None):
     revision = REVISION
     linux_contract = None
     if linux:
+        require(candidate is not None,
+                "run the dedicated verify_acp_linux_backend.py --agent sigit probe for Linux v6")
         manifest = ROOT / "patches/acp-model-source/sigit/linux.json"
         linux_contract = json.loads(manifest.read_text())
         require(linux_contract["version"] == VERSION and architecture in linux_contract["targets"],
                 "unreviewed siGit Linux version or architecture")
-        candidate = candidate or os.environ.get("ACP_SIGIT_REVIEWED_DIR")
-        require(candidate, "set ACP_SIGIT_REVIEWED_DIR to a private Linux build")
         revision = linux_contract["revision"]
     manifest = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json"
     contract = json.loads(manifest.read_text())["sigit"]
@@ -99,9 +99,6 @@ def launch(env, *, candidate=None):
 @contextmanager
 def mcp_server(workspace, attachment, audit):
     with stdio_fixture(workspace, attachment, audit) as spec:
-        if platform.system() == "Linux":
-            yield spec
-            return
         # siGit denies CLT paths under /Library. The framework executable finds
         # libpython relative to itself, so put the runtime inside the test root.
         source = Path(sys.base_prefix).resolve()

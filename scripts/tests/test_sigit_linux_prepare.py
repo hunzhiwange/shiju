@@ -76,6 +76,24 @@ class SigitLinuxPrepareTests(unittest.TestCase):
         self.assertEqual(set(contract['targets']), {'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu'})
         self.assertEqual(len(contract['prepared_tree_sha256']), 64)
 
+    def test_v6_source_uses_the_three_pinned_patches_and_no_runtime_approval(self):
+        v6 = builder.v6_source_manifest()
+        v7 = builder.manifest()
+        self.assertEqual(v6['revision'], 'sigit-1.7.10-model-source-v6')
+        self.assertEqual(v6['patches'], v7['patches'][:3])
+        self.assertEqual(v6['source_sha256'], v7['source_sha256'])
+        self.assertNotEqual(v6['prepared_tree_sha256'], v7['prepared_tree_sha256'])
+        self.assertNotIn('reviewed_runtimes', v6)
+        for source_patch in v6['patches']:
+            builder.verify(ASSETS / source_patch['file'], source_patch['sha256'])
+
+    def test_v6_source_rejects_mismatched_release(self):
+        v7 = builder.manifest()
+        v7['source_sha256'] = '0' * 64
+        with patch.object(builder, 'manifest', return_value=v7):
+            with self.assertRaisesRegex(ValueError, 'source release differs'):
+                builder.v6_source_manifest()
+
     def test_library_inspection_never_executes_elf_and_rejects_search_overrides(self):
         with patch.object(builder.subprocess, 'check_output', return_value=' (RUNPATH) [/tmp/injected]') as inspect:
             with self.assertRaisesRegex(ValueError, 'search path'):

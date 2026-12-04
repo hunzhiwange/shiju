@@ -33,6 +33,25 @@ def manifest():
     return json.loads((ASSETS / 'linux-readonly.json').read_text())
 
 
+def v6_source_manifest():
+    shared = manifest()
+    v6 = json.loads((ASSETS / 'linux.json').read_text())
+    if v6['version'] != shared['version'] or v6['source_sha256'] != shared['source_sha256']:
+        raise ValueError('siGit source release differs between v6 and v7')
+    return {
+        **{name: shared[name] for name in ['source_root', 'lock_sha256', 'license_sha256', 'notice_sha256']},
+        **{name: v6[name] for name in ['revision', 'source_url', 'source_sha256', 'prepared_tree_sha256']},
+        'patches': [
+            {'file': name, 'sha256': v6[key]}
+            for name, key in [
+                ('host-boundary.patch', 'base_patch_sha256'),
+                ('linux-skills.patch', 'linux_patch_sha256'),
+                ('linux-mcp.patch', 'linux_mcp_patch_sha256'),
+            ]
+        ],
+    }
+
+
 def unpack(archive, destination, root):
     with tarfile.open(archive) as package:
         members = package.getmembers()
@@ -77,8 +96,9 @@ def source_identity(source, contract):
         verify(source / name, contract[key])
 
 
-def prepare(output, archive=None):
-    contract = manifest()
+def prepare(output, archive=None, *, contract=None):
+    if contract is None:
+        contract = manifest()
     if os.path.lexists(output):
         raise FileExistsError(output)
     for patch in contract['patches']:
@@ -251,13 +271,16 @@ if __name__ == '__main__':
     modes = cli.add_subparsers(dest='mode', required=True)
     prep = modes.add_parser('prepare'); prep.add_argument('output', type=Path); prep.add_argument('--archive', type=Path)
     check = modes.add_parser('check-source'); check.add_argument('prepared', type=Path)
+    for source_mode in [prep, check]:
+        source_mode.add_argument('--v6', action='store_true', help='use the standalone Skill/MCP candidate source')
     native = modes.add_parser('build'); native.add_argument('prepared', type=Path); native.add_argument('output', type=Path)
     native.add_argument('--cargo-slot-root', type=Path, default=REPO)
     options = cli.parse_args()
     if options.mode == 'prepare':
-        prepare(options.output.absolute(), options.archive)
+        contract = v6_source_manifest() if options.v6 else manifest()
+        prepare(options.output.absolute(), options.archive, contract=contract)
     elif options.mode == 'check-source':
-        contract = manifest()
+        contract = v6_source_manifest() if options.v6 else manifest()
         check_source(options.prepared.absolute(), contract)
         print(contract['prepared_tree_sha256'])
     else:

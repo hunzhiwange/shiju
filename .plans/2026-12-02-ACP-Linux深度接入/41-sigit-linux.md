@@ -54,3 +54,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ## 2026-12-04 ARM64 验收专用审批输入
 
 调度确认任务 2 已完成独立复核。只在 ARM64 客体的隔离实验源码树写入审批清单，八文件候选复验一致。生产清单留空，Python 制备测试 8 项通过。已准备正式 HTTP 探针，按冷态/篡改/链接拒绝、安装幂等、发现/选模、两轮、重启、撤权和清理执行。等待独占槽编译该实验网关，生产正向尚无回执。AMD64 固定源已就绪，v6 Skill/MCP 仍阻塞。[专用构建与验收入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-arm64-验收专用网关输入)。
+
+## 2026-12-04 v6 Skill/MCP 边界复核
+
+v6 三补丁可独立制备，锁定源码树摘要，错用 v7 验证会拒绝。修正通用探针在 Linux 误用 stdio 夹具的入口，定向 Python 11 项通过。缺双架构 v6 ELF 及原生回执，正式 Linux 仍缺私有投影、调用 ID 对接和受管 Skill 文件回调。v6 保持阻塞，v7 继续待回归。本轮未启动 Cargo 或 QEMU。[断点及重验入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-v6-skillmcp-独立复核)。

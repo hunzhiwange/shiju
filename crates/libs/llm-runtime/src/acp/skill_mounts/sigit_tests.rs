@@ -38,6 +38,13 @@ fn sigit_linux_mcp_remains_closed_without_production_approvals() {
     assert!(validate_linux_session_mcp("sigit", SessionModel, true).is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn sigit_linux_skill_mount_requires_separate_review() {
+    assert!(super::super::validate("sigit", false).is_ok());
+    assert!(super::super::validate("sigit", true).is_err());
+}
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 fn acp_skill_coexistence_sigit_registers_only_the_validated_view() {

@@ -215,6 +215,10 @@ pub struct MountedSkills(
     pub std::sync::Arc<agent_skills::session_mounts::SessionSkillView>,
     Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
 );
+#[cfg(target_os = "linux")]
+mod reviewed_snapshot;
+#[cfg(target_os = "linux")]
+pub use reviewed_snapshot::ReviewedSkillSnapshot;
 impl PartialEq for MountedSkills {
     fn eq(&self, other: &Self) -> bool {
         self.0.fingerprint() == other.0.fingerprint()
@@ -233,7 +237,8 @@ impl super::host::SkillLease for MountedSkills {
     #[cfg(unix)]
     fn snapshot(&self, destination: &std::path::Path) -> Result<(), Error> {
         self.validate()?;
-        self.0.snapshot(destination).map_err(super::to_api_error)
+        self.0.snapshot(destination).map_err(super::to_api_error)?;
+        self.validate()
     }
 }
 impl MountedSkills {

@@ -11,18 +11,19 @@ use crate::{acp::VibeWindowBackend, model_relay::RelayIdentity};
 async fn gateway_preflight(
     project: &crate::project::instance::Context,
     session: &str,
+    backend: &str,
     profile: &str,
 ) -> anyhow::Result<()> {
     assert!(crate::tools::current_tool_use_context().is_none());
     let options = json!({
         "agent": profile,
-        "acp_agent": "auggie",
+        "acp_agent": backend,
         "acp_model_source": "session_model",
     });
     crate::project::instance::provide_context(
         project.clone(),
         crate::session::llm::preflight_linux_reviewed_mcp(
-            "auggie", session, &options, Some(&project.project.id),
+            backend, session, &options, Some(&project.project.id),
         ),
     ).await
 }
@@ -116,18 +117,35 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
             "mcp": {"mode": "fixed", "value": mcp},
         },
     });
+    let skill = workspace.join(".shiju-harness/skills/fixture-skill");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(skill.join("SKILL.md"), "---\nname: fixture-skill\ndescription: reviewed fixture\n---\nFixture.").unwrap();
+    let sigit = |selected: Vec<&str>| json!({
+        "enabled": true,
+        "runtime": {"kind": "acp", "backend": "sigit"},
+        "defaults": {
+            "skills": {"mode": "fixed", "value": selected},
+            "mcp": {"mode": "fixed", "value": []},
+        },
+    });
     crate::config::update_global_for_tenant(&tenant, json!({"agents": {
         "fixture-auggie-model": profile(vec![]),
         "fixture-auggie-tools": profile(vec!["reviewed-project"]),
+        "fixture-sigit-model": sigit(vec![]),
+        "fixture-sigit-skills": sigit(vec!["fixture-skill"]),
     }})).await.unwrap();
     let pending_session = "review-preflight-pending";
     run_sync_database(|| gateway_session::stream::reserve_stream_agent_session(
         &tenant, &project.id, pending_session, &gateway_context.directory, 1,
     )).unwrap();
-    gateway_preflight(&gateway_context, pending_session, "fixture-auggie-model").await.unwrap();
-    gateway_preflight(&gateway_context, pending_session, "fixture-auggie-tools").await.unwrap();
-    assert!(gateway_preflight(&gateway_context, "review-preflight-missing", "fixture-auggie-model")
+    gateway_preflight(&gateway_context, pending_session, "auggie", "fixture-auggie-model").await.unwrap();
+    gateway_preflight(&gateway_context, pending_session, "auggie", "fixture-auggie-tools").await.unwrap();
+    assert!(gateway_preflight(&gateway_context, "review-preflight-missing", "auggie", "fixture-auggie-model")
         .await.is_err());
+    gateway_preflight(&gateway_context, pending_session, "sigit", "fixture-sigit-model").await.unwrap();
+    let error = gateway_preflight(&gateway_context, pending_session, "sigit", "fixture-sigit-skills")
+        .await.unwrap_err();
+    assert!(error.to_string().contains("no verified Linux skill directory mount"), "{error:#}");
 
     let backend = VibeWindowBackend::new(tenant.clone());
     let session = backend.create_session(workspace.clone()).await.unwrap();
@@ -217,8 +235,8 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
         Ok(())
     }).unwrap();
     assert!(preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates, true).await.is_err());
-    gateway_preflight(&gateway_context, pending_session, "fixture-auggie-model").await.unwrap();
-    let error = gateway_preflight(&gateway_context, pending_session, "fixture-auggie-tools")
+    gateway_preflight(&gateway_context, pending_session, "auggie", "fixture-auggie-model").await.unwrap();
+    let error = gateway_preflight(&gateway_context, pending_session, "auggie", "fixture-auggie-tools")
         .await.unwrap_err();
     assert!(error.to_string().contains("reviewed MCP selection"), "{error:#}");
     assert!(preflight_aionrs_launch().await.is_err());

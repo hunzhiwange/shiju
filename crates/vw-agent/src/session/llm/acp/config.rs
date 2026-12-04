@@ -79,6 +79,10 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
     apply_agent_defaults(&cfg, options, backend, &cwd, &mut parsed, &serde_json::json!([]))
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
+    if backend == "sigit" {
+        llm_runtime::acp::skill_mounts::validate(backend, !parsed.skill_mounts.is_empty())
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+    }
     let owner = vw_api_transport::ProjectScope::new(tenant, project.id.as_str().into())?;
     if matches!(backend, "aionrs" | "sigit") && parsed.mcp_servers.is_empty() {
         // These launch paths require an explicit project selection to prepare MCP.

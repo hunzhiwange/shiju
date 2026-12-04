@@ -548,3 +548,33 @@ test "${codes[1]}" -eq 0
 Harn 的普通 Linux `session_model` 续轮复用现有 AionRS 网关持久历史入口。网关在追加当前轮前读取租户、项目、目录与原网关会话相符的记录。公开请求只提供最后一条当前用户消息，伪造的客户端历史不会覆盖网关历史。已通过只读宿主和专属 Worker 检查的请求创建新原生会话，发送可信历史文本并继续使用原网关会话、当前模型与单请求绑定。旧记录只更新关闭状态并清空历史 PID。已结束的工具调用按原 ID 放入历史文本，当前工具调用仍需活动提示和当前授权。恢复、显式分叉或 workbench 原生记录不使用这条普通续轮分派，只读、MCP 和凭据规则维持现有门控。
 
 新版固定实验网关就绪后，同一公开空草稿先验收 1024 声明上限首轮和原读取 ID，再从独立新根运行完整入口。续轮使用同一网关 ID，夹具要求历史中的原助手回复出现在文本回放段中，同时拒绝客户端伪造历史或旧工具协议帧到达上游。核对新 Worker 与新私有绑定，以及当前取消、连接活动撤权后零新增上游请求和完整清理。Rust 回归覆盖只读 Worker 选择、网关历史范围和历史 PID 不被信号触达。当前 Python 定向 20/20，Rust 仅静态解析，闭门网关和隔离实验清单仍按各自证据登记。
+
+## ARM64 续轮实验快照与 siGit v7 合批
+
+合批使用固定源码归档。Harn 的 `prepare` 检查源码摘要与闭门清单，再写入含完整 `experimental_snapshot_revision` 的实验清单。正式路径的实验运行器校验脚本及其本地依赖、七文件候选、独立登记的网关 SHA-256 和内嵌清单字节。旧网关内嵌清单缺少本次源码标记。历史 Worker 回执继续证明原七文件的原生隔离，生产清单保持闭门。 [实验输入](harn-arm64-gateway-experiment.json) [原生 Worker 回执](harn-arm64-remapped-repro.json)
+
+源码 `129c3c7fc65d2bd733a8196aa779d7724324b84b` 已固定 46 个路径，分别替换旧驱动与旧验收脚本均拒绝写入实验清单。两次七文件比对和 Worker 日志摘要与原回执一致。Harn 实验清单 SHA-256 为 `d6a9be79bf021607bebe24a6462c7112497c1d523b2ae64e9f80f59109976925`，与 siGit v7 合批的制备对照通过，siGit v7 清单 SHA-256 为 `b1c04f4ece2eea7b87ac32a165e5985fbfeb2f3e2d541f5502e5241702377c00`。Python 定向 7/7，本轮网关构建与实跑均为 0。
+
+在同一份私有闭门归档依次应用两份实验审批。`HARN_REFERENCE` 指向含新实验输入的独立闭门参考树，`HARN_SOURCE` 指向待编译归档。已经应用 Harn 实验清单的 `source` 直接从第二条命令接续。合批只加 siGit v7，保持 siGit v6 两表关闭，以便默认安装命中 v7。使用分配的物理槽按前文入口构建一个 ARM64 `shiju`，记录 ELF 与两份内嵌实验清单摘要，并将独立回读的二进制 SHA-256 交两个运行器。
+
+```bash
+python3 -B "$HARN_REFERENCE/scripts/verify_harn_linux_reviewed_gateway.py" prepare "$HARN_SOURCE"
+python3 -B "$HARN_REFERENCE/scripts/verify_sigit_linux_reviewed_gateway.py" prepare "$HARN_SOURCE"
+```
+
+在 ARM64 客体用两份独立私有运行根。首轮显式声明 1024，要求真实认证 Chat、原读取 ID 与退场清理。完整验收保留此前默认 16384，另行检查可信文本续轮、在途取消、活动撤权及清理。`HARN_EXPERIMENT_ROOT` 指向客体上的私有回执目录。
+
+```bash
+set -euo pipefail
+umask 077
+candidate="$HOME/.harn-arm64-repro-20261204.BqbxXEFd/run-one/bundle"
+runner="$HARN_REFERENCE/scripts/verify_harn_linux_reviewed_gateway.py"
+first=$(mktemp -d "$HARN_EXPERIMENT_ROOT/first.XXXXXXXX")
+timeout -k 15s 600s python3 -B "$runner" run \
+  --gateway-bin "$HARN_EXPERIMENT_GATEWAY" --gateway-sha256 "$HARN_EXPERIMENT_GATEWAY_SHA256" \
+  --candidate "$candidate" --fixture-output-limit 1024 --first-turn-only --output "$first/result.json"
+full=$(mktemp -d "$HARN_EXPERIMENT_ROOT/full.XXXXXXXX")
+timeout -k 15s 1200s python3 -B "$runner" run \
+  --gateway-bin "$HARN_EXPERIMENT_GATEWAY" --gateway-sha256 "$HARN_EXPERIMENT_GATEWAY_SHA256" \
+  --candidate "$candidate" --output "$full/result.json"
+```

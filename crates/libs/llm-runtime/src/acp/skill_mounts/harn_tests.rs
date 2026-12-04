@@ -54,3 +54,36 @@ fn acp_skill_coexistence_harn_uses_only_request_selection() {
     );
     assert_ne!(&env["SHIJU_HARN_SKILL_ROOT"], &baseline["SHIJU_HARN_SKILL_ROOT"]);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn harn_linux_read_only_worker_keeps_only_the_launch_reference() {
+    use crate::acp::model_source::profile::{launch_reference, REFERENCE_ENV};
+
+    let identity = model_transport::RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "session:harn".into(),
+        provider: "fixture".into(),
+        model: "model".into(),
+        generation: 0,
+    };
+    let reference = launch_reference(&identity).unwrap();
+    let mut ordinary = AcpLaunchProfile::new(&Default::default(), identity.clone()).unwrap();
+    ordinary.isolate_connection_environment();
+    assert_eq!(ordinary.config().env[acp_client::CONNECTION_RELAY_ENV], "1");
+
+    let mut profile = AcpLaunchProfile::new(&Default::default(), identity).unwrap();
+    profile.harn_linux_session = Some(acp_client::HarnLinuxSession::new(
+        reference.clone(),
+        std::sync::Arc::new(|_, _, _| unreachable!("the Worker is not started by this test")),
+    ));
+    profile.isolate_connection_environment();
+    configure::<Fixture>(&mut profile, true, None).unwrap();
+    assert_eq!(profile.config().env, HashMap::from([(REFERENCE_ENV.into(), reference)]));
+    assert!(!profile.directory().join("skill-roots").exists());
+
+    let selected = Fixture(profile.directory().join("unused-view"));
+    let error = configure(&mut profile, true, Some(&selected)).unwrap_err();
+    assert!(error.to_string().contains("does not support skill mounts"));
+}

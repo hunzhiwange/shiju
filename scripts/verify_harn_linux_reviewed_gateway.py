@@ -319,14 +319,17 @@ def configure(url, workspace, query, server):
     return connection, session
 
 
-def model_checks(url, query, workspace, server, observe, evidence):
+def model_checks(url, query, workspace, server, observe, evidence, *, first_turn_only=False):
     connection, session = configure(url, workspace, query, server)
     read_marker = secrets.token_hex(24)
     (workspace / "probe.txt").write_text(read_marker)
     first = Chat(read_value=read_marker)
     evidence["completed_turns"] = 0
     second = Chat(previous=first.reply)
-    for label, probe in (("first_turn", first), ("continuation", second)):
+    turns = [("first_turn", first)]
+    if not first_turn_only:
+        turns.append(("continuation", second))
+    for label, probe in turns:
         evidence["stage"] = label
         with active_turn(url, query, body(session, workspace, probe), server, probe, observe) as (_, pending):
             probe.release.set()
@@ -340,6 +343,8 @@ def model_checks(url, query, workspace, server, observe, evidence):
     require(summary["agent_binding"]["acp_agent"] == "harn" and summary["full_access"] is False,
             "unexpected Harn session binding or permission context")
     evidence.update(read_call_correlated=True, authenticated_completed_turn_requests=first.requests + second.requests)
+    if first_turn_only:
+        return
 
     evidence["stage"] = "cancellation"
     probe = Chat(previous=second.reply)
@@ -370,8 +375,7 @@ def model_checks(url, query, workspace, server, observe, evidence):
         evidence["post_revocation_upstream_requests"] = len(server.http_requests) - before
     require(evidence["post_revocation_upstream_requests"] == 0,
             "revoked Harn connection received an upstream request")
-    evidence.update(active_revocation=True, synthetic_http_requests=len(server.http_requests),
-                    synthetic_chat_posts=sum(post and chat for post, chat in server.http_requests))
+    evidence["active_revocation"] = True
 
 
 def require_denial(stream):
@@ -417,13 +421,16 @@ def run(args, evidence):
                     install_checks(url, Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime",
                                    args.candidate, overlay, evidence)
                     evidence["stage"] = "bound_selection"
-                    model_checks(url, query, workspace, server, observe, evidence)
+                    model_checks(url, query, workspace, server, observe, evidence,
+                                 first_turn_only=args.first_turn_only)
             finally:
                 failed = sys.exc_info()[0] is not None
                 if not failed:
                     evidence["stage"] = "cleanup"
                 evidence["observed_worker_identities"] = len(identities)
                 evidence["observed_relays"] = len(relays)
+                evidence["synthetic_http_requests"] = len(server.http_requests)
+                evidence["synthetic_chat_posts"] = sum(post and chat for post, chat in server.http_requests)
                 try:
                     require_reaped(identities, relays)
                     require(not any((root / "tmp").glob("shiju-harn-session-*")), "Harn session staging survived")
@@ -434,7 +441,8 @@ def run(args, evidence):
                     evidence["worker_cleanup"] = False
                     if not failed:
                         raise
-    evidence.update(stage="complete", gateway_cleanup=True, experimental_passed=True)
+    evidence.update(stage="complete", gateway_cleanup=True,
+                    first_turn_passed=True, experimental_passed=not args.first_turn_only)
 
 
 def main():
@@ -445,12 +453,14 @@ def main():
     for name in ("gateway-bin", "candidate", "output"):
         launch.add_argument("--" + name, required=True, type=Path)
     launch.add_argument("--gateway-sha256", required=True)
+    launch.add_argument("--first-turn-only", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     if args.mode == "prepare":
         prepare(args.checkout.absolute())
         return
     evidence = {"stage": "inputs", "experimental_only": True,
+                "first_turn_only": args.first_turn_only, "first_turn_passed": False,
                 "experimental_passed": False, "production_approved": False}
     with args.output.open("x") as output:
         try:

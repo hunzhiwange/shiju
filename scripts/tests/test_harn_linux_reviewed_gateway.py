@@ -1,4 +1,6 @@
 import hashlib
+from concurrent.futures import Future
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -129,6 +131,30 @@ class HarnGatewayExperimentTests(unittest.TestCase):
                              ("fixture", "draft"))
         self.assertEqual(get.call_args_list[4].args, ("url", "/session?directory=x", {}))
         self.assertEqual(get.call_args_list[5].kwargs["method"], "PUT")
+
+    def test_first_turn_only_stops_at_readback(self):
+        @contextmanager
+        def first_turn(_url, _query, _data, _server, probe, _observe):
+            self.assertIsNotNone(probe.read_value)
+            probe.requests = 2
+            pending = Future()
+            pending.set_result("\n".join("data: " + json.dumps(row) for row in (
+                {"type": "chat.delta", "delta": probe.reply}, {"type": "chat.done"},
+            )))
+            yield "request", pending
+
+        summary = {"agent_binding": {"acp_agent": "harn"}, "full_access": False}
+        evidence = {}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(experiment, "configure", return_value=("connection", "session")), \
+                patch.object(experiment, "active_turn", side_effect=first_turn) as active, \
+                patch.object(experiment, "get", return_value=summary) as get:
+            experiment.model_checks("url", "?directory=x", Path(directory), object(), None,
+                                    evidence, first_turn_only=True)
+        active.assert_called_once()
+        get.assert_called_once_with("url", "/session/session/ui/summary?directory=x")
+        self.assertEqual(evidence, {"completed_turns": 1, "stage": "first_turn",
+                                    "read_call_correlated": True, "authenticated_completed_turn_requests": 2})
 
 
 if __name__ == "__main__":

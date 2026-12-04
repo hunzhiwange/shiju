@@ -313,6 +313,11 @@ impl AcpLaunchProfile {
     }
 
     pub fn isolate_connection_environment(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.harn_linux_session.is_some() {
+            // The isolated Worker constructs its environment without the generic child launcher.
+            return;
+        }
         self.config.env.insert(acp_client::CONNECTION_RELAY_ENV.into(), "1".into());
     }
     #[allow(dead_code)] // Shared boundary used by the subsequent CLI drivers.

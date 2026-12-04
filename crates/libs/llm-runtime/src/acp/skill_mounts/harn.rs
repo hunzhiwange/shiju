@@ -10,6 +10,15 @@ pub(in crate::acp) fn configure<S: SkillLease>(
     enabled: bool,
     view: Option<&S>,
 ) -> Result<(), Error> {
+    #[cfg(target_os = "linux")]
+    if profile.harn_linux_session.is_some() {
+        if view.is_some() {
+            return Err(super::super::to_api_error(
+                "Harn Linux read-only Worker does not support skill mounts",
+            ));
+        }
+        return Ok(());
+    }
     let env = selection(profile.directory(), enabled, view).map_err(super::super::to_api_error)?;
     profile.overlay_environment(env).map_err(super::super::to_api_error)
 }

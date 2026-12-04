@@ -323,3 +323,11 @@ SHIJU_HARN_TEST_SHA256="$HARN_V6_ENGINE_SHA256" \
 SHIJU_HARN_TEST_TIMEOUT_SECS=240 timeout -k 8s 255s "$HARN_WORKER_TEST_BIN" \
   --ignored --exact harn_v6_native_readonly_worker --nocapture 2>&1 | tee "${HARN_PROBE_LOG:?}"
 ```
+
+## 2026-12-04 ARM64 新配方独立复现
+
+在 ARM64 Linux `5.15.0-204-generic`、glibc 2.35、固定 Rust 1.99.1 下，从同一已核对归档和锁文件分别制备两份源码，各自使用全新的私有 Cargo home、编译目录和随机构建根。物理槽 1 以 `nice 10`、空闲 IO 优先级执行 `--locked -j 1`。两个正式候选构建退出 0，Cargo 分别报告 9m35s 和 9m43s。37 次构建期间宿主采样均为正常内存压力，最低 CPU 空闲为 46.27%。北京时间 14:10:30 已独立确认槽锁消失，Cargo、rustc 与链接相关进程为零并交回。 [构建和槽位回执](harn-arm64-remapped-repro.json)
+
+两组七文件摘要与解析后的库闭包完全一致，引擎也经 `cmp` 逐字节确认。Harn `0.10.201` 原生运行通过，AArch64 ELF64 PIE 大小为 570082752 字节，SHA-256 为 `561caae0592804681ffaddc3d0c6f98f09af7cccd3670c805a8b22c87d1046d2`。解释器 `/lib/ld-linux-aarch64.so.1`，最高要求 GLIBC 2.34，保留 GNU RELRO 与不可执行栈。两份都没有 RPATH、RUNPATH 或残留调试节，构建根路径审计通过。已记录四个实际加载库的摘要和两份制品的文件权限及链接数。原始制品和证据保存在客体 `$HOME/.harn-arm64-repro-20261204.BqbxXEFd`。 [ELF 与闭包回执](harn-arm64-remapped-repro.json)
+
+槽位退出后复用既有 ARM64 Worker 探针对新 ELF 验收。唯一命中用例在 8.60 秒通过并退出 0，实际检查原生 PID 命名空间、双 seccomp、两轮流式与 5 次认证合成 Chat、原读取调用 ID、MCP 和加载拒绝、取消。进程和私有 relay 清理通过，复核前后匹配进程和 socket 基线。分阶段新版探针未在该轮另行构建。未启动 Rosetta 或 QEMU，也未运行正式网关和供应商账号。两份制品只形成 ARM64 独立摘要与 Worker 证据，正式宿主安装和只读模型审批仍待验收。 [Worker 结果](harn-arm64-remapped-repro.json)

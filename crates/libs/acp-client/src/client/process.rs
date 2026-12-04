@@ -11,7 +11,7 @@ mod junie_windows;
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "sigit_linux.rs"]
-mod sigit_linux;
+pub(super) mod sigit_linux;
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "aionrs_linux.rs"]
@@ -82,7 +82,7 @@ impl AcpClient {
             && crate::verify_reviewed_agent_executable("aionrs", self.config.command.trim()).is_ok()
     }
 
-    fn managed_sigit_linux(&self) -> bool {
+    pub(super) fn managed_sigit_linux(&self) -> bool {
         cfg!(all(
             target_os = "linux",
             target_env = "gnu",

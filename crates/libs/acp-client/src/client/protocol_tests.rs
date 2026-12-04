@@ -841,10 +841,18 @@ async fn dimcode_remote_mcp_rejects_unreviewed_executable_before_wire_request() 
 async fn acp_onboarding_sigit_mcp_selection_rejects_before_new_or_load() {
     let http =
         acp::McpServer::Http(acp::McpServerHttp::new("selected", "https://example.test/mcp"));
+    let projected = acp::McpServer::Http(
+        acp::McpServerHttp::new("selected", "http://127.0.0.1:1/shiju-vtcode-mcp/selected")
+            .headers(vec![acp::HttpHeader::new(
+                "Authorization",
+                format!("Bearer {}", "a".repeat(64)),
+            )]),
+    );
     let stdio = acp::McpServer::Stdio(acp::McpServerStdio::new("selected", "/absolute/mcp-probe"));
     with_connection(TestAgent::with_new_session_ids(["unexpected"]), async |conn, agent| {
         for (mcp, error) in [
             (http, "does not support MCP"),
+            (projected, "does not support MCP"),
             (
                 stdio,
                 if cfg!(target_os = "macos") {

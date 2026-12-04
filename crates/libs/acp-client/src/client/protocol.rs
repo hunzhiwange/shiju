@@ -399,6 +399,14 @@ impl AcpClient {
                 .map_err(AcpError::NewSession)?;
         }
         if self.agent_name == "sigit" && !self.mcp_servers.is_empty() {
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            if self.managed_sigit_linux() {
+                return super::process::sigit_linux::validate_session_mcp(self);
+            }
             if !cfg!(target_os = "macos")
                 || self.config.args != ["--acp"]
                 || !self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")

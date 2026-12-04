@@ -1,4 +1,6 @@
-//! Run the private siGit candidate with the production supervisor and synthetic model relay.
+//! Run a private siGit candidate with the production supervisor and test relays.
+//! Usage: <stage> <loopback-model-port> or <stage> --unix-sockets <model> <mcp>.
+//! In dual-socket mode the caller owns the two request listeners and their lifetimes.
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",
@@ -19,16 +21,30 @@ async fn main() -> std::io::Result<()> {
 
     let mut args = std::env::args_os().skip(1);
     let stage = PathBuf::from(args.next().ok_or(ErrorKind::InvalidInput)?);
-    let port = args
-        .next()
-        .and_then(|value| value.to_str()?.parse::<u16>().ok())
-        .filter(|port| *port != 0)
-        .ok_or(ErrorKind::InvalidInput)?;
-    if args.next().is_some() || !stage.is_absolute() || stage.canonicalize()? != stage {
+    if !stage.is_absolute() || stage.canonicalize()? != stage {
         return Err(ErrorKind::InvalidInput.into());
     }
-    let relay = PrivateStdioRelay::start(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))?;
-    let relay_socket = relay.socket_path().to_owned();
+    let args: Vec<_> = args.collect();
+    let (relay, model_socket, mcp_socket) = match args.as_slice() {
+        [port] => {
+            let port = port
+                .to_str()
+                .and_then(|value| value.parse::<u16>().ok())
+                .filter(|port| *port != 0)
+                .ok_or(ErrorKind::InvalidInput)?;
+            let relay = PrivateStdioRelay::start(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))?;
+            let socket = relay.socket_path().to_owned();
+            (Some(relay), socket, None)
+        }
+        [flag, model, mcp] if flag == "--unix-sockets" => {
+            (None, PathBuf::from(model), Some(PathBuf::from(mcp)))
+        }
+        _ => return Err(ErrorKind::InvalidInput.into()),
+    };
+    let workspace = stage.join("workspace");
+    if mcp_socket.is_some() && workspace.read_dir()?.next().is_some() {
+        return Err(Error::new(ErrorKind::InvalidInput, "siGit MCP requires an empty workspace"));
+    }
     let libraries = stage.join("libraries");
     let loader =
         if cfg!(target_arch = "x86_64") { "ld-linux-x86-64.so.2" } else { "ld-linux-aarch64.so.1" };
@@ -46,9 +62,10 @@ async fn main() -> std::io::Result<()> {
             config: Some(&stage.join("config")),
             package: Some(&stage.join("package")),
             libraries: Some(&libraries),
-            model_socket: Some(&relay_socket),
+            model_socket: Some(&model_socket),
+            mcp_socket: mcp_socket.as_deref(),
             threads_only: true,
-            ..RestrictedStdioPaths::new(&stage.join("workspace"))
+            ..RestrictedStdioPaths::new(&workspace)
         },
     )?;
     command.stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
@@ -60,9 +77,11 @@ async fn main() -> std::io::Result<()> {
             return Err(Error::new(ErrorKind::TimedOut, error));
         }
     };
-    relay.shutdown().await;
-    if relay_socket.try_exists()? {
-        return Err(Error::other("siGit candidate relay socket survived shutdown"));
+    if let Some(relay) = relay {
+        relay.shutdown().await;
+        if model_socket.try_exists()? {
+            return Err(Error::other("siGit candidate relay socket survived shutdown"));
+        }
     }
     if !status.success() {
         return Err(Error::other(format!("siGit sandbox exited with {status}")));

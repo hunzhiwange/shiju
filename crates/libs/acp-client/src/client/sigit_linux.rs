@@ -3,6 +3,7 @@ use super::{AcpClient, AcpError, AgentChild, PermissionMode, ProcessHandles};
 use acp_host_io::isolated_stdio::{
     PrivateStdioRelay, RestrictedStdioPaths, prepare_restricted_stdio,
 };
+use agent_client_protocol::McpServer;
 use std::{
     fs::{self, File, OpenOptions},
     net::{Ipv4Addr, SocketAddrV4},
@@ -12,6 +13,8 @@ use std::{
     },
     path::{Path, PathBuf},
 };
+
+const MCP_SOCKET_ENV: &str = "SHIJU_SIGIT_MCP_SOCKET";
 
 struct Lease {
     _stage: File,
@@ -49,7 +52,27 @@ fn private_stage(root: &Path) -> Result<File, AcpError> {
     Ok(file)
 }
 
-fn verify_config(config: &Path) -> Result<(), AcpError> {
+fn valid_mcp_projection(servers: &[McpServer], token: &str) -> bool {
+    let authorization = format!("Bearer {token}");
+    let mut names = std::collections::HashSet::new();
+    servers.len() <= 16
+        && servers.iter().all(|server| {
+            let McpServer::Http(server) = server else { return false };
+            let [header] = server.headers.as_slice() else { return false };
+            !server.name.is_empty()
+                && server.name.len() <= 64
+                && server
+                    .name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                && names.insert(server.name.as_str())
+                && server.url == format!("http://127.0.0.1:1/shiju-vtcode-mcp/{}", server.name)
+                && header.name.eq_ignore_ascii_case("Authorization")
+                && header.value == authorization
+        })
+}
+
+fn verify_config(config: &Path, servers: &[McpServer]) -> Result<(), AcpError> {
     use std::io::Read;
     let entries = fs::read_dir(config)
         .map_err(AcpError::Spawn)?
@@ -76,7 +99,8 @@ fn verify_config(config: &Path) -> Result<(), AcpError> {
     file.take(4097).read_to_end(&mut bytes).map_err(AcpError::Spawn)?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| AcpError::Initialize("Invalid siGit model binding".into()))?;
-    if !value.as_object().is_some_and(|object| object.len() == 2)
+    let expected_fields = if servers.is_empty() { 2 } else { 3 };
+    if !value.as_object().is_some_and(|object| object.len() == expected_fields)
         || !value["model"].as_str().is_some_and(|model| {
             !model.is_empty() && model.len() <= 256 && !model.chars().any(char::is_control)
         })
@@ -87,7 +111,54 @@ fn verify_config(config: &Path) -> Result<(), AcpError> {
     {
         return Err(AcpError::Initialize("Invalid siGit model binding".into()));
     }
+    if !servers.is_empty()
+        && !value["mcp_token"].as_str().is_some_and(|token| {
+            value["token"].as_str() != Some(token)
+                && token.len() == 64
+                && token.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                && valid_mcp_projection(servers, token)
+        })
+    {
+        return Err(AcpError::Initialize("Invalid siGit private MCP projection".into()));
+    }
     Ok(())
+}
+
+fn launch_root(client: &AcpClient) -> Result<&Path, AcpError> {
+    client
+        .config
+        .env
+        .get("SHIJU_SIGIT_LINUX_ROOT")
+        .map(Path::new)
+        .ok_or_else(|| AcpError::Initialize("Missing siGit private runtime root".into()))
+}
+
+fn reviewed_mcp_socket(client: &AcpClient) -> Result<Option<&Path>, AcpError> {
+    let socket = client.config.env.get(MCP_SOCKET_ENV).map(Path::new);
+    if client.mcp_servers.is_empty() && socket.is_none() {
+        return Ok(None);
+    }
+    if client.mcp_servers.is_empty()
+        || !acp_agent_registry::sigit_linux_unix_mcp_reviewed()
+        || client.config.args != ["--acp"]
+        || client.full_access
+        || client.permission_mode != PermissionMode::ApproveReads
+        || client.skill_mounts.is_some()
+        || client.permission_confirmation.is_none()
+        || client.non_interactive_permissions.is_some()
+        || client.managed_mcp_approval.is_none()
+        || socket.is_none_or(|path| !path.is_absolute())
+    {
+        return Err(AcpError::Initialize(
+            "siGit Linux does not support MCP without a reviewed private Unix projection and interactive approval".into(),
+        ));
+    }
+    Ok(socket)
+}
+
+pub(in crate::client) fn validate_session_mcp(client: &AcpClient) -> Result<(), AcpError> {
+    reviewed_mcp_socket(client)?;
+    verify_config(&launch_root(client)?.join("config"), &client.mcp_servers)
 }
 
 pub(super) fn spawn(
@@ -97,7 +168,6 @@ pub(super) fn spawn(
     if client.full_access
         || client.permission_mode != PermissionMode::ApproveReads
         || client.config.args != ["--acp"]
-        || !client.mcp_servers.is_empty()
         || client.skill_mounts.is_some()
         || client.config.env.keys().any(|key| {
             !matches!(
@@ -107,6 +177,7 @@ pub(super) fn spawn(
                     | "SHIJU_SIGIT_RELAY"
                     | "SHIJU_SIGIT_STATE"
                     | "VW_ACP_CONNECTION_RELAY"
+                    | MCP_SOCKET_ENV
             )
         })
     {
@@ -114,25 +185,8 @@ pub(super) fn spawn(
             "siGit Linux supports only its fixed read-only chat launch".into(),
         ));
     }
-    // Registry checks the active lease and compiled complete output hashes.
-    acp_agent_registry::verify_reviewed_linux_host_entry(
-        "sigit",
-        &client.config.command,
-        &client.config.args,
-    )
-    .map_err(AcpError::Initialize)?;
-    if !acp_agent_registry::is_linux_session_runtime_entry(
-        "sigit",
-        Path::new(&client.config.command),
-    ) {
-        return Err(AcpError::Initialize("siGit requires its request-derived executable".into()));
-    }
-    let root = client
-        .config
-        .env
-        .get("SHIJU_SIGIT_LINUX_ROOT")
-        .map(PathBuf::from)
-        .ok_or_else(|| AcpError::Initialize("Missing siGit private runtime root".into()))?;
+    let mcp_socket = reviewed_mcp_socket(client)?;
+    let root = launch_root(client)?;
     if Path::new(&client.config.command) != root.join("package/sigit")
         || directory.is_some_and(|path| root.starts_with(path))
     {
@@ -140,7 +194,13 @@ pub(super) fn spawn(
             "siGit executable or workspace overlaps its private stage".into(),
         ));
     }
-    let stage = private_stage(&root)?;
+    acp_agent_registry::agent_registry::verify_active_linux_session_runtime(
+        "sigit",
+        Path::new(&client.config.command),
+        &client.config.args,
+    )
+    .map_err(AcpError::Initialize)?;
+    let stage = private_stage(root)?;
     let workspace = root.join("workspace");
     if fs::read_dir(&workspace).map_err(AcpError::Spawn)?.next().is_some() {
         return Err(AcpError::Initialize(
@@ -148,7 +208,7 @@ pub(super) fn spawn(
         ));
     }
     let config = root.join("config");
-    verify_config(&config)?;
+    verify_config(&config, &client.mcp_servers)?;
     let state = client
         .config
         .env
@@ -187,6 +247,8 @@ pub(super) fn spawn(
         package: Some(&package),
         libraries: Some(&libraries),
         model_socket: Some(relay.socket_path()),
+        // The request's launch profile owns and revokes the MCP listener.
+        mcp_socket,
         threads_only: true,
         ..RestrictedStdioPaths::new(&workspace)
     };

@@ -30,6 +30,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskBoardStatusResponse,
     AgentSchedulerTaskBoardWorkflowResponse,
     AgentSchedulerSelectWorkflowRequest,
+    AgentSchedulerUpdateWorkflowHandoffRequest,
     AgentSchedulerTaskGraphResponse,
     AgentSchedulerTaskLogsResponse,
     AgentSchedulerTaskBoardTaskDto,
@@ -81,7 +82,8 @@ where
         .route(
             "/agent-scheduler/projects/{project_id}/workflow",
             axum::routing::get(agent_scheduler_project_workflow)
-                .put(agent_scheduler_project_select_workflow),
+                .put(agent_scheduler_project_select_workflow)
+                .patch(agent_scheduler_project_update_workflow_handoff),
         )
         .route(
             "/agent-scheduler/projects/{project_id}/labels",
@@ -215,6 +217,16 @@ async fn agent_scheduler_project_select_workflow(
 ) -> Result<Json<AgentSchedulerTaskBoardWorkflowResponse>, ApiError> {
     let context = resolve_project_context(tenant, &project_id).await?;
     gateway.select_task_board_workflow(project_id, context, body).await.map(Json)
+}
+
+async fn agent_scheduler_project_update_workflow_handoff(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Json(body): Json<AgentSchedulerUpdateWorkflowHandoffRequest>,
+) -> Result<Json<AgentSchedulerTaskBoardWorkflowResponse>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.update_task_board_workflow_handoff(project_id, context, body).await.map(Json)
 }
 
 async fn agent_scheduler_project_labels(

@@ -1,0 +1,506 @@
+use super::view::{HandoffKind, handoff_destination, handoff_identity};
+use super::*;
+use desktop_assets::assets::Icon;
+use desktop_i18n::I18n;
+use desktop_ui_controls::system_settings_common::{
+    icons::{icon_btn_svg_style, icon_svg},
+    settings_close_button, settings_divider, settings_panel_style,
+    settings_text_editor,
+};
+use iced::widget::{column, svg, text_editor};
+
+#[derive(Debug, Clone)]
+pub enum ProjectWorkflowDrawerEvent {
+    Open(String),
+    Close,
+    Manage,
+    Reload,
+    EditStep(Option<String>),
+    ChangeHandoff(StepHandoff),
+    EditInstructions(text_editor::Action),
+    TogglePreview,
+    SaveHandoff,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ProjectWorkflowDrawer {
+    path: String,
+    identities: Vec<HandoffIdentity>,
+    identity_error: bool,
+    step: Option<StepEditor>,
+}
+
+#[derive(Debug, Clone)]
+struct StepEditor {
+    key: String,
+    original: StepHandoff,
+    handoff: StepHandoff,
+    instructions: text_editor::Content,
+    preview_open: bool,
+}
+
+pub struct ProjectWorkflowHandoffEdit {
+    pub generation: u64,
+    pub status_key: String,
+    pub handoff: StepHandoff,
+    pub expected_workflow: Option<TaskPoolWorkflowSnapshotDto>,
+}
+
+impl WorkflowManagerState {
+    pub fn open_project_drawer(&mut self, path: String) {
+        self.dismiss_dialogs();
+        self.project_drawer = Some(ProjectWorkflowDrawer {
+            path,
+            identities: Vec::new(),
+            identity_error: false,
+            step: None,
+        });
+    }
+
+    pub fn close_project_drawer(&mut self) {
+        if self.project_drawer.take().is_some() {
+            self.dismiss_dialogs();
+        }
+    }
+
+    pub fn project_drawer_path(&self) -> Option<&str> {
+        self.project_drawer.as_ref().map(|drawer| drawer.path.as_str())
+    }
+
+    pub(super) fn set_project_drawer_identities(
+        &mut self,
+        agents: &[HandoffIdentity],
+        member: &Result<Option<HandoffIdentity>, String>,
+    ) {
+        if let Some(drawer) = &mut self.project_drawer {
+            drawer.identities = agents.to_vec();
+            drawer.identity_error = member.is_err();
+            if let Ok(Some(member)) = member {
+                drawer.identities.push(member.clone());
+            }
+        }
+    }
+
+    pub(super) fn update_project_drawer(&mut self, event: ProjectWorkflowDrawerEvent) {
+        use ProjectWorkflowDrawerEvent::*;
+        let Some(drawer) = &mut self.project_drawer else { return };
+        let Some(project) = self
+            .project_workflow
+            .as_ref()
+            .filter(|project| project.path == drawer.path && !project.busy)
+        else {
+            return;
+        };
+        match event {
+            EditStep(key) => {
+                drawer.step = key.and_then(|key| {
+                    let workflow = project.definition.as_ref()?;
+                    let status = workflow.statuses.iter().find(|status| status.key == key)?;
+                    if !handoff_editable(status) {
+                        return None;
+                    }
+                    let handoff =
+                        workflow.steps.iter().find(|step| step.status_key == key)?.handoff.clone();
+                    Some(StepEditor {
+                        key,
+                        original: handoff.clone(),
+                        instructions: text_editor::Content::with_text(instructions(&handoff)),
+                        handoff,
+                        preview_open: false,
+                    })
+                });
+            }
+            ChangeHandoff(handoff) => {
+                if let Some(step) = &mut drawer.step {
+                    if HandoffKind::from(&step.handoff) != HandoffKind::from(&handoff) {
+                        step.instructions = text_editor::Content::with_text(instructions(&handoff));
+                        step.preview_open = false;
+                    }
+                    step.handoff = handoff;
+                }
+            }
+            EditInstructions(action) => {
+                if let Some(step) = &mut drawer.step
+                    && let StepHandoff::Agent { instructions, .. } = &mut step.handoff
+                {
+                    let editing = action.is_edit();
+                    step.instructions.perform(action);
+                    if editing {
+                        *instructions = step.instructions.text();
+                    }
+                }
+            }
+            TogglePreview => {
+                if let Some(step) = &mut drawer.step {
+                    step.preview_open = !step.preview_open;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn begin_project_handoff_edit(&mut self, path: &str) -> Option<ProjectWorkflowHandoffEdit> {
+        let drawer = self.project_drawer.as_ref().filter(|drawer| drawer.path == path)?;
+        let step = drawer.step.as_ref().filter(|step| step.can_save())?;
+        let project = self.project_workflow.as_mut().filter(|project| {
+            project.path == path && project.definition.is_some() && !project.busy
+        })?;
+        project.busy = true;
+        project.error = None;
+        self.project_generation = self.project_generation.wrapping_add(1);
+        Some(ProjectWorkflowHandoffEdit {
+            generation: self.project_generation,
+            status_key: step.key.clone(),
+            handoff: step.handoff.clone(),
+            expected_workflow: project.snapshot.clone(),
+        })
+    }
+
+    pub(super) fn finish_project_drawer_save(&mut self, path: &str) {
+        if let Some(drawer) = &mut self.project_drawer
+            && drawer.path == path
+        {
+            drawer.step = None;
+        }
+    }
+}
+
+impl StepEditor {
+    fn can_save(&self) -> bool {
+        self.handoff != self.original
+            && match &self.handoff {
+                StepHandoff::KeepAssignee => true,
+                StepHandoff::Member { member_id } => !member_id.is_empty(),
+                StepHandoff::Agent { agent_id, instructions, .. } => {
+                    !agent_id.is_empty() && !instructions.trim().is_empty()
+                }
+            }
+    }
+}
+
+fn event(event: ProjectWorkflowDrawerEvent) -> Message {
+    Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(event))
+}
+
+fn instructions(handoff: &StepHandoff) -> &str {
+    match handoff {
+        StepHandoff::Agent { instructions, .. } => instructions,
+        _ => "",
+    }
+}
+
+fn handoff_editable(status: &OwnedStatusDefinition) -> bool {
+    status.enabled && !matches!(status.role, StatusRole::Done | StatusRole::Archived)
+}
+
+pub fn project_drawer<'a>(
+    state: &'a WorkflowManagerState,
+    i18n: I18n,
+    path: &'a str,
+) -> Element<'a, Message> {
+    use ProjectWorkflowDrawerEvent::*;
+
+    let project = state.project_workflow(Some(path));
+    let workflow = project.and_then(|project| project.definition.as_ref());
+    let title = workflow
+        .and_then(|workflow| i18n.format("「%s」工作流", &[i18n.__(&workflow.label).into()]).ok())
+        .unwrap_or_else(|| i18n.__("任务工作流").into());
+    let header = column![
+        row![
+            text(title).size(19).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph),
+            settings_close_button(event(Close)),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Start),
+        muted(i18n.__("交接设置仅应用于当前项目。")),
+    ]
+    .spacing(6);
+    let busy = project.is_none_or(|project| project.busy);
+    let drawer = state.project_drawer.as_ref().filter(|drawer| drawer.path == path);
+    let presets = state.workflows.iter().map(|item| item.definition.id.clone());
+    let selected = workflow.map(|workflow| workflow.id.clone());
+    let chooser = settings_select(presets, selected, move |workflow_id| {
+        Message::WorkflowManager(WorkflowManagerMessage::RequestProjectWorkflow {
+            path: path.to_owned(),
+            workflow_id,
+        })
+    })
+    .format_labels(|id| {
+        state
+            .workflows
+            .iter()
+            .find(|item| item.definition.id == *id)
+            .map_or_else(|| id.clone(), |item| i18n.__(&item.definition.label).to_owned())
+    })
+    .trigger_label(i18n.__("切换工作流"))
+    .menu_min_width(190.0)
+    .disabled(
+        busy || state.lifecycles_loading || drawer.is_some_and(|drawer| drawer.step.is_some()),
+    );
+    let controls = row![chooser, action(i18n.__("管理工作流"), Some(Manage)),]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .wrap();
+    let mut body = column![].spacing(6).width(Length::Fill);
+    if let Some(error) =
+        project.and_then(|project| project.error.as_ref()).or(state.lifecycles_error.as_ref())
+    {
+        let refresh = if workflow.is_some() { "刷新" } else { "重试" };
+        body = body.push(muted(error)).push(action(i18n.__(refresh), (!busy).then_some(Reload)));
+    } else if busy {
+        body = body.push(muted(i18n.__("加载中…")));
+    }
+    if let (Some(workflow), Some(drawer)) = (workflow, drawer) {
+        for step in &workflow.steps {
+            let Some(status) =
+                workflow.statuses.iter().find(|status| status.key == step.status_key)
+            else {
+                continue;
+            };
+            let editing = drawer.step.as_ref().filter(|editor| editor.key == status.key);
+            body =
+                body.push(step_row(i18n, drawer, status, &step.handoff, busy, editing.is_some()));
+            if let Some(editor) = editing {
+                body = body.push(step_form(i18n, drawer, workflow, status, editor, busy));
+            }
+        }
+    }
+    let content = scrollable(
+        container(body)
+            .width(Length::Fill)
+            .padding(iced::Padding::default().right(WORKFLOW_SCROLL_RIGHT_GUTTER)),
+    )
+    .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
+    .height(Length::Fill);
+    container(column![header, controls, content].spacing(14))
+        .padding([18, 14])
+        .height(Length::Fill)
+        .width(Length::Fill)
+        .style(settings_panel_style)
+        .into()
+}
+
+fn step_row<'a>(
+    i18n: I18n,
+    drawer: &'a ProjectWorkflowDrawer,
+    status: &'a OwnedStatusDefinition,
+    handoff: &'a StepHandoff,
+    busy: bool,
+    editing: bool,
+) -> Element<'a, Message> {
+    use ProjectWorkflowDrawerEvent::EditStep;
+    let editable = handoff_editable(status);
+    let (label, icon) = if !status.enabled {
+        (i18n.__("已停用"), None)
+    } else if !editable {
+        (i18n.__("不交接"), None)
+    } else {
+        match handoff {
+            StepHandoff::KeepAssignee => (i18n.__("负责人不变"), None),
+            StepHandoff::Member { member_id } => {
+                (identity_label(drawer, member_id, false), Some(Icon::Person))
+            }
+            StepHandoff::Agent { agent_id, .. } => {
+                (identity_label(drawer, agent_id, true), Some(Icon::Robot))
+            }
+        }
+    };
+    let role = status.role;
+    let marker = match role {
+        StatusRole::Backlog => Icon::CircleDashed,
+        StatusRole::Planning
+        | StatusRole::Executing
+        | StatusRole::ReviewReady
+        | StatusRole::Review
+        | StatusRole::Merging => Icon::CircleHalf,
+        StatusRole::Done => Icon::CheckCircle,
+        StatusRole::Failed | StatusRole::Archived => Icon::XCircle,
+        StatusRole::Paused => Icon::PauseCircle,
+        _ => Icon::Circle,
+    };
+    let marker = icon_svg(marker, 15.0).style(move |theme, _| {
+        let palette = theme.extended_palette();
+        let color = match role {
+            StatusRole::Planning | StatusRole::Executing => palette.warning.strong.color,
+            StatusRole::ReviewReady | StatusRole::Review => palette.success.strong.color,
+            StatusRole::Done => palette.primary.strong.color,
+            StatusRole::Failed => palette.danger.strong.color,
+            _ => theme.palette().text.scale_alpha(0.62),
+        };
+        svg::Style { color: Some(color) }
+    });
+    let trailing = row(icon.map(|icon| icon_svg(icon, 13.0).into()))
+        .push(muted(label))
+        .extend(editable.then(|| {
+            icon_svg(if editing { Icon::ChevronDown } else { Icon::ChevronRight }, 13.0)
+                .style(icon_btn_svg_style)
+                .into()
+        }))
+        .spacing(5)
+        .align_y(Alignment::Center);
+    let contents = row![
+        marker,
+        text(i18n.__(&status.label))
+            .size(14)
+            .width(Length::Fill)
+            .wrapping(text::Wrapping::WordOrGlyph),
+        container(trailing).max_width(160),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if editable {
+        button(contents)
+            .width(Length::Fill)
+            .padding([8, 10])
+            .style(rounded_action_btn_style)
+            .on_press_maybe(
+                (!busy).then(|| event(EditStep((!editing).then(|| status.key.clone())))),
+            )
+            .into()
+    } else {
+        container(contents).width(Length::Fill).padding([8, 10]).style(settings_panel_style).into()
+    }
+}
+
+fn step_form<'a>(
+    i18n: I18n,
+    drawer: &'a ProjectWorkflowDrawer,
+    workflow: &TaskWorkflow,
+    status: &OwnedStatusDefinition,
+    editor: &'a StepEditor,
+    busy: bool,
+) -> Element<'a, Message> {
+    use ProjectWorkflowDrawerEvent::*;
+    let change = |handoff| event(ChangeHandoff(handoff));
+    let current = HandoffKind::from(&editor.handoff);
+    let choices = [
+        (HandoffKind::Keep, "不交接", "负责人不变"),
+        (HandoffKind::Agent, "交给智能体", "任务进入时排队执行"),
+        (HandoffKind::Member, "交给成员", "只更新负责人"),
+    ];
+    let mut fields = column![text(i18n.__("进入时交给")).size(13)].spacing(7);
+    for (kind, label, hint) in choices {
+        let selected = kind == current;
+        let pick = iced::widget::radio(i18n.__(label), kind, Some(current), move |kind| {
+            change(kind.empty())
+        })
+        .size(16)
+        .text_size(13);
+        let mut choice = column![pick, container(muted(i18n.__(hint))).padding([0, 23])].spacing(5);
+        if selected {
+            if let StepHandoff::Member { member_id } = &editor.handoff {
+                choice = choice.push(handoff_identity(
+                    i18n,
+                    &drawer.identities,
+                    &editor.handoff,
+                    member_id,
+                    false,
+                    change,
+                ));
+                if drawer.identity_error {
+                    choice = choice.push(muted(i18n.__("无法读取当前识矩登录用户，请刷新重试")));
+                }
+            }
+            if let StepHandoff::Agent { agent_id, .. } = &editor.handoff {
+                choice = choice.push(handoff_identity(
+                    i18n,
+                    &drawer.identities,
+                    &editor.handoff,
+                    agent_id,
+                    true,
+                    change,
+                ));
+            }
+        }
+        fields =
+            fields.push(container(choice).width(Length::Fill).padding(8).style(move |theme| {
+                let mut style = settings_panel_style(theme);
+                if selected {
+                    let color = theme.extended_palette().primary.base.color;
+                    style.background = Some(color.scale_alpha(0.08).into());
+                    style.border.color = color.scale_alpha(0.55);
+                }
+                style
+            }));
+    }
+    if let StepHandoff::Agent { instructions, completion_status_key, return_status_key, .. } =
+        &editor.handoff
+    {
+        let statuses = WorkflowDraft::from_workflow(workflow.clone()).statuses;
+        let completion = handoff_destination(
+            i18n,
+            &statuses,
+            &status.key,
+            false,
+            completion_status_key.clone(),
+            &editor.handoff,
+            change,
+        );
+        let send_back = handoff_destination(
+            i18n,
+            &statuses,
+            &status.key,
+            true,
+            return_status_key.clone(),
+            &editor.handoff,
+            change,
+        );
+        let instructions_field = settings_text_editor(&editor.instructions)
+            .height(88)
+            .placeholder(i18n.__("这一步要做什么？"))
+            .on_action(|action| event(EditInstructions(action)));
+        fields = fields
+            .push(text(i18n.__("这一步要做什么")).size(13))
+            .push(instructions_field)
+            .push(muted(i18n.__("智能体会收到这段说明和任务提示。")))
+            .push(column![text(i18n.__("完成后进入")).size(13), completion].spacing(4))
+            .push(column![text(i18n.__("打回时退回到")).size(13), send_back].spacing(4))
+            .push(action(
+                i18n.__(if editor.preview_open {
+                    "收起说明预览"
+                } else {
+                    "预览智能体收到的说明"
+                }),
+                (!instructions.trim().is_empty()).then_some(TogglePreview),
+            ));
+        if editor.preview_open && !instructions.trim().is_empty() {
+            fields = fields.push(
+                container(muted(instructions))
+                    .width(Length::Fill)
+                    .padding(8)
+                    .style(settings_panel_style),
+            );
+        }
+    }
+    fields = fields.push(settings_divider()).push(
+        row![
+            action(i18n.__("取消"), (!busy).then_some(EditStep(None))),
+            button(text(i18n.__(if busy { "保存中…" } else { "保存" })).size(13))
+                .padding([6, 10])
+                .style(primary_action_btn_style)
+                .on_press_maybe((!busy && editor.can_save()).then(|| event(SaveHandoff))),
+        ]
+        .spacing(7),
+    );
+    container(fields).width(Length::Fill).padding(10).style(settings_panel_style).into()
+}
+
+fn identity_label<'a>(drawer: &'a ProjectWorkflowDrawer, id: &'a str, is_agent: bool) -> &'a str {
+    drawer
+        .identities
+        .iter()
+        .find(|identity| identity.is_agent == is_agent && identity.id == id)
+        .map_or(id, |identity| &identity.label)
+}
+
+fn muted(label: &str) -> iced::widget::Text<'_> {
+    text(label).size(12).wrapping(text::Wrapping::WordOrGlyph).style(settings_muted_text_style)
+}
+
+fn action<'a>(label: &'a str, message: Option<ProjectWorkflowDrawerEvent>) -> Element<'a, Message> {
+    button(text(label).size(13))
+        .padding([6, 10])
+        .style(rounded_action_btn_style)
+        .on_press_maybe(message.map(event))
+        .into()
+}

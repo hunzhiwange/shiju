@@ -8,9 +8,11 @@ use tool_context::run_worktree::RunWorktreePort;
 use vw_api_agent_scheduler::{
     AgentSchedulerCommandKindDto, AgentSchedulerCommandPayloadDto, AgentSchedulerCommandRequest,
     AgentSchedulerMoveTaskPayloadDto, AgentSchedulerSelectWorkflowRequest,
-    AgentSchedulerTaskMetadataPatchDto,
+    AgentSchedulerTaskMetadataPatchDto, AgentSchedulerUpdateWorkflowHandoffRequest,
 };
-use vw_api_task::{TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStatusCategoryDto};
+use vw_api_task::{
+    TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStatusCategoryDto, TaskPoolWorkflowStepHandoffDto,
+};
 use vw_api_task_lifecycle::{TaskLifecycleWorkflowDto, TaskLifecycleWorkflowUpsertBody};
 use vw_api_transport::TimestampMs;
 
@@ -105,6 +107,54 @@ async fn started(
     Ok(tokio::time::timeout(Duration::from_secs(10), receiver.recv())
         .await?
         .expect("execution started"))
+}
+
+#[tokio::test]
+async fn project_handoff_edit_persists_one_step_and_rejects_stale_snapshot() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let context = owned_scheduler_context(directory.path())?;
+    let store = AgentSchedulerStore::new();
+    let (started, _) = tokio::sync::mpsc::unbounded_channel();
+    let (_, actions) = mpsc::channel();
+    let mut gateway = StoreBackedAgentSchedulerGateway::with_executor(StepExecutor {
+        store: store.clone(),
+        started,
+        actions: Mutex::new(actions),
+    });
+    gateway.store = store;
+
+    let default = task_scheduler::lifecycle_bridge::builtin_task_workflow_snapshot();
+    let request = AgentSchedulerUpdateWorkflowHandoffRequest {
+        status_key: "running".into(),
+        handoff: TaskPoolWorkflowStepHandoffDto::Member {
+            member_id: context.scope().project_scope().user_id().as_ref().to_owned(),
+        },
+        expected_workflow: None,
+    };
+    let saved = gateway.update_task_board_workflow_handoff(
+        "project".into(), context.clone(), request.clone(),
+    ).await?.workflow.unwrap();
+    let mut expected = default.clone();
+    expected.steps.iter_mut().find(|step| step.status_key == "running").unwrap().handoff =
+        request.handoff.clone();
+    assert_eq!(saved, expected);
+
+    let stale = AgentSchedulerUpdateWorkflowHandoffRequest {
+        handoff: TaskPoolWorkflowStepHandoffDto::KeepAssignee,
+        ..request
+    };
+    assert!(gateway.update_task_board_workflow_handoff(
+        "project".into(), context.clone(), stale,
+    ).await.is_err());
+    assert_eq!(gateway.store.load_task_board_workflow(&context)?, Some(expected));
+
+    let preset = task_lifecycle::store::workflow_by_id(
+        agent_database::GlobalDatabase::new(gateway.store.database_path())?,
+        context.scope().project_scope().tenant_scope().clone(),
+        default.id.clone(),
+    ).await?;
+    assert_eq!(TaskPoolWorkflowSnapshotDto::from(preset), default);
+    Ok(())
 }
 
 #[tokio::test]

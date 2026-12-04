@@ -60,6 +60,7 @@ pub enum WorkflowManagerMessage {
     SelectTab(WorkflowManagerTab),
     ToggleStatusRoleHelp,
     ViewProjectWorkflow,
+    ProjectDrawer(ProjectWorkflowDrawerEvent),
     RequestProjectWorkflow {
         path: String,
         workflow_id: String,
@@ -140,7 +141,7 @@ struct WorkflowListItem {
     is_builtin: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 /// 工作流列表、编辑草稿、反馈与待执行副作用的聚合状态。
 pub struct WorkflowManagerState {
     workflows: Vec<WorkflowListItem>,
@@ -159,6 +160,7 @@ pub struct WorkflowManagerState {
     project_workflow: Option<ProjectWorkflow>,
     project_generation: u64,
     show_project_workflow: bool,
+    project_drawer: Option<ProjectWorkflowDrawer>,
 }
 
 pub type ProjectWorkflowResult = std::result::Result<Option<TaskPoolWorkflowSnapshotDto>, String>;
@@ -218,6 +220,7 @@ impl WorkflowManagerState {
             project_workflow: None,
             project_generation: 0,
             show_project_workflow: true,
+            project_drawer: None,
         }
     }
 
@@ -377,6 +380,7 @@ impl WorkflowManagerState {
                 project.snapshot = snapshot;
                 if applied {
                     self.show_project_workflow = true;
+                    self.finish_project_drawer_save(path);
                 }
             }
             Err(error) => project.error = Some(error),
@@ -640,8 +644,12 @@ pub fn update(
             state.show_project_workflow = true;
             false
         }
+        WorkflowManagerMessage::ProjectDrawer(event) => {
+            state.update_project_drawer(event);
+            false
+        }
         WorkflowManagerMessage::RequestProjectWorkflow { path, workflow_id } => {
-            if state.draft.is_none()
+            if (state.draft.is_none() || state.project_drawer_path() == Some(path.as_str()))
                 && !state.lifecycles_loading
                 && state.project_workflow(Some(&path)).is_some_and(|project| {
                     !project.busy && project.definition.is_some() && project.error.is_none()
@@ -835,6 +843,7 @@ pub fn update(
             false
         }
         WorkflowManagerMessage::HandoffDirectoryLoaded { agents, result, .. } => {
+            state.set_project_drawer_identities(&agents, &result);
             if let Some(draft) = &mut state.draft {
                 draft.identities = agents;
                 match result {
@@ -1406,6 +1415,10 @@ fn settings_hover_help_label<'a, 'theme>(
 
 mod view;
 pub use view::{view, view_content, with_dialog};
+
+mod project_drawer;
+use project_drawer::ProjectWorkflowDrawer;
+pub use project_drawer::{ProjectWorkflowDrawerEvent, ProjectWorkflowHandoffEdit, project_drawer};
 
 mod effects;
 pub use effects::{load_lifecycle_workflows_task, workflow_manager_effect_task};

@@ -143,9 +143,30 @@ impl AgentSchedulerStore {
         expected: Option<&TaskPoolWorkflowSnapshotDto>,
         workflow: &TaskPoolWorkflowSnapshotDto,
     ) -> Result<Option<String>> {
+        self.replace_task_board_workflow_checked(context, expected, workflow, None)
+    }
+
+    /// Check the effective default handoffs when editing a project that has no saved snapshot.
+    pub fn replace_task_board_workflow_handoff(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        expected: Option<&TaskPoolWorkflowSnapshotDto>,
+        workflow: &TaskPoolWorkflowSnapshotDto,
+    ) -> Result<Option<String>> {
+        let default = expected.is_none().then(crate::lifecycle_bridge::builtin_task_workflow_snapshot);
+        self.replace_task_board_workflow_checked(context, expected, workflow, default.as_ref())
+    }
+
+    fn replace_task_board_workflow_checked(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        expected: Option<&TaskPoolWorkflowSnapshotDto>,
+        workflow: &TaskPoolWorkflowSnapshotDto,
+        default: Option<&TaskPoolWorkflowSnapshotDto>,
+    ) -> Result<Option<String>> {
         let workflow = normalize_workflow_transitions(workflow.clone());
         if let Some(store) = postgres_provider(self, context)? {
-            return store.replace_task_board_workflow(context, expected, &workflow);
+            return store.replace_task_board_workflow(context, expected, &workflow, default);
         }
         let scope = context.storage_scope()?;
         let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
@@ -168,7 +189,7 @@ impl AgentSchedulerStore {
             let rows = statement.query_map(params![platform_id, company_id, project_id], map_task_row)?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        if let Some(conflict) = workflow_task_conflicts(&tasks, current.as_ref(), &workflow) {
+        if let Some(conflict) = workflow_task_conflicts(&tasks, current.as_ref().or(default), &workflow) {
             return Ok(Some(conflict));
         }
 

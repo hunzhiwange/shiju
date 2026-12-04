@@ -29,6 +29,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskBoardStatusResponse,
     AgentSchedulerTaskBoardWorkflowResponse,
     AgentSchedulerSelectWorkflowRequest,
+    AgentSchedulerUpdateWorkflowHandoffRequest,
     AgentSchedulerTaskGraphResponse,
     AgentSchedulerTaskLogsResponse,
     AgentSchedulerTaskBoardTaskDto,
@@ -122,6 +123,15 @@ pub trait AgentSchedulerGateway: Send + Sync {
         _request: AgentSchedulerSelectWorkflowRequest,
     ) -> Result<AgentSchedulerTaskBoardWorkflowResponse, ApiError> {
         Err(ApiError::not_implemented("agent scheduler workflow selection is not configured"))
+    }
+
+    async fn update_task_board_workflow_handoff(
+        &self,
+        _project_id: String,
+        _context: AgentSchedulerContext,
+        _request: AgentSchedulerUpdateWorkflowHandoffRequest,
+    ) -> Result<AgentSchedulerTaskBoardWorkflowResponse, ApiError> {
+        Err(ApiError::not_implemented("agent scheduler project handoff editing is not configured"))
     }
 
     async fn task_labels(

@@ -241,7 +241,28 @@ impl TaskWorkflow {
     }
 
     pub fn selectable_statuses(&self) -> impl Iterator<Item = &OwnedStatusDefinition> {
-        self.steps.iter().filter_map(|step| {
+        self.selectable_statuses_in(&self.steps)
+    }
+
+    /// 后续可选状态按工作流步骤顺序排列。未配置当前状态时没有可推断的后续步骤。
+    pub fn selectable_statuses_after(
+        &self,
+        current: TaskStatus,
+    ) -> impl DoubleEndedIterator<Item = &OwnedStatusDefinition> {
+        let start = self
+            .status_definition(current)
+            .and_then(|definition| {
+                self.steps.iter().position(|step| step.status_key == definition.key)
+            })
+            .map_or(self.steps.len(), |index| index + 1);
+        self.selectable_statuses_in(&self.steps[start..])
+    }
+
+    fn selectable_statuses_in<'a>(
+        &'a self,
+        steps: &'a [vw_api_task_lifecycle::TaskLifecycleStepDto],
+    ) -> impl DoubleEndedIterator<Item = &'a OwnedStatusDefinition> {
+        steps.iter().filter_map(move |step| {
             self.statuses
                 .iter()
                 .find(|definition| definition.enabled && definition.key == step.status_key)

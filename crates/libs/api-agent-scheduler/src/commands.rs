@@ -864,6 +864,14 @@ pub struct AgentSchedulerSelectWorkflowRequest {
     pub expected_workflow: Option<TaskPoolWorkflowSnapshotDto>,
 }
 
+/// Edit one handoff in the project's workflow without changing the tenant preset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerUpdateWorkflowHandoffRequest {
+    pub status_key: String,
+    pub handoff: vw_api_task::TaskPoolWorkflowStepHandoffDto,
+    pub expected_workflow: Option<TaskPoolWorkflowSnapshotDto>,
+}
+
 /// Agent Scheduler 项目 workflow 快照响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardWorkflowResponse {

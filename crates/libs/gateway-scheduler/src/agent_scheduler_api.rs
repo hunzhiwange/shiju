@@ -14,7 +14,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskBoardTaskDto,
     AgentSchedulerTaskLogsResponse, AgentSchedulerTaskMetadataUpdateRequest,
     AgentSchedulerTaskMetadataUpdateResponse, AgentSchedulerWakeRequest,
-    AgentSchedulerWakeResponse,
+    AgentSchedulerWakeResponse, AgentSchedulerUpdateWorkflowHandoffRequest,
 };
 
 use super::GatewaySchedulerClient;
@@ -126,6 +126,15 @@ impl GatewaySchedulerClient {
         self.ensure_scheduler_tenant_scope(scope)?;
         let path = agent_scheduler_workflow_path(scope);
         self.transport.put_json(&path, &[], request).await
+    }
+
+    pub async fn agent_scheduler_update_workflow_handoff(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        request: &AgentSchedulerUpdateWorkflowHandoffRequest,
+    ) -> Result<AgentSchedulerTaskBoardWorkflowResponse, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        self.transport.patch_json(&agent_scheduler_workflow_path(scope), &[], request).await
     }
 
     pub async fn agent_scheduler_task_labels(

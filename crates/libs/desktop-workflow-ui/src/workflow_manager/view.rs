@@ -801,11 +801,8 @@ fn build_draft_editor(i18n: desktop_i18n::I18n, draft: &WorkflowDraft) -> Elemen
     form = form.push(input_row(
         text(i18n.__("初始步骤")).size(13),
         settings_select(
-            next_options(draft)
-                .into_iter()
-                .filter(|option| option.target_key.is_some())
-                .collect::<Vec<_>>(),
-            next_options(draft).into_iter().find(|option| {
+            next_options(&draft.statuses).collect::<Vec<_>>(),
+            next_options(&draft.statuses).find(|option| {
                 option.target_key.as_deref() == Some(draft.initial_status_key.as_str())
                     || draft.initial_status_key.is_empty()
                         && option.target_key.as_deref()
@@ -973,63 +970,14 @@ fn build_status_row<'a>(
                     (false, "完成后进入", completion_status_key),
                     (true, "退回时进入", return_status_key),
                 ] {
-                    let options = next_options(draft)
-                        .into_iter()
-                        .filter(|option| {
-                            option.target_key.as_deref() != Some(status.key.as_str())
-                                && (!is_return
-                                    || option.target_key.as_ref().is_none_or(|key| {
-                                        draft.statuses.iter().any(|status| {
-                                            &status.key == key
-                                                && !matches!(
-                                                    status.role,
-                                                    StatusRole::Done | StatusRole::Archived
-                                                )
-                                        })
-                                    }))
-                        })
-                        .map(|mut option| {
-                            if option.target_key.is_none() {
-                                option.label = i18n
-                                    .__(if is_return {
-                                        "不允许退回"
-                                    } else {
-                                        "按顺序进入下一步"
-                                    })
-                                    .into();
-                            }
-                            option
-                        })
-                        .collect::<Vec<_>>();
-                    let handoff = status.handoff.clone();
                     fields = fields.push(input_row(
                         text(i18n.__(label)).size(13),
-                        settings_select(
-                            options.clone(),
-                            Some(NextStatusOption::selected(&options, selected.clone(), i18n)),
-                            move |option| {
-                                let mut handoff = handoff.clone();
-                                if let StepHandoff::Agent {
-                                    completion_status_key,
-                                    return_status_key,
-                                    ..
-                                } = &mut handoff
-                                {
-                                    if is_return {
-                                        *return_status_key = option.target_key;
-                                    } else {
-                                        *completion_status_key = option.target_key;
-                                    }
-                                }
-                                Message::WorkflowManager(
-                                    WorkflowManagerMessage::DraftStatusHandoffChanged {
-                                        index,
-                                        handoff,
-                                    },
-                                )
-                            },
-                        )
-                        .width(Length::Fill),
+                        handoff_destination(
+                            i18n, &draft.statuses, &status.key, is_return, selected.clone(),
+                            &status.handoff, move |handoff| Message::WorkflowManager(
+                                WorkflowManagerMessage::DraftStatusHandoffChanged { index, handoff },
+                            ),
+                        ),
                     ));
                 }
             }
@@ -1082,8 +1030,26 @@ fn identity_picker<'a>(
     id: &str,
     is_agent: bool,
 ) -> Element<'a, Message> {
-    let options = draft
-        .identities
+    input_row(
+        text(i18n.__(if is_agent { "智能体" } else { "成员" })).size(13),
+        handoff_identity(i18n, &draft.identities, &status.handoff, id, is_agent, move |handoff| {
+            Message::WorkflowManager(WorkflowManagerMessage::DraftStatusHandoffChanged {
+                index,
+                handoff,
+            })
+        }),
+    )
+}
+
+pub(super) fn handoff_identity<'a>(
+    i18n: desktop_i18n::I18n,
+    identities: &[HandoffIdentity],
+    handoff: &StepHandoff,
+    id: &str,
+    is_agent: bool,
+    on_change: impl Fn(StepHandoff) -> Message + 'a,
+) -> Element<'a, Message> {
+    let options = identities
         .iter()
         .filter(|identity| identity.is_agent == is_agent)
         .cloned()
@@ -1095,41 +1061,36 @@ fn identity_picker<'a>(
             is_agent,
         })
     });
-    let handoff = status.handoff.clone();
-    input_row(
-        text(i18n.__(if is_agent { "智能体" } else { "成员" })).size(13),
-        settings_select(options, selected, move |identity| {
-            let mut handoff = handoff.clone();
-            match &mut handoff {
-                StepHandoff::Agent { agent_id, .. } => *agent_id = identity.id,
-                StepHandoff::Member { member_id } => *member_id = identity.id,
-                _ => {}
-            }
-            Message::WorkflowManager(WorkflowManagerMessage::DraftStatusHandoffChanged {
-                index,
-                handoff,
-            })
-        })
-        .placeholder(i18n.__(if is_agent { "请选择智能体" } else { "请选择当前登录成员" }))
-        .width(Length::Fill),
-    )
+    let handoff = handoff.clone();
+    settings_select(options, selected, move |identity| {
+        let mut handoff = handoff.clone();
+        match &mut handoff {
+            StepHandoff::Agent { agent_id, .. } => *agent_id = identity.id,
+            StepHandoff::Member { member_id } => *member_id = identity.id,
+            _ => {}
+        }
+        on_change(handoff)
+    })
+    .placeholder(i18n.__(if is_agent { "请选择智能体" } else { "请选择当前登录成员" }))
+    .width(Length::Fill)
+    .into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HandoffKind {
+pub(super) enum HandoffKind {
     Keep,
     Agent,
     Member,
 }
 impl HandoffKind {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Keep => "保留负责人",
             Self::Agent => "交给智能体",
             Self::Member => "交给成员",
         }
     }
-    fn empty(self) -> StepHandoff {
+    pub(super) fn empty(self) -> StepHandoff {
         match self {
             Self::Keep => StepHandoff::KeepAssignee,
             Self::Member => StepHandoff::Member { member_id: String::new() },
@@ -1166,19 +1127,52 @@ impl fmt::Display for CategoryOption {
     }
 }
 
-fn next_options(draft: &WorkflowDraft) -> Vec<NextStatusOption> {
-    let mut options = vec![NextStatusOption { target_key: None, label: String::new() }];
-    options.extend(
-        draft
-            .statuses
-            .iter()
-            .filter(|status| status.in_workflow && status.enabled && !status.key.trim().is_empty())
-            .map(|status| NextStatusOption {
-                target_key: Some(status.key.trim().into()),
-                label: status.label.clone(),
-            }),
-    );
-    options
+pub(super) fn handoff_destination<'a>(
+    i18n: desktop_i18n::I18n,
+    statuses: &[WorkflowDraftStatus],
+    status_key: &str,
+    is_return: bool,
+    selected: Option<String>,
+    handoff: &StepHandoff,
+    on_change: impl Fn(StepHandoff) -> Message + 'a,
+) -> Element<'a, Message> {
+    let default = if is_return {
+        i18n.__("不允许退回").to_owned()
+    } else {
+        statuses.iter().filter(|status| status.in_workflow)
+            .skip_while(|status| status.key != status_key).nth(1)
+            .filter(|status| status.enabled)
+            .and_then(|status| i18n.format("下一步（%s）", &[i18n.__(&status.label).into()]).ok())
+            .unwrap_or_else(|| i18n.__("无后续步骤").to_owned())
+    };
+    let mut options = vec![NextStatusOption { target_key: None, label: default }];
+    options.extend(next_options(statuses.iter().filter(|status| {
+        status.key != status_key
+            && !(is_return && matches!(status.role, StatusRole::Done | StatusRole::Archived))
+    })));
+    let selected = NextStatusOption::selected(&options, selected, i18n);
+    let handoff = handoff.clone();
+    settings_select(options, Some(selected), move |option| {
+        let mut handoff = handoff.clone();
+        if let StepHandoff::Agent { completion_status_key, return_status_key, .. } = &mut handoff {
+            let target = if is_return { return_status_key } else { completion_status_key };
+            *target = option.target_key;
+        }
+        on_change(handoff)
+    })
+    .width(Length::Fill)
+    .into()
+}
+
+fn next_options<'a>(
+    statuses: impl IntoIterator<Item = &'a WorkflowDraftStatus>,
+) -> impl Iterator<Item = NextStatusOption> {
+    statuses.into_iter()
+        .filter(|status| status.in_workflow && status.enabled && !status.key.trim().is_empty())
+        .map(|status| NextStatusOption {
+            target_key: Some(status.key.trim().into()),
+            label: status.label.clone(),
+        })
 }
 #[derive(Debug, Clone, Eq)]
 struct NextStatusOption {

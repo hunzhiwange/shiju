@@ -345,6 +345,7 @@ impl App {
         };
         let root_content = views::task_board::with_search_modal(self, root_content);
         let root_content = views::task_board::with_work_log_modal(self, root_content);
+        let root_content = views::workflow_manager::with_project_drawer(self, root_content);
 
         // 如果显示了"关于"模态框，则在根内容之上叠加
         let root_content: Element<'_, Message> = if self.navigation_panels.show_about_modal {

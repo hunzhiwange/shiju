@@ -61,6 +61,37 @@ fn lifecycle_projection_preserves_step_rules_and_categories() {
 }
 
 #[test]
+fn selectable_statuses_after_uses_step_order_and_skips_disabled_targets() {
+    use crate::models::TaskStatus;
+
+    let mut workflow = registry::task_workflow_from_lifecycle_dto(&lifecycle_workflow_dto()).unwrap();
+    workflow.steps.swap(2, 3);
+    let working = TaskStatus::parse_key("working").unwrap();
+    let closed = TaskStatus::parse_key("closed").unwrap();
+    let done = TaskStatus::parse_key("done").unwrap();
+    assert_eq!(
+        workflow
+            .selectable_statuses_after(working)
+            .rev()
+            .map(|status| status.status)
+            .collect::<Vec<_>>(),
+        vec![done, closed],
+    );
+    assert!(workflow.selectable_statuses_after(done).next().is_none());
+    assert!(workflow.selectable_statuses_after(TaskStatus::Pool).next().is_none());
+
+    for definition in &mut workflow.statuses {
+        if matches!(definition.key.as_str(), "working" | "closed") {
+            definition.enabled = false;
+        }
+    }
+    assert_eq!(
+        workflow.selectable_statuses_after(working).map(|status| status.status).collect::<Vec<_>>(),
+        vec![done],
+    );
+}
+
+#[test]
 fn lifecycle_cache_replaces_atomically_and_keeps_handoff_configuration() {
     let _guard = runtime_task_lifecycle_cache_test_lock();
     reset_runtime_task_lifecycle_cache().unwrap();

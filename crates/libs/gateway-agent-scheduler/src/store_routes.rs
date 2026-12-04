@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
 use task_scheduler::store::tasks::TaskBoardCreateInputError;
 use vw_api_agent_scheduler::{
-    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
+    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse, AgentSchedulerUpdateWorkflowHandoffRequest,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse, AgentSchedulerSubtaskChange,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
     AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, AgentSchedulerWorkLogsQuery,
@@ -301,6 +301,35 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             WorkflowSelectionError::Conflict(message) => ApiError::conflict(message),
             WorkflowSelectionError::Storage(error) => map_scheduler_error(error),
         })?;
+        Ok(AgentSchedulerTaskBoardWorkflowResponse {
+            project_id: project_id.into(),
+            workflow: Some(workflow),
+        })
+    }
+
+    async fn update_task_board_workflow_handoff(
+        &self,
+        project_id: String,
+        context: AgentSchedulerContext,
+        request: AgentSchedulerUpdateWorkflowHandoffRequest,
+    ) -> Result<AgentSchedulerTaskBoardWorkflowResponse, ApiError> {
+        let dispatch_lock = self.project_dispatch_lock(&context);
+        let _dispatch_guard = dispatch_lock.lock().await;
+        self.store.initialize_project(&context).map_err(map_scheduler_error)?;
+        let mut workflow = request.expected_workflow.clone().unwrap_or_else(
+            task_scheduler::lifecycle_bridge::builtin_task_workflow_snapshot,
+        );
+        let step = workflow.steps.iter_mut().find(|step| step.status_key == request.status_key)
+            .ok_or_else(|| ApiError::not_found("project workflow step not found"))?;
+        step.handoff = request.handoff;
+        workflow.validate_for_schedule().map_err(ApiError::bad_request)?;
+        self.validate_step_handoff(&context, &request.status_key, &workflow).await?;
+        let conflict = self.store.replace_task_board_workflow_handoff(
+            &context, request.expected_workflow.as_ref(), &workflow,
+        ).map_err(map_scheduler_error)?;
+        if let Some(message) = conflict {
+            return Err(ApiError::conflict(message));
+        }
         Ok(AgentSchedulerTaskBoardWorkflowResponse {
             project_id: project_id.into(),
             workflow: Some(workflow),

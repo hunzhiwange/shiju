@@ -554,6 +554,7 @@ impl PostgresAgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         expected: Option<&TaskPoolWorkflowSnapshotDto>,
         workflow: &TaskPoolWorkflowSnapshotDto,
+        default: Option<&TaskPoolWorkflowSnapshotDto>,
     ) -> Result<Option<String>> {
         let scope = context.storage_scope()?;
         let project = scope.project_scope();
@@ -584,7 +585,7 @@ impl PostgresAgentSchedulerStore {
                    AND status NOT IN ('cancelled', 'archived') ORDER BY id FOR UPDATE"),
                 project_params,
             )?.iter().map(map_task_row).collect::<Result<Vec<_>>>()?;
-            if let Some(conflict) = workflow_task_conflicts(&tasks, current.as_ref(), workflow) {
+            if let Some(conflict) = workflow_task_conflicts(&tasks, current.as_ref().or(default), workflow) {
                 return Ok(Some(conflict));
             }
 

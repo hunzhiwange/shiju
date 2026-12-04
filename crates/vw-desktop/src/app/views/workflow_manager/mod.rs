@@ -1,5 +1,5 @@
 //! Desktop lifecycle manager wiring.
-use crate::app::{App, Message};
+use crate::app::{App, Message, Screen};
 use crate::app::components::system_settings::task_settings::project_path;
 use crate::app::message::task_board::{
     TaskBoardMessage, next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
@@ -7,9 +7,9 @@ use crate::app::message::task_board::{
 use crate::app::state::ToastKind;
 use desktop_task_model::workflow::TaskPoolWorkflowSnapshotDto;
 use desktop_workflow_ui::workflow_manager as domain;
-pub use domain::{WorkflowManagerMessage, WorkflowManagerState, WorkflowManagerTab, WorkflowDraftStatus, WorkflowManagerFeedback, LifecycleWorkflowListResult, update};
+pub use domain::{WorkflowManagerMessage, WorkflowManagerState, WorkflowManagerTab, WorkflowDraftStatus, WorkflowManagerFeedback, LifecycleWorkflowListResult, ProjectWorkflowDrawerEvent, update};
 use iced::{Element, Task};
-use vw_api_agent_scheduler::AgentSchedulerSelectWorkflowRequest;
+use vw_api_agent_scheduler::{AgentSchedulerSelectWorkflowRequest, AgentSchedulerUpdateWorkflowHandoffRequest};
 fn client() -> domain::ClientResult {
     Ok(gateway_task_lifecycle::GatewayTaskLifecycleClient::new(crate::app::config::gateway_client()?.transport().clone()))
 }
@@ -84,6 +84,34 @@ pub(crate) fn settings_overlay<'a>(app: &App, base: Element<'a, Message>) -> Ele
     )
 }
 
+pub(crate) fn with_project_drawer<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    use desktop_ui_controls::system_settings_common::panels::settings_right_drawer_overlay;
+    use iced::{Length, widget::container};
+
+    let Some(path) = active_drawer_path(app) else { return base };
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    let body = container(domain::project_drawer(&app.workflow_manager, i18n, path).map(map_message))
+        .width(Length::Fill)
+        .max_width(440)
+        .into();
+    let close = Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(ProjectWorkflowDrawerEvent::Close));
+    let drawer = settings_right_drawer_overlay(base, Some((close, body)));
+    settings_overlay(app, drawer)
+}
+
+pub(crate) fn active_drawer_path(app: &App) -> Option<&str> {
+    app.workflow_manager.project_drawer_path().filter(|path| {
+        !app.navigation_panels.show_system_settings
+            && app.navigation_tabs.screen == Screen::TaskBoard
+            && app.task_board.work_project.is_some()
+            && app.navigation_tabs.project_path.as_deref() == Some(*path)
+    })
+}
+
+fn workflow_project_path(app: &App) -> Option<&str> {
+    active_drawer_path(app).or_else(|| project_path(app))
+}
+
 /// 读取与项目编辑器、看板共用的调度工作流快照。
 pub(crate) async fn load_project_workflow(path: &str) -> domain::ProjectWorkflowResult {
     let scope = resolve_task_board_scheduler_scope(path).await?;
@@ -114,7 +142,7 @@ pub(crate) async fn select_project_workflow(
 }
 
 fn load_project_workflow_task(app: &mut App) -> Task<Message> {
-    let Some(path) = project_path(app).map(str::to_owned) else {
+    let Some(path) = workflow_project_path(app).map(str::to_owned) else {
         return Task::none();
     };
     let Some(generation) = app.workflow_manager.begin_project_workflow_load(&path) else {
@@ -128,8 +156,77 @@ fn load_project_workflow_task(app: &mut App) -> Task<Message> {
     })
 }
 
+fn save_project_handoff(app: &mut App) -> Task<Message> {
+    let Some(path) = active_drawer_path(app).map(str::to_owned) else {
+        return Task::none();
+    };
+    let Some(edit) = app.workflow_manager.begin_project_handoff_edit(&path) else {
+        return Task::none();
+    };
+    let request = AgentSchedulerUpdateWorkflowHandoffRequest {
+        status_key: edit.status_key,
+        handoff: edit.handoff,
+        expected_workflow: edit.expected_workflow,
+    };
+    let request_path = path.clone();
+    let generation = edit.generation;
+    Task::perform(async move {
+        let scope = resolve_task_board_scheduler_scope(&request_path).await?;
+        let client = crate::app::gateway_client()?;
+        let response = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+            .agent_scheduler_update_workflow_handoff(&scope, &request).await?;
+        if &response.project_id != scope.project_scope().project_id() {
+            return Err("网关返回了其他项目的工作流".into());
+        }
+        let snapshot = response.workflow
+            .filter(|workflow| workflow.steps.iter().any(|step| {
+                step.status_key == request.status_key && step.handoff == request.handoff
+            }))
+            .ok_or_else(|| "网关未确认项目工作流交接设置".to_string())?;
+        Ok(Some(snapshot))
+    }, move |result| Message::WorkflowManager(WorkflowManagerMessage::ProjectWorkflowApplied {
+        path: path.clone(), generation, result,
+    }))
+}
+
 /// 更新应用中的工作流状态、刷新运行时缓存并派发网关副作用。
 pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Message> {
+    use ProjectWorkflowDrawerEvent::*;
+    use crate::app::message::ViewMessage;
+
+    let message = match message {
+        WorkflowManagerMessage::ProjectDrawer(Open(path)) => {
+            if app.navigation_tabs.screen != Screen::TaskBoard
+                || app.navigation_tabs.project_path.as_deref() != Some(path.as_str())
+                || app.task_board.work_project.is_none()
+                || app.navigation_panels.show_system_settings
+            {
+                return Task::none();
+            }
+            app.workflow_manager.open_project_drawer(path);
+            WorkflowManagerMessage::RefreshLifecycles
+        }
+        WorkflowManagerMessage::ProjectDrawer(Close) => {
+            app.workflow_manager.close_project_drawer();
+            return Task::none();
+        }
+        WorkflowManagerMessage::ProjectDrawer(Manage) => {
+            app.task_settings_project = active_drawer_path(app).map(str::to_owned);
+            app.workflow_manager.close_project_drawer();
+            return crate::app::message::view::update(
+                app,
+                ViewMessage::OpenSystemSettingsTab(desktop_settings_shell::SystemTab::TaskWorkflow),
+            );
+        }
+        WorkflowManagerMessage::ProjectDrawer(Reload) => {
+            if let Some(path) = active_drawer_path(app).map(str::to_owned) {
+                app.workflow_manager.open_project_drawer(path);
+            }
+            WorkflowManagerMessage::RefreshLifecycles
+        }
+        WorkflowManagerMessage::ProjectDrawer(SaveHandoff) => return save_project_handoff(app),
+        message => message,
+    };
     if let WorkflowManagerMessage::HandoffDirectoryLoaded { account_id, .. } = &message {
         if app.account.active_account().map_or("", |account| account.id()) != account_id {
             return Task::none();
@@ -143,7 +240,7 @@ pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Messag
     let project_task = match message {
         WorkflowManagerMessage::RefreshLifecycles => load_project_workflow_task(app),
         WorkflowManagerMessage::ApplyProjectWorkflow { path, workflow_id } => {
-            if project_path(app) != Some(path.as_str()) {
+            if workflow_project_path(app) != Some(path.as_str()) {
                 update(&mut app.workflow_manager, &mut domain::registry_from_runtime(),
                     WorkflowManagerMessage::CancelPendingConfirmation);
                 return Task::none();
@@ -182,7 +279,7 @@ pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Messag
                     } else {
                         Task::none()
                     };
-                    if current && project_path(app) == Some(path.as_str()) {
+                    if current && workflow_project_path(app) == Some(path.as_str()) {
                         Task::batch([
                             refresh,
                             app.show_localized_toast(ToastKind::Success, "项目工作流已应用", vec![]),
@@ -191,7 +288,7 @@ pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Messag
                         refresh
                     }
                 }
-                Err(error) if current && project_path(app) == Some(path.as_str()) => app.show_localized_toast(
+                Err(error) if current && workflow_project_path(app) == Some(path.as_str()) => app.show_localized_toast(
                     ToastKind::Error, "应用项目工作流失败：%s", vec![error.into()],
                 ),
                 Err(_) => Task::none(),

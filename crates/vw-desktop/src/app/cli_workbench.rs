@@ -12,6 +12,7 @@ use vw_api_types::cli_workbench::{
 
 use super::{App, Message};
 
+pub(crate) mod history;
 pub(in crate::app) mod recovery;
 mod ssh;
 mod terminal;

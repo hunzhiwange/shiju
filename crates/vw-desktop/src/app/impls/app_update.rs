@@ -243,7 +243,11 @@ impl App {
         if local_skills_visible && !crate::app::components::system_settings_skills::is_visible(self) {
             crate::app::components::system_settings_skills::invalidate(self);
         }
-        crate::app::page_history::record(self);
+        let task = if let Some(history) = crate::app::page_history::after_update(self) {
+            Task::batch([task, history])
+        } else {
+            task
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let task = if !self.shutdown_requested
             && (!self.work_browser.closed || self.work_browser_controller.is_visible())

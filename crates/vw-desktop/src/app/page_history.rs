@@ -2,10 +2,13 @@
 
 use super::{
     App, Message, Screen,
-    message::{ViewMessage, view},
+    message::{ViewMessage, task_board, view},
 };
 use desktop_settings_shell::{SystemTab, search::SystemSettingsSearchTarget as SettingsTarget};
 use iced::{Element, Task, window};
+
+mod subpage;
+use subpage::Subpage;
 
 const HISTORY_LIMIT: usize = 100;
 
@@ -18,8 +21,9 @@ pub enum HistoryDirection {
 #[derive(Clone, PartialEq, Eq)]
 enum Page {
     Home,
-    Tab(Screen, String),
-    Settings(SettingsTarget),
+    Tab(Screen, String, Subpage),
+    TaskBoard(task_board::HistoryPage),
+    Settings(SettingsTarget, Subpage),
 }
 
 impl Page {
@@ -42,7 +46,7 @@ impl Page {
                 SystemTab::Gateway => SettingsTarget::Gateway(app.gateway_settings.active_tab),
                 tab => SettingsTarget::TopLevel(tab),
             };
-            return Some(Self::Settings(target));
+            return Some(Self::Settings(target, Subpage::settings(app, target)));
         }
 
         let tabs = &app.navigation_tabs;
@@ -50,18 +54,85 @@ impl Page {
             Some(Self::Home)
         } else {
             let id = tabs.active_tab_id.as_deref()?;
-            tabs.open_tabs
-                .iter()
-                .any(|tab| tab.id == id && tab.screen == tabs.screen)
-                .then(|| Self::Tab(tabs.screen, id.to_owned()))
+            if !tabs.open_tabs.iter().any(|tab| tab.id == id && tab.screen == tabs.screen) {
+                return None;
+            }
+            if tabs.screen == Screen::TaskBoard {
+                return task_board::HistoryPage::current(app).map(Self::TaskBoard);
+            }
+            Some(Self::Tab(tabs.screen, id.to_owned(), Subpage::current(app, tabs.screen)))
+        }
+    }
+
+    fn available(&self, app: &App) -> bool {
+        match self {
+            Self::TaskBoard(page) => page.can_restore(app),
+            Self::Tab(_, _, subpage) => self.message(app).is_some() && subpage.available(app),
+            Self::Settings(_, subpage) => subpage.available(app),
+            _ => self.message(app).is_some(),
+        }
+    }
+
+    fn restore(&self, app: &mut App) -> Task<Message> {
+        match self {
+            Self::TaskBoard(page) => page.restore(app),
+            Self::Settings(target, subpage) => {
+                let open = if matches!(Self::current(app), Some(Self::Settings(current, _)) if current == *target)
+                {
+                    Task::none()
+                } else {
+                    view::update(app, ViewMessage::OpenSystemSettingsTarget(*target))
+                };
+                Task::batch([open, subpage.restore(app)])
+            }
+            Self::Tab(screen, id, subpage) => {
+                let selected = |app: &App| {
+                    app.navigation_tabs.screen == *screen
+                        && app.navigation_tabs.active_tab_id.as_ref() == Some(id)
+                };
+                let tab = if selected(app) {
+                    Task::none()
+                } else {
+                    self.message(app).map_or_else(Task::none, |message| view::update(app, message))
+                };
+                if selected(app) { Task::batch([tab, subpage.restore(app)]) } else { tab }
+            }
+            _ => self.message(app).map_or_else(Task::none, |message| view::update(app, message)),
+        }
+    }
+
+    fn is_same_tab(&self, current: &Self) -> bool {
+        match (self, current) {
+            (Self::TaskBoard(target), Self::TaskBoard(current)) => target.same_project(current),
+            (Self::Tab(screen, id, _), Self::Tab(current_screen, current_id, _)) => {
+                screen == current_screen && id == current_id
+            }
+            _ => false,
+        }
+    }
+
+    fn loading_from(&self, current: &Self, app: &App) -> Option<bool> {
+        match (self, current) {
+            (Self::TaskBoard(target), Self::TaskBoard(current))
+                if target.detail_list_visible(current) =>
+            {
+                Some(app.task_board.task_board_loading)
+            }
+            (Self::Tab(_, _, target), Self::Tab(_, _, current_page))
+                if self.is_same_tab(current) =>
+            {
+                target.loading_from(current_page, app)
+            }
+            _ => None,
         }
     }
 
     fn message(&self, app: &App) -> Option<ViewMessage> {
         Some(match self {
             Self::Home => ViewMessage::GoHome,
-            Self::Settings(target) => ViewMessage::OpenSystemSettingsTarget(*target),
-            Self::Tab(screen, id) => {
+            Self::TaskBoard(_) => return None,
+            Self::Settings(target, _) => ViewMessage::OpenSystemSettingsTarget(*target),
+            Self::Tab(screen, id, _) => {
                 if app
                     .navigation_tabs
                     .open_tabs
@@ -86,20 +157,21 @@ impl Page {
 pub(crate) struct State {
     pages: Vec<Page>,
     index: usize,
+    // The list can be visible while a detail page's data is being loaded.
+    waiting_for_page: bool,
 }
 
 impl State {
-    fn destination(&self, app: &App, direction: HistoryDirection) -> Option<(usize, ViewMessage)> {
+    fn destination(&self, app: &App, direction: HistoryDirection) -> Option<usize> {
         let visit = |index: usize| {
             let page = &self.pages[index];
-            if self.pages.get(self.index) == Some(page) {
-                return None;
-            }
-            page.message(app).map(|message| (index, message))
+            self.pages.get(self.index) != Some(page) && page.available(app)
         };
         match direction {
-            HistoryDirection::Back => (0..self.index).rev().find_map(visit),
-            HistoryDirection::Forward => (self.index + 1..self.pages.len()).find_map(visit),
+            HistoryDirection::Back => (0..self.index).rev().find(|&index| visit(index)),
+            HistoryDirection::Forward => {
+                (self.index + 1..self.pages.len()).find(|&index| visit(index))
+            }
         }
     }
 }
@@ -110,7 +182,34 @@ pub(crate) fn initialize(app: &mut App) {
     }
 }
 
-pub(crate) fn record(app: &mut App) {
+pub(crate) fn after_update(app: &mut App) -> Option<Task<Message>> {
+    if app.page_history.waiting_for_page {
+        let index = app.page_history.index;
+        let target = &app.page_history.pages[index];
+        if let Some(current) = Page::current(app)
+            && let Some(loading) = target.loading_from(&current, app)
+        {
+            if loading || task_board::history_navigation_blocked(app) || subpage::blocked(app) {
+                return None;
+            }
+            let target = target.clone();
+            let task = target.restore(app);
+            if let Some(current) = Page::current(app) {
+                if target.loading_from(&current, app) == Some(true) {
+                    return Some(task);
+                }
+                app.page_history.pages[index] = current;
+            }
+            app.page_history.waiting_for_page = false;
+            return Some(task);
+        }
+        app.page_history.waiting_for_page = false;
+    }
+    record(app);
+    None
+}
+
+fn record(app: &mut App) {
     let Some(page) = Page::current(app) else {
         return;
     };
@@ -148,30 +247,51 @@ pub(crate) fn can_navigate(
         && (!app.navigation_panels.show_system_settings
             || app.navigation_panels.system_settings_help_tab.is_none())
         && !app.search.show_search_overlay
+        && !task_board::history_navigation_blocked(app)
+        && !subpage::blocked(app)
         && app.page_history.destination(app, direction).is_some()
 }
 
 pub(crate) fn navigate(app: &mut App, direction: HistoryDirection) -> Task<Message> {
-    let Some((index, message)) = app.page_history.destination(app, direction) else {
+    let Some(index) = app.page_history.destination(app, direction) else {
         return Task::none();
     };
+    app.page_history.waiting_for_page = false;
+    let destination = app.page_history.pages[index].clone();
     app.navigation_panels.close_menu();
-    let leaving_settings = app.navigation_panels.show_system_settings
-        && !matches!(app.page_history.pages[index], Page::Settings(_));
+    let close_detail =
+        if matches!(Page::current(app), Some(Page::Settings(_, Subpage::Models(Some(_)))))
+            && !matches!(destination, Page::Settings(_, Subpage::Models(_)))
+        {
+            Subpage::Models(None).restore(app)
+        } else {
+            Task::none()
+        };
+    let leaving_settings =
+        app.navigation_panels.show_system_settings && !matches!(destination, Page::Settings(..));
     let close_settings = if leaving_settings {
         view::update(app, ViewMessage::ToggleSystemSettings)
     } else {
         Task::none()
     };
-    let select_page = if Page::current(app).as_ref() == app.page_history.pages.get(index) {
+    let select_page = if Page::current(app).as_ref() == Some(&destination) {
         Task::none()
     } else {
-        view::update(app, message)
+        destination.restore(app)
     };
-    if Page::current(app).as_ref() == app.page_history.pages.get(index) {
-        app.page_history.index = index;
+    if let Some(current) = Page::current(app) {
+        if current == destination {
+            app.page_history.index = index;
+        } else if destination.is_same_tab(&current) {
+            app.page_history.index = index;
+            app.page_history.waiting_for_page =
+                destination.loading_from(&current, app) == Some(true);
+            if !app.page_history.waiting_for_page {
+                app.page_history.pages[index] = current;
+            }
+        }
     }
-    Task::batch([close_settings, select_page])
+    Task::batch([close_detail, close_settings, select_page])
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -35,7 +35,8 @@ pub(crate) use helpers::{
 pub use message::TaskBoardMessage;
 pub(crate) use message::WorktreePoolMaintenanceOutcome;
 pub(crate) use update::{
-    activate_tab, close_tab, list_bulk_delete_count, list_bulk_parent_candidates, list_bulk_parent_open,
+    HistoryPage, activate_tab, close_tab, history_navigation_blocked, list_bulk_delete_count,
+    list_bulk_parent_candidates, list_bulk_parent_open,
 };
 pub(in crate::app) use work_view_prefs::filter as work_filter_draft;
 pub use update::update;

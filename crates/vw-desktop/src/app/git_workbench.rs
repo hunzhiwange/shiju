@@ -10,6 +10,7 @@ use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 
 mod files;
 mod find;
+pub(crate) mod history;
 #[cfg(test)]
 mod project_switch_tests;
 mod view;

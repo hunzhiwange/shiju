@@ -10,6 +10,7 @@ pub(crate) mod chat;
 pub(crate) mod chat_picker;
 pub(crate) mod cron_schedules;
 mod departments;
+pub(crate) mod history;
 mod portraits;
 mod shared;
 mod shared_api;

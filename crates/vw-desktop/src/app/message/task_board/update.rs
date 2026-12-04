@@ -12,6 +12,9 @@ use super::*;
 
 #[path = "update/detail.rs"]
 mod detail_update;
+#[path = "update/history.rs"]
+mod history;
+pub(crate) use history::{HistoryPage, history_navigation_blocked};
 #[path = "update/creation.rs"]
 mod creation;
 #[path = "update/form_prompt.rs"]

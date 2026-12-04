@@ -20,6 +20,7 @@ INSTALL = f"/desktop/acp-install/{AGENT}"
 PROJECTION = "/shiju-vtcode-mcp/coexistence"
 PATCHES = sigit.ROOT / "patches/acp-model-source/sigit"
 SOURCES = ("cli_local", "session_model")
+UNSUPPORTED_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 
 
 def read(context, phase, route, *args, **kwargs):
@@ -41,10 +42,12 @@ def check_gateway(context):
                   and instructions["commands"] == [] and bool(instructions["unavailable_reason"]))
     reject(context, "installation", INSTALL, instructions["unavailable_reason"])
     spec = read(context, "launch", "/global/config/acp/defaults")[AGENT]
-    context.check("launch", spec["command"] == "" and spec["args"] == []
+    context.check("launch", spec["command"] == "" and spec.get("args", []) == []
+                  and spec.get("env", {}) == {}
                   and read(context, "launch", "/global/config/acp/installed")[AGENT] is False)
     query = "?" + urlencode({"directory": str(context.workspace)})
-    sid = read(context, "launch", "/session" + query, {"title": "siGit Linux acceptance"})["id"]
+    # A titled session is no longer a draft in the public source-selection route.
+    sid = read(context, "launch", "/session" + query, {})["id"]
     for source in SOURCES:
         caps = read(context, source, f"/acp-model-source/{AGENT}")["model_source_capabilities"]
         context.check(source, [entry for entry in caps if entry["source"] == source] == [
@@ -54,7 +57,7 @@ def check_gateway(context):
         if source == "session_model":
             selection["model"] = f"coexistence-fixture/{sigit.MODEL}"
         reject(context, source, f"/session/{sid}/acp-model-source" + query,
-               "no verified entry point for the selected model source",
+               UNSUPPORTED_SOURCE,
                {"agent": AGENT, "selection": selection}, "PUT")
     return query
 

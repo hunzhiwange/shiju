@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a private ARM64 siGit candidate through the production stdio supervisor."""
+"""Inspect or run a private GNU Linux siGit candidate."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -23,6 +23,18 @@ from verify_acp_skill_coexistence import model_server
 WORKSPACE = "/tmp/work"
 MODEL = sigit.MODEL
 REVISION = "sigit-1.7.10-linux-readonly-v7"
+INTERPRETERS = {
+    "aarch64": "/lib/ld-linux-aarch64.so.1",
+    "x86_64": "/lib64/ld-linux-x86-64.so.2",
+}
+
+
+def host_architecture():
+    architecture = platform.machine()
+    require(platform.system() == "Linux" and architecture in INTERPRETERS
+            and os.geteuid() != 0 and (os.confstr("CS_GNU_LIBC_VERSION") or "").startswith("glibc "),
+            "requires a GNU Linux aarch64 or x86_64 standard-user host")
+    return architecture
 
 
 def dynamic_closure(root, entry, loader, files):
@@ -49,26 +61,36 @@ def dynamic_closure(root, entry, loader, files):
     return dependencies
 
 
-def stage(candidate, directory):
+def inspect_artifact(candidate, architecture):
+    require(candidate.resolve(strict=True) == candidate and candidate.is_dir(),
+            "candidate path must be canonical")
     root_metadata = candidate.stat()
     require(root_metadata.st_uid == os.geteuid() and stat.S_IMODE(root_metadata.st_mode) == 0o700,
             "siGit candidate root must be private and owned")
     manifest = json.loads((sigit.ROOT / "patches/acp-model-source/sigit/linux-readonly.json").read_text())
+    target = architecture + "-unknown-linux-gnu"
+    machine = manifest["targets"][target]
+    expected_interpreter = INTERPRETERS[architecture]
     receipt_file = candidate / "build-receipt.json"
     require(receipt_file.is_file() and not receipt_file.is_symlink(), "missing siGit build receipt")
     receipt = json.loads(receipt_file.read_text())
     require(receipt["revision"] == REVISION and receipt["version"] == sigit.VERSION
-            and receipt["target"] == "aarch64-unknown-linux-gnu"
+            and receipt["target"] == target
             and receipt["prepared_tree_sha256"] == manifest["prepared_tree_sha256"]
             and receipt["candidate_only"] is True and receipt["managed_launch"] is False,
             "unexpected siGit receipt")
-    loader = "libraries/ld-linux-aarch64.so.1"
+    loader = "libraries/" + Path(expected_interpreter).name
     require(receipt["loader"] == Path(loader).name, "unexpected siGit loader")
     entry = "package/sigit"
+    require("build-receipt.json" not in receipt["files"], "siGit build receipt pins itself")
     files = {**receipt["files"], "build-receipt.json": {
         "sha256": sha256(receipt_file), "executable": False,
     }}
-    require({loader, entry, "LICENSE", "NOTICE"} <= files.keys(), "incomplete siGit closure")
+    required = {loader, entry, "LICENSE", "NOTICE", "build-receipt.json"}
+    require(required <= files.keys(), "incomplete siGit closure")
+    require(all(name in required or (Path(name).parent == Path("libraries")
+                and Path(name).as_posix() == name) for name in files),
+            "unexpected package file in siGit closure")
     seen = set()
     for path in sorted(candidate.rglob("*")):
         relative = path.relative_to(candidate).as_posix()
@@ -89,10 +111,11 @@ def stage(candidate, directory):
             # DSOs need an ELF check without requiring their executable bit.
             with path.open("rb") as stream:
                 header = stream.read(20)
-            require(header[:7] == b"\x7fELF\x02\x01\x01" and header[18:20] == b"\xb7\0",
+            require(header[:7] == b"\x7fELF\x02\x01\x01"
+                    and int.from_bytes(header[18:20], "little") == machine,
                     "siGit candidate contains a foreign DSO")
         if relative == entry or relative == loader:
-            verify_elf(path, "aarch64")
+            verify_elf(path, architecture)
     require(seen == files.keys(), "missing file in siGit closure")
     for filename, key in (("LICENSE", "license_sha256"), ("NOTICE", "notice_sha256")):
         require(files[filename]["sha256"] == manifest[key], "siGit distribution notice differs from source")
@@ -102,15 +125,12 @@ def stage(candidate, directory):
         env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
     )
     interpreter = re.search(r"\[Requesting program interpreter: ([^\]]+)\]", headers)
-    require(interpreter is not None and interpreter[1] == "/lib/" + Path(loader).name,
+    require(interpreter is not None and interpreter[1] == expected_interpreter,
             "unexpected siGit ELF interpreter")
-    for name in ("package", "libraries"):
-        shutil.copytree(candidate / name, directory / name)
-    for name in ("config", "workspace", "state"):
-        (directory / name).mkdir(mode=0o700)
     return {
+        "candidate_only": True, "formal_gateway": False, "architecture": architecture,
         "source_tree_sha256": receipt["prepared_tree_sha256"],
-        "elf_machine": 183, "elf_interpreter": interpreter[1],
+        "elf_machine": machine, "elf_interpreter": interpreter[1],
         "dynamic_dependencies": needed,
         "files": {name: {**pin, "size": (candidate / name).stat().st_size,
                          "mode": oct(stat.S_IMODE((candidate / name).stat().st_mode))}
@@ -220,14 +240,15 @@ def expect_mcp_rejection(peer):
 
 
 def verify(supervisor, candidate, log_directory):
-    require(platform.system() == "Linux" and platform.machine() == "aarch64"
-            and os.geteuid() != 0, "requires a GNU ARM64 standard-user guest")
-    require(candidate.resolve(strict=True) == candidate and candidate.is_dir(),
-            "candidate path must be canonical")
-    verify_elf(supervisor, "aarch64")
+    architecture = host_architecture()
+    evidence = inspect_artifact(candidate, architecture)
+    verify_elf(supervisor, architecture)
     with tempfile.TemporaryDirectory(prefix="sigit-candidate-") as folder:
         directory = Path(folder)
-        evidence = stage(candidate, directory)
+        for name in ("package", "libraries"):
+            shutil.copytree(candidate / name, directory / name)
+        for name in ("config", "workspace", "state"):
+            (directory / name).mkdir(mode=0o700)
         token = secrets.token_hex(32)
         config = directory / "config/sigit.json"
         with os.fdopen(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
@@ -269,7 +290,6 @@ def verify(supervisor, candidate, log_directory):
             require(not Path(f"/proc/{pid}").exists(), "restarted siGit survived supervisor exit")
     return {
         **evidence,
-        "candidate_only": True, "formal_gateway": False, "architecture": "aarch64",
         "supervisor_sha256": sha256(supervisor), "process_status": status,
         "authenticated_chat_requests": 5, "model_tools_visible": False,
         "unrequested_write_suppressed": True,
@@ -281,11 +301,17 @@ def verify(supervisor, candidate, log_directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--supervisor", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--supervisor", type=Path)
+    mode.add_argument("--inspect-only", action="store_true",
+                      help="hash the candidate and inspect its dynamic closure without running it")
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    evidence = verify(args.supervisor.resolve(strict=True), args.candidate.absolute(), args.output.parent)
+    if args.inspect_only:
+        evidence = inspect_artifact(args.candidate.absolute(), host_architecture())
+    else:
+        evidence = verify(args.supervisor.resolve(strict=True), args.candidate.absolute(), args.output.parent)
     with args.output.open("x") as output:
         json.dump(evidence, output, sort_keys=True, indent=2)
         output.write("\n")

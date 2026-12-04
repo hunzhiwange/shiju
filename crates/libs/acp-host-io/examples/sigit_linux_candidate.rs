@@ -1,5 +1,9 @@
 //! Run the private siGit candidate with the production supervisor and synthetic model relay.
-#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::io::Result<()> {
     use acp_host_io::isolated_stdio::{
@@ -26,8 +30,10 @@ async fn main() -> std::io::Result<()> {
     let relay = PrivateStdioRelay::start(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))?;
     let relay_socket = relay.socket_path().to_owned();
     let libraries = stage.join("libraries");
+    let loader =
+        if cfg!(target_arch = "x86_64") { "ld-linux-x86-64.so.2" } else { "ld-linux-aarch64.so.1" };
     let mut command = prepare_restricted_stdio(
-        &libraries.join("ld-linux-aarch64.so.1"),
+        &libraries.join(loader),
         &[
             "--inhibit-cache".into(),
             "--library-path".into(),
@@ -64,8 +70,12 @@ async fn main() -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64")))]
+#[cfg(not(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+)))]
 fn main() {
-    eprintln!("The siGit candidate probe requires GNU Linux aarch64.");
+    eprintln!("The siGit candidate probe requires GNU Linux aarch64 or x86_64.");
     std::process::exit(1);
 }

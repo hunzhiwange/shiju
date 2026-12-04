@@ -46,3 +46,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ## 2026-12-03 ARM64 修正版私有候选验收
 
 修正后的供应商候选在同一物理 slot 1 以 Rust 1.99.1 串行构建，1220 秒、退出 0。复制后确认槽锁和编译进程全部释放。复用已编译薄探针，修正 Python 对 Bubblewrap 父进程的误识别后，两次受限候选闭环通过，回执一致。每轮五次认证合成请求、四轮回复、取消后续轮、重启加载、MCP 拒绝、文件写调用抑制及进程和 socket 清理均有实测。生产审查表未更新，AMD64、正式网关、真实账号和 v6 Skill/MCP 待验。[ARM64 原生候选回执](../../docs/dev/acp/mcp-acceptance/linux/sigit-arm64-v7-native.json)
+
+## 2026-12-04 最终回归预检
+
+状态保持待回归。ARM64 候选八文件复核与追加原生轮通过，回执和前两轮一致。历史 ARM64 正式网关完成 9 项断言、3 个预期拒绝，实测修正了空参数 DTO、草稿与公开错误文案。AMD64 现有 Rosetta 容器准备了固定源码并核准 Rust 1.99.1，等待分配物理槽及独立内核。当前 HEAD 生产清单仍为空，ARM64 缺独立审批，AMD64 另缺候选和隔离回执。v6 挂载仍阻塞。本轮未启动 Cargo 或 QEMU。[双架构缺口与下一段正式入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-最终回归预检)。

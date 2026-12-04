@@ -106,3 +106,30 @@ v6 Skill/MCP 本轮未构建、未实测。生产待补同架构受审制品、�
 引擎 SHA-256 为 `b5fedbc8c154e38089e3f1428a702683f3ddc386abe8052d5180ccfb9e6951d0`。八文件归档已逐项回读摘要、权限和大小。归档保存于本机 `target/acp-sigit-inputs/arm64-v7-unix-client-2c9735952.tar`，SHA-256 为 `214dd9eac72661cff728d77361a3a12d6f7c2a0ed180704a882a9d36a9d1e8d0`。[双轮一致的原生回执](sigit-arm64-v7-native.json)
 
 以上通过范围是 ARM64 私有候选和现有受限 supervisor。生产审查表继续留空，正式网关安装和正向选模、AMD64 原生回执、真实账号及 v6 Skill/MCP 保持独立待验。
+
+## 2026-12-04 最终回归预检
+
+按 `c14b7408b2` 复核正式注册、安装和来源门控。仍使用 `Profile::Derived`，`reviewed_runtimes` 为空。生产安装先从编译清单取目标合同，再检查私有候选树和固定参数，原子发布后重新发现。正式选模要求已发布的受审入口，进程启动再次要求请求归属的派生入口。每个架构的编译清单记录分别需要独立审查的 `isolation_receipt_sha256` 和完整 runtime 合同。候选提供待核对的文件与行为回执，仍缺独立审查记录。
+
+| GNU 目标 | 已具备 | 正式正向验收前还缺 |
+| --- | --- | --- |
+| `aarch64-unknown-linux-gnu` | 已构建八文件 v7，独立静态回读和本轮 ARM64 薄探针复验通过。本轮回执与前两轮逐字节一致，为 `ff228c202dc80dc0bbed269eeee6337f43b50188e25b00daa9d847b97ea96837`。 | 对该 ELF、动态闭包及隔离行为作独立审查并固定审批输入。带该审批构建的正式网关产物待调度。 |
+| `x86_64-unknown-linux-gnu` | Rosetta 联网构建容器内固定 Rust 1.99.1、编译工具与 glibc 2.35 已核对。固定源在容器内实测制备，树摘要仍为 `5952d70bd3321dfcb6ca7fbcb613b6d42a23ac455020ec124a7135802c24ea9e`。ARM64 实物作为 AMD64 输入时已被预检拒绝。 | 同架构 siGit ELF 和薄探针、独立 x86 内核隔离回执、同架构审批及带审批的正式网关。 |
+
+正式负向对照复用 `df2b8ed2a0` 的 ARM64 三件套，三个二进制摘要均按原 `binaries.sha256` 校验。首次发包漏传共用 SQLite schema，补齐后发现探针把序列化省略的空参数当成缺字段，并因带标题的会话已离开草稿期而在选模检查前被拒。将探针对齐公开 DTO、草稿会话和当前公开拒绝文案后，正式接口得到 9 项断言、3 个预期拒绝（安装、`cli_local`、`session_model`），网关清理通过。整体验收退出 1、`incomplete_acceptance`，因为受审制品仍缺。这是历史网关上的负向回执，当前 HEAD 的网关未编译。[正式负向回执](sigit-arm64-v7-gateway-negative.json)
+
+### 后续最短入口
+
+1. AMD64 获调度后，在现有 VZ/Rosetta 的 `shiju-aionrs-amd64-build-9ff` 容器以 UID 10001 使用 `SIGIT_INPUT=/home/acceptance/sigit-task41-v7.sLTCoC` 和物理槽根 `/work`。实查容器共享卷 `shiju-acp-work-cache`，编译器 SHA-256 为 `b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853`，注册源 DNS 能解析，卷约 60 GiB 可用。盘点未发现 `/work/target/rust-slot-1` 的热缓存，历史固定 checkout 下有另一套槽目录。保持由调度分配物理槽，别用该历史目录冒充共享槽。构建透过现有入口：
+
+   ```sh
+   python3 -B "$SIGIT_INPUT/patches/acp-model-source/sigit/prepare_linux.py" build \
+     "$SIGIT_INPUT/prepared" "$SIGIT_INPUT/sigit-1.7.10-linux-readonly-v7" \
+     --cargo-slot-root /work
+   ```
+
+   用 `scripts/verify_sigit_linux_readonly_candidate.py --inspect-only --candidate <候选目录> --output <文件>` 检查目标架构及闭包，再将该候选与 AMD64 薄探针复制到独立 x86_64 内核执行同一脚本的 `--supervisor` 模式。薄探针目标为 `-p acp-host-io --example sigit_linux_candidate`，只在分配的物理槽串行构建。本轮未运行 Cargo、未启动 QEMU。
+
+2. 单架构独立审查完成后，把审核的制品图和隔离回执摘要固化到该架构的编译清单。用包含该记录的正式网关与新的私有配置根，把同摘要的候选放到 `acp-runtime/candidates/sigit-1.7.10-linux-readonly-v7`。先发 `GET /desktop/acp-install/sigit` 和 `POST /desktop/acp-install/sigit?report=true`，回读发布入口、固定 `--acp` 参数和已安装状态，再建空草稿 `POST /session {}`。使用合成 API key Chat 模型，通过 `PUT /session/{id}/acp-model-source` 选 `session_model` 后走 `POST /chat/stream`。这条正式正向链路尚无回执。现有 `verify_acp_linux_backend.py --agent sigit` 负责受审表为空时的负向对照，任务 64 当前的绑定夹具也只有拒绝用例。
+
+v6 仍缺双架构产物、生产 Skill 读路径、MCP 投影及逐次审批和撤权回收，v7 只读回执不覆盖这些能力。真实供应商授权也没有验收输入。

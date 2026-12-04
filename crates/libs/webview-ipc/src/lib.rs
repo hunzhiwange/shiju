@@ -77,6 +77,7 @@ pub fn parse_stdin_event(line: &str) -> Option<UserEvent> {
         ["back"] => Some(UserEvent::Back),
         ["forward"] => Some(UserEvent::Forward),
         ["reload"] => Some(UserEvent::Reload),
+        ["open-external"] => Some(UserEvent::OpenCurrentExternal),
         ["find"] => Some(UserEvent::PageFind(PageFindEvent::OpenFromHost)),
         ["raise"] => Some(UserEvent::SetAlwaysOnTop(true)),
         ["lower"] => Some(UserEvent::SetAlwaysOnTop(false)),

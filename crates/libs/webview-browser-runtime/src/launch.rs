@@ -3,7 +3,7 @@ use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::macos::WindowBuilderExtMacOS;
 #[cfg(target_os = "windows")]
 use tao::platform::windows::WindowBuilderExtWindows;
-use tao::window::{Fullscreen, Window, WindowBuilder};
+use tao::window::{Window, WindowBuilder};
 use webview_core::events::UserEvent;
 use webview_launch::LaunchOptions;
 
@@ -53,8 +53,6 @@ pub(crate) fn build_window(
         {
             wb = wb.with_undecorated_shadow(false);
         }
-    } else if options.shiju_app_set_cookie_stdin {
-        wb = wb.with_fullscreen(Some(Fullscreen::Borderless(None)));
     } else if !cfg!(target_os = "macos") {
         wb = wb.with_maximized(true);
     }
@@ -68,7 +66,7 @@ pub(crate) fn build_window(
 
     let window = wb.build(event_loop)?;
     #[cfg(target_os = "macos")]
-    if !embedded_mode && !options.shiju_app_set_cookie_stdin {
+    if !embedded_mode {
         use objc2::MainThreadOnly;
         use objc2_app_kit::{NSScreen, NSWindow};
         use tao::platform::macos::WindowExtMacOS;

@@ -32,6 +32,7 @@ pub(crate) enum Event {
     Close,
     SetFullscreen(bool),
     OpenIndependent,
+    OpenExternal,
     IndependentPrepared { generation: u64, result: Result<ShijuAppLaunchDto, String> },
     ViewportChanged { generation: u64, fullscreen: bool, bounds: Rectangle },
     CheckProcess,
@@ -296,6 +297,11 @@ pub(crate) fn view(app: &App, preview: &Preview) -> Element<'static, Message> {
                     i18n.__("新窗口打开"),
                     (!opening && !preview.opening_independent).then_some(Event::OpenIndependent),
                 ),
+                action(
+                    Icon::Globe,
+                    i18n.__("在外部浏览器中打开"),
+                    (!opening).then_some(Event::OpenExternal),
+                ),
                 action(Icon::ArrowClockwise, i18n.__("刷新"), (!opening).then_some(Event::Refresh)),
                 action(Icon::X, i18n.__("关闭"), Some(Event::Close)),
             ]
@@ -481,6 +487,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::OpenIndependent => return prepare_independent(app),
+        Event::OpenExternal => {
+            if !preview.is_loading() && preview.send("open-external").is_err() {
+                return disconnected(app);
+            }
+        }
         Event::IndependentPrepared { generation, result } => {
             return open_independent(app, generation, result);
         }

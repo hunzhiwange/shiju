@@ -17,6 +17,7 @@ pub enum UserEvent {
     OpenUrl(String),
     PopupClosed(u64),
     OpenExternal(String),
+    OpenCurrentExternal,
     #[cfg(not(coverage))]
     ConfirmExternal,
     NavigationChanged(String),

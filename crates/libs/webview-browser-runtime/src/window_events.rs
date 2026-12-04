@@ -101,6 +101,15 @@ impl BrowserEvents {
                 }
             }
             Event::UserEvent(UserEvent::PopupClosed(id)) => popups.close(id),
+            Event::UserEvent(UserEvent::OpenCurrentExternal) => {
+                if let Ok(url) = webview.url()
+                    && is_safe_navigation_url(&url)
+                {
+                    let _ = proxy.send_event(UserEvent::OpenExternal(url));
+                } else {
+                    webview_external_protocol::show_browser_open_error(dialog_i18n.get(), window);
+                }
+            }
             Event::UserEvent(UserEvent::OpenExternal(u)) => {
                 if is_safe_navigation_url(&u) {
                     if open::that(u).is_err() {

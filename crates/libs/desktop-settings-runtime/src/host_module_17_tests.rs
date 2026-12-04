@@ -478,8 +478,8 @@ async fn ui_refresh_11_empty_catalog_and_numeric_limits_keep_existing_actions() 
     );
     let max_images = [1, 0, 0, 0, 1, 0, 0];
     assert!(matches!(
-        multimodal.edit(&mut renderer, &max_images, "99").as_slice(),
-        [Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::MaxImagesChanged(16)))]
+        multimodal.edit(&mut renderer, &max_images, "101").as_slice(),
+        [Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::MaxImagesChanged(100)))]
     ));
     let remote = multimodal.bounds(REMOTE_FETCH).center();
     let current = app.multimodal_settings.allow_remote_fetch;

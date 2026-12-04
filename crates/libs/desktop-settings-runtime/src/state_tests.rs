@@ -46,7 +46,7 @@ fn reliability_defaults_match_runtime_config() {
 #[test]
 fn multimodal_defaults_match_runtime_config() {
     let multimodal = MultimodalSettingsState::default();
-    assert_eq!(multimodal.max_images, 10);
+    assert_eq!(multimodal.max_images, 100);
     assert_eq!(multimodal.max_image_size_mb, 5);
     assert!(multimodal.allow_remote_fetch);
     assert!(multimodal.ocr_enabled);

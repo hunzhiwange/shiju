@@ -9,6 +9,7 @@ doctest = false
 
 [dependencies]
 file-index = { path = "../file-index" }
+config-tools = { path = "../config-tools" }
 config-ui = { path = "../config-ui" }
 display-format = { path = "../display-format" }
 desktop-assets = { path = "../desktop-assets" }

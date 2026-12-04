@@ -167,7 +167,7 @@ pub fn build_fills_defaults_when_optional_fields_are_absent<H: crate::agent::Age
     assert!(!agent.classification_config.enabled);
     assert!(agent.available_hints.is_empty());
     assert!(agent.route_model_by_hint.is_empty());
-    assert_eq!(agent.multimodal_config.max_images, 10);
+    assert_eq!(agent.multimodal_config.max_images, 100);
     assert_eq!(agent.multimodal_config.max_image_size_mb, 5);
     assert!(agent.multimodal_config.allow_remote_fetch);
     assert_eq!(agent.timezone, runtime_time::zones::SHANGHAI);

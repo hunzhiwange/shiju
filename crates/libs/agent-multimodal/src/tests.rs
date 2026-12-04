@@ -161,6 +161,30 @@ mod cases {
     }
 
     #[tokio::test]
+    async fn retaining_recent_images_lets_an_over_budget_history_reach_the_provider() {
+        let image = "data:image/png;base64,iVBORw0KGgo=";
+        let mut messages = vec![
+            serde_json::json!({"role":"user", "content":"Earlier notes [IMAGE:/missing-old.png]"}),
+            serde_json::json!({"role":"assistant", "content":"Previous answer"}),
+            serde_json::json!({"role":"user", "content":format!("Current screenshot [IMAGE:{image}]")}),
+        ];
+        assert_eq!(retain_recent_openai_image_markers(&mut messages, 1), 1);
+        let config = MultimodalConfig { max_images: 1, ..Default::default() };
+        let prepared = prepare_openai_json_messages_for_provider(
+            serde_json::Value::Array(messages),
+            &config,
+        )
+        .await
+        .unwrap();
+        let earlier = prepared[0]["content"].as_str().unwrap();
+        assert!(earlier.starts_with("Earlier notes") && !earlier.contains("/missing-old.png"));
+        assert_eq!(prepared[1]["content"], "Previous answer");
+        let (text, refs) = parse_image_markers(prepared[2]["content"].as_str().unwrap());
+        assert_eq!(text, "Current screenshot");
+        assert_eq!(refs, vec![image]);
+    }
+
+    #[tokio::test]
     async fn prepare_messages_rejects_too_many_images() {
         let messages =
             vec![ChatMessage::user("[IMAGE:/tmp/1.png]\n[IMAGE:/tmp/2.png]".to_string())];
@@ -177,6 +201,25 @@ mod cases {
             .expect_err("should reject image count overflow");
 
         assert!(error.to_string().contains("multimodal image limit exceeded"));
+    }
+
+    #[tokio::test]
+    async fn prepare_messages_enforces_the_default_image_limit_at_100() {
+        let png_signature = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+        let payload = STANDARD.encode(png_signature);
+        let marker = format!("[IMAGE:data:image/png;base64,{payload}]\n");
+        let config = MultimodalConfig::default();
+
+        let messages = [ChatMessage::user(marker.repeat(100))];
+        let prepared = prepare_messages_for_provider(&messages, &config).await.unwrap();
+        assert_eq!(count_image_markers(&prepared.messages), 100);
+
+        let messages = [ChatMessage::user(marker.repeat(101))];
+        let error = prepare_messages_for_provider(&messages, &config).await.unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<MultimodalError>(),
+            Some(MultimodalError::TooManyImages { max_images: 100, found: 101 })
+        ));
     }
 
     #[tokio::test]

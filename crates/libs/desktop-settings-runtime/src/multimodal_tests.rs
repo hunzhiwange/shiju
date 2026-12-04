@@ -115,11 +115,21 @@ fn max_images_changed_clamps_out_of_range_and_preserves_in_range_values() {
     assert_eq!(app.max_images, 1);
     assert!(app.save_error.is_none());
 
-    let _ = update(&mut app, SettingsMessage::Multimodal(MultimodalMessage::MaxImagesChanged(8)));
-    assert_eq!(app.max_images, 8);
+    let config = update(
+        &mut app,
+        SettingsMessage::Multimodal(MultimodalMessage::MaxImagesChanged(99)),
+    )
+    .expect("persist valid image limit");
+    assert_eq!(app.max_images, 99);
+    assert_eq!(config.max_images, 99);
 
-    let _ = update(&mut app, SettingsMessage::Multimodal(MultimodalMessage::MaxImagesChanged(99)));
-    assert_eq!(app.max_images, 16);
+    let config = update(
+        &mut app,
+        SettingsMessage::Multimodal(MultimodalMessage::MaxImagesChanged(101)),
+    )
+    .expect("persist clamped image limit");
+    assert_eq!(app.max_images, 100);
+    assert_eq!(config.max_images, 100);
 }
 #[test]
 fn max_image_size_changed_clamps_out_of_range_and_preserves_in_range_values() {

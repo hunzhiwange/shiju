@@ -106,7 +106,7 @@ fn view_builds_default_and_limit_settings() {
     let mut app = test_app();
     keep_element(view(inputs(&app)));
 
-    app.multimodal_settings.max_images = 16;
+    app.multimodal_settings.max_images = 100;
     app.multimodal_settings.max_image_size_mb = 20;
     app.multimodal_settings.allow_remote_fetch = true;
     keep_element(view(inputs(&app)));

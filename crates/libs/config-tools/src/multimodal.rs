@@ -2,6 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub const MAX_MULTIMODAL_IMAGES: usize = 100;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaDefaultOperation {
@@ -85,7 +87,7 @@ pub struct MultimodalConfig {
 }
 
 fn default_multimodal_max_images() -> usize {
-    10
+    MAX_MULTIMODAL_IMAGES
 }
 
 fn default_multimodal_max_image_size_mb() -> usize {
@@ -99,7 +101,7 @@ fn default_allow_remote_fetch() -> bool {
 impl MultimodalConfig {
     /// 将配置值裁剪到运行时允许的安全范围内。
     pub fn effective_limits(&self) -> (usize, usize) {
-        let max_images = self.max_images.clamp(1, 16);
+        let max_images = self.max_images.clamp(1, MAX_MULTIMODAL_IMAGES);
         let max_image_size_mb = self.max_image_size_mb.clamp(1, 20);
         (max_images, max_image_size_mb)
     }

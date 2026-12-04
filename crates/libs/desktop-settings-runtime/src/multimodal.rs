@@ -1,6 +1,6 @@
 use crate::state::*;
 use crate::messages::*;
-use config_tools::{MultimodalConfig, MultimodalOcrConfig};
+use config_tools::{MAX_MULTIMODAL_IMAGES, MultimodalConfig, MultimodalOcrConfig};
 const INVALID_OCR_MODEL_ERROR: &str = "启用视觉理解前请选择有效的 provider/model 多模态模型";
 
 fn valid_ocr_model(model: &str) -> Option<&str> {
@@ -18,7 +18,7 @@ fn multimodal_config_from_state(
     }
 
     Ok(MultimodalConfig {
-        max_images: state.max_images.clamp(1, 16) as usize,
+        max_images: (state.max_images as usize).clamp(1, MAX_MULTIMODAL_IMAGES),
         max_image_size_mb: state.max_image_size_mb.clamp(1, 20) as usize,
         allow_remote_fetch: state.allow_remote_fetch,
         ocr: MultimodalOcrConfig {
@@ -50,7 +50,7 @@ pub fn update(state: &mut MultimodalSettingsState, message: SettingsMessage) -> 
 
     match message {
         MultimodalMessage::MaxImagesChanged(value) => {
-            state.max_images = value.clamp(1, 16)
+            state.max_images = value.clamp(1, MAX_MULTIMODAL_IMAGES as u32);
         }
         MultimodalMessage::MaxImageSizeMbChanged(value) => {
             state.max_image_size_mb = value.clamp(1, 20)

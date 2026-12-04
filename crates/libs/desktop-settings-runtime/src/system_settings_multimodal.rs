@@ -5,6 +5,7 @@ use crate::help::*;
 // 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
 // 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
+use config_tools::MAX_MULTIMODAL_IMAGES;
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, settings_checkbox_style, settings_divider,
@@ -323,11 +324,17 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 help_row(
                     i18n.__("最大图片数量"),
                     i18n.__("单次请求最多允许上传的图片数。"),
-                    number_control(s.max_images, 1, 16, i18n.__("张"), |value| {
-                        Message::Settings(SettingsMessage::Multimodal(
-                            MultimodalMessage::MaxImagesChanged(value),
-                        ))
-                    }),
+                    number_control(
+                        s.max_images,
+                        1,
+                        MAX_MULTIMODAL_IMAGES as u32,
+                        i18n.__("张"),
+                        |value| {
+                            Message::Settings(SettingsMessage::Multimodal(
+                                MultimodalMessage::MaxImagesChanged(value),
+                            ))
+                        },
+                    ),
                 ),
                 settings_divider(),
                 help_row(

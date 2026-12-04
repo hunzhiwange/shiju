@@ -468,6 +468,7 @@ pub fn run<H: RunnerHost>(
     let model_limit = selected_model.limit.clone();
     let mut observed_input_tokens: Option<i64> = None;
     let mut internal_compaction_attempted = false;
+    let mut image_limit_reported = false;
 
     loop {
         if tool_state.computer_control_stalled() {
@@ -637,6 +638,12 @@ pub fn run<H: RunnerHost>(
             provider_messages.extend_from_slice(&hook_messages);
             (provider_messages, assembled_messages.message_sources)
         };
+        let omitted_images = if is_acp {
+            0
+        } else {
+            let (max_images, _) = config.multimodal.effective_limits();
+            agent_multimodal::retain_recent_openai_image_markers(&mut provider_messages, max_images)
+        };
         let compaction = match prepare_context_before_llm_step(
             &mut provider_messages,
             &system,
@@ -762,6 +769,15 @@ pub fn run<H: RunnerHost>(
                     .to_string(),
             ));
             return;
+        }
+
+        if omitted_images > 0 && !image_limit_reported {
+            image_limit_reported = true;
+            if !on_event(StreamEvent::Delta(
+                "\n\n历史图片超出上限，已省略较早图片并继续。\n\n".into(),
+            )) {
+                return;
+            }
         }
 
         if !on_event(StreamEvent::StepStart {

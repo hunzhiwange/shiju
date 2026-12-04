@@ -52,7 +52,7 @@ fn attachment_button_clamps_multimodal_limits_while_counting_images() {
     assert_size(&lower_clamped, Length::Shrink, Length::Shrink);
     drop(lower_clamped);
 
-    max_images = 99;
+    max_images = 101;
     max_size = 0;
     let upper_clamped = attachment_button(
         i18n(),

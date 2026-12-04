@@ -2,13 +2,13 @@
 #[test]
 fn multimodal_config_defaults_and_effective_limits_are_safe() {
     let config = super::MultimodalConfig::default();
-    assert_eq!(config.max_images, 10);
+    assert_eq!(config.max_images, 100);
     assert_eq!(config.max_image_size_mb, 5);
     assert!(config.allow_remote_fetch);
-    assert_eq!(config.effective_limits(), (10, 5));
+    assert_eq!(config.effective_limits(), (100, 5));
 
     let parsed: super::MultimodalConfig = serde_json::from_str("{}").unwrap();
-    assert_eq!(parsed.max_images, 10);
+    assert_eq!(parsed.max_images, 100);
     assert_eq!(parsed.max_image_size_mb, 5);
     assert!(parsed.allow_remote_fetch);
 
@@ -21,12 +21,12 @@ fn multimodal_config_defaults_and_effective_limits_are_safe() {
     assert_eq!(too_small.effective_limits(), (1, 1));
 
     let too_large = super::MultimodalConfig {
-        max_images: 99,
+        max_images: 101,
         max_image_size_mb: 99,
         allow_remote_fetch: true,
         ..Default::default()
     };
-    assert_eq!(too_large.effective_limits(), (16, 20));
+    assert_eq!(too_large.effective_limits(), (100, 20));
 }
 
 #[test]

@@ -13,7 +13,8 @@ pub use catalog::{
     is_mcp_dynamic_tool_id,
 };
 pub use multimodal::{
-    MediaDefaultOperation, MediaModelDefaults, MediaModelRef, MultimodalConfig, MultimodalOcrConfig,
+    MAX_MULTIMODAL_IMAGES, MediaDefaultOperation, MediaModelDefaults, MediaModelRef,
+    MultimodalConfig, MultimodalOcrConfig,
 };
 pub use network::{
     DEFAULT_USER_AGENT, HttpRequestConfig, WebFetchConfig, WebSearchConfig, resolve_user_agent,

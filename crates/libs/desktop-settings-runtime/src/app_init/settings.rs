@@ -110,10 +110,11 @@ pub fn build_multimodal_settings(
     full_agent_cfg: &config_aggregate::Config,
 ) -> crate::state::MultimodalSettingsState {
     let multimodal_cfg = &full_agent_cfg.multimodal;
+    let (max_images, max_image_size_mb) = multimodal_cfg.effective_limits();
 
     crate::state::MultimodalSettingsState {
-        max_images: multimodal_cfg.max_images.clamp(1, 16) as u32,
-        max_image_size_mb: multimodal_cfg.max_image_size_mb.clamp(1, 20) as u32,
+        max_images: max_images as u32,
+        max_image_size_mb: max_image_size_mb as u32,
         allow_remote_fetch: multimodal_cfg.allow_remote_fetch,
         ocr_enabled: multimodal_cfg.ocr.enabled,
         model_supports_images: multimodal_cfg.ocr.model_supports_images,

@@ -140,7 +140,7 @@ pub struct MultimodalSettingsState {
 impl Default for MultimodalSettingsState {
     fn default() -> Self {
         Self {
-            max_images: 10,
+            max_images: config_tools::MultimodalConfig::default().max_images as u32,
             max_image_size_mb: 5,
             allow_remote_fetch: true,
             ocr_enabled: config_tools::MultimodalOcrConfig::default().enabled,

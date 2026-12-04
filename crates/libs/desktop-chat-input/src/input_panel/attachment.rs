@@ -9,6 +9,7 @@
 use std::borrow::Cow;
 use std::path::Path;
 
+use config_tools::MAX_MULTIMODAL_IMAGES;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image::{Handle as ImageHandle, Image};
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -176,7 +177,7 @@ pub fn attachment_trigger<M: Clone + 'static>(
     on_press: M,
 ) -> Element<'static, M> {
     let image_count = files.iter().filter(|path| is_supported_image_attachment(path)).count();
-    let max_images = max_images.clamp(1, 16);
+    let max_images = max_images.clamp(1, MAX_MULTIMODAL_IMAGES);
 
     let expanded_now = expanded == Some(true);
     let attach_btn = composer_add_button(expanded_now, button_style, on_press);

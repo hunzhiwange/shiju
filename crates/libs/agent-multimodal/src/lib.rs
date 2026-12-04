@@ -321,6 +321,41 @@ pub async fn prepare_openai_json_messages_for_provider(
     Ok(serde_json::Value::Array(arr))
 }
 
+/// Keep the latest image markers in an outbound conversation without changing its text history.
+pub fn retain_recent_openai_image_markers(
+    messages: &mut [serde_json::Value],
+    max_images: usize,
+) -> usize {
+    let mut remaining = max_images;
+    let mut omitted = 0;
+    for message in messages.iter_mut().rev() {
+        if message.get("role").and_then(serde_json::Value::as_str) != Some("user") {
+            continue;
+        }
+        let Some(content) = message.get_mut("content") else {
+            continue;
+        };
+        let Some(text) = content.as_str() else {
+            continue;
+        };
+        if !text.contains(IMAGE_MARKER_PREFIX) || text.starts_with("<system-reminder>") {
+            continue;
+        }
+        let (text, refs) = parse_image_markers(text);
+        if refs.len() <= remaining {
+            remaining -= refs.len();
+            continue;
+        }
+        let skip = refs.len() - remaining;
+        remaining = 0;
+        omitted += skip;
+        let notice = "[Earlier image omitted due to the request image limit.]";
+        let text = if text.is_empty() { notice.to_owned() } else { format!("{text}\n\n{notice}") };
+        *content = serde_json::Value::String(compose_multimodal_message(&text, &refs[skip..]));
+    }
+    omitted
+}
+
 fn compose_multimodal_message(text: &str, data_uris: &[String]) -> String {
     let mut content = String::new();
     let trimmed = text.trim();

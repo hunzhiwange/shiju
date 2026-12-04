@@ -5975,6 +5975,7 @@ dependencies = [
 name = "desktop-chat-input"
 version = "0.7.10"
 dependencies = [
+ "config-tools",
  "config-ui",
  "desktop-assets",
  "desktop-chat-tools",
@@ -7414,6 +7415,7 @@ version = "0.7.10"
 dependencies = [
  "chrono",
  "config-runtime-paths",
+ "config-tools",
  "config-ui",
  "desktop-assets",
  "desktop-file-tree",

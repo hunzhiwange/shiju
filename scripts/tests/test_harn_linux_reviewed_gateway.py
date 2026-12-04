@@ -116,6 +116,20 @@ class HarnGatewayExperimentTests(unittest.TestCase):
             with self.subTest(stream=stream), self.assertRaises(AssertionError):
                 experiment.require_denial(lambda: stream)
 
+    def test_configure_selects_on_an_empty_draft(self):
+        capabilities = [{"source": "session_model", "status": "supported"},
+                        {"source": "cli_local", "status": "unsupported", "reason": "unsupported_cli"}]
+        selection = {"source": "session_model", "model": experiment.MODEL_ID}
+        server = type("Server", (), {"server_port": 12000, "key": "synthetic"})()
+        responses = [{}, {"connection": {"connection_id": "fixture"}}, {},
+                     {"model_source_capabilities": capabilities}, {"id": "draft"}, {},
+                     {"selected_model": selection}]
+        with patch.object(experiment, "get", side_effect=responses) as get:
+            self.assertEqual(experiment.configure("url", Path("/fixture"), "?directory=x", server),
+                             ("fixture", "draft"))
+        self.assertEqual(get.call_args_list[4].args, ("url", "/session?directory=x", {}))
+        self.assertEqual(get.call_args_list[5].kwargs["method"], "PUT")
+
 
 if __name__ == "__main__":
     unittest.main()

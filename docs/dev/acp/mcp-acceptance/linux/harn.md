@@ -369,3 +369,15 @@ timeout -k 15s 1500s python3 -B "$experiment/reference/scripts/verify_harn_linux
 ```
 
 AMD64 沿 `harn-v6-remapped-2` 固定归档在获配的 Rosetta 构建时段独立构建两份，逐文件核对摘要、ELF、闭包和权限，再用 AMD64 分阶段 Worker 在独占完整 x86_64 内核验收。ARM64 实验表只覆盖本架构，AMD64 的剥离诊断副本和旧内核超时继续作为对照。两架构的正式安装、只读模型签核与生产门控独立排队。
+
+## 2026-12-04 ARM64 隔离网关实跑
+
+复量共享实验快照 `3e464a0712eb648eebc1bec6311dc47d9a8515fb` 的 ARM64 `shiju` ELF 和三份内嵌实验清单，核对七个独立受审候选文件。闭门对照使用 `931f85e1b34be302242c87b7064b14f00ea0c04d` 的既有 ARM64 网关，核实内嵌正式闭门清单。各次均使用不同的私有 HOME、配置与回环端口。闭门对照通过 9/9，覆盖七次公开请求，其中安装、两种选模共三次按预期 HTTP 400。 [网关与清单摘要](harn-arm64-gateway-experiment-result.json)
+
+实验公开安装通过 16/16。缺候选、许可篡改、符号链接和硬链接被拒。恢复候选后，同一目录 inode 原子发布，七个成员摘要、默认发现、已安装读回与重复安装 inode 一致。首次绑定由于夹具 POST 会话时设置标题，返回 HTTP 400 `changing a session model requires a new session`。夹具改为空草稿；轻量运行器副本补齐 `crates/libs/agent-config/src/store/schema.sql` 后，同一实验二进制的绑定选模通过 2/2，选模 PUT 和读回成功。定向 Python 19/19。 [四次尝试原始摘要](harn-arm64-gateway-experiment-result.json)
+
+修正夹具后的两次运行均停在首轮。末次 `/chat/stream` SSE 返回一次 `chat.error`，内容为 `acp: acp initialize failed: harn on Linux requires a current full access grant for native tools`。合成端点只收到一次非 Chat HTTP，请求中 Chat POST 为 0，完成对话轮数为 0。末次通过 33/34 个运行器断言，排除 91 次等待轮询。未通过的断言来自退场阶段要求曾观测到 Worker 与 relay，实际没有相应身份可核。客体独立进程与目录扫描确认实验网关、任务暂存目录均已清空。实际 Worker 的工具 ID、续轮、取消和活动撤权仍待正式路径验收。 [首错与清理证据](harn-arm64-gateway-experiment-result.json)
+
+固定源码的 `llm-runtime/src/acp/request.rs` 在绑定桌面权限后调用 `AcpClient::ensure_desktop_native_access`，Harn 没有接入该入口的受限分派。`acp-agent-registry` 将 Harn 标记为 Linux native-only，通用 `acp-client` 入口要求全权，`launch_args` 也有通用检查。接续应在请求入口先验证宿主绑定、`ApproveReads`、固定受审制品与 relay，再显式分派到专用 Worker。普通原生启动继续要求全权，写入、MCP 与恢复保留各自门槛。生产四张审查表仍为空。AMD64 继续等待新配方独立双构建及完整内核 Worker 的分阶段复验。
+
+复验使用上节 `run` 命令，`reference` 必须保留闭门清单与固定实验输入、当前运行器，以及系统配置夹具读取的 SQL schema。`--gateway-bin` 和 `--gateway-sha256` 使用获配的新实验制品及其独立摘要。当前网关可复现首错，新网关才可验收正式只读 Worker。原始 JSON、日志及摘要保存在 `~/worker/acceptance/harn-arm64-live-gateway-20261204.d0il4xIA`。本次未运行 Cargo、QEMU 或付费请求。

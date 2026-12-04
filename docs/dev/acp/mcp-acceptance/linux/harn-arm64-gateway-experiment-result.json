@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-04",
+  "target": "aarch64-unknown-linux-gnu",
+  "experimental_only": true,
+  "experimental_passed": false,
+  "production_approved": false,
+  "inputs": {
+    "experiment_snapshot": "3e464a0712eb648eebc1bec6311dc47d9a8515fb",
+    "experimental_gateway_sha256": "10c7c7de54bea0e6afa5962c112c198c50e33d7a2a7d4d39a0a76d3e0ba59022",
+    "closed_gateway_revision": "931f85e1b34be302242c87b7064b14f00ea0c04d",
+    "closed_gateway_sha256": "21758f3d4453bc4cd1b77c24d4f474cb08d3abf7494622e84d5f4ec97e4e2334",
+    "gateway_version": "0.7.10",
+    "closed_harn_manifest_sha256": "1cc2e98e17f0b733647974b980098f948b072dcc026eb59690e24efadb799025",
+    "verified_embedded_experimental_manifest_sha256": {
+      "harn": "f82eb2ead7138f904ce3e7930626d6f75001f3d5ddce09e92dad5ee3784828b2",
+      "sigit": "5fa0bb8831f1dd0f6c89fb8e588b7c3a342e12fd12a36c24a35eaf0985782c29",
+      "vtcode": "fae513987076787a6b8f4ba672aca26270958d26156a08d2161b2343a9608ef5"
+    },
+    "candidate_receipt": "harn-arm64-remapped-repro.json",
+    "engine_sha256": "561caae0592804681ffaddc3d0c6f98f09af7cccd3670c805a8b22c87d1046d2",
+    "candidate_members_verified": 7,
+    "original_runner_sha256": "0d5a535582e1dd72c93abc49d94c306507a19c2b02e9a5f31e5a67acc2b0f9b8",
+    "draft_fix_runner_sha256": "d5abd4a1e41d9c9826046836a927c12b2e6361cc5755cad60cd71801d3d677b6",
+    "system_config_schema_sha256": "4132ffc5585388eeaf49101eff70aa68db4bb54011cb39e80a0336dc52979603"
+  },
+  "closed_control": {
+    "exit_code": 0,
+    "assertions_attempted": 9,
+    "assertions_passed": 9,
+    "http_requests": 7,
+    "expected_http_400": 3,
+    "gateway_cleanup": true,
+    "observation_sha256": "6e763e12b26fb5abe9b87aeb840a084f3d6487df98e65937b6b83afa15833bb8"
+  },
+  "experimental_attempts": [
+    {
+      "attempt": 1,
+      "exit_code": 1,
+      "assertions_attempted": 33,
+      "assertions_passed": 32,
+      "first_error_stage": "bound_selection",
+      "first_error": "PUT model selection returned HTTP 400: changing a session model requires a new session",
+      "observation_sha256": "fb4308bec7bb84044178f158cd0f2802bb57a1236d6ebbb0a6ea55e74079be14"
+    },
+    {
+      "attempt": 2,
+      "exit_code": 1,
+      "assertions_attempted": 16,
+      "assertions_passed": 15,
+      "first_error_stage": "inputs",
+      "first_error": "FileNotFoundError: the private reference copy lacked crates/libs/agent-config/src/store/schema.sql",
+      "gateway_started": false,
+      "observation_sha256": "3ccaa888c2e0b5585ca5ba2a395e948adbde1fb4b66154e4e30a5a660f4624b7"
+    },
+    {
+      "attempt": 3,
+      "exit_code": 1,
+      "assertions_attempted_including_repeated_wait_polls": 140,
+      "assertions_passed_including_repeated_wait_polls": 139,
+      "first_error_stage": "first_turn",
+      "first_error": "Harn stream ended before authenticated upstream",
+      "chat_error_events": 1,
+      "observation_sha256": "9d82068eb5158720284c18b499dd52ad724f1230e18025ebf1dabb06ccd7eb2b"
+    },
+    {
+      "attempt": 4,
+      "exit_code": 1,
+      "elapsed_seconds": 18.32,
+      "assertions_attempted": 34,
+      "assertions_passed": 33,
+      "upstream_wait_polls_excluded": 91,
+      "first_error_stage": "first_turn",
+      "first_error": "acp: acp initialize failed: harn on Linux requires a current full access grant for native tools",
+      "chat_error_events": 1,
+      "chat_done_events": 0,
+      "observation_sha256": "fb2c40825bb65406c26a2e319b042716cfad38a31d2924dce3148b7abdbe189a"
+    }
+  ],
+  "last_experimental_attempt": {
+    "installation": {
+      "assertions_attempted": 16,
+      "assertions_passed": 16,
+      "verified_members": 7,
+      "atomic_same_inode_publish": true,
+      "default_discovery": true,
+      "installed_readback": true,
+      "idempotent_same_inode_install": true,
+      "rejections": ["missing_candidate", "tampered_license", "symlink", "hardlink"]
+    },
+    "bound_selection": {
+      "assertions_attempted": 2,
+      "assertions_passed": 2,
+      "persisted_selection_readback": true
+    },
+    "synthetic_http_requests": 1,
+    "synthetic_chat_posts": 0,
+    "completed_turns": 0,
+    "worker_identities_observed": 0,
+    "worker_relays_observed": 0,
+    "worker_cleanup": "not_observed",
+    "tool_id_correlation": "not_exercised",
+    "in_flight_cancellation": "not_exercised",
+    "active_revocation": "not_exercised"
+  },
+  "independent_cleanup_scan": {
+    "scoped_processes": 0,
+    "private_temp_entries": 0,
+    "harn_staging_entries": 0,
+    "observation_sha256": "613b1ec97747bc95653b28d97f222531f5899f233800af4cf7fb3b191c49531b"
+  },
+  "private_raw_archive": "~/worker/acceptance/harn-arm64-live-gateway-20261204.d0il4xIA",
+  "python_tests_passed": 19,
+  "cargo_invocations": 0,
+  "qemu_starts": 0,
+  "paid_supplier_requests": 0
+}

@@ -308,7 +308,8 @@ def configure(url, workspace, query, server):
     require({"source": "session_model", "status": "supported"} in capabilities
             and {"source": "cli_local", "status": "unsupported", "reason": "unsupported_cli"} in capabilities,
             "unexpected Harn model sources")
-    session = get(url, "/session" + query, {"title": "Harn ARM64 experiment"})["id"]
+    # Reserve a draft so bound selection happens before the first turn commits it.
+    session = get(url, "/session" + query, {})["id"]
     selection = {"source": "session_model", "model": MODEL_ID}
     get(url, f"/session/{session}/acp-model-source" + query,
         {"agent": "harn", "selection": selection}, method="PUT", timeout=150)

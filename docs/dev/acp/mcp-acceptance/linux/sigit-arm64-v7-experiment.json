@@ -1,0 +1,50 @@
+{
+  "experimental_only": true,
+  "reviewed_runtime": {
+    "isolation_receipt_sha256": "ff228c202dc80dc0bbed269eeee6337f43b50188e25b00daa9d847b97ea96837",
+    "runtime": {
+      "args": [
+        "--acp"
+      ],
+      "entry": "package/sigit",
+      "files": {
+        "LICENSE": {
+          "executable": false,
+          "sha256": "1f25a8f40e1146c1fa9bab924aaac2217ea7a29fa6342ecf6381329487901791"
+        },
+        "NOTICE": {
+          "executable": false,
+          "sha256": "d6b0e9de9994ca944cc5dfffc853a715c2ca1020c1e1ea68b66c7eb92abe1fa9"
+        },
+        "build-receipt.json": {
+          "executable": false,
+          "sha256": "2f130dbfc19293ce246819186798ac99212e3c273bb71e4be9c74f52697d0cfa"
+        },
+        "libraries/ld-linux-aarch64.so.1": {
+          "executable": true,
+          "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4"
+        },
+        "libraries/libc.so.6": {
+          "executable": false,
+          "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636"
+        },
+        "libraries/libgcc_s.so.1": {
+          "executable": false,
+          "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485"
+        },
+        "libraries/libm.so.6": {
+          "executable": false,
+          "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879"
+        },
+        "package/sigit": {
+          "executable": true,
+          "sha256": "b5fedbc8c154e38089e3f1428a702683f3ddc386abe8052d5180ccfb9e6951d0"
+        }
+      },
+      "revision": "sigit-1.7.10-linux-readonly-v7",
+      "target": "aarch64-unknown-linux-gnu",
+      "version": "1.7.10"
+    }
+  },
+  "source_tree_sha256": "5952d70bd3321dfcb6ca7fbcb613b6d42a23ac455020ec124a7135802c24ea9e"
+}

@@ -133,3 +133,37 @@ v6 Skill/MCP 本轮未构建、未实测。生产待补同架构受审制品、�
 2. 单架构独立审查完成后，把审核的制品图和隔离回执摘要固化到该架构的编译清单。用包含该记录的正式网关与新的私有配置根，把同摘要的候选放到 `acp-runtime/candidates/sigit-1.7.10-linux-readonly-v7`。先发 `GET /desktop/acp-install/sigit` 和 `POST /desktop/acp-install/sigit?report=true`，回读发布入口、固定 `--acp` 参数和已安装状态，再建空草稿 `POST /session {}`。使用合成 API key Chat 模型，通过 `PUT /session/{id}/acp-model-source` 选 `session_model` 后走 `POST /chat/stream`。这条正式正向链路尚无回执。现有 `verify_acp_linux_backend.py --agent sigit` 负责受审表为空时的负向对照，任务 64 当前的绑定夹具也只有拒绝用例。
 
 v6 仍缺双架构产物、生产 Skill 读路径、MCP 投影及逐次审批和撤权回收，v7 只读回执不覆盖这些能力。真实供应商授权也没有验收输入。
+
+## 2026-12-04 ARM64 验收专用网关输入
+
+调度确认任务 2 已独立复核同一个 ARM64 v7 候选的八文件、源码树、四补丁、完整 ELF 闭包和隔离回执 `ff228c202dc80dc0bbed269eeee6337f43b50188e25b00daa9d847b97ea96837`。实验合同只引用这份已经复核的回执及其文件图。生产 `linux-readonly.json` 的 `reviewed_runtimes` 为空。[验收专用审批输入](sigit-arm64-v7-experiment.json)
+
+从 `2f3133398c33fd736c50e429340553b8790110f7` 导出的 ARM64 验收源码位于客体 `$HOME/acp-acceptance/sigit-task41.c0v2TW/reviewed-gateway.glHDV1/source`。原归档 SHA-256 为 `e23e215990f2efe6d5af4965929a94d09e18935678ad8f96393b54d45953dd24`，专用编译清单为 `b1c04f4ece2eea7b87ac32a165e5985fbfeb2f3e2d541f5502e5241702377c00`。客体回读确认只有 ARM64 审批记录，并逐项核对已有候选的 8 个文件。本机制备检查以仓库生产路径和重复写入验收清单为对照，均拒绝。Python 制备单测 8 项通过。准备后客体约剩 7.8 GiB，重型编译等待分配共享物理槽。
+
+### 获得独占时段后的入口
+
+只在单独源码树编译并复制 `shiju`，复用当前 v7 候选。以下命令假定调度给出 ARM64 物理槽根 `SHARED_SLOT_ROOT` 和槽号 `SHARED_SLOT`。
+
+```sh
+task="$HOME/acp-acceptance/sigit-task41.c0v2TW"
+experiment="$task/reviewed-gateway.glHDV1"
+source="$experiment/source"
+. "$HOME/acp-acceptance/build-env.sh"
+python3 -I - "$source" "$SHARED_SLOT_ROOT" "$SHARED_SLOT" "$experiment/shiju-review" <<'PY'
+from pathlib import Path
+import sys
+source, root, slot, binary = sys.argv[1:]
+sys.path.insert(0, str(Path(source) / "scripts"))
+from cargo_slot import run
+sys.exit(run(["sh", "-c", 'cd "$1" && cargo build --locked -j 1 -p vw-cli --bin shiju && install -m 700 "$CARGO_TARGET_DIR/debug/shiju" "$2"',
+              "sh", source, binary], root=Path(root), number=int(slot)))
+PY
+sha256sum "$experiment/shiju-review" > "$experiment/gateway.sha256"
+python3 -B "$source/scripts/verify_sigit_linux_reviewed_gateway.py" run \
+  --gateway-bin "$experiment/shiju-review" \
+  --gateway-sha256 "$(cut -d ' ' -f 1 "$experiment/gateway.sha256")" \
+  --candidate "$task/unix-client-prepared.dnoYWN/sigit-1.7.10-linux-readonly-v7" \
+  --output "$experiment/formal-receipt.json"
+```
+
+探针使用私有网关配置和正式 HTTP 路由。先核对空态与缺失候选拒绝，再测试篡改文件及符号链接拒绝，恢复原文件后正式安装、重复安装和发现。随后核对来源能力、草稿选模和两轮认证 Chat 请求，观察实际进程的命名空间及 ELF 映射，检查只读边界。最后重启网关并续轮，删除合成连接后核对上游零新增 GET/POST，检查网关和隔离子进程退出。此流程尚未运行，ARM64 正式正向验收继续待回归。本轮没有 Cargo 或 QEMU，AMD64 固定源码和 v6 Skill/MCP 状态沿用。

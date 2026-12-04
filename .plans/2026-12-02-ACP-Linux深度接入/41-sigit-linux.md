@@ -50,3 +50,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ## 2026-12-04 最终回归预检
 
 状态保持待回归。ARM64 候选八文件复核与追加原生轮通过，回执和前两轮一致。历史 ARM64 正式网关完成 9 项断言、3 个预期拒绝，实测修正了空参数 DTO、草稿与公开错误文案。AMD64 现有 Rosetta 容器准备了固定源码并核准 Rust 1.99.1，等待分配物理槽及独立内核。当前 HEAD 生产清单仍为空，ARM64 缺独立审批，AMD64 另缺候选和隔离回执。v6 挂载仍阻塞。本轮未启动 Cargo 或 QEMU。[双架构缺口与下一段正式入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-最终回归预检)。
+
+## 2026-12-04 ARM64 验收专用审批输入
+
+调度确认任务 2 已完成独立复核。只在 ARM64 客体的隔离实验源码树写入审批清单，八文件候选复验一致。生产清单留空，Python 制备测试 8 项通过。已准备正式 HTTP 探针，按冷态/篡改/链接拒绝、安装幂等、发现/选模、两轮、重启、撤权和清理执行。等待独占槽编译该实验网关，生产正向尚无回执。AMD64 固定源已就绪，v6 Skill/MCP 仍阻塞。[专用构建与验收入口](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-04-arm64-验收专用网关输入)。

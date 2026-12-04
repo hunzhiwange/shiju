@@ -67,15 +67,16 @@ pub fn verify_sigit_linux_unix_mcp_launch(
     }
 }
 
-/// Skill snapshots can only use an independently admitted registry revision.
+/// Whether the current target has a compiled siGit Skill snapshot review.
 #[cfg(target_os = "linux")]
 pub fn sigit_linux_skill_snapshot_reviewed() -> bool {
-    linux_session_runtime::sigit_skill_snapshot_reviewed()
+    linux_profiles::sigit::skill_snapshot_reviewed()
 }
 
+/// Verify the exact active Skill snapshot lease and both of its artifact trees.
 #[cfg(target_os = "linux")]
 pub fn verify_sigit_linux_skill_snapshot_launch(
-    command: &std::path::Path,
+    command: &Path,
     args: &[String],
 ) -> Result<(), String> {
     linux_session_runtime::verify_sigit_skill_snapshot(command, args)

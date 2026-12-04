@@ -221,6 +221,43 @@ fn sigit_unix_mcp_cannot_use_a_read_only_lease_or_candidate_with_no_release_revi
 
 #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
+fn sigit_skill_snapshot_rejects_an_unreviewed_release_even_with_a_live_stage() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+    let directory = root.join(sigit::SKILL_SNAPSHOT_REVISION);
+    fs::rename(root.join(REVISION), &directory).unwrap();
+    let mut contract = contract();
+    contract.revision = sigit::SKILL_SNAPSHOT_REVISION.into();
+    let source = Installation {
+        identity: directory_id(&directory, false).unwrap(),
+        directory: directory.clone(),
+        contract_sha256: validate(&contract).unwrap(),
+        recipe_identity: None,
+    };
+    let lease = stage("sigit", &launch, &contract, source).unwrap();
+    let command = lease.command().to_owned();
+    let args = lease.args().to_vec();
+    assert_eq!(
+        crate::verify_sigit_linux_skill_snapshot_launch(&command, &args).unwrap_err(),
+        "No reviewed Linux session runtime for this target",
+    );
+    assert!(
+        crate::verify_sigit_linux_skill_snapshot_launch(&directory.join(&contract.entry), &args)
+            .is_err()
+    );
+    assert!(crate::verify_sigit_linux_unix_mcp_launch(&command, &args).is_err());
+    drop(lease);
+    assert_eq!(
+        crate::verify_sigit_linux_skill_snapshot_launch(&command, &args).unwrap_err(),
+        "Linux session runtime was not derived by this request host",
+    );
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
 fn acp_linux_install_contract_derives_only_the_checked_host_entry() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 

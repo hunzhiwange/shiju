@@ -193,7 +193,7 @@ pub(super) fn measure_file(path: &Path, executable: bool) -> Result<String, Stri
     measured_file(path, executable).map(|(_, digest)| digest)
 }
 
-fn verified_file(path: &Path, expected: &LinuxRuntimeFile) -> Result<File, String> {
+pub(super) fn verified_file(path: &Path, expected: &LinuxRuntimeFile) -> Result<File, String> {
     let (file, digest) = measured_file(path, expected.executable)?;
     if digest != expected.sha256 {
         return Err("Reviewed Linux runtime file checksum mismatch".into());
@@ -504,11 +504,16 @@ pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>
     let Some(selected) = selected(agent)? else { return Ok(None) };
     let root = root(agent)?;
     let entry = installed_host_command(&root, &selected)?;
-    if entry.is_none()
-        && agent == "sigit"
-        && selected.contract.revision == sigit::UNIX_MCP_REVISION
-        && let Some(read_only) = selected_profile(sigit::READ_ONLY_PROFILE)?
+    if entry.is_some() || agent != "sigit" || selected.contract.revision == sigit::READ_ONLY_REVISION {
+        return Ok(entry);
+    }
+    if selected.contract.revision == sigit::UNIX_MCP_REVISION
+        && let Some(skill_snapshot) = selected_profile(sigit::SKILL_SNAPSHOT_PROFILE)?
+        && let Some(entry) = installed_host_command(&root, &skill_snapshot)?
     {
+        return Ok(Some(entry));
+    }
+    if let Some(read_only) = selected_profile(sigit::READ_ONLY_PROFILE)? {
         return installed_host_command(&root, &read_only);
     }
     Ok(entry)
@@ -742,28 +747,12 @@ fn registered_installation(
     Ok((selected.contract, source))
 }
 
-const SIGIT_SKILL_SNAPSHOT: &str = "sigit-1.7.10-model-source-v6-skill-snapshot";
-
-pub(super) fn sigit_skill_snapshot_reviewed() -> bool {
-    sigit::profile_for_revision(SIGIT_SKILL_SNAPSHOT.as_ref()).is_some_and(|profile| {
-        selected_profile(profile).is_ok_and(|selection| {
-            selection.is_some_and(|selection| selection.contract.revision == SIGIT_SKILL_SNAPSHOT)
-        })
-    })
-}
-
 pub(super) fn verify_sigit_skill_snapshot(command: &Path, args: &[String]) -> Result<(), String> {
     verify_registered("sigit", command, Some(args), |binding| {
-        let revision = binding.source.directory.file_name();
-        let profile = revision
-            .filter(|revision| *revision == SIGIT_SKILL_SNAPSHOT)
-            .and_then(sigit::profile_for_revision)
-            .ok_or("siGit Skill snapshot requires its independently reviewed runtime")?;
-        let (contract, source) = registered_installation("sigit", profile)?;
-        if contract.revision != SIGIT_SKILL_SNAPSHOT {
-            return Err("siGit Skill snapshot revision does not match its lease".into());
+        if binding.source.directory.file_name().is_none_or(|revision| revision != sigit::SKILL_SNAPSHOT_REVISION) {
+            return Err("siGit Skill snapshot requires its independently reviewed runtime".into());
         }
-        Ok((contract, source))
+        registered_installation("sigit", sigit::SKILL_SNAPSHOT_PROFILE)
     })
 }
 

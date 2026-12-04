@@ -182,6 +182,33 @@ fn sigit_linux_config_binds_the_distinct_mcp_bearer_to_the_fixed_http_projection
 }
 
 #[test]
+fn sigit_linux_skill_config_cannot_borrow_a_separate_mcp_review() {
+    use agent_client_protocol::{HttpHeader, McpServerHttp};
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("sigit.json");
+    let token = "b".repeat(64);
+    let skills = [PathBuf::from("/run/shiju/skills/chosen")];
+    let servers = [McpServer::Http(
+        McpServerHttp::new("selected", "http://127.0.0.1:1/shiju-vtcode-mcp/selected")
+            .headers(vec![HttpHeader::new("Authorization", format!("Bearer {token}"))]),
+    )];
+    fs::write(
+        &path,
+        serde_json::json!({
+            "model": "fixture", "token": "a".repeat(64),
+            "mcp_token": token, "skill_directories": skills,
+        }).to_string(),
+    )
+    .unwrap();
+    fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+    assert!(matches!(
+        verify_config(root.path(), &servers, &skills),
+        Err(AcpError::Initialize(reason)) if reason.contains("separate reviewed launches")
+    ));
+}
+
+#[test]
 fn sigit_linux_stage_lease_rejects_concurrent_launch_and_public_directory() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap();

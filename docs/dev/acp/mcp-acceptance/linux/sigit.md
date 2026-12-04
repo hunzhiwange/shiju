@@ -351,3 +351,9 @@ python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6-ski
 - **读取与撤权**。在活动提示和租约下原子消费批准，确保并发回调至多一次。`resolve_read` 返回当前快照根描述符和相对路径，宿主须先比较原始路径的规范形式和原审批路径，再逐项以 `O_NOFOLLOW` 从描述符打开。只返回至多 64 KiB 的普通 UTF-8 文件，读前和返回前都复验提示、选集及租约。取消、关闭、撤权和进程退出须同时清空待批及未消费批准。带正负对照的原生与正式回归至少需覆盖所选扫描、正文及附件各一次批准、无选集、错 ID/会话/路径、符号链接、重放、撤权竞态以及进程和快照清理。[快照描述符入口](../../../../../crates/libs/llm-runtime/src/acp/skill_mounts/reviewed_snapshot.rs)
 
 生产审批表仍关闭。当前缺口是共享宿主接线、独立 Skill 制品审查和双架构正式回执。
+
+### Skill 快照注册与验收
+
+[Skill 快照逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-skill-snapshot-reviewed.json) 现为空。每个 GNU 目标须提供 `prepared_tree_sha256`、该 Skill 修订的 `isolation_receipt_sha256` 与 `skill_snapshot_isolation_receipt_sha256`，以及绑定版本、修订、架构、`package/sigit --acp` 和全部文件摘要及执行位的 `runtime`。原生回执与 Skill 回执须各自绑定相同制品。构建回执作为完整性清单成员，已有 v6 Unix MCP 与 v7 只读回执继续用于各自修订。
+
+Skill 宿主启动复验该修订的已审持久文件树、派生文件树和活动租约。当前 Skill 与 Unix MCP 使用各自的启动审批，同一请求中的组合保持拒绝。只审 Skill 的实验网关可走公开安装和发现，再取只读 Skill 正负用例。已有 Unix MCP 审查时默认优先该修订，精确配置的 Skill 安装路径仍按自身合同核验。原生双架构制品和正式网关回执仍待取得。

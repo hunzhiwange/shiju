@@ -75,6 +75,11 @@ fn valid_mcp_projection(servers: &[McpServer], token: &str) -> bool {
 
 fn verify_config(config: &Path, servers: &[McpServer], skills: &[PathBuf]) -> Result<(), AcpError> {
     use std::io::Read;
+    if !servers.is_empty() && !skills.is_empty() {
+        return Err(AcpError::Initialize(
+            "siGit Linux Skill snapshot and Unix MCP require separate reviewed launches".into(),
+        ));
+    }
     let entries = fs::read_dir(config)
         .map_err(AcpError::Spawn)?
         .collect::<std::io::Result<Vec<_>>>()
@@ -184,10 +189,7 @@ fn mcp_projection_socket(client: &AcpClient) -> Result<Option<&Path>, AcpError> 
 }
 
 pub(in crate::client) fn validate_session_mcp(client: &AcpClient) -> Result<(), AcpError> {
-    if !acp_agent_registry::sigit_linux_unix_mcp_reviewed()
-        && !(client.sigit_skill.is_some()
-            && acp_agent_registry::sigit_linux_skill_snapshot_reviewed())
-    {
+    if !acp_agent_registry::sigit_linux_unix_mcp_reviewed() {
         return Err(AcpError::Initialize(
             "siGit Linux does not support MCP without its independently reviewed runtime".into(),
         ));

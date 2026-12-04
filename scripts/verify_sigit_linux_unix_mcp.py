@@ -33,6 +33,7 @@ from verify_sigit_linux_reviewed_gateway import (
 
 MANIFEST = Path("patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json")
 SOURCE = MANIFEST.with_name("linux.json")
+READ_ONLY_MANIFEST = MANIFEST.with_name("linux-readonly.json")
 SERVICE = "coexistence"
 TOOL = "read_probe"
 TOOL_NAME = f"mcp__{SERVICE}__{TOOL}"
@@ -90,6 +91,14 @@ def review_inputs(approval_file, isolation_file, mcp_file):
 def prepare(checkout, approval):
     require(checkout.resolve(strict=True) == checkout and checkout != sigit.ROOT
             and not os.path.lexists(checkout / ".git"), "use a separate git archive checkout")
+    source_file = checkout / SOURCE
+    require(source_file.resolve(strict=True) == source_file
+            and source_file.read_bytes() == (sigit.ROOT / SOURCE).read_bytes(),
+            "the archive must carry the reviewed Unix MCP source pin")
+    readonly_file = checkout / READ_ONLY_MANIFEST
+    require(readonly_file.resolve(strict=True) == readonly_file
+            and read_json(readonly_file)["reviewed_runtimes"] == {},
+            "the Unix MCP experiment requires an empty read-only approval table")
     target_file = checkout / MANIFEST
     require(target_file.resolve(strict=True) == target_file
             and read_json(target_file) == {"reviewed_runtimes": {}},
@@ -421,6 +430,18 @@ def formal_turn(url, query, sid, model, value, identity, contract, workers, sock
     return probe.call_id
 
 
+def select_draft_model(url, query, project_id):
+    session = get(url, "/session" + query, {})
+    require(session["projectID"] == project_id, "siGit changed fixture project")
+    sid = session["id"]
+    selected = get(url, f"/session/{sid}/acp-model-source" + query, {
+        "agent": "sigit", "selection": {"source": "session_model", "model": MODEL_ID},
+    }, method="PUT")["selected_model"]
+    require(selected["source"] == "session_model" and selected["model"] == MODEL_ID,
+            "siGit model selection did not persist")
+    return sid
+
+
 def formal(args, approval, report):
     arch = host_architecture()
     contract = approval["runtime"]
@@ -459,13 +480,7 @@ def formal(args, approval, report):
                 review, select = catalog(url, project, root, env, policy_token, value)
                 review("select")
                 select(True)
-                session = get(url, "/session" + query, {})
-                require(session["projectID"] == project["projectID"], "siGit changed fixture project")
-                sid = session["id"]
-                selected = get(url, f"/session/{sid}/acp-model-source" + query, {
-                    "agent": "sigit", "selection": {"source": "session_model", "model": MODEL_ID},
-                }, method="PUT")
-                require(selected["selected_model"]["model"] == MODEL_ID, "siGit model selection did not persist")
+                sid = select_draft_model(url, query, project["projectID"])
                 report["stage"] = "approval"
                 allowed = formal_turn(url, query, sid, model, value + "|execution=1|",
                                       identity, contract, workers, sockets, approve=True)
@@ -489,12 +504,16 @@ def formal(args, approval, report):
                 report["post_revoke_model_requests"] = 0
                 report["stage"] = "removed"
                 select(False)
+                # The admitted MCP defaults stay frozen on the revoked session.
+                unmounted_sid = select_draft_model(url, query, project["projectID"])
+                require(unmounted_sid != sid, "siGit reused the revoked session for the empty selection")
                 probe = model.probe = ToolTurn(mounted=False)
-                removed = events(request(url, "/chat/stream" + query, body(sid, probe.marker)))
+                removed = events(request(url, "/chat/stream" + query, body(unmounted_sid, probe.marker)))
                 require(probe.requests == 1 and probe.failure is None
                         and probe.reply in "".join(row["delta"] for row in removed if row["type"] == "chat.delta")
                         and all(row["type"] not in ("chat.tool", "chat.error") for row in removed),
-                        "removing the mount did not restore chat without tools")
+                        "the fresh unmounted session did not complete chat without tools")
+                report["unmounted_session_passed"] = True
             check_reaped(workers)
             require(len(sockets) == 6 and all(not path.exists() for path in sockets),
                     "a request-owned siGit relay socket survived or was reused")

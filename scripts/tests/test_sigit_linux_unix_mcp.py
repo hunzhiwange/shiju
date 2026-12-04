@@ -1,11 +1,14 @@
 """Exercise the independent siGit fixture without a gateway or Cargo."""
+from contextlib import redirect_stdout
 from http.client import HTTPConnection
+from io import StringIO
 import json
 from pathlib import Path
 import socket
 import sys
 import tempfile
 import unittest
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verify_sigit_linux_unix_mcp as probe
@@ -23,6 +26,54 @@ class UnixConnection(HTTPConnection):
 
 
 class SigitUnixMcpTests(unittest.TestCase):
+    def test_empty_selection_starts_with_a_new_draft_and_explicit_model_binding(self):
+        query = "?directory=/fixture"
+        model = {"source": "session_model", "model": probe.MODEL_ID}
+        with patch.object(probe, "get", side_effect=[
+            {"id": "mounted", "projectID": "fixture"}, {"selected_model": model},
+            {"id": "unmounted", "projectID": "fixture"}, {"selected_model": model},
+        ]) as get:
+            self.assertEqual(probe.select_draft_model("http://gateway", query, "fixture"), "mounted")
+            self.assertEqual(probe.select_draft_model("http://gateway", query, "fixture"), "unmounted")
+            self.assertEqual(get.call_args_list, [
+                call("http://gateway", "/session" + query, {}),
+                call("http://gateway", "/session/mounted/acp-model-source" + query,
+                     {"agent": "sigit", "selection": model}, method="PUT"),
+                call("http://gateway", "/session" + query, {}),
+                call("http://gateway", "/session/unmounted/acp-model-source" + query,
+                     {"agent": "sigit", "selection": model}, method="PUT"),
+            ])
+
+    def test_arm64_experiment_requires_the_pinned_source_and_only_stamps_one_table(self):
+        evidence = probe.sigit.ROOT / "docs/dev/acp/mcp-acceptance/linux"
+        approval = probe.review_inputs(evidence / "sigit-arm64-v6-experiment.json",
+                                       evidence / "sigit-arm64-v6-native-isolation.json",
+                                       evidence / "sigit-arm64-v6-native-mcp.json")
+        with tempfile.TemporaryDirectory() as name:
+            archive = Path(name).resolve()
+            manifest = archive / probe.MANIFEST
+            manifest.parent.mkdir(parents=True)
+            original = b'{"reviewed_runtimes": {}}\n'
+            manifest.write_bytes(original)
+            (archive / probe.SOURCE).write_text("{}")
+            readonly = archive / probe.READ_ONLY_MANIFEST
+            readonly.write_bytes(original)
+            with self.assertRaisesRegex(AssertionError, "reviewed Unix MCP source pin"):
+                probe.prepare(archive, approval)
+            (archive / probe.SOURCE).write_bytes((probe.sigit.ROOT / probe.SOURCE).read_bytes())
+            readonly.write_text('{"reviewed_runtimes": {"aarch64-unknown-linux-gnu": {}}}')
+            with self.assertRaisesRegex(AssertionError, "empty read-only approval"):
+                probe.prepare(archive, approval)
+            self.assertEqual(manifest.read_bytes(), original)
+            readonly.write_bytes(original)
+            with redirect_stdout(StringIO()):
+                probe.prepare(archive, approval)
+            self.assertEqual(probe.read_json(manifest)["reviewed_runtimes"],
+                             {"aarch64-unknown-linux-gnu": approval})
+            self.assertEqual(readonly.read_bytes(), original)
+            with self.assertRaisesRegex(AssertionError, "original empty Unix MCP manifest"):
+                probe.prepare(archive, approval)
+
     def test_projected_call_uses_exact_one_time_identity_and_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "projection.sock"

@@ -281,6 +281,49 @@ timeout --signal=INT --kill-after=30s 26m nice -n 10 ionice -c 3 \
 
 在 ARM64 原生内核和真实 Bubblewrap 下，两个独立 Unix 监听提供合成模型及 MCP。两轮原生闭环均退出 0，隔离与 MCP 回执分别逐字节一致。每轮核对初始化、建会、流式提示和进入真实隔离进程；同一模型调用 ID 的一次性批准执行一次，拒绝轮零投影请求，撤权轮零服务执行。重新加载移除选集后得到空工具目录，进程和两条 Unix socket 已清理。正式网关、Skill 和 AMD64 仍待独立验收。ARM64 v6 接下来由独立审查者核对归档及两个原生回执，再准备同架构实验网关。v6、v7 生产审批表保持为空。[原生 MCP 回执](sigit-arm64-v6-native-mcp.json)
 
+## 2026-12-04 ARM64 v6 实验网关审批
+
+调度确认任务 2 已独立重算 ARM64 v6 的八个文件、固定源码树、原生隔离及 Unix MCP 回执。实验审批只适用于 `aarch64-unknown-linux-gnu`，绑定原生隔离 `35bf6e9402a5265c3a37de2be3c41ca1a0b413df9007e28e2604b460be306ef3`、Unix MCP 隔离 `0b4c282b237a14e6b9bf54cbca8a0831901ca455cf630e62dc8e3bd6f39dd2cd` 及八文件图。审批文件 SHA-256 为 `8cf553f7fa186688173e616f329b02245ea353723dec9f191eec2518438a40ce`。原生回执的范围是候选隔离和工具闭环，正式网关仍待实测。仓库两份生产审批表为空。[ARM64 v6 实验审批](sigit-arm64-v6-experiment.json)
+
+ARM64 隔离源码位于 `$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR/reviewed-gateway.MBahWULL/source`，从提交 `01de5b5a460f293619bf9c246bae82b7d79139da` 导出，归档 SHA-256 为 `98ff2adb5edb6ec4ae6a5b1aea45298cfb37bcd4342aac367c66dd83075124eb`。仅在该树写入实验编译清单 `5fa0bb8831f1dd0f6c89fb8e588b7c3a342e12fd12a36c24a35eaf0985782c29`，使用正式探针 `99632e642abf66e2f1fb3a4a64a3be677fd56a95dfeb1af10ff5ef12aa21f689`。客体回读确认当前 ARM64 审批和实际候选 8 文件吻合，v7 表为空，磁盘约余 25 GiB。开发机和客体的 Python 定向用例各 20 项通过。直接写工作区、重复写实验清单、错版源码和携带 v7 审批均已验证被拒绝。本轮未启动 Cargo、QEMU 或正式网关。
+
+正式探针按冷安装、篡改、链接、幂等发现、草稿选模、批准与拒绝、禁止重放、待批准时撤除审查和清理执行。撤权零上游通过原会话核对。会话首次接纳会固定 MCP 默认值，结束时的空挂载对照使用同项目新草稿，重新选择同一模型。[正式探针](../../../../../scripts/verify_sigit_linux_unix_mcp.py) · [会话默认值冻结](../../../../../crates/libs/session-engine/src/admission.rs)
+
+### ARM64 实验构建与实测
+
+待分配物理槽后，只编译一个 `shiju`。复用既有 ARM64 v6 候选；同一槽位复制后先确认编译进程与槽锁退出，再执行正式探针。
+
+```sh
+bundle="$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR"
+experiment="$bundle/reviewed-gateway.MBahWULL"
+source="$experiment/source"
+. "$HOME/acp-acceptance/build-env.sh"
+python3 -I - "$source" "$SHARED_SLOT_ROOT" "$SHARED_SLOT" "$experiment/shiju-v6" <<'PY'
+from pathlib import Path
+import sys
+source, root, slot, output = sys.argv[1:]
+sys.path.insert(0, str(Path(source) / "scripts"))
+from cargo_slot import run
+command = 'cd "$1" && cargo +stable build --offline --locked -j 1 -p vw-cli --bin shiju && install -m 700 "$CARGO_TARGET_DIR/debug/shiju" "$2"'
+sys.exit(run(["sh", "-c", command, "sh", source, output], root=Path(root), number=int(slot)))
+PY
+sha256sum "$experiment/shiju-v6" > "$experiment/gateway.sha256"
+python3 -B "$source/scripts/verify_sigit_linux_unix_mcp.py" formal \
+  --gateway-bin "$experiment/shiju-v6" --gateway-sha256 "$(cut -d ' ' -f 1 "$experiment/gateway.sha256")" \
+  --candidate "$bundle/sigit-1.7.10-model-source-v6-unix-mcp" \
+  --review "$source/docs/dev/acp/mcp-acceptance/linux/sigit-arm64-v6-experiment.json" \
+  --isolation "$bundle/native-isolation.json" --mcp "$bundle/native-mcp.json" \
+  --output "$experiment/formal-mcp.json"
+```
+
+### Skill 只读视图与文件回调交接
+
+- **供应商路径**。受审 v6 候选固定了空 `SIGIT_MANAGED_SKILL_DIRS`，受管模型工具表只取当前 MCP 投影。固定供应商的 `skills::activate_managed_skill` 先从本轮目录匹配名字，再经 ACP 主机回调读取 `SKILL.md` 并复核发现时的元数据。因此 Skill 需要单独固定的候选入口，以沙箱内快照路径选择本轮目录，按原审批激活并限制附件读取。现有 v6 候选和回执保持原样。[供应商 Skills 补丁](../../../../../patches/acp-model-source/sigit/linux-skills.patch) · [v6 受管工具目录](../../../../../patches/acp-model-source/sigit/linux-unix-mcp.patch)
+- **任务 3 · 视图与租约**。`LinuxMounts` 中 siGit 的 `skills` 仍为 `None`，`skill_mounts::sigit::configure` 会拒绝非空 Linux 选集。可复用 `MountedSkills::snapshot` 从活跃会话租约复制选中树，绑定当前租户、会话与选择指纹并继续复验。向候选传递沙箱内相对目录和快照映射。macOS 的宿主链接与目标元组在隔离 Linux 中不可用。[分派与快照](../../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [siGit 选择门控](../../../../../crates/libs/llm-runtime/src/acp/skill_mounts/sigit.rs)
+- **任务 4 · 挂载与回调**。`sigit_linux::spawn` 拒绝 Skill，`RestrictedStdioPaths.skills` 可把经验证的快照只读挂载到 `/run/shiju/skills`。当前 `initialize_connection` 对此沙箱上报 `fs.readTextFile=false`，`EventClient::read_text_file` 在进入通用文件处理前返回方法不存在。需要为受审 Skill 模式单独接入仅限当前提示和会话租约的回调，将命名空间路径解析为已持有的快照目录描述符下的有界相对读。验证活动租约、选中条目、批准及撤除，保持写入和终端关闭。通用工作区读授权或直接挂载宿主 Skill 目录都无法满足该边界。[只读挂载槽](../../../../../crates/libs/process-sandbox/src/bubblewrap/isolated_stdio.rs) · [ACP 能力](../../../../../crates/libs/acp-client/src/client/protocol.rs) · [回调拒绝](../../../../../crates/libs/acp-client/src/client/event_client.rs)
+
+Skill 继续阻塞。验收至少要证明选中与原生 Skill 的预期目录、批准后正文与附件可读、未选条目及链接越界拒绝、撤权后零读取、加载/分叉选择和进程清理。ARM64 v6 MCP 与 v7 只读回执各自保留。
+
 ### 生产注册与正式验收
 
 Unix MCP 选用独立的 [逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json)。每个 GNU 目标须登记固定的 v6 源码树摘要、两份独立的隔离审查回执摘要，以及同一修订、版本、目标、固定入口与参数的完整可安装文件清单。候选树内的构建回执只列入完整性清单。v7 继续由原只读审查表维护。

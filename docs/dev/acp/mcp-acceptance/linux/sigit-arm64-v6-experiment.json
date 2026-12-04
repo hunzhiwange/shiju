@@ -1,0 +1,57 @@
+{
+  "experimental_only": true,
+  "review_basis": {
+    "candidate_archive_sha256": "4e640dfcc1df4ea83e912cdcf7648f1aba85d708eafc8f293e9249683885504b",
+    "candidate_inspection_sha256": "01e6a676cd9bd8316deace0c3084508a20814a1284b803141f51f2e844618eec",
+    "confirmed_by": "task-2 independent review reported by the scheduler",
+    "evidence_commit": "01de5b5a46"
+  },
+  "reviewed_runtime": {
+    "isolation_receipt_sha256": "35bf6e9402a5265c3a37de2be3c41ca1a0b413df9007e28e2604b460be306ef3",
+    "prepared_tree_sha256": "dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c",
+    "runtime": {
+      "args": [
+        "--acp"
+      ],
+      "entry": "package/sigit",
+      "files": {
+        "LICENSE": {
+          "executable": false,
+          "sha256": "1f25a8f40e1146c1fa9bab924aaac2217ea7a29fa6342ecf6381329487901791"
+        },
+        "NOTICE": {
+          "executable": false,
+          "sha256": "d6b0e9de9994ca944cc5dfffc853a715c2ca1020c1e1ea68b66c7eb92abe1fa9"
+        },
+        "build-receipt.json": {
+          "executable": false,
+          "sha256": "1eb2624dae2e6d8075c8b74fad970929d0c66413161b184a798a44e038990130"
+        },
+        "libraries/ld-linux-aarch64.so.1": {
+          "executable": true,
+          "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4"
+        },
+        "libraries/libc.so.6": {
+          "executable": false,
+          "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636"
+        },
+        "libraries/libgcc_s.so.1": {
+          "executable": false,
+          "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485"
+        },
+        "libraries/libm.so.6": {
+          "executable": false,
+          "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879"
+        },
+        "package/sigit": {
+          "executable": true,
+          "sha256": "4ef03037089e063a2f5e8cf2acb88c7a943d487534d757d24006f96cd71e33fb"
+        }
+      },
+      "revision": "sigit-1.7.10-model-source-v6-unix-mcp",
+      "target": "aarch64-unknown-linux-gnu",
+      "version": "1.7.10"
+    },
+    "unix_mcp_isolation_receipt_sha256": "0b4c282b237a14e6b9bf54cbca8a0831901ca455cf630e62dc8e3bd6f39dd2cd"
+  }
+}

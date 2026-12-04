@@ -1,0 +1,54 @@
+{
+  "checks": {
+    "dynamic_closure": true,
+    "elf": true,
+    "fixed_source_and_licenses": true,
+    "glibc_abi": true,
+    "private_file_metadata": true,
+    "reported_version": true
+  },
+  "cxx_archive_sha256": "64f4ebe94c79ce30b6f184b1f557a58147a75d4c4179009b101472990032f7d2",
+  "direct_libraries": [
+    "ld-linux-x86-64.so.2",
+    "libc.so.6",
+    "libgcc_s.so.1",
+    "libm.so.6"
+  ],
+  "engine_build_seconds": 2336,
+  "files": {
+    "build-receipt.json": {
+      "gid": 10001,
+      "mode": "0600",
+      "sha256": "3be01303ccb1b32bbe6103885f6d8160ddf93194f6edd7177c7b92ea38bbed24",
+      "size": 1852,
+      "uid": 10001
+    },
+    "launcher": {
+      "build_id": "c91b5f176285fd3d2af93f94d60b661c34ddfa3c",
+      "gid": 10001,
+      "mode": "0700",
+      "sha256": "aaa8400f5631e459b87caee630d1d1ee4d2b14c903f5f94755c22121f14b6661",
+      "size": 15850856,
+      "uid": 10001
+    },
+    "vtcode": {
+      "build_id": "530fffb4b875acbf4bc4239d973d7476162b6e2d",
+      "gid": 10001,
+      "mode": "0700",
+      "sha256": "e8c18b6bb26bd40ab39d434cba145a685b0234617ea2eb3ca06f56603fc237ed",
+      "size": 69868680,
+      "uid": 10001
+    }
+  },
+  "highest_glibc_symbol_version": "2.34",
+  "interpreter": "/lib64/ld-linux-x86-64.so.2",
+  "launcher_build_seconds": 253,
+  "license_files": {
+    "LICENSE": "c76cf47f9442b719d67c2cd7b064bfdf1e01920817259ad9b45bdb83e5585cee",
+    "LICENSE-MIT": "d5be72fa65f676eb73d4f9499260dfc50ac4fa608ff09faa4a72ddf1e972484c",
+    "libstdc++-11-dev/copyright": "c2ff6bea4ff8eb81e93a10878e3a03db5015051b32272b363a6f23d3b86b11a2"
+  },
+  "source_tree_sha256": "5093cbafb5a7fb2cae4b35d3ba8551ab67c35d8c4dbc2a64060bd0ecd39f98cd",
+  "status": "passed",
+  "target": "x86_64-unknown-linux-gnu"
+}

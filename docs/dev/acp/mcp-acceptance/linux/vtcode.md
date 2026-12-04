@@ -373,3 +373,21 @@ tar -xf "$overlay" -C "$probe"
 复用 [双架构命令](#执行锁双架构排期)，在 `/work` 槽 1 以 Rust 1.100.0、`-j 1` 串行构建固定 `vtcode`（ThinLTO）及 `acp-host-io --example vtcode_linux_candidate` 两个目标。获分配后先复验七补丁源码收据、GNU 工具链及固定 C++ 静态库，再构建与复制。释放构建槽后核对 AMD64 ELF、动态依赖闭包、许可证和收据。独立 QEMU 时段只运行已复制的候选及薄启动器，随后按该架构证据独立审查。此阶段只准备输入，候选构建与 QEMU 实测待分配。
 
 ARM64 候选原始日志、完整 ELF 审查和候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。生产发布与 AMD64 回归仍待分配。
+
+## 2026-12-04 AMD64 执行锁候选
+
+AMD64 供应商候选使用七补丁源码树 `5093cbafb5a7fb2cae4b35d3ba8551ab67c35d8c4dbc2a64060bd0ecd39f98cd`，源码收据 SHA-256 为 `825056a44d2322000afad0118aa277e1f0047e567c8e4477d55ea59814bd1143`。GNU 构建在专用 Rosetta 客体的 `/work` 物理槽 1 以 Rust 1.100.0、ThinLTO、静态 libstdc++、`nice -n 15` 和 `-j 1` 串行执行。薄启动器使用冻结的 `713a8f71cb` 最小叠加与同一槽位。
+
+17:39 首次准备因私有构建脚本版本过旧，解析 `--thin-lto` 退出 2。换成已固定的 `713a8f71cb` 脚本后开始编译。17:52 宿主连续出现内存压力告警，只向本任务已核验的槽位进程发送 SIGINT，保留原槽缓存及日志。确认 ARM64 客体无验收进程、借用者或槽锁后正常停止，保留盘和证据。连续复查宿主恢复后，17:56:17 在原槽续编。原始两次尝试归档保存在本机 `target/vtcode-linux-46-amd64-acceptance/initial-attempts.tar.gz`，SHA-256 `1503424733505775c54c6882c50fbcf723dc787329a15708f98c41b23af602b9`。
+
+候选续编 2,336 秒，薄启动器另编 253 秒，均退出 0。北京时间 18:39:36 独立确认三件文件已生成、两处 AMD64 槽锁均不存在，且 Rosetta 客体无 Cargo、rustc 或链接子进程。三件文件在宿主上重新回读，随后于 18:40:26 确认 Rosetta 已正常关机。正式构建和 ELF 原始日志归档为 `target/vtcode-linux-46-amd64-acceptance/final-build.tar.gz`，SHA-256 `7b7ef672ba264bd11e778531a5080274c13fce01f40f6f1d1bb13950f5018ce7`。
+
+| AMD64 制品 | 实测 |
+| --- | --- |
+| VT Code | `vtcode-core 0.183.0`，x86-64 ELF64 PIE，69,868,680 字节，Build ID `530fffb4b875acbf4bc4239d973d7476162b6e2d`，SHA-256 `e8c18b6bb26bd40ab39d434cba145a685b0234617ea2eb3ca06f56603fc237ed` |
+| 构建收据 | Rust 1.100.0、ThinLTO、七补丁固定源码，SHA-256 `3be01303ccb1b32bbe6103885f6d8160ddf93194f6edd7177c7b92ea38bbed24` |
+| 薄启动器 | x86-64 ELF64 PIE，15,850,856 字节，Build ID `c91b5f176285fd3d2af93f94d60b661c34ddfa3c`，SHA-256 `aaa8400f5631e459b87caee630d1d1ee4d2b14c903f5f94755c22121f14b6661` |
+| 动态闭包 | 解释器 `/lib64/ld-linux-x86-64.so.2`，最高需要 glibc 2.34。直接依赖为解释器及 `libc.so.6`、`libgcc_s.so.1`、`libm.so.6`。`ldd -r` 通过，无 RPATH、RUNPATH、GLIBCXX、CXXABI 或 GLIBC_PRIVATE 引用。 |
+| 文件权属和许可 | 构建容器 UID/GID 均为 10001，三件文件均为单硬链接普通文件。两件 ELF 为 `0700`，收据 `0600`。复量 MIT/Apache-2.0 文件及静态 libstdc++ 发行包的版权文件。 |
+
+[构建收据](evidence/vtcode/2026-12-04-amd64-exec-lock-build-receipt.json) · [六项制品核验](evidence/vtcode/2026-12-04-amd64-exec-lock-elf-review.json)

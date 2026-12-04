@@ -18,7 +18,7 @@ fn postgres_log_mappers_preserve_status_keys_and_workspace_fields() -> Result<()
         let log_row = connection.query_one(
             "SELECT 'task-1'::TEXT, 'run-1'::TEXT, 3::BIGINT, 1200::BIGINT,
                     'running'::TEXT, 'submitted'::TEXT, 'custom-running'::TEXT,
-                    'custom-submitted'::TEXT, 'submitted output'::TEXT",
+                    'custom-submitted'::TEXT, 'submitted output'::TEXT, NULL::TEXT, NULL::TEXT",
             &[],
         )?;
         let workspace_row = connection.query_one(
@@ -55,7 +55,7 @@ fn postgres_log_mapper_preserves_null_run_and_status_keys() -> Result<()> {
         let mut connection = fixture.database().connect_postgres()?;
         let row = connection.query_one(
             "SELECT 'task-1'::TEXT, NULL::TEXT, 0::BIGINT, 99::BIGINT,
-                    NULL::TEXT, NULL::TEXT, NULL::TEXT, NULL::TEXT, 'message'::TEXT",
+                    NULL::TEXT, NULL::TEXT, NULL::TEXT, NULL::TEXT, 'message'::TEXT, NULL::TEXT, NULL::TEXT",
             &[],
         )?;
         map_log_row(&row)?
@@ -79,7 +79,7 @@ fn postgres_log_mappers_reject_unknown_status_and_empty_run_id() -> Result<()> {
         let mut connection = fixture.database().connect_postgres()?;
         let unknown_status = connection.query_one(
             "SELECT 'task-1'::TEXT, NULL::TEXT, 0::BIGINT, 1::BIGINT,
-                    'unknown'::TEXT, NULL::TEXT, NULL::TEXT, NULL::TEXT, 'message'::TEXT",
+                    'unknown'::TEXT, NULL::TEXT, NULL::TEXT, NULL::TEXT, 'message'::TEXT, NULL::TEXT, NULL::TEXT",
             &[],
         )?;
         let error = map_log_row(&unknown_status).expect_err("unknown log status must fail");
@@ -103,7 +103,7 @@ fn postgres_log_mappers_reject_invalid_task_and_workspace_ids() -> Result<()> {
         let mut connection = fixture.database().connect_postgres()?;
         let empty_task_log = connection.query_one(
             "SELECT ''::TEXT, NULL::TEXT, 0::BIGINT, 1::BIGINT,
-                    NULL::TEXT, NULL::TEXT, NULL::TEXT, NULL::TEXT, 'message'::TEXT",
+                    NULL::TEXT, NULL::TEXT, NULL::TEXT, NULL::TEXT, 'message'::TEXT, NULL::TEXT, NULL::TEXT",
             &[],
         )?;
         let error = map_log_row(&empty_task_log).expect_err("empty task id must fail");

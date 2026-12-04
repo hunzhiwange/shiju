@@ -144,6 +144,8 @@ mod logs {
             status_from: None,
             status_to: None,
             message: message.into(),
+            title_change: None,
+            field_changes: None,
         }
     }
 

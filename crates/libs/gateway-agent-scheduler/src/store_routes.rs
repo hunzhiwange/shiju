@@ -889,12 +889,34 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         task_id: String,
     ) -> Result<AgentSchedulerTaskLogsResponse, ApiError> {
         let task_id = TaskId::new(task_id).map_err(map_bad_request)?;
+        let mut previous_change = None;
         let logs = self
             .store
             .list_task_logs(&project_path, &task_id)
             .map_err(map_scheduler_error)?
             .into_iter()
+            .filter(|log| {
+                let follows_change = log
+                    .seq_no
+                    .checked_sub(1)
+                    .is_some_and(|seq_no| previous_change == Some((seq_no, log.timestamp_ms)));
+                let has_change = log.title_change.is_some() || log.field_changes.is_some();
+                previous_change = has_change.then_some((log.seq_no, log.timestamp_ms));
+
+                // Older writes appended a same-status command receipt after the change details.
+                !(follows_change
+                    && !has_change
+                    && log.run_id.is_none()
+                    && log.from_status.is_none()
+                    && log.to_status.is_some()
+                    && log.from_status_key.is_some()
+                    && log.from_status_key == log.to_status_key)
+            })
             .map(task_log_to_dto)
+            .filter(|log| {
+                log.message != "accepted agent scheduler task board command update_metadata"
+                    || log.from_status_key != log.to_status_key
+            })
             .collect();
         Ok(AgentSchedulerTaskLogsResponse { task_id: task_id.as_str().into(), logs })
     }

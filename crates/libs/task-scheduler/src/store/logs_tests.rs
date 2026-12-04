@@ -38,7 +38,7 @@ fn agent_scheduler_store_log_row_mappers_reject_invalid_domain_values() -> Resul
 
     let invalid_status = conn
         .query_row(
-            "SELECT 'task-row-1', NULL, 0, 1, 'not-a-status', NULL, NULL, NULL, 'bad status'",
+            "SELECT 'task-row-1', NULL, 0, 1, 'not-a-status', NULL, NULL, NULL, 'bad status', NULL, NULL",
             [],
             super::store::logs::map_log_row,
         )

@@ -91,13 +91,7 @@ fn build_logs_section<'a>(
                 entry.timestamp_ms / 60000,
                 (entry.timestamp_ms % 60000) / 1000
             );
-            format!("{timestamp}{}", desktop_i18n::tasks::log_message(i18n, entry.localized_message.as_ref(), match (entry.status_from, entry.status_to) {
-                (Some(from), Some(to)) => Some((
-                    desktop_i18n::tasks::status_label(i18n, &from.label_for_workflow_id(""), matches!(from, desktop_task_model::TaskStatus::Custom(_))),
-                    desktop_i18n::tasks::status_label(i18n, &to.label_for_workflow_id(""), matches!(to, desktop_task_model::TaskStatus::Custom(_))),
-                )),
-                _ => None,
-            }, &entry.message))
+            format!("{timestamp}{}", crate::helpers::logs::localized_log_message(i18n, entry))
         })
         .collect::<Vec<_>>()
         .join("\n");

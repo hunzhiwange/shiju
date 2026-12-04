@@ -732,6 +732,37 @@ fn agent_scheduler_store_sorts_task_board_snapshot_and_filters_soft_deleted() ->
 }
 
 #[test]
+fn task_board_lists_and_unarchives_legacy_archived_tasks() -> Result<()> {
+    use crate::task_board::{AgentTaskBoardService, task_board_status_key, task_is_archived};
+
+    let temp_dir = tempfile::tempdir()?;
+    let project = temp_dir.path();
+    let store = AgentSchedulerStore::new();
+    store.initialize_project(project)?;
+    let created = TimestampMs(1_783_000_100_000);
+    let mut legacy = board_task("legacy-archived", "archived", 1, 0, false, created)?;
+    legacy.status = AgentTaskStatus::Archived;
+    legacy.metadata["task_board.previous_agent_status"] =
+        json!(AgentTaskStatus::Completed.as_str());
+    legacy.metadata["task_board.previous_status_key"] = json!("done");
+    let id = legacy.id.clone();
+    store.create_task(project, legacy)?;
+
+    let listed = store.list_task_board_tasks(project, AgentTaskFilter::default())?;
+    assert_eq!(listed.len(), 1);
+    assert!(task_is_archived(&listed[0]));
+    assert!(listed[0].metadata.get("task_board.archived").is_none());
+
+    let outcome = AgentTaskBoardService::new(&store)
+        .restore_task_checked(project, &id, None, TimestampMs(created.0 + 1), true, None)?
+        .expect("legacy task restored");
+    assert_eq!(outcome.task.status, AgentTaskStatus::Completed);
+    assert_eq!(task_board_status_key(&outcome.task), "done");
+    assert!(!task_is_archived(&outcome.task));
+    Ok(())
+}
+
+#[test]
 fn agent_scheduler_store_updates_task_board_fields_and_workflow_snapshot() -> Result<()> {
     let temp_dir = tempfile::tempdir()?;
     let project_path = temp_dir.path();

@@ -3,7 +3,9 @@
 
 use ::postgres::{GenericClient, Row};
 use anyhow::{Context, Result, bail};
-use vw_api_agent_scheduler::AgentSchedulerScope;
+use vw_api_agent_scheduler::{
+    AgentSchedulerScope, AgentSchedulerTaskFieldChangesDto, AgentSchedulerTaskTitleChangeDto,
+};
 use vw_api_transport::common::TimestampMs;
 
 use super::PostgresAgentSchedulerStore;
@@ -12,14 +14,89 @@ use crate::state_machine::AgentTaskStatus;
 use crate::store::AgentSchedulerStorageContext;
 use crate::store::logs::{
     AgentSchedulerWorkspaceContext, AppendAgentTaskLogRequest, StoredAgentRunWorkspaceContext,
-    StoredAgentTaskLog,
+    StoredAgentTaskLog, StoredTaskStatusChange, LOG_COLUMNS, STATUS_HISTORY_COLUMNS,
+    STATUS_HISTORY_PREDICATE,
 };
 
-const LOG_COLUMNS: &str = "task_id, run_id, seq_no, timestamp_ms, status_from, status_to, \
-status_from_key, status_to_key, message";
 const WORKSPACE_COLUMNS: &str = "task_id, run_id, slot_id, path, branch, recorded_at_ms";
 
 impl PostgresAgentSchedulerStore {
+    pub(in crate::store) fn list_project_activity(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        before: Option<&vw_api_agent_scheduler::AgentSchedulerProjectActivityCursor>,
+        limit: i64,
+    ) -> Result<Vec<vw_api_agent_scheduler::AgentSchedulerProjectActivityEntry>> {
+        use crate::store::activity::{activity_entry, project_activity_sql};
+
+        agent_database::run_sync_database(|| {
+            let scope = context.storage_scope()?;
+            let project = scope.project_scope();
+            let sql = project_activity_sql(
+                "metadata_json::jsonb ->> 'task_board.status_category'",
+                "metadata_json::jsonb -> 'task_board.archived' = 'true'::jsonb",
+                "metadata_json::jsonb -> 'task_board.deleted' IS DISTINCT FROM 'true'::jsonb",
+                "metadata_json::jsonb ->> 'task_board.created_by'",
+            );
+            self.database.connect_postgres()?.query(
+                &sql,
+                &[
+                    &project.platform_id().as_ref(),
+                    &project.company_id().as_ref(),
+                    &project.project_id().as_ref(),
+                    &before.map(|cursor| cursor.timestamp_ms.0),
+                    &before.map(|cursor| cursor.task_id.as_ref()),
+                    &before.map(|cursor| cursor.seq_no),
+                    &limit,
+                ],
+            )
+            .context("list scoped PostgreSQL project activity")?
+            .iter()
+            .map(|row| Ok(activity_entry(
+                row.try_get(0)?, row.try_get(1)?, row.try_get(2)?, row.try_get(3)?,
+                row.try_get(4)?, row.try_get(5)?, row.try_get(6)?,
+            )))
+            .collect()
+        })
+    }
+
+    pub(in crate::store) fn list_task_status_changes_since(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        since: TimestampMs,
+    ) -> Result<Vec<StoredTaskStatusChange>> {
+        agent_database::run_sync_database(|| {
+            let scope = context.storage_scope()?;
+            let project = scope.project_scope();
+            self.database
+                .connect_postgres()?
+                .query(
+                    &format!(
+                        "SELECT {STATUS_HISTORY_COLUMNS} FROM scheduler_task_logs
+                         WHERE platform_id = $1 AND company_id = $2 AND project_id = $3
+                           AND timestamp_ms >= $4 {STATUS_HISTORY_PREDICATE}"
+                    ),
+                    &[
+                        &project.platform_id().as_ref(),
+                        &project.company_id().as_ref(),
+                        &project.project_id().as_ref(),
+                        &since.0,
+                    ],
+                )
+                .context("list scoped PostgreSQL task status changes")?
+                .iter()
+                .map(|row| {
+                    Ok(StoredTaskStatusChange {
+                        task_id: row.try_get(0)?,
+                        timestamp_ms: TimestampMs(row.try_get(1)?),
+                        from_status_key: row.try_get(2)?,
+                        from_runtime_status: row.try_get(3)?,
+                    })
+                })
+                .collect()
+        })
+    }
+
     pub(in crate::store) fn append_task_log(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -57,58 +134,12 @@ impl PostgresAgentSchedulerStore {
                 "task log",
             )?;
 
-            let from_status_key = request
-                .from_status_key
-                .clone()
-                .or_else(|| request.from_status.map(AgentTaskStatus::as_str).map(str::to_string));
-            let to_status_key = request
-                .to_status_key
-                .clone()
-                .or_else(|| request.to_status.map(AgentTaskStatus::as_str).map(str::to_string));
-            let seq_no: i64 = transaction
-                .query_one(
-                    "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM scheduler_task_logs
-                 WHERE platform_id = $1 AND company_id = $2 AND project_id = $3 AND task_id = $4",
-                    &[
-                        &project.platform_id().as_ref(),
-                        &project.company_id().as_ref(),
-                        &project.project_id().as_ref(),
-                        &request.task_id.as_str(),
-                    ],
-                )
-                .context("select next scoped PostgreSQL task log sequence")?
-                .try_get(0)
-                .context("read PostgreSQL task log sequence")?;
-            let inserted_seq_no: i64 = transaction
-                .query_one(
-                    "INSERT INTO scheduler_task_logs (
-                     platform_id, company_id, project_id, task_id, run_id, seq_no,
-                     timestamp_ms, status_from, status_to, status_from_key, status_to_key, message
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-                 RETURNING seq_no",
-                    &[
-                        &project.platform_id().as_ref(),
-                        &project.company_id().as_ref(),
-                        &project.project_id().as_ref(),
-                        &request.task_id.as_str(),
-                        &request.run_id.as_ref().map(RunId::as_str),
-                        &seq_no,
-                        &request.timestamp_ms.0,
-                        &request.from_status.map(AgentTaskStatus::as_str),
-                        &request.to_status.map(AgentTaskStatus::as_str),
-                        &from_status_key.as_deref(),
-                        &to_status_key.as_deref(),
-                        &request.message,
-                    ],
-                )
-                .context("insert scoped PostgreSQL task log")?
-                .try_get(0)
-                .context("read inserted PostgreSQL task log sequence")?;
+            let seq_no = insert_task_log_with_client(&mut transaction, &scope, &request, None, None)?;
             let stored =
-                load_log_with_client(&mut transaction, &scope, &request.task_id, inserted_seq_no)?
+                load_log_with_client(&mut transaction, &scope, &request.task_id, seq_no)?
                     .with_context(|| {
                         format!(
-                            "PostgreSQL task log disappeared after append: {}#{inserted_seq_no}",
+                            "PostgreSQL task log disappeared after append: {}#{seq_no}",
                             request.task_id.as_str()
                         )
                     })?;
@@ -265,6 +296,60 @@ fn load_run_task_id(
         .transpose()
 }
 
+pub(super) fn insert_task_log_with_client(
+    connection: &mut impl GenericClient,
+    scope: &AgentSchedulerScope,
+    request: &AppendAgentTaskLogRequest,
+    title_change: Option<&AgentSchedulerTaskTitleChangeDto>,
+    field_changes: Option<&AgentSchedulerTaskFieldChangesDto>,
+) -> Result<i64> {
+    let project = scope.project_scope();
+    let from_status = request.from_status.map(AgentTaskStatus::as_str);
+    let to_status = request.to_status.map(AgentTaskStatus::as_str);
+    let title_change_json = title_change.map(serde_json::to_string).transpose()?;
+    let field_changes_json = field_changes.map(serde_json::to_string).transpose()?;
+    let seq_no: i64 = connection
+        .query_one(
+            "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM scheduler_task_logs
+             WHERE platform_id = $1 AND company_id = $2 AND project_id = $3 AND task_id = $4",
+            &[
+                &project.platform_id().as_ref(),
+                &project.company_id().as_ref(),
+                &project.project_id().as_ref(),
+                &request.task_id.as_str(),
+            ],
+        )
+        .context("select next scoped PostgreSQL task log sequence")?
+        .try_get(0)
+        .context("read PostgreSQL task log sequence")?;
+    connection
+        .execute(
+            "INSERT INTO scheduler_task_logs (
+                platform_id, company_id, project_id, task_id, run_id, seq_no, timestamp_ms,
+                status_from, status_to, status_from_key, status_to_key, message, title_change_json,
+                field_changes_json
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+            &[
+                &project.platform_id().as_ref(),
+                &project.company_id().as_ref(),
+                &project.project_id().as_ref(),
+                &request.task_id.as_str(),
+                &request.run_id.as_ref().map(RunId::as_str),
+                &seq_no,
+                &request.timestamp_ms.0,
+                &from_status,
+                &to_status,
+                &request.from_status_key.as_deref().or(from_status),
+                &request.to_status_key.as_deref().or(to_status),
+                &request.message,
+                &title_change_json,
+                &field_changes_json,
+            ],
+        )
+        .context("insert scoped PostgreSQL task log")?;
+    Ok(seq_no)
+}
+
 fn load_log_with_client(
     client: &mut impl GenericClient,
     scope: &AgentSchedulerScope,
@@ -325,6 +410,8 @@ fn map_log_row(row: &Row) -> Result<StoredAgentTaskLog> {
         row.try_get(4).context("read PostgreSQL task log source status")?;
     let to_status: Option<String> =
         row.try_get(5).context("read PostgreSQL task log target status")?;
+    let title_change_json: Option<String> = row.try_get(9).context("read PostgreSQL task title change")?;
+    let field_changes_json: Option<String> = row.try_get(10).context("read PostgreSQL task field changes")?;
     Ok(StoredAgentTaskLog {
         task_id: TaskId::new(task_id).context("parse PostgreSQL task log task id")?,
         run_id: run_id.map(RunId::new).transpose().context("parse PostgreSQL task log run id")?,
@@ -341,6 +428,16 @@ fn map_log_row(row: &Row) -> Result<StoredAgentTaskLog> {
         from_status_key: row.try_get(6).context("read PostgreSQL task log source status key")?,
         to_status_key: row.try_get(7).context("read PostgreSQL task log target status key")?,
         message: row.try_get(8).context("read PostgreSQL task log message")?,
+        title_change: title_change_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .context("parse PostgreSQL task title change")?,
+        field_changes: field_changes_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .context("parse PostgreSQL task field changes")?,
     })
 }
 

@@ -3,19 +3,34 @@
 use anyhow::{Context, Result, bail};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use vw_api_agent_scheduler::{
+    AgentSchedulerScope, AgentSchedulerTaskFieldChangesDto, AgentSchedulerTaskTitleChangeDto,
+};
 use vw_api_transport::common::TimestampMs;
 
 use crate::domain::{RunId, TaskId};
 use crate::state_machine::AgentTaskStatus;
 
+use super::tasks::StoredAgentTask;
 use super::{
     AgentSchedulerStorageContext, AgentSchedulerStore, open_initialized_connection,
     open_locked_initialized_connection, postgres_provider, scope_params,
 };
 
-const LOG_COLUMNS: &str = "task_id, run_id, seq_no, timestamp_ms, status_from, status_to, \
-status_from_key, status_to_key, message";
+pub(super) const LOG_COLUMNS: &str = "task_id, run_id, seq_no, timestamp_ms, status_from, status_to, \
+status_from_key, status_to_key, message, title_change_json, field_changes_json";
 const WORKSPACE_COLUMNS: &str = "task_id, run_id, slot_id, path, branch, recorded_at_ms";
+pub(super) const STATUS_HISTORY_COLUMNS: &str = "task_id, timestamp_ms, +    COALESCE(status_from_key, status_from), status_from";
+pub(super) const STATUS_HISTORY_PREDICATE: &str = "
+    AND COALESCE(status_from_key, status_from) <> COALESCE(status_to_key, status_to)
+    ORDER BY timestamp_ms, seq_no";
+
+pub struct StoredTaskStatusChange {
+    pub task_id: String,
+    pub timestamp_ms: TimestampMs,
+    pub from_status_key: String,
+    pub from_runtime_status: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// 追加任务日志所需的运行关联和可选状态变化。
@@ -42,6 +57,50 @@ pub struct StoredAgentTaskLog {
     pub from_status_key: Option<String>,
     pub to_status_key: Option<String>,
     pub message: String,
+    pub title_change: Option<AgentSchedulerTaskTitleChangeDto>,
+    pub field_changes: Option<AgentSchedulerTaskFieldChangesDto>,
+}
+
+pub(super) fn task_field_changes_log(
+    current: &StoredAgentTask,
+    updated: &StoredAgentTask,
+    scope: &AgentSchedulerScope,
+    load_directory: impl FnMut(&str) -> Result<Option<String>>,
+) -> Result<Option<(AppendAgentTaskLogRequest, AgentSchedulerTaskFieldChangesDto)>> {
+    let changes = super::tasks::field_changes::task_field_changes(current, updated, load_directory)?;
+    Ok((!changes.is_empty()).then(|| (
+        task_change_log(updated, "Task fields changed"),
+        AgentSchedulerTaskFieldChangesDto {
+            author: scope.project_scope().user_id().as_ref().to_owned(),
+            changes,
+        },
+    )))
+}
+
+pub(super) fn title_change_log(
+    current: &StoredAgentTask,
+    updated: &StoredAgentTask,
+) -> Option<(AppendAgentTaskLogRequest, AgentSchedulerTaskTitleChangeDto)> {
+    if current.title == updated.title {
+        return None;
+    }
+    Some((
+        task_change_log(updated, "Task title changed"),
+        AgentSchedulerTaskTitleChangeDto { from: current.title.clone(), to: updated.title.clone() },
+    ))
+}
+
+fn task_change_log(task: &StoredAgentTask, message: &str) -> AppendAgentTaskLogRequest {
+    AppendAgentTaskLogRequest {
+        task_id: task.id.clone(),
+        run_id: None,
+        timestamp_ms: task.updated_at_ms,
+        from_status: None,
+        to_status: None,
+        from_status_key: None,
+        to_status_key: None,
+        message: message.to_owned(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,7 +131,6 @@ impl AgentSchedulerStore {
             return store.append_task_log(context, request);
         }
         let scope = context.storage_scope()?;
-        let (platform_id, company_id, project_id) = scope_params(&scope);
         let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         ensure_run_matches_task(
@@ -82,41 +140,7 @@ impl AgentSchedulerStore {
             &request.task_id,
             "task log",
         )?;
-        let from_status_key = request
-            .from_status_key
-            .clone()
-            .or_else(|| request.from_status.map(AgentTaskStatus::as_str).map(str::to_string));
-        let to_status_key = request
-            .to_status_key
-            .clone()
-            .or_else(|| request.to_status.map(AgentTaskStatus::as_str).map(str::to_string));
-        let seq_no = tx.query_row(
-            "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM scheduler_task_logs
-             WHERE platform_id = ?1 AND company_id = ?2 AND project_id = ?3 AND task_id = ?4",
-            params![platform_id, company_id, project_id, request.task_id.as_str()],
-            |row| row.get::<_, i64>(0),
-        )?;
-        tx.execute(
-            "INSERT INTO scheduler_task_logs (
-                platform_id, company_id, project_id, task_id, run_id, seq_no,
-                timestamp_ms, status_from, status_to,
-                status_from_key, status_to_key, message
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![
-                platform_id,
-                company_id,
-                project_id,
-                request.task_id.as_str(),
-                request.run_id.as_ref().map(RunId::as_str),
-                seq_no,
-                request.timestamp_ms.0,
-                request.from_status.map(AgentTaskStatus::as_str),
-                request.to_status.map(AgentTaskStatus::as_str),
-                from_status_key.as_deref(),
-                to_status_key.as_deref(),
-                request.message,
-            ],
-        )?;
+        let seq_no = insert_task_log_with_conn(&tx, &scope, &request, None, None)?;
         let stored =
             load_log_with_conn(&tx, context, &request.task_id, seq_no)?.with_context(|| {
                 format!("task log disappeared after append: {}#{seq_no}", request.task_id.as_str())
@@ -147,6 +171,33 @@ impl AgentSchedulerStore {
             map_log_row,
         )?;
         rows.collect::<rusqlite::Result<Vec<_>>>().context("list agent scheduler task logs")
+    }
+
+    pub fn list_task_status_changes_since(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        since: TimestampMs,
+    ) -> Result<Vec<StoredTaskStatusChange>> {
+        if let Some(store) = postgres_provider(self, context)? {
+            return store.list_task_status_changes_since(context, since);
+        }
+        let conn = open_initialized_connection(self, context)?;
+        let scope = context.storage_scope()?;
+        let (platform_id, company_id, project_id) = scope_params(&scope);
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {STATUS_HISTORY_COLUMNS} FROM scheduler_task_logs
+             WHERE platform_id = ?1 AND company_id = ?2 AND project_id = ?3
+               AND timestamp_ms >= ?4 {STATUS_HISTORY_PREDICATE}"
+        ))?;
+        let rows = stmt.query_map(params![platform_id, company_id, project_id, since.0], |row| {
+            Ok(StoredTaskStatusChange {
+                task_id: row.get(0)?,
+                timestamp_ms: TimestampMs(row.get(1)?),
+                from_status_key: row.get(2)?,
+                from_runtime_status: row.get(3)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().context("list task status changes")
     }
 
     pub fn record_run_workspace_context(
@@ -257,6 +308,50 @@ fn load_run_task_id(
     .transpose()
 }
 
+pub(super) fn insert_task_log_with_conn(
+    conn: &Connection,
+    scope: &AgentSchedulerScope,
+    request: &AppendAgentTaskLogRequest,
+    title_change: Option<&AgentSchedulerTaskTitleChangeDto>,
+    field_changes: Option<&AgentSchedulerTaskFieldChangesDto>,
+) -> Result<i64> {
+    let (platform_id, company_id, project_id) = scope_params(scope);
+    let from_status = request.from_status.map(AgentTaskStatus::as_str);
+    let to_status = request.to_status.map(AgentTaskStatus::as_str);
+    let title_change_json = title_change.map(serde_json::to_string).transpose()?;
+    let field_changes_json = field_changes.map(serde_json::to_string).transpose()?;
+    let seq_no = conn.query_row(
+        "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM scheduler_task_logs
+         WHERE platform_id = ?1 AND company_id = ?2 AND project_id = ?3 AND task_id = ?4",
+        params![platform_id, company_id, project_id, request.task_id.as_str()],
+        |row| row.get::<_, i64>(0),
+    )?;
+    conn.execute(
+        "INSERT INTO scheduler_task_logs (
+            platform_id, company_id, project_id, task_id, run_id, seq_no,
+            timestamp_ms, status_from, status_to,
+            status_from_key, status_to_key, message, title_change_json, field_changes_json
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![
+            platform_id,
+            company_id,
+            project_id,
+            request.task_id.as_str(),
+            request.run_id.as_ref().map(RunId::as_str),
+            seq_no,
+            request.timestamp_ms.0,
+            from_status,
+            to_status,
+            request.from_status_key.as_deref().or(from_status),
+            request.to_status_key.as_deref().or(to_status),
+            &request.message,
+            title_change_json,
+            field_changes_json,
+        ],
+    )?;
+    Ok(seq_no)
+}
+
 fn load_log_with_conn(
     conn: &Connection,
     context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -299,6 +394,8 @@ pub(crate) fn map_log_row(row: &Row<'_>) -> rusqlite::Result<StoredAgentTaskLog>
     let run_id: Option<String> = row.get(1)?;
     let from_status: Option<String> = row.get(4)?;
     let to_status: Option<String> = row.get(5)?;
+    let title_change_json: Option<String> = row.get(9)?;
+    let field_changes_json: Option<String> = row.get(10)?;
 
     Ok(StoredAgentTaskLog {
         task_id: TaskId::new(task_id).map_err(|error| conversion_error(0, error))?,
@@ -316,6 +413,16 @@ pub(crate) fn map_log_row(row: &Row<'_>) -> rusqlite::Result<StoredAgentTaskLog>
         from_status_key: row.get(6)?,
         to_status_key: row.get(7)?,
         message: row.get(8)?,
+        title_change: title_change_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|error| conversion_error(9, error.into()))?,
+        field_changes: field_changes_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|error| conversion_error(10, error.into()))?,
     })
 }
 

@@ -489,6 +489,8 @@ pub(super) fn task_log_to_dto(log: StoredAgentTaskLog) -> AgentSchedulerTaskLogD
             .or_else(|| log.to_status.map(|status| status.as_str().to_string())),
         status_to: log.to_status.map(task_status_to_dto),
         message: log.message,
+        title_change: log.title_change,
+        field_changes: log.field_changes,
     }
 }
 
@@ -558,7 +560,7 @@ pub(super) fn project_wake_response(
 }
 
 pub(super) fn task_is_archived(task: &StoredAgentTask) -> bool {
-    bool_field(&task.metadata, "task_board.archived") == Some(true)
+    task_scheduler::task_board::task_is_archived(task)
 }
 
 pub(super) fn phased_subtask_has_closed_status(task: &StoredAgentTask) -> bool {

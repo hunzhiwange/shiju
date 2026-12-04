@@ -1828,7 +1828,6 @@ fn update_with_parent(
                 })
                 .collect();
             let updated_tasks = apply_agent_scheduler_status(app, response);
-            let task_ids = updated_tasks.iter().map(|task| task.id.clone()).collect::<Vec<_>>();
             let followup_ticks =
                 schedule_agent_scheduler_status_followup_ticks(app, &updated_tasks);
             let due_refresh = if app.navigation_tabs.screen == Screen::TaskBoard {
@@ -1839,8 +1838,9 @@ fn update_with_parent(
             let close_detail = close_missing_detail(app);
             let open_sidebar_task = sidebar_projects::open_loaded_task(app, &project_path);
             let refresh_prompt_images = detail_update::refresh_prompt_images(app);
+            let viewed_task = app.task_board.task_board_viewing_logs.as_ref().map(|task| task.id.clone());
             iced::Task::batch(vec![
-                sync_agent_scheduler_logs(project_path, response_project_id, generation, task_ids),
+                sync_agent_scheduler_logs(project_path, response_project_id, generation, viewed_task),
                 followup_ticks,
                 due_refresh,
                 close_detail,
@@ -2021,11 +2021,7 @@ fn apply_local_effect(
             };
             set_viewing_logs(app, Some(task));
             let load = detail_update::open(app);
-            let sync_logs = if automatic {
-                iced::Task::none()
-            } else {
-                apply_local_effect(app, LocalEffect::SyncLogs, presentation)
-            };
+            let sync_logs = apply_local_effect(app, LocalEffect::SyncLogs, presentation);
             #[cfg(not(target_arch = "wasm32"))]
             let quick_actions = crate::app::views::task_board::modals::quick_actions::load_sidebar(app);
             iced::Task::batch([

@@ -1,5 +1,37 @@
 use super::*;
 
+#[test]
+fn scheduler_title_changes_keep_distinct_log_sequences_and_localize_the_titles() {
+    use vw_api_agent_scheduler::{AgentSchedulerTaskLogDto, AgentSchedulerTaskTitleChangeDto};
+
+    let mut task = Task::new(20);
+    task.logs.clear();
+    let log = AgentSchedulerTaskLogDto {
+        task_id: task.id.clone().into(),
+        seq_no: 1,
+        timestamp_ms: vw_api_transport::TimestampMs(10),
+        from_status_key: None,
+        status_from: None,
+        to_status_key: None,
+        status_to: None,
+        message: "Task title changed".into(),
+        title_change: Some(AgentSchedulerTaskTitleChangeDto {
+            from: "%n 原标题".into(),
+            to: "新标题 %s".into(),
+        }),
+        field_changes: None,
+    };
+    let logs = [log.clone(), AgentSchedulerTaskLogDto { seq_no: 3, ..log }];
+    assert!(merge_agent_scheduler_task_logs(&mut task, &logs));
+    assert!(!merge_agent_scheduler_task_logs(&mut task, &logs));
+    assert_eq!(task.logs.len(), 2);
+    let english = desktop_i18n::I18n::new(config_ui::DesktopLocale::English);
+    assert_eq!(
+        desktop_task_model::i18n::log_message(english, &task.logs[0]),
+        "Title changed: %n 原标题 → 新标题 %s",
+    );
+}
+
 fn snapshot(
     task_id: &str,
     status_key: &str,

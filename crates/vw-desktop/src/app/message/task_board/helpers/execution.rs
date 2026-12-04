@@ -70,19 +70,14 @@ pub(crate) fn sync_agent_scheduler_status(project_path: String) -> iced::Task<cr
 
 async fn load_agent_scheduler_logs(
     project_id: vw_api_transport::ProjectId,
-    task_ids: Vec<String>,
+    task_id: String,
 ) -> Result<Vec<vw_api_agent_scheduler::AgentSchedulerTaskLogsResponse>, String> {
     let client = crate::app::config::gateway_client()?;
     let scope = desktop_session::session_gateway::active_agent_scheduler_scope(crate::app::config::gateway_client_endpoint(), project_id)?;
-    let mut responses = Vec::with_capacity(task_ids.len());
-    for task_id in task_ids {
-        responses.push(
-            gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
-                .agent_scheduler_logs(&scope, &task_id)
-                .await?,
-        );
-    }
-    Ok(responses)
+    let response = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+        .agent_scheduler_logs(&scope, &task_id)
+        .await?;
+    Ok(vec![response])
 }
 
 pub(crate) fn sync_agent_scheduler_logs_for_project_path(
@@ -95,7 +90,7 @@ pub(crate) fn sync_agent_scheduler_logs_for_project_path(
     iced::Task::perform(
         async move {
             let project_id = resolve_task_board_project_id(&project_path).await?;
-            load_agent_scheduler_logs(project_id, vec![task_id]).await
+            load_agent_scheduler_logs(project_id, task_id).await
         },
         move |result| {
             crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerLogsLoaded {
@@ -112,15 +107,15 @@ pub(crate) fn sync_agent_scheduler_logs(
     project_path: String,
     project_id: vw_api_transport::ProjectId,
     generation: u64,
-    task_ids: Vec<String>,
+    task_id: Option<String>,
 ) -> iced::Task<crate::app::Message> {
-    if task_ids.is_empty() {
+    let Some(task_id) = task_id else {
         return iced::Task::none();
-    }
+    };
 
     let result_project_path = project_path.clone();
     iced::Task::perform(
-        async move { load_agent_scheduler_logs(project_id, task_ids).await },
+        async move { load_agent_scheduler_logs(project_id, task_id).await },
         move |result| {
             crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerLogsLoaded {
                 project_path: result_project_path.clone(),

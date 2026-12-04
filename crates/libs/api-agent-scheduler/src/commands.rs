@@ -931,6 +931,72 @@ pub struct AgentSchedulerTaskLogDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_to: Option<AgentTaskStatusDto>,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_change: Option<AgentSchedulerTaskTitleChangeDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_changes: Option<AgentSchedulerTaskFieldChangesDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskTitleChangeDto {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskFieldChangesDto {
+    pub author: String,
+    pub changes: Vec<AgentSchedulerTaskFieldChangeDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskFieldChangeDto {
+    pub field: AgentSchedulerTaskChangeField,
+    pub from: Option<AgentSchedulerTaskChangeValue>,
+    pub to: Option<AgentSchedulerTaskChangeValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentSchedulerTaskChangeField {
+    Labels,
+    Modules,
+    AffectedVersions,
+    Releases,
+    StartDate,
+    DueDate,
+    Assignee,
+    Priority,
+    TaskType,
+    TitleColor,
+    Description,
+    Resolution,
+    ParentTask,
+    DuplicateOf,
+    SubtaskPhase,
+    Followers,
+    IssueLinks,
+    PullRequests,
+    Archived,
+    Deleted,
+    Estimate,
+    RemainingEstimate,
+    StartedAt,
+    EndedAt,
+    CustomProperty(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentSchedulerTaskChangeValue {
+    Text(String),
+    List(Vec<String>),
+    Flag(bool),
+    TaskType(AgentSchedulerTaskType),
+    Resolution(AgentSchedulerTaskResolution),
+    DurationSeconds(u64),
+    Timestamp(TimestampMs),
+    Content,
 }
 
 /// Agent Scheduler 桌面任务板日志响应。

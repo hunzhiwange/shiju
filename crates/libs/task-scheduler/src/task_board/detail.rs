@@ -368,7 +368,7 @@ impl AgentTaskBoardService<'_> {
         )?;
         changed
             .as_ref()
-            .map(|(_, task)| Ok((self.project_detail(context, task)?, inserted)))
+            .map(|edit| Ok((self.project_detail(context, &edit.after)?, inserted)))
             .transpose()
     }
 

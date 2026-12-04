@@ -21,7 +21,10 @@ use crate::lifecycle_bridge::status_category_key;
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus};
 use crate::store::events::{AppendAgentEventRequest, StoredAgentEvent};
 use crate::store::logs::AppendAgentTaskLogRequest;
-use crate::store::tasks::{AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, NewAgentTask, StoredAgentTask, validate_task_label_ids, validate_task_module_ids};
+use crate::store::tasks::{
+    AgentTaskBoardEdit, AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, NewAgentTask,
+    StoredAgentTask, validate_task_label_ids, validate_task_module_ids,
+};
 use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 
 pub mod detail;
@@ -312,12 +315,11 @@ impl<'a> AgentTaskBoardService<'a> {
             } else { None };
             Ok(AgentTaskBoardUpdate { title: None, status, metadata: Value::Object(metadata), updated_at_ms: now_ms })
         })?;
-        let Some((current, updated)) = outcome else { return Ok(None); };
-        let from_status_key = task_board_status_key(&current);
+        let Some(edit) = outcome else { return Ok(None); };
+        let from_status_key = task_board_status_key(&edit.before);
         Ok(Some(self.audit_task_board_write(
             project_path,
-            &current,
-            updated,
+            edit,
             AgentSchedulerCommandKindDto::Move,
             AgentEventKind::HumanIntervened,
             Some(from_status_key),
@@ -355,10 +357,9 @@ impl<'a> AgentTaskBoardService<'a> {
             let status = apply_workflow_status(&workflow, &target, &mut metadata)?;
             Ok(AgentTaskBoardUpdate { title: None, status: Some(status), metadata: Value::Object(metadata), updated_at_ms: now })
         })?.context("task not found")?;
-        let (before, after) = outcome;
-        let from = task_board_status_key(&before);
-        let to = task_board_status_key(&after);
-        Ok(self.audit_task_board_write(context, &before, after, AgentSchedulerCommandKindDto::Move,
+        let from = task_board_status_key(&outcome.before);
+        let to = task_board_status_key(&outcome.after);
+        Ok(self.audit_task_board_write(context, outcome, AgentSchedulerCommandKindDto::Move,
             AgentEventKind::HumanIntervened, Some(from), Some(to), Some("current run moved workflow step"), now)?.task)
     }
 
@@ -460,15 +461,14 @@ impl<'a> AgentTaskBoardService<'a> {
                 updated_at_ms: now_ms,
             })
         })?;
-        let Some((current, updated)) = outcome else {
+        let Some(edit) = outcome else {
             return Ok(None);
         };
-        let from_status_key = task_board_status_key(&current);
-        let to_status_key = task_board_status_key(&updated);
+        let from_status_key = task_board_status_key(&edit.before);
+        let to_status_key = task_board_status_key(&edit.after);
         Ok(Some(self.audit_task_board_write(
             project_path,
-            &current,
-            updated,
+            edit,
             AgentSchedulerCommandKindDto::UpdateMetadata,
             AgentEventKind::HumanIntervened,
             Some(from_status_key),
@@ -529,15 +529,14 @@ impl<'a> AgentTaskBoardService<'a> {
                 })
             },
         )?;
-        let Some((current, updated)) = outcome else {
+        let Some(edit) = outcome else {
             return Ok(None);
         };
-        let status_key = task_board_status_key(&current);
-        let wake = changes_parent && detail::subtask_phase(&current.metadata).is_some();
+        let status_key = task_board_status_key(&edit.before);
+        let wake = changes_parent && detail::subtask_phase(&edit.before.metadata).is_some();
         let outcome = self.audit_task_board_write(
             project_path,
-            &current,
-            updated,
+            edit,
             command,
             AgentEventKind::HumanIntervened,
             Some(status_key.clone()),
@@ -580,12 +579,11 @@ impl<'a> AgentTaskBoardService<'a> {
                 updated_at_ms: now_ms,
             })
         })?;
-        let Some((current, updated)) = outcome else { return Ok(None) };
-        let from_status_key = task_board_status_key(&current);
+        let Some(edit) = outcome else { return Ok(None) };
+        let from_status_key = task_board_status_key(&edit.before);
         Ok(Some(self.audit_task_board_write(
             project_path,
-            &current,
-            updated,
+            edit,
             AgentSchedulerCommandKindDto::Archive,
             AgentEventKind::TaskArchived,
             Some(from_status_key.clone()),
@@ -630,12 +628,11 @@ impl<'a> AgentTaskBoardService<'a> {
                 updated_at_ms: now_ms,
             })
         })?;
-        let Some((current, updated)) = outcome else { return Ok(None) };
-        let from_status_key = task_board_status_key(&current);
+        let Some(edit) = outcome else { return Ok(None) };
+        let from_status_key = task_board_status_key(&edit.before);
         Ok(Some(self.audit_task_board_write(
             project_path,
-            &current,
-            updated,
+            edit,
             AgentSchedulerCommandKindDto::SoftDelete,
             AgentEventKind::HumanIntervened,
             Some(from_status_key.clone()),
@@ -671,7 +668,7 @@ impl<'a> AgentTaskBoardService<'a> {
             }
             if archive_only {
                 anyhow::ensure!(!metadata_bool(&current.metadata, "task_board.deleted"), "task has been deleted");
-                if !metadata_bool(&current.metadata, "task_board.archived") {
+                if !task_is_archived(current) {
                     return Ok(AgentTaskBoardUpdate {
                         title: None,
                         status: None,
@@ -698,13 +695,12 @@ impl<'a> AgentTaskBoardService<'a> {
                 updated_at_ms: now_ms,
             })
         })?;
-        let Some((current, updated)) = outcome else { return Ok(None) };
-        let from_status_key = task_board_status_key(&current);
-        let to_status_key = task_board_status_key(&updated);
+        let Some(edit) = outcome else { return Ok(None) };
+        let from_status_key = task_board_status_key(&edit.before);
+        let to_status_key = task_board_status_key(&edit.after);
         Ok(Some(self.audit_task_board_write(
             project_path,
-            &current,
-            updated,
+            edit,
             AgentSchedulerCommandKindDto::Restore,
             AgentEventKind::TaskResumed,
             Some(from_status_key),
@@ -791,6 +787,7 @@ impl<'a> AgentTaskBoardService<'a> {
                 project_path,
                 &stored,
                 None,
+                None,
                 Some(task_board_status_key(&stored)),
                 "imported legacy desktop task",
                 now_ms,
@@ -806,8 +803,7 @@ impl<'a> AgentTaskBoardService<'a> {
     fn audit_task_board_write(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
-        current: &StoredAgentTask,
-        updated: StoredAgentTask,
+        edit: AgentTaskBoardEdit,
         command: AgentSchedulerCommandKindDto,
         event_kind: AgentEventKind,
         from_status_key: Option<String>,
@@ -815,7 +811,9 @@ impl<'a> AgentTaskBoardService<'a> {
         reason: Option<&str>,
         now_ms: TimestampMs,
     ) -> Result<AgentTaskBoardWriteOutcome> {
-        let message = reason.and_then(non_empty_str).map(str::to_string).unwrap_or_else(|| {
+        let AgentTaskBoardEdit { before, after: updated, logged_changes } = edit;
+        let reason = reason.and_then(non_empty_str);
+        let message = reason.map(str::to_string).unwrap_or_else(|| {
             format!("accepted agent scheduler task board command {}", command_key(command))
         });
         let event = self.append_audit_event(
@@ -828,14 +826,25 @@ impl<'a> AgentTaskBoardService<'a> {
             command,
             now_ms,
         )?;
-        self.append_audit_log(
-            project_path,
-            &updated,
-            from_status_key.or_else(|| Some(task_board_status_key(current))),
-            to_status_key.or_else(|| Some(task_board_status_key(&updated))),
-            message,
-            now_ms,
-        )?;
+        let records_field_changes = matches!(
+            command,
+            AgentSchedulerCommandKindDto::UpdateMetadata
+                | AgentSchedulerCommandKindDto::UpdateDetails
+                | AgentSchedulerCommandKindDto::SetAssignee
+        );
+        let status_changed = from_status_key != to_status_key;
+        let has_unlogged_edit = !logged_changes && before.metadata != updated.metadata;
+        if !records_field_changes || status_changed || (has_unlogged_edit && reason.is_some()) {
+            self.append_audit_log(
+                project_path,
+                &updated,
+                (records_field_changes && !status_changed).then_some(before.status),
+                from_status_key.or_else(|| Some(task_board_status_key(&before))),
+                to_status_key.or_else(|| Some(task_board_status_key(&updated))),
+                message,
+                now_ms,
+            )?;
+        }
         Ok(AgentTaskBoardWriteOutcome { task: updated, event })
     }
 
@@ -878,6 +887,7 @@ impl<'a> AgentTaskBoardService<'a> {
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
         task: &StoredAgentTask,
+        from_status: Option<AgentTaskStatus>,
         from_status_key: Option<String>,
         to_status_key: Option<String>,
         message: impl Into<String>,
@@ -889,7 +899,7 @@ impl<'a> AgentTaskBoardService<'a> {
                 task_id: task.id.clone(),
                 run_id: None,
                 timestamp_ms: now_ms,
-                from_status: None,
+                from_status,
                 to_status: Some(task.status),
                 from_status_key,
                 to_status_key,
@@ -1037,6 +1047,10 @@ pub(crate) fn set_task_resolution(
 pub(crate) fn mark_task_archived(metadata: &mut Map<String, Value>, now_ms: TimestampMs) {
     metadata.insert("task_board.archived".to_owned(), json!(true));
     metadata.entry("task_board.archived_at_ms").or_insert(json!(now_ms.0));
+}
+
+pub fn task_is_archived(task: &StoredAgentTask) -> bool {
+    task.status == AgentTaskStatus::Archived || metadata_bool(&task.metadata, "task_board.archived")
 }
 
 /// 旧版归档命令曾覆盖任务状态，已有记录仍可显示并恢复原工作流步骤。

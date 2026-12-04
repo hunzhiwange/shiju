@@ -245,7 +245,7 @@ pub(super) fn worktree_log_preview_lines(
         .iter()
         .rev()
         .filter_map(|entry| {
-            let line = desktop_task_model::i18n::log_message(
+            let line = crate::helpers::logs::localized_log_message(
                 desktop_i18n::I18n::new(app.desktop_locale),
                 entry,
             )

@@ -1335,6 +1335,162 @@ async fn agent_scheduler_gateway_rejects_invalid_graph_without_partial_write() {
     );
 }
 #[tokio::test]
+async fn task_board_rename_exposes_title_change_and_hides_legacy_metadata_receipt() {
+    use task_scheduler::store::logs::AppendAgentTaskLogRequest;
+
+    let project = tempfile::tempdir().expect("project directory");
+    let gateway = StoreBackedAgentSchedulerGateway::default();
+    let store = gateway.store.clone();
+    store.initialize_project(project.path()).expect("init scheduler");
+    let task = task_graph_task("rename", AgentTaskStatus::Draft);
+    let from = task.title.clone();
+    let task_id = task.id.clone();
+    store.create_task(project.path(), task).expect("create task");
+
+    for (from, to) in [("backlog", "backlog"), ("pending", "backlog")] {
+        store.append_task_log(project.path(), AppendAgentTaskLogRequest {
+            task_id: task_id.clone(),
+            run_id: None,
+            timestamp_ms: TimestampMs(1),
+            from_status: None,
+            to_status: Some(AgentTaskStatus::Draft),
+            from_status_key: Some(from.into()),
+            to_status_key: Some(to.into()),
+            message: "accepted agent scheduler task board command update_metadata".into(),
+        }).expect("write legacy log");
+    }
+
+    let project_id = scheduler_project_id(project.path());
+    let app = router_with_gateway::<()>(Arc::new(gateway)).with_state(());
+    let task_uri = format!("/agent-scheduler/projects/{project_id}/tasks/{}", task_id.as_str());
+    let request = AgentSchedulerTaskMetadataUpdateRequest {
+        patch: AgentSchedulerTaskMetadataPatchDto {
+            title: Some("  新标题 %s  ".into()),
+            ..Default::default()
+        },
+        reason: None,
+    };
+    for _ in 0..2 {
+        let response = app.clone().oneshot(
+            Request::builder()
+                .method(Method::PATCH)
+                .uri(format!("{task_uri}/metadata"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&request).expect("rename body")))
+                .expect("rename request"),
+        ).await.expect("rename response");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response_json(response).await["task"]["read_model"]["title"], "新标题 %s");
+    }
+
+    let response = get_json(app, &format!("{task_uri}/logs")).await;
+    let logs = response["logs"].as_array().expect("logs array");
+    assert_eq!(logs.len(), 2);
+    assert_eq!(logs[0]["from_status_key"], "pending");
+    assert_eq!(logs[0]["to_status_key"], "backlog");
+    assert_eq!(logs[1]["title_change"], json!({"from": from, "to": "新标题 %s"}));
+    assert_eq!(store.list_task_logs(project.path(), &task_id).expect("stored logs").len(), 3);
+}
+
+#[tokio::test]
+async fn task_board_history_keeps_catalog_names_and_records_date_changes() {
+    use task_scheduler::store::logs::AppendAgentTaskLogRequest;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskChangeField as Field, AgentSchedulerTaskChangeValue as Value,
+        AgentSchedulerTaskLabelDto, AgentSchedulerTaskLogsResponse, AgentSchedulerTaskModuleDto,
+        AgentSchedulerTaskResolution as Resolution,
+    };
+
+    let project = tempfile::tempdir().expect("project directory");
+    let gateway = StoreBackedAgentSchedulerGateway::default();
+    let store = gateway.store.clone();
+    store.initialize_project(project.path()).expect("init scheduler");
+    let definition = |id: &str, name: &str| AgentSchedulerTaskLabelDto {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        color: "#112233".to_owned(),
+        description: String::new(),
+        archived: false,
+    };
+    store.edit_task_labels(project.path(), |labels| {
+        labels.push(definition("urgent", "紧急"));
+        Ok(())
+    }).expect("create label");
+    store.edit_task_modules(project.path(), |modules| {
+        modules.push(AgentSchedulerTaskModuleDto {
+            definition: definition("gateway", "网关"),
+            owner: None,
+        });
+        Ok(())
+    }).expect("create module");
+
+    let task = task_graph_task("changes", AgentTaskStatus::Draft);
+    let task_id = task.id.clone();
+    let project_id = scheduler_project_id(project.path());
+    let task_uri = format!("/agent-scheduler/projects/{project_id}/tasks/{}", task.id.as_str());
+    store.create_task(project.path(), task).expect("create task");
+    let app = router_with_gateway::<()>(Arc::new(gateway)).with_state(());
+    let patch = json!({"label_ids": ["urgent"], "module_ids": ["gateway"]});
+    for (path, body) in [
+        ("metadata", json!({"patch": patch.clone(), "reason": "更新任务标签"})),
+        ("metadata", json!({"patch": patch, "reason": "更新任务标签"})),
+        ("detail", json!({"op": "set_start_date", "date": "2026-12-09"})),
+        ("detail", json!({"op": "set_start_date", "date": null})),
+        ("metadata", json!({"patch": {"order_no": 2}, "reason": "调整任务顺序"})),
+        ("metadata", json!({"patch": {"resolution": "pending_observation"}, "reason": "待观察"})),
+    ] {
+        let response = app.clone().oneshot(
+            Request::builder()
+                .method(Method::PATCH)
+                .uri(format!("{task_uri}/{path}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .expect("task change request"),
+        ).await.expect("task change response");
+        assert_eq!(response.status(), StatusCode::OK);
+        if let Some(reason) = body["reason"].as_str() {
+            assert_eq!(response_json(response).await["event"]["message"], reason);
+        }
+    }
+    store.edit_task_modules(project.path(), |modules| {
+        modules[0].definition.name = "运行时".to_owned();
+        Ok(())
+    }).expect("rename module");
+
+    let stored = store.list_task_logs(project.path(), &task_id).expect("stored logs");
+    assert_eq!(stored.len(), 5);
+    let resolution_changed_at = stored.last().expect("resolution change").timestamp_ms;
+    store.append_task_log(project.path(), AppendAgentTaskLogRequest {
+        task_id,
+        run_id: None,
+        timestamp_ms: resolution_changed_at,
+        from_status: None,
+        to_status: Some(AgentTaskStatus::Draft),
+        from_status_key: Some("backlog".into()),
+        to_status_key: Some("backlog".into()),
+        message: "待观察".into(),
+    }).expect("write legacy receipt");
+
+    let response: AgentSchedulerTaskLogsResponse =
+        serde_json::from_value(get_json(app, &format!("{task_uri}/logs")).await).expect("task logs");
+    assert_eq!(response.logs.len(), 5);
+    assert!(response.logs.iter().any(|log| log.message == "调整任务顺序"));
+    let changes = response.logs.into_iter().filter_map(|log| log.field_changes)
+        .flat_map(|entry| entry.changes)
+        .map(|change| (change.field, change.from, change.to))
+        .collect::<Vec<_>>();
+    let date = Some(Value::Text("2026-12-09".to_owned()));
+    assert_eq!(changes, vec![
+        (Field::Labels, None, Some(Value::List(vec!["紧急".to_owned()]))),
+        (Field::Modules, None, Some(Value::List(vec!["网关".to_owned()]))),
+        (Field::StartDate, None, date.clone()),
+        (Field::StartDate, date, None),
+        (Field::Resolution, Some(Value::Resolution(Resolution::Unresolved)),
+            Some(Value::Resolution(Resolution::PendingObservation))),
+    ]);
+}
+
+#[tokio::test]
 async fn agent_scheduler_gateway_task_board_updates_moves_and_soft_deletes_task() {
     let temp = tempfile::tempdir().expect("temp project root");
     let project_path = temp.path().join("project-agent-scheduler-board-writes");

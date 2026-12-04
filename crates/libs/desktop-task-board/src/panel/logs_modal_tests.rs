@@ -41,6 +41,8 @@ fn task_with_logs() -> Task {
             status_from: None,
             status_to: None,
             message: "started".to_string(),
+            title_change: None,
+            field_changes: None,
         },
         TaskLogEntry {
             localized_message: None,
@@ -48,6 +50,8 @@ fn task_with_logs() -> Task {
             status_from: None,
             status_to: None,
             message: "finished".to_string(),
+            title_change: None,
+            field_changes: None,
         },
     ];
     task
@@ -108,6 +112,8 @@ fn helper_formatters_preserve_existing_time_contracts() {
         status_from: None,
         status_to: None,
         message: "one hour plus".to_string(),
+        title_change: None,
+        field_changes: None,
     };
 
     assert_eq!(format_log_entry(&log), "61:1 - one hour plus");
@@ -121,6 +127,8 @@ fn log_formatter_handles_minute_boundary_and_preserves_message_text() {
         status_from: None,
         status_to: None,
         message: "line one\nline two".to_string(),
+        title_change: None,
+        field_changes: None,
     };
     let at_minute =
         TaskLogEntry { localized_message: None, timestamp_ms: 60_000, ..before_minute.clone() };

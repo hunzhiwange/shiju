@@ -461,6 +461,23 @@ pub struct TaskLogEntry {
     pub status_from: Option<TaskStatus>,
     pub status_to: Option<TaskStatus>,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_change: Option<TaskLogTitleChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_changes: Option<TaskLogFieldChanges>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskLogTitleChange {
+    pub seq_no: i64,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskLogFieldChanges {
+    pub seq_no: i64,
+    pub details: vw_api_agent_scheduler::AgentSchedulerTaskFieldChangesDto,
 }
 
 impl TaskLogEntry {
@@ -474,6 +491,8 @@ impl TaskLogEntry {
             status_from: Some(from),
             status_to: Some(to),
             message: format!("状态变更: {} → {}", from.label(), to.label()),
+            title_change: None,
+            field_changes: None,
         }
     }
 
@@ -487,6 +506,8 @@ impl TaskLogEntry {
             status_from: None,
             status_to: None,
             message,
+            title_change: None,
+            field_changes: None,
         }
     }
 }

@@ -25,6 +25,7 @@ use crate::lifecycle_bridge::{
 };
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus, ensure_transition};
 
+use super::logs::{insert_task_log_with_conn, task_field_changes_log, title_change_log};
 use super::{
     AgentSchedulerStorageContext, AgentSchedulerStore, open_initialized_connection,
     open_locked_initialized_connection, postgres_provider, scope_params,
@@ -32,6 +33,7 @@ use super::{
 
 pub(super) mod create_details;
 pub(super) mod copy;
+pub(super) mod field_changes;
 pub use create_details::TaskBoardCreateInputError;
 pub(crate) use create_details::set_parent;
 use create_details::{prepare_creation, prepare_relations};
@@ -79,6 +81,12 @@ pub struct AgentTaskBoardUpdate {
     pub status: Option<AgentTaskStatus>,
     pub metadata: Value,
     pub updated_at_ms: TimestampMs,
+}
+
+pub(crate) struct AgentTaskBoardEdit {
+    pub before: StoredAgentTask,
+    pub after: StoredAgentTask,
+    pub logged_changes: bool,
 }
 
 impl AgentTaskFilter {
@@ -436,7 +444,7 @@ impl AgentSchedulerStore {
             "SELECT {TASK_COLUMNS}
              FROM scheduler_tasks
              WHERE platform_id = ? AND company_id = ? AND project_id = ?
-               AND (status NOT IN ('cancelled', 'archived')
+               AND (status != 'cancelled'
                     OR (status = 'cancelled'
                         AND json_extract(metadata_json, '$.\"task_board.status_category\"') = 'closed')
                     OR json_type(metadata_json, '$.\"task_board.archived\"') = 'true')"
@@ -487,9 +495,12 @@ impl AgentSchedulerStore {
             Ok(AgentTaskBoardUpdate { title: None, status: owned.then_some(status).flatten(),
                 metadata, updated_at_ms: if owned { now } else { current.updated_at_ms } })
         })?;
-        Ok(outcome.is_some_and(|(current, _)| current.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
-            && super::runs::task_status_allows_run(current.status)
-            && !bool_metadata_field(&current.metadata, "task_board.deleted")))
+        Ok(outcome.is_some_and(|edit| {
+            let current = edit.before;
+            current.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
+                && super::runs::task_status_allows_run(current.status)
+                && !bool_metadata_field(&current.metadata, "task_board.deleted")
+        }))
     }
 
     pub fn update_task_board_task(
@@ -502,7 +513,7 @@ impl AgentSchedulerStore {
             preserve_task_board_fields(&current.metadata, &mut update.metadata);
             Ok(update)
         })?;
-        Ok(outcome.map(|(_, updated)| updated))
+        Ok(outcome.map(|edit| edit.after))
     }
 
 
@@ -513,7 +524,7 @@ impl AgentSchedulerStore {
         task_id: &TaskId,
         property_changes: AgentSchedulerTaskPropertyChanges,
         edit: impl FnOnce(&StoredAgentTask) -> Result<AgentTaskBoardUpdate> + Send,
-    ) -> Result<Option<(StoredAgentTask, StoredAgentTask)>> {
+    ) -> Result<Option<AgentTaskBoardEdit>> {
         self.edit_task_board_task_with_lookup(context, task_id, property_changes, |task, _| {
             edit(task)
         })
@@ -529,7 +540,7 @@ impl AgentSchedulerStore {
             &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
         ) -> Result<AgentTaskBoardUpdate>
         + Send,
-    ) -> Result<Option<(StoredAgentTask, StoredAgentTask)>> {
+    ) -> Result<Option<AgentTaskBoardEdit>> {
         self.edit_task_board_task_with_property_update(
             context, task_id, AgentTaskBoardPropertyUpdate::Set(property_changes), None, edit,
         )
@@ -546,7 +557,7 @@ impl AgentSchedulerStore {
             &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
         ) -> Result<AgentTaskBoardUpdate>
         + Send,
-    ) -> Result<Option<(StoredAgentTask, StoredAgentTask)>> {
+    ) -> Result<Option<AgentTaskBoardEdit>> {
         if let Some(store) = postgres_provider(self, context)? {
             return store.edit_task_board_task(context, task_id, property_update, lookup_scope, edit);
         }
@@ -591,8 +602,19 @@ impl AgentSchedulerStore {
         let updated = load_task_with_conn(&tx, context, task_id)?.with_context(|| {
             format!("task disappeared after task board update: {}", task_id.as_str())
         })?;
+        let mut logged_changes = false;
+        if let Some((log, change)) = title_change_log(&current, &updated) {
+            insert_task_log_with_conn(&tx, &scope, &log, Some(&change), None)?;
+            logged_changes = true;
+        }
+        if let Some((log, changes)) = task_field_changes_log(&current, &updated, &scope, |key| {
+            load_meta(&tx, &scope, key)
+        })? {
+            insert_task_log_with_conn(&tx, &scope, &log, None, Some(&changes))?;
+            logged_changes = true;
+        }
         tx.commit()?;
-        Ok(Some((current, updated)))
+        Ok(Some(AgentTaskBoardEdit { before: current, after: updated, logged_changes }))
     }
 
     /// 按状态机约束转换任务状态；非法边不会写入数据库。
@@ -1205,7 +1227,7 @@ pub(super) fn workflow_changed(
     current: Option<&TaskPoolWorkflowSnapshotDto>,
     expected: Option<&TaskPoolWorkflowSnapshotDto>,
 ) -> Option<String> {
-    (current != expected).then(|| "项目工作流已被修改，请重新打开项目设置后再保存".to_string())
+    (current != expected).then(|| "项目工作流已被修改，请刷新后再保存".to_string())
 }
 
 pub(super) fn workflow_task_conflicts(
@@ -1238,7 +1260,7 @@ pub(super) fn workflow_task_conflicts(
     };
     let mut conflicts = Vec::new();
     if !incompatible.is_empty() {
-        conflicts.push(format!("新工作流无法识别的任务状态：{}", describe(incompatible)));
+        conflicts.push(format!("已有任务的状态或交接规则不兼容：{}", describe(incompatible)));
     }
     if !executing.is_empty() {
         conflicts.push(format!("正在执行的任务状态：{}", describe(executing)));

@@ -71,6 +71,22 @@ pub(super) fn initialize_schema(connection: &mut impl ::postgres::GenericClient)
     connection
         .batch_execute(AGENT_SCHEDULER_SCHEMA)
         .context("initialize PostgreSQL agent scheduler schema")?;
+    for column in ["title_change_json", "field_changes_json"] {
+        let exists: bool = connection
+            .query_one(
+                "SELECT EXISTS(SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = 'scheduler_task_logs'
+                   AND column_name = $1)",
+                &[&column],
+            )
+            .context("inspect PostgreSQL task log detail columns")?
+            .get(0);
+        if !exists {
+            connection
+                .batch_execute(&format!("ALTER TABLE scheduler_task_logs ADD COLUMN {column} TEXT"))
+                .with_context(|| format!("add PostgreSQL task log column {column}"))?;
+        }
+    }
     Ok(())
 }
 
@@ -169,6 +185,8 @@ CREATE TABLE IF NOT EXISTS scheduler_task_logs (
     status_from_key TEXT,
     status_to_key TEXT,
     message TEXT NOT NULL,
+    title_change_json TEXT,
+    field_changes_json TEXT,
     PRIMARY KEY (platform_id, company_id, project_id, task_id, seq_no),
     FOREIGN KEY (platform_id, company_id, project_id)
         REFERENCES projects(platform_id, company_id, project_id) ON DELETE RESTRICT,
@@ -326,6 +344,10 @@ CREATE INDEX IF NOT EXISTS idx_scheduler_task_logs_task_seq
 ON scheduler_task_logs(platform_id, company_id, project_id, task_id, seq_no);
 CREATE INDEX IF NOT EXISTS idx_scheduler_task_logs_run_seq
 ON scheduler_task_logs(platform_id, company_id, project_id, run_id, seq_no);
+CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_project_created
+ON scheduler_tasks(platform_id, company_id, project_id, created_at_ms DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_scheduler_task_logs_project_activity
+ON scheduler_task_logs(platform_id, company_id, project_id, timestamp_ms DESC, task_id DESC, seq_no DESC);
 CREATE INDEX IF NOT EXISTS idx_scheduler_task_artifacts_task
 ON scheduler_task_artifacts(platform_id, company_id, project_id, task_id, id);
 CREATE INDEX IF NOT EXISTS idx_scheduler_run_workspaces_task

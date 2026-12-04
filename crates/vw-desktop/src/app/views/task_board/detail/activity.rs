@@ -10,6 +10,7 @@ use desktop_assets::assets::Icon;
 use desktop_task_board::board::task_status_marker;
 use desktop_task_board::detail::{ActivityTab, Event};
 use desktop_task_board::helpers::execution::truncate_for_ui;
+use desktop_task_board::helpers::log_changes;
 use desktop_task_model::{Task, TaskLogEntry, TaskStatus, TaskWorkflow};
 use desktop_ui_controls::system_settings_common::{settings_divider, settings_error_banner};
 use iced::widget::{button, column, container, keyed_column, row, text};
@@ -19,6 +20,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskCommentDto as Comment, AgentSchedulerTaskWorkLog as WorkLog,
 };
+
+#[cfg(test)]
+#[path = "activity_tests.rs"]
+mod tests;
 
 enum Entry<'a> {
     Created { at: u64, author: Option<&'a str> },
@@ -81,7 +86,11 @@ pub(super) fn view<'a>(
         let recent_logs_start = task.logs.len().saturating_sub(30);
         entries.extend(task.logs.iter().enumerate().filter_map(|(index, log)| {
             let recent_activity = tab != ActivityTab::Changes && index >= recent_logs_start;
-            (recent_activity || status_change(log).is_some()).then_some(Entry::Log { index, log })
+            (recent_activity
+                || log.title_change.is_some()
+                || log.field_changes.is_some()
+                || status_change(log).is_some())
+            .then_some(Entry::Log { index, log })
         }));
     }
 
@@ -121,13 +130,16 @@ pub(super) fn view<'a>(
 
     let today = Local::now().date_naive();
     let mut last_day = None;
+    // Iced diffs keyed children directly, even when their widget types change.
+    // A column keeps each entry root stable and checks the tag of its content.
     let mut timeline = keyed_column([]).spacing(6).width(Length::Fill);
     for entry in &entries {
         let timestamp = entry.timestamp();
         if activity_feed {
             let day = local_date(timestamp);
             if last_day != Some(day) {
-                timeline = timeline.push(EntryKey::Day(day), day_heading(i18n, today, day));
+                let heading = day_heading(i18n, today, day);
+                timeline = timeline.push(EntryKey::Day(day), column![heading]);
                 last_day = Some(day);
             }
         }
@@ -137,11 +149,39 @@ pub(super) fn view<'a>(
                 (EntryKey::Created, creation_row(app, i18n, author, timestamp))
             }
             Entry::Log { index, log } => {
-                let body = match status_change(log) {
-                    Some((from, to)) if !activity_feed => {
-                        change_row(i18n, workflow, from, to, timestamp)
+                let status = status_change(log);
+                let body = match (activity_feed, &log.field_changes, &log.title_change, status) {
+                    (true, Some(changes), _, _) => {
+                        let author = display_author(i18n, &changes.details.author);
+                        let message = format!("{author} · {}", log_changes::summary(i18n, &changes.details));
+                        event_row(i18n, icon(Icon::Journals).into(), message, timestamp)
                     }
-                    change => log_row(i18n, workflow, log, change),
+                    (false, Some(changes), _, _) => change_row(
+                        i18n,
+                        "任务属性变更",
+                        Some(display_author(i18n, &changes.details.author)),
+                        changes.details.changes.iter().map(|change| log_changes::row(i18n, change)),
+                        timestamp,
+                    ),
+                    (false, None, Some(change), _) => change_row(
+                        i18n,
+                        "标题变更",
+                        None,
+                        [(i18n.__("标题").to_owned(), change.from.clone(), change.to.clone())],
+                        timestamp,
+                    ),
+                    (false, None, None, Some((from, to))) => change_row(
+                        i18n,
+                        "状态变更",
+                        None,
+                        [(
+                            i18n.__("状态").to_owned(),
+                            property_rows::workflow_status_label(i18n, from, workflow),
+                            property_rows::workflow_status_label(i18n, to, workflow),
+                        )],
+                        timestamp,
+                    ),
+                    _ => log_row(i18n, workflow, log, status),
                 };
                 (EntryKey::Log(index), body)
             }
@@ -164,7 +204,7 @@ pub(super) fn view<'a>(
                 time_tracking::entry(i18n, log, state, editable),
             ),
         };
-        timeline = timeline.push(key, body);
+        timeline = timeline.push(key, column![body]);
     }
 
     let header = row![heading(i18n.__("动态"), 16).width(Length::Fill)]
@@ -255,37 +295,36 @@ pub(in crate::app::views::task_board) fn status_change(log: &TaskLogEntry) -> Op
 
 fn change_row(
     i18n: I18n,
-    workflow: Option<&TaskWorkflow>,
-    from: TaskStatus,
-    to: TaskStatus,
+    heading_label: &str,
+    author: Option<&str>,
+    changes: impl IntoIterator<Item = (String, String, String)>,
     timestamp: u64,
 ) -> Element<'static, Message> {
-    let field = |label, value| {
-        column![muted(i18n.__(label)), text(value).size(13).wrapping(text::Wrapping::WordOrGlyph)]
-            .spacing(3)
-            .width(Length::FillPortion(if label == "字段" { 2 } else { 3 }))
+    let cells = |field, from, to, header: bool| {
+        let cell = |value, width| {
+            let label = if header { muted(value) } else { text(value).size(13) };
+            label.wrapping(text::Wrapping::WordOrGlyph).width(Length::FillPortion(width))
+        };
+        row![cell(field, 2), cell(from, 3), cell(to, 3)].spacing(10).width(Length::Fill)
     };
-    let values = row![
-        field("字段", i18n.__("状态").to_owned()),
-        field("原值", property_rows::workflow_status_label(i18n, from, workflow)),
-        field("新值", property_rows::workflow_status_label(i18n, to, workflow)),
-    ]
-    .spacing(10)
+    let values = column![cells(
+        i18n.__("字段").to_owned(),
+        i18n.__("原值").to_owned(),
+        i18n.__("新值").to_owned(),
+        true,
+    )]
+    .extend(changes.into_iter().map(|(field, from, to)| cells(field, from, to, false).into()))
+    .spacing(5)
     .width(Length::Fill);
 
+    let heading = row![icon(Icon::Journals), heading(i18n.__(heading_label), 13).width(Length::Fill)]
+        .extend(author.map(|author| muted(author.to_owned()).into()))
+        .push(muted(time_label(i18n, timestamp)))
+        .spacing(7)
+        .align_y(Alignment::Center);
+
     container(
-        column![
-            row![
-                icon(Icon::Journals),
-                heading(i18n.__("状态变更"), 13).width(Length::Fill),
-                muted(time_label(i18n, timestamp)),
-            ]
-            .spacing(7)
-            .align_y(Alignment::Center),
-            settings_divider(),
-            values,
-        ]
-        .spacing(8),
+        column![heading, settings_divider(), values].spacing(8),
     )
     .padding([9, 10])
     .width(Length::Fill)
@@ -320,12 +359,7 @@ fn log_row(
         let label = |status| property_rows::workflow_status_label(i18n, status, workflow);
         (label(from), label(to))
     });
-    let message = desktop_i18n::tasks::log_message(
-        i18n,
-        log.localized_message.as_ref(),
-        transition,
-        &log.message,
-    );
+    let message = desktop_task_model::i18n::log_message_with_transition(i18n, log, transition);
     let lead = log
         .status_to
         .filter(|to| log.status_from != Some(*to))

@@ -1,5 +1,5 @@
 //! 调度快照、日志与本地运行状态的任务投影。
-use desktop_task_model::{StatusRole, Task, TaskLogEntry, TaskStatus};
+use desktop_task_model::{StatusRole, Task, TaskLogEntry, TaskLogFieldChanges, TaskLogTitleChange, TaskStatus};
 
 fn task_status_from_agent_scheduler_status(
     status: vw_api_agent_scheduler::AgentTaskStatusDto,
@@ -69,6 +69,15 @@ fn task_log_entry_from_agent_scheduler(
             log.status_to.clone(),
         ),
         message: log.message.clone(),
+        title_change: log.title_change.as_ref().map(|change| TaskLogTitleChange {
+            seq_no: log.seq_no,
+            from: change.from.clone(),
+            to: change.to.clone(),
+        }),
+        field_changes: log.field_changes.clone().map(|details| TaskLogFieldChanges {
+            seq_no: log.seq_no,
+            details,
+        }),
     }
 }
 
@@ -77,6 +86,8 @@ fn task_log_entry_matches(left: &TaskLogEntry, right: &TaskLogEntry) -> bool {
         && left.status_from == right.status_from
         && left.status_to == right.status_to
         && left.message == right.message
+        && left.title_change == right.title_change
+        && left.field_changes == right.field_changes
 }
 
 fn merge_agent_scheduler_task_logs(
@@ -99,7 +110,7 @@ fn runtime_order_no_to_task_order(order_no: i64) -> u32 {
     u32::try_from(order_no.max(0)).unwrap_or(u32::MAX)
 }
 
-fn apply_agent_scheduler_task_snapshot(
+pub fn apply_agent_scheduler_task_snapshot(
     task: &mut Task,
     snapshot: &vw_api_agent_scheduler::AgentSchedulerTaskBoardTaskDto,
 ) {

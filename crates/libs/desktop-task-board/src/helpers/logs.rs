@@ -126,6 +126,8 @@ pub fn merge_task_logs_with_cache(
             .zip(cache.iter())
             .take_while(|(left, right)| {
                 left.timestamp_ms == right.timestamp_ms && left.message == right.message
+                    && left.title_change == right.title_change
+                    && left.field_changes == right.field_changes
             })
             .count();
         let append_from = overlap.min(cache.len());
@@ -287,10 +289,8 @@ pub fn scroll_task_logs_to_bottom(app: &mut TaskLogsState<'_>) {
 mod logs_tests;
 
 pub fn localized_log_message(i18n: desktop_i18n::I18n, entry: &TaskLogEntry) -> String {
-    let label = |status: TaskStatus| desktop_i18n::tasks::status_label(i18n, &status.label_for_workflow_id(""), matches!(status, TaskStatus::Custom(_)));
-    let transition = match (entry.status_from, entry.status_to) {
-        (Some(from), Some(to)) => Some((label(from), label(to))),
-        _ => None,
-    };
-    desktop_i18n::tasks::log_message(i18n, entry.localized_message.as_ref(), transition, &entry.message)
+    if let Some(changes) = &entry.field_changes {
+        return super::log_changes::summary(i18n, &changes.details);
+    }
+    desktop_task_model::i18n::log_message(i18n, entry)
 }

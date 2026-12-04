@@ -17,13 +17,15 @@ use crate::domain::{AgentSchedulerContext, AssigneeId, TaskId, TeamId};
 use crate::lifecycle_bridge::normalize_workflow_transitions;
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus, ensure_transition};
 use crate::store::AgentSchedulerStorageContext;
+use crate::store::logs::{task_field_changes_log, title_change_log};
 use crate::store::tasks::copy::{
     COPY_ATTACHMENTS, collect_copy_sources, copied_task_ids, copy_event,
     load_copied_tasks, prepare_copies,
 };
 use crate::store::tasks::create_details::{prepare_creation, prepare_relations};
 use crate::store::tasks::{
-    AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, AgentTaskFilter, NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY,
+    AgentTaskBoardEdit, AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, AgentTaskFilter,
+    NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY,
     apply_task_property_changes, bool_metadata_field, ensure_non_empty, parse_dag_value,
     parse_directory, parse_saved_workflow, preserve_task_board_fields, serialize_dag,
     assign_task_number, task_board_sort_key, task_creation_key, task_kind_key, workflow_changed,
@@ -236,7 +238,7 @@ impl PostgresAgentSchedulerStore {
         let mut tasks = self.list_tasks_matching(
             context,
             filter,
-            " AND (status NOT IN ('cancelled', 'archived')
+            " AND (status != 'cancelled'
                    OR (status = 'cancelled'
                        AND metadata_json::jsonb ->> 'task_board.status_category' = 'closed')
                    OR metadata_json::jsonb -> 'task_board.archived' = 'true'::jsonb)",
@@ -311,7 +313,7 @@ impl PostgresAgentSchedulerStore {
             &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
         ) -> Result<AgentTaskBoardUpdate>
         + Send,
-    ) -> Result<Option<(StoredAgentTask, StoredAgentTask)>> {
+    ) -> Result<Option<AgentTaskBoardEdit>> {
         agent_database::run_sync_database(|| {
             let scope = context.storage_scope()?;
             let project = scope.project_scope();
@@ -364,8 +366,25 @@ impl PostgresAgentSchedulerStore {
                 load_task_with_client(&mut transaction, &scope, task_id)?.with_context(|| {
                     format!("PostgreSQL task disappeared after board update: {}", task_id.as_str())
                 })?;
+            let mut logged_changes = false;
+            if let Some((log, change)) = title_change_log(&current, &updated) {
+                super::logs::insert_task_log_with_client(
+                    &mut transaction,
+                    &scope,
+                    &log,
+                    Some(&change),
+                    None,
+                )?;
+                logged_changes = true;
+            }
+            if let Some((log, changes)) = task_field_changes_log(&current, &updated, &scope, |key| {
+                load_meta(&mut transaction, &scope, key)
+            })? {
+                super::logs::insert_task_log_with_client(&mut transaction, &scope, &log, None, Some(&changes))?;
+                logged_changes = true;
+            }
             transaction.commit().context("commit PostgreSQL task board update")?;
-            Ok(Some((current, updated)))
+            Ok(Some(AgentTaskBoardEdit { before: current, after: updated, logged_changes }))
         })
     }
 

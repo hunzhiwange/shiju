@@ -931,7 +931,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             if let Some(task) = &mut app.task_board.task_board_viewing_logs {
                 task.description = title;
             }
-            return Task::batch([poll, sync_task_board_gateway_snapshot(project)]);
+            let snapshot = sync_task_board_gateway_snapshot(project.clone());
+            let logs = super::sync_agent_scheduler_logs_for_project_path(project, id.to_owned());
+            return Task::batch([poll, snapshot, logs]);
         }
         Event::Loaded { request: id, result } => {
             let Some((_, operation)) = state.request.filter(|(pending, _)| *pending == id) else {
@@ -1094,6 +1096,18 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
             let poll = poll_replies(state);
+            let logs = if matches!(
+                operation,
+                Operation::SaveField | Operation::SaveTimeTracking | Operation::AddIssueLink
+                    | Operation::RemoveIssueLink | Operation::Unlink
+            ) {
+                super::sync_agent_scheduler_logs_for_project_path(
+                    state.project.clone(),
+                    state.task_id.clone(),
+                )
+            } else {
+                Task::none()
+            };
             let confirmation = match operation {
                 Operation::EditComment => "评论已保存",
                 Operation::DeleteComment => "评论已删除",
@@ -1101,10 +1115,11 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 Operation::RemoveIssueLink => "链接已移除",
                 Operation::SaveTimeTracking => "时间追踪已保存",
                 Operation::SaveWorkLog => "工作日志已保存",
-                _ => return poll,
+                _ => return Task::batch([poll, logs]),
             };
             return Task::batch([
                 poll,
+                logs,
                 app.show_localized_toast(crate::app::state::ToastKind::Success, confirmation, vec![]),
             ]);
         }

@@ -53,7 +53,9 @@ mod connections {
         let selections = read_selections(&tenant, &directory).await.unwrap();
         let selection = selections[&model.provider_id].as_ref().unwrap();
         let mut key = key(tenant, &directory, selection);
-        key.endpoint_revision = Some((model.api.url.clone(), model.api.adapter.clone()));
+        if key.method_id == gateway_provider::API_KEY_METHOD_ID {
+            key.endpoint_revision = Some((model.api.url.clone(), model.api.adapter.clone()));
+        }
         CACHE.age_grant_for_test(&key, GRANT_TTL);
     }
 
@@ -220,8 +222,11 @@ mod connections {
     pub(super) async fn renew(config: Config, expected: ConnectionCatalogKey) -> Result<(), Error> {
         let tenant = crate::session::ui_store::current_tenant_scope();
         let directory = agent_project::instance::directory();
-        if tenant != expected.scope || directory != expected.directory
-            || expected.method_id != gateway_provider::API_KEY_METHOD_ID
+        let openai_subscription = expected.provider_id == "openai"
+            && matches!(expected.method_id.as_str(), chatgpt::METHOD_ID | MANAGED_ACCOUNT_METHOD_ID);
+        if tenant != expected.scope
+            || directory != expected.directory
+            || (!openai_subscription && expected.method_id != gateway_provider::API_KEY_METHOD_ID)
             || GLM_CODING_PLAN_PROVIDERS.contains(&expected.provider_id.as_str())
             || expected.provider_id == RETIRED_UMANS_CODING_PLAN
         {
@@ -437,14 +442,18 @@ mod connections {
             return gitlab_catalog(key, discover, refresh).await;
         }
         if key.method_id == chatgpt::METHOD_ID {
-            return chatgpt_catalog(key, discover, refresh).await;
+            let renew = renew == Some(&key);
+            return chatgpt_catalog(key, discover, refresh, renew).await;
         }
         if key.provider_id == "openai"
             && key.method_id == MANAGED_ACCOUNT_METHOD_ID
             && matches!(selection.credential, ConnectionCredential::Managed { .. })
         {
             #[cfg(target_os = "macos")]
-            return managed_codex_catalog(key, discover, refresh).await;
+            {
+                let renew = renew == Some(&key);
+                return managed_codex_catalog(key, discover, refresh, renew).await;
+            }
             #[cfg(not(target_os = "macos"))]
             return Ok(ConnectionCatalog::Unavailable);
         }
@@ -922,10 +931,30 @@ mod connections {
         Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
     }
 
+    fn subscription_discovery(
+        key: &ConnectionCatalogKey,
+        discover: bool,
+        refresh: bool,
+        renew: bool,
+    ) -> Option<ConnectionDiscovery<'static>> {
+        if renew {
+            return CACHE.begin_renewal(key.clone(), GRANT_TTL, RETRY_DELAY);
+        }
+        if !discover {
+            return None;
+        }
+        if refresh {
+            CACHE.begin(key.clone())
+        } else {
+            CACHE.begin_if_stale(key.clone(), GRANT_TTL, RETRY_DELAY)
+        }
+    }
+
     async fn chatgpt_catalog(
         key: ConnectionCatalogKey,
         discover: bool,
         refresh: bool,
+        renew: bool,
     ) -> Result<ConnectionCatalog, Error> {
         if !chatgpt::available_locally() {
             return Ok(ConnectionCatalog::Unavailable);
@@ -942,15 +971,15 @@ mod connections {
             return Ok(ConnectionCatalog::Unavailable);
         };
         let profile = SubscriptionProfile::ChatGpt;
-        if discover
-            && (refresh || CACHE.read(&key)
-                .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
-            && let Some(ticket) = CACHE.begin(key.clone())
-        {
+        if let Some(ticket) = subscription_discovery(&key, discover, refresh, renew) {
             let grants = match account.access_token().await {
-                Ok(token) => chatgpt::models(&token).await.ok(),
-                Err(_) => None,
-            };
+                Ok(token) => chatgpt::models(&token).await,
+                Err(error) => Err(error),
+            }
+            .inspect_err(|error| {
+                tracing::warn!(status = error.status.as_u16(), "ChatGPT account model discovery failed");
+            })
+            .ok();
             ticket.finish(grants.map(|model_ids| AuthorizedModels::with_endpoint(
                 model_ids,
                 ApiInfo {
@@ -961,7 +990,7 @@ mod connections {
                 },
             )));
         }
-        let snapshot = if discover {
+        let snapshot = if discover || renew {
             CACHE.read_after_discovery(&key).await
         } else {
             CACHE.read(&key)
@@ -986,6 +1015,7 @@ mod connections {
         key: ConnectionCatalogKey,
         discover: bool,
         refresh: bool,
+        renew: bool,
     ) -> Result<ConnectionCatalog, Error> {
         let account = managed_codex::catalog_account(
             key.scope.clone(),
@@ -999,17 +1029,16 @@ mod connections {
             return Ok(ConnectionCatalog::Unavailable);
         };
         let profile = SubscriptionProfile::Codex;
-        let metadata = if discover {
+        let metadata = if discover || renew {
             provider_model_cache::subscription_snapshot(profile, refresh).await
         } else {
             provider_model_cache::cached_subscription_snapshot(profile).await
         };
-        if discover
-            && let Some(public_provider) = metadata.providers.get(profile.provider_id())
-                .filter(|provider| !provider.models.is_empty())
-            && (refresh || CACHE.read(&key)
-                .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
-            && let Some(ticket) = CACHE.begin(key.clone())
+        if let Some(public_provider) = metadata
+            .providers
+            .get(profile.provider_id())
+            .filter(|provider| !provider.models.is_empty())
+            && let Some(ticket) = subscription_discovery(&key, discover, refresh, renew)
         {
             let grants = account.models().await.inspect_err(|status| {
                 tracing::warn!(status = status.as_u16(), "Codex account model discovery failed");
@@ -1024,7 +1053,7 @@ mod connections {
             });
             ticket.finish(grants);
         }
-        let snapshot = if discover {
+        let snapshot = if discover || renew {
             CACHE.read_after_discovery(&key).await
         } else {
             CACHE.read(&key)

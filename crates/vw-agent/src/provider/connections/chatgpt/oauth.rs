@@ -209,13 +209,13 @@ impl OAuth {
     }
 
     pub(super) async fn models(&self, bearer: &str) -> Result<BTreeSet<String>, ApiError> {
-        let response = self
-            .client
-            .get(format!("{}/models", self.api))
-            .bearer_auth(bearer)
-            .send()
-            .await
-            .map_err(|_| auth_error(AuthErrorCode::UpstreamFailure))?;
+        let response = super::super::fetch_openai_account_models(|| {
+            self.client
+                .get(format!("{}/models", self.api))
+                .bearer_auth(bearer)
+        })
+        .await
+        .map_err(|_| auth_error(AuthErrorCode::UpstreamFailure))?;
         if !response.status().is_success() {
             return Err(ApiError {
                 status: if response.status().is_client_error() {

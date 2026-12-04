@@ -9664,6 +9664,7 @@
   "汇率模式": "Exchange rate mode",
   "没有匹配的供应商，请修改或清空搜索": "No matching providers. Change or clear the search.",
   "没有匹配的模型": "No matching models",
+  "账号已连接，模型暂不可用": "Account connected. Models temporarily unavailable.",
   "没有可试运行的脚本模板": "No script templates available for trial",
   "没有已保存的供应商": "No saved providers",
   "没有可添加的供应商配置。": "No provider configurations available to add.",

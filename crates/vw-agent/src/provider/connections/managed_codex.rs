@@ -84,13 +84,14 @@ impl Account {
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let response = client
-            .get(format!("{API_BASE}/models"))
-            .query(&[("client_version", CLIENT_VERSION)])
-            .headers(headers)
-            .send()
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let response = super::fetch_openai_account_models(|| {
+            client
+                .get(format!("{API_BASE}/models"))
+                .query(&[("client_version", CLIENT_VERSION)])
+                .headers(headers.clone())
+        })
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status = response.status();
         if !status.is_success() {
             return Err(if status.is_client_error() { status } else { StatusCode::BAD_GATEWAY });

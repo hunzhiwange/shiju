@@ -199,6 +199,21 @@ pub fn model_popover_content<'a, Message: Clone + 'static>(
     } else {
         // 遍历所有 provider 及其模型
         for p in &input.settings.providers {
+            if p.catalog_unavailable() {
+                if model_matches_query(&query, &p.id, &p.name, "", "") {
+                    any_models = true;
+                    model_list = model_list.push(container(row![
+                        themed_svg_handle(provider_logo_handle(&p.id), 16.0),
+                        column![
+                            text(&p.name).size(14),
+                            text(i18n.__("账号已连接，模型暂不可用"))
+                                .size(11)
+                                .style(settings_muted_text_style),
+                        ].spacing(3),
+                    ].spacing(8).align_y(Alignment::Center)).padding([4, 8]));
+                }
+                continue;
+            }
             // 筛选启用且匹配搜索条件的模型
             let mut models = p
                 .models

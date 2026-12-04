@@ -35,6 +35,13 @@ pub struct ProviderModelsSummary {
     pub models: Vec<ModelSummary>,
 }
 
+impl ProviderModelsSummary {
+    pub fn catalog_unavailable(&self) -> bool {
+        self.id == "openai"
+            && self.models.iter().all(|model| model.detail["status"] == "unavailable")
+    }
+}
+
 /// 模型详情行
 ///
 /// 模型详情对话框中显示的单行信息。

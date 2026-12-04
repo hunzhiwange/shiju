@@ -1,6 +1,8 @@
 use crate::{Scope, state::list::Snapshot};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::{
     Alignment, Element, Length,
     widget::{button, column, container, keyed_column, row, scrollable, text, text_input, tooltip},
@@ -355,11 +357,18 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     let show_search = search_toggle.as_ref().is_none_or(|(open, _)| *open);
     let mut toolbar = row![].spacing(6).align_y(Alignment::Center);
     if let Some((open, toggle)) = search_toggle {
-        toolbar = toolbar.push(icon_btn(
-            if open { Icon::X } else { Icon::Search },
-            if open { i18n.__("收起搜索") } else { i18n.__("搜索供应商") },
-            Some(toggle),
-        ));
+        let icon = if open { Icon::X } else { Icon::Search };
+        let label = if open { i18n.__("收起搜索") } else { i18n.__("搜索供应商") };
+        let control = button(icon_svg(icon, 14.0).style(icon_btn_svg_style))
+            .padding([4, 6])
+            .style(icon_btn_style)
+            .on_press(toggle);
+        toolbar = toolbar.push(
+            tooltip(control, text(label).size(12), tooltip::Position::Bottom)
+                .gap(6)
+                .padding(7)
+                .style(tooltip_dark_style),
+        );
     }
     toolbar = toolbar
         .push(

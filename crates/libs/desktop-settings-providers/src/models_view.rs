@@ -101,6 +101,24 @@ pub fn main_view<'a>(s: &'a crate::state::ModelSettingsState, style: ViewStyle<'
         let pid_lower = p.id.to_ascii_lowercase();
         let pname_lower = p.name.to_ascii_lowercase();
         let provider_match = !q.is_empty() && (pid_lower.contains(&q) || pname_lower.contains(&q));
+        if p.catalog_unavailable() {
+            if q.is_empty() || provider_match {
+                any = true;
+                matched_provider_count += 1;
+                list = list.push(
+                    row![
+                        container(provider_logo_svg(&p.id, 18.0)).center_x(24).center_y(24),
+                        column![
+                            text(&p.name).size(15),
+                            text(model_text(style.locale, "账号已连接，模型暂不可用"))
+                                .size(13)
+                                .style(settings_muted_text_style),
+                        ].spacing(4),
+                    ].spacing(10).align_y(Alignment::Center),
+                );
+            }
+            continue;
+        }
 
         let models = p.models.iter().filter(|model| {
             (q.is_empty() || provider_match || model.id.to_ascii_lowercase().contains(&q)

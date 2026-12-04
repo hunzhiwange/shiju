@@ -85,13 +85,7 @@ pub async fn provider_list<H: ConnectionHost>(
     uri: Uri,
 ) -> Result<Json<ProviderListResponse>, ApiError> {
     let directory = H::resolve_directory(&query, &headers);
-    let allow_local_credentials = local.is_some()
-        && tenant == TenantScope::default()
-        && peer.is_some_and(|Extension(ConnectInfo(peer))| peer.ip().is_loopback())
-        && loopback_authority(&uri, &headers)
-        && !headers.keys().any(|key| {
-            key == header::FORWARDED || key.as_str().starts_with("x-forwarded-")
-        });
+    let allow_local_credentials = is_local_catalog_request(&tenant, local, peer, &uri, &headers);
     let ConnectionReply::List(connections) = H::connection_request(
         ConnectionContext {
             tenant: tenant.clone(),
@@ -106,6 +100,15 @@ pub async fn provider_list<H: ConnectionHost>(
     else {
         return Err(ApiError::internal("invalid provider connection response"));
     };
+    let selected_openai_subscription = connections.iter().any(|connection| {
+        connection.provider_id == "openai"
+            && connection.selected
+            && connection.inference_available == Some(true)
+            && matches!(
+                connection.method_id.as_str(),
+                CHATGPT_METHOD_ID | MANAGED_ACCOUNT_METHOD_ID
+            )
+    });
     let mut connected = connections
         .into_iter()
         .filter(|connection| connection.inference_available != Some(false))
@@ -113,10 +116,22 @@ pub async fn provider_list<H: ConnectionHost>(
         .collect::<Vec<_>>();
     H::with_context(tenant, directory, move || {
         Box::pin(async move {
-            let (providers, mut defaults) =
+            let (mut providers, mut defaults) =
                 H::settings_provider_list(query.refresh, allow_local_credentials)
                     .await
                     .map_err(|_| ApiError::internal("model provider catalog unavailable"))?;
+            if selected_openai_subscription {
+                use provider::provider::{Info, ProviderSource};
+                providers.entry("openai".into()).or_insert_with(|| Info {
+                    id: "openai".into(),
+                    name: "OpenAI".into(),
+                    source: ProviderSource::Api,
+                    env: Vec::new(),
+                    key: None,
+                    options: HashMap::new(),
+                    models: HashMap::new(),
+                }).source = ProviderSource::Api;
+            }
             if allow_local_credentials {
                 connected.extend(providers.values().filter_map(|provider| {
                     provider.key.as_deref().filter(|key| !key.trim().is_empty())
@@ -154,6 +169,23 @@ pub async fn provider_list<H: ConnectionHost>(
         })
     })
     .await
+}
+
+/// Match the direct local connection permitted to inspect a provider's model catalog.
+pub fn is_local_catalog_request(
+    tenant: &TenantScope,
+    local: Option<Extension<LocalProviderCatalog>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    uri: &Uri,
+    headers: &HeaderMap,
+) -> bool {
+    local.is_some()
+        && tenant == &TenantScope::default()
+        && peer.is_some_and(|Extension(ConnectInfo(peer))| peer.ip().is_loopback())
+        && loopback_authority(uri, headers)
+        && !headers.keys().any(|key| {
+            key == header::FORWARDED || key.as_str().starts_with("x-forwarded-")
+        })
 }
 
 fn loopback_authority(uri: &Uri, headers: &HeaderMap) -> bool {

@@ -54,8 +54,15 @@ impl ConnectionHost for Host {
 }
 
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    gateway_provider::router::<S, Host>()
-        .layer(axum::middleware::from_fn(crate::gateway::user_scope::provider_user))
+    let router = gateway_provider::router::<S, Host>();
+    #[cfg(not(target_arch = "wasm32"))]
+    let router = router.route(
+        agent_gateway::api::media::PROVIDER_MEDIA_MODELS_PATH
+            .strip_prefix("/v1")
+            .expect("provider media contract prefix"),
+        axum::routing::get(super::media::provider_models),
+    );
+    router.layer(axum::middleware::from_fn(crate::gateway::user_scope::provider_user))
 }
 
 #[cfg(test)]

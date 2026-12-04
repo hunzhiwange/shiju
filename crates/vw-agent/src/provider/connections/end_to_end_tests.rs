@@ -698,7 +698,7 @@ pub async fn model_connections_end_to_end_keys_run_in_ordinary_sessions() {
                             if provider == PLAN {
                                 assert_eq!(model.api.url, PLAN_BASE);
                             }
-                            tool_round_trip(model.clone()).await;
+                            tool_round_trip(model.clone(), std::future::ready(())).await;
                             if check_cancellation {
                                 let mut input = stream_input(model.clone());
                                 let (abort, receiver) = tokio::sync::watch::channel(false);
@@ -790,7 +790,10 @@ pub(super) async fn assert_quota_exhausted(model: model_types::Model) {
     );
 }
 
-pub(super) async fn tool_round_trip(model: model_types::Model) {
+pub(super) async fn tool_round_trip(
+    model: model_types::Model,
+    after_tool_call: impl std::future::Future<Output = ()>,
+) {
     let mut input = stream_input(model);
     let events = run_stream(input.clone()).await;
     let calls = events
@@ -813,6 +816,7 @@ pub(super) async fn tool_round_trip(model: model_types::Model) {
         json!({"role":"assistant","content":"","tool_calls":[call]}),
         json!({"role":"tool","tool_call_id":calls[0].id,"name":"lookup","content":"fixture value"}),
     ]);
+    after_tool_call.await;
     let events = run_stream(input).await;
     assert!(
         events.iter().any(

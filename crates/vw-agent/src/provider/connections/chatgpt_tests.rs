@@ -359,11 +359,23 @@ pub(super) mod local {
                 "/v1/models",
                 get(|State(upstream): State<Arc<Upstream>>, headers: HeaderMap| async move {
                     assert_eq!(headers["authorization"], "Bearer fixture-rotated");
+                    if upstream.ordinary {
+                        let mut calls = upstream.calls.lock().unwrap();
+                        if calls.iter().any(|call| call == "deny models") {
+                            calls.push("models denied".into());
+                            return StatusCode::UNAUTHORIZED.into_response();
+                        }
+                        if !calls.iter().any(|call| call == "models transient failure") {
+                            calls.push("models transient failure".into());
+                            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                        }
+                        calls.push("models".into());
+                    }
                     Json(
                         json!({"models":[{"slug":upstream.model,"visibility":"list","supported_in_api":true},
                     {"slug":"excluded","visibility":"hide"},
                     {"slug":"unavailable","visibility":"list","supported_in_api":false}]}),
-                    )
+                    ).into_response()
                 }),
             )
             .route("/v1/responses", post(responses))
@@ -853,7 +865,12 @@ pub(super) mod local {
                                         .await
                                         .unwrap();
                                     assert_eq!(model.api.url, chatgpt::API_BASE);
-                                    tool_round_trip(model.clone()).await;
+                                    tool_round_trip(model.clone(), async {
+                                        #[cfg(test)]
+                                        crate::provider::model_catalog::expire_grant_for_test(&model)
+                                            .await;
+                                    })
+                                    .await;
                                     assert_quota_exhausted(model).await;
                                 })
                             }
@@ -862,6 +879,23 @@ pub(super) mod local {
                 )
                 .await
                 .unwrap();
+            upstream.calls.lock().unwrap().push("deny models".into());
+            let (status, catalog) =
+                gateway.request(Method::GET, "/provider?refresh=true", Value::Null).await;
+            assert_eq!(status, StatusCode::OK, "{catalog}");
+            let openai = catalog["all"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|provider| provider["id"] == "openai")
+                .expect("the selected account stays visible when discovery fails");
+            assert_eq!(openai["source"], "api");
+            assert_ne!(openai["models"][MODEL]["status"], "active");
+            assert_eq!(
+                upstream.calls.lock().unwrap().iter().filter(|call| *call == "models denied").count(),
+                1,
+                "authentication rejection must not be retried",
+            );
             let (status, reply) = gateway
                 .request(Method::DELETE, &format!("/provider/connections/{id}"), Value::Null)
                 .await;
@@ -884,6 +918,15 @@ pub(super) mod local {
                 provider["id"] != "openai" || provider["models"][MODEL]["status"] != "active"
             }));
             let calls = upstream.calls.lock().unwrap();
+            assert!(
+                calls.windows(2).any(|calls| calls == ["models transient failure", "models"]),
+                "a temporary catalog failure must be retried before inference: {calls:?}"
+            );
+            #[cfg(test)]
+            assert!(
+                calls.windows(3).any(|calls| calls == ["tool call", "models", "tool output"]),
+                "the second model request must renew the grant once: {calls:?}"
+            );
             for expected in ["refresh", "tool call", "tool output", "quota", "revoke"] {
                 assert_eq!(calls.iter().filter(|call| *call == expected).count(), 1, "{expected}");
             }

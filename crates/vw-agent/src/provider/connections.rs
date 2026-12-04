@@ -427,6 +427,42 @@ pub(super) async fn on_storage_thread<T: Send + 'static>(
         .await.map_err(|_| unavailable())?
 }
 
+/// Retry the catalog GET only. OAuth exchanges may rotate credentials.
+async fn fetch_openai_account_models(
+    request: impl Fn() -> reqwest::RequestBuilder,
+) -> reqwest::Result<reqwest::Response> {
+    use std::time::Duration;
+
+    let mut delays = [Duration::from_millis(300), Duration::from_secs(1)].into_iter();
+    loop {
+        let attempt = request().timeout(Duration::from_secs(8)).send().await;
+        let retryable = match &attempt {
+            Err(error) => error.is_connect() || error.is_timeout() || error.is_request(),
+            Ok(response) => {
+                response.status().is_server_error()
+                    || matches!(
+                        response.status(),
+                        StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+                    )
+            }
+        };
+        let Some(mut delay) = delays.next().filter(|_| retryable) else {
+            return attempt;
+        };
+        if let Ok(response) = &attempt
+            && let Some(retry_after) = response.headers().get(reqwest::header::RETRY_AFTER)
+        {
+            let seconds = retry_after.to_str().ok().and_then(|value| value.parse::<u64>().ok());
+            let Some(seconds) = seconds.filter(|&seconds| seconds <= 3) else {
+                return attempt;
+            };
+            delay = delay.max(Duration::from_secs(seconds));
+        }
+        drop(attempt);
+        tokio::time::sleep(delay).await;
+    }
+}
+
 async fn flow(
     registry: Registry,
     method_id: &str,

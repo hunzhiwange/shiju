@@ -413,9 +413,12 @@ pub async fn get_provider_for_bound_model(
     if provider.is_some_and(|provider| provider.models.contains_key(model_id)) {
         return Ok(provider.cloned());
     }
-    if version.key.endpoint_revision.as_ref().is_none_or(|(url, adapter)| {
-        url != &api.url || adapter != &api.adapter
-    })
+    // The gateway renews subscriptions against their pinned account endpoint.
+    // Manual-key renewal requires the endpoint that started the turn.
+    if !version.needs_account_discovery
+        && version.key.endpoint_revision.as_ref().is_none_or(|(url, adapter)| {
+            url != &api.url || adapter != &api.adapter
+        })
     {
         return Ok(provider.cloned());
     }

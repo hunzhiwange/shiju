@@ -79,7 +79,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         && app.model_settings.catalog_directory != model_catalog_directory(app);
     let inputs = domain::Inputs {
         requesting: app.current_session_is_requesting(),
-        models_need_refresh: stale_catalog || app.model_settings.providers.is_empty(),
+        models_need_refresh: stale_catalog
+            || app.model_settings.providers.is_empty()
+            || app.model_settings.providers.iter().any(
+                desktop_settings_providers::state::ProviderModelsSummary::catalog_unavailable,
+            ),
         models_loading: app.model_settings.saving || (app.model_settings.loading && !stale_catalog),
         acp_agents_empty: app.session_state.acp_agents.is_empty(),
     };

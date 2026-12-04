@@ -7,6 +7,66 @@ use super::{
 #[cfg(target_os = "macos")]
 use super::{MANAGED_ACCOUNT_METHOD_ID, managed_codex};
 
+/// Resolve a pay-as-you-go key for native media on the same Model Studio deployment.
+pub(crate) async fn dashscope_media_key(model: &model_types::Model) -> Option<String> {
+    use llm_runtime::aisdk::media::{deployment_url, is_dashscope_compatible};
+
+    let base = deployment_url(&model.api.url)?;
+    if !is_dashscope_compatible(&model.provider_id, &base) {
+        return None;
+    }
+    let binding = model.connection()?.clone();
+    let provider = model.provider_id.clone();
+    let api = model.api.clone();
+    let tenant = crate::session::ui_store::current_tenant_scope();
+    let directory = crate::project::instance::directory();
+    on_storage_thread(move || {
+        let registry = super::chatgpt::open_registry(&tenant, &directory)?;
+        let owner = registry.owner();
+        let selected = registry
+            .store
+            .catalog_connections(&owner)?
+            .remove(&provider)
+            .flatten()
+            .filter(|selection| selection.summary.connection_id == binding.id)
+            .ok_or_else(unsupported)?;
+        let matches_endpoint = |url: &str, adapter: &str| {
+            url.trim_end_matches('/') == api.url.trim_end_matches('/') && adapter == api.adapter
+        };
+        let key = match &selected.credential {
+            ConnectionCredential::ApiKey { encrypted, target: Some(target) }
+                if selected.summary.method_id == API_KEY_METHOD_ID
+                    && selected.revision == binding.revision
+                    && matches_endpoint(&target.url, &target.adapter) =>
+            {
+                registry.store.open_api_key(encrypted)?
+            }
+            ConnectionCredential::Environment
+                if selected.summary.method_id == environment_key::METHOD_ID =>
+            {
+                let (revision, endpoint, key) = environment_key::catalog(&owner, &selected)?;
+                if revision != binding.revision
+                    || !matches_endpoint(&endpoint.url, &endpoint.adapter)
+                {
+                    return Err(unsupported());
+                }
+                key
+            }
+            _ => return Err(unsupported()),
+        };
+        let key = key.trim();
+        if !provider_model_discovery::is_real_bearer(key)
+            || !super::alibaba_coding::accepts_key(&provider, key)
+            || axum::http::HeaderValue::from_str(key).is_err()
+        {
+            return Err(unsupported());
+        }
+        Ok(key.to_owned())
+    })
+    .await
+    .ok()
+}
+
 /// Open only the exact selection projected into the model catalog. A switch,
 /// logout, or credential rotation invalidates an already running tool loop.
 pub(crate) async fn credential(

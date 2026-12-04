@@ -203,17 +203,16 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
         let mut connected_panel = column![];
 
         for (index, p) in connected.iter().enumerate() {
-            let source_label = p.source_label.display(style.locale);
-            let is_in_use = !is_shiju_official_provider_id(&p.id)
-                && s.connections.iter().any(|connection| {
+            let is_in_use = is_shiju_official_provider_id(&p.id)
+                || s.connections.iter().any(|connection| {
                     connection.provider_id == p.id
                         && connection.selected
                         && connection.inference_available != Some(false)
                 });
             let source_badge = if is_in_use {
-                settings_success_badge(source_label)
+                settings_success_badge(connection_text(style.locale, "使用中"))
             } else {
-                settings_value_badge(source_label)
+                settings_value_badge(p.source_label.display(style.locale))
             };
             let is_confirming_disconnect =
                 s.disconnect_confirm_provider_id.as_deref() == Some(p.id.as_str());

@@ -191,6 +191,22 @@ impl ConnectionCatalogCache {
         Some(self.begin_locked(&mut state, key))
     }
 
+    /// Check freshness and claim the same discovery slot atomically.
+    pub fn begin_if_stale(
+        &self,
+        key: ConnectionCatalogKey,
+        success_ttl: Duration,
+        failure_ttl: Duration,
+    ) -> Option<ConnectionDiscovery<'_>> {
+        let mut state = self.state.lock().unwrap();
+        if state.entries.get(&key).is_some_and(|entry| {
+            entry.is_pending() || entry.is_fresh(success_ttl, failure_ttl)
+        }) {
+            return None;
+        }
+        Some(self.begin_locked(&mut state, key))
+    }
+
     /// A bound request may renew a cached grant, but cannot bootstrap a new scope.
     pub fn begin_renewal(
         &self,

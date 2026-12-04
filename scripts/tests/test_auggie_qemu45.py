@@ -20,6 +20,17 @@ class Round45Tests(unittest.TestCase):
             "acp: reviewed MCP selection: PermissionDenied"), "review_denied")
         self.assertIsNone(fixture.review_preflight_error_stage("acp: unfamiliar private error"))
 
+    def test_admitted_gateway_session_failures_have_distinct_closed_labels(self):
+        for error, stage in (
+            ("Auggie Linux ACP project does not match the admitted session", "admitted_project_mismatch"),
+            ("Reviewed MCP gateway session ownership is unavailable", "review_owner_unavailable"),
+            ("Cannot establish reviewed MCP session ownership", "review_owner_unavailable"),
+            ("Reviewed MCP session ownership mismatch", "review_owner_mismatch"),
+        ):
+            with self.subTest(stage=stage):
+                self.assertEqual(fixture.review_preflight_error_stage(f"acp: {error}"), stage)
+        self.assertIsNone(fixture.review_preflight_error_stage("gateway session record lookup failed"))
+
     def test_review_first_keeps_real_mounts_and_both_revocations(self):
         original = inspect.getsource(acceptance.run)
         full = fixture.acceptance_driver_source(original, "full")

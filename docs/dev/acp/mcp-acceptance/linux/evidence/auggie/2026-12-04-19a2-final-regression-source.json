@@ -1,0 +1,54 @@
+{
+  "round": 51,
+  "build_source_commit": "19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2",
+  "comparison_commit": "4bdcabac7a0427475bb4d79d395e966e81106b68",
+  "source_whitelist": [
+    "19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2"
+  ],
+  "source_members_sha256": {
+    "patches/acp-model-source/auggie/linux-runtime.json": "84ed183970fba96726ef7c1f55c8f9548371df082a45b84f6a99072085c7413d",
+    "scripts/acp_skill_coexistence/auggie.py": "f4bd816c2a0b42fb30aa241a27df1b8a2bd3ad708b115c22c63686b60d12c79f",
+    "scripts/acp_skill_coexistence/auggie_linux_acceptance.py": "58c8cf4e69abe0b51eec8242ec0dcace0dc2766090fefd534a8bcfaac21fd1ba",
+    "scripts/verify_acp_linux_backend.py": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
+    "scripts/verify_acp_approval.py": "fdd256158f1f6ebb1b5ed4c0b3d5dc9e20e870973afb19bc8fa934ec4746e49e",
+    "crates/libs/model-transport/src/relay_diagnostics.rs": "ed687d659d41e7ac3dd0f4e377c92541ebadf645c75017c2d67477f491ca6ece",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/auggie.rs": "003489c3ddcd9bd9e76185de7bfa9b5e92bdda3ffac8b5b02edd3e0048da9b08",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs": "e59bd4a61803184e12356d344a4b890fddf9648824666f9eddd8137f7fb15b35",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/linux/auggie.rs": "3c08f98d8bdd58b04429b90d4dd9d519524f8695fc17410de0e17a17de5b670f",
+    "crates/libs/llm-runtime/src/acp/model_source/profile.rs": "1c3a44672738609488e929471a11cd7692804443fecb5e68ca10ded84f72f04b",
+    "crates/vw-agent/src/session/processor/runner.rs": "ab1d2a49960a0de01411e58c78e14daa61d61f3b4c5e68a883ff52aaee29d62c",
+    "crates/vw-agent/src/session/llm/acp/config.rs": "e2450ba8393a4f5693d3d3d951f355514937472efe794f2ee38941134cafe37f",
+    "crates/vw-agent/src/agent_apps/mcp/acp_mount_reviewed.rs": "56a2afaf91e0161d0b2405166ba2bc23c08759d77e4fe67a1c76d48f68c030a3",
+    "crates/vw-agent/src/session/llm/acp/model_source/mod.rs": "5a9b743bef2ed09592abc589faddf512b14d2e9d800d6ec7a9c433af7f1115de",
+    "crates/libs/gateway-session/src/stream.rs": "fc4d9a5e1f4cdd12b37ddfc7c2d75aef98e8ec63e67f9ab4bee068e8b5af8ece",
+    "crates/libs/gateway-session/src/prompt_adapter.rs": "ed3775129dcc892e08f1d8a3663d5a5d89eb84f371af1a221d8c9cc19f9fa2c8",
+    "crates/vw-agent/src/gateway/api/handlers/session/stream.rs": "ca98b88770df383f3267cdd8c4e91dc4708086c756d28826ceebdeecec56d60e",
+    "crates/vw-agent/src/session/processor/mod.rs": "45c71ad9747dda750a3bcf5f3589cfa20c39fb909e64db4448683ae5d3331494",
+    "crates/vw-agent/src/agent_apps/mcp/acp_mount.rs": "76de4573bbc80aec1db42ad6bc9518fc3727d7ccc531e883842573ca9e24d1dd",
+    "crates/libs/session-engine/src/runner.rs": "6057f76cfbef59f8261b8a66f00adeea3591221c4689aa8f7eae7b44562e0cf2"
+  },
+  "members_matching_comparison_commit": 14,
+  "fixture_file": "scripts/acp_skill_coexistence/probes/auggie_qemu45.py",
+  "fixture_sha256": "49fb756594121a45b759789fd80683489a4814fd319f4358e7149d86ea069575",
+  "binary_manifest_sha256_required": [
+    "shiju",
+    "acp",
+    "aionrs-acp"
+  ],
+  "review_first_output": "auggie-round51-review-first",
+  "full_output": "auggie-round51-full",
+  "required_upstream_http_after_each_revocation": 0,
+  "required_stdio_counter_after_approval": 1,
+  "required_stdio_counter_delta_after_denial": 0,
+  "round_50_original_report": "2026-12-04-x64-4bd-production-50-review-first.json",
+  "round_50_fixture_sha256": "1d85b2a4715b88e1e3e75ff16905ec243ceb1b5a22d6702f980e0360b916b9a4",
+  "validation": {
+    "targeted_python_passed": 18,
+    "cli_help_verified_only_19a_source_and_both_scopes": true,
+    "source_inputs_verified_with_local_git_blobs_and_test_only_binary_bytes": true,
+    "refused_previous_and_abbreviated_source_revisions": true,
+    "copy_sha256_matches": true,
+    "qemu_started": false,
+    "cargo_started": false
+  }
+}

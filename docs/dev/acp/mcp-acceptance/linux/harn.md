@@ -381,3 +381,23 @@ AMD64 沿 `harn-v6-remapped-2` 固定归档在获配的 Rosetta 构建时段独�
 固定源码的 `llm-runtime/src/acp/request.rs` 在绑定桌面权限后调用 `AcpClient::ensure_desktop_native_access`，Harn 没有接入该入口的受限分派。`acp-agent-registry` 将 Harn 标记为 Linux native-only，通用 `acp-client` 入口要求全权，`launch_args` 也有通用检查。接续应在请求入口先验证宿主绑定、`ApproveReads`、固定受审制品与 relay，再显式分派到专用 Worker。普通原生启动继续要求全权，写入、MCP 与恢复保留各自门槛。生产四张审查表仍为空。AMD64 继续等待新配方独立双构建及完整内核 Worker 的分阶段复验。
 
 复验使用上节 `run` 命令，`reference` 必须保留闭门清单与固定实验输入、当前运行器，以及系统配置夹具读取的 SQL schema。`--gateway-bin` 和 `--gateway-sha256` 使用获配的新实验制品及其独立摘要。当前网关可复现首错，新网关才可验收正式只读 Worker。原始 JSON、日志及摘要保存在 `~/worker/acceptance/harn-arm64-live-gateway-20261204.d0il4xIA`。本次未运行 Cargo、QEMU 或付费请求。
+
+## ARM64 只读首轮复验准备
+
+`a545026427066313d60ce8ddc3a5d9601c2621c6` 覆盖固定实跑的首错。空草稿经公开选模路由持久绑定模型后，正式 `/chat/stream` 在宿主工作区内把 `session_model`、`ApproveReads`、无全权、无技能、无 MCP 的 Harn 请求交给受限分派。创建客户端前按当前租户、项目、会话、供应商和模型核对活动 relay 租约与启动引用。模型连接按当前目录和连接修订复核，要求可调用工具的 Chat 模型。注册器检查受审安装项、原生引擎、许可和构建收据；专用 Worker 启动前再次验真，挂载只读空工作区及私有模型 socket，宿主读取必须拥有同一活动 prompt。客户端持有独立 Worker 租约并等待回收。 [原始首错回执](harn-arm64-gateway-experiment-result.json)
+
+该提交后的路径会在生成 Harn 专用输运后加通用 `VW_ACP_CONNECTION_RELAY`，还会为未选择技能的会话加 `SHIJU_HARN_SKILL_ROOT`。转入客户端时，这两个字段与专用 Worker 仅接受 `VW_ACP_LAUNCH_REFERENCE` 的合同冲突。`c3d45446efd5dfddebe61fe13d46d13ed9a9a9b5` 在专用输运已存在时保留其原配置和私有环境，拒绝技能视图。通用启动和写入、MCP、恢复入口继续使用各自的权限检查。
+
+复验源码和只读参考已在宿主 `~/worker/acceptance/harn-arm64-gateway-readonly-followup-20261204.cgKLOfIa` 制备。复用原 ARM64 七文件包及完全相同的 Harn 实验清单 `f82eb2ea…`，新参考从修复提交固定 20 个输入路径。`source` 只覆盖 Harn 实验清单，`reference` 和生产清单仍关闭。获配 ARM64 编译槽后，按上节的固定 `--locked -j 1 -p vw-cli --bin shiju` 槽位入口编译该 `source` 树，复制并独立复量 ARM64 ELF、实验清单和 SHA-256 后交回槽。首次只执行下列正向检查。
+
+```bash
+set -euo pipefail
+umask 077
+experiment="${HARN_EXPERIMENT_ROOT:?}"
+timeout -k 15s 600s python3 -B "$experiment/reference/scripts/verify_harn_linux_reviewed_gateway.py" run \
+  --gateway-bin "${HARN_EXPERIMENT_GATEWAY:?}" --gateway-sha256 "${HARN_EXPERIMENT_GATEWAY_SHA256:?}" \
+  --candidate "$HOME/.harn-arm64-repro-20261204.BqbxXEFd/run-one/bundle" \
+  --first-turn-only --output "$experiment/harn-arm64-readonly-first-turn.json"
+```
+
+正向通过要求同一空草稿和公开选模、实际 Worker 及 relay、首轮两次认证 Chat、原读取调用 ID、一次 `chat.done`、无 `chat.error`，并清理进程、relay 与暂存。首轮通过回执的 `first_turn_only` 和 `first_turn_passed` 为 `true`，`experimental_passed` 与 `production_approved` 为 `false`。再去掉 `--first-turn-only` 并使用新回执路径补两轮、取消和撤权。当前只做源码、Python 语法、Rust 解析和快照检查，新增定向用例、Cargo、VM 与 QEMU 均未运行。 [固定复验输入](harn-arm64-gateway-experiment.json)

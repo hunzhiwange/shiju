@@ -437,6 +437,87 @@ async fn model_connections_management_selection_is_scoped_and_methods_coexist() 
 }
 
 #[test]
+fn api_key_selection_survives_reopen_with_directory_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.db");
+    let open = || ConnectionStore::new(GlobalDatabase::new(&path).unwrap(), root.path()).unwrap();
+    let tenant = TenantScope::default();
+    let first = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/before-restart" };
+    let restored = ConnectionOwner { directory: "/after-restart", ..first };
+    let overridden = ConnectionOwner { directory: "/override", ..first };
+    let store = open();
+    let target =
+        ApiKeyTarget { url: "https://api.example.test/v1".into(), adapter: "openai".into() };
+    let key = store
+        .save_api_key_for_target(&first, "deepseek", API_KEY_METHOD_ID, SECRET, Some(target), false)
+        .unwrap();
+    assert!(!store.list(&restored).unwrap()[0].selected);
+    store.select(&first, &key.connection_id).unwrap();
+    let original = store.catalog_connections(&first).unwrap().remove("deepseek").unwrap().unwrap();
+    let alternate = store.save_environment(&overridden, "deepseek", "env", true).unwrap();
+    drop(store);
+
+    let store = open();
+    assert!(store.connection(&restored, &key.connection_id).unwrap().0.selected);
+    assert!(store.catalog_connections(&restored).unwrap()["deepseek"].as_ref() == Some(&original));
+    assert!(store.connection(&overridden, &alternate.connection_id).unwrap().0.selected);
+    store.with_current_selection(&restored, &original, |_| Ok(())).unwrap();
+    let other_host = ConnectionOwner { host: "other-host", ..restored };
+    assert!(store.catalog_connections(&other_host).unwrap().is_empty());
+
+    store.disconnect(&overridden, &alternate.connection_id).unwrap();
+    assert!(store.catalog_connections(&overridden).unwrap()["deepseek"].is_none());
+    store.disconnect(&first, &key.connection_id).unwrap();
+    drop(store);
+
+    let store = open();
+    assert!(store.catalog_connections(&restored).unwrap()["deepseek"].is_none());
+    assert!(store.with_current_selection(&restored, &original, |_| Ok(())).is_err());
+}
+
+#[test]
+fn api_key_defaults_restore_only_unambiguous_legacy_choices_with_bound_targets() {
+    use app_settings_store::settings_store::GatewaySettingsStore;
+
+    let root = tempfile::tempdir().unwrap();
+    let database = GlobalDatabase::new(root.path().join("settings.db")).unwrap();
+    let store = ConnectionStore::new(database.clone(), root.path()).unwrap();
+    let settings = GatewaySettingsStore::new(database).unwrap();
+    let tenant = TenantScope::default();
+    let owner = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/after-restart" };
+    let key = serde_json::to_string(&(tenant.user_id().as_ref(), HOST)).unwrap();
+    let bound_key = |provider: &str| {
+        json!({
+            "id": provider, "provider_id": provider, "method_id": API_KEY_METHOD_ID,
+            "credential": {
+                "kind": "api_key", "encrypted": "enc2:fixture",
+                "target": {"url": "https://api.example.test/v1", "adapter": "openai"},
+            },
+        })
+    };
+    let mut unbound = bound_key("unbound");
+    unbound["credential"]["target"] = Value::Null;
+    let legacy = json!({
+        "connections": [bound_key("deepseek"), bound_key("edge0"), bound_key("revoked"), unbound],
+        "selections": {
+            "/before-restart": {"deepseek": "deepseek", "revoked": "revoked", "unbound": "unbound"},
+            "/previous": {"deepseek": "deepseek", "revoked": ""},
+        },
+    });
+    settings.upsert(&tenant, "model_provider.connections", &key, &legacy.to_string()).unwrap();
+
+    let connections = store.list_with_credentials(&owner).unwrap();
+    assert!(
+        connections
+            .iter()
+            .all(|(summary, _)| summary.selected == (summary.provider_id == "deepseek"))
+    );
+    let selections = store.catalog_connections(&owner).unwrap();
+    assert_eq!(selections.len(), 1);
+    assert_eq!(selections["deepseek"].as_ref().unwrap().summary.connection_id, "deepseek");
+}
+
+#[test]
 fn chatgpt_selection_survives_reopen_and_respects_directory_overrides() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("settings.db");
@@ -450,7 +531,11 @@ fn chatgpt_selection_survives_reopen_and_respects_directory_overrides() {
     let chatgpt = store
         .save_managed(&first, "openai", CHATGPT_METHOD_ID, "fixture".into(), ACCOUNT.into())
         .unwrap();
-    let key = store.save_api_key(&next, "openai", API_KEY_METHOD_ID, SECRET, true).unwrap();
+    let target =
+        ApiKeyTarget { url: "https://api.example.test/v1".into(), adapter: "openai".into() };
+    let key = store
+        .save_api_key_for_target(&next, "openai", API_KEY_METHOD_ID, SECRET, Some(target), true)
+        .unwrap();
     let managed = store
         .save_managed_connection(
             &restored,

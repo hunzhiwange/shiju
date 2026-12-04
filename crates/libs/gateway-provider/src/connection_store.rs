@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vw_api_transport::id::TenantScope;
 
+use super::API_KEY_METHOD_ID;
+
 const NAMESPACE: &str = "model_provider.connections";
 const OPENAI_PROVIDER_ID: &str = "openai";
 pub const CHATGPT_METHOD_ID: &str = "chatgpt-token-sharing";
@@ -101,11 +103,14 @@ struct Records {
     selection_revisions: BTreeMap<String, BTreeMap<String, String>>,
     // Default for this owner when a directory has no OpenAI selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    chatgpt_selection: Option<ChatGptSelection>,
+    chatgpt_selection: Option<DefaultSelection>,
+    // Owner defaults for endpoint-bound API keys. Empty IDs preserve revocation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    api_key_defaults: BTreeMap<String, DefaultSelection>,
 }
 
 #[derive(Serialize, Deserialize)]
-struct ChatGptSelection {
+struct DefaultSelection {
     id: String,
     revision: String,
 }
@@ -115,6 +120,11 @@ impl Record {
         self.provider_id == OPENAI_PROVIDER_ID
             && self.method_id == method_id
             && matches!(self.credential, ConnectionCredential::Managed { .. })
+    }
+
+    fn is_bound_api_key(&self) -> bool {
+        self.method_id == API_KEY_METHOD_ID
+            && matches!(self.credential, ConnectionCredential::ApiKey { target: Some(_), .. })
     }
 }
 
@@ -133,11 +143,11 @@ impl Records {
         {
             return Some((id, self.selection_revision(directory, provider_id)));
         }
-        if provider_id == OPENAI_PROVIDER_ID {
-            let selection = self.chatgpt_selection.as_ref()?;
-            return Some((&selection.id, &selection.revision));
-        }
-        None
+        self.chatgpt_selection
+            .as_ref()
+            .filter(|_| provider_id == OPENAI_PROVIDER_ID)
+            .or_else(|| self.api_key_defaults.get(provider_id))
+            .map(|selection| (selection.id.as_str(), selection.revision.as_str()))
     }
 
     fn restore_chatgpt_selection(&mut self) {
@@ -158,10 +168,32 @@ impl Records {
                 .iter()
                 .any(|record| record.id == *id && record.is_openai_account(CHATGPT_METHOD_ID))
         {
-            self.chatgpt_selection = Some(ChatGptSelection {
+            self.chatgpt_selection = Some(DefaultSelection {
                 id: id.clone(),
                 revision: self.selection_revision(directory, OPENAI_PROVIDER_ID).to_owned(),
             });
+        }
+    }
+
+    fn restore_api_key_defaults(&mut self) {
+        for record in self.connections.iter().filter(|record| record.is_bound_api_key()) {
+            if self.api_key_defaults.contains_key(&record.provider_id) {
+                continue;
+            }
+            // A legacy selection can be inherited only if every explicit directory choice agrees.
+            let mut choices = self.selections.iter().filter_map(|(directory, providers)| {
+                providers.get(&record.provider_id).map(|id| (directory, id))
+            });
+            if let Some((directory, id)) = choices.next()
+                && id == &record.id
+                && choices.all(|(_, other)| other == id)
+            {
+                let revision = self.selection_revision(directory, &record.provider_id).to_owned();
+                self.api_key_defaults.insert(
+                    record.provider_id.clone(),
+                    DefaultSelection { id: id.clone(), revision },
+                );
+            }
         }
     }
 
@@ -214,6 +246,11 @@ impl Records {
             // Preserve revocation for directories that inherited this connection.
             selection.id.clear();
         }
+        if let Some(selection) = self.api_key_defaults.get_mut(&record.provider_id)
+            && selection.id == record.id
+        {
+            selection.id.clear();
+        }
     }
 
     fn select(&mut self, directory: &str, position: usize) {
@@ -250,7 +287,18 @@ impl Records {
             .insert(record.provider_id.clone(), record.id.clone());
         if chatgpt {
             self.chatgpt_selection =
-                Some(ChatGptSelection { id: record.id.clone(), revision: revision.clone() });
+                Some(DefaultSelection { id: record.id.clone(), revision: revision.clone() });
+        }
+        if record.is_bound_api_key()
+            && self
+                .api_key_defaults
+                .get(&record.provider_id)
+                .is_none_or(|choice| choice.id.is_empty())
+        {
+            self.api_key_defaults.insert(
+                record.provider_id.clone(),
+                DefaultSelection { id: record.id.clone(), revision: revision.clone() },
+            );
         }
         self.selection_revisions
             .entry(directory.to_owned())
@@ -289,6 +337,7 @@ impl ConnectionStore {
             .get(owner.directory)
             .into_iter()
             .flat_map(|providers| providers.keys())
+            .chain(records.api_key_defaults.keys())
             .map(|id| (id.clone(), None))
             .collect::<BTreeMap<_, _>>();
         if records.chatgpt_selection.is_some() {
@@ -638,6 +687,12 @@ impl ConnectionStore {
                 let record = &mut records.connections[position];
                 record.credential = credential;
                 record.revision = Uuid::new_v4().to_string();
+                if !record.is_bound_api_key()
+                    && let Some(selection) = records.api_key_defaults.get_mut(provider_id)
+                    && selection.id == record.id
+                {
+                    selection.id.clear();
+                }
                 position
             } else {
                 records.connections.push(Record {
@@ -795,6 +850,7 @@ impl ConnectionStore {
     fn decode(value: Option<&str>) -> serde_json::Result<Records> {
         let mut records: Records = value.map(serde_json::from_str).transpose()?.unwrap_or_default();
         records.restore_chatgpt_selection();
+        records.restore_api_key_defaults();
         Ok(records)
     }
 }

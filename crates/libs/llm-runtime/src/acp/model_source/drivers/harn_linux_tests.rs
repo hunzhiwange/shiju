@@ -102,3 +102,26 @@ fn acp_linux_harn_rejects_responses_before_protocol_conversion() {
         error.to_string().contains("Harn Linux read-only binding requires a native Chat upstream")
     );
 }
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_harn_projects_the_bound_output_limit_into_provider_defaults() {
+    let provider = "fixture";
+    let model = "fixture/vendor/model";
+    for (output, expected) in [(0, None), (1024, Some(1024)), (32_768, Some(16_384))] {
+        let config = super::linux::providers_config(provider, model, output).unwrap();
+        let config = toml::from_str::<toml::Value>(&config).unwrap();
+        assert_eq!(config["default_provider"].as_str(), Some(provider));
+        assert_eq!(
+            config["providers"][provider]["base_url"].as_str(),
+            Some("http://127.0.0.1:1/v1")
+        );
+        assert_eq!(
+            config.get("model_defaults")
+                .and_then(|defaults| defaults.get(model))
+                .and_then(|route| route.get("max_tokens"))
+                .and_then(toml::Value::as_integer),
+            expected
+        );
+    }
+}

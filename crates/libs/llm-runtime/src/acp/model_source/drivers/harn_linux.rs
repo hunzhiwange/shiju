@@ -76,6 +76,7 @@ pub(super) fn configure(
         "Invalid Harn provider/model selector"
     );
     let model_id = format!("{provider}/{model}");
+    let providers = providers_config(&provider, &model_id, profile.model_output_limit)?;
     profile.harn_linux_session = Some(acp_client::HarnLinuxSession::new(
         reference,
         Arc::new(move |io, started, revoked| {
@@ -84,7 +85,7 @@ pub(super) fn configure(
                 workspace.clone(),
                 upstream,
                 binding.clone(),
-                provider.clone(),
+                providers.clone(),
                 io,
                 started,
                 revoked,
@@ -95,12 +96,33 @@ pub(super) fn configure(
     Ok(())
 }
 
+pub(super) fn providers_config(
+    provider: &str,
+    model_id: &str,
+    output_limit: u64,
+) -> serde_json::Result<String> {
+    const HARN_OUTPUT_DEFAULT: u64 = 16_384;
+    let provider = serde_json::to_string(provider)?;
+    let mut config = format!(
+        "default_provider = {provider}\n[providers.{provider}]\n\
+         base_url = \"http://127.0.0.1:1/v1\"\nchat_endpoint = \"/chat/completions\"\n\
+         auth_style = \"bearer\"\nauth_env = \"SHIJU_HARN_RELAY_TOKEN\"\n"
+    );
+    if output_limit > 0 {
+        // Harn uses a route-specific generation default before constructing its Chat request.
+        let selector = serde_json::to_string(model_id)?;
+        let cap = output_limit.min(HARN_OUTPUT_DEFAULT);
+        config.push_str(&format!("[model_defaults.{selector}]\nmax_tokens = {cap}\n"));
+    }
+    Ok(config)
+}
+
 async fn run(
     config: agent_config::schema::AcpAgentConfig,
     workspace: PathBuf,
     upstream: std::net::SocketAddrV4,
     binding: Arc<model_transport::RelayBinding>,
-    provider: String,
+    providers: String,
     mut io: tokio::io::DuplexStream,
     started: tokio::sync::oneshot::Sender<u32>,
     revoked: tokio::sync::oneshot::Receiver<()>,
@@ -118,8 +140,6 @@ async fn run(
         write(&private_config.join("harn.json"), &serde_json::to_vec(&serde_json::json!({
             "schema":1,"token":binding.bearer_token()
         })).map_err(io::Error::other)?)?;
-        let quote = |text: &str| serde_json::to_string(text).map_err(io::Error::other);
-        let providers = format!("default_provider = {}\n[providers.{}]\nbase_url = \"http://127.0.0.1:1/v1\"\nchat_endpoint = \"/chat/completions\"\nauth_style = \"bearer\"\nauth_env = \"SHIJU_HARN_RELAY_TOKEN\"\n", quote(&provider)?, quote(&provider)?);
         write(&private_config.join("providers.toml"), providers.as_bytes())?;
         write(&private_config.join("agent.harn"), include_bytes!("../../../../../../../patches/acp-model-source/harn/agent.harn"))?;
         let relay = acp_host_io::isolated_stdio::PrivateStdioRelay::start(upstream)?;

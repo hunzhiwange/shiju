@@ -299,7 +299,7 @@ def configure(url, workspace, query, server):
             "defaults": {"skills": {"mode": "fixed", "value": []}, "mcp": {"mode": "fixed", "value": []}}}},
         "providers": {PROVIDER: {"api": endpoint, "adapter": "openai-compatible",
             "models": {harn.MODEL: {"status": "active", "tool_call": True,
-                                     "limit": {"context": 100000, "output": 1024}}}}},
+                                     "limit": {"context": 100000, "output": harn.MODEL_OUTPUT_LIMIT}}}}},
     }, method="PATCH")
     connection = get(url, "/provider/connections", {"provider_id": PROVIDER, "method_id": "api-key",
                         "input": {"key": server.key}})["connection"]["connection_id"]

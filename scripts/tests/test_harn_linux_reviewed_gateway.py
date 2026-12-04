@@ -129,6 +129,9 @@ class HarnGatewayExperimentTests(unittest.TestCase):
         with patch.object(experiment, "get", side_effect=responses) as get:
             self.assertEqual(experiment.configure("url", Path("/fixture"), "?directory=x", server),
                              ("fixture", "draft"))
+        provider = get.call_args_list[0].args[2]["providers"][experiment.PROVIDER]
+        self.assertEqual(provider["models"][experiment.harn.MODEL]["limit"]["output"],
+                         experiment.harn.MODEL_OUTPUT_LIMIT)
         self.assertEqual(get.call_args_list[4].args, ("url", "/session?directory=x", {}))
         self.assertEqual(get.call_args_list[5].kwargs["method"], "PUT")
 

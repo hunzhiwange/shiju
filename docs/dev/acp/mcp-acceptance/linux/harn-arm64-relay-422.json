@@ -1,0 +1,198 @@
+{
+  "date": "2026-12-04",
+  "target": "aarch64-unknown-linux-gnu",
+  "scope": "isolated experimental gateway, status-only model wire observation and a declared fixture output limit comparison",
+  "gateway_sha256": "0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f",
+  "engine_sha256": "561caae0592804681ffaddc3d0c6f98f09af7cccd3670c805a8b22c87d1046d2",
+  "prior_runtime_receipt": "harn-arm64-gateway-readonly-runtime.json",
+  "production_approved": false,
+  "wire_observation": {
+    "isolated_loopback": true,
+    "http_credentials_logged": false,
+    "http_bodies_logged": false,
+    "original_fixture_output_limit": 1024,
+    "comparison_fixture_output_limit": 16384,
+    "original_exit_code": 1,
+    "comparison_exit_code": 0,
+    "original_flows": [
+      {
+        "listener": "observer_control",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "GET",
+            "route": "model_catalog"
+          }
+        ],
+        "status_codes": [
+          204
+        ]
+      },
+      {
+        "listener": "synthetic_upstream",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "GET",
+            "route": "model_catalog"
+          }
+        ],
+        "status_codes": [
+          200
+        ]
+      },
+      {
+        "listener": "private_model_relay",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "POST",
+            "route": "chat_completions"
+          }
+        ],
+        "status_codes": [
+          422
+        ]
+      }
+    ],
+    "comparison_flows": [
+      {
+        "listener": "synthetic_upstream",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "GET",
+            "route": "model_catalog"
+          }
+        ],
+        "status_codes": [
+          200
+        ]
+      },
+      {
+        "listener": "private_model_relay",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "POST",
+            "route": "chat_completions"
+          }
+        ],
+        "status_codes": [
+          200
+        ]
+      },
+      {
+        "listener": "synthetic_upstream",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "POST",
+            "route": "chat_completions"
+          }
+        ],
+        "status_codes": [
+          200
+        ]
+      },
+      {
+        "listener": "private_model_relay",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "POST",
+            "route": "chat_completions"
+          }
+        ],
+        "status_codes": [
+          200
+        ]
+      },
+      {
+        "listener": "synthetic_upstream",
+        "tcp_syn_seen": true,
+        "requests": [
+          {
+            "method": "POST",
+            "route": "chat_completions"
+          }
+        ],
+        "status_codes": [
+          200
+        ]
+      }
+    ],
+    "original_wire_sha256": "3d2dcbaf9af457fbe7594fa8e911552e51875b0c1e810ab07f20e240d59fecec",
+    "comparison_wire_sha256": "6ba452cbdf44a03a8502d1e8552ff56e59c7a71cce21f54557be65f101f9fcc4",
+    "comparison_authenticated_output_cap_predicates": [
+      {
+        "explicit_positive_cap": true,
+        "exceeds_original_fixture_limit": true,
+        "within_comparison_fixture_limit": true
+      },
+      {
+        "explicit_positive_cap": true,
+        "exceeds_original_fixture_limit": true,
+        "within_comparison_fixture_limit": true
+      }
+    ]
+  },
+  "first_turn": {
+    "completed_turns": 1,
+    "authenticated_chat_posts": 2,
+    "original_read_id": "call_harn_gateway_fixture_read",
+    "read_id_correlated": true,
+    "worker_cleanup": true,
+    "gateway_cleanup": true,
+    "result_sha256": "f261fd8b030718f26ed11cd1d82f5dbb0e70cdbb324f03801258eec0442f04b7"
+  },
+  "full_attempt": {
+    "exit_codes": [
+      1,
+      1
+    ],
+    "assertions_attempted": 44,
+    "assertions_passed": 44,
+    "completed_turns": 1,
+    "authenticated_chat_posts": 2,
+    "continuation": {
+      "elapsed_seconds": 13.797,
+      "events": {
+        "chat.error": 1,
+        "chat.failed_turn_persisted": 1,
+        "chat.model_recovery": 1,
+        "chat.session_updated": 1,
+        "chat.step_start": 1
+      },
+      "method": "POST",
+      "route": "/chat/stream",
+      "stage": "continuation",
+      "stream_errors": [
+        "acp: acp load_session failed: Could not restore ACP session <session>: session/resume failed: acp resume_session failed: Harn candidate restore awaits session isolation review; session/load failed: acp load_session failed: Harn candidate restore awaits session isolation review. No replacement session was created; retry or explicitly start a new session."
+      ]
+    },
+    "cancellation": "not_exercised",
+    "active_revocation": "not_exercised",
+    "experimental_passed": false,
+    "observation_sha256": "1b8a58e912ab108872733dc11bf658d0b097752c50f66e2d6a1fa4e48c251bc7"
+  },
+  "cleanup": {
+    "observed_process_identities": 6,
+    "relay_device_inode_pairs": 1,
+    "remaining_processes": [],
+    "remaining_relays": [],
+    "scoped_gateway_pids": [],
+    "temp_entries_by_attempt": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "observation_sha256": "82373e95819aacbd7a3e393813c16989fe508f7adc0133430d0954a9751859bc"
+  },
+  "private_raw_archive": "~/worker/acceptance/harn-arm64-relay-422-20261204.9S2qFFRC",
+  "python_tests_passed": 20,
+  "cargo_invocations": 0,
+  "rosetta_starts": 0,
+  "qemu_starts": 0
+}

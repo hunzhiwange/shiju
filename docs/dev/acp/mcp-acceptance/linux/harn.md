@@ -532,3 +532,11 @@ test "${codes[1]}" -eq 0
 旧全权首错之后的入口已实测进入原生 Worker。独立观测到两层 PID 命名空间、`NoNewPrivs=1`、`Seccomp=2`、`Seccomp_filters=2` 和私有 relay inode。首轮 `/chat/stream` 收到一次 `chat.error`，内容为 `acp: acp prompt failed: error: Thrown: Harn agent did not complete: provider_error`，原生错误结构标记 `harn.acp.prompt_error.v1 / generic_throw`。合成端仅收到一次非 Chat HTTP，认证 Chat POST 为 0，完成轮数为 0。实际失败点位于原生提示进入执行后、合成上游 Chat 之前；私有 relay 的具体 HTTP 结果未观测。 [原全权首错对照](harn-arm64-gateway-experiment-result.json) · [本轮 SSE 与内核观测](harn-arm64-gateway-readonly-runtime.json)
 
 运行器只在认证 Chat 到达后记录 Worker 身份，因而其 Worker 清理断言未满足。独立采样得到的三条进程身份和一个 relay 在退场后均消失，三次临时目录为空，任务网关进程为零。原读取 ID、两轮、在途取消和活动撤权仍待首轮通过后的完整实验。下一轮先记录 Harn 私有 relay 的方法和状态或闭集拒绝原因，核对模型身份、凭据和上游路由边界，只在有真实认证 POST 后继续正向测试。原始脱敏回执及 SHA 保存在 `~/worker/acceptance/harn-arm64-readonly-runtime-20261204.zBxJBOdT`。本轮未运行 Cargo、Rosetta、QEMU 或付费请求，生产清单继续关闭。 [清理与首错回执](harn-arm64-gateway-readonly-runtime.json)
+
+## ARM64 私有 relay 422 与首轮通过
+
+沿用网关 `0db852c5…` 和 Harn ELF `561caae0…`。在仅开回环的独立命名空间先用 `GET /v1/models` 的固定 204 响应校准观测，再以原非 root 账号运行验收。观测只输出 TCP 连接标记、固定方法、路径类别和状态。基线显示 Worker 经 Unix socket 转发到网关私有 TCP relay，实际 `POST /v1/chat/completions` 返回 422，合成端只有 `GET /v1/models` 200。独立 1/1 Worker 夹具直接把同一路径转给合成监听器，校验认证、模型和请求语义，中间没有正式网关的 Chat 路由和输出上限校验。 [闭集观测](harn-arm64-relay-422.json) · [独立 Worker 回执](harn-arm64-remapped-repro.json)
+
+正式 relay 先验证请求绑定，再校验已绑定租户、项目与当前模型和连接修订，随后解析凭据并复核模型。对照实验只把合成模型声明的输出上限从 1024 改为 16384。两次实际认证 Chat 均携带高于 1024、处于 16384 内的显式正预算。私有 relay 与合成上游分别收到两次 POST 并返回 200。首轮结束，原 `call_harn_gateway_fixture_read` 关联、双 seccomp Worker 观察和清理均通过。该单变量结果与 `model_protocol::chat::prepare` 对已授权输出预算的执行一致。修正夹具复用现有 `harn.MODEL_OUTPUT_LIMIT`，Harn 宿主驱动在自己的私有 `providers.toml` 为已绑定模型配置输出预算，上限取实际有限声明和本版 Harn 默认的较小值。共享链路的凭据与限额检查保留。新 Rust 接线通过静态解析，尚无 1024 实机回执。 [单变量对照结果](harn-arm64-relay-422.json)
+
+两个独立完整实验均完成首轮和两次认证 POST。续轮启动第二个隔离 Worker 后尝试原生 `session/resume` 与 `session/load`，均返回 `Harn candidate restore awaits session isolation review`。记录 44/44 个已执行运行器断言，流程在断言之前因续轮 SSE 提前结束而退出 1。取消和活动撤权未执行。独立扫描六条进程身份与私有 relay 均已回收，四次私有暂存为空。下轮先用更新后的网关与 1024 合成限额验证 Harn 私有配置，再对受限同一会话历史处理取证。Python 定向 20/20，未运行 Cargo、Rosetta 或 QEMU，生产审批未开启。 [完整实验首错与回收](harn-arm64-relay-422.json)

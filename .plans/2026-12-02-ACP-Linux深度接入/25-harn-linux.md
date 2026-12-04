@@ -1,6 +1,6 @@
 # 任务 25 · Harn Linux 前序接续
 
-状态：ARM64 实验网关冷安装、选模和原生 Worker 隔离通过，首轮在合成上游收到 Chat POST 前报 `provider_error`。待定位私有模型请求断点并复验只读对话、取消和撤权。AMD64 独立双构建及完整内核 Worker 待验，生产门控关闭。
+状态：ARM64 实验网关首轮及原读取 ID 已通过。低输出上限导致的 422 已定位并补 Harn 专用接线，待新网关验证低上限。续轮被原生恢复门控拦截，同会话续轮、取消和活动撤权待验。AMD64 独立双构建及完整内核 Worker 待验，生产门控关闭。
 
 用户已允许从模型连接任务 60 扩到本前序。遵守现有公共计划和本轮 do-task-plans-speed：不执行 Cargo、单测或实机验收，不发布、不改线上配置。
 
@@ -103,3 +103,7 @@ Harn 专属配方升级到 `harn-v6-remapped-2`，使用固定 Rust dev 配方�
 ## ARM64 修复版实验网关首轮实跑
 
 复量交付网关和三份内嵌审批后，三次均从私有空根运行 `--first-turn-only`。末次安装 16/16、选模 2/2，另行观测到具有双 seccomp 的原生 Harn 与私有 relay，三条进程身份和 relay 均已清理。首轮一次 `chat.error`，Harn agent loop 返回 `provider_error`，合成端只有一次非 Chat HTTP，Chat POST 为 0，完成轮数为 0。私有 HTTP 拒绝细节仍未知，原读取 ID、两轮、在途取消及活动撤权未执行。未运行 Cargo、Rosetta、QEMU 或付费请求。 [固定实跑回执](../../docs/dev/acp/mcp-acceptance/linux/harn-arm64-gateway-readonly-runtime.json)
+
+## ARM64 私有 relay 422 定位与首轮通过
+
+仅回环的独立命名空间复现私有 `/v1/chat/completions` POST 返回 422，合成端只收到目录 GET。只把合成模型输出上限由 1024 改为现有 Harn 夹具的 16384 后，两次认证 POST 均为 200，原读取 ID 和首轮清理通过。已让 Harn 私有配置接收当前绑定模型的输出上限，共享 relay 校验照旧。未重建低上限修正版。完整实验的续轮请求命中原生 `session/resume` 与 `session/load` 的恢复拒绝，取消和活动撤权未执行。Python 20/20，未运行 Cargo、Rosetta 或 QEMU。 [闭集 HTTP 与续轮回执](../../docs/dev/acp/mcp-acceptance/linux/harn-arm64-relay-422.json)

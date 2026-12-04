@@ -221,3 +221,5 @@ de725合批的第49轮完整入口已离线冻结，仍沿用auggie_qemu45.py历
 第50轮入口沿用 `scripts/acp_skill_coexistence/probes/auggie_qemu45.py`，其 SHA 为 `0e1fefff7c66decfdd458cb6fcaf73c085382094a7c6a45652e415ccfcc4402a`。按现场交付的完整提交传 `--source-commit`，当前固定 f43022f7dde64ece1e38ab395d85c5704b0ac65b 和 b9171ff44aa258e2ce9c3022032138a7d49472a4，每版逐一核对14份源码或清单及 `--binary-sha256 SHIJU_SHA ACP_SHA AIONRS_SHA`。使用同37成员候选、全新私有输出目录、真实网关、默认0002、原有期限和被动HTTP观测。
 
 可先用 `--scope review-first`。它执行正式发现、真实首轮和完整批准/拒绝工具回合，核对受限stdio计数1/0与四个不同原调用ID，再按原顺序禁用审查、确认拒绝和零总HTTP、恢复审查、删除模型key并再次确认拒绝和零总HTTP。两条撤权各记总数、GET和POST，结束验证网关清理及观察过的进程身份。定向回执 `production-50-review-first-result.json` 仅覆盖实际运行的阶段。随后用另一个新输出目录运行 `--scope full`，重跑同样的撤权并补齐续轮、取消、取消后继续和重启回放。第49轮的其他成功效果只作对照。离线16项Python测试、help和两份源码固定值核验通过。实际验收等待同源共享三件套及独占窗口，任务仍待回归。准备记录见 `evidence/auggie/2026-12-04-review-preflight-readiness.json`。
+
+第50轮正式交付源已确定为 `4bdcabac7a0427475bb4d79d395e966e81106b68`，入口现仅接受该完整提交。逐一核对14份关键源码/清单，均与先前已审 b9171ff44a 完全一致。最终脚本 SHA 为 `1d85b2a4715b88e1e3e75ff16905ec243ceb1b5a22d6702f980e0360b916b9a4`，两个运行作用域及显式三制品摘要校验保持启用。16项定向Python测试及入口帮助检查通过，源码摘要见 `evidence/auggie/2026-12-04-4bd-final-regression-source.json`。实际运行等待三件套摘要和独占窗口。

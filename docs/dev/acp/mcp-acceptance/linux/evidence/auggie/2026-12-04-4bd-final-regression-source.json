@@ -1,0 +1,43 @@
+{
+  "build_source_commit": "4bdcabac7a0427475bb4d79d395e966e81106b68",
+  "comparison_commit": "b9171ff44aa258e2ce9c3022032138a7d49472a4",
+  "review_preflight_commit": "f43022f7dde64ece1e38ab395d85c5704b0ac65b",
+  "source_whitelist": [
+    "4bdcabac7a0427475bb4d79d395e966e81106b68"
+  ],
+  "source_members_sha256": {
+    "patches/acp-model-source/auggie/linux-runtime.json": "84ed183970fba96726ef7c1f55c8f9548371df082a45b84f6a99072085c7413d",
+    "scripts/acp_skill_coexistence/auggie.py": "f4bd816c2a0b42fb30aa241a27df1b8a2bd3ad708b115c22c63686b60d12c79f",
+    "scripts/acp_skill_coexistence/auggie_linux_acceptance.py": "58c8cf4e69abe0b51eec8242ec0dcace0dc2766090fefd534a8bcfaac21fd1ba",
+    "scripts/verify_acp_linux_backend.py": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
+    "scripts/verify_acp_approval.py": "fdd256158f1f6ebb1b5ed4c0b3d5dc9e20e870973afb19bc8fa934ec4746e49e",
+    "crates/libs/model-transport/src/relay_diagnostics.rs": "ed687d659d41e7ac3dd0f4e377c92541ebadf645c75017c2d67477f491ca6ece",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/auggie.rs": "003489c3ddcd9bd9e76185de7bfa9b5e92bdda3ffac8b5b02edd3e0048da9b08",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs": "e59bd4a61803184e12356d344a4b890fddf9648824666f9eddd8137f7fb15b35",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/linux/auggie.rs": "3c08f98d8bdd58b04429b90d4dd9d519524f8695fc17410de0e17a17de5b670f",
+    "crates/libs/llm-runtime/src/acp/model_source/profile.rs": "1c3a44672738609488e929471a11cd7692804443fecb5e68ca10ded84f72f04b",
+    "crates/vw-agent/src/session/processor/runner.rs": "963ab2c8fc941a55a1382b7d1e01990c513e6e73f5368f4916c621554c5b8f5f",
+    "crates/vw-agent/src/session/llm/acp/config.rs": "3032fcf5675265e181bb8ab3df46a16b095088a4e454b312cd364087b9e45d15",
+    "crates/vw-agent/src/agent_apps/mcp/acp_mount_reviewed.rs": "dd98a89bf42b05107b3c33c6bf7262b7e72e9c3ef7d7d3fe261f9459f7723aa6",
+    "crates/vw-agent/src/session/llm/acp/model_source/mod.rs": "5a9b743bef2ed09592abc589faddf512b14d2e9d800d6ec7a9c433af7f1115de"
+  },
+  "members_matching_comparison_commit": 14,
+  "run_scopes": [
+    "review-first",
+    "full"
+  ],
+  "fixture_file": "scripts/acp_skill_coexistence/probes/auggie_qemu45.py",
+  "fixture_sha256": "1d85b2a4715b88e1e3e75ff16905ec243ceb1b5a22d6702f980e0360b916b9a4",
+  "binary_manifest_sha256_required": [
+    "shiju",
+    "acp",
+    "aionrs-acp"
+  ],
+  "qemu_started": false,
+  "cargo_started": false,
+  "validation": {
+    "targeted_python_passed": 16,
+    "cli_help_verified_only_4bd_source_and_both_scopes": true,
+    "diff_check_passed": true
+  }
+}

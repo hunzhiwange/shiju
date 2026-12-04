@@ -27,13 +27,7 @@ SOURCE_SHA256 = {
     "crates/libs/llm-runtime/src/acp/model_source/profile.rs": "1c3a44672738609488e929471a11cd7692804443fecb5e68ca10ded84f72f04b"
 }
 REVIEW_SOURCE_SHA256 = {
-    "f43022f7dde64ece1e38ab395d85c5704b0ac65b": {
-        "crates/vw-agent/src/session/processor/runner.rs": "99b2dd6f12e677b3580e14d8c084a05de69886f1ed806008a9019a6db846596b",
-        "crates/vw-agent/src/session/llm/acp/config.rs": "4d4f72a6ebe5d4e1739bd504f4b2a2bab84727e24ec53560dbff945ec945bbea",
-        "crates/vw-agent/src/agent_apps/mcp/acp_mount_reviewed.rs": "d8907d760bd98bfea6154a5df340fbc92276798dab0a48a3a1eb33bbbf1f94f9",
-        "crates/vw-agent/src/session/llm/acp/model_source/mod.rs": "829d59a80b59302a9a6c905bb55e3d94f7251c9cab8d9fbde1b3deadb3510a1f"
-    },
-    "b9171ff44aa258e2ce9c3022032138a7d49472a4": {
+    "4bdcabac7a0427475bb4d79d395e966e81106b68": {
         "crates/vw-agent/src/session/processor/runner.rs": "963ab2c8fc941a55a1382b7d1e01990c513e6e73f5368f4916c621554c5b8f5f",
         "crates/vw-agent/src/session/llm/acp/config.rs": "3032fcf5675265e181bb8ab3df46a16b095088a4e454b312cd364087b9e45d15",
         "crates/vw-agent/src/agent_apps/mcp/acp_mount_reviewed.rs": "dd98a89bf42b05107b3c33c6bf7262b7e72e9c3ef7d7d3fe261f9459f7723aa6",

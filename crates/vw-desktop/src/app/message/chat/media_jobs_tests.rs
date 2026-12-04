@@ -188,20 +188,35 @@ async fn media_job_ui_fixture_transports_identity_and_scopes_submit_progress_can
         listener.set_nonblocking(true).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let job_path = |id| format!("/api/media/jobs/{id}?session_id=fixture-session");
+        let catalog = |operation, model_id: &str| {
+            serde_json::to_vec(&MediaModels {
+                models: vec![MediaModel {
+                    deployment_id: "direct".into(),
+                    model_id: model_id.into(),
+                    display_name: model_id.into(),
+                    operations: vec![operation],
+                }],
+            })
+            .unwrap()
+        };
         let responses = [
+            (
+                "GET",
+                "/v1/provider/media-models?directory=fixture-session-dir&operation=speech_synthesize".into(),
+                "application/json",
+                catalog(MediaOperation::SpeechSynthesize, "speech"),
+            ),
+            (
+                "GET",
+                "/v1/provider/media-models?directory=fixture-project&operation=image_understand".into(),
+                "application/json",
+                catalog(MediaOperation::ImageUnderstand, "vision"),
+            ),
             (
                 "GET",
                 "/api/media/models?session_id=fixture-session".into(),
                 "application/json",
-                serde_json::to_vec(&MediaModels {
-                    models: vec![MediaModel {
-                        deployment_id: "direct".into(),
-                        model_id: "video".into(),
-                        display_name: "Video".into(),
-                        operations: vec![operation],
-                    }],
-                })
-                .unwrap(),
+                catalog(operation, "video"),
             ),
             (
                 "POST",
@@ -279,9 +294,13 @@ async fn media_job_ui_fixture_transports_identity_and_scopes_submit_progress_can
                 }
                 headers.push_str(&line.to_ascii_lowercase());
             }
-            assert!(headers.contains("authorization: bearer fixture-key\r\n"));
-            assert!(headers.contains("x-company-id: fixture-company\r\n"));
-            assert!(headers.contains("x-user-id: fixture-user\r\n"));
+            if path.starts_with("/v1/provider/media-models?") {
+                assert!(!headers.contains("authorization:"));
+            } else {
+                assert!(headers.contains("authorization: bearer fixture-key\r\n"));
+                assert!(headers.contains("x-company-id: fixture-company\r\n"));
+                assert!(headers.contains("x-user-id: fixture-user\r\n"));
+            }
             if method == "POST" {
                 let len = headers
                     .lines()
@@ -307,14 +326,47 @@ async fn media_job_ui_fixture_transports_identity_and_scopes_submit_progress_can
             socket.write_all(&response).unwrap();
         }
     });
-    let identity = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", port)
+    let key = PickerKey {
+        epoch: 0,
+        generation: 0,
+        navigation: 0,
+        session_id: Some(request_scope.session_id.clone()),
+        project_path: None,
+        location: PickerLocation::Shortcuts,
+    };
+    let local =
+        GatewayEndpoint::new("127.0.0.1", port).with_auth(gateway_endpoint::GatewayAuth::default());
+    let anonymous_speech = load_model_catalog(
+        local.clone(),
+        MediaOperation::SpeechSynthesize,
+        key.clone(),
+        None,
+        Some("fixture-session-dir".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(anonymous_speech.models[0].model_id, "speech");
+    let project_key =
+        PickerKey { session_id: None, project_path: Some("fixture-project".into()), ..key.clone() };
+    let anonymous_vision = load_model_catalog(
+        local.clone(),
+        MediaOperation::ImageUnderstand,
+        project_key,
+        Some("fixture-project-id".into()),
+        Some("fixture-project".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(anonymous_vision.models[0].model_id, "vision");
+
+    let identity = local
         .with_auth(gateway_endpoint::GatewayAuth { skey: Some("fixture-key".into()) })
         .with_tenant_scope(
             vw_api_transport::id::TenantScope::new("fixture-platform", "fixture-company").unwrap(),
         )
         .with_user_id(vw_api_transport::id::UserId::new("fixture-user").unwrap());
+    let models = load_model_catalog(identity.clone(), operation, key, None, None).await.unwrap();
     let client = GatewayClient::new(identity).unwrap();
-    let models = client.media_models(&request_scope).await.unwrap();
     let mut entry = JobEntry::new(JobRef { id, operation });
     let model = &models.models[0];
     let request = MediaSubmit {

@@ -30,7 +30,6 @@ pub struct MediaModelPicker<'a> {
 #[derive(Clone, Copy)]
 pub enum MediaModelCatalog<'a> {
     Loading,
-    Unauthorized,
     Failed(&'static str),
     Ready(&'a [MediaModel]),
 }
@@ -195,15 +194,6 @@ pub fn model_list(i18n: I18n, picker: MediaModelPicker<'_>, show_back: bool) -> 
     };
     let list: Element<'_, Message> = match picker.catalog {
         MediaModelCatalog::Loading => column![].into(),
-        MediaModelCatalog::Unauthorized => column![
-            status("媒体模型选择需要网关鉴权，请检查 skey。"),
-            item(
-                i18n.__("打开网关连接设置"),
-                Icon::Sliders,
-                Some(Message::OpenMediaGatewaySettings),
-            ),
-        ]
-        .into(),
         MediaModelCatalog::Failed(label) => status(label).into(),
         MediaModelCatalog::Ready([]) => status("没有支持当前操作的媒体模型").into(),
         MediaModelCatalog::Ready(models) => {

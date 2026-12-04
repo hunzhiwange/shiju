@@ -20,6 +20,13 @@ use futures_util::StreamExt;
 use reqwest::Url;
 use tokio_util::sync::CancellationToken;
 
+#[path = "media_dashscope_asr.rs"]
+mod dashscope_asr;
+#[path = "media/dashscope_speech.rs"]
+mod dashscope_speech;
+#[path = "media_dashscope_video.rs"]
+mod dashscope_video;
+
 const MAX_TEXT: usize = 32 * 1024;
 const MAX_IMAGE: usize = 32 * 1024 * 1024;
 const MAX_AUDIO: usize = 32 * 1024 * 1024;
@@ -33,9 +40,11 @@ pub enum MediaProtocol {
     GeminiChatImage,
     DashScopeImage,
     Video,
+    DashScopeVideo,
     Speech,
     CosyVoice,
     Transcription,
+    DashScopeAsr,
     ChatVision,
 }
 
@@ -47,9 +56,11 @@ impl MediaProtocol {
             "gemini-chat-image" => Self::GeminiChatImage,
             "dashscope-image" => Self::DashScopeImage,
             "openai-video" => Self::Video,
+            "dashscope-video" => Self::DashScopeVideo,
             "audio-speech" => Self::Speech,
             "bailian-cosyvoice" => Self::CosyVoice,
             "audio-transcription" => Self::Transcription,
+            "dashscope-asr" => Self::DashScopeAsr,
             "openai" | "chat-completions" => Self::ChatVision,
             _ => return None,
         })
@@ -60,7 +71,8 @@ impl MediaProtocol {
             && matches!(provider, "alibaba" | "alibaba-cn" | "alibabacn")
             && matches!(
                 model,
-                "qwen3.8-omni-flash"
+                "qwen3-omni-flash"
+                    | "qwen3.8-omni-flash"
                     | "qwen3-vl-plus"
                     | "qwen3-vl-30b-a3b"
                     | "qwen3.5-flash"
@@ -142,37 +154,74 @@ pub fn deployment_url(value: &str) -> Option<Url> {
     .then_some(url)
 }
 
+fn dashscope_host(provider: &str, host: &str) -> bool {
+    let (shared, workspace_suffix) = match provider {
+        "alibaba-cn" => ("dashscope.aliyuncs.com", ".cn-beijing.maas.aliyuncs.com"),
+        "alibaba" => ("dashscope-intl.aliyuncs.com", ".ap-southeast-1.maas.aliyuncs.com"),
+        _ => return false,
+    };
+    host == shared
+        || host
+            .strip_suffix(workspace_suffix)
+            .is_some_and(|workspace| workspace.starts_with("llm-") && !workspace.contains('.'))
+}
+
+/// Only a matching Model Studio pay-as-you-go deployment supplies built-in media routes.
+pub fn is_dashscope_compatible(provider: &str, url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.path().trim_end_matches('/') == "/compatible-mode/v1"
+        && url.host_str().is_some_and(|host| dashscope_host(provider, host))
+}
+
+fn endpoint_path(protocol: MediaProtocol, base: &mut Url) -> &'static str {
+    if matches!(
+        protocol,
+        MediaProtocol::DashScopeImage | MediaProtocol::DashScopeVideo | MediaProtocol::CosyVoice
+    ) && let Some(prefix) = base.path().trim_end_matches('/').strip_suffix("/compatible-mode/v1")
+    {
+        let prefix = prefix.to_owned();
+        base.set_path(&prefix);
+    }
+    match protocol {
+        MediaProtocol::Image => "images/generations",
+        MediaProtocol::ImageEdit => "images/edits",
+        MediaProtocol::GeminiChatImage
+        | MediaProtocol::ChatVision
+        | MediaProtocol::DashScopeAsr => "chat/completions",
+        MediaProtocol::DashScopeImage => "api/v1/services/aigc/image-generation/generation",
+        MediaProtocol::DashScopeVideo => "api/v1/services/aigc/video-generation/video-synthesis",
+        MediaProtocol::Video => "videos",
+        // The SDK resolves the audio paths from the selected base and protocol.
+        MediaProtocol::Speech | MediaProtocol::CosyVoice | MediaProtocol::Transcription => "",
+    }
+}
+
 impl MediaEndpoint {
     pub fn new(
         protocol: MediaProtocol,
         provider: &model_types::Info,
         model: &model_types::Model,
-        base: Url,
+        mut base: Url,
         bearer: String,
     ) -> Option<Self> {
-        let mut base = base;
-        if matches!(protocol, MediaProtocol::DashScopeImage | MediaProtocol::CosyVoice)
-            && let Some(prefix) =
-                base.path().trim_end_matches('/').strip_suffix("/compatible-mode/v1")
-        {
-            let prefix = prefix.to_owned();
-            base.set_path(&prefix);
-        }
-        let path = match protocol {
-            MediaProtocol::Image => "images/generations",
-            MediaProtocol::ImageEdit => "images/edits",
-            MediaProtocol::GeminiChatImage | MediaProtocol::ChatVision => "chat/completions",
-            MediaProtocol::DashScopeImage => "api/v1/services/aigc/image-generation/generation",
-            MediaProtocol::Video => "videos",
-            // The SDK resolves the audio paths from the selected base and protocol.
-            MediaProtocol::Speech | MediaProtocol::CosyVoice | MediaProtocol::Transcription => "",
-        };
+        let official_dashscope = is_dashscope_compatible(&provider.id, &base);
+        let path = endpoint_path(protocol, &mut base);
         let flag = |key| model.options.get(key).and_then(serde_json::Value::as_bool) == Some(true);
         let voice = model
             .options
             .get("media_voice")
             .and_then(serde_json::Value::as_str)
             .filter(|voice| !voice.trim().is_empty())
+            .or_else(|| {
+                (protocol == MediaProtocol::CosyVoice && official_dashscope)
+                    .then(|| dashscope_speech::default_voice(&model.api.id))
+                    .flatten()
+            })
             .map(str::to_owned);
         let result_origin = model
             .options
@@ -203,8 +252,39 @@ impl MediaEndpoint {
         })
     }
 
+    pub fn for_dashscope(
+        protocol: MediaProtocol,
+        provider: &str,
+        model: &str,
+        mut base: Url,
+        bearer: String,
+    ) -> Option<Self> {
+        if !is_dashscope_compatible(provider, &base) {
+            return None;
+        }
+        let voice = match protocol {
+            MediaProtocol::CosyVoice => Some(dashscope_speech::default_voice(model)?.to_owned()),
+            MediaProtocol::DashScopeImage
+            | MediaProtocol::DashScopeVideo
+            | MediaProtocol::DashScopeAsr => None,
+            _ => return None,
+        };
+        let path = endpoint_path(protocol, &mut base);
+        Some(Self {
+            protocol,
+            provider: provider.to_owned(),
+            model: model.to_owned(),
+            base,
+            path: path.into(),
+            bearer,
+            video: OpenAIVideoCapabilities::default(),
+            voice,
+            result_origin: None,
+        })
+    }
+
     pub fn supports_image_to_video(&self) -> bool {
-        self.video.image_reference
+        self.protocol == MediaProtocol::Video && self.video.image_reference
     }
 
     pub async fn execute(
@@ -220,6 +300,9 @@ impl MediaEndpoint {
         if self.protocol == MediaProtocol::Video {
             return self.video(text.unwrap_or_default(), files.pop(), cancel, progress).await;
         }
+        if self.protocol == MediaProtocol::DashScopeVideo {
+            return self.dashscope_video(text.unwrap_or_default(), files, cancel, progress).await;
+        }
         let work = async {
             match self.protocol {
                 MediaProtocol::Image
@@ -230,8 +313,9 @@ impl MediaEndpoint {
                     self.speech(text.unwrap_or_default()).await
                 }
                 MediaProtocol::Transcription => self.transcribe(text, files.pop()).await,
+                MediaProtocol::DashScopeAsr => self.dashscope_transcribe(text, files.pop()).await,
                 MediaProtocol::ChatVision => self.understand(text, files).await,
-                MediaProtocol::Video => unreachable!(),
+                MediaProtocol::Video | MediaProtocol::DashScopeVideo => unreachable!(),
             }
         };
         tokio::select! {
@@ -314,10 +398,13 @@ impl MediaEndpoint {
                 user.with_image(user_image(file))
             };
         }
-        let mut request = LanguageModelRequest::builder()
+        let mut builder = LanguageModelRequest::builder()
             .model(model)
-            .messages(vec![aisdk::core::messages::Message::User(user)])
-            .build();
+            .messages(vec![aisdk::core::messages::Message::User(user)]);
+        if is_dashscope_compatible(&self.provider, &self.base) && self.model.contains("-omni-") {
+            builder = builder.body(serde_json::json!({ "modalities": ["text"] }));
+        }
+        let mut request = builder.build();
         request.max_output_tokens = Some(2048);
         let options = std::ops::Deref::deref(&request).clone();
         // Use the direct SDK stream. The buffered SDK path retries POST requests.
@@ -349,6 +436,15 @@ impl MediaEndpoint {
     }
 
     async fn speech(&self, text: String) -> Result<MediaOutput, MediaFailure> {
+        if self.protocol == MediaProtocol::CosyVoice
+            && self.result_origin.is_none()
+            && self.base.path() == "/"
+            && self.base.scheme() == "https"
+            && self.base.port().is_none()
+            && self.base.host_str().is_some_and(|host| dashscope_host(&self.provider, host))
+        {
+            return self.synthesize_dashscope_speech(text).await;
+        }
         let protocol = if self.protocol == MediaProtocol::CosyVoice {
             OpenAIAudioProtocol::BailianCosyVoice
         } else {
@@ -473,7 +569,9 @@ impl MediaEndpoint {
 
     fn allows_result_url(&self, url: &Url) -> bool {
         (url.origin() == self.base.origin()
-            || self.result_origin.as_ref().is_some_and(|origin| url.origin() == origin.origin()))
+            || self.result_origin.as_ref().is_some_and(|origin| url.origin() == origin.origin())
+            || (self.protocol == MediaProtocol::DashScopeVideo
+                && dashscope_video::is_video_result_origin(url)))
             && url.username().is_empty()
             && url.password().is_none()
             && url.fragment().is_none()

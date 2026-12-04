@@ -18,8 +18,9 @@ use agent_gateway::api::{
         MAX_MEDIA_ASSET_BYTES, MAX_MEDIA_SUBMIT_BYTES, MAX_MEDIA_UPLOAD_BYTES, MEDIA_ASSET_ROUTE,
         MEDIA_JOB_ROUTE, MEDIA_JOBS_PATH, MEDIA_MODELS_PATH, MediaAsset, MediaAssetSource,
         MediaErrorCode as Code, MediaInput, MediaJob, MediaJobId, MediaJobScope, MediaJobState,
-        MediaJobStore, MediaModel, MediaModels, MediaOperation, MediaReservation, MediaResult,
-        MediaSessionQuery, MediaSubmit, bounded_media_asset_stream, media_error_response,
+        MediaJobStore, MediaModel, MediaModels, MediaOperation, MediaProviderCatalogQuery,
+        MediaReservation, MediaResult, MediaSessionQuery, MediaSubmit, bounded_media_asset_stream,
+        media_error_response,
     },
 };
 use agent_multimodal::assets::{ImageAssetScope, ImageAssetStore};
@@ -29,7 +30,7 @@ use axum::{
     extract::{
         ConnectInfo, DefaultBodyLimit, FromRequest, Path, Query, Request, rejection::QueryRejection,
     },
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode, Uri, header},
     middleware::{Next, from_fn},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -264,41 +265,83 @@ async fn models(
                 }
                 _ => return Err(Code::InvalidRequest),
             };
-            if query.operation == Some(MediaOperation::ImageUnderstand) {
-                return catalog_response(image_turn::models(tenant, directory).await?);
-            }
-            let routes = match directory {
-                Some(directory) => deployments::routes(tenant, directory, None).await?,
-                None => deployments::global_routes(tenant).await?,
-            };
-            let mut models = BTreeMap::<_, MediaModel>::new();
-            let can_extract = deployments::frame_extractor().is_some();
-            for Route { model, capability, .. } in routes {
-                if query.operation.is_some_and(|operation| !model.operations.contains(&operation)) {
-                    continue;
-                }
-                if capability
-                    == app_models::media_capabilities::MediaCapability::VideoUnderstandingFrames
-                    && !can_extract
-                {
-                    continue;
-                }
-                let key = (model.deployment_id.clone(), model.model_id.clone());
-                models
-                    .entry(key)
-                    .and_modify(|existing| {
-                        for operation in &model.operations {
-                            if !existing.operations.contains(operation) {
-                                existing.operations.push(*operation);
-                            }
-                        }
-                    })
-                    .or_insert(model);
-            }
-            catalog_response(models.into_values().collect())
+            catalog_response(catalog_models(tenant, directory, query.operation).await?)
         }
         .await,
     )
+}
+
+pub(super) async fn provider_models(
+    Extension(tenant): Extension<TenantScope>,
+    local: Option<Extension<gateway_provider::LocalProviderCatalog>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    uri: Uri,
+    headers: HeaderMap,
+    query: Result<Query<MediaProviderCatalogQuery>, QueryRejection>,
+) -> Response {
+    respond(
+        async {
+            if !headers.contains_key(header::AUTHORIZATION)
+                && !headers.contains_key(header::ORIGIN)
+                && gateway_provider::is_local_catalog_request(&tenant, local, peer, &uri, &headers)
+            {
+                let config = agent_config::runtime::get_global_for_tenant(&tenant)
+                    .await
+                    .map_err(|_| Code::Unavailable)?;
+                if config.gateway.auth_enabled {
+                    return Err(Code::Unauthorized);
+                }
+            } else {
+                authenticate_headers(tenant.clone(), &headers).await?;
+            }
+            let _slot = REQUESTS.try_acquire().map_err(|_| Code::Backpressure)?;
+            let Query(query) = query.map_err(|_| Code::InvalidRequest)?;
+            let directory = crate::gateway::instance::resolve_directory(
+                &crate::gateway::instance::InstanceQuery { directory: query.directory },
+                &headers,
+            );
+            catalog_response(catalog_models(tenant, Some(directory), query.operation).await?)
+        }
+        .await,
+    )
+}
+
+async fn catalog_models(
+    tenant: TenantScope,
+    directory: Option<String>,
+    operation: Option<MediaOperation>,
+) -> Result<Vec<MediaModel>, Code> {
+    if operation == Some(MediaOperation::ImageUnderstand) {
+        return image_turn::models(tenant, directory).await;
+    }
+    let routes = match directory {
+        Some(directory) => deployments::routes(tenant, directory, None).await?,
+        None => deployments::global_routes(tenant).await?,
+    };
+    let mut models = BTreeMap::<_, MediaModel>::new();
+    let can_extract = deployments::frame_extractor().is_some();
+    for Route { model, capability, .. } in routes {
+        if operation.is_some_and(|operation| !model.operations.contains(&operation)) {
+            continue;
+        }
+        if capability == app_models::media_capabilities::MediaCapability::VideoUnderstandingFrames
+            && !can_extract
+        {
+            continue;
+        }
+        let key = (model.deployment_id.clone(), model.model_id.clone());
+        models
+            .entry(key)
+            .and_modify(|existing| {
+                for operation in &model.operations {
+                    if !existing.operations.contains(operation) {
+                        existing.operations.push(*operation);
+                    }
+                }
+            })
+            .or_insert(model);
+    }
+    Ok(models.into_values().collect())
 }
 
 fn catalog_response(models: Vec<MediaModel>) -> Result<impl IntoResponse, Code> {

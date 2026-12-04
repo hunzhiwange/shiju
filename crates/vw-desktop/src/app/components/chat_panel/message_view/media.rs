@@ -1,17 +1,18 @@
+use crate::app::chat_image_preview;
 use crate::app::components::system_settings_common::rounded_action_btn_style;
 use crate::app::i18n::I18n;
 use crate::app::message::chat::media_jobs::{self, AssetAction, Event, JobEntry, SessionKey};
 use crate::app::{App, Message};
 use iced::widget::{Column, button, column, container, image, row, scrollable, text};
 use iced::{Alignment, Element, Length};
-use vw_gateway_client::media::MediaJobState;
+use vw_gateway_client::media::{MediaAssetSource, MediaJobState};
 
 pub(in crate::app::components::chat_panel) fn view(app: &App) -> Option<Element<'_, Message>> {
     let (key, jobs) = media_jobs::active_jobs(app)?;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let mut content = column![].spacing(8).width(Length::Fill);
     for entry in jobs {
-        content = content.push(job_view(i18n, &key, entry));
+        content = content.push(job_view(app, i18n, &key, entry));
     }
     let scrollbar = scrollable::Scrollbar::new().width(4).scroller_width(4).spacing(7);
     Some(
@@ -22,7 +23,12 @@ pub(in crate::app::components::chat_panel) fn view(app: &App) -> Option<Element<
     )
 }
 
-fn job_view<'a>(i18n: I18n, key: &SessionKey, entry: &'a JobEntry) -> Element<'a, Message> {
+fn job_view<'a>(
+    app: &App,
+    i18n: I18n,
+    key: &SessionKey,
+    entry: &'a JobEntry,
+) -> Element<'a, Message> {
     let id = entry.reference.id;
     let mut header = row![
         text(i18n.__(media_jobs::operation_label(entry.reference.operation)).to_owned()).size(13),
@@ -62,14 +68,31 @@ fn job_view<'a>(i18n: I18n, key: &SessionKey, entry: &'a JobEntry) -> Element<'a
             ));
         }
         for asset in &result.assets {
-            if let Some(handle) = entry.previews.get(&asset.id) {
-                content = content.push(image(handle.clone()).height(Length::Fixed(128.0)));
+            let edited = if matches!(&asset.source, MediaAssetSource::Image { .. }) {
+                chat_image_preview::display_handle(app, &key.image_source(id, asset))
+            } else {
+                None
+            };
+            let thumbnail = edited.or_else(|| entry.previews.get(&asset.id).cloned());
+            let has_thumbnail = thumbnail.is_some();
+            if let Some(handle) = thumbnail {
+                content = content.push(
+                    button(image(handle).height(Length::Fixed(128.0)))
+                        .padding(4)
+                        .style(rounded_action_btn_style)
+                        .on_press(media_jobs::message(Event::Asset(
+                            key.clone(),
+                            id,
+                            asset.id.clone(),
+                            AssetAction::Preview,
+                        ))),
+                );
             }
             let mut actions =
                 row![text(asset.mime.as_str()).size(12)].spacing(7).align_y(Alignment::Center);
             for operation in media_jobs::asset_actions(asset) {
                 let label = match operation {
-                    AssetAction::Preview if entry.previews.contains_key(&asset.id) => continue,
+                    AssetAction::Preview if has_thumbnail => continue,
                     AssetAction::Preview => "预览图片",
                     AssetAction::Play => "播放",
                     AssetAction::Save => "保存",

@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 
 use super::{Code, MediaModel, MediaOperation};
 
+mod alibaba;
+
 pub(super) const SHIJU_PROVIDER_ID: &str = "shiju";
 
 pub(super) struct Route {
@@ -44,7 +46,11 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
     let catalog = provider_model_cache::get().await;
     let mut routes = Vec::new();
     for (provider_id, provider) in providers {
-        let Some(bearer) = credential(&provider) else { continue };
+        let ambient_bearer = credential(&provider);
+        let dashscope = alibaba::deployment(&provider, ambient_bearer.as_deref()).await;
+        if ambient_bearer.is_none() && dashscope.is_none() {
+            continue;
+        }
         let managed = provider_id == SHIJU_PROVIDER_ID;
         let mut account_grants = HashMap::new();
         for (model_id, model) in &provider.models {
@@ -56,12 +62,26 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
             if selected.as_ref().is_some_and(|(id, _)| *id != deployment_id) {
                 continue;
             }
+            let dashscope_key =
+                dashscope.as_ref().and_then(|deployment| deployment.key_for(model, &base));
+            let bearer = if let Some(key) = dashscope_key {
+                key
+            } else {
+                if alibaba::is_provider(&provider_id)
+                    && (model.connection().is_some()
+                        || llm_runtime::aisdk::media::is_dashscope_compatible(&provider_id, &base))
+                {
+                    continue;
+                }
+                let Some(key) = ambient_bearer.as_deref() else { continue };
+                key
+            };
 
             // The exact account and configured API base authorize managed media endpoints.
             let advertised = if managed {
                 if !account_grants.contains_key(&base) {
                     let found =
-                        provider_model_discovery::discover_media_endpoint_types(&base, &bearer)
+                        provider_model_discovery::discover_media_endpoint_types(&base, bearer)
                             .await
                             .map_err(|_| Code::Unavailable);
                     account_grants.insert(base.clone(), found);
@@ -80,6 +100,10 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
                 advertised.unwrap_or_default().iter().map(String::as_str).collect()
             } else if let Some(configured) = configured {
                 configured.iter().filter_map(serde_json::Value::as_str).collect()
+            } else if let Some(endpoint_type) =
+                dashscope_key.and_then(|_| alibaba::endpoint_type(model))
+            {
+                vec![endpoint_type]
             } else if provider_id == "openai"
                 && base.host_str() == Some("api.openai.com")
                 && base.path().trim_end_matches('/') == "/v1"
@@ -116,7 +140,7 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
                     continue;
                 };
                 let Some(endpoint) =
-                    MediaEndpoint::new(protocol, &provider, model, base.clone(), bearer.clone())
+                    MediaEndpoint::new(protocol, &provider, model, base.clone(), bearer.to_owned())
                 else {
                     continue;
                 };
@@ -133,8 +157,11 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
                         }
                         capabilities
                     }
+                    MediaProtocol::DashScopeVideo => vec![Cap::VideoGeneration],
                     MediaProtocol::Speech | MediaProtocol::CosyVoice => vec![Cap::TextToSpeech],
-                    MediaProtocol::Transcription => vec![Cap::FileAsr],
+                    MediaProtocol::Transcription | MediaProtocol::DashScopeAsr => {
+                        vec![Cap::FileAsr]
+                    }
                     MediaProtocol::ChatVision => {
                         let mut capabilities = Vec::new();
                         if model.capabilities.input.image {
@@ -175,6 +202,15 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
                     });
                 }
             }
+        }
+        if let Some(dashscope) = dashscope {
+            let config = crate::config::get_current().await.map_err(|_| Code::Unavailable)?;
+            dashscope.extend_routes(
+                &provider,
+                config.providers.get(&provider_id),
+                selected.as_ref(),
+                &mut routes,
+            );
         }
     }
     routes.sort_by(|a, b| {

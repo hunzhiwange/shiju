@@ -8,6 +8,7 @@ use serde_json::json;
 pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
     use crate::app::message::chat::media_jobs::catalog_error;
 
+    let directory = super::model_catalog_directory(app);
     let state = &mut app.multimodal_settings;
     if state.saving_media_model {
         return Task::none();
@@ -22,7 +23,7 @@ pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
                 .map_err(|_| "无法连接媒体网关")?;
             let config = gateway_config::GatewayConfigClient::new(client.transport().clone());
             let (catalog, defaults) = tokio::join!(
-                client.global_media_models(),
+                client.provider_media_models(directory.as_deref(), None),
                 config.global_config_get_path(&["multimodal", "media_models"]),
             );
             let catalog = catalog.map_err(catalog_error)?;

@@ -4,7 +4,7 @@ mod files;
 
 use self::files::{asset_extension, download_asset, job_index, read_job_refs, remember_job};
 use super::ChatMessage;
-use crate::app::{App, Message, state::ToastKind};
+use crate::app::{App, Message, chat_image_preview, state::ToastKind};
 use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,18 @@ pub(crate) struct SessionKey {
 }
 
 impl SessionKey {
+    pub(crate) fn image_source(
+        &self,
+        id: MediaJobId,
+        asset: &MediaAsset,
+    ) -> chat_image_preview::Source {
+        chat_image_preview::Source::Gateway {
+            session_id: self.session_id.clone(),
+            job_id: id,
+            asset: asset.clone(),
+        }
+    }
+
     fn active(app: &App) -> Option<Self> {
         Some(Self {
             epoch: app.media_jobs.epoch,
@@ -217,7 +229,6 @@ pub(crate) enum Event {
 
 #[derive(Clone, Debug)]
 pub(crate) enum LocalAsset {
-    Preview(iced::widget::image::Handle),
     Play(Arc<tempfile::TempPath>),
     Saved,
 }
@@ -237,9 +248,6 @@ pub(crate) fn model_picker(
     })?;
     let catalog = match &picker.catalog {
         None => MediaModelCatalog::Loading,
-        Some(Err(MediaApiError::Service(MediaErrorCode::Unauthorized))) => {
-            MediaModelCatalog::Unauthorized
-        }
         Some(Err(error)) => MediaModelCatalog::Failed(catalog_error(*error)),
         Some(Ok(models)) => MediaModelCatalog::Ready(models),
     };
@@ -296,38 +304,58 @@ fn open_model_picker(app: &mut App, operation: MediaOperation, location: PickerL
         )
     });
     let request_key = key.clone();
+    let catalog_directory = crate::app::message::settings::model_catalog_directory(app);
     Task::perform(
-        async move {
-            let client = gateway_client(endpoint)?;
-            if let Some(session_id) = request_key.session_id {
-                if operation == MediaOperation::ImageUnderstand {
-                    return client.image_understanding_models(Some(&session_id), None).await;
-                }
-                return client.media_models(&MediaSessionQuery { session_id }).await;
-            }
-            let project_id = match project_id {
-                Some(project_id) => project_id,
-                None => {
-                    let Some(path) = request_key.project_path else {
-                        if operation == MediaOperation::ImageUnderstand {
-                            return client.image_understanding_models(None, None).await;
-                        }
-                        return client.global_media_models().await;
-                    };
-                    crate::app::message::project::helpers::resolve_gateway_project(&path)
-                        .await
-                        .map_err(|_| MediaApiError::Transport)?
-                        .id
-                        .0
-                }
-            };
-            if operation == MediaOperation::ImageUnderstand {
-                return client.image_understanding_models(None, Some(&project_id)).await;
-            }
-            client.media_models_for_project(&project_id).await
-        },
+        load_model_catalog(endpoint, operation, request_key, project_id, catalog_directory),
         move |result| message(Event::ModelPickerLoaded(key.clone(), result)),
     )
+}
+
+async fn load_model_catalog(
+    endpoint: GatewayEndpoint,
+    operation: MediaOperation,
+    key: PickerKey,
+    project_id: Option<String>,
+    catalog_directory: Option<String>,
+) -> Result<MediaModels, MediaApiError> {
+    // Use the local provider catalog without opening a session or project by ID.
+    let unpaired_local = crate::app::config::is_native_loopback_gateway(&endpoint)
+        && endpoint.tenant_scope() == &vw_api_transport::TenantScope::default()
+        && endpoint
+            .auth
+            .as_ref()
+            .and_then(|auth| auth.skey.as_deref())
+            .is_none_or(|skey| skey.trim().is_empty());
+    let client = gateway_client(endpoint)?;
+    if unpaired_local {
+        return client.provider_media_models(catalog_directory.as_deref(), Some(operation)).await;
+    }
+    if let Some(session_id) = key.session_id {
+        if operation == MediaOperation::ImageUnderstand {
+            return client.image_understanding_models(Some(&session_id), None).await;
+        }
+        return client.media_models(&MediaSessionQuery { session_id }).await;
+    }
+    let Some(path) = key.project_path else {
+        if operation == MediaOperation::ImageUnderstand {
+            return client.image_understanding_models(None, None).await;
+        }
+        return client.global_media_models().await;
+    };
+    let project_id = match project_id {
+        Some(project_id) => project_id,
+        None => {
+            crate::app::message::project::helpers::resolve_gateway_project(&path)
+                .await
+                .map_err(|_| MediaApiError::Transport)?
+                .id
+                .0
+        }
+    };
+    if operation == MediaOperation::ImageUnderstand {
+        return client.image_understanding_models(None, Some(&project_id)).await;
+    }
+    client.media_models_for_project(&project_id).await
 }
 
 fn pick_model(
@@ -424,6 +452,25 @@ pub(crate) fn active_jobs(app: &App) -> Option<(SessionKey, Vec<&JobEntry>)> {
         (entry.snapshot.as_ref().map_or(u64::MAX, |job| job.created_at_ms), entry.reference.id)
     });
     (!jobs.is_empty()).then_some((key, jobs))
+}
+
+pub(crate) fn record_image_thumbnail(
+    app: &mut App,
+    source: &chat_image_preview::Source,
+    thumbnail: iced::widget::image::Handle,
+) {
+    let chat_image_preview::Source::Gateway { session_id, job_id, asset } = source else {
+        return;
+    };
+    if app.session_state.active_session_id.as_ref() != Some(session_id) {
+        return;
+    }
+    let entry = app.media_jobs.sessions.get_mut(session_id).and_then(|s| s.jobs.get_mut(job_id));
+    if let Some(entry) = entry
+        && entry.result().is_some_and(|result| result.assets.contains(asset))
+    {
+        entry.previews.insert(asset.id.clone(), thumbnail);
+    }
 }
 
 pub(crate) fn gateway_changed(app: &mut App) -> Task<Message> {
@@ -669,15 +716,34 @@ fn asset_task(
     else {
         return Task::none();
     };
-    if !asset_actions(&asset).contains(&action)
-        || !entry.asset_busy.insert((asset_id.clone(), action))
-    {
+    if !asset_actions(&asset).contains(&action) {
+        return Task::none();
+    }
+    if action == AssetAction::Preview {
+        return Task::done(chat_image_preview::open(key.image_source(id, &asset)));
+    }
+    if !entry.asset_busy.insert((asset_id.clone(), action)) {
         return Task::none();
     }
     let endpoint = crate::app::config::gateway_client_endpoint();
     Task::perform(
         async move {
-            let result = materialize_asset(endpoint, &key.query(), id, &asset, action).await;
+            let result = if action == AssetAction::Save
+                && matches!(&asset.source, MediaAssetSource::Image { .. })
+            {
+                match chat_image_preview::storage::download_saved(
+                    key.image_source(id, &asset),
+                    &endpoint,
+                )
+                .await
+                {
+                    Ok(None) => materialize_asset(endpoint, &key.query(), id, &asset, action).await,
+                    Ok(Some(saved)) => Ok(saved.then_some(LocalAsset::Saved)),
+                    Err(error) => Err(error),
+                }
+            } else {
+                materialize_asset(endpoint, &key.query(), id, &asset, action).await
+            };
             Event::AssetReady { key, id, asset: asset_id, action, result }
         },
         message,
@@ -705,12 +771,6 @@ async fn materialize_asset(
     if let Some(destination) = destination {
         file.persist(destination).map_err(|_| "无法写入媒体文件")?;
         return Ok(Some(LocalAsset::Saved));
-    }
-    if action == AssetAction::Preview {
-        let image = tokio::task::spawn_blocking(move || files::image_preview(file.path()))
-            .await
-            .map_err(|_| "无法预览媒体图片")??;
-        return Ok(Some(LocalAsset::Preview(image)));
     }
     Ok(Some(LocalAsset::Play(Arc::new(file.into_temp_path()))))
 }
@@ -779,9 +839,6 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             }
             match result {
-                Ok(Some(LocalAsset::Preview(image))) => {
-                    entry.previews.insert(asset, image);
-                }
                 Ok(Some(LocalAsset::Play(file))) if active => {
                     let path: &Path = file.as_ref().as_ref();
                     if open::that_detached(path).is_err() {
@@ -842,10 +899,9 @@ fn api_error(error: MediaApiError) -> &'static str {
 
 pub(crate) fn catalog_error(error: MediaApiError) -> &'static str {
     match error {
-        MediaApiError::Service(MediaErrorCode::Unauthorized) => {
-            "媒体模型选择需要网关鉴权，请检查 skey。"
+        MediaApiError::Service(MediaErrorCode::Unauthorized | MediaErrorCode::Forbidden) => {
+            "当前网关拒绝读取媒体模型目录。"
         }
-        MediaApiError::Service(MediaErrorCode::Forbidden) => "当前网关拒绝读取媒体模型目录。",
         MediaApiError::Service(MediaErrorCode::NotFound) => "找不到媒体模型目录对应的会话或项目。",
         MediaApiError::Service(MediaErrorCode::Backpressure | MediaErrorCode::Unavailable)
         | MediaApiError::Transport

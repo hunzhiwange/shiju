@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub use uuid::Uuid as MediaJobId;
 
 pub const MEDIA_MODELS_PATH: &str = "/api/media/models";
+pub const PROVIDER_MEDIA_MODELS_PATH: &str = "/v1/provider/media-models";
 pub const MEDIA_JOBS_PATH: &str = "/api/media/jobs";
 pub const MEDIA_JOB_ROUTE: &str = "/api/media/jobs/{id}";
 pub const MEDIA_ASSET_ROUTE: &str = "/api/media/jobs/{id}/assets/{asset_id}";
@@ -41,6 +42,12 @@ pub struct MediaModel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaModels {
     pub models: Vec<MediaModel>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct MediaProviderCatalogQuery {
+    pub directory: Option<String>,
+    pub operation: Option<MediaOperation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -110,17 +110,3 @@ pub(super) async fn download_asset(
     file.flush().map_err(|_| "无法写入媒体文件")?;
     Ok(file)
 }
-
-pub(super) fn image_preview(path: &Path) -> Result<iced::widget::image::Handle, &'static str> {
-    let error = "无法预览媒体图片";
-    let mut reader = image::ImageReader::open(path)
-        .and_then(image::ImageReader::with_guessed_format)
-        .map_err(|_| error)?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    reader.limits(limits);
-    let rgba = reader.decode().map_err(|_| error)?.thumbnail(640, 384).into_rgba8();
-    Ok(iced::widget::image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw()))
-}

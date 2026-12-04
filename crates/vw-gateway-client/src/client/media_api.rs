@@ -41,6 +41,30 @@ impl fmt::Display for MediaApiError {
 impl std::error::Error for MediaApiError {}
 
 impl GatewayClient {
+    /// Read media choices for the same provider configuration used by model settings.
+    pub async fn provider_media_models(
+        &self,
+        directory: Option<&str>,
+        operation: Option<MediaOperation>,
+    ) -> Result<MediaModels, MediaApiError> {
+        let query =
+            MediaProviderCatalogQuery { directory: directory.map(str::to_owned), operation };
+        let response = self
+            .media_request(Method::GET, PROVIDER_MEDIA_MODELS_PATH)
+            .query(&query)
+            .send()
+            .await
+            .map_err(|_| MediaApiError::Transport)?;
+        // Older gateways only expose the global catalog for settings.
+        if response.status() == StatusCode::NOT_FOUND {
+            if operation == Some(MediaOperation::ImageUnderstand) {
+                return self.image_understanding_models(None, None).await;
+            }
+            return self.global_media_models().await;
+        }
+        media_json(response).await
+    }
+
     pub async fn global_media_models(&self) -> Result<MediaModels, MediaApiError> {
         let response = self
             .media_request(Method::GET, MEDIA_MODELS_PATH)

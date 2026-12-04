@@ -231,3 +231,9 @@ harn_http -H 'Content-Type: application/json' --data-binary "$selection" "$sourc
 ```
 
 预检只核对能力和模型选择。正式模型回执须从启用独立审查的 `acp_bound_linux_harn` 正向 fixture 进入真实网关流，观察合成 Chat 请求、原工具 ID、取消、撤权和进程清理。当前任务 60 的该用例用于未审拒绝，正向用例和 AMD64 独立内核实测仍待接续。批准写入、MCP、恢复与供应商帐户保留既有门控。
+
+## 2026-12-04 AMD64 QEMU 短窗口预检
+
+北京时间 11:04–11:05，宿主连续两次观测 `kern.memorystatus_vm_pressure_level=2`（WARN），物理内存 48 GiB，交换使用 7805.31 MiB，总量 9216 MiB。未观察到运行中的 `qemu-system`，现有虚拟磁盘仍有系统虚拟化进程的文件引用。立即让出窗口，未启动 QEMU 或 Cargo，未传输二进制。AMD64 Worker 实测 0 项。
+
+宿主压力恢复正常且确认独占后，可用上文固定 AMD64 v6 ELF 和 Worker 探针在完整 x86_64 内核复验。核对两份 SHA-256 后，以非 root 执行精确过滤的单项用例，沿用探针内部 120 秒上限及外层有界清理，退出后确认任务进程回收并交还窗口。该用例的取证范围是旧 v6 受限 Worker 的内核边界。新配方制品和正式正向网关继续排队。

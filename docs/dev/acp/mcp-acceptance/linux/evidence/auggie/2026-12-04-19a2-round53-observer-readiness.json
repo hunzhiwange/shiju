@@ -1,0 +1,27 @@
+{
+  "diagnostic_round": 53,
+  "allowed_binary_and_source_commit": "19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2",
+  "binary_manifest": {
+    "shiju": "82698e4be39be8599138ed3ec2299e36c7e56c4110c0ad95b77429353d270117",
+    "acp": "283fe7393ae4507c4adfc229eaf0d66b7d529ccef6ea84d3b17f88eadb863db3",
+    "aionrs-acp": "3128036b140ba40904daf7de508e30e83db73d50869e4fd508f6acf4cd9d78c6"
+  },
+  "fixture_sha256": "4149d88f8da28cc6d6b2f5f167bbc1ccd02e1c75dd6706044fd03a149a3d1bc7",
+  "proposed_scope": "full",
+  "proposed_output_directory": "auggie-round53-full",
+  "fixture_diagnostics": {
+    "cpu_samples_keyed_by_pid_and_start_ticks": true,
+    "exact_model_selection_start_end_cpu_and_closed_io_counters": true,
+    "model_selection_observation_filename": "production-53-model-selection-load.json",
+    "model_selection_route_server_seconds": 150,
+    "model_selection_socket_protection_seconds": 180,
+    "stop_response_acceptance_seconds": 15,
+    "post_model_release_acceptance_seconds": 30,
+    "changes_to_production_or_acceptance_criteria": false
+  },
+  "environment": "Reserved x86_64 QEMU only, host memory pressure normal and free of overlapping heavy builds, fresh private output root, normal 0002, fixed reviewed 37-member runtime and newly checked three binary digests.",
+  "isolated_window_required_from_coordinator": true,
+  "local_targeted_tests_passed": 22,
+  "qemu_started": false,
+  "cargo_started": false
+}

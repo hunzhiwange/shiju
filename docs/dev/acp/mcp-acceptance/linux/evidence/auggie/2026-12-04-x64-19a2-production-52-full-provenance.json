@@ -1,0 +1,221 @@
+{
+  "round": 52,
+  "built_commit": "19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2",
+  "binary_manifest": {
+    "shiju": "82698e4be39be8599138ed3ec2299e36c7e56c4110c0ad95b77429353d270117",
+    "acp": "283fe7393ae4507c4adfc229eaf0d66b7d529ccef6ea84d3b17f88eadb863db3",
+    "aionrs-acp": "3128036b140ba40904daf7de508e30e83db73d50869e4fd508f6acf4cd9d78c6"
+  },
+  "guest_manifest_and_rehashed_delivery_match_host": true,
+  "guest_pinned_source_members_matched": 20,
+  "source_fixture_commit": "91fc80548db13cca1aecc7997d3d9699db828fd1",
+  "fixture_round_label_only_overlay": true,
+  "executed_fixture_sha256": "8f45fb271054707911ac16a7abe695416e49fc510f842beb1d7d8159c14d0aa6",
+  "scope": "full",
+  "formally_started_at": "2026-12-04T14:27:04+0800",
+  "umask": "0002",
+  "fresh_private_root": true,
+  "reviewed_runtime_members": 37,
+  "cold_install_repeated": false,
+  "cold_install_native_initialize_reference": "2026-12-03-x64-164-production-41.json",
+  "arm64_offline_reference": "2026-12-03-arm64-1086-production-40.json",
+  "targeted_amd64_reference": "2026-12-04-x64-19a2-production-52-review-first-provenance.json",
+  "launch_pressure_level": 1,
+  "sanitized_api_events_original_sha256": "f79b2d2ea5ff59e9ecd95d16fa2ce0aa3a71b0c093728d867bc431e5e682de3e",
+  "selection_elapsed_seconds": [
+    168.474
+  ],
+  "phase_timing": [
+    {
+      "phase": "session_model",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 266.652
+    },
+    {
+      "phase": "continuation",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 229.153
+    },
+    {
+      "phase": "cancellation",
+      "started": true,
+      "cancel_requested": true,
+      "returned": true,
+      "elapsed_seconds": 226.815
+    },
+    {
+      "phase": "cancellation",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 302.115
+    },
+    {
+      "phase": "recovery",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 290.102
+    }
+  ],
+  "stop_outcomes": [
+    {
+      "phase": "cancellation",
+      "state": "returned",
+      "elapsed_seconds": 0.928,
+      "cancelled": true
+    }
+  ],
+  "stream_error_labels": [
+    {
+      "phase": "cancellation",
+      "types": [
+        "chat.step_start",
+        "chat.delta",
+        "chat.session_updated",
+        "chat.cancelled_turn_persisted",
+        "chat.error"
+      ],
+      "errors": [
+        "cancelled"
+      ],
+      "model_http_statuses": [
+        null
+      ]
+    }
+  ],
+  "authenticated_model_http": {
+    "models_get": {
+      "200": 6
+    },
+    "inference_post": {
+      "200": 5
+    }
+  },
+  "stdio_tool_counts": {
+    "approved": null,
+    "rejected": null,
+    "distinct_original_call_ids": 0
+  },
+  "mcp_review_revocation": null,
+  "model_key_revocation": null,
+  "sandbox_observation": {
+    "namespaces": [
+      "user",
+      "net",
+      "pid"
+    ],
+    "seccomp_filters_minimum": 2,
+    "loader_sha256": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a",
+    "node_sha256": "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
+    "guard_sha256": "254abd4ae08dc634e1f48615e1e21f81e0602882f2e48ec5bb44389812522e12"
+  },
+  "wrapper_exit_code": 1,
+  "standard_error": {
+    "stage": "driver",
+    "category": "unexpected_failure",
+    "status": "failed"
+  },
+  "offline": {
+    "status": "failed",
+    "passed": false
+  },
+  "full_with_vendor_authorization": {
+    "status": "failed",
+    "passed": false,
+    "authorization_gaps": []
+  },
+  "phases": {
+    "installation": "blocked",
+    "launch": "blocked",
+    "session_model": "blocked",
+    "continuation": "blocked",
+    "cancellation": "blocked",
+    "recovery": "blocked",
+    "mounts": "blocked",
+    "approval": "blocked",
+    "cleanup": "failed"
+  },
+  "gateway_cleanup": "failed",
+  "gateway_exit_codes": [
+    0,
+    0,
+    -9
+  ],
+  "independent_cleanup": {
+    "observed_identities_checked": 17,
+    "observed_processes_remaining": [],
+    "exact_delivery_processes_remaining": [],
+    "guest_product_or_build_processes_remaining": [],
+    "private_acceptance_roots_remaining": [],
+    "guest_oom_kills": 0
+  },
+  "qemu_released": true,
+  "first_failure": {
+    "closed_stage": "mounts_model_selection_waiting_for_http_status",
+    "route": "PUT /v1/session/{session_id}/acp-model-source",
+    "client_socket_timeout_seconds": 180,
+    "observed_elapsed_seconds": 180.373,
+    "observed_http_status": null,
+    "gateway_policy_seconds": 150,
+    "gateway_config_patch_return_seconds": 0.505,
+    "session_create_return_seconds": 0.271,
+    "last_completed_upstream_http": {
+      "ordinal": 11,
+      "kind": "models_get",
+      "stage": "mounts_selection",
+      "elapsed_seconds": 1852.62,
+      "seconds_since_previous_authenticated_models_get": 302.383,
+      "seconds_since_previous_successful_models_get": 302.384,
+      "seconds_since_first_successful_models_get": 1509.169,
+      "first_inference_post": false,
+      "http_status": 200,
+      "response_completed": true,
+      "successful_http_response": true,
+      "successful_http_response_with_catalog_gap_over_300_seconds": true
+    },
+    "call_stack_or_process_load_inside_server_failure_stage_proven": false,
+    "mount_chat_started": false,
+    "revocations_reached": false
+  },
+  "failure_load_evidence": {
+    "gateway_identities": [
+      {
+        "pid": 75325,
+        "start": 7945609
+      },
+      {
+        "pid": 79317,
+        "start": 8089250
+      }
+    ],
+    "legacy_cpu_sample_count": 253,
+    "legacy_cpu_last_sample": {
+      "elapsed_seconds": 1431.9,
+      "cpu_seconds": 1147.04
+    },
+    "cpu_series_includes_post_restart_selection_interval": false,
+    "legacy_sampler_limit": "Elapsed compared to the previous gateway process; samples after restart were suppressed.",
+    "guest_oom_kills": 0,
+    "root_cause_proven": false,
+    "static_duplicate_tree_check": {
+      "registry": "installed calls reviewed discover_host and then generic verify_tree",
+      "adapter": "Auggie discover_host calls payload, which already runs its recursive SHA-256 verify_tree",
+      "classification": "static duplicated work; no measured stack or count for this failure"
+    }
+  },
+  "teardown_after_primary_failure": {
+    "gateway_cleanup": "failed",
+    "gateway_exit_codes": [
+      0,
+      0,
+      -9
+    ],
+    "last_gateway_did_not_shut_down_on_interrupt": true,
+    "independent_process_and_lease_cleanup_passed": true
+  }
+}

@@ -15,6 +15,33 @@ from acp_skill_coexistence.probes import auggie_qemu45 as fixture
 
 
 class Round45Tests(unittest.TestCase):
+    def test_gateway_load_requires_the_current_start_and_emits_safe_counters(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            process = proc / "103"
+            process.mkdir()
+            fields = ["0"] * 20
+            fields[0], fields[11], fields[12], fields[19] = "R", "425", "175", "500"
+            (process / "stat").write_text("103 (gateway name) " + " ".join(fields))
+            (process / "io").write_text("rchar: 31\nread_bytes: 25\nprivate_field: 900\n")
+            (proc / "uptime").write_text("19 22\n")
+            with patch.object(fixture.os, "sysconf", return_value=100):
+                self.assertIsNone(fixture.gateway_load_sample(proc, 103, 499, include_io=True))
+                self.assertEqual(fixture.gateway_load_sample(proc, 103, 500, include_io=True), {
+                    "pid": 103, "start": 500, "elapsed_seconds": 14.0, "cpu_seconds": 6.0,
+                    "io": {"rchar": 31, "read_bytes": 25},
+                })
+
+    def test_cpu_sampling_continues_immediately_after_gateway_restarts(self):
+        samples, last_seen = [], {}
+        old = {"pid": 103, "start": 500, "elapsed_seconds": 1431.9}
+        replacement = {"pid": 103, "start": 1800, "elapsed_seconds": 0.5}
+        self.assertTrue(fixture.record_gateway_cpu(samples, last_seen, old))
+        self.assertFalse(fixture.record_gateway_cpu(samples, last_seen, dict(old, elapsed_seconds=1433.0)))
+        self.assertTrue(fixture.record_gateway_cpu(samples, last_seen, replacement))
+        self.assertFalse(fixture.record_gateway_cpu(samples, last_seen, dict(replacement, elapsed_seconds=3.0)))
+        self.assertEqual(samples, [old, replacement])
+
     def test_review_preflight_errors_preserve_a_closed_stage(self):
         self.assertEqual(fixture.review_preflight_error_stage(
             "acp: Auggie Linux requires an authenticated workspace turn"), "turn_context_required")

@@ -1,0 +1,14 @@
+[
+  {
+    "exit_code": 0,
+    "still_running": false
+  },
+  {
+    "exit_code": 0,
+    "still_running": false
+  },
+  {
+    "exit_code": -9,
+    "still_running": false
+  }
+]

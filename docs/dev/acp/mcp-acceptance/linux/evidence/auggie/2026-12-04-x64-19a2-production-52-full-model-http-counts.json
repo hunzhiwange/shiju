@@ -1,0 +1,68 @@
+[
+  {
+    "ordinal": 1,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "unknown"
+  },
+  {
+    "ordinal": 2,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "session_model"
+  },
+  {
+    "ordinal": 3,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "session_model"
+  },
+  {
+    "ordinal": 4,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "continuation"
+  },
+  {
+    "ordinal": 5,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "cancellation"
+  },
+  {
+    "ordinal": 6,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "cancellation"
+  },
+  {
+    "ordinal": 7,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "cancellation"
+  },
+  {
+    "ordinal": 8,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "cancellation"
+  },
+  {
+    "ordinal": 9,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "recovery"
+  },
+  {
+    "ordinal": 10,
+    "method": "POST",
+    "authenticated": true,
+    "phase": "recovery"
+  },
+  {
+    "ordinal": 11,
+    "method": "GET",
+    "authenticated": true,
+    "phase": "recovery"
+  }
+]

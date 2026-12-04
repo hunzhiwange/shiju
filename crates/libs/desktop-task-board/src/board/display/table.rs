@@ -470,7 +470,7 @@ fn task_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     }
 }
 
-fn row_action_icon(icon: Icon) -> svg::Svg<'static> {
+fn row_action_icon<'a>(icon: Icon) -> svg::Svg<'a> {
     icon_svg(icon, 14.0).style(|theme, _| svg::Style {
         color: Some(if is_dark_theme(theme) { Color::WHITE } else { theme.palette().text }),
     })

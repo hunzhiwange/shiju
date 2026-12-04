@@ -1,4 +1,4 @@
-//! 将嵌套浮层作为整体命中；提示内容未命中时继续检查父弹层。
+//! 将嵌套浮层作为整体命中，子浮层未命中时继续检查父浮层。
 //! Iced 0.14 的 Nested 只返回最深层的交互结果，非交互式 tooltip 会丢失父层命中。
 //! 保留 Iced 的布局与事件流程，仅在这一整体浮层内部补齐命中回退。
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer, widget};

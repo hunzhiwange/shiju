@@ -1,3 +1,4 @@
+use super::nested::NestedOverlay;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::keyboard::Key;
 use iced::{Element, Length};
@@ -65,6 +66,7 @@ pub struct BelowOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Renderer>
     on_close: Option<Message>,
     on_mouse_exit: Option<Message>,
     capture_outside_click: bool,
+    capture_keyboard: bool,
     dismiss_on_escape: bool,
     align_right: bool,
     prefer_above: bool,
@@ -86,6 +88,7 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
             on_close: None,
             on_mouse_exit: None,
             capture_outside_click: true,
+            capture_keyboard: false,
             dismiss_on_escape: false,
             align_right: false,
             prefer_above: false,
@@ -115,6 +118,12 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
 
     pub fn dismiss_on_escape(mut self) -> Self {
         self.dismiss_on_escape = true;
+        self
+    }
+
+    /// Keep keyboard input inside the popup while it is open.
+    pub fn capture_keyboard(mut self) -> Self {
+        self.capture_keyboard = true;
         self
     }
 
@@ -296,6 +305,7 @@ where
                 on_close: self.on_close.clone(),
                 on_mouse_exit: self.on_mouse_exit.clone(),
                 capture_outside_click: self.capture_outside_click,
+                capture_keyboard: self.capture_keyboard,
                 dismiss_on_escape: self.dismiss_on_escape,
                 align_right: self.align_right,
                 prefer_above: self.prefer_above,
@@ -306,9 +316,9 @@ where
         };
 
         if content.is_some() || below.is_some() {
-            Some(
-                overlay::Group::with_children(content.into_iter().chain(below).collect()).overlay(),
-            )
+            let group =
+                overlay::Group::with_children(content.into_iter().chain(below).collect()).overlay();
+            Some(if self.show { NestedOverlay::wrap(group) } else { group })
         } else {
             None
         }
@@ -339,6 +349,7 @@ struct BelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     on_close: Option<Message>,
     on_mouse_exit: Option<Message>,
     capture_outside_click: bool,
+    capture_keyboard: bool,
     dismiss_on_escape: bool,
     align_right: bool,
     prefer_above: bool,
@@ -529,11 +540,12 @@ where
             || mouse_motion
             || matches!(
                 event,
-                Event::Touch(
-                    iced::touch::Event::FingerMoved { .. }
-                        | iced::touch::Event::FingerLifted { .. }
-                        | iced::touch::Event::FingerLost { .. }
-                )
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                    | Event::Touch(
+                        iced::touch::Event::FingerMoved { .. }
+                            | iced::touch::Event::FingerLifted { .. }
+                            | iced::touch::Event::FingerLost { .. }
+                    )
             )
         {
             // Moving out of the popup clears hover and drag targets inside it.
@@ -554,12 +566,20 @@ where
             );
         }
 
-        if is_pointer
+        let keyboard_input = matches!(
+            event,
+            Event::Keyboard(iced::keyboard::Event::KeyPressed { .. })
+                | Event::InputMethod(
+                    iced::advanced::input_method::Event::Commit(_)
+                        | iced::advanced::input_method::Event::Preedit(..)
+                )
+        );
+        let capture_pointer = is_pointer
             && (is_over_overlay
                 || (self.capture_outside_click
                     && (!is_over_target
-                        || matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. })))))
-        {
+                        || matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. })))));
+        if capture_pointer || (self.capture_keyboard && keyboard_input) {
             shell.capture_event();
         }
     }
@@ -573,19 +593,31 @@ where
         let Some(overlay_layout) = layout.children().next() else {
             return mouse::Interaction::None;
         };
+        if !cursor.is_over(overlay_layout.bounds()) {
+            return if self.capture_outside_click
+                && cursor.is_over(layout.bounds())
+                && !cursor.is_over(self.target_bounds)
+            {
+                mouse::Interaction::Idle
+            } else {
+                mouse::Interaction::None
+            };
+        }
 
         let viewport = if self.use_window_bounds {
             layout.bounds()
         } else {
             self.viewport
         };
-        self.overlay.as_widget().mouse_interaction(
+        let interaction = self.overlay.as_widget().mouse_interaction(
             self.tree,
             overlay_layout,
             cursor,
             &viewport,
             renderer,
-        )
+        );
+        // Iced withholds the cursor from the base view only for non-None interactions.
+        if interaction == mouse::Interaction::None { mouse::Interaction::Idle } else { interaction }
     }
 
     fn draw(

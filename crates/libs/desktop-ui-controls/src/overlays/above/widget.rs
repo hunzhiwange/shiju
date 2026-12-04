@@ -179,7 +179,7 @@ where
             let group =
                 overlay::Group::with_children(content.into_iter().chain(above).collect()).overlay();
             if self.show && self.block_background_events {
-                Some(super::nested::NestedOverlay::wrap(group))
+                Some(crate::overlays::nested::NestedOverlay::wrap(group))
             } else {
                 Some(group)
             }

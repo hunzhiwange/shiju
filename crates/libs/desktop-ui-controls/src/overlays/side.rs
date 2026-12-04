@@ -142,6 +142,7 @@ enum Trigger {
     External,
     Click,
     Hover,
+    InteractiveHover,
     HoverAndClick,
 }
 
@@ -300,6 +301,12 @@ impl<'a, Message, ThemeT, RendererT> SideOverlay<'a, Message, ThemeT, RendererT>
     /// Opens on hover and lets a click keep the overlay open for interaction.
     pub fn hover_and_click(mut self) -> Self {
         self.trigger = Trigger::HoverAndClick;
+        self
+    }
+
+    /// Opens on hover and lets the pointer move into the overlay to interact with it.
+    pub fn interactive_hover(mut self) -> Self {
+        self.trigger = Trigger::InteractiveHover;
         self
     }
 
@@ -485,12 +492,15 @@ where
                     HoverState::Tooltip
                 }
                 Event::Mouse(mouse::Event::CursorMoved { .. })
-                    if self.trigger == Trigger::HoverAndClick && *hover == HoverState::Closed =>
+                    if matches!(
+                        self.trigger,
+                        Trigger::InteractiveHover | Trigger::HoverAndClick
+                    ) && *hover == HoverState::Closed =>
                 {
                     HoverState::Hovered
                 }
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                    if self.trigger != Trigger::Hover =>
+                    if matches!(self.trigger, Trigger::Click | Trigger::HoverAndClick) =>
                 {
                     // The help trigger can be inside a button, which must not handle this click.
                     shell.capture_event();
@@ -934,11 +944,13 @@ where
         cursor: mouse::Cursor,
         renderer: &RendererT,
     ) -> mouse::Interaction {
-        if self.hover.as_deref() == Some(&HoverState::Tooltip) {
+        let bounds = layout.bounds();
+        if self.hover.as_deref() == Some(&HoverState::Tooltip) || !cursor.is_over(bounds) {
             return mouse::Interaction::None;
         }
-        let bounds = layout.bounds();
-        self.overlay.as_widget().mouse_interaction(self.tree, layout, cursor, &bounds, renderer)
+        let interaction =
+            self.overlay.as_widget().mouse_interaction(self.tree, layout, cursor, &bounds, renderer);
+        if interaction == mouse::Interaction::None { mouse::Interaction::Idle } else { interaction }
     }
 
     /// 绘制覆盖层

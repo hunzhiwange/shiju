@@ -90,6 +90,12 @@ pub fn settings_hover_help<'a, Message: Clone + 'static>(
     settings_help_popover(content, None).hover_and_click().into()
 }
 
+pub fn settings_interactive_hover_help<'a, Message: Clone + 'static>(
+    content: Element<'a, Message>,
+) -> Element<'a, Message> {
+    settings_help_popover(content, None).interactive_hover().into()
+}
+
 pub fn settings_click_help<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
 ) -> Element<'a, Message> {

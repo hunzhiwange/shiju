@@ -6,6 +6,7 @@ use super::{
     BelowOverlay, available_space_above, available_space_below, compute_overlay_position,
     layout_with_backdrop, should_place_overlay_above,
 };
+use crate::overlays::SideOverlay;
 use iced::advanced::layout;
 use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{Layout, Shell, clipboard, mouse, renderer};
@@ -695,35 +696,42 @@ fn overlay_element_update_non_mouse_event_does_not_close() {
 }
 
 #[test]
-fn overlay_element_mouse_interaction_works() {
-    let mut overlay = BelowOverlay::new(label_el("content"), label_el("overlay")).show(true);
+fn below_overlay_blocks_hover_through_empty_menu_space_with_a_submenu_open() {
+    let viewport = Rectangle::with_size(Size::new(300.0, 200.0));
+    for capture_outside_click in [true, false] {
+        let menu = SideOverlay::new(fixed_el(100.0, 60.0), fixed_el(70.0, 40.0))
+            .show(true)
+            .gap(4.0);
+        let mut overlay = BelowOverlay::new(fixed_el(64.0, 24.0), menu)
+            .show(true)
+            .gap(4.0)
+            .capture_outside_click(capture_outside_click);
+        let mut tree = Tree::new(&overlay as &dyn Widget<TestMessage, Theme, ()>);
+        let node = Widget::layout(
+            &mut overlay,
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, viewport.size()),
+        );
+        let mut popup =
+            Widget::overlay(&mut overlay, &mut tree, Layout::new(&node), &(), &viewport, Vector::ZERO)
+                .expect("shown popup");
+        let popup_node = popup.as_overlay_mut().layout(&(), viewport.size());
+        let interaction = |position| {
+            popup.as_overlay().mouse_interaction(
+                Layout::new(&popup_node),
+                mouse::Cursor::Available(position),
+                &(),
+            )
+        };
 
-    let mut tree = Tree::new(&overlay as &dyn Widget<TestMessage, Theme, ()>);
-    let node = Widget::layout(
-        &mut overlay,
-        &mut tree,
-        &(),
-        &layout::Limits::new(Size::ZERO, Size::new(300.0, 200.0)),
-    );
-    let layout = Layout::new(&node);
-
-    let mut oe = Widget::overlay(
-        &mut overlay,
-        &mut tree,
-        layout,
-        &(),
-        &Rectangle::with_size(Size::new(300.0, 200.0)),
-        Vector::new(0.0, 0.0),
-    )
-    .expect("overlay should be Some when show=true");
-
-    let overlay_node = oe.as_overlay_mut().layout(&(), Size::new(300.0, 200.0));
-    let overlay_layout = Layout::new(&overlay_node);
-
-    let interaction =
-        oe.as_overlay().mouse_interaction(overlay_layout, mouse::Cursor::Unavailable, &());
-
-    assert_eq!(interaction, mouse::Interaction::None);
+        assert_eq!(interaction(Point::new(40.0, 45.0)), mouse::Interaction::Idle);
+        assert_eq!(interaction(Point::new(120.0, 45.0)), mouse::Interaction::Idle);
+        assert_eq!(interaction(Point::new(20.0, 10.0)), mouse::Interaction::None);
+        let backdrop =
+            if capture_outside_click { mouse::Interaction::Idle } else { mouse::Interaction::None };
+        assert_eq!(interaction(Point::new(250.0, 150.0)), backdrop);
+    }
 }
 
 #[test]

@@ -169,7 +169,6 @@ impl Tool for CronAddTool {
                         "fallbacks": job.fallbacks,
                         "project_path": job.project_path,
                         "full_access": job.full_access,
-                        "task_pool": job.task_pool,
                         "wake": job.wake,
                         "delivery": job.delivery,
                         "delete_after_run": job.delete_after_run,

@@ -67,7 +67,6 @@ fn requires_extended_cron_api(
     project_path: Option<&String>,
     model: Option<&String>,
     fallbacks: Option<&Vec<String>>,
-    task_pool: bool,
 ) -> bool {
     job_type != "shell"
         || schedule_kind != "cron"
@@ -76,7 +75,6 @@ fn requires_extended_cron_api(
         || project_path.is_some_and(|value| !value.trim().is_empty())
         || model.is_some_and(|value| !value.trim().is_empty())
         || fallbacks.is_some_and(|values| !values.is_empty())
-        || task_pool
 }
 
 async fn ensure_extended_cron_api_if_needed(
@@ -88,7 +86,6 @@ async fn ensure_extended_cron_api_if_needed(
     project_path: Option<&String>,
     model: Option<&String>,
     fallbacks: Option<&Vec<String>>,
-    task_pool: bool,
 ) -> Result<(), String> {
     if !requires_extended_cron_api(
         job_type,
@@ -98,7 +95,6 @@ async fn ensure_extended_cron_api_if_needed(
         project_path,
         model,
         fallbacks,
-        task_pool,
     ) {
         return Ok(());
     }
@@ -182,7 +178,6 @@ pub async fn add_cron_job_async(
     reasoning_effort: Option<ReasoningEffortDto>,
     fallbacks: String,
     full_access: bool,
-    task_pool: bool,
     delivery_enabled: bool,
     delivery_wecom_instance: Option<String>,
     delivery_webhook: Option<gateway_cron::CronWebhookInput>,
@@ -224,7 +219,6 @@ pub async fn add_cron_job_async(
         None
     };
     let acp_agent = if job_type == "agent" { Some(acp_agent.trim().to_string()) } else { None };
-    let task_pool = job_type == "agent" && task_pool;
     let project_path = Some(project_path.trim().to_string()).filter(|value| !value.is_empty());
     let model = Some(model.trim().to_string()).filter(|value| !value.is_empty());
     let fallbacks = parse_fallback_models(&fallbacks);
@@ -261,7 +255,6 @@ pub async fn add_cron_job_async(
         project_path.as_ref(),
         model.as_ref(),
         fallbacks.as_ref(),
-        task_pool,
     )
     .await?;
     tracing::info!(
@@ -298,7 +291,6 @@ pub async fn add_cron_job_async(
         wake: Some(wake),
         fallbacks,
         full_access: Some(full_access),
-        task_pool: Some(task_pool),
         delivery_mode: Some(if delivery_enabled { "announce" } else { "none" }.to_string()),
         delivery_channel: delivery_enabled.then(|| {
             if delivery_via_wecom { "wecom_cron" } else { "wecom_webhook" }.into()
@@ -336,7 +328,6 @@ pub async fn update_cron_job_async(
     reasoning_effort: Option<ReasoningEffortDto>,
     fallbacks: String,
     full_access: bool,
-    task_pool: bool,
     delivery_enabled: bool,
     delivery_wecom_instance: Option<String>,
     delivery_webhook_configured: bool,
@@ -379,7 +370,6 @@ pub async fn update_cron_job_async(
         None
     };
     let acp_agent = if job_type == "agent" { Some(acp_agent.trim().to_string()) } else { None };
-    let task_pool = job_type == "agent" && task_pool;
     let project_path = Some(project_path.trim().to_string()).filter(|value| !value.is_empty());
     let model = Some(model.trim().to_string()).filter(|value| !value.is_empty());
     let fallbacks = parse_fallback_models(&fallbacks);
@@ -416,7 +406,6 @@ pub async fn update_cron_job_async(
         project_path.as_ref(),
         model.as_ref(),
         fallbacks.as_ref(),
-        task_pool,
     )
     .await?;
     // Agent forms send an empty override to restore the executor's default.
@@ -441,7 +430,6 @@ pub async fn update_cron_job_async(
         wake: Some(wake),
         fallbacks,
         full_access: Some(full_access),
-        task_pool: Some(task_pool),
         delivery_mode: Some(if delivery_enabled { "announce" } else { "none" }.to_string()),
         delivery_channel: Some(if delivery_via_wecom {
             "wecom_cron".into()

@@ -59,7 +59,6 @@ pub fn cron_job_json(job: &agent_cron::CronJob) -> serde_json::Value {
         "wake": job.wake,
         "fallbacks": job.fallbacks,
         "full_access": job.full_access,
-        "task_pool": job.task_pool,
         "delivery_mode": job.delivery.mode,
         "delivery_channel": job.delivery.channel,
         "delivery_to": agent_cron::delivery::public_target(&job.delivery),
@@ -155,7 +154,6 @@ pub fn cron_add_patch(body: &CronAddBody) -> agent_cron::CronJobPatch {
         wake: body.wake,
         fallbacks: body.fallbacks.clone().map(agent_cron::normalize_fallbacks),
         full_access: body.full_access,
-        task_pool: body.task_pool,
         ..agent_cron::CronJobPatch::default()
     }
 }
@@ -497,7 +495,6 @@ pub async fn handle_api_cron_update(
         wake: body.wake,
         fallbacks: body.fallbacks.map(agent_cron::normalize_fallbacks),
         full_access: body.full_access,
-        task_pool: body.task_pool,
     };
 
     match agent_cron::update_job(&config, &id, patch) {

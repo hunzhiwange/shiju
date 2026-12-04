@@ -42,8 +42,6 @@ pub struct CronJobDto {
     #[serde(default)]
     pub full_access: bool,
     #[serde(default)]
-    pub task_pool: bool,
-    #[serde(default)]
     pub delivery_mode: String,
     pub delivery_channel: Option<String>,
     pub delivery_to: Option<String>,
@@ -199,8 +197,6 @@ pub struct CronAddRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub full_access: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub task_pool: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub delivery_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delivery_channel: Option<String>,
@@ -291,8 +287,6 @@ pub struct CronUpdateRequest {
     pub fallbacks: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub full_access: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub task_pool: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delivery_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

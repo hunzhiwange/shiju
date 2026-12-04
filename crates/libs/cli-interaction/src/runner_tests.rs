@@ -978,7 +978,6 @@ fn runner_cron_job(id: &str) -> CronJobDto {
         wake: true,
         fallbacks: Vec::new(),
         full_access: false,
-        task_pool: false,
         delivery_mode: "ui".to_string(),
         delivery_channel: None,
         delivery_to: None,

@@ -59,7 +59,6 @@ fn add_body() -> CronAddBody {
         wake: None,
         fallbacks: None,
         full_access: None,
-        task_pool: None,
         delivery_mode: None,
         delivery_channel: None,
         delivery_to: None,
@@ -87,7 +86,6 @@ fn update_body() -> CronUpdateBody {
         wake: None,
         fallbacks: None,
         full_access: None,
-        task_pool: None,
         delivery_mode: None,
         delivery_channel: None,
         delivery_to: None,
@@ -117,7 +115,6 @@ fn job(schedule: Schedule) -> CronJob {
         wake: true,
         fallbacks: vec!["fallback-a".to_string()],
         full_access: true,
-        task_pool: true,
         enabled: true,
         delivery: DeliveryConfig {
             mode: "announce".to_string(),

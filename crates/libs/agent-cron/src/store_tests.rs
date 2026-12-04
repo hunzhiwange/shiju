@@ -22,6 +22,50 @@ fn test_config(tmp: &TempDir) -> Config {
     config
 }
 
+#[test]
+fn legacy_task_pool_jobs_keep_their_schedule_and_use_restricted_direct_execution() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let create = |name: &str| {
+        super::create_job(
+            &config,
+            Schedule::Every { every_ms: 60_000 },
+            CronJobPatch {
+                name: Some(name.into()),
+                job_type: Some(JobType::Agent),
+                prompt: Some("summarize the project".into()),
+                full_access: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let legacy = create("Former pool job");
+    let direct = create("Direct job");
+
+    with_connection(&config, |conn| {
+        conn.execute("ALTER TABLE cron_jobs ADD COLUMN task_pool INTEGER NOT NULL DEFAULT 0", [])?;
+        conn.execute("UPDATE cron_jobs SET task_pool = 1 WHERE id = ?1", params![legacy.id])?;
+        Ok(())
+    })
+    .unwrap();
+
+    let migrated = get_job(&config, &legacy.id).unwrap();
+    assert!(migrated.enabled);
+    assert!(!migrated.full_access);
+    assert_eq!(migrated.next_run, legacy.next_run);
+    assert_eq!(migrated.prompt, legacy.prompt);
+    assert!(get_job(&config, &direct.id).unwrap().full_access);
+
+    update_job(
+        &config,
+        &legacy.id,
+        CronJobPatch { full_access: Some(true), ..Default::default() },
+    )
+    .unwrap();
+    assert!(get_job(&config, &legacy.id).unwrap().full_access);
+}
+
 // 固定时间与临时存储夹具用于隔离真实时钟和持久化状态，保证调度断言可重复。
 #[test]
 fn add_agent_job_persists_metadata_and_defaults() {
@@ -100,7 +144,6 @@ fn update_job_applies_extended_patch_and_normalizes_fallbacks() {
                 "fallback-b".into(),
             ]),
             full_access: Some(true),
-            task_pool: Some(true),
         },
     )
     .unwrap();
@@ -119,7 +162,6 @@ fn update_job_applies_extended_patch_and_normalizes_fallbacks() {
     assert!(patched.wake);
     assert_eq!(patched.fallbacks, vec!["fallback-a".to_string(), "fallback-b".to_string()]);
     assert!(patched.full_access);
-    assert!(patched.task_pool);
     assert!(patched.next_run > job.created_at);
 }
 

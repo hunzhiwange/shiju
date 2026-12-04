@@ -668,7 +668,6 @@ dependencies = [
  "serde",
  "serde_json",
  "session-port",
- "task-file-store",
  "tempfile",
  "tokio",
  "tracing",

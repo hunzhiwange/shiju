@@ -143,7 +143,6 @@ mod cases {
             wake: true,
             fallbacks: vec!["fallback-a".to_string()],
             full_access: true,
-            task_pool: true,
             enabled: true,
             delivery: DeliveryConfig {
                 mode: "announce".to_string(),
@@ -169,7 +168,6 @@ mod cases {
         assert!(!parsed.delivery.best_effort);
         assert_eq!(parsed.fallbacks, vec!["fallback-a"]);
         assert!(parsed.full_access);
-        assert!(parsed.task_pool);
         assert_eq!(parsed.last_run, Some(now));
     }
 
@@ -216,7 +214,6 @@ mod cases {
         assert!(patch.wake.is_none());
         assert!(patch.fallbacks.is_none());
         assert!(patch.full_access.is_none());
-        assert!(patch.task_pool.is_none());
     }
 }
 

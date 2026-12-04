@@ -2,7 +2,6 @@
 use super::*;
 use crate::message::SettingsMessage as S;
 use crate::state::{CronEditorTab, CronJobDraft};
-use desktop_ui_controls::system_settings_common::settings_responsive_row;
 use iced::widget::column;
 
 pub fn view<'a>(app: &ViewData<'a>, editing: bool) -> Element<'a, Message> {
@@ -62,21 +61,6 @@ fn advanced_fields<'a>(app: &ViewData<'_>, draft: &'a CronJobDraft) -> Element<'
     ];
     if draft.job_type == CronAddJobType::Agent {
         fields = fields
-            .push(settings_divider())
-            .push(
-                container(settings_responsive_row(
-                    i18n.__("任务池"),
-                    i18n.__("开启后触发时投递到项目任务池，由任务看板接管执行。"),
-                    move || {
-                        checkbox(draft.task_pool)
-                            .label(i18n.__("投递到任务池"))
-                            .on_toggle(|v| Message::Settings(S::CronJobEditTaskPoolToggled(v)))
-                            .style(settings_checkbox_style)
-                    },
-                ))
-                .padding([10, 0])
-                .width(Length::Fill),
-            )
             .push(settings_divider())
             .push(field_row_with_help(
                 app,
@@ -147,9 +131,6 @@ fn for_add(message: Message) -> Message {
         }
         Message::Settings(S::CronJobEditPromptEditorAction(v)) => {
             Message::Settings(S::CronAddPromptEditorAction(v))
-        }
-        Message::Settings(S::CronJobEditTaskPoolToggled(v)) => {
-            Message::Settings(S::CronAddTaskPoolToggled(v))
         }
         Message::Settings(S::CronJobEditWakeToggled(v)) => {
             Message::Settings(S::CronAddWakeToggled(v))

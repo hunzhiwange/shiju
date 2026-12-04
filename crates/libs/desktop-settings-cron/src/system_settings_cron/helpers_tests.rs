@@ -64,7 +64,6 @@ pub(super) fn job(id: &str) -> CronJobDto {
         wake: false,
         fallbacks: Vec::new(),
         full_access: false,
-        task_pool: false,
         delivery_mode: String::new(),
         delivery_channel: None,
         delivery_to: None,
@@ -182,7 +181,6 @@ impl Default for TestApp {
             app_theme: iced::Theme::Light,
             project_path: Default::default(),
             recent_projects: Default::default(),
-            recent_project_labels: &[],
             acp_agents: Default::default(),
             scheduler_settings: Default::default(),
         }

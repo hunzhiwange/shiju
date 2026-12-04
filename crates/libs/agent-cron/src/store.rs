@@ -198,9 +198,9 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
             "INSERT INTO cron_jobs (
                 id, expression, command, schedule, job_type, prompt, name, session_target, model,
                 enabled, delivery, delete_after_run, created_at, next_run, agent, acp_agent,
-                project_path, wake, fallbacks, full_access, task_pool, starts_at, ends_at, reasoning_effort
+                project_path, wake, fallbacks, full_access, starts_at, ends_at, reasoning_effort
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                       ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+                       ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
             params![
                 id,
                 schedule_cron_expression(&schedule).unwrap_or_default(),
@@ -222,7 +222,6 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
                 options.wake.unwrap_or(false),
                 serde_json::to_string(&normalize_fallbacks(options.fallbacks.unwrap_or_default()))?,
                 options.full_access.unwrap_or(false),
-                options.task_pool.unwrap_or(false),
                 starts_at.map(|at| at.to_rfc3339()),
                 ends_at.map(|at| at.to_rfc3339()),
                 reasoning_effort.map(|value| serde_json::to_string(&value)).transpose()?,
@@ -249,7 +248,7 @@ pub fn list_jobs(config: &Config) -> Result<Vec<CronJob>> {
         let mut stmt = conn.prepare(
             "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                     enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
-                    agent, acp_agent, project_path, wake, fallbacks, full_access, task_pool, starts_at, ends_at,
+                    agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
                     reasoning_effort
              FROM cron_jobs ORDER BY next_run ASC",
         )?;
@@ -281,7 +280,7 @@ fn read_job(conn: &Connection, job_id: &str) -> Result<CronJob> {
     let mut stmt = conn.prepare(
         "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                 enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
-                agent, acp_agent, project_path, wake, fallbacks, full_access, task_pool, starts_at, ends_at,
+                agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
                 reasoning_effort
          FROM cron_jobs WHERE id = ?1",
     )?;
@@ -331,7 +330,7 @@ pub fn due_jobs(config: &Config, now: DateTime<Utc>) -> Result<Vec<CronJob>> {
         let mut stmt = conn.prepare(
             "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                     enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
-                    agent, acp_agent, project_path, wake, fallbacks, full_access, task_pool, starts_at, ends_at,
+                    agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
                     reasoning_effort
              FROM cron_jobs WHERE enabled = 1 ORDER BY next_run ASC",
         )?;
@@ -454,9 +453,6 @@ fn update_job_record(
     if let Some(full_access) = patch.full_access {
         job.full_access = full_access;
     }
-    if let Some(task_pool) = patch.task_pool {
-        job.task_pool = task_pool;
-    }
 
     if schedule_changed || window_changed || resuming {
         match next_run_in_window(&job.schedule, job.starts_at, job.ends_at, Utc::now())? {
@@ -470,9 +466,9 @@ fn update_job_record(
          SET expression = ?1, command = ?2, schedule = ?3, job_type = ?4, prompt = ?5, name = ?6,
              session_target = ?7, model = ?8, enabled = ?9, delivery = COALESCE(?10, delivery), delete_after_run = ?11,
              agent = ?12, acp_agent = ?13, project_path = ?14, wake = ?15, fallbacks = ?16,
-             full_access = ?17, task_pool = ?18, next_run = ?19, starts_at = ?20, ends_at = ?21,
-             reasoning_effort = ?22
-         WHERE id = ?23",
+             full_access = ?17, next_run = ?18, starts_at = ?19, ends_at = ?20,
+             reasoning_effort = ?21
+         WHERE id = ?22",
         params![
             job.expression,
             job.command,
@@ -491,7 +487,6 @@ fn update_job_record(
             if job.wake { 1 } else { 0 },
             serde_json::to_string(&job.fallbacks)?,
             if job.full_access { 1 } else { 0 },
-            if job.task_pool { 1 } else { 0 },
             job.next_run.to_rfc3339(),
             job.starts_at.map(|at| at.to_rfc3339()),
             job.ends_at.map(|at| at.to_rfc3339()),
@@ -798,7 +793,6 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJob> {
     let fallbacks_raw: Option<String> = row.get(21)?;
     let fallbacks = decode_fallbacks(fallbacks_raw.as_deref()).map_err(sql_conversion_error)?;
     let full_access = row.get::<_, i64>(22)? != 0;
-    let task_pool = row.get::<_, i64>(23)? != 0;
 
     let next_run_raw: String = row.get(13)?;
     let last_run_raw: Option<String> = row.get(14)?;
@@ -815,7 +809,7 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJob> {
         session_target: SessionTarget::parse(&row.get::<_, String>(7)?),
         model: row.get(8)?,
         reasoning_effort: row
-            .get::<_, Option<String>>(26)?
+            .get::<_, Option<String>>(25)?
             .map(|raw| serde_json::from_str(&raw))
             .transpose()
             .map_err(|err| sql_conversion_error(err.into()))?,
@@ -825,19 +819,18 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJob> {
         wake: row.get::<_, i64>(20)? != 0,
         fallbacks,
         full_access,
-        task_pool,
         enabled: row.get::<_, i64>(9)? != 0,
         delivery,
         delete_after_run: row.get::<_, i64>(11)? != 0,
         created_at: parse_rfc3339(&created_at_raw).map_err(sql_conversion_error)?,
         next_run: parse_rfc3339(&next_run_raw).map_err(sql_conversion_error)?,
         starts_at: row
-            .get::<_, Option<String>>(24)?
+            .get::<_, Option<String>>(23)?
             .map(|raw| parse_rfc3339(&raw))
             .transpose()
             .map_err(sql_conversion_error)?,
         ends_at: row
-            .get::<_, Option<String>>(25)?
+            .get::<_, Option<String>>(24)?
             .map(|raw| parse_rfc3339(&raw))
             .transpose()
             .map_err(sql_conversion_error)?,
@@ -921,6 +914,33 @@ fn add_column_if_missing(conn: &Connection, name: &str, sql_type: &str) -> Resul
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn migrate_retired_task_pool(conn: &Connection) -> Result<()> {
+    let has_legacy_column: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cron_jobs') WHERE name = 'task_pool')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_legacy_column {
+        return Ok(());
+    }
+
+    let has_legacy_jobs: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM cron_jobs WHERE task_pool <> 0)",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_legacy_jobs {
+        // 任务池执行不采用定时任务的完全访问授权，迁移到直接执行时沿用受限权限。
+        conn.execute(
+            "UPDATE cron_jobs SET task_pool = 0, full_access = 0 WHERE task_pool <> 0",
+            [],
+        )
+        .context("Failed to migrate scheduled jobs formerly submitted to the task pool")?;
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 /// 打开定时任务数据库、确保表结构存在，并把连接交给闭包。
 pub fn with_connection<T>(
     config: &Config,
@@ -961,7 +981,6 @@ pub fn with_connection<T>(
             wake             INTEGER NOT NULL DEFAULT 0,
             fallbacks        TEXT,
             full_access      INTEGER NOT NULL DEFAULT 0,
-            task_pool        INTEGER NOT NULL DEFAULT 0,
             starts_at        TEXT,
             ends_at          TEXT,
             reasoning_effort TEXT
@@ -999,10 +1018,10 @@ pub fn with_connection<T>(
     add_column_if_missing(&conn, "wake", "INTEGER NOT NULL DEFAULT 0")?;
     add_column_if_missing(&conn, "fallbacks", "TEXT")?;
     add_column_if_missing(&conn, "full_access", "INTEGER NOT NULL DEFAULT 0")?;
-    add_column_if_missing(&conn, "task_pool", "INTEGER NOT NULL DEFAULT 0")?;
     add_column_if_missing(&conn, "starts_at", "TEXT")?;
     add_column_if_missing(&conn, "ends_at", "TEXT")?;
     add_column_if_missing(&conn, "reasoning_effort", "TEXT")?;
+    migrate_retired_task_pool(&conn)?;
 
     f(&conn)
 }

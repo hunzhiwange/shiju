@@ -201,7 +201,6 @@ pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
         app.session_state.session_view_cache.navigation_generation += 1;
         if app.cron_settings.jobs.iter().any(|job| {
             job.id == *id
-                && !job.task_pool
                 && desktop_settings_cron::system_settings_cron::job_is_agent(job)
         }) {
             app.cron_settings.list_menu = None;

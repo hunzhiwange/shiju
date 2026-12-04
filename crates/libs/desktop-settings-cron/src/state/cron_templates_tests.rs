@@ -36,7 +36,6 @@ fn cron_templates_draft_preserves_safe_defaults() {
         assert!(
             !d.full_access
                 && !d.wake
-                && !d.task_pool
                 && !d.delivery_enabled
                 && !d.full_access_confirmation
         );

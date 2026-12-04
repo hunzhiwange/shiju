@@ -5,6 +5,17 @@ use vw_api_chat_identity::ReasoningEffortDto;
 
 use crate::types::deserialize_nullable_patch;
 
+fn reject_retired_task_pool<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<(), D::Error> {
+    if Option::<bool>::deserialize(deserializer)? == Some(true) {
+        return Err(serde::de::Error::custom(
+            "Scheduled tasks can no longer submit to the task pool",
+        ));
+    }
+    Ok(())
+}
+
 /// 添加定时任务的请求体
 ///
 /// 用于创建新的定时任务（Cron Job），指定执行计划、命令和可选的任务名称。
@@ -20,6 +31,8 @@ use crate::types::deserialize_nullable_patch;
 /// ```
 #[derive(Default, Deserialize)]
 pub struct CronAddBody {
+    #[serde(default, rename = "task_pool", deserialize_with = "reject_retired_task_pool")]
+    pub(crate) _retired_task_pool: (),
     pub timezone: Option<String>,
     pub local_at: Option<String>,
     pub anchor_date: Option<String>,
@@ -111,10 +124,6 @@ pub struct CronAddBody {
     #[serde(default)]
     pub full_access: Option<bool>,
 
-    /// Agent 任务是否投递到项目任务池。
-    #[serde(default)]
-    pub task_pool: Option<bool>,
-
     /// 任务结果投递模式，例如 `none` 或 `announce`。
     #[serde(default)]
     pub delivery_mode: Option<String>,
@@ -143,6 +152,8 @@ pub struct CronAddBody {
 /// 所有字段均为可选，只修改请求中明确提供的字段。
 #[derive(Default, Deserialize)]
 pub struct CronUpdateBody {
+    #[serde(default, rename = "task_pool", deserialize_with = "reject_retired_task_pool")]
+    pub(crate) _retired_task_pool: (),
     pub timezone: Option<String>,
     pub local_at: Option<String>,
     pub anchor_date: Option<String>,
@@ -209,9 +220,6 @@ pub struct CronUpdateBody {
 
     /// 新完全访问权限标志。
     pub full_access: Option<bool>,
-
-    /// 新任务池投递标志。
-    pub task_pool: Option<bool>,
 
     /// 新投递模式。
     pub delivery_mode: Option<String>,

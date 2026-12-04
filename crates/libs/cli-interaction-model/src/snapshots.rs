@@ -46,7 +46,6 @@ pub struct CronJobSnapshot {
     wake: String,
     fallbacks: Vec<String>,
     full_access: String,
-    task_pool: String,
     delivery_mode: String,
     delivery_channel: Option<String>,
     delivery_to: Option<String>,
@@ -84,7 +83,6 @@ impl CronJobSnapshot {
                 .map(|fallback| bounded_text(fallback, MAX_LABEL_CHARS))
                 .collect(),
             full_access: yes_no(job.full_access).to_string(),
-            task_pool: yes_no(job.task_pool).to_string(),
             delivery_mode: bounded_text(job.delivery_mode.as_str(), MAX_LABEL_CHARS),
             delivery_channel: bounded_optional(job.delivery_channel.as_deref(), MAX_LABEL_CHARS),
             delivery_to: bounded_optional(job.delivery_to.as_deref(), MAX_LABEL_CHARS),
@@ -163,7 +161,7 @@ impl CronDetailView {
                 "名称：{}\nID：{}\n状态：{}\n",
                 "任务类型：{}\n调度类型：{}\n表达式：{}\n指定时间：{}\n间隔：{}\n",
                 "命令：{}\n提示：{}\n模型：{}\nAgent：{}\nACP Agent：{}\n项目路径：{}\n",
-                "唤醒：{}\n回退：{}\n完整访问：{}\n任务池：{}\n",
+                "唤醒：{}\n回退：{}\n完整访问：{}\n",
                 "投递模式：{}\n投递频道：{}\n投递目标：{}\n尽力投递：{}\n",
                 "运行后删除：{}\n下次运行：{}\n上次运行：{}\n上次状态：{}\n上次输出：{}\n",
                 "最近运行（最多 {} 条）：\n{}"
@@ -185,7 +183,6 @@ impl CronDetailView {
             self.job.wake,
             fallbacks,
             self.job.full_access,
-            self.job.task_pool,
             display(&self.job.delivery_mode),
             display_optional(self.job.delivery_channel.as_deref()),
             display_optional(self.job.delivery_to.as_deref()),

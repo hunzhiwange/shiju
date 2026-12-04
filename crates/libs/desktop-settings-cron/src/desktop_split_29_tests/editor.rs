@@ -71,7 +71,6 @@ fn edit_started_maps_api_job_into_draft_and_missing_job_is_ignored() {
     value.wake = true;
     value.fallbacks = vec!["email".to_string(), "slack".to_string()];
     value.full_access = true;
-    value.task_pool = true;
     value.delivery_mode = "announce".to_string();
     value.delivery_channel = None;
     value.delivery_to = None;
@@ -100,7 +99,7 @@ fn edit_started_maps_api_job_into_draft_and_missing_job_is_ignored() {
     assert_eq!(draft.agent, "main");
     assert_eq!(draft.model_provider, "anthropic");
     assert_eq!(draft.fallbacks, "email\nslack");
-    assert!(draft.wake && draft.full_access && draft.task_pool);
+    assert!(draft.wake && draft.full_access);
     assert!(draft.delivery_enabled && draft.delete_after_run);
     assert!(!draft.delivery_webhook_configured);
     assert!(!draft.delivery_best_effort);

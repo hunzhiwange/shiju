@@ -43,7 +43,6 @@ fn job(id: &str) -> CronJobDto {
         wake: false,
         fallbacks: vec!["slack".to_string()],
         full_access: false,
-        task_pool: false,
         delivery_mode: "channel".to_string(),
         delivery_channel: Some("slack".to_string()),
         delivery_to: Some("#ops".to_string()),

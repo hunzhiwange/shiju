@@ -45,8 +45,7 @@ fn test_job(command: &str) -> CronJob {
         wake: false,
         fallbacks: Vec::new(),
         full_access: false,
-        task_pool: false,
-        enabled: true,
+            enabled: true,
         delivery: DeliveryConfig::default(),
         delete_after_run: false,
         created_at: Utc::now(),
@@ -161,6 +160,3 @@ mod announcement;
 
 #[path = "host_migration_54_tests/wecom_policy.rs"]
 mod wecom_policy;
-
-#[path = "host_migration_54_tests/task_pool.rs"]
-mod task_pool;

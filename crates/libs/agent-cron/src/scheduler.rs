@@ -512,18 +512,6 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
         }
     }
 
-    if job.task_pool {
-        let model = primary_model
-            .clone()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "auto".to_string());
-        return match crate::task_pool::deliver_agent_job_to_task_pool(&run_config, job, &prefixed_prompt, model).await
-        {
-            Ok(output) => (true, output),
-            Err(err) => (false, format!("agent task pool delivery failed: {err}")),
-        };
-    }
-
     let model_candidates = agent_model_candidates(primary_model, &job.fallbacks);
 
     let mut last_error = None;

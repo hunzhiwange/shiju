@@ -8,7 +8,6 @@ license = "MIT"
 doctest = false
 
 [dependencies]
-task-file-store = { path = "../task-file-store" }
 clap = { version = "4.5", features = ["derive"] }
 session-port = { path = "../session-port" }
 async-trait = "0.1"

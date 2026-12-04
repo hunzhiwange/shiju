@@ -745,7 +745,6 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 app.cron_settings.edit_draft.fallbacks = job.fallbacks.join("\n");
                 app.cron_settings.edit_draft.full_access = job.full_access;
                 app.cron_settings.edit_draft.full_access_confirmation = false;
-                app.cron_settings.edit_draft.task_pool = job.task_pool;
                 app.cron_settings.edit_draft.delivery_webhook_configured =
                     job.delivery_channel.as_deref() == Some("wecom_webhook")
                         && job.delivery_to.as_deref() == Some("configured");
@@ -925,10 +924,6 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             }
             Task::none()
         }
-        SettingsMessage::CronJobEditTaskPoolToggled(value) => {
-            app.cron_settings.edit_draft.task_pool = value;
-            Task::none()
-        }
         SettingsMessage::CronJobEditDeliveryEnabledToggled(value) => {
             app.cron_settings.edit_draft.delivery_enabled = value;
             Task::none()
@@ -1004,7 +999,6 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.edit_draft.reasoning_effort,
                     app.cron_settings.edit_draft.fallbacks.clone(),
                     app.cron_settings.edit_draft.full_access,
-                    app.cron_settings.edit_draft.task_pool,
                     app.cron_settings.edit_draft.delivery_enabled,
                     app.cron_settings.edit_draft.wecom_selection(),
                     app.cron_settings.edit_draft.delivery_webhook_configured,
@@ -1221,10 +1215,6 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             }
             Task::none()
         }
-        SettingsMessage::CronAddTaskPoolToggled(value) => {
-            app.cron_settings.add_draft.task_pool = value;
-            Task::none()
-        }
         SettingsMessage::CronAddDeliveryEnabledToggled(value) => {
             app.cron_settings.add_draft.delivery_enabled = value;
             Task::none()
@@ -1293,7 +1283,6 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.add_draft.reasoning_effort,
                     app.cron_settings.add_draft.fallbacks.clone(),
                     app.cron_settings.add_draft.full_access,
-                    app.cron_settings.add_draft.task_pool,
                     app.cron_settings.add_draft.delivery_enabled,
                     app.cron_settings.add_draft.wecom_selection(),
                     app.cron_settings.add_draft.webhook_replacement(),

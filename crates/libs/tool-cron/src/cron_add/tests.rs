@@ -553,8 +553,7 @@ async fn cron_tool_persists_agent_configuration_at_creation() {
             "model": "primary",
             "fallbacks": [" backup ", "backup"],
             "enabled": false,
-            "wake": true,
-            "task_pool": true
+            "wake": true
         }))
         .await
         .unwrap();
@@ -565,5 +564,5 @@ async fn cron_tool_persists_agent_configuration_at_creation() {
     assert_eq!(job.model.as_deref(), Some("primary"));
     assert_eq!(job.fallbacks, ["backup"]);
     assert!(!job.enabled);
-    assert!(job.wake && job.task_pool);
+    assert!(job.wake);
 }

@@ -191,7 +191,6 @@ fn cron_add_job_type_delivery_patch_and_log_fields_normalize_input() {
     body.wake = Some(true);
     body.fallbacks = Some(vec![" a ".to_string(), "a".to_string(), "".to_string()]);
     body.full_access = Some(true);
-    body.task_pool = Some(true);
     body.delete_after_run = Some(true);
 
     assert_eq!(cron_add_job_type(&body), "agent");
@@ -207,7 +206,6 @@ fn cron_add_job_type_delivery_patch_and_log_fields_normalize_input() {
     assert_eq!(patch.project_path.as_deref(), Some("/tmp/project"));
     assert_eq!(patch.fallbacks.unwrap(), vec!["a"]);
     assert_eq!(patch.full_access, Some(true));
-    assert_eq!(patch.task_pool, Some(true));
     assert_eq!(patch.delete_after_run, Some(true));
 
     let fields = cron_add_body_log_fields(&body);
@@ -216,6 +214,20 @@ fn cron_add_job_type_delivery_patch_and_log_fields_normalize_input() {
     assert!(fields.3);
     assert!(!fields.5);
     assert!(fields.6);
+}
+
+#[test]
+fn cron_add_and_update_reject_retired_task_pool_submission() {
+    let request = serde_json::json!({"task_pool": true, "full_access": true});
+    assert!(serde_json::from_value::<CronAddBody>(request.clone()).is_err());
+    assert!(serde_json::from_value::<CronUpdateBody>(request).is_err());
+
+    let request = serde_json::json!({"task_pool": false, "full_access": true});
+    assert_eq!(
+        serde_json::from_value::<CronAddBody>(request.clone()).unwrap().full_access,
+        Some(true),
+    );
+    assert_eq!(serde_json::from_value::<CronUpdateBody>(request).unwrap().full_access, Some(true));
 }
 
 #[test]

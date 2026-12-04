@@ -380,8 +380,6 @@ pub struct CronJob {
     pub fallbacks: Vec<String>,
     /// Agent 任务是否以完全访问权限执行。
     pub full_access: bool,
-    /// Agent 任务是否投递到项目任务池，而不是立即执行。
-    pub task_pool: bool,
     /// 是否启用该任务
     pub enabled: bool,
     /// 投递配置
@@ -517,8 +515,6 @@ pub struct CronJobPatch {
     pub fallbacks: Option<Vec<String>>,
     /// 新的完全访问权限标志
     pub full_access: Option<bool>,
-    /// 新的任务池投递标志
-    pub task_pool: Option<bool>,
 }
 
 fn deserialize_nullable_patch<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>

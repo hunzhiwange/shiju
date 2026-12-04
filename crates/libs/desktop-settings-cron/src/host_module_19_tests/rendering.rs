@@ -956,11 +956,7 @@ async fn settings_help_gap_10_edit_agent_renders_wake_help_and_delivery() {
         ("唤醒", "保留唤醒标记，供桌面侧识别需要关注的任务。"),
     );
     let positions = geometry(&mut ui, &renderer);
-    for label in
-        ["Fixture schedule error", tr.__("开启后触发时投递到项目任务池，由任务看板接管执行。")]
-    {
-        assert!(positions.label(label).width > 0.0);
-    }
+    assert!(positions.label("Fixture schedule error").width > 0.0);
     assert!(positions.labels.iter().all(|(label, _)| label != tr.__("投递目标")));
 
     let delivery_tab = positions.label(tr.__("结果投递")).center();

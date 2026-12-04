@@ -43,6 +43,7 @@ async fn cron_wecom_form_renders_add_edit_and_configuration() {
                         });
                         let data = cron::ViewData {
                             cron_settings: &state,
+                            system_timezone: config_ui::DEFAULT_TIMEZONE.parse().unwrap(),
                             desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
                             app_theme: &theme,
                             project_path: None,
@@ -51,7 +52,6 @@ async fn cron_wecom_form_renders_add_edit_and_configuration() {
                             model_providers: &[],
                             models: Vec::new(),
                             skills: Vec::new(),
-                            delivery: Default::default(),
                             wecom_notifications: Vec::new(),
                             scheduler_error: None,
                             last_copied_code_hash: None,

@@ -157,7 +157,7 @@ fn job_details<'a>(app: &ViewData<'a>, job: &'a CronJobDto) -> Element<'a, Messa
         row![
             text(i18n.__("执行选项")).size(12).style(settings_muted_text_style),
             text(desktop_i18n::__!(i18n,
-                "代理：%s / ACP：%s / 模型：%s / 回退：%u / 完全访问：%s / 任务池：%s / 唤醒：%s / 执行后删除：%s",
+                "代理：%s / ACP：%s / 模型：%s / 回退：%u / 完全访问：%s / 唤醒：%s / 执行后删除：%s",
                 job.agent.as_deref().unwrap_or(i18n.__("默认")),
                 job.acp_agent
                     .as_deref()
@@ -167,7 +167,6 @@ fn job_details<'a>(app: &ViewData<'a>, job: &'a CronJobDto) -> Element<'a, Messa
                 job.model.as_deref().unwrap_or(i18n.__("默认")),
                 job.fallbacks.len(),
                 if job.full_access { i18n.__("是") } else { i18n.__("否") },
-                if job.task_pool { i18n.__("是") } else { i18n.__("否") },
                 if job.wake { i18n.__("是") } else { i18n.__("否") },
                 if job.delete_after_run { i18n.__("是") } else { i18n.__("否") },
             ).expect("valid cron execution summary template"))

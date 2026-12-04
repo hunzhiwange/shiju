@@ -235,13 +235,13 @@ fn legacy_schedule_expression_preserves_cron_and_clamps_every_seconds() {
 #[test]
 fn requires_extended_cron_api_only_for_non_legacy_fields() {
     assert!(!super::requires_extended_cron_api(
-        "shell", "cron", None, None, None, None, None, false
+        "shell", "cron", None, None, None, None, None
     ));
     assert!(super::requires_extended_cron_api(
-        "agent", "cron", None, None, None, None, None, false
+        "agent", "cron", None, None, None, None, None
     ));
     assert!(super::requires_extended_cron_api(
-        "shell", "every", None, None, None, None, None, false
+        "shell", "every", None, None, None, None, None
     ));
     assert!(super::requires_extended_cron_api(
         "shell",
@@ -251,7 +251,6 @@ fn requires_extended_cron_api_only_for_non_legacy_fields() {
         None,
         Some(&"openai/gpt".to_string()),
         None,
-        false
     ));
     assert!(super::requires_extended_cron_api(
         "shell",
@@ -261,9 +260,7 @@ fn requires_extended_cron_api_only_for_non_legacy_fields() {
         None,
         None,
         Some(&vec!["backup".to_string()]),
-        false,
     ));
-    assert!(super::requires_extended_cron_api("shell", "cron", None, None, None, None, None, true));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -286,7 +283,6 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             String::new(),
             None,
             String::new(),
-            false,
             false,
             false,
             None,
@@ -318,7 +314,6 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             String::new(),
             false,
             false,
-            false,
             None,
             None,
             true,
@@ -346,7 +341,6 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             String::new(),
             None,
             String::new(),
-            false,
             false,
             false,
             None,
@@ -381,7 +375,6 @@ async fn update_cron_job_async_rejects_missing_webhook_before_gateway() {
             String::new(),
             None,
             String::new(),
-            false,
             false,
             true,
             None,
@@ -419,7 +412,6 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             String::new(),
             false,
             false,
-            false,
             None,
             false,
             None,
@@ -451,7 +443,6 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             String::new(),
             false,
             false,
-            false,
             None,
             false,
             None,
@@ -481,7 +472,6 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             String::new(),
             None,
             String::new(),
-            false,
             false,
             false,
             None,
@@ -541,7 +531,6 @@ async fn add_cron_job_async_sends_trimmed_agent_request() {
         " fallback-a,\nfallback-b ".to_string(),
         true,
         true,
-        true,
         None,
         Some(WEBHOOK.to_owned().into()),
         false,
@@ -567,7 +556,7 @@ async fn add_cron_job_async_sends_trimmed_agent_request() {
     assert_eq!(body["acp_agent"], "claude");
     assert_eq!(body["project_path"], "/tmp/project");
     assert_eq!(body["fallbacks"], serde_json::json!(["fallback-a", "fallback-b"]));
-    assert_eq!(body["task_pool"], true);
+    assert!(body.get("task_pool").is_none());
     assert_eq!(body["delivery_mode"], "announce");
     assert_eq!(body["delivery_channel"], "wecom_webhook");
     assert_eq!(body["delivery_webhook"], WEBHOOK);
@@ -598,7 +587,6 @@ async fn update_cron_job_async_sends_cron_request_without_extended_probe() {
         None,
         String::new(),
         false,
-        true,
         false,
         None,
         false,
@@ -618,7 +606,7 @@ async fn update_cron_job_async_sends_cron_request_without_extended_probe() {
     assert_eq!(requests[0].body["schedule"], "0 0 * * * *");
     assert_eq!(requests[0].body["command"], "echo ok");
     assert_eq!(requests[0].body["project_path"], "");
-    assert_eq!(requests[0].body["task_pool"], false);
+    assert!(requests[0].body.get("task_pool").is_none());
     assert!(requests[0].body.get("agent").is_none());
 }
 
@@ -646,7 +634,6 @@ async fn update_cron_job_async_clears_removed_fallback_models_and_reasoning_effo
         "fixture/primary".into(),
         None,
         String::new(),
-        false,
         false,
         false,
         None,
@@ -750,7 +737,6 @@ async fn wb_schedule_draft_typed_rule_clears_stale_legacy_inputs_before_validati
         String::new(),
         None,
         String::new(),
-        false,
         false,
         false,
         None,

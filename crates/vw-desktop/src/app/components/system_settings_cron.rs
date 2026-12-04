@@ -230,9 +230,6 @@ fn map(event: LocalMessage) -> Message {
             Event::CronJobEditFullAccessToggled(v0) => {
                 SettingsMessage::CronJobEditFullAccessToggled(v0)
             }
-            Event::CronJobEditTaskPoolToggled(v0) => {
-                SettingsMessage::CronJobEditTaskPoolToggled(v0)
-            }
             Event::CronJobEditDeliveryEnabledToggled(v0) => {
                 SettingsMessage::CronJobEditDeliveryEnabledToggled(v0)
             }
@@ -271,7 +268,6 @@ fn map(event: LocalMessage) -> Message {
             Event::CronAddModelChanged(v0) => SettingsMessage::CronAddModelChanged(v0),
             Event::CronAddWakeToggled(v0) => SettingsMessage::CronAddWakeToggled(v0),
             Event::CronAddFullAccessToggled(v0) => SettingsMessage::CronAddFullAccessToggled(v0),
-            Event::CronAddTaskPoolToggled(v0) => SettingsMessage::CronAddTaskPoolToggled(v0),
             Event::CronAddDeliveryEnabledToggled(v0) => {
                 SettingsMessage::CronAddDeliveryEnabledToggled(v0)
             }

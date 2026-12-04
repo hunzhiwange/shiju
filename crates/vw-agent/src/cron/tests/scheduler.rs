@@ -147,7 +147,6 @@ fn test_job(command: &str) -> CronJob {
         wake: false,
         fallbacks: Vec::new(),
         full_access: false,
-        task_pool: false,
         enabled: true,
         delivery: DeliveryConfig::default(),
         delete_after_run: false,

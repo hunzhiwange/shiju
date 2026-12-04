@@ -20,7 +20,6 @@ pub(super) fn job_properties(update: bool) -> Map<String, Value> {
         ("acp_agent".into(), json!({"type": "string", "description": "ACP Agent backend key; empty selects the native Agent"})),
         ("project_path".into(), json!({"type": "string", "description": if update { "Absolute project directory; empty clears it" } else { "Absolute project directory; defaults to the current workspace" }})),
         ("full_access".into(), json!({"type": "boolean", "description": "Run the task with full access when permitted by the current session"})),
-        ("task_pool".into(), json!({"type": "boolean", "description": "Submit the Agent task to the project task pool"})),
         ("wake".into(), json!({"type": "boolean", "description": "Wake or notify the desktop when this task runs"})),
         ("delivery".into(), delivery_schema(update)),
         ("delete_after_run".into(), json!({"type": "boolean", "description": "Delete the task after its scheduled run when applicable"})),
@@ -31,6 +30,12 @@ pub(super) fn job_properties(update: bool) -> Map<String, Value> {
 
 pub(super) fn parse_options(args: &Value) -> Result<(CronJobPatch, Option<DeliveryPatch>), String> {
     let mut fields = args.as_object().cloned().ok_or("Expected a job options object")?;
+    if fields
+        .remove("task_pool")
+        .is_some_and(|value| !value.is_null() && value.as_bool() != Some(false))
+    {
+        return Err("Scheduled tasks can no longer submit to the task pool".into());
+    }
     fields.remove("schedule");
     fields.remove("starts_at");
     fields.remove("ends_at");

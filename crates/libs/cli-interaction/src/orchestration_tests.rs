@@ -978,7 +978,6 @@ fn cron_job(id: &str) -> CronJobDto {
         wake: true,
         fallbacks: vec!["backup".to_string()],
         full_access: false,
-        task_pool: true,
         delivery_mode: "ui".to_string(),
         delivery_channel: Some("terminal".to_string()),
         delivery_to: Some("owner".to_string()),

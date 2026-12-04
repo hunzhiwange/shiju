@@ -98,7 +98,6 @@ fn job_row_builds_disabled_announced_agent_with_complete_execution_metadata() {
     item.project_path = Some("/workspace/nightly".to_string());
     item.fallbacks = vec!["openai/gpt-4.1".to_string()];
     item.full_access = true;
-    item.task_pool = true;
     item.wake = true;
     item.delete_after_run = true;
     item.delivery_mode = "announce".to_string();
@@ -160,7 +159,6 @@ fn edit_form_covers_agent_delivery_fields_with_blank_provider_and_selected_proje
     app.cron_settings.edit_draft.fallbacks = "fallback-a\nfallback-b".to_string();
     app.cron_settings.edit_draft.project_path = "/workspace/selected".to_string();
     app.cron_settings.edit_draft.full_access = true;
-    app.cron_settings.edit_draft.task_pool = true;
     app.cron_settings.edit_draft.wake = true;
     app.cron_settings.edit_draft.delete_after_run = true;
     app.cron_settings.edit_draft.delivery_enabled = true;

@@ -636,7 +636,6 @@ fn command_test_cron_job(id: &str) -> CronJobDto {
         wake: false,
         fallbacks: Vec::new(),
         full_access: false,
-        task_pool: false,
         delivery_mode: "none".to_string(),
         delivery_channel: None,
         delivery_to: None,

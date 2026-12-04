@@ -35,7 +35,6 @@ fn cron_tabs_job_types_and_draft_defaults_match_api_contract() {
     assert!(!draft.wake);
     assert!(draft.fallbacks.is_empty());
     assert!(!draft.full_access);
-    assert!(!draft.task_pool);
     assert!(!draft.delivery_enabled);
     assert!(!draft.delivery_webhook_configured);
     assert!(draft.delivery_webhook.as_str().is_empty());

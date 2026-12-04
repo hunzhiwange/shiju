@@ -39,6 +39,15 @@ pub(crate) fn emit_content_ready() {
     let _ = output.flush();
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn emit_app_focus_request() {
+    use std::io::Write;
+
+    let mut output = io::stdout().lock();
+    let _ = writeln!(output, "shiju-app-focus-requested");
+    let _ = output.flush();
+}
+
 pub(crate) fn emit_focus(focused: bool) {
     use std::io::Write;
 

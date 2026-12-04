@@ -50,7 +50,7 @@ impl BrowserEvents {
         #[cfg(target_os = "macos")]
         if matches!(&event, Event::UserEvent(UserEvent::FrontmostApplicationChanged)) {
             if let Some(visibility) = embedded_visibility {
-                visibility.sync(window);
+                visibility.sync(window, webview);
             }
             return;
         }
@@ -59,7 +59,7 @@ impl BrowserEvents {
         let mut set_visible = |visible| {
             #[cfg(target_os = "macos")]
             if let Some(visibility) = embedded_visibility {
-                visibility.set_requested(window, visible);
+                visibility.set_requested(window, webview, visible);
                 return;
             }
             window.set_visible(visible);
@@ -146,6 +146,9 @@ impl BrowserEvents {
                 if let Some(visible) = pending_visibility.take() {
                     if visible {
                         set_visible(true);
+                        if *read_only_address && !*embedded_mode {
+                            let _ = webview.focus();
+                        }
                     }
                     if *embedded_mode {
                         crate::control_pipe::emit_content_ready();

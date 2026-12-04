@@ -50,6 +50,8 @@ pub(crate) struct Preview {
     visible: bool,
     always_on_top: bool,
     focus: EmbeddedWebviewFocus,
+    #[cfg(target_os = "macos")]
+    focus_requested: bool,
 }
 
 enum PreviewProcess {
@@ -60,6 +62,8 @@ enum PreviewProcess {
 enum ProcessEvent {
     Ready,
     Focused(bool),
+    #[cfg(target_os = "macos")]
+    FocusRequested,
 }
 
 impl Preview {
@@ -83,6 +87,8 @@ impl Preview {
             visible: false,
             always_on_top: true,
             focus: EmbeddedWebviewFocus::default(),
+            #[cfg(target_os = "macos")]
+            focus_requested: false,
         }
     }
 
@@ -112,6 +118,8 @@ impl Preview {
                             "shiju-app-ready" => ProcessEvent::Ready,
                             "embedded-webview-focus true" => ProcessEvent::Focused(true),
                             "embedded-webview-focus false" => ProcessEvent::Focused(false),
+                            #[cfg(target_os = "macos")]
+                            "shiju-app-focus-requested" => ProcessEvent::FocusRequested,
                             _ => continue,
                         };
                         if events_tx.send(event).is_err() {
@@ -154,7 +162,15 @@ impl Preview {
         loop {
             match events.try_recv() {
                 Ok(ProcessEvent::Ready) => became_ready |= loading_deadline.take().is_some(),
-                Ok(ProcessEvent::Focused(focused)) => self.focus.set_helper_focused(focused),
+                Ok(ProcessEvent::Focused(focused)) => {
+                    self.focus.set_helper_focused(focused);
+                    #[cfg(target_os = "macos")]
+                    if focused {
+                        self.focus_requested = false;
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                Ok(ProcessEvent::FocusRequested) => self.focus_requested = true,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return Err(()),
             }
@@ -196,8 +212,44 @@ impl Preview {
                 self.focus = EmbeddedWebviewFocus::default();
             }
         }
+        #[cfg(target_os = "macos")]
+        if !visible {
+            self.focus_requested = false;
+        } else if window_focused
+            && std::mem::take(&mut self.focus_requested)
+            && let PreviewProcess::Running { child, .. } = &self.process
+        {
+            activate_webview(child.id());
+        }
         Ok(())
     }
+}
+
+#[cfg(target_os = "macos")]
+fn activate_webview(pid: u32) {
+    use objc2::runtime::NSObjectProtocol;
+    use objc2::{MainThreadMarker, sel};
+    use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication};
+
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    if !app.isActive() {
+        return;
+    }
+    let Some(helper) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)
+    else {
+        return;
+    };
+
+    // macOS 14+ expects the foreground app to yield before activating the helper.
+    let options = if app.respondsToSelector(sel!(yieldActivationToApplication:)) {
+        app.yieldActivationToApplication(&helper);
+        NSApplicationActivationOptions::empty()
+    } else {
+        #[allow(deprecated)]
+        NSApplicationActivationOptions::ActivateIgnoringOtherApps
+    };
+    let _ = helper.activateWithOptions(options);
 }
 
 pub(crate) fn is_fullscreen(app: &App) -> bool {

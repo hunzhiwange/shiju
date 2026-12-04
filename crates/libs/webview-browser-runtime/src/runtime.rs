@@ -189,6 +189,9 @@ pub fn run(args: Vec<String>) {
     let attachment_delegate = webview_downloads::enable_attachments(&webview);
 
     if let Some(set_cookie) = shiju_app_set_cookie.as_deref() {
+        #[cfg(target_os = "macos")]
+        crate::macos_http_links::install(&webview, proxy.clone());
+
         let cookie = match runtime_cookie(set_cookie) {
             Ok(cookie) => cookie,
             Err(error) => {
@@ -220,8 +223,9 @@ pub fn run(args: Vec<String>) {
     }
 
     #[cfg(target_os = "macos")]
-    let embedded_visibility =
-        embedded_mode.then(|| crate::macos_visibility::EmbeddedVisibility::new(proxy.clone()));
+    let embedded_visibility = embedded_mode.then(|| {
+        crate::macos_visibility::EmbeddedVisibility::new(proxy.clone(), read_only_address)
+    });
     let mut events = crate::window_events::BrowserEvents {
         window, webview, toolbar_webview, popups, external, proxy, dialog_i18n,
         embedded_mode, read_only_address, current_url: url, browser_cleared: false,

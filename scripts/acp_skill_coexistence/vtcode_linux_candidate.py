@@ -102,7 +102,18 @@ def children(pid):
     return seen
 
 
-def observe_sandbox(launcher, diagnostics):
+def seccomp_filters(status):
+    count = re.search(r"^Seccomp_filters:\s+(\d+)$", status, re.M)
+    require(count is not None, "seccomp filter count is unavailable")
+    return int(count[1])
+
+
+def network_interfaces(proc):
+    return {line.split(":", 1)[0].strip() for line in
+            (proc / "net/dev").read_text().splitlines()[2:]}
+
+
+def observe_sandbox(launcher, diagnostics, expect_exec_lock):
     matched = re.search(r"^sandbox_pid=(\d+)$", diagnostics.read_text(), re.M)
     require(matched is not None, "sandbox startup emitted no process ID")
     sandbox_pid = int(matched[1])
@@ -122,11 +133,25 @@ def observe_sandbox(launcher, diagnostics):
         for destination in (CONFIG, SOCKET, WORKSPACE):
             require(any(row[4] == destination and "ro" in row[5].split(",") for row in mounts),
                     f"read-only sandbox mount missing for {destination}")
-        require(os.readlink(proc / "ns/user") != os.readlink("/proc/self/ns/user"),
-                "candidate uses the host user namespace")
-        require(os.readlink(proc / "ns/net") != os.readlink("/proc/self/ns/net"),
-                "candidate uses the host network namespace")
-        return pids
+        host = Path("/proc/self")
+        try:
+            require(os.readlink(proc / "ns/user") != os.readlink(host / "ns/user"),
+                    "candidate uses the host user namespace")
+            require(os.readlink(proc / "ns/net") != os.readlink(host / "ns/net"),
+                    "candidate uses the host network namespace")
+        except PermissionError:
+            # VT Code disables ptrace. The kernel still exposes the UID map
+            # and network device list to the launcher.
+            require((proc / "uid_map").read_text() != (host / "uid_map").read_text(),
+                    "candidate has the host UID map")
+            require(network_interfaces(proc) == {"lo"} and network_interfaces(host) != {"lo"},
+                    "cannot distinguish candidate network from host network")
+        count = None
+        if expect_exec_lock:
+            count = seccomp_filters(status)
+            baseline = seccomp_filters((host / "status").read_text())
+            require(count >= baseline + 2, "candidate lacks its second seccomp filter")
+        return pids, count
     raise AssertionError("could not identify the candidate inside the sandbox")
 
 
@@ -172,13 +197,19 @@ def run(args, evidence, diagnostics):
                 with diagnostics.with_name("readonly.stderr.log").open("wb") as stderr:
                     readonly = subprocess.run(
                         [str(launcher), str(launcher), str(sock), str(config)],
-                        cwd=root, env={}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        cwd=root, env={}, input=b"1" if args.expect_exec_lock else b"",
+                        stdout=subprocess.PIPE,
                         stderr=stderr, timeout=15,
                     )
                 evidence["readonly_probe_exit"] = readonly.returncode
+                expected = [b"vtcode-readonly-mounts-verified"]
+                if args.expect_exec_lock:
+                    expected.append(b"vtcode-threads-only-and-exec-verified")
                 require(readonly.returncode == 0
-                        and readonly.stdout.strip() == b"vtcode-readonly-mounts-verified",
-                        "read-only mount fixture failed")
+                        and readonly.stdout.splitlines() == expected, "sandbox fixture failed")
+                if args.expect_exec_lock:
+                    checks["threads_only_fixture"] = True
+                    checks["exec_lock_fixture"] = True
             except Exception:
                 relay.shutdown()
                 thread.join(timeout=5)
@@ -193,8 +224,10 @@ def run(args, evidence, diagnostics):
                 require(version.split("+")[0] == receipt["version"], "candidate version")
                 evidence["acp_version"] = version
                 evidence["stage"] = "sandbox"
-                observed = observe_sandbox(process.child.pid, diagnostics)
+                observed, count = observe_sandbox(process.child.pid, diagnostics, args.expect_exec_lock)
                 checks.update(bubblewrap=True, user_namespace=True, seccomp=True, readonly_config=True)
+                if count is not None:
+                    evidence["candidate_seccomp_filters"] = count
                 evidence["stage"] = "model"
                 new, _ = process.call("session/new", {"cwd": WORKSPACE, "mcpServers": []})
                 session = new["sessionId"]
@@ -246,6 +279,8 @@ def main():
     cli.add_argument("--build-receipt", type=Path, required=True)
     cli.add_argument("--launcher", type=Path, required=True)
     cli.add_argument("--output", type=Path, required=True)
+    cli.add_argument("--expect-exec-lock", action="store_true",
+                     help="require the reviewed threads-only launch and supplier exec lock")
     args = cli.parse_args()
     args.output.mkdir(mode=0o700)
     evidence = {"scope": "real candidate and production sandbox with synthetic Unix model endpoint",

@@ -113,3 +113,91 @@ readelf -dW "$variant/candidate/vtcode"
 ```
 
 确认新 ELF 闭包全部在原沙箱集合内后，用上一节同一薄启动器和新构建收据复跑初始化、两轮推理和撤权。正式网关复验、生产请求授权与 AMD64 另行排队。此轮未启动 AMD64 Cargo 或 QEMU。
+
+## 2026-12-04 ARM64 静态闭包复验
+
+固定源码树 `ff16349039e9fc66042c54e47ba0a1e667c10b0fe85ec41b8654617506d70115` 及 GCC 11.4.0 静态归档摘要通过预检。以 GNU Rust 1.100.0、`-j 1 --thin-lto`、`CC=/usr/bin/gcc`、`CXX=/usr/bin/g++` 在 ARM64 物理槽 1 构建，实际耗时 849.97 秒，退出 0。北京时间 00:26:34 独立确认输出已复制、槽锁已移除，构建进程组为空且无 Cargo、rustc 或链接进程。复用旧薄启动器 `f77b025a13a495ffdba7ee91b3ab4f1c6d239dcb70af62002e9f90df7190dbb2`。
+
+| ARM64 实测项 | 结果 |
+| --- | --- |
+| 版本与文件 | `vtcode-core 0.183.0`，AArch64 ELF64 LSB PIE，已剥离符号，57,503,272 字节，模式 `0700` |
+| ELF 标识 | Build ID `bd114d4bd777cce8907372def02e5a9146d21400`，解释器 `/lib/ld-linux-aarch64.so.1`，GNU ABI note `3.7.0`，最高所需 glibc 符号版本 `2.34` |
+| 动态闭包 | 直接依赖仅 `libgcc_s.so.1`、`libm.so.6`、`libc.so.6` 和解释器，均在原沙箱集合内。`ldd -r` 通过，无 RPATH、RUNPATH 或 GLIBCXX 版本依赖 |
+| 可执行文件 SHA-256 | `76768a60dd08df0ea4c069eca68539040fd2de962b9aefd38118131af1569826` |
+| 构建收据 SHA-256 | `733963998e4b2e7039aded1991cce930d1227fd52d575bd6435fb3e1781ce00f` |
+| 许可记录 | 固定源码声明 `MIT OR Apache-2.0`，两份许可文本摘要沿用上一轮。静态归档来自 `libstdc++-11-dev:arm64 11.4.0-1ubuntu1~22.04.3`。该包版权文件包含 GCC Runtime Library Exception，文件 SHA-256 为 `c2ff6bea4ff8eb81e93a10878e3a03db5015051b32272b363a6f23d3b86b11a2` |
+
+现有薄探针再次通过只读 TOML、只读工作区及 Unix socket 连通检查。真实候选已越过动态装载，首次实测在 `initialize` 回应前触发 VT Code panic 并退出 1，观测进程残留为 0。合成上游模型请求 0，撤权未达。两次非编译定位沿用同一沙箱：进程内 `socketpair(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0, …)` 返回 `EPERM`；捕获的 panic 文本指向 Tokio 1.54.1 `src/signal/unix.rs:68`，原因为 `failed to create UnixStream: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }`。
+
+当轮 VT Code 固定 Unix relay 路径不启用 `threads_only`，因此命中禁止 `socketpair` 的规则。共享沙箱已有仅供 `threads_only` 路径使用的匿名 AF_UNIX 流对规则。下一轮需审查 VT Code 如何满足 Tokio 的信号驱动，同时保持网络、FD 传递及宿主挂载约束。当前 sandbox、生产 gate 和受审摘要保持原样。AMD64 Cargo、QEMU 与正式网关未运行。
+
+原始构建、完整 ELF 记录和首轮日志已复制到本机 `target/vtcode-linux-46-arm64-static/`，跟踪回执为 [ARM64 静态候选首轮](evidence/vtcode/2026-12-04-arm64-static-candidate-probe.json)。后续诊断原始 trace 留在 guest 的 `static-closure/probe-arm64-trace/` 和 `static-closure/probe-arm64-panic/`。
+
+### 匿名信号流对与任务 4 交接
+
+当轮薄启动器链接的两个入口源码逐字匹配当时仓库版本。`acp-host-io/isolated_stdio.rs` 摘要为 `7a183da6578a91e927aa6f1dc8f5efbab480b7156dc2126874e6d4823ed8327e`，`process-sandbox/bubblewrap/isolated_stdio.rs` 摘要为 `ff4f8cedd8bd85b5eb3e05098f4ef1b304cb05ec447149d7ab8a27659211236f`。薄启动器调用生产 `vtcode_linux_command`。链接的策略包含任务 4 的 `dfb5485a9f`，该规则在 `threads_only` 模式接受的 domain、type、flags 及 protocol 与本轮 trace 完全相同。当轮 VT Code 的 Unix relay 入口使用默认模式。候选尚未带供应商二阶段 exec 锁。首错发生在 Tokio I/O runtime 启动，模型请求为零。三次运行的只读对照均退出 0，观察进程残留均为 0。[首错与三次复验](evidence/vtcode/2026-12-04-arm64-static-panic.json)
+
+已准备 [VT Code 专属二阶段 exec 锁补丁](../../../../../patches/acp-model-source/vtcode/vtcode-0.183.0-linux-exec-lock.patch)。仅对固定 `isolated-unix-relay` 启动标记生效，在创建线程和解析请求前验证已有 seccomp 与 `no_new_privs`，叠加拒绝 `execve`、`execveat` 的同步过滤器。补丁已在静态源码上完成正反应用检查，锁文件未变。ARM64 私有源已准备至 `$HOME/acp-acceptance/vtcode-46/exec-lock/prepared`，源码树 `5093cbafb5a7fb2cae4b35d3ba8551ab67c35d8c4dbc2a64060bd0ecd39f98cd`，源码收据 `825056a44d2322000afad0118aa277e1f0047e567c8e4477d55ea59814bd1143`。本轮未重新编译。
+
+共享接线交接要求 VT Code 产品入口保留空只读工作区、私有只读 TOML 和单 Unix relay，并复用既定仅线程策略。复验需覆盖匿名流对成功、外部网络和一般 socket 仍拒绝、禁止子进程及二阶段拒绝重执行，再跑 ACP 初始化、两轮合成上游及撤权。公共沙箱源码和受审制品清单保持原样，下一次编译另行分配。
+
+### 执行锁双架构排期
+
+任务 4 的生产启动接线已在 `53fac7dc44` 提交。两处构建环境的私有 `exec-lock/prepared` 已核对相同的源码树 `5093cbafb5a7fb2cae4b35d3ba8551ab67c35d8c4dbc2a64060bd0ecd39f98cd`、锁文件和源码收据 `825056a44d2322000afad0118aa277e1f0047e567c8e4477d55ea59814bd1143`。工具链沿用 GNU Rust 1.100.0。任务 4 的固定源码与更新后的探针在两处 `probe-source-53fac7dc44`。
+
+ARM64 已有的静态闭包 ELF 和首错回执继续作为旧路径对照。旧薄启动器链接的是接线前策略。正向验收每架构各需构建一次带 exec 锁的 `vtcode` 和一次链接任务 4 产品入口的薄启动器。只读夹具增加实际系统调用探查，覆盖匿名流对、拒绝其他 socket/描述符传递、拒绝子进程及两种 exec。候选握手后核对其叠加过滤器。ARM64 普通用户实测目标关闭 dumpable 时，父进程读取 namespace 链接返回 `EACCES`，UID 映射和网络设备列表仍可读，探针据此进行核对。
+
+先在已分配的构建宿主选择对应变量。AMD64 构建位置是 VZ/Rosetta 容器 `shiju-aionrs-amd64-build-9ff`，隔离运行仍用独立 QEMU 内核。
+
+```sh
+# ARM64 Lima
+root="$HOME/acp-acceptance/vtcode-46"
+slotroot="$HOME/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju"
+cxx_sha=249064473604abf190bb4f30a39bbdd46183f6f54b035219d535959edf11b1df
+export PATH="$HOME/.cargo/bin:$PATH"
+
+# AMD64 VZ/Rosetta
+root=/work/vtcode-46
+slotroot=/work
+cxx_sha=64f4ebe94c79ce30b6f184b1f557a58147a75d4c4179009b101472990032f7d2
+export CARGO_HOME="$root/cargo" PATH="$root/cargo/bin:$PATH"
+```
+
+获准后只运行以下两个构建目标，均为物理槽 1 串行 `-j 1`。
+
+```sh
+set -eu
+variant="$root/exec-lock"
+probe="$root/probe-source-53fac7dc44"
+export RUSTUP_HOME="$root/rustup" CC=/usr/bin/gcc CXX=/usr/bin/g++
+archive=$("$CXX" -print-file-name=libstdc++.a)
+printf '%s  %s\n' "$cxx_sha" "$archive" | sha256sum -c -
+printf '%s  %s\n' 825056a44d2322000afad0118aa277e1f0047e567c8e4477d55ea59814bd1143 \
+  "$variant/prepared/source-receipt.json" | sha256sum -c -
+python3 "$variant/repo/patches/acp-model-source/vtcode/prepare_linux.py" build \
+  "$variant/prepared" "$variant/candidate" --slot-root "$slotroot" --slot 1 --thin-lto
+python3 -B - "$probe" "$slotroot" "$variant/launcher" <<'PY'
+import runpy, sys
+from pathlib import Path
+source, slotroot, output = map(Path, sys.argv[1:])
+run = runpy.run_path(str(source / "scripts/cargo_slot.py"))["run"]
+command = """set -eu
+cd "$1"
+cargo +1.100.0 build --locked -j 1 -p acp-host-io --example vtcode_linux_candidate
+install -m 0700 "$CARGO_TARGET_DIR/debug/examples/vtcode_linux_candidate" "$2"
+"""
+sys.exit(run(["sh", "-c", command, "_", str(source), str(output)], slotroot, 1))
+PY
+```
+
+确认槽位释放并核对 `readelf -dW` 后，在 ARM64 Lima 直接运行下一段。AMD64 在 QEMU 获分配后复制 `exec-lock/candidate`、`exec-lock/launcher` 和 `probe-source-53fac7dc44/scripts` 至 QEMU 私有 `$root`，使用同一命令。
+
+```sh
+variant="$root/exec-lock"
+probe="$root/probe-source-53fac7dc44"
+PYTHONPATH="$probe/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_candidate \
+  --binary "$variant/candidate/vtcode" --build-receipt "$variant/candidate/build-receipt.json" \
+  --launcher "$variant/launcher" --expect-exec-lock --output "$variant/probe-exec-lock"
+```
+
+本段准备未启动 Cargo 或 QEMU，双架构正向和生产回执继续待验。

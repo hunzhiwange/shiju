@@ -1,0 +1,16 @@
+{
+  "scope": "real candidate and production sandbox with synthetic Unix model endpoint",
+  "checks": {},
+  "passed": false,
+  "target": "aarch64-unknown-linux-gnu",
+  "glibc": "2.35",
+  "non_root": true,
+  "executable_sha256": "76768a60dd08df0ea4c069eca68539040fd2de962b9aefd38118131af1569826",
+  "build_receipt_sha256": "733963998e4b2e7039aded1991cce930d1227fd52d575bd6435fb3e1781ce00f",
+  "launcher_sha256": "f77b025a13a495ffdba7ee91b3ab4f1c6d239dcb70af62002e9f90df7190dbb2",
+  "stage": "initialize",
+  "readonly_probe_exit": 0,
+  "launcher_exit": 1,
+  "remaining_observed_processes": 0,
+  "error_type": "AssertionError"
+}

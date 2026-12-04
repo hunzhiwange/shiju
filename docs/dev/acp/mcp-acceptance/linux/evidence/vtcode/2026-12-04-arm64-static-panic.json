@@ -1,0 +1,30 @@
+{
+  "target": "aarch64-unknown-linux-gnu",
+  "executable_sha256": "76768a60dd08df0ea4c069eca68539040fd2de962b9aefd38118131af1569826",
+  "build_receipt_sha256": "733963998e4b2e7039aded1991cce930d1227fd52d575bd6435fb3e1781ce00f",
+  "first_probe_sha256": "05f44c84b0bf506f21c9c6eea10196b12679b33fe5a25b149b02e69e66a07b87",
+  "first_stderr_sha256": "966eb80efcf187aa34d561fdeda1cc5566cf70e8c363aa1126d0ebdac52463e0",
+  "launcher_sha256": "f77b025a13a495ffdba7ee91b3ab4f1c6d239dcb70af62002e9f90df7190dbb2",
+  "linked_acp_host_io_source_sha256": "7a183da6578a91e927aa6f1dc8f5efbab480b7156dc2126874e6d4823ed8327e",
+  "linked_seccomp_source_sha256": "ff4f8cedd8bd85b5eb3e05098f4ef1b304cb05ec447149d7ab8a27659211236f",
+  "linked_policy_contains_task4_signal_rule": true,
+  "vtcode_uses_threads_only": false,
+  "vtcode_supplier_exec_lock_present_in_tested_candidate": false,
+  "candidate_execve_succeeded": true,
+  "failure": {
+    "stage": "initialize",
+    "syscall": "socketpair",
+    "domain": "AF_UNIX",
+    "type": "SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK",
+    "protocol": 0,
+    "errno": "EPERM",
+    "panic_source": "tokio-1.54.1/src/signal/unix.rs:68",
+    "panic_message": "failed to create UnixStream: Os { code: 1, kind: PermissionDenied, message: \"Operation not permitted\" }"
+  },
+  "runs": [
+    {"kind": "first", "readonly_probe_exit": 0, "launcher_exit": 1, "observed_remaining_processes": 0},
+    {"kind": "syscall_trace", "readonly_probe_exit": 0, "launcher_exit": 1, "observed_remaining_processes": 0},
+    {"kind": "panic_trace", "readonly_probe_exit": 0, "launcher_exit": 1, "observed_remaining_processes": 0}
+  ],
+  "model_requests": 0
+}

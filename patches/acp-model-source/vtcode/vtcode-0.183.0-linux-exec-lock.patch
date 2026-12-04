@@ -1,0 +1,116 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -57,2 +57,8 @@
+ mod process_hardening;
++#[cfg(all(
++    target_os = "linux",
++    target_env = "gnu",
++    any(target_arch = "aarch64", target_arch = "x86_64")
++))]
++mod shiju_exec_lock;
+ mod startup;
+@@ -84,2 +90,11 @@
+ fn main() -> std::process::ExitCode {
++    #[cfg(all(
++        target_os = "linux",
++        target_env = "gnu",
++        any(target_arch = "aarch64", target_arch = "x86_64")
++    ))]
++    if let Err(error) = shiju_exec_lock::lock_managed_launch() {
++        vtcode_commons::diagnostics::stderr(format_args!("managed ACP exec lock failed: {error}"));
++        return std::process::ExitCode::FAILURE;
++    }
+     // Preserve the command launcher's admitted environment. Agent-specific
+--- /dev/null
++++ b/src/shiju_exec_lock.rs
+@@ -0,0 +1,90 @@
++//! Managed VT Code denies re-exec immediately after the reviewed sandbox entry.
++use nix::libc;
++use std::{ffi::OsStr, io};
++
++pub(super) fn lock_managed_launch() -> io::Result<()> {
++    if std::env::var_os("VW_ACP_LAUNCH_REFERENCE").as_deref() != Some(OsStr::new("isolated-unix-relay")) {
++        return Ok(());
++    }
++    lock_exec()
++}
++
++// Mirrors ShiJu process-sandbox's reviewed restricted stdio exec lock.
++const BPF_LOAD_WORD: u16 = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
++const BPF_EQUAL: u16 = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
++const BPF_RETURN: u16 = (libc::BPF_RET | libc::BPF_K) as u16;
++
++fn emit_native_seccomp_abi(mut emit: impl FnMut(u16, u8, u8, u32)) {
++    // Linux audit ABI identifiers for the two supported little-endian 64-bit targets.
++    #[cfg(target_arch = "x86_64")]
++    const AUDIT_ARCH: u32 = 0xc000_003e;
++    #[cfg(target_arch = "aarch64")]
++    const AUDIT_ARCH: u32 = 0xc000_00b7;
++
++    emit(BPF_LOAD_WORD, 0, 0, 4);
++    emit(BPF_EQUAL, 1, 0, AUDIT_ARCH);
++    emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
++    emit(BPF_LOAD_WORD, 0, 0, 0);
++    #[cfg(target_arch = "x86_64")]
++    {
++        // x32 has the same audit ABI with bit 30 set on system calls.
++        emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 0, 1, 1 << 30);
++        emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
++    }
++}
++
++/// Permanently deny `execve` and `execveat` across the current thread group.
++///
++/// Call in the reviewed native entry after Bubblewrap's first exec, before
++/// consuming request inputs, loading unreviewed code, or announcing protocol
++/// readiness. Abort startup if this returns an error. A trusted Rust entry
++/// can call directly. A trusted Node launcher must use a reviewed native
++/// binding before importing any supplier modules. Audit the initial loader,
++/// its libraries and initializers together with the entry and binding.
++///
++/// Existing filters remain in force. This runs within the child and does not
++/// attest startup to the host or verify the inherited filter's provenance.
++fn lock_exec() -> io::Result<()> {
++    for (option, expected) in [
++        (libc::PR_GET_NO_NEW_PRIVS, 1),
++        (libc::PR_GET_SECCOMP, libc::SECCOMP_MODE_FILTER as libc::c_int),
++    ] {
++        let zero = 0 as libc::c_ulong;
++        let status = unsafe { libc::prctl(option, zero, zero, zero, zero) };
++        if status < 0 {
++            return Err(io::Error::last_os_error());
++        }
++        if status != expected {
++            return Err(io::Error::new(
++                io::ErrorKind::PermissionDenied,
++                "restricted exec lock requires an inherited seccomp filter and no_new_privs",
++            ));
++        }
++    }
++    let mut instructions = Vec::new();
++    let mut emit = |code, jt, jf, k| instructions.push(libc::sock_filter { code, jt, jf, k });
++    emit_native_seccomp_abi(&mut emit);
++    for syscall in [libc::SYS_execve, libc::SYS_execveat] {
++        emit(BPF_EQUAL, 0, 1, syscall as u32);
++        emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
++    }
++    emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_ALLOW);
++    let program = libc::sock_fprog {
++        len: instructions.len() as u16,
++        filter: instructions.as_mut_ptr(),
++    };
++    let result = unsafe {
++        libc::syscall(
++            libc::SYS_seccomp,
++            libc::SECCOMP_SET_MODE_FILTER,
++            libc::SECCOMP_FILTER_FLAG_TSYNC,
++            &program as *const libc::sock_fprog,
++        )
++    };
++    match result {
++        0 => Ok(()),
++        -1 => Err(io::Error::last_os_error()),
++        // A positive TID means the kernel did not synchronize the filters.
++        _ => Err(io::Error::other("could not synchronize the restricted exec lock")),
++    }
++}

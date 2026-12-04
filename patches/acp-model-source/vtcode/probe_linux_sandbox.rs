@@ -14,7 +14,16 @@ fn main() -> Result<std::process::ExitCode, Box<dyn std::error::Error>> {
 
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args == ["--config", "/run/shiju/vtcode.toml", "acp"] {
+        use std::io::Read;
+
         check_readonly_mounts()?;
+        let mut request = [0];
+        if io::stdin().read(&mut request)? == 1 {
+            if request != [b'1'] {
+                return Err(io::Error::other("unexpected sandbox probe request").into());
+            }
+            check_threads_only()?;
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let [entry, socket, config] = args.as_slice() else {
@@ -60,6 +69,61 @@ fn check_readonly_mounts() -> std::io::Result<()> {
     }
     UnixStream::connect("/run/shiju/relay.sock")?;
     println!("vtcode-readonly-mounts-verified");
+    Ok(())
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn check_threads_only() -> std::io::Result<()> {
+    use acp_host_io::isolated_stdio::lock_restricted_stdio_exec;
+    use std::{io, os::fd::AsRawFd, os::unix::net::UnixStream, ptr};
+
+    fn denied(result: libc::c_int, operation: &str) -> io::Result<()> {
+        if result == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
+            return Ok(());
+        }
+        Err(io::Error::other(format!("sandbox must deny {operation} with EPERM")))
+    }
+
+    let (first, _second) = UnixStream::pair()?;
+    let socket = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+    if socket >= 0 {
+        unsafe { libc::close(socket) };
+    }
+    denied(socket, "an external socket")?;
+    let mut pair = [-1; 2];
+    let result = unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_DGRAM, 0, pair.as_mut_ptr()) };
+    if result == 0 {
+        for fd in pair {
+            unsafe { libc::close(fd) };
+        }
+    }
+    denied(result, "a datagram pair")?;
+    denied(unsafe { libc::sendmsg(first.as_raw_fd(), ptr::null(), 0) } as i32, "sendmsg")?;
+    denied(unsafe { libc::recvmsg(first.as_raw_fd(), ptr::null_mut(), 0) } as i32, "recvmsg")?;
+    // A wrongly permitted child exits without touching any state.
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        unsafe { libc::_exit(1) };
+    }
+    if pid > 0 {
+        unsafe { libc::waitpid(pid, ptr::null_mut(), 0) };
+    }
+    denied(pid, "fork")?;
+
+    lock_restricted_stdio_exec()?;
+    let entry = c"/app/entry";
+    let argv = [entry.as_ptr(), ptr::null()];
+    let envp = [ptr::null()];
+    denied(unsafe { libc::execve(entry.as_ptr(), argv.as_ptr(), envp.as_ptr()) }, "execve")?;
+    denied(
+        unsafe { libc::execveat(libc::AT_FDCWD, entry.as_ptr(), argv.as_ptr(), envp.as_ptr(), 0) },
+        "execveat",
+    )?;
+    println!("vtcode-threads-only-and-exec-verified");
     Ok(())
 }
 

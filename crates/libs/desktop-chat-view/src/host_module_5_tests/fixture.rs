@@ -271,7 +271,8 @@ impl RenderFixture {
             markdown_selection_text_idx: self.chat_markdown_selection.as_ref().map(|s| s.text_idx),
             links: crate::message_view::markdown_body::WorkspaceLinks {
                 visible: Rc::new(move |t| links.visible_target(t)),
-                open: Rc::new(move |t| Message::View(open.open(t))),
+                open: Rc::new(move |_, t| Message::View(open.open(t))),
+                thumbnail: Rc::new(|_, _| None),
             },
             emit: Rc::new(action),
             tools: ToolViews {
@@ -331,7 +332,7 @@ impl RenderFixture {
                     .map(|v| v.map(|_| Message::None))
                 }),
             },
-            attachments: Rc::new(|raw| AttachmentView {
+            attachments: Rc::new(|_, raw| AttachmentView {
                 text: raw.to_owned(),
                 has_attachments: false,
                 preview: Rc::new(|| iced::widget::Space::new().into()),

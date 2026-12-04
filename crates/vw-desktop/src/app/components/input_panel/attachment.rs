@@ -13,15 +13,29 @@ use iced::widget::{Space, column, container, mouse_area, text_editor};
 use iced::{Element, Length};
 pub(crate) use shared::{AttachmentDisplayItem, parse_attachment_markers};
 
-fn map_message(message: shared::Message) -> Message {
+fn map_message(message: shared::Message, open: impl FnOnce(String, usize) -> Message) -> Message {
     match message {
         shared::Message::Pick => Message::Project(message::ProjectMessage::AttachmentFilesPick),
-        shared::Message::Open(path) => Message::Preview(message::PreviewMessage::Open(path)),
+        shared::Message::PreviewImage { path, index } => open(path, index),
         shared::Message::Remove(path) => {
             Message::Project(message::ProjectMessage::RemoveAttachedFile(path))
         }
     }
 }
+
+fn open_draft_image(path: String, _: usize) -> Message {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use crate::app::chat_image_preview::{Source, open};
+        open(Source::Draft(path))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        Message::None
+    }
+}
+
 pub fn attachment_button(app: &App, mobile: bool) -> Element<'_, Message> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let max_images = app.multimodal_settings.max_images as usize;
@@ -34,7 +48,7 @@ pub fn attachment_button(app: &App, mobile: bool) -> Element<'_, Message> {
             max_image_size,
             super::styles::round_icon_button_style,
         )
-        .map(map_message);
+        .map(|event| map_message(event, open_draft_image));
     }
 
     let expanded = app.popover_visibility.file;
@@ -238,11 +252,33 @@ pub fn attachment_strip(app: &App) -> Element<'_, Message> {
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         &app.session_state.files,
     )
-    .map(map_message)
+    .map(|event| map_message(event, open_draft_image))
 }
 pub(crate) fn attachment_preview_strip(
-    i18n: crate::app::i18n::I18n,
+    app: &App,
+    session_id: Option<&str>,
+    sequence: u64,
     items: Vec<AttachmentDisplayItem>,
 ) -> Element<'static, Message> {
-    shared::attachment_preview_strip(i18n, items).map(map_message)
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use crate::app::chat_image_preview::{Source, display_handle, open};
+        let session_id = session_id.map(str::to_owned);
+        let source = move |path, index| Source::Message {
+            path,
+            session_id: session_id.clone(),
+            message_key: Some(format!("seq:{sequence}:attachment:{index}")),
+        };
+        shared::attachment_preview_strip(i18n, items, |path, index| {
+            display_handle(app, &source(path.to_owned(), index))
+        })
+        .map(move |event| map_message(event, |path, index| open(source(path, index))))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (session_id, sequence);
+        shared::attachment_preview_strip(i18n, items, |_, _| None)
+            .map(|event| map_message(event, |_, _| Message::None))
+    }
 }

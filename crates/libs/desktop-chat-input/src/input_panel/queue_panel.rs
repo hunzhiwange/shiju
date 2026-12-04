@@ -117,6 +117,7 @@ pub(super) fn queue_preview_label(i18n: I18n, item: &QueuePreview) -> String {
 pub(super) fn queue_attachment_previews(
     i18n: I18n,
     attachments: &[AttachmentDisplayItem],
+    created_ms: u64,
 ) -> Option<Element<'static, Message>> {
     if attachments.is_empty() {
         return None;
@@ -129,10 +130,16 @@ pub(super) fn queue_attachment_previews(
     let (visible, hidden) = attachments.split_at(thumbnail_count);
     let mut previews = row![].spacing(4).align_y(Alignment::Center);
     for attachment in visible {
-        let thumb = button(attachment_thumbnail(attachment.path.clone(), attachment.kind.clone()))
-            .padding(0)
-            .style(|theme, status| square_icon_button_style(theme, status, true))
-            .on_press(Message::QueueAttachmentOpen(attachment.path.clone()));
+        let thumb = attachment_thumbnail(attachment.path.clone(), attachment.kind.clone());
+        let thumb: Element<'static, Message> = if let Some(path) = attachment.preview_path() {
+            button(thumb)
+                .padding(0)
+                .style(|theme, status| square_icon_button_style(theme, status, true))
+                .on_press(Message::QueueImagePreview { path: path.into(), created_ms })
+                .into()
+        } else {
+            thumb
+        };
         previews = previews.push(
             Tooltip::new(
                 thumb,
@@ -320,7 +327,7 @@ pub fn queue_panel(
         .align_y(Alignment::Center);
 
         let mut row = row![status].spacing(8).align_y(Alignment::Center);
-        if let Some(previews) = queue_attachment_previews(i18n, &item.attachments) {
+        if let Some(previews) = queue_attachment_previews(i18n, &item.attachments, item.created_ms) {
             row = row.push(previews);
         }
         let row = row.push(info).push(actions);
@@ -356,6 +363,7 @@ pub fn queue_panel(
 /// 队列展示数据；发送配置仍由宿主拥有。
 pub struct QueuePreview {
     pub query: String,
+    pub created_ms: u64,
     pub is_guide: bool,
     pub attachments: Vec<AttachmentDisplayItem>,
 }

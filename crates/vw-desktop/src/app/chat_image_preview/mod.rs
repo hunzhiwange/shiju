@@ -1,0 +1,471 @@
+mod editor;
+pub(crate) mod storage;
+mod view;
+
+use crate::app::message::{EditorMessage, ViewMessage};
+use crate::app::state::ToastKind;
+use crate::app::{App, Message, Screen};
+use gateway_endpoint::GatewayEndpoint;
+use iced::Task;
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::image::Handle;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use editor::{Edit, Editor, Tool, Zoom};
+use storage::Loaded;
+pub(crate) use storage::Source;
+pub(super) use view::with_preview;
+
+#[derive(Default)]
+pub(crate) struct State {
+    serial: u64,
+    active: Option<Preview>,
+}
+
+impl State {
+    pub(crate) fn is_open(&self) -> bool {
+        self.active.is_some()
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.active = None;
+    }
+}
+
+struct Preview {
+    id: u64,
+    source: Source,
+    endpoint: GatewayEndpoint,
+    project: Option<String>,
+    session: Option<String>,
+    screen: Screen,
+    gateway_generation: u64,
+    image: Option<Arc<Loaded>>,
+    editor: Editor,
+    color_hex: String,
+    zoom: Zoom,
+    fit_percent: Option<u16>,
+    popup: Option<Popup>,
+    busy: Option<Operation>,
+    saved_edits: bool,
+    confirm_close: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Popup {
+    Zoom,
+    Shape,
+    Color,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Operation {
+    Save,
+    Download,
+}
+
+#[derive(Clone, Debug)]
+#[allow(private_interfaces)]
+pub(crate) enum Event {
+    Open(Source),
+    Loaded(u64, Result<Arc<Loaded>, &'static str>),
+    SetTool(Tool),
+    ColorDraftChanged(String),
+    SetColor(iced::Color),
+    SetZoom(Zoom),
+    Popup(Popup),
+    DismissPopup,
+    Canvas(Edit),
+    TextChanged(String),
+    TextConfirmed,
+    TextCanceled,
+    Undo,
+    Redo,
+    Delete,
+    Save,
+    Saved(u64, Result<PathBuf, &'static str>),
+    Download,
+    Downloaded(u64, Result<bool, &'static str>),
+    Close,
+    KeepEditing,
+    Discard,
+}
+
+pub(crate) fn open(source: Source) -> Message {
+    event(Event::Open(source))
+}
+
+fn event(action: Event) -> Message {
+    Message::ChatImagePreview(action)
+}
+
+fn feedback(app: &mut App, kind: ToastKind, label: &'static str) -> Task<Message> {
+    app.show_localized_toast(kind, label, vec![])
+}
+
+pub(super) fn close_if_stale(app: &mut App) {
+    if app.chat_image_preview.active.as_ref().is_some_and(|preview| !scope_is_current(app, preview))
+    {
+        app.chat_image_preview.close();
+    }
+}
+
+fn scope_is_current(app: &App, preview: &Preview) -> bool {
+    preview.project == app.navigation_tabs.project_path
+        && preview.session == app.session_state.active_session_id
+        && preview.screen == app.navigation_tabs.screen
+        && preview.gateway_generation == app.session_state.session_view_cache.navigation_generation
+}
+
+pub(super) fn intercept(app: &mut App, message: &Message) -> Option<Task<Message>> {
+    let preview = app.chat_image_preview.active.as_ref()?;
+    match message {
+        Message::View(ViewMessage::GlobalKeyPressed(key, modifiers)) => {
+            let action = shortcut(preview, key, *modifiers);
+            Some(action.map_or_else(Task::none, |action| update(app, action)))
+        }
+        Message::CopyShortcut
+        | Message::CutShortcut
+        | Message::PasteShortcut
+        | Message::ClipboardShortcutRouted { .. }
+        | Message::View(ViewMessage::DroppedFilePath(_) | ViewMessage::NavigateHistory(..))
+        | Message::Editor(EditorMessage::OpenSearch | EditorMessage::OpenReplace) => {
+            Some(Task::none())
+        }
+        _ => None,
+    }
+}
+
+fn shortcut(preview: &Preview, key: &Key, modifiers: Modifiers) -> Option<Event> {
+    if *key == Key::Named(Named::Escape) {
+        return Some(if preview.confirm_close {
+            Event::KeepEditing
+        } else if preview.popup.is_some() {
+            Event::DismissPopup
+        } else if preview.editor.text_draft().is_some() {
+            Event::TextCanceled
+        } else {
+            Event::Close
+        });
+    }
+    if preview.confirm_close || preview.popup.is_some() || preview.editor.text_draft().is_some() {
+        return None;
+    }
+    if let Key::Character(character) = key
+        && modifiers.command()
+        && !modifiers.alt()
+    {
+        if character.eq_ignore_ascii_case("s") {
+            return Some(Event::Save);
+        }
+        if character.eq_ignore_ascii_case("z") {
+            return Some(if modifiers.shift() { Event::Redo } else { Event::Undo });
+        }
+        if character.eq_ignore_ascii_case("y") {
+            return Some(Event::Redo);
+        }
+    }
+    matches!(key, Key::Named(Named::Delete | Named::Backspace)).then_some(Event::Delete)
+}
+
+pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
+    match action {
+        Event::Open(source) => return start(app, source),
+        Event::Saved(id, result) => return finish_save(app, id, result),
+        Event::Downloaded(id, result) => return finish_download(app, id, result),
+        _ => {}
+    }
+    let Some(preview) = app.chat_image_preview.active.as_mut() else {
+        return Task::none();
+    };
+    if preview.busy.is_some() {
+        return Task::none();
+    }
+    if preview.confirm_close && !matches!(action, Event::KeepEditing | Event::Discard) {
+        return Task::none();
+    }
+    match action {
+        Event::Loaded(id, result) if id == preview.id => match result {
+            Ok(data) => {
+                let thumbnail = data.thumbnail.clone();
+                let source = preview.source.clone();
+                preview.image = Some(data);
+                if let Some(thumbnail) = thumbnail {
+                    crate::app::message::chat::media_jobs::record_image_thumbnail(
+                        app, &source, thumbnail,
+                    );
+                }
+            }
+            Err(label) => {
+                app.chat_image_preview.active = None;
+                return feedback(app, ToastKind::Error, label);
+            }
+        },
+        Event::SetTool(tool) => {
+            preview.editor.commit_text();
+            preview.editor.tool = tool;
+            preview.popup = None;
+        }
+        Event::ColorDraftChanged(value) => preview.color_hex = value,
+        Event::SetColor(color) => {
+            preview.editor.set_color(color);
+            preview.color_hex = color_hex(color);
+        }
+        Event::SetZoom(zoom) => {
+            preview.zoom = zoom;
+            preview.popup = None;
+        }
+        Event::Popup(popup) => {
+            if popup == Popup::Color {
+                preview.color_hex = color_hex(preview.editor.color);
+            }
+            preview.popup = (preview.popup != Some(popup)).then_some(popup);
+        }
+        Event::DismissPopup => preview.popup = None,
+        Event::Canvas(Edit::FitPercent { image_id, percent }) => {
+            if image_id == preview.id {
+                preview.fit_percent = Some(percent);
+            }
+        }
+        Event::Canvas(edit) => {
+            if preview.popup.is_none() {
+                let editing_text = preview.editor.text_draft().is_some();
+                let previous_color = preview.editor.color;
+                preview.editor.apply(edit);
+                if previous_color != preview.editor.color {
+                    preview.color_hex = color_hex(preview.editor.color);
+                }
+                if !editing_text && preview.editor.text_draft().is_some() {
+                    return iced::widget::operation::focus(view::TEXT_INPUT);
+                }
+            }
+        }
+        Event::TextChanged(value) => preview.editor.set_text_draft(value),
+        Event::TextConfirmed => {
+            preview.editor.commit_text();
+        }
+        Event::TextCanceled => {
+            preview.editor.cancel_text();
+        }
+        Event::Undo => preview.editor.undo(),
+        Event::Redo => preview.editor.redo(),
+        Event::Delete => {
+            if preview.editor.text_draft().is_none() {
+                preview.editor.delete_selected();
+            }
+        }
+        Event::Save => return save(app),
+        Event::Download => return download(preview),
+        Event::Close => {
+            if preview.editor.is_dirty() {
+                preview.popup = None;
+                preview.confirm_close = true;
+            } else {
+                app.chat_image_preview.active = None;
+            }
+        }
+        Event::KeepEditing => {
+            preview.confirm_close = false;
+            if preview.editor.text_draft().is_some() {
+                return iced::widget::operation::focus(view::TEXT_INPUT);
+            }
+        }
+        Event::Discard => app.chat_image_preview.active = None,
+        Event::Loaded(..) | Event::Open(_) | Event::Saved(..) | Event::Downloaded(..) => {}
+    }
+    Task::none()
+}
+
+fn start(app: &mut App, source: Source) -> Task<Message> {
+    let state = &mut app.chat_image_preview;
+    if state.active.is_some() {
+        return Task::none();
+    }
+    state.serial = state.serial.wrapping_add(1);
+    let id = state.serial;
+    let endpoint = crate::app::gateway_client_endpoint();
+    let editor = Editor::default();
+    let color_hex = color_hex(editor.color);
+    state.active = Some(Preview {
+        id,
+        source: source.clone(),
+        endpoint: endpoint.clone(),
+        project: app.navigation_tabs.project_path.clone(),
+        session: app.session_state.active_session_id.clone(),
+        screen: app.navigation_tabs.screen,
+        gateway_generation: app.session_state.session_view_cache.navigation_generation,
+        image: None,
+        editor,
+        color_hex,
+        zoom: Zoom::Fit,
+        fit_percent: None,
+        popup: None,
+        busy: None,
+        saved_edits: false,
+        confirm_close: false,
+    });
+    Task::perform(storage::load(source, endpoint), move |result| {
+        event(Event::Loaded(id, result.map(Arc::new)))
+    })
+}
+
+fn color_hex(color: iced::Color) -> String {
+    let hex = desktop_ui_controls::color_picker::format_rgba_to_hex(color.r, color.g, color.b, 1.0);
+    hex[..7].to_owned()
+}
+
+fn save(app: &mut App) -> Task<Message> {
+    let max_draft_bytes =
+        (app.multimodal_settings.max_image_size_mb as usize).clamp(1, 20) * 1024 * 1024;
+    let Some(preview) = app.chat_image_preview.active.as_mut() else {
+        return Task::none();
+    };
+    if !preview.source.can_save() {
+        return Task::none();
+    }
+    let Some(image) = &preview.image else {
+        return Task::none();
+    };
+    preview.editor.commit_text();
+    if !preview.editor.is_dirty() {
+        return Task::none();
+    }
+    preview.popup = None;
+    preview.busy = Some(Operation::Save);
+    let id = preview.id;
+    let source = preview.source.clone();
+    let endpoint = preview.endpoint.clone();
+    let data = Arc::clone(image);
+    let editor = preview.editor.clone();
+    Task::perform(
+        async move {
+            let pixels = composite(editor, data).await?;
+            storage::save(source, endpoint, pixels, max_draft_bytes).await
+        },
+        move |result| event(Event::Saved(id, result)),
+    )
+}
+
+async fn composite(editor: Editor, data: Arc<Loaded>) -> Result<image::RgbaImage, &'static str> {
+    crate::app::spawn_blocking_opt(move || editor.composite(&data.image))
+        .await
+        .ok_or("无法生成编辑后的图片")
+}
+
+fn download(preview: &mut Preview) -> Task<Message> {
+    let Some(image) = &preview.image else {
+        return Task::none();
+    };
+    preview.editor.commit_text();
+    preview.popup = None;
+    preview.busy = Some(Operation::Download);
+    let id = preview.id;
+    let data = Arc::clone(image);
+    let editor = (preview.saved_edits || preview.editor.is_dirty()).then(|| preview.editor.clone());
+    Task::perform(
+        async move {
+            let edited = if let Some(editor) = editor {
+                Some(composite(editor, Arc::clone(&data)).await?)
+            } else {
+                None
+            };
+            storage::download(data.original.clone(), edited).await
+        },
+        move |result| event(Event::Downloaded(id, result)),
+    )
+}
+
+fn finish_download(app: &mut App, id: u64, result: Result<bool, &'static str>) -> Task<Message> {
+    let Some(preview) = app.chat_image_preview.active.as_mut().filter(|preview| preview.id == id)
+    else {
+        return Task::none();
+    };
+    preview.busy = None;
+    match result {
+        Ok(true) => feedback(app, ToastKind::Success, "图片已下载"),
+        Ok(false) => Task::none(),
+        Err(label) => feedback(app, ToastKind::Error, label),
+    }
+}
+
+fn finish_save(app: &mut App, id: u64, result: Result<PathBuf, &'static str>) -> Task<Message> {
+    let Some(mut preview) = app.chat_image_preview.active.take() else {
+        return Task::none();
+    };
+    if preview.id != id {
+        app.chat_image_preview.active = Some(preview);
+        return Task::none();
+    }
+    preview.busy = None;
+    let outcome = result.and_then(|path| apply_saved_path(app, &mut preview, path));
+    if outcome.is_ok() {
+        preview.editor.mark_saved();
+        preview.saved_edits = true;
+    }
+    app.chat_image_preview.active = Some(preview);
+    match outcome {
+        Ok(()) => feedback(app, ToastKind::Success, "图片已保存"),
+        Err(label) => feedback(app, ToastKind::Error, label),
+    }
+}
+
+fn apply_saved_path(
+    app: &mut App,
+    preview: &mut Preview,
+    path: PathBuf,
+) -> Result<(), &'static str> {
+    if !matches!(&preview.source, Source::Draft(_) | Source::Queued { .. }) {
+        return Ok(());
+    }
+    let missing = "原图片已从草稿或队列移除";
+    if !scope_is_current(app, preview) {
+        return Err(missing);
+    }
+    let replacement = path.to_str().ok_or(missing)?.to_owned();
+    match &mut preview.source {
+        Source::Draft(old) => {
+            replace_attachment(&mut app.session_state.files, old, &replacement).ok_or(missing)?;
+            *old = replacement;
+        }
+        Source::Queued { path: old, created_ms } => {
+            let attachment = app
+                .current_session_runtime_mut()
+                .request_lifecycle
+                .queue
+                .iter_mut()
+                .filter(|item| item.created_ms == *created_ms)
+                .find_map(|item| replace_attachment(&mut item.attachments, old, &replacement));
+            attachment.ok_or(missing)?;
+            *old = replacement;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn replace_attachment(files: &mut [String], old: &str, replacement: &str) -> Option<()> {
+    let file = files.iter_mut().find(|file| file.as_str() == old)?;
+    replacement.clone_into(file);
+    Some(())
+}
+
+pub(crate) fn display_handle(app: &App, source: &Source) -> Option<Handle> {
+    let settings = &app.gateway_client_settings;
+    let server = settings.servers.iter().find(|server| server.id == settings.selected_server_id)?;
+    let config = config_ui::GatewayClientSystemSettingsConfig {
+        active_server_id: server.id.clone(),
+        servers: vec![server.to_config()],
+        ..Default::default()
+    };
+    let endpoint = desktop_config::config_gateway::gateway_client_endpoint_from_config(&config);
+    let path = storage::edited_path(source, &endpoint)?;
+    edited_handle(&path)
+}
+
+fn edited_handle(path: &Path) -> Option<Handle> {
+    let metadata = path.metadata().ok()?;
+    let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    let key = path.with_extension(format!("{}-{}.png", modified.as_nanos(), metadata.len()));
+    Some(Handle::Path(Handle::from_path(key).id(), path.to_path_buf()))
+}

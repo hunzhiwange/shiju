@@ -54,6 +54,7 @@ fn attachment_only_queue_titles_distinguish_images_and_documents() {
     let i18n = I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
     let mut item = QueuePreview {
         query: String::new(),
+        created_ms: 0,
         is_guide: false,
         attachments: (0..8)
             .map(|index| AttachmentDisplayItem::from_local_path(format!("{index}.png")))
@@ -74,9 +75,9 @@ fn attachment_rows_reserve_the_second_slot_for_overflow() {
     let attachments: Vec<_> = (0..8)
         .map(|index| AttachmentDisplayItem::from_local_path(format!("{index}.png")))
         .collect();
-    assert!(queue_attachment_previews(i18n, &[]).is_none());
+    assert!(queue_attachment_previews(i18n, &[], 0).is_none());
     for (length, slots) in [(1, 1), (2, 2), (8, 2)] {
-        let previews = queue_attachment_previews(i18n, &attachments[..length]).unwrap();
+        let previews = queue_attachment_previews(i18n, &attachments[..length], 0).unwrap();
         let children = previews.as_widget().children();
         assert_eq!(children.len(), slots);
     }

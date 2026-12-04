@@ -547,7 +547,17 @@ fn slice_message(message: desktop_chat_input::input_panel::slice_message::Messag
         Local::CutInputSelection => message::ChatMessage::CutInputSelection,
         Local::SelectAllInput => message::ChatMessage::SelectAllInput,
         Local::QueueGuide(v) => message::ChatMessage::QueueGuide(v),
-        Local::QueueAttachmentOpen(path) => return Message::Preview(message::PreviewMessage::Open(path)),
+        Local::QueueImagePreview { path, created_ms } => {
+            #[cfg(not(target_arch = "wasm32"))]
+            return crate::app::chat_image_preview::open(
+                crate::app::chat_image_preview::Source::Queued { path, created_ms },
+            );
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = (path, created_ms);
+                return Message::None;
+            }
+        }
         Local::QueueEdit(v) => message::ChatMessage::QueueEdit(v),
         Local::QueueCopy(v) => message::ChatMessage::QueueCopy(v),
         Local::QueueUp(v) => message::ChatMessage::QueueUp(v),

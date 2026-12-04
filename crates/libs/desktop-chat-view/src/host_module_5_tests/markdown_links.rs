@@ -25,7 +25,8 @@ impl<'a> WorkspaceLinks<'a> {
         let open = self.clone();
         crate::message_view::markdown_body::WorkspaceLinks {
             visible: std::rc::Rc::new(move |t| visible.visible_target(t)),
-            open: std::rc::Rc::new(move |t| open.open(t)),
+            open: std::rc::Rc::new(move |_, t| open.open(t)),
+            thumbnail: std::rc::Rc::new(|_, _| None),
         }
     }
 }

@@ -14,7 +14,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image::{Handle as ImageHandle, Image};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::Position;
-use iced::widget::{Space, button, container, rich_text, row, scrollable, span, text, tooltip};
+use iced::widget::{Space, button, container, row, scrollable, text, tooltip};
 use iced::{Color, ContentFit, Element, Length, Theme};
 
 use desktop_assets::assets::Icon;
@@ -22,6 +22,7 @@ use super::composer_icons::ComposerIcon;
 use super::icons::icon_svg;
 use super::surface_styles::{BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE};
 use desktop_ui_controls::tooltip::tooltip_dark_style;
+use desktop_ui_controls::selectable_text::markdown_links::is_raster_image_path as is_supported_image_attachment;
 use desktop_i18n::I18n;
 
 mod add_icon;
@@ -29,7 +30,7 @@ mod add_icon;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
     Pick,
-    Open(String),
+    PreviewImage { path: String, index: usize },
     Remove(String),
 }
 
@@ -66,19 +67,11 @@ impl AttachmentDisplayItem {
             Path::new(&self.path).file_name().and_then(std::ffi::OsStr::to_str)
         }).unwrap_or(&self.path)
     }
-}
 
-fn is_supported_image_attachment(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| {
-            matches!(
-                ext.to_ascii_lowercase().as_str(),
-                "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"
-            )
-        })
-        .unwrap_or(false)
+    pub(super) fn preview_path(&self) -> Option<&str> {
+        (cfg!(not(target_arch = "wasm32")) && self.kind == AttachmentDisplayKind::Image)
+            .then_some(self.path.as_str())
+    }
 }
 
 fn chip_style(theme: &Theme) -> iced::widget::container::Style {
@@ -223,26 +216,43 @@ pub(super) fn attachment_thumbnail<Message: 'static>(
     path: String,
     kind: AttachmentDisplayKind,
 ) -> Element<'static, Message> {
-    match kind {
-        AttachmentDisplayKind::Image if Path::new(&path).exists() => container(
-            Image::new(ImageHandle::from_path(path))
-                .width(Length::Fixed(28.0))
-                .height(Length::Fixed(28.0))
+    thumbnail(&path, kind, None, 28.0, 28.0, ContentFit::Cover)
+}
+
+fn thumbnail<Message: 'static>(
+    path: &str,
+    kind: AttachmentDisplayKind,
+    handle: Option<ImageHandle>,
+    width: f32,
+    height: f32,
+    fit: ContentFit,
+) -> Element<'static, Message> {
+    let handle = handle.or_else(|| {
+        (kind == AttachmentDisplayKind::Image
+            && !path.starts_with("data:")
+            && Path::new(path).is_file())
+        .then(|| ImageHandle::from_path(path))
+    });
+    match handle {
+        Some(handle) => container(
+            Image::new(handle)
+                .width(width)
+                .height(height)
                 .border_radius(8.0)
-                .content_fit(ContentFit::Cover),
+                .content_fit(fit),
         )
-        .width(Length::Fixed(28.0))
-        .height(Length::Fixed(28.0))
+        .width(width)
+        .height(height)
         .style(chip_thumb_style)
         .into(),
-        _ => {
+        None => {
             let icon = match kind {
                 AttachmentDisplayKind::Image => Icon::Image,
                 AttachmentDisplayKind::Document => Icon::FileText,
             };
             container(icon_svg(icon, BOTTOM_BAR_ICON_SIZE))
-                .width(Length::Fixed(28.0))
-                .height(Length::Fixed(28.0))
+                .width(width)
+                .height(height)
                 .align_x(Horizontal::Center)
                 .align_y(Vertical::Center)
                 .style(chip_thumb_style)
@@ -289,40 +299,53 @@ fn truncate_attachment_name_middle(name: &str, max_chars: usize) -> String {
     format!("{head}{ATTACHMENT_NAME_ELLIPSIS}{tail}")
 }
 
-fn open_attachment_message(path: String) -> Message {
-    Message::Open(path)
-}
-
 fn attachment_chip(
     i18n: I18n,
     item: AttachmentDisplayItem,
+    index: usize,
     remove_message: Option<Message>,
+    display: Option<ImageHandle>,
 ) -> Element<'static, Message> {
-    let truncated_name = truncate_attachment_name_middle(item.name(), ATTACHMENT_NAME_MAX_CHARS);
+    let action = item.preview_path().map(|path| Message::PreviewImage { path: path.into(), index });
+    let name = if item.path.starts_with("data:") {
+        i18n.__("图片").to_owned()
+    } else {
+        truncate_attachment_name_middle(item.name(), ATTACHMENT_NAME_MAX_CHARS)
+    };
     let AttachmentDisplayItem { path, kind, .. } = item;
     let label = match kind {
         AttachmentDisplayKind::Image => "图片",
         AttachmentDisplayKind::Document => "文件",
     };
-    let open_path = path.clone();
-    let name_view: Element<'static, Message> =
-        rich_text([span(truncated_name).underline(true).link(open_path)])
-            .size(12)
-            .style(|theme: &Theme| iced::widget::text::Style {
-                color: Some(theme.extended_palette().primary.base.color.scale_alpha(0.92)),
+    let has_remove = remove_message.is_some();
+    let fill: Element<'static, Message> = if kind == AttachmentDisplayKind::Image && !has_remove {
+        thumbnail(&path, kind, display, 112.0, 78.0, ContentFit::Contain)
+    } else {
+        row![
+            thumbnail(&path, kind, display, 28.0, 28.0, ContentFit::Cover),
+            text(i18n.__(label)).size(11).style(|theme: &Theme| iced::widget::text::Style {
+                color: Some(theme.palette().text.scale_alpha(0.65)),
+            }),
+            text(name).size(12),
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center)
+        .into()
+    };
+    let fill: Element<'static, Message> = if let Some(action) = action {
+        button(fill)
+            .padding([5, 8])
+            .style(|theme, status| {
+                let mut style = chip_close_style(theme, status);
+                style.border.radius = 12.0.into();
+                style
             })
-            .on_link_click(open_attachment_message)
-            .into();
-
-    let mut chip_row = row![
-        attachment_thumbnail(path.clone(), kind.clone()),
-        text(i18n.__(label)).size(11).style(|theme: &Theme| iced::widget::text::Style {
-            color: Some(theme.palette().primary.scale_alpha(0.92)),
-        }),
-        name_view,
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center);
+            .on_press(action)
+            .into()
+    } else {
+        container(fill).padding([5, 8]).into()
+    };
+    let mut chip_row = row![fill].align_y(iced::Alignment::Center);
 
     if let Some(remove_message) = remove_message {
         let remove = button(
@@ -338,10 +361,12 @@ fn attachment_chip(
         chip_row = chip_row.push(remove);
     }
 
-    let content = container(chip_row).padding([5, 8]).style(chip_style);
+    let content = container(chip_row)
+        .padding(iced::Padding::ZERO.right(if has_remove { 4 } else { 0 }))
+        .style(chip_style);
 
     let tip = container(
-        text(path)
+        text(if path.starts_with("data:") { i18n.__("预览图片").to_owned() } else { path })
             .size(12)
             .wrapping(text::Wrapping::WordOrGlyph)
             .style(|_theme: &Theme| iced::widget::text::Style { color: Some(Color::WHITE) }),
@@ -356,14 +381,16 @@ fn attachment_chip(
 pub fn attachment_preview_strip(
     i18n: I18n,
     items: Vec<AttachmentDisplayItem>,
+    display: impl Fn(&str, usize) -> Option<ImageHandle>,
 ) -> Element<'static, Message> {
     if items.is_empty() {
         return Space::new().height(Length::Fixed(0.0)).into();
     }
 
     let mut chips = row![].spacing(8).align_y(iced::Alignment::Center);
-    for item in items {
-        chips = chips.push(attachment_chip(i18n, item, None));
+    for (index, item) in items.into_iter().enumerate() {
+        let handle = item.preview_path().and_then(|path| display(path, index));
+        chips = chips.push(attachment_chip(i18n, item, index, None, handle));
     }
 
     scrollable(chips)
@@ -496,12 +523,14 @@ pub fn attachment_strip(i18n: I18n, files: &[String]) -> Element<'static, Messag
     }
 
     let mut chips = row![].spacing(8).align_y(iced::Alignment::Center);
-    for path in files {
+    for (index, path) in files.iter().enumerate() {
         let item = AttachmentDisplayItem::from_local_path(path.clone());
         chips = chips.push(attachment_chip(
             i18n,
             item,
+            index,
             Some(Message::Remove(path.to_string())),
+            None,
         ));
     }
 

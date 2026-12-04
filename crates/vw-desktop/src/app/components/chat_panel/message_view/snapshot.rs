@@ -7,6 +7,7 @@ use desktop_chat_view::message_view::{
 use std::rc::Rc;
 pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
     let runtime = app.current_session_runtime_ref();
+    let seq_base = runtime.map_or(0, |runtime| runtime.stream_save.seq_base);
     let recovery = runtime.and_then(|r| r.model_recovery.as_ref()).map(|(_, event)| event);
     MessageViewSnapshot {
         chat: &app.chat_view.chat,
@@ -43,7 +44,9 @@ pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
             .is_some_and(|h| super::super::utils::is_recent_copy(app, h)),
         now_ms: crate::app::time::now_ms(),
         status_animation_frame: app.status_animation_frame,
-        links: workspace_links(app),
+        links: workspace_links(app, app.session_state.active_session_id.as_deref(), move |index| {
+            seq_base.saturating_add(index as u64)
+        }),
         emit: Rc::new(move |event| match event {
             Action::CopyChatMessage { session_id, message_idx } => {
                 Message::CopyChatMessage { session_id, message_idx }
@@ -95,20 +98,44 @@ pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
                 )
             }),
         },
-        attachments: Rc::new(move |raw| attachment_view(app, raw)),
+        attachments: Rc::new(move |index, raw| {
+            attachment_view(
+                app,
+                app.session_state.active_session_id.as_deref(),
+                seq_base.saturating_add(index as u64),
+                raw,
+            )
+        }),
     }
 }
 
-pub(crate) fn workspace_links(app: &App) -> WorkspaceLinks<'_, Message> {
-    let links = super::markdown_links::WorkspaceLinks::new(app);
+pub(crate) fn workspace_links<'a>(
+    app: &'a App,
+    session_id: Option<&'a str>,
+    sequence: impl Fn(usize) -> u64 + Copy + 'a,
+) -> WorkspaceLinks<'a, Message> {
+    let links = super::markdown_links::WorkspaceLinks::new(app, session_id);
     let open = links.clone();
+    #[cfg(not(target_arch = "wasm32"))]
+    let thumbnail = links.clone();
     WorkspaceLinks {
         visible: Rc::new(move |target| links.visible_target(target)),
-        open: Rc::new(move |target| open.open(target)),
+        open: Rc::new(move |index, target| open.open(target, session_id, index.map(sequence))),
+        #[cfg(not(target_arch = "wasm32"))]
+        thumbnail: Rc::new(move |index, target| {
+            thumbnail.thumbnail(app, target, session_id, sequence(index))
+        }),
+        #[cfg(target_arch = "wasm32")]
+        thumbnail: Rc::new(|_, _| None),
     }
 }
 
-pub(crate) fn attachment_view<'a>(app: &'a App, raw: &str) -> AttachmentView<'a, Message> {
+pub(crate) fn attachment_view<'a>(
+    app: &'a App,
+    session_id: Option<&'a str>,
+    sequence: u64,
+    raw: &str,
+) -> AttachmentView<'a, Message> {
     let (text, items) =
         crate::app::components::input_panel::attachment::parse_attachment_markers(raw);
     AttachmentView {
@@ -116,7 +143,9 @@ pub(crate) fn attachment_view<'a>(app: &'a App, raw: &str) -> AttachmentView<'a,
         has_attachments: !items.is_empty(),
         preview: Rc::new(move || {
             crate::app::components::input_panel::attachment::attachment_preview_strip(
-                crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+                app,
+                session_id,
+                sequence,
                 items.clone(),
             )
         }),

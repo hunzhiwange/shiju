@@ -173,7 +173,7 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
         assistant_render_blocks(content, content_hash, render_cache.as_ref(), false);
     let assistant_has_tool_blocks =
         assistant_blocks.iter().any(|block| matches!(block, super::ParsedChatBlock::Tool { .. }));
-    let attachments = (app.attachments)(content);
+    let attachments = (app.attachments)(idx, content);
     let cleaned_attachment_text = &attachments.text;
     let prefer_attachment_card_render =
         attachments.has_attachments && !has_special_assistant_blocks;

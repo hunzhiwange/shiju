@@ -5,7 +5,7 @@
 use super::{
     AttachmentDisplayItem, AttachmentDisplayKind, attachment_chip,
     attachment_preview_strip, attachment_thumbnail, chip_close_style, chip_style,
-    chip_thumb_style, is_supported_image_attachment, open_attachment_message,
+    chip_thumb_style, is_supported_image_attachment,
     parse_attachment_markers, split_attachment_name_extension, truncate_attachment_name_middle,
 };
 use super::Message;
@@ -180,6 +180,8 @@ fn attachment_chip_builds_with_optional_remove_action_and_display_name_sources()
             display_name: Some("Quarterly report.pdf".to_string()),
             kind: AttachmentDisplayKind::Document,
         },
+        0,
+        None,
         None,
     );
     assert_size(&without_remove, Length::Shrink, Length::Shrink);
@@ -190,9 +192,11 @@ fn attachment_chip_builds_with_optional_remove_action_and_display_name_sources()
     let with_remove = attachment_chip(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         AttachmentDisplayItem::from_local_path(missing_image_path.to_string_lossy()),
+        0,
         Some(Message::Remove(
             missing_image_path.to_string_lossy().into_owned(),
         )),
+        None,
     );
     assert_size(&with_remove, Length::Shrink, Length::Shrink);
 
@@ -203,19 +207,20 @@ fn attachment_chip_builds_with_optional_remove_action_and_display_name_sources()
             display_name: None,
             kind: AttachmentDisplayKind::Document,
         },
+        0,
+        None,
         None,
     );
     assert_size(&empty_path, Length::Shrink, Length::Shrink);
 }
 
 #[test]
-fn attachment_click_opens_file_in_preview_editor() {
-    let path = "/tmp/vibewindow-paste-example.txt".to_string();
+fn attachment_preview_is_available_only_for_images() {
+    let image = AttachmentDisplayItem::from_local_path("/tmp/screenshot.png");
+    let document = AttachmentDisplayItem::from_local_path("/tmp/report.txt");
 
-    assert!(matches!(
-        open_attachment_message(path.clone()),
-        Message::Open(opened_path) if opened_path == path
-    ));
+    assert_eq!(image.preview_path(), cfg!(not(target_arch = "wasm32")).then_some(image.path.as_str()));
+    assert_eq!(document.preview_path(), None);
 }
 
 #[test]
@@ -292,6 +297,7 @@ fn attachment_preview_strip_builds_empty_and_non_empty_elements() {
     let empty = attachment_preview_strip(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         vec![],
+        |_, _| None,
     );
     assert_size(&empty, Length::Shrink, Length::Fixed(0.0));
 
@@ -304,6 +310,7 @@ fn attachment_preview_strip_builds_empty_and_non_empty_elements() {
             AttachmentDisplayItem::from_local_path(missing_image_path.to_string_lossy()),
             AttachmentDisplayItem::from_local_path("/tmp/readme.txt"),
         ],
+        |_, _| None,
     );
     assert_size(&populated, Length::Shrink, Length::Shrink);
 }

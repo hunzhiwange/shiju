@@ -226,6 +226,8 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let workbench_editor = crate::app::git_workbench::visible_editor(self);
         let task = self.dispatch(message);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::app::chat_image_preview::close_if_stale(self);
         let task = Task::batch([
             task,
             message::preview::tab::focus_context_changed(self, preview_editor),
@@ -266,6 +268,10 @@ impl App {
     }
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(task) = crate::app::chat_image_preview::intercept(self, &message) {
+            return task;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         let message = match message {
             Message::CliWorkbench(event) => {
@@ -311,6 +317,8 @@ impl App {
         let usage_was_visible = crate::app::views::usage::center::is_visible(self);
         let refresh_pins = self.prepare_session_ui_projection(&message);
         let task = match message {
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::ChatImagePreview(event) => crate::app::chat_image_preview::update(self, event),
             #[cfg(not(target_arch = "wasm32"))]
             Message::WorkbenchProjects(event) => crate::app::workbench_projects::update(self, event),
             Message::ProjectOrdering(event) => crate::app::project_order::update(self, event),

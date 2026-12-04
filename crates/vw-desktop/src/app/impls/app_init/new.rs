@@ -104,6 +104,8 @@ impl App {
         let channels_settings = settings_builders::build_channels_settings(&channels_cfg);
         // 创建应用程序实例并初始化所有状态字段
         let mut app = Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            chat_image_preview: Default::default(),
             git: desktop_git_ui::state::State::new(cfg_show_git_diff_summary, cfg_show_git_diff_highlight),
             // ========== 基础状态 ==========
             #[cfg(not(target_arch = "wasm32"))]

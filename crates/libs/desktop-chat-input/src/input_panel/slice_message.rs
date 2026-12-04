@@ -20,7 +20,7 @@ pub enum Message {
     CutInputSelection,
     SelectAllInput,
     QueueGuide(usize),
-    QueueAttachmentOpen(String),
+    QueueImagePreview { path: String, created_ms: u64 },
     QueueEdit(usize),
     QueueCopy(usize),
     QueueUp(usize),

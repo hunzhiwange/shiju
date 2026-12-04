@@ -4,6 +4,8 @@
 //! 不改变任何运行时行为。
 
 pub(crate) mod account;
+#[cfg(not(target_arch = "wasm32"))]
+mod chat_image_preview;
 /// assets 子模块，拆分当前领域的局部职责。
 pub mod assets;
 /// components 子模块，拆分当前领域的局部职责。

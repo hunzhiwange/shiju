@@ -327,6 +327,7 @@ fn markdown_preserves_local_path_candidates_and_explicit_file_links() {
         "[带空格](/tmp/My%20File.rs#L42) 和 <file:///tmp/a%2520b.rs#L2>。\n",
         "相对文件 `src/main.rs`、[文档目录](docs)，以及 \"~/My Folder\"。\n",
         "`./src/Makefile`、`src/README:12`、`src/components/`、[文件](src/README)。\n",
+        "![截图](assets/preview.PNG)、![](assets/diagram.jpg)、![文档](assets/spec.pdf)。\n",
         "`https://example.com/x`、https://example.com/x",
     ));
     let files: Vec<_> = blocks[0]
@@ -351,6 +352,8 @@ fn markdown_preserves_local_path_candidates_and_explicit_file_links() {
             "src/README",
             "src/components/",
             "src/README",
+            "assets/preview.PNG",
+            "assets/diagram.jpg",
         ]
     );
 }

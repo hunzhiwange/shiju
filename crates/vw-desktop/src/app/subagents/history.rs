@@ -29,6 +29,7 @@ use crate::app::{App, Message};
 #[derive(Default)]
 pub struct Transcript {
     pub(super) chat: Vec<ChatMessage>,
+    source_indices: Vec<u64>,
     pub(super) cache: HashMap<usize, ChatRenderCacheEntry>,
     pub(super) visible_texts: Vec<Option<String>>,
     copy_hashes: Vec<Option<u64>>,
@@ -38,7 +39,7 @@ pub struct Transcript {
 impl Transcript {
     pub(super) fn new(messages: Vec<ChatMessage>) -> Self {
         let mut transcript = Self::default();
-        for mut message in messages {
+        for (source_index, mut message) in messages.into_iter().enumerate() {
             let (raw, blocks, visible) = match message.role {
                 ChatRole::User if !message.content.trim().is_empty() => {
                     let raw = task_session_visible_text(&message.content);
@@ -100,6 +101,7 @@ impl Transcript {
                 }
             }
             transcript.chat.push(message);
+            transcript.source_indices.push(source_index as u64);
             transcript.cache.insert(index, entry);
             transcript.visible_texts.push(Some(visible));
             transcript.copy_hashes.push(Some(hash));
@@ -299,7 +301,9 @@ fn snapshot<'a>(
         copied_recently: last_copied_code_hash.is_some_and(|hash| is_recent_copy(app, hash)),
         now_ms: crate::app::time::now_ms(),
         status_animation_frame: app.status_animation_frame,
-        links: message_view::workspace_links(app),
+        links: message_view::workspace_links(app, Some(&detail.id), |index| {
+            transcript.source_indices[index]
+        }),
         emit: Rc::new(|event| match event {
             ChatAction::CopyChatMessage { message_idx, .. } => {
                 action_message(&detail.scroll, Action::Copy(message_idx))
@@ -316,6 +320,8 @@ fn snapshot<'a>(
             text,
             Rc::new(|action| action_message(&detail.scroll, Action::Tool(action))),
         ),
-        attachments: Rc::new(|raw| message_view::attachment_view(app, raw)),
+        attachments: Rc::new(|index, raw| {
+            message_view::attachment_view(app, Some(&detail.id), transcript.source_indices[index], raw)
+        }),
     }
 }

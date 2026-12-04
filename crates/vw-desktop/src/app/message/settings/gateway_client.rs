@@ -103,6 +103,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let employee_scope = Task::none();
     #[cfg(not(target_arch = "wasm32"))]
     let media = if connection_changed || user_changed {
+        app.chat_image_preview.close();
         Task::batch([
             crate::app::message::chat::media_jobs::gateway_changed(app),
             super::multimodal::gateway_changed(app),

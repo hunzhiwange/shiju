@@ -89,6 +89,9 @@ pub enum Message {
     Terminal(message::TerminalMessage),
     Git(message::GitMessage),
     Chat(message::ChatMessage),
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(private_interfaces)]
+    ChatImagePreview(crate::app::chat_image_preview::Event),
     Preview(message::PreviewMessage),
     PreviewIoFinished {
         project_path: Option<String>,

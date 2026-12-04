@@ -7,6 +7,7 @@ pub fn queue_panel(
         .iter()
         .map(|q| desktop_chat_input::input_panel::queue_panel::QueuePreview {
             query: q.query.clone(),
+            created_ms: q.created_ms,
             is_guide: q.send_behavior == crate::app::state::ChatSendBehavior::Guide,
             attachments: q
                 .attachments

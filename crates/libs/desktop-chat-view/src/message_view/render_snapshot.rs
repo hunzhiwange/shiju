@@ -77,7 +77,7 @@ pub struct MessageViewSnapshot<'a, M> {
     pub links: WorkspaceLinks<'a, M>,
     pub emit: Rc<dyn Fn(Action) -> M + 'a>,
     pub tools: ToolViews<'a, M>,
-    pub attachments: Rc<dyn Fn(&str) -> AttachmentView<'a, M> + 'a>,
+    pub attachments: Rc<dyn Fn(usize, &str) -> AttachmentView<'a, M> + 'a>,
 }
 pub struct AttachmentView<'a, M> {
     pub text: String,

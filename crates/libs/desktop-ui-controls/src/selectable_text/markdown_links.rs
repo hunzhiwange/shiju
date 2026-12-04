@@ -73,6 +73,14 @@ impl LinkTarget {
         }
     }
 
+    pub fn markdown_image_target(target: &str) -> Option<Self> {
+        match Self::markdown_target(target)? {
+            image @ Self::Web(_) => Some(image),
+            Self::File(path) if is_raster_image_path(&path) => Some(Self::File(path)),
+            _ => None,
+        }
+    }
+
     pub fn code_target(text: &str) -> Option<Self> {
         let text = text.trim();
         if let Some((scheme, _)) = text.split_once("://")
@@ -107,6 +115,14 @@ impl LinkTarget {
             None
         }
     }
+}
+
+pub fn is_raster_image_path(path: &str) -> bool {
+    Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|extension| {
+        ["png", "jpg", "jpeg", "webp", "gif", "bmp"]
+            .iter()
+            .any(|format| extension.eq_ignore_ascii_case(format))
+    })
 }
 
 fn valid_path(path: &str) -> bool {

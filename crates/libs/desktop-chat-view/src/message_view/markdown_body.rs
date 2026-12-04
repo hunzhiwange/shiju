@@ -14,11 +14,16 @@ use std::{collections::HashMap, rc::Rc};
 
 pub struct WorkspaceLinks<'a, M> {
     pub visible: Rc<dyn Fn(&LinkTarget) -> Option<LinkTarget> + 'a>,
-    pub open: Rc<dyn Fn(LinkTarget) -> M + 'a>,
+    pub open: Rc<dyn Fn(Option<usize>, LinkTarget) -> M + 'a>,
+    pub thumbnail: Rc<dyn Fn(usize, &LinkTarget) -> Option<Element<'a, M>> + 'a>,
 }
 impl<M> Clone for WorkspaceLinks<'_, M> {
     fn clone(&self) -> Self {
-        Self { visible: self.visible.clone(), open: self.open.clone() }
+        Self {
+            visible: self.visible.clone(),
+            open: self.open.clone(),
+            thumbnail: self.thumbnail.clone(),
+        }
     }
 }
 pub struct MarkdownView<'a, M> {
@@ -43,6 +48,7 @@ use iced::{Color, Font};
 /// 渲染单个 Markdown 块为可划选元素。
 fn markdown_block_view<'a, M: SelectionMessage + 'static>(
     view: &MarkdownView<'a, M>,
+    msg_idx: usize,
     block_idx: usize,
     section: &'a [MarkdownBlock],
     selection: &Selection,
@@ -65,11 +71,21 @@ fn markdown_block_view<'a, M: SelectionMessage + 'static>(
                 &theme,
                 body_color,
                 links.clone(),
+                Some(msg_idx),
                 Some((selection.clone(), block_idx)),
             );
         }
         MarkdownBlockKind::Rule => return rule::horizontal(1).into(),
         _ => {}
+    }
+
+    if matches!(&block.kind, MarkdownBlockKind::Paragraph)
+        && let Some(first) = block.inline.first()
+        && let Some(target) = &first.target
+        && block.inline.iter().all(|span| span.image && span.target.as_ref() == Some(target))
+        && let Some(thumbnail) = (links.thumbnail)(msg_idx, target)
+    {
+        return thumbnail;
     }
 
     let spans = if section.len() > 1 {
@@ -91,7 +107,7 @@ fn markdown_block_view<'a, M: SelectionMessage + 'static>(
             width: Length::Fill,
             align: iced::widget::text::Alignment::Default,
         },
-        move |target| (links.open)(target),
+        move |target| (links.open)(Some(msg_idx), target),
     );
 
     crate::message_view::markdown::decorate_block(
@@ -141,7 +157,7 @@ pub fn markdown_body_view<'a, M: SelectionMessage + 'static>(
     let selection = Selection::default();
     let links = view.links.clone();
     for (index, section) in markdown_sections(blocks).enumerate() {
-        body = body.push(markdown_block_view(view, index, section, &selection, &links));
+        body = body.push(markdown_block_view(view, msg_idx, index, section, &selection, &links));
     }
     markdown_selection::area(
         body.into(),
@@ -158,6 +174,7 @@ pub fn table_view<'a, M: SelectionMessage + 'static>(
     theme: &Theme,
     body_color: Color,
     links: WorkspaceLinks<'a, M>,
+    msg_idx: Option<usize>,
     selection: Option<(Selection, usize)>,
 ) -> Element<'a, M> {
     let theme = theme.clone();
@@ -169,7 +186,7 @@ pub fn table_view<'a, M: SelectionMessage + 'static>(
         };
         let spans = inline_spans(content, &theme, &links);
         let links = links.clone();
-        let on_link = move |target| (links.open)(target);
+        let on_link = move |target| (links.open)(msg_idx, target);
         if let Some((selection, section)) = &selection {
             markdown_selection::fragment(
                 selection.clone(),

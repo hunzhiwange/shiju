@@ -16,6 +16,7 @@ pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool
             || app.workspace_state.project_tools_menu_path.is_some()
             || app.workspace_state.session_menu_id.is_some());
     crate::app::digital_employees::is_fullscreen(app)
+        || app.chat_image_preview.is_open()
         || app.navigation_panels.show_system_settings
         || app.navigation_panels.show_about_modal
         || (crate::app::cli_workbench::terminal_panel_visible(app) && app.terminal_ssh.has_dialog())

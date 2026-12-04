@@ -13,6 +13,7 @@ pub struct Inline {
     pub text: String,
     pub target: Option<LinkTarget>,
     pub style: InlineStyle,
+    pub image: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -76,6 +77,8 @@ struct InlineBuilder {
     // An invalid Markdown link still suppresses detection inside its label.
     link: Option<Option<LinkTarget>>,
     image_depth: usize,
+    image_target: Option<LinkTarget>,
+    image_has_label: bool,
     pending_text: String,
     bold: usize,
     italic: usize,
@@ -91,6 +94,8 @@ impl InlineBuilder {
         if text.is_empty() {
             return;
         }
+        let image = self.image_depth > 0;
+        self.image_has_label |= image;
         let style = InlineStyle {
             bold: self.bold > 0,
             italic: self.italic > 0,
@@ -100,10 +105,11 @@ impl InlineBuilder {
         if let Some(previous) = self.spans.last_mut()
             && previous.target == target
             && previous.style == style
+            && previous.image == image
         {
             previous.text.push_str(text);
         } else {
-            self.spans.push(Inline { text: text.to_owned(), target, style });
+            self.spans.push(Inline { text: text.to_owned(), target, style, image });
         }
     }
 
@@ -113,7 +119,7 @@ impl InlineBuilder {
             return;
         }
         if self.image_depth > 0 {
-            self.push(text, None);
+            self.push(text, self.image_target.clone());
             return;
         }
         let mut offset = 0;
@@ -177,13 +183,31 @@ impl InlineBuilder {
                 self.link = Some(LinkTarget::markdown_target(&dest_url))
             }
             Event::End(TagEnd::Link) => self.link = None,
-            Event::Start(Tag::Image { .. }) => self.image_depth += 1,
-            Event::End(TagEnd::Image) => self.image_depth -= 1,
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                if self.image_depth == 0 {
+                    self.image_target = LinkTarget::markdown_image_target(&dest_url);
+                    self.image_has_label = false;
+                }
+                self.image_depth += 1;
+            }
+            Event::End(TagEnd::Image) => {
+                if self.image_depth == 1
+                    && let Some(target) = self.image_target.take()
+                    && !self.image_has_label
+                    && let LinkTarget::File(path) = &target
+                    && let Some(name) = std::path::Path::new(path)
+                        .file_name()
+                        .and_then(std::ffi::OsStr::to_str)
+                {
+                    self.push(name, self.link.clone().unwrap_or_else(|| Some(target.clone())));
+                }
+                self.image_depth -= 1;
+            }
             Event::Code(text) => {
                 let target = match &self.link {
                     Some(target) => target.clone(),
-                    None if self.image_depth == 0 => LinkTarget::code_target(&text),
-                    None => None,
+                    None if self.image_depth > 0 => self.image_target.clone(),
+                    None => LinkTarget::code_target(&text),
                 };
                 self.push_span(&text, target, true);
             }

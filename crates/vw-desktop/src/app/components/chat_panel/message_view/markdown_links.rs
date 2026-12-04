@@ -2,14 +2,15 @@
 use crate::app::{App, Message, message::ViewMessage};
 use desktop_chat_view::message_view::workspace_links as local;
 pub(super) use local::LinkTarget;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::app::chat_image_preview::{Source, display_handle, open};
 use std::borrow::Cow;
 #[derive(Clone, Default)]
 pub(super) struct WorkspaceLinks<'a>(local::WorkspaceLinks<'a>);
 impl<'a> WorkspaceLinks<'a> {
-    pub(super) fn new(app: &'a App) -> Self {
+    pub(super) fn new(app: &'a App, session_id: Option<&str>) -> Self {
         let project = app.navigation_tabs.project_path.as_deref();
-        let directory = app.session_state.active_session_id
-            .as_deref()
+        let directory = session_id
             .and_then(|id| app.known_session_directory(id))
             .filter(|path| !path.is_empty())
             .map(Cow::Owned)
@@ -25,8 +26,60 @@ impl<'a> WorkspaceLinks<'a> {
     pub(super) fn visible_target(&self, target: &LinkTarget) -> Option<LinkTarget> {
         self.0.visible_target(target)
     }
-    pub(super) fn open(&self, target: LinkTarget) -> Message {
-        map(self.0.open(target))
+    pub(super) fn open(
+        &self,
+        target: LinkTarget,
+        _session_id: Option<&str>,
+        _sequence: Option<u64>,
+    ) -> Message {
+        match self.0.open(target) {
+            #[cfg(not(target_arch = "wasm32"))]
+            local::LinkEffect::OpenChatPath(path)
+                if desktop_chat_view::message_view::markdown_links::is_raster_image_path(&path) =>
+            {
+                open(image_source(path, _session_id, _sequence))
+            }
+            effect => map(effect),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn thumbnail(
+        &self,
+        app: &App,
+        target: &LinkTarget,
+        session_id: Option<&str>,
+        sequence: u64,
+    ) -> Option<iced::Element<'static, Message>> {
+        use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
+        use iced::widget::{button, image, text, tooltip};
+
+        let LinkTarget::File(_) = target else { return None };
+        let local::LinkEffect::OpenChatPath(path) = self.0.open(target.clone()) else {
+            return None;
+        };
+        let source = image_source(path, session_id, Some(sequence));
+        let handle = display_handle(app, &source)?;
+        let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+        let tile = button(image(handle).width(112).height(78).border_radius(8))
+            .padding(5)
+            .style(rounded_action_btn_style)
+            .on_press(open(source));
+        Some(
+            tooltip(tile, text(i18n.__("预览图片")).size(12), tooltip::Position::Top)
+                .gap(6)
+                .snap_within_viewport(true)
+                .into(),
+        )
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn image_source(path: String, session_id: Option<&str>, sequence: Option<u64>) -> Source {
+    Source::Message {
+        path,
+        session_id: session_id.map(str::to_owned),
+        message_key: sequence.map(|sequence| format!("seq:{sequence}:markdown")),
     }
 }
 fn map(effect: local::LinkEffect) -> Message {

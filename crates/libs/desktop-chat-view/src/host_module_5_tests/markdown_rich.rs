@@ -42,5 +42,5 @@ pub(super) fn table_view<'a>(
     links: WorkspaceLinks<'a>,
     selection: Option<(Selection, usize)>,
 ) -> Element<'a, Message> {
-    crate::message_view::markdown_body::table_view(data, theme, color, links.input(), selection)
+    crate::message_view::markdown_body::table_view(data, theme, color, links.input(), None, selection)
 }

@@ -18,6 +18,7 @@ pub use agent_registry::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use install::{builtin_agent_install_unavailable_reason, InstallDownload, InstallLog, InstallProgress, builtin_agent_install_supported, install_builtin_agent, install_builtin_agent_with_log, install_builtin_agent_with_consent, manual_install_commands, run_installer};
 pub use managed_runtime::{linux_native_only, verify_fixed_linux_cli_launch, verify_linux_acp_installation, reviewed_agent_command, verify_auggie_restricted_executable, verify_droid_restricted_executable, verify_openclaw_mcp_executable, verify_openclaw_restricted_executable, verify_reviewed_agent_executable, verify_vtcode_mcp_executable, verify_vtcode_skill_executable};
+pub use managed_runtime::sigit_linux_unix_mcp_reviewed;
 #[cfg(target_os = "macos")]
 pub use managed_runtime::verify_bound_model_executable;
 

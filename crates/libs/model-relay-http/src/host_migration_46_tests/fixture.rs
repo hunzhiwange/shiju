@@ -38,6 +38,14 @@ impl RelayServer {
     }
     #[cfg(unix)]
     pub fn unix_socket(&self) -> Option<&std::path::Path> { self.0.unix_socket() }
+    #[cfg(target_os = "linux")]
+    pub fn bind_sigit_mcp_unix(&mut self, routes: axum::Router) -> anyhow::Result<()> {
+        self.0.bind_sigit_mcp_unix(routes)
+    }
+    #[cfg(target_os = "linux")]
+    pub fn sigit_mcp_unix_socket(&self) -> Option<&std::path::Path> {
+        self.0.sigit_mcp_unix_socket()
+    }
     pub fn address(&self) -> std::net::SocketAddr { self.0.address() }
     pub async fn shutdown(self) -> anyhow::Result<()> { self.0.shutdown().await }
 }

@@ -127,7 +127,7 @@ mod opencode;
 #[path = "linux_profiles/pi.rs"]
 mod pi;
 #[path = "linux_profiles/sigit.rs"]
-mod sigit;
+pub(super) mod sigit;
 #[path = "linux_profiles/snow.rs"]
 mod snow;
 

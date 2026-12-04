@@ -87,7 +87,7 @@ fn run_in_project(
     // Runner model selection can discover expired account grants before the ACP worker starts.
     if let Some(backend) = req.options.get("acp_agent").and_then(Value::as_str)
         && (backend == "auggie"
-            || (backend == "aionrs" && req.channel_name.as_deref() == Some("desktop")))
+            || (matches!(backend, "aionrs" | "sigit") && req.channel_name.as_deref() == Some("desktop")))
         && let Err(error) = prompt::block_on(crate::session::llm::preflight_linux_reviewed_mcp(
             backend, &req.session, &req.options, _gateway_project.as_deref(),
         ))

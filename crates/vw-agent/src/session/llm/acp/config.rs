@@ -35,6 +35,7 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
     let name = match backend {
         "auggie" => "Auggie",
         "aionrs" => "AionRS",
+        "sigit" => "siGit",
         _ => anyhow::bail!("Unsupported Linux ACP review preflight"),
     };
     anyhow::ensure!(
@@ -79,13 +80,17 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let owner = vw_api_transport::ProjectScope::new(tenant, project.id.as_str().into())?;
-    if backend == "aionrs" && parsed.mcp_servers.is_empty() {
-        // The AionRS graph broker is prepared only for a selected project server.
+    if matches!(backend, "aionrs" | "sigit") && parsed.mcp_servers.is_empty() {
+        // These launch paths require an explicit project selection to prepare MCP.
         if gateway_project.is_some() {
             verify_reviewed_gateway_session(&owner, session, &cwd)?;
         }
         return Ok(());
     }
+    anyhow::ensure!(
+        backend != "sigit" || llm_runtime::acp::skill_mounts::sigit_linux_gateway_mcp(),
+        "siGit Linux MCP requires the reviewed Unix MCP candidate"
+    );
     preflight_reviewed_linux_stdio(owner, session, &cwd, &parsed.mcp_servers, gateway_project.is_some())
         .await
 }

@@ -317,3 +317,51 @@ async fn verify_unix_relay(
     assert!(!socket.exists());
     assert!(!directory.exists());
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sigit_linux_mcp_routes_are_unix_only_and_removed_on_revocation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _lock = super::global_async_env_lock().lock().await;
+    let workspace = tempfile::tempdir().unwrap();
+    let tenant = vw_api_transport::TenantScope::default();
+    let (project, worktree) = agent_project::from_directory(&tenant, workspace.path()).await.unwrap();
+    let binding = RelayBinding::new(RelayIdentity {
+        tenant,
+        project: project.id.clone(),
+        session: "fixture:sigit".into(),
+        provider: "fixture".into(),
+        model: "fixture".into(),
+        generation: 0,
+    }, Duration::from_secs(30)).unwrap();
+    let context = agent_project::instance::Context {
+        directory: workspace.path().to_str().unwrap().into(),
+        worktree,
+        project,
+    };
+    let mut relay = RelayServer::start(
+        binding.clone(), Arc::new(ProviderRelayBackend::new().unwrap()), context,
+    ).await.unwrap();
+    let route = "/shiju-vtcode-mcp/selected";
+    relay.bind_sigit_mcp_unix(Router::new().route(route, post(|| async { StatusCode::NO_CONTENT })))
+        .unwrap();
+    assert!(relay.bind_sigit_mcp_unix(Router::new()).is_err());
+    let socket = relay.sigit_mcp_unix_socket().unwrap().to_path_buf();
+    let directory = socket.parent().unwrap().to_path_buf();
+    assert_eq!(socket.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(directory.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    let unix = reqwest::Client::builder().unix_socket(socket.as_path()).no_proxy()
+        .timeout(Duration::from_secs(10)).build().unwrap();
+    let tcp = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
+    assert_eq!(unix.post(format!("http://127.0.0.1:1{route}")).send().await.unwrap().status(),
+        StatusCode::NO_CONTENT);
+    assert_eq!(unix.post("http://127.0.0.1:1/v1/chat/completions").send().await.unwrap().status(),
+        StatusCode::NOT_FOUND);
+    assert_eq!(tcp.post(format!("http://{}{route}", relay.address())).send().await.unwrap().status(),
+        StatusCode::NOT_FOUND);
+    binding.revoke();
+    relay.shutdown().await.unwrap();
+    assert!(!socket.exists());
+    assert!(!directory.exists());
+}

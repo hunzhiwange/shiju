@@ -108,6 +108,10 @@ impl RelayServer {
         )
     }
     pub fn address(&self) -> std::net::SocketAddr { self.0.address() }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn bind_sigit_mcp_unix(&mut self, routes: axum::Router) -> anyhow::Result<()> {
+        self.0.bind_sigit_mcp_unix(routes)
+    }
     pub async fn shutdown(self) -> anyhow::Result<()> { self.0.shutdown().await }
 }
 struct RelayContext {

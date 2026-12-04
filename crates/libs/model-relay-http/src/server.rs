@@ -74,6 +74,8 @@ pub struct RelayServer {
     task: Option<JoinHandle<std::io::Result<()>>>,
     #[cfg(unix)]
     unix_socket: Option<std::path::PathBuf>,
+    #[cfg(target_os = "linux")]
+    sigit_mcp: Option<(std::path::PathBuf, JoinHandle<std::io::Result<()>>)>,
     aionrs_mcp: Arc<std::sync::OnceLock<crate::aionrs_mcp::Socket>>,
     claude_responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
 }
@@ -144,19 +146,44 @@ impl RelayServer {
         vtcode_catalog: Vec<String>,
         prefix: &str,
     ) -> anyhow::Result<Self> {
-        use std::os::unix::fs::PermissionsExt;
-
-        let directory = tempfile::Builder::new().prefix(prefix).tempdir()?;
-        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
-        let socket = directory.path().canonicalize()?.join("relay.sock");
-        let listener = tokio::net::UnixListener::bind(&socket)?;
-        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+        let (directory, socket, listener) = private_unix_listener(prefix, "relay.sock")?;
         let mut server = Self::start_listener(
             binding, backend, host, private_routes, vtcode_catalog, listener,
             SocketAddr::from((Ipv4Addr::LOCALHOST, 1)), Some(directory),
         )?;
         server.unix_socket = Some(socket);
         Ok(server)
+    }
+
+    /// Expose only the reviewed MCP routes on a second, Unix-only listener.
+    #[cfg(target_os = "linux")]
+    pub fn bind_sigit_mcp_unix(&mut self, routes: Router) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.binding.identity().session.ends_with(":sigit")
+                && self.sigit_mcp.is_none()
+                && self.binding.accepts(self.binding.bearer_token(), self.binding.identity()),
+            "siGit MCP listener requires an active, unbound siGit relay"
+        );
+        let (directory, socket, listener) = private_unix_listener("shiju-sigit-mcp-", "mcp.sock")?;
+        let cancel = self.binding.cancelled().clone();
+        let expires = self.binding.expires();
+        let task = tokio::spawn(async move {
+            let _directory = directory;
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => Ok(()),
+                () = async {
+                    if let Some(expiry) = expires {
+                        tokio::time::sleep_until(expiry.into()).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => Ok(()),
+                result = async { axum::serve(listener, routes).await } => result,
+            }
+        });
+        self.sigit_mcp = Some((socket, task));
+        Ok(())
     }
 
     fn start_listener(
@@ -241,6 +268,8 @@ impl RelayServer {
             address, binding, task: Some(task), aionrs_mcp, claude_responses_effort,
             #[cfg(unix)]
             unix_socket: None,
+            #[cfg(target_os = "linux")]
+            sigit_mcp: None,
         })
     }
 
@@ -273,6 +302,11 @@ impl RelayServer {
         self.unix_socket.as_deref()
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn sigit_mcp_unix_socket(&self) -> Option<&std::path::Path> {
+        self.sigit_mcp.as_ref().map(|(socket, _)| socket.as_path())
+    }
+
     /// TCP listener address, or a logical HTTP origin when `unix_socket` is set.
     pub fn address(&self) -> SocketAddr {
         self.address
@@ -282,8 +316,27 @@ impl RelayServer {
         if let Some(task) = self.task.take() {
             task.await??;
         }
+        #[cfg(target_os = "linux")]
+        if let Some((_, task)) = self.sigit_mcp.take() {
+            task.await??;
+        }
         Ok(())
     }
+}
+
+#[cfg(unix)]
+fn private_unix_listener(
+    prefix: &str,
+    name: &str,
+) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf, tokio::net::UnixListener)> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::Builder::new().prefix(prefix).tempdir()?;
+    std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
+    let socket = directory.path().canonicalize()?.join(name);
+    let listener = tokio::net::UnixListener::bind(&socket)?;
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+    Ok((directory, socket, listener))
 }
 impl Drop for RelayServer {
     fn drop(&mut self) {

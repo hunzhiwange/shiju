@@ -279,6 +279,7 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     } else {
         "mcp__selected__echo"
     };
+    let strict_unix = matches!(owner, LinuxMcpOwner::Auggie | LinuxMcpOwner::Sigit);
     let review_active = Arc::new(AtomicBool::new(true));
     let check = review_active.clone();
     let current: ReviewValidity = Arc::new(move || check.load(Ordering::SeqCst));
@@ -290,10 +291,10 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     let must_not_launch = |_: &FsPath, _: &[String]| -> anyhow::Result<Command> {
         panic!("unapproved discovery reached process preparation")
     };
-    if owner == LinuxMcpOwner::Auggie {
+    if strict_unix {
         assert!(prepare_linux_stdio_with(
             std::slice::from_ref(&selected), pin(digest),
-            binding("no-review:auggie"), must_not_launch,
+            binding(&format!("no-review:{backend}")), must_not_launch,
         ).await.is_err());
     }
     for rejected in [vec![], vec![implicit], vec![altered], vec![selected.clone(), selected.clone()]] {
@@ -337,6 +338,10 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
         let other_request = binding("first:auggie");
         assert!(projection.verify_auggie_owner(&other_request).is_err());
     }
+    if owner == LinuxMcpOwner::Sigit {
+        assert!(projection.verify_sigit_owner(&launch).is_ok());
+        assert!(projection.verify_sigit_owner(&binding("first:sigit")).is_err());
+    }
     let token = projection.token();
     assert!(token != launch.bearer_token());
     assert_eq!(post(&projection, ROUTE, launch.bearer_token(), "tools/list", json!({})).await.0,
@@ -355,7 +360,7 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     let call = json!({"name": "echo", "arguments": input, "_meta": {"shijuCallId": "owned-call"}});
     assert_eq!(post(&projection, ROUTE, token, "tools/call", call.clone()).await.0, StatusCode::FORBIDDEN);
     assert!(!execution.exists());
-    if source.is_some() || matches!(owner, LinuxMcpOwner::Glm(_) | LinuxMcpOwner::Auggie) {
+    if source.is_some() || matches!(owner, LinuxMcpOwner::Glm(_)) || strict_unix {
         for endpoint in ["https://127.0.0.1:1", "http://192.0.2.1:1", "http://127.0.0.1:1/", "http://127.0.0.1:80"] {
             assert!(projection.approval_config(endpoint).is_err());
         }
@@ -363,7 +368,7 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     if matches!(owner, LinuxMcpOwner::Glm(_)) {
         assert!(projection.approval_config("http://[::1]:1").is_err());
     }
-    if owner == LinuxMcpOwner::Auggie {
+    if strict_unix {
         assert!(projection.approval_config("http://127.0.0.1:34789").is_err());
     }
     let (servers, issue) = projection.approval_config("http://127.0.0.1:1").unwrap();
@@ -386,7 +391,7 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     assert!(!execution.exists());
     assert_eq!(post(&projection, ROUTE, token, "tools/call", call.clone()).await.0, StatusCode::OK);
     assert_eq!(post(&projection, ROUTE, token, "tools/call", call.clone()).await.0, StatusCode::FORBIDDEN);
-    if owner == LinuxMcpOwner::Auggie {
+    if strict_unix {
         let prompt = tokio_util::sync::CancellationToken::new();
         let valid = prompt.clone();
         let attempt = |id| json!({"name": "echo", "arguments": input, "_meta": {"shijuCallId": id}});
@@ -395,7 +400,10 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
         assert_eq!(post(&projection, ROUTE, token, "tools/call", attempt("cancelled")).await.0, StatusCode::FORBIDDEN);
         assert!(issue(approved_tool, "revoked", &input, Box::new(|| true)));
         review_active.store(false, Ordering::SeqCst);
-        assert!(projection.verify_auggie_owner(&launch).is_err());
+        assert!(match owner {
+            LinuxMcpOwner::Auggie => projection.verify_auggie_owner(&launch),
+            _ => projection.verify_sigit_owner(&launch),
+        }.is_err());
         assert_eq!(post(&projection, ROUTE, token, "tools/call", attempt("revoked")).await.0, StatusCode::UNAUTHORIZED);
     } else {
         launch.revoke();
@@ -409,6 +417,12 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
 #[tokio::test]
 async fn acp_platform_approval_auggie_linux_consumes_only_the_current_call() {
     assert_reviewed_linux_projection(LinuxMcpOwner::Auggie, "auggie", None).await;
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[tokio::test]
+async fn acp_platform_approval_sigit_linux_consumes_only_the_current_call() {
+    assert_reviewed_linux_projection(LinuxMcpOwner::Sigit, "sigit", None).await;
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]

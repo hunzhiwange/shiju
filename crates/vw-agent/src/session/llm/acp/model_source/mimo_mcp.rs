@@ -157,7 +157,24 @@ impl Projection {
         Ok(())
     }
 
-    fn approval_callback(&self, auggie: bool) -> anyhow::Result<acp_client::ManagedMcpApproval> {
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    pub(super) fn verify_sigit_owner(&self, launch: &Arc<RelayBinding>) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            Arc::ptr_eq(&self.launch, launch)
+                && launch.identity().session.ends_with(":sigit")
+                && !self.linux_owners.is_empty()
+                && self.linux_owners.values().all(|owner| *owner == LinuxMcpOwner::Sigit)
+                && self.approvals.as_ref().is_some_and(|store| store.require_call_id)
+                && self.token() != launch.bearer_token()
+                && self.access.accepts(self.token(), launch.identity())
+                && self.current.is_some()
+                && review_current(launch, self.current.as_ref()),
+            "siGit MCP projection requires its original active relay binding"
+        );
+        Ok(())
+    }
+
+    fn approval_callback(&self, strict: bool) -> anyhow::Result<acp_client::ManagedMcpApproval> {
         let approvals = self.approvals.clone().ok_or_else(|| anyhow::anyhow!("Missing managed MCP approval store"))?;
         let catalog = self.tools.clone();
         let launch = self.launch.clone();
@@ -167,14 +184,14 @@ impl Projection {
             review_current(&launch, current.as_ref())
                 && access.expires().is_none_or(|expires| Instant::now() < expires)
                 && input.is_object() && catalog.iter().any(|tool| tool == name)
-                && (!auggie || valid())
+                && (!strict || valid())
                 && {
                     let launch = launch.clone();
                     let access = access.clone();
                     let current = current.clone();
                     approvals.issue(name, call_id, input, Box::new(move || {
                         review_current(&launch, current.as_ref())
-                            && (!auggie || access.expires().is_none_or(|expires| Instant::now() < expires))
+                            && (!strict || access.expires().is_none_or(|expires| Instant::now() < expires))
                             && valid()
                     }))
                 }
@@ -256,11 +273,11 @@ impl Projection {
         use agent_client_protocol::{HttpHeader, McpServerHttp};
         let owner = self.linux_owners.values().next();
         let glm = matches!(owner, Some(LinuxMcpOwner::Glm(_)));
-        let auggie = matches!(owner, Some(LinuxMcpOwner::Auggie));
-        if auggie {
+        let strict_unix = matches!(owner, Some(LinuxMcpOwner::Auggie | LinuxMcpOwner::Sigit));
+        if strict_unix {
             anyhow::ensure!(
                 endpoint == "http://127.0.0.1:1",
-                "Auggie MCP requires the logical Unix relay origin"
+                "Managed MCP requires the logical Unix relay origin"
             );
         }
         if matches!(owner, Some(LinuxMcpOwner::IFlow(_) | LinuxMcpOwner::Glm(_))) {
@@ -276,7 +293,7 @@ impl Projection {
                 "Managed MCP requires the exact private loopback origin"
             );
         }
-        let approve = self.approval_callback(auggie)?;
+        let approve = self.approval_callback(strict_unix)?;
         let servers = self.servers.iter().map(|name| {
             let mut server = McpServerHttp::new(name.as_str(), format!("{endpoint}{VTCODE_PREFIX}/{name}"))
                 .headers(vec![HttpHeader::new("Authorization", format!("Bearer {}", self.token()))]);
@@ -318,6 +335,7 @@ pub(super) enum LinuxMcpOwner {
     IFlow(LinuxMcpSource),
     Glm(LinuxMcpSource),
     Auggie,
+    Sigit,
 }
 
 impl LinuxMcpOwner {
@@ -328,6 +346,7 @@ impl LinuxMcpOwner {
             Self::IFlow(_) => "iflow",
             Self::Glm(_) => "glm-acp-agent",
             Self::Auggie => "auggie",
+            Self::Sigit => "sigit",
         }
     }
 }
@@ -415,8 +434,8 @@ async fn prepare_linux_stdio_batch(
                 "Linux MCP projection belongs to another adapter"
             );
             anyhow::ensure!(
-                pin.owner != LinuxMcpOwner::Auggie || current.is_some(),
-                "Auggie Linux MCP requires a live session review"
+                !matches!(pin.owner, LinuxMcpOwner::Auggie | LinuxMcpOwner::Sigit) || current.is_some(),
+                "Private Unix MCP requires a live session review"
             );
             let policy = pin.policy;
             anyhow::ensure!(

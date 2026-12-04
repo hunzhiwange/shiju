@@ -65,6 +65,8 @@ pub(super) enum LinuxMcpLaunch {
     Adapter(PrepareLinuxMcp),
     /// The driver consumes the gateway's approval configuration before spawning.
     AuggieGateway,
+    /// Request-owned Unix MCP listener with its own bearer for the siGit candidate.
+    SigitGateway,
     /// Native exec-locked graph worker, reviewed and revoked by the host.
     AionrsBroker,
 }
@@ -81,6 +83,10 @@ pub fn auggie_linux_gateway_mcp() -> bool {
     matches!(linux_mounts("auggie").mcp, Some(LinuxMcpLaunch::AuggieGateway))
 }
 
+pub fn sigit_linux_gateway_mcp() -> bool {
+    matches!(linux_mounts("sigit").mcp, Some(LinuxMcpLaunch::SigitGateway))
+}
+
 pub(super) fn linux_mounts(agent: &str) -> LinuxMounts {
     if super::model_source::drivers::linux_driver(agent).is_none() {
         return LinuxMounts::default();
@@ -89,6 +95,10 @@ pub(super) fn linux_mounts(agent: &str) -> LinuxMounts {
         "aionrs" => linux_aionrs::mounts(),
         "auggie" => linux_auggie::mounts(),
         "autohand" => linux_autohand::mounts(),
+        "sigit" if acp_agent_registry::sigit_linux_unix_mcp_reviewed() => LinuxMounts {
+            skills: None,
+            mcp: Some(LinuxMcpLaunch::SigitGateway),
+        },
         _ => LinuxMounts::default(),
     }
 }

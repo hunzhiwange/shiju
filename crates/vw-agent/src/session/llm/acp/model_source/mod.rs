@@ -53,9 +53,13 @@ async fn prepare_with_mounts(
         project,
     };
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-    if agent == "aionrs"
+    if matches!(agent, "aionrs" | "sigit")
         && let Some((cwd, servers)) = mounts.filter(|(_, servers)| !servers.is_empty())
     {
+        anyhow::ensure!(
+            agent != "sigit" || llm_runtime::acp::skill_mounts::sigit_linux_gateway_mcp(),
+            "siGit Linux MCP requires the reviewed Unix MCP candidate"
+        );
         let identity = launch_identity(context.project.id.clone(), agent, model, session);
         crate::agent_apps::mcp::acp_mount::preflight_reviewed_linux_stdio_launch(
             &identity, cwd, servers,
@@ -158,6 +162,23 @@ async fn prepare_with_mounts(
     let backend = managed_model_backend(&resolved, profile.binding.identity(), protocol)
         .await
         .map_err(anyhow::Error::msg)?;
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if agent == "sigit" && let Some(projection) = &projection {
+        projection.verify_sigit_owner(&profile.binding)?;
+        let mut server = RelayServer::start_model(profile.binding.clone(), backend, context).await?;
+        let endpoint = format!("http://{}", server.address());
+        server.bind_sigit_mcp_unix(routes)?;
+        profile.managed_mcp = Some(projection.approval_config("http://127.0.0.1:1")?);
+        profile.managed_mcp_current = review_is_current;
+        profile.attach_server(server);
+        llm_runtime::acp::model_source::configure_profile(
+            agent, &mut profile, &endpoint, &directory, openclaw_mcp,
+        ).await?;
+        if protocol.is_some() {
+            profile.isolate_connection_environment();
+        }
+        return Ok(profile);
+    }
     #[cfg(windows)]
     if agent == "omp" {
         RelayServer::bind_omp_windows(&mut profile, backend, context)?;
@@ -291,6 +312,13 @@ async fn prepare_reviewed_mcp_batch(
             );
             "shiju.auggie.toolPolicy"
         }
+        "sigit" => {
+            anyhow::ensure!(
+                crate::tools::current_tool_use_context().is_some(),
+                "siGit Linux MCP requires an authenticated turn"
+            );
+            "shiju.sigit.toolPolicy"
+        }
         _ => anyhow::bail!("Unsupported adapter for reviewed Linux MCP"),
     };
     let selected = reviewed_linux_stdio_list(
@@ -336,6 +364,7 @@ async fn prepare_reviewed_mcp_batch(
         ReviewedLinuxStdio {
             owner: match agent {
                 "auggie" => LinuxMcpOwner::Auggie,
+                "sigit" => LinuxMcpOwner::Sigit,
                 "iflow" => LinuxMcpOwner::IFlow(source),
                 _ => LinuxMcpOwner::Glm(source),
             },
@@ -368,6 +397,17 @@ async fn prepare_mcp_projection(
             "Auggie Linux MCP requires a reviewed adapter and mount contract"
         );
         return prepare_reviewed_mcp_batch(agent, servers, directory, binding).await;
+    }
+    #[cfg(target_os = "linux")]
+    if agent == "sigit" {
+        anyhow::ensure!(
+            llm_runtime::acp::skill_mounts::sigit_linux_gateway_mcp(),
+            "siGit Linux MCP requires the reviewed Unix MCP candidate"
+        );
+        #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        return prepare_reviewed_mcp_batch(agent, servers, directory, binding).await;
+        #[cfg(not(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+        anyhow::bail!("siGit Linux MCP requires a reviewed GNU host");
     }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "vtcode" {

@@ -408,6 +408,11 @@ impl AcpLaunchProfile {
         self.server.as_ref()?.unix_socket()
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn sigit_mcp_unix_socket(&self) -> Option<&Path> {
+        self.server.as_ref()?.sigit_mcp_unix_socket()
+    }
+
     pub(in crate::acp) fn validate_managed_mcp(&self) -> anyhow::Result<()> {
         if self.managed_mcp_current.as_ref().is_some_and(|current| !current()) {
             self.binding.revoke();

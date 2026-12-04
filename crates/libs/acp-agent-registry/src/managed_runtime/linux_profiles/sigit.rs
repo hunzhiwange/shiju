@@ -9,6 +9,7 @@ use std::{
 
 const MANIFEST: &str =
     include_str!("../../../../../../patches/acp-model-source/sigit/linux-readonly.json");
+const UNIX_MCP_REVISION: &str = "sigit-1.7.10-model-source-v6-unix-mcp";
 const REVIEWED: Reviewed = Reviewed {
     supports_target,
     discover,
@@ -28,6 +29,7 @@ struct Manifest {
 struct Approval {
     isolation_receipt_sha256: String,
     runtime: managed_runtime::LinuxRuntimeContract,
+    unix_mcp_isolation_receipt_sha256: Option<String>,
 }
 
 fn digest(value: &str) -> bool {
@@ -83,6 +85,26 @@ fn contract() -> Result<Option<managed_runtime::LinuxRuntimeContract>, String> {
 
 fn supports_target() -> bool {
     contract().is_ok_and(|value| value.is_some())
+}
+
+pub(in crate::managed_runtime) fn unix_mcp_reviewed() -> bool {
+    if !managed_runtime::LINUX_GNU {
+        return false;
+    }
+    let Ok(manifest) = serde_json::from_str::<Manifest>(MANIFEST) else { return false };
+    unix_mcp_approvals(&manifest) && supports_target()
+}
+
+fn unix_mcp_approvals(manifest: &Manifest) -> bool {
+    manifest.revision == UNIX_MCP_REVISION
+        && ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"].into_iter().all(|target| {
+            reviewed_for(manifest, target).is_ok_and(|runtime| runtime.is_some())
+                && manifest.reviewed_runtimes.get(target).is_some_and(|approval| {
+                    approval.unix_mcp_isolation_receipt_sha256.as_deref().is_some_and(|receipt| {
+                        digest(receipt) && receipt != approval.isolation_receipt_sha256
+                    })
+                })
+        })
 }
 
 fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {

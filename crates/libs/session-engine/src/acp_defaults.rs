@@ -173,6 +173,7 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
                 "junie" => Some("shiju.junie.toolPolicy"),
                 "nova" => Some("shiju.nova.toolPolicy"),
                 "pi" => Some("shiju.pi.toolPolicy"),
+                "sigit" if cfg!(target_os = "linux") => Some("shiju.sigit.toolPolicy"),
                 "kilocode" | "omp" | "opencode" | "openclaw" => Some("shiju.omp.toolPolicy"),
                 "poolside" => Some("shiju.poolside.toolPolicy"),
                 "stakpak" => Some("shiju.stakpak.toolPolicy"),

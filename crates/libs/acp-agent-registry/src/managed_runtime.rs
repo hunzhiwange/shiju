@@ -42,6 +42,14 @@ mod linux_cli;
 #[cfg(target_os = "linux")]
 #[path = "managed_runtime/linux_profiles.rs"]
 mod linux_profiles;
+
+/// The siGit model-only receipt carries no authority to host a Linux MCP projection.
+pub fn sigit_linux_unix_mcp_reviewed() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux_profiles::sigit::unix_mcp_reviewed();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
 #[cfg(target_os = "linux")]
 #[path = "managed_runtime/codex.rs"]
 mod codex;

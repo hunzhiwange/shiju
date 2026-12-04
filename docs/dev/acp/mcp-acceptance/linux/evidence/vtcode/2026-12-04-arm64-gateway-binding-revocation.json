@@ -1,0 +1,34 @@
+{
+  "artifacts": {
+    "build-receipt.json": "01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9",
+    "vtcode": "f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679"
+  },
+  "gateway_binding": {
+    "binding_accepted_token_after_delete": true,
+    "connection_delete_status": 200,
+    "native": {
+      "acp_handshake": true,
+      "candidate_seccomp_filters": 2,
+      "cleanup_method": "sigterm",
+      "launcher_exit": 1,
+      "mode": "binding-candidate",
+      "native_model_reply": true,
+      "phase": "native_model",
+      "readonly_mounts": true,
+      "remaining_observed_processes": 0,
+      "status": "passed"
+    },
+    "pre_delete_chat_posts": 2,
+    "relay_directory_removed": true,
+    "revoked_relay_status": 409,
+    "revoked_upstream_calls": 0
+  },
+  "launcher_sha256": "7a9b98adf09916d26eba6676023e34b79d5261a8bf17fa48296b8b9bfaee54b0",
+  "mode": "revocation",
+  "phase": "preflight",
+  "status": "passed",
+  "target": "aarch64-unknown-linux-gnu",
+  "test_count": 1,
+  "test_exit": 0,
+  "test_sha256": "c03ccbac4c08ec22fe52b9bbb28b9fc533d3aa13f9a82013b5773ea2f3c9ba3e"
+}

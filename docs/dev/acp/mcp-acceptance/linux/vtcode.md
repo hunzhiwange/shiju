@@ -228,7 +228,7 @@ ARM64 客户机私有源码已落盘于 `$HOME/acp-acceptance/vtcode-46/gateway-
 
 测试通过真实网关新增、选定与删除私有合成连接，从同一租户和项目解析当前连接及模型，调用正式 `managed_model_backend` 和 `start_vtcode_unix`。已核验的固定 ARM64 候选通过原薄启动器完成真实隔离握手和一次模型请求。同一 Unix socket 与请求令牌上用完全相同的请求做撤权前后对照。删除后令牌和 socket 仍有效，现有连接校验须返回 403 或 409，上游 GET 和 POST 增量须为 0。退出须验证薄启动器及沙箱无残留、relay 目录移除。这个测试入口位于发布发现之后的内部传输边界，正式发现和选模仍受空审查表约束。
 
-分配 ARM64 物理槽 1 后，从已冻结目录运行以下两个阶段。Cargo 测试目标只编一次，运行发生在制品复制并释放槽位之后。
+分配 ARM64 物理槽 1 后，从已冻结目录运行以下两个阶段。导出仓库源码时还须导出 `skills/create-task-plan-skills` 的 Git 锁定版本 `d86da306e3ac6c4ad6638a6994b498bbaac54c4f` 到私有树。当前客体已装入该子模块，归档 SHA-256 为 `3dbb9829d700305355f98f65240329a20f22e70283634f597b7f521211298101`。网关目标复用共同构建缓存的 Rust 1.100.1 和 LLD，供应商候选仍是原 Rust 1.100.0 制品。运行发生在制品复制并释放槽位之后。
 
 ```sh
 set -eu
@@ -237,7 +237,9 @@ task="$HOME/acp-acceptance/vtcode-46"
 gate="$task/gateway-713a8f71cb-AxzXdn"
 source="$gate/source"
 slotroot="$HOME/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju"
-export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_HOME="$task/rustup"
+export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_HOME="$HOME/.rustup" CARGO_INCREMENTAL=0
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS='-C link-arg=-fuse-ld=lld'
+rustc +stable -V | grep '^rustc 1\.100\.1 '
 nice -n 15 python3 -B - "$source" "$slotroot" "$gate" <<'PY'
 import runpy, sys
 from pathlib import Path
@@ -245,7 +247,7 @@ source, slotroot, gate = map(Path, sys.argv[1:])
 run = runpy.run_path(str(source / "scripts/cargo_slot.py"))["run"]
 command = '''set -eu
 cd "$1"
-cargo +1.100.0 test --locked -j 1 -p vw-agent --features model-connection-test-support \
+cargo +stable test --locked -j 1 -p vw-agent --features model-connection-test-support \
   --test model_connections_end_to_end --no-run --message-format=json-render-diagnostics > "$2/test-artifacts.jsonl"
 python3 - "$2" <<'COPY'
 import json, os, shutil, sys
@@ -279,7 +281,7 @@ source, slotroot, gate = map(Path, sys.argv[1:])
 run = runpy.run_path(str(source / "scripts/cargo_slot.py"))["run"]
 command = '''set -eu
 cd "$1"
-cargo +1.100.0 build --locked -j 1 -p vw-cli --bin shiju
+cargo +stable build --locked -j 1 -p vw-cli --bin shiju
 install -m 0700 "$CARGO_TARGET_DIR/debug/shiju" "$2/reviewed-shiju"
 '''
 sys.exit(run(["sh", "-c", command, "_", str(source), str(gate)], slotroot, 1))
@@ -291,5 +293,13 @@ PYTHONPATH="$source/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_re
 正式入口先核验内嵌合同与三件套身份。新 HOME 中通过公开入口验证三个打包成员各自改动一字节后均安装失败，且没有发布目录或遗留暂存。恢复后验证原子安装、同 inode 重装、`vtcode acp` 默认发现、三个已装成员篡改分别阻断发现与选模、选择回读、真实 ACP 合成首轮。退出前验证撤权之后原会话拒绝模型请求，上游新增 0，最后核对实际沙箱后代 PID 及启动时间、Unix socket 和只读配置目录清理。
 
 本轮通过 5 项制备检查，客体已回读源码合同，剩余约 30 GiB。撤权测试目标与正式网关各需一次串行构建，实耗待排期。AMD64 客体处于停止状态。已复核原版 x86_64 归档 SHA-256 为 `83be7b4ba9b8e44e7991195cf56c33aec9f058b9bf54bfc916ffdf6699e435e6`，固定准备仍按 [双架构排期](#执行锁双架构排期) 使用 `/work` 槽 1 和 `--thin-lto`。获分配后应先把 `713a8f71cb` 的修订探针及薄启动器源码同步到 AMD64 私有构建树。AMD64 候选构建、QEMU 实测及独立审查待分配。
+
+## 2026-12-04 ARM64 网关绑定撤权通过
+
+14:12 起在 ARM64 物理槽 1 构建单个 `model_connections_end_to_end` 测试目标。首轮 Rust 1.100.0 未命中既有网关缓存，主动中断，退出 130。切换到该槽已有网关制品使用的 Rust 1.100.1、LLD 和 `CARGO_INCREMENTAL=0`，首个实际编译错误是冻结归档缺少 Git 子模块，`skill-core` 构建脚本退出 101。补入同一 Git 锁定修订后在原槽串行 `-j 1`、`nice 15` 续编。成功轮 Cargo 耗时 15 分 12 秒，退出 0。14:34:42 制品已复制，14:34:46 独立确认槽锁移除、Cargo、rustc 和链接进程为 0，宿主内存压力正常。首两轮日志及子模块收据保留在 `target/vtcode-linux-46-official.AxzXdn/binding-build-attempts.tar.gz`，最终构建日志保留在客体私有验收目录。
+
+14:34:54 从槽外运行已复制测试，14:34:56 退出 0，实际运行 1 项。真实网关选定合成连接后，复用 ARM64 候选 `f42a9ca7…` 和构建收据 `01e572cd…`。候选在 Bubblewrap 中完成实际 ACP 握手、只读挂载核对、两层 seccomp 和一次合成模型答复。同一 Unix relay 直接重放请求也成功，撤权前上游已收到 2 次 Chat POST。网关删除连接返回 200。旧 socket 和请求令牌仍有效，完全相同的请求返回 409，删除后上游新增请求为 0。沙箱经 SIGTERM 收敛，观察进程残留为 0，relay 目录移除。客体另行核对用例进程、VT Code 进程及 `vt46-bind-*` 私有运行目录均已清理。[原始运行回执](evidence/vtcode/2026-12-04-arm64-gateway-binding-revocation.json)
+
+回执 SHA-256 为 `c929cd35183476de727764686e06f1ad1678d84dc4697a9b94f877657062b8fc`。它与此前的原生隔离、ELF 及构建收据共同交独立审查。当前生产审批表仍为空，正式安装、发现、篡改和选模以独立隔离回执为前提。AMD64 与 QEMU 仍按原排期。
 
 原始日志、完整 ELF 审查与候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。当前证据覆盖候选进程、正式沙箱入口和合成 Unix 上游。正式网关选择与发布回执和 AMD64 回归仍待分配，保留生产门控。AMD64 先前暂存的探针源码需要同步本轮的 `execveat` 签名修复和进程清理逻辑。

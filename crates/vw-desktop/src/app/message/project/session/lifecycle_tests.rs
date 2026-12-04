@@ -286,6 +286,121 @@ fn session_messages_loaded_same_content_preserves_scroll_and_ui_cache() {
 }
 
 #[test]
+fn completed_session_refresh_keeps_scroll_when_the_reply_changes() {
+    use crate::app::message::project::ProjectMessage;
+
+    for turn_focused in [false, true] {
+        let mut app = app();
+        let session_id = "session-1".to_string();
+        app.session_state.active_session_id = Some(session_id.clone());
+        let open_generation = app.session_state.session_view_cache.begin_open(&session_id);
+        app.get_session_runtime_mut(&session_id).stream_save.generation = 42;
+        let messages = vec![
+            text_message(user_info_at("user-1", 100), "question"),
+            text_message(assistant_info_at_with_parent("assistant-1", "user-1", 200), "answer"),
+            text_message(user_info_at("user-2", 300), "follow-up"),
+            text_message(
+                assistant_info_at_with_parent("assistant-2", "user-2", 400),
+                "saved reply",
+            ),
+        ];
+        let (saved_chat, saved_ids) = loaded_chat_from_gateway_messages(messages);
+        let prepared = prepared_committed_history(&session_id, 0, saved_chat.clone(), saved_ids.clone());
+        app.chat_view.chat = saved_chat;
+        app.chat_view.chat_message_ids = saved_ids;
+        app.chat_view.chat[3].content = "streamed reply".to_string();
+        app.chat_view.active_session_view_state.base_ready = true;
+        app.chat_view.chat_virtualizer.set_estimated_heights(&[90.0, 240.0, 70.0, 300.0]);
+        app.chat_view.chat_virtualizer.set_viewport_height(180.0);
+        if turn_focused {
+            app.chat_view.chat_virtualizer.focus_turn_on_user(2);
+        } else {
+            app.chat_view.chat_virtualizer.set_scroll_top_px(145.0);
+        }
+        let scroll_id = app.chat_view.chat_scroll_id.clone();
+        let scroll_top = app.chat_view.chat_virtualizer.scroll_top_px();
+
+        let gateway_user_generation = app.session_state.gateway_user_generation;
+        let task = super::lifecycle::handle(
+            &mut app,
+            ProjectMessage::SessionMessagesRefreshed {
+                gateway_user_generation,
+                open_generation,
+                stream_generation: 42,
+                result: Ok(prepared),
+            },
+        )
+        .unwrap();
+
+        assert!(task.units() > 0);
+        assert_eq!(app.chat_view.chat[3].content, "saved reply");
+        assert_eq!(app.chat_view.chat_scroll_id, scroll_id);
+        assert_eq!(app.chat_view.chat_virtualizer.scroll_top_px(), scroll_top);
+        assert_eq!(
+            app.chat_view.chat_virtualizer.turn_focus_user_index(),
+            turn_focused.then_some(2)
+        );
+        assert!(app.chat_view.active_session_view_state.base_ready);
+        assert!(!app.chat_view.active_session_view_state.ui_preparing);
+    }
+}
+
+fn prepared_committed_history(
+    id: &str,
+    first_seq: u64,
+    messages: Vec<crate::app::models::ChatMessage>,
+    ids: Vec<Option<String>>,
+) -> crate::app::session::PreparedSessionOpen {
+    let message_count = first_seq as usize + messages.len();
+    let items = messages.into_iter().zip(ids).enumerate().map(|(index, (message, message_id))| {
+        session_ui_types::SessionMessageRecord { seq_no: first_seq + index as u64, message_id, message }
+    }).collect();
+    crate::app::session::prepare_bounded_session_open(
+        vw_api_session::GatewaySessionUiSummary {
+            id: id.into(), title: String::new(), updated_ms: 500, message_count, call_count: 0,
+            last_content: None, agent_binding: None, full_access: None,
+        },
+        vw_api_session::GatewaySessionMessagePage {
+            items, next_cursor: None, previous_cursor: None, total_count: message_count,
+        },
+        false,
+    )
+}
+
+#[test]
+fn completed_session_refresh_cannot_replace_a_newer_turn() {
+    use crate::app::message::project::ProjectMessage;
+
+    let mut app = app();
+    let session_id = "session-1".to_string();
+    app.session_state.active_session_id = Some(session_id.clone());
+    let open_generation = app.session_state.session_view_cache.begin_open(&session_id);
+    app.get_session_runtime_mut(&session_id).stream_save.generation = 43;
+    let messages = vec![
+        text_message(user_info_at("user-1", 100), "question"),
+        text_message(assistant_info_at("assistant-1", 200), "answer"),
+    ];
+    let (live_chat, live_ids) = loaded_chat_from_gateway_messages(messages);
+    let prepared = prepared_committed_history(&session_id, 0, live_chat.clone(), live_ids.clone());
+    app.chat_view.chat = live_chat;
+    app.chat_view.chat_message_ids = live_ids;
+    app.chat_view.chat[0].content = "newer turn".into();
+
+    let gateway_user_generation = app.session_state.gateway_user_generation;
+    let _ = super::lifecycle::handle(
+        &mut app,
+        ProjectMessage::SessionMessagesRefreshed {
+            gateway_user_generation,
+            open_generation,
+            stream_generation: 42,
+            result: Ok(prepared),
+        },
+    );
+
+    assert_eq!(app.chat_view.chat[0].content, "newer turn");
+}
+
+#[test]
 fn session_messages_loaded_changed_content_replaces_history_and_invalidates_ui_cache() {
     for (stale_role, stale_content) in
         [(ChatRole::Assistant, "stale answer"), (ChatRole::User, "answer")]

@@ -187,6 +187,12 @@ impl ChatUi<'_> {
         include_neighbors: bool,
     ) -> Vec<usize> {
         let schedule_input = self.chat_chunk_schedule_input(start_idx, end_idx);
+        let (visible_start_idx, visible_end_idx) = chat_ui_visible_window_bounds(
+            schedule_input.chat_len,
+            schedule_input.visible_start_idx,
+            schedule_input.visible_end_idx,
+        )
+        .unwrap_or_default();
         let chunk_starts =
             crate::chunk_loader::prioritized_chunk_starts(
                 &schedule_input,
@@ -206,11 +212,23 @@ impl ChatUi<'_> {
         }
         chunk_starts
             .into_iter()
-            .filter(|chunk_start_idx| {
-                !self.prepared_chat_ui_chunks.contains(chunk_start_idx)
-                    && !self
-                        .preparing_chat_ui_chunks
-                        .contains(chunk_start_idx)
+            .filter(|&chunk_start_idx| {
+                if self.preparing_chat_ui_chunks.contains(&chunk_start_idx) {
+                    return false;
+                }
+                if !self.prepared_chat_ui_chunks.contains(&chunk_start_idx) {
+                    return true;
+                }
+
+                // A retained chunk can outlive its heavy Markdown cache.
+                let (_, chunk_end_idx) = chat_ui_chunk_bounds(self.chat.len(), chunk_start_idx);
+                let start = chunk_start_idx.max(visible_start_idx);
+                let end = chunk_end_idx.min(visible_end_idx);
+                (start..end).any(|idx| {
+                    self.chat[idx].role == ChatRole::Assistant
+                        && (!self.is_requesting || idx + 1 != self.chat.len())
+                        && !self.has_cached_assistant_markdown(idx)
+                })
             })
             .collect()
     }

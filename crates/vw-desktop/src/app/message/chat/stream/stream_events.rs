@@ -11,13 +11,11 @@ use desktop_session::message::chat::stream::stream_events::{
 use super::{now_ms, session_directory_for_save, start_next};
 use crate::app::message::ProjectMessage;
 use crate::app::message::chat::scroll_chat_to_bottom_task;
-use crate::app::message::chat::session as chat_session;
 use crate::app::state::{QuickMessageGitCommitAction, QuickMessageHandoffState};
 use crate::app::ui::chat;
 use crate::app::{App, Message, models};
 use iced::Task;
 use session_info;
-use std::sync::Arc;
 use std::time::Duration;
 use tracing::info;
 
@@ -197,6 +195,9 @@ fn refresh_stream_replacement_projection(app: &mut App, session_id: &str, messag
 
 pub(super) fn schedule_agent_stream_session_save(app: &mut App, session_id: &str) -> Task<Message> {
     let runtime = app.get_session_runtime_mut(session_id);
+    if runtime.stream_save.dirty_records.is_empty() {
+        return Task::none();
+    }
     let delay = runtime.stream_save.schedule(runtime.is_plan_run_session);
     if let Some(delay) = delay {
         crate::app::message::after(
@@ -215,8 +216,20 @@ pub(super) fn mark_agent_stream_session_dirty(
     updated_ms: u64,
     previous_content_len: Option<usize>,
 ) {
-    if app.session_state.session_runtime_states.get(session_id).is_some_and(|runtime| runtime.is_plan_run_session || runtime.is_employee_chat())
-    {
+    // The chat gateway writes its own transcript, including cancellation and
+    // history-only continuation. Only a workflow's parent projection is local.
+    let writes_workflow_parent = app.session_state.session_runtime_states.get(session_id)
+        .is_some_and(|runtime| {
+            !runtime.is_plan_run_session
+                && !runtime.is_employee_chat()
+                && runtime.request_lifecycle.active_agent_request.as_ref().is_some_and(|request| {
+                    crate::app::impls::task_plan_run_active(
+                        request.workflow_mode_enabled,
+                        request.resume_history_only,
+                    )
+                })
+        });
+    if !writes_workflow_parent {
         return;
     }
     let is_active = app.session_state.active_session_id.as_deref() == Some(session_id);
@@ -283,7 +296,7 @@ fn clear_agent_stream_session_save_flush(app: &mut App, session_id: &str) {
     app.get_session_runtime_mut(session_id).stream_save.flush_scheduled = false;
 }
 
-pub(super) fn save_latest_agent_stream_session(app: &mut App, session_id: &str) -> Task<Message> {
+pub(in crate::app::message::chat) fn save_latest_agent_stream_session(app: &mut App, session_id: &str) -> Task<Message> {
     let directory = session_directory_for_save(app, session_id);
     let runtime = app.get_session_runtime_mut(session_id);
     let Some((generation, revision, delta)) =
@@ -380,7 +393,8 @@ pub(super) fn handle_agent_stream_session_delta_saved(
         app.chat_view.active_session_view_state.updated_ms = updated_ms;
     }
     match outcome {
-        SaveOutcome::Ignored | SaveOutcome::Settled => Task::none(),
+        SaveOutcome::Ignored => Task::none(),
+        SaveOutcome::Settled => start_next(app, &session_id),
         SaveOutcome::Save => save_latest_agent_stream_session(app, &session_id),
         SaveOutcome::Retry => {
             if let Err(error) = &result {
@@ -533,6 +547,15 @@ pub(super) fn handle_agent_todo_continuation(app: &mut App, id: u64) -> Task<Mes
     // 先刷新正文，保证状态条位于上一轮回复与下一轮输出之间。
     let delta_task = flush_agent_stream_delta(app, session_id.clone());
     let is_active = app.session_state.active_session_id.as_deref() == Some(session_id.as_str());
+    if is_active
+        && app
+            .chat_view
+            .chat
+            .last()
+            .is_some_and(|message| message.role == models::ChatRole::Assistant)
+    {
+        app.finalize_stream_text();
+    }
     let mut chat = if is_active {
         app.chat_view.chat.clone()
     } else {
@@ -791,6 +814,7 @@ pub(super) fn handle_plan_run_session_finished(app: &mut App, session_id: String
     app.get_session_runtime_mut(&session_id).request_lifecycle.is_requesting = false;
     app.sync_task_pet_from_runtime();
     if app.session_state.active_session_id.as_ref() == Some(&session_id) {
+        app.finalize_stream_text();
         app.sync_active_session_from_chat();
     }
     save_task
@@ -1076,26 +1100,8 @@ pub(super) fn complete_agent_stream(
         Task::none()
     };
     let next = if effects.start_next { start_next(app, &session_id) } else { Task::none() };
-    let refresh_message_ids = if effects.refresh_message_ids {
-        app.session_state.sessions
-            .iter()
-            .find(|entry| entry.id == session_id)
-            .map(|entry| entry.directory.clone())
-            .or_else(|| app.navigation_tabs.project_path.clone())
-            .map(|project_path| {
-                let session_id = session_id.clone();
-                Task::perform(
-                    async move {
-                        let client = match crate::app::gateway_client() {
-                            Ok(client) => client,
-                            Err(err) => return Err(err),
-                        };
-                        domain::reload_terminal_messages(&client, session_id, &project_path).await
-                    },
-                    |res| Message::Project(ProjectMessage::SessionMessagesLoaded(res)),
-                )
-            })
-            .unwrap_or_else(Task::none)
+    let refresh_message_ids = if effects.refresh_message_ids && assistant_message_id.is_some() {
+        refresh_committed_chat(app, &session_id)
     } else {
         Task::none()
     };
@@ -1148,6 +1154,47 @@ pub(super) fn complete_agent_stream(
     ])
 }
 
+pub(super) fn refresh_committed_chat(app: &App, session_id: &str) -> Task<Message> {
+    let runtime = app.get_session_runtime(session_id);
+    if app.session_state.active_session_id.as_deref() != Some(session_id)
+        || runtime.request_lifecycle.is_requesting
+        || !runtime.request_lifecycle.queue.is_empty()
+        || !runtime.stream_save.dirty_records.is_empty()
+        || runtime.is_employee_chat()
+    {
+        return Task::none();
+    }
+    let Some(directory) = app.known_session_directory(session_id)
+        .or_else(|| app.navigation_tabs.project_path.clone())
+    else {
+        return Task::none();
+    };
+    let session_id = session_id.to_owned();
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let gateway_user_generation = app.session_state.gateway_user_generation;
+    let open_generation = app.session_state.session_view_cache.open_generation();
+    let stream_generation = runtime.stream_save.generation;
+    let show_reasoning_summary = app.general_settings.dialogue_flow_show_reasoning_summary;
+    Task::perform(
+        async move {
+            let client = vw_gateway_client::GatewayClient::new(endpoint)?;
+            crate::app::message::project::helpers::prepare_gateway_session_open(
+                &client,
+                &session_id,
+                &directory,
+                show_reasoning_summary,
+            )
+            .await
+        },
+        move |result| Message::Project(ProjectMessage::SessionMessagesRefreshed {
+            gateway_user_generation,
+            open_generation,
+            stream_generation,
+            result,
+        }),
+    )
+}
+
 /// 模块内可见函数，执行 handle_agent_post_tool_round 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_post_tool_round(
@@ -1164,68 +1211,23 @@ pub(super) fn handle_agent_post_tool_round(
     }
 
     let runtime = app.get_session_runtime(&session_id);
-    if runtime.draft.is_some() {
-        return Task::none();
-    }
-    let Some(active_request) =
-        runtime.request_lifecycle.active_agent_request.as_ref().map(Arc::clone)
-    else {
-        return Task::none();
-    };
-    let insert_idx = leading_guide_count(&runtime.request_lifecycle.queue);
-    if insert_idx == 0 {
+    if runtime.draft.is_some()
+        || runtime.request_lifecycle.guide_yield_requested
+        || leading_guide_count(&runtime.request_lifecycle.queue) == 0
+    {
         return Task::none();
     }
     crate::app::state::clear_pending_guide_handoff(id);
-    let _ = flush_agent_stream_delta(app, session_id.clone());
-    clear_agent_stream_session_save_flush(app, &session_id);
-
-    let completed_ms = now_ms();
-    let elapsed = {
-        let runtime = app.get_session_runtime_mut(&session_id);
-        crate::app::message::chat::processing_timing::pause_runtime_processing_timers(runtime)
-    };
-    crate::app::message::chat::processing_timing::complete_tail_assistant_processing(
-        &mut app.chat_view.chat,
-        completed_ms,
-        elapsed.processing_ms,
-        elapsed.llm_ms,
-    );
-    app.finalize_stream_text();
-    app.store_session_chat_snapshot(
-        session_id.clone(),
-        crate::app::session::shared_chat_messages(app.chat_view.chat.clone()),
-        app.chat_view.chat_message_ids.clone(),
-    );
-    if let Some(tail_idx) = app.chat_view.chat.len().checked_sub(1) {
-        mark_agent_stream_session_dirty(app, &session_id, tail_idx, completed_ms, None);
-    }
-    let save_task = force_save_agent_stream_session(app, &session_id);
-
-    let resume_history = app.chat_view.chat.clone();
-    let continuation = desktop_session::message::chat::stream::stream_events::continuation_item(
-        &active_request,
-        resume_history,
-        now_ms(),
-    );
-    let next_item = {
-        let runtime = app.get_session_runtime_mut(&session_id);
-        domain::yield_tool_round(runtime, continuation, insert_idx)
-    };
-
-    app.sync_task_pet_from_runtime();
-    app.popover_visibility.send_mode = false;
-    app.sync_active_session_from_chat();
+    app.get_session_runtime_mut(&session_id).request_lifecycle.guide_yield_requested = true;
     info!(
         target: "vw_desktop",
         request_id = id,
         session_id = %session_id,
         step_index,
-        queued_after_handoff = app.get_session_runtime(&session_id).request_lifecycle.queue.len(),
-        "desktop yielded active request after tool round to prioritize guided queue item"
+        "desktop requested stream stop after tool round for queued guidance"
     );
 
-    save_task.chain(chat_session::start(app, next_item, true))
+    super::stop_agent_stream(app, &session_id)
 }
 
 /// 模块内可见函数，执行 handle_agent_stream_error 对应的应用流程。
@@ -1309,8 +1311,6 @@ pub(super) fn settle_agent_stream_error(
     let completed_ms = now_ms();
 
     let terminal = domain::begin_terminal(app.get_session_runtime_mut(&session_id));
-    domain::finish_runtime(app.get_session_runtime_mut(&session_id), false);
-    app.sync_task_pet_from_runtime();
     if is_active_session {
         app.popover_visibility.send_mode = false;
     }
@@ -1324,6 +1324,8 @@ pub(super) fn settle_agent_stream_error(
     } else {
         tracing::warn!(target: "vw_desktop", session_id = %session_id, "missing bounded chat cache at stream failure; preserving stored history");
         // A cache miss is not an empty transcript. Never save an error-only replacement.
+        domain::finish_runtime(app.get_session_runtime_mut(&session_id), false);
+        app.sync_task_pet_from_runtime();
         return toast_task.chain(start_next(app, &session_id));
     };
     let mut persisted_ids = if is_active_session {
@@ -1370,6 +1372,8 @@ pub(super) fn settle_agent_stream_error(
         mark_agent_stream_session_dirty(app, &session_id, index, completed_ms, None);
     }
     let save_task = force_save_agent_stream_session(app, &session_id);
+    domain::finish_runtime(app.get_session_runtime_mut(&session_id), false);
+    app.sync_task_pet_from_runtime();
 
     let next = start_next(app, &session_id);
 

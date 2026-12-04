@@ -66,6 +66,14 @@ fn prepare_stream_history_promotes_last_prior_user_unless_resume_history_only() 
     assert!(resume_only.query.is_empty());
     assert_eq!(resume_only.history.len(), 2);
     assert!(matches!(resume_only.history[0].role, ui_models::ChatRole::User));
+
+    let resume_after_user = prepare_stream_history(
+        vec![serde_json::json!({"role": "user", "content": "pending answer"})],
+        true,
+        false,
+    );
+    assert!(resume_after_user.query.is_empty());
+    assert_eq!(resume_after_user.history[0].content, "pending answer");
 }
 
 #[test]
@@ -190,6 +198,21 @@ fn stream_trajectory_commit_persists_steps_tools_and_raw_without_ui_save() {
         Some("inspect"),
     )
     .expect("stream endpoint should commit trajectory");
+    let replay = commit_stream_session_trajectory(
+        &tenant,
+        Some(&scope),
+        &session_id,
+        "inspect",
+        "done",
+        Some("provider/model"),
+        &ids,
+        &recorder,
+        5,
+        25,
+        Some("inspect"),
+    )
+    .expect("committed turn can be replayed after staged raw is acknowledged");
+    assert_eq!(replay, None);
 
     let stored = session_store::ui_store::load_session_scoped_for_tenant(
         &tenant,
@@ -197,6 +220,7 @@ fn stream_trajectory_commit_persists_steps_tools_and_raw_without_ui_save() {
         Some(&scope),
     )
     .expect("stored session");
+    assert_eq!(stored.messages.len(), 2);
     assert_eq!(stored.steps.len(), 1);
     assert_eq!(stored.steps[0].turn_id.as_deref(), Some("turn-stream"));
     assert_eq!(stored.steps[0].tool_timings[0].call_id, "call-1");

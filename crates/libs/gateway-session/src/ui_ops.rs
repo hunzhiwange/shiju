@@ -237,7 +237,7 @@ pub async fn session_ui_message_delta<H: UiHost>(
     }
 }
 
-fn session_message_delta_api_error(error: anyhow::Error) -> ApiError {
+pub(super) fn session_message_delta_api_error(error: anyhow::Error) -> ApiError {
     use session_store::SessionMessageDeltaError;
 
     match error.downcast_ref::<SessionMessageDeltaError>() {

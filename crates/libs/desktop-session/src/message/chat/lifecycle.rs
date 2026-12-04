@@ -25,7 +25,7 @@ pub fn gate_start<R>(
         }
         return Err(StartGate::PermissionQueued);
     }
-    if active && runtime.draft.is_none() && ui_preparing && !base_ready {
+    if runtime.history_reset_pending || (active && runtime.draft.is_none() && ui_preparing && !base_ready) {
         runtime.request_lifecycle.queue.insert(0, item);
         return Err(StartGate::HistoryQueued);
     }

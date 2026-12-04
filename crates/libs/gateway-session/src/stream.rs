@@ -40,6 +40,10 @@ use session_ui_types as ui_models;
 
 #[path = "acp_history.rs"]
 mod acp_history;
+#[path = "stream_transcript.rs"]
+mod stream_transcript;
+
+use stream_transcript::StreamTranscript;
 
 pub(crate) const COLLECTED_CHILD_SUCCEEDED: &str = "child_agent_succeeded";
 
@@ -50,6 +54,7 @@ pub(crate) const COLLECTED_CHILD_SUCCEEDED: &str = "child_agent_succeeded";
 pub struct StreamTurnMessageIds {
     pub assistant_id: String,
     pub user_id: String,
+    append_user: bool,
 }
 
 impl StreamTurnMessageIds {
@@ -64,7 +69,7 @@ impl StreamTurnMessageIds {
     ///
     /// 返回用于持久化流式轮次的 id 容器。
     pub fn new(assistant_id: impl Into<String>, user_id: impl Into<String>) -> Self {
-        Self { assistant_id: assistant_id.into(), user_id: user_id.into() }
+        Self { assistant_id: assistant_id.into(), user_id: user_id.into(), append_user: true }
     }
 }
 
@@ -82,6 +87,8 @@ pub struct StreamTrajectoryRecorder {
     pub response_text: String,
     pub final_step_has_text: bool,
     collected_terminal: bool,
+    transcript: StreamTranscript,
+    processing_timing: Option<ui_models::ProcessingTiming>,
 }
 
 impl StreamTrajectoryRecorder {
@@ -93,7 +100,19 @@ impl StreamTrajectoryRecorder {
             response_text: String::new(),
             final_step_has_text: false,
             collected_terminal: false,
+            transcript: StreamTranscript::default(),
+            processing_timing: None,
         }
+    }
+
+    fn record_processing_time(&mut self, time: message::AssistantTime) -> message::AssistantTime {
+        self.processing_timing = Some(ui_models::ProcessingTiming {
+            started_ms: time.created,
+            completed_ms: time.completed,
+            processing_elapsed_ms: time.processing_elapsed_ms,
+            llm_elapsed_ms: time.llm_elapsed_ms,
+        });
+        time
     }
 
     fn step_mut(&mut self, step_index: u32, occurred_ms: u64) -> &mut ui_models::ChatSessionStep {
@@ -609,7 +628,7 @@ pub fn prepare_stream_history(
         let normalized_content =
             if role == "tool" { tool_content_to_session_text(&content) } else { content };
 
-        if idx + 1 == total_messages && role == "user" {
+        if !resume_history_only && idx + 1 == total_messages && role == "user" {
             query = normalized_content;
             preview = gateway_content_to_title_source(source);
             continue;
@@ -1569,6 +1588,15 @@ async fn start_chat_producer<H: StreamHost>(
     let app_session_scope = Some(session_project.id);
     let stream_message_ids = if !should_persist_app_session_artifacts {
         None
+    } else if resume_history_only {
+        let mut ids = preallocate_stream_turn_message_ids()?;
+        ids.user_id = resume_stream_parent::<H>(
+            &tenant,
+            app_session_scope.as_deref().expect("persistent stream has project scope"),
+            &stream_session_id,
+        ).await?;
+        ids.append_user = false;
+        Some(ids)
     } else {
         Some(preallocate_stream_turn_message_ids()?)
     };
@@ -1749,6 +1777,7 @@ async fn start_chat_producer<H: StreamHost>(
                         }
                     }
                 }
+                trajectory_recorder.transcript.record(&ev, assistant_text.len());
                 trajectory_recorder.record(&ev);
                 let timer_now = web_time::Instant::now();
                 match &ev {
@@ -1817,7 +1846,6 @@ async fn start_chat_producer<H: StreamHost>(
                         let employee_cancelled = employee && assistant_finish_reason.as_deref() == Some("cancelled");
                         let persisted_turn = if should_persist_app_session_artifacts
                             && !employee_cancelled
-                            && !(resume_history_only && query.trim().is_empty())
                         {
                             let stream_message_ids = stream_message_ids.clone();
                             let mut patch_parts = patch_parts;
@@ -1833,6 +1861,12 @@ async fn start_chat_producer<H: StreamHost>(
                                 );
                                 break;
                             }
+                            let processing_time = trajectory_recorder.record_processing_time(message::AssistantTime {
+                                created: processing_started_ms,
+                                completed: Some(processing_completed_ms),
+                                processing_elapsed_ms: Some(processing_timer.elapsed_ms_at(timer_now)),
+                                llm_elapsed_ms: Some(llm_timer.elapsed_ms_at(timer_now)),
+                            });
                             let native_text = if trajectory_recorder.tool_results.is_empty() {
                                 &assistant_text
                             } else {
@@ -1849,14 +1883,7 @@ async fn start_chat_producer<H: StreamHost>(
                                 &patch_parts,
                                 &message_agent,
                                 None,
-                                Some(message::AssistantTime {
-                                    created: processing_started_ms,
-                                    completed: Some(processing_completed_ms),
-                                    processing_elapsed_ms: Some(
-                                        processing_timer.elapsed_ms_at(timer_now),
-                                    ),
-                                    llm_elapsed_ms: Some(llm_timer.elapsed_ms_at(timer_now)),
-                                }),
+                                Some(processing_time),
                             );
                             match runtime_handle.block_on(H::with_tenant_scope(
                                 tenant.clone(),
@@ -1960,9 +1987,7 @@ async fn start_chat_producer<H: StreamHost>(
                             && !query.trim().is_empty()
                             && publication_cancellation.as_ref().is_none_or(|token| !token.is_cancelled()))
                             .then_some(preview.as_str());
-                        if should_persist_app_session_artifacts
-                            && !(resume_history_only && query.trim().is_empty())
-                        {
+                        if should_persist_app_session_artifacts {
                             let assistant_text = assistant_text.as_str();
                             let assistant_error = serde_json::from_str(&error).unwrap_or_else(|_| {
                                 message::AssistantError::Unknown { message: error.clone() }
@@ -1984,14 +2009,14 @@ async fn start_chat_producer<H: StreamHost>(
                                 &patch_parts,
                                 &message_agent,
                                 Some(assistant_error),
-                                Some(message::AssistantTime {
+                                Some(trajectory_recorder.record_processing_time(message::AssistantTime {
                                     created: processing_started_ms,
                                     completed: Some(processing_completed_ms),
                                     processing_elapsed_ms: Some(
                                         processing_timer.elapsed_ms_at(timer_now),
                                     ),
                                     llm_elapsed_ms: Some(llm_timer.elapsed_ms_at(timer_now)),
-                                }),
+                                })),
                             );
                             if let Ok((_, _, summary)) =
                                 runtime_handle.block_on(H::with_tenant_scope(
@@ -2666,32 +2691,6 @@ pub async fn persist_stream_messages(
         None => id::ascending(id::Prefix::Message, None)
             .map_err(|err| ApiError::internal(err.to_string()))?,
     };
-    let user_part_id =
-        id::ascending(id::Prefix::Part, None).map_err(|err| ApiError::internal(err.to_string()))?;
-    let user_info = message::Info::User(Box::new(message::UserInfo {
-        id: user_id.clone(),
-        session_id: session_id.to_string(),
-        time: message::UserTime { created: request_started_ms },
-        summary: None,
-        agent: message_agent.to_string(),
-        model: model_ref.clone(),
-        system: None,
-        tools: None,
-        variant: None,
-    }));
-    let user_part = message::Part::Text(message::TextPart {
-        base: message::PartBase {
-            id: user_part_id,
-            session_id: session_id.to_string(),
-            message_id: user_id.clone(),
-        },
-        text: query.to_string(),
-        synthetic: None,
-        ignored: None,
-        time: Some(message::PartTime { start: request_started_ms, end: Some(request_started_ms) }),
-        metadata: None,
-    });
-
     let assistant_id = match preallocated_ids {
         Some(ids) => ids.assistant_id.clone(),
         None => id::ascending(id::Prefix::Message, None)
@@ -2705,8 +2704,8 @@ pub async fn persist_stream_messages(
         time: assistant_time,
         error: assistant_error,
         parent_id: user_id.clone(),
-        model_id: model_ref.model_id,
-        provider_id: model_ref.provider_id,
+        model_id: model_ref.model_id.clone(),
+        provider_id: model_ref.provider_id.clone(),
         mode: "chat".to_string(),
         agent: message_agent.to_string(),
         path: message::PathInfo { cwd: instance::directory(), root: instance::worktree() },
@@ -2730,8 +2729,37 @@ pub async fn persist_stream_messages(
     });
 
     let _history = message::lock_history(session_id).await;
-    message::update_message(&user_info).await.map_err(|err| ApiError::internal(err.to_string()))?;
-    message::update_part(&user_part).await.map_err(|err| ApiError::internal(err.to_string()))?;
+    if preallocated_ids.is_none_or(|ids| ids.append_user) {
+        let user_part_id = id::ascending(id::Prefix::Part, None)
+            .map_err(|err| ApiError::internal(err.to_string()))?;
+        let user_info = message::Info::User(Box::new(message::UserInfo {
+            id: user_id.clone(),
+            session_id: session_id.to_string(),
+            time: message::UserTime { created: request_started_ms },
+            summary: None,
+            agent: message_agent.to_string(),
+            model: model_ref,
+            system: None,
+            tools: None,
+            variant: None,
+        }));
+        let user_part = message::Part::Text(message::TextPart {
+            base: message::PartBase {
+                id: user_part_id,
+                session_id: session_id.to_string(),
+                message_id: user_id.clone(),
+            },
+            text: query.to_string(),
+            synthetic: None,
+            ignored: None,
+            time: Some(message::PartTime { start: request_started_ms, end: Some(request_started_ms) }),
+            metadata: None,
+        });
+        message::update_message(&user_info).await.map_err(|err| ApiError::internal(err.to_string()))?;
+        message::update_part(&user_part).await.map_err(|err| ApiError::internal(err.to_string()))?;
+    } else {
+        require_stream_parent(session_id, &user_id).await?;
+    }
     message::update_message(&assistant_info)
         .await
         .map_err(|err| ApiError::internal(err.to_string()))?;
@@ -2779,69 +2807,46 @@ pub async fn persist_stream_chat_turn_for_agent<H: StreamHost>(
 }
 
 pub fn preallocate_stream_turn_message_ids() -> Result<StreamTurnMessageIds, ApiError> {
-    let assistant_id = id::ascending(id::Prefix::Message, None)
-        .map_err(|err| ApiError::internal(err.to_string()))?;
     let user_id = id::ascending(id::Prefix::Message, None)
         .map_err(|err| ApiError::internal(err.to_string()))?;
-    Ok(StreamTurnMessageIds { assistant_id, user_id })
+    let assistant_id = id::ascending(id::Prefix::Message, None)
+        .map_err(|err| ApiError::internal(err.to_string()))?;
+    Ok(StreamTurnMessageIds::new(assistant_id, user_id))
 }
 
-pub fn upsert_stream_ui_message(
-    session: &mut ui_models::ChatSession,
-    message_id: &str,
-    parent_message_id: Option<&str>,
-    message: ui_models::ChatMessage,
-) {
-    if session.message_ids.len() < session.messages.len() {
-        session.message_ids.resize(session.messages.len(), None);
+async fn resume_stream_parent<H: StreamHost>(
+    tenant: &TenantScope,
+    scope: &str,
+    session_id: &str,
+) -> Result<String, ApiError> {
+    let scoped_tenant = tenant.clone();
+    let scope = scope.to_owned();
+    let scoped_session_id = session_id.to_owned();
+    let parent = agent_database::run_isolated(move || {
+        let session = session_store::ui_store::load_session_scoped_for_tenant_fallible(
+            &scoped_tenant, &scoped_session_id, Some(&scope),
+        )?;
+        Ok::<_, anyhow::Error>(session.and_then(|session| {
+            let index = session.messages.iter().rposition(|message| message.role == ui_models::ChatRole::User)?;
+            session.message_ids.get(index).cloned().flatten()
+        }))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
+    .map_err(|error| ApiError::internal(error.to_string()))?
+    .ok_or_else(|| ApiError::bad_request("session continuation requires a persisted user message"))?;
+    H::with_tenant_scope(tenant.clone(), require_stream_parent(session_id, &parent)).await?;
+    Ok(parent)
+}
+
+async fn require_stream_parent(session_id: &str, user_id: &str) -> Result<(), ApiError> {
+    let parent = message::get(session_id, user_id)
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    if matches!(parent.info, message::Info::User(user) if user.id == user_id && user.session_id == session_id) {
+        return Ok(());
     }
-    if let Some(position) =
-        session.message_ids.iter().position(|existing| existing.as_deref() == Some(message_id))
-    {
-        session.messages[position] = message;
-        return;
-    }
-    // Desktop snapshots can contain tool markers or only a partial response, so
-    // content equality cannot identify the pending assistant. Bind it to this
-    // turn's user message, without consuming entries from another turn.
-    let pending_position = if let Some(parent_id) = parent_message_id {
-        session.message_ids.iter().position(|id| id.as_deref() == Some(parent_id)).and_then(
-            |parent_position| {
-                let mut candidates = session
-                    .messages
-                    .iter()
-                    .enumerate()
-                    .skip(parent_position + 1)
-                    .take_while(|(_, existing)| existing.role != ui_models::ChatRole::User)
-                    .filter(|(position, existing)| {
-                        session.message_ids.get(*position).is_none_or(Option::is_none)
-                            && existing.role == message.role
-                    })
-                    .map(|(position, _)| position);
-                let position = candidates.next()?;
-                candidates.next().is_none().then_some(position)
-            },
-        )
-    } else {
-        session
-            .messages
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(position, existing)| {
-                session.message_ids.get(*position).is_none_or(Option::is_none)
-                    && existing.role == message.role
-                    && existing.content == message.content
-            })
-            .map(|(position, _)| position)
-    };
-    if let Some(position) = pending_position {
-        session.messages[position] = message;
-        session.message_ids[position] = Some(message_id.to_string());
-        return;
-    }
-    session.messages.push(message);
-    session.message_ids.push(Some(message_id.to_string()));
+    Err(ApiError::bad_request("session continuation requires a persisted user message"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2858,6 +2863,41 @@ pub fn commit_stream_session_trajectory(
     completed_ms: u64,
     first_response_preview: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
+    let mut session = session_store::ui_store::load_session_scoped_for_tenant_fallible(tenant, session_id, scope)?
+        .unwrap_or_else(|| ui_models::ChatSession {
+            id: session_id.to_string(),
+            title: String::new(),
+            messages: Vec::new(),
+            message_ids: Vec::new(),
+            calls: Vec::new(),
+            steps: Vec::new(),
+            created_ms,
+            updated_ms: completed_ms,
+        });
+
+    let appended = recorder.transcript.append_turn(
+        &mut session,
+        ids,
+        query,
+        ui_models::ChatMessage {
+            role: ui_models::ChatRole::Assistant,
+            content: assistant_text.to_string(),
+            model: model.map(str::to_string),
+            think_timing: Vec::new(),
+            processing_timing: recorder.processing_timing.clone().or_else(|| {
+                (!recorder.collected_terminal).then_some(ui_models::ProcessingTiming {
+                    started_ms: created_ms,
+                    completed_ms: Some(completed_ms),
+                    processing_elapsed_ms: Some(completed_ms.saturating_sub(created_ms)),
+                    llm_elapsed_ms: None,
+                })
+            }),
+        },
+    )?;
+    // The existing turn and its raw artifacts already committed together.
+    if !appended {
+        return Ok(None);
+    }
     let finished_steps = recorder
         .steps
         .iter()
@@ -2875,48 +2915,6 @@ pub fn commit_stream_session_trajectory(
             claims.expected_steps().len()
         );
     }
-
-    let mut session = session_store::ui_store::load_session_scoped_for_tenant_fallible(tenant, session_id, scope)?
-        .unwrap_or_else(|| ui_models::ChatSession {
-            id: session_id.to_string(),
-            title: String::new(),
-            messages: Vec::new(),
-            message_ids: Vec::new(),
-            calls: Vec::new(),
-            steps: Vec::new(),
-            created_ms,
-            updated_ms: completed_ms,
-        });
-
-    upsert_stream_ui_message(
-        &mut session,
-        &ids.user_id,
-        None,
-        ui_models::ChatMessage {
-            role: ui_models::ChatRole::User,
-            content: query.to_string(),
-            model: None,
-            think_timing: Vec::new(),
-            processing_timing: None,
-        },
-    );
-    upsert_stream_ui_message(
-        &mut session,
-        &ids.assistant_id,
-        Some(&ids.user_id),
-        ui_models::ChatMessage {
-            role: ui_models::ChatRole::Assistant,
-            content: assistant_text.to_string(),
-            model: model.map(str::to_string),
-            think_timing: Vec::new(),
-            processing_timing: (!recorder.collected_terminal).then_some(ui_models::ProcessingTiming {
-                started_ms: created_ms,
-                completed_ms: Some(completed_ms),
-                processing_elapsed_ms: Some(completed_ms.saturating_sub(created_ms)),
-                llm_elapsed_ms: None,
-            }),
-        },
-    );
     for step in &recorder.steps {
         session.steps.retain(|existing| {
             !(existing.index == step.index

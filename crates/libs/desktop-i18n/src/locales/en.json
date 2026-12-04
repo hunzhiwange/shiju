@@ -3329,6 +3329,7 @@
   "MCP 应用加载失败: %s": "MCP app failed to load: %s",
   "会话保存失败：%s": "Session save failed: %s",
   "会话保存失败，请稍后重试": "Could not save this chat. Try again later.",
+  "会话保存冲突，已保留现有历史": "Save conflict. Existing chat history was kept.",
   "会话压缩失败：%s": "Session compaction failed: %s",
   "会话消息保存失败，已停止自动重试，待存消息仍保留在内存中：%s": "Message save failed; automatic retries stopped. Unsaved messages remain in memory: %s",
   "会话消息保存失败，内容仍保留在当前窗口": "Could not save the messages. They’re still available in this window.",

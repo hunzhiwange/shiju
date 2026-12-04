@@ -98,6 +98,11 @@ fn agent_request(id: u64, session_id: &str) -> Arc<AgentRequest> {
     })
 }
 
+fn workflow_parent_request(id: u64, session_id: &str) -> Arc<AgentRequest> {
+    let mut request = agent_request(id, session_id);
+    Arc::get_mut(&mut request).unwrap().workflow_mode_enabled = true;
+    request
+}
 
 #[test]
 fn background_stream_mutation_invalidates_cached_session_view() {
@@ -466,11 +471,7 @@ fn plan_run_session_started_registers_without_leaving_parent() {
     assert_eq!(child.title, "规划 · task-1");
     assert!(child.is_plan_run());
     assert!(app.get_session_runtime("task-1-plan").request_lifecycle.is_requesting);
-    assert_eq!(app.get_session_runtime("task-1-plan").stream_save.dirty_records[0].seq_no, 0);
-    assert_eq!(
-        app.get_session_runtime("task-1-plan").stream_save.dirty_records[0].message.content,
-        "实现需求"
-    );
+    assert!(app.get_session_runtime("task-1-plan").stream_save.dirty_records.is_empty());
     assert_eq!(app.chat_view.chat, vec![message(ChatRole::User, "主会话任务")]);
     assert_eq!(
         app.cached_chat_messages("task-1-plan")
@@ -701,7 +702,11 @@ fn active_stream_terminal_flushes_pending_delta() {
             "hello tail"
         );
         assert!(app.get_session_runtime(session_id).pending_stream_delta.is_empty());
-        assert!(!app.get_session_runtime(session_id).stream_delta_flush_scheduled);
+        let runtime = app.get_session_runtime(session_id);
+        assert!(!runtime.stream_delta_flush_scheduled);
+        assert!(runtime.stream_save.dirty_records.is_empty());
+        assert!(runtime.stream_save.in_flight.is_none());
+        assert!(!runtime.stream_save.flush_scheduled);
     }
 
     let mut done_app = active_app(42);
@@ -740,7 +745,7 @@ async fn stream_session_delta_save_sends_dirty_entry_only() {
         vec![None],
     );
     app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
-        Some(agent_request(42, &session_id));
+        Some(workflow_parent_request(42, &session_id));
 
     let first_save =
         super::handle_agent_session_delta(&mut app, session_id.clone(), "hello".into());
@@ -777,7 +782,7 @@ fn stream_session_delta_save_forces_terminal_flush() {
     );
     let runtime = app.get_session_runtime_mut(&session_id);
     runtime.request_lifecycle.is_requesting = true;
-    runtime.request_lifecycle.active_agent_request = Some(agent_request(43, &session_id));
+    runtime.request_lifecycle.active_agent_request = Some(workflow_parent_request(43, &session_id));
 
     let _ = super::handle_agent_session_delta(&mut app, session_id.clone(), "latest".into());
     let duplicate_save =
@@ -807,7 +812,7 @@ fn stream_session_delta_save_preserves_newer_revision() {
     app.chat_view.chat = vec![message(ChatRole::Assistant, "first")];
     app.chat_view.chat_message_ids = vec![Some("assistant-1".into())];
     app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
-        Some(agent_request(77, &session_id));
+        Some(workflow_parent_request(77, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
     app.chat_view.chat[0].content.push_str(" newer");
@@ -856,7 +861,7 @@ fn stream_session_delta_save_retries_after_failure() {
     app.chat_view.chat = vec![message(ChatRole::Assistant, "retry me")];
     app.chat_view.chat_message_ids = vec![None];
     app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
-        Some(agent_request(88, &session_id));
+        Some(workflow_parent_request(88, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
     let (_, revision, updated_ms) =
@@ -888,7 +893,7 @@ fn stale_stream_session_delta_rebases_before_retry() {
     app.chat_view.chat = vec![message(ChatRole::Assistant, "retry me")];
     app.chat_view.chat_message_ids = vec![None];
     app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
-        Some(agent_request(89, &session_id));
+        Some(workflow_parent_request(89, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
     let (_, revision, updated_ms) =
@@ -1007,10 +1012,9 @@ fn active_stream_following_tail_preserves_height_storage_and_borrows_runtime() {
     assert_eq!(performance::snapshot().runtime_clones, 0);
     assert_eq!(performance::snapshot().chat_message_clone_bytes, 0);
     assert_eq!(app.chat_view.chat[1].content, format!("开始{}", "继续\n".repeat(32)));
-    assert_eq!(
-        app.session_state.session_runtime_states[&session_id].stream_save.dirty_records[0].message.content,
-        app.chat_view.chat[1].content
-    );
+    let runtime = &app.session_state.session_runtime_states[&session_id];
+    assert!(runtime.stream_save.dirty_records.is_empty());
+    assert!(!runtime.stream_save.flush_scheduled);
     assert_eq!(app.chat_view.chat_virtualizer.scroll_mode(), ChatScrollMode::TailSticky);
     assert_eq!(app.chat_view.chat_virtualizer.scroll_top_px(), app.chat_view.chat_virtualizer.max_scroll_top_px());
 }
@@ -1022,7 +1026,7 @@ fn active_stream_save_snapshot_preserves_replacements_and_restarts_after_ack() {
     app.session_state.active_session_id = Some(session_id.clone());
     app.chat_view.chat = vec![message(ChatRole::User, "question")];
     app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
-        Some(agent_request(42, &session_id));
+        Some(workflow_parent_request(42, &session_id));
 
     let _ = super::handle_agent_stream_delta(&mut app, 42, "中文".into());
     // This append inserts a newline before the tool marker as well as the delta.
@@ -1349,9 +1353,6 @@ fn persisted_stream_error_updates_active_and_cached_ids() {
     runtime.request_lifecycle.is_requesting = true;
     runtime.request_lifecycle.active_agent_request = Some(agent_request(request_id, session_id));
     runtime.stream_save.seq_base = 10;
-    for index in 0..2 {
-        super::mark_agent_stream_session_dirty(&mut app, session_id, index, 1, None);
-    }
 
     let _ = super::super::update(
         &mut app,
@@ -1366,10 +1367,9 @@ fn persisted_stream_error_updates_active_and_cached_ids() {
     assert_eq!(app.chat_view.chat_message_ids, expected_ids);
     assert_eq!(app.cached_chat_message_ids(session_id).unwrap(), expected_ids);
     let save = &app.get_session_runtime(session_id).stream_save;
-    assert!(save.in_flight.is_some());
-    assert_eq!(save.dirty_records[1].seq_no, 11);
-    assert_eq!(save.dirty_records[1].message_id.as_deref(), Some("assistant-id"));
-    assert_eq!(save.dirty_records[1].message.content, "model failed");
+    assert!(save.in_flight.is_none());
+    assert!(save.dirty_records.is_empty());
+    assert_eq!(app.chat_view.chat[1].content, "model failed");
 }
 
 #[test]
@@ -1420,7 +1420,7 @@ fn processing_timing_stream_error_closes_and_saves_background_cycle() {
 }
 
 #[test]
-fn processing_timing_post_tool_round_closes_old_cycle_and_starts_new_cycle() {
+fn post_tool_round_waits_for_the_persisted_cancel_before_guidance_and_resume() {
     let (mut app, _) = crate::app::App::new();
     let session_id = "session-1".to_string();
     app.session_state.active_session_id = Some(session_id.clone());
@@ -1439,7 +1439,18 @@ fn processing_timing_post_tool_round_closes_old_cycle_and_starts_new_cycle() {
     runtime.request_lifecycle.active_agent_request = Some(agent_request(44, &session_id));
     runtime.request_lifecycle.queue.push(queue_item(ChatSendBehavior::Guide));
 
-    let _ = super::handle_agent_post_tool_round(&mut app, 44, session_id.clone(), 1);
+    let stop = super::handle_agent_post_tool_round(&mut app, 44, session_id.clone(), 1);
+    assert_eq!(stop.units(), 1);
+    let lifecycle = app.get_session_runtime(&session_id).request_lifecycle;
+    assert_eq!(lifecycle.active_agent_request.unwrap().id, 44);
+    assert_eq!(lifecycle.queue.len(), 1);
+    assert!(app.chat_view.chat[1].processing_timing.as_ref().unwrap().completed_ms.is_none());
+    assert_eq!(super::handle_agent_post_tool_round(&mut app, 44, session_id.clone(), 1).units(), 0);
+
+    super::super::update(
+        &mut app,
+        super::super::ChatMessage::AgentStreamCancelled(44, Some(("assistant-1".into(), "user-1".into()))),
+    );
 
     let timings = app.chat_view.chat
         .iter()
@@ -1449,7 +1460,14 @@ fn processing_timing_post_tool_round_closes_old_cycle_and_starts_new_cycle() {
     assert_eq!(timings[0].started_ms, 400);
     assert!(timings[0].completed_ms.is_some());
     assert!(timings[1].completed_ms.is_none());
-    assert_eq!(app.get_session_runtime(&session_id).request_lifecycle.request_started_ms, timings[1].started_ms);
+    let lifecycle = app.get_session_runtime(&session_id).request_lifecycle;
+    assert_eq!(lifecycle.request_started_ms, timings[1].started_ms);
+    assert_ne!(lifecycle.active_agent_request.unwrap().id, 44);
+    assert_eq!(lifecycle.queue.len(), 1);
+    assert!(lifecycle.queue[0].resume_history_only);
+    let history = lifecycle.queue[0].request_history_override.as_ref().unwrap();
+    assert_eq!(history[1].content, "tool round");
+    assert_eq!(app.chat_view.chat_message_ids[1].as_deref(), Some("assistant-1"));
 }
 
 #[test]
@@ -1808,6 +1826,8 @@ fn stream_session_delta_save_keeps_retrying_when_conflict_recovery_advances() {
     let session_id = "concurrent-writes".to_string();
     app.session_state.active_session_id = Some(session_id.clone());
     app.chat_view.chat = vec![message(ChatRole::Assistant, "unsaved")];
+    app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
+        Some(workflow_parent_request(42, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
 
@@ -1853,6 +1873,8 @@ fn stream_session_delta_save_stops_when_conflict_recovery_makes_no_progress() {
     app.session_state.active_session_id = Some(session_id.clone());
     app.chat_view.chat = vec![message(ChatRole::Assistant, "unsaved")];
     app.get_session_runtime_mut(&session_id).stream_save.expected_updated_ms = 42;
+    app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
+        Some(workflow_parent_request(42, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
     for attempt in 1..=3 {
@@ -1886,6 +1908,8 @@ fn stream_session_delta_save_stops_after_three_failures() {
     let session_id = "bounded-retry".to_string();
     app.session_state.active_session_id = Some(session_id.clone());
     app.chat_view.chat = vec![message(ChatRole::Assistant, "unsaved")];
+    app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
+        Some(workflow_parent_request(42, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
     for attempt in 0..3 {
@@ -1931,6 +1955,8 @@ fn stream_session_delta_save_repairs_missing_user_prefix_for_active_and_backgrou
                 vec![None; 4],
             );
         }
+        app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
+            Some(workflow_parent_request(42, &session_id));
         super::mark_agent_stream_session_dirty(&mut app, &session_id, 3, 10, None);
         let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
         let (generation, revision, updated_ms) =
@@ -1975,6 +2001,8 @@ fn stream_session_delta_save_uses_absolute_page_sequences() {
     app.chat_view.chat =
         vec![message(ChatRole::User, "new question"), message(ChatRole::Assistant, "answer")];
     app.get_session_runtime_mut(&session_id).stream_save.seq_base = 100;
+    app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
+        Some(workflow_parent_request(42, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 1, 10, None);
     assert_eq!(app.get_session_runtime(&session_id).stream_save.dirty_records[0].seq_no, 101);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
@@ -2003,6 +2031,8 @@ fn stream_session_delta_save_rejects_permanent_errors_without_retry() {
     let session_id = "permanent-error".to_string();
     app.session_state.active_session_id = Some(session_id.clone());
     app.chat_view.chat = vec![message(ChatRole::Assistant, "unsaved")];
+    app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
+        Some(workflow_parent_request(42, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
     let (generation, revision, updated_ms) =
@@ -2029,6 +2059,8 @@ fn stream_session_delta_save_stops_when_missing_prefix_is_unavailable() {
     app.session_state.active_session_id = Some(session_id.clone());
     app.chat_view.chat = vec![message(ChatRole::Assistant, "unsaved")];
     app.get_session_runtime_mut(&session_id).stream_save.seq_base = 3;
+    app.get_session_runtime_mut(&session_id).request_lifecycle.active_agent_request =
+        Some(workflow_parent_request(42, &session_id));
     super::mark_agent_stream_session_dirty(&mut app, &session_id, 0, 10, None);
     let _ = super::save_latest_agent_stream_session(&mut app, &session_id);
     let (generation, revision, updated_ms) =
@@ -2096,7 +2128,7 @@ fn completed_stream_blocks_are_selectable_before_request_finishes() {
 }
 
 #[test]
-fn compaction_failure_preserves_prior_statuses_and_persists_completion() {
+fn compaction_failure_preserves_prior_statuses_without_client_writes() {
     for active in [true, false] {
         let (mut app, _) = crate::app::App::new();
         let session_id = "compaction-history".to_string();
@@ -2116,12 +2148,6 @@ fn compaction_failure_preserves_prior_statuses_and_persists_completion() {
             Some(agent_request(42, &session_id));
         let _ = super::handle_agent_compaction_status(&mut app, 42, false);
         let _ = super::handle_agent_compaction_status(&mut app, 42, true);
-        assert!(
-            app.get_session_runtime(&session_id)
-                .stream_save.dirty_records
-                .iter()
-                .any(|record| record.seq_no == 1 && record.message.content == "压缩完成")
-        );
         let _ = super::handle_agent_compaction_status(&mut app, 42, false);
         super::settle_interrupted_compaction(&mut app, &session_id, "会话压缩失败");
         let chat: Vec<_> = if active {
@@ -2135,12 +2161,7 @@ fn compaction_failure_preserves_prior_statuses_and_persists_completion() {
         super::settle_interrupted_compaction(&mut app, &session_id, "会话压缩已取消");
         let runtime = app.get_session_runtime(&session_id);
         assert!(runtime.pending_compaction_status_index.is_none());
-        assert!(
-            runtime
-                .stream_save.dirty_records
-                .iter()
-                .any(|record| record.seq_no == 2 && record.message.content == "会话压缩失败")
-        );
+        assert!(runtime.stream_save.dirty_records.is_empty());
     }
 }
 
@@ -2175,7 +2196,7 @@ fn todo_continuation_preserves_stream_order_for_active_and_background_sessions()
         app.session_state.active_session_id = Some(if active { session_id.clone() } else { "other".into() });
         let runtime = app.get_session_runtime_mut(&session_id);
         runtime.request_lifecycle.active_agent_request = Some(agent_request(42, &session_id));
-        runtime.pending_stream_delta = "before status".into();
+        runtime.pending_stream_delta = "**before status**".into();
         let _ = super::handle_agent_todo_continuation(&mut app, 42);
         let _ =
             super::handle_agent_session_delta(&mut app, session_id.clone(), "after status".into());
@@ -2185,7 +2206,7 @@ fn todo_continuation_preserves_stream_order_for_active_and_background_sessions()
             app.session_state.session_chat_cache.get(&session_id).unwrap().iter().cloned().collect()
         };
         assert_eq!(chat.len(), 3);
-        assert_eq!(chat[0].content, "before status");
+        assert_eq!(chat[0].content, "**before status**");
         assert_eq!(chat[1].role, ChatRole::System);
         assert_eq!(chat[1].content, "TODO 尚未完成，正在继续推进");
         assert_eq!(chat[2].role, ChatRole::Assistant);
@@ -2196,7 +2217,9 @@ fn todo_continuation_preserves_stream_order_for_active_and_background_sessions()
             app.session_state.session_chat_message_id_cache.get(&session_id).unwrap()
         };
         assert_eq!(ids.len(), chat.len());
-        if !active {
+        if active {
+            assert!(app.chat_view.chat_markdown_blocks[&0][0].inline[0].style.bold);
+        } else {
             assert!(app.chat_view.chat.is_empty());
         }
     }

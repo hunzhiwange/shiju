@@ -81,6 +81,7 @@ pub struct SessionRuntimeState<RenderState> {
     /// 是否已经为流式文本增量安排了合并刷新。
     pub stream_delta_flush_scheduled: bool,
     pub stream_save: crate::message::chat::stream::save::StreamSaveState,
+    pub history_reset_pending: bool,
     pub pending_compaction_status_index: Option<usize>,
     /// 当前 assistant 尾消息的增量解析、高度和后台预热代次。
     pub stream_tail_state: StreamTailState,
@@ -179,6 +180,7 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             pending_stream_delta: String::new(),
             stream_delta_flush_scheduled: false,
             stream_save: Default::default(),
+            history_reset_pending: false,
             pending_compaction_status_index: None,
             stream_tail_state: StreamTailState::default(),
             stream_render_state: RenderState::default(),

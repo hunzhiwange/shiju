@@ -317,6 +317,12 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     SessionMessagesLoaded(
         Result<(String, Vec<agent_message::WithParts>, session_ui_types::TokenUsage), String>,
     ),
+    SessionMessagesRefreshed {
+        gateway_user_generation: u64,
+        open_generation: u64,
+        stream_generation: u64,
+        result: Result<PreparedOpen, String>,
+    },
     SessionOpenPrepared {
         target_session_id: String,
         project_path: String,

@@ -132,6 +132,38 @@ pub async fn gateway_first_response_failure_preserves_history_until_same_session
     assert!(title_prompt.contains("successful retry"));
     assert!(!title_prompt.contains("failed prompt"));
     assert!(title_request["tools"].as_array().is_none_or(Vec::is_empty));
+
+    let before_resume = ui_store::load_session_scoped_for_tenant(&tenant, &session_id, Some(&scope))
+        .expect("published session history");
+    let last_user = before_resume.messages.iter().rposition(|message| {
+        message.role == session_ui_types::ChatRole::User
+    }).unwrap();
+    let parent_id = before_resume.message_ids[last_user].as_deref().unwrap();
+    H::enqueue(vec![
+        StreamEvent::Delta("continued answer".into()),
+        StreamEvent::Done { usage: Default::default(), finish_reason: Some("stop".into()) },
+    ]);
+    let mut continuation = request("successful retry");
+    continuation.messages.push(serde_json::json!({"role": "assistant", "content": "successful answer"}));
+    continuation.options = Some(serde_json::json!({"desktop_resume_history_only": true}));
+    let response = chat_stream::<H>(query(), HeaderMap::new(), Json(continuation))
+        .await.unwrap().into_response();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let events = std::str::from_utf8(&body).unwrap().lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(|data| serde_json::from_str::<Value>(data).unwrap())
+        .collect::<Vec<_>>();
+    let done = events.last().expect("continuation terminal event");
+    assert_eq!(done["type"], "chat.done");
+    assert_eq!(done["parent_message_id"].as_str(), Some(parent_id));
+    let resumed = ui_store::load_session_scoped_for_tenant(&tenant, &session_id, Some(&scope))
+        .expect("continued session history");
+    assert_eq!(resumed.messages.len(), before_resume.messages.len() + 1);
+    assert_eq!(resumed.messages[..before_resume.messages.len()], before_resume.messages);
+    let assistant = resumed.messages.last().unwrap();
+    assert_eq!(assistant.content, "continued answer");
+    assert!(assistant.processing_timing.as_ref().unwrap().llm_elapsed_ms.is_some());
+    assert_eq!(done["message_id"].as_str(), resumed.message_ids.last().unwrap().as_deref());
     provider.abort();
     let _ = provider.await;
 }

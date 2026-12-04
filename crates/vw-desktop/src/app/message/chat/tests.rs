@@ -155,7 +155,7 @@ fn stream_delta_syncs_and_prunes_think_block_state() {
 }
 
 #[test]
-fn stream_flush_updates_tail_and_schedules_save_without_chunk_preparation() {
+fn stream_flush_updates_tail_without_client_save_or_chunk_preparation() {
     use crate::app::components::chat_panel::virtualizer::ChatVirtualizer;
     use crate::app::models::{ChatMessage as ModelChatMessage, ChatRole};
 
@@ -191,11 +191,10 @@ fn stream_flush_updates_tail_and_schedules_save_without_chunk_preparation() {
     let task = super::update(&mut app, super::ChatMessage::AgentStreamDeltaFlush(session_id));
 
     assert_eq!(app.chat_view.chat.last().unwrap().content, "one-second tail");
-    assert_eq!(task.units(), 1, "stream projection is synchronous; only save is scheduled");
-    let runtime = app.get_session_runtime_mut("active");
-    assert!(runtime.stream_save.flush_scheduled);
-    assert_eq!(runtime.stream_save.dirty_records.len(), 1);
-    assert_eq!(runtime.stream_save.dirty_records[0].message.content, "one-second tail");
+    assert_eq!(task.units(), 0, "ordinary stream projection is synchronous");
+    let runtime = app.get_session_runtime("active");
+    assert!(!runtime.stream_save.flush_scheduled);
+    assert!(runtime.stream_save.dirty_records.is_empty());
     assert!(app.chat_view.active_session_view_state.preparing_chat_ui_chunks.is_empty());
 }
 

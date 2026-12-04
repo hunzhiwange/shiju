@@ -605,6 +605,49 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 app.general_settings.dialogue_flow_show_reasoning_summary,
             ))
         }
+        ProjectMessage::SessionMessagesRefreshed {
+            gateway_user_generation,
+            open_generation,
+            stream_generation,
+            result,
+        } => {
+            if app.session_state.gateway_user_generation != gateway_user_generation
+                || app.session_state.session_view_cache.open_generation() != open_generation
+            {
+                return Some(iced::Task::none());
+            }
+            let Ok(prepared) = result.inspect_err(|error| {
+                tracing::warn!(%error, "failed to refresh completed session messages");
+            }) else {
+                return Some(iced::Task::none());
+            };
+            let id = prepared.session_id.clone();
+            let runtime = app.get_session_runtime(&id);
+            if app.session_state.active_session_id.as_deref() != Some(id.as_str())
+                || runtime.request_lifecycle.is_requesting
+                || runtime.history_reset_pending
+                || runtime.stream_save.generation != stream_generation
+                || !runtime.stream_save.dirty_records.is_empty()
+            {
+                return Some(iced::Task::none());
+            }
+            let Some((seq_base, changed)) = history_state(app).refresh_committed_page(prepared, open_generation) else {
+                return Some(iced::Task::none());
+            };
+            app.get_session_runtime_mut(&id).stream_save.seq_base = seq_base;
+            let shared_chat = crate::app::session::shared_chat_messages(app.chat_view.chat.clone());
+            app.store_session_chat_snapshot(id.clone(), shared_chat.clone(), app.chat_view.chat_message_ids.clone());
+            if !changed {
+                return Some(crate::app::message::chat::refresh_active_trajectory_raw_task(app, &id));
+            }
+            app.invalidate_chat_ui_preserving_scroll();
+            history_state(app).finish_base_ui();
+            let base_chunk_start = app.preferred_base_chat_ui_chunk_start();
+            app.pin_chat_ui_chunk(Some(base_chunk_start));
+            app.mark_chat_ui_chunks_preparing(&[base_chunk_start]);
+            Some(prepare_session_ui_task(id, shared_chat, base_chunk_start, true,
+                app.general_settings.dialogue_flow_show_reasoning_summary))
+        }
         ProjectMessage::SessionMessagesLoaded(res) => {
             match res {
                 Ok((id, msgs, usage)) => {
@@ -652,6 +695,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         }
                         app.chat_view.chat_scroll_id = iced::widget::Id::unique();
                         app.invalidate_chat_ui_state();
+                        let needs_preparation = history_state(app).prepare_loaded_ui();
                         if app.chat_view.chat.is_empty() {
                             tracing::warn!(
                                 target: "vw_desktop",
@@ -667,7 +711,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                             );
                         }
 
-                        if !(history_state(app)).prepare_loaded_ui() {
+                        if !needs_preparation {
                             app.pin_chat_ui_chunk(None);
                         } else {
                             let base_chunk_start = app.preferred_base_chat_ui_chunk_start();

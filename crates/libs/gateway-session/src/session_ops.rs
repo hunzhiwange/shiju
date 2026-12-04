@@ -482,20 +482,69 @@ pub async fn session_reset<H: SessionHost>(
 ) -> Result<Json<session::Info>, ApiError> {
     let tenant = H::current_tenant_scope();
     let dir = H::resolve_directory(&query, &headers);
-    let session_id_for_reset = session_id.clone();
-    let result = H::with_tenant_instance(tenant, dir, move || {
-        Box::pin(async move {
-            H::cleanup_after_message(&session_id_for_reset, &body.message_id)
+    // Complete both stores under the same prompt lock even if the client disconnects.
+    let result = tokio::spawn(async move {
+        H::with_tenant_instance(tenant.clone(), dir, move || {
+            Box::pin(async move {
+                let project_id = instance::project()
+                    .ok_or_else(|| ApiError::internal("session reset is missing project context"))?
+                    .id;
+                let _prompt = message::lock_stream_prompt(&tenant, &project_id, &session_id).await;
+                let info = H::get(&session_id)
+                    .await
+                    .map_err(|error| ApiError::bad_request(error.to_string()))?;
+                let target = body.message_id;
+                let canonical_id = session_id.clone();
+                let canonical_target = target.clone();
+                let updated_ms = agent_database::run_isolated(move || -> Result<Option<u64>, ApiError> {
+                    let scope = Some(project_id.as_str());
+                    let Some(session) =
+                        session_store::ui_store::load_session_scoped_for_tenant_fallible(
+                            &tenant, &canonical_id, scope,
+                        )
+                        .map_err(|error| ApiError::internal(error.to_string()))?
+                    else {
+                        return Ok(None);
+                    };
+                    if session.messages.is_empty() {
+                        return Ok(None);
+                    }
+                    let boundary = session.message_ids.iter().rposition(|id| {
+                        id.as_deref() == Some(canonical_target.as_str())
+                    })
+                    .ok_or_else(|| ApiError::not_found("session reset message not found"))?;
+                    let updated_ms = session_engine::processor_clock::now_ms()
+                        .max(session.updated_ms.saturating_add(1));
+                    let delta = session_ui_types::SessionMessageDelta {
+                        session_id: canonical_id,
+                        expected_updated_ms: session.updated_ms,
+                        updated_ms,
+                        upserts: Vec::new(),
+                        truncate_after: Some(boundary as u64),
+                    };
+                    session_store::ui_store::apply_session_message_delta_scoped_for_tenant(
+                        &tenant, &delta, scope,
+                    )
+                    .map_err(super::ui_ops::session_message_delta_api_error)?;
+                    Ok(Some(updated_ms))
+                })
                 .await
-                .map_err(|e| ApiError::bad_request(e.to_string()))?;
-            H::get(&session_id_for_reset)
-                .await
-                .map_err(|e| ApiError::bad_request(e.to_string()))
-        })
-    })
-    .await?;
+                .map_err(|error| ApiError::internal(error.to_string()))??;
 
-    H::invalidate_engine(&state, &session_id).await;
+                let cleanup = H::cleanup_after_message(&session_id, &target).await;
+                H::invalidate_engine(&state, &session_id).await;
+                cleanup.map_err(|error| ApiError::internal(error.to_string()))?;
+                let mut info = info;
+                if let Some(updated_ms) = updated_ms {
+                    info.time.updated = updated_ms;
+                }
+                Ok(info)
+            })
+        })
+        .await
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
     Ok(Json(result))
 }
 

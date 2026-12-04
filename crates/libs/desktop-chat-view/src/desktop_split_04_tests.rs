@@ -483,6 +483,45 @@ fn stale_prepared_stream_message_is_ignored() {
 }
 
 #[test]
+fn stale_history_chunk_keeps_finalized_stream_markdown() {
+    let mut app = Fixture {
+        chat: vec![message(ChatRole::Assistant, "正在输出")],
+        ..Default::default()
+    };
+    let stale_chunk = prepare_chat_ui_chunk_phase(&app.chat, 0, false, false);
+    app.chat[0].content.push_str("\n\n**已完成**");
+    app.ui().finalize_stream_text();
+
+    app.ui().apply_prepared_chat_ui_phase(stale_chunk);
+
+    assert_eq!(app.chat_render_cache[&0].display_text, "正在输出\n\n**已完成**");
+    assert_eq!(app.chat_markdown_blocks[&0][1].text, "已完成");
+    assert!(app.chat_markdown_blocks[&0][1].inline[0].style.bold);
+}
+
+#[test]
+fn finalize_stream_text_fills_missing_markdown_after_tool() {
+    let mut app = Fixture {
+        chat: vec![message(
+            ChatRole::Assistant,
+            "开始检查\ntool bash\n{\"status\":\"completed\"}\n**已完成**，运行 `check` 或查看 [报告](https://example.test/report)",
+        )],
+        ..Default::default()
+    };
+    app.ui().finalize_stream_text();
+    assert!(app.chat_markdown_blocks.remove(&1).is_some());
+    assert!(app.chat_markdown_blocks.contains_key(&0));
+
+    app.ui().finalize_stream_text();
+
+    let block = &app.chat_markdown_blocks[&1][0];
+    assert_eq!(block.text, "已完成，运行 check 或查看 报告");
+    assert!(block.inline.iter().any(|span| span.style.bold));
+    assert!(block.inline.iter().any(|span| span.style.code));
+    assert!(block.inline.iter().any(|span| span.target.is_some()));
+}
+
+#[test]
 fn markdown_cache_reuses_unchanged_message() {
     let mut app = Fixture {
         chat: vec![message(ChatRole::Assistant, "第一段\n\n第二段")],
@@ -545,6 +584,32 @@ fn markdown_cache_prunes_offscreen_blocks() {
         let block_key = ((*key >> 64) as u64) << 32;
         app.chat_markdown_blocks.contains_key(&block_key)
     }));
+}
+
+#[test]
+fn retained_history_chunk_reloads_evicted_markdown_when_visible() {
+    let mut app = Fixture {
+        chat: vec![message(ChatRole::User, "历史"); 96],
+        ..Default::default()
+    };
+    app.chat[0] = message(ChatRole::Assistant, "**历史回复**");
+    app.ui().sync_chat_message_estimated_heights_len();
+    app.chat_virtualizer.set_viewport_height(100.0);
+    app.chat_virtualizer.scroll_to_item_anchor(0, 0.0, 0.0);
+    let phase = prepare_chat_ui_chunk_phase(&app.chat[..CHAT_UI_CHUNK_SIZE], 0, true, false);
+    app.ui().apply_prepared_chat_ui_phase(phase.clone());
+    assert!(app.chat_markdown_blocks.contains_key(&0));
+
+    app.chat_virtualizer.scroll_to_item_anchor(48, 0.0, 0.0);
+    let _ = app.ui().pending_chat_message_editors_window_chunks(48, 49);
+    assert!(app.prepared_chat_ui_chunks.contains(&0));
+    assert!(!app.chat_markdown_blocks.contains_key(&0));
+
+    app.chat_virtualizer.scroll_to_item_anchor(0, 0.0, 0.0);
+    assert!(app.ui().pending_chat_ui_chunk_starts(0, 1, false).contains(&0));
+    app.ui().apply_prepared_chat_ui_phase(phase);
+    assert!(app.chat_markdown_blocks[&0][0].inline[0].style.bold);
+    assert!(!app.ui().pending_chat_ui_chunk_starts(0, 1, false).contains(&0));
 }
 
 #[test]

@@ -118,51 +118,6 @@ pub fn message_id_for_index_in_ids(message_ids: &[Option<String>], msg_idx: usiz
         .or_else(|| message_ids.get(..previous_end)?.iter().rev().find_map(Clone::clone))
 }
 
-fn push_recovered_message_id(
-    ids: &mut Vec<Option<String>>,
-    has_content: &mut bool,
-    message_id: &Option<String>,
-) {
-    if *has_content {
-        ids.push(message_id.clone());
-        *has_content = false;
-    }
-}
-
-fn recovered_message_ids_from_gateway_messages(
-    msgs: Vec<agent_message::WithParts>,
-) -> Vec<Option<String>> {
-    let mut ids = Vec::new();
-
-    for message in msgs {
-        let message_id = Some(message.info.id().to_string());
-        let mut has_content = false;
-
-        for part in message.parts {
-            match part {
-                agent_message::Part::Text(part) => {
-                    has_content = has_content || !part.text.trim().is_empty();
-                }
-                agent_message::Part::Reasoning(part) => {
-                    has_content = has_content || !part.text.trim().is_empty();
-                }
-                agent_message::Part::Tool(_) => {
-                    push_recovered_message_id(&mut ids, &mut has_content, &message_id);
-                    ids.push(message_id.clone());
-                }
-                agent_message::Part::File(_) => {
-                    has_content = true;
-                }
-                _ => {}
-            }
-        }
-
-        push_recovered_message_id(&mut ids, &mut has_content, &message_id);
-    }
-
-    ids
-}
-
 fn latest_persisted_user_message_id(messages: &[agent_message::WithParts]) -> Option<String> {
     messages
         .iter()
@@ -181,11 +136,15 @@ pub async fn recover_reset_message_ids(
     client: vw_gateway_client::GatewayClient,
     session_id: &str,
     directory: Option<&str>,
+    seq_base: u64,
 ) -> Result<Vec<Option<String>>, String> {
-    let messages = gateway_session::GatewaySessionClient::new(client.transport().clone())
-        .session_messages::<Vec<agent_message::WithParts>>(session_id, directory)
-        .await?;
-    Ok(recovered_message_ids_from_gateway_messages(messages))
+    let session = gateway_session::GatewaySessionClient::new(client.transport().clone())
+        .session_ui_get_without_raw(session_id, directory)
+        .await?
+        .ok_or_else(|| "会话历史不存在".to_string())?
+        .session;
+    let start = usize::try_from(seq_base).map_err(|error| error.to_string())?;
+    Ok(session.message_ids.into_iter().skip(start).collect())
 }
 
 /// 使用宿主注入的认证客户端压缩会话，保持最新用户边界选择规则。
@@ -312,59 +271,6 @@ pub fn set_session_compacting<'a>(
 ) {
     for info in sessions.filter(|info| info.id == session_id) {
         info.time.compacting = compacting;
-    }
-}
-
-/// 显式历史重置的本地边界；持久化前再次比对网关历史。
-pub struct HistoryReset {
-    boundary: session_ui_types::ChatMessage,
-    boundary_id: Option<String>,
-    seq_no: u64,
-    now: u64,
-}
-
-impl HistoryReset {
-    pub fn new(
-        boundary: Option<session_ui_types::ChatMessage>,
-        boundary_id: Option<String>,
-        seq_base: u64,
-        history_len: usize,
-        now: u64,
-    ) -> Result<Self, String> {
-        let boundary = boundary.ok_or_else(|| "无法重置到不存在的消息".to_string())?;
-        let seq_no = seq_base + history_len.saturating_sub(1) as u64;
-        Ok(Self { boundary, boundary_id, seq_no, now })
-    }
-
-    pub async fn persist(
-        self,
-        client: vw_gateway_client::GatewayClient,
-        session_id: &str,
-        root: Option<&str>,
-    ) -> Result<(), String> {
-        let Self { boundary, boundary_id, seq_no, now } = self;
-            let stored = gateway_session::GatewaySessionClient::new(client.transport().clone())
-                .session_ui_get_without_raw(session_id, root)
-                .await?
-                .ok_or_else(|| "会话历史不存在".to_string())?
-                .session;
-            let index = usize::try_from(seq_no).map_err(|error| error.to_string())?;
-            let matches = stored.messages.get(index).is_some_and(|message| {
-                message.role == boundary.role && message.content == boundary.content
-            }) && boundary_id.as_ref().is_none_or(|id| {
-                stored.message_ids.get(index).and_then(Option::as_ref) == Some(id)
-            });
-            if !matches {
-                return Err("会话历史已变化，请重新加载后重置".to_string());
-            }
-            let delta = session_ui_types::SessionMessageDelta {
-                session_id: session_id.to_string(),
-                expected_updated_ms: stored.updated_ms,
-                updated_ms: now.max(stored.updated_ms.saturating_add(1)),
-                upserts: Vec::new(),
-                truncate_after: Some(seq_no),
-            };
-            gateway_session::GatewaySessionClient::new(client.transport().clone()).session_message_delta(session_id, root, &delta).await.map(|_| ())
     }
 }
 

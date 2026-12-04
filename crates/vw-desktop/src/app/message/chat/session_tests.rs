@@ -501,7 +501,8 @@ fn reset_session_failure_reports_operation_specific_notification() {
             session_id: "s1".to_string(),
             retained_chat: Vec::new(),
             retained_message_ids: Vec::new(),
-            directory: None,
+            seq_base: 0,
+            gateway_user_generation: 0,
         },
     );
     assert_eq!(
@@ -571,31 +572,27 @@ fn fork_desktop_ignores_confirmation_after_switching_sessions() {
 }
 
 #[test]
-fn reset_session_locally_marks_boundary_and_next_send_uses_trimmed_history() {
+fn reset_draft_locally_marks_boundary_and_next_send_uses_trimmed_history() {
     let (mut app, _task) = crate::app::App::new();
     app.session_state.active_session_id = Some("s1".to_string());
     app.navigation_tabs.project_path = Some("/repo".to_string());
-    app.session_state.sessions = vec![session_info("s1", "Session", "/repo")];
+    app.current_session_runtime_mut().draft = Some(crate::app::state::SessionDraft {
+        project_path: "/repo".into(),
+        directory: "/repo".into(),
+        history_len: 3,
+    });
     app.chat_view.chat = vec![
         chat_message(crate::app::models::ChatRole::User, "keep"),
         chat_message(crate::app::models::ChatRole::Assistant, "old answer"),
         chat_message(crate::app::models::ChatRole::User, "old follow-up"),
     ];
-    app.chat_view.chat_message_ids = vec![
-        Some("m-keep".to_string()),
-        Some("m-old-answer".to_string()),
-        Some("m-old-follow-up".to_string()),
-    ];
+    app.chat_view.chat_message_ids = vec![None; 3];
 
-    app.chat_view.active_session_view_state.updated_ms = crate::app::time::now_ms().saturating_add(10_000);
-    let previous_updated_ms = app.chat_view.active_session_view_state.updated_ms;
-
-    let save_task = super::reset_session_locally(&mut app, "s1".to_string(), 0);
+    let task = super::update(&mut app, super::ChatMessage::ResetSessionToMessage { msg_idx: 0 });
 
     assert_eq!(app.chat_view.chat.len(), 1);
-    assert_eq!(save_task.units(), 1);
-    assert!(app.chat_view.active_session_view_state.updated_ms > previous_updated_ms);
-    assert_eq!(app.session_history_reset_boundary("s1").unwrap(), &[Some("m-keep".to_string())]);
+    assert_eq!(task.units(), 0);
+    assert_eq!(app.session_history_reset_boundary("s1").unwrap(), &[None]);
 
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("new question");
@@ -771,7 +768,7 @@ fn historical_session_keeps_its_model_when_switches_are_requested() {
 }
 
 #[test]
-fn cancel_pressed_ignores_idle_sessions_and_dispatches_next_queued_item_when_busy() {
+fn cancel_pressed_leaves_queue_pending_until_the_gateway_terminal() {
     let (mut app, _task) = crate::app::App::new();
 
     super::update(&mut app, super::ChatMessage::CancelPressed);
@@ -791,6 +788,12 @@ fn cancel_pressed_ignores_idle_sessions_and_dispatches_next_queued_item_when_bus
     }
 
     super::update(&mut app, super::ChatMessage::CancelPressed);
+    super::stream::update(&mut app, super::ChatMessage::AgentStreamStopFinished(41, Ok(true)));
+    let runtime = app.get_session_runtime("s1");
+    assert_eq!(runtime.request_lifecycle.active_agent_request.as_ref().unwrap().id, 41);
+    assert_eq!(runtime.request_lifecycle.queue.len(), 1);
+
+    super::stream::update(&mut app, super::ChatMessage::AgentStreamCancelled(41, None));
 
     let runtime = app.get_session_runtime("s1");
     assert!(runtime.request_lifecycle.is_requesting);
@@ -807,7 +810,7 @@ fn cancel_pressed_ignores_idle_sessions_and_dispatches_next_queued_item_when_bus
 }
 
 #[test]
-fn cancel_pressed_schedules_save_and_gateway_stop_without_blocking_update() {
+fn cancel_pressed_sends_stop_with_the_subscription_still_active() {
     let (mut app, _task) = crate::app::App::new();
     app.session_state.active_session_id = Some("s1".to_string());
     app.session_state.sessions = vec![session_info("s1", "Session", "/repo")];
@@ -819,8 +822,10 @@ fn cancel_pressed_schedules_save_and_gateway_stop_without_blocking_update() {
 
     let task = super::update(&mut app, super::ChatMessage::CancelPressed);
 
-    assert_eq!(task.units(), 2);
-    assert!(!app.get_session_runtime("s1").request_lifecycle.is_requesting);
+    assert_eq!(task.units(), 1);
+    let runtime = app.get_session_runtime("s1");
+    assert!(runtime.request_lifecycle.is_requesting);
+    assert_eq!(runtime.request_lifecycle.active_agent_request.as_ref().unwrap().id, 41);
 }
 
 #[test]
@@ -840,11 +845,16 @@ fn processing_timing_start_uses_runtime_request_start_and_cancel_creates_indepen
         .map(|timing| timing.started_ms)
         .expect("first assistant cycle should start");
     assert_eq!(app.get_session_runtime("s1").request_lifecycle.request_started_ms, first_started);
+    let first_id = app.get_session_runtime("s1").request_lifecycle.active_agent_request.unwrap().id;
 
     app.get_session_runtime_mut("s1")
         .request_lifecycle.queue
         .push(queue_item("next request", crate::app::state::ChatSendBehavior::Queue));
     let _ = super::update(&mut app, super::ChatMessage::CancelPressed);
+    super::stream::update(
+        &mut app,
+        super::ChatMessage::AgentStreamCancelled(first_id, Some(("assistant-1".into(), "user-1".into()))),
+    );
 
     let assistant_timings = app.chat_view.chat
         .iter()
@@ -871,7 +881,7 @@ fn send_starts_turn_focused_on_new_user_message() {
 
     assert_eq!(first_turn_app.chat_view.chat_virtualizer.turn_focus_user_index(), Some(0));
     assert!(!first_turn_app.chat_view.chat_auto_scroll);
-    assert_eq!(first_turn_task.units(), 4);
+    assert_eq!(first_turn_task.units(), 2);
 
     let (mut app, _task) = crate::app::App::new();
     app.session_state.active_session_id = Some("s1".to_string());
@@ -909,16 +919,27 @@ fn send_starts_turn_focused_on_new_user_message() {
     assert_eq!(restored_app.chat_view.chat_virtualizer.turn_focus_user_index(), None);
 }
 
-#[test]
-fn start_new_session_appends_user_message_without_a_gateway_snapshot() {
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn start_new_workflow_saves_its_parent_draft_before_delayed_tasks() {
+    use iced_runtime::{Action, futures::futures::StreamExt};
+
     let (mut app, _task) = crate::app::App::new();
     app.workspace_state.project_id = Some("project-1".to_string());
     app.navigation_tabs.project_path = Some("/repo".to_string());
 
-    let task = super::start(
-        &mut app,
-        queue_item("first question", crate::app::state::ChatSendBehavior::Queue),
-        false,
+    let task = super::stream::with_save_session_hook(
+        |session, _| {
+            assert_eq!(session.messages.len(), 2);
+            assert_eq!(session.messages[0].content, "first question");
+            assert_eq!(session.messages[1].role, crate::app::models::ChatRole::Assistant);
+            None
+        },
+        || {
+            let mut item = queue_item("first question", crate::app::state::ChatSendBehavior::Queue);
+            item.workflow_mode_enabled = true;
+            super::start(&mut app, item, false)
+        },
     );
 
     assert!(app.session_state.active_session_id.is_some());
@@ -927,8 +948,14 @@ fn start_new_session_appends_user_message_without_a_gateway_snapshot() {
     assert_eq!(app.chat_view.chat[0].content, "first question");
     assert_eq!(app.chat_view.chat[1].role, crate::app::models::ChatRole::Assistant);
     assert!(app.current_session_is_requesting());
-    assert!(app.current_session_runtime().stream_save.dirty_records.is_empty());
-    assert!(task.units() >= 2);
+    let save = app.current_session_runtime().stream_save;
+    assert_eq!(save.dirty_records.len(), 2);
+    assert!(save.flush_scheduled);
+    let mut actions = iced_runtime::task::into_stream(task).unwrap();
+    assert!(matches!(
+        actions.next().await,
+        Some(Action::Output(crate::app::Message::Chat(super::ChatMessage::SessionSaveAck)))
+    ));
 }
 
 #[test]
@@ -1099,7 +1126,7 @@ fn request_does_not_add_unregistered_agent_tool() {
 }
 
 #[test]
-fn recovered_reset_mismatch_falls_back_to_local_history() {
+fn recovered_reset_mismatch_keeps_local_history() {
     let (mut app, _task) = crate::app::App::new();
     app.session_state.active_session_id = Some("s1".to_string());
     app.session_state.sessions = vec![session_info("s1", "Session", "/repo")];
@@ -1118,9 +1145,28 @@ fn recovered_reset_mismatch_falls_back_to_local_history() {
         },
     );
 
-    assert_eq!(app.chat_view.chat.len(), 1);
+    assert_eq!(app.chat_view.chat.len(), 2);
     assert_eq!(app.chat_view.chat[0].content, "keep");
-    assert_eq!(app.session_history_reset_boundary("s1").unwrap(), &[None]);
+    assert!(app.session_history_reset_boundary("s1").is_none());
+}
+
+#[test]
+fn published_reset_sends_one_gateway_task_and_waits_before_changing_history() {
+    let (mut app, _) = crate::app::App::new();
+    app.session_state.active_session_id = Some("s1".into());
+    app.session_state.sessions = vec![session_info("s1", "Session", "/repo")];
+    let messages = vec![
+        chat_message(crate::app::models::ChatRole::User, "keep"),
+        chat_message(crate::app::models::ChatRole::Assistant, "discard on confirmation"),
+    ];
+    app.chat_view.chat.clone_from(&messages);
+    app.chat_view.chat_message_ids = vec![Some("m1".into()), Some("m2".into())];
+
+    let task = super::update(&mut app, super::ChatMessage::ResetSessionToMessage { msg_idx: 0 });
+
+    assert_eq!(task.units(), 1);
+    assert_eq!(app.chat_view.chat, messages);
+    assert!(app.current_session_runtime().history_reset_pending);
 }
 
 #[test]
@@ -1135,28 +1181,30 @@ fn reset_session_finished_success_updates_session_indexes_and_cached_chat() {
     let retained_chat = vec![chat_message(crate::app::models::ChatRole::User, "kept")];
     let retained_message_ids = vec![Some("m1".to_string())];
 
-    super::update(
+    let task = super::update(
         &mut app,
         super::ChatMessage::ResetSessionFinished {
             result: Ok(updated.clone()),
             session_id: "s1".to_string(),
             retained_chat: retained_chat.clone(),
             retained_message_ids: retained_message_ids.clone(),
-            directory: Some("/repo".to_string()),
+            seq_base: 100,
+            gateway_user_generation: 0,
         },
     );
 
-    assert_eq!(app.session_state.active_session_id.as_deref(), Some("s1"));
+    assert_eq!(task.units(), 0);
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("other"));
     assert_eq!(app.session_state.sessions[0].title, "After");
     assert_eq!(app.workspace_state.project_sessions.get("/repo").unwrap()[0].title, "After");
-    assert_eq!(app.chat_view.chat, retained_chat);
-    assert_eq!(app.chat_view.chat_message_ids, retained_message_ids);
+    assert_eq!(app.cached_chat_messages("s1").unwrap().as_ref(), retained_chat.as_slice());
     assert_eq!(app.cached_chat_message_ids("s1"), Some(retained_message_ids));
+    assert_eq!(app.get_session_runtime("s1").stream_save.seq_base, 100);
     assert!(app.session_state.chat_reset_menu_idx.is_none());
 }
 
 #[test]
-fn start_registers_user_and_assistant_for_delta_save() {
+fn start_leaves_persisting_chat_turns_to_the_gateway() {
     let (mut app, _) = crate::app::App::new();
     app.session_state.active_session_id = Some("s1".into());
     app.session_state.sessions = vec![session_info("s1", "Session", "/repo")];
@@ -1164,15 +1212,18 @@ fn start_registers_user_and_assistant_for_delta_save() {
         chat_message(crate::app::models::ChatRole::User, "old question"),
         chat_message(crate::app::models::ChatRole::Assistant, "old answer"),
     ];
-    let _ = super::start(
+    app.chat_view.chat_message_ids = vec![Some("msg-user".into()), Some("msg-assistant".into())];
+    let task = super::start(
         &mut app,
         queue_item("new question", crate::app::state::ChatSendBehavior::Queue),
         true,
     );
-    let records = &app.get_session_runtime("s1").stream_save.dirty_records;
-    assert_eq!(records.iter().map(|record| record.seq_no).collect::<Vec<_>>(), vec![2, 3]);
-    assert_eq!(records[0].message.content, "new question");
-    assert!(app.get_session_runtime("s1").stream_save.flush_scheduled);
+    // Submit tick, todo refresh, and two viewport tasks.
+    assert_eq!(task.units(), 4);
+    let save = app.get_session_runtime("s1").stream_save;
+    assert!(save.dirty_records.is_empty());
+    assert!(save.in_flight.is_none());
+    assert_eq!(app.chat_view.chat[2].content, "new question");
 }
 
 #[test]
@@ -1185,11 +1236,9 @@ fn start_preserves_absolute_sequences_for_paged_history() {
         chat_message(crate::app::models::ChatRole::Assistant, "old answer"),
     ];
     app.get_session_runtime_mut("paged").stream_save.seq_base = 100;
-    let _task = super::start(
-        &mut app,
-        queue_item("new question", crate::app::state::ChatSendBehavior::Queue),
-        true,
-    );
+    let mut item = queue_item("new question", crate::app::state::ChatSendBehavior::Queue);
+    item.workflow_mode_enabled = true;
+    let _task = super::start(&mut app, item, true);
     let records = &app.get_session_runtime("paged").stream_save.dirty_records;
     assert_eq!(records.iter().map(|record| record.seq_no).collect::<Vec<_>>(), vec![102, 103]);
 }
@@ -1586,7 +1635,7 @@ fn desktop_first_response_failure_and_cancel_retry_on_the_same_id_until_success(
     assert!(
         app.chat_view.chat.iter().any(|message| message.content == "未找到模型：deepseek/deepseek-flash")
     );
-    assert!(!app.current_session_runtime().stream_save.dirty_records.is_empty());
+    assert!(app.current_session_runtime().stream_save.dirty_records.is_empty());
     assert!(app.session_state.sessions.is_empty());
 
     super::start(&mut app, queue_item("second attempt", Queue), false);
@@ -1602,7 +1651,7 @@ fn desktop_first_response_failure_and_cancel_retry_on_the_same_id_until_success(
     super::stream::update(&mut app, super::ChatMessage::AgentStreamCancelled(second_request, None));
     assert!(!app.current_session_is_requesting());
     assert!(app.session_state.sessions.is_empty());
-    assert!(!app.current_session_runtime().stream_save.dirty_records.is_empty());
+    assert!(app.current_session_runtime().stream_save.dirty_records.is_empty());
 
     super::start(&mut app, queue_item("third attempt", Queue), false);
     let request = app.current_session_runtime().request_lifecycle.active_agent_request.unwrap();
@@ -1778,21 +1827,7 @@ fn queue_guide_preserves_draft_history_across_repeated_handoffs() {
         super::dispatch_queue_item(&mut app, queue_item(query, Queue));
         super::update(&mut app, super::ChatMessage::QueueGuide(0));
         assert_eq!(app.current_session_runtime().request_lifecycle.active_agent_request.unwrap().id, request_id);
-        if index == 0 {
-            let (generation, revision, delta) = app.current_session_runtime_mut().stream_save
-                .prepare(&session_id, false, crate::app::time::now_ms())
-                .unwrap();
-            super::stream::update(&mut app, super::ChatMessage::AgentStreamSessionDeltaSaved {
-                session_id: session_id.clone(),
-                generation,
-                revision,
-                updated_ms: delta.updated_ms,
-                result: Err(desktop_session::session_gateway::SessionMessageDeltaSaveError::HistoryConflict(
-                    "session history conflict at seq_no 0".into(),
-                )),
-            });
-            assert!(app.toast_state.active_toast.is_none());
-        }
+        assert!(app.current_session_runtime().stream_save.dirty_records.is_empty());
         let user_id = format!("user-{index}");
         let assistant_id = format!("assistant-{index}");
         super::stream::update(

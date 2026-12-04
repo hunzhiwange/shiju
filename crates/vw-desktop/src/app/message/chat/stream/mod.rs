@@ -228,14 +228,20 @@ pub(super) fn register_stream_session_messages(
 /// 启动队列中的下一个请求。
 pub(crate) fn start_next(app: &mut App, session_id: &str) -> Task<Message> {
     let active = app.session_state.active_session_id.as_deref() == Some(session_id);
+    let runtime = app.get_session_runtime_mut(session_id);
+    if !runtime.stream_save.dirty_records.is_empty() {
+        return Task::none();
+    }
     let Some(item) = desktop_session::message::chat::stream::projection::take_ready_request(
-        app.get_session_runtime_mut(session_id),
+        runtime,
         active,
     ) else {
         return Task::none();
     };
     super::session::start(app, item, true)
 }
+
+pub(super) use stream_events::save_latest_agent_stream_session as flush_workflow_history;
 
 /// 公开函数，执行 update 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
@@ -450,6 +456,13 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             ])
         }
         ChatMessage::SessionSaveAck => Task::none(),
+        ChatMessage::SessionSaveFailed(error) if error.contains("session history conflict") => {
+            app.show_localized_toast(
+                crate::app::state::ToastKind::Info,
+                "会话保存冲突，已保留现有历史",
+                vec![],
+            )
+        }
         ChatMessage::SessionSaveFailed(_) => app.show_localized_toast(
             crate::app::state::ToastKind::Error,
             "会话保存失败，请稍后重试",
@@ -638,6 +651,10 @@ fn handle_agent_stream_cancelled(
     id: u64,
     message_ids: Option<(String, String)>,
 ) -> Task<Message> {
+    use desktop_session::message::chat::stream::stream_events::{
+        begin_terminal, complete_terminal_messages, continuation_item, leading_guide_count,
+    };
+
     let Some(session_id) = app.find_session_by_request_id(id) else {
         return Task::none();
     };
@@ -648,21 +665,72 @@ fn handle_agent_stream_cancelled(
         crate::app::components::chat_panel::message_view::COMPACTION_CANCELLED_TEXT,
     );
     let _ = stream_events::flush_agent_stream_delta(app, session_id.clone());
+    let is_active_session = app.session_state.active_session_id.as_ref() == Some(&session_id);
+    let has_committed_turn = message_ids.is_some();
+    let (terminal, guide_request) = {
+        let runtime = app.get_session_runtime_mut(&session_id);
+        let lifecycle = &mut runtime.request_lifecycle;
+        let guide_request = if std::mem::take(&mut lifecycle.guide_yield_requested)
+            && has_committed_turn
+        {
+            lifecycle.active_agent_request.clone()
+        } else {
+            None
+        };
+        (begin_terminal(runtime), guide_request)
+    };
+    let completed_ms = now_ms();
+    let chat = if is_active_session {
+        Some(std::mem::take(&mut app.chat_view.chat))
+    } else {
+        app.cached_chat_messages(&session_id).map(|messages| messages.to_vec())
+    };
+    let mut tail_idx = None;
+    if let Some(mut chat) = chat {
+        tail_idx = chat.iter().rposition(|message| message.role == models::ChatRole::Assistant);
+        if let Some(index) = tail_idx {
+            complete_terminal_messages(&mut chat[..=index], &terminal, completed_ms);
+        }
+        if let Some(request) = guide_request {
+            let item = continuation_item(&request, chat.clone(), completed_ms);
+            let queue = &mut app.get_session_runtime_mut(&session_id).request_lifecycle.queue;
+            queue.insert(leading_guide_count(queue), item);
+        }
+        let ids = if is_active_session {
+            app.chat_view.chat = chat.clone();
+            app.chat_view.chat_message_ids.clone()
+        } else {
+            app.cached_chat_message_ids(&session_id).unwrap_or_else(|| vec![None; chat.len()])
+        };
+        app.store_session_chat_snapshot(
+            session_id.clone(),
+            crate::app::session::shared_chat_messages(chat),
+            ids,
+        );
+    }
     if let Some((assistant_id, user_id)) = message_ids {
         stream_events::confirm_cancelled_turn_ids(app, &session_id, id, assistant_id, user_id);
     }
+    if let Some(index) = tail_idx {
+        stream_events::mark_agent_stream_session_dirty(app, &session_id, index, completed_ms, None);
+    }
     let save_task = stream_events::force_save_agent_stream_session(app, &session_id);
     crate::app::state::clear_pending_guide_handoff(id);
-    let is_active_session = app.session_state.active_session_id.as_ref() == Some(&session_id);
     desktop_session::message::chat::stream::projection::cancel_runtime(
         app.get_session_runtime_mut(&session_id),
     );
     app.sync_task_pet_from_runtime();
     if is_active_session {
         app.popover_visibility.send_mode = false;
+        app.finalize_stream_text();
         app.sync_active_session_from_chat();
     }
-    save_task.chain(start_next(app, &session_id))
+    let refresh = if has_committed_turn {
+        stream_events::refresh_committed_chat(app, &session_id)
+    } else {
+        Task::none()
+    };
+    save_task.chain(refresh).chain(start_next(app, &session_id))
 }
 
 /// 清除重试提示并显式停止对应的可恢复流，不能仅取消本地订阅。

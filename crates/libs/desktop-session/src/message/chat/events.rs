@@ -839,7 +839,8 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
         session_id: String,
         retained_chat: Vec<session_ui_types::ChatMessage>,
         retained_message_ids: Vec<Option<String>>,
-        directory: Option<String>,
+        seq_base: u64,
+        gateway_user_generation: u64,
     },
 
     /// 插入位置选择

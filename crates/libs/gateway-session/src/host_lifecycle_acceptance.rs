@@ -596,6 +596,93 @@ pub async fn session_ops_cover_diff_summary_reset_and_title_errors<H: SessionHos
     .expect("reset should safely handle a missing message");
     assert_eq!(reset.id, info.id);
 
+    let tenant = H::current_tenant_scope();
+    let session_id = info.id.clone();
+    let (assistant_id, user_id) = H::with_tenant_instance(
+        tenant.clone(),
+        project_path.to_string_lossy().into_owned(),
+        move || {
+            Box::pin(async move {
+                let (assistant_id, user_id, _) = crate::stream::persist_stream_messages(
+                    1,
+                    &session_id,
+                    "keep",
+                    "discard",
+                    None,
+                    &session_ui_types::TokenUsage {
+                        input_tokens: 0,
+                        output_tokens: 0,
+                        cached_tokens: 0,
+                        reasoning_tokens: 0,
+                    },
+                    Some("stop"),
+                    None,
+                    &[],
+                    "gateway",
+                    None,
+                    None,
+                )
+                .await?;
+                Ok((assistant_id, user_id))
+            })
+        },
+    )
+    .await
+    .expect("native transcript should be stored");
+    let ui_message = |role, content: &str| session_ui_types::ChatMessage {
+        role,
+        content: content.into(),
+        model: None,
+        think_timing: Vec::new(),
+        processing_timing: None,
+    };
+    let ui_session = session_ui_types::ChatSession {
+        id: info.id.clone(),
+        title: info.title.clone(),
+        messages: vec![
+            ui_message(session_ui_types::ChatRole::User, "keep"),
+            ui_message(session_ui_types::ChatRole::Assistant, "discard"),
+        ],
+        message_ids: vec![Some(user_id.clone()), Some(assistant_id)],
+        calls: Vec::new(),
+        steps: Vec::new(),
+        created_ms: 1,
+        updated_ms: 2,
+    };
+    session_store::ui_store::save_session_ui_scoped_for_tenant(
+        &tenant, &ui_session, Some(&info.project_id), false,
+    )
+    .expect("canonical transcript should be stored");
+
+    let Json(reset) = session_reset::<H>(
+        State(_state.clone()),
+        Path(info.id.clone()),
+        Query(query_for(project_path)),
+        HeaderMap::new(),
+        Json(GatewaySessionResetBody { message_id: user_id.clone() }),
+    )
+    .await
+    .expect("reset should truncate the canonical and native transcript");
+    let canonical = session_store::ui_store::load_session_scoped_for_tenant_fallible(
+        &tenant, &info.id, Some(&info.project_id),
+    )
+    .expect("canonical transcript should load")
+    .expect("canonical transcript should still exist");
+    assert_eq!(canonical.message_ids, vec![Some(user_id.clone())]);
+    assert_eq!(canonical.updated_ms, reset.time.updated);
+    let Json(messages) = crate::message_ops::session_message_list::<H>(
+        Path(info.id.clone()),
+        Query(GatewaySessionMessageListQuery {
+            directory: Some(project_path.to_string_lossy().into_owned()),
+            limit: None,
+        }),
+        HeaderMap::new(),
+    )
+    .await
+    .expect("native transcript should load");
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].info.id(), user_id);
+
     let title_result = session_title_generate::<H>(
         Path(info.id),
         Query(query_for(project_path)),

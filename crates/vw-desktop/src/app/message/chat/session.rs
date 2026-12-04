@@ -2,7 +2,7 @@
 //! 本模块协调用户输入、会话缓存和网关持久化。
 
 use desktop_session::message::chat::session::{
-    message_id_for_index_in_ids, normalize_delegate_agent,
+    normalize_delegate_agent,
 };
 
 use super::ChatMessage;
@@ -11,7 +11,7 @@ use super::ForkSessionTarget;
 
 use crate::app::message::TaskBoardMessage;
 use crate::app::message::chat::stream;
-use crate::app::state::{ChatSendBehavior, MAIN_AGENT_KEY, QuickMessageGitCommitAction, SessionToolSelectorTab};
+use crate::app::state::{MAIN_AGENT_KEY, QuickMessageGitCommitAction, SessionToolSelectorTab};
 use crate::app::{App, Message, QueueItem, message, models};
 use iced::Task;
 use ordered_id as id;
@@ -166,13 +166,14 @@ fn persist_session_reasoning_effort(app: &mut App) -> Task<Message> {
 }
 
 fn message_id_for_index(app: &App, msg_idx: usize) -> Option<String> {
-    message_id_for_index_in_ids(&app.chat_view.chat_message_ids, msg_idx)
+    app.chat_view.chat_message_ids.get(msg_idx).cloned().flatten()
 }
 
 fn recover_reset_message_ids_task(
     session_id: String,
     directory: Option<String>,
     msg_idx: usize,
+    seq_base: u64,
 ) -> Task<Message> {
     Task::perform(
         async move {
@@ -182,6 +183,7 @@ fn recover_reset_message_ids_task(
                         client,
                         &session_id,
                         directory.as_deref(),
+                        seq_base,
                     )
                     .await
                 }
@@ -206,8 +208,7 @@ fn reset_runtime_history_snapshots(
     );
 }
 
-fn reset_session_locally(app: &mut App, session_id: String, msg_idx: usize) -> Task<Message> {
-    let root = current_session_directory(app).or_else(|| app.navigation_tabs.project_path.clone());
+fn reset_draft_locally(app: &mut App, session_id: String, msg_idx: usize) {
     let (retained_chat, retained_message_ids) =
         desktop_session::message::chat::lifecycle::retain_history(
             &app.chat_view.chat,
@@ -236,34 +237,7 @@ fn reset_session_locally(app: &mut App, session_id: String, msg_idx: usize) -> T
     let history_len = app.chat_view.chat.len();
     if let Some(draft) = app.get_session_runtime_mut(&session_id).draft.as_mut() {
         draft.history_len = draft.history_len.min(history_len);
-        return Task::none();
     }
-
-    let now =
-        crate::app::time::now_ms().max(app.chat_view.active_session_view_state.updated_ms.saturating_add(1));
-    app.chat_view.active_session_view_state.updated_ms = now;
-    let seq_base = app.get_session_runtime(&session_id).stream_save.seq_base;
-    let boundary = app.chat_view.chat.last().cloned();
-    let boundary_id = app.chat_view.chat_message_ids.last().cloned().flatten();
-    Task::perform(
-        async move {
-            let reset = desktop_session::message::chat::session::HistoryReset::new(
-                boundary,
-                boundary_id,
-                seq_base,
-                history_len,
-                now,
-            )?;
-            let client = crate::app::gateway_client()?;
-            reset.persist(client, &session_id, root.as_deref()).await
-        },
-        |result| {
-            Message::Chat(match result {
-                Ok(()) => ChatMessage::SessionSaveAck,
-                Err(error) => ChatMessage::SessionSaveFailed(error),
-            })
-        },
-    )
 }
 
 fn save_session_task(session: models::ChatSession, directory: Option<String>) -> Task<Message> {
@@ -811,46 +785,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 crate::app::state::clear_pending_guide_handoff(request_id);
                 clear_quick_message_handoff_for_request(app, request_id);
             }
-            let stop_task = stream::stop_agent_stream(app, &session_id);
-            if app.current_session_runtime_ref().is_some_and(|runtime| runtime.draft.is_some() || runtime.is_employee_chat()) {
-                return stop_task;
-            }
-            let completed_ms = crate::app::time::now_ms();
-            let mut chat = std::mem::take(&mut app.chat_view.chat);
-            desktop_session::message::chat::lifecycle::complete_cancel(
-                app.get_session_runtime_mut(&session_id),
-                &mut chat,
-                completed_ms,
-            );
-            app.chat_view.chat = chat;
-            app.store_session_chat_snapshot(
-                session_id.clone(),
-                crate::app::session::shared_chat_messages(app.chat_view.chat.clone()),
-                app.chat_view.chat_message_ids.clone(),
-            );
-            let mut session = stream::load_session_or_default(app, session_id.clone());
-            session.messages = app.chat_view.chat.clone();
-            session.message_ids = app.chat_view.chat_message_ids.clone();
-            session.updated_ms = completed_ms;
-            let save_task = Task::batch([
-                stop_task,
-                save_session_task(session, stream::session_directory_for_save(app, &session_id)),
-            ]);
-            {
-                let runtime = app.get_session_runtime_mut(&session_id);
-                runtime.request_lifecycle.clear_request();
-            }
-            app.sync_task_pet_from_runtime();
             app.popover_visibility.send_mode = false;
-            app.finalize_stream_text();
-            app.sync_active_session_from_chat();
-
-            match desktop_session::message::chat::lifecycle::next_queued(
-                app.get_session_runtime_mut(&session_id),
-            ) {
-                None => save_task,
-                Some(item) => save_task.chain(start(app, item, true)),
-            }
+            // Keep the stream subscribed until the gateway reports the terminal turn.
+            stream::stop_agent_stream(app, &session_id)
         }
 
         ChatMessage::AcpModelSourceSelected(source) => {
@@ -1416,8 +1353,8 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 return Task::none();
             }
             if let Ok(ids) = &result
-                && (ids.len() == app.chat_view.chat.len()
-                    || message_id_for_index_in_ids(ids, msg_idx).is_some())
+                && ids.len() == app.chat_view.chat.len()
+                && ids.get(msg_idx).is_some_and(Option::is_some)
             {
                 app.chat_view.chat_message_ids.clone_from(ids);
                 app.store_session_chat_snapshot(
@@ -1427,37 +1364,52 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 );
                 return Task::done(Message::Chat(ChatMessage::ResetSessionToMessage { msg_idx }));
             }
-            reset_session_locally(app, session_id, msg_idx)
+            app.push_localized_notification(
+                "重置会话失败: %s",
+                vec![result.err().unwrap_or_else(|| "会话历史已变化，请重新加载后重置".into()).into()],
+            );
+            Task::none()
         }
         ChatMessage::ResetSessionToMessage { msg_idx } => {
             let Some(session_id) = app.session_state.active_session_id.clone() else {
                 return Task::none();
             };
             let runtime = app.current_session_runtime();
-            if runtime.draft.is_some() {
-                return if runtime.request_lifecycle.is_requesting {
-                    Task::none()
-                } else {
-                    reset_session_locally(app, session_id, msg_idx)
-                };
+            if runtime.request_lifecycle.is_requesting || runtime.history_reset_pending {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Warning,
+                    "请先完成或停止当前聊天请求及排队消息。",
+                    vec![],
+                );
             }
-            let Some(message_id) = message_id_for_index(app, msg_idx) else {
-                let root = current_session_directory(app)
-                    .or_else(|| app.navigation_tabs.project_path.clone());
-                return recover_reset_message_ids_task(session_id, root, msg_idx);
-            };
+            if runtime.draft.is_some() {
+                reset_draft_locally(app, session_id, msg_idx);
+                return Task::none();
+            }
             let root =
                 current_session_directory(app).or_else(|| app.navigation_tabs.project_path.clone());
+            let Some(message_id) = message_id_for_index(app, msg_idx) else {
+                return recover_reset_message_ids_task(
+                    session_id, root, msg_idx, runtime.stream_save.seq_base,
+                );
+            };
             let (retained_chat, retained_message_ids) =
                 desktop_session::message::chat::lifecycle::retain_history(
                     &app.chat_view.chat,
                     &app.chat_view.chat_message_ids,
                     msg_idx,
                 );
-            let save_task = reset_session_locally(app, session_id.clone(), msg_idx);
-            let gateway_task = Task::perform(
+            app.session_state.chat_reset_menu_idx = None;
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            let gateway_user_generation = app.session_state.gateway_user_generation;
+            let runtime = app.get_session_runtime_mut(&session_id);
+            runtime.history_reset_pending = true;
+            let seq_base = runtime.stream_save.seq_base;
+            runtime.stream_save.flush_scheduled = false;
+            runtime.stream_save.in_flight = None;
+            Task::perform(
                 async move {
-                    let result = match crate::app::gateway_client() {
+                    let result = match vw_gateway_client::GatewayClient::new(endpoint) {
                         Ok(client) => {
                             desktop_session::message::chat::session::reset_session(
                                 client,
@@ -1474,67 +1426,75 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                         session_id,
                         retained_chat,
                         retained_message_ids,
-                        directory: root,
+                        seq_base,
+                        gateway_user_generation,
                     }
                 },
                 Message::Chat,
-            );
-            Task::batch([save_task, gateway_task])
+            )
         }
         ChatMessage::ResetSessionFinished {
             result,
             session_id,
             retained_chat,
             retained_message_ids,
-            directory,
-        } => match result {
-            Ok(info) => {
-                if let Some(existing) =
-                    app.session_state.sessions.iter_mut().find(|session| session.id == info.id)
-                {
-                    *existing = info.clone();
-                }
-                for sessions in app.workspace_state.project_sessions.values_mut() {
+            seq_base,
+            gateway_user_generation,
+        } => {
+            if gateway_user_generation != app.session_state.gateway_user_generation {
+                return Task::none();
+            }
+            app.get_session_runtime_mut(&session_id).history_reset_pending = false;
+            match result {
+                Ok(info) => {
                     if let Some(existing) =
-                        sessions.iter_mut().find(|session| session.id == info.id)
+                        app.session_state.sessions.iter_mut().find(|session| session.id == info.id)
                     {
                         *existing = info.clone();
                     }
+                    for sessions in app.workspace_state.project_sessions.values_mut() {
+                        if let Some(existing) =
+                            sessions.iter_mut().find(|session| session.id == info.id)
+                        {
+                            *existing = info.clone();
+                        }
+                    }
+                    app.mark_session_acp_rebuild_required(&session_id);
+                    reset_runtime_history_snapshots(app, &session_id, &retained_chat);
+                    let stream_save = &mut app.get_session_runtime_mut(&session_id).stream_save;
+                    let generation = stream_save.generation.wrapping_add(1);
+                    *stream_save = Default::default();
+                    stream_save.seq_base = seq_base;
+                    stream_save.generation = generation;
+                    stream_save.expected_updated_ms = info.time.updated;
+                    app.mark_session_history_reset_boundary(
+                        session_id.clone(), retained_message_ids.clone(),
+                    );
+                    if app.session_state.active_session_id.as_deref() == Some(session_id.as_str()) {
+                        app.chat_view.chat.clone_from(&retained_chat);
+                        app.chat_view.chat_message_ids.clone_from(&retained_message_ids);
+                        app.chat_view.active_session_view_state.updated_ms = info.time.updated;
+                        app.invalidate_chat_ui_state();
+                        app.sync_active_session_preferences();
+                        app.rebuild_active_session_message_meta();
+                        app.sync_active_session_from_chat();
+                    }
+                    app.store_session_chat_snapshot(
+                        session_id.clone(),
+                        crate::app::session::shared_chat_messages(retained_chat),
+                        retained_message_ids,
+                    );
+                    stream::start_next(app, &session_id)
                 }
-                app.mark_session_acp_rebuild_required(&session_id);
-                app.session_state.active_session_id = Some(session_id.clone());
-                app.chat_view.chat = retained_chat;
-                app.chat_view.chat_message_ids = retained_message_ids;
-                app.session_state.chat_reset_menu_idx = None;
-                app.invalidate_chat_ui_state();
-                app.sync_active_session_preferences();
-                app.rebuild_active_session_message_meta();
-                app.store_session_chat_snapshot(
-                    session_id.clone(),
-                    crate::app::session::shared_chat_messages(app.chat_view.chat.clone()),
-                    app.chat_view.chat_message_ids.clone(),
-                );
-                app.sync_active_session_from_chat();
-
-                let now = crate::app::time::now_ms();
-                let session_directory = directory.or_else(|| Some(info.directory.clone()));
-                let local = desktop_session::message::chat::lifecycle::session_snapshot(
-                    session_id,
-                    info.title,
-                    app.chat_view.chat.clone(),
-                    app.chat_view.chat_message_ids.clone(),
-                    now,
-                );
-                save_session_task(local, session_directory)
+                Err(error) => {
+                    app.push_localized_notification(
+                        "重置会话失败: %s",
+                        vec![format!("{}", error).into()],
+                    );
+                    stream::start_next(app, &session_id)
+                }
             }
-            Err(error) => {
-                app.push_localized_notification(
-                    "重置会话失败: %s",
-                    vec![format!("{}", error).into()],
-                );
-                Task::none()
-            }
-        },
+        }
         _ => Task::none(),
     }
 }
@@ -1586,6 +1546,17 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         }
         Err(StartGate::PermissionQueued) => return Task::none(),
     };
+    if let Some(session_id) = app.session_state.active_session_id.clone() {
+        let runtime = app.get_session_runtime_mut(&session_id);
+        if !runtime.stream_save.dirty_records.is_empty() {
+            runtime.request_lifecycle.queue.insert(0, item);
+            if !keep {
+                runtime.input_editor = Default::default();
+            }
+            runtime.stream_save.failures = 0;
+            return stream::flush_workflow_history(app, &session_id);
+        }
+    }
     app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
     let stream_id = app.session_state.agent_stream_id;
     let mut save_tasks = Vec::new();
@@ -1669,11 +1640,10 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         appended_start_idx,
         appended_user_idx,
     } = prepared;
-    let guided_from_saved_turn = item.send_behavior == ChatSendBehavior::StopAndSend
-        && appended_start_idx
-            .checked_sub(1)
-            .and_then(|index| app.chat_view.chat_message_ids.get(index))
-            .is_some_and(Option::is_some);
+    let workflow_run = crate::app::impls::task_plan_run_active(
+        item.workflow_mode_enabled,
+        item.resume_history_only,
+    );
     app.invalidate_chat_ui_for_message_idx(
         appended_start_idx.min(app.chat_view.chat.len().saturating_sub(1)),
     );
@@ -1698,6 +1668,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
     if let Some(session_id) = app.session_state.active_session_id.clone() {
         {
             let runtime = app.get_session_runtime_mut(&session_id);
+            runtime.stream_save.generation = stream_id;
             desktop_session::message::chat::lifecycle::begin_request(
                 runtime,
                 item,
@@ -1712,13 +1683,14 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         }
         app.sync_task_pet_from_runtime();
 
-        if !employee_chat {
+        if workflow_run && !employee_chat {
             let now = crate::app::time::now_ms();
-            // A guide following a committed turn can save its new rows by delta.
-            // The initial snapshot still reserves drafts before normal delta saves.
-            if !guided_from_saved_turn
+            // The plan endpoint stores execution sessions separately. Its chat
+            // projection goes through the desktop workflow writer.
+            let save_draft_snapshot = is_draft
                 && app.get_session_runtime(&session_id).stream_save.seq_base == 0
-            {
+                && !app.chat_view.chat_message_ids.iter().any(Option::is_some);
+            if save_draft_snapshot {
                 let title = app.session_state.sessions
                     .iter()
                     .find(|s| s.id == session_id)
@@ -1735,8 +1707,6 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
                     .or_else(|| app.navigation_tabs.project_path.clone());
                 initial_save = save_session_task(local, session_directory);
             }
-            // The snapshot writer can fail or be coalesced independently. Include the
-            // user row and assistant placeholder in the acknowledged delta queue too.
             app.get_session_runtime_mut(&session_id).stream_save.failures = 0;
             save_tasks.push(stream::register_stream_session_messages(
                 app,
@@ -1744,7 +1714,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
                 appended_start_idx,
                 app.chat_view.chat.len(),
                 now,
-                guided_from_saved_turn,
+                !save_draft_snapshot,
             ));
         }
     }

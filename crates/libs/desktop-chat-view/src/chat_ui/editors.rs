@@ -42,7 +42,23 @@ pub(super) fn sync_chat_explore_summary_animations_for_message(
         message_idx != msg_idx || group_idx < group_count
     });
 }
-pub(super) fn sync_markdown_blocks_for_text(app: &mut ChatUi<'_>, msg_idx: usize, text_idx: usize, text: &str) {
+
+fn assistant_markdown_texts(entry: &ChatRenderCacheEntry) -> &[String] {
+    if entry.has_special_blocks {
+        &entry.special_text_blocks
+    } else if entry.display_text.trim().is_empty() {
+        &[]
+    } else {
+        std::slice::from_ref(&entry.display_text)
+    }
+}
+
+fn sync_markdown_blocks_for_text(
+    app: &mut ChatUi<'_>,
+    msg_idx: usize,
+    text_idx: usize,
+    text: &str,
+) {
     use crate::message_view::markdown as message_view;
 
     let blocks = message_view::parse_markdown_blocks(text);
@@ -67,35 +83,23 @@ pub(super) fn sync_chat_aux_text_editors_for_message(
     app: &mut ChatUi<'_>,
     msg_idx: usize,
     render_entry: &ChatRenderCacheEntry,
-    reuse_markdown_cache: bool,
 ) {
     sync_chat_explore_summary_animations_for_message(app, msg_idx, render_entry);
-
-    let is_assistant_message =
-        matches!(app.chat.get(msg_idx).map(|message| message.role), Some(ChatRole::Assistant));
-
-    if !reuse_markdown_cache {
-        app.chat_markdown_blocks.retain(|key, _| (*key >> 32) as usize != msg_idx);
-        app.chat_markdown_block_editors.retain(|key, _| (*key >> 64) as usize != msg_idx);
-    }
 
     for (text_idx, text) in render_entry.special_text_blocks.iter().enumerate() {
         let key = ((msg_idx as u64) << 32) | (text_idx as u64);
         if let Some(editor) = read_only_chat_editor_content(text) {
             app.chat_special_text_editors.insert(key, editor);
         }
-        if is_assistant_message && !reuse_markdown_cache {
-            sync_markdown_blocks_for_text(app, msg_idx, text_idx, text);
-        }
     }
 
-    // 非特殊助手消息整体走 display_text，按文本块索引 0 缓存 Markdown 块。
-    if is_assistant_message
-        && !render_entry.has_special_blocks
-        && !render_entry.display_text.trim().is_empty()
-        && !reuse_markdown_cache
-    {
-        sync_markdown_blocks_for_text(app, msg_idx, 0, &render_entry.display_text);
+    if app.chat.get(msg_idx).is_some_and(|message| message.role == ChatRole::Assistant) {
+        for (text_idx, text) in assistant_markdown_texts(render_entry).iter().enumerate() {
+            let key = ((msg_idx as u64) << 32) | (text_idx as u64);
+            if !app.chat_markdown_blocks.contains_key(&key) {
+                sync_markdown_blocks_for_text(app, msg_idx, text_idx, text);
+            }
+        }
     }
 
     for (tool_idx, source) in render_entry.tool_card_text_blocks.iter().enumerate() {
@@ -136,7 +140,17 @@ pub(super) fn sync_chat_aux_text_editors_for_message(
         }
     }
 }
+
 impl ChatUi<'_> {
+    pub(super) fn has_cached_assistant_markdown(&self, msg_idx: usize) -> bool {
+        self.chat_render_cache.get(&msg_idx).is_some_and(|entry| {
+            assistant_markdown_texts(entry).iter().enumerate().all(|(text_idx, _)| {
+                let key = ((msg_idx as u64) << 32) | (text_idx as u64);
+                self.chat_markdown_blocks.contains_key(&key)
+            })
+        })
+    }
+
     pub fn sync_completed_stream_text(&mut self, msg_idx: usize) {
         let Some(message) = self.chat.get(msg_idx) else { return };
         let entry = crate::message_view::render_cache::build_render_cache_entry(
@@ -168,9 +182,11 @@ impl ChatUi<'_> {
                     }
                     let Some(text) = entry.special_text_blocks.get(current_idx) else { continue };
                     let key = ((msg_idx as u64) << 32) | current_idx as u64;
-                    if (*self.chat_special_text_editors)
-                        .get(&key)
-                        .is_some_and(|editor| editor.text() == *text)
+                    if self.chat_markdown_blocks.contains_key(&key)
+                        && self
+                            .chat_special_text_editors
+                            .get(&key)
+                            .is_some_and(|editor| editor.text() == *text)
                     {
                         continue;
                     }

@@ -226,6 +226,7 @@ fn stream_terminal_flushes_pending_active_delta_immediately() {
     assert!(done_app.get_session_runtime(&done_session).pending_stream_delta.is_empty());
     assert!(!done_app.get_session_runtime(&done_session).stream_delta_flush_scheduled);
     assert!(!done_app.get_session_runtime(&done_session).stream_save.flush_scheduled);
+    assert!(done_app.get_session_runtime(&done_session).stream_save.dirty_records.is_empty());
     assert_eq!(
         super::stream_events::flush_agent_stream_delta(&mut done_app, done_session).units(),
         0
@@ -243,6 +244,7 @@ fn stream_terminal_flushes_pending_active_delta_immediately() {
     assert!(cancelled_app.get_session_runtime(&cancelled_session).pending_stream_delta.is_empty());
     assert!(!cancelled_app.get_session_runtime(&cancelled_session).stream_delta_flush_scheduled);
     assert!(!cancelled_app.get_session_runtime(&cancelled_session).stream_save.flush_scheduled);
+    assert!(cancelled_app.get_session_runtime(&cancelled_session).stream_save.dirty_records.is_empty());
 
     let mut error_app = active_app(53);
     let error_session = error_app.session_state.active_session_id.clone().unwrap();
@@ -259,6 +261,7 @@ fn stream_terminal_flushes_pending_active_delta_immediately() {
     assert!(error_app.get_session_runtime(&error_session).pending_stream_delta.is_empty());
     assert!(!error_app.get_session_runtime(&error_session).stream_delta_flush_scheduled);
     assert!(!error_app.get_session_runtime(&error_session).stream_save.flush_scheduled);
+    assert!(error_app.get_session_runtime(&error_session).stream_save.dirty_records.is_empty());
 }
 
 

@@ -75,6 +75,47 @@ impl<P: Default> HistoryState<'_, P> {
         seq_base
     }
 
+    pub fn refresh_committed_page<U>(
+        &mut self,
+        prepared: PreparedSessionOpen<U>,
+        generation: u64,
+    ) -> Option<(u64, bool)> {
+        let mut page = prepared.timeline_page?;
+        let first_seq = page.entries.first()?.seq_no?;
+        if let Some(timeline) = self.timeline.as_ref()
+            && timeline.target_at(0).is_some_and(|target| {
+                target.session_id == prepared.session_id && target.generation == generation
+            })
+        {
+            let older = timeline.entries();
+            let prefix_len = older
+                .partition_point(|entry| entry.seq_no.is_some_and(|seq| seq < first_seq));
+            if older[..prefix_len].last().and_then(|entry| entry.seq_no)
+                .is_some_and(|seq| seq.checked_add(1) == Some(first_seq))
+            {
+                page.entries.splice(0..0, older[..prefix_len].iter().cloned());
+                page.before_cursor = timeline.before_cursor().map(str::to_owned);
+            }
+        }
+
+        let mut chat = Vec::with_capacity(page.entries.len());
+        let mut ids = Vec::with_capacity(page.entries.len());
+        for entry in &page.entries {
+            chat.push(entry.message.clone());
+            ids.push(match &entry.key {
+                ChatEntryKey::PersistedId(id) => Some(id.clone()),
+                _ => None,
+            });
+        }
+        let changed = *self.chat != chat || *self.ids != ids;
+        *self.chat = chat;
+        *self.ids = ids;
+        self.view.updated_ms = prepared.updated_ms;
+        self.view.rebuild_active_session_message_meta(self.chat);
+        let seq_base = self.install_timeline(&prepared.session_id, generation, page);
+        Some((seq_base, changed))
+    }
+
     pub fn prepend(
         &mut self,
         active: Option<&str>,
@@ -137,6 +178,7 @@ pub struct LoadedCommit {
     pub same_visible: bool,
     pub shorter_gateway: Option<(usize, usize)>,
 }
+
 impl<P: Default> HistoryState<'_, P> {
     pub fn loaded(
         &mut self,

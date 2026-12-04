@@ -193,21 +193,6 @@ fn compose_query_with_attachments_returns_empty_for_blank_query_without_attachme
     assert_eq!(super::compose_query_with_attachments("   ", &[]), "");
 }
 
-#[test]
-fn push_recovered_message_id_only_emits_pending_content() {
-    let mut ids = Vec::new();
-    let message_id = Some("msg-1".to_string());
-    let mut has_content = false;
-
-    super::push_recovered_message_id(&mut ids, &mut has_content, &message_id);
-    assert!(ids.is_empty());
-
-    has_content = true;
-    super::push_recovered_message_id(&mut ids, &mut has_content, &message_id);
-    assert_eq!(ids, vec![message_id]);
-    assert!(!has_content);
-}
-
 fn persisted_user_message(id: &str) -> message_types::WithParts {
     use message_types as message;
 

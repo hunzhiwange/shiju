@@ -1,10 +1,9 @@
 use session_ui_types::ProcessingTiming;
 
-pub const TODO_CONTINUATION_TEXT: &str = "TODO 尚未完成，正在继续推进";
-pub const COMPACTION_STARTED_TEXT: &str = "正在压缩会话";
-pub const COMPACTION_COMPLETED_TEXT: &str = "压缩完成";
-pub const COMPACTION_FAILED_TEXT: &str = "会话压缩失败";
-pub const COMPACTION_CANCELLED_TEXT: &str = "会话压缩已取消";
+pub use session_ui_types::{
+    COMPACTION_CANCELLED_TEXT, COMPACTION_COMPLETED_TEXT, COMPACTION_FAILED_TEXT,
+    COMPACTION_STARTED_TEXT, TODO_CONTINUATION_TEXT,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompactionStatusCardContract {

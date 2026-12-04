@@ -385,19 +385,6 @@ pub fn continuation_item(
     }
 }
 
-pub fn refreshed_usage(messages: &[message_types::WithParts]) -> models::TokenUsage {
-    let mut usage = models::TokenUsage::default();
-    for message in messages {
-        if let message_types::Info::Assistant(assistant) = &message.info {
-            usage.input_tokens += assistant.tokens.input;
-            usage.output_tokens += assistant.tokens.output;
-            usage.cached_tokens += assistant.tokens.cache.read + assistant.tokens.cache.write;
-            usage.reasoning_tokens += assistant.tokens.reasoning;
-        }
-    }
-    usage
-}
-
 pub fn stream_delta_flush_interval(
     active_session_id: Option<&str>,
     session_id: &str,
@@ -554,6 +541,7 @@ pub fn apply_runtime_compaction<R>(
 }
 pub fn finish_runtime<R>(runtime: &mut SessionRuntimeState<R>, unseen_success: bool) {
     runtime.request_lifecycle.is_requesting = false;
+    runtime.request_lifecycle.guide_yield_requested = false;
     runtime.has_unseen_success = unseen_success;
     runtime.request_lifecycle.active_agent_request = None;
 }
@@ -762,25 +750,6 @@ pub fn completion_effects(
     CompletionEffects {
         notify: notifications && !resume_only && !handoff,
         start_next: !handoff,
-        refresh_message_ids: active && !pending_queue && !resume_only && !draft,
-    }
-}
-
-pub async fn reload_terminal_messages(
-    client: &vw_gateway_client::GatewayClient,
-    session_id: String,
-    directory: &str,
-) -> Result<(String, Vec<message_types::WithParts>, models::TokenUsage), String> {
-    let gateway = gateway_session::GatewaySessionClient::new(client.transport().clone());
-    let messages = gateway
-        .session_messages::<Vec<message_types::WithParts>>(&session_id, Some(directory))
-        .await;
-    let info = gateway.session_get::<session_info::Info>(&session_id, Some(directory)).await;
-    match (messages, info) {
-        (Ok(messages), Ok(_)) => {
-            let usage = refreshed_usage(&messages);
-            Ok((session_id, messages, usage))
-        }
-        (Err(error), _) | (_, Err(error)) => Err(error),
+        refresh_message_ids: active && !pending_queue && !draft,
     }
 }

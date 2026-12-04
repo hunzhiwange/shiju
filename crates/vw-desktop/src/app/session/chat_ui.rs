@@ -109,6 +109,9 @@ impl App {
     #[cfg(test)]
     pub(crate) fn rebuild_chat_message_estimated_heights(&mut self) { self.chat_ui().rebuild_chat_message_estimated_heights() }
     pub fn invalidate_chat_ui_state(&mut self) { self.chat_ui().invalidate_chat_ui_state() }
+    pub(crate) fn invalidate_chat_ui_preserving_scroll(&mut self) {
+        self.chat_ui().invalidate_chat_ui_preserving_scroll();
+    }
     pub fn apply_prepared_chat_ui_phase(&mut self, phase: PreparedChatUiPhase) { self.chat_ui().apply_prepared_chat_ui_phase(phase) }
     pub(crate) fn pending_chat_message_editors_window_chunks(
         &mut self,

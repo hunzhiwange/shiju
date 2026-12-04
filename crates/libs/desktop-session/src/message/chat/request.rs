@@ -247,6 +247,8 @@ pub struct RequestLifecycle {
     pub queue: Vec<QueueItem>,
     /// 当前活跃的 Agent 请求
     pub active_agent_request: Option<std::sync::Arc<AgentRequest>>,
+    /// 工具轮结束后已请求停止，等待网关终态再插入续轮。
+    pub guide_yield_requested: bool,
     /// 是否正在处理请求
     pub is_requesting: bool,
     /// 提交动画计数器
@@ -262,6 +264,7 @@ pub struct RequestLifecycle {
 impl RequestLifecycle {
     pub fn begin_timing(&mut self, started_ms: u64, now: web_time::Instant) {
         self.is_requesting = true;
+        self.guide_yield_requested = false;
         self.request_started_ms = started_ms;
         self.processing_timer.reset();
         self.processing_timer.start_at(now);
@@ -271,6 +274,7 @@ impl RequestLifecycle {
 
     pub fn clear_request(&mut self) {
         self.is_requesting = false;
+        self.guide_yield_requested = false;
         self.submit_anim = 0;
         self.active_agent_request = None;
     }

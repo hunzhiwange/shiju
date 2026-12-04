@@ -253,6 +253,12 @@ python3 -B scripts/verify_sigit_linux_unix_mcp.py formal \
 
 正式探针先查冷态、篡改与链接拒绝、幂等安装和发现，再选合成 Chat 模型与已审项目 MCP。检查批准和拒绝的关联 ID、已消费批准不可重放、待审批时撤除审查、撤权后模型零请求，以及移除选集后续轮只读、正式进程和隔离 socket 清理。准入前仍须两架构实测。v7 的早先只读回执所含工具拒绝仅约束 v7，v6 的新入口也仅用于 MCP，Skill 继续独立阻塞。
 
+## 2026-12-04 ARM64 v6 构建因宿主 CPU 饱和中断
+
+13:21:50 从已核对的 v6 固定源及 Rust 1.99.1 在 ARM64 原物理槽 1 启动 `--locked --release -j 1`，采用 nice 10 及空闲 IO 优先级。宿主 14 核后来连续两次无空闲 CPU，一分钟负载由 34.91 升至 57.0。内存可用比例仍约 60%，停止条件是持续 CPU 饱和。只向 siGit 本次槽位监督进程发送 SIGINT，供应商构建在 305.93 秒退出。日志有 331 条依赖编译开始记录，最后为 `gif 0.14.2`，尚无候选 ELF 或双 socket 薄探针。客体独立执行的轻量 Python 用例通过 16 项。[中断回执](sigit-arm64-v6-build-interrupted.json)
+
+13:27:18 独立确认 ARM64 物理槽 1 已释放，客体 Cargo、rustc 和链接进程均为零。物理槽约 19 GiB、私有构建目录约 565 MiB Cargo 缓存均原地保留。准备目录为 `$HOME/acp-acceptance/sigit-task41.c0v2TW/v6-unix-acceptance.eODg82BR`，其中 `.sigit-build-8a5uzyfb/cargo-home` 为中断时的注册表缓存，`probe-source.pycjuWUs` 是固定 `830d2c5a61` 的薄探针源码。未启动 AMD64/QEMU。待宿主压力回落并重新分配窗口后先完成 v6 ELF 和薄探针，再取两个独立原生回执。生产表仍为空，既有 v7 ARM64 回执继续独立使用。
+
 ### 生产注册与正式验收
 
 Unix MCP 选用独立的 [逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json)。每个 GNU 目标须登记固定的 v6 源码树摘要、两份独立的隔离审查回执摘要，以及同一修订、版本、目标、固定入口与参数的完整可安装文件清单。候选树内的构建回执只列入完整性清单。v7 继续由原只读审查表维护。

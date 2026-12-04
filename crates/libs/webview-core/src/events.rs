@@ -1,4 +1,16 @@
 #[derive(Debug, PartialEq, Eq)]
+pub enum PageFindEvent {
+    Open,
+    OpenFromHost,
+    BarReady,
+    DocumentReady,
+    Query(String),
+    Step(bool),
+    Close,
+    Result { revision: u32, current: u32, total: u32 },
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum UserEvent {
     Resize(u32, u32),
     Move(i32, i32),
@@ -12,6 +24,7 @@ pub enum UserEvent {
     #[cfg(target_os = "macos")]
     FrontmostApplicationChanged,
     ToolbarReady,
+    PageFind(PageFindEvent),
     SetLocale(config_ui::DesktopLocale),
     ClearBrowser,
     Back,

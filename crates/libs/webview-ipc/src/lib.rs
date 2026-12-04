@@ -1,7 +1,43 @@
 //! Pure encoding and decoding for WebView process control messages.
 
 #[cfg(not(target_arch = "wasm32"))]
-use webview_core::{events::UserEvent, navigation::is_safe_navigation_url};
+use webview_core::{events::{PageFindEvent, UserEvent}, navigation::is_safe_navigation_url};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn parse_page_find_content_message(message: &str) -> Option<PageFindEvent> {
+    let value: serde_json::Value = serde_json::from_str(message).ok()?;
+    match value["type"].as_str()? {
+        "open_page_find" => Some(PageFindEvent::Open),
+        "close_page_find" => Some(PageFindEvent::Close),
+        "page_find_result" => {
+            let number = |key: &str| u32::try_from(value[key].as_u64()?).ok();
+            let current = number("current")?;
+            let total = number("total")?;
+            (current <= total).then_some(PageFindEvent::Result {
+                revision: number("revision")?,
+                current,
+                total,
+            })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn parse_page_find_bar_message(message: &str) -> Option<PageFindEvent> {
+    let value: serde_json::Value = serde_json::from_str(message).ok()?;
+    match value["type"].as_str()? {
+        "ready" => Some(PageFindEvent::BarReady),
+        "query" => {
+            let query = value["text"].as_str()?;
+            (query.len() <= 2048).then(|| PageFindEvent::Query(query.to_owned()))
+        }
+        "next" => Some(PageFindEvent::Step(false)),
+        "previous" => Some(PageFindEvent::Step(true)),
+        "close" => Some(PageFindEvent::Close),
+        _ => None,
+    }
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn navigation_event_line(url: &str) -> Option<String> {
@@ -41,6 +77,7 @@ pub fn parse_stdin_event(line: &str) -> Option<UserEvent> {
         ["back"] => Some(UserEvent::Back),
         ["forward"] => Some(UserEvent::Forward),
         ["reload"] => Some(UserEvent::Reload),
+        ["find"] => Some(UserEvent::PageFind(PageFindEvent::OpenFromHost)),
         ["raise"] => Some(UserEvent::SetAlwaysOnTop(true)),
         ["lower"] => Some(UserEvent::SetAlwaysOnTop(false)),
         ["show"] => Some(UserEvent::Show),

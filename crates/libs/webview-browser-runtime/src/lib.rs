@@ -7,6 +7,7 @@ mod macos_http_links;
 #[cfg(target_os = "macos")]
 mod macos_visibility;
 mod control_pipe;
+mod page_find;
 mod window_events;
 mod runtime;
 

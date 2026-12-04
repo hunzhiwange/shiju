@@ -511,6 +511,23 @@ pub(crate) fn is_visible(app: &App) -> bool {
     app.shiju_app_preview.as_ref().is_some_and(|preview| preview.visible)
 }
 
+pub(crate) fn open_find(app: &mut App) -> Option<Task<Message>> {
+    let preview = app.shiju_app_preview.as_ref()?;
+    if !preview.visible || !app.work_browser.window_focused {
+        return None;
+    }
+    bounds(app, preview, preview.viewport?)?;
+    let preview = app.shiju_app_preview.as_mut()?;
+    if preview.send("find").is_err() {
+        return Some(disconnected(app));
+    }
+    #[cfg(target_os = "macos")]
+    if let PreviewProcess::Running { child, .. } = &preview.process {
+        activate_webview(child.id());
+    }
+    Some(Task::none())
+}
+
 pub(crate) fn hide(app: &mut App) -> Task<Message> {
     if let Some(preview) = app.shiju_app_preview.as_mut()
         && preview.place(None, false).is_err()

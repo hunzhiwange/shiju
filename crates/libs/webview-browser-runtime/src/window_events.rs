@@ -9,6 +9,7 @@ use webview_launch::DEFAULT_TARGET;
 use webview_toolbar::{toolbar_address_script, window_regions};
 
 pub(crate) struct BrowserEvents {
+    pub(crate) page_find: crate::page_find::PageFind,
     pub(crate) window: tao::window::Window,
     pub(crate) webview: wry::WebView,
     pub(crate) toolbar_webview: Option<wry::WebView>,
@@ -30,6 +31,7 @@ pub(crate) struct BrowserEvents {
 impl BrowserEvents {
     pub(crate) fn handle(&mut self, event: Event<'_, UserEvent>, control_flow: &mut ControlFlow) {
         let Self {
+            page_find,
             window,
             webview,
             toolbar_webview,
@@ -65,8 +67,12 @@ impl BrowserEvents {
             window.set_visible(visible);
         };
         match event {
+            Event::UserEvent(UserEvent::PageFind(event)) => {
+                page_find.handle(event, window, webview, proxy);
+            }
             Event::UserEvent(UserEvent::SetLocale(locale)) => {
                 dialog_i18n.set(desktop_i18n::I18n::new(locale));
+                page_find.set_locale(locale);
                 if let Some(toolbar) = toolbar_webview.as_ref()
                     && let Ok(script) = webview_toolbar::toolbar_locale_script(locale)
                 {
@@ -175,6 +181,9 @@ impl BrowserEvents {
             }
             Event::UserEvent(event @ (UserEvent::Show | UserEvent::Hide)) => {
                 let visible = matches!(event, UserEvent::Show);
+                if !visible {
+                    page_find.hide(webview);
+                }
                 if pending_visibility.is_some() {
                     *pending_visibility = Some(visible);
                 } else {
@@ -183,6 +192,12 @@ impl BrowserEvents {
             }
             Event::UserEvent(UserEvent::Close) => {
                 *control_flow = ControlFlow::Exit;
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. }
+                if window_id == window.id() && *read_only_address && !*embedded_mode
+                    && !page_find.is_open() =>
+            {
+                let _ = webview.focus();
             }
             #[cfg(not(target_os = "macos"))]
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. }
@@ -214,15 +229,18 @@ impl BrowserEvents {
                 }
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(size), .. }
-                if window_id == window.id() && toolbar_webview.is_some() =>
+                if window_id == window.id() =>
             {
-                let size = size.to_logical::<u32>(window.scale_factor());
-                let (toolbar_region, content_region) =
-                    window_regions(size.width, size.height, !*embedded_mode);
-                if let (Some(toolbar), Some(region)) = (toolbar_webview.as_ref(), toolbar_region) {
-                    let _ = toolbar.set_bounds(to_wry_rect(region));
+                if let Some(toolbar) = toolbar_webview.as_ref() {
+                    let size = size.to_logical::<u32>(window.scale_factor());
+                    let (toolbar_region, content_region) =
+                        window_regions(size.width, size.height, !*embedded_mode);
+                    if let Some(region) = toolbar_region {
+                        let _ = toolbar.set_bounds(to_wry_rect(region));
+                    }
+                    let _ = webview.set_bounds(to_wry_rect(content_region));
                 }
-                let _ = webview.set_bounds(to_wry_rect(content_region));
+                page_find.resize(window);
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. }
                 if window_id == window.id() =>

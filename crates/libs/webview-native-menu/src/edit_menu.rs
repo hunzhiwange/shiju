@@ -13,7 +13,7 @@ use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
 use tao::event_loop::EventLoopProxy;
 
-use webview_core::events::UserEvent;
+use webview_core::events::{PageFindEvent, UserEvent};
 
 static MENU_PROXY: Mutex<Option<EventLoopProxy<UserEvent>>> = Mutex::new(None);
 static CURRENT_URL: Mutex<String> = Mutex::new(String::new());
@@ -67,6 +67,13 @@ pub(crate) const BROWSER_MENU_ACTIONS: &[MenuAction] = &[
         title: "关闭页面",
         selector: "browserClose:",
         key: "",
+        shift: false,
+        control: false,
+    },
+    MenuAction {
+        title: "在此页查找",
+        selector: "browserFind:",
+        key: "f",
         shift: false,
         control: false,
     },
@@ -141,6 +148,11 @@ define_class!(
         fn browser_close(&self, _sender: Option<&AnyObject>) {
             // 与工具栏关闭按钮一致：清空当前页面，而不是退出进程。
             send_menu_event(UserEvent::ClearBrowser);
+        }
+
+        #[unsafe(method(browserFind:))]
+        fn browser_find(&self, _sender: Option<&AnyObject>) {
+            send_menu_event(UserEvent::PageFind(PageFindEvent::Open));
         }
     }
 );
@@ -296,6 +308,7 @@ fn add_targeted_menu_item(
         "browserReload:" => sel!(browserReload:),
         "browserOpenExternal:" => sel!(browserOpenExternal:),
         "browserClose:" => sel!(browserClose:),
+        "browserFind:" => sel!(browserFind:),
         _ => return,
     };
 

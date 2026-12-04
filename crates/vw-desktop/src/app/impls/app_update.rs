@@ -503,6 +503,12 @@ impl App {
             }
 
             // 编辑器相关消息
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::Editor(message::EditorMessage::OpenSearch) => {
+                crate::app::shiju_apps::preview::open_find(self).unwrap_or_else(|| {
+                    message::editor::update(self, message::EditorMessage::OpenSearch)
+                })
+            }
             Message::Editor(msg) => message::editor::update(self, msg),
 
             // 知识库工作台相关消息

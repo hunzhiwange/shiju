@@ -77,6 +77,21 @@ fn work_browser_navigation_ipc_accepts_only_safe_navigation_messages() {
 }
 
 #[test]
+fn page_find_routes_queries_only_from_the_search_bar() {
+    let query = r#"{"type":"query","text":"无"}"#;
+    assert_eq!(parse_page_find_content_message(query), None);
+    assert_eq!(parse_page_find_bar_message(query), Some(PageFindEvent::Query("无".into())));
+    assert_eq!(parse_stdin_event("find"), Some(UserEvent::PageFind(PageFindEvent::OpenFromHost)));
+
+    let result = r#"{"type":"page_find_result","revision":7,"current":1,"total":3}"#;
+    assert_eq!(parse_page_find_bar_message(result), None);
+    assert_eq!(parse_page_find_content_message(result), Some(PageFindEvent::Result {
+        revision: 7, current: 1, total: 3,
+    }));
+    assert_eq!(parse_page_find_content_message(&result.replace("\"current\":1", "\"current\":4")), None);
+}
+
+#[test]
 fn desktop_gettext_locale_control_accepts_only_supported_languages() {
     use config_ui::DesktopLocale::*;
     for (code, locale) in [("zh-CN", SimplifiedChinese), ("en", English), ("zh-TW", TraditionalChinese)] {

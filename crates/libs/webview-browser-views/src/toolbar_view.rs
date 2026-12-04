@@ -2,7 +2,7 @@
 
 use crate::to_wry_rect;
 use tao::{event_loop::EventLoopProxy, window::Window};
-use webview_core::events::UserEvent;
+use webview_core::events::{PageFindEvent, UserEvent};
 use webview_toolbar::{
     ToolbarAction, ViewRegion, parse_toolbar_ipc_message, toolbar_html_with_locale,
 };
@@ -34,6 +34,7 @@ pub fn build_toolbar_view(
             toolbar_html_with_locale(locale)
         })
         .with_clipboard(true)
+        .with_initialization_script(crate::PAGE_FIND_SHORTCUT)
         .with_bounds(to_wry_rect(region))
         .with_on_page_load_handler(move |event, _url| {
             if matches!(event, wry::PageLoadEvent::Finished) {
@@ -41,6 +42,12 @@ pub fn build_toolbar_view(
             }
         })
         .with_ipc_handler(move |request| {
+            if webview_ipc::parse_page_find_content_message(request.body())
+                == Some(PageFindEvent::Open)
+            {
+                let _ = toolbar_proxy.send_event(UserEvent::PageFind(PageFindEvent::Open));
+                return;
+            }
             let Some(action) = parse_toolbar_ipc_message(request.body()) else {
                 return;
             };

@@ -181,6 +181,13 @@ pub fn run(args: Vec<String>) {
         show_error_dialog("VibeWindow WebView", i18n.__("无法安装外部协议保护。"));
         return;
     }
+    #[cfg(windows)]
+    {
+        webview_browser_views::install_find_shortcut(&webview, &proxy);
+        if let Some(toolbar) = &toolbar_webview {
+            webview_browser_views::install_find_shortcut(toolbar, &proxy);
+        }
+    }
 
     #[cfg(all(unix, not(target_os = "macos")))]
     webview_media_permissions::install(dialog_i18n.clone(), &webview, window.gtk_window().upcast_ref());
@@ -227,6 +234,7 @@ pub fn run(args: Vec<String>) {
         crate::macos_visibility::EmbeddedVisibility::new(proxy.clone(), read_only_address)
     });
     let mut events = crate::window_events::BrowserEvents {
+        page_find: crate::page_find::PageFind::new(!embedded_mode, locale),
         window, webview, toolbar_webview, popups, external, proxy, dialog_i18n,
         embedded_mode, read_only_address, current_url: url, browser_cleared: false,
         #[cfg(not(target_os = "macos"))]

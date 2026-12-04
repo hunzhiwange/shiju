@@ -4,9 +4,9 @@ use std::{path::PathBuf, rc::Rc};
 #[cfg(unix)]
 use std::path::Path;
 use tao::{event_loop::EventLoopProxy, window::Window};
-use webview_core::events::UserEvent;
+use webview_core::events::{PageFindEvent, UserEvent};
 use webview_core::navigation::is_safe_navigation_url;
-use webview_ipc::parse_navigation_ipc_message;
+use webview_ipc::{parse_navigation_ipc_message, parse_page_find_content_message};
 use webview_local_content::local_protocol_response;
 use webview_popup::PopupWindows;
 use webview_toolbar::ViewRegion;
@@ -38,17 +38,24 @@ pub fn build_content_view(
             .with_clipboard(true)
             .with_accept_first_mouse(true)
             .with_initialization_script(init_script)
+            .with_initialization_script_for_main_only(crate::PAGE_FIND_SHORTCUT, false)
+            .with_initialization_script(include_str!("page_find.js"))
             .with_on_page_load_handler(move |event, url| {
-                let content_loaded = loads_after_build
-                    && matches!(event, wry::PageLoadEvent::Finished)
-                    && is_safe_navigation_url(&url);
+                let finished = matches!(event, wry::PageLoadEvent::Finished);
+                let content_loaded = loads_after_build && finished && is_safe_navigation_url(&url);
                 let _ = page_load_proxy.send_event(UserEvent::NavigationChanged(url));
+                if finished {
+                    let _ = page_load_proxy
+                        .send_event(UserEvent::PageFind(PageFindEvent::DocumentReady));
+                }
                 if content_loaded {
                     let _ = page_load_proxy.send_event(UserEvent::ContentLoaded);
                 }
             })
             .with_ipc_handler(move |request| {
-                if let Some(url) = parse_navigation_ipc_message(request.body()) {
+                if let Some(action) = parse_page_find_content_message(request.body()) {
+                    let _ = navigation_proxy.send_event(UserEvent::PageFind(action));
+                } else if let Some(url) = parse_navigation_ipc_message(request.body()) {
                     let _ = navigation_proxy.send_event(UserEvent::NavigationChanged(url));
                 }
             })
@@ -80,14 +87,11 @@ pub fn build_content_view(
         builder = builder.with_bounds(to_wry_rect(content_region));
     }
 
+    // The page, toolbar, and find bar share a GTK box so they negotiate space and focus.
     #[cfg(all(unix, not(target_os = "macos")))]
-    let webview_result = if independent_mode || loads_after_build {
-        gtk_container
-            .ok_or(wry::Error::UnsupportedWindowHandle)
-            .and_then(|container| builder.build_gtk(container))
-    } else {
-        builder.build(window)
-    };
+    let webview_result = gtk_container
+        .ok_or(wry::Error::UnsupportedWindowHandle)
+        .and_then(|container| builder.build_gtk(container));
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     let webview_result =
         if independent_mode { builder.build_as_child(window) } else { builder.build(window) };

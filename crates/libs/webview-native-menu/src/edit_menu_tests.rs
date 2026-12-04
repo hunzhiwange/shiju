@@ -67,10 +67,11 @@ fn edit_menu_actions_keep_stable_order() {
 #[test]
 fn browser_menu_actions_cover_navigation_controls() {
     let titles: Vec<_> = BROWSER_MENU_ACTIONS.iter().map(|action| action.title).collect();
-    assert_eq!(titles, ["后退", "前进", "刷新", "在外部浏览器中打开", "关闭页面",]);
+    assert_eq!(titles, ["后退", "前进", "刷新", "在外部浏览器中打开", "关闭页面", "在此页查找"]);
     assert_eq!(BROWSER_MENU_ACTIONS[2].key, "r");
     assert_eq!(BROWSER_MENU_ACTIONS[0].selector, "browserBack:");
     assert_eq!(BROWSER_MENU_ACTIONS[4].selector, "browserClose:");
+    assert_eq!(BROWSER_MENU_ACTIONS[5].key, "f");
 }
 
 #[test]

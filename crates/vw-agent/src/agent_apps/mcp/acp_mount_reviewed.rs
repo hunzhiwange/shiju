@@ -34,13 +34,14 @@ const MAX_REVIEWED_STDIO_SERVICES: usize = 16;
 enum SelectionMode {
     Single,
     List,
+    Preflight,
 }
 
 impl SelectionMode {
     fn limit(self) -> usize {
         match self {
             Self::Single => 1,
-            Self::List => MAX_REVIEWED_STDIO_SERVICES,
+            Self::List | Self::Preflight => MAX_REVIEWED_STDIO_SERVICES,
         }
     }
 }
@@ -66,6 +67,18 @@ pub(crate) async fn reviewed_linux_stdio_list(
     resolve_for_session(launch, cwd, project_selected, SelectionMode::List).await
 }
 
+/// Check the host's selection before any model discovery, without issuing a relay or starting tools.
+pub(crate) async fn preflight_reviewed_linux_stdio(
+    owner: ProjectScope,
+    session: &str,
+    cwd: &Path,
+    project_selected: &[McpServer],
+) -> anyhow::Result<()> {
+    resolve_for_owner(owner, session, cwd, project_selected, SelectionMode::Preflight, || true)
+        .await?;
+    Ok(())
+}
+
 async fn resolve_for_session(
     launch: Arc<RelayBinding>,
     cwd: &Path,
@@ -74,9 +87,15 @@ async fn resolve_for_session(
 ) -> anyhow::Result<Vec<ReviewedStdioMount>> {
     let identity = launch.identity();
     let owner = ProjectScope::new(identity.tenant.clone(), identity.project.as_str().into())?;
-    let database = || GlobalDatabase::for_home(&crate::global::paths().home);
+    let launch_current = {
+        let launch = launch.clone();
+        move || {
+            !launch.cancelled().is_cancelled()
+                && launch.expires().is_none_or(|expiry| Instant::now() < expiry)
+        }
+    };
     let Some(context) = crate::tools::current_tool_use_context() else {
-        return resolve(launch, owner, database, project_selected, mode, || Ok(None));
+        return resolve(owner, project_selected, mode, launch_current, || Ok(None));
     };
     let session = context.session();
     let Some((session_scope, adapter)) = identity.session.rsplit_once(':') else {
@@ -90,7 +109,18 @@ async fn resolve_for_session(
             && context.tenant_scope() == identity.tenant,
         "Reviewed MCP relay belongs to another session"
     );
-    let scope = SessionScope::new(identity.tenant.clone(), cwd)?;
+    resolve_for_owner(owner, session, cwd, project_selected, mode, launch_current).await
+}
+
+async fn resolve_for_owner(
+    owner: ProjectScope,
+    session: &str,
+    cwd: &Path,
+    project_selected: &[McpServer],
+    mode: SelectionMode,
+    launch_current: impl Fn() -> bool + Send + Sync + 'static,
+) -> anyhow::Result<Vec<ReviewedStdioMount>> {
+    let scope = SessionScope::new(owner.tenant_scope().clone(), cwd)?;
     let record_scope = run_sync_database(|| {
         session_store::ui_store::load_agent_session_strict(
             owner.tenant_scope(),
@@ -101,7 +131,7 @@ async fn resolve_for_session(
     if let Some(record) = &record_scope {
         anyhow::ensure!(
             record.id == session
-                && record.project_id == identity.project
+                && record.project_id == owner.project_id().as_ref()
                 && Path::new(&record.directory).canonicalize()? == scope.directory(),
             "Reviewed MCP session ownership mismatch"
         );
@@ -109,7 +139,7 @@ async fn resolve_for_session(
     let read = agent_acp::mount_store::reader(&scope, session).await;
     // A project-only launch can precede publication of the native session.
     let owns_session = record_scope.is_some();
-    resolve(launch, owner, database, project_selected, mode, move || {
+    resolve(owner, project_selected, mode, launch_current, move || {
         let record = read()?;
         if !owns_session && record.is_some() {
             return Err(BackendError::InvalidRequest(
@@ -127,11 +157,10 @@ struct ReviewedSelection {
 }
 
 fn resolve(
-    launch: Arc<RelayBinding>,
     owner: ProjectScope,
-    database: impl FnOnce() -> anyhow::Result<GlobalDatabase>,
     project_selected: &[McpServer],
     mode: SelectionMode,
+    launch_current: impl Fn() -> bool + Send + Sync + 'static,
     read: impl Fn() -> Result<Option<MountRecord>, BackendError> + Send + Sync + 'static,
 ) -> anyhow::Result<Vec<ReviewedStdioMount>> {
     anyhow::ensure!(
@@ -155,7 +184,7 @@ fn resolve(
     for mount in refs {
         anyhow::ensure!(names.insert(mount.record.id.0.as_str()), "Duplicate reviewed MCP name");
     }
-    let database = database()?;
+    let database = GlobalDatabase::for_home(&crate::global::paths().home)?;
     let load = |error| anyhow::anyhow!("reviewed MCP selection: {error:?}");
     let store = run_sync_database(|| McpCatalogStore::new(database).map_err(load))?;
     let mut selections = Vec::new();
@@ -165,7 +194,8 @@ fn resolve(
                 |error| match error {
                     vw_api_mcp_management::McpFailureCode::NotFound
                     | vw_api_mcp_management::McpFailureCode::PermissionDenied
-                    | vw_api_mcp_management::McpFailureCode::StaleRevision => Ok(None),
+                    | vw_api_mcp_management::McpFailureCode::StaleRevision
+                        if !matches!(mode, SelectionMode::Preflight) => Ok(None),
                     error => Err(load(error)),
                 },
                 |service| Ok(Some(service)),
@@ -198,7 +228,7 @@ fn resolve(
     }
 
     let mount_revision = committed.as_ref().map(|record| record.revision);
-    let pin_mount_revision = matches!(mode, SelectionMode::List)
+    let pin_mount_revision = !matches!(mode, SelectionMode::Single)
         || selections.iter().any(|selection| selection.mount.is_some());
     let pins: Vec<_> = selections
         .iter()
@@ -211,9 +241,7 @@ fn resolve(
         })
         .collect();
     let current = Arc::new(move || {
-        if launch.cancelled().is_cancelled()
-            || launch.expires().is_some_and(|expiry| Instant::now() >= expiry)
-        {
+        if !launch_current() {
             return false;
         }
         let Ok(record) = read() else { return false };

@@ -13,6 +13,58 @@ pub(super) async fn apply_agent_defaults(
 ) -> Result<Value, Error> {
     session_engine::acp_defaults::apply_agent_defaults::<DefaultsHost, _>(cfg, options, backend, cwd, parsed, messages).await
 }
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub(crate) async fn preflight_auggie_reviewed_mcp(
+    session: &str,
+    options: &Value,
+) -> anyhow::Result<()> {
+    use llm_runtime::acp::{host::DesktopContext, session::desktop_workspace};
+    use std::path::{Path, PathBuf};
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+
+    let source = llm_runtime::prompt::acp_model_source(options).map_err(anyhow::Error::msg)?;
+    if source != AcpModelSource::SessionModel {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        options.get("agent").and_then(Value::as_str).is_some_and(|key| !key.trim().is_empty()),
+        "Auggie Linux requires a bound agent profile"
+    );
+    let tenant = crate::session::ui_store::current_tenant_scope();
+    let context = crate::tools::current_tool_use_context()
+        .filter(|context| context.session() == session && context.tenant_scope() == tenant)
+        .ok_or_else(|| anyhow::anyhow!("Auggie Linux requires an authenticated workspace turn"))?;
+    let project = crate::project::instance::project()
+        .ok_or_else(|| anyhow::anyhow!("Auggie Linux requires a current project"))?;
+    let directory = crate::project::instance::directory();
+    let requested_cwd = options.get("cwd").and_then(Value::as_str)
+        .filter(|cwd| !cwd.trim().is_empty()).map(Path::new);
+    let (cwd, workspace) = desktop_workspace(
+        &DesktopContext {
+            session: context.session().to_owned(),
+            workspace: Some(PathBuf::from(directory)),
+            full_access: context.full_access_enabled(),
+        },
+        session,
+        requested_cwd,
+    ).map_err(|error| anyhow::anyhow!("{error}"))?;
+    anyhow::ensure!(
+        context.workspace_root().is_none_or(|root| root.canonicalize().ok().as_ref() == Some(&workspace)),
+        "Auggie Linux ACP cwd does not match the authenticated workspace"
+    );
+    let mut cfg = config::get_current().await?;
+    crate::session::agent_binding::apply_to_config(session, &mut cfg).await?;
+    let mut parsed = ParsedAcpOptions::default();
+    apply_agent_defaults(&cfg, options, "auggie", &cwd, &mut parsed, &serde_json::json!([]))
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let owner = vw_api_transport::ProjectScope::new(tenant, project.id.as_str().into())?;
+    crate::agent_apps::mcp::acp_mount::preflight_reviewed_linux_stdio(
+        owner, session, &cwd, &parsed.mcp_servers,
+    ).await
+}
+
 struct DefaultsHost;
 impl session_engine::acp_defaults::DefaultsHost for DefaultsHost {
     fn skills(cwd: &std::path::Path, cfg: &config::schema::Config) -> Vec<crate::skills::Skill> { crate::skills::load_skills_with_config(cwd, cfg) }

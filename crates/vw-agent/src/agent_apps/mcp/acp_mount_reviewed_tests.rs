@@ -9,14 +9,14 @@ use vw_api_transport::TenantScope;
 use crate::{acp::VibeWindowBackend, model_relay::RelayIdentity};
 
 #[tokio::test]
-async fn acp_platform_mcp_review_list_revokes_all_sources() {
+async fn review_preflight_and_late_guards_reject_revoked_sources() {
     const ROOT_ENV: &str = "VW_REVIEWED_MCP_LIST_TEST_ROOT";
     let Some(root) = std::env::var_os(ROOT_ENV).map(PathBuf::from) else {
         let fixture = tempfile::tempdir().unwrap();
         let home = fixture.path().join("home");
         fs::create_dir(&home).unwrap();
         let name = format!(
-            "{}::acp_platform_mcp_review_list_revokes_all_sources",
+            "{}::review_preflight_and_late_guards_reject_revoked_sources",
             module_path!().split_once("::").unwrap().1,
         );
         let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -84,6 +84,7 @@ async fn acp_platform_mcp_review_list_revokes_all_sources() {
     let backend = VibeWindowBackend::new(tenant.clone());
     let session = backend.create_session(workspace.clone()).await.unwrap();
     let id = session.id.as_str();
+    preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &[]).await.unwrap();
     let mount = |revision| {
         serde_json::from_value(json!({
             "sessionId":id, "expectedRevision":revision, "skills":[], "mcpServers":[],
@@ -125,6 +126,7 @@ async fn acp_platform_mcp_review_list_revokes_all_sources() {
         McpServer::Stdio(McpServerStdio::new("reviewed-project", executable.clone()));
     let mounted_server = McpServer::Stdio(McpServerStdio::new("reviewed-mounted", executable));
     let candidates = [project_server.clone()];
+    preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates).await.unwrap();
     let conflict = resolve(vec![mounted_server]).await.err().unwrap();
     assert!(conflict.to_string().contains("conflicts"));
     assert!(resolve(vec![project_server.clone(), project_server.clone()]).await.is_err());
@@ -154,13 +156,17 @@ async fn acp_platform_mcp_review_list_revokes_all_sources() {
     assert!(first_guards.iter().all(|current| current()));
 
     run_sync_database(|| {
-        let updated =
-            store.update_connection(&catalog, &project_record, connection.clone()).unwrap();
+        store.configure_linux_stdio(&owner, &project_record, McpLinuxStdioSelection::Disable).unwrap();
+        Ok(())
+    }).unwrap();
+    assert!(preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates).await.is_err());
+    assert!(first_guards.iter().all(|current| !current()));
+
+    run_sync_database(|| {
+        let updated = store.update_connection(&catalog, &project_record, connection.clone()).unwrap();
         store.configure_linux_stdio(&owner, &updated.record, approve()).unwrap();
         Ok(())
-    })
-    .unwrap();
-    assert!(first_guards.iter().all(|current| !current()));
+    }).unwrap();
 
     let second = resolve(candidates.to_vec()).await.unwrap();
     let second_guards = guards(&second);
@@ -179,5 +185,7 @@ async fn acp_platform_mcp_review_list_revokes_all_sources() {
     })
     .unwrap();
     assert!(third_guards.iter().all(|current| !current()));
+    // A valid project declaration must not mask a stale committed mount.
+    assert!(preflight_reviewed_linux_stdio(owner, id, &workspace, &candidates).await.is_err());
     fs::write(root.join("verified"), []).unwrap();
 }

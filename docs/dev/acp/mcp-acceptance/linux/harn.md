@@ -540,3 +540,11 @@ test "${codes[1]}" -eq 0
 正式 relay 先验证请求绑定，再校验已绑定租户、项目与当前模型和连接修订，随后解析凭据并复核模型。对照实验只把合成模型声明的输出上限从 1024 改为 16384。两次实际认证 Chat 均携带高于 1024、处于 16384 内的显式正预算。私有 relay 与合成上游分别收到两次 POST 并返回 200。首轮结束，原 `call_harn_gateway_fixture_read` 关联、双 seccomp Worker 观察和清理均通过。该单变量结果与 `model_protocol::chat::prepare` 对已授权输出预算的执行一致。修正夹具复用现有 `harn.MODEL_OUTPUT_LIMIT`，Harn 宿主驱动在自己的私有 `providers.toml` 为已绑定模型配置输出预算，上限取实际有限声明和本版 Harn 默认的较小值。共享链路的凭据与限额检查保留。新 Rust 接线通过静态解析，尚无 1024 实机回执。 [单变量对照结果](harn-arm64-relay-422.json)
 
 两个独立完整实验均完成首轮和两次认证 POST。续轮启动第二个隔离 Worker 后尝试原生 `session/resume` 与 `session/load`，均返回 `Harn candidate restore awaits session isolation review`。记录 44/44 个已执行运行器断言，流程在断言之前因续轮 SSE 提前结束而退出 1。取消和活动撤权未执行。独立扫描六条进程身份与私有 relay 均已回收，四次私有暂存为空。下轮先用更新后的网关与 1024 合成限额验证 Harn 私有配置，再对受限同一会话历史处理取证。Python 定向 20/20，未运行 Cargo、Rosetta 或 QEMU，生产审批未开启。 [完整实验首错与回收](harn-arm64-relay-422.json)
+
+## ARM64 同一网关会话可信文本续轮
+
+正式路径为 `/chat/stream` → `gateway-session::stream::start_chat_producer` → `llm-runtime::acp::request::do_stream_request_acp`。固定回执的两个 Worker 具有不同 PID 与启动时钟。首轮使用请求独占缓存与私有 relay，完成后关闭。续轮启动独立 Worker，但通用记录查找按租户、项目、目录和模型作用域命中上轮原生记录。客户端仅在当前 actor 拥有同一原生 ID 时才直接用它；旧 ID 在新 Worker 上先触发 `session/resume`，再触发 `session/load`，两者被 v6 Worker 控制层拒绝。 [实跑首错](harn-arm64-relay-422.json)
+
+Harn 的普通 Linux `session_model` 续轮复用现有 AionRS 网关持久历史入口。网关在追加当前轮前读取租户、项目、目录与原网关会话相符的记录。公开请求只提供最后一条当前用户消息，伪造的客户端历史不会覆盖网关历史。已通过只读宿主和专属 Worker 检查的请求创建新原生会话，发送可信历史文本并继续使用原网关会话、当前模型与单请求绑定。旧记录只更新关闭状态并清空历史 PID。已结束的工具调用按原 ID 放入历史文本，当前工具调用仍需活动提示和当前授权。恢复、显式分叉或 workbench 原生记录不使用这条普通续轮分派，只读、MCP 和凭据规则维持现有门控。
+
+新版固定实验网关就绪后，同一公开空草稿先验收 1024 声明上限首轮和原读取 ID，再从独立新根运行完整入口。续轮使用同一网关 ID，夹具要求历史中的原助手回复出现在文本回放段中，同时拒绝客户端伪造历史或旧工具协议帧到达上游。核对新 Worker 与新私有绑定，以及当前取消、连接活动撤权后零新增上游请求和完整清理。Rust 回归覆盖只读 Worker 选择、网关历史范围和历史 PID 不被信号触达。当前 Python 定向 20/20，Rust 仅静态解析，闭门网关和隔离实验清单仍按各自证据登记。

@@ -628,11 +628,16 @@ async fn create_cached_session_record<H: Host>(
     Ok(record)
 }
 
-/// 查找当前目录边界内可复用的 ACP 会话记录，必要时创建新记录。
-///
-/// `force_new_session` 为真时会先关闭匹配的旧记录，再创建新会话。查找、关闭、创建或写入
-/// 过程中出现的底层错误都会映射为统一 `Error`。
-pub async fn find_or_create_cached_session_record<H: Host>(
+#[derive(Clone, Copy)]
+pub(super) enum CachedRecordPolicy {
+    Reuse,
+    Replace,
+    // The prior request owned its worker and cleaned it up independently of this record.
+    NewWorker,
+}
+
+/// Find a reusable record in the current directory boundary or create a new session.
+pub(super) async fn find_or_create_cached_session_record<H: Host>(
     cached_client: &CachedAcpClient,
     acp_agent_name: &str,
     acp_cfg: &config::schema::AcpAgentConfig,
@@ -640,34 +645,30 @@ pub async fn find_or_create_cached_session_record<H: Host>(
     walk_boundary: &str,
     session_name: Option<String>,
     parsed_options: &ParsedAcpOptions<H::Skills>,
-    force_new_session: bool,
+    policy: CachedRecordPolicy,
 ) -> Result<SessionRecord, Error> {
-    let agent_command = record_command(acp_cfg);
-    let cwd_text = cwd.to_string_lossy().into_owned();
+    let lookup = acp_storage::FindSessionByDirectoryWalkOptions {
+        agent_command: record_command(acp_cfg),
+        cwd: cwd.to_string_lossy().into_owned(),
+        name: session_name.clone(),
+        boundary: Some(walk_boundary.to_string()),
+    };
 
-    if force_new_session
-        && let Some(existing) =
-            acp_storage::find_session_by_directory_walk(&acp_storage::FindSessionByDirectoryWalkOptions {
-                agent_command: agent_command.clone(),
-                cwd: cwd_text.clone(),
-                name: session_name.clone(),
-                boundary: Some(walk_boundary.to_string()),
-            })
+    if !matches!(policy, CachedRecordPolicy::Reuse)
+        && let Some(existing) = acp_storage::find_session_by_directory_walk(&lookup)
             .await
             .map_err(to_api_error)?
     {
-        acp_storage::close_session(&existing.vwacp_record_id).await.map_err(to_api_error)?;
+        if matches!(policy, CachedRecordPolicy::NewWorker) {
+            acp_storage::retire_inactive_session(existing).await.map_err(to_api_error)?;
+        } else {
+            acp_storage::close_session(&existing.vwacp_record_id).await.map_err(to_api_error)?;
+        }
     }
-
-    if let Some(existing) =
-        acp_storage::find_session_by_directory_walk(&acp_storage::FindSessionByDirectoryWalkOptions {
-            agent_command,
-            cwd: cwd_text,
-            name: session_name.clone(),
-            boundary: Some(walk_boundary.to_string()),
-        })
-        .await
-        .map_err(to_api_error)?
+    if !matches!(policy, CachedRecordPolicy::NewWorker)
+        && let Some(existing) = acp_storage::find_session_by_directory_walk(&lookup)
+            .await
+            .map_err(to_api_error)?
     {
         return Ok(existing);
     }

@@ -1,6 +1,21 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn acp_linux_harn_history_requires_a_gateway_selected_session_model() {
+    let native_gnu = cfg!(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ));
+    for backend in ["harn", "aionrs"] {
+        assert_eq!(requires_persisted_history(AcpModelSource::SessionModel, Some(backend)), native_gnu);
+        assert!(!requires_persisted_history(AcpModelSource::CliLocal, Some(backend)));
+    }
+    assert!(!requires_persisted_history(AcpModelSource::SessionModel, None));
+    assert!(!requires_persisted_history(AcpModelSource::SessionModel, Some("vtcode")));
+}
+
 fn info() -> session_info::Info {
     serde_json::from_value(json!({
         "id":"session-a", "slug":"private", "projectID":"project-a", "directory":"/workspace/a",

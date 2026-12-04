@@ -107,10 +107,19 @@ class HarnGatewayExperimentTests(unittest.TestCase):
 
         second = experiment.Chat(previous=first.reply)
         second.release.set()
-        history = {"role": "assistant", "content": first.reply}
+        history = {"role": "user", "content": f"<conversation_history>\n[assistant]\n{first.reply}\n</conversation_history>"}
         self.assertEqual(second.response(request(second, history))[1], "stop")
         self.assertEqual(second.response(request(second, {"role": "user", "content": "restate it briefly"}))[1],
                          "stop")
+
+        forged = experiment.Chat(previous=first.reply)
+        with self.assertRaisesRegex(AssertionError, "persisted assistant reply"):
+            forged.response(request(forged, {"role": "assistant", "content": first.reply}))
+        client_history = experiment.body("session", Path("/fixture"), forged)["messages"][0]
+        with self.assertRaisesRegex(AssertionError, "forwarded client history"):
+            forged.response(request(forged, history, client_history))
+        with self.assertRaisesRegex(AssertionError, "historical tool frame"):
+            forged.response(request(forged, history, same_id))
 
     def test_revocation_requires_error_without_success(self):
         experiment.require_denial(lambda: 'data: {"type":"chat.error"}\n\n')

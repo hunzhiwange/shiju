@@ -28,6 +28,7 @@ use super::config::{lookup_acp_command, normalize_acp_agent_config, parse_acp_op
 use super::replay::{build_request_prompt, parse_recent_count, parse_replay_strategy};
 use super::session::{
     acp_session_name, close_cached_acp_client_if_unshared, find_or_create_cached_session_record,
+    CachedRecordPolicy,
     get_cached_acp_client_with_approval, should_abort,
 };
 use super::updates::{AcpToolUpdates, forward_acp_message};
@@ -42,6 +43,17 @@ fn requires_aionrs_text_replay(
 ) -> bool {
     super::model_source::LINUX_GNU && agent == "aionrs" && has_profile
         && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
+}
+
+#[cfg(target_os = "linux")]
+fn requires_harn_text_replay(
+    agent: &str,
+    read_only_desktop: bool,
+    profile: Option<&super::model_source::profile::AcpLaunchProfile>,
+) -> bool {
+    agent == "harn"
+        && read_only_desktop
+        && profile.is_some_and(|profile| profile.harn_linux_session.is_some())
 }
 
 #[cfg(test)]
@@ -1055,12 +1067,19 @@ pub async fn do_stream_request_acp<H: Host>(
     }
 
     let aionrs_text_replay = requires_aionrs_text_replay(&acp_agent_name, source, launch_profile.is_some());
+    #[cfg(target_os = "linux")]
+    let harn_text_replay = requires_harn_text_replay(
+        &acp_agent_name, require_read_only_desktop, launch_profile.as_ref(),
+    );
+    #[cfg(not(target_os = "linux"))]
+    let harn_text_replay = false;
+    let gateway_text_replay = aionrs_text_replay || harn_text_replay;
     // Server-owned fork anchors and recovered sessions take precedence over desktop rebuild hints.
     let requested_force_new_session = !employee
         && fork_replay.is_none()
         && recovered.is_none()
         && workbench_turn.is_none()
-        && (aionrs_text_replay
+        && (gateway_text_replay
             || restricted_droid
             || restricted_openclaw
             || vtcode_mcp
@@ -1071,7 +1090,7 @@ pub async fn do_stream_request_acp<H: Host>(
                 .get("acp_force_new_session")
                 .and_then(Value::as_bool)
                 .unwrap_or(false));
-    let replay_strategy = if fork_history_needed || aionrs_text_replay {
+    let replay_strategy = if fork_history_needed || gateway_text_replay {
         AcpReplayStrategy::Full
     } else {
         parse_replay_strategy(merged_options)
@@ -1290,7 +1309,11 @@ pub async fn do_stream_request_acp<H: Host>(
                 &walk_boundary,
                 session_name.clone(),
                 &parsed_options,
-                force_new_session,
+                match (force_new_session, harn_text_replay) {
+                    (true, true) => CachedRecordPolicy::NewWorker,
+                    (true, false) => CachedRecordPolicy::Replace,
+                    (false, _) => CachedRecordPolicy::Reuse,
+                },
             )
             .await
         };
@@ -1894,6 +1917,7 @@ pub async fn do_stream_request_acp<H: Host>(
         }
         if let Some(err) = acp_error {
             if !employee
+                && !harn_text_replay
                 && !fork_history_needed
                 && workbench_turn.is_none()
                 && !recovered_session_change

@@ -1,6 +1,6 @@
 # 任务 25 · Harn Linux 前序接续
 
-状态：ARM64 实验网关首轮及原读取 ID 已通过。低输出上限导致的 422 已定位并补 Harn 专用接线，待新网关验证低上限。续轮被原生恢复门控拦截，同会话续轮、取消和活动撤权待验。AMD64 独立双构建及完整内核 Worker 待验，生产门控关闭。
+状态：ARM64 实验网关首轮及原读取 ID 已通过。低输出上限的 422 和续轮使用旧原生 ID 的首错已修正源码，待新网关验收低上限、可信文本续轮、取消和活动撤权。AMD64 独立双构建及完整内核 Worker 待验，生产门控关闭。
 
 用户已允许从模型连接任务 60 扩到本前序。遵守现有公共计划和本轮 do-task-plans-speed：不执行 Cargo、单测或实机验收，不发布、不改线上配置。
 
@@ -107,3 +107,7 @@ Harn 专属配方升级到 `harn-v6-remapped-2`，使用固定 Rust dev 配方�
 ## ARM64 私有 relay 422 定位与首轮通过
 
 仅回环的独立命名空间复现私有 `/v1/chat/completions` POST 返回 422，合成端只收到目录 GET。只把合成模型输出上限由 1024 改为现有 Harn 夹具的 16384 后，两次认证 POST 均为 200，原读取 ID 和首轮清理通过。已让 Harn 私有配置接收当前绑定模型的输出上限，共享 relay 校验照旧。未重建低上限修正版。完整实验的续轮请求命中原生 `session/resume` 与 `session/load` 的恢复拒绝，取消和活动撤权未执行。Python 20/20，未运行 Cargo、Rosetta 或 QEMU。 [闭集 HTTP 与续轮回执](../../docs/dev/acp/mcp-acceptance/linux/harn-arm64-relay-422.json)
+
+## ARM64 同一网关会话可信文本续轮
+
+独立进程观测确认首轮 Worker 已回收，续轮启用了另一 Worker，通用 ACP 层却取到旧原生 ID，按回执先试 `session/resume` 再试 `session/load`。正式只读 Harn 现复用网关持久历史和现有文本回放。每轮创建原生新会话，保持同一网关 ID 及当前模型绑定。旧原生记录仅退役元数据，避免按历史 PID 发信号。用例覆盖伪造历史拒绝、历史工具只作文本和保留原调用 ID。原生恢复和生产门控保持关闭，新增 Rust 用例待运行。 [接线与正式复验](../../docs/dev/acp/mcp-acceptance/linux/harn.md#arm64-同一网关会话可信文本续轮)

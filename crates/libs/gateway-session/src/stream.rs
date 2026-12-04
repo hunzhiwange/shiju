@@ -38,8 +38,8 @@ use session_port::PromptEvent;
 use session_port::child_agent::ChildAgentTerminalState;
 use session_ui_types as ui_models;
 
-#[path = "aionrs_history.rs"]
-mod aionrs_history;
+#[path = "acp_history.rs"]
+mod acp_history;
 
 pub(crate) const COLLECTED_CHILD_SUCCEEDED: &str = "child_agent_succeeded";
 
@@ -1512,9 +1512,10 @@ async fn start_chat_producer<H: StreamHost>(
         options,
     } = body;
 
-    let aionrs_gateway_history = cfg!(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))
-        && acp_model_source == AcpModelSource::SessionModel
-        && delegate_overrides.acp_backend.as_deref() == Some("aionrs");
+    let persisted_acp_history = acp_history::requires_persisted_history(
+        acp_model_source, delegate_overrides.acp_backend.as_deref(),
+    );
+    let harn_gateway_history = persisted_acp_history && delegate_overrides.acp_backend.as_deref() == Some("harn");
     let model = delegate_overrides.model.clone();
     let message_agent = delegate_overrides.agent.clone().unwrap_or_else(|| "gateway".to_string());
     let employee_revoked = employee.as_ref().map(|(auth, _)| auth.revoked.clone());
@@ -1541,6 +1542,9 @@ async fn start_chat_producer<H: StreamHost>(
     );
     let resume_history_only =
         options.get("desktop_resume_history_only").and_then(Value::as_bool).unwrap_or(false);
+    if harn_gateway_history && resume_history_only {
+        return Err(ApiError::bad_request("Harn continuation requires a new user message"));
+    }
     let approval_manager = H::approval_manager().await;
     let reliability = H::project_config(&tenant, Path::new(&dir))
         .await
@@ -1570,10 +1574,10 @@ async fn start_chat_producer<H: StreamHost>(
     };
     // Snapshot before reserve_stream_agent_session or any current-turn append.
     // The caller supplies only the latest user message; its alleged older
-    // messages cannot replace the tenant's persisted AionRS transcript.
-    let fork_history = if aionrs_gateway_history && fork_history.is_none() {
-        Some(aionrs_history::load::<H>(
-            &tenant, app_session_scope.as_deref().expect("AionRS project scope"),
+    // messages cannot replace the tenant's persisted transcript.
+    let fork_history = if persisted_acp_history && fork_history.is_none() {
+        Some(acp_history::load::<H>(
+            &tenant, app_session_scope.as_deref().expect("ACP project scope"),
             &root_dir, &stream_session_id,
         ).await?)
     } else {
@@ -1584,8 +1588,8 @@ async fn start_chat_producer<H: StreamHost>(
             let (query, preview) = if resume_history_only {
                 (String::new(), String::new())
             } else {
-                let message = if aionrs_gateway_history {
-                    aionrs_history::latest_user(&messages)?
+                let message = if persisted_acp_history {
+                    acp_history::latest_user(&messages)?
                 } else {
                     messages.last().filter(|msg| msg["role"] == "user").ok_or_else(|| {
                         ApiError::bad_request("fork continuation requires a new user message")

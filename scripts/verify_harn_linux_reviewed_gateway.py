@@ -185,6 +185,7 @@ class Chat:
     def __init__(self, *, previous=None, read_value=None):
         self.prompt, self.reply = ("HARN_GATEWAY_" + secrets.token_hex(12) for _ in range(2))
         self.previous, self.read_value = previous, read_value
+        self.untrusted_history = "HARN_CLIENT_HISTORY_" + secrets.token_hex(12) if previous else None
         self.started, self.release = Event(), Event()
         self.requests, self.failure = 0, None
 
@@ -195,8 +196,15 @@ class Chat:
             require(any(row["role"] == "user" and self.prompt in json.dumps(row["content"])
                         for row in messages), "fixture request lacks the bound user prompt")
             if self.previous is not None:
-                require(any(row["role"] == "assistant" and self.previous in json.dumps(row["content"])
-                            for row in messages), "Harn continuation did not receive the first response")
+                user_text = "\n".join(chat_text(row["content"]) for row in messages if row["role"] == "user")
+                history = user_text.partition("<conversation_history>\n")[2].partition(
+                    "\n</conversation_history>")[0]
+                require(f"[assistant]\n{self.previous}" in history,
+                        "Harn continuation lacks the persisted assistant reply")
+                require(self.untrusted_history not in json.dumps(messages)
+                        and all(row.get("tool_call_id") != READ_CALL for row in messages)
+                        and all(call.get("id") != READ_CALL for row in messages for call in (row.get("tool_calls") or [])),
+                        "Harn replay forwarded client history or a historical tool frame")
         self.requests += 1
         if self.requests == 1:
             self.started.set()
@@ -218,10 +226,21 @@ class Chat:
         return {"content": self.reply}, "stop"
 
 
+def chat_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(part["text"] for part in content if part.get("type") == "text")
+    return ""
+
+
 def body(session, workspace, probe):
+    messages = [{"role": "user", "content": probe.prompt}]
+    if probe.untrusted_history is not None:
+        messages.insert(0, {"role": "assistant", "content": probe.untrusted_history})
     return {"session_id": session, "agent": PROFILE, "acp_model_source": "session_model", "model": MODEL_ID,
             "options": {"cwd": str(workspace), "full_access": False, "acp_permission_mode": "approve-reads"},
-            "messages": [{"role": "user", "content": probe.prompt}]}
+            "messages": messages}
 
 
 def events(stream):
@@ -339,6 +358,8 @@ def model_checks(url, query, workspace, server, observe, evidence, *, first_turn
                 and sum(row["type"] == "chat.done" for row in rows) == 1
                 and all(row["type"] != "chat.error" for row in rows), "Harn bound streaming turn failed")
         evidence["completed_turns"] += 1
+        if label == "continuation":
+            evidence["trusted_continuation"] = True
     summary = get(url, f"/session/{session}/ui/summary" + query)
     require(summary["agent_binding"]["acp_agent"] == "harn" and summary["full_access"] is False,
             "unexpected Harn session binding or permission context")

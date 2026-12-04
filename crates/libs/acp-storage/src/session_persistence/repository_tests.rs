@@ -517,3 +517,31 @@ async fn close_session_marks_record_closed_and_rebuilds_index() {
     assert_eq!(persisted.closed, Some(true));
     let _ = tokio::fs::remove_dir_all(&home_dir).await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn retire_inactive_session_clears_a_stale_pid_without_signalling_it() {
+    let _lock = TEST_HOME_ENV_LOCK.lock().await;
+    let home_dir = clean_home("retire-with-stale-pid").await;
+    let _home = HomeEnvGuard::set(&home_dir);
+    let cwd = absolute_path("/tmp/project");
+    let mut session = record("retired-worker", "vw-session-model:harn", &cwd, None);
+    let mut unrelated = std::process::Command::new("sleep").arg("30").spawn().expect("spawn fixture");
+    session.pid = Some(unrelated.id());
+
+    let retired = retire_inactive_session(session).await;
+    let was_running = unrelated.try_wait().expect("check fixture").is_none();
+    if was_running {
+        let _ = unrelated.kill();
+    }
+    unrelated.wait().expect("reap fixture");
+
+    assert!(was_running, "retiring a record must not signal its stale PID");
+    let retired = retired.expect("retire record");
+    assert_eq!(retired.closed, Some(true));
+    assert_eq!(retired.pid, None);
+    let persisted = resolve_session_record("retired-worker").await.expect("resolve retired record");
+    assert_eq!(persisted.closed, Some(true));
+    assert_eq!(persisted.pid, None);
+    let _ = tokio::fs::remove_dir_all(&home_dir).await;
+}

@@ -1,4 +1,4 @@
-use super::{needs_read_only_desktop_launch, verify_read_only_desktop_launch};
+use super::{needs_read_only_desktop_launch, requires_harn_text_replay, verify_read_only_desktop_launch};
 use crate::acp::{model_source::profile::AcpLaunchProfile, options::ParsedAcpOptions};
 use acp_types::PermissionMode;
 use model_transport::RelayIdentity;
@@ -50,4 +50,32 @@ fn acp_linux_read_only_desktop_rejects_missing_mismatched_and_revoked_launches()
         let error = verify_read_only_desktop_launch(agent, Some(&profile), &identity).unwrap_err();
         assert!(error.to_string().contains("current model-only session binding"));
     }
+}
+
+#[test]
+fn acp_linux_harn_replays_only_for_the_request_owned_read_only_worker() {
+    let identity = RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "session:harn".into(),
+        provider: "fixture".into(),
+        model: "model".into(),
+        generation: 0,
+    };
+    let mut profile = AcpLaunchProfile::new(&Default::default(), identity).unwrap();
+    assert!(!requires_harn_text_replay("harn", true, None));
+    assert!(!requires_harn_text_replay("harn", true, Some(&profile)));
+    profile.harn_linux_session = Some(acp_client::HarnLinuxSession::new(
+        "reference".into(),
+        std::sync::Arc::new(|_, _, _| unreachable!("no Worker is started by this test")),
+    ));
+    let read_only = ParsedAcpOptions::<()> {
+        permission_mode: Some(PermissionMode::ApproveReads),
+        ..Default::default()
+    };
+    let desktop = needs_read_only_desktop_launch("harn", SessionModel, &read_only);
+    assert_eq!(requires_harn_text_replay("harn", desktop, Some(&profile)), desktop);
+    let cli_local = needs_read_only_desktop_launch("harn", CliLocal, &read_only);
+    assert!(!requires_harn_text_replay("harn", cli_local, Some(&profile)));
+    assert!(!requires_harn_text_replay("vtcode", true, Some(&profile)));
 }

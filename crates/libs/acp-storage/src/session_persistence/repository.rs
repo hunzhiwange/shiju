@@ -401,13 +401,20 @@ pub async fn find_session_by_directory_walk(
 }
 
 pub async fn close_session(id: &str) -> SessionRepositoryResult<SessionRecord> {
-    let mut record = resolve_session_record(id).await?;
+    let record = resolve_session_record(id).await?;
     let now = iso_now();
-
     if let Some(pid) = record.pid {
         let _ = terminate_process(pid).await;
     }
+    finish_closing_session(record, now).await
+}
 
+/// Close a record whose request already retired its worker. A recorded PID may have been reused.
+pub async fn retire_inactive_session(record: SessionRecord) -> SessionRepositoryResult<SessionRecord> {
+    finish_closing_session(record, iso_now()).await
+}
+
+async fn finish_closing_session(mut record: SessionRecord, now: String) -> SessionRepositoryResult<SessionRecord> {
     record.closed = Some(true);
     record.closed_at = Some(now.clone());
     record.pid = None;

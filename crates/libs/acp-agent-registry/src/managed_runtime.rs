@@ -43,13 +43,30 @@ mod linux_cli;
 #[path = "managed_runtime/linux_profiles.rs"]
 mod linux_profiles;
 
-/// The siGit model-only receipt carries no authority to host a Linux MCP projection.
+/// Whether the current target has a compiled siGit Unix MCP release review.
+/// Use the launch verifier before granting MCP to a concrete ACP process.
 pub fn sigit_linux_unix_mcp_reviewed() -> bool {
     #[cfg(target_os = "linux")]
     return linux_profiles::sigit::unix_mcp_reviewed();
     #[cfg(not(target_os = "linux"))]
     false
 }
+
+/// Verify the exact command of a live siGit Unix MCP lease, including both
+/// artifact trees. A lease for any other siGit revision cannot authorize MCP.
+pub fn verify_sigit_linux_unix_mcp_launch(
+    command: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_session_runtime::verify_sigit_unix_mcp(command, args);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (command, args);
+        Err("siGit Unix MCP requires a reviewed GNU/Linux runtime".into())
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[path = "managed_runtime/codex.rs"]
 mod codex;

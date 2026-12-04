@@ -160,7 +160,7 @@ pub(super) fn profile(agent: &str) -> Profile {
         "openclaw" => openclaw::PROFILE,
         "opencode" => opencode::PROFILE,
         "pi" => pi::PROFILE,
-        "sigit" => sigit::PROFILE,
+        "sigit" => sigit::default_profile(),
         "snow" => snow::PROFILE,
         "junie" => Profile::Reviewed(&JUNIE),
         "goose" => super::goose::PROFILE,

@@ -1,4 +1,4 @@
-//! Fixed read-only source derivative. Local build receipts never authorize discovery.
+//! Independent releases for read-only and Unix MCP launches.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, linux_session_runtime as runtime};
 use serde::Deserialize;
@@ -9,7 +9,13 @@ use std::{
 
 const MANIFEST: &str =
     include_str!("../../../../../../patches/acp-model-source/sigit/linux-readonly.json");
-const UNIX_MCP_REVISION: &str = "sigit-1.7.10-model-source-v6-unix-mcp";
+const UNIX_MCP_SOURCE: &str =
+    include_str!("../../../../../../patches/acp-model-source/sigit/linux.json");
+const UNIX_MCP_MANIFEST: &str =
+    include_str!("../../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json");
+const READ_ONLY_REVISION: &str = "sigit-1.7.10-linux-readonly-v7";
+pub(in crate::managed_runtime) const UNIX_MCP_REVISION: &str =
+    "sigit-1.7.10-model-source-v6-unix-mcp";
 const REVIEWED: Reviewed = Reviewed {
     supports_target,
     discover,
@@ -17,7 +23,17 @@ const REVIEWED: Reviewed = Reviewed {
     verify_launch,
     install: |log| Box::pin(install(log)),
 };
-pub(super) const PROFILE: Profile = Profile::Derived { reviewed: &REVIEWED, runtime: contract };
+pub(in crate::managed_runtime) const READ_ONLY_PROFILE: Profile =
+    Profile::Derived { reviewed: &REVIEWED, runtime: contract };
+const UNIX_MCP_REVIEWED: Reviewed = Reviewed {
+    supports_target: unix_mcp_reviewed,
+    discover: discover_unix_mcp,
+    discover_host: Some(discover_unix_mcp),
+    verify_launch,
+    install: |log| Box::pin(install_unix_mcp(log)),
+};
+pub(in crate::managed_runtime) const UNIX_MCP_PROFILE: Profile =
+    Profile::Derived { reviewed: &UNIX_MCP_REVIEWED, runtime: unix_mcp_contract };
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -29,7 +45,33 @@ struct Manifest {
 struct Approval {
     isolation_receipt_sha256: String,
     runtime: managed_runtime::LinuxRuntimeContract,
-    unix_mcp_isolation_receipt_sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CandidateSource {
+    version: String,
+    unix_mcp_candidate: CandidateIdentity,
+}
+
+#[derive(Deserialize)]
+struct CandidateIdentity {
+    revision: String,
+    prepared_tree_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnixMcpManifest {
+    reviewed_runtimes: BTreeMap<String, UnixMcpApproval>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnixMcpApproval {
+    prepared_tree_sha256: String,
+    isolation_receipt_sha256: String,
+    unix_mcp_isolation_receipt_sha256: String,
+    runtime: managed_runtime::LinuxRuntimeContract,
 }
 
 fn digest(value: &str) -> bool {
@@ -76,7 +118,19 @@ fn contract() -> Result<Option<managed_runtime::LinuxRuntimeContract>, String> {
     }
     let manifest: Manifest =
         serde_json::from_str(MANIFEST).map_err(|_| "Invalid siGit Linux manifest")?;
-    let value = reviewed_for(&manifest, &format!("{}-unknown-linux-gnu", std::env::consts::ARCH))?;
+    if manifest.revision != READ_ONLY_REVISION {
+        return Err("Invalid siGit Linux read-only revision".into());
+    }
+    current_contract(reviewed_for(&manifest, &current_target())?)
+}
+
+fn current_target() -> String {
+    format!("{}-unknown-linux-gnu", std::env::consts::ARCH)
+}
+
+fn current_contract(
+    value: Option<managed_runtime::LinuxRuntimeContract>,
+) -> Result<Option<managed_runtime::LinuxRuntimeContract>, String> {
     if let Some(value) = &value {
         runtime::validate(value)?;
     }
@@ -88,27 +142,91 @@ fn supports_target() -> bool {
 }
 
 pub(in crate::managed_runtime) fn unix_mcp_reviewed() -> bool {
-    if !managed_runtime::LINUX_GNU {
-        return false;
-    }
-    let Ok(manifest) = serde_json::from_str::<Manifest>(MANIFEST) else { return false };
-    unix_mcp_approvals(&manifest) && supports_target()
+    unix_mcp_contract().is_ok_and(|value| value.is_some())
 }
 
-fn unix_mcp_approvals(manifest: &Manifest) -> bool {
-    manifest.revision == UNIX_MCP_REVISION
-        && ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"].into_iter().all(|target| {
-            reviewed_for(manifest, target).is_ok_and(|runtime| runtime.is_some())
-                && manifest.reviewed_runtimes.get(target).is_some_and(|approval| {
-                    approval.unix_mcp_isolation_receipt_sha256.as_deref().is_some_and(|receipt| {
-                        digest(receipt) && receipt != approval.isolation_receipt_sha256
-                    })
-                })
+pub(super) fn default_profile() -> Profile {
+    if unix_mcp_reviewed() { UNIX_MCP_PROFILE } else { READ_ONLY_PROFILE }
+}
+
+pub(in crate::managed_runtime) fn profile_for_revision(
+    revision: &std::ffi::OsStr,
+) -> Option<Profile> {
+    if revision == UNIX_MCP_REVISION {
+        Some(UNIX_MCP_PROFILE)
+    } else if revision == READ_ONLY_REVISION {
+        Some(READ_ONLY_PROFILE)
+    } else {
+        None
+    }
+}
+
+fn unix_mcp_contract() -> Result<Option<managed_runtime::LinuxRuntimeContract>, String> {
+    if !managed_runtime::LINUX_GNU {
+        return Ok(None);
+    }
+    let source = serde_json::from_str(UNIX_MCP_SOURCE)
+        .map_err(|_| "Invalid siGit Linux Unix MCP source pin")?;
+    let manifest = serde_json::from_str(UNIX_MCP_MANIFEST)
+        .map_err(|_| "Invalid siGit Linux Unix MCP review manifest")?;
+    current_contract(unix_mcp_for(&source, &manifest, &current_target())?)
+}
+
+fn unix_mcp_for(
+    source: &CandidateSource,
+    manifest: &UnixMcpManifest,
+    target: &str,
+) -> Result<Option<managed_runtime::LinuxRuntimeContract>, String> {
+    let loader = match target {
+        "x86_64-unknown-linux-gnu" => "libraries/ld-linux-x86-64.so.2",
+        "aarch64-unknown-linux-gnu" => "libraries/ld-linux-aarch64.so.1",
+        _ => return Ok(None),
+    };
+    let Some(approval) = manifest.reviewed_runtimes.get(target) else { return Ok(None) };
+    let candidate = &source.unix_mcp_candidate;
+    let value = &approval.runtime;
+    let isolation = &approval.isolation_receipt_sha256;
+    let unix_mcp = &approval.unix_mcp_isolation_receipt_sha256;
+    if candidate.revision != UNIX_MCP_REVISION
+        || !digest(&candidate.prepared_tree_sha256)
+        || approval.prepared_tree_sha256 != candidate.prepared_tree_sha256
+        || !digest(isolation)
+        || !digest(unix_mcp)
+        || isolation == unix_mcp
+        || value.revision != candidate.revision
+        || value.version != source.version
+        || value.target != target
+        || value.entry != Path::new("package/sigit")
+        || value.args != ["--acp"]
+        || value.native.is_some()
+        || value.files.values().any(|file| !digest(&file.sha256))
+        || ["package/sigit", loader]
+            .iter()
+            .any(|name| !value.files.get(Path::new(name)).is_some_and(|file| file.executable))
+        || ["LICENSE", "NOTICE", "build-receipt.json"].iter().any(|name| {
+            !value.files.get(Path::new(name)).is_some_and(|file| {
+                !file.executable && &file.sha256 != isolation && &file.sha256 != unix_mcp
+            })
         })
+    {
+        return Err("Invalid siGit Linux Unix MCP release approval".into());
+    }
+    Ok(Some(value.clone()))
 }
 
 fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
-    let Some(contract) = contract()? else { return Ok(None) };
+    discover_contract(root, contract()?)
+}
+
+fn discover_unix_mcp(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
+    discover_contract(root, unix_mcp_contract()?)
+}
+
+fn discover_contract(
+    root: &Path,
+    contract: Option<managed_runtime::LinuxRuntimeContract>,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some(contract) = contract else { return Ok(None) };
     let root = match root.canonicalize() {
         Ok(root) => root,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -127,25 +245,40 @@ fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
 
 fn verify_launch(_root: &Path, _command: &Path, _args: &[String]) -> Result<(), String> {
     // Persistent and hand-written launch paths cannot bypass request staging.
-    Err("siGit Linux requires a reviewed request-owned read-only supervisor".into())
+    Err("siGit Linux requires a reviewed request-owned supervisor".into())
 }
 
 async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     let contract =
         contract()?.ok_or("siGit Linux awaits reviewed output hashes and native isolation")?;
+    install_contract(log, contract)
+}
+
+async fn install_unix_mcp(log: &mut crate::install::InstallLog) -> Result<(), String> {
+    let contract =
+        unix_mcp_contract()?.ok_or("siGit Linux Unix MCP awaits reviewed output and isolation")?;
+    install_contract(log, contract)
+}
+
+fn install_contract(
+    log: &mut crate::install::InstallLog,
+    contract: managed_runtime::LinuxRuntimeContract,
+) -> Result<(), String> {
     let root = managed_runtime::root("sigit")?;
-    if discover(&root)?.is_some() {
+    if discover_contract(&root, Some(contract.clone()))?.is_some() {
         return Ok(());
     }
     // prepare_linux.py build writes here only when the operator selects this
-    // candidate cache as its explicit output. Trust comes from MANIFEST above.
+    // candidate cache as its explicit output. Only compiled review can admit it.
     let candidate: PathBuf = root.join("candidates").join(&contract.revision);
     runtime::directory_id(&candidate, true)?;
     runtime::verify_tree(&candidate, &contract, true)?;
     managed_runtime::linux_source_runtime::verify_layout(&candidate, &contract)?;
     managed_runtime::publish_linux_runtime(&candidate, &root.join(&contract.revision))?;
-    discover(&root)?.ok_or("Missing siGit installation after publication")?;
-    log.steps.push("Installed reviewed siGit Linux read-only runtime".into());
+    let step = format!("Installed reviewed siGit Linux runtime {}", contract.revision);
+    discover_contract(&root, Some(contract))?
+        .ok_or("Missing siGit installation after publication")?;
+    log.steps.push(step);
     Ok(())
 }
 

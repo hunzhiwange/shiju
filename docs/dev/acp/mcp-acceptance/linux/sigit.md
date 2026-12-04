@@ -202,3 +202,9 @@ python3 -B patches/acp-model-source/sigit/prepare_linux.py check-source --v6-uni
 - **任务 4 · ACP 启动和协议** 在 `validate_mcp_contract` 只为明确受审的挂载候选识别上述固定 HTTP 声明，要求请求拥有审批回调、交互确认和当前租约。将两个不同的 socket 交给 `RestrictedStdioPaths`，MCP bearer 只写入该候选的私有配置。现有隔离实现已独立挂载两个路径并拒绝同一 inode。复用 `event_client` 的显式确认与绑定，确保撤权、取消、握手失败和退出同时收回投影、子进程及 socket。[协议门控](../../../../../crates/libs/acp-client/src/client/protocol.rs) · [MCP 审批](../../../../../crates/libs/acp-client/src/client/event_client.rs) · [隔离挂载](../../../../../crates/libs/process-sandbox/src/bubblewrap/isolated_stdio.rs)
 
 以上共享文件本轮未修改。完成这些接线后，仍需分别取得 ARM64 和 AMD64 的受审制品及真实隔离回执，证明取消、错误 ID/参数、重复调用和撤权后均零服务调用，再考虑正式挂载。
+
+### 生产注册与正式验收
+
+Unix MCP 选用独立的 [逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json)。每个 GNU 目标须登记固定的 v6 源码树摘要、两份独立的隔离审查回执摘要，以及同一修订、版本、目标、固定入口与参数的完整可安装文件清单。候选树内的构建回执只列入完整性清单。v7 继续由原只读审查表维护。
+
+先对固定候选和隔离行为取得逐架构审查证据，再核对投影和宿主均按该次请求的 Unix MCP 运行时发放权限。宿主实际启动投影时调用 `verify_sigit_linux_unix_mcp_launch` 核验有效租约及两份文件树，`sigit_linux_unix_mcp_reviewed` 仅用于目标能力预判。完成独立证据和宿主接线后，才可登记相应目标并走公开安装、重发现、隔离启动及取消撤权回归。空表继续拒绝 Unix MCP。

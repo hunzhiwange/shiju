@@ -138,11 +138,11 @@ fn acp_linux_install_contract_spawn_verifier_rechecks_both_trees_and_current_lea
     let lease = stage("auggie", &launch, &contract, source).unwrap();
     let command = lease.command().to_owned();
     let args = lease.args().to_vec();
-    let verify = || verify_registered("auggie", &command, Some(&args), current);
+    let verify = || verify_registered("auggie", &command, Some(&args), |_| current());
 
     assert!(verify().is_ok());
     let wrong_args = ["--other".into()];
-    assert!(verify_registered("auggie", &command, Some(&wrong_args), current).is_err());
+    assert!(verify_registered("auggie", &command, Some(&wrong_args), |_| current()).is_err());
     assert!(verify_active_linux_session_runtime("auggie", &root.join(REVISION).join("node"), &args)
         .is_err());
 
@@ -162,12 +162,58 @@ fn acp_linux_install_contract_spawn_verifier_rechecks_both_trees_and_current_lea
     fs::set_permissions(&staged_script, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(verify().is_ok());
 
-    let revoked = verify_registered("auggie", &command, Some(&args), || {
+    let revoked = verify_registered("auggie", &command, Some(&args), |_| {
         drop(lease);
         current()
     });
     assert_eq!(revoked.unwrap_err(), "Linux session runtime lease changed during verification");
     assert!(verify_active_linux_session_runtime("auggie", &command, &args).is_err());
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn sigit_unix_mcp_cannot_use_a_read_only_lease_or_candidate_with_no_release_review() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+    let mut contract = contract();
+    for (revision, error) in [
+        (
+            "sigit-1.7.10-linux-readonly-v7",
+            "siGit Linux Unix MCP requires its independently reviewed runtime",
+        ),
+        (
+            sigit::UNIX_MCP_REVISION,
+            "No reviewed Linux session runtime for this target",
+        ),
+    ] {
+        let directory = root.join(revision);
+        fs::rename(root.join(REVISION), &directory).unwrap();
+        contract.revision = revision.into();
+        let source = Installation {
+            directory: directory.clone(),
+            identity: directory_id(&directory, false).unwrap(),
+            contract_sha256: validate(&contract).unwrap(),
+            recipe_identity: None,
+        };
+        let lease = stage("sigit", &launch, &contract, source).unwrap();
+        assert_eq!(
+            crate::verify_sigit_linux_unix_mcp_launch(lease.command(), lease.args()).unwrap_err(),
+            error,
+        );
+        assert!(crate::verify_sigit_linux_unix_mcp_launch(&directory.join("node"), lease.args()).is_err());
+        let staged = lease.command().to_owned();
+        let args = lease.args().to_vec();
+        drop(lease);
+        assert_eq!(
+            crate::verify_sigit_linux_unix_mcp_launch(&staged, &args).unwrap_err(),
+            "Linux session runtime was not derived by this request host",
+        );
+        fs::remove_dir_all(launch.join("linux")).unwrap();
+        fs::rename(directory, root.join(REVISION)).unwrap();
+    }
 }
 
 #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]

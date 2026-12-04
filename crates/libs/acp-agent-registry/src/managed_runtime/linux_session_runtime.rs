@@ -2,7 +2,7 @@
 
 use super::{
     Stage,
-    linux_profiles::{Profile, Reviewed, profile},
+    linux_profiles::{Profile, Reviewed, profile, sigit},
     linux_source_runtime, publish_linux_runtime, root,
 };
 use serde::Serialize;
@@ -292,6 +292,20 @@ fn selected(agent: &str) -> Result<Option<Selection>, String> {
     selected_profile(profile(agent))
 }
 
+fn profile_for_revision(agent: &str, revision: Option<&std::ffi::OsStr>) -> Profile {
+    if agent == "sigit"
+        && let Some(release) = revision.and_then(sigit::profile_for_revision)
+    {
+        return release;
+    }
+    profile(agent)
+}
+
+fn profile_for_persistent_entry(agent: &str, command: &Path) -> Profile {
+    let revision = command.parent().and_then(Path::parent).and_then(Path::file_name);
+    profile_for_revision(agent, revision)
+}
+
 fn selected_profile(profile: Profile) -> Result<Option<Selection>, String> {
     let (reviewed, contract) = match profile {
         Profile::Derived { reviewed, runtime } => {
@@ -390,6 +404,9 @@ fn installed_builtin_command(
 }
 
 pub(super) fn discover_builtin(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    if agent == "sigit" {
+        return discover_host(agent);
+    }
     let Some(selected) = selected(agent)? else { return Ok(None) };
     installed_builtin_command(&root(agent)?, &selected)
 }
@@ -423,7 +440,9 @@ pub(super) fn verify_persistent(
     args: &[String],
     check: PersistentCheck,
 ) -> Result<(), String> {
-    verify_persistent_profile(profile(agent), &root(agent)?, command, args, check)
+    verify_persistent_profile(
+        profile_for_persistent_entry(agent, command), &root(agent)?, command, args, check,
+    )
 }
 
 fn verify_persistent_profile(
@@ -483,7 +502,16 @@ fn installed_host_command(
 
 pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     let Some(selected) = selected(agent)? else { return Ok(None) };
-    installed_host_command(&root(agent)?, &selected)
+    let root = root(agent)?;
+    let entry = installed_host_command(&root, &selected)?;
+    if entry.is_none()
+        && agent == "sigit"
+        && selected.contract.revision == sigit::UNIX_MCP_REVISION
+        && let Some(read_only) = selected_profile(sigit::READ_ONLY_PROFILE)?
+    {
+        return installed_host_command(&root, &read_only);
+    }
+    Ok(entry)
 }
 
 /// Verify the host entry for model/session selection without authorizing a
@@ -504,7 +532,16 @@ pub(super) fn verify_host_entry(
     if verify_active(agent, command, args)? {
         return Ok(());
     }
-    if let Some((expected, fixed_args)) = discover_host(agent)?
+    let entry = if agent == "sigit" {
+        let profile = profile_for_persistent_entry(agent, command);
+        match selected_profile(profile)? {
+            Some(selected) => installed_host_command(&root(agent)?, &selected)?,
+            None => None,
+        }
+    } else {
+        discover_host(agent)?
+    };
+    if let Some((expected, fixed_args)) = entry
         && command == Path::new(&expected)
         && args.is_none_or(|args| args == fixed_args)
     {
@@ -538,7 +575,12 @@ fn stage_current_installation(
     launch: &Path,
     expected: Option<(&str, &[String])>,
 ) -> Result<LinuxRuntimeLease, String> {
-    let selected = selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+    let selected = match expected {
+        Some((command, _)) => {
+            selected_profile(profile_for_persistent_entry(agent, Path::new(command)))?
+        }
+        None => selected(agent)?,
+    }.ok_or("No reviewed Linux session runtime for this target")?;
     stage_selected_installation(agent, &root(agent)?, launch, &selected, expected)
 }
 
@@ -673,21 +715,38 @@ pub(super) fn verify_active(
     if !is_linux_session_runtime_entry(agent, command) {
         return Ok(false);
     }
-    verify_registered(agent, command, args, || {
-        let selected = selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
-        let source = selected
-            .installed(&root(agent)?)?
-            .ok_or("Reviewed Linux runtime is no longer installed")?;
-        Ok((selected.contract, source))
+    verify_registered(agent, command, args, |binding| {
+        let profile = profile_for_revision(agent, binding.source.directory.file_name());
+        registered_installation(agent, profile)
     })?;
     Ok(true)
+}
+
+pub(super) fn verify_sigit_unix_mcp(command: &Path, args: &[String]) -> Result<(), String> {
+    verify_registered("sigit", command, Some(args), |binding| {
+        if binding.source.directory.file_name().is_none_or(|revision| revision != sigit::UNIX_MCP_REVISION) {
+            return Err("siGit Linux Unix MCP requires its independently reviewed runtime".into());
+        }
+        registered_installation("sigit", sigit::UNIX_MCP_PROFILE)
+    })
+}
+
+fn registered_installation(
+    agent: &str,
+    profile: Profile,
+) -> Result<(LinuxRuntimeContract, Installation), String> {
+    let selected = selected_profile(profile)?.ok_or("No reviewed Linux session runtime for this target")?;
+    let source = selected
+        .installed(&root(agent)?)?
+        .ok_or("Reviewed Linux runtime is no longer installed")?;
+    Ok((selected.contract, source))
 }
 
 fn verify_registered(
     agent: &str,
     command: &Path,
     args: Option<&[String]>,
-    current_installation: impl FnOnce() -> Result<(LinuxRuntimeContract, Installation), String>,
+    current_installation: impl FnOnce(&Binding) -> Result<(LinuxRuntimeContract, Installation), String>,
 ) -> Result<(), String> {
     let binding = ACTIVE
         .lock()
@@ -695,7 +754,7 @@ fn verify_registered(
         .get(command)
         .cloned()
         .ok_or("Linux session runtime was not derived by this request host")?;
-    let (contract, source) = current_installation()?;
+    let (contract, source) = current_installation(&binding)?;
     verify_binding(agent, command, args, &binding, &contract, &source)?;
     // The owner can revoke the lease while the files are being read.
     let bindings = ACTIVE.lock().map_err(|_| "Cannot inspect Linux launch runtime")?;

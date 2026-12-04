@@ -1,0 +1,47 @@
+{
+  "fixture_file": "scripts/acp_skill_coexistence/probes/auggie_qemu45.py",
+  "fixture_sha256": "0e1fefff7c66decfdd458cb6fcaf73c085382094a7c6a45652e415ccfcc4402a",
+  "reviewed_source_delivery_commits": [
+    "f43022f7dde64ece1e38ab395d85c5704b0ac65b",
+    "b9171ff44aa258e2ce9c3022032138a7d49472a4"
+  ],
+  "pinned_source_members_per_commit": 14,
+  "explicit_binary_manifest_required": true,
+  "source_review": "The authenticated Linux Auggie runner preflight precedes session-engine model resolution. It validates the selected project/session review and retains the original later relay/request checks.",
+  "old_failure_reference": "2026-12-03-x64-de725-production-49-provenance.json",
+  "old_failure": {
+    "mcp_rejection_observed": true,
+    "extra_authenticated_models_gets": 1,
+    "extra_inference_posts": 0,
+    "model_key_revocation_reached": false
+  },
+  "review_first_scope": {
+    "runs": [
+      "official_discovery_and_37_members",
+      "first_real_model",
+      "both_actual_stdio_tool_outcomes_and_four_original_call_ids",
+      "review_revocation_and_zero_http",
+      "restore_review",
+      "model_key_revocation_and_zero_http",
+      "gateway_and_independent_cleanup"
+    ],
+    "omits": [
+      "normal_continuation",
+      "stop_and_post_stop_continuation",
+      "restart_replay"
+    ],
+    "requires_separate_full_run": true,
+    "dedicated_receipt": "production-50-review-first-result.json"
+  },
+  "full_scope": "all original phases, same tool and both zero-HTTP revocation assertions plus independent process cleanup",
+  "catalog_observation": "passive, both revocation receipts count all HTTP and break out GET/POST",
+  "tests": {
+    "scope": "pure Python fixture",
+    "passed": 16,
+    "help_passed": true,
+    "source_pins_checked": true
+  },
+  "runtime_status": "awaiting shared three-binary delivery and exclusive QEMU allocation",
+  "qemu_started": false,
+  "cargo_started": false
+}

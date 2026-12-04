@@ -187,3 +187,10 @@ de725合批的第49轮完整入口已离线冻结，仍沿用auggie_qemu45.py历
 标准回执error=approval/assertion_failed、exit1、offline.failed；驱动在后段异常前没有返回结果字典，所以标准phases将前段保留为blocked/not_run，不能将操作完成记录改写成正式全阶段passed，严格候选也不宣称通过。gateway_cleanup passed、三个网关exit0；精确de725路径及全部观察PID独立remaining为空，QEMU已即时正式释放。未使用供应商账户或Cargo。原始标准报告、候选物理计数、阶段时间、完整被动时间线、压缩API事件/原JSON SHA、源脚本、首错及清理见evidence/auggie/2026-12-03-x64-de725-production-49*。
 
 已将最小共享顺序缺口交调度：固定de725的prompt.rs先resolve_model_for_options/Discover，再构造StreamInput；stream.rs的provider查询也在acp/request.rs的prepare_stdio_mcp_launch/current review验证之前。需要在已认证网关turn取得当前选中MCP审查后、任何可发网络的模型发现之前做复用的只读前置拒绝，原后续launch/request审查保留；本任务未并写共享入口。静态源码SHA和边界见static-ordering-boundary.json，不冒认运行函数栈。任务继续待回归，尚须该顺序修复及完整撤权/最终回归，不删除任务卡。
+
+
+2026-12-04 静态核对了 f43022f7dd。Linux Auggie 的 `session_model` 请求进入通用 runner 前，先用当前会话、租户、项目和工作区解析受信的 agent 默认选择，并读取项目与已提交挂载的 MCP 审查。缺失、失效或撤权在进入模型目录发现前返回错误，后续配置、relay 和工具调用的当前审查仍生效。b9171ff44a 扩展到 AionRS 时保留 Auggie 分支。第49轮的审查撤权请求最终被拒绝，处理期间产生了一次认证目录 GET。已归档调用链和实机首错供对照。
+
+第50轮入口沿用 `scripts/acp_skill_coexistence/probes/auggie_qemu45.py`，其 SHA 为 `0e1fefff7c66decfdd458cb6fcaf73c085382094a7c6a45652e415ccfcc4402a`。按现场交付的完整提交传 `--source-commit`，当前固定 f43022f7dde64ece1e38ab395d85c5704b0ac65b 和 b9171ff44aa258e2ce9c3022032138a7d49472a4，每版逐一核对14份源码或清单及 `--binary-sha256 SHIJU_SHA ACP_SHA AIONRS_SHA`。使用同37成员候选、全新私有输出目录、真实网关、默认0002、原有期限和被动HTTP观测。
+
+可先用 `--scope review-first`。它执行正式发现、真实首轮和完整批准/拒绝工具回合，核对受限stdio计数1/0与四个不同原调用ID，再按原顺序禁用审查、确认拒绝和零总HTTP、恢复审查、删除模型key并再次确认拒绝和零总HTTP。两条撤权各记总数、GET和POST，结束验证网关清理及观察过的进程身份。定向回执 `production-50-review-first-result.json` 仅覆盖实际运行的阶段。随后用另一个新输出目录运行 `--scope full`，重跑同样的撤权并补齐续轮、取消、取消后继续和重启回放。第49轮的其他成功效果只作对照。离线16项Python测试、help和两份源码固定值核验通过。实际验收等待同源共享三件套及独占窗口，任务仍待回归。准备记录见 `evidence/auggie/2026-12-04-review-preflight-readiness.json`。

@@ -13,6 +13,43 @@ from acp_skill_coexistence.probes import auggie_qemu45 as fixture
 
 
 class Round45Tests(unittest.TestCase):
+    def test_review_first_keeps_real_mounts_and_both_revocations(self):
+        original = inspect.getsource(acceptance.run)
+        full = fixture.acceptance_driver_source(original, "full")
+        targeted = fixture.acceptance_driver_source(original, "review-first")
+        compile(targeted, "auggie-review-first-test", "exec")
+        retained_start = '        mounts(context, query, server, target, service, policy, token)'
+        self.assertEqual(targeted.split(retained_start)[1], full.split(retained_start)[1])
+        self.assertIn('turn(context, "session_model", query, session, server, target)', targeted)
+        for phase in ("continuation", "cancellation", "recovery"):
+            self.assertNotIn(f'turn(context, "{phase}"', targeted)
+            self.assertIn(f'turn(context, "{phase}"', full)
+        self.assertIn('method="DELETE"', targeted)
+        with self.assertRaisesRegex(ValueError, "driver contract changed"):
+            fixture.acceptance_driver_source(original.replace(retained_start, ""), "review-first")
+
+    def test_review_first_receipt_requires_both_zero_counts_and_cleanup(self):
+        phases = {phase: {"status": "passed", "rejections": 1}
+                  for phase in ("installation", "launch", "session_model", "mounts", "approval", "cleanup")}
+        phases.update({phase: {"status": "blocked"} for phase in ("continuation", "cancellation", "recovery")})
+        counts = {"transport": "stdio", "source": "reviewed_counter_service",
+                  "approved": 1, "rejected": 0, "call_ids": {"approved": ["a", "b"], "rejected": ["c", "d"]}}
+        report = {"phases": phases, "candidate": {"loopback_mcp": counts}, "gateway_cleanup": "passed",
+                  "error": {"stage": "report", "category": "incomplete_offline_acceptance", "status": "blocked"}}
+        zero = fixture.revocation_http_counts([])
+        getter = fixture.revocation_http_counts([{"method": "GET"}])
+        self.assertEqual(getter, {"http_requests_after_revocation": 1,
+                                 "get_requests_after_revocation": 1, "post_requests_after_revocation": 0})
+        mcp = {**zero, "rejection_assertion_returned": True}
+        exits = [{"exit_code": 0, "still_running": False}]
+        self.assertTrue(fixture.review_first_passed(report, mcp, zero, exits, []))
+        self.assertFalse(fixture.review_first_passed(report, {**mcp, **getter}, zero, exits, []))
+        self.assertFalse(fixture.review_first_passed(report, mcp, getter, exits, []))
+        self.assertFalse(fixture.review_first_passed(report, mcp, zero, exits, [100]))
+        self.assertFalse(fixture.review_first_passed({}, mcp, zero, exits, []))
+        counts["call_ids"]["rejected"] = ["a", "d"]
+        self.assertFalse(fixture.review_first_passed(report, mcp, zero, exits, []))
+
     def test_passive_catalog_intervals_compare_real_first_and_mount_posts(self):
         timeline = fixture.PassiveModelTimeline(0)
         catalog = timeline.request("GET", "/v1/models", True, "selection", 20)
@@ -212,8 +249,9 @@ class Round45Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "source").write_text("modified")
-            args = Mock(source=root, binaries=root, binary_sha256=["0" * 64] * 3)
-            with patch.object(fixture, "SOURCE_SHA256", {"source": "0" * 64}):
+            args = Mock(source=root, binaries=root, source_commit="reviewed", binary_sha256=["0" * 64] * 3)
+            with patch.object(fixture, "SOURCE_SHA256", {"source": "0" * 64}), \
+                 patch.object(fixture, "REVIEW_SOURCE_SHA256", {"reviewed": {}}):
                 with self.assertRaisesRegex(ValueError, "digest mismatch"):
                     fixture.verify_inputs(args)
 
@@ -226,9 +264,14 @@ class Round45Tests(unittest.TestCase):
                 data = name.encode()
                 (root / name).write_bytes(data)
                 digests.append(hashlib.sha256(data).hexdigest())
-            args = Mock(source=root, binaries=root, binary_sha256=digests)
-            with patch.object(fixture, "SOURCE_SHA256", {}):
+            args = Mock(source=root, binaries=root, source_commit="reviewed", binary_sha256=digests)
+            with patch.object(fixture, "SOURCE_SHA256", {}), \
+                 patch.object(fixture, "REVIEW_SOURCE_SHA256", {"reviewed": {}}):
                 fixture.verify_inputs(args)
+                args.source_commit = "unreviewed"
+                with self.assertRaisesRegex(ValueError, "Unreviewed source"):
+                    fixture.verify_inputs(args)
+                args.source_commit = "reviewed"
                 (root / "shiju").write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError, "digest mismatch"):
                     fixture.verify_inputs(args)

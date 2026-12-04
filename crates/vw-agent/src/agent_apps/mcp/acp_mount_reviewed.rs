@@ -1,5 +1,5 @@
 use super::*;
-use crate::model_relay::RelayBinding;
+use crate::model_relay::{RelayBinding, RelayIdentity};
 use acp_client::ApprovalValidity;
 use agent_acp::mount_store::MountRecord;
 use agent_app_services::mcp::{McpCatalogStore, reviewed_stdio::ReviewedProjectStdio};
@@ -79,21 +79,39 @@ pub(crate) async fn preflight_reviewed_linux_stdio(
     Ok(())
 }
 
+/// Recheck the exact launch selection before preparing a model against the live catalog.
+pub(crate) async fn preflight_reviewed_linux_stdio_launch(
+    identity: &RelayIdentity,
+    cwd: &Path,
+    project_selected: &[McpServer],
+) -> anyhow::Result<()> {
+    resolve_for_launch(identity, cwd, project_selected, SelectionMode::Preflight, || true).await?;
+    Ok(())
+}
+
 async fn resolve_for_session(
     launch: Arc<RelayBinding>,
     cwd: &Path,
     project_selected: &[McpServer],
     mode: SelectionMode,
 ) -> anyhow::Result<Vec<ReviewedStdioMount>> {
-    let identity = launch.identity();
-    let owner = ProjectScope::new(identity.tenant.clone(), identity.project.as_str().into())?;
-    let launch_current = {
-        let launch = launch.clone();
+    resolve_for_launch(launch.identity(), cwd, project_selected, mode, {
+        let launch = Arc::clone(&launch);
         move || {
             !launch.cancelled().is_cancelled()
                 && launch.expires().is_none_or(|expiry| Instant::now() < expiry)
         }
-    };
+    }).await
+}
+
+async fn resolve_for_launch(
+    identity: &RelayIdentity,
+    cwd: &Path,
+    project_selected: &[McpServer],
+    mode: SelectionMode,
+    launch_current: impl Fn() -> bool + Send + Sync + 'static,
+) -> anyhow::Result<Vec<ReviewedStdioMount>> {
+    let owner = ProjectScope::new(identity.tenant.clone(), identity.project.as_str().into())?;
     let Some(context) = crate::tools::current_tool_use_context() else {
         return resolve(owner, project_selected, mode, launch_current, || Ok(None));
     };

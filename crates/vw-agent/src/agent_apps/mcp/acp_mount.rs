@@ -75,6 +75,6 @@ mod reviewed;
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) use reviewed::{
-    ReviewedStdioMount, ReviewedStdioSource, preflight_reviewed_linux_stdio, reviewed_linux_stdio,
-    reviewed_linux_stdio_list,
+    ReviewedStdioMount, ReviewedStdioSource, preflight_reviewed_linux_stdio,
+    preflight_reviewed_linux_stdio_launch, reviewed_linux_stdio, reviewed_linux_stdio_list,
 };

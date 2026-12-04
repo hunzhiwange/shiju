@@ -110,6 +110,10 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
         crate::tools::ToolUseContext::new(id, Some(workspace.display().to_string()))
             .with_channel("acp"),
     );
+    let aionrs_identity = RelayIdentity {
+        session: format!("{id}:acp-source-0:aionrs:aionrs"),
+        ..launch.identity().clone()
+    };
     let resolve = |servers: Vec<McpServer>| {
         let context = context.clone();
         let launch = launch.clone();
@@ -127,6 +131,11 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
     let mounted_server = McpServer::Stdio(McpServerStdio::new("reviewed-mounted", executable));
     let candidates = [project_server.clone()];
     preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates).await.unwrap();
+    let preflight_aionrs_launch = || crate::tools::scope_tool_use_context(
+        context.clone(),
+        preflight_reviewed_linux_stdio_launch(&aionrs_identity, &workspace, &candidates),
+    );
+    preflight_aionrs_launch().await.unwrap();
     let conflict = resolve(vec![mounted_server]).await.err().unwrap();
     assert!(conflict.to_string().contains("conflicts"));
     assert!(resolve(vec![project_server.clone(), project_server.clone()]).await.is_err());
@@ -160,6 +169,7 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
         Ok(())
     }).unwrap();
     assert!(preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates).await.is_err());
+    assert!(preflight_aionrs_launch().await.is_err());
     assert!(first_guards.iter().all(|current| !current()));
 
     run_sync_database(|| {
@@ -187,5 +197,6 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
     assert!(third_guards.iter().all(|current| !current()));
     // A valid project declaration must not mask a stale committed mount.
     assert!(preflight_reviewed_linux_stdio(owner, id, &workspace, &candidates).await.is_err());
+    assert!(preflight_aionrs_launch().await.is_err());
     fs::write(root.join("verified"), []).unwrap();
 }

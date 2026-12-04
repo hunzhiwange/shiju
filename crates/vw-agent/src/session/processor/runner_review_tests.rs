@@ -3,6 +3,15 @@ use serde_json::json;
 
 #[test]
 fn linux_auggie_review_preflight_blocks_model_discovery_without_turn_context() {
+    assert_review_preflight_blocks_model_discovery("auggie", "Auggie");
+}
+
+#[test]
+fn linux_aionrs_review_preflight_blocks_model_discovery_without_turn_context() {
+    assert_review_preflight_blocks_model_discovery("aionrs", "AionRS");
+}
+
+fn assert_review_preflight_blocks_model_discovery(backend: &str, name: &str) {
     let request = Request {
         stream: 0,
         session: "review-preflight-session".into(),
@@ -11,8 +20,8 @@ fn linux_auggie_review_preflight_blocks_model_discovery_without_turn_context() {
         model: Some("fixture/fixture".into()),
         reliability: Default::default(),
         options: json!({
-            "agent": "fixture-auggie",
-            "acp_agent": "auggie",
+            "agent": format!("fixture-{backend}"),
+            "acp_agent": backend,
             "acp_test": true,
             "acp_model_source": "session_model"
         }),
@@ -31,7 +40,7 @@ fn linux_auggie_review_preflight_blocks_model_discovery_without_turn_context() {
     run_in_project(request, None, move |event| send.send(event).is_ok());
     assert!(matches!(
         events.try_recv().unwrap(),
-        StreamEvent::Error(message) if message == "acp: Auggie Linux requires an authenticated workspace turn"
+        StreamEvent::Error(message) if message == format!("acp: {name} Linux requires an authenticated workspace turn")
     ));
     assert!(events.try_recv().is_err());
 }

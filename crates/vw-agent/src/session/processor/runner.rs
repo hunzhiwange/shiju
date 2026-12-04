@@ -71,9 +71,11 @@ fn run_in_project(
 ) {
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     // Runner model selection can discover expired account grants before the ACP worker starts.
-    if req.options.get("acp_agent").and_then(Value::as_str) == Some("auggie")
-        && let Err(error) = prompt::block_on(crate::session::llm::preflight_auggie_reviewed_mcp(
-            &req.session, &req.options,
+    if let Some(backend) = req.options.get("acp_agent").and_then(Value::as_str)
+        && (backend == "auggie"
+            || (backend == "aionrs" && req.channel_name.as_deref() == Some("desktop")))
+        && let Err(error) = prompt::block_on(crate::session::llm::preflight_linux_reviewed_mcp(
+            backend, &req.session, &req.options,
         ))
     {
         let mut on_event = on_event;

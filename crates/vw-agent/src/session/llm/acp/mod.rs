@@ -9,7 +9,7 @@ pub(crate) use config::{
     build_acp_command_line, lookup_acp_command, normalize_acp_agent_config, parse_acp_options,
 };
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(crate) use config::preflight_auggie_reviewed_mcp;
+pub(crate) use config::preflight_linux_reviewed_mcp;
 #[allow(unused_imports)]
 pub(crate) use replay::{build_replay_prompt, parse_replay_strategy};
 #[allow(unused_imports)]

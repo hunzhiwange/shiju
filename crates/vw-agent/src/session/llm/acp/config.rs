@@ -15,7 +15,8 @@ pub(super) async fn apply_agent_defaults(
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(crate) async fn preflight_auggie_reviewed_mcp(
+pub(crate) async fn preflight_linux_reviewed_mcp(
+    backend: &str,
     session: &str,
     options: &Value,
 ) -> anyhow::Result<()> {
@@ -27,16 +28,21 @@ pub(crate) async fn preflight_auggie_reviewed_mcp(
     if source != AcpModelSource::SessionModel {
         return Ok(());
     }
+    let name = match backend {
+        "auggie" => "Auggie",
+        "aionrs" => "AionRS",
+        _ => anyhow::bail!("Unsupported Linux ACP review preflight"),
+    };
     anyhow::ensure!(
         options.get("agent").and_then(Value::as_str).is_some_and(|key| !key.trim().is_empty()),
-        "Auggie Linux requires a bound agent profile"
+        "{name} Linux requires a bound agent profile"
     );
     let tenant = crate::session::ui_store::current_tenant_scope();
     let context = crate::tools::current_tool_use_context()
         .filter(|context| context.session() == session && context.tenant_scope() == tenant)
-        .ok_or_else(|| anyhow::anyhow!("Auggie Linux requires an authenticated workspace turn"))?;
+        .ok_or_else(|| anyhow::anyhow!("{name} Linux requires an authenticated workspace turn"))?;
     let project = crate::project::instance::project()
-        .ok_or_else(|| anyhow::anyhow!("Auggie Linux requires a current project"))?;
+        .ok_or_else(|| anyhow::anyhow!("{name} Linux requires a current project"))?;
     let directory = crate::project::instance::directory();
     let requested_cwd = options.get("cwd").and_then(Value::as_str)
         .filter(|cwd| !cwd.trim().is_empty()).map(Path::new);
@@ -51,14 +57,18 @@ pub(crate) async fn preflight_auggie_reviewed_mcp(
     ).map_err(|error| anyhow::anyhow!("{error}"))?;
     anyhow::ensure!(
         context.workspace_root().is_none_or(|root| root.canonicalize().ok().as_ref() == Some(&workspace)),
-        "Auggie Linux ACP cwd does not match the authenticated workspace"
+        "{name} Linux ACP cwd does not match the authenticated workspace"
     );
     let mut cfg = config::get_current().await?;
     crate::session::agent_binding::apply_to_config(session, &mut cfg).await?;
     let mut parsed = ParsedAcpOptions::default();
-    apply_agent_defaults(&cfg, options, "auggie", &cwd, &mut parsed, &serde_json::json!([]))
+    apply_agent_defaults(&cfg, options, backend, &cwd, &mut parsed, &serde_json::json!([]))
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
+    if backend == "aionrs" && parsed.mcp_servers.is_empty() {
+        // The AionRS graph broker is prepared only for a selected project server.
+        return Ok(());
+    }
     let owner = vw_api_transport::ProjectScope::new(tenant, project.id.as_str().into())?;
     crate::agent_apps::mcp::acp_mount::preflight_reviewed_linux_stdio(
         owner, session, &cwd, &parsed.mcp_servers,

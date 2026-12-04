@@ -52,6 +52,15 @@ async fn prepare_with_mounts(
         worktree: instance::worktree(),
         project,
     };
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if agent == "aionrs"
+        && let Some((cwd, servers)) = mounts.filter(|(_, servers)| !servers.is_empty())
+    {
+        let identity = launch_identity(context.project.id.clone(), agent, model, session);
+        crate::agent_apps::mcp::acp_mount::preflight_reviewed_linux_stdio_launch(
+            &identity, cwd, servers,
+        ).await?;
+    }
     // Resolve the current catalog on every issue/reissue; persisted launch records
     // cannot supply a Provider snapshot or resurrect removed models.
     let resolved = if let Some(connection) = model.connection() {

@@ -1,0 +1,30 @@
+{
+  "scope": "real candidate and production sandbox with synthetic Unix model endpoint",
+  "checks": {
+    "threads_only_fixture": true,
+    "exec_lock_fixture": true,
+    "bubblewrap": true,
+    "user_namespace": true,
+    "seccomp": true,
+    "readonly_config": true,
+    "unix_relay": true,
+    "fixture_revocation": true,
+    "cleanup": true
+  },
+  "passed": true,
+  "target": "aarch64-unknown-linux-gnu",
+  "glibc": "2.35",
+  "non_root": true,
+  "executable_sha256": "f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679",
+  "build_receipt_sha256": "01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9",
+  "launcher_sha256": "7a9b98adf09916d26eba6676023e34b79d5261a8bf17fa48296b8b9bfaee54b0",
+  "stage": "complete",
+  "readonly_probe_exit": 0,
+  "acp_version": "0.183.0",
+  "candidate_seccomp_filters": 2,
+  "model_requests": 2,
+  "rejected_model_requests": 1,
+  "cleanup_method": "sigterm",
+  "launcher_exit": 1,
+  "remaining_observed_processes": 0
+}

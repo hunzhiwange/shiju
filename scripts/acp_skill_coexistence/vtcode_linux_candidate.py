@@ -1,18 +1,21 @@
 """Exercise an unpinned VT Code candidate under the production Linux sandbox."""
 
 import argparse
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import signal
 import socketserver
 import stat
 import subprocess
 import sys
 import tempfile
 from threading import Thread
+import time
 
 from verify_acp_integration import Process, require, text_updates
 from verify_acp_linux_backend import host_architecture, sha256, verify_elf
@@ -161,6 +164,54 @@ def prompt(process, session, text):
     })
 
 
+def close_candidate(process, observed, evidence):
+    launcher = process.child
+    owned = children(launcher.pid)
+    observed.update(owned)
+    with ExitStack() as stack:
+        targets = []
+        for pid in sorted(owned - {launcher.pid}):
+            try:
+                fd = os.pidfd_open(pid)
+            except ProcessLookupError:
+                continue
+            stack.callback(os.close, fd)
+            if pid in children(launcher.pid):
+                targets.append(fd)
+
+        evidence["cleanup_method"] = "eof"
+        launcher.stdin.close()
+        try:
+            launcher.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            # Match the host's Linux EOF/TERM/KILL sequence for the sandbox.
+            # Leave the thin launcher alive so it can reap its direct child.
+            for signum, name, timeout in (
+                (signal.SIGTERM, "sigterm", 1.0), (signal.SIGKILL, "sigkill", 0.5),
+            ):
+                for fd in targets:
+                    try:
+                        signal.pidfd_send_signal(fd, signum)
+                    except ProcessLookupError:
+                        continue
+                    evidence["cleanup_method"] = name
+                try:
+                    launcher.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    continue
+                break
+        process.close()
+
+    evidence["launcher_exit"] = launcher.returncode
+    deadline = time.monotonic() + 2
+    while True:
+        remaining = sum(Path(f"/proc/{pid}").exists() for pid in observed)
+        if remaining == 0 or time.monotonic() >= deadline:
+            evidence["remaining_observed_processes"] = remaining
+            break
+        time.sleep(0.02)
+
+
 def run(args, evidence, diagnostics):
     arch, libc = host_architecture()
     target = f"{arch}-unknown-linux-gnu"
@@ -256,16 +307,15 @@ def run(args, evidence, diagnostics):
                 evidence["rejected_model_requests"] = relay.denied_count
                 require(config.read_bytes() == data, "request configuration changed")
             finally:
-                observed.update(children(process.child.pid))
-                process.close()
-                evidence["launcher_exit"] = process.child.returncode
-                evidence["remaining_observed_processes"] = sum(
-                    Path(f"/proc/{pid}").exists() for pid in observed
-                )
-                relay.shutdown()
-                thread.join(timeout=5)
+                try:
+                    close_candidate(process, observed, evidence)
+                finally:
+                    relay.shutdown()
+                    thread.join(timeout=5)
             evidence["stage"] = "cleanup"
-            require(process.child.returncode == 0, "sandbox child did not exit cleanly")
+            require(evidence["launcher_exit"] in (
+                (0,) if evidence["cleanup_method"] == "eof" else (0, 1)
+            ), "sandbox child did not exit as requested")
             require(evidence["remaining_observed_processes"] == 0, "sandbox left observed PIDs")
         sock.unlink()
     require(not root.exists(), "private fixture state still present")

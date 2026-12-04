@@ -201,3 +201,21 @@ PYTHONPATH="$probe/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_can
 ```
 
 本段准备未启动 Cargo 或 QEMU，双架构正向和生产回执继续待验。
+
+## 2026-12-04 ARM64 执行锁候选通过
+
+固定源码 `5093cbafb5a7fb2cae4b35d3ba8551ab67c35d8c4dbc2a64060bd0ecd39f98cd` 及源码收据 `825056a44d2322000afad0118aa277e1f0047e567c8e4477d55ea59814bd1143` 已重核。构建前两次采样间隔 20 秒，宿主内存压力级别均为 1，CPU 总使用量低于 14 个逻辑核心容量。ARM64 客户机有约 7.7 GB 可用内存，物理槽 1 空闲。候选复用原槽缓存，按 Rust 1.100.0、ThinLTO、`nice 15` 和 `-j 1` 构建，实际 417.77 秒，退出 0。已交付的 `19a2fcc6316c` 三件套没有独立候选探针，验收只另编接入同一共享策略的 `acp-host-io` 薄启动器。首编的 `execveat` 指针类型错误已修复并保留日志，缓存内重编耗时 1.03 秒。
+
+北京时间 13:15:25 确认二进制、收据、薄启动器均已复制，槽锁已移除，构建进程组为空。13:17:40 再次确认两轮的沙箱进程已退出，槽锁与 Cargo、rustc、链接进程均已清理。采样期间宿主内存压力保持正常，ARM64 内核未新增 OOM。未运行 AMD64 或 QEMU。
+
+| ARM64 实测项 | 结果 |
+| --- | --- |
+| 版本与制品 | `vtcode-core 0.183.0`，AArch64 ELF64 LSB PIE，57,511,464 字节，模式 `0700` |
+| ELF 闭包 | Build ID `e532e9fedd34debfdd809a7a2821451108ad7a88`，解释器 `/lib/ld-linux-aarch64.so.1`，最高所需 glibc 符号版本 2.34。直接依赖仅 `libgcc_s.so.1`、`libm.so.6`、`libc.so.6` 和解释器。`ldd -r` 通过，无 RPATH、RUNPATH 或 GLIBCXX 版本依赖 |
+| 候选 SHA-256 | `f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679` |
+| 构建收据 SHA-256 | `01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9` |
+| 薄启动器 SHA-256 | `7a9b98adf09916d26eba6676023e34b79d5261a8bf17fa48296b8b9bfaee54b0` |
+
+同一真实候选完成 ACP 0.183.0 握手和两轮带历史的非流式合成模型请求。夹具在撤权后拒绝 1 次认证请求。仅线程及执行锁夹具、只读配置、用户及网络隔离均通过，实际候选内核状态报告叠加了两层 seccomp。首轮旧退出逻辑只关闭 stdin，超时杀死薄启动器时仍观察到两个沙箱进程。随后独立查验两者均已退出。探针改用产品的 EOF、TERM、KILL 顺序，通过 pidfd 只向本次沙箱后代发信号。复跑经 SIGTERM 收敛，无需 SIGKILL，最终观察进程残留为 0。[首轮回执](evidence/vtcode/2026-12-04-arm64-exec-lock-first.json) · [完整候选回执](evidence/vtcode/2026-12-04-arm64-exec-lock-candidate.json)
+
+原始日志、完整 ELF 审查与候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。当前证据覆盖候选进程、正式沙箱入口和合成 Unix 上游。正式网关选择与发布回执和 AMD64 回归仍待分配，保留生产门控。AMD64 先前暂存的探针源码需要同步本轮的 `execveat` 签名修复和进程清理逻辑。

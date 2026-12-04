@@ -120,7 +120,16 @@ fn check_threads_only() -> std::io::Result<()> {
     let envp = [ptr::null()];
     denied(unsafe { libc::execve(entry.as_ptr(), argv.as_ptr(), envp.as_ptr()) }, "execve")?;
     denied(
-        unsafe { libc::execveat(libc::AT_FDCWD, entry.as_ptr(), argv.as_ptr(), envp.as_ptr(), 0) },
+        unsafe {
+            libc::syscall(
+                libc::SYS_execveat,
+                libc::AT_FDCWD,
+                entry.as_ptr(),
+                argv.as_ptr(),
+                envp.as_ptr(),
+                0,
+            )
+        } as libc::c_int,
         "execveat",
     )?;
     println!("vtcode-threads-only-and-exec-verified");

@@ -934,7 +934,7 @@ fn handle_assistant_text_branch_retries_empty_text_with_reasoning_message() {
 }
 
 #[test]
-fn todo_continuation_emits_status_when_incomplete_todos_remain() {
+fn todo_continuation_stops_when_remaining_work_does_not_decrease() {
     use crate::app::agent::tools::{TODO_WRITE_TOOL_ID, todo};
 
     let session_id = unique_session_id("incomplete-todos");
@@ -950,55 +950,65 @@ fn todo_continuation_emits_status_when_incomplete_todos_remain() {
     let empty_tools = HashSet::new();
     let mut allowed_tools = HashSet::new();
     allowed_tools.insert(TODO_WRITE_TOOL_ID.to_string());
-    let step_out = llm_step("看起来已经完成了");
 
     let seed = serde_json::json!({
-        "todos": [{
-            "id": "1",
-            "content": "still pending work",
-            "status": "pending",
-            "priority": "medium"
-        }]
+        "todos": [
+            {"id": "1", "content": "prepare assets", "status": "pending"},
+            {"id": "2", "content": "generate preview", "status": "in_progress"},
+            {"id": "3", "content": "save project", "status": "completed"}
+        ]
     })
     .to_string();
     todo::write(&seed, &ctx).expect("seed incomplete todos");
 
-    let should_continue = session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &allowed_tools,
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut retries,
-        &mut step,
-        &step_out,
-        "看起来已经完成了",
-        &empty_tools,
-        false,
-        1,
-        None,
-        &mut false,
-    );
+    let blocker = "生成预览需要等待剪辑服务恢复。";
+    for (index, expected_continuation) in [true, true, false].into_iter().enumerate() {
+        if index == 1 {
+            todo::write(r#"{"merge":true,"todos":[{"id":"1","status":"completed"}]}"#, &ctx)
+                .expect("sync finished asset task");
+        }
+        let should_continue =
+            session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
+                &req,
+                &mut session,
+                &ctx,
+                &allowed_tools,
+                &mut llm_messages,
+                &mut total_usage,
+                &mut |event| {
+                    events.push(event);
+                    true
+                },
+                &mut tool_state,
+                &mut retries,
+                &mut step,
+                &llm_step(blocker),
+                blocker,
+                &empty_tools,
+                false,
+                index as u32 + 1,
+                None,
+                &mut false,
+            );
+        assert_eq!(should_continue, expected_continuation);
+    }
 
-    assert!(should_continue);
-    assert_eq!(step, 1);
+    assert_eq!(step, 2);
     assert!(session.messages.iter().any(|message| {
         message.role == super::Role::User && message.content.contains("任务未完成")
     }));
     assert_eq!(
         events.iter().filter(|event| matches!(event, super::StreamEvent::TodoContinuation)).count(),
-        1
+        2
     );
     assert!(!events.iter().any(
         |event| matches!(event, super::StreamEvent::Delta(text) if text.contains("任务未完成"))
     ));
-    assert!(!event_texts(&events).iter().any(|text| text == "done"));
+    assert_eq!(event_texts(&events), vec!["todo-continuation", "todo-continuation", "done"]);
+    let todos: Vec<todo::Todo> =
+        serde_json::from_str(&todo::read(&ctx).expect("read todos")).expect("parse todos");
+    assert_eq!(todos[0].status, "completed");
+    assert_eq!(todos[1].status, "in_progress");
 }
 
 #[test]

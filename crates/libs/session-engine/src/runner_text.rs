@@ -164,22 +164,22 @@ pub fn handle_assistant_text_branch<H: RunnerHost>(
         "session processor accepted assistant response without tool calls"
     );
 
-    // TodoWrite 可用时强制续轮：未完成 todo 不得提前结束，避免模型“口头完成”后意外退出。
-    let enforce_todos =
-        allowed_tools.iter().any(|name| tool_types::todo_ids::is_todo_write_tool_id(name));
-    let incomplete = enforce_todos && crate::runner_todos::has_incomplete_todos(&ctx.session);
-
-    if enforce_todos && incomplete {
-        let message = "任务未完成：todo 列表仍有未完成项，请继续推进直至全部完成，再输出最终答复。"
-            .to_string();
+    if allowed_tools.iter().any(|name| tool_types::todo_ids::is_todo_write_tool_id(name))
+        && let remaining = crate::runner_todos::count_incomplete_todos(&ctx.session)
+        && remaining > 0
+        && tool_state.todos_at_last_continuation.is_none_or(|previous| remaining < previous)
+    {
+        tool_state.todos_at_last_continuation = Some(remaining);
+        let message = "任务未完成，请先依据已有结果核对待办。列表不确定时调用 TodoRead。用 TodoWrite 补记所有确已完成的项，包括排在前面漏更新的项，复用原 ID。继续处理能推进的工作，仅在条件变化或有可行替代方案时重试。若剩余项只能等待用户、权限或外部服务恢复，保留未完成状态并说明阻塞和恢复条件，然后结束本轮。";
         tracing::info!(
             target: "vw_agent",
             session_id = %req.session,
             step_index,
-            "session processor continuing because enforce_todos found incomplete items"
+            remaining,
+            "session processor requested todo reconciliation"
         );
-        session.push(Role::User, message.clone());
-        llm_messages.push(json!({ "role": "user", "content": message.clone() }));
+        session.push(Role::User, message.to_string());
+        llm_messages.push(json!({ "role": "user", "content": message }));
         if !on_event(StreamEvent::TodoContinuation) {
             return false;
         }

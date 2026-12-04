@@ -24,7 +24,6 @@ use tool_types::todo_ids::{TODO_WRITE_TOOL_ALIAS, TODO_WRITE_TOOL_ID, is_todo_wr
 /// 只有在以下条件全部满足时才会触发更新：
 /// 1. `todowrite` 工具在允许的工具列表中
 /// 2. 存在未完成的待办事项
-/// 3. 待办事项列表不为空
 ///
 /// # 参数
 ///
@@ -82,11 +81,6 @@ pub fn maybe_update_todos_after_work<H: RunnerHost>(
     if !crate::runner_todos::has_incomplete_todos(&ctx.session) {
         return false;
     }
-    // 检查待办事项列表是否为空，为空则跳过更新
-    if crate::runner_todos::read_todos_or_empty(&ctx.session).is_empty() {
-        return false;
-    }
-
     // 构造仅包含 todowrite 工具的集合，限制 LLM 只能调用此工具
     let mut only_todowrite = HashSet::<String>::new();
     only_todowrite.insert(TODO_WRITE_TOOL_ID.to_string());
@@ -99,7 +93,7 @@ pub fn maybe_update_todos_after_work<H: RunnerHost>(
     // 构造系统提示词：基础提示 + todo 更新指令
     let system = [
         base_system.to_string(),
-        "请根据刚刚的实际执行结果，仅通过 TodoWrite 增量更新已有任务状态，不要输出普通文本。使用 merge:true，todos 只传已知任务的 id 和发生变化的 status；不要重传整份列表、未变字段或猜测 id。可在一次调用中完成已验证的任务并将下一项设为 in_progress，最多一项进行中。失败、阻塞或未验证完成的任务不能标为 completed。没有状态变化或无法确认任务 id 时，不调用工具。".to_string(),
+        "根据已有的实际执行和验证结果，用 TodoWrite 增量更新状态。使用 merge:true，只传已知任务的 id 和变化的 status。补记所有已验证完成但仍标为未完成的待办，包括之前遗漏的项。可在同一调用中将下一项设为 in_progress，最多一项进行中。失败、阻塞或待验证的任务保留未完成状态。没有状态变化或无法确认任务 id 时跳过工具调用。此步骤仅更新待办。".to_string(),
     ];
 
     // 调用 LLM 分析执行进展并生成工具调用，最多重试 2 次

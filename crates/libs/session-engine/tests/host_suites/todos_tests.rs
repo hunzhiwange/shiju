@@ -64,18 +64,18 @@ fn maybe_mark_todo_in_progress_updates_first_pending_item_silently() {
 }
 
 #[test]
-fn maybe_mark_todo_in_progress_noops_when_first_incomplete_is_already_in_progress() {
+fn maybe_mark_todo_in_progress_noops_when_a_later_item_is_already_in_progress() {
     let session_id = unique_session("todos-progress-noop");
     let ctx = ctx(&session_id);
-    seed(&ctx, vec![item("1", "active", "in_progress"), item("2", "waiting", "pending")]);
+    seed(&ctx, vec![item("1", "waiting", "pending"), item("2", "active", "in_progress")]);
     let mut session = Session::new(session_id);
     let mut tool_state = super::super::ToolSessionState::default();
 
     super::maybe_mark_todo_in_progress(&mut session, &ctx, &mut tool_state);
 
     let items = read(&ctx);
-    assert_eq!(items[0].status, "in_progress");
-    assert_eq!(items[1].status, "pending");
+    assert_eq!(items[0].status, "pending");
+    assert_eq!(items[1].status, "in_progress");
     assert!(session.messages.is_empty());
 }
 

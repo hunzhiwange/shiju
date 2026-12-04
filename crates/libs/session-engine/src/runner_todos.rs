@@ -6,45 +6,24 @@
 //! - 读取任务列表数据
 //! - 批量更新任务状态
 //!
-//! 这些函数支持会话处理器在适当时机自动更新任务状态，
-//! 例如标记所有任务为已完成或将第一个任务标记为进行中。
+//! 会话处理器可以在没有进行中任务时将首个待处理任务标记为进行中。
 
 use crate::processor_events::StreamEvent;
 use crate::runner_host::RunnerHost;
 use todo_types as todo;
 use tool_assembly::runtime::ToolRuntimeContext;
 
-/// 检查是否存在未完成的任务
-///
-/// 读取任务列表并检查是否有状态不为 "completed" 的任务。
-///
-/// # 参数
-///
-/// - `ctx`: 工具执行上下文，提供访问任务列表所需的配置和路径信息
-///
-/// # 返回值
-///
-/// 返回 `true` 表示存在至少一个未完成的任务；
-/// 返回 `false` 表示所有任务都已完成，或读取失败，或解析失败。
-///
-/// # 示例
-///
-/// ```ignore
-/// if has_incomplete_todos(&ctx.session) {
-///     println!("还有未完成的任务");
-/// }
-/// ```
+/// 检查会话中是否还有需要处理的待办。
 pub fn has_incomplete_todos(session: &str) -> bool {
-    // 尝试读取原始任务列表数据，失败则返回 false
-    let Ok(raw) = tool_services::todo::read_for_session(session) else {
-        return false;
-    };
-    // 尝试解析为任务列表，失败则返回 false
-    let Ok(items) = serde_json::from_str::<Vec<todo::Todo>>(raw.trim()) else {
-        return false;
-    };
-    // 检查是否有任务状态不是 "completed"
-    items.iter().any(|t| t.status != "completed")
+    count_incomplete_todos(session) > 0
+}
+
+pub(crate) fn count_incomplete_todos(session: &str) -> usize {
+    read_todos_or_empty(session).iter().filter(|todo| is_open(todo)).count()
+}
+
+fn is_open(todo: &todo::Todo) -> bool {
+    !matches!(todo.status.as_str(), "completed" | "cancelled")
 }
 
 /// 读取任务列表，失败时返回空列表
@@ -96,7 +75,7 @@ pub fn read_todos_or_empty(session: &str) -> Vec<todo::Todo> {
 ///
 /// # 处理逻辑
 ///
-/// - 跳过已完成的任务（status == "completed"）
+/// - 跳过已完成或已取消的任务
 /// - 跳过已经是目标状态的任务
 /// - 根据 `only_first_incomplete` 决定是处理一个还是全部
 ///
@@ -113,8 +92,7 @@ pub fn build_todo_status_patches(
 ) -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = Vec::new();
     for t in items {
-        // 跳过已完成的任务
-        if t.status == "completed" {
+        if !is_open(t) {
             continue;
         }
         // 跳过已经是目标状态的任务
@@ -134,10 +112,7 @@ pub fn build_todo_status_patches(
     out
 }
 
-/// 尝试将第一个未开始的任务标记为进行中
-///
-/// 读取任务列表，找到第一个未完成且不是 "in_progress" 状态的任务，
-/// 将其标记为 "in_progress"。此操作会通过工具执行器记录状态变更。
+/// 没有进行中任务时，将首个需要处理的待办标记为进行中。
 ///
 /// # 参数
 ///
@@ -167,14 +142,10 @@ pub fn maybe_mark_todo_in_progress<H: RunnerHost>(
     ctx: &ToolRuntimeContext<H::CtxHost>,
     tool_state: &mut crate::runner_types::ToolSessionState,
 ) {
-    // 尝试读取原始任务列表数据，失败则静默返回
-    let Ok(raw) = tool_services::todo::read_for_session(&ctx.session) else {
+    let items = read_todos_or_empty(&ctx.session);
+    if items.iter().any(|todo| todo.status == "in_progress") {
         return;
-    };
-    // 尝试解析为任务列表，失败则静默返回
-    let Ok(items) = serde_json::from_str::<Vec<todo::Todo>>(raw.trim()) else {
-        return;
-    };
+    }
     // 构建将第一个未完成任务标记为进行中的状态补丁
     let patches = build_todo_status_patches(&items, "in_progress", true);
     // 如果没有需要更新的任务，静默返回

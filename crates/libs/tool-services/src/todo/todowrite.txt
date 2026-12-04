@@ -13,4 +13,4 @@ Create: {"merge":false,"todos":[{"id":"1","content":"Inspect relevant code","sta
 Advance: {"merge":true,"todos":[{"id":"1","status":"completed"},{"id":"2","status":"in_progress"}]}
 Finish: {"merge":true,"todos":[{"id":"2","status":"completed"}]}
 
-Keep at most one item in_progress. Mark completed only when the work and necessary verification actually succeeded. Leave blocked work unfinished and report the blocker; cancel only work that is no longer required. Never mark unfinished work completed just to end a turn.
+Keep at most one item in_progress. Mark each step completed as soon as the work and required verification succeed. Before replying, update any earlier step that already succeeded using its existing ID. When remaining work depends on an external change, leave it unfinished, state what is needed to resume, and end the turn. Use cancelled only for work that is no longer required.

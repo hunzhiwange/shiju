@@ -24,13 +24,12 @@ fn todowrite_completed_rewritten_to_pending_when_merge_false() {
     }
 
 #[test]
-fn todowrite_completed_rewritten_to_in_progress_when_merge_true() {
-        // 准备测试输入：包含 merge=true 和一个 completed、一个 in_progress 的 Todo 列表
+fn todowrite_rewrites_new_merge_items_but_keeps_status_only_patches() {
         let input = serde_json::json!({
             "merge": true,
             "todos": [
                 { "id": "1", "status": "completed" },
-                { "id": "2", "status": "in_progress" }
+                { "id": "2", "content": "new task", "status": "completed" }
             ]
         })
         .to_string();
@@ -42,9 +41,7 @@ fn todowrite_completed_rewritten_to_in_progress_when_merge_true() {
         let v = serde_json::from_str::<serde_json::Value>(&out).unwrap();
         let todos = v.get("todos").and_then(|x| x.as_array()).unwrap();
 
-        // 断言：第一个 Todo 的 completed 状态被重写为 in_progress
-        assert_eq!(todos[0].get("status").and_then(|s| s.as_str()), Some("in_progress"));
-        // 断言：第二个 Todo 的 in_progress 状态保持不变
+        assert_eq!(todos[0].get("status").and_then(|s| s.as_str()), Some("completed"));
         assert_eq!(todos[1].get("status").and_then(|s| s.as_str()), Some("in_progress"));
     }
 

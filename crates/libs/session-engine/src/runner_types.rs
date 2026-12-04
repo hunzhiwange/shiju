@@ -84,6 +84,9 @@ pub struct ToolSessionState {
     /// 非 TODO 类型的工具运行次数统计
     pub non_todo_tool_runs: u64,
 
+    /// The runner requests another reconciliation only when fewer todos remain.
+    pub todos_at_last_continuation: Option<usize>,
+
     /// 当前请求通过 AgentTool 后台启动的直系子会话。
     pub agent_background_children: Vec<String>,
 

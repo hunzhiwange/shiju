@@ -339,7 +339,9 @@ pub fn rewrite_todowrite_completed_when_no_work(input: &str) -> String {
         let Some(status) = obj.get("status").and_then(|s| s.as_str()) else {
             continue;
         };
-        if status == "completed" {
+        // A merge patch without content can only update an existing item by ID.
+        let existing_item_patch = merge && obj.get("content").is_none_or(Value::is_null);
+        if status == "completed" && !existing_item_patch {
             obj.insert(
                 "status".to_string(),
                 Value::String(if merge {

@@ -235,11 +235,8 @@ fn rewrite_todowrite_completed_when_no_work_handles_noops_and_rewrites() {
     assert_eq!(pending["todos"][0]["status"], "pending");
     assert_eq!(pending["todos"][1].as_i64(), Some(42));
 
-    let in_progress = super::rewrite_todowrite_completed_when_no_work(
-        r#"{"merge":true,"todos":[{"id":"1","status":"completed"}]}"#,
-    );
-    let in_progress: serde_json::Value = serde_json::from_str(&in_progress).expect("progress json");
-    assert_eq!(in_progress["todos"][0]["status"], "in_progress");
+    let patch = r#"{"merge":true,"todos":[{"id":"1","status":"completed"}]}"#;
+    assert_eq!(super::rewrite_todowrite_completed_when_no_work(patch), patch);
 }
 
 #[test]

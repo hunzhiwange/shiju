@@ -23,13 +23,13 @@ fn has_incomplete_todos_false_for_empty_or_all_completed_and_true_for_pending() 
 }
 
 #[test]
-// 取消状态不等于完成，仍应阻止会话错误宣告全部完成。
-fn has_incomplete_todos_treats_cancelled_as_incomplete() {
+fn cancelled_todos_do_not_require_more_work() {
     let session = unique_session("todos-cancelled");
     let ctx = ctx(&session);
     seed(&ctx, vec![item("1", "cancelled", "cancelled")]);
 
-    assert!(crate::runner_todos::has_incomplete_todos(&ctx));
+    assert!(!crate::runner_todos::has_incomplete_todos(&ctx));
+    assert_eq!(crate::runner_todos::read_todos_or_empty(&ctx)[0].status, "cancelled");
 }
 
 #[test]

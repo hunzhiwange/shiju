@@ -1,0 +1,80 @@
+{
+  "architecture": "aarch64",
+  "candidate_only": true,
+  "dynamic_dependencies": {
+    "libraries/ld-linux-aarch64.so.1": [],
+    "libraries/libc.so.6": [
+      "ld-linux-aarch64.so.1"
+    ],
+    "libraries/libgcc_s.so.1": [
+      "libc.so.6"
+    ],
+    "libraries/libm.so.6": [
+      "ld-linux-aarch64.so.1",
+      "libc.so.6"
+    ],
+    "package/sigit": [
+      "ld-linux-aarch64.so.1",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ]
+  },
+  "elf_interpreter": "/lib/ld-linux-aarch64.so.1",
+  "elf_machine": 183,
+  "files": {
+    "LICENSE": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "1f25a8f40e1146c1fa9bab924aaac2217ea7a29fa6342ecf6381329487901791",
+      "size": 10560
+    },
+    "NOTICE": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "d6b0e9de9994ca944cc5dfffc853a715c2ca1020c1e1ea68b66c7eb92abe1fa9",
+      "size": 687
+    },
+    "build-receipt.json": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "1eb2624dae2e6d8075c8b74fad970929d0c66413161b184a798a44e038990130",
+      "size": 1152
+    },
+    "libraries/ld-linux-aarch64.so.1": {
+      "executable": true,
+      "mode": "0o700",
+      "sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4",
+      "size": 187776
+    },
+    "libraries/libc.so.6": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636",
+      "size": 1661968
+    },
+    "libraries/libgcc_s.so.1": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485",
+      "size": 84296
+    },
+    "libraries/libm.so.6": {
+      "executable": false,
+      "mode": "0o600",
+      "sha256": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879",
+      "size": 551064
+    },
+    "package/sigit": {
+      "executable": true,
+      "mode": "0o700",
+      "sha256": "4ef03037089e063a2f5e8cf2acb88c7a943d487534d757d24006f96cd71e33fb",
+      "size": 57301080
+    }
+  },
+  "formal_gateway": false,
+  "processes_reaped": true,
+  "revision": "sigit-1.7.10-model-source-v6-unix-mcp",
+  "source_tree_sha256": "dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c",
+  "supervisor_sha256": "de82e7bfd2bba6f43d82f97371806d00cc3cadf04060da6b81918d503cd769a4"
+}

@@ -1,0 +1,13 @@
+{
+  "architecture": "aarch64",
+  "candidate_only": true,
+  "engine_sha256": "4ef03037089e063a2f5e8cf2acb88c7a943d487534d757d24006f96cd71e33fb",
+  "executions": 1,
+  "formal_gateway": false,
+  "rejected_service_attempts": 0,
+  "removed_socket_paths": 2,
+  "revision": "sigit-1.7.10-model-source-v6-unix-mcp",
+  "revoked_service_executions": 0,
+  "source_tree_sha256": "dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c",
+  "supervisor_sha256": "de82e7bfd2bba6f43d82f97371806d00cc3cadf04060da6b81918d503cd769a4"
+}

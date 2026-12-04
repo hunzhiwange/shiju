@@ -1,0 +1,40 @@
+{
+  "revision": "sigit-1.7.10-model-source-v6-unix-mcp",
+  "target": "aarch64-unknown-linux-gnu",
+  "kernel": "5.15.0-204-generic",
+  "glibc": "2.35",
+  "bubblewrap": "0.6.1",
+  "prepared_tree_sha256": "dcc7819501132bb40b9b0159b5b06438967ed5b638c4f1be3ae2e23206b0ee8c",
+  "builder_sha256": "9c47ff04813420b85fc632265773f62062167b37a5f544b53e3b580f1f8075af",
+  "cargo_slot": 1,
+  "cached_crate_archives_verified": 691,
+  "vendor_build": {
+    "rust_release": "1.99.1",
+    "offline": true,
+    "jobs": 1,
+    "first_compile_after_resume": "gif 0.14.2",
+    "elapsed_seconds": 636.9,
+    "exit": 0,
+    "log_sha256": "2d7d763b9856673d7ab61f361fa2c45efbf7e9f7a77c786d30ff80ba4c558ac2"
+  },
+  "supervisor_build": {
+    "source_commit": "830d2c5a61fe8f429f73abd87a483dc084781f2f",
+    "rust_release": "1.100.1",
+    "elapsed_seconds": 8.98,
+    "exit": 0,
+    "log_sha256": "dbe21f66e0784985daac73de5135221d7861421900d1ab8c09027d707c089eba",
+    "binary_sha256": "de82e7bfd2bba6f43d82f97371806d00cc3cadf04060da6b81918d503cd769a4"
+  },
+  "slot_released_at": "2026-12-04T13:46:17+08:00",
+  "compiler_processes_after_release": 0,
+  "candidate_files_rechecked": 8,
+  "candidate_inspection_sha256": "01e6a676cd9bd8316deace0c3084508a20814a1284b803141f51f2e844618eec",
+  "candidate_archive_path": "target/acp-sigit-inputs/arm64-v6-unix-mcp-7c199a3b9.tar",
+  "candidate_archive_sha256": "4e640dfcc1df4ea83e912cdcf7648f1aba85d708eafc8f293e9249683885504b",
+  "native_isolation_receipt_sha256": "35bf6e9402a5265c3a37de2be3c41ca1a0b413df9007e28e2604b460be306ef3",
+  "native_unix_mcp_isolation_receipt_sha256": "0b4c282b237a14e6b9bf54cbca8a0831901ca455cf630e62dc8e3bd6f39dd2cd",
+  "native_successful_runs": 2,
+  "native_replay_receipts_identical": true,
+  "formal_gateway_run": false,
+  "production_approved": false
+}

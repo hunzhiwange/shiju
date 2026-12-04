@@ -273,6 +273,14 @@ timeout --signal=INT --kill-after=30s 26m nice -n 10 ionice -c 3 \
   --reuse-cargo-home "$PWD/.sigit-build-8a5uzyfb/cargo-home"
 ```
 
+## 2026-12-04 ARM64 v6 Unix MCP 原生候选通过
+
+13:31 至 13:32 首轮复测时宿主仍运行外部 Rust 编译，CPU 多次接近零空闲。13:33:21 与 13:34:06 两组采样分别回升到 62.69%–73.2% 和 56.95%–65.5% 空闲，换出计数稳定。ARM64 槽 1 空闲，源码树和旧中断日志摘要一致，原私有 Cargo 缓存的 691 个归档逐一通过 `Cargo.lock` 摘要校验。13:34:30 在同一物理槽低优先级离线恢复，从上次中断的 `gif 0.14.2` 续编。发行构建 636.90 秒退出 0，双 socket 薄探针构建和复制 8.98 秒退出 0。薄探针第一次 shell 命令在展开槽变量时提前退出，未启动编译。13:46:17 独立确认槽锁和编译进程均已释放。[构建与放槽回执](sigit-arm64-v6-build.json)
+
+新版引擎为 57,301,080 字节的 GNU AArch64 ELF，SHA-256 为 `4ef03037089e063a2f5e8cf2acb88c7a943d487534d757d24006f96cd71e33fb`。加载器为 `/lib/ld-linux-aarch64.so.1`，动态闭包为加载器及 `libc.so.6`、`libgcc_s.so.1`、`libm.so.6`，无 RPATH/RUNPATH。归档在 `target/acp-sigit-inputs/arm64-v6-unix-mcp-7c199a3b9.tar`，主客体的归档摘要及开发机回读的全部八文件摘要、执行位、大小一致。归档保留薄探针、构建日志和两轮隔离及 MCP 回执。[原生隔离与文件图](sigit-arm64-v6-native-isolation.json)
+
+在 ARM64 原生内核和真实 Bubblewrap 下，两个独立 Unix 监听提供合成模型及 MCP。两轮原生闭环均退出 0，隔离与 MCP 回执分别逐字节一致。每轮核对初始化、建会、流式提示和进入真实隔离进程；同一模型调用 ID 的一次性批准执行一次，拒绝轮零投影请求，撤权轮零服务执行。重新加载移除选集后得到空工具目录，进程和两条 Unix socket 已清理。正式网关、Skill 和 AMD64 仍待独立验收。ARM64 v6 接下来由独立审查者核对归档及两个原生回执，再准备同架构实验网关。v6、v7 生产审批表保持为空。[原生 MCP 回执](sigit-arm64-v6-native-mcp.json)
+
 ### 生产注册与正式验收
 
 Unix MCP 选用独立的 [逐架构审查表](../../../../../patches/acp-model-source/sigit/linux-unix-mcp-reviewed.json)。每个 GNU 目标须登记固定的 v6 源码树摘要、两份独立的隔离审查回执摘要，以及同一修订、版本、目标、固定入口与参数的完整可安装文件清单。候选树内的构建回执只列入完整性清单。v7 继续由原只读审查表维护。

@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "environment": "ARM64 Ubuntu 22.04 Lima, stock 19a2 formal gateway",
+  "state_locator": "arm64:/home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/report.json",
+  "probe_sha256": "c195515bdbe31cff11d161e77e0881af1f24279e1fb18049bc6b3dbdb3cce2ac",
+  "raw_report_sha256": "782643c52c54c0a73acb79500c26635f530ee6027a7082bbc87a257b800f73fe",
+  "scope_outcomes": {
+    "matching_install_id_cancellation": "verified_at_source_connect",
+    "same_root_failure_retry": "new production POST reached the real source recipe",
+    "same_root_recovery": "reviewed candidate preplacement, both idempotent POSTs and public discovery passed",
+    "same_root_cold_retry_publication": "not_run",
+    "installer_process_and_managed_stage_cleanup": "passed",
+    "installer_temporary_scratch_cleanup": "failed, two private directories retained per cancellation",
+    "supplier_model_authorization": "not_run"
+  },
+  "execution_guard": {
+    "private_mount_namespace": true,
+    "network_namespace": "net:[4026532347]",
+    "only_interface": "lo",
+    "gateway_uid": 502,
+    "compilation_possible": false,
+    "source_transport": "loopback proxy does not forward or serve an archive; injects pause or 503 before the first Graph source"
+  },
+  "earlier_unprivileged_bwrap_diagnostic": {
+    "raw_report_sha256": "2bd40f006e97e1c34643c091fa249950302f154d885368c7d50df20da1c098cd",
+    "failure": "Insecure Linux runtime directory ancestry",
+    "outer_root_owner": 0,
+    "observed_root_owner_in_userns": 65534,
+    "source_recipe_started": false,
+    "counts_as_cancel_evidence": false
+  },
+  "report": {
+    "source_revision": "19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2",
+    "binaries": {
+      "gateway": {
+        "version": "0.7.10",
+        "sha256": "df92420516ea2105687d92f1097bf8aeead7d31f3ef59aaf1d9959ac712a7c4f"
+      },
+      "acp": {
+        "version": "0.8.12",
+        "sha256": "7df660bfe0abf4eee36e0e95ce6513a4e2424ba9a214d8a2d578c8b7adcabd1e"
+      },
+      "aionrs": {
+        "version": "0.8.12",
+        "sha256": "7fff413e426b7d79667b834469a6e878c698ee27324a82a491a43363c2127419"
+      }
+    },
+    "architecture": "aarch64",
+    "scope": "source download boundary, matching install ID and same-root retry admission",
+    "original_root_identity": [
+      64513,
+      349039
+    ],
+    "no_source_archive_served": true,
+    "cold_source_retry_to_publication": "not_run",
+    "initial_installed": false,
+    "cancel": {
+      "first_source_connect_seconds": 0.129,
+      "live_installer": [
+        43556,
+        1420115
+      ],
+      "matching_progress": {
+        "stage": "Build pinned AionRS Linux runtime",
+        "download": null
+      },
+      "foreign_progress": null,
+      "foreign_delete": false,
+      "matching_delete": true,
+      "post_report": {
+        "success": false,
+        "message": "ACP 安装已取消",
+        "steps": [
+          "检查网关平台与安装方式",
+          "Build pinned AionRS Linux runtime",
+          "/usr/bin/python3 -I /home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364302189364169/install_linux.py --output /home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364302189364169 --bridge /home/xiangmin.guest/acp-acceptance/evidence/19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2/aarch64/bin/aionrs-acp"
+        ]
+      },
+      "proxy_disconnected": true,
+      "installer_identity_gone": true,
+      "elapsed_seconds": 0.952,
+      "progress_after_completion": null,
+      "delete_after_completion": false,
+      "published_after_completion": false,
+      "public_installed_after_completion": false,
+      "staging_entries_after_completion": [],
+      "new_private_tmp_entries": [
+        "shiju-aionrs-build-m80o6qmi",
+        "shiju-graph-build-psstc7gu"
+      ]
+    },
+    "failure": {
+      "first_source_connect_seconds": 0.125,
+      "post_report": {
+        "success": false,
+        "message": "Build pinned AionRS Linux runtime失败（exit status: 1）",
+        "steps": [
+          "检查网关平台与安装方式",
+          "Build pinned AionRS Linux runtime",
+          "/usr/bin/python3 -I /home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303171058370/install_linux.py --output /home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303171058370 --bridge /home/xiangmin.guest/acp-acceptance/evidence/19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2/aarch64/bin/aionrs-acp",
+          "stderr\nTraceback (most recent call last):\n  File \"/usr/lib/python3.10/urllib/request.py\", line 1348, in do_open\n    h.request(req.get_method(), req.selector, req.data, headers,\n  File \"/usr/lib/python3.10/http/client.py\", line 1312, in request\n    self._send_request(method, url, body, headers, encode_chunked)\n  File \"/usr/lib/python3.10/http/client.py\", line 1358, in _send_request\n    self.endheaders(body, encode_chunked=encode_chunked)\n  File \"/usr/lib/python3.10/http/client.py\", line 1307, in endheaders\n    self._send_output(message_body, encode_chunked=encode_chunked)\n  File \"/usr/lib/python3.10/http/client.py\", line 1067, in _send_output\n    self.send(msg)\n  File \"/usr/lib/python3.10/http/client.py\", line 1005, in send\n    self.connect()\n  File \"/usr/lib/python3.10/http/client.py\", line 1477, in connect\n    super().connect()\n  File \"/usr/lib/python3.10/http/client.py\", line 981, in connect\n    self._tunnel()\n  File \"/usr/lib/python3.10/http/client.py\", line 954, in _tunnel\n    raise OSError(f\"Tunnel connection failed: {code} {message.strip()}\")\nOSError: Tunnel connection failed: 503 Service Unavailable\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"/home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303171058370/install_linux.py\", line 200, in <module>\n    main()\n  File \"/home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303171058370/install_linux.py\", line 196, in main\n    install(output, args.bridge.absolute(), contract)\n  File \"/home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303171058370/install_linux.py\", line 126, in install\n    graph_receipt = build_graph(graph, target)\n  File \"/home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303171058370/prepare_graph_linux.py\", line 108, in build\n    source, receipt = prepare(stage / \"prepared\", target)\n  File \"/home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303171058370/prepare_graph_linux.py\", line 49, in prepare\n    with urlopen(contract[\"source_url\"], timeout=60) as source, archive.open(\"xb\") as destination:\n  File \"/usr/lib/python3.10/urllib/request.py\", line 216, in urlopen\n    return opener.open(url, data, timeout)\n  File \"/usr/lib/python3.10/urllib/request.py\", line 519, in open\n    response = self._open(req, data)\n  File \"/usr/lib/python3.10/urllib/request.py\", line 536, in _open\n    result = self._call_chain(self.handle_open, protocol, protocol +\n  File \"/usr/lib/python3.10/urllib/request.py\", line 496, in _call_chain\n    result = func(*args)\n  File \"/usr/lib/python3.10/urllib/request.py\", line 1391, in https_open\n    return self.do_open(http.client.HTTPSConnection, req,\n  File \"/usr/lib/python3.10/urllib/request.py\", line 1351, in do_open\n    raise URLError(err)\nurllib.error.URLError: <urlopen error Tunnel connection failed: 503 Service Unavailable>",
+          "exit status: 1"
+        ]
+      },
+      "elapsed_seconds": 0.156,
+      "progress_after_completion": null,
+      "delete_after_completion": false,
+      "published_after_completion": false,
+      "public_installed_after_completion": false,
+      "staging_entries_after_completion": [],
+      "new_private_tmp_entries": []
+    },
+    "same_root_retry_admitted": {
+      "first_source_connect_seconds": 0.123,
+      "live_installer": [
+        43586,
+        1420232
+      ],
+      "matching_progress": {
+        "stage": "Build pinned AionRS Linux runtime",
+        "download": null
+      },
+      "foreign_progress": null,
+      "foreign_delete": false,
+      "matching_delete": true,
+      "post_report": {
+        "success": false,
+        "message": "ACP 安装已取消",
+        "steps": [
+          "检查网关平台与安装方式",
+          "Build pinned AionRS Linux runtime",
+          "/usr/bin/python3 -I /home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303359108878/install_linux.py --output /home/xiangmin.guest/.shiju-aionrs-install-interruptions.hFJ53G/state/config/acp-runtime/.install-aionrs-43495-1796364303359108878 --bridge /home/xiangmin.guest/acp-acceptance/evidence/19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2/aarch64/bin/aionrs-acp"
+        ]
+      },
+      "proxy_disconnected": true,
+      "installer_identity_gone": true,
+      "elapsed_seconds": 0.127,
+      "progress_after_completion": null,
+      "delete_after_completion": false,
+      "published_after_completion": false,
+      "public_installed_after_completion": false,
+      "staging_entries_after_completion": [],
+      "new_private_tmp_entries": [
+        "shiju-aionrs-build-pt8lvsc_",
+        "shiju-graph-build-xk3ylkph"
+      ]
+    },
+    "same_root_reviewed_recovery": {
+      "scope": "reviewed preplacement; idempotent POST and discovery",
+      "files": {
+        "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+        "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+        "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+        "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+        "build-receipt.json": "7e1350cc2399fa4e983aa641dd171b94fb027530e082eef9ce7d63bf20076160",
+        "aionrs-acp": "7fff413e426b7d79667b834469a6e878c698ee27324a82a491a43363c2127419"
+      },
+      "post_reports": [
+        {
+          "success": true,
+          "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+          "steps": [
+            "检查网关平台与安装方式"
+          ]
+        },
+        {
+          "success": true,
+          "message": "aionrs 安装完成，请测试连接；首次使用可能需要登录",
+          "steps": [
+            "检查网关平台与安装方式"
+          ]
+        }
+      ]
+    },
+    "gateway_pid": 43495,
+    "gateway_cleanup": "passed"
+  }
+}

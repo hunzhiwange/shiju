@@ -382,3 +382,26 @@ env HOME="$run_home" PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify_aionrs_lin
 两个撤权后续 Chat 均被网关拒绝。独立复查原始上游 HTTP 记录，两段区间分别为 `[24,24)`，均为零目录 GET、零推理 POST、零其他请求。前段 5 个 GET 和 19 个 POST 均认证匹配并返回 HTTP 200。普通挂载批准回合自然观测到成功目录 GET 间隔 317.400 秒，新的 GET 先于该回合首 POST。未人为等待过期，未测授权缓存完成时刻或唯一续查来源。301 次进程采样，独立检查全部 32 个 PID/start 原身份及按进程名的结果均为空，runner 和观察器退出 0。本轮无首错，实机窗口已释放。见 [AMD64 原始结果和独立证据](aionrs-amd64-19a2-regression.json)。
 
 ARM64 同版另有独立 67 项通过证据。两架构预置回归与之前的真实空态安装分别归档。真实供应商 Chat 需已获授权的连接和费用范围；本轮使用私有回环夹具。
+
+## ARM64 正式安装取消与同根重试
+
+使用 ARM64 Lima 上已验的 `19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2` 网关三件套。独立网络只开启回环，临时挂载只绑定本次专用 `/tmp`。正式网关和安装器以原非 root UID 502 运行。仅在私有命名空间准备时使用现有管理员权限，宿主文件权限和网络保持原样。回环代理等待固定 Graph 源的首个 CONNECT，分别挂起或返回 503，始终不给源归档。这条路径在编译之前结束，未使用构建槽、QEMU 或供应商账号。第一次外层 Bubblewrap 试探因宿主 UID 0 在用户命名空间显示为 65534，被正式目录祖先校验拒绝。该回执作为环境对照保留。
+
+使用 [定向入口](../../../../../scripts/verify_aionrs_linux_install_interruptions.py)，SHA-256 `c195515bdbe31cff11d161e77e0881af1f24279e1fb18049bc6b3dbdb3cce2ac`。以下为实际执行的命令形状。变量均指目标机已核验绝对路径，`fixture_root` 是本次所有者私有 0700 根，`sandbox-tmp` 是它的 0700 子目录。
+
+```sh
+sudo -n /usr/bin/unshare --mount --propagation private --net /bin/sh -c '
+  set -eu
+  /usr/sbin/ip link set lo up
+  /usr/bin/mount --bind "$3/sandbox-tmp" /tmp
+  exec /usr/bin/setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs \
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
+    /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$4/scripts" \
+    /usr/bin/python3 "$5" --state-root "$3/state" --private-tmp "$3/sandbox-tmp" \
+    --bin-dir "$6/bin" --binary-manifest "$6/binaries.sha256" --source-revision "$7" --reviewed-runtime "$8"
+' installer-fixture "$(id -u)" "$(id -g)" "$fixture_root" "$frozen_source" "$probe" "$artifacts" "$revision" "$reviewed"
+```
+
+真实回执中，匹配 ID 能读取进度并收到 DELETE `true`，异 ID 的进度为空且 DELETE 为 `false`。原 POST 回执为 `success=false` 和 `ACP 安装已取消`，代理连接断开，安装器 PID/start 已退出。没有发布，操作锁和受管暂存已释放。随后依次发生一次真实固定源 503 失败和同根新 ID 再次到达源下载，后者也通过匹配 ID 实际取消。最后在同根装入已审候选并复算本批 bridge 回执，两个正式幂等 POST 和默认公开发现均通过。冷重试后从源码构建到发布仍待独占构建时段。
+
+两次匹配取消各遗留两棵私有临时目录，前缀是 `shiju-aionrs-build-` 和 `shiju-graph-build-`。普通 503 失败没有新增目录。网关的取消会中止进程组，Python 的临时目录上下文来不及退出；这些目录目前在受管发布暂存树之外。此轮的进程和受管阶段清理通过，临时构建目录清理失败。暂存实物保留在本次隔离根供复核。范围、原始回执和散列见 [ARM64 安装取消证据](aionrs-arm64-install-interruptions.json)。真实供应商账号与付费请求按公共计划仅在已授权后验证，作为独立覆盖，不阻止关闭离线接入工作。

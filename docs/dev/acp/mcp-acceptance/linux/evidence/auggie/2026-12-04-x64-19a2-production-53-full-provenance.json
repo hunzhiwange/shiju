@@ -1,0 +1,373 @@
+{
+  "round": 53,
+  "built_commit": "19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2",
+  "binary_manifest": {
+    "shiju": "82698e4be39be8599138ed3ec2299e36c7e56c4110c0ad95b77429353d270117",
+    "acp": "283fe7393ae4507c4adfc229eaf0d66b7d529ccef6ea84d3b17f88eadb863db3",
+    "aionrs-acp": "3128036b140ba40904daf7de508e30e83db73d50869e4fd508f6acf4cd9d78c6"
+  },
+  "guest_manifest_and_rehashed_delivery_match_host": true,
+  "guest_pinned_source_members_matched": 20,
+  "source_fixture_commit": "0f1ee5e487758d730a4139793e7b938d9bb7a7b0",
+  "preflight_container_recovery": {
+    "name": "/shiju-acp-linux-amd64-qemu",
+    "status": "exited",
+    "started_at_utc": "2026-12-03T08:24:58.041965542Z",
+    "finished_at_utc": "2026-12-04T07:09:59.220376875Z",
+    "oom_killed": true,
+    "exit_code": 137,
+    "preflight_blocked_initially": true,
+    "ready_host_samples": [
+      {
+        "at": "2026-12-04T15:19:16+08:00",
+        "memory_pressure": 1,
+        "cpu_idle_percent": [
+          48.3,
+          53.5,
+          49.72
+        ]
+      },
+      {
+        "at": "2026-12-04T15:19:55+08:00",
+        "memory_pressure": 1,
+        "cpu_idle_percent": [
+          42.51,
+          33.7,
+          38.15
+        ]
+      }
+    ],
+    "restarted_only_same_container": true,
+    "restart_started_at_utc": "2026-12-04T07:20:46.214837213Z",
+    "guest_after_restart": "x86_64; default umask 0002; no product processes, private roots or guest OOM kills",
+    "delivery_rehashed_after_guest_restart": true
+  },
+  "executed_fixture_sha256": "4149d88f8da28cc6d6b2f5f167bbc1ccd02e1c75dd6706044fd03a149a3d1bc7",
+  "scope": "full",
+  "formally_started_at": "2026-12-04T15:23:48+0800",
+  "umask": "0002",
+  "fresh_private_root": true,
+  "reviewed_runtime_members": 37,
+  "cold_install_repeated": false,
+  "cold_install_native_initialize_reference": "2026-12-03-x64-164-production-41.json",
+  "arm64_offline_reference": "2026-12-03-arm64-1086-production-40.json",
+  "targeted_amd64_reference": "2026-12-04-x64-19a2-production-52-review-first-provenance.json",
+  "launch_pressure_level": 1,
+  "sanitized_api_events_original_sha256": "9368cf690bddf8229646e972b0c8e744114efe6ae2b7ea96bb7d4cdff2b4bd24",
+  "selection_elapsed_seconds": [
+    111.911,
+    116.496,
+    102.554
+  ],
+  "phase_timing": [
+    {
+      "phase": "session_model",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 297.474
+    },
+    {
+      "phase": "continuation",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 282.248
+    },
+    {
+      "phase": "cancellation",
+      "started": true,
+      "cancel_requested": true,
+      "returned": true,
+      "elapsed_seconds": 259.198
+    },
+    {
+      "phase": "cancellation",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 253.258
+    },
+    {
+      "phase": "recovery",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 207.369
+    },
+    {
+      "phase": "mounts",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 516.929
+    },
+    {
+      "phase": "mounts",
+      "started": true,
+      "cancel_requested": false,
+      "returned": true,
+      "elapsed_seconds": 555.694
+    }
+  ],
+  "first_model_selection_error": null,
+  "model_selection_load": [
+    {
+      "phase": "session_model",
+      "request_elapsed_seconds": 111.904,
+      "gateway_before": {
+        "pid": 1402,
+        "start": 32081,
+        "elapsed_seconds": 146.83,
+        "cpu_seconds": 107.66,
+        "io": {
+          "rchar": 4757541826,
+          "wchar": 571834,
+          "read_bytes": 153309184,
+          "write_bytes": 6995968
+        }
+      },
+      "gateway_after": {
+        "pid": 1402,
+        "start": 32081,
+        "elapsed_seconds": 258.72,
+        "cpu_seconds": 219.21,
+        "io": {
+          "rchar": 11881937328,
+          "wchar": 273983150,
+          "read_bytes": 163172352,
+          "write_bytes": 287817728
+        }
+      }
+    },
+    {
+      "phase": "mounts",
+      "request_elapsed_seconds": 116.494,
+      "gateway_before": {
+        "pid": 4777,
+        "start": 167283,
+        "elapsed_seconds": 250.34,
+        "cpu_seconds": 218.03,
+        "io": {
+          "rchar": 12810110559,
+          "wchar": 274180832,
+          "read_bytes": 1089810432,
+          "write_bytes": 296435712
+        }
+      },
+      "gateway_after": {
+        "pid": 4777,
+        "start": 167283,
+        "elapsed_seconds": 366.83,
+        "cpu_seconds": 334.11,
+        "io": {
+          "rchar": 19934349133,
+          "wchar": 547592118,
+          "read_bytes": 1090392064,
+          "write_bytes": 579018752
+        }
+      }
+    },
+    {
+      "phase": "approval",
+      "request_elapsed_seconds": 102.537,
+      "gateway_before": {
+        "pid": 4777,
+        "start": 167283,
+        "elapsed_seconds": 367.05,
+        "cpu_seconds": 334.26,
+        "io": {
+          "rchar": 19934809201,
+          "wchar": 547741641,
+          "read_bytes": 1091117056,
+          "write_bytes": 579452928
+        }
+      },
+      "gateway_after": {
+        "pid": 4777,
+        "start": 167283,
+        "elapsed_seconds": 469.58,
+        "cpu_seconds": 439.05,
+        "io": {
+          "rchar": 27058199335,
+          "wchar": 821152877,
+          "read_bytes": 1091117056,
+          "write_bytes": 861224960
+        }
+      }
+    }
+  ],
+  "previous_full_amd64_reference": "2026-12-04-x64-19a2-production-52-full-provenance.json",
+  "stop_outcomes": [
+    {
+      "phase": "cancellation",
+      "state": "returned",
+      "elapsed_seconds": 0.261,
+      "cancelled": true
+    }
+  ],
+  "stream_error_labels": [
+    {
+      "phase": "cancellation",
+      "types": [
+        "chat.step_start",
+        "chat.delta",
+        "chat.delta",
+        "chat.session_updated",
+        "chat.cancelled_turn_persisted",
+        "chat.error"
+      ],
+      "errors": [
+        "cancelled"
+      ],
+      "model_http_statuses": [
+        null
+      ]
+    },
+    {
+      "phase": "approval",
+      "types": [
+        "chat.failed_turn_persisted",
+        "chat.error"
+      ],
+      "errors": [
+        "review_denied"
+      ],
+      "model_http_statuses": [
+        null
+      ]
+    },
+    {
+      "phase": "session_model",
+      "types": [
+        "chat.model_recovery",
+        "chat.failed_turn_persisted",
+        "chat.error"
+      ],
+      "errors": [
+        "unclassified_runtime_error"
+      ],
+      "model_http_statuses": [
+        null
+      ]
+    }
+  ],
+  "authenticated_model_http": {
+    "models_get": {
+      "200": 9
+    },
+    "inference_post": {
+      "200": 19
+    }
+  },
+  "stdio_tool_counts": {
+    "approved": 1,
+    "rejected": 0,
+    "distinct_original_call_ids": 4
+  },
+  "mcp_review_revocation": {
+    "http_requests_after_revocation": 0,
+    "get_requests_after_revocation": 0,
+    "post_requests_after_revocation": 0,
+    "rejection_assertion_returned": true
+  },
+  "model_key_revocation": {
+    "http_requests_after_revocation": 0,
+    "get_requests_after_revocation": 0,
+    "post_requests_after_revocation": 0
+  },
+  "sandbox_observation": {
+    "namespaces": [
+      "user",
+      "net",
+      "pid"
+    ],
+    "seccomp_filters_minimum": 2,
+    "loader_sha256": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a",
+    "node_sha256": "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
+    "guard_sha256": "254abd4ae08dc634e1f48615e1e21f81e0602882f2e48ec5bb44389812522e12"
+  },
+  "wrapper_exit_code": 0,
+  "standard_error": null,
+  "offline": {
+    "status": "passed",
+    "passed": true
+  },
+  "full_with_vendor_authorization": {
+    "status": "blocked",
+    "passed": false,
+    "authorization_gaps": [
+      "cli_local"
+    ]
+  },
+  "phases": {
+    "installation": "passed",
+    "launch": "passed",
+    "session_model": "passed",
+    "continuation": "passed",
+    "cancellation": "passed",
+    "recovery": "passed",
+    "mounts": "passed",
+    "approval": "passed",
+    "cleanup": "passed"
+  },
+  "gateway_cleanup": "passed",
+  "gateway_exit_codes": [
+    0,
+    0,
+    0
+  ],
+  "independent_cleanup": {
+    "observed_identities_checked": 31,
+    "observed_processes_remaining": [],
+    "exact_delivery_processes_remaining": [],
+    "guest_product_or_build_processes_remaining": [],
+    "private_acceptance_roots_remaining": [],
+    "guest_oom_kills": 0
+  },
+  "qemu_released": true,
+  "selection_load_deltas": [
+    {
+      "phase": "session_model",
+      "pid": 1402,
+      "start": 32081,
+      "api_elapsed_seconds": 111.904,
+      "cpu_seconds": 111.55,
+      "logical_read_bytes": 7124395502,
+      "kernel_read_bytes": 9863168
+    },
+    {
+      "phase": "mounts",
+      "pid": 4777,
+      "start": 167283,
+      "api_elapsed_seconds": 116.494,
+      "cpu_seconds": 116.08,
+      "logical_read_bytes": 7124238574,
+      "kernel_read_bytes": 581632
+    },
+    {
+      "phase": "approval",
+      "pid": 4777,
+      "start": 167283,
+      "api_elapsed_seconds": 102.537,
+      "cpu_seconds": 104.79,
+      "logical_read_bytes": 7123390134,
+      "kernel_read_bytes": 0
+    }
+  ],
+  "candidate_file_size_measurement": {
+    "candidate_members": 37,
+    "candidate_file_bytes": 273390941,
+    "file_size_measurement_only": true
+  },
+  "cpu_sample_count": 504,
+  "cpu_observed_gateway_identities": 3,
+  "repeat_tree_checks_static_reference": {
+    "persistent_tree": 19,
+    "private_tree": 2,
+    "measured_traversal_count": false,
+    "note": "rchar measures all logical bytes read by the gateway. It cannot isolate tree checks from copies or other process reads."
+  },
+  "host_memory_warning_late_in_run": true,
+  "cold_install_37_member_digest_map_matches": true
+}

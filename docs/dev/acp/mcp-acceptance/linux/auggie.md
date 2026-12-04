@@ -1,8 +1,10 @@
 # Auggie 0.37.1 Linux 验收
 
-状态：待回归。2026-12-03 已完成双架构静态制品装配与正式安装/会话接线，实施阶段未运行 Cargo、单元测试、Node/Auggie 或 Linux 实机验收；本轮已进入专属脚本回归，结果如下。静态来源、摘要和源码审阅不代表运行通过；原生供应商登录及授权模型单列，不作为离线 session_model 链路前置。
+2026-12-04 已完成 ARM64 和 AMD64 的 `session_model` 离线终验。双架构各通过九个适用阶段，均从真实 Auggie 和正式网关取证。需要供应商登录的 `cli_local` 仍记录为 `credential_unavailable`。
 
-ARM64 正式第四十轮已通过全部九个适用离线阶段，`exit_code=0`、`offline.passed=true`、清理通过。产物固定 `1086d4184bb87e5225e93eed16a1724575e27753`，三件套摘要逐一核验，夹具为冻结 `9dc3bbdd1`，正常环境与正式 Bubblewrap，无 umask/挂载覆盖。实际首轮、续轮、取消、取消后继续、重启恢复及批准/拒绝挂载共七个 turn 均通过；19 个认证模型 POST、2 个模型目录 GET。原生及所选技能、两个真实 MCP 工具目录和原调用 ID 通过，独立受限 stdio 计数为批准 1、拒绝 0。禁用审查后所有模型 HTTP 增量为 0，恢复审查再撤模型 key 后 HTTP 增量仍为 0，计数发生在认证/正文处理之前。完整报告见 [正式 ARM64 回执](evidence/auggie/2026-12-03-arm64-1086-production-40.json)，[来源与观测范围](evidence/auggie/2026-12-03-arm64-1086-production-40-provenance.json)。`full` 仅因 `cli_local/credential_unavailable` 单列阻塞，不代表供应商账号授权通过。AMD64 等待包含服务端发现期限修复的新三件套，任务仍待回归。
+ARM64 正式第四十轮的 `exit_code=0`、`offline.passed=true`，清理通过。产物固定 `1086d4184bb87e5225e93eed16a1724575e27753`，三件套摘要逐一核验，夹具为冻结 `9dc3bbdd1`，使用正常环境与正式 Bubblewrap。实际首轮、续轮、取消、取消后继续、重启恢复及批准/拒绝挂载共七个 turn 均通过。19 个认证模型 POST、2 个模型目录 GET。原生及所选技能、两个真实 MCP 工具目录和原调用 ID 通过，独立受限 stdio 计数为批准 1、拒绝 0。禁用审查后所有模型 HTTP 增量为 0，恢复审查再撤模型 key 后 HTTP 增量仍为 0。计数发生在认证和正文处理之前。 [正式 ARM64 回执](evidence/auggie/2026-12-03-arm64-1086-production-40.json) · [来源与观测范围](evidence/auggie/2026-12-03-arm64-1086-production-40-provenance.json)
+
+AMD64 正式第53轮的 `exit_code=0`、`offline.passed=true`，三个网关退出 0。固定产物 `19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2`。七个实际 turn 均完成，真实停止请求 0.261 秒返回。stdio 批准与拒绝计数为 1 和 0，四个不同原调用 ID 已核对。撤销 MCP 审查、恢复审查后撤销模型密钥，分别观察到零 GET、零 POST、零总 HTTP。本轮严格核对 37 个成员和生产发现，成员摘要与第41轮冷装及原生初始化所用制品完全相同。第41轮后续配置失败仍按原回执记录。 [正式 AMD64 回执](evidence/auggie/2026-12-04-x64-19a2-production-53-full.json) · [严格候选复核](evidence/auggie/2026-12-04-x64-19a2-production-53-full-strict-candidate.json) · [第41轮冷装回执](evidence/auggie/2026-12-03-x64-164-production-41.json)
 
 已直接对保存的 ARM64 原始回执执行公共 `check_candidate`，严格候选字段全部通过，未重复供应商进程；[校验回执](evidence/auggie/2026-12-03-arm64-1086-production-40-strict-candidate.json) 绑定原始报告 SHA。阶段耗时包含受审启动，取消停止等待仍为独立 15 秒。
 
@@ -20,7 +22,7 @@ AMD64 旧 9ff 网关第三十九轮仍在发现阶段失败，模型未达：真
 
 第三十三轮独立 MCP 诊断实际 7 个认证模型请求，原生和选中技能读取通过；后续查明缺少下一工具的失败重试提前推进了夹具步骤，不能据此宣称 read_probe 获批执行通过，独立批准/拒绝计数与撤权仍未通过。诊断不替代完整验收，详情见 [阶段计时](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-timings.json)、[无参数 SHA 栈](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-stack.txt)、[取消续轮事件](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-32-stream-events.json) 和 [MCP 失败位置](evidence/auggie/2026-12-03-arm64-9ff-independent-33-fixture-failure.json)。
 
-| 路径 | x86_64 / aarch64 GNU 实现 | AMD64 待回归；ARM64 离线已通过 |
+| 路径 | x86_64 / aarch64 GNU 实现 | 双架构离线验收 |
 | --- | --- | --- |
 | 正式安装和双入口发现 | 固定归档、签名 Ubuntu 库闭包、37 成员清单；私有原子安装、重发现和完整树校验 | 安装重试、native initialize |
 | session_model | Derived 来源合同绑定每请求 launch/linux；当前授权 workspace 只读快照、私有 Unix 中继 | 真实供应商进程、模型流式多轮 |
@@ -242,3 +244,14 @@ de725合批的第49轮完整入口已离线冻结，仍沿用auggie_qemu45.py历
 第52轮 `full` 在独立新根完成普通首轮、续轮、真实取消、取消后继续和重启回放。停止请求0.928秒返回 `cancelled=true`，后续请求和回放均出现真实推理响应。首次选模168.474秒返回。重启后，挂载配置PATCH和新会话创建已返回，挂载选模期间认证目录GET完成200。对应 `PUT /v1/session/{session_id}/acp-model-source` 在180.373秒停于客户端读取HTTP状态行，未获得状态码。随后工具和两条撤权均未进入。正式回执失败，末个网关未响应中断并被强制回收，退出码为-9。独立检查17个已观察身份、三个交付路径和临时根均无残留，客体OOM计数为0，QEMU已释放。完整范围回执见 `evidence/auggie/2026-12-04-x64-19a2-production-52-full*`。
 
 网关该路由的150秒是服务端异步期限，180秒是QEMU夹具客户端的套接字保护上限，真实停止响应15秒与释放模型后完成30秒是行为验收断言。此次只观测到客户端上限。静态路径中，Auggie `discover_host` 和通用 `installed` 均核对完整树；尚无本次失败区间的栈、CPU/IO取样或哈希遍数。旧CPU采样用上一网关进程的运行时长节流，因此在网关重启后丢失样本。第53轮夹具现按PID与启动时刻取样，选模PUT前后保存同一身份的CPU及固定IO计数。22项定向Python通过。下一次可在独占且无重型构建重叠的AMD64 QEMU窗口，用同一 `19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2`、显式三个交付摘要、默认0002和新私有根 `auggie-round53-full` 执行 `--scope full`。保留全部时间和安全断言。本轮未再次启动QEMU或Cargo，入口固定记录见 `evidence/auggie/2026-12-04-19a2-round53-observer-readiness.json`。
+
+第53轮在宿主内存压力正常且连续两组 CPU 采样有余量后恢复专用 AMD64 容器。确认客体无残留、默认0002、三个交付摘要及20份固定源码匹配后启动。运行后期宿主出现内存预警，客体 OOM 计数仍为0。三个选模 PUT 分别为111.911、116.496和102.554秒。重启后的两次 PUT 均获得同 PID 和启动时刻的 CPU/IO 取样，每次约7.12 GB逻辑读取。静态19遍持久树与2遍私有树仅用于解释候选调用路径，观测计数也含复制及其他读取。独立复核31个身份、交付二进制和私有根均无残留，QEMU已释放。第52轮定向通过和完整超时原回执均保留。 [第53轮来源、计数与清理](evidence/auggie/2026-12-04-x64-19a2-production-53-full-provenance.json)
+
+复跑时使用同批冻结源码、复量三件套和已审候选，`PRIVATE_OUTPUT` 指向新的私有目录。固定夹具 SHA-256 为 `4149d88f8da28cc6d6b2f5f167bbc1ccd02e1c75dd6706044fd03a149a3d1bc7`。 [实际执行的夹具](evidence/auggie/2026-12-04-x64-19a2-production-53-full-bootstrap.py)
+
+```sh
+python3 -B scripts/acp_skill_coexistence/probes/auggie_qemu45.py \
+  --source-commit 19a2fcc6316c0fe36d07f8d17a5aab5bef3250c2 \
+  --source "$FROZEN_SOURCE" --binaries "$BIN_DIR" --candidate "$REVIEWED_CANDIDATE" \
+  --output "$PRIVATE_OUTPUT" --scope full --binary-sha256 "$SHIJU_SHA" "$ACP_SHA" "$AIONRS_SHA"
+```

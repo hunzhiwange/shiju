@@ -1,0 +1,7 @@
+{
+  "phase": "cancellation",
+  "started": true,
+  "cancel_requested": true,
+  "returned": true,
+  "elapsed_seconds": 259.198
+}

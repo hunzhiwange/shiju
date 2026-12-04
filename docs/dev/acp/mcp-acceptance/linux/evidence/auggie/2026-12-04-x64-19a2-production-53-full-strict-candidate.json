@@ -1,0 +1,12 @@
+{
+  "strict_candidate_fields_passed": true,
+  "saved_report_sha256": "752255dfd24a86495bc327ec5f133ba2646dd07380f99c634c602ea3bfdc5fb6",
+  "validator_function_sha256": "d3cb1f9c47d31419be3d192dff2439cb9fd07992567aa78b21ad92c13da1f433",
+  "validation": "check_candidate(saved phases, saved candidate)",
+  "supplier_rerun": false,
+  "offline_passed": true,
+  "cli_local_remains_blocked": true,
+  "arm64_reference_offline_candidate_pass": "2026-12-03-arm64-1086-production-40.json",
+  "amd64_cold_install_reference": "2026-12-03-x64-164-production-41.json",
+  "cold_install_same_runtime_digest_map": true
+}

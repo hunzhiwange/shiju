@@ -1,0 +1,86 @@
+[
+  {
+    "phase": "session_model",
+    "request_elapsed_seconds": 111.904,
+    "gateway_before": {
+      "pid": 1402,
+      "start": 32081,
+      "elapsed_seconds": 146.83,
+      "cpu_seconds": 107.66,
+      "io": {
+        "rchar": 4757541826,
+        "wchar": 571834,
+        "read_bytes": 153309184,
+        "write_bytes": 6995968
+      }
+    },
+    "gateway_after": {
+      "pid": 1402,
+      "start": 32081,
+      "elapsed_seconds": 258.72,
+      "cpu_seconds": 219.21,
+      "io": {
+        "rchar": 11881937328,
+        "wchar": 273983150,
+        "read_bytes": 163172352,
+        "write_bytes": 287817728
+      }
+    }
+  },
+  {
+    "phase": "mounts",
+    "request_elapsed_seconds": 116.494,
+    "gateway_before": {
+      "pid": 4777,
+      "start": 167283,
+      "elapsed_seconds": 250.34,
+      "cpu_seconds": 218.03,
+      "io": {
+        "rchar": 12810110559,
+        "wchar": 274180832,
+        "read_bytes": 1089810432,
+        "write_bytes": 296435712
+      }
+    },
+    "gateway_after": {
+      "pid": 4777,
+      "start": 167283,
+      "elapsed_seconds": 366.83,
+      "cpu_seconds": 334.11,
+      "io": {
+        "rchar": 19934349133,
+        "wchar": 547592118,
+        "read_bytes": 1090392064,
+        "write_bytes": 579018752
+      }
+    }
+  },
+  {
+    "phase": "approval",
+    "request_elapsed_seconds": 102.537,
+    "gateway_before": {
+      "pid": 4777,
+      "start": 167283,
+      "elapsed_seconds": 367.05,
+      "cpu_seconds": 334.26,
+      "io": {
+        "rchar": 19934809201,
+        "wchar": 547741641,
+        "read_bytes": 1091117056,
+        "write_bytes": 579452928
+      }
+    },
+    "gateway_after": {
+      "pid": 4777,
+      "start": 167283,
+      "elapsed_seconds": 469.58,
+      "cpu_seconds": 439.05,
+      "io": {
+        "rchar": 27058199335,
+        "wchar": 821152877,
+        "read_bytes": 1091117056,
+        "write_bytes": 861224960
+      }
+    }
+  }
+]

@@ -1,0 +1,55 @@
+{
+  "checks": {
+    "cleanup": {
+      "private_resources_removed": 2,
+      "verified_processes_exited": 3
+    },
+    "installed_tamper_rejected": [
+      "vtcode",
+      "build-receipt.json",
+      "isolation-receipt.json"
+    ],
+    "packaged_tamper_rejected": [
+      "vtcode",
+      "build-receipt.json",
+      "isolation-receipt.json"
+    ],
+    "repeat_install_and_default_discovery": true,
+    "sandbox": {
+      "ancestor_depth": 3,
+      "private_unix_socket": true,
+      "readonly_mounts": true,
+      "seccomp_filters": 2
+    },
+    "session_model": true,
+    "session_model_selection_readback": true,
+    "session_revocation": {
+      "connection_deleted": true,
+      "errors": [
+        "\u672a\u627e\u5230\u6a21\u578b\uff1avtcode-linux-fixture/deepseek-v4.1-flash-1017"
+      ],
+      "rejected": true,
+      "upstream_calls": 0
+    }
+  },
+  "experimental_only": true,
+  "gateway_sha256": "0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f",
+  "launch_entry": "default_reviewed",
+  "mode": "public",
+  "phase": "cleanup",
+  "production_approved": false,
+  "review": {
+    "build_receipt_sha256": "01e572cd09fa2dc94f7437ad30318d6e9b53e96a7672453439406bfecc5cddd9",
+    "executable_sha256": "f42a9ca7b753df69ccc7619083c2565175219ae392f2bec71ba6a50200ee5679",
+    "isolation_receipt_sha256": "776a07d9b7f13e8bd8490977c7ee6110b0f99abd692867e17e562fa3411f05ad"
+  },
+  "status": "passed",
+  "stream_event_types": [
+    "chat.step_start",
+    "chat.delta",
+    "chat.step_finish",
+    "chat.session_updated",
+    "chat.done"
+  ],
+  "target": "aarch64-unknown-linux-gnu"
+}

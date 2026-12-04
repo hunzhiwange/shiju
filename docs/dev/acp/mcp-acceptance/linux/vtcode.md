@@ -347,4 +347,29 @@ Linux GNU 的 VT Code 已绑定模型请求在创建启动配置前消化默认�
 
 新增三项运行时定向用例，覆盖默认与显式环境等价、拒绝任意环境或错误参数，以及两种配置同样无法启动未审核文件。注册表新增一项逐个篡改已安装 ELF、构建回执和隔离回执的用例。下一轮用槽位分别运行 `llm-runtime --lib acp_linux_vtcode_`（预计 6 项）和 `acp-agent-registry --lib acp_linux_vtcode_`（预计 7 项），并以共享实验网关复验默认冷安装、选模和首轮。本轮只做定向静态检查，生产审批表仍为空。
 
-原始日志、完整 ELF 审查与候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。当前证据覆盖候选进程、正式沙箱入口和合成 Unix 上游。正式网关选择与发布回执和 AMD64 回归仍待分配，保留生产门控。AMD64 先前暂存的探针源码需要同步本轮的 `execveat` 签名修复和进程清理逻辑。
+## 2026-12-04 ARM64 共享实验网关默认路线通过
+
+复量冻结修订 `206f3f2a12f90db3d38f1dd8cf34e43372da7743` 的网关 `0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f` 及原 ARM64 三件套。17:33:19 至 17:33:28 从独立 HOME、配置、工作区和回环端口 `53897` 跑 `public` 默认模式，退出 0。
+
+- 冷装发布、同 inode 重装和默认发现通过。打包态及已安装态各自逐一篡改 ELF、构建收据和隔离回执，六项均拒绝。还原后三件套重新通过发现。
+- 默认 `session_model` 选择和回读通过。只读隔离首轮收到一次已认证的非流式合成模型请求，网关返回 `chat.delta` 和 `chat.done`。实际进程链深度为 3，观察到只读挂载、私有 Unix socket 和两层 seccomp。
+- 公开删除连接后，原会话再次请求返回“未找到模型”，上游新增 0。3 个已观察进程和 2 处私有请求资源均已清理，独立确认回环监听释放，验收临时目录和 VT Code 进程无残留。原活动 Unix 绑定 `200/409` 回执逐字一致。
+
+原始结果 SHA-256 为 `6522821d6943775170ce1b92e977a68b7c6b05270878be7b806e5385fe458861`。ARM64 客体记录位于 `/home/xiangmin.guest/acp-acceptance/vtcode-46/shared-arm64-gateway-776a07d9/public-fixed.9Ybm1e`，脱敏网关日志 SHA-256 为 `427dca57fd899785ca4b401ece4da68994885c5796a04f64799743a42d8990a7`。仓库生产审批仍为空。[默认路线正向回执](evidence/vtcode/2026-12-04-arm64-public-default-passed.json)
+
+### AMD64 候选排期输入
+
+宿主已制备最小探针叠加归档 `target/vtcode-linux-46-amd64-probe-713a8f71cb/probe-overlay.tar`，SHA-256 `d6a1fc6792a5ecb7402f03a510aca32618b1e80cfaded5fe3649bc5e04a4e3b8`。归档取自实际通过 ARM64 候选测试的 `713a8f71cb496e1ff57221d4e50fdc99051bd3ac`，含修正 `execveat` 类型的薄启动器、EOF/TERM/KILL 清理探针及各文件摘要。AMD64 原版归档回读仍为 `83be7b4ba9b8e44e7991195cf56c33aec9f058b9bf54bfc916ffdf6699e435e6`。Rosetta 构建 VM 当前停止。待分配后将归档传到 AMD64 构建容器的任务私有路径，局部叠加到已有 `/work/vtcode-46/probe-source-53fac7dc44`。
+
+```sh
+set -eu
+probe=/work/vtcode-46/probe-source-53fac7dc44
+overlay=/work/vtcode-46/probe-overlay.tar
+printf '%s  %s\n' d6a1fc6792a5ecb7402f03a510aca32618b1e80cfaded5fe3649bc5e04a4e3b8 "$overlay" | sha256sum -c -
+tar -xf "$overlay" -C "$probe"
+(cd "$probe" && sha256sum -c VT46-PROBE-SHA256SUMS)
+```
+
+复用 [双架构命令](#执行锁双架构排期)，在 `/work` 槽 1 以 Rust 1.100.0、`-j 1` 串行构建固定 `vtcode`（ThinLTO）及 `acp-host-io --example vtcode_linux_candidate` 两个目标。获分配后先复验七补丁源码收据、GNU 工具链及固定 C++ 静态库，再构建与复制。释放构建槽后核对 AMD64 ELF、动态依赖闭包、许可证和收据。独立 QEMU 时段只运行已复制的候选及薄启动器，随后按该架构证据独立审查。此阶段只准备输入，候选构建与 QEMU 实测待分配。
+
+ARM64 候选原始日志、完整 ELF 审查和候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。生产发布与 AMD64 回归仍待分配。

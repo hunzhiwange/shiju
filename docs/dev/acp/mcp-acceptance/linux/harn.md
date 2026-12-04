@@ -297,3 +297,29 @@ Python 定向回归 13 项通过，含错误架构、保留调试节和环境覆
 宿主两次内存压力均为正常，CPU 空闲 64.33% 和 61.99%。在同一 AMD64 QEMU 5.15 内核与固定 Bubblewrap 0.13.1 下，以非 root 在主目录直属 0700 根运行。客户机 `MemTotal` 实测 `1745904 kB`，页长为 4096 字节，默认 tmpfs 上限按可用物理页计算为 `872952 kB`。小文件对照到达预设执行标记，旧 892.82 MiB ELF 明确在只读数据复制时返回 `No space left on device`。这复现了旧 ELF 在该客户机的容量限制。 [对照回执](harn-amd64-tmpfs-control.json)
 
 同源 572.21 MiB 诊断 ELF 在客户机复核 SHA-256 后运行原单项 Worker。观察到真实 Harn 进程存在两层 PID 命名空间，`NoNewPrivs=1`、`Seccomp=2`、`Seccomp_filters=2`。单项 0 通过，120.90 秒触发探针内部超时并退出 101，未触发外层超时。闭集结果为 `probe_deadline_elapsed`，进度日志没有细分到具体 ACP 阶段，认证 Chat 请求数无记录。六个观测进程身份全部退出，私有 relay 最终为 0。北京时间 12:26:36 已交回 QEMU，宿主压力仍正常。前两次回执保留原样。未运行 Cargo 或正式网关，诊断副本未登记为生产制品。 [Worker 与清理回执](harn-amd64-tmpfs-control.json)
+
+## Harn Worker 分阶段定位入口
+
+同一个 `harn_v6_native_readonly_worker` 探针在 stderr 输出 `harn_worker` 行，包含单调毫秒、固定事件名和固定请求标签。启动日志覆盖 ELF 核验、relay 就绪、Worker 启动及原生隔离确认。`AcpSending`、`AcpSent` 与 `AcpReply` 分别记录发送前、完成写入和收到相关回复，`Initialize` 与后续每条请求具有不同标签。`RelayConnected` 表示合成 Chat 监听端接受了由私有 relay 发起的 TCP 连接，`RelayRequestValidated` 需要路由、认证和请求体校验通过，`RelayReplyWritten` 表示写入了合成 HTTP 回复。日志保留批准读取的回调和回传、取消通知，以及 Worker 回收、relay 停止和清理验证。标记只包含固定标签与用时。
+
+默认探针预算为 120 秒。宿主可以显式设置 `SHIJU_HARN_TEST_TIMEOUT_SECS`，接受 120 至 300 的整秒值。协议超时先记录 `ProbeDeadlineElapsed`，随后最多用 5 秒回收自己的 Worker 和 relay，结果仍失败。仅当全套原始协议、隔离、认证、读取、取消和清理断言在所选预算内通过时才记录 `Completed`。如清理证据未闭合，会记录 `CleanupUnverified`。旧 ELF 的 `ENOSPC` 已通过独立复制对照复现，剥离副本的旧 120 秒超时具体停在哪一条请求仍未知。Rust 格式、两段 shell 命令语法及 10 个独立预算解析边界已通过。新增集成探针未编译或实跑。
+
+下次获配编译时段，按现有槽位入口只重编该探针，独立记录新探针 SHA-256。获配慢 VM 独占时段后，在用户直属私有目录验证新探针与所选 ELF 的固定摘要。下面以明确选用 240 秒为例，外层 255 秒留给失败清理和退出。保留 stderr、实际退出码和原生进程清理回执。
+
+```bash
+set -euo pipefail
+python3 scripts/cargo_slot.py cargo test --locked -j 1 -p acp-host-io --test harn_linux_worker --no-run
+```
+
+```bash
+set -euo pipefail
+umask 077
+test "$(realpath "${HARN_PROBE_TMPDIR:?}")" = "$HARN_PROBE_TMPDIR"
+test "$(stat -c '%u %a' "$HARN_PROBE_TMPDIR")" = "$(id -u) 700"
+printf '%s  %s\n' "${HARN_V6_ENGINE_SHA256:?}" "${HARN_V6_ENGINE:?}" \
+  "${HARN_WORKER_TEST_SHA256:?}" "${HARN_WORKER_TEST_BIN:?}" | sha256sum -c
+TMPDIR="$HARN_PROBE_TMPDIR" SHIJU_HARN_TEST_ELF="$HARN_V6_ENGINE" \
+SHIJU_HARN_TEST_SHA256="$HARN_V6_ENGINE_SHA256" \
+SHIJU_HARN_TEST_TIMEOUT_SECS=240 timeout -k 8s 255s "$HARN_WORKER_TEST_BIN" \
+  --ignored --exact harn_v6_native_readonly_worker --nocapture 2>&1 | tee "${HARN_PROBE_LOG:?}"
+```

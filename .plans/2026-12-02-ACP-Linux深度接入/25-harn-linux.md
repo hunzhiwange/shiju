@@ -73,3 +73,7 @@ Harn 专属配方升级到 `harn-v6-remapped-2`，使用固定 Rust dev 配方�
 ## AMD64 tmpfs 与剥离 Worker 对照
 
 旧 ELF 复制在同一 AMD64 QEMU 的默认 tmpfs 实报 `ENOSPC`，小文件到达执行标记。同源剥离诊断 ELF 通过原生启动隔离，实测两层 PID 命名空间及双 seccomp，Worker 单项 120.90 秒超时退出 101，具体 ACP 阶段未记录。物料继续单独留档，进程与 relay 均回收，12:26:36 已交回 QEMU。待新配方双架构独立重建，并补足单项流程分阶段回执及正式正向验收。 [QEMU 原生对照](../../docs/dev/acp/mcp-acceptance/linux/harn-amd64-tmpfs-control.json)
+
+## Worker 分阶段定位接续
+
+原单项 Worker 探针增加固定启动、ACP 请求与回复、relay 连接及认证请求、读取回调、取消和清理事件。默认预算仍为 120 秒，慢 VM 可由宿主显式选择 120 至 300 秒。超时仍失败并进入有界清理。未运行 Cargo 或 QEMU，旧 ELF 的 `ENOSPC` 结论和剥离版超时尚未定位的状态保持。 [阶段与复验命令](../../docs/dev/acp/mcp-acceptance/linux/harn.md#harn-worker-分阶段定位入口)

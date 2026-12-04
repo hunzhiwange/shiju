@@ -1,6 +1,6 @@
 # 任务 25 · Harn Linux 前序接续
 
-状态：ARM64 隔离网关已通过冷安装和选模。已修正首轮通用权限拦截和下游 Worker 环境冲突，待重新编译实验网关并复验。AMD64 独立双构建及完整内核 Worker 待验，生产门控关闭。
+状态：ARM64 实验网关冷安装、选模和原生 Worker 隔离通过，首轮在合成上游收到 Chat POST 前报 `provider_error`。待定位私有模型请求断点并复验只读对话、取消和撤权。AMD64 独立双构建及完整内核 Worker 待验，生产门控关闭。
 
 用户已允许从模型连接任务 60 扩到本前序。遵守现有公共计划和本轮 do-task-plans-speed：不执行 Cargo、单测或实机验收，不发布、不改线上配置。
 
@@ -99,3 +99,7 @@ Harn 专属配方升级到 `harn-v6-remapped-2`，使用固定 Rust dev 配方�
 ## AMD64 双复现与内核接续
 
 现有配方归档的 SHA 与 ARM64 双复现回执一致。沿联网 Rosetta 使用已测的原生 1.99.1 工具链，只复用不可变输入和调度确认的物理锁。两次引擎编译独立准备和落盘，工作区缓存只给定向 Worker 探针。Rosetta 暂估峰值新增磁盘 12–18 GiB，首轮实测后重估。双份七文件一致后，完整 x86_64 QEMU 仅收新 ELF 和新探针，逐段记录启动隔离、ACP、认证 Chat、工具 ID、取消与清理。旧 `ENOSPC` 和剥离版 120 秒超时保留为对照。本轮未启动 Rosetta、Cargo 或 QEMU，AMD64 实测 0 项。 [现场命令与取证边界](../../docs/dev/acp/mcp-acceptance/linux/harn.md#amd64-双复现与完整内核验收接续)
+
+## ARM64 修复版实验网关首轮实跑
+
+复量交付网关和三份内嵌审批后，三次均从私有空根运行 `--first-turn-only`。末次安装 16/16、选模 2/2，另行观测到具有双 seccomp 的原生 Harn 与私有 relay，三条进程身份和 relay 均已清理。首轮一次 `chat.error`，Harn agent loop 返回 `provider_error`，合成端只有一次非 Chat HTTP，Chat POST 为 0，完成轮数为 0。私有 HTTP 拒绝细节仍未知，原读取 ID、两轮、在途取消及活动撤权未执行。未运行 Cargo、Rosetta、QEMU 或付费请求。 [固定实跑回执](../../docs/dev/acp/mcp-acceptance/linux/harn-arm64-gateway-readonly-runtime.json)

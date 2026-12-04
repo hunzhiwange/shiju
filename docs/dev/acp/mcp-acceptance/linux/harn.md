@@ -524,3 +524,11 @@ test "${codes[1]}" -eq 0
 | 退场 | 单项命中量、实际退出码、首错和最后一个事件。通过须有 `CleanupVerified` 和 `Completed`，独立复核所有已观察 PID/启动时钟及私有 relay 与暂存目录清除。超时保留原阶段并回收，不计通过。完成即交还 QEMU。 |
 
 本轮离线核对配方归档、回执和本机路径，未运行 Rosetta、Cargo 或 QEMU。AMD64 Worker 回执只证明内核和只读输运，后续正式网关冷装和模型审查另取回执。
+
+## ARM64 修复版实验网关首轮实跑
+
+复量固定快照 `206f3f2a12f90db3d38f1dd8cf34e43372da7743` 的 AArch64 网关 `0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f`、三份内嵌审批、Harn 七文件候选和闭门参考。三次 `--first-turn-only` 均使用独立 HOME、配置、回环网关与临时目录，退出码均为 1。第一轮保留原运行器输出，第二轮补 SSE，第三轮增加进程和 relay 的独立观测。末次通过 33/34 个运行器断言，排除 364 次等待轮询，其中冷安装及负向 16/16、空草稿持久选模 2/2，合计记录 22 次公开请求。缺候选、许可篡改、符号链接和硬链接均被拒。 [本轮回执](harn-arm64-gateway-readonly-runtime.json)
+
+旧全权首错之后的入口已实测进入原生 Worker。独立观测到两层 PID 命名空间、`NoNewPrivs=1`、`Seccomp=2`、`Seccomp_filters=2` 和私有 relay inode。首轮 `/chat/stream` 收到一次 `chat.error`，内容为 `acp: acp prompt failed: error: Thrown: Harn agent did not complete: provider_error`，原生错误结构标记 `harn.acp.prompt_error.v1 / generic_throw`。合成端仅收到一次非 Chat HTTP，认证 Chat POST 为 0，完成轮数为 0。实际失败点位于原生提示进入执行后、合成上游 Chat 之前；私有 relay 的具体 HTTP 结果未观测。 [原全权首错对照](harn-arm64-gateway-experiment-result.json) · [本轮 SSE 与内核观测](harn-arm64-gateway-readonly-runtime.json)
+
+运行器只在认证 Chat 到达后记录 Worker 身份，因而其 Worker 清理断言未满足。独立采样得到的三条进程身份和一个 relay 在退场后均消失，三次临时目录为空，任务网关进程为零。原读取 ID、两轮、在途取消和活动撤权仍待首轮通过后的完整实验。下一轮先记录 Harn 私有 relay 的方法和状态或闭集拒绝原因，核对模型身份、凭据和上游路由边界，只在有真实认证 POST 后继续正向测试。原始脱敏回执及 SHA 保存在 `~/worker/acceptance/harn-arm64-readonly-runtime-20261204.zBxJBOdT`。本轮未运行 Cargo、Rosetta、QEMU 或付费请求，生产清单继续关闭。 [清理与首错回执](harn-arm64-gateway-readonly-runtime.json)

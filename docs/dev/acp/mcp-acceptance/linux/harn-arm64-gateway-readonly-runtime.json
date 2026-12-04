@@ -1,0 +1,127 @@
+{
+  "date": "2026-12-04",
+  "target": "aarch64-unknown-linux-gnu",
+  "experimental_only": true,
+  "experimental_passed": false,
+  "production_approved": false,
+  "build_snapshot": "206f3f2a12f90db3d38f1dd8cf34e43372da7743",
+  "harn_reference_snapshot": "c3d45446efd5dfddebe61fe13d46d13ed9a9a9b5",
+  "inputs": {
+    "gateway_sha256": "0db852c5cbfd71decf76be3fb5e5508a9220df46bda3461c29fe5ee65dcf515f",
+    "embedded_experimental_manifests": {
+      "patches/acp-model-source/harn/linux.json": "f82eb2ead7138f904ce3e7930626d6f75001f3d5ddce09e92dad5ee3784828b2",
+      "patches/acp-model-source/sigit/linux-skill-snapshot-reviewed.json": "74110d726101d3ef3e89639cc58747c806716dded108bb2e59592a60ae37cffa",
+      "patches/acp-model-source/vtcode/linux.json": "fae513987076787a6b8f4ba672aca26270958d26156a08d2161b2343a9608ef5"
+    },
+    "closed_manifest_sha256": "1cc2e98e17f0b733647974b980098f948b072dcc026eb59690e24efadb799025",
+    "runner_sha256": "dbf4bed0955c20c5bfd3041c6b6832c58eadf7919c1fc4d16aefc9d62566220b",
+    "engine_sha256": "561caae0592804681ffaddc3d0c6f98f09af7cccd3670c805a8b22c87d1046d2",
+    "candidate_members_verified": 7
+  },
+  "prior_gateway_result": "harn-arm64-gateway-experiment-result.json",
+  "attempts": [
+    {
+      "mode": "first_turn_only",
+      "exit_code": 1,
+      "first_runner_error": "Harn stream ended before authenticated upstream",
+      "result_sha256": "a1ab6c67242a4f0776dcf8de0a5f92c545d188ebac24fd1bee359c9f0910fede"
+    },
+    {
+      "mode": "first_turn_only_with_sse_observer",
+      "exit_code": 1,
+      "observation_sha256": "1544c1e2a77c9b76e5378744196e3af9575552d27246175de234965f660f596d"
+    },
+    {
+      "mode": "first_turn_only_with_sse_and_kernel_observer",
+      "exit_code": 1,
+      "observation_sha256": "de3a48601461efbde99e8a2ab021fac4b85d1dcc63dd465e7f65a1a11fec1459",
+      "result_sha256": "60629d836aed0d341d51953f2ea4b9663de48a90b5b496afe3ddc541df3a6989",
+      "elapsed_seconds": 32.628
+    }
+  ],
+  "last_attempt": {
+    "assertions_attempted": 34,
+    "assertions_passed": 33,
+    "upstream_wait_polls_excluded": 364,
+    "unmet_assertion": {
+      "assertion": "Harn experiment observed no sandbox or relay",
+      "stage": "first_turn"
+    },
+    "installation_assertions_passed": 16,
+    "bound_selection_assertions_passed": 2,
+    "rejections": [
+      "missing_candidate",
+      "tampered_license",
+      "symlink",
+      "hardlink"
+    ],
+    "gateway_http_requests": 22,
+    "synthetic_upstream_http_requests": 1,
+    "synthetic_upstream_chat_posts": 0,
+    "completed_turns": 0,
+    "first_stream": {
+      "elapsed_seconds": 18.521,
+      "events": {
+        "chat.error": 1,
+        "chat.failed_turn_persisted": 1,
+        "chat.model_recovery": 1,
+        "chat.session_updated": 1,
+        "chat.step_start": 1
+      },
+      "method": "POST",
+      "route": "/chat/stream",
+      "stage": "first_turn",
+      "stream_errors": [
+        "acp: acp prompt failed: error: Thrown: Harn agent did not complete: provider_error\n   --> /run/shiju/config/agent.harn:41:70\n    |\n 41 |   require result.status == \"done\", \"Harn agent did not complete: \" + result.status\n    |                                                                      ^^^^^^\n: {\n  \"schema\": \"harn.acp.prompt_error.v1\",\n  \"terminalClass\": \"generic_throw\"\n}"
+      ]
+    },
+    "public_error_boundary": "native_agent_loop_provider_error_before_authenticated_chat_post",
+    "private_http_failure_detail": null,
+    "kernel_observation": {
+      "process_identities": [
+        {
+          "pid": 7275,
+          "start": 139008
+        },
+        {
+          "pid": 7274,
+          "start": 138993
+        },
+        {
+          "pid": 7273,
+          "start": 138992
+        }
+      ],
+      "relay_device": 64513,
+      "relay_inode": 19893,
+      "status": {
+        "NSpid": "7275\t2",
+        "NoNewPrivs": "1",
+        "Seccomp": "2",
+        "Seccomp_filters": "2"
+      }
+    },
+    "cleanup": {
+      "observed_process_identities": 3,
+      "remaining_process_identities": [],
+      "observed_relays": 1,
+      "remaining_relays": [],
+      "scoped_gateway_processes": [],
+      "temp_entries": {
+        ".": [],
+        "observed-first-turn.QrknRG4X": [],
+        "kernel-first-turn.HdJwSSpZ": []
+      },
+      "observation_sha256": "f1fc7c46d0519dd06f8f7ddedef895f24f02c7562b229541694890f3a18e7d52"
+    },
+    "original_read_tool_id": "not_exercised",
+    "continuation": "not_exercised",
+    "in_flight_cancellation": "not_exercised",
+    "active_revocation": "not_exercised"
+  },
+  "cargo_invocations": 0,
+  "rosetta_starts": 0,
+  "qemu_starts": 0,
+  "paid_supplier_requests": 0,
+  "private_raw_archive": "~/worker/acceptance/harn-arm64-readonly-runtime-20261204.zBxJBOdT"
+}

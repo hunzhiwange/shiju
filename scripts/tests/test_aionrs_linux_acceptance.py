@@ -204,3 +204,63 @@ class AionrsHttpBoundaryTests(unittest.TestCase):
         self.assertEqual(row['status'], 422)
         self.assertNotIn('private', json.dumps(row))
         send.assert_called_once_with(422, 'private-response')
+
+
+class AionrsRevocationTrafficTests(unittest.TestCase):
+    def revocation(self, response, new_request=None, *, phase='approval', scope='mcp_review',
+                   allowed_statuses=(400, 403, 409)):
+        from types import SimpleNamespace
+        prior = {'method': 'GET', 'route': 'models', 'authenticated': True, 'status': 200}
+        server = SimpleNamespace(probe=driver.ChatProbe(), aionrs_http_observations=[prior])
+        context = SimpleNamespace(_candidate={}, workspace=Path('/work'), decisions=[])
+
+        def request(called_phase, route, body):
+            self.assertEqual((called_phase, route), (phase, '/chat/stream?directory=%2Fwork'))
+            self.assertEqual(body['session_id'], 'original-session')
+            if new_request is not None:
+                server.aionrs_http_observations.append(new_request)
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        context.request = request
+        context.rejection = lambda phase, result: context.decisions.append((phase, result))
+        def attempt():
+            driver.assert_revoked_turn(context, phase, scope, '?directory=%2Fwork',
+                                      'original-session', server, allowed_statuses)
+
+        return context, attempt
+
+    def test_mcp_revocation_fails_if_a_directory_get_precedes_the_rejection(self):
+        context, attempt = self.revocation('data: {"type":"chat.error"}\n',
+            {'method': 'GET', 'route': 'models', 'authenticated': True, 'status': 200})
+        attempt()
+        self.assertEqual(context.decisions, [('approval', False)])
+        evidence = context._candidate['revocation_upstream']['mcp_review']
+        self.assertEqual((evidence['http_start_index'], evidence['http_end_index']), (1, 2))
+        self.assertEqual(evidence['model_directory_gets'], 1)
+        self.assertEqual(evidence['validated_chat_posts'], 0)
+        self.assertTrue(evidence['gateway_rejected_turn'])
+
+    def test_revoked_model_connection_rejects_even_an_unvalidated_post(self):
+        context, attempt = self.revocation(driver.GatewayError(401, '/private', 'private'),
+            {'method': 'POST', 'route': 'chat_completions', 'authenticated': False, 'status': 403},
+            phase='session_model', scope='model_connection', allowed_statuses=(400, 401, 403))
+        attempt()
+        self.assertEqual(context.decisions, [('session_model', False)])
+        evidence = context._candidate['revocation_upstream']['model_connection']
+        self.assertEqual(evidence['chat_posts'], 1)
+        self.assertEqual(evidence['validated_chat_posts'], 0)
+
+    def test_accepts_a_clean_rejection_with_no_new_requests_and_preserves_an_unrelated_error(self):
+        context, attempt = self.revocation(driver.GatewayError(409, '/private', 'private'))
+        attempt()
+        self.assertEqual(context.decisions, [('approval', True)])
+        self.assertEqual(context._candidate['revocation_upstream']['mcp_review']['http_requests'], 0)
+        error = driver.GatewayError(502, '/private', 'private')
+        context, attempt = self.revocation(error)
+        with self.assertRaises(driver.GatewayError) as raised:
+            attempt()
+        self.assertIs(raised.exception, error)
+        self.assertEqual(context.decisions, [])
+        self.assertNotIn('private', json.dumps(context._candidate))

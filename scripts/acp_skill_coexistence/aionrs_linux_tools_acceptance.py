@@ -9,7 +9,7 @@ import time
 from verify_acp_integration import require
 from verify_acp_linux_model_mounts import CATALOG, review_policy
 from verify_acp_skill_coexistence import make_skill
-from .aionrs_linux_acceptance import PROFILE, body, events, get, select_session
+from .aionrs_linux_acceptance import PROFILE, assert_revoked_turn, body, events, get, select_session
 from . import aionrs
 
 GRAPH_TOOL = 'mcp__coexistence__rustcodegraph_node'
@@ -217,15 +217,5 @@ def run(context, query, server, runtime, policy, token):
     # Revocation applies to existing selections before any next model request.
     get(context, 'approval', CATALOG + '/coexistence', {'projectId': first['projectID'], 'expectedRevision': record['revision'],
         'linuxStdioSelection': {'action': 'disable'}}, method='PUT', extra_headers=headers)
-    probe = server.probe = ToolsProbe(fixtures)
-    try:
-        stream = context.request('approval', '/chat/stream' + query, body(context, first['id'], probe.prompt))
-    except Exception as error:
-        from verify_acp_approval import GatewayError
-        if not isinstance(error, GatewayError) or error.status not in (400, 403, 409):
-            raise
-        rejected = True
-    else:
-        rows = events(stream)
-        rejected = any(row['type'] == 'chat.error' for row in rows) and all(row['type'] != 'chat.done' for row in rows)
-    context.rejection('approval', rejected and probe.requests == 0)
+    server.probe = ToolsProbe(fixtures)
+    assert_revoked_turn(context, 'approval', 'mcp_review', query, first['id'], server, (400, 403, 409))

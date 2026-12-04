@@ -74,6 +74,33 @@ def events(stream):
     return [json.loads(line[6:]) for line in stream.splitlines() if line.startswith('data: {')]
 
 
+def assert_revoked_turn(context, phase, scope, query, session, server, allowed_statuses):
+    probe = server.probe
+    observed = server.aionrs_http_observations
+    before = len(observed)
+    rejected = False
+    try:
+        stream = context.request(phase, '/chat/stream' + query, body(context, session, probe.prompt))
+    except GatewayError as error:
+        if error.status not in allowed_statuses:
+            raise
+        rejected = True
+    else:
+        rows = events(stream)
+        rejected = (any(row['type'] == 'chat.error' for row in rows)
+                    and all(row['type'] != 'chat.done' for row in rows))
+    finally:
+        requests = observed[before:]
+        context._candidate.setdefault('revocation_upstream', {})[scope] = {
+            'gateway_rejected_turn': rejected, 'http_start_index': before,
+            'http_end_index': before + len(requests), 'http_requests': len(requests),
+            'model_directory_gets': sum(row['method'] == 'GET' and row['route'] == 'models' for row in requests),
+            'chat_posts': sum(row['method'] == 'POST' and row['route'] == 'chat_completions' for row in requests),
+            'validated_chat_posts': probe.requests,
+        }
+    context.rejection(phase, rejected and not requests and probe.requests == 0)
+
+
 class ChatProbe:
     def __init__(self, previous=(), hold=False, replay=False):
         self.prompt = 'AionRS private Chat probe ' + secrets.token_hex(12)
@@ -345,16 +372,9 @@ def run(context):
         tools_run(context, query, server, runtime, policy, token)
         results['mounts'] = results['approval'] = {'status': 'passed'}
         # A fresh probe must remain untouched after revoking the selected connection.
-        probe = server.probe = ChatProbe()
+        server.probe = ChatProbe()
         context.request('session_model', f'/provider/connections/{identifier}', method='DELETE')
-        try:
-            stream = context.request('session_model', '/chat/stream' + query, body(context, session, probe.prompt))
-        except GatewayError as error:
-            rejected = error.status in (400, 401, 403)
-        else:
-            rows = events(stream)
-            rejected = any(row['type'] == 'chat.error' for row in rows) and all(row['type'] != 'chat.done' for row in rows)
-        context.rejection('session_model', rejected and probe.requests == 0)
+        assert_revoked_turn(context, 'session_model', 'model_connection', query, session, server, (400, 401, 403))
         context.check('cleanup', get(context, 'cleanup', '/permission' + query) == [])
         context.close_gateway()
         context.effect('cleanup', not context.cleanup_failed)

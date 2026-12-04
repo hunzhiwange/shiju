@@ -1,16 +1,16 @@
 # AionRS Linux 验收记录
 
-状态：待正式网关回归。ARM64 两份独立完整源构建已成功，六文件及回执模板逐字节一致，审查图已录入；x86_64 原生审查图仍为空。定向 Python 25 例通过（0.236s）。Rust 单元测试、正式网关安装/发现与模型、Host FS/图审批运行仍待集中重编后验证。供应商账号授权单列，不将回环或源构建证据写成真实授权已通过。
+状态：待回归。双架构源码复现、审查图和默认空态安装均已有通过证据。ARM64 已完成旧版正式回环全链路。AMD64 已完成实际模型、续轮、取消和重启恢复，工具及撤权仍待完整复验。真实供应商 Chat 授权单列。
 
 | 能力 | 实现合同 | 当前证据 |
 | --- | --- | --- |
-| 安装、发现、会话私有运行时 | `SourceBuiltDerived` 固定源码和补丁，注册表重算完整文件摘要后原子发布；会话换绑私有副本 | ARM64 制品复现通过；正式安装/发现及 x86_64 待验 |
-| `session_model` | 真实 AionRS Chat 流式引擎，经当前网关模型连接授权、取消和撤权 | 回环驱动已写，未运行 |
+| 安装、发现、会话私有运行时 | `SourceBuiltDerived` 固定源码和补丁，注册表重算完整文件摘要后原子发布；会话换绑私有副本 | 双架构独立复现、空态安装、发现与幂等通过 |
+| `session_model` | 真实 AionRS Chat 流式引擎，经当前网关模型连接授权、取消和撤权 | 双架构已到达回环上游，AMD64 仍需补连接撤权 |
 | `cli_local` | 保留不支持；没有沙箱外原生凭据和网络回退 | 不宣称登录支持 |
-| 原生技能、选中技能 | 真实技能扫描与激活，独占只读技能视图，固定沙箱路径 | 驱动覆盖激活、引用读取和未选中隐藏，未运行 |
-| Write / Edit | 原 call ID、名称和参数一次性审批，经当前 ACP Host FS 校验活动会话、权限、普通路径及 no-follow，成功后更新只读快照 | 独立测试和正式驱动已写，未运行 |
-| RustCodeGraph | 固定 2.0.0 源码，真实独占源文件生成独立 SQLite 索引；禁网、源只读、索引和 HOME scratch 可写 | 正式驱动读随机源标记，批准/拒绝/撤权，未运行 |
-| 恢复、取消、清理 | 网关文本回放；原生 session/load 和 fork 仍不支持；停止进程、broker、转发后删除私有树 | 驱动已写，未运行 |
+| 原生技能、选中技能 | 真实技能扫描与激活，独占只读技能视图，固定沙箱路径 | ARM64 已实测，AMD64 待验 |
+| Write / Edit | 原 call ID、名称和参数一次性审批，经当前 ACP Host FS 校验活动会话、权限、普通路径及 no-follow，成功后更新只读快照 | ARM64 已实测宿主磁盘效果及拒绝，AMD64 待验 |
+| RustCodeGraph | 固定 2.0.0 源码，真实独占源文件生成独立 SQLite 索引；禁网、源只读、索引和 HOME scratch 可写 | ARM64 已实测源码结果和隔离，AMD64 已观测隔离进程，函数结果及两架构撤权零流量待严格复验 |
+| 恢复、取消、清理 | 网关文本回放；原生 session/load 和 fork 仍不支持；停止进程、broker、转发后删除私有树 | 两架构均已实测恢复、真实停止和进程回收 |
 
 AionRS 固定上游 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`（0.2.11），归档 SHA-256 `102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688`。RustCodeGraph 固定 `8c12a80fde2959486b97d8139f2abb5010a99935`（2.0.0），归档 SHA-256 `02677d6e37950f07cc9ed6d2bbd3d04bad957461ca6be1530642c3b0c0d23dce`。来源、锁文件、补丁、处理后完整源码树、工具链及实际 ELF 链接闭包进入构建回执。实际引擎版本另由 JSON Stream `ready.version` 校验。
 
@@ -330,3 +330,11 @@ cleanup通过，17个采样PID及start_ticks逐一确认原进程不存在，完
 - `scripts/acp_skill_coexistence/aionrs_linux_tool_timing.py`: `788bd0182b5de4ff88b578cd13f8f2d4cebf7a8eec852de633d68d3ba2aa4b76`
 
 纯Python定向验证：独立计时9、包装器19、模型驱动12，共40项通过。下一正式新产物窗口优先完整同8de生命周期，显式ready180/cancellation-startup300/tools-startup300/total3600，真实stop15不变；去掉tools-only与expiry。未取得工具、写回/Graph/拒绝/撤权完整AMD实证前保持待回归。
+
+## de725 交付预检与撤权断言
+
+交付快照 `de725506bb138fbee0a833681e4982598594f273` 含手动模型目录续期及外发前连接重验。Rosetta 构建与槽位均退出 0。已交付 QEMU 的清单与构建清单一致，宿主从交付归档独立复算 `shiju` 为 `364da220f8ff1f56f151619aaae282e28e270cb93bbcc1edfa71d1a3ed22da32`、`acp` 为 `0da74e85b1b5f724b7139edea16a54ca2d5108ee59db9deb97a1a75c680a79a8`、`aionrs-acp` 为 `e65a8c6c45992eaeb4793fe5f004783c03445b06050ea64a1b1330d03bbe2cb7`。本轮预检仅在宿主完成。
+
+该版本上 Auggie 实测在 MCP 审查撤权后仍向上游发送了一次目录 GET。AionRS 也经过共享模型解析，且原 `prepare_with_mounts` 在 AionRS 专属 MCP 审查前调用可续查的 `get_provider_for_bound_model`。AionRS 自身是否发生外发仍待实测。两个撤权回合现均以撤权请求完成后到 Chat 返回间的上游 HTTP 入口计数为准。任何新增 HTTP 都会使断言失败，包括目录 GET 和认证失败的请求。原网关拒绝和匹配推理 POST 为零的断言仍同时检查。报告保存各回合所对应的闭集请求索引与计数，不保存凭据或载荷。模型驱动 15、计时 9、包装器 19，共 43 项定向 Python 测试通过。
+
+下一完整预置运行在新私有 HOME 下复制完整冻结树，重验三件套和候选，然后以默认长路径、默认历史和 umask 0002 执行 `verify_aionrs_linux_preloaded.py`，参数为 `--gateway-ready-timeout 180 --cancellation-startup-timeout 300 --tools-startup-timeout 300 --timeout 3600`。de725 可用作生命周期和工具对照，MCP 撤权的正式回归使用包含共享前置审查修复的合批。两架构均有默认空态成功及错安装 ID 拒绝证据，匹配 ID 的取消及失败后同根重试待独立资源窗口。AionRS 引擎以当前绑定的 Chat 模型运行。付费上游的实际请求仍需明确授权的连接和费用范围。

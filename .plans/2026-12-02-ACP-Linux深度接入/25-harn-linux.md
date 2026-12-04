@@ -59,3 +59,9 @@ AMD64 Rosetta 固定 v6 构建退出 0，实际版本、ELF、库闭包、归档
 ## AMD64 QEMU 短窗口
 
 北京时间 11:05 宿主内存压力连续两次为 WARN，按调度要求立即让位。未启动 QEMU、未传输制品或运行探针，本轮 AMD64 内核断言 0 项。下次宿主恢复正常且获配独占窗口后，复用原 v6 ELF 与已编译 Worker 探针，单项有界执行。 [资源检查记录](../../docs/dev/acp/mcp-acceptance/linux/harn.md#2026-12-04-amd64-qemu-短窗口预检)
+
+## AMD64 QEMU Worker 对照
+
+宿主恢复正常后，在完整 x86_64 内核验证两个候选文件摘要。首轮单项退出 101，Worker 拒绝 0775 祖先。迁入可信主目录后的有效复测命中 1 项、通过 0 项，47.27 秒退出 101，首错为 Worker 断开。独立观察到 Bubblewrap 两层 PID 命名空间及 `NoNewPrivs=1`，未观测到 Harn 原生进程或双层 seccomp。进程和中继均清理，12:09:42 已交回 QEMU。仍待原生首错取证、成功的 AMD64 Worker 回执、新配方双架构复现与正式正向验收。 [内核对照与回收记录](../../docs/dev/acp/mcp-acceptance/linux/harn-amd64-worker-qemu.json)
+
+离线核对后，优先验证旧 892.82 MiB ELF 在 `-m 1792` 客户机被整份复制进 Bubblewrap 默认 tmpfs 的容量边界。现场只有 Worker 读端 EOF，缺实际 `MemTotal` 与 Bubblewrap stderr，容量原因还需小文件和原 ELF 装载对照。两种装载均使用不存在的执行标记，保留 stderr、退出码和实际内存读数，之后才视结果重跑原 Worker。未再借用 QEMU 或启动编译。 [精确复验命令](../../docs/dev/acp/mcp-acceptance/linux/harn.md#退出-101-的离线判读与复验命令)

@@ -1,0 +1,108 @@
+{
+  "scope": "Old fixed v6 AMD64 Worker in full-system x86_64 QEMU before rebuilding the reproducible bundle",
+  "environment_kind": "system_emulation",
+  "host_preflight": {
+    "observed_at": "2026-12-04T12:02:41+08:00",
+    "memory_pressure_level": 1,
+    "memory_pressure": "normal",
+    "system_wide_memory_free_percent": 61,
+    "cpu_idle_percent": 75.32
+  },
+  "guest": {
+    "architecture": "x86_64",
+    "kernel": "5.15.0-203-generic",
+    "glibc": "2.35",
+    "bubblewrap_on_path": "0.6.1",
+    "qemu_memory_mib": 1792,
+    "guest_memtotal_kib_during_run": null,
+    "uid": 1000
+  },
+  "verified_artifacts_in_guest": {
+    "harn-native": {
+      "sha256": "3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5",
+      "bytes": 936192272,
+      "mode": "0700",
+      "links": 1
+    },
+    "harn-linux-worker": {
+      "sha256": "7705e3686dfdc50d49fa926f15d0ea7c4a75c760035cf67ebbb2eb52b3cc7caf",
+      "test_source_sha256": "2a64bba852ed85569f283250b90ab11b7957cbf198351c6fd75e13957da66417",
+      "bytes": 20023304,
+      "mode": "0700",
+      "links": 1
+    }
+  },
+  "test_filter": "--ignored --exact harn_v6_native_readonly_worker --nocapture",
+  "limits_seconds": {"probe": 120, "outer_timeout": 145, "outer_kill_after": 10},
+  "first_launch": {
+    "started_at": "2026-12-04T04:06:22Z",
+    "duration_seconds": 16.38,
+    "run": 1,
+    "passed": 0,
+    "failed": 1,
+    "exit_code": 101,
+    "failure": "Worker::spawn rejected a private directory with an insecure ancestor",
+    "observed_ancestor_mode": "0775",
+    "target_processes_remaining": 0
+  },
+  "retry_wrapper_preflight": {
+    "run": 0,
+    "exit_code": 1,
+    "failure": "The external cleanup check walked unrelated root-private directories under /tmp",
+    "recovery": "Check only the current user's shiju-acp-relay sockets"
+  },
+  "private_directory_run": {
+    "started_at": "2026-12-04T04:08:42Z",
+    "finished_at": "2026-12-04T04:09:29Z",
+    "duration_seconds": 47.27,
+    "run": 1,
+    "passed": 0,
+    "failed": 1,
+    "ignored": 0,
+    "filtered_out": 0,
+    "exit_code": 101,
+    "last_error": "Harn worker disconnected",
+    "error_source_line": 55,
+    "sandbox_stderr_available": false,
+    "native_engine_observed": false,
+    "native_dual_seccomp_verified": false,
+    "authenticated_inference_count": null,
+    "readonly_tool_and_cancel_verified": false
+  },
+  "independent_guest_observation": {
+    "observed_processes": [
+      {"pid": 60190, "start_ticks": 7101660, "role": "harn-linux-work", "no_new_privs": 0, "seccomp": 0, "seccomp_filters": 0, "pid_namespace_levels": 1},
+      {"pid": 60194, "start_ticks": 7103498, "role": "bwrap", "no_new_privs": 1, "seccomp": 0, "seccomp_filters": 0, "pid_namespace_levels": 1},
+      {"pid": 60195, "start_ticks": 7103508, "role": "bwrap", "no_new_privs": 1, "seccomp": 0, "seccomp_filters": 0, "pid_namespace_levels": 2}
+    ],
+    "remaining_identities": [],
+    "relay_directories_observed": 1,
+    "relay_sockets_remaining": 0,
+    "target_processes_remaining": 0,
+    "cleanup_finished_at": "2026-12-04T04:09:31Z"
+  },
+  "qemu_released_at": "2026-12-04T12:09:42+08:00",
+  "qemu_left_running_for_next_task": true,
+  "rosetta_retrieval_vm_stopped_at": "2026-12-04T12:05:17+08:00",
+  "host_memory_pressure_at_release": "normal",
+  "offline_boundary_analysis": {
+    "container_serial_log_lines_between_040600_and_040945_utc": 0,
+    "worker_transport": "pipes and an in-process duplex stream; model forwarding uses a separate Unix relay",
+    "worker_discarded_child_stderr": true,
+    "elf_interpreter_from_archived_candidate": "/lib64/ld-linux-x86-64.so.2",
+    "elf_loadable_file_bytes": 364612480,
+    "elf_bytes_copied_by_bubblewrap": 936192272,
+    "required_memtotal_kib_at_4096_byte_pages_for_payload_alone": 1828504,
+    "tmpfs_capacity_hypothesis_confirmed": false
+  },
+  "raw_evidence_sha256": {
+    "guest.log": "e5d84dfdf03787f51a2f7fce35812205990bbb8313062f306392c1b77896ff3e",
+    "observer.json": "a0d63a94f68d4a26d7f1319458ad6d35769f88c3cbe555454515ac50400bf617",
+    "retry.log": "b120af435aff576df23861fd7b98c0eeb8b619e6017ed09d74236692dba18e7d",
+    "private-run.log": "b656425233478807986758fc6366dc05b617bcdaaeb03254f9b4d56396e6fcee",
+    "retry-observer.json": "1767e5fc7cf5a3c1da3080144d8e9302cf61136e8c38279d3701c7a5e2272145"
+  },
+  "ran_cargo": false,
+  "ran_formal_gateway": false,
+  "used_real_supplier_account": false
+}

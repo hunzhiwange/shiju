@@ -237,3 +237,49 @@ harn_http -H 'Content-Type: application/json' --data-binary "$selection" "$sourc
 北京时间 11:04–11:05，宿主连续两次观测 `kern.memorystatus_vm_pressure_level=2`（WARN），物理内存 48 GiB，交换使用 7805.31 MiB，总量 9216 MiB。未观察到运行中的 `qemu-system`，现有虚拟磁盘仍有系统虚拟化进程的文件引用。立即让出窗口，未启动 QEMU 或 Cargo，未传输二进制。AMD64 Worker 实测 0 项。
 
 宿主压力恢复正常且确认独占后，可用上文固定 AMD64 v6 ELF 和 Worker 探针在完整 x86_64 内核复验。核对两份 SHA-256 后，以非 root 执行精确过滤的单项用例，沿用探针内部 120 秒上限及外层有界清理，退出后确认任务进程回收并交还窗口。该用例的取证范围是旧 v6 受限 Worker 的内核边界。新配方制品和正式正向网关继续排队。
+
+## 2026-12-04 AMD64 QEMU Worker 对照
+
+宿主内存压力恢复正常，CPU 空闲 75.32%。在完整 x86_64 Linux `5.15.0-203-generic`、glibc 2.35、Bubblewrap 0.6.1 下以 UID 1000 核对两份 ELF 的原始 SHA-256、0700 权限和单硬链接。只取回先前编译的引擎和探针，取件用 Rosetta 实例随即恢复停止状态。 [双文件与运行回执](harn-amd64-worker-qemu.json)
+
+首轮命中 1 项，退出 101。共享验收根为 0775，`Worker::spawn` 正确拒绝该祖先路径，未启动 Bubblewrap。将相同制品和临时根移到用户主目录直属的 0700 目录。期间外层脚本对 `/tmp` 扫描过宽导致预检退出，该次启动 0 项。收窄为观察本用户的 Harn relay 后，正式复测单项命中 1 项，47.27 秒，0 项通过，退出 101。首条错误为 `Harn worker disconnected`。外层有界运行 145 秒，未触发超时。既有 Worker 丢弃子进程 stderr，本次未定位断开的精确原因。 [原始回执摘要](harn-amd64-worker-qemu.json)
+
+独立观察记录两个 Bubblewrap PID，子进程处于两层 PID 命名空间且 `NoNewPrivs=1`。没有观测到 Harn 原生子进程或双层 seccomp。认证请求数未计量，两轮流、原工具 ID 和取消无通过回执。观察到一个私有 relay，最终剩余 0；探针和两个 Bubblewrap 身份均已退出。北京时间 12:09:42 已交回 QEMU，保留共享客户机供下一任务。未运行 Cargo、正式网关或真实账号。新可复现制品、AMD64 成功内核回执及正式正向验收仍待完成。下一次先在可信私有根保留受限启动的诊断证据。 [进程与回收记录](harn-amd64-worker-qemu.json)
+
+### 退出 101 的离线判读与复验命令
+
+- 首轮明确在 `Worker::spawn` 的目录策略处结束。第二次有效运行越过了目录策略，触发了 Bubblewrap 两层 PID 命名空间。运行窗口内 QEMU 容器串口日志为 0 行，现有 Rust 错误只证明 ACP 读端遇到 EOF。`Worker` 使用管道和内存双向流，进程创建时开启独立会话，没有 PTY。Unix relay 的 socket 曾存在且已回收，只有 socket 观察，缺少模型请求数。现场 `bwrap --version` 为 PATH 上的系统包 0.6.1，受限启动另走固定位置并核验至少 0.13.1，未从现场 PID 采集到实际 `/proc/<pid>/exe`。
+- 已核对的 ELF 字节保存在旧归档，离线读到解释器 `/lib64/ld-linux-x86-64.so.2`，可加载段在文件中占 364612480 字节。生产 `--ro-bind-data` 会把整个 936192272 字节文件复制到 Bubblewrap 私有根 tmpfs，再进入 seccomp 和实际执行。当前 QEMU 启动参数 `-m 1792`，内核为 tmpfs 默认使用可用物理页的一半。按 4096 字节页对齐，仅该文件就要求 `MemTotal` 至少为 `1828504 kB`，距离名义总量只余约 6.35 MiB。实际 `MemTotal` 和 Bubblewrap stderr 没有留在本轮回执，容量不足是待定假设。[Bubblewrap 复制](https://github.com/containers/bubblewrap/blob/v0.13.1/bubblewrap.c#L1445-L1472) · [Bubblewrap 根挂载](https://github.com/containers/bubblewrap/blob/v0.13.1/bubblewrap.c#L3061-L3107) · [Linux tmpfs 默认限制](https://github.com/torvalds/linux/blob/v5.15/mm/shmem.c#L116-L125)
+
+下次获配 QEMU 后，仍用非 root 用户和主目录直属的 0700 根。现有制品位于 `/home/ubuntu/.harn-v6-worker.AyX52boI`。先读实际内存与固定 Bubblewrap 版本，再串行跑小文件与原 ELF 的装载对照。命令提供一个不存在的固定执行路径作为复制完成标记，装载的字节在两个分支中均不执行，也没有模型或 relay。保留 stderr 和实际退出码。
+
+```bash
+set -euo pipefail
+umask 077
+test "$(id -u)" -ne 0
+root=/home/ubuntu/.harn-v6-worker.AyX52boI
+engine="$root/runtime/harn-native"
+bwrap=/opt/shiju/libexec/bubblewrap-0.13.1/bwrap
+test "$(stat -c '%u %a' "$root")" = "$(id -u) 700"
+test "$(stat -c '%u %a' "$bwrap")" = '0 755'
+test "$("$bwrap" --version)" = 'bubblewrap 0.13.1'
+awk '/^(MemTotal|MemAvailable|SwapFree):/ {print}' /proc/meminfo
+getconf PAGE_SIZE
+printf '%s  %s\n' 3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5 "$engine" \
+  | timeout -k 5s 75s sha256sum -c
+out=$(mktemp -d "$root/bwrap-diag.XXXXXXXX")
+printf 'small control\n' > "$out/small"
+stage_payload() {
+  local label=$1 input=$2 status=0
+  LC_ALL=C timeout -k 5s 70s "$bwrap" \
+    --unshare-user --disable-userns --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
+    --die-with-parent --cap-drop ALL --clearenv --perms 0555 --ro-bind-data 3 /payload \
+    -- /.shiju-stage-complete 3<"$input" </dev/null >"$out/$label.out" 2>"$out/$label.err" || status=$?
+  printf '%s exit=%s\n' "$label" "$status"
+  cat "$out/$label.err"
+}
+stage_payload small "$out/small"
+stage_payload harn "$engine"
+```
+
+小文件应到达找不到 `/.shiju-stage-complete` 的错误。若原 ELF 在写 `/payload` 时实报 `No space left on device`，即可区分容量限制与后续执行。若两次都到达标记，再用同一私有根、两个固定 SHA 和现成 `harn-linux-worker`，以 `RUST_BACKTRACE=1` 重试原单项并保留同一有界运行和清理，定位是哪条 ACP 请求遇到 EOF。若仍需区分 Bubblewrap 执行与 Harn 启动，另取诊断窗口只跟踪 `execve` 和子进程退出状态。所有对照仅作为诊断，生产门控维持关闭。

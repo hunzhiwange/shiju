@@ -1,6 +1,6 @@
 # AionRS Linux 验收记录
 
-双架构均已通过源码复现、默认空态安装及同版正式回环全链路。两个独立目标各通过 67 项断言，含工具、实际宿主写回和两类撤权零 HTTP。匹配安装 ID 取消、失败后同根重试及供应商账号授权另行跟踪。
+任务 6 已完成。ARM64 和 AMD64 均已通过当前配方的同根冷源码发布。两种架构在各自 Linux 内核上分别通过 67 项正式回环断言，含会话恢复、工具、宿主写回和两类撤权各自零 HTTP。ARM64 实测匹配安装 ID 取消两次，安装器、受管暂存和临时目录均清理。真实供应商账号和付费请求待单独授权后验证。
 
 | 能力 | 实现合同 | 当前证据 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@
 
 AionRS 固定上游 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`（0.2.11），归档 SHA-256 `102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688`。RustCodeGraph 固定 `8c12a80fde2959486b97d8139f2abb5010a99935`（2.0.0），归档 SHA-256 `02677d6e37950f07cc9ed6d2bbd3d04bad957461ca6be1530642c3b0c0d23dce`。来源、锁文件、补丁、处理后完整源码树、工具链及实际 ELF 链接闭包进入构建回执。实际引擎版本另由 JSON Stream `ready.version` 校验。
 
-构建固定 Rust 1.99.1、本机 GNU target、release / locked / 单 job；从账号数据库定位实际工具链文件，拒绝 root、可被其他用户写入的工具链及源码外 Cargo 配置。每次使用 `/tmp` 私有 HOME、Cargo home 和 target，清除继承的 PATH、wrapper、target 和编译环境；不采用继承缓存或可执行路径。运行时的额外库名称必须先与 `extra_libraries` 精确对应。缺库或未知 ELF 闭包拒绝安装，不能改为加载任意宿主库。
+构建固定 Rust 1.99.1、本机 GNU target、release / locked / 单 job；从账号数据库定位实际工具链文件，拒绝 root、可被其他用户写入的工具链及源码外 Cargo 配置。受管安装在注册表私有 Stage 内为两套构建分别创建私有 HOME、Cargo home、target 和临时目录，清除继承的 PATH、wrapper、target 和编译环境；不采用继承缓存或可执行路径。运行时的额外库名称必须先与 `extra_libraries` 精确对应。缺库或未知 ELF 闭包拒绝安装，不能改为加载任意宿主库。
 
 桥接器包含源码合同，固定自身摘要会产生循环。独立审查固定引擎、图工具、图回执、许可证及库；另固定构建回执模板，模板仅将桥接器的两个摘要字段留空。注册表以当前 ShiJu 旁的真实打包 `aionrs-acp` sibling 补齐这两处，再计算完整回执摘要和完整文件图。不接受 PATH、环境路径、符号链接或磁盘自报回执作为审查锚。`review_linux_candidates.py` 重新量取两次独立构建的全部输出和来源，只有一致时才写入仓库审查数据；它不执行、安装或发布候选。独立测试覆盖该摘要闭环和本地回执伪造。
 
@@ -26,7 +26,7 @@ Edit 必须有本会话成功 Read，宿主文件与快照基线不同则拒绝�
 
 ## 原生输出到正式回归的顺序
 
-以下在两个独立 Linux 内核各执行一次。由调度会话统一执行；仅 Python 定向用例已运行，其他命令尚未运行。先用槽位构建打包桥接器，把路径保存到固定私有目录，随后只用源码配方构建供应商与图工具。
+以下记录源码复现、制品审查和正式回归的顺序。构建按架构使用 GNU 工具链，运行与隔离在各自 Linux 内核上验收。先用槽位构建打包桥接器，把路径保存到固定私有目录，随后只用源码配方构建供应商与图工具。
 
 ```sh
 mkdir -m 700 /tmp/aionrs-native-review
@@ -51,7 +51,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --lib aionrs_linux_nat
 python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && mkdir -p "target/acp-linux-evidence/$(uname -m)" && python3 scripts/verify_acp_linux_backend.py --agent aionrs --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/aionrs.json"'
 ```
 
-正式驱动使用真实安装/发现、ACP 桥、供应商引擎、技能文件、Host FS 和隔离图进程；只有模型上游为授权回环夹具。覆盖安装幂等、模型选择、流式续轮、取消后续轮、网关重启文本回放、原 call ID 工具结果、一次性批准与拒绝、审查撤权和清理。执行次数、物理工具执行计数和通过断言数须在统一回归补录，当前均不宣称已验证；物理执行计数需结合进程观察补证。DEB/RPM sibling 实际分发仍由任务 47 覆盖。
+正式驱动使用真实安装/发现、ACP 桥、供应商引擎、技能文件、Host FS 和隔离图进程；只有模型上游为授权回环夹具。覆盖安装幂等、模型选择、流式续轮、取消后续轮、网关重启文本回放、原 call ID 工具结果、一次性批准与拒绝、审查撤权和清理。实测断言、上游请求和各原调用 ID 计数见两份 19a2 正式回归。单独的物理函数计数未采集。DEB/RPM sibling 实际分发仍由任务 47 覆盖。
 
 轻量静态检查：两个归档摘要吻合，五个引擎补丁及图补丁在固定来源上无 fuzz 应用成功，完整源码树摘要已录入。此项不代表代码已编译或行为已通过。
 
@@ -424,12 +424,12 @@ sudo -n /usr/bin/unshare --mount --propagation private --net /bin/sh -c '
 
 ## 双架构同根冷发布的执行入口
 
-以下已静态核对，待调度分配串行构建时段后执行。本轮没有启动构建、Rosetta 或 QEMU。输入固定为 `931f85e1b34be302242c87b7064b14f00ea0c04d` 和配方 `22e5eec056586ca2e7347feb2d6342320915443af844a8b03c3dd502ceba93f8`。前节 `96865b1be` 的真实 ARM64 取消和零残留证据继续独立归档。
+以下入口已用于两架构的串行冷发布，实测见后两节。输入固定为 `931f85e1b34be302242c87b7064b14f00ea0c04d` 和配方 `22e5eec056586ca2e7347feb2d6342320915443af844a8b03c3dd502ceba93f8`。前节 `96865b1be` 的真实 ARM64 取消和零残留证据继续独立归档。
 
 | 架构 | 后续目标与资源 |
 | --- | --- |
 | ARM64 | 原生 AArch64 Lima，源 `/home/xiangmin.guest/acp-acceptance/build/931f85e1b34be302242c87b7064b14f00ea0c04d/shiju`，制品基准 `/home/xiangmin.guest/acp-acceptance/evidence/931f85e1b34be302242c87b7064b14f00ea0c04d/aarch64`，原物理槽根 `/home/xiangmin.guest/acp-acceptance/build/f7f5d062ddfb04e8d6a379f58476caf836d73915/shiju`。正式三件套已交付。交付时客体根盘约余 19 GiB，开跑前复测。 |
-| AMD64 | 既有联网的 VZ/Rosetta Jammy 专用容器 `shiju-aionrs-amd64-build-9ff`，沿其非 root UID 10001。等当批 AMD64 三件套和冻结源交付，再确认该容器能读同一 `/work` 卷上的正式清单、源树和共享物理槽。既有合批槽根是 `/work/fixed/5e23f61fe10686bf096ab77f26e8947ee114891f/shiju`。以当次调度回读的物理锁位置为准，不用另一个 `/work/target` 代替。QEMU 的旧证据不用于这次源码构建。 |
+| AMD64 | 既有联网的 VZ/Rosetta Jammy 专用容器 `shiju-aionrs-amd64-build-9ff`，沿其非 root UID 10001。固定源码位于 `/work/fixed/931f85e1b34be302242c87b7064b14f00ea0c04d/shiju`，正式三件套位于 `/work/build-evidence/931f85e1b34be302242c87b7064b14f00ea0c04d/bin`。既有合批槽根是 `/work/fixed/5e23f61fe10686bf096ab77f26e8947ee114891f/shiju`。以当次调度回读的物理锁位置为准，不用另一个 `/work/target` 代替。QEMU 的旧证据不用于这次源码构建。 |
 
 获配独占时段后，到相应目标以普通用户复查 `uname -m`、`df -hP`（状态根候选、正式源和物理槽卷）、`free -h`、实际重型进程和同一物理槽的 `slot-1.lock`。空间要覆盖下载、多份展开树和新私有 Cargo 目标。本次运行的构建工作树现在位于状态根的文件系统，所以不能用只有旧 `/tmp` 或缓存卷的可用空间判断。首次提交使用固定 Graph 归档主机的回环 503 注入，第二次恢复默认网络，须允许固定来源和 Cargo.lock 所列依赖的正常下载。协议、源和工具的摘要仍由原配方校验。禁止给两轮复制已有受审 ELF 或复用编译缓存。1.99.1 工具链从真实账号的固定路径量测。已有未编译归档留存，但正式入口仍用每次构建单独的 HOME、注册目录、目标和临时目录，避免继承用户 Cargo 配置。已有父目录 Cargo 配置时在启动前停止，保留原配置。
 
@@ -453,4 +453,21 @@ ARM64 Lima 实际运行 `1f04eade1` 的两阶段入口，正式网关三件套�
 
 第一次正式安装发出一次到固定 Graph 源的 CONNECT，收到注入的 503 并返回 `success=false`。第一轮真实回执逐字保留，SHA-256 为 `5e36b1f347fe79239afe89c6614ab2170a5d8686f5eccd623ef6e4d9461c28d3`。确认空态和第一网关清理后关闭代理，相同 state、config 设备号和 inode 通过正式 `--resume`。独立观测到 RustCodeGraph 与 AionRS 两个实际 Cargo 进程，engine 构建日志为 4 分 48 秒。第二轮原 HTTP 回执有真实安装进度，异 ID 仍无法读取或取消。发布后独立量测六文件，四个架构受审摘要全部命中，使用本批桥接及回执 `5fc3482877d0ddfe430a718bbe562c28e40b8e752bc09b720fc404043888c180`。正式默认发现和两次不重编幂等 POST 全部通过。
 
-整个观察窗口约 526.001 秒，采样 106 份，最低可用 14,837,329,920 字节。两个入口退出 0，所见后代的 PID/start 均无残留，正式网关清理通过，原物理槽 1 已释放。没有启动 AMD64，也没有干预另外的 ARM64 验收实例。[冷源码发布和独立证据](aionrs-arm64-cold-resume-931f.json)保存原失败及恢复报告、计数和产物摘要。当前配方仍待 AMD64 独立同根冷发布。
+整个观察窗口约 526.001 秒，采样 106 份，最低可用 14,837,329,920 字节。两个入口退出 0，所见后代的 PID/start 均无残留，正式网关清理通过，原物理槽 1 已释放。没有启动 AMD64，也没有干预另外的 ARM64 验收实例。[冷源码发布和独立证据](aionrs-arm64-cold-resume-931f.json)保存原失败及恢复报告、计数和产物摘要。
+
+## AMD64 931f 同根失败后冷源码发布通过
+
+在联网的专用 Ubuntu 22.04 Lima/VZ Rosetta 容器中，以 UID 10001、umask 0002 和 nice 15 运行 x86_64 GNU 正式入口。冻结源和三件套均为 `931f85e1b34be302242c87b7064b14f00ea0c04d`，固定 Rust 1.99.1。复量三件套和工具链 SHA，核对 GNU AMD64 ELF、物理槽 1 与六项固定源连通探测。测试状态位于用户 HOME 下新建的 0700 专用根。
+
+首次正式 POST 在 Graph 固定来源的一次代理 CONNECT 收到 503，真实回执返回 `success=false`，未发布。原 JSON SHA-256 为 `6444d7ffca01ee20aec820696c6b747b5b6741df5e3f7fe9d3cea4a2d469c443`。关闭本轮下载代理后，保留原 state 与 config 两个目录的设备号和 inode，经同一网关版本的正式 `--resume` 从空态构建。独立采样捕获 `rustcodegraph` 与 `aionrs` 两个实际 Cargo 目标，均用 `--locked --release -j 1 --target x86_64-unknown-linux-gnu`。AionRS 引擎的 release 编译用时 26 分 58 秒。正式安装报告确认活动进度，异 ID 无法查看或取消。产物发布后独立复量更新后的六文件图，原四项 AMD64 受审摘要全部命中，本批总回执 SHA-256 为 `94e18b8026edf4100cb6f06daa002bc6e8e4f98f81c1fc9804e9e64c26ffa02b`。随后默认发现规范绝对入口，连续两次正式 POST 幂等且没有重编。
+
+观察窗口 2188.148 秒，共 437 份采样和 354 个后代 PID/start 身份。网关、安装和编译进程均清理，唯一受管发布目录保留，物理槽 1 已释放。执行入口和独立观察器均退出 0。本轮的 VZ/Rosetta 证据覆盖构建与安装。独立 x86_64 内核运行证据沿用 19a2 的 QEMU 正式回归。[AMD64 冷发布和独立证据](aionrs-amd64-cold-resume-931f.json)。
+
+## 任务 6 验收汇总
+
+| 验收 | ARM64 | AMD64 |
+| --- | --- | --- |
+| 931f 同根失败后冷源码发布、默认发现、两次幂等及六文件摘要 | [原生 Lima](aionrs-arm64-cold-resume-931f.json) | [GNU VZ/Rosetta](aionrs-amd64-cold-resume-931f.json) |
+| 19a2 正式模型和工具全链路，含两类撤权各自零 HTTP | [原生 Lima，67 项通过](aionrs-arm64-19a2-regression.json) | [独立 x86_64 QEMU，67 项通过](aionrs-amd64-19a2-regression.json) |
+
+931f 在 ARM64 上另经两次真实匹配安装 ID 取消验证，均无残留。AMD64 确认相同受管构建清理配方能够同根恢复并冷发布。真实供应商付费源需另外授权。当前平台合同不声明 `cli_local` 或原生 `session/load`、`fork` 支持。[ARM64 真实取消记录](aionrs-arm64-install-interruptions-931f.json)。

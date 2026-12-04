@@ -341,4 +341,10 @@ PYTHONPATH="$source/scripts" python3 -B -m acp_skill_coexistence.vtcode_linux_re
 
 后续需让已审核的 VT Code Linux 会话模型路径使用网关自有环境，并打通桌面请求到只读请求级沙箱的接线。当前 `bind_desktop_access` 总是保留 `desktop_workspace`，VT Code 的 Linux 沙箱启动入口拒绝此字段。首轮 ACP 聊天与沙箱生命周期仍待修复后实测。先前 `200/409` 的活动 Unix 绑定撤权回执继续有效，本轮公开撤权是在首轮受阻后的目录拒绝证据。生产审批表仍为空，AMD64 验收待排期。
 
+## 默认选模修复待复验
+
+Linux GNU 的 VT Code 已绑定模型请求在创建启动配置前消化默认规格中的完整 `VT_ACP_ENABLED=1` 和 `VT_ACP_ZED_ENABLED=1` 组合。匹配条件包括固定 `acp` 参数。请求仍校验受审命令、参数和制品，ACP 改由已有只读 TOML 启用。显式空环境使用相同的校验。任意额外键、替换值、缺失开关或用户提供的启动引用仍由原环境校验拒绝。原生 CLI 继续使用发现规格的环境开关，其他平台沿用原逻辑。
+
+新增三项运行时定向用例，覆盖默认与显式环境等价、拒绝任意环境或错误参数，以及两种配置同样无法启动未审核文件。注册表新增一项逐个篡改已安装 ELF、构建回执和隔离回执的用例。下一轮用槽位分别运行 `llm-runtime --lib acp_linux_vtcode_`（预计 6 项）和 `acp-agent-registry --lib acp_linux_vtcode_`（预计 7 项），并以共享实验网关复验默认冷安装、选模和首轮。本轮只做定向静态检查，生产审批表仍为空。
+
 原始日志、完整 ELF 审查与候选制品在本机 `target/vtcode-linux-46-arm64-exec-lock/`。当前证据覆盖候选进程、正式沙箱入口和合成 Unix 上游。正式网关选择与发布回执和 AMD64 回归仍待分配，保留生产门控。AMD64 先前暂存的探针源码需要同步本轮的 `execveat` 签名修复和进程清理逻辑。

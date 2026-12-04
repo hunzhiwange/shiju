@@ -133,3 +133,24 @@ fn acp_linux_vtcode_managed_publishes_only_a_verified_private_copy() {
     // A failed independent installation cannot replace the earlier valid copy.
     verify_payload(&installed, &manifest, &review, target).unwrap();
 }
+
+#[test]
+fn acp_linux_vtcode_managed_rejects_each_tampered_installed_member() {
+    let target = target();
+    let (package, manifest, review) = candidate(&target);
+    let root = tempfile::tempdir().unwrap();
+    install_packaged(root.path(), package.path(), &manifest, &review, &target).unwrap();
+    let installed = root.path().join(&manifest.managed_runtime.directory);
+
+    for name in ["vtcode", "build-receipt.json", "isolation-receipt.json"] {
+        let path = installed.join(name);
+        let original = fs::read(&path).unwrap();
+        let mut changed = original.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        fs::write(&path, changed).unwrap();
+        let error = verify_payload(&installed, &manifest, &review, &target).unwrap_err();
+        assert!(error.contains("checksum mismatch"), "unexpected result for {name}: {error}");
+        fs::write(path, original).unwrap();
+        verify_payload(&installed, &manifest, &review, &target).unwrap();
+    }
+}

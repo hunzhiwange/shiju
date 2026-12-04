@@ -71,8 +71,7 @@ fn verify_glm_launch_host() -> anyhow::Result<()> {
 
 pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result<()> {
     if cfg!(target_os = "linux") {
-        // VT Code's sandbox and Amp's fixed install are candidates. Neither
-        // supplies a reviewed production session-model launch on Linux.
+        // The Linux driver must discover the installed, reviewed model entry.
         anyhow::ensure!(
             (LINUX_GNU && matches!(agent, "glm-acp-agent" | "iflow"))
                 || drivers::linux_driver(agent).is_some(),
@@ -211,9 +210,8 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
     #[cfg(target_os = "linux")]
     let config = reviewed_auggie.as_ref().unwrap_or(config);
     let bound = resolved.connection().is_some();
-    if bound {
-        validate_connection_environment(agent, config)?;
-    }
+    let bound_config = bound.then(|| connection_launch_config(agent, config)).transpose()?;
+    let config = bound_config.as_deref().unwrap_or(config);
     verify_session_model_config_for_connection(agent, config, bound)?;
     let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, config, identity)?;
     profile.apply_model(resolved);
@@ -222,6 +220,34 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
     }
     profile.bind_state_root(agent, state_root())?;
     Ok(profile)
+}
+
+fn connection_launch_config<'a>(
+    agent: &str,
+    config: &'a agent_config::schema::AcpAgentConfig,
+) -> anyhow::Result<std::borrow::Cow<'a, agent_config::schema::AcpAgentConfig>> {
+    use std::borrow::Cow;
+
+    // Linux VT Code's stock launch uses these two switches. The reviewed
+    // model sandbox enables ACP through the request-owned read-only TOML.
+    let config = if LINUX_GNU
+        && agent == "vtcode"
+        && config.args == ["acp"]
+        && config.env.len() == 2
+        && ["VT_ACP_ENABLED", "VT_ACP_ZED_ENABLED"]
+            .iter()
+            .all(|key| config.env.get(*key).is_some_and(|value| value == "1"))
+    {
+        Cow::Owned(agent_config::schema::AcpAgentConfig {
+            command: config.command.clone(),
+            args: config.args.clone(),
+            env: Default::default(),
+        })
+    } else {
+        Cow::Borrowed(config)
+    };
+    validate_connection_environment(agent, &config)?;
+    Ok(config)
 }
 
 pub(crate) fn validate_connection_environment(

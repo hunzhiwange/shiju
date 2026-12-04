@@ -1,0 +1,156 @@
+{
+  "scope": "one fixed-source x86_64 v6 candidate built via Rosetta; native x86_64 kernel isolation and production authorization not verified",
+  "build_exit_code": 0,
+  "build_started": "2026-12-04T01:40:50Z",
+  "build_finished": "2026-12-04T02:16:19Z",
+  "engine_version": "harn 0.10.201",
+  "target": "x86_64-unknown-linux-gnu",
+  "glibc": "glibc 2.35",
+  "rustc": [
+    "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "binary: rustc",
+    "commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67",
+    "commit-date: 2026-10-13",
+    "host: x86_64-unknown-linux-gnu",
+    "release: 1.99.1",
+    "LLVM version: 23.1.1"
+  ],
+  "receipt": {
+    "version": "0.10.201",
+    "source_revision": "4914194ae9f56b0046210ca90ef6f927988e727e",
+    "source_sha256": "26aca7b48967035e57924268ba86fce9b0adc8b687d006346deb755d662f7d2f",
+    "patch_sha256": "30752aa0fadd36675e1b088cbca5eb8a20de3e98cc0cc1f5a0c5b7d1e10d420a",
+    "launcher_patch_sha256": "976bb1a827d06654d1e7139a39a5bda3870b68ca13098ad0c9ecb9d03271d3af",
+    "unix_relay_patch_sha256": "4bae5e54437d452256aba642aeff6c11816e02822986a0b3060a283a17129e37",
+    "cargo_lock_sha256": "847fdd1d35c684aa8d7e29cc7165cffe3fc61f578e3aa25710a7a965159a170e",
+    "rust_toolchain": "1.99.1",
+    "target": "x86_64-unknown-linux-gnu",
+    "engine_sha256": "3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5"
+  },
+  "files": {
+    "LICENSE-APACHE": {
+      "sha256": "9d76cc919a35adc1886de5cba35ca298a9c08f22dd601db9ff2e79cf10b9390b",
+      "bytes": 10759,
+      "mode": "0o600",
+      "links": 1
+    },
+    "LICENSE-MIT": {
+      "sha256": "5dd385784746f992ae1662b9a89d7506e93d99a2c411a5e56de78063de1c51b8",
+      "bytes": 1072,
+      "mode": "0o600",
+      "links": 1
+    },
+    "agent.harn": {
+      "sha256": "6e312194b007bf517450839268573adfc902bc43f3d0ca9e7506e2d819d3e9a8",
+      "bytes": 2020,
+      "mode": "0o600",
+      "links": 1
+    },
+    "build-receipt.json": {
+      "sha256": "2412efefebe244a31f226a668c1a46ab55c1fa1c19b75b69035cbf3c0212aff4",
+      "bytes": 684,
+      "mode": "0o600",
+      "links": 1
+    },
+    "harn": {
+      "sha256": "c27063ec7feb7fd69811b5cdc99a0a819e265a7f63b8a9baaa14632a109b2258",
+      "bytes": 18782,
+      "mode": "0o700",
+      "links": 1
+    },
+    "harn-native": {
+      "sha256": "3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5",
+      "bytes": 936192272,
+      "mode": "0o700",
+      "links": 1
+    },
+    "shiju_stdio.py": {
+      "sha256": "e6870d58c6c59cb1f1d224a66cdaa8455b34057249912b7bce5b9e21f95a074a",
+      "bytes": 15971,
+      "mode": "0o600",
+      "links": 1
+    }
+  },
+  "provenance": {
+    "private_random_build_root_embedded": true,
+    "private_cargo_registry_root_embedded": true
+  },
+  "elf": {
+    "class": "ELF64",
+    "machine": "x86_64",
+    "type": "DYN",
+    "encoding": "little endian",
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "needed": [
+      "libgcc_s.so.1",
+      "libm.so.6",
+      "libc.so.6",
+      "ld-linux-x86-64.so.2"
+    ],
+    "runpath": null,
+    "rpath": null,
+    "resolved_files_sha256": {
+      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "fc9d43b2f6c20e53b009238f767c5b949d202389e20de9e202ea684b4ba3729a",
+      "/lib/x86_64-linux-gnu/libm.so.6": "045fdb0436a8fb0d651f039e3444a9cbffc011d379c82b979cebf43571053eca",
+      "/lib/x86_64-linux-gnu/libc.so.6": "4ebb1967c395ca547dcfeaeeab7a2819724604a331aede44e8a749a7e1a4628e",
+      "/lib64/ld-linux-x86-64.so.2": "a87fec14aeedb537d0b2a80c6a3308b82e774d86541dff4654a75ab1fd22df0a"
+    },
+    "stack_executable": false,
+    "gnu_relro": true,
+    "glibc_versions": [
+      "GLIBC_2.2.5",
+      "GLIBC_2.3",
+      "GLIBC_2.3.2",
+      "GLIBC_2.3.4",
+      "GLIBC_2.4",
+      "GLIBC_2.5",
+      "GLIBC_2.6",
+      "GLIBC_2.7",
+      "GLIBC_2.9",
+      "GLIBC_2.10",
+      "GLIBC_2.14",
+      "GLIBC_2.15",
+      "GLIBC_2.16",
+      "GLIBC_2.17",
+      "GLIBC_2.18",
+      "GLIBC_2.25",
+      "GLIBC_2.27",
+      "GLIBC_2.28",
+      "GLIBC_2.29",
+      "GLIBC_2.30",
+      "GLIBC_2.32",
+      "GLIBC_2.33",
+      "GLIBC_2.34"
+    ]
+  },
+  "readelf_sha256": {
+    "elf-header.txt": "8aa3972b975701bed29634427b1b5fe0bd579f2412de5fbde1de84e2514a3be1",
+    "elf-program.txt": "bfd1ca3a61c8e64030fa2c74c5e55cac3850f2a66227e682f6358e0e6009c817",
+    "elf-dynamic.txt": "188da58abfe3c9adfa61d10dfff839a7f5253cb71a131014f5692b4d65277f33",
+    "elf-versions.txt": "c30d0264a2e13698829c4d6d38db2d0f469ebcd1a1d70ba939685f127a498688",
+    "elf-closure.txt": "445ba5ec688648fb6d164f16854baa1768397a50cf6134a11dbf260654c8c39b"
+  },
+  "build": {
+    "recipe_commit": "c4b4cac935",
+    "command": "cargo +1.99.1 build --locked -j 1 --target x86_64-unknown-linux-gnu -p harn-cli --bin harn",
+    "cargo_reported_seconds": 2123,
+    "physical_slot_root": "/work",
+    "physical_slot": 1,
+    "engine_slot_release_checked_utc": "2026-12-04T02:17:19Z",
+    "final_slot_release_checked_utc": "2026-12-04T02:21:32Z",
+    "live_build_processes_remaining": 0,
+    "exited_child_zombie_process_entries": 1
+  },
+  "worker_probe": {
+    "source_revision": "b9171ff44aa258e2ce9c3022032138a7d49472a4",
+    "test_source_sha256": "2a64bba852ed85569f283250b90ab11b7957cbf198351c6fd75e13957da66417",
+    "command": "cargo test --offline --locked -j 1 -p acp-host-io --test harn_linux_worker --no-run",
+    "cargo_exit_code": 0,
+    "cargo_reported_seconds": 235,
+    "binary_sha256": "7705e3686dfdc50d49fa926f15d0ea7c4a75c760035cf67ebbb2eb52b3cc7caf",
+    "listed_tests": [
+      "harn_v6_native_readonly_worker"
+    ],
+    "kernel_acceptance_executed": false
+  }
+}

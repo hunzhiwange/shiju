@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -45,6 +45,33 @@ class HarnLinuxAcceptanceTests(unittest.TestCase):
                 harn_linux_acceptance.reject_gateway(context, "installation", "/install",
                                                     "expected reason", method="POST")
                 context.rejection.assert_called_with("installation", expected)
+
+    def test_gateway_uses_draft_selection_to_observe_unsupported_source(self):
+        context = Mock(workspace=Path("/fixture"))
+        support = {"model_source_capabilities": [
+            {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
+            for source in ("cli_local", "session_model")
+        ]}
+        disconnected = {"connected": False, "selected_model": None}
+        with (
+            patch.object(harn_linux_acceptance, "read", side_effect=[
+                {"supported": False, "commands": []},
+                {"harn": {"command": "", "args": []}},
+                {"harn": False},
+                {"id": "fixture-session"},
+                support, disconnected, support, disconnected,
+            ]),
+            patch.object(harn_linux_acceptance, "reject_gateway") as reject,
+        ):
+            query = harn_linux_acceptance.check_gateway(context)
+        self.assertEqual(reject.call_args_list[1:], [
+            call(context, "cli_local", "/acp-model-source/harn" + query,
+                 harn_linux_acceptance.UNSUPPORTED_SOURCE, {"source": "cli_local"}, method="POST"),
+            call(context, "session_model", "/acp-model-source/harn" + query,
+                 harn_linux_acceptance.UNSUPPORTED_SOURCE,
+                 {"source": "session_model", "model": harn_linux_acceptance.MODEL_ID},
+                 method="POST"),
+        ])
 
     def test_absent_candidate_leaves_backend_phases_blocked(self):
         context = Mock(architecture="aarch64")

@@ -129,3 +129,27 @@ SHIJU_HARN_TEST_ELF="${HARN_V6_ENGINE:?}" SHIJU_HARN_TEST_SHA256="${HARN_V6_ENGI
 ```
 
 当前任务 1 占用统一 Rust 时段，QEMU 分配给任务 6。未运行上述命令、任何 Cargo、QEMU 或网关。后续审查的三个独立验收边界记录在任务 25。
+
+## 2026-12-04 正式网关闭门回归
+
+ARM64 复用 `df2b8ed2a0` 三件套，AMD64 在 Rosetta 复用 `2207df1a21` 三件套。两边均先校验伙伴二进制摘要，再启动私有正式网关。旧探针对已创建会话使用 PUT，先遇到 `changing a session model requires a new session`，无法测到 Harn 的模型能力门控。探针改走桌面使用的草稿选模预检 POST，继续读回持久会话状态，并严格检查两种来源的 UnsupportedCli 拒绝。
+
+两架构各执行 12 项断言、12 次网关请求、3 次预期拒绝。未审安装和两种来源均被拒，正式发现与会话读回没有发布 Harn 受管入口或选中模型，网关清理通过。两份公共报告整体退出 1，原因是仍缺正向安装和会话证据。AMD64 本轮只覆盖用户态 HTTP 拒绝，没有运行 Harn 沙箱或 QEMU。Python 定向回归 7 项通过。 [闭门网关回执](harn-gateway-closed-gates.json)
+
+独立复量生产摘要前须统一构建路径。实际在已有 ARM64 v6 ELF 中找到源码根与 Cargo registry 根的原始字符串。审查还缺在不同私有目录下重建后的同摘要对照，现有单份制品摘要只用于识别候选。
+
+## 2026-12-04 AMD64 固定 v6 候选
+
+在已登记的 Jammy Rosetta 容器，以 UID 10001 占用共享 `/work` 物理槽 1，使用固定 Rust 1.99.1、源码归档和锁文件串行构建 `harn-cli`。Cargo 35m23s，退出 0。运行候选 `harn-native --version` 实得 0.10.201。独立核对 x86-64 ELF64 PIE、加载器、最高要求 GLIBC 2.34、四个动态库闭包成员及其文件摘要、无 RPATH/RUNPATH、GNU RELRO、不可执行栈、归档成员及权限、所有者和链接数。候选引擎 SHA-256 为 `3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5`，闭包原始报告 SHA-256 为 `445ba5ec688648fb6d164f16854baa1768397a50cf6134a11dbf260654c8c39b`。 [AMD64 制品回执](harn-amd64-fixed-v6.json)
+
+AMD64 候选的 ELF 实际包含随机源码构建根和私有 Cargo registry 根，ARM64 同样含构建路径。两套制品供各自的候选验收。生产固定摘要仍需去除私有路径差异，并用独立构建证实字节一致。正式冷安装、正向网关绑定、AMD64 独立内核以及真实账号均未验，三项生产审查表保持为空。
+
+AMD64 `harn_linux_worker` 已在同一物理槽通过 `--no-run` 编译，用时 3m55s。实际运行 `--list` 登记了 1 项测试，未执行测试体。引擎和探针分别在北京时间 10:17:19、10:21:32 确认槽锁消失。最终没有活跃 Cargo、rustc 或链接器，容器 PID 1 下仍有一条已退出的构建子进程记录。引擎及探针分别保存在 Rosetta 私有目录的 `runtime/harn-native` 和 `review/harn-linux-worker`。
+
+QEMU 获配后，先传入并按回执核验两个二进制的 SHA-256，再以非 root 用户在完整 AMD64 GNU 内核运行。保留标准隔离，实际验证 PID 命名空间、双层 seccomp、两轮流式、原工具 ID、取消及进程与 relay 清理。
+
+```sh
+SHIJU_HARN_TEST_ELF="${HARN_V6_ENGINE:?}" \
+SHIJU_HARN_TEST_SHA256=3f04ee57c80c10badf71ff7367f829eb824003b33be56dbb8050343ba24177a5 \
+  "${HARN_WORKER_TEST_BIN:?}" --ignored --exact harn_v6_native_readonly_worker --nocapture
+```

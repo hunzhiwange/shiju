@@ -21,6 +21,7 @@ AGENT = "harn"
 INSTALL = "/desktop/acp-install/harn"
 CANDIDATE = "harn-runtime"
 MODEL_ID = f"{PROVIDER}/{harn.MODEL}"
+UNSUPPORTED_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 
 
 def blocked(reason):
@@ -53,16 +54,16 @@ def check_gateway(context):
     query = "?" + urlencode({"directory": str(context.workspace)})
     session = read(context, "launch", "/session" + query, {"title": "Harn Linux acceptance"})["id"]
     route = f"/session/{session}"
+    preview = "/acp-model-source/" + AGENT
     for source in ("cli_local", "session_model"):
-        capabilities = read(context, source, "/acp-model-source/" + AGENT)["model_source_capabilities"]
+        capabilities = read(context, source, preview)["model_source_capabilities"]
         expected = {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
         context.check(source, [item for item in capabilities if item["source"] == source] == [expected])
         selection = {"source": source}
         if source == "session_model":
             selection["model"] = MODEL_ID
-        reject_gateway(context, source, route + "/acp-model-source" + query,
-                       "no verified entry point for the selected model source",
-                       {"agent": AGENT, "selection": selection}, method="PUT")
+        reject_gateway(context, source, preview + query, UNSUPPORTED_SOURCE,
+                       selection, method="POST")
         options = read(context, source, route + "/acp-options" + query)
         context.check(source, options["connected"] is False and not options.get("selected_model"))
     return query

@@ -1,5 +1,9 @@
 //! Native candidate acceptance against a synthetic Chat endpoint through the real Worker.
-#![cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
+#![cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 
 use acp_host_io::isolated_stdio::{PrivateStdioRelay, harn::Worker};
 use serde_json::{Value, json};
@@ -205,7 +209,7 @@ fn check_native_sandbox(pids: &[u32]) {
 }
 
 #[tokio::test]
-#[ignore = "requires a measured v6 ARM64 Harn ELF and the real Linux sandbox"]
+#[ignore = "requires a measured v6 Harn ELF and a matching native GNU Linux sandbox"]
 async fn harn_v6_native_readonly_worker() {
     timeout(Duration::from_secs(120), scenario()).await.expect("Harn acceptance timed out");
 }
@@ -372,6 +376,7 @@ async fn scenario() {
         }
     }
     println!(
-        "Harn ARM64 Worker: initialize; two turns; 5 authenticated Chat requests; one correlated read; MCP and load denied; cancellation and cleanup"
+        "Harn {} Worker: initialize; two turns; 5 authenticated Chat requests; one correlated read; MCP and load denied; cancellation and cleanup",
+        std::env::consts::ARCH
     );
 }

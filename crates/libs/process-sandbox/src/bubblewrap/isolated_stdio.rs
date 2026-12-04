@@ -59,7 +59,7 @@ const LIB_DIRS: &[&str] = &[
 /// copy of the entry and individual system runtime files. It gets no host paths,
 /// environment overlay or file descriptors beyond the three private stdio pipes.
 pub fn isolated_stdio_command(executable: &Path, args: &[OsString]) -> io::Result<Command> {
-    stdio_command(executable, args, None, None, None)
+    stdio_command(executable, args, None, None, None, false)
 }
 
 /// Add exactly one request-owned Unix stream listener and an empty read-only
@@ -70,7 +70,7 @@ pub fn isolated_unix_relay_command(
     args: &[OsString],
     relay_socket: &Path,
 ) -> io::Result<Command> {
-    stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), None, None)
+    stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), None, None, false)
 }
 
 /// Add only the caller's request-owned VT Code TOML at the fixed sandbox path.
@@ -83,7 +83,33 @@ pub fn isolated_unix_relay_with_model_config_command(
     model_config: &Path,
 ) -> io::Result<Command> {
     let config = open_model_config(model_config)?;
-    stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), Some(config), None)
+    stdio_command(
+        executable,
+        args,
+        Some(open_relay_socket(relay_socket)?),
+        Some(config),
+        None,
+        false,
+    )
+}
+
+/// Prepare the caller-reviewed VT Code entry with its fixed ACP arguments,
+/// empty read-only workspace, one private read-only TOML and one Unix relay.
+/// The entry must lock further exec in trusted startup before serving ACP.
+pub fn isolated_vtcode_command(
+    executable: &Path,
+    relay_socket: &Path,
+    model_config: &Path,
+) -> io::Result<Command> {
+    let config = open_model_config(model_config)?;
+    stdio_command(
+        executable,
+        &["--config".into(), ISOLATED_UNIX_RELAY_MODEL_CONFIG.into(), "acp".into()],
+        Some(open_relay_socket(relay_socket)?),
+        Some(config),
+        None,
+        true,
+    )
 }
 
 /// Write permission within the staged workspace. A subdirectory must be an
@@ -151,8 +177,8 @@ pub fn restricted_stdio_command(
     args: &[OsString],
     paths: RestrictedStdioPaths<'_>,
 ) -> io::Result<Command> {
-    let paths = RestrictedMounts::open(paths)?;
-    stdio_command(executable, args, None, None, Some(paths))
+    let mounts = RestrictedMounts::open(paths)?;
+    stdio_command(executable, args, None, None, Some(mounts), paths.threads_only)
 }
 
 struct RestrictedMount {
@@ -164,7 +190,6 @@ struct RestrictedMount {
 struct RestrictedMounts {
     mounts: Vec<RestrictedMount>,
     has_relay: bool,
-    threads_only: bool,
     private_proc: bool,
 }
 
@@ -243,7 +268,7 @@ impl RestrictedMounts {
                 mounts.push(RestrictedMount { source, destination: destination.into(), writable: false });
             }
         }
-        Ok(Self { mounts, has_relay, threads_only: paths.threads_only, private_proc: paths.private_proc })
+        Ok(Self { mounts, has_relay, private_proc: paths.private_proc })
     }
 }
 
@@ -253,6 +278,7 @@ fn stdio_command(
     relay: Option<File>,
     model_config: Option<File>,
     restricted: Option<RestrictedMounts>,
+    threads_only: bool,
 ) -> io::Result<Command> {
     if !executable.is_absolute() {
         return Err(io::Error::new(
@@ -271,7 +297,6 @@ fn stdio_command(
             "isolated stdio requires a regular executable",
         ));
     }
-    let threads_only = restricted.as_ref().is_some_and(|paths| paths.threads_only);
     if threads_only {
         if requires_system_loader(&mut entry, metadata.len())?
             && !trusted_library(Path::new(LOADER))

@@ -1,7 +1,7 @@
 use super::isolated_stdio::{
     ISOLATED_UNIX_RELAY_MODEL_CONFIG, ISOLATED_UNIX_RELAY_SOCKET, ISOLATED_UNIX_RELAY_WORKSPACE,
     spawn_isolated_stdio, spawn_isolated_stdio_with_unix_relay,
-    spawn_isolated_stdio_with_unix_relay_and_model_config,
+    spawn_isolated_stdio_with_unix_relay_and_model_config, vtcode_linux_command,
 };
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
@@ -638,6 +638,32 @@ fn acp_platform_isolated_unix_relay_rejects_missing_symlink_and_insecure_socket(
 }
 
 const MODEL_FIXTURE_TOKEN: &str = "fixture-model-secret";
+
+#[test]
+fn acp_linux_vtcode_stdio_requires_a_native_entry_before_supervisor_discovery() {
+    let directory = tempfile::tempdir_in("/tmp").unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let config = root.join("vtcode.toml");
+    std::fs::write(&config, "").unwrap();
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let socket = root.join("relay.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let entry = root.join("vtcode");
+    let mut header = [0u8; 64];
+    header[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    header[16..18].copy_from_slice(&2u16.to_le_bytes());
+    header[18..20].copy_from_slice(&3u16.to_le_bytes()); // EM_386
+    header[54..56].copy_from_slice(&56u16.to_le_bytes());
+    std::fs::write(&entry, header).unwrap();
+    std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let error = vtcode_linux_command(&entry, &socket, &config).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert!(error.to_string().contains("requires a native ELF and its system interpreter"));
+}
 
 #[test]
 #[ignore = "launched only inside the isolated model config acceptance sandbox"]

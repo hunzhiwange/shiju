@@ -9,7 +9,8 @@ pub use process_sandbox::bubblewrap::{
 };
 use process_sandbox::bubblewrap::{
     isolated_stdio_command, isolated_unix_relay_command,
-    isolated_unix_relay_with_model_config_command, restricted_stdio_command,
+    isolated_unix_relay_with_model_config_command, isolated_vtcode_command,
+    restricted_stdio_command,
 };
 use std::ffi::OsString;
 use std::io;
@@ -188,19 +189,14 @@ pub fn spawn_isolated_stdio_with_unix_relay_and_model_config(
     )?)
 }
 
-/// Prepare the fixed VT Code supervisor for ACP client lifecycle management.
+/// Prepare the fixed VT Code supervisor for a reviewed entry that locks exec
+/// during startup. The ACP client owns lifecycle management.
 pub fn vtcode_linux_command(
     executable: &Path,
     relay_socket: &Path,
     model_config: &Path,
 ) -> io::Result<Command> {
-    isolated_unix_relay_with_model_config_command(
-        executable,
-        &["--config".into(), ISOLATED_UNIX_RELAY_MODEL_CONFIG.into(), "acp".into()],
-        relay_socket,
-        model_config,
-    )
-    .map(Command::from)
+    isolated_vtcode_command(executable, relay_socket, model_config).map(Command::from)
 }
 
 fn spawn(command: std::process::Command) -> io::Result<IsolatedStdio> {

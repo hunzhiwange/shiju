@@ -1,0 +1,25 @@
+{
+  "experimental_only": true,
+  "production_approved": false,
+  "gateway_executed": false,
+  "snapshot_revision": "e5d0fdedbf6927ad45f0e4a0e64af6183b4a3368",
+  "snapshot_files": {
+    "Cargo.lock": "dd0e4f82cf01f9438c3e8e4d44a3e4158d59c20ad56343791b6b7121f328c472",
+    "crates/libs/acp-agent-registry/src/managed_runtime/harn_linux.rs": "d7a23705054e83b6379c09432954425de75dae2ac3b646b129a8562426f0e4bd",
+    "crates/libs/llm-runtime/src/acp/model_source/drivers/harn_linux.rs": "7960e9f2baf1d2be620f3aab6e2a7c28e4a4f8676ecf7bccc80737aeeccb0954",
+    "crates/libs/acp-client/src/client/harn_linux.rs": "f1a19cee5d5f772411a71a1348b1971f60a7d56e506e8b1a4504d822d5425134",
+    "crates/libs/acp-host-io/src/isolated_stdio/harn.rs": "e1c05530b1499367e23fd8fb7f004f082d774cfc4104ebb1458da7ac96e5d466",
+    "crates/libs/acp-host-io/src/isolated_stdio/harn_control.rs": "2e6b5cd1753afcc0b6ff03c8b88a94d3af5298e9a02bdc218c60833b8c9f2c47"
+  },
+  "target": "aarch64-unknown-linux-gnu",
+  "recipe": "harn-v6-remapped-2",
+  "production_manifest_sha256": "1cc2e98e17f0b733647974b980098f948b072dcc026eb59690e24efadb799025",
+  "native_receipt_sha256": "745bbe34b5e2f5507ae809d470bec5354a6a956a012ceb987c3dc7ab08252ae3",
+  "independent_bundle_comparison_sha256": "a82e01ba19803b4e75860f5babc22ad9c6ba855c33b1dd09740193788f95468f",
+  "engine_sha256": "561caae0592804681ffaddc3d0c6f98f09af7cccd3670c805a8b22c87d1046d2",
+  "prebuilt_files": {
+    "LICENSE-APACHE": "9d76cc919a35adc1886de5cba35ca298a9c08f22dd601db9ff2e79cf10b9390b",
+    "LICENSE-MIT": "5dd385784746f992ae1662b9a89d7506e93d99a2c411a5e56de78063de1c51b8",
+    "build-receipt.json": "7ea37b0510399f6c09930dc1719b786eb883f1a050a13a2769b775adbb4794ae"
+  }
+}

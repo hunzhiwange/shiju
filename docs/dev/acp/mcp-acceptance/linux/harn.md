@@ -331,3 +331,41 @@ SHIJU_HARN_TEST_TIMEOUT_SECS=240 timeout -k 8s 255s "$HARN_WORKER_TEST_BIN" \
 两组七文件摘要与解析后的库闭包完全一致，引擎也经 `cmp` 逐字节确认。Harn `0.10.201` 原生运行通过，AArch64 ELF64 PIE 大小为 570082752 字节，SHA-256 为 `561caae0592804681ffaddc3d0c6f98f09af7cccd3670c805a8b22c87d1046d2`。解释器 `/lib/ld-linux-aarch64.so.1`，最高要求 GLIBC 2.34，保留 GNU RELRO 与不可执行栈。两份都没有 RPATH、RUNPATH 或残留调试节，构建根路径审计通过。已记录四个实际加载库的摘要和两份制品的文件权限及链接数。原始制品和证据保存在客体 `$HOME/.harn-arm64-repro-20261204.BqbxXEFd`。 [ELF 与闭包回执](harn-arm64-remapped-repro.json)
 
 槽位退出后复用既有 ARM64 Worker 探针对新 ELF 验收。唯一命中用例在 8.60 秒通过并退出 0，实际检查原生 PID 命名空间、双 seccomp、两轮流式与 5 次认证合成 Chat、原读取调用 ID、MCP 和加载拒绝、取消。进程和私有 relay 清理通过，复核前后匹配进程和 socket 基线。分阶段新版探针未在该轮另行构建。未启动 Rosetta 或 QEMU，也未运行正式网关和供应商账号。两份制品只形成 ARM64 独立摘要与 Worker 证据，正式宿主安装和只读模型审批仍待验收。 [Worker 结果](harn-arm64-remapped-repro.json)
+
+## ARM64 隔离网关正向准备
+
+实验输入绑定任务 2 已独立复量的 ARM64 引擎 `561caae0…`、双许可、构建收据以及 1/1 原生 Worker 回执。`prepare` 核对固定提交的锁文件及 Harn 安装、驱动、客户端和 Worker 源文件，只在独立、无 `.git` 的归档源码树填入 ARM64 实验表。已在宿主私有目录 `~/worker/acceptance/harn-arm64-gateway-exp-20261204.X3z3aOKf` 完成整棵快照和独立 `reference` 运行器制备，私有清单 SHA-256 为 `f82eb2ead7138f904ce3e7930626d6f75001f3d5ddce09e92dad5ee3784828b2`。`reference` 保留闭门清单供复核，仓库生产清单字节一致。 [固定的实验输入](harn-arm64-gateway-experiment.json)
+
+运行器核对指定网关 ELF 的独立 SHA 与内嵌实验清单后才启动私有 loopback 网关。安装通过正式 HTTP 路由，验证空态、缺候选、篡改许可、符号链接与硬链接拒绝，恢复候选后验证原目录 inode 原子发布、七个成员摘要、默认发现和幂等。绑定阶段通过公开接口创建并选择合成 Chat 连接，确认持久模型选择和会话绑定。首轮验证实际批准读取及原 `tool_call_id`，续轮在认证上游核对首轮历史和流式回复。观察真实 Harn 进程、挂载的引擎和 relay、独立命名空间及双 seccomp。取消与活动连接撤权均在有效合成请求到达后触发，撤权阶段检查原流失败和后续请求的上游零新增。记录网关、已观测进程及 relay 的退出。全套仍待运行。本轮定向 Python 18 项通过，未调用 Cargo、QEMU 或正式网关。
+
+获配 ARM64 独占资源后，将本机私有产物中的 `source` 和 `reference` 目录一并传入客体的私有根，将其绝对路径设为 `HARN_EXPERIMENT_ROOT`。复用 `$HOME/.harn-arm64-repro-20261204.BqbxXEFd/run-one/bundle`。用调度给出的物理槽根和槽号在客体构建单一 `shiju`，复制后确认构建进程退出并交回槽，再运行实验。
+
+```bash
+set -euo pipefail
+umask 077
+experiment="${HARN_EXPERIMENT_ROOT:?}"
+source="$experiment/source"
+test "$(sha256sum "$source/patches/acp-model-source/harn/linux.json" | cut -d ' ' -f 1)" = \
+  f82eb2ead7138f904ce3e7930626d6f75001f3d5ddce09e92dad5ee3784828b2
+python3 -I - "$source" "${SHARED_SLOT_ROOT:?}" "${SHARED_SLOT:?}" "$experiment/shiju-review" <<'PY'
+import sys
+from pathlib import Path
+source, root, slot, output = sys.argv[1:]
+sys.path.insert(0, str(Path(source) / "scripts"))
+from cargo_slot import run
+sys.exit(run(["sh", "-ec", 'cd "$1"; cargo build --locked -j 1 -p vw-cli --bin shiju; install -m 700 "$CARGO_TARGET_DIR/debug/shiju" "$2"',
+              "sh", source, output], root=Path(root), number=int(slot)))
+PY
+sha256sum "$experiment/shiju-review" > "$experiment/gateway.sha256"
+```
+
+```bash
+set -euo pipefail
+experiment="${HARN_EXPERIMENT_ROOT:?}"
+timeout -k 15s 1500s python3 -B "$experiment/reference/scripts/verify_harn_linux_reviewed_gateway.py" run \
+  --gateway-bin "$experiment/shiju-review" --gateway-sha256 "$(cut -d ' ' -f 1 "$experiment/gateway.sha256")" \
+  --candidate "$HOME/.harn-arm64-repro-20261204.BqbxXEFd/run-one/bundle" \
+  --output "$experiment/harn-arm64-experiment-result.json"
+```
+
+AMD64 沿 `harn-v6-remapped-2` 固定归档在获配的 Rosetta 构建时段独立构建两份，逐文件核对摘要、ELF、闭包和权限，再用 AMD64 分阶段 Worker 在独占完整 x86_64 内核验收。ARM64 实验表只覆盖本架构，AMD64 的剥离诊断副本和旧内核超时继续作为对照。两架构的正式安装、只读模型签核与生产门控独立排队。

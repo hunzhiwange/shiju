@@ -14,6 +14,46 @@ use crate::types::AcpAgentConfig;
 
 use super::{AcpClient, AcpError, ProcessHandles};
 
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn acp_linux_vtcode_read_only_desktop_requires_the_reviewed_private_supervisor() {
+    use crate::{PermissionMode, VtcodeLinuxSandbox};
+
+    let root = tempfile::tempdir().unwrap();
+    let config = AcpAgentConfig {
+        command: root.path().join("unreviewed-vtcode").to_str().unwrap().into(),
+        args: vec!["acp".into()],
+        env: HashMap::from([("VW_ACP_LAUNCH_REFERENCE".into(), "vw-session-model:fixture".into())]),
+    };
+    let review_error =
+        acp_agent_registry::verify_reviewed_agent_executable("vtcode", &config.command)
+            .unwrap_err();
+    let client = AcpClient::new("vtcode", config)
+        .with_desktop_workspace(Some(root.path().into()))
+        .with_permission_mode(PermissionMode::ApproveReads);
+    assert!(matches!(
+        client.spawn_child(),
+        Err(AcpError::Initialize(reason)) if reason.contains("requires its private sandbox")
+    ));
+    let client = client.with_vtcode_linux_sandbox(Some(VtcodeLinuxSandbox {
+        relay_socket: root.path().join("relay.sock"),
+        model_config: root.path().join("vtcode.toml"),
+    }));
+    assert!(matches!(
+        client.spawn_child(),
+        Err(AcpError::Initialize(reason)) if reason == review_error
+    ));
+    let client = client.with_permission_mode(PermissionMode::ApproveAll).with_full_access(true);
+    assert!(matches!(
+        client.spawn_child(),
+        Err(AcpError::Initialize(reason)) if reason.contains("Invalid managed VT Code Linux launch")
+    ));
+}
+
 fn client_with_config(config: AcpAgentConfig) -> AcpClient {
     AcpClient::new("test-agent", config)
 }

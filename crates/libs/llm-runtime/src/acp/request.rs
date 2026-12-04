@@ -48,6 +48,62 @@ fn requires_aionrs_text_replay(
 #[path = "request_aionrs_replay_tests.rs"]
 mod aionrs_replay_tests;
 
+// These turns require a verified request-owned supervisor before attaching a client.
+fn needs_read_only_desktop_launch<S>(
+    agent: &str,
+    source: vw_api_acp_model::acp_model_source::AcpModelSource,
+    options: &super::options::ParsedAcpOptions<S>,
+) -> bool {
+    super::model_source::LINUX_GNU
+        && matches!(agent, "harn" | "vtcode")
+        && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
+        && !options.full_access
+        && options.permission_mode == Some(acp_types::PermissionMode::ApproveReads)
+        && options.skill_mounts.is_empty()
+        && options.mcp_servers.is_empty()
+}
+
+#[cfg(target_os = "linux")]
+fn verify_read_only_desktop_launch(
+    agent: &str,
+    profile: Option<&super::model_source::profile::AcpLaunchProfile>,
+    identity: &model_transport::RelayIdentity,
+) -> anyhow::Result<()> {
+    let profile = profile.ok_or_else(|| anyhow::anyhow!("Missing {agent} isolated launch"))?;
+    let config = profile.config();
+    let expected_reference = super::model_source::profile::launch_reference(identity)?;
+    anyhow::ensure!(
+        profile.binding.accepts(profile.binding.bearer_token(), identity)
+            && config.env.get(super::model_source::profile::REFERENCE_ENV) == Some(&expected_reference)
+            && profile.managed_mcp.is_none(),
+        "{agent} isolated launch requires the current model-only session binding"
+    );
+    let isolated = match agent {
+        "harn" => {
+            config.args.is_empty()
+                && profile.harn_linux_session.is_some()
+                && profile
+                    .relay_address()
+                    .is_some_and(|address| address.ip().is_loopback() && address.port() != 0)
+        }
+        "vtcode" => {
+            config.args == ["acp"]
+                && profile.vtcode_linux_sandbox.as_ref().is_some_and(|sandbox| {
+                    profile.relay_unix_socket() == Some(sandbox.relay_socket.as_path())
+                        && sandbox.model_config == profile.directory().join("vtcode.toml")
+                })
+        }
+        _ => false,
+    };
+    anyhow::ensure!(isolated, "Missing {agent} read-only isolated launch");
+    acp_agent_registry::verify_reviewed_agent_executable(agent, &config.command)
+        .map_err(anyhow::Error::msg)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "request_read_only_desktop_tests.rs"]
+mod read_only_desktop_tests;
+
 /// 执行一次 ACP 流式请求并把结果转发给上层事件消费者。
 ///
 /// 参数说明：
@@ -266,8 +322,11 @@ pub async fn do_stream_request_acp<H: Host>(
     let mut restricted_pi = false;
     let mut restricted_opencode = false;
     let mut restricted_openclaw = false;
+    let mut require_read_only_desktop = false;
     if !employee && let Some((root, full_grant)) = desktop_access {
         super::session::bind_desktop_access(&mut parsed_options, root, full_grant);
+        require_read_only_desktop =
+            needs_read_only_desktop_launch(&acp_agent_name, source, &parsed_options);
         restricted_auggie = acp_agent_name == "auggie"
             && super::skill_mounts::auggie::restricted_launch(source,
                 parsed_options.permission_mode, parsed_options.full_access,
@@ -304,7 +363,7 @@ pub async fn do_stream_request_acp<H: Host>(
             && merged_options.get("disable_tools").and_then(Value::as_bool) != Some(true)
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
             && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel;
-        if !(cfg!(windows) && acp_agent_name == "mimo-code" && source == AcpModelSource::SessionModel) && !restricted_droid && !restricted_auggie && !restricted_kilocode && !restricted_hermes && !restricted_opencode && !restricted_pi && !restricted_openclaw {
+        if !require_read_only_desktop && !(cfg!(windows) && acp_agent_name == "mimo-code" && source == AcpModelSource::SessionModel) && !restricted_droid && !restricted_auggie && !restricted_kilocode && !restricted_hermes && !restricted_opencode && !restricted_pi && !restricted_openclaw {
             acp_client::AcpClient::ensure_desktop_native_access(
                 &acp_agent_name,
                 parsed_options.full_access,
@@ -1126,6 +1185,27 @@ pub async fn do_stream_request_acp<H: Host>(
             super::skill_mounts::auggie::validate_protocol_owner(
                 launch_profile.as_ref(), &parsed_options.mcp_servers,
             ).map_err(to_api_error)?;
+        }
+        #[cfg(target_os = "linux")]
+        if require_read_only_desktop {
+            if !needs_read_only_desktop_launch(&acp_agent_name, source, &parsed_options)
+                || parsed_options.skill_view.is_some()
+            {
+                return Err(acp_option_error(
+                    "This isolated desktop launch requires model-only read access",
+                ));
+            }
+            let project = H::project_id()
+                .ok_or_else(|| acp_option_error("ACP isolated launch requires project context"))?;
+            let identity = super::model_source::launch_identity(
+                H::tenant(),
+                project,
+                &acp_agent_name,
+                model,
+                &scoped_session,
+            );
+            verify_read_only_desktop_launch(&acp_agent_name, launch_profile.as_ref(), &identity)
+                .map_err(to_api_error)?;
         }
         let cached_client_entry = get_cached_acp_client_with_approval::<H>(
             &acp_agent_name,

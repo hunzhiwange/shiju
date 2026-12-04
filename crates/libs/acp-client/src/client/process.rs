@@ -203,6 +203,12 @@ impl AcpClient {
         if let Some(sandbox) = &self.vtcode_linux_sandbox {
             return self.spawn_vtcode_linux(sandbox);
         }
+        #[cfg(target_os = "linux")]
+        if self.managed_vtcode() {
+            return Err(AcpError::Initialize(
+                "Managed VT Code Linux requires its private sandbox".into(),
+            ));
+        }
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
         if let Some(sandbox) = &self.auggie_sandbox {
             self.launch_args()?;
@@ -855,7 +861,11 @@ impl AcpClient {
         {
             if !self.managed_vtcode()
                 || self.config.args != ["acp"]
-                || self.desktop_workspace.is_some()
+                || (self.desktop_workspace.is_some()
+                    && (self.full_access
+                        || self.permission_mode != PermissionMode::ApproveReads
+                        || !self.mcp_servers.is_empty()
+                        || self.skill_mounts.as_ref().is_some_and(|mounts| !mounts.skills.is_empty())))
             {
                 return Err(AcpError::Initialize("Invalid managed VT Code Linux launch".into()));
             }

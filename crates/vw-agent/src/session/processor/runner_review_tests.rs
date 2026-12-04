@@ -37,7 +37,7 @@ fn assert_review_preflight_blocks_model_discovery(backend: &str, name: &str) {
         session_skills: Default::default(),
     };
     let (send, events) = std::sync::mpsc::channel();
-    run_in_project(request, None, move |event| send.send(event).is_ok());
+    run_in_project(request, None, None, move |event| send.send(event).is_ok());
     assert!(matches!(
         events.try_recv().unwrap(),
         StreamEvent::Error(message) if message == format!("acp: {name} Linux requires an authenticated workspace turn")

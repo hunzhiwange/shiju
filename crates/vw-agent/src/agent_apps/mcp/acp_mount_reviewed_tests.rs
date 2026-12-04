@@ -8,6 +8,25 @@ use vw_api_transport::TenantScope;
 
 use crate::{acp::VibeWindowBackend, model_relay::RelayIdentity};
 
+async fn gateway_preflight(
+    project: &crate::project::instance::Context,
+    session: &str,
+    profile: &str,
+) -> anyhow::Result<()> {
+    assert!(crate::tools::current_tool_use_context().is_none());
+    let options = json!({
+        "agent": profile,
+        "acp_agent": "auggie",
+        "acp_model_source": "session_model",
+    });
+    crate::project::instance::provide_context(
+        project.clone(),
+        crate::session::llm::preflight_linux_reviewed_mcp(
+            "auggie", session, &options, Some(&project.project.id),
+        ),
+    ).await
+}
+
 #[tokio::test]
 async fn review_preflight_and_late_guards_reject_revoked_sources() {
     const ROOT_ENV: &str = "VW_REVIEWED_MCP_LIST_TEST_ROOT";
@@ -38,7 +57,12 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
     let workspace = root.join("workspace");
     fs::create_dir(&workspace).unwrap();
     let tenant = TenantScope::default();
-    let (project, _) = crate::project::from_directory(&tenant, &workspace).await.unwrap();
+    let (project, worktree) = crate::project::from_directory(&tenant, &workspace).await.unwrap();
+    let gateway_context = crate::project::instance::Context {
+        directory: workspace.to_str().unwrap().into(),
+        worktree,
+        project: project.clone(),
+    };
     let owner = ProjectScope::new(tenant.clone(), project.id.as_str().into()).unwrap();
     let catalog = McpCatalogScope::Project { scope: owner.clone() };
     let database = GlobalDatabase::for_home(&crate::global::paths().home).unwrap();
@@ -81,10 +105,34 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
         Ok((store, records))
     })
     .unwrap();
+    fs::write(workspace.join(".vwacprc.json"), json!({
+        "mcpServers": [{"name": "reviewed-project", "command": executable, "args": [], "env": []}],
+    }).to_string()).unwrap();
+    let profile = |mcp: Vec<&str>| json!({
+        "enabled": true,
+        "runtime": {"kind": "acp", "backend": "auggie"},
+        "defaults": {
+            "skills": {"mode": "fixed", "value": []},
+            "mcp": {"mode": "fixed", "value": mcp},
+        },
+    });
+    crate::config::update_global_for_tenant(&tenant, json!({"agents": {
+        "fixture-auggie-model": profile(vec![]),
+        "fixture-auggie-tools": profile(vec!["reviewed-project"]),
+    }})).await.unwrap();
+    let pending_session = "review-preflight-pending";
+    run_sync_database(|| gateway_session::stream::reserve_stream_agent_session(
+        &tenant, &project.id, pending_session, &gateway_context.directory, 1,
+    )).unwrap();
+    gateway_preflight(&gateway_context, pending_session, "fixture-auggie-model").await.unwrap();
+    gateway_preflight(&gateway_context, pending_session, "fixture-auggie-tools").await.unwrap();
+    assert!(gateway_preflight(&gateway_context, "review-preflight-missing", "fixture-auggie-model")
+        .await.is_err());
+
     let backend = VibeWindowBackend::new(tenant.clone());
     let session = backend.create_session(workspace.clone()).await.unwrap();
     let id = session.id.as_str();
-    preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &[]).await.unwrap();
+    preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &[], true).await.unwrap();
     let mount = |revision| {
         serde_json::from_value(json!({
             "sessionId":id, "expectedRevision":revision, "skills":[], "mcpServers":[],
@@ -130,7 +178,7 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
         McpServer::Stdio(McpServerStdio::new("reviewed-project", executable.clone()));
     let mounted_server = McpServer::Stdio(McpServerStdio::new("reviewed-mounted", executable));
     let candidates = [project_server.clone()];
-    preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates).await.unwrap();
+    preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates, true).await.unwrap();
     let preflight_aionrs_launch = || crate::tools::scope_tool_use_context(
         context.clone(),
         preflight_reviewed_linux_stdio_launch(&aionrs_identity, &workspace, &candidates),
@@ -168,7 +216,11 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
         store.configure_linux_stdio(&owner, &project_record, McpLinuxStdioSelection::Disable).unwrap();
         Ok(())
     }).unwrap();
-    assert!(preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates).await.is_err());
+    assert!(preflight_reviewed_linux_stdio(owner.clone(), id, &workspace, &candidates, true).await.is_err());
+    gateway_preflight(&gateway_context, pending_session, "fixture-auggie-model").await.unwrap();
+    let error = gateway_preflight(&gateway_context, pending_session, "fixture-auggie-tools")
+        .await.unwrap_err();
+    assert!(error.to_string().contains("reviewed MCP selection"), "{error:#}");
     assert!(preflight_aionrs_launch().await.is_err());
     assert!(first_guards.iter().all(|current| !current()));
 
@@ -196,7 +248,7 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
     .unwrap();
     assert!(third_guards.iter().all(|current| !current()));
     // A valid project declaration must not mask a stale committed mount.
-    assert!(preflight_reviewed_linux_stdio(owner, id, &workspace, &candidates).await.is_err());
+    assert!(preflight_reviewed_linux_stdio(owner, id, &workspace, &candidates, true).await.is_err());
     assert!(preflight_aionrs_launch().await.is_err());
     fs::write(root.join("verified"), []).unwrap();
 }

@@ -25,16 +25,29 @@ use session_engine::runner_protocol::{
 use session_engine::runner_protocol::DesktopSessionProtocol;
 
 pub fn run(req: Request, on_event: impl FnMut(StreamEvent) -> bool + Send + 'static) {
-    run_with_persisted_history(req, None, on_event);
+    run_with_persisted_history(req, None, None, on_event);
 }
 
-pub(crate) fn run_with_persisted_history(
+/// The gateway supplies the project of the session it admitted and reserved for this turn.
+pub(crate) fn run_gateway_turn(
     req: Request,
     persisted_history: Option<Vec<Value>>,
+    on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
+) {
+    let gateway_project = req.persist_app_session_artifacts
+        .then(|| req.app_session_scope.clone())
+        .flatten();
+    run_with_persisted_history(req, persisted_history, gateway_project, on_event);
+}
+
+fn run_with_persisted_history(
+    req: Request,
+    persisted_history: Option<Vec<Value>>,
+    gateway_project: Option<String>,
     mut on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
     let Some(root) = req.root.as_deref().filter(|root| !root.trim().is_empty()) else {
-        return run_in_project(req, persisted_history, on_event);
+        return run_in_project(req, persisted_history, gateway_project, on_event);
     };
     #[cfg(not(target_arch = "wasm32"))]
     let _worktree_use = match crate::worktree::registry::use_lease(std::path::Path::new(root)) {
@@ -55,7 +68,7 @@ pub(crate) fn run_with_persisted_history(
                 project,
             };
             crate::project::instance::provide_context_sync(context, || {
-                run_in_project(req, persisted_history, on_event)
+                run_in_project(req, persisted_history, gateway_project, on_event)
             })
         }
         Err(error) => {
@@ -67,6 +80,7 @@ pub(crate) fn run_with_persisted_history(
 fn run_in_project(
     req: Request,
     persisted_history: Option<Vec<Value>>,
+    _gateway_project: Option<String>,
     on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -75,7 +89,7 @@ fn run_in_project(
         && (backend == "auggie"
             || (backend == "aionrs" && req.channel_name.as_deref() == Some("desktop")))
         && let Err(error) = prompt::block_on(crate::session::llm::preflight_linux_reviewed_mcp(
-            backend, &req.session, &req.options,
+            backend, &req.session, &req.options, _gateway_project.as_deref(),
         ))
     {
         let mut on_event = on_event;

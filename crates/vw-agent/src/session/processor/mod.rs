@@ -63,7 +63,7 @@ pub(crate) use helpers::allowed_tool_ids_for_request_from_specs;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use helpers::{allowed_tool_ids, should_execute_structured_tool_calls_locally};
 pub use runner::run;
-pub(crate) use runner::run_with_persisted_history;
+pub(crate) use runner::run_gateway_turn;
 pub use types::{
     CompactionPhase, ModelRecovery, RecoveryPhase, Request, StreamEvent, ToolCallStatus, ToolEvent,
     ToolEventKind,

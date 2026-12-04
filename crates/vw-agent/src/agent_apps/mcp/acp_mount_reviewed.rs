@@ -34,14 +34,14 @@ const MAX_REVIEWED_STDIO_SERVICES: usize = 16;
 enum SelectionMode {
     Single,
     List,
-    Preflight,
+    Preflight { require_owned_session: bool },
 }
 
 impl SelectionMode {
     fn limit(self) -> usize {
         match self {
             Self::Single => 1,
-            Self::List | Self::Preflight => MAX_REVIEWED_STDIO_SERVICES,
+            Self::List | Self::Preflight { .. } => MAX_REVIEWED_STDIO_SERVICES,
         }
     }
 }
@@ -73,9 +73,11 @@ pub(crate) async fn preflight_reviewed_linux_stdio(
     session: &str,
     cwd: &Path,
     project_selected: &[McpServer],
+    require_owned_session: bool,
 ) -> anyhow::Result<()> {
-    resolve_for_owner(owner, session, cwd, project_selected, SelectionMode::Preflight, || true)
-        .await?;
+    resolve_for_owner(
+        owner, session, cwd, project_selected, SelectionMode::Preflight { require_owned_session }, || true,
+    ).await?;
     Ok(())
 }
 
@@ -85,7 +87,10 @@ pub(crate) async fn preflight_reviewed_linux_stdio_launch(
     cwd: &Path,
     project_selected: &[McpServer],
 ) -> anyhow::Result<()> {
-    resolve_for_launch(identity, cwd, project_selected, SelectionMode::Preflight, || true).await?;
+    resolve_for_launch(
+        identity, cwd, project_selected, SelectionMode::Preflight { require_owned_session: false },
+        || true,
+    ).await?;
     Ok(())
 }
 
@@ -139,6 +144,42 @@ async fn resolve_for_owner(
     launch_current: impl Fn() -> bool + Send + Sync + 'static,
 ) -> anyhow::Result<Vec<ReviewedStdioMount>> {
     let scope = SessionScope::new(owner.tenant_scope().clone(), cwd)?;
+    let owns_session = owns_reviewed_session(&owner, session, &scope)?;
+    anyhow::ensure!(
+        owns_session || !matches!(mode, SelectionMode::Preflight { require_owned_session: true }),
+        "Reviewed MCP gateway session ownership is unavailable"
+    );
+    let read = agent_acp::mount_store::reader(&scope, session).await;
+    // A project-only launch can precede publication of the native session.
+    resolve(owner, project_selected, mode, launch_current, move || {
+        let record = read()?;
+        if !owns_session && record.is_some() {
+            return Err(BackendError::InvalidRequest(
+                "Cannot establish reviewed MCP session ownership".into(),
+            ));
+        }
+        Ok(record)
+    })
+}
+
+pub(crate) fn verify_reviewed_gateway_session(
+    owner: &ProjectScope,
+    session: &str,
+    cwd: &Path,
+) -> anyhow::Result<()> {
+    let scope = SessionScope::new(owner.tenant_scope().clone(), cwd)?;
+    anyhow::ensure!(
+        owns_reviewed_session(owner, session, &scope)?,
+        "Reviewed MCP gateway session ownership is unavailable"
+    );
+    Ok(())
+}
+
+fn owns_reviewed_session(
+    owner: &ProjectScope,
+    session: &str,
+    scope: &SessionScope,
+) -> anyhow::Result<bool> {
     let record_scope = run_sync_database(|| {
         session_store::ui_store::load_agent_session_strict(
             owner.tenant_scope(),
@@ -154,18 +195,7 @@ async fn resolve_for_owner(
             "Reviewed MCP session ownership mismatch"
         );
     }
-    let read = agent_acp::mount_store::reader(&scope, session).await;
-    // A project-only launch can precede publication of the native session.
-    let owns_session = record_scope.is_some();
-    resolve(owner, project_selected, mode, launch_current, move || {
-        let record = read()?;
-        if !owns_session && record.is_some() {
-            return Err(BackendError::InvalidRequest(
-                "Cannot establish reviewed MCP session ownership".into(),
-            ));
-        }
-        Ok(record)
-    })
+    Ok(record_scope.is_some())
 }
 
 struct ReviewedSelection {
@@ -213,7 +243,7 @@ fn resolve(
                     vw_api_mcp_management::McpFailureCode::NotFound
                     | vw_api_mcp_management::McpFailureCode::PermissionDenied
                     | vw_api_mcp_management::McpFailureCode::StaleRevision
-                        if !matches!(mode, SelectionMode::Preflight) => Ok(None),
+                        if !matches!(mode, SelectionMode::Preflight { .. }) => Ok(None),
                     error => Err(load(error)),
                 },
                 |service| Ok(Some(service)),

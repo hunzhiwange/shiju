@@ -77,4 +77,5 @@ mod reviewed;
 pub(crate) use reviewed::{
     ReviewedStdioMount, ReviewedStdioSource, preflight_reviewed_linux_stdio,
     preflight_reviewed_linux_stdio_launch, reviewed_linux_stdio, reviewed_linux_stdio_list,
+    verify_reviewed_gateway_session,
 };

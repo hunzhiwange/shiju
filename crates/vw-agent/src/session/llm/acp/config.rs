@@ -19,7 +19,11 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
     backend: &str,
     session: &str,
     options: &Value,
+    gateway_project: Option<&str>,
 ) -> anyhow::Result<()> {
+    use crate::agent_apps::mcp::acp_mount::{
+        preflight_reviewed_linux_stdio, verify_reviewed_gateway_session,
+    };
     use llm_runtime::acp::{host::DesktopContext, session::desktop_workspace};
     use std::path::{Path, PathBuf};
     use vw_api_acp_model::acp_model_source::AcpModelSource;
@@ -38,25 +42,34 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
         "{name} Linux requires a bound agent profile"
     );
     let tenant = crate::session::ui_store::current_tenant_scope();
-    let context = crate::tools::current_tool_use_context()
-        .filter(|context| context.session() == session && context.tenant_scope() == tenant)
-        .ok_or_else(|| anyhow::anyhow!("{name} Linux requires an authenticated workspace turn"))?;
+    let context = crate::tools::current_tool_use_context();
+    anyhow::ensure!(
+        context.as_ref().map_or(gateway_project.is_some(), |context| {
+            context.session() == session && context.tenant_scope() == tenant
+        }),
+        "{name} Linux requires an authenticated workspace turn"
+    );
     let project = crate::project::instance::project()
         .ok_or_else(|| anyhow::anyhow!("{name} Linux requires a current project"))?;
+    anyhow::ensure!(
+        gateway_project.is_none_or(|expected| expected == project.id.as_str()),
+        "{name} Linux ACP project does not match the admitted session"
+    );
     let directory = crate::project::instance::directory();
     let requested_cwd = options.get("cwd").and_then(Value::as_str)
         .filter(|cwd| !cwd.trim().is_empty()).map(Path::new);
     let (cwd, workspace) = desktop_workspace(
         &DesktopContext {
-            session: context.session().to_owned(),
+            session: session.to_owned(),
             workspace: Some(PathBuf::from(directory)),
-            full_access: context.full_access_enabled(),
+            full_access: false,
         },
         session,
         requested_cwd,
     ).map_err(|error| anyhow::anyhow!("{error}"))?;
     anyhow::ensure!(
-        context.workspace_root().is_none_or(|root| root.canonicalize().ok().as_ref() == Some(&workspace)),
+        context.as_ref().and_then(|context| context.workspace_root())
+            .is_none_or(|root| root.canonicalize().ok().as_ref() == Some(&workspace)),
         "{name} Linux ACP cwd does not match the authenticated workspace"
     );
     let mut cfg = config::get_current().await?;
@@ -65,14 +78,16 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
     apply_agent_defaults(&cfg, options, backend, &cwd, &mut parsed, &serde_json::json!([]))
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let owner = vw_api_transport::ProjectScope::new(tenant, project.id.as_str().into())?;
     if backend == "aionrs" && parsed.mcp_servers.is_empty() {
         // The AionRS graph broker is prepared only for a selected project server.
+        if gateway_project.is_some() {
+            verify_reviewed_gateway_session(&owner, session, &cwd)?;
+        }
         return Ok(());
     }
-    let owner = vw_api_transport::ProjectScope::new(tenant, project.id.as_str().into())?;
-    crate::agent_apps::mcp::acp_mount::preflight_reviewed_linux_stdio(
-        owner, session, &cwd, &parsed.mcp_servers,
-    ).await
+    preflight_reviewed_linux_stdio(owner, session, &cwd, &parsed.mcp_servers, gateway_project.is_some())
+        .await
 }
 
 struct DefaultsHost;

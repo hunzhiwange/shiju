@@ -232,7 +232,7 @@ impl StreamHost for Host {
                         }
                         let run = || {
                             crate::session::llm::employee_context::with_processor_launch(employee, || {
-                                crate::session::processor::run_with_persisted_history(
+                                crate::session::processor::run_gateway_turn(
                                     request,
                                     persisted_history,
                                     move |event| {

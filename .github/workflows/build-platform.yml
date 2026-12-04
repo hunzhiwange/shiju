@@ -351,11 +351,12 @@ jobs:
           path: ${{ runner.temp }}/windows-release-inputs/distrib/
           if-no-files-found: error
 
-  # Sign on a fresh runner once this architecture has uploaded its inputs.
+  # Intel hosted runners can fail to reach Apple's ticket service during stapling.
+  # Sign and notarize both architectures on Apple Silicon.
   package-macos:
     needs: build
     if: ${{ github.event_name == 'push' && contains(join(fromJSON(inputs.platform).targets, ','), 'apple-darwin') }}
-    runs-on: ${{ fromJSON(inputs.platform).runner }}
+    runs-on: macos-15
     permissions:
       contents: read
     env:

@@ -1,4 +1,5 @@
 use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor;
 use super::help::Help;
 use crate::{
     Message,
@@ -13,7 +14,7 @@ use crate::{
 };
 use iced::{
     Element, Length,
-    widget::{checkbox, column, text, text_editor, text_input},
+    widget::{checkbox, column, text, text_input},
 };
 
 pub fn fields<'a>(
@@ -25,7 +26,7 @@ pub fn fields<'a>(
     let enabled = !form.saving;
     let event = |field| message(EditMessage::Grok(field));
     let hint = |value| text(value).size(12).style(settings_muted_text_style);
-    let mut editor = text_editor(&draft.toml)
+    let mut editor = repeatable_text_editor(&draft.toml)
         .height(Length::Fixed(230.))
         .padding(SETTINGS_CONTROL_PADDING)
         .size(SETTINGS_CONTROL_TEXT_SIZE)

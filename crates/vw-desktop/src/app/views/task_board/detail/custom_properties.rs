@@ -11,6 +11,7 @@ use chrono::NaiveDate;
 use desktop_assets::assets::Icon;
 use desktop_task_board::detail::{Event, Field, PROPERTY_INPUT_ID};
 use desktop_task_model::Task;
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor_binding;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{Space, button, column, container, row, text, text_editor};
 use iced::{Alignment, Element, Length, Theme};
@@ -333,20 +334,23 @@ pub(in crate::app::views::task_board) fn picker_with_input<'a>(
             )
         }
         Kind::Text => {
-            let input = settings_text_editor(input.text)
+            let content = input.text;
+            let input = settings_text_editor(content)
                 .id(input.input_id)
                 .height(78)
                 .placeholder(i18n.__("输入文本"));
             let input = if enabled {
                 let submit = submit();
-                input
-                    .on_action(|action| event(Event::EditPropertyText(action)))
-                    .key_binding(move |press| match press.key.as_ref() {
-                        Key::Named(Named::Enter) if press.modifiers.is_empty() => {
-                            Some(text_editor::Binding::Custom(submit.clone()))
+                input.on_action(|action| event(Event::EditPropertyText(action))).key_binding(
+                    repeatable_text_editor_binding(content, move |press| {
+                        match press.key.as_ref() {
+                            Key::Named(Named::Enter) if press.modifiers.is_empty() => {
+                                Some(text_editor::Binding::Custom(submit.clone()))
+                            }
+                            _ => text_editor::Binding::from_key_press(press),
                         }
-                        _ => text_editor::Binding::from_key_press(press),
-                    })
+                    }),
+                )
             } else {
                 input
             };

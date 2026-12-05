@@ -33,6 +33,9 @@ use desktop_editor::components::input_mention_highlighter::{
 use super::slice_message::Message;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
+use desktop_ui_controls::text_editor_key_repeat::{
+    repeatable_text_editor, repeatable_text_editor_binding,
+};
 
 mod viewport;
 
@@ -70,12 +73,12 @@ pub const INPUT_LINE_HEIGHT: f32 = 20.0;
 pub const INPUT_VERTICAL_PADDING: f32 = 4.0;
 pub const INPUT_HORIZONTAL_PADDING: f32 = 16.0;
 
-pub fn composer_editor<Message: Clone>(
-    content: &text_editor::Content,
-) -> (TextEditor<'_, PlainText, Message>, f32) {
+pub fn composer_editor<'a, Message: Clone + 'a>(
+    content: &'a text_editor::Content,
+) -> (TextEditor<'a, PlainText, Message>, f32) {
     let lines = content.text().split('\n').count().clamp(INPUT_MIN_LINES, INPUT_MAX_LINES);
     let height = lines as f32 * INPUT_LINE_HEIGHT + INPUT_VERTICAL_PADDING * 2.0;
-    let editor = text_editor(content)
+    let editor = repeatable_text_editor(content)
         .size(14.0)
         .padding([INPUT_VERTICAL_PADDING, INPUT_HORIZONTAL_PADDING])
         .height(Length::Fixed(height))
@@ -250,10 +253,10 @@ pub fn build_input_editor<'a>(
         .id(app.input_editor_id.clone())
         .placeholder(app.i18n.__(app.placeholder))
         .on_action(Message::InputEditorAction)
-        .key_binding(move |kp| {
+        .key_binding(repeatable_text_editor_binding(input_editor, move |kp| {
             binding_from_key_press(&key_state, kp)
                 .map(|binding| viewport::fit_page_motion(binding, editor_page_lines.get()))
-        })
+        }))
         // 应用编辑器样式：根据请求状态调整外观
         .style(style)
         // 启用 @ 提及高亮功能

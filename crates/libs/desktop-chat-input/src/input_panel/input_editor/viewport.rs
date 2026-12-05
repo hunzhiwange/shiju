@@ -9,9 +9,7 @@ use iced::advanced::{Clipboard, InputMethod, Layout, Shell, Widget, layout, over
 use iced::widget::{Id, Scrollable, scrollable, text, text_editor};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, mouse, window};
 
-use desktop_ui_controls::{
-    text_editor_key_repeat::TextEditorKeyRepeat, text_editor_scroll_panel::pass_wheel_to_parent,
-};
+use desktop_ui_controls::text_editor_scroll_panel::pass_wheel_to_parent;
 
 use super::{
     CHAT_LINE_HEIGHT, CHAT_LINE_PIXELS, CHAT_MAX_HEIGHT, CHAT_MIN_HEIGHT, CHAT_PADDING,
@@ -79,7 +77,6 @@ struct ComposerViewport<'a> {
 #[derive(Default)]
 struct ViewportState {
     caret: Option<CaretLayout>,
-    key_repeat: TextEditorKeyRepeat,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -151,21 +148,27 @@ impl Widget<Message, Theme, Renderer> for ComposerViewport<'_> {
     ) {
         let scroller = self.scroller.as_widget_mut();
         let child = &mut tree.children[0];
-        let state = tree.state.downcast_mut::<ViewportState>();
-        let update_editor = |event: &Event, shell: &mut Shell<'_, Message>| {
-            scroller.update(child, event, layout, cursor, renderer, clipboard, shell, viewport);
-        };
         if !matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
-            state.key_repeat.update(event, shell, update_editor);
+            scroller.update(child, event, layout, cursor, renderer, clipboard, shell, viewport);
             return;
         }
 
         let mut messages = Vec::new();
         let mut child_shell = Shell::new(&mut messages);
-        state.key_repeat.update(event, &mut child_shell, update_editor);
+        scroller.update(
+            child,
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            &mut child_shell,
+            viewport,
+        );
 
         // Iced reports the editor's caret to the native IME after applying its scroll offset.
         // Follow changes to that caret while leaving wheel and thumb movement independent.
+        let state = tree.state.downcast_mut::<ViewportState>();
         if let InputMethod::Enabled { cursor: ime_caret, .. } = child_shell.input_method_mut() {
             let cursor = self.content.cursor();
             let active_end = cursor.selection.and_then(|_| {

@@ -29,6 +29,7 @@ use desktop_ui_controls::system_settings_common::{
 use desktop_ui_controls::text_editor_context_menu::{
     TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
 };
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor_binding;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{
     Space, button, column, container, row, scrollable, svg, text, text_editor, tooltip,
@@ -125,18 +126,20 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
         .padding(iced::Padding::from([SETTINGS_CONTROL_PADDING[0], 0.0]).left(text_inset))
         .line_height(1.4)
         .style(composer_editor)
-        .key_binding(move |press| match press.key.as_ref() {
-            Key::Named(Named::Enter) if press.modifiers.command() => {
-                can_post.then(|| text_editor::Binding::Custom(keyboard_submit.clone()))
+        .key_binding(repeatable_text_editor_binding(&draft.body, move |press| {
+            match press.key.as_ref() {
+                Key::Named(Named::Enter) if press.modifiers.command() => {
+                    can_post.then(|| text_editor::Binding::Custom(keyboard_submit.clone()))
+                }
+                Key::Named(Named::Escape) if menu_position.is_some() => {
+                    Some(text_editor::Binding::Custom(keyboard_close_menu.clone()))
+                }
+                Key::Named(Named::Escape) if can_collapse => {
+                    Some(text_editor::Binding::Custom(keyboard_collapse.clone()))
+                }
+                _ => text_editor::Binding::from_key_press(press),
             }
-            Key::Named(Named::Escape) if menu_position.is_some() => {
-                Some(text_editor::Binding::Custom(keyboard_close_menu.clone()))
-            }
-            Key::Named(Named::Escape) if can_collapse => {
-                Some(text_editor::Binding::Custom(keyboard_collapse.clone()))
-            }
-            _ => text_editor::Binding::from_key_press(press),
-        });
+        }));
     let input: Element<'_, Message> = if pending {
         input.into()
     } else {
@@ -782,7 +785,7 @@ fn edit_comment<'a>(
         .line_height(1.5);
     let input = if enabled {
         input.on_action(|action| event(Event::CommentEditAction(action))).key_binding(
-            move |press| match press.key.as_ref() {
+            repeatable_text_editor_binding(&draft.editor, move |press| match press.key.as_ref() {
                 Key::Named(Named::Escape) => {
                     Some(text_editor::Binding::Custom(event(Event::CancelCommentEdit)))
                 }
@@ -790,7 +793,7 @@ fn edit_comment<'a>(
                     can_save.then(|| text_editor::Binding::Custom(event(Event::SaveCommentEdit)))
                 }
                 _ => text_editor::Binding::from_key_press(press),
-            },
+            }),
         )
     } else {
         input

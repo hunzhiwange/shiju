@@ -9,6 +9,7 @@ use desktop_ui_controls::system_settings_common::{
     settings_text_editor_style, settings_toggle,
 };
 use iced::widget::{column, row, text_editor};
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor;
 use iced::{Element, Length};
 
 use super::{View, Message};
@@ -38,7 +39,7 @@ pub(super) fn launch_tab<'a>(app: &View<'a>) -> Element<'a, Message> {
             i18n.__("在创建工作区后执行，可填写多行命令。"),
         )
         .wrap(),
-        text_editor(&app.project_editor.project_edit_start_script_editor)
+        repeatable_text_editor(&app.project_editor.project_edit_start_script_editor)
             .placeholder(i18n.__("例如：\nbun install\nbun dev"))
             .on_action(start_script_editor_action)
             .height(Length::Fixed(96.0))

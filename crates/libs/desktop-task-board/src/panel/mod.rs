@@ -5,7 +5,7 @@
 use std::fmt;
 
 use iced::widget::{
-    Space, button, checkbox, column, container, row, scrollable, text, text_editor, text_input,
+    Space, button, checkbox, column, container, row, scrollable, text, text_input,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 

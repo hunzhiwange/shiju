@@ -5,6 +5,7 @@ use desktop_chat_input::input_panel::{
     layout::{COMPOSER_TOOLBAR_PADDING, composer_card, composer_toolbar},
 };
 use iced::widget::column;
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor;
 
 pub(super) fn build_priority_field<'a>(app: PanelView<'a>, is_edit_mode: bool) -> iced::Element<'a, Message> {
     let priority_msg = if is_edit_mode {
@@ -102,7 +103,7 @@ pub(super) fn build_agent_options(app: PanelView<'_>, selected_key: &str) -> Vec
 }
 
 pub(super) fn build_prompt_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Message> {
-    let prompt_editor = text_editor(app.task_board_prompt_editor)
+    let prompt_editor = repeatable_text_editor(app.task_board_prompt_editor)
         .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("输入大模型提示词..."))
         .on_action(|a| Message::TaskBoard(TaskBoardMessage::PromptEditorAction(a)))
         .size(SETTINGS_CONTROL_TEXT_SIZE)

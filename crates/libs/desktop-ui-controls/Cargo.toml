@@ -18,6 +18,9 @@ config-ui = { path = "../config-ui" }
 urlencoding = "2"
 url = "2"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+iced_winit = { version = "0.14", default-features = false }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 image = "0.25.9"

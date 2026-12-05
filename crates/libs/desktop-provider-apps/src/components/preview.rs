@@ -2,11 +2,12 @@
 pub enum Event { Close, Refresh, Edit(iced::widget::text_editor::Action), Save(vw_api_app_provider_edit::editor_merge::EditorChoice), CancelSave, Check }
 fn message(event: Event) -> Message { Message::Preview(event) }
 use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor;
 use super::help::Help;
 use crate::{Message, state::preview::*};
 use iced::{
     Element, Length,
-    widget::{button, column, row, text, text_editor},
+    widget::{button, column, row, text},
 };
 use vw_api_app_provider_edit::editor_merge::EditorChoice;
 use vw_api_app_aggregation::operations::ProviderOperationPhase;
@@ -88,7 +89,7 @@ pub fn card<'a>(
     }
     if let Some(editor) = &form.confirmation.editor {
         let editing = ready && form.confirmation.conflict.is_none();
-        let mut draft = text_editor(&form.draft)
+        let mut draft = repeatable_text_editor(&form.draft)
             .height(Length::Fixed(120.))
             .padding(SETTINGS_CONTROL_PADDING)
             .size(SETTINGS_CONTROL_TEXT_SIZE)

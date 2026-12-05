@@ -4,6 +4,9 @@ use super::*;
 use desktop_ui_controls::text_editor_context_menu::{
     TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
 };
+use desktop_ui_controls::text_editor_key_repeat::{
+    repeatable_text_editor, repeatable_text_editor_binding,
+};
 use iced::widget::{column, mouse_area, opaque, row};
 
 const NODE_EDITOR_CANVAS_PORTION: u16 = 3;
@@ -86,7 +89,7 @@ pub fn build_embedded_text_editor<'a, F>(
 where
     F: Fn(text_editor::Action) -> WorkflowMessage + 'static + Copy,
 {
-    text_editor(content)
+    repeatable_text_editor(content)
         .placeholder(placeholder)
         .on_action(map_message)
         .padding(SETTINGS_CONTROL_PADDING)
@@ -154,7 +157,7 @@ fn build_node_description_section(
     i18n: desktop_i18n::I18n,
     editor: &super::state::WorkflowNodeEditorDraft,
 ) -> Element<'_, Message> {
-    text_editor(&editor.description_editor)
+    repeatable_text_editor(&editor.description_editor)
         .placeholder(i18n.__("补充这个节点在工作流中的作用与约束"))
         .on_action(|action| {
             WorkflowMessage::NodeEditorDescriptionAction(action)
@@ -244,7 +247,10 @@ pub fn build_node_advanced_dsl_section<'a>(
         .id(iced::widget::Id::new(NODE_EDITOR_DSL_EDITOR_ID))
         .placeholder(i18n.__("输入节点 data 的 YAML，支持各类型特有字段"))
         .on_action(WorkflowMessage::NodeEditorDataAction)
-        .key_binding(node_editor_dsl_key_binding)
+        .key_binding(repeatable_text_editor_binding(
+            &editor.raw_data_editor,
+            node_editor_dsl_key_binding,
+        ))
         .padding(SETTINGS_CONTROL_PADDING)
         .size(SETTINGS_CONTROL_TEXT_SIZE)
         .height(Length::Fixed(360.0))

@@ -6,12 +6,13 @@ use desktop_i18n::{I18n, settings_extensions::text as tr};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_field_label, settings_group_card,
 };
-use iced::widget::{column, container, text_editor};
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor;
+use iced::widget::{column, container};
 use iced::{Element, Length};
 pub fn view<'a>(input: Input<'a>, entry: &'a DelegateAgentSettingsEntry) -> Element<'a, Event> {
     let i18n = I18n::new(input.locale);
     let prompt_label = tr(input.locale, "提示词内容");
-    let system_prompt_editor = text_editor(&entry.system_prompt_editor)
+    let system_prompt_editor = repeatable_text_editor(&entry.system_prompt_editor)
         .placeholder(tr(input.locale, "为该代理定义专用系统提示词 ..."))
         .on_action({
             let key = entry.key.clone();

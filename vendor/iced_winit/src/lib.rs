@@ -28,6 +28,8 @@ pub use winit;
 
 pub mod clipboard;
 pub mod conversion;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod text_edit_repeat;
 
 mod error;
 mod proxy;
@@ -826,9 +828,19 @@ async fn run_instance<P>(
                                 window.state.surface_version();
                         }
 
+                        let now = Instant::now();
                         let redraw_event = core::Event::Window(
-                            window::Event::RedrawRequested(Instant::now()),
+                            window::Event::RedrawRequested(now),
                         );
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let mut repeat_due = window
+                            .text_edit_repeat
+                            .next_repeat()
+                            .is_some_and(|due| due <= now)
+                            && messages.is_empty()
+                            && !events
+                                .iter()
+                                .any(|(window_id, _)| *window_id == id);
 
                         let cursor = window.state.cursor();
 
@@ -841,13 +853,32 @@ async fn run_instance<P>(
 
                         let state = loop {
                             let message_count = messages.len();
-                            let (state, _) = interface.update(
-                                slice::from_ref(&redraw_event),
-                                cursor,
-                                &mut window.renderer,
-                                &mut clipboard,
-                                &mut messages,
-                            );
+                            let mut update_interface =
+                                |input: &[core::Event]| {
+                                    interface.update(
+                                        input,
+                                        cursor,
+                                        &mut window.renderer,
+                                        &mut clipboard,
+                                        &mut messages,
+                                    )
+                                };
+                            #[cfg(not(target_arch = "wasm32"))]
+                            let (state, _) = if std::mem::take(&mut repeat_due)
+                            {
+                                window.text_edit_repeat.repeat(now, |probe| {
+                                    update_interface(&[
+                                        probe,
+                                        redraw_event.clone(),
+                                    ])
+                                })
+                            } else {
+                                update_interface(slice::from_ref(&redraw_event))
+                            };
+                            #[cfg(target_arch = "wasm32")]
+                            let (state, _) = update_interface(slice::from_ref(
+                                &redraw_event,
+                            ));
 
                             if message_count == messages.len()
                                 && !state.has_layout_changed()
@@ -1141,6 +1172,10 @@ async fn run_instance<P>(
                                 window.state.scale_factor(),
                                 window.state.modifiers(),
                             ) {
+                                #[cfg(not(target_arch = "wasm32"))]
+                                if !window.text_edit_repeat.observe(&event) {
+                                    continue;
+                                }
                                 events.push((id, event));
                             }
                         }
@@ -1177,16 +1212,28 @@ async fn run_instance<P>(
                                 continue;
                             }
 
-                            let (ui_state, statuses) = user_interfaces
-                                .get_mut(&id)
-                                .expect("Get user interface")
-                                .update(
-                                    &window_events,
-                                    window.state.cursor(),
-                                    &mut window.renderer,
-                                    &mut clipboard,
-                                    &mut messages,
-                                );
+                            let cursor = window.state.cursor();
+                            let update_interface = || {
+                                user_interfaces
+                                    .get_mut(&id)
+                                    .expect("Get user interface")
+                                    .update(
+                                        &window_events,
+                                        cursor,
+                                        &mut window.renderer,
+                                        &mut clipboard,
+                                        &mut messages,
+                                    )
+                            };
+                            #[cfg(not(target_arch = "wasm32"))]
+                            let (ui_state, statuses) = window
+                                .text_edit_repeat
+                                .dispatch(&window_events, update_interface);
+                            #[cfg(target_arch = "wasm32")]
+                            let (ui_state, statuses) = {
+                                let mut update_interface = update_interface;
+                                update_interface()
+                            };
 
                             #[cfg(feature = "unconditional-rendering")]
                             window.request_redraw(

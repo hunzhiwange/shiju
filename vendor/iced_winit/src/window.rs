@@ -83,6 +83,8 @@ where
                 renderer,
                 mouse_interaction: mouse::Interaction::None,
                 redraw_at: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                text_edit_repeat: Default::default(),
                 preedit: None,
                 ime_state: None,
             },
@@ -169,6 +171,8 @@ where
     pub surface_version: u64,
     pub renderer: P::Renderer,
     pub redraw_at: Option<Instant>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) text_edit_repeat: crate::text_edit_repeat::TextEditRepeat,
     preedit: Option<Preedit<P::Renderer>>,
     ime_state: Option<(Rectangle, input_method::Purpose)>,
 }
@@ -195,6 +199,11 @@ where
     }
 
     pub fn request_redraw(&mut self, redraw_request: RedrawRequest) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let redraw_request =
+            self.text_edit_repeat.next_repeat().map_or(redraw_request, |due| {
+                redraw_request.min(RedrawRequest::At(due))
+            });
         match redraw_request {
             RedrawRequest::NextFrame => {
                 self.raw.request_redraw();

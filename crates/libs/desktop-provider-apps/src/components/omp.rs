@@ -1,4 +1,5 @@
 use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor;
 use super::help::Help;
 use crate::{
     Message,
@@ -13,7 +14,7 @@ use crate::{
 };
 use iced::{
     Element, Length,
-    widget::{checkbox, column, text, text_editor, text_input},
+    widget::{checkbox, column, text, text_input},
 };
 
 pub fn fields<'a>(
@@ -38,7 +39,7 @@ pub fn fields<'a>(
     if create {
         fields = fields.push(hint(i18n.__("模型节点需要 id；没有 API 密钥时可填写 auth: none。")));
     }
-    let mut editor = text_editor(&draft.declaration)
+    let mut editor = repeatable_text_editor(&draft.declaration)
         .height(Length::Fixed(250.))
         .padding(SETTINGS_CONTROL_PADDING)
         .size(SETTINGS_CONTROL_TEXT_SIZE)

@@ -1,126 +1,91 @@
-//! Terminal-style keyboard repeat for editable text widgets.
+//! Share native editing-key repeat without replacing a text editor's key bindings.
 
-use iced::advanced::{InputMethod, Shell};
-use iced::keyboard::{
-    self, Key,
-    key::{Named, Physical},
-};
-use iced::time::{Duration, Instant};
-use iced::{Event, mouse, window};
+use iced::advanced::text::highlighter::PlainText;
+use iced::widget::{TextEditor, text_editor};
+use text_editor::{Binding, KeyPress};
 
-const INITIAL_DELAY: Duration = Duration::from_millis(250);
-const REPEAT_INTERVAL: Duration = Duration::from_millis(20);
-
-#[derive(Default)]
-pub struct TextEditorKeyRepeat {
-    held: Option<HeldKey>,
+pub fn repeatable_text_editor<'a, Message: Clone + 'a>(
+    content: &'a text_editor::Content,
+) -> TextEditor<'a, PlainText, Message> {
+    text_editor(content)
+        .key_binding(repeatable_text_editor_binding(content, Binding::from_key_press))
 }
 
-struct HeldKey {
-    physical_key: Physical,
-    event: Event,
-    next_repeat: Instant,
-}
+/// Apply repeat around the caller's existing key binding, including its default fallback.
+pub fn repeatable_text_editor_binding<'a, Message: 'a>(
+    content: &'a text_editor::Content,
+    binding: impl Fn(KeyPress) -> Option<Binding<Message>> + 'a,
+) -> impl Fn(KeyPress) -> Option<Binding<Message>> + 'a {
+    // Iced rebuilds its view between repeats. The borrowed editing buffer identifies the target.
+    #[cfg(not(target_arch = "wasm32"))]
+    let editor_id = std::ptr::from_ref(content).addr();
+    #[cfg(target_arch = "wasm32")]
+    let _ = content;
 
-impl TextEditorKeyRepeat {
-    pub fn update<Message>(
-        &mut self,
-        event: &Event,
-        shell: &mut Shell<'_, Message>,
-        mut update_editor: impl FnMut(&Event, &mut Shell<'_, Message>),
-    ) {
-        // The browser's IME proxy also forwards edit events from virtual keyboards.
-        if cfg!(target_arch = "wasm32") {
-            update_editor(event, shell);
-            return;
+    move |press| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            // The browser owns held keys and edit events from virtual keyboards.
+            binding(press)
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use iced::keyboard::{self, Key, key::Named};
+            use iced_winit::text_edit_repeat;
+            let focused = matches!(press.status, text_editor::Status::Focused { .. });
 
-        use keyboard::Event::{KeyPressed, KeyReleased, ModifiersChanged};
-        match event {
-            Event::Keyboard(KeyPressed { physical_key, repeat: true, .. })
-                if self.is_held(physical_key) =>
+            if let Some((
+                target,
+                keyboard::Event::KeyPressed {
+                    key,
+                    modified_key,
+                    physical_key,
+                    modifiers,
+                    text,
+                    ..
+                },
+            )) = text_edit_repeat::routed_key(&press.key)
             {
-                shell.capture_event();
-                return;
-            }
-            Event::Keyboard(KeyReleased { physical_key, .. }) if self.is_held(physical_key) => {
-                self.held = None;
-            }
-            Event::Keyboard(KeyPressed { repeat: false, .. } | ModifiersChanged(_))
-            | Event::InputMethod(_)
-            | Event::Mouse(mouse::Event::ButtonPressed(_))
-            | Event::Window(window::Event::Unfocused) => self.held = None,
-            _ => {}
-        }
-
-        if let Event::Keyboard(KeyPressed {
-            key: Key::Named(Named::Backspace | Named::Delete | Named::ArrowLeft | Named::ArrowRight),
-            physical_key: physical_key @ Physical::Code(_),
-            modifiers,
-            repeat: false,
-            ..
-        }) = event
-            && modifiers.is_empty()
-        {
-            let mut messages = Vec::new();
-            let mut press = Shell::new(&mut messages);
-            update_editor(event, &mut press);
-            if press.is_event_captured() && !press.is_empty() {
-                let next_repeat = Instant::now() + INITIAL_DELAY;
-                self.held = Some(HeldKey {
-                    physical_key: *physical_key,
-                    event: event.clone(),
-                    next_repeat,
-                });
-                shell.request_redraw_at(next_repeat);
-            }
-            shell.merge(press, |message| message);
-            return;
-        }
-
-        if let Event::Window(window::Event::RedrawRequested(now)) = event
-            && let Some(held) = &mut self.held
-        {
-            let mut messages = Vec::new();
-            let mut frame = Shell::new(&mut messages);
-            update_editor(event, &mut frame);
-            let can_repeat = match frame.input_method() {
-                InputMethod::Enabled { preedit, .. } => {
-                    preedit.as_ref().is_none_or(|preedit| preedit.content.is_empty())
+                if target != editor_id || !focused {
+                    return None;
                 }
-                InputMethod::Disabled => false,
-            };
-            shell.merge(frame, |message| message);
-            if !can_repeat {
-                self.held = None;
-                return;
+                let replay = KeyPress {
+                    key,
+                    modified_key,
+                    physical_key,
+                    modifiers,
+                    text,
+                    status: press.status,
+                };
+                let action = binding(replay).filter(is_repeatable)?;
+                text_edit_repeat::accept_repeat(editor_id);
+                return Some(action);
             }
 
-            if *now >= held.next_repeat {
-                let mut repeated = Vec::new();
-                update_editor(&held.event, &mut Shell::new(&mut repeated));
-                if repeated.is_empty() {
-                    self.held = None;
-                    return;
-                }
-                // A synthetic keyboard event should not capture the window redraw.
-                for message in repeated {
-                    shell.publish(message);
-                }
-                held.next_repeat = *now + REPEAT_INTERVAL;
+            let should_repeat = focused
+                && press.modifiers.is_empty()
+                && matches!(
+                    &press.key,
+                    Key::Named(
+                        Named::Backspace | Named::Delete | Named::ArrowLeft | Named::ArrowRight
+                    ),
+                );
+            let physical_key = press.physical_key;
+            let action = binding(press)?;
+            if should_repeat && is_repeatable(&action) {
+                text_edit_repeat::accept_press(editor_id, physical_key);
             }
-            shell.request_redraw_at(held.next_repeat);
-            return;
+            Some(action)
         }
-
-        update_editor(event, shell);
-    }
-
-    fn is_held(&self, physical_key: &Physical) -> bool {
-        self.held.as_ref().is_some_and(|held| &held.physical_key == physical_key)
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "text_editor_key_repeat_tests.rs"]
-mod tests;
+#[cfg(not(target_arch = "wasm32"))]
+fn is_repeatable<Message>(binding: &Binding<Message>) -> bool {
+    matches!(
+        binding,
+        Binding::Backspace
+            | Binding::Delete
+            | Binding::Move(text_editor::Motion::Left | text_editor::Motion::Right)
+    )
+}

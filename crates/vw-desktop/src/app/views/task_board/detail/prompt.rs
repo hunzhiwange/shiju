@@ -25,6 +25,7 @@ use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_
 use desktop_ui_controls::text_editor_context_menu::{
     TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
 };
+use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor_binding;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::markdown::HeadingLevel;
@@ -226,7 +227,7 @@ fn editor_field<'a>(
             let menu_open = field.context_menu.open;
             let input = input
                 .on_action(move |action| send(PromptEditorEvent::Edit(action)))
-                .key_binding(move |press| {
+                .key_binding(repeatable_text_editor_binding(field.body, move |press| {
                     if menu_open && press.key.as_ref() == Key::Named(Named::Escape) {
                         return Some(text_editor::Binding::Custom(context_menu(
                             PromptContextMenuEvent::Close,
@@ -237,7 +238,7 @@ fn editor_field<'a>(
                             text_editor::Binding::Custom(send(PromptEditorEvent::Format(format)))
                         })
                         .or_else(|| text_editor::Binding::from_key_press(press))
-                });
+                }));
             wrap_with_context_menu(
                 i18n,
                 input,

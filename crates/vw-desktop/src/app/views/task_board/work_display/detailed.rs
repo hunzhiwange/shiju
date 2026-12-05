@@ -1,4 +1,4 @@
-use super::super::{detail, style};
+use super::super::{detail, style, work_sidebar::with_task_tooltip};
 use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::system_settings_common::{settings_divider, settings_muted_text_style};
 use crate::app::i18n::I18n;
@@ -7,10 +7,10 @@ use crate::app::{App, Message};
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::state::WorkDetailedPane;
 use desktop_task_board::task_type;
+use desktop_task_board::work_views::SidebarProjectTask;
 use desktop_task_model::Task;
 use desktop_ui_controls::{
     single_line_label::SingleLineLabel, system_settings_common::settings_divider_style,
-    tooltip::tooltip_dark_style,
 };
 use iced::widget::{
     Space, button, column, container, pane_grid, responsive, row, scrollable, text, tooltip,
@@ -33,7 +33,7 @@ pub(in crate::app::views::task_board) fn view<'a>(
 
     let project = app.navigation_tabs.project_path.as_deref().unwrap_or_default();
     let awaiting_detail = projects.iter().any(|(path, _, _)| *path == project);
-    let list = move || task_list(i18n, project, &projects, selected);
+    let list = move |position| task_list(app, i18n, project, &projects, selected, position);
     let detail = move || match selected {
         Some(task) => detail::view(app, task),
         None if awaiting_detail => centered_note(i18n.__("正在加载任务…")),
@@ -42,7 +42,7 @@ pub(in crate::app::views::task_board) fn view<'a>(
     responsive(move |size| {
         if size.width < MIN_LIST_WIDTH + MIN_DETAIL_WIDTH {
             return column![
-                container(list()).height(Length::FillPortion(1)),
+                container(list(tooltip::Position::Bottom)).height(Length::FillPortion(1)),
                 settings_divider(),
                 container(detail()).height(Length::FillPortion(3)),
             ]
@@ -53,7 +53,7 @@ pub(in crate::app::views::task_board) fn view<'a>(
 
         let grid = pane_grid::PaneGrid::new(&board.work_detailed_layout, |_, pane, _| {
             let pane = match pane {
-                WorkDetailedPane::List => list(),
+                WorkDetailedPane::List => list(tooltip::Position::Right),
                 WorkDetailedPane::Detail => row![
                     container(Space::new())
                         .width(1)
@@ -81,30 +81,49 @@ pub(in crate::app::views::task_board) fn view<'a>(
 }
 
 fn task_list<'a>(
+    app: &App,
     i18n: I18n,
     project: &str,
     projects: &[(&str, String, Vec<&Task>)],
     selected: Option<&Task>,
+    position: tooltip::Position,
 ) -> Element<'a, Message> {
+    let board = &app.task_board;
     let content = if projects.is_empty() {
         centered_note(i18n.__("暂无任务"))
     } else {
         let mut rows = column![].spacing(3).width(Length::Fill);
         for (path, name, tasks) in projects {
             let current = *path == project;
+            let snapshot = if current {
+                None
+            } else {
+                board.work_project_snapshots.iter().find(|snapshot| snapshot.directory == *path)
+            };
+            let workflow = snapshot
+                .map_or(&board.task_board_settings, |snapshot| &snapshot.settings)
+                .workflow();
             if projects.len() > 1 || !current {
                 rows = rows.push(project_heading(name));
             }
             rows = rows.extend(tasks.iter().map(|task| {
-                task_row(
-                    i18n,
+                let unread = snapshot.map_or_else(
+                    || {
+                        board.work_prefs_project.as_deref() == Some(*path)
+                            && board.work_task_unread(&task.id)
+                    },
+                    |snapshot| !snapshot.read_task_ids.contains(&task.id),
+                );
+                let button = task_row(
                     task,
                     current && selected.is_some_and(|selected| selected.id == task.id),
                     TaskBoardMessage::SelectWorkDetailedTask {
                         project_path: (*path).to_owned(),
                         task_id: task.id.clone(),
                     },
-                )
+                );
+                let preview = SidebarProjectTask::from_task(task, unread, workflow.as_ref());
+                with_task_tooltip(app, button, preview, position)
             }));
         }
         scrollable(container(rows).width(Length::Fill).padding([4.0, style::SCROLL_INSET]))
@@ -128,10 +147,13 @@ fn project_heading(label: &str) -> Element<'static, Message> {
         .into()
 }
 
-fn task_row<'a>(i18n: I18n, task: &Task, selected: bool, open: TaskBoardMessage) -> Element<'a, Message> {
-    let title = task_title(task);
+fn task_row<'a>(
+    task: &Task,
+    selected: bool,
+    open: TaskBoardMessage,
+) -> button::Button<'a, Message> {
     let metadata = row![
-        task_type::marker(i18n, task.task_type),
+        task_type::icon(task.task_type),
         container(SingleLineLabel::new(task.id.clone(), 12.0)).style(|theme| {
             container::Style {
                 text_color: settings_muted_text_style(theme).color,
@@ -143,20 +165,12 @@ fn task_row<'a>(i18n: I18n, task: &Task, selected: bool, open: TaskBoardMessage)
     .spacing(6)
     .align_y(Alignment::Center)
     .width(Length::Fill);
-    let title = tooltip(
-        SingleLineLabel::new(title.clone(), 13.0).color_maybe(task_title_color(task)),
-        container(text(title).size(12).wrapping(text::Wrapping::WordOrGlyph)).max_width(300),
-        tooltip::Position::Bottom,
-    )
-    .gap(6)
-    .padding(7)
-    .style(tooltip_dark_style);
+    let title = SingleLineLabel::new(task_title(task), 13.0).color_maybe(task_title_color(task));
     button(column![metadata, title].spacing(3))
         .width(Length::Fill)
         .padding([7, 8])
         .style(move |theme, status| style::task_entry_button(theme, status, selected))
         .on_press(open.into())
-        .into()
 }
 
 fn centered_note(label: &'static str) -> Element<'static, Message> {

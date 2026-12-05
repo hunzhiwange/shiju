@@ -533,7 +533,7 @@ fn project_task_entry(
         }
         .into(),
     );
-    with_task_tooltip(app, button, task)
+    with_task_tooltip(app, button, task, tooltip::Position::Right)
 }
 
 fn task_branch<'a>(items: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -583,13 +583,14 @@ fn task_entry<'a>(
     } else {
         button
     };
-    with_task_tooltip(app, button, task)
+    with_task_tooltip(app, button, task, tooltip::Position::Right)
 }
 
-fn with_task_tooltip<'a>(
+pub(super) fn with_task_tooltip<'a>(
     app: &App,
     button: button::Button<'a, Message>,
     task: SidebarProjectTask,
+    position: tooltip::Position,
 ) -> Element<'a, Message> {
     if app.task_board.work_sidebar_menu.is_some() {
         return button.into();
@@ -634,7 +635,11 @@ fn with_task_tooltip<'a>(
     .spacing(3);
     let details =
         container(content.push(metadata)).width(300).padding([9, 12]).style(tooltip_dark_style);
-    SideOverlay::new(button, details).hover_only().gap(12.0).into()
+    if position == tooltip::Position::Right {
+        SideOverlay::new(button, details).hover_only().gap(12.0).into()
+    } else {
+        tooltip(button, details, position).gap(12).padding(0).into()
+    }
 }
 
 fn task_stage_marker(role: StatusRole) -> Element<'static, Message> {

@@ -1,41 +1,4 @@
-//! LLM 流式响应处理模块
-//!
-//! 本模块提供与大语言模型（LLM）进行流式交互的核心功能。主要职责包括：
-//! - 构建和发送流式请求到各种 AI 提供商
-//! - 处理流式响应事件（如 token 生成、错误、中断等）
-//! - 管理请求参数合并（provider、model、agent、user 四层配置）
-//! - 实现重试机制和错误处理
-//! - 支持 OpenAI/OpenAI-compatible 适配器
-//!
-//! # 主要组件
-//!
-//! - [`stream`][]: 核心流式请求函数，处理完整的请求生命周期
-//! - [`should_abort`][]: 检查请求是否应被中断
-//! - [`is_retryable_assistant_error`][]: 判断错误是否可重试
-//!
-//! # 架构说明
-//!
-//! 流式请求采用事件驱动模式：
-//! 1. 接收 `StreamInput` 输入参数
-//! 2. 并行获取配置、provider 信息、认证信息
-//! 3. 合并多层配置选项
-//! 4. 构建请求消息和工具定义
-//! 5. 通过回调函数实时推送 `StreamEvent` 事件
-//!
-//! # 使用示例
-//!
-//! ```ignore
-//! use llm_runtime::stream::{stream, StreamInput, StreamEvent};
-//!
-//! let input = StreamInput { /* ... */ };
-//! stream(input, |event| {
-//!     match event {
-//!         StreamEvent::Token(token) => print!("{}", token),
-//!         StreamEvent::Error(err) => eprintln!("错误: {:?}", err),
-//!         _ => {}
-//!     }
-//! }).await?;
-//! ```
+//! LLM 流式请求：合并配置、准备消息与工具，并向调用方推送事件。
 
 use agent_auth as auth;
 use agent_config::runtime as config;
@@ -108,47 +71,7 @@ pub fn resolve_stream_provider_info(
     }
 }
 
-/// 执行 LLM 流式请求的核心函数
-///
-/// 该函数是会话层与 AI 提供商交互的主要入口点，负责：
-/// 1. 初始化日志记录器并标记关键上下文信息
-/// 2. 并行获取配置、provider 信息和认证信息
-/// 3. 构建系统消息和用户消息
-/// 4. 合并多层配置选项（provider → model → agent → user variant）
-/// 5. 解析并准备工具定义
-/// 6. 设置请求头（包括认证和自定义头）
-/// 7. 执行流式请求并处理重试逻辑
-///
-/// # 参数
-///
-/// - `input`: 流式请求的输入参数，包含：
-///   - `model`: 模型配置（provider ID、model ID、capabilities 等）
-///   - `agent`: Agent 配置（name、mode、temperature、top_p、options 等）
-///   - `user`: 用户信息（ID、variant、权限等）
-///   - `messages`: 对话历史消息
-///   - `tools`: 可用工具定义
-///   - `session_id`: 会话标识符
-///   - `abort`: 可选的中断信号接收器
-///   - `retries`: 默认重试次数
-///   - `small`: 是否使用小型模型标志
-///
-/// - `on_event`: 事件回调函数，用于处理流式响应事件
-///   - 接收 [`StreamEvent`] 枚举值
-///   - 必须是 `Send + 'static` 以支持异步跨线程传递
-///   - 可能接收到的事件类型：
-///     - `StreamEvent::Token`: 生成的文本 token
-///     - `StreamEvent::FullMessages`: 完整的消息列表
-///     - `StreamEvent::Error`: 错误信息
-///     - `StreamEvent::ToolCall`: 工具调用请求
-///     - `StreamEvent::Finish`: 流式响应结束
-///
-/// # 返回值
-///
-/// - `Ok(())`: 流式请求成功完成
-/// - `Err(Error::ProviderNotFound)`: 指定的 provider 不存在
-/// - `Err(Error::Api(err))`: API 调用失败（经过重试后仍失败）
-/// - `Err(Error::Aborted)`: 请求被用户中断
-/// - `Err(Error::UnknownAdapter)`: 不支持的 adapter 类型
+/// 执行可中断的流式请求，通过 `on_event` 推送响应。
 ///
 /// # 配置合并策略
 ///
@@ -174,49 +97,7 @@ pub fn resolve_stream_provider_info(
 /// - **VibeWindow provider**: 添加自定义请求头（`x-vibewindow-project` 等）
 /// - **WASM 平台**: 不支持流式请求，直接返回错误
 ///
-/// # 错误处理
-///
-/// 函数会在以下情况下返回错误：
-/// - Provider 不存在
-/// - Adapter 不是 `openai` 或 `openai-compatible`（特定 provider 除外）
-/// - 在 WASM 平台上运行
-/// - 请求被中断（通过 `abort` 信号）
-/// - API 调用失败且重试次数耗尽
-///
-/// # 示例
-///
-/// ```ignore
-/// let input = StreamInput {
-///     model: ModelConfig { provider_id: "openai".into(), id: "gpt-4".into(), ... },
-///     agent: AgentInfo { name: "assistant".into(), mode: "chat".into(), ... },
-///     messages: vec![Message { role: "user".into(), content: "你好".into(), ... }],
-///     session_id: "session-123".into(),
-///     user: UserInfo { id: "user-456".into(), ... },
-///     tools: HashMap::new(),
-///     abort: None,
-///     retries: 3,
-///     small: false,
-/// };
-///
-/// let result = stream(input, |event| {
-///     match event {
-///         StreamEvent::Token(token) => print!("{}", token),
-///         StreamEvent::Finish => println!("\n完成"),
-///         StreamEvent::Error(e) => eprintln!("错误: {:?}", e),
-///         _ => {}
-///     }
-/// }).await;
-///
-/// match result {
-///     Ok(()) => println!("请求成功"),
-///     Err(e) => eprintln!("请求失败: {:?}", e),
-/// }
-/// ```
-///
-/// # 并发安全
-///
-/// 该函数是异步的且线程安全的，可以在多个并发任务中同时调用。
-/// 每次调用都会创建独立的日志上下文和配置合并过程。
+/// 输出内容或工具状态后禁止重放；重试还受调用方预算和错误可重试性约束。
 pub async fn stream<H: Host>(
     input: StreamInput,
     on_event: impl FnMut(StreamEvent) + Send + 'static,
@@ -306,7 +187,6 @@ async fn stream_inner<H: Host>(
     // 构建系统消息，包括 agent 指令、上下文和工具定义
     let system_msgs = build_system_messages(&input);
 
-    // ========== 配置选项合并 ==========
     // 按照优先级从低到高合并配置：
     // 1. Provider 默认配置（基础层）
     // 2. Model 特定配置（覆盖 provider 层）
@@ -361,7 +241,6 @@ async fn stream_inner<H: Host>(
             .unwrap_or_else(|| json!(if cli_local { "cli_local" } else { "session_model" }));
     }
 
-    // ========== 提取 LLM 参数 ==========
 
     // Temperature 参数：控制生成文本的随机性
     // - 仅当模型支持 temperature 能力时才设置
@@ -410,7 +289,6 @@ async fn stream_inner<H: Host>(
     let retries =
         merged_options.get("max_retries").and_then(Value::as_u64).unwrap_or(input.retries);
 
-    // ========== 工具准备 ==========
 
     let adapter = input.model.api.adapter.trim();
     let force_acp = request_options_value_enable_acp(&merged_options);
@@ -449,7 +327,6 @@ async fn stream_inner<H: Host>(
         );
     }
 
-    // ========== 请求头设置 ==========
 
     let mut headers: HashMap<String, String> = HashMap::new();
 
@@ -477,7 +354,6 @@ async fn stream_inner<H: Host>(
         headers.insert(k.clone(), v.clone());
     }
 
-    // ========== Adapter 兼容性检查 ==========
 
     // 验证 adapter 类型：Responses 与 Chat Completions 共用 AI SDK 请求入口。
     // 特例：zai-coding-plan 和 zhipuai-coding-plan 提供商不受此限制
@@ -520,7 +396,6 @@ async fn stream_inner<H: Host>(
         return Err(Error::Api(err));
     }
 
-    // ========== 平台兼容性检查 ==========
 
     // WASM 平台不支持流式请求，直接返回错误
     // 这是由于浏览器环境的限制和 aisdk 的实现方式
@@ -531,7 +406,6 @@ async fn stream_inner<H: Host>(
         return Err(Error::Api(err));
     }
 
-    // ========== 执行流式请求（非 WASM 平台）==========
 
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -609,7 +483,6 @@ async fn stream_inner<H: Host>(
             obj.remove(agent_multimodal::DISABLE_OCR_OPTION);
         }
 
-        // ========== 重试循环 ==========
         let mut attempt = 0u64;
         loop {
             // 在每次尝试前检查是否应该中断请求

@@ -24,18 +24,7 @@ pub const RETRY_MAX_DELAY_NO_HEADERS: u64 = 30_000;
 /// 防止因计算错误导致无限等待。
 pub const RETRY_MAX_DELAY: u64 = 2_147_483_647;
 
-/// 计算 u64 类型的幂运算
-///
-/// 使用饱和乘法防止溢出，当结果超过 u64 最大值时返回 `u64::MAX`。
-///
-/// # 参数
-///
-/// - `base`: 底数
-/// - `exp`: 指数
-///
-/// # 返回值
-///
-/// 返回 `base^exp` 的结果，溢出时返回 `u64::MAX`
+/// 计算饱和幂，溢出时返回 `u64::MAX`。
 #[doc(hidden)]
 pub fn pow_u64(base: u64, exp: u64) -> u64 {
     let mut out = 1u64;
@@ -45,18 +34,7 @@ pub fn pow_u64(base: u64, exp: u64) -> u64 {
     out
 }
 
-/// 大小写不敏感地从 HTTP 头中获取值
-///
-/// HTTP 头名称规范上是不区分大小写的，此函数提供了大小写不敏感的查找能力。
-///
-/// # 参数
-///
-/// - `headers`: HTTP 头的键值对集合
-/// - `key`: 要查找的头名称（查找时忽略大小写）
-///
-/// # 返回值
-///
-/// 找到时返回对应值的引用，否则返回 `None`
+/// 按 HTTP 头名称不区分大小写的规则查找值。
 #[doc(hidden)]
 pub fn header_value_case_insensitive<'a>(
     headers: &'a std::collections::HashMap<String, String>,
@@ -66,39 +44,10 @@ pub fn header_value_case_insensitive<'a>(
     headers.iter().find(|(k, _)| k.to_ascii_lowercase() == key_lower).map(|(_, v)| v.as_str())
 }
 
-/// 计算重试延迟时间
-///
-/// 根据重试次数和错误信息计算应该等待的时间（毫秒）。
-///
-/// ## 延迟计算优先级
-///
-/// 1. 如果错误包含响应头，尝试读取 `retry-after-ms` 头（毫秒）
-/// 2. 尝试读取 `retry-after` 头（秒，转换为毫秒）
-/// 3. 使用指数退避算法：`INITIAL_DELAY * BACKOFF_FACTOR^(attempt-1)`
-/// 4. 如果没有响应头，延迟上限为 `RETRY_MAX_DELAY_NO_HEADERS`
-///
-/// # 参数
-///
-/// - `attempt`: 当前重试次数（从 1 开始，小于 1 会被修正为 1）
-/// - `error`: 可选的错误信息，用于提取服务端建议的延迟
-///
-/// # 返回值
-///
-/// 返回应该等待的毫秒数
-///
-/// # 示例
-///
-/// ```ignore
-/// // 首次重试，无错误信息
-/// let d = delay(1, None); // 返回 2000ms
-///
-/// // 第三次重试，无错误信息
-/// let d = delay(3, None); // 返回 8000ms (2^3 * 2000)
-///
-/// // 从响应头获取延迟建议
-/// let error = AssistantError::APIError { ... };
-/// let d = delay(1, Some(&error)); // 可能返回服务端建议的延迟
-/// ```
+/// 返回重试等待毫秒数，`attempt` 从 1 开始，小于 1 按 1 处理。
+/// 优先采用 `retry-after-ms`，其次将 `retry-after` 秒数转换为毫秒，
+/// 否则按 `INITIAL_DELAY * BACKOFF_FACTOR^(attempt-1)` 退避。
+/// 仅在没有响应头时应用 `RETRY_MAX_DELAY_NO_HEADERS` 上限。
 pub fn delay(attempt: u64, error: Option<&message::AssistantError>) -> u64 {
     // 确保重试次数至少为 1
     let attempt = attempt.max(1);

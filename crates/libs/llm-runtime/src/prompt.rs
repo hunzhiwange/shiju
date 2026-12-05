@@ -1,36 +1,4 @@
-//! LLM 提示处理模块
-//!
-//! 本模块提供了与大语言模型（LLM）交互的高级接口，用于发送提示（prompt）并处理流式响应。
-//! 主要功能包括：
-//!
-//! - **模型解析**：支持通过 `provider/model` 格式或纯模型 ID 指定要使用的模型
-//! - **流式提示**：支持实时接收模型输出的增量内容（delta）
-//! - **同步提示**：等待模型完成响应后返回完整结果
-//! - **工具集成**：支持在提示中携带工具定义，启用函数调用能力
-//!
-//! ## 架构位置
-//!
-//! 本模块位于会话层（session）与 LLM 层之间，是面向上层业务的高便利接口。
-//! 内部依赖 `super::stream` 完成实际的流式对话处理。
-//!
-//! ## 使用示例
-//!
-//! ```ignore
-//! use std::collections::HashMap;
-//!
-//! // 流式提示
-//! stream_prompt("解释 Rust 的所有权系统", None, |event| {
-//!     match event {
-//!         PromptStreamEvent::Delta(text) => print!("{}", text),
-//!         PromptStreamEvent::Done(usage) => println!("\nToken 使用：{:?}", usage),
-//!         PromptStreamEvent::Error(e) => eprintln!("错误：{}", e),
-//!     }
-//! });
-//!
-//! // 同步提示
-//! let (usage, response) = send_prompt("什么是闭包？", Some("openai/gpt-4".to_string()))?;
-//! println!("回答：{}\nToken 使用：{:?}", response, usage);
-//! ```
+//! 面向上层的模型解析、流式提示与完整响应收集接口。
 
 use agent_provider::provider;
 use message_types as message;
@@ -41,46 +9,8 @@ use std::collections::HashMap;
 
 use super::types::{AgentInfo, PromptStreamEvent, StreamEvent, StreamInput};
 
-/// 解析模型标识符并获取对应的模型配置
-///
-/// 该函数支持多种模型指定方式，并自动处理歧义情况：
-///
-/// ## 参数
-///
-/// - `model`: 可选的模型标识符字符串，支持以下格式：
-///   - `None` 或空字符串：使用系统默认模型
-///   - `"model-id"`：纯模型 ID，将在所有 provider 中搜索
-///   - `"provider-id/model-id"`：明确指定 provider 和模型
-///
-/// ## 返回值
-///
-/// - `Ok(provider::Model)`: 成功找到的模型配置
-/// - `Err(String)`: 错误信息，可能的原因包括：
-///   - 模型格式错误（provider 或 model 部分为空）
-///   - 未找到指定模型
-///   - 模型 ID 存在歧义（多个 provider 都有同名模型）
-///
-/// ## 模型解析逻辑
-///
-/// 1. 如果输入为空或 `None`，返回系统默认模型
-/// 2. 如果输入包含 `/`，按 `provider/model` 格式解析
-/// 3. 否则，在所有 provider 中搜索该模型 ID
-///    - 如果唯一匹配，直接返回
-///    - 如果无匹配，返回错误
-///    - 如果多处匹配，返回歧义错误并列出所有候选项
-///
-/// ## 示例
-///
-/// ```ignore
-/// // 使用默认模型
-/// let model = resolve_model(None).await?;
-///
-/// // 使用指定模型
-/// let model = resolve_model(Some("gpt-4".to_string())).await?;
-///
-/// // 明确指定 provider
-/// let model = resolve_model(Some("openai/gpt-4".to_string())).await?;
-/// ```
+/// 解析 `provider/model` 或唯一匹配的纯模型 ID；同名模型跨提供商时返回歧义错误。
+/// 未指定、空白或 `auto` 交由自动模型选择器处理。
 pub async fn resolve_model(model: Option<String>) -> Result<provider::Model, String> {
     if is_auto_model_request(model.as_deref()) {
         return resolve_auto_model("", &Value::Null, false).await;

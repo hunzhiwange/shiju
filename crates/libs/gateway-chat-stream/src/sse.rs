@@ -9,7 +9,7 @@ pub struct GatewaySseFrame {
 }
 
 /// 将网关返回的原始 JSON 事件映射为稳定的流式事件枚举。
-pub(crate) fn parse_stream_event(payload: serde_json::Value) -> GatewayChatStreamEvent {
+pub fn parse_stream_event(payload: serde_json::Value) -> GatewayChatStreamEvent {
     match payload.get("type").and_then(serde_json::Value::as_str).unwrap_or_default() {
         "chat.delta" => GatewayChatStreamEvent::Delta(
             payload
@@ -46,16 +46,25 @@ pub(crate) fn parse_stream_event(payload: serde_json::Value) -> GatewayChatStrea
 
 /// 从缓冲区中提取一个完整的 SSE 帧，保留未消费部分供后续继续解析。
 pub fn take_next_sse_event(buffer: &mut String) -> Option<String> {
-    let separator_len = if let Some(idx) = buffer.find("\r\n\r\n") {
-        Some((idx, 4))
-    } else {
-        buffer.find("\n\n").map(|idx| (idx, 2))
-    }?;
-
-    let (idx, sep_len) = separator_len;
+    let (idx, sep_len) = sse_separator(buffer.as_bytes())?;
     let frame = buffer[..idx].to_string();
     buffer.drain(..idx + sep_len);
     Some(frame)
+}
+
+pub(crate) fn take_next_sse_bytes(buffer: &mut Vec<u8>) -> Option<String> {
+    let (idx, sep_len) = sse_separator(buffer)?;
+    let frame = String::from_utf8_lossy(&buffer[..idx]).into_owned();
+    buffer.drain(..idx + sep_len);
+    Some(frame)
+}
+
+fn sse_separator(buffer: &[u8]) -> Option<(usize, usize)> {
+    buffer.iter().enumerate().find_map(|(index, byte)| match byte {
+        b'\n' if buffer.get(index + 1) == Some(&b'\n') => Some((index, 2)),
+        b'\r' if buffer[index..].starts_with(b"\r\n\r\n") => Some((index, 4)),
+        _ => None,
+    })
 }
 
 pub fn parse_sse_frame(frame: &str) -> Result<Option<GatewaySseFrame>, String> {

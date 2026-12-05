@@ -246,6 +246,16 @@ fn take_next_sse_event_handles_lf_and_crlf_separators() {
 }
 
 #[test]
+fn sse_byte_buffer_preserves_utf8_split_across_network_chunks() {
+    let bytes = "data: 思考\n\n".as_bytes();
+    let mut buffer = bytes[..7].to_vec();
+    assert!(super::sse::take_next_sse_bytes(&mut buffer).is_none());
+    buffer.extend_from_slice(&bytes[7..]);
+    assert_eq!(super::sse::take_next_sse_bytes(&mut buffer).as_deref(), Some("data: 思考"));
+    assert!(buffer.is_empty());
+}
+
+#[test]
 fn event_name_returns_stable_names() {
     assert_eq!(super::event_name(&GatewayChatStreamEvent::Delta(String::new())), "chat.delta");
     assert_eq!(

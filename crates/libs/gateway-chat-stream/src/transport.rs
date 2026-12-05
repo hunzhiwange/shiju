@@ -56,11 +56,11 @@ pub async fn stream_json_sse(
     }
 
     let mut bytes_stream = response.bytes_stream();
-    let mut buffer = String::new();
+    let mut buffer = Vec::new();
     while let Some(chunk) = bytes_stream.next().await {
         let chunk = chunk.map_err(|error| error.to_string())?;
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(raw_frame) = take_next_sse_event(&mut buffer) {
+        buffer.extend_from_slice(&chunk);
+        while let Some(raw_frame) = take_next_sse_bytes(&mut buffer) {
             let Some(frame) = parse_sse_frame(&raw_frame)? else {
                 continue;
             };
@@ -240,7 +240,7 @@ async fn stream_chat_attempt(
     );
 
     let mut bytes_stream = response.bytes_stream();
-    let mut sse_buffer = String::new();
+    let mut sse_buffer = Vec::new();
     let mut last_delivered_id = resume.and_then(|resume| resume.last_event_id).unwrap_or(0);
 
     loop {
@@ -261,9 +261,9 @@ async fn stream_chat_attempt(
             break;
         };
         let chunk = chunk.map_err(|err| err.to_string())?;
-        sse_buffer.push_str(&String::from_utf8_lossy(&chunk));
+        sse_buffer.extend_from_slice(&chunk);
 
-        while let Some(frame) = take_next_sse_event(&mut sse_buffer) {
+        while let Some(frame) = take_next_sse_bytes(&mut sse_buffer) {
             let Some(frame) = parse_sse_frame(&frame)? else {
                 continue;
             };
@@ -380,7 +380,7 @@ pub fn stream_chat_blocking(
 
     let mut reader = response;
     let mut chunk = [0_u8; 4096];
-    let mut sse_buffer = String::new();
+    let mut sse_buffer = Vec::new();
 
     loop {
         let bytes_read = reader.read(&mut chunk).map_err(|err| err.to_string())?;
@@ -388,9 +388,9 @@ pub fn stream_chat_blocking(
             break;
         }
 
-        sse_buffer.push_str(&String::from_utf8_lossy(&chunk[..bytes_read]));
+        sse_buffer.extend_from_slice(&chunk[..bytes_read]);
 
-        while let Some(frame) = take_next_sse_event(&mut sse_buffer) {
+        while let Some(frame) = take_next_sse_bytes(&mut sse_buffer) {
             let payload = frame
                 .lines()
                 .filter_map(|line| line.trim_end_matches('\r').strip_prefix("data:"))

@@ -457,11 +457,7 @@ impl App {
         };
 
         #[cfg(not(target_arch = "wasm32"))]
-        let work_browser_runtime_tick = if self.navigation_tabs.screen == Screen::Project
-            && self.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Work
-            && self.navigation_workspace.work_resources_visible
-            && self.navigation_workspace.work_resource_mode
-                == crate::app::state::WorkResourceMode::Browser
+        let work_browser_runtime_tick = if message::view::panel::work_browser::is_selected(self)
         {
             iced::time::every(std::time::Duration::from_millis(100))
                 .map(|_| Message::View(message::ViewMessage::WorkBrowserRuntimeTick))

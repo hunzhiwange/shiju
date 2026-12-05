@@ -44,7 +44,7 @@ fn placement() -> domain::Placement {
     }
 }
 fn view(app: &BrowserFixture) -> iced::Element<'_, domain::Message> {
-    domain::view(&app.work_browser, Default::default())
+    domain::view(&app.work_browser, Default::default(), iced::widget::Space::new().into())
 }
 fn update(app: &mut BrowserFixture, message: domain::Message) -> Option<String> {
     domain::update(&mut app.work_browser, &mut app.work_browser_controller, &placement(), message)

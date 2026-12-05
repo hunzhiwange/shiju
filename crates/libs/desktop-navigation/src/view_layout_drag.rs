@@ -44,8 +44,18 @@ pub struct State {
     pub horizontal_pane_drag: Option<HorizontalPaneDrag>,
 }
 
+impl State {
+    pub(crate) fn file_manager_dragging(&self) -> bool {
+        self.dragging_file_manager
+            || self.horizontal_pane_drag.as_ref().is_some_and(|drag| {
+                matches!(drag.pane, HorizontalPane::CodeResources)
+            })
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum HorizontalPane {
+    CodeResources,
     WorkResources,
     GitWorkbench,
     TaskBoardSidebar,
@@ -178,21 +188,18 @@ pub fn update(
             }
             if let Some(drag) = &app.horizontal_pane_drag {
                 let delta = x - drag.cursor_x;
-                let (width, target) = match drag.pane {
-                    HorizontalPane::WorkResources => {
-                        (drag.width + delta, &mut app.work_file_manager_width)
-                    }
-                    HorizontalPane::GitWorkbench => {
-                        (drag.width - delta, &mut app.git_workbench_file_manager_width)
-                    }
-                    HorizontalPane::TaskBoardSidebar => {
-                        (drag.width + delta, &mut app.task_board_sidebar_width)
-                    }
-                    HorizontalPane::TaskBoardProperties => {
-                        (drag.width - delta, &mut app.task_board_properties_width)
-                    }
+                let delta = match drag.pane {
+                    HorizontalPane::TaskBoardSidebar => delta,
+                    _ => -delta,
                 };
-                *target = Some(width.clamp(drag.min_width, drag.max_width));
+                let width = (drag.width + delta).clamp(drag.min_width, drag.max_width);
+                match drag.pane {
+                    HorizontalPane::CodeResources => app.file_manager_width = width,
+                    HorizontalPane::WorkResources => app.work_file_manager_width = Some(width),
+                    HorizontalPane::GitWorkbench => app.git_workbench_file_manager_width = Some(width),
+                    HorizontalPane::TaskBoardSidebar => app.task_board_sidebar_width = Some(width),
+                    HorizontalPane::TaskBoardProperties => app.task_board_properties_width = Some(width),
+                }
             }
             true
         }
@@ -205,7 +212,7 @@ pub fn finish(app: &mut State, workspace: &mut crate::panel::work_workspace::Sta
         app.dragging_settings = false;
         app.settings_drag_anchor_x = None;
     }
-    let save = if app.dragging_file_manager {
+    let save = if app.file_manager_dragging() {
         app.dragging_file_manager = false;
         app.file_manager_drag_anchor_x = None;
         Some(app.file_manager_width)

@@ -2,7 +2,7 @@
 
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::{button, column, container, row, stack, text, text_input};
 use iced::{Background, Border, Element, Length, Theme};
 
 
@@ -117,7 +117,11 @@ pub fn external_browser_message(_address: &str) -> Option<Message> {
     None
 }
 
-pub fn view(state: &WorkBrowserState, locale: config_ui::DesktopLocale) -> Element<'_, Message> {
+pub fn view<'a>(
+    state: &'a WorkBrowserState,
+    locale: config_ui::DesktopLocale,
+    viewport: Element<'a, Message>,
+) -> Element<'a, Message> {
     let browser_active = !state.closed;
     let toolbar = container(
         row![
@@ -164,7 +168,7 @@ pub fn view(state: &WorkBrowserState, locale: config_ui::DesktopLocale) -> Eleme
     .style(toolbar_style);
 
     let surface: Element<'_, Message> = if let Some(error) = state.error.as_deref() {
-        container(
+        let notice = container(
             column![
                 text(desktop_i18n::I18n::new(locale).__("内置浏览器不可用"))
                     .size(16),
@@ -181,10 +185,10 @@ pub fn view(state: &WorkBrowserState, locale: config_ui::DesktopLocale) -> Eleme
         )
         .width(Length::Fill)
         .height(Length::Fill)
-        .center(Length::Fill)
-        .into()
+        .center(Length::Fill);
+        stack![viewport, notice].into()
     } else {
-        Space::new().width(Length::Fill).height(Length::Fill).into()
+        viewport
     };
 
     column![toolbar, surface].spacing(8).width(Length::Fill).height(Length::Fill).into()
@@ -194,6 +198,7 @@ pub fn view(state: &WorkBrowserState, locale: config_ui::DesktopLocale) -> Eleme
 pub enum Message {
     WorkBrowserAddressChanged(String), WorkBrowserNavigate, WorkBrowserBack,
     WorkBrowserForward, WorkBrowserReload, WorkBrowserClose, WorkBrowserRuntimeTick,
+    WorkBrowserViewportChanged(iced::Rectangle),
     OpenUrlExternal(String),
 }
 /// Host geometry and cross-domain visibility projected into browser placement.
@@ -214,7 +219,7 @@ impl Placement {
     }
 
     fn surface(&self) -> WorkBrowserSurface { WorkBrowserSurface {
-        project_screen: self.project_screen, work_mode: self.work_mode,
+        project_screen: self.project_screen,
         browser_resource: self.browser_resource,
         resources_visible: self.resources_visible && !self.terminal_fullscreen,
         system_settings_open: self.system_settings_open,
@@ -248,6 +253,10 @@ pub fn update(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] 
         Message::WorkBrowserReload => control(state, #[cfg(not(target_arch = "wasm32"))] controller, placement, BrowserAction::Reload),
         Message::WorkBrowserClose => close_current(state, #[cfg(not(target_arch = "wasm32"))] controller, placement),
         Message::WorkBrowserRuntimeTick => poll_runtime_events(state, #[cfg(not(target_arch = "wasm32"))] controller, placement),
+        Message::WorkBrowserViewportChanged(bounds) => {
+            state.code_viewport = Some(bounds);
+            sync_lifecycle(state, #[cfg(not(target_arch = "wasm32"))] controller, placement)
+        }
         _ => None,
     }
 }
@@ -291,6 +300,10 @@ fn navigate(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] co
     };
     state.address.clone_from(&target);
     state.closed = false;
+    if !placement.work_mode && state.code_viewport.is_none() {
+        state.error = None;
+        return None;
+    }
     let result = sync_lifecycle_result(state, #[cfg(not(target_arch = "wasm32"))] controller, placement).and_then(|started| {
         if started { Ok(()) } else { controller.navigate(&target) }
     });
@@ -345,7 +358,20 @@ pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch
         return Ok(false);
     }
 
-    let Some(bounds) = work_browser_bounds(placement.layout()) else {
+    let bounds = if placement.work_mode {
+        work_browser_bounds(placement.layout())
+    } else if let Some(viewport) = state.code_viewport {
+        (viewport.width >= 1.0 && viewport.height >= 1.0).then(|| crate::webview_runtime::WebviewBounds {
+            x: (placement.window_position.0 + viewport.x).round() as i32,
+            y: (placement.window_position.1 + viewport.y).round() as i32,
+            width: viewport.width.round() as u32,
+            height: viewport.height.round() as u32,
+        })
+    } else {
+        controller.hide()?;
+        return Ok(false);
+    };
+    let Some(bounds) = bounds else {
         controller.hide()?;
         return Err("当前窗口尺寸不足以停靠内置浏览器".into());
     };

@@ -6,10 +6,11 @@ pub struct WorkBrowserState {
     pub error: Option<String>,
     pub window_focused: bool,
     pub closed: bool,
+    pub code_viewport: Option<iced::Rectangle>,
 }
 
 impl Default for WorkBrowserState {
     fn default() -> Self {
-        Self { address: String::new(), error: None, window_focused: true, closed: true }
+        Self { address: String::new(), error: None, window_focused: true, closed: true, code_viewport: None }
     }
 }

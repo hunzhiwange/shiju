@@ -39,7 +39,6 @@ pub struct WorkBrowserLayout {
 #[derive(Debug, Clone, Copy)]
 pub struct WorkBrowserSurface {
     pub project_screen: bool,
-    pub work_mode: bool,
     pub browser_resource: bool,
     pub resources_visible: bool,
     pub system_settings_open: bool,
@@ -461,7 +460,6 @@ pub fn work_browser_bounds(layout: WorkBrowserLayout) -> Option<WebviewBounds> {
 
 pub fn work_browser_surface_visible(surface: WorkBrowserSurface) -> bool {
     surface.project_screen
-        && surface.work_mode
         && surface.browser_resource
         && surface.resources_visible
         && !surface.system_settings_open

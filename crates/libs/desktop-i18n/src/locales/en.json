@@ -5798,6 +5798,8 @@
   "%s · 账户 %u": "%s · Account %u",
   "切换左侧面板": "Toggle left panel",
   "切换终端": "Toggle terminal",
+  "切换 GIT 审核": "Toggle Git review",
+  "切换工作树": "Toggle file tree",
   "切换审查": "Toggle review",
   "切换文件树": "Toggle file tree",
   "切换工作侧栏": "Toggle work sidebar",

@@ -2,7 +2,7 @@
 //! 这些消息只应修改工作模式布局，不得污染代码模式下已有的面板偏好。
 
 use super::super::{ViewMessage, update as update_panel};
-use crate::app::{App, state::WorkResourceMode};
+use crate::app::{App, state::{WorkResourceMode, WorkspaceMode}};
 
 #[derive(Debug, PartialEq)]
 struct CodeLayoutSnapshot {
@@ -87,4 +87,26 @@ fn work_workspace_messages_preserve_code_layout_preferences() {
     assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Overview);
 
     assert_eq!(code_layout_snapshot(&app), code_layout);
+}
+
+#[test]
+fn code_workspace_files_reveals_the_preview_and_tree() {
+    let mut app = App::new().0;
+    app.navigation_mode.workspace_mode = WorkspaceMode::Code;
+    app.navigation_workspace.code_resource_mode = WorkResourceMode::Overview;
+    app.navigation_panels.show_diff = false;
+    app.file_manager.show_file_manager = false;
+    app.chat_interaction.chat_panel_half_fullscreen = true;
+
+    let _task = update_panel(
+        &mut app,
+        ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles),
+    );
+
+    assert_eq!(app.navigation_workspace.code_resource_mode, WorkResourceMode::WorkspaceFiles);
+    assert!(app.file_manager.show_file_manager);
+    assert!(crate::app::views::project::work_resources::preview_visible(&app));
+    assert!(app.navigation_workspace.work_resources_visible);
+    assert!(app.navigation_workspace.work_show_diff);
+    assert!(app.navigation_workspace.work_show_file_manager);
 }

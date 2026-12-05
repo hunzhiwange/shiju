@@ -20,17 +20,10 @@ fn reveal_work_workspace_files(app: &mut App) -> Option<iced::Task<Message>> {
     if !matches!(app.navigation_tabs.screen, Screen::Project) || app.navigation_mode.workspace_mode != WorkspaceMode::Work {
         return None;
     }
-    let need_reveal = !app.navigation_workspace.work_resources_visible
-        || app.navigation_workspace.work_resource_mode != WorkResourceMode::WorkspaceFiles
-        || app.navigation_workspace.work_chat_fullscreen
-        || app.navigation_workspace.work_chat_half_fullscreen;
-    if !need_reveal {
+    if crate::app::views::project::work_resources::preview_visible(app) {
         return None;
     }
-    app.navigation_workspace.work_resources_visible = true;
-    app.navigation_workspace.work_resource_mode = WorkResourceMode::WorkspaceFiles;
-    app.navigation_workspace.work_chat_fullscreen = false;
-    app.navigation_workspace.work_chat_half_fullscreen = false;
+    app.navigation_workspace.show_workspace_files();
     Some(iced::Task::done(Message::View(
         crate::app::message::ViewMessage::WorkResourceModeSelected(
             WorkResourceMode::WorkspaceFiles,
@@ -202,7 +195,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             if app.navigation_tabs.screen == Screen::Project
                 && app.navigation_mode.workspace_mode == WorkspaceMode::Code
             {
+                app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
                 app.navigation_panels.show_diff = true;
+                app.chat_interaction.chat_panel_fullscreen = false;
                 app.chat_interaction.chat_panel_half_fullscreen = false;
             }
             if b {
@@ -264,6 +259,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         }
         // 工作模式先跳到「工作空间文件 → 更改」，目录未展开则立刻展开，再聚焦该变更文件
         ProjectMessage::OpenChangedFile(path) => {
+            if app.navigation_mode.workspace_mode == WorkspaceMode::Code {
+                app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
+            }
             let mut tasks = Vec::new();
             if let Some(task) = reveal_work_workspace_files(app) {
                 tasks.push(task);

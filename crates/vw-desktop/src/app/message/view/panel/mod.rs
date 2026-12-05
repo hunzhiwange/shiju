@@ -35,8 +35,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::CloseWorkspaceModePopover
         | ViewMessage::WorkspaceModeSelected(_) => workspace_mode::update(app, message),
 
+        ViewMessage::ToggleDiffPanel | ViewMessage::FileManagerPanelVisible(_)
+            if app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Work =>
+        {
+            work_workspace::update(app, message)
+        }
+
         ViewMessage::WorkResourceModeSelected(_)
-        | ViewMessage::WorkResourcesToggled
         | ViewMessage::WorkSplitRatioChanged(_)
         | ViewMessage::WorkResourceFullscreenToggled
         | ViewMessage::WorkResourceHalfFullscreenToggled
@@ -66,7 +71,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkBrowserForward
         | ViewMessage::WorkBrowserReload
         | ViewMessage::WorkBrowserClose
-        | ViewMessage::WorkBrowserRuntimeTick => work_browser::update(app, message),
+        | ViewMessage::WorkBrowserRuntimeTick
+        | ViewMessage::WorkBrowserViewportChanged(_) => work_browser::update(app, message),
 
         ViewMessage::ToggleSettingsPanel
         | ViewMessage::ProjectFileNewSession

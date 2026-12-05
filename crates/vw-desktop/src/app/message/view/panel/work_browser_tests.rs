@@ -42,6 +42,7 @@ impl BrowserProcess for NavigationProcess {
 fn visible_work_browser_app() -> App {
     let mut app = App::new().0;
     app.navigation_tabs.screen = Screen::Project;
+    app.mobile_layout.select(crate::app::state::LayoutPreference::Desktop);
     app.navigation_mode.workspace_mode = WorkspaceMode::Work;
     app.navigation_workspace.work_resource_mode = WorkResourceMode::Browser;
     app.window_size = (1_400.0, 900.0);
@@ -94,4 +95,35 @@ fn terminal_fullscreen_keeps_native_browser_above_dock_and_hides_it_when_expande
     app.window_size.1 = 300.0;
     assert!(super::sync_lifecycle_result(&mut app).is_err());
     assert_eq!(take_commands(), ["hide\n"]);
+}
+
+#[test]
+fn code_browser_follows_the_measured_viewport_and_hides_when_switching_tabs() {
+    let mut app = visible_work_browser_app();
+    app.navigation_mode.workspace_mode = WorkspaceMode::Code;
+    app.navigation_workspace.code_resource_mode = WorkResourceMode::Browser;
+    app.navigation_panels.show_diff = true;
+    app.work_browser.closed = false;
+    app.work_browser.address = "https://example.com/".into();
+    let process = NavigationProcess::default();
+    let commands = Arc::clone(&process.commands);
+    app.work_browser_controller
+        .ensure_started_with(
+            &app.work_browser.address,
+            WebviewBounds { x: 0, y: 0, width: 800, height: 600 },
+            |_| Ok(Box::new(process)),
+        )
+        .expect("controlled browser");
+
+    let _ = super::update(&mut app, super::ViewMessage::WorkBrowserViewportChanged(iced::Rectangle {
+        x: 501.0,
+        y: 151.0,
+        width: 490.0,
+        height: 310.0,
+    }));
+    assert!(commands.lock().unwrap().iter().any(|command| command == "resize 490 310\n"));
+
+    let _ = app.update(Message::View(super::ViewMessage::WorkResourceModeSelected(WorkResourceMode::Overview)));
+    assert_eq!(commands.lock().unwrap().last().map(String::as_str), Some("hide\n"));
+    assert_eq!(app.work_browser.code_viewport, None);
 }

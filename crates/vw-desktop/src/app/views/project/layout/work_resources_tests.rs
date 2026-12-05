@@ -5,7 +5,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, layout, mouse, renderer, widget::Tree};
 use iced::{Font, Pixels, Rectangle, Size, Theme};
 
-use crate::app::state::WorkResourceMode;
+use crate::app::state::{WorkResourceMode, WorkspaceMode};
 use crate::app::{App, Screen};
 
 use super::work_resources::{self, ResourceBodyKind};
@@ -37,11 +37,12 @@ fn work_resource_panel_routes_overview_workspace_files_and_browser() {
         (WorkResourceMode::Overview, ResourceBodyKind::Overview),
         (WorkResourceMode::Subagents, ResourceBodyKind::Overview),
         (WorkResourceMode::WorkspaceFiles, ResourceBodyKind::WorkspaceFiles),
+        #[cfg(not(target_arch = "wasm32"))]
         (WorkResourceMode::Browser, ResourceBodyKind::Browser),
     ] {
         app.navigation_workspace.work_resource_mode = mode;
         assert_eq!(work_resources::body_kind(mode, false), expected);
-        let _ = work_resources::view(&app, 12.0);
+        let _ = work_resources::view(&app, WorkspaceMode::Work, false);
     }
     assert_eq!(
         work_resources::body_kind(WorkResourceMode::Subagents, true),
@@ -74,13 +75,13 @@ fn work_resource_files_reuse_existing_file_manager_without_mutating_code_flags()
     app.preview_state.show_preview_fullscreen_overlay = true;
     let before = code_panel_snapshot(&app);
 
-    let _ = work_resources::view(&app, 12.0);
+    let _ = work_resources::view(&app, WorkspaceMode::Work, false);
 
     assert_eq!(code_panel_snapshot(&app), before);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn work_resource_panel_draws_all_modes_in_dark_and_light_themes() {
+async fn shared_resource_panel_draws_in_work_and_code_modes_in_both_themes() {
     let mut renderer =
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
@@ -91,28 +92,34 @@ async fn work_resource_panel_draws_all_modes_in_dark_and_light_themes() {
     app.navigation_tabs.screen = Screen::Project;
     app.navigation_tabs.project_path = Some(project.path().to_string_lossy().into_owned());
 
-    for theme in [Theme::Dark, Theme::Light] {
-        for mode in [
-            WorkResourceMode::Overview,
-            WorkResourceMode::Subagents,
-            WorkResourceMode::WorkspaceFiles,
-            WorkResourceMode::Browser,
-        ] {
-            app.navigation_workspace.work_resource_mode = mode;
-            let mut element = work_resources::view(&app, 12.0);
-            let limits = layout::Limits::new(Size::ZERO, VIEWPORT);
-            let mut tree = Tree::new(element.as_widget());
-            let node = element.as_widget_mut().layout(&mut tree, &renderer, &limits);
-            let viewport = Rectangle::with_size(VIEWPORT);
-            element.as_widget().draw(
-                &tree,
-                &mut renderer,
-                &theme,
-                &renderer::Style::default(),
-                Layout::new(&node),
-                mouse::Cursor::Unavailable,
-                &viewport,
-            );
+    app.navigation_panels.show_diff = true;
+    app.file_manager.show_file_manager = true;
+    for workspace_mode in [WorkspaceMode::Work, WorkspaceMode::Code] {
+        app.navigation_mode.workspace_mode = workspace_mode;
+        for theme in [Theme::Dark, Theme::Light] {
+            for mode in [
+                WorkResourceMode::Overview,
+                WorkResourceMode::Subagents,
+                WorkResourceMode::WorkspaceFiles,
+                WorkResourceMode::Browser,
+            ] {
+                app.navigation_workspace.work_resource_mode = mode;
+                app.navigation_workspace.code_resource_mode = mode;
+                let mut element = work_resources::view(&app, workspace_mode, false);
+                let limits = layout::Limits::new(Size::ZERO, VIEWPORT);
+                let mut tree = Tree::new(element.as_widget());
+                let node = element.as_widget_mut().layout(&mut tree, &renderer, &limits);
+                let viewport = Rectangle::with_size(VIEWPORT);
+                element.as_widget().draw(
+                    &tree,
+                    &mut renderer,
+                    &theme,
+                    &renderer::Style::default(),
+                    Layout::new(&node),
+                    mouse::Cursor::Unavailable,
+                    &viewport,
+                );
+            }
         }
     }
 }

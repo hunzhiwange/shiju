@@ -109,18 +109,7 @@ pub(in crate::app::message) fn visible_editor(app: &App) -> Option<&PreviewTab> 
     }
     let visible = match app.navigation_tabs.screen {
         Screen::Preview => true,
-        Screen::Project if app.navigation_mode.workspace_mode == WorkspaceMode::Work => {
-            let workspace = &app.navigation_workspace;
-            workspace.work_resources_visible
-                && workspace.work_resource_mode == WorkResourceMode::WorkspaceFiles
-                && !workspace.work_chat_fullscreen
-                && !workspace.work_chat_half_fullscreen
-        }
-        Screen::Project => {
-            !app.chat_interaction.chat_panel_fullscreen
-                && !app.chat_interaction.chat_panel_half_fullscreen
-                && (app.navigation_panels.show_diff || app.git.git_diff_fullscreen || app.git.git_diff_half_fullscreen)
-        }
+        Screen::Project => crate::app::views::project::work_resources::preview_visible(app),
         _ => false,
     };
     let path = app.navigation_tabs.active_preview_path.as_deref()?;
@@ -283,7 +272,7 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
     let reveal_work_resources = opening.is_some()
         && in_project
         && app.navigation_mode.workspace_mode == WorkspaceMode::Work
-        && (!app.navigation_workspace.work_resources_visible || app.navigation_workspace.work_resource_mode != WorkResourceMode::WorkspaceFiles || app.navigation_workspace.work_chat_fullscreen || app.navigation_workspace.work_chat_half_fullscreen);
+        && !crate::app::views::project::work_resources::preview_visible(app);
     let mut save_task = Task::none();
     if opening.is_some() {
         app.subagents.close_separate();
@@ -291,10 +280,12 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
             app.navigation_tabs.switch_preview_project(None);
         }
         if reveal_work_resources {
-            app.navigation_workspace.work_resources_visible = true;
-            app.navigation_workspace.work_resource_mode = WorkResourceMode::WorkspaceFiles;
-            app.navigation_workspace.work_chat_fullscreen = false;
-            app.navigation_workspace.work_chat_half_fullscreen = false;
+            app.navigation_workspace.show_workspace_files();
+        }
+        if in_project && app.navigation_mode.workspace_mode == WorkspaceMode::Code {
+            app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
+            app.chat_interaction.chat_panel_fullscreen = false;
+            app.chat_interaction.chat_panel_half_fullscreen = false;
         }
         if !standalone {
             let mut fields = Map::new();

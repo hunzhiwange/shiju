@@ -11,7 +11,9 @@ fn navigation_initial_state_preserves_home_tab_and_panel_geometry() {
     let cfg = json!({});
     let workspace = app_init::work_workspace();
     assert_eq!(workspace.work_split_ratio, 0.6);
-    assert!(!workspace.work_resources_visible);
+    assert!(workspace.work_resources_visible);
+    assert!(workspace.work_show_diff);
+    assert!(workspace.work_show_file_manager);
     assert!(!workspace.dragging_work_split);
     assert!(workspace.work_expanded_spaces.is_empty());
     let drag = app_init::layout_drag(&cfg);

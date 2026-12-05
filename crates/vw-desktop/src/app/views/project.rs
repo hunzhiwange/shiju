@@ -11,7 +11,7 @@ pub(crate) use components::project_list_action_order;
 mod handles;
 pub(crate) use components::new_session_picker_layer;
 mod layout;
-pub(crate) use layout::with_session_sidebar;
+pub(crate) use layout::{with_session_sidebar, work_resources};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use layout::with_terminal_dock;
 pub(crate) use layout::WorkSidebarModel;
@@ -23,7 +23,6 @@ pub use utils::truncate_display_width;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let spacing = 0.0;
-    let content_pad = 6.0;
     let left_rail_width = 56.0;
     let session_panel_width_scale = 0.6;
     let corner_radius = 12.0;
@@ -51,7 +50,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
             session_panel_width_scale,
             corner_radius,
             spacing,
-            content_pad,
             chat_content_pad,
         )
     };

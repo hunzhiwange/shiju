@@ -2,9 +2,8 @@
 //! 验证预览面板视图的内容选择、菜单状态与覆盖层组合。
 //! 通过空标签、活动文件和多覆盖层状态检查入口的组合优先级。
 
-use super::{show_fullscreen_controls, view};
+use super::view;
 use crate::app::components::editor::Editor;
-use crate::app::state::WorkspaceMode;
 use crate::app::{App, Message, PreviewTab, Screen};
 use iced::widget::Id;
 
@@ -96,24 +95,12 @@ fn view_builds_context_menu_with_and_without_anchor() {
 }
 
 #[test]
-fn view_builds_fullscreen_exit_controls() {
+fn view_builds_inside_fullscreen_workspace_resources() {
     let mut app = app();
     app.navigation_tabs.screen = Screen::Project;
     app.git.git_diff_fullscreen = true;
 
     keep(view(&app));
-}
-
-#[test]
-fn preview_fullscreen_controls_only_show_in_code_mode() {
-    let mut app = app();
-    app.navigation_tabs.screen = Screen::Project;
-
-    app.navigation_mode.workspace_mode = WorkspaceMode::Code;
-    assert!(show_fullscreen_controls(&app));
-
-    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
-    assert!(!show_fullscreen_controls(&app));
 }
 
 #[cfg(not(target_arch = "wasm32"))]

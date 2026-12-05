@@ -13,7 +13,8 @@ fn input(app: &App) -> page::ViewContext<'_> {
         project_path: &app.navigation_tabs.project_path,
         repo_path: git_repo_path_for_app(app),
         context_path: crate::app::message::git::git_context_path_for_app(app),
-        code_mode: app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Code,
+        // 工作区资源面板的标题栏负责全屏操作。
+        code_mode: false,
         refresh_frame: app.file_manager.file_manager_refresh_frame,
         last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
     }

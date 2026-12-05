@@ -1,10 +1,10 @@
 //! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
 
-use super::widgets::{icon_button, icon_toggle_button};
-use desktop_assets::assets::Icon;
-use super::types::WorkspaceMode;
 use super::Message;
+use super::types::WorkspaceMode;
+use super::widgets::{icon_button, icon_toggle_button};
 use crate::ui_types::Screen;
+use desktop_assets::assets::Icon;
 use iced::Element;
 use iced::widget::tooltip::Position as TooltipPosition;
 use iced::widget::{Space, row};
@@ -20,52 +20,39 @@ pub fn settings_button(i18n: desktop_i18n::I18n) -> Element<'static, Message> {
 
 pub fn project_view_tools(app: &State) -> Element<'static, Message> {
     if matches!(app.screen, Screen::Project) {
-        let mut tools = row![].spacing(2);
-        match app.workspace_mode {
+        let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+        let (sidebar_label, sidebar_visible, sidebar_action) = match app.workspace_mode {
             WorkspaceMode::Code => {
-                tools = tools
-                    .push(icon_toggle_button(
-                        Icon::LayoutSidebar,
-                        desktop_i18n::I18n::new(app.desktop_locale).__("切换左侧面板"),
-                        TooltipPosition::Bottom,
-                        app.show_settings,
-                        Message::ToggleSettingsPanel,
-                    ))
-                    .push(icon_toggle_button(
-                        Icon::Columns,
-                        desktop_i18n::I18n::new(app.desktop_locale).__("切换审查"),
-                        TooltipPosition::Bottom,
-                        app.show_diff,
-                        Message::ToggleDiffPanel,
-                    ))
-                    .push(icon_toggle_button(
-                        Icon::LayoutSidebarReverse,
-                        desktop_i18n::I18n::new(app.desktop_locale).__("切换文件树"),
-                        TooltipPosition::Bottom,
-                        app.show_file_manager,
-                        Message::FileManagerPanelVisible(
-                            !app.show_file_manager,
-                        ),
-                    ));
+                (i18n.__("切换左侧面板"), app.show_settings, Message::ToggleSettingsPanel)
             }
             WorkspaceMode::Work => {
-                tools = tools
-                    .push(icon_toggle_button(
-                        Icon::LayoutSidebar,
-                        desktop_i18n::I18n::new(app.desktop_locale).__("切换工作侧栏"),
-                        TooltipPosition::Bottom,
-                        !app.work_sidebar_collapsed,
-                        Message::WorkSidebarToggled,
-                    ))
-                    .push(icon_toggle_button(
-                        Icon::LayoutSidebarReverse,
-                        desktop_i18n::I18n::new(app.desktop_locale).__("切换工作空间"),
-                        TooltipPosition::Bottom,
-                        app.work_resources_visible,
-                        Message::WorkResourcesToggled,
-                    ));
+                (i18n.__("切换工作侧栏"), !app.work_sidebar_collapsed, Message::WorkSidebarToggled)
             }
-        }
+        };
+        let tools = row![
+            icon_toggle_button(
+                Icon::LayoutSidebar,
+                sidebar_label,
+                TooltipPosition::Bottom,
+                sidebar_visible,
+                sidebar_action,
+            ),
+            icon_toggle_button(
+                Icon::Columns,
+                i18n.__("切换 GIT 审核"),
+                TooltipPosition::Bottom,
+                app.show_diff,
+                Message::ToggleDiffPanel,
+            ),
+            icon_toggle_button(
+                Icon::LayoutSidebarReverse,
+                i18n.__("切换工作树"),
+                TooltipPosition::Bottom,
+                app.show_file_manager,
+                Message::FileManagerPanelVisible(!app.show_file_manager),
+            ),
+        ]
+        .spacing(2);
 
         #[cfg(not(target_arch = "wasm32"))]
         let tools = tools.push(icon_toggle_button(
@@ -100,14 +87,13 @@ pub fn project_view_tools(app: &State) -> Element<'static, Message> {
 
 #[derive(Clone, Copy)]
 pub struct State {
- pub screen: Screen,
- pub workspace_mode: WorkspaceMode,
- pub desktop_locale: config_ui::DesktopLocale,
- pub show_settings: bool,
- pub show_diff: bool,
- pub show_file_manager: bool,
- pub work_sidebar_collapsed: bool,
- pub work_resources_visible: bool,
- pub terminal_visible: bool,
- pub pet_visible: bool,
+    pub screen: Screen,
+    pub workspace_mode: WorkspaceMode,
+    pub desktop_locale: config_ui::DesktopLocale,
+    pub show_settings: bool,
+    pub show_diff: bool,
+    pub show_file_manager: bool,
+    pub work_sidebar_collapsed: bool,
+    pub terminal_visible: bool,
+    pub pet_visible: bool,
 }

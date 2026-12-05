@@ -14,7 +14,7 @@ use super::super::handles::HResizeHandle;
 const VIEWPORT: Size = Size::new(1_200.0, 800.0);
 
 #[tokio::test(flavor = "multi_thread")]
-async fn work_layout_keeps_single_chat_surface_when_code_panels_are_enabled() {
+async fn work_layout_ignores_code_panel_visibility_and_fullscreen() {
     let renderer =
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
@@ -243,6 +243,9 @@ async fn work_layout_hidden_resources_leave_chat_as_the_only_right_surface() {
             .expect("tiny-skia headless renderer should be available");
     let mut app = App::new().0;
 
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    let _ = app.update(Message::View(ViewMessage::ToggleDiffPanel));
+    let _ = app.update(Message::View(ViewMessage::FileManagerPanelVisible(false)));
     assert!(!app.navigation_workspace.work_resources_visible);
     let hidden = {
         let mut element = super::build_work_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
@@ -382,7 +385,7 @@ async fn terminal_modes_layout_allocates_one_bottom_panel_in_both_themes_and_mod
             let mut element = if work {
                 super::build_work_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0)
             } else {
-                super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0, 0.0)
+                super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0)
             };
             let signature = layout_signature(&mut element, &renderer);
             assert_eq!(

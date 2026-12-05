@@ -66,6 +66,14 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
             Task::none()
         }
         Effect::ShowDiff { changes } => {
+            if app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Code {
+                app.navigation_workspace.code_resource_mode =
+                    crate::app::state::WorkResourceMode::WorkspaceFiles;
+                app.chat_interaction.chat_panel_fullscreen = false;
+                app.chat_interaction.chat_panel_half_fullscreen = false;
+            } else if !crate::app::views::project::work_resources::preview_visible(app) {
+                app.navigation_workspace.show_workspace_files();
+            }
             app.navigation_panels.show_diff = true;
             if changes {
                 app.file_manager.file_manager_show_changes = true;

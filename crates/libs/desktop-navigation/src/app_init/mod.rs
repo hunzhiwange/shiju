@@ -13,8 +13,11 @@ fn file_manager_width(cfg: &serde_json::Value) -> f32 {
 
 pub fn work_workspace() -> crate::panel::work_workspace::State {
     crate::panel::work_workspace::State {
+        code_resource_mode: crate::presentation::WorkResourceMode::default(),
         work_resource_mode: crate::presentation::WorkResourceMode::default(),
-        work_resources_visible: false,
+        work_resources_visible: true,
+        work_show_diff: true,
+        work_show_file_manager: true,
         dragging_work_split: false,
         work_split_drag_anchor_x: None,
         work_resource_fullscreen: false,
@@ -170,7 +173,7 @@ pub fn apply_preferences(
     {
         external_navigation.open_external_app = target;
     }
-    if !layout_drag.dragging_file_manager
+    if !layout_drag.file_manager_dragging()
         && let Some(width) = cfg
             .get("file_manager_width")
             .and_then(|v| v.as_f64())

@@ -204,6 +204,7 @@ pub fn view_menu_entries(
                     WorkResourceMode::WorkspaceFiles,
                 ),
             ),
+            #[cfg(not(target_arch = "wasm32"))]
             MenuEntry::item(
                 NativeMenuAction::ViewWorkBrowser,
                 "浏览器",
@@ -243,7 +244,7 @@ pub fn view_menu_entries(
         ),
         MenuEntry::item(
             NativeMenuAction::ViewToggleDiffPanel,
-            "切换 Diff 面板",
+            "切换 GIT 审核",
             None,
             Message::ToggleDiffPanel,
         ),

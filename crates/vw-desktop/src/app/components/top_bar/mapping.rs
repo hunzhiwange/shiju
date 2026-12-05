@@ -13,7 +13,6 @@ pub(in crate::app::components) fn map_message(message: desktop_navigation::compo
  Local::ToggleSettingsPanel => Message::View(View::ToggleSettingsPanel),
  Local::ToggleDiffPanel => Message::View(View::ToggleDiffPanel),
  Local::WorkSidebarToggled => Message::View(View::WorkSidebarToggled),
- Local::WorkResourcesToggled => Message::View(View::WorkResourcesToggled),
  Local::ToggleTerminalPanel => Message::View(View::ToggleTerminalPanel),
  Local::TaskPetToggleWindow => Message::View(View::TaskPetToggleWindow),
  Local::WindowDragPressed => Message::View(View::WindowDragPressed),

@@ -89,7 +89,7 @@ fn copy_shortcut_without_input(app: &mut App) -> Task<Message> {
     } else if app.navigation_tabs.screen == Screen::Preview {
         message::editor::update(app, message::EditorMessage::Copy)
     } else if app.navigation_tabs.screen == Screen::Project
-        && app.navigation_panels.show_diff
+        && crate::app::views::project::work_resources::preview_visible(app)
         && !app.git.git_diff_selected_lines.is_empty()
     {
         message::git::update(app, message::GitMessage::CopyDiffSelection)

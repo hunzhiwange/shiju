@@ -161,7 +161,6 @@ impl ToolbarInput {
             show_diff: false,
             show_file_manager: false,
             work_sidebar_collapsed: false,
-            work_resources_visible: false,
             terminal_visible: false,
             pet_visible: false,
         };

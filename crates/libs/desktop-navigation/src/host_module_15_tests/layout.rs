@@ -100,7 +100,7 @@ fn file_manager_drag_anchors_then_clamps_inverse_delta() {
 }
 
 #[test]
-fn work_file_manager_drag_tracks_pointer_within_workspace_bounds() {
+fn work_file_manager_drag_widens_left_within_workspace_bounds() {
     let mut app = test_app();
     app.layout_drag.file_manager_width = 300.0;
     update(
@@ -114,15 +114,35 @@ fn work_file_manager_drag_tracks_pointer_within_workspace_bounds() {
         },
     );
 
-    for (x, width) in [(530.0, 316.0), (0.0, 160.0), (900.0, 400.0)] {
+    for (x, width) in [(530.0, 256.0), (0.0, 400.0), (900.0, 160.0)] {
         update(&mut app, Message::PointerMoved(x, 10.0));
         assert_eq!(app.layout_drag.work_file_manager_width, Some(width));
     }
 
     assert_eq!(drag::finish(&mut app.layout_drag, &mut app.navigation_workspace), None);
     update(&mut app, Message::PointerMoved(500.0, 10.0));
-    assert_eq!(app.layout_drag.work_file_manager_width, Some(400.0));
+    assert_eq!(app.layout_drag.work_file_manager_width, Some(160.0));
     assert_eq!(app.layout_drag.file_manager_width, 300.0);
+}
+
+#[test]
+fn code_resource_drag_saves_the_width_from_the_rendered_divider() {
+    let mut app = test_app();
+    app.layout_drag.file_manager_width = 300.0;
+    update(
+        &mut app,
+        Message::HorizontalPaneDragStarted {
+            pane: HorizontalPane::CodeResources,
+            cursor_x: 500.0,
+            width: 220.0,
+            min_width: 160.0,
+            max_width: 260.0,
+        },
+    );
+    update(&mut app, Message::PointerMoved(480.0, 10.0));
+
+    assert_eq!(drag::finish(&mut app.layout_drag, &mut app.navigation_workspace), Some(240.0));
+    assert_eq!(app.layout_drag.work_file_manager_width, None);
 }
 
 #[test]

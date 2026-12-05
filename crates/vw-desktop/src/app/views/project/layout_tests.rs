@@ -39,7 +39,7 @@ fn base_layout_builds_with_settings_sidebar_and_bottom_panel() {
     app.navigation_panels.show_settings = true;
     app.terminal.is_visible = true;
 
-    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 6.0, 0.0);
+    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
 
     std::hint::black_box(element);
 }
@@ -57,7 +57,7 @@ async fn base_layout_places_terminal_across_the_full_bottom_edge() {
     app.terminal.active_id = None;
     app.terminal.height = 173.0;
 
-    let mut element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 6.0, 0.0);
+    let mut element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
     let viewport = Size::new(1_200.0, 800.0);
     let limits = layout::Limits::new(Size::ZERO, viewport);
     let mut tree = Tree::new(element.as_widget());
@@ -93,7 +93,7 @@ fn base_layout_builds_without_settings_sidebar_or_bottom_panel() {
     app.navigation_panels.show_settings = false;
     app.terminal.is_visible = false;
 
-    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 6.0, 0.0);
+    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
 
     std::hint::black_box(element);
 }
@@ -104,7 +104,7 @@ fn base_layout_builds_hovered_recent_project_overlay() {
     app.navigation_panels.show_settings = false;
     app.workspace_state.hovered_recent_project = Some("/tmp/vibe-window-hovered".to_string());
 
-    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 2.0, 6.0, 0.0);
+    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 2.0, 0.0);
 
     std::hint::black_box(element);
 }
@@ -126,7 +126,7 @@ fn base_layout_builds_chat_fullscreen_without_bottom_panel() {
     app.chat_interaction.chat_panel_fullscreen = true;
     app.terminal.is_visible = true;
 
-    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 6.0, 0.0);
+    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
 
     std::hint::black_box(element);
 }
@@ -137,7 +137,7 @@ fn base_layout_builds_git_fullscreen_without_bottom_panel() {
     app.git.git_diff_fullscreen = true;
     app.terminal.is_visible = true;
 
-    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 6.0, 0.0);
+    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
 
     std::hint::black_box(element);
 }
@@ -163,7 +163,7 @@ fn base_layout_builds_with_tool_detail_overlay() {
         viewport_height: 100.0,
     });
 
-    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 6.0, 0.0);
+    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
 
     std::hint::black_box(element);
 }
@@ -175,7 +175,7 @@ fn work_layout_code_builder_still_accepts_code_panel_state() {
     app.file_manager.show_file_manager = true;
     app.terminal.is_visible = true;
 
-    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 6.0, 0.0);
+    let element = super::build_base_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
 
     std::hint::black_box(element);
 }

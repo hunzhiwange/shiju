@@ -219,7 +219,6 @@ fn work_browser_bounds_follow_main_window_and_work_split() {
 fn work_browser_hides_outside_work_browser_surface() {
     let visible = WorkBrowserSurface {
         project_screen: true,
-        work_mode: true,
         browser_resource: true,
         resources_visible: true,
         system_settings_open: false,
@@ -230,7 +229,6 @@ fn work_browser_hides_outside_work_browser_surface() {
 
     for hidden in [
         WorkBrowserSurface { project_screen: false, ..visible },
-        WorkBrowserSurface { work_mode: false, ..visible },
         WorkBrowserSurface { browser_resource: false, ..visible },
         WorkBrowserSurface { resources_visible: false, ..visible },
         WorkBrowserSurface { system_settings_open: true, ..visible },

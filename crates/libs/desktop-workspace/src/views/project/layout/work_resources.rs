@@ -1,4 +1,4 @@
-//! 工作模式的项目资源区及其视图选择。
+//! 代码模式和工作模式共用的工作区资源面板。
 
 use std::path::Path;
 
@@ -11,11 +11,9 @@ use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 
 use super::super::badge_styles::content_panel_style;
+use super::super::handles::HResizeHandle;
 use super::styles::work_surface_style;
 use super::subagents;
-
-const DEFAULT_FILE_TREE_WIDTH: f32 = 286.0;
-const FILE_DIVIDER_HIT_WIDTH: f32 = 9.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceBodyKind {
@@ -213,37 +211,33 @@ pub fn overview<Message: 'static>(model: OverviewModel, locale: config_ui::Deskt
 }
 
 pub fn workspace_files<'a, Message: Clone + 'a>(
-    file_manager_width: Option<f32>,
+    file_manager_width: f32,
     panes: impl Fn() -> (Element<'a, Message>, Element<'a, Message>) + 'a,
     event: fn(ResourceEvent) -> Message,
 ) -> Element<'a, Message> {
     responsive(move |size| {
-        let available = (size.width - FILE_DIVIDER_HIT_WIDTH).max(0.0);
-        let min_width = 160.0_f32.min(available / 3.0);
+        let available = (size.width - HResizeHandle::HIT_WIDTH).max(0.0);
+        let min_width = 180.0_f32.min(available / 3.0);
         let max_width = 600.0_f32.min(available - min_width);
-        let width = file_manager_width.unwrap_or(DEFAULT_FILE_TREE_WIDTH).clamp(min_width, max_width);
+        let width = file_manager_width.clamp(min_width, max_width);
 
-        let (files, preview) = panes();
+        let (preview, files) = panes();
         let file_manager = container(files)
             .width(Length::Fixed(width))
             .height(Length::Fill)
-            .padding([4, 6])
+            .style(content_panel_style)
+            .padding(6)
             .clip(true);
-        let line = container(Space::new()).width(1).height(Length::Fill).style(|theme: &Theme| {
-            container::Style {
-                background: Some(Background::Color(
-                    theme.extended_palette().background.strong.color.scale_alpha(0.58),
-                )),
-                ..Default::default()
-            }
-        });
-        let divider = mouse_area(container(line).center_x(Length::Fixed(FILE_DIVIDER_HIT_WIDTH)))
-            .interaction(iced::mouse::Interaction::ResizingHorizontally)
+        let divider = mouse_area(HResizeHandle)
             .on_press(event(ResourceEvent::FileManagerDragStarted { width, min_width, max_width }));
-        let preview =
-            container(preview).width(Length::Fill).height(Length::Fill).padding(4).clip(true);
+        let preview = container(preview)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(content_panel_style)
+            .padding(6)
+            .clip(true);
 
-        row![file_manager, divider, preview].width(Length::Fill).height(Length::Fill).into()
+        row![preview, divider, file_manager].width(Length::Fill).height(Length::Fill).into()
     })
     .into()
 }
@@ -256,17 +250,21 @@ pub fn view<'a, Message: Clone + 'static>(
     locale: config_ui::DesktopLocale,
     body: Element<'a, Message>,
     subagent_refresh: Option<Message>,
+    show_browser: bool,
     event: fn(ResourceEvent) -> Message,
 ) -> Element<'a, Message> {
     let [expand_left_icon, contract_right_icon, half_fullscreen_icon, fullscreen_icon] =
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
-    let mut modes = row![selector_button(
-        i18n.__("概览"),
-        ResourceBodyKind::Overview,
-        resource_mode,
-        event,
-    )];
+    let mut modes = row![
+        selector_button(i18n.__("概览"), ResourceBodyKind::Overview, resource_mode, event),
+        selector_button(
+            i18n.__("工作空间文件"),
+            ResourceBodyKind::WorkspaceFiles,
+            resource_mode,
+            event,
+        ),
+    ];
     if subagent_refresh.is_some() {
         modes = modes.push(selector_button(
             i18n.__("子智能体列表"),
@@ -275,20 +273,17 @@ pub fn view<'a, Message: Clone + 'static>(
             event,
         ));
     }
-    let modes = modes
-        .push(selector_button(
-            i18n.__("工作空间文件"),
-            ResourceBodyKind::WorkspaceFiles,
-            resource_mode,
-            event,
-        ))
-        .push(selector_button(
+    if show_browser {
+        modes = modes.push(selector_button(
             i18n.__("浏览器"),
             ResourceBodyKind::Browser,
             resource_mode,
             event,
-        ))
+        ));
+    }
+    let modes = modes
         .spacing(4)
+        .width(Length::Fill)
         .wrap()
         .vertical_spacing(4);
     let mut controls = row![
@@ -327,8 +322,10 @@ pub fn view<'a, Message: Clone + 'static>(
     if showing_subagents {
         controls = controls.push(subagents::refresh_button(i18n, subagent_refresh));
     }
-    let selector = row![modes, controls].spacing(4).align_y(iced::Alignment::Center).wrap()
-        .vertical_spacing(4);
+    let selector = row![modes, controls]
+        .spacing(4)
+        .align_y(iced::Alignment::Center)
+        .width(Length::Fill);
     let mut panel = column![container(selector).width(Length::Fill).padding([7, 8])];
     if showing_subagents {
         panel = panel.push(subagents::separator());
@@ -336,7 +333,7 @@ pub fn view<'a, Message: Clone + 'static>(
 
     container(
         panel
-            .push(container(body).width(Length::Fill).height(Length::Fill).padding([8, 10]))
+            .push(container(body).width(Length::Fill).height(Length::Fill).padding([8, 10]).clip(true))
             .spacing(2)
             .width(Length::Fill)
             .height(Length::Fill),

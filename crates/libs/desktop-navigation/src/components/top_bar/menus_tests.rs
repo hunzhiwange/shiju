@@ -143,7 +143,7 @@ fn view_menu_entries_request_visible_panel_and_changed_files() {
         item(&entries[2]).2,
         Message::FileManagerShowChanges(true)
     ));
-    assert_eq!(item(&entries[3]).0, "切换 Diff 面板");
+    assert_eq!(item(&entries[3]).0, "切换 GIT 审核");
     assert!(matches!(item(&entries[3]).2, Message::ToggleDiffPanel));
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -181,7 +181,7 @@ fn view_menu_entries_request_hidden_panel_and_all_files() {
 fn work_view_menu_exposes_only_work_mode_surfaces() {
     let entries = view_menu_entries(WorkspaceMode::Work, true, true);
 
-    assert_eq!(entries.len(), 4);
+    assert_eq!(entries.len(), if cfg!(target_arch = "wasm32") { 3 } else { 4 });
     assert_eq!(item(&entries[0]).0, "切换工作侧栏");
     assert!(matches!(item(&entries[0]).2, Message::WorkSidebarToggled));
     for (entry, expected_mode) in entries[1..].iter().zip([

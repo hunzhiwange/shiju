@@ -16,7 +16,7 @@ mod main;
 mod sessions_panel;
 mod sidebar;
 mod work;
-mod work_resources;
+pub(crate) mod work_resources;
 #[cfg(test)]
 #[path = "layout/work_resources_tests.rs"]
 mod work_resources_tests;
@@ -80,7 +80,6 @@ pub fn build_base_layout(
     session_panel_width_scale: f32,
     corner_radius: f32,
     spacing: f32,
-    content_pad: f32,
     chat_content_pad: f32,
 ) -> Element<'_, Message> {
     if app.terminal.is_fullscreen {
@@ -112,7 +111,7 @@ pub fn build_base_layout(
     desktop_workspace::views::project::layout::code_workspace(
         left_sidebar,
         left_resize_handle,
-        main_area(app, spacing, content_pad, chat_content_pad, corner_radius),
+        main_area(app, spacing, chat_content_pad, corner_radius),
         chat_panel::tool_dialog_overlay(app)
             .unwrap_or_else(|| Space::new().width(Length::Fill).height(Length::Fill).into()),
         hover_panel,

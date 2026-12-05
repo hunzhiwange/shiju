@@ -158,6 +158,15 @@ pub(crate) fn has_subagents(app: &App) -> bool {
         && app.subagents.roster.value.as_ref().is_some_and(|rows| !rows.is_empty())
 }
 
+pub(crate) fn has_panel(app: &App, selected: bool) -> bool {
+    has_subagents(app)
+        || (selected
+            && app.subagents.is_current(app)
+            && (app.subagents.selected.is_some()
+                || (app.subagents.roster.value.is_none()
+                    && (app.subagents.roster.pending.is_some() || app.subagents.roster.failed))))
+}
+
 pub(crate) fn selected_text(app: &App) -> Option<&str> {
     if !detail_visible(app) || !app.subagents.is_current(app) {
         return None;
@@ -181,13 +190,7 @@ fn work_panel(app: &App) -> bool {
 pub(crate) fn should_poll(app: &App) -> bool {
     project_visible(app)
         && app.session_state.active_session_id.is_some()
-        && if work_panel(app) {
-            app.navigation_workspace.work_resources_visible
-                && !app.navigation_workspace.work_chat_fullscreen
-                && !app.navigation_workspace.work_chat_half_fullscreen
-        } else {
-            separate_visible(app)
-        }
+        && (app.mobile_layout.mode() == LayoutMode::Desktop || separate_visible(app))
 }
 
 pub(crate) fn refresh_visible(app: &mut App) -> Task<Message> {
@@ -196,8 +199,11 @@ pub(crate) fn refresh_visible(app: &mut App) -> Task<Message> {
 
 fn detail_visible(app: &App) -> bool {
     should_poll(app)
-        && (!work_panel(app)
-            || app.navigation_workspace.work_resource_mode == WorkResourceMode::Subagents)
+        && if app.mobile_layout.mode() != LayoutMode::Desktop {
+            separate_visible(app)
+        } else {
+            crate::app::views::project::work_resources::tab_visible(app, WorkResourceMode::Subagents)
+        }
 }
 
 fn bind_scope(app: &mut App) -> bool {
@@ -226,6 +232,14 @@ fn reveal(app: &mut App) {
         app.navigation_workspace.work_resources_visible = true;
         app.navigation_workspace.work_chat_fullscreen = false;
         app.navigation_workspace.work_chat_half_fullscreen = false;
+    } else if app.mobile_layout.mode() == LayoutMode::Desktop {
+        app.subagents.separate_visible = false;
+        app.navigation_workspace.code_resource_mode = WorkResourceMode::Subagents;
+        if !crate::app::views::project::work_resources::code_resources_visible(app) {
+            app.navigation_panels.show_diff = true;
+        }
+        app.chat_interaction.chat_panel_fullscreen = false;
+        app.chat_interaction.chat_panel_half_fullscreen = false;
     } else {
         app.subagents.separate_visible = true;
     }

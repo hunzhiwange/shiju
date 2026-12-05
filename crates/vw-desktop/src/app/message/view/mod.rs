@@ -251,7 +251,6 @@ pub enum ViewMessage {
     WorkResourceModeSelected(WorkResourceMode),
     Subagents(crate::app::subagents::Event),
     /// 隐藏或展示工作模式右侧工作空间模块
-    WorkResourcesToggled,
     /// 收起或展开工作模式左栏
     WorkSidebarToggled,
     /// 返回当前项目的工作模式起始页。
@@ -318,6 +317,7 @@ pub enum ViewMessage {
     WorkBrowserClose,
     /// 接收停靠 WebView 回传的最新导航地址
     WorkBrowserRuntimeTick,
+    WorkBrowserViewportChanged(iced::Rectangle),
     /// 切换发送模式弹窗
     ToggleSendModePopover,
     /// 切换文件选择弹窗
@@ -645,6 +645,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         && app.navigation_mode.workspace_mode == WorkspaceMode::Code
     {
         app.subagents.close_separate();
+        if matches!(&message, ViewMessage::ToggleDiffPanel)
+            && crate::app::views::project::work_resources::selected_mode(app, WorkspaceMode::Code)
+                != WorkResourceMode::WorkspaceFiles
+        {
+            app.navigation_panels.show_diff = false;
+        }
+        app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
     }
     if matches!(&message, ViewMessage::WindowResized(id, _, _) | ViewMessage::WindowUnfocused(id)
         if app.main_window_id == Some(*id))
@@ -701,7 +708,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkspaceModeSelected(_)
             | ViewMessage::WorkResourceModeSelected(_)
             | ViewMessage::Subagents(crate::app::subagents::Event::Open(_) | crate::app::subagents::Event::OpenRoster)
-            | ViewMessage::WorkResourcesToggled
+            | ViewMessage::ToggleDiffPanel
+            | ViewMessage::FileManagerPanelVisible(_)
             | ViewMessage::WorkSidebarToggled
             | ViewMessage::WorkProjectHome
             | ViewMessage::WorkSplitRatioChanged(_)
@@ -1164,7 +1172,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::GoHome
         | ViewMessage::AutoMaxToggled(_)
         | ViewMessage::WorkResourceModeSelected(_)
-        | ViewMessage::WorkResourcesToggled
         | ViewMessage::WorkSidebarToggled
         | ViewMessage::WorkProjectHome
         | ViewMessage::WorkSidebarFilterToggled
@@ -1193,6 +1200,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkBrowserReload
         | ViewMessage::WorkBrowserClose
         | ViewMessage::WorkBrowserRuntimeTick
+        | ViewMessage::WorkBrowserViewportChanged(_)
         | ViewMessage::SelectChatSendBehavior(_) => panel::update(app, message),
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::OpenFileEditor => panel::update(app, message),

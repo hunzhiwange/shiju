@@ -21,7 +21,13 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
     for effect in effects {
         match effect {
             FindEffect::None => {}
-            FindEffect::ShowFileManager => app.file_manager.show_file_manager = true,
+            FindEffect::ShowFileManager => {
+                app.file_manager.show_file_manager = true;
+                if app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Code {
+                    app.navigation_workspace.code_resource_mode =
+                        crate::app::state::WorkResourceMode::WorkspaceFiles;
+                }
+            }
             FindEffect::Search {
                 request_id,
                 tab_id,

@@ -171,6 +171,15 @@ async fn open_file_in_work_mode_reveals_workspace_files() {
             Message::View(ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles))
         )
     }));
+
+    desktop_navigation::panel::work_workspace::update(
+        &mut app.navigation_workspace,
+        desktop_navigation::panel::work_workspace::Message::ToggleDiffPanel,
+    );
+    assert!(!app.navigation_workspace.work_show_diff);
+    assert!(app.navigation_workspace.work_show_file_manager);
+    let _task = update(&mut app, PreviewMessage::Open("/tmp/another.png".to_string()));
+    assert!(crate::app::views::project::work_resources::preview_visible(&app));
 }
 
 #[test]

@@ -73,23 +73,6 @@ pub(crate) fn with_session_sidebar<'a>(
 #[cfg(test)]
 const WORKSPACE_BOTTOM_GAP: f32 = desktop_workspace::views::project::layout::WORKSPACE_BOTTOM_GAP;
 
-/// 构建对应界面片段。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-/// - `settings_panel_width`: 当前视图构建所需的状态、配置或消息。
-/// - `left_rail_width`: 当前视图构建所需的状态、配置或消息。
-/// - `session_panel_width_scale`: 当前视图构建所需的状态、配置或消息。
-/// - `corner_radius`: 当前视图构建所需的状态、配置或消息。
-/// - `spacing`: 当前视图构建所需的状态、配置或消息。
-/// - `content_pad`: 当前视图构建所需的状态、配置或消息。
-/// - `chat_content_pad`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_base_layout(
     app: &App,
     settings_panel_width: f32,
@@ -147,16 +130,6 @@ pub fn build_base_layout(
     )
 }
 
-/// 构建拖拽交互界面。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn drag_badge_layer(app: &App) -> Element<'_, Message> {
     drag::drag_badge_layer(app)
 }

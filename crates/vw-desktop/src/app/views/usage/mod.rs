@@ -1,17 +1,4 @@
-//! 使用统计视图模块
-//!
-//! 本模块负责构建和渲染应用程序的使用统计界面，展示会话使用情况、
-//! 资源消耗等相关信息。
-//!
-//! # 模块结构
-//!
-//! - `components`：UI 组件定义
-//! - `data`：使用数据结构与转换逻辑
-//! - `layout`：视图布局构建
-//! - `session_menu`：会话菜单组件
-//! - `steps`：步骤展示组件
-//! - `styles`：样式定义
-//! - `utils`：工具函数
+//! 用量页面的宿主状态投影与消息映射。
 
 use iced::Element;
 
@@ -24,25 +11,6 @@ mod raw_modal;
 #[cfg(test)]
 mod tests;
 
-/// 构建使用统计视图
-///
-/// 根据应用程序当前状态生成使用统计界面的 Element，该视图会从
-/// App 中提取使用数据并构建完整的布局。
-///
-/// # 参数
-///
-/// * `app` - 应用程序状态的不可变引用，包含会话和使用统计信息
-///
-/// # 返回值
-///
-/// 返回一个 `Element`，代表使用统计视图的完整 UI 结构
-///
-/// # 示例
-///
-/// ```ignore
-/// let element = view(&app);
-/// // 将 element 返回给 iced 框架进行渲染
-/// ```
 pub fn view(app: &App) -> Element<'_, Message> {
     let content: Element<'_, Message> = if app.usage_center.open {
         center::view(app)

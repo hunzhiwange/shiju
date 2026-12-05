@@ -2,15 +2,10 @@
 //! 共享文本格式化由 display_format 负责，本模块只保留与当前时间语义相关的轻量封装。
 
 pub use display_format::duration;
-/// 重新导出共享实现，保持当前模块的公开访问路径稳定。
 pub use display_format::number;
-/// 重新导出共享实现，保持当前模块的公开访问路径稳定。
 pub use display_format::pluralize;
-/// 重新导出共享实现，保持当前模块的公开访问路径稳定。
 pub use display_format::titlecase;
-/// 重新导出共享实现，保持当前模块的公开访问路径稳定。
 pub use display_format::truncate;
-/// 重新导出共享实现，保持当前模块的公开访问路径稳定。
 pub use display_format::truncate_middle;
 
 use time::{OffsetDateTime, UtcOffset};
@@ -42,9 +37,7 @@ fn datetime_from_millis_utc(ms: i64) -> OffsetDateTime {
         .to_offset(UtcOffset::UTC)
 }
 
-/// 执行 time_short 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 将 Unix 毫秒时间戳格式化为 UTC 的 HH:MM。
 pub fn time_short(ms: i64) -> String {
     let dt = datetime_from_millis_utc(ms);
     let hour = dt.hour();
@@ -52,9 +45,7 @@ pub fn time_short(ms: i64) -> String {
     format!("{:02}:{:02}", hour, minute)
 }
 
-/// 执行 datetime 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 将 Unix 毫秒时间戳格式化为 UTC 的 HH:MM · YYYY-MM-DD。
 pub fn datetime(ms: i64) -> String {
     let dt = datetime_from_millis_utc(ms);
     let t = time_short(ms);
@@ -62,9 +53,7 @@ pub fn datetime(ms: i64) -> String {
     format!("{} · {}", t, d)
 }
 
-/// 执行 today_time_or_datetime 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// UTC 当天的时间戳只显示时间，其余同时显示日期。
 pub fn today_time_or_datetime(ms: i64) -> String {
     let dt = datetime_from_millis_utc(ms);
     let now_ms = web_time::SystemTime::now()

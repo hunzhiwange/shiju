@@ -35,7 +35,7 @@ fn get(key: &str) -> Arc<Entry> {
     entry
 }
 
-/// ReadGuard 表示该模块对外暴露的结构化状态。
+/// 读锁守卫，丢弃时释放读锁。
 pub struct ReadGuard {
     entry: Arc<Entry>,
 }
@@ -50,7 +50,7 @@ impl Drop for ReadGuard {
     }
 }
 
-/// WriteGuard 表示该模块对外暴露的结构化状态。
+/// 写锁守卫，丢弃时优先唤醒等待中的写者。
 pub struct WriteGuard {
     entry: Arc<Entry>,
 }
@@ -67,9 +67,7 @@ impl Drop for WriteGuard {
     }
 }
 
-/// 执行 read 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 获取 key 对应的读锁；有等待中的写者时暂停新读者。
 pub async fn read(key: &str) -> ReadGuard {
     let entry = get(key);
     loop {
@@ -90,9 +88,7 @@ pub async fn read(key: &str) -> ReadGuard {
     }
 }
 
-/// 执行 write 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 等待 key 对应的所有读者和当前写者退出后获取写锁。
 pub async fn write(key: &str) -> WriteGuard {
     let entry = get(key);
     {

@@ -7,9 +7,7 @@ use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::process::Command;
 
-/// 执行 extract_zip 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 解压 ZIP 到目标目录；wasm32 返回 Unsupported 错误。
 #[cfg(target_arch = "wasm32")]
 pub fn extract_zip(zip_path: impl AsRef<Path>, dest_dir: impl AsRef<Path>) -> io::Result<()> {
     let _ = zip_path;
@@ -17,9 +15,7 @@ pub fn extract_zip(zip_path: impl AsRef<Path>, dest_dir: impl AsRef<Path>) -> io
     Err(io::Error::new(io::ErrorKind::Unsupported, "extract zip not supported on wasm32"))
 }
 
-/// 执行 extract_zip 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 解压 ZIP 到目标目录；wasm32 返回 Unsupported 错误。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn extract_zip(zip_path: impl AsRef<Path>, dest_dir: impl AsRef<Path>) -> io::Result<()> {
     let zip_path = zip_path.as_ref();

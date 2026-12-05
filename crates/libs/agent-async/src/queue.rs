@@ -11,7 +11,7 @@ struct Inner<T> {
     notify: Notify,
 }
 
-/// AsyncQueue 表示该模块对外暴露的结构化状态。
+/// 通过通知唤醒消费者的共享异步队列。
 #[derive(Clone)]
 pub struct AsyncQueue<T> {
     inner: Arc<Inner<T>>,
@@ -48,9 +48,7 @@ impl<T> AsyncQueue<T> {
     }
 }
 
-/// 执行 work 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 以指定并发数处理所有 items，并等待全部完成。
 pub async fn work<T, F, Fut>(concurrency: usize, items: Vec<T>, f: F)
 where
     T: Send + 'static,

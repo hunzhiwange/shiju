@@ -4,7 +4,7 @@
 use super::Tunnel;
 use anyhow::Result;
 
-/// NoneTunnel 表示该模块对外暴露的结构化状态。
+/// 直接返回本地 HTTP 地址，不创建公网隧道。
 pub struct NoneTunnel;
 
 #[async_trait::async_trait]

@@ -2,66 +2,31 @@ use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
 /// 服务管理子命令
-///
-/// 提供代理服务的生命周期管理，包括安装、启动、停止、重启和状态检查。
-/// 服务以系统守护进程方式运行，支持自动重启和配置热加载。
-///
-/// # 使用场景
-///
-/// - **Install**：首次部署时安装系统服务单元
-/// - **Start**：启动代理服务
-/// - **Stop**：停止代理服务
-/// - **Restart**：应用最新配置后重启服务
-/// - **Status**：检查服务运行状态和健康度
-/// - **Uninstall**：移除系统服务单元
-///
-/// # 示例
-///
-/// ```bash
-/// # 安装并启动服务
-/// shiju service install
-/// shiju service start
-///
-/// # 检查服务状态
-/// shiju service status
-///
-/// # 应用配置后重启
-/// shiju service restart
-/// ```
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ServiceCommands {
     /// 安装守护进程服务单元
     ///
-    /// 安装后服务将自动启动并在崩溃时自动重启。
-    /// 适用于首次部署或系统迁移场景。
+    /// 安装后自动启动，崩溃时自动重启。
     Install,
 
     /// 启动守护进程服务
     ///
-    /// 启动已安装的代理服务。
-    /// 如果服务未安装，将返回错误。
+    /// 服务未安装时返回错误。
     Start,
 
     /// 停止守护进程服务
-    ///
-    /// 停止正在运行的代理服务。
-    /// 停止后可通过 `start` 命令重新启动。
     Stop,
 
     /// 重启守护进程服务以应用最新配置
     ///
-    /// 执行优雅重启，加载最新的配置文件。
-    /// 适用于配置变更后的热加载场景。
+    /// 执行优雅重启并加载最新配置文件。
     Restart,
 
     /// 检查守护进程服务状态
-    ///
-    /// 返回服务的运行状态、PID、运行时长等信息。
     Status,
 
     /// 卸载守护进程服务单元
     ///
-    /// 从系统中移除服务单元文件。
     /// 卸载前应先停止服务。
     Uninstall,
 }
@@ -70,32 +35,24 @@ pub enum ServiceCommands {
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ChannelCommands {
     /// 列出所有已配置的通道
-    ///
-    /// 显示每个通道的名称、类型和基本状态信息。
     List,
 
     /// 启动所有已配置的通道
-    ///
-    /// 启动所有配置文件中定义的通道连接。
-    /// 此命令在 main.rs 中以异步方式处理。
     Start,
 
     /// 对已配置的通道运行健康检查
     ///
-    /// 检查每个通道的连接状态、认证有效性和可达性。
-    /// 此命令在 main.rs 中以异步方式处理。
+    /// 检查连接状态、认证有效性和可达性。
     Doctor,
 
     /// 添加通道配置。
     Add {
         /// 通道类型
-        ///
         channel_type: String,
 
         /// 配置对象（JSON 格式）
         ///
-        /// 包含该通道类型所需的所有配置字段。
-        /// 必须是有效的 JSON 字符串。
+        /// 包含该通道类型所需的配置字段，必须是有效的 JSON 字符串。
         config: String,
     },
 
@@ -111,49 +68,15 @@ pub enum ChannelCommands {
 
 /// 技能管理子命令
 ///
-/// 提供技能的安装、审计、列表和移除功能。
-/// 技能是可扩展的功能模块，用于增强代理的能力。
-///
-/// # 技能生命周期
-///
-/// 1. **Install**：从 URL 或本地路径安装技能
-/// 2. **Audit**：审计技能源码或已安装的技能
-/// 3. **List**：列出所有已安装的技能
-/// 4. **Remove**：移除不再需要的技能
-///
-/// # 安全说明
-///
-/// - 安装前建议使用 `audit` 命令检查技能安全性
-/// - 仅从可信来源安装技能
-/// - 定期审计已安装的技能
-///
-/// # 示例
-///
-/// ```bash
-/// # 列出所有已安装的技能
-/// shiju skill list
-///
-/// # 从 URL 安装技能
-/// shiju skill install https://example.com/skills/weather
-///
-/// # 审计技能
-/// shiju skill audit ./my-skill
-/// ```
+/// 仅从可信来源安装技能，安装前建议使用 `audit` 检查安全性，并定期审计已安装技能。
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum SkillCommands {
     /// 列出所有已安装的技能
-    ///
-    /// 显示每个技能的名称、版本和来源信息。
     List,
 
     /// 审计技能源目录或已安装的技能
     ///
     /// 检查技能的安全性、合规性和最佳实践。
-    /// 可用于审计本地技能目录或已安装的技能。
-    ///
-    /// # 参数
-    ///
-    /// - `source`：可以是本地路径或已安装技能的名称
     Audit {
         /// 技能路径或已安装的技能名称
         source: String,
@@ -161,14 +84,7 @@ pub enum SkillCommands {
 
     /// 从 URL 或本地路径安装新技能
     ///
-    /// 下载并安装技能到代理的技能目录。
-    /// 安装完成后技能立即可用。
-    ///
-    /// # 支持的来源
-    ///
-    /// - HTTP/HTTPS URL
-    /// - 本地文件系统路径
-    /// - Git 仓库 URL
+    /// 支持 HTTP/HTTPS URL、本地路径和 Git 仓库 URL；安装后立即可用。
     Install {
         /// 来源 URL 或本地路径
         source: String,
@@ -176,7 +92,6 @@ pub enum SkillCommands {
 
     /// 移除已安装的技能
     ///
-    /// 从代理中移除指定的技能。
     /// 移除后需要重启服务以完全卸载。
     Remove {
         /// 要移除的技能名称
@@ -249,39 +164,12 @@ pub enum PluginMarketplaceCommands {
 
 /// 迁移子命令
 ///
-/// 提供从其他系统导入数据的功能。
-/// 当前支持从 OpenClaw 工作区迁移数据到 VibeWindow。
-///
-/// # 支持的迁移源
-///
-/// - **OpenClaw**：从 OpenClaw 工作区导入记忆数据
-///
-/// # 迁移流程
-///
-/// 1. 使用 `--dry-run` 预览迁移内容
-/// 2. 确认无误后执行实际迁移
-/// 3. 验证迁移结果
-///
-/// # 示例
-///
-/// ```bash
-/// # 预览 OpenClaw 迁移（不写入数据）
-/// shiju migrate openclaw --dry-run
-///
-/// # 从自定义路径迁移
-/// shiju migrate openclaw --source /path/to/openclaw/workspace
-/// ```
+/// 建议先使用 `--dry-run` 预览，再执行并验证迁移结果。
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum MigrateCommands {
     /// 从 OpenClaw 工作区导入记忆到当前 VibeWindow 工作区
     ///
-    /// 将 OpenClaw 的记忆数据迁移到 VibeWindow 的记忆系统中。
-    /// 默认从 `~/.openclaw/workspace` 读取数据。
-    ///
-    /// # 参数
-    ///
-    /// - `--source`：可选，指定 OpenClaw 工作区路径
-    /// - `--dry-run`：仅预览迁移内容，不写入任何数据
+    /// 默认从 `~/.openclaw/workspace` 读取；`--dry-run` 仅预览，不写入数据。
     Openclaw {
         /// OpenClaw 工作区路径（可选）
         ///
@@ -290,8 +178,6 @@ pub enum MigrateCommands {
         source: Option<std::path::PathBuf>,
 
         /// 仅预览迁移，不写入数据
-        ///
-        /// 用于验证迁移内容和检查兼容性问题。
         #[arg(long)]
         dry_run: bool,
     },
@@ -299,78 +185,17 @@ pub enum MigrateCommands {
 
 /// 定时任务子命令
 ///
-/// 提供基于 Cron 表达式的定时任务管理功能。
-/// 支持周期性任务、一次性任务和固定间隔任务。
-///
-/// # 任务类型
-///
-/// - **周期性任务**：使用标准 5 字段 Cron 表达式
-/// - **一次性任务**：指定 RFC3339 时间戳执行一次
-/// - **固定间隔任务**：按毫秒间隔重复执行
-/// - **延迟任务**：人类可读的延迟时间后执行
-///
-/// # Cron 表达式格式
-///
-/// 使用标准 5 字段语法：`分 时 日 月 星期`
-///
-/// | 字段 | 范围 | 说明 |
-/// |------|------|------|
-/// | 分 | 0-59 | 分钟 |
-/// | 时 | 0-23 | 小时 |
-/// | 日 | 1-31 | 日期 |
-/// | 月 | 1-12 | 月份 |
-/// | 星期 | 0-7 | 星期（0 和 7 都表示周日） |
-///
-/// # 时区
-///
-/// 默认使用 UTC 时区，可通过 `--tz` 参数指定 IANA 时区名称。
-///
-/// # 示例
-///
-/// ```bash
-/// # 每个工作日早上 9 点执行
-/// shiju cron add '0 9 * * 1-5' 'Good morning' --tz America/New_York
-///
-/// # 每 30 分钟执行一次
-/// shiju cron add '*/30 * * * *' 'Check system health'
-///
-/// # 在指定时间执行一次
-/// shiju cron add-at 2025-01-15T14:00:00Z 'Send reminder'
-///
-/// # 每分钟执行一次
-/// shiju cron add-every 60000 'Ping heartbeat'
-///
-/// # 30 分钟后执行一次
-/// shiju cron once 30m 'Run backup in 30 minutes'
-/// ```
+/// 周期任务使用 5 字段 Cron 表达式：`分 时 日 月 星期`。
+/// `*` 表示任意值，`,` 表示列表，`-` 表示范围，`/` 表示步长。
+/// 分钟为 0–59、时为 0–23、日为 1–31、月为 1–12、星期为 0–7（0 和 7 均为周日）。
+/// 默认时区为 UTC，可通过 `--tz` 指定 IANA 时区。
+/// 一次性任务使用 RFC3339 时间戳，固定间隔以毫秒计，延迟支持 s/m/h/d。
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum CronCommands {
     /// 列出所有已调度的任务
-    ///
-    /// 显示每个任务的 ID、名称、Cron 表达式、下次执行时间等信息。
     List,
 
     /// 添加新的周期性定时任务
-    ///
-    /// 使用标准 5 字段 Cron 表达式创建周期性任务。
-    /// 默认使用 UTC 时区，可通过 `--tz` 参数指定其他时区。
-    ///
-    /// # Cron 语法
-    ///
-    /// - `*`：任意值
-    /// - `,`：值列表（如 `1,3,5`）
-    /// - `-`：范围（如 `1-5`）
-    /// - `/`：步长（如 `*/15` 表示每 15 分钟）
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 每个工作日早上 9 点（纽约时区）
-    /// shiju cron add '0 9 * * 1-5' 'Good morning' --tz America/New_York
-    ///
-    /// # 每 30 分钟执行一次
-    /// shiju cron add '*/30 * * * *' 'Check system health'
-    /// ```
     #[command(long_about = "\
 添加新的周期性定时任务。
 
@@ -398,20 +223,6 @@ pub enum CronCommands {
     },
 
     /// 在指定 RFC3339 时间戳添加一次性任务
-    ///
-    /// 创建一个在特定 UTC 时间执行一次的任务。
-    /// 执行后任务自动标记为完成。
-    ///
-    /// # 时间格式
-    ///
-    /// 必须使用 RFC 3339 格式：`YYYY-MM-DDTHH:MM:SSZ`
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju cron add-at 2025-01-15T14:00:00Z 'Send reminder'
-    /// shiju cron add-at 2025-12-31T23:59:00Z 'Happy New Year!'
-    /// ```
     #[command(long_about = "\
 添加一个在指定 UTC 时间戳触发的一次性任务。
 
@@ -431,26 +242,6 @@ pub enum CronCommands {
     },
 
     /// 添加固定间隔的定时任务
-    ///
-    /// 创建一个按固定毫秒间隔重复执行的任务。
-    /// 适用于需要定期执行的监控、心跳等场景。
-    ///
-    /// # 间隔单位
-    ///
-    /// 间隔以毫秒为单位：
-    /// - 60000 = 1 分钟
-    /// - 3600000 = 1 小时
-    /// - 86400000 = 1 天
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 每分钟执行一次
-    /// shiju cron add-every 60000 'Ping heartbeat'
-    ///
-    /// # 每小时执行一次
-    /// shiju cron add-every 3600000 'Hourly report'
-    /// ```
     #[command(long_about = "\
 添加一个按固定间隔重复执行的任务。
 
@@ -461,8 +252,6 @@ pub enum CronCommands {
   shiju cron add-every 3600000 'Hourly report'    # 每小时")]
     AddEvery {
         /// 间隔时间（毫秒）
-        ///
-        /// 任务将按此间隔重复执行
         every_ms: u64,
 
         /// 要执行的命令
@@ -470,29 +259,6 @@ pub enum CronCommands {
     },
 
     /// 添加一次性延迟任务
-    ///
-    /// 创建一个从当前时间延迟指定时长后执行的任务。
-    /// 支持人类可读的时长格式。
-    ///
-    /// # 时长格式
-    ///
-    /// - `s`：秒（如 `30s`）
-    /// - `m`：分钟（如 `30m`）
-    /// - `h`：小时（如 `2h`）
-    /// - `d`：天（如 `1d`）
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 30 分钟后执行
-    /// shiju cron once 30m 'Run backup in 30 minutes'
-    ///
-    /// # 2 小时后执行
-    /// shiju cron once 2h 'Follow up on deployment'
-    ///
-    /// # 1 天后执行
-    /// shiju cron once 1d 'Daily check'
-    /// ```
     #[command(long_about = "\
 添加一个从现在开始延迟指定时长后执行的一次性任务。
 
@@ -523,29 +289,6 @@ h（小时）、d（天）。
     },
 
     /// 更新已调度的任务
-    ///
-    /// 修改现有任务的一个或多个字段。
-    /// 只更新指定的字段，其他字段保持不变。
-    ///
-    /// # 可更新字段
-    ///
-    /// - `--expression`：新的 Cron 表达式
-    /// - `--tz`：新的时区
-    /// - `--command`：新的命令
-    /// - `--name`：新的任务名称
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 更新 Cron 表达式
-    /// shiju cron update <task-id> --expression '0 8 * * *'
-    ///
-    /// # 更新时区和名称
-    /// shiju cron update <task-id> --tz Europe/London --name 'Morning check'
-    ///
-    /// # 更新命令
-    /// shiju cron update <task-id> --command 'Updated message'
-    /// ```
     #[command(long_about = "\
 更新现有定时任务的一个或多个字段。
 
@@ -586,8 +329,6 @@ h（小时）、d（天）。
     },
 
     /// 恢复已暂停的任务
-    ///
-    /// 恢复之前暂停的任务的执行。
     Resume {
         /// 任务 ID
         id: String,
@@ -596,67 +337,12 @@ h（小时）、d（天）。
 
 /// 记忆管理子命令
 ///
-/// 提供代理记忆系统的查看、搜索、统计和清理功能。
-/// 记忆系统存储代理的长期知识和对话上下文。
-///
-/// # 记忆类别
-///
-/// - **core**：核心记忆，持久化的重要信息
-/// - **daily**：日常记忆，按日期组织的短期信息
-/// - **conversation**：对话记忆，会话上下文
-/// - 自定义类别：用户定义的记忆分类
-///
-/// # 后端支持
-///
-/// - Markdown 文件
-/// - SQLite 数据库
-/// - PostgreSQL 数据库
-/// - 向量数据库
-///
-/// # 示例
-///
-/// ```bash
-/// # 列出所有记忆
-/// shiju memory list
-///
-/// # 按类别过滤
-/// shiju memory list --category core
-///
-/// # 获取特定记忆
-/// shiju memory get user_preferences
-///
-/// # 查看统计信息
-/// shiju memory stats
-///
-/// # 清理记忆
-/// shiju memory clear --category daily --yes
-/// ```
+/// 类别包括 core（核心）、daily（日常）、conversation（会话），也支持自定义类别。
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum MemoryCommands {
     /// 列出记忆条目（支持过滤）
     ///
-    /// 显示记忆条目列表，可通过类别、会话等条件过滤。
-    /// 支持分页查询。
-    ///
-    /// # 过滤选项
-    ///
-    /// - `--category`：按类别过滤（core、daily、conversation 或自定义）
-    /// - `--session`：按会话 ID 过滤
-    /// - `--limit`：返回的最大条目数
-    /// - `--offset`：跳过的条目数（用于分页）
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 列出前 50 条记忆
-    /// shiju memory list
-    ///
-    /// # 列出核心记忆
-    /// shiju memory list --category core
-    ///
-    /// # 分页查询
-    /// shiju memory list --limit 20 --offset 40
-    /// ```
+    /// 支持按类别、会话过滤和分页；默认返回前 50 条。
     List {
         /// 按类别过滤
         ///
@@ -679,53 +365,19 @@ pub enum MemoryCommands {
 
     /// 根据键获取特定的记忆条目
     ///
-    /// 查找并显示指定键对应的记忆内容。
-    ///
-    /// # 参数
-    ///
-    /// - `key`：记忆的键名，支持精确匹配
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju memory get user_preferences
-    /// ```
+    /// 键名使用精确匹配。
     Get {
         /// 要查找的记忆键
         key: String,
     },
 
     /// 显示记忆后端统计信息和健康状况
-    ///
-    /// 返回记忆系统的使用统计、存储健康状况和性能指标。
     Stats,
 
     /// 清理记忆条目
     ///
-    /// 按键、类别或清理全部记忆。支持确认提示。
-    ///
-    /// # 清理选项
-    ///
-    /// - `--key`：删除单个条目（支持前缀匹配）
-    /// - `--category`：仅清理指定类别的条目
-    /// - `--yes`：跳过确认提示
-    ///
-    /// # 警告
-    ///
-    /// 不带参数执行将清理所有记忆，此操作不可逆！
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 删除单个条目
-    /// shiju memory clear --key temp_*
-    ///
-    /// # 清理日常记忆
-    /// shiju memory clear --category daily --yes
-    ///
-    /// # 清理所有记忆（危险操作！）
-    /// shiju memory clear --yes
-    /// ```
+    /// 可按键（支持前缀匹配）或类别清理；不带筛选参数将清理所有记忆，操作不可逆。
+    /// 默认提示确认，`--yes` 跳过确认提示。
     Clear {
         /// 根据键删除单个条目（支持前缀匹配）
         #[arg(long)]
@@ -743,61 +395,10 @@ pub enum MemoryCommands {
 
 /// 集成管理子命令
 ///
-/// 提供第三方集成的发现、搜索和信息查询功能。
-/// 集成扩展了代理与外部服务交互的能力。
-///
-/// # 集成类别
-///
-/// - **chat**：聊天平台集成
-/// - **ai**：AI 服务集成
-/// - **productivity**：生产力工具集成
-/// - 更多类别...
-///
-/// # 集成状态
-///
-/// - **active**：已激活可用
-/// - **available**：可用但未激活
-/// - **coming-soon**：即将推出
-///
-/// # 示例
-///
-/// ```bash
-/// # 列出所有集成
-/// shiju integration list
-///
-/// # 按类别过滤
-/// shiju integration list --category chat
-///
-/// # 按状态过滤
-/// shiju integration list --status active
-///
-/// # 搜索集成
-///
-/// # 查看集成详情
-/// ```
+/// 提供第三方集成的发现、搜索和信息查询。
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum IntegrationCommands {
     /// 列出所有集成（支持按类别或状态过滤）
-    ///
-    /// 显示可用的集成列表及其基本信息。
-    ///
-    /// # 过滤选项
-    ///
-    /// - `-c, --category`：按类别过滤（如 "chat"、"ai"、"productivity"）
-    /// - `-s, --status`：按状态过滤（active、available、coming-soon）
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 列出所有集成
-    /// shiju integration list
-    ///
-    /// # 列出聊天类集成
-    /// shiju integration list --category chat
-    ///
-    /// # 列出已激活的集成
-    /// shiju integration list --status active
-    /// ```
     List {
         /// 按类别过滤
         ///
@@ -815,15 +416,6 @@ pub enum IntegrationCommands {
     /// 根据关键词搜索集成
     ///
     /// 在集成名称和描述中搜索匹配的关键词。
-    ///
-    /// # 参数
-    ///
-    /// - `query`：搜索关键词
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// ```
     Search {
         /// 搜索关键词
         ///
@@ -833,16 +425,7 @@ pub enum IntegrationCommands {
 
     /// 显示特定集成的详细信息
     ///
-    /// 查看集成的配置要求、功能说明和使用示例。
-    ///
-    /// # 参数
-    ///
-    /// - `name`：集成名称
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// ```
+    /// 查看配置要求、功能说明和使用示例。
     Info {
         /// 集成名称
         name: String,

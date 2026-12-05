@@ -3,9 +3,7 @@
 
 const CHARS_PER_TOKEN: f64 = 4.0;
 
-/// 执行 estimate 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 按 UTF-8 字节数除以 4 并四舍五入，粗估 token 数。
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn estimate(input: &str) -> u64 {
     let len = input.len() as f64;

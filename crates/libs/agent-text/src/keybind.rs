@@ -4,30 +4,20 @@
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Info {
-    /// name 字段保存该结构体对外暴露的同名状态。
     pub name: String,
-    /// ctrl 字段保存该结构体对外暴露的同名状态。
     pub ctrl: bool,
-    /// meta 字段保存该结构体对外暴露的同名状态。
     pub meta: bool,
-    /// shift 字段保存该结构体对外暴露的同名状态。
     pub shift: bool,
-    /// super_key 字段保存该结构体对外暴露的同名状态。
     pub super_key: bool,
-    /// leader 字段保存该结构体对外暴露的同名状态。
     pub leader: bool,
 }
 
-/// 执行 matches 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 比较快捷键；未提供 a 时返回 false。
 pub fn matches(a: Option<&Info>, b: &Info) -> bool {
     a.is_some_and(|a| a == b)
 }
 
-/// 执行 to_string 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 格式化快捷键；None 返回空字符串，meta 显示为 alt。
 pub fn to_string(info: Option<&Info>) -> String {
     let Some(info) = info else { return String::new() };
     let mut parts: Vec<&str> = Vec::new();
@@ -59,9 +49,7 @@ pub fn to_string(info: Option<&Info>) -> String {
     result
 }
 
-/// 执行 parse 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
+/// 解析逗号分隔的快捷键组合；none 表示无快捷键。
 pub fn parse(key: &str) -> Vec<Info> {
     if key == "none" {
         return Vec::new();

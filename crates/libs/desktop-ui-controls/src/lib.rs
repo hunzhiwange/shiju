@@ -13,6 +13,7 @@ pub mod single_line_label;
 pub mod composer_icons;
 
 pub mod text_editor_context_menu;
+pub mod text_editor_key_repeat;
 pub mod text_editor_scroll_panel;
 pub mod text_input_blur;
 pub mod right_click_area;

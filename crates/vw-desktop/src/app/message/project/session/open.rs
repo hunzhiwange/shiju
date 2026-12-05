@@ -1,6 +1,4 @@
 //! 处理项目会话打开流程，把用户选择映射为活动会话和加载任务。
-//!
-//! 注释聚焦模块职责、消息边界和失败处理方式，帮助维护者在不改变逻辑的前提下理解代码。
 
 use super::common::reset_new_session_picker_state;
 use crate::app::message::project::ProjectMessage;
@@ -318,10 +316,6 @@ fn restore_chat_terminal(app: &mut App, project_path: &str) -> iced::Task<Messag
     iced::Task::none()
 }
 
-/// handle 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 失败会被转换为界面可展示的状态或消息，避免在处理链路中静默丢失。
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     use desktop_workspace::project_message::session::overlay;
     let overlay_event = match &message {
@@ -373,7 +367,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         }
         return Some(iced::Task::batch(tasks));
     }
-    // 所有界面事件在一个入口显式匹配，方便审计状态变更和异步任务边界。
     match message {
         ProjectMessage::OpenProjectSessionPressed(path, id) => {
             Some(request_session_navigation(app, path, id))

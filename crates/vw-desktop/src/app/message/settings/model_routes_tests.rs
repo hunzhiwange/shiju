@@ -1,5 +1,4 @@
 // 验证模型路由行的规范化、必填校验与错误定位。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::app::App;
@@ -55,8 +54,6 @@ fn model_routes_update_syncs_query_classification_state() {
     assert!(app.model_routes_settings.save_error.as_deref().unwrap_or("").contains("priority"));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn remove_route_updates_existing_rows_and_ignores_out_of_range_indexes() {
     let mut app = app();
@@ -81,8 +78,6 @@ fn remove_route_updates_existing_rows_and_ignores_out_of_range_indexes() {
     assert!(app.query_classification_settings.rules.is_empty());
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn update_ignores_messages_for_other_settings_sections() {
     let mut app = app();

@@ -1,6 +1,5 @@
 // 宿主保留依据：局部路径、附件、DTO、快照及搜索断言迁入 desktop_split_26_tests；此处保留 App 投影、UI 分块任务与完成消息契约。
 // 验证附件路径约束、图像快照及文件名清理辅助逻辑。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::{
     append_local_attachments, prepare_session_ui_chunks_task, prepare_session_ui_task,
@@ -24,11 +23,7 @@ async fn collect_task_messages(task: iced::Task<crate::app::Message>) -> Vec<cra
     Vec::new()
 }
 
-// 行为契约：使用代表性场景固定该分支的可观察结果。
-// 断言聚焦输入、状态与返回任务，不复述内部控制流程。
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 
 #[test]
 fn append_local_attachments_adds_only_new_valid_files() {
@@ -87,8 +82,6 @@ async fn prepare_session_ui_tasks_return_none_for_empty_work_units() {
     assert!(empty_batch_messages.is_empty());
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 #[tokio::test]
 async fn prepare_stream_message_ui_task_prepares_only_target() {
     let message = crate::app::models::ChatMessage {

@@ -1,28 +1,5 @@
-//! 文件树操作消息处理模块
-//!
-//! 本模块负责处理与项目文件树相关的所有用户交互操作，包括：
-//! - 右键菜单的显示与关闭
-//! - 文件/文件夹的重命名操作
-//! - 拖拽操作的开始与结束
-//! - 文件树上下文菜单的各种操作（打开、删除、复制、粘贴等）
-//!
-//! # 主要功能
-//!
-//! - **右键菜单管理**：处理文件树项的右键点击事件，控制菜单的显示位置与关闭
-//! - **重命名功能**：支持文件和文件夹的重命名，包含名称合法性校验和冲突处理
-//! - **拖拽支持**：处理文件/文件夹的拖拽开始和结束事件，支持移动操作
-//! - **上下文菜单操作**：
-//!   - 打开文件/在文件管理器中显示
-//!   - 在终端中打开
-//!   - 添加到聊天
-//!   - 在文件夹中查找
-//!   - 剪切、复制、原地复制、粘贴
-//!   - 复制路径（绝对路径和相对路径）
-//!   - 重命名和删除
-//!
-//! # 平台兼容性
-//!
-//! 部分功能（如重命名、在终端打开、在文件管理器显示）仅在非 WASM 目标平台可用。
+//! 文件树菜单、重命名、拖放与文件操作的消息处理。
+//! 终端打开等本机操作仅在非 WASM 平台可用。
 
 use crate::app::message::project::helpers::{
     gateway_copy_path, gateway_delete_path, gateway_duplicate_path, gateway_move_path, now_ms,
@@ -50,40 +27,7 @@ use vw_api_file::file::FileNodeKind;
 #[path = "file_tree_tests.rs"]
 mod file_tree_tests;
 
-///
-/// 该函数是文件树消息的中央处理器，根据不同的消息类型执行相应的操作，
-/// 并返回可选的 Iced Task 用于执行异步命令或 UI 更新。
-///
-/// # 参数
-///
-/// - `app`: 可变引用到应用状态，用于读取和修改文件树相关的状态
-/// - `message`: 要处理的项目消息，包含具体的操作类型和参数
-///
-/// # 返回值
-///
-/// 返回 `Option<iced::Task<Message>>`：
-/// - `Some(Task)`：包含需要执行的 Iced 任务（如刷新文件索引、剪贴板操作等）
-/// - `None`：表示该消息不在此处理器中处理，应交由其他处理器
-///
-/// # 处理的消息类型
-///
-/// - `FileTreeRightClicked`：右键点击文件树项，显示上下文菜单
-/// - `FileTreeMenuClose`：关闭文件树上下文菜单
-/// - `FileTreeRenameChanged`：重命名输入框内容变化
-/// - `FileTreeRenameCancel`：取消重命名操作
-/// - `FileTreeDragStart`：开始拖拽文件/文件夹
-/// - `FileTreeDragEnd`：结束拖拽操作，准备放置
-/// - `FileTreeRenameSave`：保存重命名结果
-/// - `FileTreeAction`：执行文件树上下文菜单操作
-///
-/// # 示例
-///
-/// ```ignore
-/// // 在消息处理循环中调用
-/// if let Some(task) = handle(&mut app, message) {
-///     return Some(task);
-/// }
-/// ```
+/// 处理文件树交互；`None` 表示该消息交由其他处理器。
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     #[cfg(not(target_arch = "wasm32"))]
     if app.navigation_tabs.screen == Screen::GitWorkbench
@@ -126,7 +70,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 crate::app::message::PreviewMessage::Open(path),
             ))
         }
-        // 处理右键点击事件：记录点击位置、源和坐标，用于显示上下文菜单
         ProjectMessage::FileTreeRightClicked(path, source, x, y) => {
             if source == "tree-root" && app.navigation_tabs.project_path.as_deref() != Some(&path) {
                 return Some(iced::Task::none());
@@ -286,7 +229,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 Err(_) => Some(iced::Task::none()),
             }
         }
-        // 保存重命名结果：执行文件/文件夹重命名操作
         ProjectMessage::FileTreeRenameSave => {
             let rename = match app
                 .file_tree_interaction
@@ -356,8 +298,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             }
             Some(refresh_file_index(app))
         }
-        // 处理文件树上下文菜单操作
-        // 首先获取菜单操作的目标路径，如果没有则直接返回
         ProjectMessage::FileTreeAction(action) => {
             if app.file_tree_interaction.file_tree_operation_in_progress
                 && matches!(
@@ -386,7 +326,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 return Some(iced::Task::none());
             };
 
-            // 清空菜单相关状态
             app.file_tree_interaction.close_menu();
 
             match action {
@@ -404,7 +343,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     }
                     return Some(iced::widget::operation::focus(CREATE_INPUT_ID));
                 }
-                // 打开文件：发送预览消息打开文件
                 FileTreeAction::Open => {
                     return Some(iced::Task::done(Message::Preview(
                         crate::app::message::PreviewMessage::Open(path),
@@ -416,7 +354,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         crate::app::message::ViewMessage::OpenPathInFinder(path),
                     )));
                 }
-                // 在终端中打开：在该目录下打开新的终端标签页
                 // 该操作在 WASM 目标平台不可用
                 FileTreeAction::OpenInTerminal => {
                     #[cfg(not(target_arch = "wasm32"))]
@@ -433,9 +370,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         }
                     }
                 }
-                // 添加到聊天：将文件路径以 @引用 的形式插入到聊天输入框
                 FileTreeAction::AddToChat => {
-                    // 获取项目根目录并计算相对路径
                     if let Some(root) = &app.navigation_tabs.project_path {
                         let references = paths
                             .iter()
@@ -445,17 +380,13 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         return Some(append_file_references(app, references));
                     }
                 }
-                // 在文件夹中查找：创建新的查找标签页并打开查找界面
                 FileTreeAction::FindInFolder => {
-                    // 生成唯一的标签页 ID
                     let tab_id = format!("{}", now_ms());
 
                     app.project_find.open_scope(path, tab_id.clone());
 
-                    // 显示文件管理器面板
                     app.file_manager.show_file_manager = true;
 
-                    // 创建并打开查找结果标签页
                     let open_tab_id = format!("find:{}", tab_id);
                     if !app.navigation_tabs.open_tabs.iter().any(|t| t.id == open_tab_id) {
                         app.navigation_tabs.open_tabs.push(AppTab {
@@ -468,7 +399,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         });
                     }
 
-                    // 切换到新创建的查找标签页
                     app.navigation_tabs.active_tab_id = Some(open_tab_id);
                     app.navigation_tabs.screen = Screen::Project;
                     return Some(app.save_desktop_preference(
@@ -476,7 +406,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         serde_json::Value::Bool(true),
                     ));
                 }
-                // 剪切：将文件/文件夹路径保存到剪贴板，模式为剪切
                 FileTreeAction::Cut => {
                     app.file_tree_interaction.set_clipboard(FileTreeClipboardMode::Cut, paths);
                     return Some(app.show_localized_toast(
@@ -485,7 +414,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         vec![],
                     ));
                 }
-                // 复制：将文件/文件夹路径保存到剪贴板，模式为复制
                 FileTreeAction::Copy => {
                     app.file_tree_interaction.set_clipboard(FileTreeClipboardMode::Copy, paths);
                     return Some(app.show_localized_toast(
@@ -622,7 +550,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             };
             Some(iced::Task::batch([refresh, feedback]))
         }
-        // 其他消息类型不在此处理器中处理
         _ => None,
     }
 }

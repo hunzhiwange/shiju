@@ -33,8 +33,6 @@ fn desktop_first_response_picking_existing_workspace_opens_a_scoped_draft() {
     assert_eq!(draft.project_path, "/tmp/project");
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn unrelated_project_message_is_not_handled() {
     let mut app = app();

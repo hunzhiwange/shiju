@@ -2,8 +2,6 @@ use super::*;
 
 fn app() -> App { App::new().0 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 #[test]
 fn valid_runtime_settings_schedule_persistence_task() {
     let mut app = app();

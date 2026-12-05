@@ -109,8 +109,6 @@ fn stream_session_save_message(completed: Option<StreamSessionSaveResult>) -> Me
     }
 }
 
-/// 模块内可见函数，执行 save_session_task 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub(super) fn save_session_task(
     session: models::ChatSession,
@@ -128,8 +126,6 @@ pub(super) fn save_session_task(
     )
 }
 
-/// 模块内可见函数，执行 save_session_task 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn save_session_task(
     session: models::ChatSession,
@@ -170,8 +166,6 @@ pub(super) fn save_session_task(
     )
 }
 
-/// 模块内可见函数，执行 session_directory_for_save 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn session_directory_for_save(app: &App, session_id: &str) -> Option<String> {
     desktop_session::message::chat::stream::projection::directory_for_save(
         app.known_session_directory(session_id),
@@ -179,14 +173,10 @@ pub(super) fn session_directory_for_save(app: &App, session_id: &str) -> Option<
     )
 }
 
-/// 模块内可见函数，执行 now_ms 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn now_ms() -> u64 {
     crate::app::time::now_ms()
 }
 
-/// 模块内可见函数，执行 load_session_or_default 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn load_session_or_default(app: &App, id: String) -> models::ChatSession {
     use desktop_session::message::chat::stream::projection::{ActiveSnapshot, load_snapshot};
     let active = (app.session_state.active_session_id.as_deref() == Some(id.as_str())).then(|| ActiveSnapshot {
@@ -243,8 +233,6 @@ pub(crate) fn start_next(app: &mut App, session_id: &str) -> Task<Message> {
 
 pub(super) use stream_events::save_latest_agent_stream_session as flush_workflow_history;
 
-/// 公开函数，执行 update 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     match message {
         ChatMessage::AgentStreamDelta(id, delta) => {

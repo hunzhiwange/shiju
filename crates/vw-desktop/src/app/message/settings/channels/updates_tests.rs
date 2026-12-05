@@ -1,5 +1,4 @@
 // 验证频道设置消息的状态同步、数值钳制与派生输入刷新。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::app::App;
@@ -14,8 +13,6 @@ fn app() -> App {
     app
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn channel_update_ignores_non_channel_messages() {
     let mut app = app();

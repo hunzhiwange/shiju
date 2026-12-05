@@ -19,16 +19,12 @@ fn apply_question_request(app: &mut App, requests: Vec<question_types::Request>)
     );
 }
 
-/// 模块内可见函数，执行 handle_question_poll_tick 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_poll_tick() -> Task<Message> {
     Task::perform(async move { session_gateway::gateway_question_list_async(crate::app::config::gateway_client_endpoint()).await }, |res| {
         Message::Chat(ChatMessage::QuestionListLoaded(res))
     })
 }
 
-/// 模块内可见函数，执行 handle_question_list_loaded 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_list_loaded(
     app: &mut App,
     res: Result<Vec<question_types::Request>, String>,
@@ -43,8 +39,6 @@ pub(super) fn handle_question_list_loaded(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_question_option_toggled 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_option_toggled(
     app: &mut App,
     q_idx: usize,
@@ -58,8 +52,6 @@ pub(super) fn handle_question_option_toggled(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_question_custom_changed 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_custom_changed(
     app: &mut App,
     q_idx: usize,
@@ -73,8 +65,6 @@ pub(super) fn handle_question_custom_changed(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_question_submit 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_submit(app: &mut App) -> Task<Message> {
     let prepared = desktop_session::message::chat::stream::questions::prepare_reply(
         &mut question_state(app),
@@ -99,8 +89,6 @@ pub(super) fn handle_question_submit(app: &mut App) -> Task<Message> {
     )
 }
 
-/// 模块内可见函数，执行 handle_question_reject 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_reject(app: &mut App) -> Task<Message> {
     let Some(request_id) =
         desktop_session::message::chat::stream::questions::reject_request(&mut question_state(app))
@@ -113,8 +101,6 @@ pub(super) fn handle_question_reject(app: &mut App) -> Task<Message> {
     )
 }
 
-/// 模块内可见函数，执行 handle_question_reply_submitted 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_reply_submitted(res: Result<(), String>) -> Task<Message> {
     if let Err(err) = res {
         tracing::warn!(target: "vw_desktop", error = %err, "failed to submit question reply via gateway");
@@ -122,8 +108,6 @@ pub(super) fn handle_question_reply_submitted(res: Result<(), String>) -> Task<M
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_question_rejected 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_question_rejected(res: Result<(), String>) -> Task<Message> {
     if let Err(err) = res {
         tracing::warn!(target: "vw_desktop", error = %err, "failed to reject question via gateway");

@@ -1,5 +1,4 @@
 // 验证主面板消息向设置、标签、弹层和外部模块分派。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::{ViewMessage, update};
 use crate::app::{App, Screen, message::view::MenuType};
@@ -8,8 +7,6 @@ fn test_app() -> App {
     App::new().0
 }
 
-// 消息与任务边界：确认输入消息产生预期状态或返回任务。
-// 场景外状态必须保持不变，避免无关消息触发隐藏副作用。
 #[test]
 fn settings_message_routes_to_settings_update() {
     let mut app = test_app();
@@ -39,8 +36,6 @@ fn tab_message_routes_to_tabs_update() {
     assert_eq!(app.navigation_tabs.hovered_tab_id.as_deref(), Some("usage"));
 }
 
-// 消息与任务边界：确认输入消息产生预期状态或返回任务。
-// 场景外状态必须保持不变，避免无关消息触发隐藏副作用。
 #[test]
 fn app_message_routes_to_apps_update() {
     let mut app = test_app();
@@ -89,8 +84,6 @@ fn web_message_routes_to_web_update() {
     assert_eq!(app.web_navigation.web_bookmark_title_input, "Rust reference");
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn external_message_routes_to_external_update_without_project() {
     let mut app = test_app();
@@ -131,8 +124,6 @@ fn close_request_routes_without_mutating_window_registration() {
     assert!(app.shutdown_requested);
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn unrelated_message_is_ignored_by_panel_router() {
     let mut app = test_app();

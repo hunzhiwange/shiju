@@ -1,11 +1,8 @@
 // 验证通用设置标签、主题画廊与时区持久化状态。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::app::message::{GeneralSettingsMessage, SettingsMessage};
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn timezone_selection_updates_immediately_and_persists_last_choice() {

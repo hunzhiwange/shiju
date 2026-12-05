@@ -1,5 +1,4 @@
 // 验证自定义差异与聊天文本差异弹窗的编辑和显隐状态。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::{GitMessage, update};
 use crate::app::App;
@@ -8,8 +7,6 @@ fn test_app() -> App {
     App::new().0
 }
 
-// 编译接线：引用父模块符号，确保测试片段仍由真实模块包含。
-// 该冒烟用例只承担接线职责，具体行为由同领域测试覆盖。
 
 #[test]
 fn custom_diff_result_hides_inputs_and_shows_diff_view() {
@@ -71,12 +68,3 @@ fn chat_text_diff_open_and_close_update_panel_state() {
     assert!(!app.git.show_git_custom_diff_modal);
     assert!(!app.git.git_custom_diff_hide_inputs);
 }
-
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
-
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
-
-// 行为契约：使用代表性场景固定该分支的可观察结果。
-// 断言聚焦输入、状态与返回任务，不复述内部控制流程。

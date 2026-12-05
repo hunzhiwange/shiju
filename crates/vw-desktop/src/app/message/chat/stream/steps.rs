@@ -9,8 +9,6 @@ use desktop_session::message::chat::stream::steps::{
 use gateway_chat_stream::GatewayChatToolEvent;
 use iced::Task;
 
-/// 模块内可见函数，执行 handle_agent_step_start 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn start_llm_timer_at(
     runtime: &mut crate::app::state::SessionRuntimeState,
     now: web_time::Instant,
@@ -73,8 +71,6 @@ pub(super) fn handle_agent_step_start(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_agent_step_finish 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_step_finish(
     app: &mut App,
     id: u64,
@@ -175,8 +171,6 @@ pub(super) fn handle_agent_tool_lifecycle(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_agent_step_cost_loaded 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_step_cost_loaded(
     app: &mut App,
     session_id: String,

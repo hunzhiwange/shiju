@@ -1,5 +1,4 @@
 // 验证对话流程权限配置的读取、重置与错误边界。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::app::App;
@@ -20,8 +19,6 @@ fn has_scheduled_action(task: Task<Message>) -> bool {
     task.units() > 0
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 
 #[test]
 fn action_messages_schedule_follow_up_work() {
@@ -35,8 +32,6 @@ fn action_messages_schedule_follow_up_work() {
     assert!(has_scheduled_action(update(&mut app, SettingsMessage::DialogueFlowUiSettingsSave,)));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn unrelated_message_leaves_dialogue_flow_state_unchanged_and_stays_idle() {
     let mut app = app();

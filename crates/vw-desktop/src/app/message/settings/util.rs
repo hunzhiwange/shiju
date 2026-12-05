@@ -13,8 +13,6 @@ pub async fn load_gateway_providers() -> Result<std::collections::HashMap<String
 #[cfg(target_arch = "wasm32")]
 #[allow(dead_code)]
 /// 处理 `wasm_save_task` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub fn wasm_save_task(
     tag: &'static str,
     future: impl std::future::Future<Output = Result<(), String>> + 'static,

@@ -1,12 +1,4 @@
-//! 编辑器消息处理模块
-//!
-//! 本模块负责处理代码编辑器的所有交互消息，包括：
-//! - 编辑器设置（字体、字号、行高、语言、主题）
-//! - 搜索替换功能
-//! - 剪贴板操作（复制、剪切、粘贴、删除）
-//! - 撤销/重做操作
-//!
-//! 已提交的编辑器设置会异步保存到网关。
+//! 编辑器配置与编辑消息处理；已提交的设置异步保存到网关。
 
 use crate::app::{App, Message};
 use iced::Task;
@@ -32,24 +24,7 @@ fn active_preview(app: &App) -> Option<&crate::app::PreviewTab> {
     app.navigation_tabs.preview_tabs.iter().find(|tab| &tab.path == path)
 }
 
-/// 处理编辑器消息并更新应用状态
-///
-/// 该函数是编辑器消息的核心处理器，根据不同的消息类型执行相应的操作：
-/// - 更新编辑器配置（字体、字号、行高、主题等）
-/// - 执行编辑操作（撤销、重做、复制、剪切、粘贴等）
-/// - 管理搜索对话框状态
-///
-/// # 参数
-///
-/// * `app` - 应用状态的可变引用，包含所有编辑器相关配置
-/// * `message` - 待处理的编辑器消息
-///
-/// # 返回值
-///
-/// 返回一个 `Task<Message>`，可能包含后续需要执行的异步任务：
-/// - 搜索对话框操作返回编辑器事件映射任务
-/// - 粘贴操作返回剪贴板读取任务
-/// - 其他操作通常返回 `Task::none()`
+/// 更新编辑器状态，并调度剪贴板读取与配置保存任务。
 pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
     let read_only = active_preview(app).is_some_and(|tab| tab.read_only || tab.truncated);
     if !desktop_editor::message::editor::prepare_message(
@@ -174,7 +149,6 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
         }
         EditorMessage::ToggleAutoLineHeight(auto) => metrics::commit(app, Some(auto)),
 
-        // 编辑器界面语言变更：更新所有编辑器实例的语言设置
         EditorMessage::LanguageChanged(lang) => {
             app.preview_state.current_language = lang;
 
@@ -188,9 +162,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             Task::none()
         }
 
-        // 编辑器主题变更：更新所有编辑器实例并持久化配置
         EditorMessage::ThemeChanged(theme) => {
-            // 更新当前主题设置，并禁用跟随系统主题
             app.appearance.editor_theme = theme.clone();
             app.appearance.editor_follow_system_theme = false;
 
@@ -205,11 +177,9 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             persistence::enqueue(app, EditorSettingsPatch::theme(theme.to_string()))
         }
 
-        // 切换是否跟随系统主题
         EditorMessage::ToggleFollowSystemTheme(follow) => {
             app.appearance.editor_follow_system_theme = follow;
 
-            // 获取有效主题（考虑系统主题设置）
             let editor_theme = app.effective_editor_theme();
 
             let editors = app.navigation_tabs.preview_tabs.iter_mut().map(|tab| &mut tab.editor);
@@ -225,7 +195,6 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
 
         EditorMessage::ConfigSaved(result) => persistence::save_complete(app, result),
 
-        // 撤销操作（仅限当前激活的预览标签页）
         message => {
             let editor = app.navigation_tabs.preview_tabs.iter_mut()
                 .find(|tab| Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref())

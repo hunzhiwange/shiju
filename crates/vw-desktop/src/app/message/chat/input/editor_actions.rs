@@ -4,8 +4,6 @@
 use crate::app::{App, Message};
 use iced::{Task, widget::text_editor};
 
-/// 模块内可见函数，执行 handle_message_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_message_editor_action(
     app: &mut App,
     idx: usize,
@@ -17,8 +15,6 @@ pub(super) fn handle_message_editor_action(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_special_text_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_special_text_editor_action(
     app: &mut App,
     msg_idx: usize,
@@ -31,8 +27,6 @@ pub(super) fn handle_special_text_editor_action(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_text_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_tool_text_editor_action(
     app: &mut App,
     msg_idx: usize,
@@ -46,8 +40,6 @@ pub(super) fn handle_tool_text_editor_action(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_markdown_block_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_markdown_block_editor_action(
     app: &mut App,
     msg_idx: usize,
@@ -61,8 +53,6 @@ pub(super) fn handle_markdown_block_editor_action(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_think_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_think_editor_action(
     app: &mut App,
     msg_idx: usize,

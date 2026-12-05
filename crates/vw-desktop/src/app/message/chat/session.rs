@@ -660,8 +660,6 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
     }
 }
 
-/// 公开函数，执行 update 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     if matches!(
         message,
@@ -1499,8 +1497,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     }
 }
 
-/// 模块内可见函数，执行 start 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Message> {
     use desktop_session::message::chat::lifecycle::{StartGate, gate_start};
     #[cfg(not(target_arch = "wasm32"))]

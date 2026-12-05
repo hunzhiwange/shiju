@@ -1,5 +1,4 @@
 // 验证钩子目录、审计记录、信任结果与插件开关流程。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::app::App;
@@ -50,8 +49,6 @@ fn audit_entry() -> gateway_desktop_settings::HookAuditEntryDto {
     }
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 #[tokio::test(flavor = "multi_thread")]
 async fn hooks_tab_loads_catalog_and_audit() {
     let mut app = app();
@@ -101,8 +98,6 @@ fn plugin_hooks_toggle_persists_config() {
     assert!(has_scheduled_action(task));
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_trust_result_refreshes_and_toasts() {
     let mut app = app();
@@ -178,8 +173,6 @@ fn hook_load_failure_preserves_last_good_data() {
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Error));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 
 #[test]
 fn unrelated_message_preserves_all_hooks_state() {
@@ -195,8 +188,6 @@ fn unrelated_message_preserves_all_hooks_state() {
     assert_eq!(app.hooks_settings.save_error.as_deref(), Some("old"));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn hooks_edits_schedule_persistence_while_unrelated_messages_do_not() {
     let mut app = app();

@@ -75,8 +75,6 @@ fn apply_permission_request(app: &mut App, requests: Vec<PendingPermissionReques
     );
 }
 
-/// 模块内可见函数，执行 handle_permission_poll_tick 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_poll_tick(app: &App) -> Task<Message> {
     let directory = permission_directory(app);
     Task::perform(async move { session_gateway::gateway_permission_list_owned_async(crate::app::config::gateway_client_endpoint(), directory).await }, |res| {
@@ -84,8 +82,6 @@ pub(super) fn handle_permission_poll_tick(app: &App) -> Task<Message> {
     })
 }
 
-/// 模块内可见函数，执行 handle_permission_list_loaded 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_list_loaded(
     app: &mut App,
     res: Result<Vec<PendingPermissionRequestDto>, String>,
@@ -114,15 +110,11 @@ pub(super) fn handle_permission_list_loaded(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_permission_select_request 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_select_request(app: &mut App, request_id: String) -> Task<Message> {
     apply_current_permission_request(app, Some(request_id));
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_toggle_full_access_permission 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_toggle_full_access_permission(app: &mut App) -> Task<Message> {
     let session_id = app.session_state.active_session_id.clone();
     let directory = permission_directory(app);
@@ -217,20 +209,14 @@ pub(super) fn handle_full_access_saved(
     }
 }
 
-/// 模块内可见函数，执行 handle_permission_approve_once 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_approve_once(app: &mut App) -> Task<Message> {
     submit_permission_reply(app, PendingPermissionReplyDto::Once)
 }
 
-/// 模块内可见函数，执行 handle_permission_approve_always 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_approve_always(app: &mut App) -> Task<Message> {
     submit_permission_reply(app, PendingPermissionReplyDto::Always)
 }
 
-/// 模块内可见函数，执行 handle_permission_approve_all_always 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_approve_all_always(app: &mut App) -> Task<Message> {
     let directory = permission_directory(app);
     let request_ids = desktop_session::message::chat::stream::permissions::take_all_requests(
@@ -239,14 +225,10 @@ pub(super) fn handle_permission_approve_all_always(app: &mut App) -> Task<Messag
     submit_permission_replies(request_ids, PendingPermissionReplyDto::Always, directory)
 }
 
-/// 模块内可见函数，执行 handle_permission_reject 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_reject(app: &mut App) -> Task<Message> {
     submit_permission_reply(app, PendingPermissionReplyDto::Reject)
 }
 
-/// 模块内可见函数，执行 handle_permission_reply_submitted 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_permission_reply_submitted(
     app: &App,
     res: Result<(), String>,

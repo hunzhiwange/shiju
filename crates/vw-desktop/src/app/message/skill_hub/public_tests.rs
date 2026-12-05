@@ -1,6 +1,5 @@
 use gateway_skill_market::{SkillMarketCoordinateDto, SkillMarketSkillLocatorDto, SkillMarketSkillSetDetailDto, SkillMarketSkillSetDto, SkillMarketSourceDto};
 // 验证公共技能来源切换、精选轮播与安装项目选择。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use gateway_desktop_settings::{DesktopSkillCatalogEntryDto};
 

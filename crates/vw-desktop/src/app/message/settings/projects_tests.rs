@@ -1,5 +1,4 @@
 // 验证最近项目搜索和删除确认状态。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::app::{App, state::RecentProjectMeta};
@@ -21,8 +20,6 @@ fn recent_project_meta(path: &str, name: &str) -> RecentProjectMeta {
     }
 }
 
-// 提交与删除：覆盖保存、安装或移除操作前后的状态衔接。
-// 这里关注校验、任务载荷和结果反馈，不绑定底层实现。
 
 #[test]
 fn delete_request_allows_current_project() {
@@ -100,11 +97,7 @@ fn worktree_toggles_patch_one_project_in_click_order() {
     });
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn unrelated_settings_message_leaves_project_state_unchanged() {
     let mut app = app();

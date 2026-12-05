@@ -1,6 +1,5 @@
 // 宿主保留网关空操作、草稿投影、选择状态与合并队列任务接线；元数据转换在 desktop-task-board 独立测试。
 // 验证任务看板批量选择对状态、归档与删除项的过滤。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use crate::app::task::{Task, TaskStatus};
 
@@ -11,8 +10,6 @@ fn task(id: &str, status: TaskStatus) -> Task {
     task
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 
 #[tokio::test(flavor = "multi_thread")]
 async fn empty_bulk_command_short_circuits_without_gateway_access() {
@@ -22,8 +19,6 @@ async fn empty_bulk_command_short_circuits_without_gateway_access() {
     assert_eq!(result, Ok(()));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[tokio::test]
 async fn empty_gateway_bulk_wrappers_short_circuit_without_gateway_access() {
     assert_eq!(

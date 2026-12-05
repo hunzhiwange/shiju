@@ -10,28 +10,20 @@ use iced::{
     widget::{operation, scrollable},
 };
 
-/// 模块内可见函数，执行 close_input_context_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn close_input_context_menu(app: &mut App) {
     app.session_state.input_context_menu.close();
 }
 
-/// 模块内可见函数，执行 sync_global_input_editor_if_needed 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn sync_global_input_editor_if_needed(app: &mut App) {
     if app.session_state.active_session_id.is_none() {
         app.session_state.input_editor = app.current_session_runtime_mut().input_editor.clone();
     }
 }
 
-/// 模块内可见函数，执行 focus_input_editor 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn focus_input_editor(app: &App) -> Task<Message> {
     operation::focus(app.session_state.input_editor_id.clone())
 }
 
-/// 模块内可见函数，执行 permission_target_tool_anchor_fraction 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn permission_target_tool_anchor_fraction(
     message: &models::ChatMessage,
     request: Option<&gateway_interaction::PendingPermissionRequestDto>,
@@ -102,8 +94,6 @@ fn locate_chat_message_idx(
     ])
 }
 
-/// 模块内可见函数，执行 locate_chat_message 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn locate_chat_message(app: &mut App, message_id: &str) -> Task<Message> {
     let Some(target_idx) =
         preferred_chat_message_index_by_id(&app.chat_view.chat, &app.chat_view.chat_message_ids, message_id)
@@ -114,8 +104,6 @@ pub(super) fn locate_chat_message(app: &mut App, message_id: &str) -> Task<Messa
     locate_chat_message_idx(app, target_idx, Some(message_id))
 }
 
-/// 模块内可见函数，执行 locate_chat_message_index 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn locate_chat_message_index(app: &mut App, target_idx: usize) -> Task<Message> {
     let message_id = app.chat_view.chat_message_ids.get(target_idx).cloned().flatten();
     locate_chat_message_idx(app, target_idx, message_id.as_deref())

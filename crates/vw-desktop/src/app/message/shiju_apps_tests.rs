@@ -1,5 +1,4 @@
 // 验证 Shiju 应用加载、账号结果过滤与绑定后启动流程。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use crate::app::account::{
     AccountIdentity, AccountOrigin, AccountRepository, SecretSkey, VerifiedAccount,
@@ -20,8 +19,6 @@ fn repository(secret: &str, company_id: &str) -> AccountRepository {
     repository
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 #[test]
 fn shiju_apps_open_loads_mine_through_gateway() {
     let _ = desktop_session::session_gateway::gateway_shiju_app_catalog_async;

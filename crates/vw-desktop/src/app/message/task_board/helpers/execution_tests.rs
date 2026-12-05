@@ -1,8 +1,5 @@
 // 验证任务执行生命周期、日志推进与合并停滞保护。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
-// 编译接线：引用父模块符号，确保测试片段仍由真实模块包含。
-// 该冒烟用例只承担接线职责，具体行为由同领域测试覆盖。
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());
@@ -83,8 +80,6 @@ fn git_project_still_schedules_worktree_snapshot_refresh() {
     assert!(app.task_board.task_board_worktree_snapshot_loading);
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn persistence_and_removal_helpers_stay_idle_without_local_ownership() {
     let (app, _task) = crate::app::App::new();

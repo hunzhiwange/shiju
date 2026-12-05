@@ -1,20 +1,4 @@
-//! 视图层消息处理模块
-//!
-//! 本模块负责处理与用户界面视图相关的所有消息事件。它定义了视图层的消息类型枚举
-//! 以及对应的消息处理逻辑。模块采用路由分发模式，根据消息类型将处理委托给不同的
-//! 子模块（panel、layout、theme）完成。
-//!
-//! ## 主要职责
-//!
-//! - 定义菜单类型枚举 [`MenuType`]，用于标识不同的菜单分类
-//! - 定义视图消息枚举 [`ViewMessage`]，包含所有视图层可能产生的事件
-//! - 提供 [`update`] 函数，作为视图消息的统一入口和分发器
-//!
-//! ## 模块结构
-//!
-//! - [`layout`] - 处理窗口布局、拖拽、调整大小等与界面布局相关的消息
-//! - [`panel`] - 处理面板切换、弹窗、工具窗口等面板相关的消息
-//! - [`theme`] - 处理应用主题选择和切换相关的消息
+//! 视图消息入口，协调面板、布局、主题及伙伴窗口交互。
 
 use crate::app::{
     App, Message,
@@ -72,18 +56,7 @@ fn open_task_pet_session(app: &mut App, session_id: String) -> Task<Message> {
 
 pub use desktop_navigation::components::top_bar::menus::MenuType;
 
-/// 视图层消息枚举
-///
-/// 定义了所有与用户界面视图交互相关的消息类型。这些消息涵盖了：
-/// - 面板和弹窗的切换与控制
-/// - 文件管理器操作
-/// - Web 书签管理
-/// - 使用量统计显示
-/// - 窗口布局调整
-/// - 主题切换
-/// - 各种工具窗口的打开
-///
-/// 消息通过 [`update`] 函数处理，并根据类型分发给对应的子模块。
+/// 由 [`update`] 分发的界面交互与异步结果。
 #[derive(Debug, Clone)]
 pub enum ViewMessage {
     NavigateHistory(HistoryDirection, Option<iced::window::Id>),
@@ -117,10 +90,7 @@ pub enum ViewMessage {
     ProjectFileSaveAll,
     /// 切换系统设置面板
     ToggleSystemSettings,
-    /// 打开系统设置面板的指定标签页
-    ///
-    /// # 参数
-    /// - 标签页标识，指定要打开的系统设置标签
+    /// 打开 ACP 设置。
     OpenAcpSettings,
     OpenAgentManagement(Option<desktop_ui_controls::settings_navigation::AgentManagementPage>),
     OpenCron,
@@ -355,7 +325,6 @@ pub enum ViewMessage {
     SelectFileMenuSection(Option<desktop_chat_input::popovers::FileMenuSection>),
     /// 切换 ACP 选择弹窗
     ToggleAcpPopover,
-    /// 切换推理强度选择弹窗
     /// 切换使用量详情弹窗
     ToggleUsagePopover,
     /// 切换会话工具选择弹窗
@@ -376,7 +345,6 @@ pub enum ViewMessage {
     CloseFilePopover,
     /// 关闭 ACP 选择弹窗
     CloseAcpPopover,
-    /// 关闭推理强度选择弹窗
     /// 关闭使用量详情弹窗
     CloseUsagePopover,
     /// 关闭执行器选择弹窗
@@ -506,7 +474,6 @@ pub enum ViewMessage {
     /// 打开任务工作流管理面板
     OpenWorkflowManager,
     OpenThirdPartyAgents,
-    /// 打开任务工作流管理面板并切换到阶段能力
     /// 打开最近使用的应用
     AppsOpenMostRecent,
     /// 应用中心搜索内容改变
@@ -674,44 +641,7 @@ pub enum ViewMessage {
     ReplaySessionFromSnapshot(String),
 }
 
-/// 视图消息更新处理函数
-///
-/// 作为视图层消息的统一入口，根据消息类型将处理委托给相应的子模块。
-/// 采用路由分发模式，将不同类型的消息分类到不同的处理逻辑中。
-///
-/// # 消息分发策略
-///
-/// 消息被分为三大类：
-/// 1. **面板类消息** - 委托给 [`panel::update`] 处理
-///    - 设置面板、系统设置、菜单、弹窗等界面组件的切换和操作
-///    - 文件管理器、终端、差异对比等面板的控制
-///    - 各种工具窗口的打开和关闭
-///    - Web 书签的管理操作
-///
-/// 2. **布局类消息** - 委托给 [`layout::update`] 处理
-///    - 窗口拖拽、调整大小、位置移动等布局操作
-///    - 各种面板的拖拽调整
-///    - 鼠标移动和释放事件
-///
-/// 3. **主题类消息** - 委托给 [`theme::update`] 处理
-///    - 应用主题的选择和切换
-///
-/// # 参数
-///
-/// - `app`: 应用状态的可变引用，用于读取和修改应用状态
-/// - `message`: 要处理的视图消息
-///
-/// # 返回值
-///
-/// 返回一个 [`Task<Message>`]，可能包含需要执行的异步命令或后续消息。
-/// 如果不需要执行额外操作，返回 `Task::none()`。
-///
-/// # 示例
-///
-/// ```ignore
-/// let task = update(&mut app, ViewMessage::ToggleSettingsPanel);
-/// // task 可能包含需要在事件循环中执行的命令
-/// ```
+/// 处理视图交互，并将面板、布局和主题消息分发到对应子模块。
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     if matches!(&message, ViewMessage::ToggleDiffPanel | ViewMessage::FileManagerPanelVisible(true))
         && app.navigation_mode.workspace_mode == WorkspaceMode::Code
@@ -1170,8 +1100,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 app,
                 Some(desktop_ui_controls::settings_navigation::AgentManagementPage::Acp),
             ),
-        // 面板相关消息：包括设置面板、系统设置、菜单、弹窗、工具窗口等
-        // 这些消息统一委托给 panel 子模块处理
         ViewMessage::ToggleSettingsPanel
         | ViewMessage::ProjectFileNewSession
         | ViewMessage::NewSessionWorkspaceResolved { .. }
@@ -1334,8 +1262,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::CloseRequested(_)
         | ViewMessage::ShutdownFinished => panel::update(app, message),
 
-        // 布局相关消息：包括窗口拖拽、调整大小、鼠标移动等
-        // 这些消息统一委托给 layout 子模块处理
         ViewMessage::LayoutSelected(_)
         | ViewMessage::MobileDrawerToggled
         | ViewMessage::MobileBack
@@ -1366,8 +1292,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WindowMoved(_, _, _)
         | ViewMessage::WindowDragPressed => layout::update(app, message),
 
-        // 主题相关消息：包括主题选择和切换
-        // 这些消息统一委托给 theme 子模块处理
         ViewMessage::AppThemeSelected(_) => theme::update(app, message),
     };
 

@@ -1,9 +1,6 @@
 // 宿主保留关闭清理、配置持久化和更新任务投影；窗口关闭请求分类已迁入 desktop-navigation。
 // 验证窗口关闭请求、关停幂等性与设置标签刷新。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
-// 编译接线：引用父模块符号，确保测试片段仍由真实模块包含。
-// 该冒烟用例只承担接线职责，具体行为由同领域测试覆盖。
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());
@@ -155,8 +152,6 @@ fn opening_local_skills_from_settings_selects_both_skill_tabs_immediately() {
     assert!(crate::app::components::system_settings_skills::is_visible(&app));
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 #[test]
 fn project_file_settings_actions_toggle_panels_tabs_and_loading_state() {
     use crate::app::SettingsTab;
@@ -259,8 +254,6 @@ fn app_update_finish_clears_receiver_and_sets_success_or_failure_state() {
     assert_eq!(app.update_panel.cli_install_modal_message, "replace failed");
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。
 
 #[test]
 fn app_update_save_failure_keeps_selection_and_shows_unsaved_toast() {

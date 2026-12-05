@@ -281,10 +281,6 @@ fn refresh_when_schedule_is_due(app: &mut App, project_path: &str) -> iced::Task
     )
 }
 
-/// 执行 update 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn update(
     app: &mut crate::app::App,
     message: TaskBoardMessage,

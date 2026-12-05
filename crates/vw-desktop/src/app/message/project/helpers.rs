@@ -1,6 +1,4 @@
 //! 提供项目消息处理共享辅助函数，集中处理路径、时间和异步任务构造。
-//!
-//! 注释聚焦模块职责、消息边界和失败处理方式，帮助维护者在不改变逻辑的前提下理解代码。
 
 use crate::app::i18n::project::ProjectFeedback;
 use crate::app::message::project::ProjectMessage;
@@ -21,10 +19,6 @@ pub(crate) fn collect_local_attachments(
     )
 }
 
-/// append_local_attachments 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) fn append_local_attachments(app: &mut App, picked: Vec<String>) {
     let (accepted, errors) = collect_local_attachments(app, picked);
     if !accepted.is_empty() {
@@ -45,19 +39,11 @@ pub(crate) fn append_local_attachments(app: &mut App, picked: Vec<String>) {
     }
 }
 
-/// persist_clipboard_image_attachment 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use desktop_workspace::project_message::attachments::persist_clipboard_image_attachment;
 
 pub use desktop_workspace::project_message::data::FileTreeIndexSnapshot;
 
-/// refresh_file_index 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 失败会被转换为界面可展示的状态或消息，避免在处理链路中静默丢失。
 pub(crate) fn refresh_file_index(app: &App) -> Task<Message> {
     let Some(root) = app.navigation_tabs.project_path.clone() else {
         return Task::none();
@@ -104,10 +90,6 @@ pub(crate) async fn refresh_file_index_with_fallback(project_path: &str) -> File
 
 
 
-/// find_session_project_path 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) fn find_session_project_path(app: &App, session_id: &str) -> Option<String> {
     desktop_workspace::project_message::data::find_session_project_path(
         &app.workspace_state.project_sessions,
@@ -116,10 +98,6 @@ pub(crate) fn find_session_project_path(app: &App, session_id: &str) -> Option<S
     )
 }
 
-/// now_ms 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) fn now_ms() -> u64 {
     crate::app::time::now_ms()
 }
@@ -129,10 +107,6 @@ fn gateway_client() -> Result<vw_gateway_client::GatewayClient, String> {
 }
 
 
-/// resolve_gateway_file_context 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 #[cfg(test)]
 pub(crate) async fn resolve_gateway_file_context(
     project_path: &str,
@@ -148,10 +122,6 @@ pub(crate) async fn resolve_gateway_file_context(
 pub(crate) use desktop_workspace::project_message::data::map_loaded_project_info;
 
 #[allow(dead_code)]
-/// load_gateway_recent_projects 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn load_gateway_recent_projects()
 -> Result<Vec<crate::app::RecentProjectMeta>, String> {
     let projects = desktop_workspace::project_message::gateway::load_recent_projects(
@@ -177,10 +147,6 @@ pub(crate) async fn load_gateway_recent_projects()
         .collect())
 }
 
-/// resolve_gateway_project 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 失败会被转换为界面可展示的状态或消息，避免在处理链路中静默丢失。
 pub(crate) async fn resolve_gateway_project(project_path: &str) -> Result<ProjectDto, String> {
     desktop_workspace::project_message::gateway::resolve_gateway_project(
         &gateway_client()?,
@@ -205,10 +171,6 @@ pub(crate) async fn gateway_session_project_path(
     desktop_workspace::project_message::gateway::gateway_session_project_path(client, info).await
 }
 
-/// load_project_info_task 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 失败会被转换为界面可展示的状态或消息，避免在处理链路中静默丢失。
 pub(crate) fn load_project_info_task(project_path: String) -> Task<Message> {
     Task::perform(
         async move {
@@ -220,10 +182,6 @@ pub(crate) fn load_project_info_task(project_path: String) -> Task<Message> {
     )
 }
 
-/// load_project_worktree_picker_options 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn load_project_worktree_picker_options(
     project_path: &str,
 ) -> Result<Vec<(String, String)>, String> {
@@ -235,10 +193,6 @@ pub(crate) async fn load_project_worktree_picker_options(
     .await
 }
 
-/// create_gateway_session_worktree 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn create_gateway_session_worktree(
     project_path: String,
     requested_name: String,
@@ -252,10 +206,6 @@ pub(crate) async fn create_gateway_session_worktree(
     .await
 }
 
-/// delete_gateway_worktree 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn delete_gateway_worktree(
     project_path: &str,
     directory: &str,
@@ -271,10 +221,6 @@ pub(crate) async fn delete_gateway_worktree(
     .await
 }
 
-/// reset_gateway_worktree 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn reset_gateway_worktree(
     project_path: &str,
     directory: &str,
@@ -288,10 +234,6 @@ pub(crate) async fn reset_gateway_worktree(
     .await
 }
 
-/// relative_to_project 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) use desktop_workspace::project_message::paths::relative_to_project;
 
 /// 复制外部本机路径，所有源内容读取和递归写入都由网关负责。
@@ -327,10 +269,6 @@ pub(super) async fn gateway_create_path(
         .await
 }
 
-/// gateway_move_path 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn gateway_move_path(
     project_path: &str,
     from_path: &str,
@@ -346,10 +284,6 @@ pub(crate) async fn gateway_move_path(
     .await
 }
 
-/// gateway_copy_path 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn gateway_copy_path(
     project_path: &str,
     from_path: &str,
@@ -375,10 +309,6 @@ pub(super) async fn gateway_duplicate_path(project_path: &str, path: &str) -> Re
     .await
 }
 
-/// gateway_delete_path 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) async fn gateway_delete_path(
     project_path: &str,
     path: &str,
@@ -394,10 +324,6 @@ pub(crate) async fn gateway_delete_path(
     .await
 }
 
-/// run_find_task 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) fn run_find_task(
     request_id: u64,
     tab_id: String,
@@ -573,10 +499,6 @@ pub(crate) fn load_session_history_page_task(
     )
 }
 
-/// prepare_session_ui_task 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 fn ui_event(event: desktop_chat_view::preparation_tasks::UiEvent) -> Message {
     match event {
         desktop_chat_view::preparation_tasks::UiEvent::None => Message::None,

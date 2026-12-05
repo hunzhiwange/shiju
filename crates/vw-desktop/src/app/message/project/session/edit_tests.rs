@@ -1,9 +1,6 @@
 // 宿主保留依据：编辑消息关联项目元数据、运行时工作流注册与保存任务，保留宿主装配契约。
 // 验证会话编辑面板、工具菜单与工作流草稿状态。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
-// 编译接线：引用父模块符号，确保测试片段仍由真实模块包含。
-// 该冒烟用例只承担接线职责，具体行为由同领域测试覆盖。
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -53,8 +50,6 @@ fn edit_save_without_path_is_noop_and_runtime_error_sets_error_message() {
     assert_eq!(app.input_feedback.error_message.as_deref(), Some("保存项目扩展配置失败: gateway"));
 }
 
-// 消息与任务边界：确认输入消息产生预期状态或返回任务。
-// 场景外状态必须保持不变，避免无关消息触发隐藏副作用。
 #[test]
 fn edit_runtime_success_is_silent_and_unhandled_message_is_delegated() {
     let mut app = app();
@@ -167,6 +162,3 @@ fn recent_remove_confirmed_current_project_selects_first_remaining_project() {
     assert!(app.workspace_state.recent_project_remove_confirm_path.is_none());
     assert!(app.toast_state.active_toast.is_none());
 }
-
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。

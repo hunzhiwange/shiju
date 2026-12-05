@@ -820,8 +820,6 @@ pub(super) fn handle_plan_run_session_finished(app: &mut App, session_id: String
     save_task
 }
 
-/// 模块内可见函数，执行 handle_agent_workflow_node_update 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_workflow_node_update(
     app: &mut App,
     id: u64,
@@ -899,8 +897,6 @@ pub(super) fn handle_agent_context_loaded(
     handle_agent_tool_blocks_update(app, id, raw_tool_blocks)
 }
 
-/// 模块内可见函数，执行 handle_agent_stream_done 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_stream_done(
     app: &mut App,
     id: u64,
@@ -1195,8 +1191,6 @@ pub(super) fn refresh_committed_chat(app: &App, session_id: &str) -> Task<Messag
     )
 }
 
-/// 模块内可见函数，执行 handle_agent_post_tool_round 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_post_tool_round(
     app: &mut App,
     id: u64,
@@ -1230,8 +1224,6 @@ pub(super) fn handle_agent_post_tool_round(
     super::stop_agent_stream(app, &session_id)
 }
 
-/// 模块内可见函数，执行 handle_agent_stream_error 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_stream_error(app: &mut App, id: u64, err: String) -> Task<Message> {
     settle_agent_stream_error(app, id, err, None)
 }

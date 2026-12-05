@@ -1,11 +1,8 @@
 // 验证工作树选项刷新、过期结果过滤及默认选项回退。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use crate::app::message::git::GitMessage;
 use crate::app::state::GitWorktreeOption;
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 // 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn refresh_worktree_options_for_non_git_project_clears_state_without_error() {
@@ -35,8 +32,6 @@ fn refresh_worktree_options_for_non_git_project_clears_state_without_error() {
 
 // 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 // 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn worktree_options_ready_error_resets_options_and_reports_error() {
@@ -66,8 +61,6 @@ fn worktree_options_ready_error_resets_options_and_reports_error() {
 
 // 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 // 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn changed_files_ready_updates_files_and_clears_selection() {
@@ -160,6 +153,4 @@ fn changed_files_ready_without_manual_refresh_does_not_create_toast() {
 
 // 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 // 宿主契约：核对 App 字段投影及 update 的消息/任务接线。

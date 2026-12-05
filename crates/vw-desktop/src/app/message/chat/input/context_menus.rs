@@ -12,41 +12,29 @@ use crate::app::message::project::helpers::append_local_attachments;
 use crate::app::{App, Message};
 use iced::{Task, widget::text_editor};
 
-/// 模块内可见函数，执行 handle_open_input_context_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_open_input_context_menu(app: &mut App, x: f32, y: f32) -> Task<Message> {
     app.session_state.input_context_menu.open(x, y);
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_close_input_context_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_close_input_context_menu(app: &mut App) -> Task<Message> {
     close_input_context_menu(app);
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_copy_input_selection 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_copy_input_selection(app: &mut App) -> Task<Message> {
     apply_input_menu(app, desktop_chat_input::input_panel::input_menu::Action::Copy)
 }
 
-/// 模块内可见函数，执行 handle_cut_input_selection 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_cut_input_selection(app: &mut App) -> Task<Message> {
     apply_input_menu(app, desktop_chat_input::input_panel::input_menu::Action::Cut)
 }
 
-/// 模块内可见函数，执行 handle_paste_into_input 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_paste_into_input(app: &mut App) -> Task<Message> {
     close_input_context_menu(app);
     read_clipboard_for_input()
 }
 
-/// 模块内可见函数，执行 handle_clipboard_paste_resolved 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_clipboard_paste_resolved(
     app: &mut App,
     payload: ClipboardPastePayload,
@@ -75,14 +63,10 @@ pub(super) fn handle_clipboard_paste_resolved(
     }
 }
 
-/// 模块内可见函数，执行 handle_select_all_input 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_select_all_input(app: &mut App) -> Task<Message> {
     apply_input_menu(app, desktop_chat_input::input_panel::input_menu::Action::SelectAll)
 }
 
-/// 模块内可见函数，执行 handle_open_message_context_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_open_message_context_menu(
     app: &mut App,
     target: u64,
@@ -98,39 +82,27 @@ pub(super) fn handle_open_message_context_menu(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_close_message_context_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_close_message_context_menu(app: &mut App) -> Task<Message> {
     app.session_state.chat_context_menu.close();
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_copy_context_menu_text 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_copy_context_menu_text(app: &mut App) -> Task<Message> {
     handle_text_context_action(app, TextContextAction::Copy)
 }
 
-/// 模块内可见函数，执行 handle_append_context_menu_text 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_append_context_menu_text(app: &mut App) -> Task<Message> {
     handle_text_context_action(app, TextContextAction::Append)
 }
 
-/// 模块内可见函数，执行 handle_search_context_menu_with_baidu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_search_context_menu_with_baidu(app: &mut App) -> Task<Message> {
     handle_text_context_action(app, TextContextAction::Baidu)
 }
 
-/// 模块内可见函数，执行 handle_search_context_menu_with_google 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_search_context_menu_with_google(app: &mut App) -> Task<Message> {
     handle_text_context_action(app, TextContextAction::Google)
 }
 
-/// 模块内可见函数，执行 handle_search_context_menu_with_bing 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_search_context_menu_with_bing(app: &mut App) -> Task<Message> {
     handle_text_context_action(app, TextContextAction::Bing)
 }
@@ -170,15 +142,11 @@ pub(super) fn handle_open_fork_session_dialog(
     }
 }
 
-/// 模块内可见函数，执行 handle_close_fork_session_dialog 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_close_fork_session_dialog(app: &mut App) -> Task<Message> {
     desktop_session::message::chat::fork::close_fork_dialog(&mut app.session_state.chat_fork_dialog);
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_toggle_reset_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_toggle_reset_menu(app: &mut App, msg_idx: usize) -> Task<Message> {
     desktop_session::message::chat::fork::toggle_reset_menu(
         &mut app.session_state.chat_fork_dialog, &mut app.session_state.chat_reset_menu_idx, msg_idx,
@@ -186,8 +154,6 @@ pub(super) fn handle_toggle_reset_menu(app: &mut App, msg_idx: usize) -> Task<Me
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_close_reset_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_close_reset_menu(app: &mut App) -> Task<Message> {
     app.session_state.chat_reset_menu_idx = None;
     Task::none()

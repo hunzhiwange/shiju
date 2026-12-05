@@ -1,5 +1,4 @@
 // 验证主面板标签选择、滚动偏移与项目预览恢复。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::update;
 use crate::app::message::ViewMessage;
@@ -21,8 +20,6 @@ fn tab(id: &str, screen: Screen, project_path: Option<&str>) -> AppTab {
     }
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 
 #[test]
 fn go_home_archives_project_preview_and_clears_project_context() {
@@ -50,8 +47,6 @@ fn go_home_archives_project_preview_and_clears_project_context() {
     assert_eq!(app.navigation_tabs.preview_tab_menu_pos, None);
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 
 #[test]
 fn tab_selected_knowledge_initializes_knowledge_without_project_switch() {
@@ -136,9 +131,3 @@ fn dropped_file_tabs_restore_their_editors_after_switching_home_and_project() {
         assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(path));
     }
 }
-
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
-
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。

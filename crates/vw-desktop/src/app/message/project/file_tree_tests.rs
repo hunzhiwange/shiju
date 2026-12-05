@@ -1,9 +1,6 @@
 // 宿主保留依据：文件树消息关联菜单、编辑器标签、聊天、查找与通知，保留宿主投影契约。
 // 验证文件树路径识别、名称去重及路径变更传播。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
-// 编译接线：引用父模块符号，确保测试片段仍由真实模块包含。
-// 该冒烟用例只承担接线职责，具体行为由同领域测试覆盖。
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -41,8 +38,6 @@ pub(super) fn preview_tab(path: &str) -> crate::app::PreviewTab {
 
 
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn rename_save_rejects_each_invalid_name_shape() {
     for invalid_name in ["", "   ", ".", "..", "a/b", "a\\b"] {
@@ -273,8 +268,6 @@ fn copy_and_cut_actions_update_file_tree_clipboard() {
     assert_eq!(clipboard.src_paths, ["/tmp/b.txt"]);
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn project_directory_menu_searches_and_creates_without_allowing_rename() {
     use super::{FileTreeAction, ProjectMessage};
@@ -550,8 +543,6 @@ fn paste_completed_copy_success_preserves_clipboard() {
     );
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn paste_and_delete_failures_show_error_toasts() {
     let mut app = app();

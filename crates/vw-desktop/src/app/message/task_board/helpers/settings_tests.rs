@@ -1,11 +1,8 @@
 // 宿主保留项目元数据保存及 Iced 延迟任务与截止时间回写契约；间隔边界在 desktop-task-board 独立测试。
 // 验证任务看板设置持久化、期限计算与边界清理。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn save_settings_without_project_leaves_recent_projects_unchanged() {
     let (mut app, _task) = crate::app::App::new();
@@ -60,8 +57,6 @@ fn save_settings_creates_project_meta_for_new_project_path() {
     );
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 
 #[test]
 fn standalone_schedulers_produce_deferred_actions() {

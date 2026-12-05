@@ -1,14 +1,7 @@
 //! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::*;
 
-/// 执行 save_settings 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn save_settings(app: &mut crate::app::App) {
     use crate::app::{
         projects::save_recent_projects_meta_background,
@@ -44,38 +37,18 @@ pub(crate) fn save_settings(app: &mut crate::app::App) {
     }
 }
 
-/// 执行 now_ms 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) use desktop_task_board::helpers::settings::now_ms;
 
-/// 执行 next_deadline_ms 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) use desktop_task_board::helpers::settings::next_deadline_ms;
 
-/// 执行 scheduler_tick_interval_secs 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn scheduler_tick_interval_secs(app: &crate::app::App) -> u64 {
     desktop_task_board::helpers::settings::scheduler_tick_interval_secs(&app.task_board.task_board_settings)
 }
 
-/// 执行 auto_promote_tick_interval_secs 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn auto_promote_tick_interval_secs(app: &crate::app::App) -> u64 {
     desktop_task_board::helpers::settings::auto_promote_tick_interval_secs(&app.task_board.task_board_settings)
 }
 
-/// 执行 schedule_scheduler_tick 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn schedule_scheduler_tick(app: &crate::app::App) -> iced::Task<crate::app::Message> {
     let delay = std::time::Duration::from_secs(scheduler_tick_interval_secs(app));
     crate::app::message::after(
@@ -84,10 +57,6 @@ pub(crate) fn schedule_scheduler_tick(app: &crate::app::App) -> iced::Task<crate
     )
 }
 
-/// 执行 schedule_auto_merge_tick 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn schedule_auto_merge_tick() -> iced::Task<crate::app::Message> {
     crate::app::message::after(
         std::time::Duration::from_secs(TASK_AUTO_MERGE_TICK_INTERVAL_SECS),
@@ -95,10 +64,6 @@ pub(crate) fn schedule_auto_merge_tick() -> iced::Task<crate::app::Message> {
     )
 }
 
-/// 执行 schedule_scheduler_tick_with_deadline 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn schedule_scheduler_tick_with_deadline(
     app: &mut crate::app::App,
 ) -> iced::Task<crate::app::Message> {
@@ -109,10 +74,6 @@ pub(crate) fn schedule_scheduler_tick_with_deadline(
     schedule_scheduler_tick(app)
 }
 
-/// 执行 schedule_auto_merge_tick_with_deadline 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn schedule_auto_merge_tick_with_deadline(
     app: &mut crate::app::App,
 ) -> iced::Task<crate::app::Message> {
@@ -123,10 +84,6 @@ pub(crate) fn schedule_auto_merge_tick_with_deadline(
     schedule_auto_merge_tick()
 }
 
-/// 执行 schedule_auto_promote_tick_with_deadline 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn schedule_auto_promote_tick_with_deadline(
     app: &mut crate::app::App,
 ) -> iced::Task<crate::app::Message> {

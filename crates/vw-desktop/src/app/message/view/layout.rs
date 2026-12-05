@@ -1,7 +1,4 @@
 //! 处理应用视图级别的主题或布局消息。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::ViewMessage;
 use crate::app::{App, FocusArea, Message};
@@ -9,10 +6,6 @@ use iced::Task;
 
 pub(crate) use desktop_navigation::window_lifecycle::{WindowClosedOutcome, mark_window_closed};
 
-/// 执行 update 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     if let Some(local) = mobile_message(&message) { return update_mobile(app, local); }
     match message {

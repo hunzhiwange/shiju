@@ -1,18 +1,4 @@
-//! 聊天模块主入口
-//!
-//! 本模块负责处理所有聊天相关的消息和状态更新，包括：
-//! - 用户输入处理（文本输入、编辑器操作、文件引用）
-//! - Agent 流式响应（消息增量更新、步骤状态、Token 统计）
-//! - 任务模式管理（子任务创建、优先级调整、执行器选择）
-//! - 会话控制（消息发送、取消、队列管理）
-//! - 交互功能（思考块展开、工具调用、问题应答）
-//!
-//! # 子模块结构
-//!
-//! - `input`：处理用户输入相关的消息（文本编辑、文件搜索、任务模式输入）
-//! - `stream`：处理 Agent 流式响应相关的消息（增量更新、步骤状态、错误处理）
-//! - `context`：处理上下文插入相关的消息（文件路径、代码片段、位置选择）
-//! - `session`：处理会话管理相关的消息（发送、取消、队列操作、模型选择）
+//! 聊天消息入口：协调输入、流式响应、上下文插入与会话管理。
 
 use crate::app::components::chat_panel::message_measure::{
     ChatMessageMeasurement, collect_visible_chat_message_measurements,
@@ -202,46 +188,8 @@ pub type ChatMessage = desktop_session::message::chat::events::ChatMessage<
     MediaEvent,
 >;
 
-/// 处理聊天消息并更新应用状态
-///
-/// 这是聊天模块的核心消息处理函数，负责：
-/// 1. 根据消息类型路由到对应的子模块处理函数
-/// 2. 处理流式响应的特殊逻辑（思考块状态同步）
-/// 3. 同步消息编辑器状态
-///
-/// # 参数
-///
-/// - `app`：应用状态的可变引用，包含所有聊天相关的数据
-/// - `message`：要处理的聊天消息
-///
-/// # 返回值
-///
-/// 返回一个 `Task<Message>`，可能包含需要执行的异步操作或 UI 命令
-///
-/// # 消息路由策略
-///
-/// 消息被分为四大类，由对应的子模块处理：
-///
-/// - **输入类**（`input::update`）：处理用户界面交互，如文本输入、悬停状态、滚动等
-/// - **流式响应类**（`stream::update`）：处理 Agent 的实时响应流，包括增量更新和步骤状态
-/// - **上下文插入类**（`context::update`）：处理文件引用和代码片段的插入操作
-/// - **会话管理类**（`session::update`）：处理消息发送、取消、队列管理、模型选择等
-///
-/// # 流式响应的特殊处理
-///
-/// 对于 `AgentStreamDelta` 消息，函数会额外执行以下操作：
-///
-/// 1. 读取流式尾状态中的思考块数量和开闭状态
-/// 2. 跟踪当前正在展开的思考块索引
-/// 3. 清理已删除思考块的编辑器状态
-/// 4. 自动将思考块滚动到底部以显示最新内容
-///
-/// # 示例
-///
-/// ```ignore
-/// let task = update(&mut app, ChatMessage::InputChanged("Hello".to_string()));
-/// // task 可能包含 UI 更新命令
-/// ```
+/// 分发聊天消息，再同步活动会话的思考块状态与可见消息编辑器。
+/// 流式增量清理失效思考块状态，并按自动滚动策略跟随打开的思考块。
 pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     let local_ui_event = input::is_composer_event(&message)
         || matches!(
@@ -250,7 +198,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         );
     let is_stream_delta = message.tracks_stream_thinking();
 
-    // 根据消息类型路由到对应的子模块处理函数
     let mut task = match message.route() {
         desktop_session::message::chat::routing::Route::AcpOptions => acp_options::update(app, message),
         desktop_session::message::chat::routing::Route::Input => input::update(app, message),
@@ -271,7 +218,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         return task;
     }
 
-    // 对流式增量消息执行特殊处理：同步思考块状态
     if is_stream_delta {
         let stream_tail = app.session_state.active_session_id.as_deref().and_then(|session_id| {
             let state = &app.session_state.session_runtime_states.get(session_id)?.stream_tail_state;

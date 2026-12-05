@@ -34,8 +34,6 @@ fn todo_list_directory(app: &App) -> Option<String> {
         .or_else(|| app.navigation_tabs.project_path.clone())
 }
 
-/// 模块内可见函数，执行 load_input_panel_todos_task 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn load_input_panel_todos_task(
     session_id: String,
     directory: Option<String>,
@@ -51,8 +49,6 @@ pub(super) fn load_input_panel_todos_task(
     )
 }
 
-/// 模块内可见函数，执行 handle_load_input_panel_todos 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_load_input_panel_todos(app: &mut App) -> Task<Message> {
     let Some(session_id) = app.session_state.active_session_id.clone() else {
         app.todo_state.chat_todo_session_id = None;
@@ -63,8 +59,6 @@ pub(super) fn handle_load_input_panel_todos(app: &mut App) -> Task<Message> {
     load_input_panel_todos_task(session_id, todo_list_directory(app))
 }
 
-/// 模块内可见函数，执行 handle_todo_poll_tick 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_todo_poll_tick(app: &mut App) -> Task<Message> {
     let Some(session_id) = app.session_state.active_session_id.clone() else {
         app.todo_state.chat_todo_session_id = None;
@@ -75,8 +69,6 @@ pub(super) fn handle_todo_poll_tick(app: &mut App) -> Task<Message> {
     load_input_panel_todos_task(session_id, todo_list_directory(app))
 }
 
-/// 模块内可见函数，执行 handle_input_panel_todos_loaded 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_input_panel_todos_loaded(
     app: &mut App,
     session_id: String,

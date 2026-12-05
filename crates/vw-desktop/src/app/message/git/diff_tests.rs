@@ -1,5 +1,4 @@
 // 验证 Git 差异高亮、行选择与范围选择的状态转换。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::{GitMessage, update};
 use crate::app::{App, Message};
@@ -64,8 +63,6 @@ async fn preview_and_copy_file_join_project_path_when_available() {
     ));
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 
 #[test]
 fn fullscreen_toggles_reset_competing_chat_fullscreen_state() {
@@ -134,6 +131,3 @@ fn focus_file_resets_preview_state_and_opens_diff() {
     assert!(app.navigation_panels.show_diff);
     assert!(app.git.git_diff_file_menu.is_none());
 }
-
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。

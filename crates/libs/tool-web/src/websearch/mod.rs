@@ -562,11 +562,9 @@ impl Tool for WebSearchTool {
     /// }
     /// ```
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
-        // 1. 解析并验证参数
         let args: Args = serde_json::from_value(args)
             .map_err(|e| anyhow::anyhow!("Missing or invalid parameters: {e}"))?;
 
-        // 提取并清理查询字符串
         let query = args.query.as_deref().map(str::trim).unwrap_or_default().to_string();
         if query.is_empty() {
             return Ok(ToolResult {
@@ -576,7 +574,6 @@ impl Tool for WebSearchTool {
             });
         }
 
-        // 验证 livecrawl 参数
         let livecrawl = args.livecrawl.as_deref().unwrap_or("fallback");
         if !matches!(livecrawl, "fallback" | "preferred") {
             return Ok(ToolResult {
@@ -586,7 +583,6 @@ impl Tool for WebSearchTool {
             });
         }
 
-        // 验证 search_type 参数
         let search_type = args.search_type.as_deref().unwrap_or("auto");
         if !matches!(search_type, "auto" | "fast" | "deep") {
             return Ok(ToolResult {
@@ -596,7 +592,7 @@ impl Tool for WebSearchTool {
             });
         }
 
-        // 2. 安全策略检查：验证是否允许执行操作
+        // 安全策略检查：验证是否允许执行操作
         if !self.security.can_act() {
             return Ok(ToolResult {
                 success: false,
@@ -605,7 +601,7 @@ impl Tool for WebSearchTool {
             });
         }
 
-        // 3. 验证端点 URL 安全性
+        // 验证端点 URL 安全性
         let endpoint = match self.validate_exa_endpoint() {
             Ok(url) => url,
             Err(e) => {
@@ -617,7 +613,6 @@ impl Tool for WebSearchTool {
             }
         };
 
-        // 4. 构建 MCP 请求体
         let num_results = args.num_results.unwrap_or(self.default_num_results);
         let request_body = json!({
             "jsonrpc": "2.0",
@@ -635,14 +630,12 @@ impl Tool for WebSearchTool {
             }
         });
 
-        // 5. 构建 HTTP 客户端
         let builder = reqwest::Client::builder();
         // 仅在非 WASM 平台设置超时（WASM 平台不支持）
         #[cfg(not(target_arch = "wasm32"))]
         let builder = builder.timeout(Duration::from_millis(self.timeout_ms));
         let client = builder.build()?;
 
-        // 6. 发送搜索请求
         let response = match client
             .post(&endpoint)
             .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
@@ -676,11 +669,9 @@ impl Tool for WebSearchTool {
             }
         };
 
-        // 7. 处理响应
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
 
-        // 检查 HTTP 状态码
         if !status.is_success() {
             return Ok(ToolResult {
                 success: false,
@@ -689,7 +680,7 @@ impl Tool for WebSearchTool {
             });
         }
 
-        // 8. 解析 SSE 响应并提取搜索结果
+        // 解析 SSE 响应并提取搜索结果
         let output = Self::parse_sse_first_text(&body)
             .unwrap_or_else(|| "No search results found. Try refining your query.".to_string());
 
@@ -697,9 +688,6 @@ impl Tool for WebSearchTool {
     }
 }
 
-/// 单元测试模块
-///
-/// 测试文件位于 `tests/websearch.rs`，包含 WebSearchTool 的各种测试用例。
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod mod_tests;

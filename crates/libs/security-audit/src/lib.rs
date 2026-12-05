@@ -42,16 +42,6 @@ use uuid::Uuid;
 /// 审计事件类型枚举
 ///
 /// 定义了系统中所有可被审计的事件类型，用于分类和筛选审计日志。
-///
-/// # 变体说明
-///
-/// - `CommandExecution`：命令执行事件，记录 Shell 命令的执行情况
-/// - `FileAccess`：文件访问事件，记录对文件系统的读写操作
-/// - `ConfigChange`：配置变更事件，记录系统配置的修改操作
-/// - `AuthSuccess`：认证成功事件，记录成功的身份验证
-/// - `AuthFailure`：认证失败事件，记录失败的身份验证尝试
-/// - `PolicyViolation`：策略违规事件，记录违反安全策略的行为
-/// - `SecurityEvent`：通用安全事件，记录其他安全相关的操作
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AuditEventType {
@@ -75,15 +65,9 @@ pub enum AuditEventType {
 ///
 /// 记录执行操作的主体信息，包括来源渠道、用户ID和用户名。
 /// 用于追踪"谁"执行了某个操作。
-///
-/// # 字段说明
-///
-/// - `channel`：操作来源渠道（如 telegram、slack、discord 等）
-/// - `user_id`：用户的唯一标识符（可选）
-/// - `username`：用户的显示名称（可选）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Actor {
-    /// 操作来源渠道标识
+    /// 操作来源渠道标识（如 telegram、slack、discord）
     pub channel: String,
     /// 用户唯一标识符
     pub user_id: Option<String>,
@@ -95,18 +79,11 @@ pub struct Actor {
 ///
 /// 记录被执行的操作详情，包括命令内容、风险等级以及审批和允许状态。
 /// 用于描述"做了什么"操作。
-///
-/// # 字段说明
-///
-/// - `command`：执行的命令或操作描述
-/// - `risk_level`：操作的风险等级（如 low、medium、high、critical）
-/// - `approved`：操作是否已通过审批
-/// - `allowed`：操作是否被策略允许执行
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Action {
     /// 执行的命令或操作描述
     pub command: Option<String>,
-    /// 操作的风险等级
+    /// 操作的风险等级（如 low、medium、high、critical）
     pub risk_level: Option<String>,
     /// 是否已通过审批
     pub approved: bool,
@@ -118,18 +95,11 @@ pub struct Action {
 ///
 /// 记录操作的执行结果，包括成功状态、退出码、执行时长和错误信息。
 /// 用于描述操作"执行得如何"。
-///
-/// # 字段说明
-///
-/// - `success`：操作是否成功完成
-/// - `exit_code`：进程退出码（适用于命令执行）
-/// - `duration_ms`：操作执行耗时（毫秒）
-/// - `error`：错误信息（如果操作失败）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionResult {
     /// 操作是否成功
     pub success: bool,
-    /// 进程退出码
+    /// 进程退出码（适用于命令执行）
     pub exit_code: Option<i32>,
     /// 执行耗时（毫秒）
     pub duration_ms: Option<u64>,
@@ -141,16 +111,11 @@ pub struct ExecutionResult {
 ///
 /// 记录操作执行时的安全环境信息，包括策略违规状态和沙箱后端。
 /// 用于提供操作执行的"安全背景"信息。
-///
-/// # 字段说明
-///
-/// - `policy_violation`：操作是否违反了安全策略
-/// - `sandbox_backend`：使用的沙箱后端（如 docker、native、wasm）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecurityContext {
     /// 是否违反安全策略
     pub policy_violation: bool,
-    /// 沙箱后端类型
+    /// 沙箱后端类型（如 docker、native、wasm）
     pub sandbox_backend: Option<String>,
 }
 
@@ -158,16 +123,6 @@ pub struct SecurityContext {
 ///
 /// 表示一个完整的审计日志事件，包含时间戳、事件ID、事件类型、执行者、动作、执行结果和安全上下文。
 /// 所有审计事件都以 JSON 格式序列化并持久化到日志文件中。
-///
-/// # 字段说明
-///
-/// - `timestamp`：事件发生的时间戳（UTC 时间）
-/// - `event_id`：事件的唯一标识符（UUID v4）
-/// - `event_type`：事件类型
-/// - `actor`：执行者信息（可选）
-/// - `action`：动作信息（可选）
-/// - `result`：执行结果（可选）
-/// - `security`：安全上下文
 ///
 /// # 使用示例
 ///
@@ -183,7 +138,7 @@ pub struct SecurityContext {
 pub struct AuditEvent {
     /// 事件发生的时间戳（UTC）
     pub timestamp: DateTime<Utc>,
-    /// 事件的唯一标识符
+    /// 事件的唯一标识符（UUID v4）
     pub event_id: String,
     /// 事件类型
     pub event_type: AuditEventType,

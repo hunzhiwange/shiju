@@ -74,61 +74,34 @@ impl<T> RuntimeBounds for T {}
 /// - 不支持长驻进程时不启动网关与调度循环
 pub trait RuntimeAdapter: RuntimeBounds {
     /// 提供向下转型支持，允许获取运行时特有能力。
-    ///
-    /// # 返回值
-    ///
-    /// 返回 `&dyn Any`，调用者可使用 `downcast_ref` 按需获取具体类型。
     fn as_any(&self) -> &dyn Any;
 
     /// 返回此运行时环境的人类可读名称。
     ///
     /// 该名称用于日志与诊断输出，例如 `"native"`、`"docker"`、`"cloudflare-workers"`。
-    ///
-    /// # 返回值
-    ///
-    /// 返回运行时名称的字符串切片。
     fn name(&self) -> &str;
 
     /// 报告此运行时是否支持 shell 命令执行。
     ///
     /// 当返回 `false` 时，代理将禁用基于 shell 的工具。
     /// 无服务器和边缘运行时通常返回 `false`。
-    ///
-    /// # 返回值
-    ///
-    /// - `true`：支持执行 shell 命令
-    /// - `false`：不支持 shell 执行
     fn has_shell_access(&self) -> bool;
 
     /// 报告此运行时是否支持文件系统读写。
     ///
     /// 当返回 `false` 时，代理将禁用基于文件的工具，并回退到内存存储。
-    ///
-    /// # 返回值
-    ///
-    /// - `true`：支持文件系统访问
-    /// - `false`：不支持文件系统访问
     fn has_filesystem_access(&self) -> bool;
 
     /// 返回此运行时的持久化存储基目录。
     ///
     /// 内存后端、日志和其他数据将存储在此路径下。
     /// 实现应返回一个平台适当的可写目录。
-    ///
-    /// # 返回值
-    ///
-    /// 返回存储路径的 `PathBuf`。
     fn storage_path(&self) -> PathBuf;
 
     /// 报告此运行时是否支持长期运行的后台进程。
     ///
     /// 当返回 `true` 时，代理可以启动网关服务器、调度循环等持久任务。
     /// 具有短执行时间限制的无服务器运行时应返回 `false`。
-    ///
-    /// # 返回值
-    ///
-    /// - `true`：支持长期运行进程
-    /// - `false`：不支持长期运行进程
     fn supports_long_running(&self) -> bool;
 
     /// 返回此运行时的最大内存预算（字节）。
@@ -136,10 +109,6 @@ pub trait RuntimeAdapter: RuntimeBounds {
     /// 默认值为 `0`，表示无限制。
     /// 受限环境（嵌入式、无服务器）应返回实际内存上限，
     /// 以便代理调整缓冲区大小和缓存策略。
-    ///
-    /// # 返回值
-    ///
-    /// 返回最大内存字节数，`0` 表示无限制。
     fn memory_budget(&self) -> u64 {
         0
     }
@@ -151,15 +120,6 @@ pub trait RuntimeAdapter: RuntimeBounds {
     /// - 添加沙箱包装器
     /// - 设置环境变量
     /// - 重定向 I/O
-    ///
-    /// # 参数
-    ///
-    /// - `command`：要执行的 shell 命令字符串
-    /// - `workspace_dir`：命令的工作目录
-    ///
-    /// # 返回值
-    ///
-    /// 成功时返回配置好的 `tokio::process::Command`。
     ///
     /// # 错误
     ///

@@ -63,24 +63,12 @@ use self::evaluate::{EvalResult, Evaluator, Recommendation};
 use self::integrate::Integrator;
 use self::scout::{GitHubScout, Scout, ScoutResult, ScoutSource};
 
-// ---------------------------------------------------------------------------
 // 配置 (Configuration)
-// ---------------------------------------------------------------------------
 
 /// SkillForge 配置结构体
 ///
 /// 定义了技能发现、评估和集成流水线的所有配置选项。
 /// 该结构体支持序列化和反序列化,可以从配置文件或环境变量加载。
-///
-/// # 配置字段说明
-///
-/// - `enabled`: 是否启用 SkillForge 引擎
-/// - `auto_integrate`: 是否自动集成高分技能(无需人工审核)
-/// - `sources`: 技能发现源列表(如 "github", "clawhub")
-/// - `scan_interval_hours`: 定期扫描的时间间隔(小时)
-/// - `min_score`: 自动集成的最低质量分数阈值
-/// - `github_token`: GitHub 个人访问令牌(可选,用于提高 API 速率限制)
-/// - `output_dir`: 集成技能的输出目录路径
 ///
 /// # 安全注意事项
 ///
@@ -160,46 +148,27 @@ pub struct SkillForgeConfig {
     pub output_dir: String,
 }
 
-/// 返回 `auto_integrate` 字段的默认值
-///
-/// 默认启用自动集成功能。
 fn default_auto_integrate() -> bool {
     true
 }
 
-/// 返回 `sources` 字段的默认值
-///
-/// 默认从 GitHub 和 ClawHub 两个源发现技能。
 fn default_sources() -> Vec<String> {
     vec!["github".into(), "clawhub".into()]
 }
 
-/// 返回 `scan_interval_hours` 字段的默认值
-///
-/// 默认每 24 小时扫描一次。
 fn default_scan_interval() -> u64 {
     24
 }
 
-/// 返回 `min_score` 字段的默认值
-///
-/// 默认最低分数阈值为 0.7 (满分 1.0)。
 fn default_min_score() -> f64 {
     0.7
 }
 
-/// 返回 `output_dir` 字段的默认值
-///
-/// 默认输出目录为当前目录下的 `skills` 文件夹。
 fn default_output_dir() -> String {
     "./skills".into()
 }
 
 impl Default for SkillForgeConfig {
-    /// 为 SkillForgeConfig 提供默认实现
-    ///
-    /// 返回一个包含所有字段默认值的配置实例。
-    /// 该实现确保所有字段都有合理的默认值,避免使用 `Option` 包装。
     fn default() -> Self {
         Self {
             enabled: false,
@@ -232,23 +201,12 @@ impl std::fmt::Debug for SkillForgeConfig {
     }
 }
 
-// ---------------------------------------------------------------------------
 // 锻造报告 (ForgeReport) — 单次流水线执行的汇总报告
-// ---------------------------------------------------------------------------
 
 /// SkillForge 流水线执行报告
 ///
 /// 该结构体记录了一次完整流水线执行(发现→评估→集成)的统计信息和详细结果。
 /// 用于向用户或监控系统报告流水线的执行情况。
-///
-/// # 字段说明
-///
-/// - `discovered`: 从所有源发现的去重后候选项总数
-/// - `evaluated`: 完成评估的候选项数量(通常等于 discovered)
-/// - `auto_integrated`: 成功自动集成的技能数量
-/// - `manual_review`: 需要人工审核的技能数量
-/// - `skipped`: 被跳过的技能数量(评分不达标或其他原因)
-/// - `results`: 所有候选项的详细评估结果列表
 ///
 /// # 示例输出
 ///
@@ -279,9 +237,7 @@ pub struct ForgeReport {
     pub results: Vec<EvalResult>,
 }
 
-// ---------------------------------------------------------------------------
 // SkillForge 核心引擎
-// ---------------------------------------------------------------------------
 
 /// SkillForge 技能发现和集成引擎
 ///
@@ -537,9 +493,7 @@ impl SkillForge {
     }
 }
 
-// ---------------------------------------------------------------------------
 // 测试模块 (Tests)
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 #[path = "tests.rs"]

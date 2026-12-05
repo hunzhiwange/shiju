@@ -54,16 +54,6 @@ const RATE_WINDOW: Duration = Duration::from_secs(60);
 const MAX_ALERT_SAMPLE_CHARS: usize = 240;
 
 /// 系统调用异常告警类型
-///
-/// 定义了系统调用异常检测器可能发出的告警类别。
-/// 每种类型代表一种不同的异常模式。
-///
-/// # 告警类型
-///
-/// - `UnknownSyscall`: 检测到不在基线白名单中的系统调用
-/// - `DeniedSyscall`: 在严格模式下检测到被拒绝的系统调用
-/// - `DeniedRateExceeded`: 被拒绝事件的频率超过阈值
-/// - `EventRateExceeded`: 总事件的频率超过阈值
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SyscallAnomalyKind {
@@ -81,16 +71,6 @@ pub enum SyscallAnomalyKind {
 ///
 /// 表示一个完整的系统调用异常告警记录，包含告警的所有相关信息。
 /// 该结构会被序列化为 JSON 并写入异常日志文件。
-///
-/// # 字段说明
-///
-/// - `timestamp`: 告警产生的时间戳（UTC）
-/// - `kind`: 告警类型
-/// - `command`: 触发告警的命令字符串
-/// - `syscall`: 相关的系统调用名称（如果可以识别）
-/// - `denied_events_last_minute`: 最近一分钟内被拒绝的事件数量
-/// - `total_events_last_minute`: 最近一分钟内的总事件数量
-/// - `sample`: 触发告警的原始日志行样本
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyscallAnomalyAlert {
     /// 告警产生的时间戳（UTC 时区）
@@ -153,12 +133,6 @@ struct AlertKey {
 ///
 /// 维护检测器的运行时状态，包括事件队列和告警历史。
 /// 该状态受 Mutex 保护，支持并发访问。
-///
-/// # 字段说明
-///
-/// - `events`: 观察到的事件队列（滑动窗口）
-/// - `alert_timestamps`: 告警时间戳队列（用于频率限制）
-/// - `last_alert_by_key`: 每个告警键的最后告警时间（用于冷却）
 #[derive(Debug, Default)]
 struct DetectorState {
     /// 观察到的事件队列（滑动窗口，保留时间窗口内的事件）

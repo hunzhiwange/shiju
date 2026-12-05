@@ -1,33 +1,4 @@
-//! # VibeWindow 环境标志模块
-//!
-//! 本模块提供 VibeWindow 运行时的环境变量配置和特性开关管理。
-//!
-//! ## 主要功能
-//!
-//! - **特性开关控制**：通过环境变量启用或禁用特定功能
-//! - **配置路径管理**：指定配置文件和目录的自定义路径
-//! - **实验性功能管理**：控制实验性特性的启用状态
-//! - **性能调优**：设置超时时间、令牌限制等性能参数
-//!
-//! ## 设计原则
-//!
-//! 所有配置项均通过环境变量读取，使用 `Lazy` 实现惰性求值，确保：
-//! - 环境变量只读取一次（首次访问时）
-//! - 后续访问直接使用缓存值，避免重复解析
-//!
-//! ## 使用示例
-//!
-//! ```ignore
-//! // 检查是否禁用自动更新
-//! if *VIBEWINDOW_DISABLE_AUTOUPDATE {
-//!     println!("自动更新已禁用");
-//! }
-//!
-//! // 获取自定义配置路径
-//! if let Some(config_path) = VIBEWINDOW_CONFIG.as_ref() {
-//!     println!("使用配置文件: {}", config_path);
-//! }
-//! ```
+//! 运行时环境变量与特性开关。静态标志首次访问后缓存，公共辅助函数每次读取环境变量。
 
 use std::env;
 use std::sync::LazyLock;
@@ -38,92 +9,28 @@ mod mod_tests;
 #[cfg(test)]
 mod tests;
 
-/// 从环境变量中读取字符串值
-///
-/// 尝试获取指定环境变量的值，如果变量不存在或无法转换为有效字符串，则返回 `None`。
-///
-/// # 参数
-///
-/// - `key`: 环境变量名称
-///
-/// # 返回值
-///
-/// - `Some(String)`: 环境变量存在且可转换为字符串
-/// - `None`: 环境变量不存在或转换失败
-///
-/// # 示例
-///
-/// ```ignore
-/// let path = env_string("VIBEWINDOW_CONFIG");
-/// // 如果环境变量 VIBEWINDOW_CONFIG="/etc/vibewindow/config.toml"
-/// // 则返回 Some("/etc/vibewindow/config.toml")
-/// ```
+/// 读取环境变量，非 Unicode 值使用有损转换；未设置时返回 `None`。
 fn env_string(key: &str) -> Option<String> {
     env::var_os(key).map(|v| v.to_string_lossy().to_string())
 }
 
-/// 检查环境变量是否为真值
-///
-/// 判断指定环境变量的值是否表示"真"。支持的真值包括：
-/// - `"true"`（不区分大小写）
-/// - `"1"`
-///
-/// # 参数
-///
-/// - `key`: 环境变量名称
-///
-/// # 返回值
-///
-/// - `true`: 环境变量值为 "true" 或 "1"（不区分大小写）
-/// - `false`: 环境变量不存在或值不是真值
-///
-/// # 示例
-///
-/// ```ignore
-/// // 假设 VIBEWINDOW_AUTO_SHARE=true
-/// if truthy("VIBEWINDOW_AUTO_SHARE") {
-///     println!("自动分享已启用");
-/// }
-/// ```
+/// 仅将 `true`（不区分大小写）和 `1` 视为真。
 fn truthy(key: &str) -> bool {
     let Some(value) = env_string(key) else {
         return false;
     };
     let value = value.to_ascii_lowercase();
-    // 支持多种真值格式：布尔值 true 或数字 1
     value == "true" || value == "1"
 }
 
-/// 从环境变量中读取正整数
-///
-/// 尝试将环境变量的值解析为正整数（u64）。只有正整数才会被返回。
-///
-/// # 参数
-///
-/// - `key`: 环境变量名称
-///
-/// # 返回值
-///
-/// - `Some(u64)`: 环境变量存在且可解析为正整数
-/// - `None`: 环境变量不存在、不是数字、或为非正整数
-///
-/// # 示例
-///
-/// ```ignore
-/// // 假设 VIBEWINDOW_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS=30000
-/// let timeout = number("VIBEWINDOW_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS");
-/// // 返回 Some(30000)
-/// ```
+/// 读取可解析为正 `i64` 的环境变量；零、负数和无效值返回 `None`。
 fn number(key: &str) -> Option<u64> {
     let value = env_string(key)?;
     let parsed = value.parse::<i64>().ok()?;
-    // 只接受正整数，避免无效的超时配置
     if parsed > 0 { Some(parsed as u64) } else { None }
 }
 
-// ============================================================================
 // 基础功能开关
-// ============================================================================
 
 /// 自动分享功能开关
 ///
@@ -173,9 +80,7 @@ pub static VIBEWINDOW_DISABLE_TERMINAL_TITLE: LazyLock<bool> =
 pub static VIBEWINDOW_PERMISSION: LazyLock<Option<String>> =
     LazyLock::new(|| env_string("VIBEWINDOW_PERMISSION"));
 
-// ============================================================================
 // 插件和扩展管理
-// ============================================================================
 
 /// 禁用默认插件
 ///
@@ -201,9 +106,7 @@ pub static VIBEWINDOW_ENABLE_EXPERIMENTAL_MODELS: LazyLock<bool> =
 pub static VIBEWINDOW_DISABLE_AUTOCOMPACT: LazyLock<bool> =
     LazyLock::new(|| truthy("VIBEWINDOW_DISABLE_AUTOCOMPACT"));
 
-// ============================================================================
 // Claude Code 集成控制
-// ============================================================================
 
 /// 禁用 Claude Code 集成（主开关）
 ///
@@ -216,7 +119,6 @@ pub static VIBEWINDOW_DISABLE_CLAUDE_CODE: LazyLock<bool> =
 /// 禁用 Claude Code 相关的提示功能。
 /// 如果 `VIBEWINDOW_DISABLE_CLAUDE_CODE` 已启用，则此选项自动生效。
 pub static VIBEWINDOW_DISABLE_CLAUDE_CODE_PROMPT: LazyLock<bool> = LazyLock::new(|| {
-    // 优先检查主开关，其次检查提示专用开关
     *VIBEWINDOW_DISABLE_CLAUDE_CODE || truthy("VIBEWINDOW_DISABLE_CLAUDE_CODE_PROMPT")
 });
 
@@ -225,7 +127,6 @@ pub static VIBEWINDOW_DISABLE_CLAUDE_CODE_PROMPT: LazyLock<bool> = LazyLock::new
 /// 禁用 Claude Code 相关的技能加载和执行。
 /// 如果 `VIBEWINDOW_DISABLE_CLAUDE_CODE` 已启用，则此选项自动生效。
 pub static VIBEWINDOW_DISABLE_CLAUDE_CODE_SKILLS: LazyLock<bool> = LazyLock::new(|| {
-    // 优先检查主开关，其次检查技能专用开关
     *VIBEWINDOW_DISABLE_CLAUDE_CODE || truthy("VIBEWINDOW_DISABLE_CLAUDE_CODE_SKILLS")
 });
 
@@ -234,13 +135,10 @@ pub static VIBEWINDOW_DISABLE_CLAUDE_CODE_SKILLS: LazyLock<bool> = LazyLock::new
 /// 禁用所有外部技能的加载和执行。
 /// 如果 `VIBEWINDOW_DISABLE_CLAUDE_CODE_SKILLS` 已启用，则此选项自动生效。
 pub static VIBEWINDOW_DISABLE_EXTERNAL_SKILLS: LazyLock<bool> = LazyLock::new(|| {
-    // 层级依赖：Claude Code 技能禁用时，外部技能也被禁用
     *VIBEWINDOW_DISABLE_CLAUDE_CODE_SKILLS || truthy("VIBEWINDOW_DISABLE_EXTERNAL_SKILLS")
 });
 
-// ============================================================================
 // 调试和测试工具
-// ============================================================================
 
 /// 模拟版本控制系统
 ///
@@ -260,9 +158,7 @@ pub static VIBEWINDOW_SERVER_PASSWORD: LazyLock<Option<String>> =
 pub static VIBEWINDOW_SERVER_USERNAME: LazyLock<Option<String>> =
     LazyLock::new(|| env_string("VIBEWINDOW_SERVER_USERNAME"));
 
-// ============================================================================
 // 实验性功能（通用）
-// ============================================================================
 
 /// 实验性功能总开关
 ///
@@ -302,15 +198,12 @@ pub static VIBEWINDOW_EXPERIMENTAL_DISABLE_COPY_ON_SELECT: LazyLock<bool> =
 /// - 启用实验性总开关 `VIBEWINDOW_EXPERIMENTAL`
 /// - 设置 `VIBEWINDOW_EXPERIMENTAL_EXA`
 pub static VIBEWINDOW_ENABLE_EXA: LazyLock<bool> = LazyLock::new(|| {
-    // 多种方式可以启用 EXA 搜索功能
     truthy("VIBEWINDOW_ENABLE_EXA")
         || *VIBEWINDOW_EXPERIMENTAL
         || truthy("VIBEWINDOW_EXPERIMENTAL_EXA")
 });
 
-// ============================================================================
 // 性能调优参数
-// ============================================================================
 
 /// Bash 命令默认超时时间（毫秒）
 ///
@@ -325,9 +218,7 @@ pub static VIBEWINDOW_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: LazyLock<Option<u64>
 pub static VIBEWINDOW_EXPERIMENTAL_OUTPUT_TOKEN_MAX: LazyLock<Option<u64>> =
     LazyLock::new(|| number("VIBEWINDOW_EXPERIMENTAL_OUTPUT_TOKEN_MAX"));
 
-// ============================================================================
 // 实验性功能（高级）
-// ============================================================================
 
 /// 实验性输出格式化
 ///
@@ -354,9 +245,7 @@ pub static VIBEWINDOW_DISABLE_FILETIME_CHECK: LazyLock<bool> =
 pub static VIBEWINDOW_EXPERIMENTAL_MARKDOWN: LazyLock<bool> =
     LazyLock::new(|| truthy("VIBEWINDOW_EXPERIMENTAL_MARKDOWN"));
 
-// ============================================================================
 // 模型配置
-// ============================================================================
 
 /// 自定义模型列表路径
 ///
@@ -364,68 +253,19 @@ pub static VIBEWINDOW_EXPERIMENTAL_MARKDOWN: LazyLock<bool> =
 pub static VIBEWINDOW_MODELS_PATH: LazyLock<Option<String>> =
     LazyLock::new(|| env_string("VIBEWINDOW_MODELS_PATH"));
 
-// ============================================================================
 // 公共函数接口
-// ============================================================================
 
-/// 检查是否禁用项目级配置
-///
-/// 判断是否禁用从项目目录读取配置文件的功能。
-/// 启用后，VibeWindow 将只使用全局配置。
-///
-/// # 返回值
-///
-/// - `true`: 禁用项目级配置
-/// - `false`: 允许读取项目级配置（默认行为）
-///
-/// # 环境变量
-///
-/// 读取 `VIBEWINDOW_DISABLE_PROJECT_CONFIG` 环境变量
+/// 读取 `VIBEWINDOW_DISABLE_PROJECT_CONFIG`；启用后只使用全局配置。
 pub fn vibewindow_disable_project_config() -> bool {
     truthy("VIBEWINDOW_DISABLE_PROJECT_CONFIG")
 }
 
-/// 获取自定义配置目录
-///
-/// 获取 VibeWindow 配置文件的自定义目录路径。
-/// 如果未设置，则使用默认的系统配置目录。
-///
-/// # 返回值
-///
-/// - `Some(String)`: 自定义配置目录路径
-/// - `None`: 使用默认配置目录
-///
-/// # 环境变量
-///
-/// 读取 `VIBEWINDOW_CONFIG_DIR` 环境变量
+/// 读取 `VIBEWINDOW_CONFIG_DIR`；未设置时返回 `None`，由调用方选择系统默认目录。
 pub fn vibewindow_config_dir() -> Option<String> {
     env_string("VIBEWINDOW_CONFIG_DIR")
 }
 
-/// 获取客户端类型标识
-///
-/// 获取当前 VibeWindow 客户端的类型标识，用于区分不同的运行环境
-///（如 CLI、桌面应用、Web 界面等）。
-///
-/// # 返回值
-///
-/// 返回客户端类型字符串，默认为 `"cli"`
-///
-/// # 环境变量
-///
-/// 读取 `VIBEWINDOW_CLIENT` 环境变量
-///
-/// # 示例
-///
-/// ```ignore
-/// let client = vibewindow_client();
-/// match client.as_str() {
-///     "cli" => println!("命令行界面"),
-///     "desktop" => println!("桌面应用"),
-///     "web" => println!("Web 界面"),
-///     _ => println!("未知客户端: {}", client),
-/// }
-/// ```
+/// 读取 `VIBEWINDOW_CLIENT` 客户端类型标识，默认为 `"cli"`。
 pub fn vibewindow_client() -> String {
     env_string("VIBEWINDOW_CLIENT").unwrap_or_else(|| "cli".to_string())
 }

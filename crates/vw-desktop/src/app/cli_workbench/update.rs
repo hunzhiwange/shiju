@@ -128,6 +128,9 @@ pub(crate) enum Action {
     SessionDetailsLoaded(u64, Vec<ProjectUpdate>),
     SelectProject(String),
     SelectSession(SessionKey),
+    OpenAgentMenu(SessionKey, iced::Point),
+    CloseAgentMenu,
+    DeleteDisconnectedAgent(SessionKey),
     ShowLocalTerminal,
     NewLocalShell,
     AgentsLoaded(u64, Result<Vec<Agent>, ()>),
@@ -305,6 +308,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         };
         state.default_shell_pending = true;
         state.dialog = None;
+        state.agent_menu = None;
         state.agents.clear();
         state.agents_epoch += 1;
         state.agents_loading = false;
@@ -354,6 +358,11 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             app.save_desktop_preference(APP_TERMINAL_SIDEBAR_COLLAPSED, collapsed.into())
         }
         Event::Window(_, action) | Event::Response(_, _, action) => {
+            if matches!(&action, Action::OpenAgentMenu(..)) {
+                app.workbench_projects.close_menu(crate::app::project_order::ProjectList::Page(
+                    super::super::Screen::CliWorkbench,
+                ));
+            }
             if !matches!(
                 &action,
                 Action::Draft(_)
@@ -403,6 +412,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                         | Action::LegacySessionsLoaded(..)
                 );
             let task = update_window(state, id, action, visible);
+            state.close_stale_agent_menu();
             if sync_group {
                 state.sync_terminal_group(terminal_directory, &app.terminal, None);
             }
@@ -457,6 +467,7 @@ pub(super) fn bind_scope(state: &mut Workbench) -> bool {
     state.require_preferred_project = false;
     state.agents.clear();
     state.dialog = None;
+    state.agent_menu = None;
     state.refreshing = false;
     state.details_refreshing = false;
     state.discovering = false;
@@ -949,6 +960,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             }
         }
         Action::SelectProject(project) if state.projects.contains_key(&project) => {
+            state.agent_menu = None;
             state.default_shell_pending = true;
             state.preferred_directory = None;
             state.require_preferred_project = false;
@@ -972,6 +984,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             return start_default_shell(state, id, visible);
         }
         Action::SelectSession(key) => {
+            state.agent_menu = None;
             let changed = state.selected.as_ref() != Some(&key.project);
             if state.locate(&key) {
                 if state.require_preferred_project {
@@ -993,6 +1006,24 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 }
                 return super::terminal::focus(state);
             }
+        }
+        Action::OpenAgentMenu(key, point)
+            if state.surface == Surface::Workbench && state.dialog.is_none()
+                && state.disconnected_agent(&key).is_some() =>
+        {
+            if let Some(project) = state.selected.as_ref().and_then(|id| state.projects.get_mut(id)) {
+                project.layout_menu = None;
+                project.tab_menu = None;
+                project.content_menu = None;
+                project.panes.split_menu = None;
+            }
+            state.agent_menu = Some((key, point));
+        }
+        Action::CloseAgentMenu => state.agent_menu = None,
+        Action::DeleteDisconnectedAgent(key)
+            if state.agent_menu.take().is_some_and(|(target, _)| target == key) =>
+        {
+            return delete_disconnected_agent(state, id, key, visible);
         }
         Action::ShowLocalTerminal if state.surface == Surface::Terminal => {
             if let Some(project) = state.selected.as_ref().and_then(|id| state.projects.get_mut(id)) {
@@ -1114,7 +1145,9 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 Ok(session) if session.project_id == project_id && session.target == target
                     && state.surface.includes_session(&session) =>
                 {
-                    if let Some(project) = state.projects.get_mut(&project_id) {
+                    if !state.workspace.is_dismissed(&project_id, &session.id)
+                        && let Some(project) = state.projects.get_mut(&project_id)
+                    {
                         let session_id = session.id.clone();
                         let terminal = project.place_started(session, layout, pane, direction);
                         if auto_resume {
@@ -1149,7 +1182,9 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 Ok(session) if session.project_id == key.project && session.target == target
                     && state.surface.includes_session(&session) =>
                 {
-                    if let Some(project) = state.projects.get_mut(&key.project) {
+                    if !state.workspace.is_dismissed(&key.project, &session.id)
+                        && let Some(project) = state.projects.get_mut(&key.project)
+                    {
                         if !project.replace_missing_tab(&key.session, session.clone()) {
                             let id = session.id.clone();
                             project.tabs.entry(id.clone()).or_insert_with(|| super::Tab::new(session));
@@ -1315,6 +1350,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         Action::OpenLayoutMenu(project, layout, point)
             if state.selected.as_ref() == Some(&project) && state.dialog.is_none() =>
         {
+            state.agent_menu = None;
             if let Some(project) = state.projects.get_mut(&project).filter(|project| {
                 project.active_layout == layout || project.parked_layouts.contains_key(&layout)
             }) {
@@ -1424,6 +1460,7 @@ fn panel(
             }
         }
         Term::TabContextOpen(view_id, x, y) => {
+            state.agent_menu = None;
             project.layout_menu = None;
             project.content_menu = None;
             project.panes.split_menu = None;
@@ -1431,6 +1468,7 @@ fn panel(
         }
         Term::TabContextClose => project.tab_menu = None,
         Term::ContentMenuOpen(view_id, position) => {
+            state.agent_menu = None;
             project.panes.select(view_id);
             project.content_menu = Some((view_id, position));
             return super::terminal::focus(state);
@@ -1607,6 +1645,32 @@ fn hide_tabs(
         return fill_empty_layout(state, id, visible);
     }
     super::terminal::focus(state)
+}
+
+fn delete_disconnected_agent(
+    state: &mut Workbench,
+    id: window::Id,
+    key: SessionKey,
+    visible: bool,
+) -> Task<Message> {
+    let Some(view_id) = state.disconnected_agent(&key).map(|tab| tab.view_id) else {
+        return Task::none();
+    };
+    let project = state.projects.get_mut(&key.project).expect("agent project exists");
+    let affected_active_layout = state.selected.as_ref() == Some(&key.project)
+        && project.layout_with_tab(view_id) == Some(project.active_layout);
+    project.hide(&key.session);
+    project.tabs.remove(&key.session);
+    let emptied_layout = affected_active_layout && project.panes.is_empty();
+    state.workspace.dismiss_agent(key.project, key.session);
+    state.checkpoint_layout();
+    if emptied_layout {
+        return fill_empty_layout(state, id, visible);
+    }
+    if affected_active_layout {
+        return super::terminal::focus(state);
+    }
+    Task::none()
 }
 
 fn fill_empty_layout(state: &mut Workbench, id: window::Id, visible: bool) -> Task<Message> {

@@ -1175,6 +1175,57 @@ fn recovery_snapshot(record: Record, live: Vec<CliWorkbenchSession>) -> recovery
 }
 
 #[test]
+fn disconnected_agent_menu_removes_open_or_closed_tabs_and_survives_rediscovery() {
+    let temp = tempfile::tempdir().unwrap();
+    for hidden in [false, true] {
+        let mut app = App::new().0;
+        let main = window::Id::unique();
+        app.register_window_ids(main, None);
+        let _ = app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
+        let action = |action| Surface::Workbench.message(Event::Window(main, action));
+        let native = native_recovery_session();
+        let other = session("a", "other", Process::Ready);
+        let path = temp.path().join(format!("{hidden}.json"));
+        let state = &mut app.cli_workbench;
+        state.workspace = workspace::Store::load(path.clone());
+        let mut project = Project::new("A".into(), "/projects/a".into());
+        state.workspace.merge_sessions("a", &mut project, vec![native.clone(), other.clone()]);
+        project.select("native");
+        let original_tab = project.tabs["native"].view_id;
+        state.projects.insert("a".into(), project);
+        state.selected = Some("a".into());
+
+        let open_menu = || action(Action::OpenAgentMenu(key("a", "native"), iced::Point::ORIGIN));
+        let _ = app.update(open_menu());
+        assert!(app.cli_workbench.agent_menu.is_none());
+        let project = app.cli_workbench.projects.get_mut("a").unwrap();
+        project.merge_sessions(vec![other.clone()]);
+        if hidden {
+            project.hide("native");
+        }
+        let _ = app.update(open_menu());
+        assert!(app.cli_workbench.agent_menu.is_some());
+        let _ = app.update(action(Action::DeleteDisconnectedAgent(key("a", "native"))));
+        let project = &app.cli_workbench.projects["a"];
+        assert!(!project.tabs.contains_key("native"));
+        assert!(project.layout_with_tab(original_tab).is_none());
+        assert_eq!(project.active_tab().unwrap().session.id, "other");
+
+        let mut restored = Workbench { workspace: workspace::Store::load(path), ..Default::default() };
+        let mut project = Project::new("A".into(), "/projects/a".into());
+        restored.workspace.merge_sessions("a", &mut project, vec![native.clone(), other]);
+        assert!(!project.tabs.contains_key("native"));
+        restored.projects.insert("a".into(), project);
+        recovery::apply_snapshot(
+            &mut restored,
+            "a",
+            &recovery_snapshot(recovery_record(RecoveryStatus::Reopened), vec![native]),
+        );
+        assert!(!restored.projects["a"].tabs.contains_key("native"));
+    }
+}
+
+#[test]
 fn workbench_recovery_desktop_reopened_native_tabs_are_live_on_both_surfaces() {
     use iced::widget::pane_grid::{Edge, Node, Target};
 

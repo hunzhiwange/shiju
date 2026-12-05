@@ -151,6 +151,7 @@ pub(crate) struct Workbench {
     ssh: ssh::State,
     agents: Vec<update::Agent>,
     group_agents_by_project: bool,
+    agent_menu: Option<(SessionKey, iced::Point)>,
     sidebar_layout: SidebarLayout,
     dialog: Option<Dialog>,
     error: Option<&'static str>,
@@ -845,6 +846,25 @@ impl Workbench {
         self.projects.get_mut(&key.project)?.tabs.get_mut(&key.session)
     }
 
+    fn disconnected_agent(&self, key: &SessionKey) -> Option<&Tab> {
+        let project = self.projects.get(&key.project)?;
+        let tab = project.tabs.get(&key.session)?;
+        (view::AgentStatus::for_tab(project, tab) == Some(view::AgentStatus::Disconnected))
+            .then_some(tab)
+    }
+
+    pub(super) fn close_agent_menu(&mut self) {
+        self.agent_menu = None;
+    }
+
+    fn close_stale_agent_menu(&mut self) {
+        if self.dialog.is_some()
+            || self.agent_menu.as_ref().is_some_and(|(key, _)| self.disconnected_agent(key).is_none())
+        {
+            self.close_agent_menu();
+        }
+    }
+
     fn locate(&mut self, key: &SessionKey) -> bool {
         let Some(project) = self.projects.get_mut(&key.project) else { return false };
         if !project.tabs.contains_key(&key.session) {
@@ -912,6 +932,7 @@ pub(super) fn remove_project(app: &mut App, directory: &str) {
         }
         state.checkpoint_layout();
         state.projects.retain(|_, project| project.directory != directory);
+        state.close_stale_agent_menu();
         if state.selected.as_ref().is_some_and(|id| !state.projects.contains_key(id)) {
             state.selected = None;
             state.default_shell_pending = false;

@@ -17,12 +17,15 @@ use super::{Project, SidebarLayout, Surface, Tab, Workbench};
 pub(super) struct Store {
     path: Option<PathBuf>,
     saved: Workspace,
+    dirty: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Workspace {
     selected: Option<String>,
     projects: BTreeMap<String, ProjectLayout>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dismissed_agents: BTreeMap<String, BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sidebar: Option<SidebarPreferences>,
 }
@@ -89,7 +92,7 @@ impl Store {
                 Workspace::default()
             }
         };
-        Self { path: Some(path), saved }
+        Self { path: Some(path), saved, dirty: false }
     }
 
     pub(super) fn selected(&self) -> Option<&str> {
@@ -98,6 +101,15 @@ impl Store {
 
     pub(super) fn is_hidden(&self, project: &str, session: &str) -> bool {
         self.saved.projects.get(project).is_some_and(|layout| layout.hidden.contains(session))
+    }
+
+    pub(super) fn is_dismissed(&self, project: &str, session: &str) -> bool {
+        self.saved.dismissed_agents.get(project).is_some_and(|agents| agents.contains(session))
+    }
+
+    pub(super) fn dismiss_agent(&mut self, project: String, session: String) {
+        // Keep the dismissal effective while a failed layout write waits for the next checkpoint.
+        self.dirty |= self.saved.dismissed_agents.entry(project).or_default().insert(session);
     }
 
     // A native session belongs to a project terminal layout only after it has a local tab.
@@ -121,8 +133,9 @@ impl Store {
         &self,
         id: &str,
         project: &mut Project,
-        sessions: Vec<CliWorkbenchSession>,
+        mut sessions: Vec<CliWorkbenchSession>,
     ) {
+        sessions.retain(|session| !self.is_dismissed(id, &session.id));
         project.merge_sessions(sessions);
         self.restore_project(id, project);
     }
@@ -130,7 +143,7 @@ impl Store {
     pub(super) fn restore_project(&self, id: &str, project: &mut Project) {
         if !project.layout_loaded {
             if let Some(layout) = self.saved.projects.get(id) {
-                layout.restore(id, project);
+                layout.restore(id, project, |session| self.is_dismissed(id, session));
             }
             project.layout_loaded = true;
         }
@@ -155,9 +168,12 @@ impl Workbench {
                 next.projects.insert(id.clone(), ProjectLayout::capture(project));
             }
         }
-        if next != self.workspace.saved {
+        if self.workspace.dirty || next != self.workspace.saved {
             match write_json(path, &next) {
-                Ok(()) => self.workspace.saved = next,
+                Ok(()) => {
+                    self.workspace.saved = next;
+                    self.workspace.dirty = false;
+                }
                 Err(error) => {
                     tracing::warn!(kind = ?error.kind(), "failed to save workbench layout")
                 }
@@ -198,7 +214,7 @@ impl ProjectLayout {
         }
     }
 
-    fn restore(&self, project_id: &str, project: &mut Project) {
+    fn restore(&self, project_id: &str, project: &mut Project, is_dismissed: impl Fn(&str) -> bool) {
         if !self.groups.contains_key(&self.active) || self.groups.keys().any(|&id| id == u64::MAX) {
             return;
         }
@@ -208,7 +224,7 @@ impl ProjectLayout {
             layout.collect_tabs(&mut placed);
         }
         for id in placed {
-            if self.hidden.contains(&id) || project.tabs.contains_key(&id) {
+            if is_dismissed(&id) || self.hidden.contains(&id) || project.tabs.contains_key(&id) {
                 continue;
             }
             let saved = self.tabs.get(&id);

@@ -502,7 +502,9 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
             ) => true,
             _ => false,
         };
-        if !visible || (record.status == Status::Stopped && !project.tabs.contains_key(&record.id)) {
+        if !visible || state.workspace.is_dismissed(project_id, &record.id)
+            || (record.status == Status::Stopped && !project.tabs.contains_key(&record.id))
+        {
             continue;
         }
         let live = snapshot.live.iter().find(|session| {
@@ -522,6 +524,7 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
         let hidden = state.workspace.is_hidden(project_id, &record.id);
         project.merge_recovery(record, live, hidden);
     }
+    state.close_stale_agent_menu();
     state.epoch = state.epoch.wrapping_add(1);
     starting
 }

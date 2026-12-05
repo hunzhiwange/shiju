@@ -321,6 +321,9 @@ pub(super) fn close_workspace_picker_if_hidden(app: &mut App) {
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::OpenMenu(list, id, directory, point) if list.is_visible(app) => {
+            if list == ProjectList::Page(Screen::CliWorkbench) {
+                app.cli_workbench.close_agent_menu();
+            }
             if list.is_task_board() {
                 app.task_board.task_board_context_menu = None;
                 app.task_board.work_sidebar_menu = None;

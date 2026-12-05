@@ -242,6 +242,11 @@ pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, M
             .height(Length::Fill)
             .into();
         let base = with_project_menu(app, crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen), base);
+        let base = if surface == Surface::Workbench {
+            with_agent_menu(ui, state, base)
+        } else {
+            base
+        };
         overlay(ui, state, base)
     })
     .into()
@@ -555,16 +560,51 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
                 ui.status_animation_frame,
             ));
         }
-        list = list.push(sidebar_button(
+        let key = SessionKey { project: project_id.clone(), session: tab.session.id.clone() };
+        let button = sidebar_button(
             content,
-            Some(ui.msg(Action::SelectSession(SessionKey {
-                project: project_id.clone(),
-                session: tab.session.id.clone(),
-            }))),
+            Some(ui.msg(Action::SelectSession(key.clone()))),
             selected,
-        ));
+        );
+        let item: Element<'_, Message> = if status == AgentStatus::Disconnected {
+            RightClickArea::new(
+                button.into(),
+                Box::new(move |point| ui.msg(Action::OpenAgentMenu(key.clone(), point))),
+            )
+            .use_global_position()
+            .into()
+        } else {
+            button.into()
+        };
+        list = list.push(item);
     }
     list
+}
+
+fn with_agent_menu<'a>(
+    ui: View,
+    state: &Workbench,
+    base: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let Some((key, point)) = &state.agent_menu else {
+        return PointBelowOverlay::new(base, Space::new()).into();
+    };
+    let icon = icon_svg(Icon::Trash, 15.0).style(icon_btn_svg_style);
+    let delete = sidebar_button(
+        row![icon, text(ui.label("删除")).size(13)].spacing(9).align_y(Alignment::Center),
+        Some(ui.msg(Action::DeleteDisconnectedAgent(key.clone()))),
+        false,
+    );
+    let menu = container(delete).width(140).padding(5).style(settings_panel_style);
+    PointBelowOverlay::new(base, menu)
+        .show(true)
+        .global_anchor(*point)
+        .gap(3.0)
+        .within_window()
+        .close_on_target_click(true)
+        .capture_keyboard()
+        .on_close(ui.msg(Action::CloseAgentMenu))
+        .into()
 }
 
 fn agent_title(state: &Workbench, tab: &Tab) -> String {

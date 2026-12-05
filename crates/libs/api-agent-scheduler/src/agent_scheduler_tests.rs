@@ -172,6 +172,7 @@ fn create_details_preserves_explicit_execution_agent() {
     for value in [
         json!({}),
         json!({"execution_agent": {"agent": "main"}}),
+        json!({"execution_agent": {"agent": "native-reviewer"}}),
         json!({"execution_agent": {"agent": "reviewer", "acp_agent": "codex"}}),
     ] {
         let details: AgentSchedulerTaskBoardCreateDetailsDto =

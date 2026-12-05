@@ -1,24 +1,8 @@
 //! 响应缓存模块 —— 避免在重复提示上浪费令牌。
 //!
-//! # 功能概述
-//!
-//! 本模块提供了一个基于 SQLite 的 LLM 响应缓存系统，用于存储和复用大语言模型（LLM）的响应，
-//! 从而减少重复请求的令牌消耗和响应延迟。
-//!
-//! # 核心机制
-//!
-//! - **缓存键生成**：基于 `(model, system_prompt_hash, user_prompt)` 的 SHA-256 哈希值作为缓存键
-//! - **自动过期**：缓存条目在可配置的 TTL（生存时间）后自动失效，默认为 1 小时
-//! - **独立存储**：使用独立的 `response_cache.db` 数据库文件，与 `brain.db` 内存记忆分离，
-//!   可以独立清理而不影响记忆数据
-//! - **容量管理**：支持最大条目数限制，采用 LRU（最近最少使用）策略进行驱逐
-//! - **可选启用**：缓存默认禁用，用户需通过 `[memory] response_cache_enabled = true` 显式启用
-//!
-//! # 使用场景
-//!
-//! - 减少相同或相似查询的 API 调用成本
-//! - 加快常见请求的响应速度
-//! - 在离线或网络受限环境下提供有限的响应能力
+//! 独立的 SQLite `response_cache.db` 与 `brain.db` 分离，可单独清理。
+//! 条目按创建时间过期，写入时清理过期项并按最后访问时间驱逐超额项。
+//! 默认 TTL 为 1 小时；缓存默认禁用，通过 `[memory] response_cache_enabled = true` 启用。
 //!
 //! # 示例
 //!
@@ -51,32 +35,7 @@ use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-/// 基于 SQLite 的响应缓存存储结构。
-///
-/// 该结构体管理一个专用的 SQLite 数据库，用于缓存 LLM 响应以减少令牌消耗和响应延迟。
-/// 缓存数据存储在 `response_cache.db` 文件中，与主记忆数据库 `brain.db` 分离，
-/// 允许独立管理和清理。
-///
-/// # 线程安全
-///
-/// 内部使用 `parking_lot::Mutex` 保护数据库连接，确保多线程环境下的安全访问。
-///
-/// # 字段说明
-///
-/// - `conn`: SQLite 数据库连接（WASM 目标不可用）
-/// - `db_path`: 数据库文件路径，用于调试和日志记录
-/// - `ttl_minutes`: 缓存条目的生存时间（分钟），过期条目将被自动清理
-/// - `max_entries`: 最大缓存条目数，超出时采用 LRU 策略驱逐旧条目
-///
-/// # 示例
-///
-/// ```ignore
-/// let cache = ResponseCache::new(
-///     Path::new("./workspace"),  // 工作区目录
-///     60,                         // TTL: 60 分钟
-///     1000                        // 最多 1000 条缓存
-/// )?;
-/// ```
+/// SQLite 响应缓存。连接由互斥锁保护；TTL 单位为分钟，容量按条目数限制。
 pub struct ResponseCache {
     /// SQLite 数据库连接，使用 Mutex 保护以支持多线程访问
     /// 注意：在 wasm32 目标架构下不可用
@@ -109,29 +68,6 @@ impl ResponseCache {
     /// - `ttl_minutes`: 缓存条目的生存时间（分钟），过期条目将被自动清理
     /// - `max_entries`: 缓存的最大条目数，超出时使用 LRU 策略驱逐旧条目
     ///
-    /// # 返回值
-    ///
-    /// - `Ok(ResponseCache)`: 成功创建或打开的缓存实例
-    /// - `Err(anyhow::Error)`: 数据库创建或初始化失败
-    ///
-    /// # 数据库配置
-    ///
-    /// 使用以下 SQLite PRAGMA 设置以优化性能：
-    /// - `journal_mode = WAL`: 使用预写日志模式，提高并发性能
-    /// - `synchronous = NORMAL`: 平衡安全性和性能
-    /// - `temp_store = MEMORY`: 临时表存储在内存中
-    ///
-    /// # 数据库表结构
-    ///
-    /// 创建 `response_cache` 表，包含以下字段：
-    /// - `prompt_hash`: 提示哈希值（主键）
-    /// - `model`: 模型名称
-    /// - `response`: 缓存的响应文本
-    /// - `token_count`: 令牌数量
-    /// - `created_at`: 创建时间
-    /// - `accessed_at`: 最后访问时间
-    /// - `hit_count`: 命中次数
-    ///
     /// # 平台差异
     ///
     /// - 非 WASM 目标：创建完整的 SQLite 数据库实例
@@ -159,16 +95,13 @@ impl ResponseCache {
         let storage_dir = paths::workspace_data_dir(workspace_dir)?;
         let db_dir = storage_dir.join("memory");
 
-        // 在非 WASM 目标上创建目录（如果不存在）
         #[cfg(not(target_arch = "wasm32"))]
         std::fs::create_dir_all(&db_dir)?;
 
         let db_path = db_dir.join("response_cache.db");
 
-        // 非 WASM 目标的完整实现
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // 打开或创建 SQLite 数据库文件
             let conn = Connection::open(&db_path)?;
 
             // 设置 SQLite PRAGMA 选项以优化性能
@@ -198,7 +131,6 @@ impl ResponseCache {
                 CREATE INDEX IF NOT EXISTS idx_rc_created ON response_cache(created_at);",
             )?;
 
-            // 返回初始化完成的缓存实例
             Ok(Self {
                 conn: Mutex::new(conn),
                 db_path,
@@ -253,23 +185,18 @@ impl ResponseCache {
     /// // key2 与 key1 不同，因为系统提示不同
     /// ```
     pub fn cache_key(model: &str, system_prompt: Option<&str>, user_prompt: &str) -> String {
-        // 创建 SHA-256 哈希器
         let mut hasher = Sha256::new();
 
-        // 添加模型名称到哈希输入
         hasher.update(model.as_bytes());
-        hasher.update(b"|"); // 分隔符
+        hasher.update(b"|");
 
-        // 添加系统提示（如果存在）
         if let Some(sys) = system_prompt {
             hasher.update(sys.as_bytes());
         }
-        hasher.update(b"|"); // 分隔符
+        hasher.update(b"|");
 
-        // 添加用户提示
         hasher.update(user_prompt.as_bytes());
 
-        // 计算最终哈希值并格式化为十六进制字符串
         let hash = hasher.finalize();
         hex::encode(hash)
     }
@@ -320,24 +247,18 @@ impl ResponseCache {
     /// ```
     #[cfg(not(target_arch = "wasm32"))]
     pub fn get(&self, key: &str) -> Result<Option<String>> {
-        // 获取数据库连接的互斥锁
         let conn = self.conn.lock();
 
-        // 计算过期截止时间：当前时间 - TTL
         let now = Local::now();
         let cutoff = (now - Duration::minutes(self.ttl_minutes)).to_rfc3339();
 
-        // 查询未过期的缓存条目
-        // SQL: 只返回 prompt_hash 匹配且 created_at 晚于截止时间的记录
         let mut stmt = conn.prepare(
             "SELECT response FROM response_cache
              WHERE prompt_hash = ?1 AND created_at > ?2",
         )?;
 
-        // 执行查询，获取响应文本
         let result: Option<String> = stmt.query_row(params![key, cutoff], |row| row.get(0)).ok();
 
-        // 如果缓存命中，更新访问统计信息
         if result.is_some() {
             // 更新 accessed_at 为当前时间，并增加 hit_count
             // 这有助于 LRU 驱逐策略识别热门条目
@@ -404,14 +325,10 @@ impl ResponseCache {
     /// ```
     #[cfg(not(target_arch = "wasm32"))]
     pub fn put(&self, key: &str, model: &str, response: &str, token_count: u32) -> Result<()> {
-        // 获取数据库连接的互斥锁
         let conn = self.conn.lock();
 
-        // 获取当前时间戳（RFC 3339 格式）
         let now = Local::now().to_rfc3339();
 
-        // 插入或替换缓存条目
-        // 使用 INSERT OR REPLACE 确保相同键的重复写入不产生冲突
         conn.execute(
             "INSERT OR REPLACE INTO response_cache
              (prompt_hash, model, response, token_count, created_at, accessed_at, hit_count)
@@ -419,14 +336,10 @@ impl ResponseCache {
             params![key, model, response, token_count, now, now],
         )?;
 
-        // 步骤 1：清理过期条目
-        // 删除所有 created_at 早于 (当前时间 - TTL) 的记录
         let cutoff = (Local::now() - Duration::minutes(self.ttl_minutes)).to_rfc3339();
         conn.execute("DELETE FROM response_cache WHERE created_at <= ?1", params![cutoff])?;
 
-        // 步骤 2：LRU 驱逐 —— 如果超过最大条目数限制
-        // 删除最少访问的条目，直到条目数不超过 max_entries
-        // 使用 accessed_at 排序确定 LRU 顺序
+        // 按最后访问时间驱逐，保持条目数不超过 max_entries。
         #[allow(clippy::cast_possible_wrap)]
         let max = self.max_entries as i64;
         conn.execute(
@@ -560,11 +473,8 @@ impl ResponseCache {
     /// ```
     #[cfg(not(target_arch = "wasm32"))]
     pub fn clear(&self) -> Result<usize> {
-        // 获取数据库连接的互斥锁
         let conn = self.conn.lock();
 
-        // 删除所有缓存条目
-        // execute() 返回受影响的行数，即被删除的条目数
         let affected = conn.execute("DELETE FROM response_cache", [])?;
         Ok(affected)
     }

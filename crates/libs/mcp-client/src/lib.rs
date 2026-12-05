@@ -65,15 +65,7 @@ fn tool_policy_matches(entry: &str, tool_name: &str, tool_id: &str) -> bool {
     entry == tool_name || entry == tool_id
 }
 
-/// 返回 MCP server 的稳定名称。
-///
-/// # 参数
-///
-/// - `server`: MCP server 配置枚举。
-///
-/// # 返回值
-///
-/// 对受支持传输返回配置中的名称；未知传输返回 `"unknown"`，用于诊断输出。
+/// 返回配置中的稳定名称；未知传输返回 `"unknown"`，用于诊断。
 pub fn server_name(server: &McpServer) -> &str {
     match server {
         McpServer::Http(server) => &server.name,
@@ -92,20 +84,7 @@ pub fn server_transport(server: &McpServer) -> &'static str {
     }
 }
 
-/// 按稳定名称查找 MCP server。
-///
-/// # 参数
-///
-/// - `servers`: 已解析配置中的 MCP server 列表。
-/// - `name`: 用户提供的 server 名称，首尾空白会被忽略。
-///
-/// # 返回值
-///
-/// 找到时返回匹配的 server 引用。
-///
-/// # 错误
-///
-/// 当名称为空或配置中不存在对应 server 时返回明确错误。
+/// 按稳定名称查找 server，忽略输入名称首尾空白；空名称或未找到时返回错误。
 pub fn find_server_by_name<'a>(
     servers: &'a [McpServer],
     name: &str,
@@ -120,16 +99,8 @@ pub fn find_server_by_name<'a>(
         .ok_or_else(|| anyhow::anyhow!("unknown MCP server '{}'", name))
 }
 
-/// 将 MCP server 的关键连接信息转换为可展示的 JSON 摘要。
-///
-/// # 参数
-///
-/// - `server`: MCP server 配置枚举。
-///
-/// # 返回值
-///
-/// 返回包含名称、传输类型及非敏感连接字段的 JSON 值。远程 headers 与 stdio 环境变量
-/// 不会写入摘要，避免把潜在敏感配置暴露给工具输出。
+/// 返回名称、传输类型及连接字段的 JSON 摘要。
+/// 省略远程 headers 与 stdio 环境变量，避免泄露敏感配置。
 pub fn server_summary(server: &McpServer) -> Value {
     match server {
         McpServer::Http(server) => json!({
@@ -155,16 +126,7 @@ pub fn server_summary(server: &McpServer) -> Value {
     }
 }
 
-/// 将 MCP 资源内容转换为工具输出使用的 JSON 数组。
-///
-/// # 参数
-///
-/// - `contents`: MCP `read_resource` 返回的资源内容列表。
-///
-/// # 返回值
-///
-/// 每个资源会保留 URI、MIME 类型、内容载荷以及 `kind` 字段，方便调用端区分文本与
-/// 二进制资源。
+/// 将资源内容转为 JSON 数组，保留 URI、MIME 类型、载荷及区分文本/二进制的 `kind`。
 pub fn resource_contents_json(contents: &[ResourceContents]) -> Value {
     Value::Array(
         contents

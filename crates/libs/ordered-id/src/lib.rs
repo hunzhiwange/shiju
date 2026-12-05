@@ -140,14 +140,10 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// ID 的随机部分长度（不含前缀和时间戳部分）
-///
-/// 总 ID 长度 = 前缀长度 + 1（下划线）+ 12（时间戳 hex）+ 14（随机部分）= 26 字符
+/// ID 主体长度：12 个十六进制编码字符与 14 个 Base62 随机字符，不含前缀和下划线。
 const LENGTH: usize = 26;
 
-/// ID 生成器的内部状态
-///
-/// 用于在同一毫秒内生成多个 ID 时保证唯一性和顺序性。
+/// 同一毫秒内共享的时间戳与计数器状态。
 #[derive(Debug, Default, Clone, Copy)]
 struct State {
     /// 上次生成 ID 时的时间戳（毫秒）
@@ -156,49 +152,18 @@ struct State {
     counter: u64,
 }
 
-/// 全局 ID 生成状态
-///
-/// 使用 `Lazy` 和 `Mutex` 实现线程安全的全局状态管理。
-/// 确保在多线程环境下 ID 的唯一性和正确的时间戳排序。
+/// 串行更新同毫秒计数器，避免并发调用复用计数。
 static STATE: Lazy<Mutex<State>> = Lazy::new(|| Mutex::new(State::default()));
 
 #[cfg(any(test, coverage))]
 static FORCE_RANDOM_ERROR: AtomicBool = AtomicBool::new(false);
 
-/// 获取当前时间的毫秒级时间戳
-///
-/// # 返回值
-///
-/// 返回自 Unix 纪元（1970-01-01 00:00:00 UTC）以来的毫秒数。
-/// 如果系统时间获取失败或转换溢出，返回 `u64::MAX`。
-///
-/// # 实现细节
-///
-/// - 使用 `SystemTime::now()` 获取当前时间
-/// - 计算与 Unix 纪元的时长差
-/// - 将时长转换为毫秒
+/// 委托 `runtime_time` 获取当前 Unix 毫秒时间。
 fn now_ms() -> u64 {
     runtime_time::now_ms()
 }
 
-/// 生成指定长度的 Base62 随机字符串
-///
-/// Base62 字符集包含: 0-9, A-Z, a-z（共 62 个字符）
-///
-/// # 参数
-///
-/// - `length`: 要生成的随机字符串长度
-///
-/// # 返回值
-///
-/// - `Ok(String)`: 成功生成的 Base62 随机字符串
-/// - `Err(Error::Random)`: 随机数生成失败
-///
-/// # 实现细节
-///
-/// 1. 使用 `getrandom` 库获取密码学安全的随机字节
-/// 2. 将每个随机字节映射到 Base62 字符集中的一个字符
-/// 3. 通过取模运算确保字符在有效范围内
+/// 将随机字节取模映射到 `0-9A-Za-z`，随机源失败时返回 `Error::Random`。
 fn random_base62(length: usize) -> Result<String, Error> {
     const CHARS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let mut bytes = vec![0u8; length];
@@ -313,28 +278,7 @@ pub fn descending(prefix: Prefix, given: Option<&str>) -> Result<String, Error> 
     generate_id(prefix, true, given)
 }
 
-/// ID 生成的核心逻辑
-///
-/// 根据参数生成或验证 ID。
-///
-/// # 参数
-///
-/// - `prefix`: ID 的前缀类型
-/// - `descending`: 是否生成降序 ID（true 为降序，false 为升序）
-/// - `given`: 可选的已有 ID
-///
-/// # 返回值
-///
-/// - `Ok(String)`: 生成的或验证通过的 ID
-/// - `Err(Error::PrefixMismatch)`: 提供的 ID 前缀不匹配
-/// - `Err(Error::Random)`: 随机数生成失败
-///
-/// # 处理逻辑
-///
-/// 1. 如果未提供 `given`，调用 `create` 生成新 ID
-/// 2. 如果提供了 `given`，验证其前缀是否匹配：
-///    - 匹配：直接返回该 ID
-///    - 不匹配：返回 `PrefixMismatch` 错误
+/// 无给定 ID 时生成新 ID，否则仅校验前缀并原样返回。
 fn generate_id(prefix: Prefix, descending: bool, given: Option<&str>) -> Result<String, Error> {
     let Some(given) = given else {
         return create(prefix, descending, None);
@@ -346,52 +290,12 @@ fn generate_id(prefix: Prefix, descending: bool, given: Option<&str>) -> Result<
     Ok(given.to_string())
 }
 
-/// 创建新的唯一标识符
+/// 创建 `{prefix}_{12字符时间编码}{14字符Base62随机串}` 格式的 ID。
 ///
-/// 这是 ID 生成的核心函数，实现了时间戳编码、计数器管理和随机数生成。
-///
-/// # 参数
-///
-/// - `prefix`: ID 的前缀类型，用于标识实体类型
-/// - `descending`: 是否生成降序 ID
-///   - `false`: 升序，时间戳越大 ID 越大（适合正序排序）
-///   - `true`: 降序，时间戳越大 ID 越小（适合倒序排序）
-/// - `timestamp_ms`: 可选的自定义时间戳（毫秒）。如不提供，使用当前系统时间
-///
-/// # 返回值
-///
-/// - `Ok(String)`: 成功生成的 ID，格式为 `{prefix}_{timestamp_hex}{random}`
-/// - `Err(Error::Random)`: 随机数生成失败
-///
-/// # 实现细节
-///
-/// ## 时间戳编码
-///
-/// 时间戳编码采用了以下算法确保在同一毫秒内生成的 ID 有序且唯一：
-///
-/// 1. **时间戳 + 计数器组合**:
-///    - 将时间戳左移 12 位（乘以 0x1000）
-///    - 加上同一毫秒内的计数器值
-///    - 这样可以在同一毫秒内生成最多 4096 个有序 ID
-///
-/// 2. **计数器管理**:
-///    - 如果时间戳改变，重置计数器为 0
-///    - 如果时间戳相同，计数器递增（使用 saturating_add 防止溢出）
-///
-/// 3. **降序处理**:
-///    - 对组合值进行按位取反（`!`），使时间戳大的 ID 字符串更小
-///
-/// ## ID 结构
-///
-/// 最终 ID 格式: `{prefix}_{6字节时间戳hex}{14字符随机base62}`
-///
-/// - 时间戳部分: 6 字节（12 个 hex 字符）
-/// - 随机部分: 14 个 Base62 字符
-///
-/// # 并发安全
-///
-/// 使用全局 `Mutex<State>` 确保多线程环境下的唯一性和正确性。
-/// 即使在高并发场景下，也能保证 ID 的唯一性和有序性。
+/// `timestamp_ms` 为 Unix 毫秒时间，缺省使用当前时间。全局互斥状态串行维护
+/// 同毫秒计数，时间戳变化时清零，计数饱和递增。时间戳乘以 0x1000 后加计数，
+/// 降序时按位取反，再编码低 6 字节。
+/// 随机源失败时返回 `Error::Random`。
 ///
 /// # 示例
 ///

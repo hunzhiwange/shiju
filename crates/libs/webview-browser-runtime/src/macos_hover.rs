@@ -106,7 +106,9 @@ fn hovered_window(view: &NSView) -> Option<Retained<NSWindow>> {
     }
     let root = window.contentView()?;
     let point = window.mouseLocationOutsideOfEventStream();
-    let point = root.superview().map_or(point, |parent| parent.convertPoint_fromView(point, None));
+    // SAFETY: The retained window keeps its content view hierarchy alive on the main thread.
+    let parent = unsafe { root.superview() };
+    let point = parent.map_or(point, |parent| parent.convertPoint_fromView(point, None));
     if !root.hitTest(point)?.isDescendantOf(view)
         || NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
             NSEvent::mouseLocation(),

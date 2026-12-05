@@ -83,13 +83,18 @@ pub fn content<'a, Message: 'a>(parts: Content<'a, Message>) -> Element<'a, Mess
     } else {
         (6, queue_panel, column![input, bottom_bar])
     };
-    let body = column![]
-        .spacing(spacing)
-        .extend(queue_panel)
-        .extend(attachment_strip.map(Element::from))
-        .extend(file_refs.map(Element::from))
-        .extend(task_mode_form)
-        .push(input_block);
+    let above_input = [
+        queue_panel,
+        attachment_strip.map(Element::from),
+        file_refs.map(Element::from),
+        task_mode_form,
+    ];
+    let has_content_above =
+        above_input.iter().flatten().any(|item| !item.as_widget().size_hint().is_void());
+    let above_input = column(above_input.into_iter().flatten()).spacing(spacing);
+    // 文件引用卡片随输入增减，编辑器应保留在同一个 Iced 控件树节点上。
+    let body =
+        column![above_input, input_block].spacing(if has_content_above { spacing } else { 0 });
     let body = container(body).padding(Padding::ZERO.top(4));
     if let Some(context_card) = context_card {
         column![context_card, body].into()

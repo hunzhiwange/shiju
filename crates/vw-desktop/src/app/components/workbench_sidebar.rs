@@ -197,7 +197,7 @@ pub(crate) fn workspace_project_title<'a>(
         .align_y(Alignment::Center),
     )
     .on_press(change(!open))
-    .padding(0)
+    .padding([0, 8])
     .width(Length::Fill)
     .style(icon_btn_style);
     if !open {
@@ -234,7 +234,7 @@ pub(crate) fn workspace_project_title<'a>(
             Some(Message::WorkbenchProjects(Event::WorkspaceProjectSelected(
                 directory.to_owned(),
             ))),
-            tooltip::Position::Bottom,
+            tooltip::Position::Right,
         ));
     }
     let popup = container(column![

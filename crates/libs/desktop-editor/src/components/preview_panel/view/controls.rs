@@ -36,18 +36,6 @@ pub fn overlay_icon_button_style(theme: &Theme, status: button::Status) -> butto
 }
 
 /// 构建或定位 fullscreen button overlay，用于把浮层稳定附着到目标控件。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn preview_control_tooltip<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     label: &'a str,

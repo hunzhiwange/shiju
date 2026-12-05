@@ -32,18 +32,6 @@ use crate::card_style::{
 };
 
 /// 处理 tool web view 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_web_view<'a>(
     app: &CardInput<'a>,
     // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -326,18 +314,6 @@ pub fn tool_web_view<'a>(
 }
 
 /// 处理 web tool title 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn web_tool_title(
     i18n: desktop_i18n::I18n,
     base_title: &str,
@@ -365,18 +341,6 @@ pub(super) fn web_tool_title(
 }
 
 /// 处理 web metadata text 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn web_metadata_text(
     i18n: desktop_i18n::I18n,
     tool_name: &str,
@@ -423,18 +387,6 @@ pub(super) fn web_metadata_text(
 }
 
 /// 处理 web metadata field 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn web_metadata_field(value: &serde_json::Value, key: &str) -> Option<String> {
     value
         .get("renderHint")
@@ -466,18 +418,6 @@ pub(super) fn web_metadata_field(value: &serde_json::Value, key: &str) -> Option
 }
 
 /// 处理 web metadata number 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn web_metadata_number(value: &serde_json::Value, key: &str) -> Option<u64> {
     value
         .get("renderHint")
@@ -497,18 +437,6 @@ pub(super) fn web_metadata_number(value: &serde_json::Value, key: &str) -> Optio
 }
 
 /// 处理 web metadata bool 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `true` 表示当前输入满足该辅助函数描述的条件。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn web_metadata_bool(value: &serde_json::Value, key: &str) -> bool {
     value
         .get("renderHint")
@@ -529,18 +457,6 @@ pub(super) fn web_metadata_bool(value: &serde_json::Value, key: &str) -> bool {
 }
 
 /// 处理 web string field 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn web_string_field(value: &serde_json::Value, keys: &[&str]) -> Option<String> {
     for key in keys {
         if *key == "urls"

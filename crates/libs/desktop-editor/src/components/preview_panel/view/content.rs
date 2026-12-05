@@ -16,18 +16,6 @@ use iced::widget::{container, scrollable, text};
 use iced::{Element, Length};
 
 /// 构建 content base 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn build_content_base<'a, External: Clone + 'static>(tab: Option<ContentTab<'a>>, active_path: bool, i18n: desktop_i18n::I18n, empty: Element<'a, Message<External>>, #[cfg(not(target_arch = "wasm32"))] overlay: Element<'a, Message<External>>) -> Element<'a, Message<External>> {
     if active_path {
         if let Some(tab) = tab {

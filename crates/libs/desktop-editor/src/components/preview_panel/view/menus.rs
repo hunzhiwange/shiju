@@ -13,18 +13,6 @@ use iced::{Background, Border, Color, Element, Length, Vector};
 use super::super::styles::{file_icon_for, menu_button_style, small_icon_svg};
 
 /// 构建 menu ui 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn build_menu_ui<'a>(context_visible: bool, context_tab_exists: bool, i18n: desktop_i18n::I18n, nav: Option<&'a (String, f32, f32, Vec<(String, bool)>)>) -> Element<'a, Message> {
     let context_menu = build_context_menu(context_visible, context_tab_exists, i18n);
     let nav_popup = build_nav_popup(nav);
@@ -32,18 +20,6 @@ pub fn build_menu_ui<'a>(context_visible: bool, context_tab_exists: bool, i18n: 
 }
 
 /// 构建 context menu 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn build_context_menu<'a>(visible: bool, tab_exists: bool, i18n: desktop_i18n::I18n) -> Element<'a, Message> {
     if !visible { return container(Space::new()).into(); }
     let items: Element<'_, Message> = if tab_exists {
@@ -105,18 +81,6 @@ pub fn context_menu_container_style(theme: &iced::Theme) -> iced::widget::contai
 }
 
 /// 构建 nav popup 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn build_nav_popup(nav: Option<&(String, f32, f32, Vec<(String, bool)>)>) -> Element<'_, Message> {
     let Some((parent_path, _x, _y, items)) = nav else {
         return container(Space::new()).into();

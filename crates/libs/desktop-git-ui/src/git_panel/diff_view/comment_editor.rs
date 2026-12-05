@@ -83,18 +83,6 @@ pub fn diff_comment_editor_card_style(
 }
 
 /// 处理 diff comment editor 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_comment_editor<'a>(locale: config_ui::DesktopLocale, draft: Option<&'a GitDiffCommentDraft>) -> Option<Element<'a, Message>> {
     let draft = draft?;
     let file_label = diff_comment_file_label(&draft.range.file);

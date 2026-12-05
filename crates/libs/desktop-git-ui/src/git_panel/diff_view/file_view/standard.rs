@@ -16,18 +16,6 @@ use super::super::{DiffRenderCtx, diff_highlight_enabled};
 use super::diff_line_select_spacer;
 
 /// 渲染 equal line 对应的 diff 行、工具卡片或控件内容。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn render_equal_line(
     app: &DiffViewState<'_>,
     // render_ctx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。

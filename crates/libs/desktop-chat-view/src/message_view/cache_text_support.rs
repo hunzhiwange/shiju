@@ -15,67 +15,19 @@ use std::sync::Mutex;
 use desktop_chat_tools::tool_names::{is_compact_tool_call_trace, is_known_tool_name};
 
 /// 处理 truncate chars 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub use crate::presentation::truncate_chars;
 
 /// 将文本压缩为单行摘要，并按字符数截断。
 pub use desktop_chat_tools::card_style::single_line_preview;
 
 /// 处理 truncate lines middle 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub use desktop_chat_tools::text_layout::truncate_lines_middle;
 
 /// 拆出 Markdown 围栏及其后缀，供正文清理和代码块解析使用。
 /// 归一化 display text，让后续路径或文本比较保持确定性。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub use crate::message_view::text_normalize::normalize_display_text;
 
 /// 处理 fold fullwidth ascii 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn fold_fullwidth_ascii(input: &str) -> String {
     input
         .chars()
@@ -93,18 +45,6 @@ fn fold_fullwidth_ascii(input: &str) -> String {
 }
 
 /// 处理 is tool trace hint line 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `true` 表示当前输入满足该辅助函数描述的条件。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn is_tool_trace_hint_line(line: &str) -> bool {
     let folded = fold_fullwidth_ascii(line);
     let t_lower = folded.trim().to_ascii_lowercase();
@@ -116,18 +56,6 @@ fn is_tool_trace_hint_line(line: &str) -> bool {
 }
 
 /// 处理 strip internal tool trace 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn strip_internal_tool_trace(s: &str) -> String {
     static STRIPPED_TOOL_TRACE_CACHE: Lazy<Mutex<HashMap<u64, String>>> =
         Lazy::new(|| Mutex::new(HashMap::new()));
@@ -167,18 +95,6 @@ pub fn strip_internal_tool_trace(s: &str) -> String {
     }
 
     /// 处理 looks like tool leak line 对应的局部职责。
-    ///
-    /// # 参数
-    ///
-    /// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-    ///
-    /// # 返回值
-    ///
-    /// `true` 表示当前输入满足该辅助函数描述的条件。
-    ///
-    /// # 错误处理
-    ///
-    /// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
     fn looks_like_tool_leak_line(t_lower: &str) -> bool {
         t_lower.starts_with("tool ")
             || is_known_tool_name(t_lower)

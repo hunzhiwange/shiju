@@ -10,18 +10,6 @@ use super::{
 };
 
 /// 验证 apply patch paths match accepts relative absolute and diff prefixed paths 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn apply_patch_paths_match_accepts_relative_absolute_and_diff_prefixed_paths() {
     assert!(apply_patch_paths_match("a/src/main.rs", "src/main.rs"));
@@ -30,18 +18,6 @@ fn apply_patch_paths_match_accepts_relative_absolute_and_diff_prefixed_paths() {
 }
 
 /// 验证 find apply patch change prefers preview with full file bodies 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn find_apply_patch_change_prefers_preview_with_full_file_bodies() {
     let changes = vec![
@@ -77,18 +53,6 @@ fn find_apply_patch_change_prefers_preview_with_full_file_bodies() {
 }
 
 /// 解析 apply patch change files builds preview from patch input 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn parse_apply_patch_change_files_builds_preview_from_patch_input() {
     let patch = concat!(
@@ -112,18 +76,6 @@ fn parse_apply_patch_change_files_builds_preview_from_patch_input() {
 }
 
 /// 验证 collect apply patch changes falls back to patch input when changes block is missing 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn collect_apply_patch_changes_falls_back_to_patch_input_when_changes_block_is_missing() {
     let input = concat!(
@@ -141,18 +93,6 @@ fn collect_apply_patch_changes_falls_back_to_patch_input_when_changes_block_is_m
 }
 
 /// 验证 collect apply patch changes returns deleted entry without preview body 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn collect_apply_patch_changes_returns_deleted_entry_without_preview_body() {
     let input = concat!("*** Begin Patch\n", "*** Delete File: src/old.rs\n", "*** End Patch");
@@ -166,18 +106,6 @@ fn collect_apply_patch_changes_returns_deleted_entry_without_preview_body() {
 }
 
 /// 验证 collect apply patch changes prefers diff body over empty changes entry for deleted file 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn collect_apply_patch_changes_prefers_diff_body_over_empty_changes_entry_for_deleted_file() {
     let output = concat!(

@@ -23,18 +23,6 @@ use super::tool_parse::{
 };
 
 /// 处理 question request targets message 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn question_request_targets_message(
     request: Option<&question_types::Request>,
     // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -54,18 +42,6 @@ pub fn question_request_targets_message(
 }
 
 /// 处理 question request matches message 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `true` 表示当前输入满足该辅助函数描述的条件。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn question_request_matches_message(app: &ResultInput<'_>, msg_idx: usize) -> bool {
     question_request_targets_message(
         app.question_request,
@@ -74,18 +50,6 @@ fn question_request_matches_message(app: &ResultInput<'_>, msg_idx: usize) -> bo
 }
 
 /// 解析 questions 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回集合保持输入顺序或界面展示顺序，空集合表示没有可展示项。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn parse_questions(input: &str) -> Vec<question_types::Info> {
     let trimmed = input.trim();
     if !(trimmed.starts_with('{') || trimmed.starts_with('[')) {
@@ -103,18 +67,6 @@ pub(super) fn parse_questions(input: &str) -> Vec<question_types::Info> {
 }
 
 /// 解析 answers 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn parse_answers(value: &serde_json::Value, output: &str) -> BTreeMap<String, String> {
     if let Some(data) = tool_result_data(value)
         && let Some(answers) = data.get("answers")
@@ -141,18 +93,6 @@ pub(super) fn parse_answers(value: &serde_json::Value, output: &str) -> BTreeMap
 }
 
 /// 生成 derived summary，用于工具卡片或状态行的简短说明。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn derived_summary(
     app: &ResultInput<'_>,
     // questions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -202,18 +142,6 @@ pub(super) fn derived_summary(
 }
 
 /// 处理 tool question view 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_question_view<'a>(
     app: &ResultInput<'_>,
     // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。

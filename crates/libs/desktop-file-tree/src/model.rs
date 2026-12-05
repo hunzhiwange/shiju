@@ -17,36 +17,12 @@ pub struct FileTreeNode {
 
 impl FileTreeNode {
     /// 处理 has entries 对应的局部职责。
-    ///
-    /// # 参数
-    ///
-    /// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-    ///
-    /// # 返回值
-    ///
-    /// `true` 表示当前输入满足该辅助函数描述的条件。
-    ///
-    /// # 错误处理
-    ///
-    /// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
     pub fn has_entries(&self) -> bool {
         !self.files.is_empty() || !self.children.is_empty()
     }
 }
 
 /// 处理 subtree 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(test)]
 fn subtree<'a>(node: &'a FileTreeNode, prefix: &str) -> Option<&'a FileTreeNode> {
     if prefix.is_empty() {
@@ -62,49 +38,13 @@ fn subtree<'a>(node: &'a FileTreeNode, prefix: &str) -> Option<&'a FileTreeNode>
 }
 
 /// 处理 to rel 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn to_rel(project_root: &str, path: &str) -> String {
     /// 处理 normalize 对应的局部职责。
-    ///
-    /// # 参数
-    ///
-    /// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-    ///
-    /// # 返回值
-    ///
-    /// 返回字符串已经按界面展示或比较需求做过必要整理。
-    ///
-    /// # 错误处理
-    ///
-    /// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
     fn normalize(value: &str) -> String {
         value.trim().replace('\\', "/")
     }
 
     /// 处理 strip root prefix 对应的局部职责。
-    ///
-    /// # 参数
-    ///
-    /// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-    ///
-    /// # 返回值
-    ///
-    /// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-    ///
-    /// # 错误处理
-    ///
-    /// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
     fn strip_root_prefix<'a>(path: &'a str, root: &str) -> Option<&'a str> {
         path.strip_prefix(root)
             .map(|rest| rest.trim_start_matches('/'))
@@ -142,18 +82,6 @@ fn to_rel(project_root: &str, path: &str) -> String {
 }
 
 /// 构建 recursive file tree 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_recursive_file_tree(rel_files: &[String]) -> FileTreeNode {
     let mut tree = FileTreeNode::default();
 
@@ -180,36 +108,12 @@ fn build_recursive_file_tree(rel_files: &[String]) -> FileTreeNode {
 }
 
 /// 构建 file tree model 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn build_file_tree_model(project_root: &str, files: &[String]) -> FileTreeNode {
     let rel_files = files.iter().map(|path| to_rel(project_root, path)).collect::<Vec<_>>();
     build_recursive_file_tree(&rel_files)
 }
 
 /// 构建 file tree subtree 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(test)]
 pub fn build_file_tree_subtree(
     project_root: &str,

@@ -2,25 +2,9 @@
 //!
 //! 本模块提供状态、路径、文本、主题、时间或菜单相关的小型工具，供聊天面板视图复用。
 
-/// 重新导出 use std::time::UNIX_EPOCH，让上层模块通过稳定路径访问。
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::UNIX_EPOCH;
 
-
-
-/// 处理 project last modified ms 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn project_last_modified_ms(project_updated_at_ms: Option<u64>, project_path: Option<&str>) -> Option<u64> {
     if let Some(updated_at_ms) = project_updated_at_ms
         && updated_at_ms > 0
@@ -55,18 +39,6 @@ pub fn project_last_modified_ms(project_updated_at_ms: Option<u64>, project_path
 }
 
 /// 生成 modified label，用于界面中显示更短的相对信息。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn relative_modified_label(i18n: desktop_i18n::I18n, modified_ms: Option<u64>, now_ms: u64) -> String {
     let Some(modified_ms) = modified_ms else {
         return i18n.__("最后修改 暂无").to_string();
@@ -79,18 +51,6 @@ pub fn relative_modified_label(i18n: desktop_i18n::I18n, modified_ms: Option<u64
 }
 
 /// 生成 time bucket，用于界面中显示更短的相对信息。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn relative_time_bucket(ts_ms: u64, now_ms: u64) -> (u8, u64) {
     if ts_ms == 0 || ts_ms >= now_ms {
         return (0, 0);
@@ -113,18 +73,6 @@ pub fn relative_time_bucket(ts_ms: u64, now_ms: u64) -> (u8, u64) {
 }
 
 /// 生成 time label for bucket，用于界面中显示更短的相对信息。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn relative_time_label_for_bucket(bucket: (u8, u64)) -> String {
     match bucket {
         (0, _) => "刚刚".to_string(),
@@ -138,33 +86,8 @@ pub fn relative_time_label_for_bucket(bucket: (u8, u64)) -> String {
 }
 
 /// 生成 time label，用于界面中显示更短的相对信息。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn relative_time_label(ts_ms: u64) -> String {
     relative_time_label_for_bucket(relative_time_bucket(ts_ms, runtime_time::now_ms()))
 }
 
-/// 处理 format chat time label 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub use desktop_i18n::chat_time::format_chat_time_label;

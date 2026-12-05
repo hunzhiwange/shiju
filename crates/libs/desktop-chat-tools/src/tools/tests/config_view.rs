@@ -25,18 +25,6 @@ fn parse_config_result_from_output_rejects_non_json_text() {
 }
 
 /// 解析 config result from output reads set shape 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn parse_config_result_from_output_reads_set_shape() {
     let result = parse_config_result_from_output(
@@ -82,18 +70,6 @@ fn summary_from_result_handles_failures_and_overview_gets() {
 }
 
 /// 解析 config input reads pending write request 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn parse_config_input_reads_pending_write_request() {
     let input = parse_config_input(r#"{"setting":"appUi.terminalTheme","value":"monokai"}"#)

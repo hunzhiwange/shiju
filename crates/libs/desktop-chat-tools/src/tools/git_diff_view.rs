@@ -39,18 +39,6 @@ pub(super) struct GitDiffPreview {
 }
 
 /// 处理 append preview line 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn append_preview_line(buf: &mut String, line: &str) {
     if !buf.is_empty() {
         buf.push('\n');
@@ -59,18 +47,6 @@ pub(super) fn append_preview_line(buf: &mut String, line: &str) {
 }
 
 /// 处理 append preview gap 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn append_preview_gap(buf: &mut String) {
     if !buf.is_empty() && !buf.ends_with("\n\n") {
         buf.push('\n');
@@ -78,18 +54,6 @@ pub(super) fn append_preview_gap(buf: &mut String) {
 }
 
 /// 处理 is git diff tool 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `true` 表示当前输入满足该辅助函数描述的条件。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn is_git_diff_tool(tool_name: &str, input: &str) -> bool {
     if tool_name == "git_diff" {
         return true;
@@ -106,18 +70,6 @@ pub(super) fn is_git_diff_tool(tool_name: &str, input: &str) -> bool {
 }
 
 /// 处理 structured git diff output 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn structured_git_diff_output(value: &serde_json::Value) -> Option<serde_json::Value> {
     value
         .get("result")
@@ -141,18 +93,6 @@ pub(super) fn structured_git_diff_output(value: &serde_json::Value) -> Option<se
 }
 
 /// 解析 git diff previews 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn parse_git_diff_previews(
     input: &str,
     value: &serde_json::Value,
@@ -260,18 +200,6 @@ pub(super) fn parse_git_diff_previews(
 }
 
 /// 根据主题与状态计算 tool card style。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn tool_card_style(
     theme: &Theme,
     // is_error 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -306,18 +234,6 @@ pub(super) fn tool_card_style(
 }
 
 /// 根据主题与状态计算 tool content style。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_content_style(theme: &Theme, is_error: bool) -> iced::widget::container::Style {
     let ext = theme.extended_palette();
     let is_dark =
@@ -348,18 +264,6 @@ pub fn tool_content_style(theme: &Theme, is_error: bool) -> iced::widget::contai
 }
 
 /// 构建 tool item button style 控件，并绑定既有消息或样式。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn tool_item_button_style(
     theme: &Theme,
     // status 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -399,18 +303,6 @@ pub(super) fn tool_item_button_style(
 }
 
 /// 处理 secondary text 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn secondary_text(theme: &Theme, dark_alpha: f32, light_alpha: f32) -> Color {
     let is_dark =
         theme.palette().background.r + theme.palette().background.g + theme.palette().background.b
@@ -423,18 +315,6 @@ pub(super) fn secondary_text(theme: &Theme, dark_alpha: f32, light_alpha: f32) -
 }
 
 /// 处理 diff pill 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn diff_pill<'a, Host: Clone + 'static>(i18n: desktop_i18n::I18n) -> Element<'a, Message<Host>> {
     container(text(i18n.__("查看 Diff")).size(14).style(|theme: &Theme| {
         iced::widget::text::Style {
@@ -467,18 +347,6 @@ fn diff_pill<'a, Host: Clone + 'static>(i18n: desktop_i18n::I18n) -> Element<'a,
 }
 
 /// 处理 git diff title 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn git_diff_title(preview: &GitDiffPreview) -> String {
     let mut title = preview.path.clone();
     if preview.additions > 0 || preview.deletions > 0 {
@@ -491,31 +359,7 @@ pub(super) fn git_diff_title(preview: &GitDiffPreview) -> String {
 }
 
 /// 渲染 git diff content 对应的 diff 行、工具卡片或控件内容。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 /// 处理 git diff body 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
     app: &ResultInput<'_>,
     // previews 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -612,18 +456,6 @@ pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
 }
 
 /// 处理 tool git diff view 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_git_diff_view<'a, Host: Clone + 'static>(
     app: &ResultInput<'_>,
     // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。

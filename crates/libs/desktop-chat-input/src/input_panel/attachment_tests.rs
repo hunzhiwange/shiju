@@ -25,18 +25,6 @@ fn truncate_attachment_name_middle_preserves_short_name() {
 }
 
 /// 验证 truncate attachment name middle preserves extension and total length 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 
 #[test]
 fn truncate_attachment_name_middle_preserves_extension_and_total_length() {
@@ -47,18 +35,6 @@ fn truncate_attachment_name_middle_preserves_extension_and_total_length() {
 }
 
 /// 验证 truncate attachment name middle falls back without extension 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 
 #[test]
 fn truncate_attachment_name_middle_falls_back_without_extension() {

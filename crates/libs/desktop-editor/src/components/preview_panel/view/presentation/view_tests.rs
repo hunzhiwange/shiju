@@ -19,18 +19,6 @@ use super::{
 };
 
 /// 验证 preview breadcrumb segments use relative path inside project 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn preview_breadcrumb_segments_use_relative_path_inside_project() {
     let segments =
@@ -40,18 +28,6 @@ fn preview_breadcrumb_segments_use_relative_path_inside_project() {
 }
 
 /// 验证 preview breadcrumb segments fall back to absolute path outside project 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn preview_breadcrumb_segments_fall_back_to_absolute_path_outside_project() {
     let segments =
@@ -61,18 +37,6 @@ fn preview_breadcrumb_segments_fall_back_to_absolute_path_outside_project() {
 }
 
 /// 验证 active preview lsp badge state keeps label short for ready server 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_keeps_label_short_for_ready_server() {
@@ -83,18 +47,6 @@ fn active_preview_lsp_badge_state_keeps_label_short_for_ready_server() {
 }
 
 /// 验证 active preview lsp badge state marks syncing servers with working tone 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_marks_syncing_servers_with_working_tone() {
@@ -105,18 +57,6 @@ fn active_preview_lsp_badge_state_marks_syncing_servers_with_working_tone() {
 }
 
 /// 验证 active preview lsp badge state uses lsp label for unavailable language service 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_uses_lsp_label_for_unavailable_language_service() {
@@ -127,18 +67,6 @@ fn active_preview_lsp_badge_state_uses_lsp_label_for_unavailable_language_servic
 }
 
 /// 验证 active preview lsp badge state marks plain text without language service 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_marks_plain_text_without_language_service() {
@@ -149,18 +77,6 @@ fn active_preview_lsp_badge_state_marks_plain_text_without_language_service() {
 }
 
 /// 验证 active preview lsp badge uses editor theme palette 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_uses_editor_theme_palette() {
@@ -175,18 +91,6 @@ fn active_preview_lsp_badge_uses_editor_theme_palette() {
 }
 
 /// 验证 active preview lsp badge dot uses editor theme palette 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_dot_uses_editor_theme_palette() {

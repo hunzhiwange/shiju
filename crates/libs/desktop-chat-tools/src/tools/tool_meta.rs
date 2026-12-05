@@ -26,18 +26,6 @@ pub use crate::tool_presentation::{
 pub use crate::tool_presentation::{localized_tool_inline_summary, localized_tool_inline_summary_unbounded};
 
 /// 处理 tool emoji 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(test)]
 pub fn tool_emoji(tool_name: &str) -> &'static str {
     let tool_name = canonical_tool_name(tool_name).to_ascii_lowercase();
@@ -84,18 +72,6 @@ pub fn tool_emoji(tool_name: &str) -> &'static str {
 }
 
 /// 处理 tool icon 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_icon(tool_name: &str) -> Icon {
     let tool_name = canonical_tool_name(tool_name).to_ascii_lowercase();
     match tool_name.as_str() {
@@ -158,49 +134,13 @@ fn tool_icon_badge_color(theme: &Theme, is_compact_file_tool: bool, visual: Tool
 }
 
 /// 处理 tool verb 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 /// 处理 tool header label 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_header_label(tool_name: &str) -> String {
     let verb = tool_verb(tool_name);
     verb.to_string()
 }
 
 /// 处理 tool icon badge 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_icon_badge<'a, Message: 'static>(tool_name: &str, visual: ToolVisual) -> Element<'a, Message> {
     let icon = icon_svg(tool_icon(tool_name))
         .width(Length::Fixed(tool_icon_badge_size(tool_name)))
@@ -223,18 +163,6 @@ pub fn tool_icon_badge<'a, Message: 'static>(tool_name: &str, visual: ToolVisual
 }
 
 /// 处理 tool header title 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_header_title<'a, Message: 'static>(
     tool_name: &str,
     // title 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -329,18 +257,6 @@ pub(super) fn tool_activity_header_with_badge<'a, Message: 'static>(
 }
 
 /// 生成 tool inline summary，用于工具卡片或状态行的简短说明。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(test)]
 #[path = "tool_meta_tests.rs"]
 mod tool_meta_tests;

@@ -12,18 +12,6 @@ use super::tool_meta::tool_inline_summary;
 use super::tool_parse::{tool_call_id_from_raw, tool_error_text, tool_status, tool_summary_text};
 
 /// 解析或展示工具权限请求的 pending permission targets message 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn pending_permission_targets_message(
     request: Option<&gateway_interaction::PendingPermissionRequestDto>,
     // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -43,18 +31,6 @@ pub fn pending_permission_targets_message(
 }
 
 /// 解析或展示工具权限请求的 pending permission targets tool call 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn pending_permission_targets_tool_call(
     request: Option<&gateway_interaction::PendingPermissionRequestDto>,
     // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -84,18 +60,6 @@ pub fn pending_permission_targets_tool_call(
 }
 
 /// 解析或展示工具权限请求的 pending permission request for tool call 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn pending_permission_request_for_tool_call<'a>(
     requests: &'a [gateway_interaction::PendingPermissionRequestDto],
     // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -124,18 +88,6 @@ pub fn pending_permission_request_for_tool_call<'a>(
 }
 
 /// 解析或展示工具权限请求的 pending permission request for message 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn pending_permission_request_for_message<'a>(
     requests: &'a [gateway_interaction::PendingPermissionRequestDto],
     // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -151,18 +103,6 @@ pub fn pending_permission_request_for_message<'a>(
 }
 
 /// 解析或展示工具权限请求的 pending permission badge label 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn pending_permission_badge_label(
     i18n: desktop_i18n::I18n,
     requests: &[gateway_interaction::PendingPermissionRequestDto],
@@ -182,18 +122,6 @@ pub fn pending_permission_badge_label(
 }
 
 /// 解析或展示工具权限请求的 pending permission request badge label 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn pending_permission_request_badge_label(
     i18n: desktop_i18n::I18n,
     requests: &[gateway_interaction::PendingPermissionRequestDto],
@@ -223,18 +151,6 @@ pub enum ToolPermissionState {
 }
 
 /// 解析或展示工具权限请求的 tool permission state 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_permission_state(
     tool_name: &str,
     // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -298,18 +214,6 @@ pub fn tool_permission_state(
 }
 
 /// 解析或展示工具权限请求的 tool permission summary 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_permission_summary(
     tool_name: &str,
     // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -324,18 +228,6 @@ pub fn tool_permission_summary(
 }
 
 /// 解析或展示工具权限请求的 tool permission detail text 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_permission_detail_text(
     tool_name: &str,
     // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -371,18 +263,6 @@ pub fn tool_permission_detail_text(
 }
 
 /// 解析或展示工具权限请求的 tool permission error text 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_permission_error_text(
     tool_name: &str,
     // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -402,18 +282,6 @@ pub fn tool_permission_error_text(
 }
 
 /// 解析或展示工具权限请求的 tool permission target summary 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_permission_target_summary(
     tool_name: &str,
     // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -426,18 +294,6 @@ pub fn tool_permission_target_summary(
 }
 
 /// 解析或展示工具权限请求的 tool permission title 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[cfg(test)]
 pub fn tool_permission_title(
     base_title: &str,
@@ -453,18 +309,6 @@ pub fn tool_permission_title(
 }
 
 /// 解析或展示工具权限请求的 permission request input summary 状态。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn permission_request_input_summary(
     tool_name: &str,
     // input 保存该结构在渲染、解析或测试断言中需要直接访问的数据。

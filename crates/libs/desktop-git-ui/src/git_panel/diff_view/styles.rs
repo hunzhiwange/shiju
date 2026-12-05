@@ -9,36 +9,11 @@ use super::{DiffViewState, DiffMessage as Message};
 
 use super::{DIFF_SPLIT_DIVIDER_WIDTH, DiffSplitPaneTone, markers};
 
-/// 处理 is dark theme 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `true` 表示当前输入满足该辅助函数描述的条件。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn is_dark_theme(theme: &iced::Theme) -> bool {
     theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
 }
 
 /// 根据主题与语义状态计算 blend color。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn blend_color(a: Color, b: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
     Color::from_rgba(
@@ -49,25 +24,11 @@ pub fn blend_color(a: Color, b: Color, t: f32) -> Color {
     )
 }
 
-/// 处理 diff pane base background 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_pane_base_background(theme: &iced::Theme, tone: DiffSplitPaneTone) -> Color {
     let ext = theme.extended_palette();
     let is_dark = is_dark_theme(theme);
 
     match tone {
-        // DiffSplitPaneTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         DiffSplitPaneTone::Neutral => {
             if is_dark {
                 ext.background.base.color.scale_alpha(0.08)
@@ -99,19 +60,6 @@ pub fn diff_pane_base_background(theme: &iced::Theme, tone: DiffSplitPaneTone) -
     }
 }
 
-/// 处理 diff pane background 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_pane_background(
     theme: &iced::Theme,
     tone: DiffSplitPaneTone,
@@ -217,24 +165,9 @@ pub fn diff_split_divider_style(theme: &iced::Theme) -> iced::widget::container:
     }
 }
 
-/// 处理 merge diff row 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn merge_diff_row<'a, Message: 'a>(
     content: Element<'a, Message>,
-    // tone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tone: DiffSplitPaneTone,
-    // emphasized 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     emphasized: bool,
 ) -> Element<'a, Message> {
     container(content)
@@ -243,24 +176,9 @@ pub fn merge_diff_row<'a, Message: 'a>(
         .into()
 }
 
-/// 处理 merge diff row with background 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn merge_diff_row_with_background<'a, Message: 'a>(
     content: Element<'a, Message>,
-    // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     background: Color,
-    // emphasized 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     emphasized: bool,
 ) -> Element<'a, Message> {
     container(content)
@@ -271,41 +189,13 @@ pub fn merge_diff_row_with_background<'a, Message: 'a>(
         .into()
 }
 
-/// 处理 diff highlight enabled 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `true` 表示当前输入满足该辅助函数描述的条件。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_highlight_enabled(_app: &DiffViewState<'_>) -> bool {
     true
 }
 
-/// 处理 diff split pane 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_split_pane<'a, Message: 'a>(
     content: Element<'a, Message>,
-    // tone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tone: DiffSplitPaneTone,
-    // emphasized 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     emphasized: bool,
 ) -> Element<'a, Message> {
     container(content)
@@ -316,24 +206,9 @@ pub fn diff_split_pane<'a, Message: 'a>(
         .into()
 }
 
-/// 处理 diff split pane with background 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_split_pane_with_background<'a, Message: 'a>(
     content: Element<'a, Message>,
-    // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     background: Color,
-    // emphasized 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     emphasized: bool,
 ) -> Element<'a, Message> {
     container(content)
@@ -345,40 +220,13 @@ pub fn diff_split_pane_with_background<'a, Message: 'a>(
         .into()
 }
 
-/// 处理 diff line number with background 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_line_number_with_background<'a, Message: 'a>(
     content: Element<'a, Message>,
-    // _background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _background: Color,
 ) -> Element<'a, Message> {
     content
 }
 
-/// 处理 diff split divider 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn diff_split_divider<'a, Message: 'a>() -> Element<'a, Message> {
     container(Space::new().width(Length::Fill).height(Length::Fill))
         .width(Length::Fixed(DIFF_SPLIT_DIVIDER_WIDTH))
@@ -387,31 +235,14 @@ pub fn diff_split_divider<'a, Message: 'a>() -> Element<'a, Message> {
         .into()
 }
 
-/// 处理 split line number area 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn split_line_number_area(
     file: &str,
-    // line_info 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     line_info: Option<(usize, bool)>,
-    // content 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     content: &str,
-    // tone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tone: markers::LineNumberTone,
 ) -> Element<'static, Message> {
     match line_info {
         Some((line, is_old)) => {
-            // MouseArea 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             MouseArea::new(markers::line_number_cell_with_tone((line + 1).to_string(), tone))
                 .on_press(Message::DiffDragSelectStart(
                     file.to_string(),

@@ -153,18 +153,6 @@ struct LspCallSite {
 }
 
 /// 处理 tool lsp view 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn tool_lsp_view<'a>(
     app: &ResultInput<'_>,
     // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -286,18 +274,6 @@ pub fn tool_lsp_view<'a>(
 }
 
 /// 生成 summary from data，用于工具卡片或状态行的简短说明。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn summary_from_data(i18n: desktop_i18n::I18n, data: &LspToolData) -> String {
     if data.result_count > 0 {
         return meta_text(i18n, data);
@@ -309,18 +285,6 @@ pub(super) fn summary_from_data(i18n: desktop_i18n::I18n, data: &LspToolData) ->
 }
 
 /// 处理 meta text 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回字符串已经按界面展示或比较需求做过必要整理。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn meta_text(i18n: desktop_i18n::I18n, data: &LspToolData) -> String {
     match data.operation.as_str() {
         "hover" => {
@@ -361,18 +325,6 @@ pub(super) fn meta_text(i18n: desktop_i18n::I18n, data: &LspToolData) -> String 
 }
 
 /// 处理 action title 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub(super) fn action_title(operation: &str) -> &'static str {
     match operation {
         "goToDefinition" => "跳转定义",
@@ -389,18 +341,6 @@ pub(super) fn action_title(operation: &str) -> &'static str {
 }
 
 /// 构建 error body 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_error_body<'a>(error_text: &str) -> Element<'a, Message> {
     container(text(truncate_chars(error_text.trim(), 400)).size(14).style(|theme: &Theme| {
         // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -432,18 +372,6 @@ fn build_error_body<'a>(error_text: &str) -> Element<'a, Message> {
 }
 
 /// 构建 success body 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_success_body<'a>(
     i18n: desktop_i18n::I18n,
     data: &LspToolData,
@@ -474,18 +402,6 @@ fn build_success_body<'a>(
 }
 
 /// 构建 location list 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_location_list<'a>(
     i18n: desktop_i18n::I18n,
     items: &[LspLocationItem],
@@ -515,18 +431,6 @@ fn build_location_list<'a>(
 }
 
 /// 构建 symbol list 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_symbol_list<'a>(
     i18n: desktop_i18n::I18n,
     items: &[LspDocumentSymbolItem],
@@ -551,18 +455,6 @@ fn build_symbol_list<'a>(
 }
 
 /// 构建 call list 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_call_list<'a>(
     i18n: desktop_i18n::I18n,
     items: &[LspCallHierarchyItem],
@@ -600,18 +492,6 @@ fn build_call_list<'a>(
 }
 
 /// 构建 open item button 控件，并绑定既有消息或样式。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn open_item_button<'a>(
     absolute_path: String,
     primary: String,
@@ -639,18 +519,6 @@ fn open_item_button<'a>(
 }
 
 /// 构建 scroll box 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_scroll_box<'a>(content: iced::widget::Column<'a, Message>) -> Element<'a, Message> {
     scrollable(
         container(content).width(Length::Fill).padding([8, 10]).style(simplified_code_block_style),
@@ -661,18 +529,6 @@ fn build_scroll_box<'a>(content: iced::widget::Column<'a, Message>) -> Element<'
 }
 
 /// 构建 text body 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 fn build_text_body<'a>(body: &str) -> Element<'a, Message> {
     let preview = truncate_lines_middle(body.trim(), 80, 500);
     scrollable(

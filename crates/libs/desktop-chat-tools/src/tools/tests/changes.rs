@@ -5,18 +5,6 @@
 use super::{parse_changes_file_summaries, parse_changes_files};
 
 /// 解析 changes file summaries extracts metadata without file bodies 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn parse_changes_file_summaries_extracts_metadata_without_file_bodies() {
     let output = concat!(
@@ -36,18 +24,6 @@ fn parse_changes_file_summaries_extracts_metadata_without_file_bodies() {
 }
 
 /// 解析 changes files keeps full file bodies for expanded rows 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn parse_changes_files_keeps_full_file_bodies_for_expanded_rows() {
     let output = concat!(
@@ -66,18 +42,6 @@ fn parse_changes_files_keeps_full_file_bodies_for_expanded_rows() {
 }
 
 /// 解析 changes files ignores closing tag text before changes block 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn parse_changes_files_ignores_closing_tag_text_before_changes_block() {
     let output = concat!(

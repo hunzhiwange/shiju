@@ -5,18 +5,6 @@
 use super::model::{FileTreeNode, build_file_tree_model, build_file_tree_subtree};
 
 /// 构建 file tree model groups files by directory 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn build_file_tree_model_groups_files_by_directory() {
     let files = vec![
@@ -34,18 +22,6 @@ fn build_file_tree_model_groups_files_by_directory() {
 }
 
 /// 构建 file tree model accepts relative paths 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn build_file_tree_model_accepts_relative_paths() {
     let files = vec!["src/main.rs".to_string(), "src/lib.rs".to_string(), "README.md".to_string()];
@@ -57,18 +33,6 @@ fn build_file_tree_model_accepts_relative_paths() {
 }
 
 /// 构建 file tree model strips project name prefix 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn build_file_tree_model_strips_project_name_prefix() {
     let files = vec![
@@ -84,18 +48,6 @@ fn build_file_tree_model_strips_project_name_prefix() {
 }
 
 /// 构建 file tree subtree loads only requested directory 对应的 Iced 界面片段或中间数据。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn build_file_tree_subtree_loads_only_requested_directory() {
     let files = vec![
@@ -114,18 +66,6 @@ fn build_file_tree_subtree_loads_only_requested_directory() {
 }
 
 /// 验证 subtree returns nested directory without rebuilding paths 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn subtree_returns_nested_directory_without_rebuilding_paths() {
     let files = vec![
@@ -140,18 +80,6 @@ fn subtree_returns_nested_directory_without_rebuilding_paths() {
 }
 
 /// 验证 empty model reports no entries 这一行为，确保对应解析或视图契约稳定。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 无返回值时，函数通过发布消息或更新局部状态完成交互。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 #[test]
 fn empty_model_reports_no_entries() {
     let tree = FileTreeNode::default();

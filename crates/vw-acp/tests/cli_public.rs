@@ -50,7 +50,6 @@ struct RecordingProgram {
     help_texts: Vec<String>,
 }
 
-/// 验证 detect_agent_token_skips_known_global_flags 覆盖的公共 CLI 行为保持稳定。
 #[test]
 fn detect_agent_token_skips_known_global_flags() {
     let argv = vec![
@@ -68,7 +67,6 @@ fn detect_agent_token_skips_known_global_flags() {
     );
 }
 
-/// 验证 detect_agent_token_marks_agent_override 覆盖的公共 CLI 行为保持稳定。
 #[test]
 fn detect_agent_token_marks_agent_override() {
     let argv = vec!["--agent=./custom-server".to_string(), "prompt".to_string()];
@@ -79,7 +77,6 @@ fn detect_agent_token_marks_agent_override() {
     );
 }
 
-/// 验证 build_public_cli_plan_adds_dynamic_agent_for_unknown_positional_token 覆盖的公共 CLI 行为保持稳定。
 #[test]
 fn build_public_cli_plan_adds_dynamic_agent_for_unknown_positional_token() {
     let config = test_config();
@@ -117,7 +114,6 @@ fn resolve_dynamic_agent_command_rejects_registered_agents_and_top_level_verbs()
     );
 }
 
-/// 验证 resolve_root_prompt_action_matches_typescript_behavior 覆盖的公共 CLI 行为保持稳定。
 #[test]
 fn resolve_root_prompt_action_matches_typescript_behavior() {
     let prompt_parts = Vec::<String>::new();
@@ -139,7 +135,6 @@ fn resolve_root_prompt_action_matches_typescript_behavior() {
     );
 }
 
-/// 验证 configure_public_cli_registers_agent_commands_root_prompt_and_help_text 覆盖的公共 CLI 行为保持稳定。
 #[test]
 fn configure_public_cli_registers_agent_commands_root_prompt_and_help_text() {
     let config = test_config();

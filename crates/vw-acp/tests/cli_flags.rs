@@ -45,7 +45,6 @@ fn test_config() -> ResolvedAcpxConfig {
     }
 }
 
-/// 验证 parse_output_format_supports_known_values 覆盖的 CLI 标志规则保持稳定。
 #[test]
 fn parse_output_format_supports_known_values() {
     assert_eq!(parse_output_format("text").unwrap(), OutputFormat::Text);
@@ -54,7 +53,6 @@ fn parse_output_format_supports_known_values() {
     assert!(parse_output_format("yaml").is_err());
 }
 
-/// 验证 parse_allowed_tools_handles_empty_and_invalid_entries 覆盖的 CLI 标志规则保持稳定。
 #[test]
 fn parse_allowed_tools_handles_empty_and_invalid_entries() {
     assert_eq!(parse_allowed_tools("").unwrap(), Vec::<String>::new());
@@ -69,7 +67,6 @@ fn parse_allowed_tools_handles_empty_and_invalid_entries() {
     assert!(parse_allowed_tools("read,,write").is_err());
 }
 
-/// 验证 parse_prompt_retries_accepts_non_negative_integer_values 覆盖的 CLI 标志规则保持稳定。
 #[test]
 fn parse_prompt_retries_accepts_non_negative_integer_values() {
     assert_eq!(parse_prompt_retries("0").unwrap(), 0);
@@ -78,7 +75,6 @@ fn parse_prompt_retries_accepts_non_negative_integer_values() {
     assert!(parse_prompt_retries("1.2").is_err());
 }
 
-/// 验证 resolve_permission_mode_rejects_conflicting_flags 覆盖的 CLI 标志规则保持稳定。
 #[test]
 fn resolve_permission_mode_rejects_conflicting_flags() {
     let flags = PermissionFlags { approve_all: true, approve_reads: true, deny_all: false };
@@ -86,7 +82,6 @@ fn resolve_permission_mode_rejects_conflicting_flags() {
     assert!(has_explicit_permission_mode_flag(&flags));
 }
 
-/// 验证 resolve_global_flags_enforces_json_strict_constraints 覆盖的 CLI 标志规则保持稳定。
 #[test]
 fn resolve_global_flags_enforces_json_strict_constraints() {
     let config = test_config();
@@ -98,7 +93,6 @@ fn resolve_global_flags_enforces_json_strict_constraints() {
     assert!(resolve_global_flags(&options, &config).is_err());
 }
 
-/// 验证 resolve_agent_invocation_applies_registry_and_absolute_cwd 覆盖的 CLI 标志规则保持稳定。
 #[test]
 fn resolve_agent_invocation_applies_registry_and_absolute_cwd() {
     let config = test_config();
@@ -109,7 +103,6 @@ fn resolve_agent_invocation_applies_registry_and_absolute_cwd() {
     assert!(std::path::Path::new(&resolved.cwd).is_absolute());
 }
 
-/// 验证 resolve_session_name_prefers_local_flag_and_validates_global 覆盖的 CLI 标志规则保持稳定。
 #[test]
 fn resolve_session_name_prefers_local_flag_and_validates_global() {
     let flags = StatusFlags { session: Some(" local ".to_string()) };

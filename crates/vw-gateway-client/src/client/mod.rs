@@ -1,13 +1,6 @@
 //! 网关客户端主模块。
 //!
 //! 本模块负责聚合各业务 API 子模块，并提供统一的 [`GatewayClient`] 入口。
-//! 业务能力按领域拆分到多个文件中，例如：
-//! - `config_api`: 配置读写
-//! - `project_api`: 项目与 worktree 管理
-//! - `session_api`: 会话与 UI 持久化
-//! - `file_api`: 文件树与文件操作
-//! - `desktop_settings_api`: 桌面偏好与外部应用集成
-//!
 //! [`GatewayClient`] 显式持有共享 HTTP 传输。
 
 #[cfg(not(target_arch = "wasm32"))]

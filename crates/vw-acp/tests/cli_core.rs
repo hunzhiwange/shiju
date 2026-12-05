@@ -52,7 +52,6 @@ fn temp_file_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("vw-acp-{name}-{suffix}.txt"))
 }
 
-/// 验证 top_level_verbs_match_typescript_contract 覆盖的 CLI 行为保持稳定。
 #[test]
 fn top_level_verbs_match_typescript_contract() {
     let verbs = top_level_verbs();
@@ -63,7 +62,6 @@ fn top_level_verbs_match_typescript_contract() {
     assert!(verbs.contains("help"));
 }
 
-/// 验证 bootstrap_plan_detects_version_queue_owner_and_skillflag 覆盖的 CLI 行为保持稳定。
 #[test]
 fn bootstrap_plan_detects_version_queue_owner_and_skillflag() {
     let argv = vec![
@@ -99,7 +97,6 @@ fn bootstrap_plan_detects_version_queue_owner_and_skillflag() {
     assert!(should_maybe_handle_skillflag(&argv));
 }
 
-/// 验证 command_argv_supports_native_rust_process_args 覆盖的 CLI 行为保持稳定。
 #[test]
 fn command_argv_supports_native_rust_process_args() {
     let argv = vec![
@@ -120,7 +117,6 @@ fn command_argv_supports_native_rust_process_args() {
     assert!(is_queue_owner_mode(&argv));
 }
 
-/// 验证 bootstrap_plan_supports_native_rust_process_args 覆盖的 CLI 行为保持稳定。
 #[test]
 fn bootstrap_plan_supports_native_rust_process_args() {
     let argv = vec![
@@ -153,7 +149,6 @@ fn bootstrap_plan_supports_native_rust_process_args() {
     );
 }
 
-/// 验证 detect_initial_cwd_prefers_explicit_flag_and_stops_at_terminator 覆盖的 CLI 行为保持稳定。
 #[test]
 fn detect_initial_cwd_prefers_explicit_flag_and_stops_at_terminator() {
     let current_dir = PathBuf::from("/workspace/project");
@@ -171,7 +166,6 @@ fn detect_initial_cwd_prefers_explicit_flag_and_stops_at_terminator() {
     assert_eq!(after_terminator, current_dir);
 }
 
-/// 验证 detect_output_format_and_json_strict_follow_typescript_rules 覆盖的 CLI 行为保持稳定。
 #[test]
 fn detect_output_format_and_json_strict_follow_typescript_rules() {
     assert_eq!(
@@ -188,7 +182,6 @@ fn detect_output_format_and_json_strict_follow_typescript_rules() {
     assert!(detect_json_strict(&["--json-strict=true".to_string()]));
 }
 
-/// 验证 runtime_plan_combines_output_policy_and_public_cli_registration_plan 覆盖的 CLI 行为保持稳定。
 #[test]
 fn runtime_plan_combines_output_policy_and_public_cli_registration_plan() {
     let config = test_config();
@@ -207,7 +200,6 @@ fn runtime_plan_combines_output_policy_and_public_cli_registration_plan() {
     assert_eq!(plan.public_cli_plan.dynamic_agent_command, Some("custom-agent".to_string()));
 }
 
-/// 验证 bootstrap_cli_args_preserve_agent_session_subcommands_for_runtime_plan 覆盖的 CLI 行为保持稳定。
 #[test]
 fn bootstrap_cli_args_preserve_agent_session_subcommands_for_runtime_plan() {
     let config = test_config();
@@ -227,7 +219,6 @@ fn bootstrap_cli_args_preserve_agent_session_subcommands_for_runtime_plan() {
     assert_eq!(runtime_plan.public_cli_plan.dynamic_agent_command, Some("claude".to_string()));
 }
 
-/// 验证 resolve_requested_output_policy_preserves_base_behavior_and_overrides_suppress_reads 覆盖的 CLI 行为保持稳定。
 #[test]
 fn resolve_requested_output_policy_preserves_base_behavior_and_overrides_suppress_reads() {
     let output_policy = resolve_requested_output_policy(OutputFormat::Json, true, true);
@@ -238,7 +229,6 @@ fn resolve_requested_output_policy_preserves_base_behavior_and_overrides_suppres
     assert!(output_policy.suppress_non_json_stderr);
 }
 
-/// 验证 apply_permission_exit_code_matches_permission_denied_behavior 覆盖的 CLI 行为保持稳定。
 #[test]
 fn apply_permission_exit_code_matches_permission_denied_behavior() {
     let stats = PermissionStats { requested: 2, approved: 0, denied: 1, cancelled: 1 };
@@ -246,7 +236,6 @@ fn apply_permission_exit_code_matches_permission_denied_behavior() {
     assert_eq!(apply_permission_exit_code(0, &stats), 5);
 }
 
-/// 验证 resolve_compatible_config_id_maps_codex_thought_level 覆盖的 CLI 行为保持稳定。
 #[test]
 fn resolve_compatible_config_id_maps_codex_thought_level() {
     assert_eq!(
@@ -263,7 +252,6 @@ fn resolve_compatible_config_id_maps_codex_thought_level() {
     );
 }
 
-/// 验证异步 CLI 路径在运行时组合下保持稳定。
 #[tokio::test]
 async fn read_prompt_reads_text_file_and_merges_suffix_prompt() {
     let path = temp_file_path("prompt");
@@ -283,7 +271,6 @@ async fn read_prompt_reads_text_file_and_merges_suffix_prompt() {
     assert_eq!(vw_acp::prompt_to_display_text(&prompt), "Base prompt\n\nfollow-up");
 }
 
-/// 验证异步 CLI 路径在运行时组合下保持稳定。
 #[tokio::test]
 async fn read_prompt_rejects_empty_prompt_when_interactive_without_input() {
     let error = read_prompt(&[], None, "/tmp", true).await.unwrap_err();

@@ -16,7 +16,6 @@ fn live_001_commit_on_overflow() {
     );
     term.set_viewport_area(area);
 
-    // Build 5 explicit rows at width 20.
     // 在宽度 20 下构造五个显式逻辑行。
     let mut rb = codex_tui::RowBuilder::new(/*target_width*/ 20);
     rb.push_fragment("one\n");
@@ -25,7 +24,6 @@ fn live_001_commit_on_overflow() {
     rb.push_fragment("four\n");
     rb.push_fragment("five\n");
 
-    // Keep the last 3 in the live ring; commit the first 2.
     // 实时环保留最后三行，只提交最早两行。
     let commit_rows = rb.drain_commit_ready(/*max_keep*/ 3);
     let lines: Vec<Line<'static>> = commit_rows.into_iter().map(|r| r.text.into()).collect();
@@ -35,7 +33,6 @@ fn live_001_commit_on_overflow() {
 
     let screen = term.backend().vt100().screen();
 
-    // The words "one" and "two" should appear above the viewport.
     // “one”和“two”应出现在活动视口上方。
     let joined = screen.contents();
     assert!(
@@ -46,6 +43,5 @@ fn live_001_commit_on_overflow() {
         joined.contains("two"),
         "expected committed 'two' to be visible\n{joined}"
     );
-    // The last three (three,four,five) remain in the live ring, not committed here.
     // 最后三行仍留在实时环中，本用例不把它们提交到历史。
 }

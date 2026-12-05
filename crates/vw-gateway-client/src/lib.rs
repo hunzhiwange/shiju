@@ -1,26 +1,7 @@
-//! 网关客户端封装。
+//! 网关 HTTP JSON 与聊天 SSE 客户端的兼容发布门面。
 //!
-//! 本 crate 保留兼容发布门面；内部消费者直接依赖对应领域库，覆盖：
-//! - 普通 HTTP JSON 接口请求
-//! - 聊天流式 SSE 接口消费
-//! - 会话、项目、文件、桌面设置等常用业务 API
-//! - 网关端点与认证参数的统一描述
-//! - 向上层透出稳定的请求/响应类型别名
-//!
-//! # 模块划分
-//!
-//! - `client`: 对外暴露的主客户端实现
-//! - `endpoint`: 网关地址与认证模型
-//! - `http`: 通用请求、日志与错误处理辅助函数
-//! - `session`: 会话相关类型导出
-//! - `stream`: 流式聊天请求与 SSE 事件解析
-//!
-//! # 设计目标
-//!
-//! - 对上层屏蔽具体 HTTP 细节
-//! - 保持错误文本稳定，便于直接展示
-//! - 尽量复用 vw-api-types 中的类型定义，减少重复建模
-//! - 同时兼容异步与少量阻塞调用场景
+//! 内部消费者直接依赖对应领域库；请求与响应复用共享 API 类型。
+//! 保持错误文本稳定，并支持异步与少量阻塞调用。
 
 mod client;
 pub use vw_api_types::cli_workbench;
@@ -44,8 +25,6 @@ pub use client::{
     AgentAppsAuthLogout, AgentAppsAuthReadError,
 };
 /// 网关 HTTP 与流式接口的统一客户端入口。
-///
-/// 调用方通常只需要持有这个类型，即可访问本 crate 暴露的大部分能力。
 pub use client::{
     AgentAppsLifecycleError, AgentAppsReadError, AgentAppsSettingsError, GatewayClient,
 };
@@ -61,9 +40,6 @@ pub use client::{
     CronAddRequest, CronHistoryResponse, CronHistoryRunDto, CronJobDto, CronPreviewRequest,
     CronPreviewResponse, CronRunDto, CronUpdateRequest,
 };
-/// 桌面端可用外部应用状态的精简传输对象。
-///
-/// 该结构会把原始 JSON 响应规整为更适合 UI 层消费的字段。
 pub use client::{
     DesktopPluginCapabilitiesDto, DesktopPluginCatalogEntryDto, DesktopPluginDependencyDto,
     DesktopPluginDetailDto, DesktopPluginPathDto, DesktopPluginPreviewDto, DesktopPluginSourceDto,
@@ -79,9 +55,6 @@ pub use client::{
     GatewayWorkflowDefaultStreamRequest, GatewayWorkflowResponseMode, GatewayWorkflowRunOutcome,
     GatewayWorkflowStreamError, GatewayWorkflowStreamEvent, GatewayWorkflowStreamRequest,
 };
-/// Provider 列表接口的响应结构。
-///
-/// 包含全部 provider、默认路由与已连接 provider 三部分信息。
 pub use client::{
     ProviderConnectRequest, ProviderConnectResult, ProviderConnectionChallenge,
     ProviderConnectionFlow, ProviderConnectionKind, ProviderConnectionMethod,
@@ -120,16 +93,12 @@ pub use client::{
     SkillMarketSkillSetPageDto, SkillMarketSort, SkillMarketSourceDto,
 };
 /// 网关认证参数与基础端点配置。
-///
-/// 用于描述请求应发送到哪个网关实例，以及需要附加哪些认证信息。
 pub use endpoint::{GatewayAuth, GatewayEndpoint};
 /// 判断错误文本是否表示网关当前不可达。
 ///
 /// 调用方可在有本地或默认回退的读取路径中用它避免把预期离线状态记录为告警。
 pub use http::is_gateway_unavailable_error;
 /// 会话相关请求与响应类型。
-///
-/// 这些类型直接复用 `vw-api-types` 中的定义，避免调用方重复依赖多个 crate。
 pub use session::{
     GatewaySessionCreateBody, GatewaySessionDiffQuery, GatewaySessionForkBody,
     GatewaySessionForkTarget, GatewaySessionMessageDeltaResponse, GatewaySessionMessageListQuery,
@@ -151,8 +120,6 @@ pub use session::{
 };
 #[allow(deprecated)]
 /// 兼容旧命名的流式聊天类型别名。
-///
-/// 仅用于保留旧 API 兼容性。
 pub use stream::{ChatStreamEvent, ChatStreamRequest};
 /// 流式聊天请求与事件类型。
 ///
@@ -166,8 +133,6 @@ pub use stream::{
     normalize_chat_stream_event, normalize_chat_tool_event,
 };
 /// 对外透出共享的 API 类型定义。
-///
-/// 方便上层从单一依赖入口访问完整的接口类型集合。
 pub use vw_api_types;
 #[cfg(not(target_arch = "wasm32"))]
 pub use vw_api_app_auth::{

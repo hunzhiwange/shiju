@@ -1,9 +1,6 @@
 //! 验证隔离 v3 界面只暴露复制渲染层所需的最小公开表面。
 //! 选择浮层清单还作为非安全覆盖层新增变体的显式审计点。
 
-// VibeWindow adaptation: verifies the isolated v3 surface shell.
-// VibeWindow 适配：验证隔离后的 v3 界面外壳。
-
 use crate::V3Surface;
 use tui_widgets::list_selection_view::ListSelectionView;
 use crate::vibe::action::{V3_NON_SECURITY_SELECTION_SURFACES, V3Action, V3SelectionItem};

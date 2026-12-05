@@ -19,7 +19,6 @@ use anyhow::bail;
 use anyhow::ensure;
 use tempfile::TempDir;
 
-// Full startup continues after the composer first appears and can be slower under Rosetta in CI.
 // 完整启动会在输入框首次出现后继续执行，在 CI 的 Rosetta 环境中可能更慢。
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 30);
 const FOCUS_INPUT_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 5);

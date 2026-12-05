@@ -391,3 +391,5 @@ AMD64 供应商候选使用七补丁源码树 `5093cbafb5a7fb2cae4b35d3ba8551ab6
 | 文件权属和许可 | 构建容器 UID/GID 均为 10001，三件文件均为单硬链接普通文件。两件 ELF 为 `0700`，收据 `0600`。复量 MIT/Apache-2.0 文件及静态 libstdc++ 发行包的版权文件。 |
 
 [构建收据](evidence/vtcode/2026-12-04-amd64-exec-lock-build-receipt.json) · [六项制品核验](evidence/vtcode/2026-12-04-amd64-exec-lock-elf-review.json)
+
+独立 QEMU 容器在 18:29:23 因 OOM 退出（Docker `OOMKilled=true`，退出码 137）。AMD64 制品复制完成后，宿主压力连续采样均为 1。首次排队期间宿主有 Rust 编译。宿主编译退出后，18:49:59 检查到 ARM64 客体已有 Cargo 和 rustc，QEMU 保持停止，等待下一段无重型编译窗口。生产审批表仍为空。AMD64 的真实网关绑定撤权、独立隔离审查与正式安装选模仍待验收。

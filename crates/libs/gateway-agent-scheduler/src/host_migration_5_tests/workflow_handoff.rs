@@ -129,7 +129,7 @@ async fn workflow_gateway_entry_resolves_explicit_execution_agent() -> Result<()
         "statuses":[{"key":"human","label":"Human","category":"unstarted"},
             {"key":"agent","label":"Agent","category":"started"}],
         "steps":[{"status_key":"human","handoff":{"kind":"keep_assignee"}},
-            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"worker","completion_status_key":"human"}}]
+            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"worker","instructions":"Run the task","completion_status_key":"human"}}]
     }))?;
     gateway.store.save_task_board_workflow(&context, &workflow)?;
 
@@ -195,7 +195,7 @@ async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> 
         "statuses":[{"key":"human","label":"Human","category":"unstarted"},
             {"key":"agent","label":"Agent","category":"started"}],
         "steps":[{"status_key":"human","handoff":{"kind":"keep_assignee"}},
-            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main","completion_status_key":"human"}}]
+            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main","instructions":"Run the task","completion_status_key":"human"}}]
     }))?;
     gateway.store.save_task_board_workflow(&context, &workflow)?;
 
@@ -229,6 +229,251 @@ async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> 
     assert_eq!(launched.task_id, next);
     actions.send(None)?;
     finished(&gateway, &context, &launched.run_id).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerDispatchBlockerDto, AgentSchedulerReplaceTaskGraphRequest,
+        AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskChange,
+        AgentSchedulerTaskBoardStatusResponse, AgentSchedulerTaskBoardTaskDto,
+        AgentSchedulerTaskGraphEdgeDto, AgentSchedulerTaskGraphReadinessDto,
+        TASK_BOARD_CREATE_DETAILS_METADATA_KEY,
+    };
+
+    const PARENT: &str = "phase-parent";
+    const OTHER_PARENT: &str = "other-parent";
+    const FIRST: &str = "phase-first";
+    const PEER: &str = "phase-peer";
+    const LATER: &str = "phase-later";
+    const INDEPENDENT: &str = "independent";
+
+    fn entry<'a>(
+        snapshot: &'a AgentSchedulerTaskBoardStatusResponse,
+        id: &str,
+    ) -> &'a AgentSchedulerTaskBoardTaskDto {
+        snapshot
+            .tasks
+            .iter()
+            .find(|task| task.task_id.as_ref() == id)
+            .expect("task in project board")
+    }
+
+    let directory = tempfile::tempdir()?;
+    let context = owned_scheduler_context(directory.path())?;
+    let scope = context.scope().project_scope();
+    let project_id = scope.project_id().as_ref();
+    let user = scope.user_id().as_ref();
+    let store = AgentSchedulerStore::new();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (actions, commands) = mpsc::channel();
+    let mut gateway = StoreBackedAgentSchedulerGateway::with_executor(StepExecutor {
+        store: store.clone(),
+        started: tx,
+        actions: Mutex::new(commands),
+    });
+    gateway.store = store;
+    let workflow: TaskPoolWorkflowSnapshotDto = serde_json::from_value(json!({
+        "id": "phased-handoff", "label": "Phased handoff", "initial_status_key": "human",
+        "statuses": [
+            {"key": "human", "label": "Human", "category": "unstarted"},
+            {"key": "build", "label": "Build", "category": "started"},
+            {"key": "review", "label": "Review", "category": "started"},
+            {"key": "done", "label": "Done", "category": "done"}
+        ],
+        "steps": [
+            {"status_key": "human", "handoff": {"kind": "member", "member_id": user}},
+            {"status_key": "build", "handoff": {"kind": "agent", "agent_id": "worker", "instructions": "Build the task", "completion_status_key": "review", "return_status_key": "human"}},
+            {"status_key": "review", "handoff": {"kind": "agent", "agent_id": "agent-a", "instructions": "Review the task", "completion_status_key": "done", "return_status_key": "human"}},
+            {"status_key": "done", "handoff": {"kind": "keep_assignee"}}
+        ]
+    }))?;
+    gateway.store.save_task_board_workflow(&context, &workflow)?;
+
+    let snapshot = || gateway.task_board_status(project_id.to_string(), context.clone());
+    let move_children = |ids: &[&str], step: &str| {
+        gateway.change_subtasks(
+            context.clone(),
+            PARENT.into(),
+            AgentSchedulerSubtaskBatchRequest {
+                task_ids: ids.iter().map(|id| (*id).into()).collect(),
+                change: AgentSchedulerSubtaskChange::Status { status_key: step.into() },
+            },
+        )
+    };
+    for id in [PARENT, OTHER_PARENT] {
+        gateway.create_task_scoped(context.clone(), super::cases::create_task_request(id)).await?;
+    }
+    let mut first_request = super::cases::create_task_request(FIRST);
+    first_request.metadata = json!({ "task_board.status_key": "build" });
+    first_request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
+        "parent_task_id": PARENT, "subtask_phase": 1, "execution_agent": {"agent": "main"}
+    });
+    gateway.create_task_scoped(context.clone(), first_request.clone()).await?;
+    let first = started(&mut rx).await?;
+    assert_eq!(first.task_id.as_str(), FIRST);
+    assert_eq!(first.agent.as_deref(), Some("main"));
+    for (id, parent, phase, status) in [
+        (PEER, PARENT, 1, "build"),
+        (LATER, PARENT, 3, "human"),
+        (INDEPENDENT, OTHER_PARENT, 3, "build"),
+    ] {
+        let mut request = super::cases::create_task_request(id);
+        request.metadata = json!({ "task_board.status_key": status });
+        request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
+            "parent_task_id": parent, "subtask_phase": phase
+        });
+        gateway.create_task_scoped(context.clone(), request).await?;
+    }
+
+    let edge = AgentSchedulerTaskGraphEdgeDto {
+        predecessor_task_id: FIRST.into(),
+        successor_task_id: LATER.into(),
+    };
+    gateway
+        .replace_task_graph(
+            project_id.to_string(),
+            context.clone(),
+            AgentSchedulerReplaceTaskGraphRequest { edges: vec![edge.clone()] },
+        )
+        .await?;
+    assert_eq!(move_children(&[LATER], "build").await?.updated, [LATER]);
+    let graph = gateway.task_graph(project_id.to_string(), context.clone()).await?;
+    assert_eq!(graph.edges, [edge]);
+    let waiting = graph.tasks.iter().find(|task| task.task_id == LATER).unwrap();
+    assert_eq!(waiting.readiness, AgentSchedulerTaskGraphReadinessDto::WaitingDependencies);
+    assert_eq!(waiting.waiting_task_ids, [FIRST]);
+    let blocked = snapshot().await?;
+    assert_eq!(entry(&blocked, FIRST).status, Some(AgentTaskStatusDto::Running));
+    // 第一条运行仍持有项目目录的独占锁。同阶段和另一父任务均可通过阶段门禁。
+    for id in [PEER, INDEPENDENT] {
+        let ready = entry(&blocked, id);
+        assert_eq!(ready.status, Some(AgentTaskStatusDto::Queued));
+        assert!(ready.read_model.dispatch_blocker.is_none());
+    }
+    let later = entry(&blocked, LATER);
+    assert_eq!(later.read_model.subtask_phase, Some(3));
+    assert_eq!(later.read_model.parent_task_id.as_deref(), Some(PARENT));
+    assert_eq!(
+        later.read_model.dispatch_blocker,
+        Some(AgentSchedulerDispatchBlockerDto::SubtaskPhase {
+            phase: 1,
+            task_ids: vec![FIRST.into(), PEER.into()],
+        })
+    );
+    assert!(later.run_id.is_none());
+
+    first_request.metadata["task_board.status_key"] = json!("done");
+    first_request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY]["execution_agent"] =
+        json!({"agent": "retired-agent"});
+    let replay = gateway.create_task_scoped(context.clone(), first_request).await?;
+    assert_eq!(replay.task.metadata["task_board.status_key"], "build");
+    assert_eq!(move_children(&[FIRST], "build").await?.updated, [FIRST]);
+    assert_eq!(entry(&snapshot().await?, FIRST).run_id.as_deref(), Some(first.run_id.as_str()));
+
+    let other_directory = tempfile::tempdir()?;
+    let other_context = owned_scheduler_context(other_directory.path())?;
+    let mut local_request = super::cases::create_task_request("other-scope-task");
+    local_request.metadata = json!({ "task_board.status_key": "pool" });
+    gateway.create_task_scoped(other_context.clone(), local_request).await?;
+    gateway.task_detail(other_context.clone(), "other-scope-task".into()).await?;
+    assert!(gateway.task_detail(other_context.clone(), FIRST.into()).await.is_err());
+    let mut cross_project_child = super::cases::create_task_request("cross-project-child");
+    cross_project_child.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] =
+        json!({"parent_task_id": PARENT, "subtask_phase": 1});
+    assert!(gateway.create_task_scoped(other_context, cross_project_child).await.is_err());
+
+    actions.send(None)?;
+    finished(&gateway, &context, &first.run_id).await?;
+    let mut subsequent = std::collections::BTreeSet::new();
+    for _ in 0..2 {
+        let run = started(&mut rx).await?;
+        assert_eq!(run.agent.as_deref(), Some("worker"));
+        assert!(subsequent.insert(run.task_id.as_str().to_owned()));
+        assert_eq!(entry(&snapshot().await?, FIRST).status_key, "build");
+        actions.send(None)?;
+        finished(&gateway, &context, &run.run_id).await?;
+    }
+    assert_eq!(subsequent.into_iter().collect::<Vec<_>>(), [INDEPENDENT, PEER]);
+    let completed = snapshot().await?;
+    for id in [FIRST, PEER] {
+        let task = entry(&completed, id);
+        assert_eq!(task.status, Some(AgentTaskStatusDto::Completed));
+        assert_eq!(task.status_key, "build");
+        assert_eq!(
+            task.read_model.status_category,
+            Some(TaskPoolWorkflowStatusCategoryDto::Started)
+        );
+    }
+    assert_eq!(
+        entry(&completed, LATER).read_model.dispatch_blocker,
+        later.read_model.dispatch_blocker
+    );
+    assert!(entry(&completed, LATER).run_id.is_none());
+
+    assert_eq!(move_children(&[FIRST], "review").await?.updated, [FIRST]);
+    let review = started(&mut rx).await?;
+    assert_eq!(review.task_id.as_str(), FIRST);
+    assert_eq!(review.agent.as_deref(), Some("agent-a"));
+    assert_ne!(review.run_id, first.run_id);
+    assert!(owner(&gateway.store, &first).move_workflow_step(false).is_err());
+    actions.send(Some(true))?;
+    finished(&gateway, &context, &review.run_id).await?;
+    let returned = snapshot().await?;
+    assert_eq!(entry(&returned, FIRST).status_key, "human");
+    assert_eq!(entry(&returned, FIRST).read_model.assignee.as_deref(), Some(user));
+    assert!(entry(&returned, LATER).run_id.is_none());
+
+    assert_eq!(move_children(&[FIRST], "review").await?.updated, [FIRST]);
+    let reentered = started(&mut rx).await?;
+    assert_eq!(reentered.task_id.as_str(), FIRST);
+    assert_eq!(reentered.agent.as_deref(), Some("agent-a"));
+    assert_ne!(reentered.run_id, review.run_id);
+    actions.send(Some(false))?;
+    finished(&gateway, &context, &reentered.run_id).await?;
+    let terminal = snapshot().await?;
+    assert_eq!(entry(&terminal, FIRST).status_key, "done");
+    assert_eq!(
+        entry(&terminal, LATER).read_model.dispatch_blocker,
+        Some(AgentSchedulerDispatchBlockerDto::SubtaskPhase {
+            phase: 1,
+            task_ids: vec![PEER.into()],
+        })
+    );
+
+    let batch = move_children(&[FIRST, PEER], "done").await?;
+    assert_eq!(batch.updated, [FIRST, PEER]);
+    assert!(batch.failed.is_empty());
+    let launched = started(&mut rx).await?;
+    assert_eq!(launched.task_id.as_str(), LATER);
+    assert_eq!(launched.agent.as_deref(), Some("worker"));
+    actions.send(None)?;
+    finished(&gateway, &context, &launched.run_id).await?;
+
+    assert_eq!(move_children(&[LATER], "build").await?.updated, [LATER]);
+    let final_board = snapshot().await?;
+    let later = entry(&final_board, LATER);
+    assert_eq!(later.run_id.as_deref(), Some(launched.run_id.as_str()));
+    assert_eq!(later.status, Some(AgentTaskStatusDto::Completed));
+    assert!(later.read_model.dispatch_blocker.is_none());
+    let events = gateway
+        .task_board_events(
+            project_id.to_string(),
+            context.clone(),
+            AgentSchedulerProjectEventsQuery { after_cursor: None, limit: None },
+        )
+        .await?;
+    let phase_three_starts: Vec<_> = events
+        .events
+        .iter()
+        .filter(|event| {
+            event.task_id.as_ref() == LATER && event.kind == AgentEventKindDto::RunStarted
+        })
+        .map(|event| event.run_id.as_deref())
+        .collect();
+    assert_eq!(phase_three_starts, [Some(launched.run_id.as_str())]);
+    assert!(rx.try_recv().is_err());
     Ok(())
 }
 

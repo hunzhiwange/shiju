@@ -28,6 +28,8 @@ use vw_api_types::cli_workbench::{
 };
 
 use super::session::stream::Host;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::provider::connections::chatgpt;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod child_access;
@@ -84,6 +86,8 @@ struct Turn {
     id: String,
     updates: watch::Sender<CliWorkbenchMessage>,
     cancel: CancellationToken,
+    #[cfg(not(target_arch = "wasm32"))]
+    chatgpt_local: chatgpt::Local,
     assistant_message_id: Option<String>,
     pending_approvals: Vec<String>,
 }
@@ -697,7 +701,13 @@ async fn send(
     }
     let scope = project_scope(tenant, project)?;
     #[cfg(target_os = "macos")]
-    return recovery::blocking(move || send_message(scope, session_id, request)).await;
+    {
+        let local = chatgpt::local();
+        return recovery::blocking(move || {
+            chatgpt::with_local_sync(local, || send_message(scope, session_id, request))
+        })
+        .await;
+    }
     #[cfg(not(target_os = "macos"))]
     send_message(scope, session_id, request)
 }
@@ -822,11 +832,13 @@ fn send_message(
         id: message.turn_id.clone(),
         updates,
         cancel: cancel.clone(),
+        #[cfg(not(target_arch = "wasm32"))]
+        chatgpt_local: chatgpt::local(),
         assistant_message_id: None,
         pending_approvals: Vec::new(),
     });
     workbench.deliveries.insert(key, Delivery { text_hash, updates: receiver, draft: None });
-    tokio::spawn(run_turn(
+    let turn = run_turn(
         scope,
         session_id,
         directory,
@@ -835,7 +847,11 @@ fn send_message(
         message.turn_id.clone(),
         request.text,
         cancel,
-    ));
+    );
+    #[cfg(not(target_arch = "wasm32"))]
+    chatgpt::spawn_with_local(turn);
+    #[cfg(target_arch = "wasm32")]
+    tokio::spawn(turn);
     Ok(Json(message))
 }
 

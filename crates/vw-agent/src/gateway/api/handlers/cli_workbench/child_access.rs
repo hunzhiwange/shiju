@@ -2,6 +2,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
+    net::{Ipv4Addr, SocketAddr},
     sync::Arc,
 };
 
@@ -14,7 +15,9 @@ use axum::{
 };
 use gateway_pairing::pairing::{constant_time_eq, hash_skey};
 use vw_api_transport::ProjectScope;
-use vw_api_types::cli_workbench::CliWorkbenchChildContext;
+use vw_api_types::cli_workbench::{CliWorkbenchChildContext, CliWorkbenchTarget};
+
+use crate::provider::connections::chatgpt;
 
 use super::{ErrorCode, WORKBENCH, WorkbenchError, collaboration_routes, error, not_found};
 
@@ -27,16 +30,18 @@ struct Binding {
     scope: ProjectScope,
     session_id: String,
     token_hash: String,
+    terminal_local: chatgpt::Local,
 }
 
 impl ChildAccess {
     pub(super) async fn start(scope: &ProjectScope, session_id: &str) -> anyhow::Result<Self> {
-        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let token = uuid::Uuid::new_v4().to_string();
         let binding = Arc::new(Binding {
             scope: scope.clone(),
             session_id: session_id.to_owned(),
             token_hash: hash_skey(&token),
+            terminal_local: chatgpt::local(),
         });
         let context = serde_json::to_string(&CliWorkbenchChildContext {
             port: listener.local_addr()?.port(),
@@ -47,7 +52,11 @@ impl ChildAccess {
             collaboration_routes::<()>().route_layer(from_fn_with_state(binding, authorize));
         let app = Router::new().nest("/v1", routes);
         let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _ = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
         });
         Ok(Self { context, server })
     }
@@ -98,16 +107,29 @@ async fn authorize(
         return Err(not_found());
     }
 
-    {
+    let local = {
         let mut workbench = WORKBENCH.lock();
         let source = workbench.session_mut(&binding.scope, &binding.session_id)?;
         source.refresh_process_state();
         if source.child_access.is_none() {
             return Err(not_found());
         }
-    }
+        match &source.info.target {
+            // An ACP session can receive both local and remote turns.
+            CliWorkbenchTarget::Acp { .. } => source
+                .turn
+                .as_ref()
+                .filter(|turn| !turn.cancel.is_cancelled())
+                .map(|turn| turn.chatgpt_local.clone())
+                .unwrap_or_default(),
+            CliWorkbenchTarget::NativeCli { .. } | CliWorkbenchTarget::ManagedCodex { .. } => {
+                binding.terminal_local.clone()
+            }
+            _ => chatgpt::Local::default(),
+        }
+    };
     request.extensions_mut().insert(binding.scope.tenant_scope().clone());
-    Ok(next.run(request).await)
+    Ok(chatgpt::with_delegated_local(local, request, next).await)
 }
 
 #[cfg(test)]

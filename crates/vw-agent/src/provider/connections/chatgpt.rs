@@ -42,7 +42,7 @@ tokio::task_local! {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Local {
+pub struct Local {
     enabled: bool,
     #[cfg(any(test, feature = "model-connection-test-support"))]
     fixture: Option<Arc<Fixture>>,
@@ -64,6 +64,11 @@ pub(super) fn fixture_scope(fixture: Fixture) -> Local {
 
 pub(crate) fn local() -> Local {
     LOCAL.try_with(Clone::clone).unwrap_or_default()
+}
+
+#[cfg(test)]
+pub(crate) fn local_enabled_for_test() -> bool {
+    local().enabled
 }
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
@@ -93,14 +98,20 @@ pub(crate) async fn with_local<T>(local: Local, action: impl Future<Output = T>)
     LOCAL.scope(local, action).await
 }
 
-pub(crate) async fn local_gateway(request: Request, next: Next) -> Response {
+pub(crate) fn spawn_with_local<T: Send + 'static>(
+    action: impl Future<Output = T> + Send + 'static,
+) -> tokio::task::JoinHandle<T> {
+    tokio::spawn(with_local(local(), action))
+}
+
+fn is_direct_loopback(request: &Request) -> bool {
     let host = request.uri().authority().cloned().or_else(|| {
         request
             .headers()
             .get(axum::http::header::HOST)
             .and_then(|value| value.to_str().ok()?.parse::<axum::http::uri::Authority>().ok())
     });
-    let direct = request
+    request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .is_some_and(|peer| peer.0.ip().is_loopback())
@@ -112,7 +123,20 @@ pub(crate) async fn local_gateway(request: Request, next: Next) -> Response {
         && !request
             .headers()
             .keys()
-            .any(|name| name.as_str() == "forwarded" || name.as_str().starts_with("x-forwarded-"));
+            .any(|name| name.as_str() == "forwarded" || name.as_str().starts_with("x-forwarded-"))
+}
+
+pub(crate) async fn with_delegated_local(
+    local: Local,
+    request: Request,
+    next: Next,
+) -> Response {
+    let scope = if is_direct_loopback(&request) { local } else { Local::default() };
+    with_local(scope, next.run(request)).await
+}
+
+pub(crate) async fn local_gateway(request: Request, next: Next) -> Response {
+    let direct = is_direct_loopback(&request);
     let scope = Local {
         enabled: direct,
         #[cfg(any(test, feature = "model-connection-test-support"))]

@@ -260,7 +260,7 @@ async fn apply(
     let scope = project_scope(tenant, params.project)?;
     let directories = project_directories(&scope).await?;
     // An HTTP disconnect must not cancel a claimed attempt between spawning and registration.
-    tokio::spawn(async move {
+    chatgpt::spawn_with_local(async move {
         let identity = supervisor.identity()?;
         let request = match &action {
             Action::DisableAutomatic { session_id } => {
@@ -493,7 +493,7 @@ pub(super) async fn start(
         _ => return Err(unavailable()),
     };
     let supervisor = authority.recovery().ok_or_else(unavailable)?;
-    tokio::spawn(async move {
+    chatgpt::spawn_with_local(async move {
         let _gate = supervisor.gate.lock().await;
         authority.require()?;
         if !room(&scope, &id) {

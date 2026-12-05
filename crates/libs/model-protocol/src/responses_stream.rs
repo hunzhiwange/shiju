@@ -316,7 +316,7 @@ impl Decoder {
             return self.finish().map(|out| tail + &out);
         }
         let mut chunk: Value = serde_json::from_str(data).map_err(|_| StatusCode::BAD_GATEWAY)?;
-        if chunk.get("error").is_some()
+        if chunk.get("error").is_some_and(|error| !error.is_null())
             || matches!(chunk["type"].as_str(), Some("error" | "response.failed"))
         {
             return Err(StatusCode::BAD_GATEWAY);

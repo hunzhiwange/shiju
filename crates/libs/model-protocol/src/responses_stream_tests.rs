@@ -106,17 +106,44 @@ async fn native_responses_accept_fragmented_terminal_and_stop_polling_upstream()
 }
 
 #[tokio::test]
+async fn native_responses_accept_metadata_with_a_null_error() {
+    let metadata = event(json!({
+        "type": "response.metadata",
+        "response_id": "upstream",
+        "sequence_number": 1,
+        "metadata": {},
+        "error": null,
+    }));
+    let bytes = snapshot("created", "in_progress", "upstream") + &metadata + &terminal("completed");
+    let upstream = stream::iter([Ok::<_, io::Error>(Bytes::from(bytes))]);
+    let body = decoded_body(upstream, decoder(), CancellationToken::new());
+    let frames = read_events(body).await;
+
+    assert_eq!(frames.len(), 3);
+    assert_eq!(frames[1]["type"], "response.metadata");
+    assert_eq!(frames[1]["response_id"], frames[0]["response"]["id"]);
+    assert_eq!(frames[1]["error"], Value::Null);
+    assert_eq!(frames[2]["type"], "response.completed");
+}
+
+#[tokio::test]
 async fn native_responses_reject_errors_before_a_valid_terminal() {
     let created = snapshot("created", "in_progress", "upstream");
     let failed = snapshot("failed", "failed", "upstream");
     let wrong_id = snapshot("completed", "completed", "another-response");
     let completed = terminal("completed");
+    let non_null_error = event(json!({
+        "type": "response.metadata",
+        "response_id": "upstream",
+        "error": {"code": "server_error"},
+    }));
     let oversized = vec![b'x'; LIMIT + 1];
     let size_error = "Upstream Responses event or output exceeded the relay size limit";
     for (invalid, expected) in [
         (&b"data: \xff\n\n"[..], INVALID),
         (&b"data: [DONE]\n\n"[..], INVALID),
         (failed.as_bytes(), INVALID),
+        (non_null_error.as_bytes(), INVALID),
         (wrong_id.as_bytes(), INVALID),
         (oversized.as_slice(), size_error),
     ] {

@@ -317,7 +317,7 @@ pub fn detail<'a, Message: Clone + 'static>(
         .align_y(Alignment::Center),
     )
     .width(Length::Fill)
-    .padding([9, 7]);
+    .padding([6, 7]);
 
     column![header, separator(), transcript].width(Length::Fill).height(Length::Fill).into()
 }

@@ -5,7 +5,7 @@ use desktop_chat_view::message_view::{
     render_snapshot::{Action, AttachmentView, MessageViewSnapshot, ToolViews},
 };
 use std::rc::Rc;
-pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
+pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
     let runtime = app.current_session_runtime_ref();
     let seq_base = runtime.map_or(0, |runtime| runtime.stream_save.seq_base);
     let recovery = runtime.and_then(|r| r.model_recovery.as_ref()).map(|(_, event)| event);
@@ -33,6 +33,7 @@ pub(super) fn snapshot(app: &App) -> MessageViewSnapshot<'_, Message> {
         permission_modal_request: app.session_state.permission_modal_request.as_ref(),
         permission_modal_request_id: app.session_state.permission_modal_request_id.as_deref(),
         is_requesting: runtime.is_some_and(|r| r.request_lifecycle.is_requesting),
+        live_assistant_index: None,
         live_processing_elapsed_ms: runtime
             .map(|r| r.request_lifecycle.processing_timer.elapsed_ms_at(web_time::Instant::now())),
         recovery_text: recovery.map(super::model_recovery_text),

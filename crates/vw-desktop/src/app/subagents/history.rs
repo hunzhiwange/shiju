@@ -1,13 +1,12 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 use desktop_chat_tools::tool_text_support::ToolTextState;
 use desktop_chat_tools::tools::tool_parse::tool_name_from_raw;
 use desktop_chat_view::chat_ui::{ChatMarkdownSelection, update_markdown_selection};
 use desktop_chat_view::message_view::{
-    ParsedChatBlock, bubble,
+    ParsedChatBlock,
     markdown::{MarkdownBlock, parse_markdown_blocks},
     parse::{hash_chat_content, owned_blocks_from_raw},
     render_cache::build_render_cache_entry_from_blocks,
@@ -15,12 +14,13 @@ use desktop_chat_view::message_view::{
     text::task_session_visible_text,
     tool_summaries::normalized_visible_text,
 };
-use desktop_chat_view::panel::{chat_message_column, conversation_scrollable};
+use desktop_chat_view::panel::{self, ConversationInput};
+use desktop_chat_view::virtualizer::ChatVirtualWindow;
 use desktop_chat_view::render_cache::ChatRenderCacheEntry;
 use desktop_i18n::I18n;
 use iced::widget::{Id, text_editor};
-use iced::{Element, Length, Task};
-use session_ui_types::{ChatMessage, ChatRole};
+use iced::{Element, Task};
+use session_ui_types::{ChatMessage, ChatRole, SessionMessageRecord};
 
 use super::{Detail, Event, message, tools};
 use crate::app::components::chat_panel::{message_view, utils::is_recent_copy};
@@ -30,6 +30,9 @@ use crate::app::{App, Message};
 pub struct Transcript {
     pub(super) chat: Vec<ChatMessage>,
     source_indices: Vec<u64>,
+    pub(super) ids: Vec<Option<String>>,
+    metadata: Vec<Option<desktop_i18n::chat::MessageMeta>>,
+    live_index: Option<usize>,
     pub(super) cache: HashMap<usize, ChatRenderCacheEntry>,
     pub(super) visible_texts: Vec<Option<String>>,
     copy_hashes: Vec<Option<u64>>,
@@ -37,80 +40,146 @@ pub struct Transcript {
 }
 
 impl Transcript {
+    #[cfg(test)]
     pub(super) fn new(messages: Vec<ChatMessage>) -> Self {
+        Self::from_records(messages.into_iter().enumerate().map(|(idx, message)| {
+            SessionMessageRecord { seq_no: idx as u64, message_id: None, message }
+        }).collect())
+    }
+
+    pub(super) fn from_records(records: Vec<SessionMessageRecord>) -> Self {
         let mut transcript = Self::default();
-        for (source_index, mut message) in messages.into_iter().enumerate() {
-            let (raw, blocks, visible) = match message.role {
-                ChatRole::User if !message.content.trim().is_empty() => {
-                    let raw = task_session_visible_text(&message.content);
-                    let visible = raw.to_string();
-                    (raw, Vec::new(), visible)
-                }
-                ChatRole::Assistant | ChatRole::Tool => {
-                    // Keep the inspector's existing visibility rules before invoking the shared
-                    // renderer, including the attachment and clipboard paths.
-                    let blocks: Vec<_> = owned_blocks_from_raw(&message.content)
-                        .into_iter()
-                        .filter(|block| match block {
-                            ParsedChatBlock::Text { .. } => message.role == ChatRole::Assistant,
-                            ParsedChatBlock::Tool { raw } => tool_name_from_raw(raw).is_some(),
-                            ParsedChatBlock::Think { .. } => false,
-                        })
-                        .collect();
-                    let visible = blocks
-                        .iter()
-                        .filter_map(|block| match block {
-                            ParsedChatBlock::Text { content } => normalized_visible_text(content),
-                            _ => None,
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n\n");
-                    if visible.is_empty()
-                        && !blocks.iter().any(|block| matches!(block, ParsedChatBlock::Tool { .. }))
-                    {
-                        continue;
-                    }
-                    message.content = blocks
-                        .iter()
-                        .filter_map(|block| match block {
-                            ParsedChatBlock::Text { content } => Some(content.as_str()),
-                            ParsedChatBlock::Tool { raw } => Some(raw.as_str()),
-                            ParsedChatBlock::Think { .. } => None,
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    message.think_timing.clear();
-                    (Cow::Borrowed(message.content.as_str()), blocks, visible)
-                }
-                _ => continue,
-            };
-            let hash = hash_chat_content(&visible);
-            let entry = build_render_cache_entry_from_blocks(&raw, blocks, &visible, hash, false);
+        for SessionMessageRecord { seq_no, message_id, message } in records {
+            let blocks = owned_blocks_from_raw(&message.content);
+            let visible = message.role == ChatRole::System
+                || (message.role == ChatRole::User && !message.content.trim().is_empty())
+                || (message.role == ChatRole::Assistant && (!message.content.is_empty() || message_id.is_some()))
+                || (message.role == ChatRole::Tool && blocks.iter().any(|block| {
+                    matches!(block, ParsedChatBlock::Tool { raw } if tool_name_from_raw(raw).is_some())
+                }));
+            if !visible { continue }
             let index = transcript.chat.len();
-            if message.role == ChatRole::Assistant {
-                if entry.has_special_blocks {
-                    for (text_index, text) in entry.special_text_blocks.iter().enumerate() {
-                        transcript
-                            .markdown
-                            .insert(text_key(index, text_index), parse_markdown_blocks(text));
-                    }
-                } else {
-                    transcript
-                        .markdown
-                        .insert(text_key(index, 0), parse_markdown_blocks(&entry.display_text));
-                }
-            }
+            transcript.source_indices.push(seq_no);
+            transcript.ids.push(message_id);
             transcript.chat.push(message);
-            transcript.source_indices.push(source_index as u64);
-            transcript.cache.insert(index, entry);
-            transcript.visible_texts.push(Some(visible));
-            transcript.copy_hashes.push(Some(hash));
+            transcript.visible_texts.push(None);
+            transcript.copy_hashes.push(None);
+            transcript.metadata.push(None);
+            transcript.cache_message(index, blocks);
         }
         transcript
     }
 
+    fn cache_message(&mut self, index: usize, blocks: Vec<ParsedChatBlock>) {
+        let message = &self.chat[index];
+        let raw = if message.role == ChatRole::User {
+            task_session_visible_text(&message.content)
+        } else {
+            Cow::Borrowed(message.content.as_str())
+        };
+        let visible = match message.role {
+            ChatRole::Assistant | ChatRole::Tool => blocks.iter().filter_map(|block| {
+                match block {
+                    ParsedChatBlock::Text { content } => normalized_visible_text(content),
+                    _ => None,
+                }
+            }).collect::<Vec<_>>().join("\n\n"),
+            _ => raw.to_string(),
+        };
+        let hash = hash_chat_content(&visible);
+        let entry = build_render_cache_entry_from_blocks(&raw, blocks, &visible, hash, false);
+        self.markdown.retain(|key, _| (*key >> 32) != index as u64);
+        if message.role == ChatRole::Assistant {
+            if entry.has_special_blocks {
+                for (text_index, text) in entry.special_text_blocks.iter().enumerate() {
+                    self.markdown.insert(text_key(index, text_index), parse_markdown_blocks(text));
+                }
+            } else {
+                self.markdown.insert(text_key(index, 0), parse_markdown_blocks(&entry.display_text));
+            }
+        }
+        self.cache.insert(index, entry);
+        self.visible_texts[index] = Some(visible);
+        self.copy_hashes[index] = Some(hash);
+        if message.role == ChatRole::Assistant {
+            self.metadata[index] = desktop_session::session::active::message_meta_text(
+                message.model.as_deref(),
+                message.processing_timing.as_ref().and_then(|timing| timing.completed_ms),
+            );
+        }
+    }
+
+    pub(super) fn with_live(base: Option<&Self>, turn: &super::live::Turn) -> Option<Self> {
+        let assistant_id = turn.assistant_id()?;
+        if base.is_some_and(|base| base.ids.iter().flatten().any(|id| id == assistant_id)) {
+            return None;
+        }
+        let mut records = base.into_iter().flat_map(|base| {
+            base.chat.iter().zip(&base.ids).zip(&base.source_indices).map(
+                |((message, id), seq)| SessionMessageRecord {
+                    message: message.clone(), message_id: id.clone(), seq_no: *seq,
+                },
+            )
+        }).collect::<Vec<_>>();
+        for (message, id) in turn.messages.iter().zip(&turn.ids) {
+            if message.role == ChatRole::User {
+                if let Some(row) = records.iter_mut().find(|row| {
+                    let row_id = row.message_id.as_deref();
+                    row_id.is_some() && (row_id == id.as_deref() || row_id == turn.preview_id.as_deref())
+                })
+                {
+                    row.message_id = id.clone();
+                    continue;
+                }
+            }
+            let position = if message.role == ChatRole::Assistant {
+                let user_id = turn.ids.first().and_then(Option::as_deref);
+                records.iter().rposition(|row| row.message.role == ChatRole::User && row.message_id.as_deref() == user_id)
+                    .map(|index| index + 1).unwrap_or(records.len())
+            } else {
+                records.iter().position(|item| item.message_id.as_deref().is_some_and(|id| id.starts_with("pending-")))
+                    .unwrap_or(records.len())
+            };
+            records.insert(position, SessionMessageRecord { seq_no: position as u64, message_id: id.clone(), message: message.clone() });
+        }
+        let mut view = Self::from_records(records);
+        view.live_index = (!turn.finished).then(|| view.ids.iter().position(|id| id.as_deref() == Some(assistant_id))).flatten();
+        Some(view)
+    }
+
+    pub(super) fn sync_live_tail(&mut self, turn: &super::live::Turn) {
+        let Some(assistant_id) = turn.assistant_id() else { return };
+        let Some(index) = self.ids.iter().position(|id| id.as_deref() == Some(assistant_id)) else { return };
+        let Some(assistant) = turn.messages.last() else { return };
+        self.chat[index] = assistant.clone();
+        self.live_index = (!turn.finished).then_some(index);
+        self.cache_message(index, owned_blocks_from_raw(&assistant.content));
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.chat.is_empty()
+    }
+
+    pub(super) fn from_plan_run(
+        chat: &[ChatMessage],
+        ids: Vec<Option<String>>,
+        running: bool,
+    ) -> Self {
+        let records = chat
+            .iter()
+            .cloned()
+            .zip(ids.into_iter().chain(std::iter::repeat(None)))
+            .enumerate()
+            .map(|(index, (message, message_id))| SessionMessageRecord {
+                seq_no: index as u64,
+                message_id,
+                message,
+            });
+        let mut transcript = Self::from_records(records.collect());
+        if running && transcript.chat.last().is_some_and(|msg| msg.role == ChatRole::Assistant) {
+            transcript.live_index = transcript.chat.len().checked_sub(1);
+        }
+        transcript
     }
 
     pub(super) fn model(&self) -> Option<&str> {
@@ -130,6 +199,8 @@ fn text_key(message_index: usize, text_index: usize) -> u64 {
 #[derive(Default)]
 pub(super) struct Interaction {
     expanded: HashSet<usize>,
+    think_expanded: HashSet<u64>,
+    think_collapsed: HashSet<u64>,
     selection: Option<ChatMarkdownSelection>,
     tools: tools::State,
     empty_text: HashMap<u64, text_editor::Content>,
@@ -155,8 +226,10 @@ impl Interaction {
 pub enum Action {
     Copy(usize),
     ToggleUser(usize),
+    Think(usize, usize, bool),
     Selection { message_idx: usize, text_idx: usize, text: Option<String> },
-    Scrolled(bool),
+    Scrolled(bool, f32),
+    JumpToBottom,
     Tool(tools::Action),
 }
 
@@ -170,7 +243,7 @@ pub(super) fn update(detail: &mut Detail, action: Action) -> Task<Message> {
                 .filter(|selection| selection.message_idx == index)
                 .map(|selection| selection.text.clone());
             let value = selected
-                .or_else(|| detail.history.value.as_ref()?.visible_texts.get(index)?.clone());
+                .or_else(|| detail.displayed_history()?.visible_texts.get(index)?.clone());
             if let Some(value) = value.filter(|text| !text.trim().is_empty()) {
                 return Task::done(Message::CopyCode(value));
             }
@@ -179,6 +252,12 @@ pub(super) fn update(detail: &mut Detail, action: Action) -> Task<Message> {
             if !detail.interaction.expanded.remove(&index) {
                 detail.interaction.expanded.insert(index);
             }
+        }
+        Action::Think(message, think, default_expanded) => {
+            desktop_session::message::chat::input::interactions::toggle_think(
+                &mut detail.interaction.think_expanded, &mut detail.interaction.think_collapsed,
+                message, think, default_expanded,
+            );
         }
         Action::Selection { message_idx, text_idx, text } => {
             update_markdown_selection(
@@ -190,7 +269,17 @@ pub(super) fn update(detail: &mut Detail, action: Action) -> Task<Message> {
                 text,
             );
         }
-        Action::Scrolled(at_end) => detail.follow_latest = at_end,
+        Action::Scrolled(at_end, height) => {
+            detail.follow_latest = at_end;
+            detail.viewport_height = height;
+        }
+        Action::JumpToBottom => {
+            detail.follow_latest = true;
+            return iced::widget::operation::snap_to(
+                detail.scroll.clone(),
+                iced::widget::scrollable::RelativeOffset::END,
+            );
+        }
         Action::Tool(action) => tools::update(&mut detail.interaction.tools, action),
     }
     Task::none()
@@ -203,46 +292,41 @@ pub(super) fn view<'a>(
     i18n: I18n,
 ) -> Element<'a, Message> {
     let snapshot = snapshot(app, detail, transcript);
-    let mut messages = chat_message_column();
-    for (index, row) in transcript.chat.iter().enumerate() {
-        let meta = if row.role == ChatRole::Assistant {
-            desktop_session::session::active::message_meta_text(
-                row.model.as_deref(),
-                row.processing_timing.as_ref().and_then(|timing| timing.completed_ms),
-            )
-            .map(|meta| Cow::Owned(meta.render(i18n)))
-        } else {
-            None
-        };
-        messages = messages.push(bubble::message_view_with_runtime(
-            &snapshot,
-            index,
-            row.role,
-            &row.content,
-            &[],
-            row.processing_timing.as_ref(),
-            meta,
-            &transcript.cache[&index],
-            true,
-            false,
-            None,
-        ));
-    }
-
     let id = detail.scroll.clone();
-    let content: Element<'_, Message> = conversation_scrollable(messages, id.clone())
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .on_scroll({
+    let count = transcript.chat.len();
+    let content = panel::conversation_window(
+        ConversationInput {
+            chat: &transcript.chat,
+            cache: &transcript.cache,
+            metadata: &transcript.metadata,
+            timeline: None,
+            window: ChatVirtualWindow { render_end_idx: count, visible_end_idx: count, ..Default::default() },
+            scroll_id: id.clone(),
+            i18n,
+            timezone: app.general_settings.chat_timezone.parse().expect("validated system timezone"),
+            requesting: transcript.live_index.is_some(),
+            model: transcript.model().unwrap_or_default(),
+            width: app.window_size.0,
+            dark: crate::app::components::chat_panel::utils::is_dark_theme(&app.theme()),
+            reasoning_summary: app.general_settings.dialogue_flow_show_reasoning_summary,
+        },
+        &snapshot,
+        {
             let id = id.clone();
             move |viewport| {
                 let max_offset = viewport.content_bounds().height - viewport.bounds().height;
                 let at_end = max_offset - viewport.absolute_offset().y < 32.0;
-                action_message(&id, Action::Scrolled(at_end))
+                action_message(&id, Action::Scrolled(at_end, viewport.bounds().height))
             }
-        })
-        .into();
-    content.map(move |event| match event {
+        },
+    );
+    let jump = panel::conversation_jump_button(
+        detail.follow_latest,
+        detail.viewport_height,
+        action_message(&id, Action::JumpToBottom),
+    );
+    let empty = || iced::widget::Space::new().into();
+    panel::conversation_body(content, empty(), jump, empty()).map(move |event| match event {
         Message::ChatMarkdownSelectionChanged { message_idx, text_idx, text, .. } => {
             action_message(&id, Action::Selection { message_idx, text_idx, text })
         }
@@ -259,8 +343,6 @@ fn snapshot<'a>(
     detail: &'a Detail,
     transcript: &'a Transcript,
 ) -> MessageViewSnapshot<'a, Message> {
-    static EMPTY_KEYS: LazyLock<HashSet<u64>> = LazyLock::new(HashSet::new);
-
     let selection = detail.interaction.selection.as_ref();
     let text = ToolTextState {
         chat_message_editors: &[],
@@ -275,26 +357,31 @@ fn snapshot<'a>(
     let last_copied_code_hash = app.clipboard_state.last_copied_code_hash;
     MessageViewSnapshot {
         chat: &transcript.chat,
-        chat_message_ids: &[],
+        chat_message_ids: &transcript.ids,
         chat_render_cache: &transcript.cache,
         chat_visible_text_cache: &transcript.visible_texts,
         chat_copy_hash_cache: &transcript.copy_hashes,
         chat_message_expanded: &detail.interaction.expanded,
         chat_markdown_blocks: &transcript.markdown,
-        chat_think_expanded: &EMPTY_KEYS,
-        chat_think_collapsed: &EMPTY_KEYS,
+        chat_think_expanded: &detail.interaction.think_expanded,
+        chat_think_collapsed: &detail.interaction.think_collapsed,
         chat_think_hovered_idx: None,
         markdown_selection_text_idx: selection.map(|selection| selection.text_idx),
         text: text.clone(),
         desktop_locale: app.general_settings.desktop_locale,
-        dialogue_flow_show_reasoning_summary: false,
+        dialogue_flow_show_reasoning_summary: app.general_settings.dialogue_flow_show_reasoning_summary,
         active_session_id: Some(&detail.id),
         read_only: true,
         permission_modal_requests: &[],
         permission_modal_request: None,
         permission_modal_request_id: None,
-        is_requesting: false,
-        live_processing_elapsed_ms: None,
+        is_requesting: transcript.live_index.is_some(),
+        live_assistant_index: transcript.live_index,
+        live_processing_elapsed_ms: transcript.live_index.and_then(|index| {
+            transcript.chat[index].processing_timing.as_ref().map(|timing| {
+                crate::app::time::now_ms().saturating_sub(timing.started_ms)
+            })
+        }),
         recovery_text: None,
         localized_recovery_text: None,
         last_copied_code_hash,
@@ -310,6 +397,9 @@ fn snapshot<'a>(
             }
             ChatAction::ToggleUserMessage(index) => {
                 action_message(&detail.scroll, Action::ToggleUser(index))
+            }
+            ChatAction::Think(desktop_chat_view::message_view::think_block::Message::ToggleThink(message, index, expanded)) => {
+                action_message(&detail.scroll, Action::Think(message, index, expanded))
             }
             ChatAction::CopyCode(value) => Message::CopyCode(value),
             _ => Message::None,

@@ -10,12 +10,13 @@ pub struct Scope {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Composer {
     Session(String),
+    Subagent { parent: String, child: String },
     Draft(u64),
 }
 impl Scope {
     pub fn session_id(&self) -> Option<&str> {
         match &self.composer {
-            Composer::Session(id) => Some(id),
+            Composer::Session(id) | Composer::Subagent { child: id, .. } => Some(id),
             Composer::Draft(_) => None,
         }
     }

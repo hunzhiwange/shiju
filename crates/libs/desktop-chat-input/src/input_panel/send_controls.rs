@@ -635,48 +635,15 @@ pub fn send_button<'a>(
     } else {
         ComposerIcon::Send.svg(MAIN_SEND_ICON_SIZE)
     };
-    let main_send_icon: Element<'_, Message> = icon
-        .style(move |theme: &Theme, _| svg::Style {
-            color: Some(if action_enabled {
-                prominent_action_foreground(theme)
-            } else {
-                theme.palette().text.scale_alpha(if is_dark_theme(theme) { 0.78 } else { 0.72 })
-            }),
-        })
-        .into();
-
-    let main_button_content = container(main_send_icon)
-        .width(Length::Fixed(MAIN_SEND_BUTTON_SIZE))
-        .height(Length::Fixed(MAIN_SEND_BUTTON_SIZE))
-        .align_x(iced::alignment::Horizontal::Center)
-        .align_y(iced::alignment::Vertical::Center);
-
-    let main_send = button(main_button_content)
-        .padding(0)
-        .style(move |theme: &Theme, status| prominent_action_style(theme, status, action_enabled));
     #[cfg(not(target_arch = "wasm32"))]
-    let main_send = if voice_primary {
-        main_send.on_press_maybe(
-            voice_available.then_some(Message::VoiceChatStart),
-        )
-    } else {
-        main_send
-            .on_press_maybe(can_send.then_some(Message::SendPressed))
-    };
+    let action = if voice_primary { Message::VoiceChatStart } else { Message::SendPressed };
     #[cfg(target_arch = "wasm32")]
-    let main_send = main_send
-        .on_press_maybe(can_send.then_some(Message::SendPressed));
-
-    let main_send = tooltip(
-        main_send,
-        container(text(i18n.__(main_tooltip)).size(12))
-            .style(tooltip_dark_style)
-            .padding([6, 8]),
-        Position::Top,
-    );
+    let action = Message::SendPressed;
+    let main_send =
+        composer_action_button(icon, i18n.__(main_tooltip), action_enabled.then_some(action));
 
     if !is_requesting {
-        return main_send.into();
+        return main_send;
     }
 
     let toggle_btn = button(
@@ -721,6 +688,41 @@ pub fn send_button<'a>(
         .gap(6.0)
         .on_close(Message::CloseSendModePopover)
         .into()
+}
+
+pub fn composer_action_button<'a, M: Clone + 'a>(
+    icon: svg::Svg<'a>,
+    label: &'a str,
+    action: Option<M>,
+) -> Element<'a, M> {
+    let action_enabled = action.is_some();
+    let icon: Element<'_, M> = icon
+        .style(move |theme: &Theme, _| svg::Style {
+            color: Some(if action_enabled {
+                prominent_action_foreground(theme)
+            } else {
+                theme.palette().text.scale_alpha(if is_dark_theme(theme) { 0.78 } else { 0.72 })
+            }),
+        })
+        .into();
+
+    let content = container(icon)
+        .width(Length::Fixed(MAIN_SEND_BUTTON_SIZE))
+        .height(Length::Fixed(MAIN_SEND_BUTTON_SIZE))
+        .align_x(iced::alignment::Horizontal::Center)
+        .align_y(iced::alignment::Vertical::Center);
+
+    let control = button(content)
+        .padding(0)
+        .style(move |theme: &Theme, status| prominent_action_style(theme, status, action_enabled))
+        .on_press_maybe(action);
+
+    tooltip(
+        control,
+        container(text(label).size(12)).style(tooltip_dark_style).padding([6, 8]),
+        Position::Top,
+    )
+    .into()
 }
 
 /// 创建取消按钮

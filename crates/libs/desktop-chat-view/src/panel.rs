@@ -231,6 +231,14 @@ pub fn rough_message_heights(chat: &[ChatMessage]) -> Vec<f32> {
     chat.iter().map(|message| crate::message_view::text::estimate_message_height_rough(&message.content)).collect()
 }
 pub fn jump_to_bottom_button<'a>(auto_scroll: bool, viewport_h: f32) -> Element<'a, Message> {
+    conversation_jump_button(auto_scroll, viewport_h, Message::ScrollToBottom)
+}
+
+pub fn conversation_jump_button<'a, M: Clone + 'a>(
+    auto_scroll: bool,
+    viewport_h: f32,
+    on_press: M,
+) -> Element<'a, M> {
     // 如果处于自动滚动模式或视口未初始化，不显示按钮
     if auto_scroll || viewport_h == 0.0 {
         return Space::new().height(Length::Fixed(0.0)).into();
@@ -279,7 +287,7 @@ pub fn jump_to_bottom_button<'a>(auto_scroll: bool, viewport_h: f32) -> Element<
         .width(Length::Fixed(30.0))
         .height(Length::Fixed(30.0))
         .style(iced::widget::button::text)
-        .on_press(Message::ScrollToBottom);
+        .on_press(on_press);
 
     // 最终容器：底部居中定位，底部留 12px 间距
     container(button)
@@ -495,16 +503,9 @@ pub struct ConversationInput<'a> {
     pub reasoning_summary: bool,
 }
 
-pub fn conversation_window<'a, M: Clone + 'static>(
+pub fn conversation_window<'a, M: crate::message_view::markdown_selection::SelectionMessage + 'static>(
     input: ConversationInput<'a>,
-    mut render: impl FnMut(
-        usize,
-        &'a ChatMessage,
-        Option<std::borrow::Cow<'a, str>>,
-        &'a crate::render_cache::ChatRenderCacheEntry,
-        bool,
-        Option<&crate::render_cache::RevisionRenderKey>,
-    ) -> Element<'a, M>,
+    snapshot: &crate::message_view::render_snapshot::MessageViewSnapshot<'a, M>,
     scroll: impl Fn(iced::widget::scrollable::Viewport) -> M + 'a,
 ) -> Element<'a, M> {
     static FALLBACK: once_cell::sync::Lazy<crate::render_cache::ChatRenderCacheEntry> =
@@ -538,17 +539,22 @@ pub fn conversation_window<'a, M: Clone + 'static>(
                     input.i18n,
                     message.role,
                     input.requesting,
-                    i + 1 == input.chat.len(),
+                    snapshot.live_assistant_index.map_or(i + 1 == input.chat.len(), |index| i == index),
                     input.model,
                 )
             })
             .map(std::borrow::Cow::Owned);
-        let content = render(
+        let content = crate::message_view::bubble::message_view_with_runtime(
+            snapshot,
             i,
-            message,
+            message.role,
+            &message.content,
+            &message.think_timing,
+            message.processing_timing.as_ref(),
             meta,
             input.cache.get(&i).unwrap_or(&FALLBACK),
             i >= window.visible_start_idx && i < window.visible_end_idx,
+            input.requesting,
             revision.as_ref(),
         );
         messages = messages

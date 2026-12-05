@@ -67,6 +67,7 @@ pub struct MessageViewSnapshot<'a, M> {
     pub permission_modal_request: Option<&'a gateway_interaction::PendingPermissionRequestDto>,
     pub permission_modal_request_id: Option<&'a str>,
     pub is_requesting: bool,
+    pub live_assistant_index: Option<usize>,
     pub live_processing_elapsed_ms: Option<u64>,
     pub recovery_text: Option<String>,
     pub localized_recovery_text: Option<String>,

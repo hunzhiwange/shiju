@@ -1,5 +1,5 @@
 //! 输入面板内容布局；跨领域子视图由桌面装配。
-use iced::widget::{Container, column, container, row};
+use iced::widget::{Container, Space, column, container, row};
 use iced::{Alignment, Element, Length, Padding};
 
 const COMPOSER_HORIZONTAL_PADDING: f32 = 12.0;
@@ -27,24 +27,34 @@ pub fn composer_card<'a, Message: 'a>(
 
 pub fn composer_surface<'a, Message: 'a>(
     body: impl Into<Element<'a, Message>>,
-    context: impl Into<Element<'a, Message>>,
+    context: Option<Element<'a, Message>>,
     hovered: bool,
     chrome: desktop_theme::ChromeStyleOverrides,
     background: Option<(&std::path::Path, desktop_theme::PanelImageFit)>,
 ) -> Container<'a, Message> {
     let body_chrome = chrome.clone();
-    let context_chrome = chrome.clone();
+    let has_context = context.is_some();
     let body = container(body)
         .width(Length::Fill)
-        .style(move |theme| super::surface_styles::composer_body_style(theme, hovered, &body_chrome));
+        .style(move |theme| {
+            let mut style = super::surface_styles::composer_body_style(theme, hovered, &body_chrome);
+            if !has_context {
+                style.border.radius = super::surface_styles::composer_inner_radius(&body_chrome).into();
+            }
+            style
+        });
     let body = match background {
         Some((path, fit)) => desktop_theme::with_panel_background(body.into(), Some(path), fit),
         None => body.into(),
     };
-    let context = container(context)
-        .width(Length::Fill)
-        .style(move |theme| super::surface_styles::composer_context_style(theme, &context_chrome));
-    container(column![body, context])
+    let mut content = column![body];
+    if let Some(context) = context {
+        let context_chrome = chrome.clone();
+        content = content.push(container(context).width(Length::Fill).style(move |theme| {
+            super::surface_styles::composer_context_style(theme, &context_chrome)
+        }));
+    }
+    container(content)
         .width(Length::Fill)
         .padding(super::surface_styles::COMPOSER_RIM)
         .style(move |theme| super::surface_styles::chat_composer_style(theme, hovered, &chrome))
@@ -118,6 +128,7 @@ pub struct Surface<'a, Message> {
     pub agent_sessions: Option<Element<'a, Message>>,
     pub quick_messages: Element<'a, Message>,
     pub companion: Option<Element<'a, Message>>,
+    pub subagent_summary: Option<Element<'a, Message>>,
     pub context: Element<'a, Message>,
 }
 
@@ -152,7 +163,7 @@ pub fn view<'a, Message: Clone + 'a>(
     .on_native_drop(messages.native_drop);
     let composer = composer_surface(
         Element::new(drop_area),
-        parts.context,
+        Some(parts.context),
         parts.input_drop_hovered && parts.dragging,
         parts.chrome,
         parts.background.map(|path| (path, parts.fit)),
@@ -170,6 +181,11 @@ pub fn view<'a, Message: Clone + 'a>(
     if let Some(companion) = parts.companion {
         header = header.push(companion);
     }
+    let subagent_summary: Element<'_, Message> = match parts.subagent_summary {
+        Some(summary) => container(summary).padding(Padding::ZERO.bottom(6)).into(),
+        // Keep the editor in the same widget slot when the roster arrives.
+        None => Space::new().into(),
+    };
 
     let mut panel = column![].spacing(8).width(Length::Fill);
     if let Some(voice) = parts.voice {
@@ -179,7 +195,7 @@ pub fn view<'a, Message: Clone + 'a>(
         panel = panel.push(entry);
     }
     panel = panel.push(
-        column![header, composer]
+        column![header, column![subagent_summary, composer]]
             .spacing(if companion_visible { 0 } else { 6 })
             .width(Length::Fill),
     );

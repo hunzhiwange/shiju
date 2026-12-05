@@ -154,21 +154,7 @@ fn conversation(app: &App) -> Element<'_, Message> {
             dark: self::utils::is_dark_theme(&app.theme()),
             reasoning_summary: app.general_settings.dialogue_flow_show_reasoning_summary,
         },
-        |i, m, meta, cache, heavy, revision| {
-            message_view::message_view_with_runtime(
-                app,
-                i,
-                m.role,
-                &m.content,
-                &m.think_timing,
-                m.processing_timing.as_ref(),
-                meta,
-                cache,
-                heavy,
-                requesting,
-                revision,
-            )
-        },
+        &message_view::conversation_snapshot(app),
         |v| {
             Message::Chat(message::ChatMessage::ScrollChanged {
                 offset_y: v.relative_offset().y,

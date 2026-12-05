@@ -4,6 +4,7 @@
 use super::{
     PLAN_RUN_CARD_MAX_WIDTH, WorkflowNodeState, chat_summary_text, elapsed_label, metadata_string,
     metadata_value, node_meta_label, output_preview_text, output_value, plan_run_card_display,
+    plan_run_subtask_session_id,
     plan_run_tooltip_content, status_text, token_value, tool_workflow_view, usage_label,
     usage_value, workflow_node_detail_body, workflow_node_state, workflow_preview_message,
 };
@@ -680,6 +681,23 @@ fn workflow_preview_remains_available_for_nodes_with_child_session_ids() {
         workflow_preview_message(&value),
         Some(Message::OpenInlineYaml { .. })
     ));
+    assert_eq!(plan_run_subtask_session_id(&value), None);
+}
+
+#[test]
+fn workflow_child_session_link_targets_started_and_finished_subtasks() {
+    for (event_type, session_id, expected) in [
+        ("subtask_started", " child-session ", Some("child-session")),
+        ("subtask_finished", "child-session", Some("child-session")),
+        ("subtask_finished", " ", None),
+        ("plan_created", "planning-session", None),
+        ("batch_finished", "child-session", None),
+    ] {
+        let value = json!({"metadata": {
+            "plan_run": true, "event_type": event_type, "session_id": session_id
+        }});
+        assert_eq!(plan_run_subtask_session_id(&value), expected);
+    }
 }
 
 #[test]

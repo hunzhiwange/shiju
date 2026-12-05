@@ -215,7 +215,7 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         input_editor::build_input_editor(app, input_editor, is_requesting, task_mode_enabled);
 
     #[cfg(not(target_arch = "wasm32"))]
-    let input = if matches!(
+    let input = if voice_controls::main_draft(app) && matches!(
         app.voice.draft.phase,
         crate::app::message::voice_draft::Phase::Recording
             | crate::app::message::voice_draft::Phase::Transcribing
@@ -411,6 +411,7 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
             agent_sessions: agent_sessions::agent_sessions_entry(app, &running_agent_sessions),
             quick_messages: quick_messages::view(app, is_new_chat),
             companion: companion_button(app, mobile),
+            subagent_summary: if mobile { None } else { crate::app::subagents::summary(app) },
             context,
         },
         desktop_chat_input::input_panel::layout::SurfaceMessages {

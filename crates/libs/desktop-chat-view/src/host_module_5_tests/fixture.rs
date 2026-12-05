@@ -262,6 +262,7 @@ impl RenderFixture {
             permission_modal_request_id: self.permission_modal_request_id.as_deref(),
             is_requesting: self.is_requesting,
             live_processing_elapsed_ms: None,
+            live_assistant_index: None,
             recovery_text: None,
             localized_recovery_text: None,
             last_copied_code_hash: self.last_copied_code_hash,

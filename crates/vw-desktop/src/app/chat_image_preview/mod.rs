@@ -418,7 +418,7 @@ fn apply_saved_path(
     preview: &mut Preview,
     path: PathBuf,
 ) -> Result<(), &'static str> {
-    if !matches!(&preview.source, Source::Draft(_) | Source::Queued { .. }) {
+    if !matches!(&preview.source, Source::Draft(_) | Source::SubagentDraft { .. } | Source::Queued { .. }) {
         return Ok(());
     }
     let missing = "原图片已从草稿或队列移除";
@@ -429,6 +429,11 @@ fn apply_saved_path(
     match &mut preview.source {
         Source::Draft(old) => {
             replace_attachment(&mut app.session_state.files, old, &replacement).ok_or(missing)?;
+            *old = replacement;
+        }
+        Source::SubagentDraft { path: old, composer } => {
+            let files = crate::app::subagents::draft_attachments_mut(app, composer).ok_or(missing)?;
+            replace_attachment(files, old, &replacement).ok_or(missing)?;
             *old = replacement;
         }
         Source::Queued { path: old, created_ms } => {

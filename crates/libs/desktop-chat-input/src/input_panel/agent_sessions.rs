@@ -423,7 +423,7 @@ pub fn agent_session_row<'a, Message: Clone + 'static>(i18n: I18n, frame: usize,
         .align_y(Alignment::Center);
         column![title_line, running].spacing(4).width(Length::Fill).into()
     };
-    let status_card: Element<'a, Message> = if child.kind == AgentChildSessionKind::Agent {
+    let status_card: Element<'a, Message> = if child.kind != AgentChildSessionKind::WorkflowPlanning {
         button(
             row![subagent_badge(&child.session_id, &child.agent, 22.0), content]
                 .spacing(8)

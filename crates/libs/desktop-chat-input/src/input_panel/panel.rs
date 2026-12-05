@@ -17,7 +17,7 @@ pub(super) fn popover_item_style(
     styles::selectable_list_button_style(theme, status, selected)
 }
 
-pub(super) fn bottom_bar_round_toggle<'a, Message: Clone + 'a>(
+pub fn bottom_bar_round_toggle<'a, Message: Clone + 'a>(
     icon: Element<'a, Message>,
     tooltip_label: impl Into<String>,
     on_press: Message,

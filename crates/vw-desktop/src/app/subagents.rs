@@ -4,20 +4,25 @@ use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 
 use desktop_workspace::views::project::layout::subagents::{Action, Entry, Status};
 use iced::Task;
-use session_ui_types::{ChatMessage, ChatRole};
+#[cfg(test)]
+use session_ui_types::ChatMessage;
+use session_ui_types::ChatRole;
 use vw_gateway_client::{GatewaySubagentStatus, GatewaySubagentSummary};
 use web_time::Instant;
 
 use crate::app::message::ViewMessage;
+use crate::app::session::SharedChatMessages;
 use crate::app::state::{LayoutMode, WorkResourceMode, WorkspaceMode};
 use crate::app::{App, Message, Screen};
 
 mod composer;
+mod composer_context;
 mod history;
+mod live;
 mod pane;
 mod tools;
 use history::Transcript;
-pub(crate) use pane::{overview, view};
+pub(crate) use pane::{summary, view};
 
 #[derive(Clone)]
 pub enum Event {
@@ -33,6 +38,7 @@ pub enum Event {
     Transcript(iced::widget::Id, history::Action),
     Composer(iced::widget::Id, composer::Action),
     ComposerFinished(u64, String, bool),
+    Live(iced::widget::Id, u64, live::Action),
 }
 
 impl fmt::Debug for Event {
@@ -50,6 +56,7 @@ impl fmt::Debug for Event {
             Self::Transcript(..) => "Transcript",
             Self::Composer(..) => "Composer",
             Self::ComposerFinished(..) => "ComposerFinished",
+            Self::Live(..) => "Live",
         })
     }
 }
@@ -109,10 +116,85 @@ struct Detail {
     id: String,
     summary: Load<GatewaySubagentSummary>,
     history: Load<Arc<Transcript>>,
+    projection: Option<Transcript>,
+    plan_run_projection: Option<(SharedChatMessages, bool, Transcript)>,
+    live: live::State,
     requested_history: Option<(Status, u64, Option<u64>)>,
     scroll: iced::widget::Id,
     follow_latest: bool,
+    viewport_height: f32,
     interaction: history::Interaction,
+}
+
+impl Detail {
+    fn displayed_history(&self) -> Option<&Transcript> {
+        self.projection.as_ref()
+            .or_else(|| self.plan_run_projection.as_ref().map(|(_, _, chat)| chat))
+            .or(self.history.value.as_deref())
+    }
+
+    fn rebuild_projection(&mut self) {
+        self.projection = self.live.turn.as_ref().and_then(|turn| {
+            Transcript::with_live(self.history.value.as_deref(), turn)
+        });
+    }
+
+    fn sync_live_tail(&mut self) {
+        if let (Some(transcript), Some(turn)) = (&mut self.projection, &self.live.turn) {
+            transcript.sync_live_tail(turn);
+        }
+    }
+}
+
+pub(crate) fn sync_plan_run_history(app: &mut App, child: &str) -> Task<Message> {
+    if update_plan_run_projection(app, child) { snap_detail(app) } else { Task::none() }
+}
+
+fn update_plan_run_projection(app: &mut App, child: &str) -> bool {
+    if !detail_visible(app) || !app.subagents.is_current(app) {
+        return false;
+    }
+    let Some(detail) = app.subagents.selected.as_ref().filter(|detail| {
+        detail.id == child && detail.summary.value.as_ref().is_some_and(|summary| summary.plan_run)
+    }) else {
+        return false;
+    };
+    let running = app.session_is_requesting(child);
+    if !running && detail.history.value.as_ref().is_some_and(|chat| !chat.is_empty()) {
+        return app
+            .subagents
+            .selected
+            .as_mut()
+            .expect("selected plan session")
+            .plan_run_projection
+            .take()
+            .is_some();
+    }
+    let Some(chat) = app.cached_chat_messages(child) else { return false };
+    if detail
+        .plan_run_projection
+        .as_ref()
+        .is_some_and(|(source, active, _)| Arc::ptr_eq(source, &chat) && *active == running)
+    {
+        return false;
+    }
+    let ids = app.cached_chat_message_ids(child).unwrap_or_default();
+    let transcript = Transcript::from_plan_run(&chat, ids, running);
+    let detail = app.subagents.selected.as_mut().expect("selected plan session");
+    let previous = detail
+        .plan_run_projection
+        .as_ref()
+        .map(|(_, _, chat)| chat)
+        .or(detail.history.value.as_deref());
+    detail.interaction.refresh_selection(previous, &transcript);
+    detail.plan_run_projection = Some((chat, running, transcript));
+    true
+}
+
+fn snap_detail(app: &App) -> Task<Message> {
+    app.subagents.selected.as_ref().filter(|detail| detail.follow_latest).map_or_else(Task::none, |detail| {
+        iced::widget::operation::snap_to(detail.scroll.clone(), iced::widget::scrollable::RelativeOffset::END)
+    })
 }
 
 impl State {
@@ -206,6 +288,61 @@ fn detail_visible(app: &App) -> bool {
         }
 }
 
+pub(crate) fn is_streaming(app: &App) -> bool {
+    detail_visible(app)
+        && app.subagents.is_current(app)
+        && app.subagents.selected.as_ref().is_some_and(|detail| {
+            detail.live.turn.as_ref().is_some_and(|turn| !turn.finished)
+        })
+}
+
+fn composer_root(app: &App) -> Option<&str> {
+    let scope = app.subagents.scope.as_ref()?;
+    scope.directory.as_deref().or(scope.project.as_deref())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn draft_attachments_mut<'a>(app: &'a mut App, composer: &iced::widget::Id) -> Option<&'a mut [String]> {
+    if !detail_visible(app) || !app.subagents.is_current(app) {
+        return None;
+    }
+    let detail = app.subagents.selected.as_ref().filter(|detail| &detail.scroll == composer)?;
+    let draft = app.subagents.composers.get_mut(&detail.id).filter(|draft| !draft.is_sending())?;
+    Some(&mut draft.context.files)
+}
+
+pub(crate) fn refresh_composer_file_cache(app: &mut App) {
+    let Some(child) = app.subagents.selected.as_ref().map(|detail| detail.id.clone()) else { return };
+    if app.subagents.is_current(app) && app.subagents.composers.get(&child)
+        .is_some_and(|draft| draft.context.suggestions.show_file_search)
+    {
+        composer_context::refresh_files(app, &child);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn dictation_editor<'a>(app: &'a App, parent: &str, child: &str) -> Option<&'a iced::widget::text_editor::Content> {
+    if !detail_visible(app)
+        || !app.subagents.is_current(app)
+        || !app.subagents.scope.as_ref().is_some_and(|scope| scope.parent == parent)
+        || !app.subagents.selected.as_ref().is_some_and(|detail| detail.id == child)
+    {
+        return None;
+    }
+    app.subagents.composers.get(child).map(|draft| &draft.editor)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn paste_dictation(app: &mut App, parent: &str, child: &str, cursor: Option<iced::widget::text_editor::Cursor>, text: String) {
+    if dictation_editor(app, parent, child).is_none() {
+        return;
+    }
+    if let Some(draft) = app.subagents.composers.get_mut(child).filter(|draft| !draft.is_sending()) {
+        desktop_voice_ui::message::voice::paste(&mut draft.editor, cursor, text);
+        draft.accepted = None;
+    }
+}
+
 fn bind_scope(app: &mut App) -> bool {
     if app.subagents.is_current(app) {
         return true;
@@ -265,9 +402,13 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 id,
                 summary: Load::default(),
                 history: Load::default(),
+                projection: None,
+                plan_run_projection: None,
+                live: live::State::default(),
                 requested_history: None,
                 scroll: iced::widget::Id::unique(),
-                follow_latest: false,
+                follow_latest: true,
+                viewport_height: 0.0,
                 interaction: history::Interaction::default(),
             });
             reveal(app);
@@ -288,6 +429,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         {
             if let Some(rows) = data.as_mut() {
                 recover_role_keys(app, rows);
+                recover_plan_run_activity(app, rows);
             }
             app.subagents.roster.finish(request, data);
             Task::none()
@@ -302,15 +444,18 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                         .history
                         .value
                         .as_ref()
-                        .is_none_or(|previous| previous.chat != next.chat);
-                    detail.interaction.refresh_selection(detail.history.value.as_deref(), next);
+                        .is_none_or(|previous| previous.chat != next.chat || previous.ids != next.ids);
+                    if changed {
+                        detail.interaction.refresh_selection(detail.history.value.as_deref(), next);
+                    }
                 }
                 detail.history.finish(request, data);
-                if changed && detail.follow_latest {
-                    return iced::widget::operation::snap_to(
-                        detail.scroll.clone(),
-                        iced::widget::scrollable::RelativeOffset::END,
-                    );
+                if changed {
+                    detail.rebuild_projection();
+                }
+                let child = detail.id.clone();
+                if update_plan_run_projection(app, &child) || changed {
+                    return snap_detail(app);
                 }
             }
             Task::none()
@@ -323,11 +468,18 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     .as_ref()
                     .is_some_and(|detail| detail.summary.pending == Some(request)) =>
         {
-            if let Some(detail) = &mut app.subagents.selected {
-                let data = data.filter(|row| row.session_id == detail.id);
-                detail.summary.finish(request, data);
+            let child = app.subagents.selected.as_ref().expect("selected subagent").id.clone();
+            let mut data = data.filter(|row| row.session_id == child);
+            if let Some(row) = data.as_mut() {
+                recover_plan_run_activity(app, std::slice::from_mut(row));
             }
-            refresh_history(app, false)
+            let detail = app.subagents.selected.as_mut().expect("selected subagent");
+            detail.summary.finish(request, data);
+            Task::batch([
+                sync_plan_run_history(app, &child),
+                refresh_history(app, false),
+                live::subscribe(app),
+            ])
         }
         Event::Transcript(id, action) if detail_visible(app) && app.subagents.is_current(app) => {
             match app.subagents.selected.as_mut().filter(|detail| detail.scroll == id) {
@@ -340,6 +492,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::ComposerFinished(request, child, success) if app.subagents.is_current(app) => {
             finish_composer(app, &child, request, success)
+        }
+        Event::Live(id, turn, action) if app.subagents.is_current(app) => {
+            live::update(app, id, turn, action)
         }
         _ => Task::none(),
     }
@@ -416,16 +571,10 @@ fn refresh_history(app: &mut App, force: bool) -> Task<Message> {
     let client = crate::app::gateway_client();
     Task::perform(
         async move {
-            client
-                .ok()?
-                .session_subagent_messages::<Vec<ChatMessage>>(
-                    &parent,
-                    &child,
-                    directory.as_deref(),
-                )
-                .await
-                .ok()
-                .map(|messages| Arc::new(Transcript::new(messages)))
+            let client = client.ok()?;
+            gateway_session::GatewaySessionClient::new(client.transport().clone())
+                .session_subagent_history(&parent, &child, directory.as_deref()).await
+                .ok().map(|records| Arc::new(Transcript::from_records(records)))
         },
         move |result| message(Event::HistoryLoaded(request, result)),
     )
@@ -439,13 +588,21 @@ fn handle_composer(app: &mut App, id: iced::widget::Id, action: composer::Action
     };
     let child = detail.id.clone();
     let summary = detail.summary.value.as_ref();
-    let Some(state) = app.subagents.composers.get_mut(&child) else {
-        return Task::none();
+    let action = match action {
+        Action::Input(desktop_chat_input::input_panel::slice_message::Message::SendPressed) => Action::Send,
+        Action::Input(input) => return composer_context::update_input(app, &child, id, input),
+        Action::Context(action) => return composer_context::update(app, &child, id, action),
+        #[cfg(not(target_arch = "wasm32"))]
+        Action::Voice(action) => return composer_context::update_voice(app, &child, action),
+        action => action,
     };
-    if let Action::Edit(action) = action {
-        state.edit(action);
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(action, Action::Send) && composer_context::recording_child(app, &child) {
         return Task::none();
     }
+    let Some(state) = app.subagents.composers.get(&child) else {
+        return Task::none();
+    };
     if state.pending.is_some() {
         return Task::none();
     }
@@ -502,7 +659,11 @@ fn finish_composer(app: &mut App, child: &str, request: u64, success: bool) -> T
         detail.summary.pending = None;
         if success {
             match kind {
-                composer::RequestKind::Followup => detail.follow_latest = true,
+                composer::RequestKind::Followup => {
+                    detail.follow_latest = true;
+                    // A request issued before the enqueue acknowledgement may lack this message.
+                    detail.history.pending = None;
+                }
                 composer::RequestKind::Interrupt(turn) => {
                     if let Some(summary) = detail.summary.value.as_mut()
                         && summary.turn == Some(turn)
@@ -568,6 +729,47 @@ fn recover_role_keys(app: &App, rows: &mut [GatewaySubagentSummary]) {
             {
                 rows[index].agent = Some(payload.agent);
             }
+        }
+    }
+}
+
+fn recover_plan_run_activity(app: &App, rows: &mut [GatewaySubagentSummary]) {
+    use desktop_chat_tools::tools::workflow_view::{WorkflowNodeState, plan_run_subtask_activity};
+    use desktop_chat_view::message_view::{ParsedChatBlock, parse::owned_blocks_from_raw};
+
+    let mut plans = rows
+        .iter_mut()
+        .filter(|row| row.plan_run)
+        .map(|row| (row.session_id.clone(), row))
+        .collect::<HashMap<_, _>>();
+    for chat in app.chat_view.chat.iter().rev() {
+        if plans.is_empty() {
+            break;
+        }
+        if !matches!(chat.role, ChatRole::Assistant | ChatRole::Tool)
+            || !chat.content.contains("tool workflow_node")
+        {
+            continue;
+        }
+        for block in owned_blocks_from_raw(&chat.content).into_iter().rev() {
+            let ParsedChatBlock::Tool { raw } = block else { continue };
+            let Some((child, title, state)) = plan_run_subtask_activity(&raw) else { continue };
+            let Some(row) = plans.remove(&child) else { continue };
+            if row.title.is_empty() {
+                row.title = title;
+            }
+            row.status = match state {
+                WorkflowNodeState::Completed => GatewaySubagentStatus::Succeeded,
+                WorkflowNodeState::Failed => GatewaySubagentStatus::Failed,
+                WorkflowNodeState::Cancelled => GatewaySubagentStatus::Cancelled,
+                WorkflowNodeState::Running | WorkflowNodeState::Waiting
+                    if row.status == GatewaySubagentStatus::Unknown
+                        && app.session_is_requesting(&child) =>
+                {
+                    GatewaySubagentStatus::Running
+                }
+                _ => row.status,
+            };
         }
     }
 }

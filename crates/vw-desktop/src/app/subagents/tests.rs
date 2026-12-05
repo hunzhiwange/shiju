@@ -14,7 +14,7 @@ fn stale_subagent_response_cannot_replace_the_current_request() {
 }
 
 #[test]
-fn work_overview_opens_child_alongside_the_current_chat() {
+fn work_roster_opens_child_alongside_the_current_chat() {
     let (mut app, _) = App::new();
     app.navigation_tabs.screen = Screen::Project;
     app.navigation_tabs.project_path = Some("/project".into());
@@ -38,33 +38,33 @@ fn work_overview_opens_child_alongside_the_current_chat() {
 }
 
 #[test]
-fn work_resources_only_show_subagents_from_the_current_nonempty_roster() {
-    let (mut app, _) = App::new();
-    app.navigation_tabs.screen = Screen::Project;
-    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
-    app.mobile_layout.select(crate::app::state::LayoutPreference::Desktop);
-    app.navigation_workspace.work_resources_visible = true;
-    app.navigation_workspace.work_resource_mode = WorkResourceMode::WorkspaceFiles;
-    app.session_state.active_session_id = Some("parent".into());
-
-    assert!(!has_subagents(&app));
-    assert!(should_poll(&app));
+fn chat_summary_uses_the_current_roster_with_side_panels_closed_in_both_modes() {
     let complete = |app: &mut App, rows| {
         let _ = refresh_visible(app);
         let request = app.subagents.roster.pending.expect("roster request");
         let _ = update(app, Event::RosterLoaded(request, Some(rows)));
     };
-    complete(&mut app, vec![]);
-    assert!(!has_subagents(&app));
+    for mode in [WorkspaceMode::Work, WorkspaceMode::Code] {
+        let (mut app, _) = App::new();
+        app.navigation_tabs.screen = Screen::Project;
+        app.navigation_mode.workspace_mode = mode;
+        app.mobile_layout.select(crate::app::state::LayoutPreference::Desktop);
+        app.navigation_workspace.work_resources_visible = false;
+        app.session_state.active_session_id = Some("parent".into());
 
-    complete(&mut app, vec![finished_subagent()]);
-    assert!(has_subagents(&app));
-    complete(&mut app, vec![]);
-    assert!(!has_subagents(&app));
+        assert!(should_poll(&app));
+        assert!(!detail_visible(&app));
+        assert!(summary(&app).is_none());
 
-    complete(&mut app, vec![finished_subagent()]);
-    app.session_state.active_session_id = Some("other-parent".into());
-    assert!(!has_subagents(&app));
+        complete(&mut app, vec![finished_subagent()]);
+        assert!(summary(&app).is_some());
+        complete(&mut app, vec![]);
+        assert!(summary(&app).is_none());
+
+        complete(&mut app, vec![finished_subagent()]);
+        app.session_state.active_session_id = Some("other-parent".into());
+        assert!(summary(&app).is_none());
+    }
 }
 
 #[test]
@@ -76,9 +76,11 @@ fn switching_subagents_preserves_each_draft_and_rejects_events_from_the_previous
     let _ = update(&mut app, Event::Open("first".into()));
     let first = app.subagents.selected.as_ref().unwrap().scroll.clone();
     let edit = |c| {
-        composer::Action::Edit(iced::widget::text_editor::Action::Edit(
-            iced::widget::text_editor::Edit::Insert(c),
-        ))
+        composer::Action::Input(
+            desktop_chat_input::input_panel::slice_message::Message::InputEditorAction(
+                iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert(c)),
+            ),
+        )
     };
     let _ = update(&mut app, Event::Composer(first.clone(), edit('A')));
 
@@ -91,6 +93,20 @@ fn switching_subagents_preserves_each_draft_and_rejects_events_from_the_previous
     assert_eq!(app.subagents.composers["first"].prompt().as_deref(), Some("A"));
     assert_eq!(app.subagents.composers["second"].prompt().as_deref(), Some("B"));
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("parent"));
+
+    let first = app.subagents.selected.as_ref().unwrap().scroll.clone();
+    let _ = update(&mut app, Event::Composer(first, composer::Action::Context(
+        composer_context::Action::Selection(
+            desktop_chat_tools::selector_input::Message::SessionSkillSelected("review".into()),
+        ),
+    )));
+    let first_draft = app.subagents.composers.get_mut("first").unwrap();
+    first_draft.context.files.push("/repo/notes.txt".into());
+    let prompt = first_draft.prompt().unwrap();
+    assert!(prompt.contains("技能：review"));
+    assert!(prompt.contains("[DOCUMENT:/repo/notes.txt]"));
+    assert_eq!(app.subagents.composers["second"].prompt().as_deref(), Some("B"));
+    assert!(app.session_state.files.is_empty());
 }
 
 fn finished_subagent() -> GatewaySubagentSummary {
@@ -109,6 +125,42 @@ fn finished_subagent() -> GatewaySubagentSummary {
         can_followup: false,
         can_interrupt: false,
     }
+}
+
+#[test]
+fn workflow_child_uses_live_output_until_stored_history_arrives() {
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::Project;
+    app.session_state.active_session_id = Some("parent".into());
+    let _ = update(&mut app, Event::Open("child".into()));
+
+    let reply = |content: &str| ChatMessage {
+        role: ChatRole::Assistant,
+        content: content.to_owned(),
+        model: None,
+        think_timing: vec![],
+        processing_timing: None,
+    };
+    let chat = crate::app::session::shared_chat_messages(vec![reply("partial")]);
+    app.store_session_chat_snapshot("child".into(), chat, vec![None]);
+    app.get_session_runtime_mut("child").request_lifecycle.is_requesting = true;
+    assert!(!update_plan_run_projection(&mut app, "child"));
+
+    let mut summary = finished_subagent();
+    summary.plan_run = true;
+    summary.status = GatewaySubagentStatus::Running;
+    let request = app.subagents.selected.as_ref().unwrap().summary.pending.unwrap();
+    let _ = update(&mut app, Event::DetailLoaded(request, Some(summary)));
+    let detail = app.subagents.selected.as_ref().unwrap();
+    assert_eq!(detail.displayed_history().unwrap().chat[0].content, "partial");
+
+    let request = detail.history.pending.unwrap();
+    app.get_session_runtime_mut("child").request_lifecycle.is_requesting = false;
+    let stored = Arc::new(Transcript::new(vec![reply("complete")]));
+    let _ = update(&mut app, Event::HistoryLoaded(request, Some(stored)));
+    let detail = app.subagents.selected.as_ref().unwrap();
+    assert_eq!(detail.displayed_history().unwrap().chat[0].content, "complete");
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("parent"));
 }
 
 #[test]
@@ -144,7 +196,7 @@ fn transcript_projects_visible_text_and_tool_state_without_internal_content() {
     ]);
     let roles: Vec<_> = history.chat.iter().map(|message| message.role).collect();
     assert_eq!(roles, [ChatRole::User, ChatRole::Assistant, ChatRole::Tool]);
-    assert_eq!(history.chat[1].content.trim(), "**Review complete.**");
+    assert!(history.chat[1].content.contains("<think>internal</think>"));
     assert_eq!(history.visible_texts[1].as_deref(), Some("**Review complete.**"));
     assert_eq!(history.visible_texts[2].as_deref(), Some(""));
     assert!(matches!(

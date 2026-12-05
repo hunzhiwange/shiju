@@ -25,6 +25,7 @@ const MAX_PIXEL_BYTES: u64 = 128 * 1024 * 1024;
 #[derive(Clone)]
 pub(crate) enum Source {
     Draft(String),
+    SubagentDraft { path: String, composer: iced::widget::Id },
     Queued { path: String, created_ms: u64 },
     Message { path: String, session_id: Option<String>, message_key: Option<String> },
     Gateway { session_id: String, job_id: MediaJobId, asset: MediaAsset },
@@ -34,6 +35,7 @@ impl fmt::Debug for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Draft(_) => f.write_str("DraftImage"),
+            Self::SubagentDraft { .. } => f.write_str("SubagentDraftImage"),
             Self::Queued { .. } => f.write_str("QueuedImage"),
             Self::Message { .. } => f.write_str("MessageImage"),
             Self::Gateway { .. } => f.write_str("GatewayImage"),
@@ -44,7 +46,7 @@ impl fmt::Debug for Source {
 impl Source {
     pub(crate) fn path(&self) -> Option<&str> {
         match self {
-            Self::Draft(path) | Self::Queued { path, .. } | Self::Message { path, .. } => {
+            Self::Draft(path) | Self::SubagentDraft { path, .. } | Self::Queued { path, .. } | Self::Message { path, .. } => {
                 Some(path)
             }
             Self::Gateway { .. } => None,
@@ -160,7 +162,7 @@ pub(crate) async fn load(
         Source::Message { path, .. } if path.starts_with("data:") => {
             background(move || decode(data_image(&path)?, name, false)).await
         }
-        Source::Draft(path) | Source::Queued { path, .. } | Source::Message { path, .. } => {
+        Source::Draft(path) | Source::SubagentDraft { path, .. } | Source::Queued { path, .. } | Source::Message { path, .. } => {
             let path = PathBuf::from(path);
             if !path.is_absolute() {
                 return Err(READ_ERROR);
@@ -311,7 +313,7 @@ pub(crate) async fn save(
     max_draft_bytes: usize,
 ) -> Result<PathBuf, &'static str> {
     write_background(move || {
-        let draft = matches!(&source, Source::Draft(_) | Source::Queued { .. });
+        let draft = matches!(&source, Source::Draft(_) | Source::SubagentDraft { .. } | Source::Queued { .. });
         let path = if draft {
             draft_path(&source, &image).ok_or(WRITE_ERROR)?
         } else {

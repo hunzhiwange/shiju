@@ -9,14 +9,16 @@ use iced::{Alignment, Element, Length};
 use super::{Detail, Event, action_message, composer, entry, history, message, roster};
 use crate::app::{App, Message};
 
-pub(crate) fn overview(app: &App) -> Element<'static, Message> {
-    let entries = (app.subagents.is_current(app) && app.subagents.roster.value.is_some())
-        .then(|| roster(app));
-    shared::summary(
+pub(crate) fn summary(app: &App) -> Option<Element<'static, Message>> {
+    if !super::has_subagents(app) {
+        return None;
+    }
+    let entries = roster(app);
+    Some(shared::summary(
         I18n::new(app.general_settings.desktop_locale),
-        entries.as_deref(),
+        Some(&entries),
         message(Event::OpenRoster),
-    )
+    ))
 }
 
 pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
@@ -27,18 +29,18 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
         notice(i18n.__("加载中…"), None, i18n)
     } else if let Some(detail) = &app.subagents.selected {
         let transcript = transcript_view(app, detail, i18n);
-        let conversation = if let Some(state) = app.subagents.composers.get(&detail.id) {
-            column![transcript, composer::view(i18n, detail, state, detail.summary.value.as_ref()),]
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
+        let conversation = if !detail.summary.value.as_ref().is_some_and(|summary| summary.plan_run)
+            && let Some(state) = app.subagents.composers.get(&detail.id)
+        {
+            let composer = composer::view(app, i18n, detail, state, detail.summary.value.as_ref());
+            column![transcript, composer].width(Length::Fill).height(Length::Fill).into()
         } else {
             transcript
         };
         shared::detail(
             i18n,
             entry(app, &detail.id),
-            detail.history.value.as_deref().and_then(super::Transcript::model),
+            detail.displayed_history().and_then(super::Transcript::model),
             conversation,
             action_message,
         )
@@ -84,7 +86,7 @@ fn notice<'a>(label: &'a str, retry: Option<Event>, i18n: I18n) -> Element<'a, M
 }
 
 fn transcript_view<'a>(app: &'a App, detail: &'a Detail, i18n: I18n) -> Element<'a, Message> {
-    let transcript = match detail.history.value.as_deref() {
+    let transcript = match detail.displayed_history() {
         Some(transcript) if !transcript.is_empty() => transcript,
         _ if detail.history.pending.is_some() => return notice(i18n.__("加载中…"), None, i18n),
         _ if detail.history.failed => {
@@ -93,7 +95,21 @@ fn transcript_view<'a>(app: &'a App, detail: &'a Detail, i18n: I18n) -> Element<
         _ => return notice(i18n.__("子会话暂无消息"), None, i18n),
     };
 
+    let recovery = detail.live.turn.as_ref().and_then(|turn| {
+        let recovery = turn.recovery.as_ref()?;
+        (!turn.finished && recovery.phase == gateway_chat_stream::GatewayModelRecoveryPhase::Waiting)
+            .then(|| desktop_chat_view::message_view::recovery::localized_model_recovery_text(i18n, recovery))
+    });
     let view = history::view(app, detail, transcript, i18n);
+    let view = if recovery.is_some() {
+        let status = desktop_chat_view::panel::conversation_reading_column(
+            desktop_chat_view::message_view::recovery::recovery_notice_view(recovery),
+            desktop_chat_view::panel::CONVERSATION_GUTTER,
+        );
+        column![view, status].spacing(6).height(Length::Fill).into()
+    } else {
+        view
+    };
     if !detail.history.failed {
         return view;
     }

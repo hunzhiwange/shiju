@@ -5,21 +5,22 @@
 use iced::widget::text::Wrapping;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{button, container, mouse_area, row, text};
-use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Theme};
+use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Theme, mouse};
 use serde_json::Value;
 
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::agent_icons::subagent_badge;
 use crate::card_style::{
     eye_icon_button_style, eye_icon_svg_style, icon_svg, truncate_chars,
 };
 use crate::card_input::{CardInput, Message};
 
-use super::tool_meta::{tool_activity_header, tool_visual_state};
+use super::tool_meta::{tool_activity_header_with_badge, tool_icon_badge, tool_visual_state};
 use super::canonical_tool_name;
 use super::tool_parse::{tool_error_text, tool_output_text, tool_status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WorkflowNodeState {
+pub enum WorkflowNodeState {
     Running,
     Waiting,
     Completed,
@@ -372,7 +373,41 @@ fn workflow_tool_detail_message(msg_idx: usize, tool_idx: usize, visible: &str) 
     Message::OpenToolDetail(msg_idx, tool_idx, visible.to_string())
 }
 
-/// 渲染聊天中的工作流节点执行卡片（单行摘要 + 详情弹窗入口）。
+fn plan_run_subtask_session_id(value: &Value) -> Option<&str> {
+    let metadata = value.get("metadata")?;
+    if metadata.get("plan_run")?.as_bool() != Some(true)
+        || !matches!(metadata.get("event_type")?.as_str()?, "subtask_started" | "subtask_finished")
+    {
+        return None;
+    }
+    let session_id = metadata.get("session_id")?.as_str()?.trim();
+    (!session_id.is_empty()).then_some(session_id)
+}
+
+fn workflow_node_value(raw: &str) -> Option<Value> {
+    let (header, payload) = raw.split_once('\n')?;
+    let tool_name = canonical_tool_name(header.trim().strip_prefix("tool ")?.trim());
+    if tool_name != "workflow_node" {
+        return None;
+    }
+    serde_json::from_str(payload.trim()).ok()
+}
+
+/// 读取父会话中工作流子任务的标题与执行状态。
+pub fn plan_run_subtask_activity(raw: &str) -> Option<(String, String, WorkflowNodeState)> {
+    let value = workflow_node_value(raw)?;
+    let status = tool_status(&value);
+    if !matches!(status, "running" | "waiting" | "completed" | "error" | "failed" | "cancelled") {
+        return None;
+    }
+    Some((
+        plan_run_subtask_session_id(&value)?.to_owned(),
+        metadata_string(&value, "title"),
+        workflow_node_state(status),
+    ))
+}
+
+/// 渲染聊天中的工作流节点执行卡片及其会话入口。
 pub fn tool_workflow_view<'a>(
     app: &CardInput<'a>,
     msg_idx: usize,
@@ -380,13 +415,7 @@ pub fn tool_workflow_view<'a>(
     visible: &str,
 ) -> Option<Element<'a, Message>> {
     let i18n = app.i18n;
-    let (first, rest) = visible.split_once('\n')?;
-    let tool_name = canonical_tool_name(first.trim().strip_prefix("tool ")?.trim());
-    if tool_name != "workflow_node" {
-        return None;
-    }
-
-    let value = serde_json::from_str::<Value>(rest.trim()).ok()?;
+    let value = workflow_node_value(visible)?;
     let status = tool_status(&value);
     let state = workflow_node_state(status);
     let visual = tool_visual_state(status);
@@ -403,32 +432,29 @@ pub fn tool_workflow_view<'a>(
         (title, chat_summary_text(i18n, &value, state))
     };
     let detail_message = workflow_tool_detail_message(msg_idx, tool_idx, visible);
-
-    let detail_btn = button(
-        icon_svg(Icon::ChevronRight)
-            .width(Length::Fixed(10.0))
-            .height(Length::Fixed(10.0))
-            .style(eye_icon_svg_style),
-    )
-    .padding([2, 4])
-    .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
-    .on_press(detail_message.clone());
-
-    let preview_btn = workflow_preview_message(&value).map(|message| {
-        icon_button(
-            Icon::Grid1x2,
-            app.i18n.__("预览工作流"),
-            message,
-        )
-    });
+    let subtask = plan_run_subtask_session_id(&value);
+    let open_message = subtask.map_or_else(
+        || detail_message.clone(),
+        |session_id| Message::OpenSubagent(session_id.to_owned()),
+    );
     let mut actions = row![].spacing(4).align_y(Alignment::Center);
-    if let Some(preview_btn) = preview_btn {
-        actions = actions.push(preview_btn);
+    if let Some(message) = workflow_preview_message(&value) {
+        actions = actions.push(icon_button(Icon::Grid1x2, i18n.__("预览工作流"), message));
     }
-    actions = actions.push(detail_btn);
+    let action_label = if subtask.is_some() {
+        actions = actions.push(icon_button(Icon::Eye, i18n.__("查看详情"), detail_message));
+        i18n.__("打开子会话")
+    } else {
+        i18n.__("查看详情")
+    };
+    actions = actions.push(icon_button(Icon::ChevronRight, action_label, open_message.clone()));
 
+    let badge = subtask.map_or_else(
+        || tool_icon_badge("workflow_node", visual),
+        |session_id| subagent_badge(session_id, "", 20.0),
+    );
     let card =
-        container(tool_activity_header("workflow_node", title, summary, visual, actions.into()))
+        container(tool_activity_header_with_badge(badge, title, summary, visual, actions.into()))
             .padding(Padding { top: 4.0, right: 6.0, bottom: 4.0, left: 0.0 });
     let card = if plan_run_card.is_some() {
         card.width(Length::Shrink).max_width(PLAN_RUN_CARD_MAX_WIDTH)
@@ -436,7 +462,8 @@ pub fn tool_workflow_view<'a>(
         card.width(Length::Fill)
     };
     let card: Element<'a, Message> = mouse_area(card)
-        .on_press(detail_message)
+        .on_press(open_message)
+        .interaction(mouse::Interaction::Pointer)
         .on_enter(Message::ToolHover(msg_idx, tool_idx))
         .on_exit(Message::ToolHoverLeave)
         .into();

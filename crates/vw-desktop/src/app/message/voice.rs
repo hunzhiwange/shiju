@@ -38,6 +38,23 @@ pub(super) fn scope(app: &App) -> Option<Scope> {
         },
     })
 }
+
+fn dictation_scope(app: &App) -> Option<Scope> {
+    let mut current = scope(app)?;
+    if let Some(Composer::Subagent { parent, child }) = app.voice.draft.scope.as_ref().map(|scope| &scope.composer) {
+        crate::app::subagents::dictation_editor(app, parent, child)?;
+        current.composer = Composer::Subagent { parent: parent.clone(), child: child.clone() };
+    }
+    Some(current)
+}
+
+fn dictation_text(app: &App, current: Option<&Scope>) -> String {
+    match current.map(|scope| &scope.composer) {
+        Some(Composer::Subagent { parent, child }) => crate::app::subagents::dictation_editor(app, parent, child)
+            .map(|editor| editor.text()).unwrap_or_default(),
+        _ => app.current_session_runtime_ref().map(|runtime| runtime.input_editor.text()).unwrap_or_default(),
+    }
+}
 pub(crate) fn end_conversation(app: &mut App) {
     local_chat::end(app);
     desktop_voice_ui::message::voice::end_cloud(&mut app.voice);
@@ -60,13 +77,11 @@ pub(crate) fn invalidate(app: &mut App) {
     if app.voice.draft.scope.is_none() {
         return;
     }
+    let current = dictation_scope(app);
     if desktop_voice_ui::message::voice::draft_changed(&app.voice, &current, &endpoint) {
         cancel(app);
     } else if app.voice.draft.scope.is_some() {
-        let text = app
-            .current_session_runtime_ref()
-            .map(|runtime| runtime.input_editor.text())
-            .unwrap_or_default();
+        let text = dictation_text(app, current.as_ref());
         app.voice.draft.observe(&text);
     }
 }
@@ -127,6 +142,49 @@ fn check_start(app: &mut App, chat: bool) -> Option<Task<Message>> {
         StartCheck::Idle => Some(Task::none()),
         StartCheck::Error(error) => Some(super::voice::feedback(app, crate::app::state::ToastKind::Error, error)),
         StartCheck::Info(info) => Some(feedback(app, crate::app::state::ToastKind::Info, info)),
+    }
+}
+
+pub(crate) fn start_subagent_dictation(app: &mut App, child: &str) -> Task<Message> {
+    let Some(parent) = app.session_state.active_session_id.clone() else { return Task::none() };
+    start_dictation(app, Some((&parent, child)))
+}
+
+fn start_dictation(app: &mut App, subagent: Option<(&str, &str)>) -> Task<Message> {
+    if let Some(task) = check_start(app, false) {
+        return task;
+    }
+    let preferences = match crate::app::voice::preferences::load() {
+        Ok(preferences) => preferences,
+        Err(error) => return fail(app, error),
+    };
+    let Some(mut scope) = scope(app) else {
+        return fail(app, "无法确定当前听写草稿。".into());
+    };
+    let (cursor, text) = if let Some((parent, child)) = subagent {
+        let Some(editor) = crate::app::subagents::dictation_editor(app, parent, child) else {
+            return Task::none();
+        };
+        scope.composer = Composer::Subagent { parent: parent.to_owned(), child: child.to_owned() };
+        (editor.cursor(), editor.text())
+    } else {
+        if preferences.engine == crate::app::voice::preferences::VoiceEngine::Cloud && scope.session_id().is_none() {
+            return fail(app, "云端听写需要已建立的聊天会话；本机听写可用于新草稿。".into());
+        }
+        let runtime = app.current_session_runtime_mut();
+        (runtime.input_editor.cursor(), runtime.input_editor.text())
+    };
+    desktop_voice_ui::message::voice::start_capture(
+        &mut app.voice, preferences, scope, crate::app::gateway_client_endpoint(), cursor, text,
+    ).map(capture_message)
+}
+
+fn paste_dictation(app: &mut App, scope: Option<&Scope>, text: String, restore_cursor: bool) {
+    if let Some(Composer::Subagent { parent, child }) = scope.map(|scope| &scope.composer) {
+        let cursor = if restore_cursor { app.voice.cursor } else { None };
+        crate::app::subagents::paste_dictation(app, parent, child, cursor, text);
+    } else {
+        paste(app, text, restore_cursor);
     }
 }
 pub(crate) fn start_chat(app: &mut App, start_muted: bool) -> Task<Message> {
@@ -215,35 +273,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             cancel(app);
             Task::none()
         }
-        Event::Start => {
-            if let Some(task) = check_start(app, false) {
-                return task;
-            }
-            let preferences = match crate::app::voice::preferences::load() {
-                Ok(preferences) => preferences,
-                Err(error) => return fail(app, error),
-            };
-            let Some(scope) = scope(app) else {
-                return fail(app, "无法确定当前听写草稿。".into());
-            };
-            if preferences.engine == crate::app::voice::preferences::VoiceEngine::Cloud
-                && scope.session_id().is_none()
-            {
-                return fail(app, "云端听写需要已建立的聊天会话；本机听写可用于新草稿。".into());
-            }
-            let runtime = app.current_session_runtime_mut();
-            let cursor = runtime.input_editor.cursor();
-            let text = runtime.input_editor.text();
-            desktop_voice_ui::message::voice::start_capture(
-                &mut app.voice,
-                preferences,
-                scope,
-                crate::app::gateway_client_endpoint(),
-                cursor,
-                text,
-            )
-            .map(capture_message)
-        }
+        Event::Start => start_dictation(app, None),
         Event::Started(generation, result) => {
             let step = desktop_voice_ui::message::voice::capture_event(
                 &mut app.voice,
@@ -263,22 +293,19 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             capture_step(app, step)
         }
         Event::Completed(generation, result) => {
-            let current_scope = scope(app);
-            let current = app
-                .current_session_runtime_ref()
-                .map(|r| r.input_editor.text())
-                .unwrap_or_default();
+            let current_scope = dictation_scope(app);
+            let current = dictation_text(app, current_scope.as_ref());
             let result = desktop_voice_ui::message::voice::complete(
                 &mut app.voice,
                 generation,
                 result,
-                current_scope,
+                current_scope.clone(),
                 &current,
                 crate::app::voice::preferences::path(),
                 crate::app::voice::recordings::path(),
             );
             if let Some(text) = result.paste {
-                paste(app, text, true);
+                paste_dictation(app, current_scope.as_ref(), text, true);
             }
             if let Some(error) = result.error {
                 return super::voice::feedback(app, crate::app::state::ToastKind::Error, error);
@@ -293,7 +320,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Apply => {
             if let Some(text) = app.voice.draft.pending.take() {
-                paste(app, text, false);
+                let current = dictation_scope(app);
+                paste_dictation(app, current.as_ref(), text, false);
             }
             cancel(app);
             Task::none()

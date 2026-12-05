@@ -100,6 +100,7 @@ impl App {
         let mut state = std::mem::take(&mut self.input_suggestions);
         state.refresh_file_cache(self.current_file_index(), self.navigation_tabs.project_path.as_deref(), self.workspace_state.file_index_revision);
         self.input_suggestions = state;
+        crate::app::subagents::refresh_composer_file_cache(self);
     }
 
     pub(crate) fn cached_file_search_entries(

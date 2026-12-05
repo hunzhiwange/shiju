@@ -14,6 +14,7 @@ use iced::Element;
 use session_ui_types::ProcessingTiming;
 use std::borrow::Cow;
 mod snapshot;
+pub(super) use self::snapshot::snapshot as conversation_snapshot;
 pub(crate) use self::snapshot::{attachment_view, workspace_links};
 pub(crate) use self::render_cache::{
     RevisionRenderKey, build_render_cache_entry,

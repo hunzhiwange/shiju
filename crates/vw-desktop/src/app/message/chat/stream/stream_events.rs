@@ -767,7 +767,10 @@ fn apply_agent_session_delta(app: &mut App, session_id: String, delta: String) -
     );
     mark_agent_stream_session_dirty(app, &session_id, changed_idx, now, None);
     app.sync_task_pet_from_runtime();
-    schedule_agent_stream_session_save(app, &session_id)
+    Task::batch([
+        schedule_agent_stream_session_save(app, &session_id),
+        crate::app::subagents::sync_plan_run_history(app, &session_id),
+    ])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -817,7 +820,7 @@ pub(super) fn handle_plan_run_session_finished(app: &mut App, session_id: String
         app.finalize_stream_text();
         app.sync_active_session_from_chat();
     }
-    save_task
+    Task::batch([save_task, crate::app::subagents::sync_plan_run_history(app, &session_id)])
 }
 
 pub(super) fn handle_agent_workflow_node_update(

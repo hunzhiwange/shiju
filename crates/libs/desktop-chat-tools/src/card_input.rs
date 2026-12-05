@@ -12,6 +12,7 @@ pub struct CardInput<'a> {
 #[derive(Debug, Clone)]
 pub enum Message<Host = std::convert::Infallible> {
     OpenToolDetail(usize, usize, String),
+    OpenSubagent(String),
     ToolHover(usize, usize),
     ToolHoverLeave,
     ToolFilesFilterChanged(String),

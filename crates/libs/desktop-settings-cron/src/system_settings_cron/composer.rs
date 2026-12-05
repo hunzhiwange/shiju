@@ -96,7 +96,7 @@ pub(super) fn view<'a>(
 
     composer_surface(
         content,
-        container(controls.wrap().vertical_spacing(4)).padding([4, 10]),
+        Some(container(controls.wrap().vertical_spacing(4)).padding([4, 10]).into()),
         false,
         Default::default(),
         None,

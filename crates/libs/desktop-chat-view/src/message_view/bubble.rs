@@ -144,8 +144,8 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
     let content = task_session_content.as_ref();
     let is_user = role == ChatRole::User;
     let assistant_like = matches!(role, ChatRole::Assistant | ChatRole::Tool);
-    let is_streaming_assistant =
-        role == ChatRole::Assistant && is_requesting && idx + 1 == app.chat.len();
+    let is_streaming_assistant = role == ChatRole::Assistant && is_requesting
+        && app.live_assistant_index.map_or(idx + 1 == app.chat.len(), |live| live == idx);
     let live_processing_elapsed_ms =
         is_streaming_assistant.then_some(app.live_processing_elapsed_ms).flatten();
     let cache_matches_revision = expected_revision_key.is_none_or(|expected| {

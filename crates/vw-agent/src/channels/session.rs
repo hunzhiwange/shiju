@@ -103,6 +103,12 @@ pub(crate) async fn collect_channel_response(
             }
         }));
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let run_processor = {
+        use crate::provider::connections::chatgpt;
+        let local = chatgpt::local();
+        move || chatgpt::with_local_sync(local, run_processor)
+    };
     #[cfg(test)]
     let run_processor = crate::global_database::inherit_test_database_context(run_processor);
     let processor_task = tokio::task::spawn_blocking(run_processor);

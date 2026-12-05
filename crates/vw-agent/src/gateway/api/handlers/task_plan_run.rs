@@ -27,6 +27,10 @@ impl PlanRunHost for Host {
     fn observe_event(tenant: &TenantScope, task_id: &str, event: &TaskPlanRunStreamEventDto) -> Result<bool, String> {
         global_plan_run_control_registry().observe_event(tenant, task_id, event)
     }
+    fn spawn_run(run: impl Future<Output = ()> + Send + 'static) {
+        crate::provider::connections::chatgpt::spawn_with_local(run);
+    }
+
     fn run<'a>(tenant: TenantScope, task_id: String, request: TaskPlanRunRequest,
         cancellation: CancellationToken,
         on_event: Box<dyn FnMut(TaskPlanRunStreamEventDto) -> bool + Send + 'a>,

@@ -16,6 +16,10 @@ pub trait PlanRunHost: Send + Sync + 'static {
     fn stop(tenant: &TenantScope, task_id: &str) -> Result<Option<TaskPlanRunStatusResponse>, String>;
     fn register(tenant: TenantScope, task_id: &str) -> Result<CancellationToken, String>;
     fn observe_event(tenant: &TenantScope, task_id: &str, event: &TaskPlanRunStreamEventDto) -> Result<bool, String>;
+    fn spawn_run(run: impl Future<Output = ()> + Send + 'static) {
+        tokio::spawn(run);
+    }
+
     fn run<'a>(
         tenant: TenantScope,
         task_id: String,

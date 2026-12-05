@@ -722,6 +722,42 @@ pub(super) mod local {
         .await;
     }
 
+    #[cfg(all(test, unix))]
+    async fn assert_subscription_plan_admission(gateway: &super::super::end_to_end_tests::Gateway) {
+        use crate::session::{
+            llm::StreamEvent,
+            processor::{enqueue_test_llm_stream, test_llm_stream_guard_async},
+        };
+
+        let _stream_guard = test_llm_stream_guard_async().await;
+        enqueue_test_llm_stream(vec![
+            StreamEvent::Delta("fixture planner reply".into()),
+            StreamEvent::Done { finish_reason: Some("stop".into()), usage: Default::default() },
+        ]);
+        let payload = json!({
+            "root": std::env::current_dir().unwrap(),
+            "query": "Draft a plan for the fixture.",
+            "model": format!("openai/{MODEL}")
+        });
+        let start = || {
+            gateway.send(axum::http::Method::POST, "/task-plan-run/stream").json(&payload)
+        };
+
+        let local = start().send().await.unwrap().error_for_status().unwrap().text().await.unwrap();
+        assert!(local.contains("session_delta") && local.contains("fixture planner reply"), "{local}");
+        let forwarded = start()
+            .header("forwarded", "for=192.0.2.1")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(forwarded.contains("规划会话失败") && forwarded.contains("未找到模型"), "{forwarded}");
+    }
+
     #[cfg(unix)]
     pub(in crate::provider::connections) async fn ordinary_session_through_gateway() {
         use super::super::end_to_end_tests::{
@@ -981,6 +1017,10 @@ pub(super) mod local {
         assert_eq!(status, StatusCode::OK, "ChatGPT fixture authorization completion");
         let ProviderConnectionFlow::Connected { connection } = serde_json::from_value(body).unwrap() else {
             panic!("ChatGPT fixture authorization did not yield a connection");
+            #[cfg(test)]
+            {
+                assert_subscription_plan_admission(&gateway).await;
+            }
         };
         (gateway, connection, server, scope)
     }

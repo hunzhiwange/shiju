@@ -126,8 +126,7 @@ fn task_plan_run_streaming_response<H: PlanRunHost>(
                 );
             }
         });
-        tokio::spawn(async move {
-            // H::run 必须显式恢复租户作用域，不能继承请求中间件的任务局部状态。
+        H::spawn_run(async move {
             let run = AssertUnwindSafe(H::run(
                 tenant.clone(),
                 task_id.clone(),

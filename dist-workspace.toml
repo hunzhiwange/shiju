@@ -43,5 +43,5 @@ libxkbcommon-dev = { version = "*", targets = ["x86_64-unknown-linux-gnu", "aarc
 
 [dist.github-custom-runners]
 aarch64-apple-darwin = "macos-15"
-x86_64-apple-darwin = { runner = "macos-15-intel", host = "x86_64-apple-darwin" }
+x86_64-apple-darwin = { runner = "macos-15", host = "aarch64-apple-darwin" }
 aarch64-pc-windows-msvc = "windows-2022"

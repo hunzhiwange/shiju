@@ -16,7 +16,8 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
     AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation,
     AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyMutation,
-    AgentSchedulerTaskPropertyOption, TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
+    AgentSchedulerTaskExecutionAgentDto, AgentSchedulerTaskPropertyOption,
+    TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
 };
 use vw_api_chat_identity::ReasoningEffortDto;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
@@ -105,7 +106,7 @@ use task_scheduler::store::tasks::{
     AgentTaskBoardUpdate, AgentTaskDagNode, AgentTaskFilter, NewAgentTask, StoredAgentTask,
 };
 use task_scheduler::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
-use task_scheduler::task_board::AgentTaskBoardService;
+use task_scheduler::task_board::{AgentTaskBoardService, WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY};
 use task_scheduler::task_graph::{
     AgentTaskDependency, TaskGraph, TaskGraphReadiness, TaskGraphTaskSnapshot,
 };
@@ -181,11 +182,20 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     async fn validate_step_handoff(
         &self, context: &(impl AgentSchedulerStorageContext + ?Sized), key: &str,
         workflow: &vw_api_task::TaskPoolWorkflowSnapshotDto,
+        execution_agent: Option<&AgentSchedulerTaskExecutionAgentDto>,
     ) -> Result<(), ApiError> {
         use vw_api_task::TaskPoolWorkflowStepHandoffDto;
         let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(workflow);
         bridge.status(key).map_err(map_bad_request)?;
-        match &bridge.step(key).map_err(map_bad_request)?.handoff {
+        let handoff = &bridge.step(key).map_err(map_bad_request)?.handoff;
+        if let Some(selection) = execution_agent
+            && !H::execution_agent_matches(&selection.agent, selection.acp_agent.as_deref()).await
+        {
+            return Err(ApiError::bad_request(
+                "workflow execution agent is unavailable or does not match the ACP backend",
+            ));
+        }
+        match handoff {
             TaskPoolWorkflowStepHandoffDto::KeepAssignee => Ok(()),
             TaskPoolWorkflowStepHandoffDto::Member { member_id } => {
                 let scope = context.storage_scope().map_err(map_scheduler_error)?;
@@ -195,12 +205,52 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 Ok(())
             },
             TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => {
-                if !H::agent_exists(agent_id).await {
+                if execution_agent.is_none() && !H::agent_exists(agent_id).await {
                     return Err(ApiError::bad_request(format!("unknown agent: {agent_id}")));
                 }
                 Ok(())
             },
         }
+    }
+
+    async fn validate_task_step_entry(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        key: &str,
+        workflow: &vw_api_task::TaskPoolWorkflowSnapshotDto,
+        expected_parent: Option<&TaskId>,
+    ) -> Result<(), ApiError> {
+        let task = self.store
+            .load_task(context, task_id)
+            .map_err(map_scheduler_error)?
+            .ok_or_else(|| ApiError::not_found("task not found"))?;
+        if let Some(parent) = expected_parent
+            && task_scheduler::task_board::detail::parent_task_id(&task.metadata) != Some(parent.as_str())
+        {
+            return Err(ApiError::bad_request(
+                "task is no longer an editable child of this parent",
+            ));
+        }
+        let key = key.trim();
+        let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(workflow);
+        let step = bridge.step(key).map_err(map_bad_request)?;
+        let execution_agent = match &step.handoff {
+            vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { .. } => {
+                if task_scheduler::task_board::task_board_status_key(&task) == key {
+                    return Ok(());
+                }
+                task.metadata
+                    .get(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY)
+                    .cloned()
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .map_err(|error| map_bad_request(error.into()))?
+            }
+            _ => None,
+        };
+        self.validate_step_handoff(context, key, workflow, execution_agent.as_ref())
+            .await
     }
 
     fn wake_after_handoff(&self, context: &(impl AgentSchedulerStorageContext + ?Sized)) -> Result<(), ApiError> {
@@ -425,7 +475,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     ApiError::bad_request("move command requires move_task payload")
                 })?;
                 let workflow = load_dispatch_workflow(&self.store, project_path).map_err(map_scheduler_error)?;
-                self.validate_step_handoff(project_path, &payload.to_status_key, &workflow).await?;
+                self.validate_task_step_entry(project_path, task_id, &payload.to_status_key, &workflow, None).await?;
                 service
                     .move_task(project_path, task_id, payload, request.reason.as_deref(), now_ms)
                     .map_err(map_task_board_error)?
@@ -438,7 +488,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 })?;
                 if let Some(key) = patch.status_key.as_deref() {
                     let workflow = load_dispatch_workflow(&self.store, project_path).map_err(map_scheduler_error)?;
-                    self.validate_step_handoff(project_path, key, &workflow).await?;
+                    self.validate_task_step_entry(project_path, task_id, key, &workflow, None).await?;
                 }
                 service
                     .update_metadata(

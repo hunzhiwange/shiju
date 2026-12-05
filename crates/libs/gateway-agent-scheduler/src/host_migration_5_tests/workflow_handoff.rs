@@ -8,7 +8,8 @@ use tool_context::run_worktree::RunWorktreePort;
 use vw_api_agent_scheduler::{
     AgentSchedulerCommandKindDto, AgentSchedulerCommandPayloadDto, AgentSchedulerCommandRequest,
     AgentSchedulerMoveTaskPayloadDto, AgentSchedulerSelectWorkflowRequest,
-    AgentSchedulerTaskMetadataPatchDto, AgentSchedulerUpdateWorkflowHandoffRequest,
+    AgentSchedulerTaskMetadataPatchDto, AgentSchedulerTaskMetadataUpdateRequest,
+    AgentSchedulerUpdateWorkflowHandoffRequest,
 };
 use vw_api_task::{
     TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStatusCategoryDto, TaskPoolWorkflowStepHandoffDto,
@@ -16,10 +17,17 @@ use vw_api_task::{
 use vw_api_task_lifecycle::{TaskLifecycleWorkflowDto, TaskLifecycleWorkflowUpsertBody};
 use vw_api_transport::TimestampMs;
 
+enum StepAction {
+    Finish,
+    Complete,
+    Return,
+    Fail,
+}
+
 struct StepExecutor {
     store: AgentSchedulerStore,
     started: tokio::sync::mpsc::UnboundedSender<LocalAgentExecutionRequest>,
-    actions: Mutex<mpsc::Receiver<Option<bool>>>,
+    actions: Mutex<mpsc::Receiver<StepAction>>,
 }
 impl LocalAgentExecutor for StepExecutor {
     fn lease_workspace(&self, request: LocalAgentWorkspaceRequest) -> Result<LocalAgentWorkspace> {
@@ -31,10 +39,15 @@ impl LocalAgentExecutor for StepExecutor {
     }
     fn execute(&self, request: LocalAgentExecutionRequest) -> Result<LocalAgentExecutionOutput> {
         self.started.send(request.clone())?;
-        if let Some(return_step) =
-            self.actions.lock().unwrap().recv_timeout(Duration::from_secs(10))?
-        {
-            owner(&self.store, &request).move_workflow_step(return_step)?;
+        match self.actions.lock().unwrap().recv_timeout(Duration::from_secs(10))? {
+            StepAction::Finish => {}
+            StepAction::Complete => {
+                owner(&self.store, &request).move_workflow_step(false)?;
+            }
+            StepAction::Return => {
+                owner(&self.store, &request).move_workflow_step(true)?;
+            }
+            StepAction::Fail => anyhow::bail!("test executor failed"),
         }
         Ok(LocalAgentExecutionOutput { raw_output: "execution result".into() })
     }
@@ -140,6 +153,17 @@ async fn workflow_gateway_entry_resolves_explicit_execution_agent() -> Result<()
     assert!(gateway.create_task_scoped(context.clone(), invalid).await.is_err());
     assert!(gateway.store.load_task(&context, &TaskId::new("invalid-agent")?)?.is_none());
 
+    let mut stale_workflow = workflow.clone();
+    let TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } = &mut stale_workflow.steps[1].handoff
+    else {
+        unreachable!("agent step");
+    };
+    *agent_id = "retired-agent".into();
+    gateway.store.save_task_board_workflow(&context, &stale_workflow)?;
+    let mut unavailable = super::cases::create_task_request("unavailable-default");
+    unavailable.metadata = json!({"task_board.status_key": "agent"});
+    assert!(gateway.create_task_scoped(context.clone(), unavailable).await.is_err());
+
     let mut explicit = super::cases::create_task_request("handoff");
     explicit.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
         "execution_agent": {"agent": "main"},
@@ -149,15 +173,80 @@ async fn workflow_gateway_entry_resolves_explicit_execution_agent() -> Result<()
     move_step(&gateway, &context, "agent").await?;
     let first = started(&mut rx).await?;
     assert_eq!(first.agent.as_deref(), Some("main"));
-    actions.send(None)?;
-    finished(&gateway, &context, &first.run_id).await?;
+    actions.send(StepAction::Fail)?;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let task = gateway.store.load_task(&context, &first.task_id)?.unwrap();
+            if task.status == AgentTaskStatus::Failed {
+                assert_eq!(task.metadata["task_board.status_key"], "agent");
+                return Ok::<_, anyhow::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await??;
+    assert_eq!(
+        gateway.store.load_run(&context, &first.run_id)?.unwrap().status,
+        AgentRunStatus::Failed,
+    );
+
+    gateway.command(
+        "project".into(),
+        context.clone(),
+        AgentSchedulerCommandRequest {
+            task_id: first.task_id.as_str().into(),
+            command: AgentSchedulerCommandKindDto::Retry,
+            max_concurrent: None,
+            reason: None,
+            payload: Default::default(),
+        },
+    ).await?;
+    let retried = started(&mut rx).await?;
+    assert_eq!(retried.task_id, first.task_id);
+    assert_ne!(retried.run_id, first.run_id);
+    assert_eq!(retried.agent.as_deref(), Some("main"));
+    let same_step = gateway.update_task_metadata(
+        "project".into(), context.clone(), "handoff".into(),
+        AgentSchedulerTaskMetadataUpdateRequest {
+            patch: AgentSchedulerTaskMetadataPatchDto {
+                status_key: Some("agent".into()),
+                ..Default::default()
+            },
+            reason: None,
+        },
+    ).await?;
+    assert_eq!(same_step.task.run_id.as_deref(), Some(retried.run_id.as_str()));
+    actions.send(StepAction::Finish)?;
+    finished(&gateway, &context, &retried.run_id).await?;
+
+    let mut metadata_entry = super::cases::create_task_request("metadata-handoff");
+    metadata_entry.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
+        "execution_agent": {"agent": "main"},
+    });
+    gateway.create_task_scoped(context.clone(), metadata_entry).await?;
+    gateway.update_task_metadata(
+        "project".into(), context.clone(), "metadata-handoff".into(),
+        AgentSchedulerTaskMetadataUpdateRequest {
+            patch: AgentSchedulerTaskMetadataPatchDto {
+                status_key: Some("agent".into()),
+                ..Default::default()
+            },
+            reason: None,
+        },
+    ).await?;
+    let from_metadata = started(&mut rx).await?;
+    assert_eq!(from_metadata.task_id.as_str(), "metadata-handoff");
+    assert_eq!(from_metadata.agent.as_deref(), Some("main"));
+    actions.send(StepAction::Finish)?;
+    finished(&gateway, &context, &from_metadata.run_id).await?;
 
     gateway.create_task_scoped(context.clone(), explicit).await?;
+    gateway.store.save_task_board_workflow(&context, &workflow)?;
     move_step(&gateway, &context, "human").await?;
     move_step(&gateway, &context, "agent").await?;
     let inherited = started(&mut rx).await?;
     assert_eq!(inherited.agent.as_deref(), Some("worker"));
-    actions.send(None)?;
+    actions.send(StepAction::Finish)?;
     finished(&gateway, &context, &inherited.run_id).await?;
 
     let mut acp = super::cases::create_task_request("explicit-acp");
@@ -165,18 +254,18 @@ async fn workflow_gateway_entry_resolves_explicit_execution_agent() -> Result<()
     acp.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
         "execution_agent": {"agent": "main", "acp_agent": "codex"},
     });
+    gateway.store.save_task_board_workflow(&context, &stale_workflow)?;
     gateway.create_task_scoped(context.clone(), acp).await?;
     let acp = started(&mut rx).await?;
     assert_eq!(acp.agent.as_deref(), Some("acp-codex"));
     assert_eq!(acp.acp_agent.as_deref(), Some("codex"));
-    actions.send(None)?;
+    actions.send(StepAction::Finish)?;
     finished(&gateway, &context, &acp.run_id).await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> Result<()> {
-    use task_scheduler::task_board::AgentTaskBoardService;
     use vw_api_agent_scheduler::{AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskChange, TASK_BOARD_CREATE_DETAILS_METADATA_KEY};
 
     let directory = tempfile::tempdir()?;
@@ -195,7 +284,7 @@ async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> 
         "statuses":[{"key":"human","label":"Human","category":"unstarted"},
             {"key":"agent","label":"Agent","category":"started"}],
         "steps":[{"status_key":"human","handoff":{"kind":"keep_assignee"}},
-            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main","instructions":"Run the task","completion_status_key":"human"}}]
+            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"retired-agent","instructions":"Run the task","completion_status_key":"human"}}]
     }))?;
     gateway.store.save_task_board_workflow(&context, &workflow)?;
 
@@ -206,15 +295,17 @@ async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> 
         let mut request = super::cases::create_task_request(id);
         request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
             "parent_task_id": "phase-parent", "subtask_phase": phase,
+            "execution_agent": {"agent": "main"},
         });
         gateway.create_task_scoped(context.clone(), request).await?;
     }
     let next = TaskId::new("phase-next")?;
-    AgentTaskBoardService::new(&gateway.store).move_task(&context, &next,
-        AgentSchedulerMoveTaskPayloadDto {
-            from_status_key: Some("human".into()), to_status_key: "agent".into(),
-            to_status: None, order_no: None,
-        }, None, TimestampMs(100))?.expect("queued next phase");
+    let moved = gateway.change_subtasks(context.clone(), "phase-parent".into(), AgentSchedulerSubtaskBatchRequest {
+        task_ids: vec![next.as_str().into()],
+        change: AgentSchedulerSubtaskChange::Status { status_key: "agent".into() },
+    }).await?;
+    assert_eq!(moved.updated, ["phase-next"]);
+    assert!(moved.failed.is_empty());
     let readiness = gateway.task_board_status("project".into(), context.clone()).await?;
     let blocked = readiness.tasks.iter().find(|task| task.task_id.as_ref() == next.as_str()).unwrap();
     assert!(matches!(blocked.read_model.dispatch_blocker.as_ref(),
@@ -227,7 +318,8 @@ async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> 
     assert_eq!(updated.updated, ["phase-first"]);
     let launched = started(&mut rx).await?;
     assert_eq!(launched.task_id, next);
-    actions.send(None)?;
+    assert_eq!(launched.agent.as_deref(), Some("main"));
+    actions.send(StepAction::Finish)?;
     finished(&gateway, &context, &launched.run_id).await?;
     Ok(())
 }
@@ -384,7 +476,7 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
         json!({"parent_task_id": PARENT, "subtask_phase": 1});
     assert!(gateway.create_task_scoped(other_context, cross_project_child).await.is_err());
 
-    actions.send(None)?;
+    actions.send(StepAction::Finish)?;
     finished(&gateway, &context, &first.run_id).await?;
     let mut subsequent = std::collections::BTreeSet::new();
     for _ in 0..2 {
@@ -392,7 +484,7 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
         assert_eq!(run.agent.as_deref(), Some("worker"));
         assert!(subsequent.insert(run.task_id.as_str().to_owned()));
         assert_eq!(entry(&snapshot().await?, FIRST).status_key, "build");
-        actions.send(None)?;
+        actions.send(StepAction::Finish)?;
         finished(&gateway, &context, &run.run_id).await?;
     }
     assert_eq!(subsequent.into_iter().collect::<Vec<_>>(), [INDEPENDENT, PEER]);
@@ -418,7 +510,7 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     assert_eq!(review.agent.as_deref(), Some("agent-a"));
     assert_ne!(review.run_id, first.run_id);
     assert!(owner(&gateway.store, &first).move_workflow_step(false).is_err());
-    actions.send(Some(true))?;
+    actions.send(StepAction::Return)?;
     finished(&gateway, &context, &review.run_id).await?;
     let returned = snapshot().await?;
     assert_eq!(entry(&returned, FIRST).status_key, "human");
@@ -430,7 +522,7 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     assert_eq!(reentered.task_id.as_str(), FIRST);
     assert_eq!(reentered.agent.as_deref(), Some("agent-a"));
     assert_ne!(reentered.run_id, review.run_id);
-    actions.send(Some(false))?;
+    actions.send(StepAction::Complete)?;
     finished(&gateway, &context, &reentered.run_id).await?;
     let terminal = snapshot().await?;
     assert_eq!(entry(&terminal, FIRST).status_key, "done");
@@ -448,7 +540,7 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     let launched = started(&mut rx).await?;
     assert_eq!(launched.task_id.as_str(), LATER);
     assert_eq!(launched.agent.as_deref(), Some("worker"));
-    actions.send(None)?;
+    actions.send(StepAction::Finish)?;
     finished(&gateway, &context, &launched.run_id).await?;
 
     assert_eq!(move_children(&[LATER], "build").await?.updated, [LATER]);
@@ -584,7 +676,7 @@ async fn workflow_handoff_saved_workflow_runs_returns_reenters_and_completes() -
         move_step(&gateway, &context, "agent").await?;
         let before = gateway.store.load_task(&context, &first.task_id)?.unwrap();
         assert_eq!(before.metadata["task_board.entry_revision"], 2);
-        actions.send(None)?;
+        actions.send(StepAction::Finish)?;
         finished(&gateway, &context, &first.run_id).await?;
         let snapshot = gateway.task_board_status("project".into(), context.clone()).await?;
         assert_eq!(snapshot.tasks[0].status_key, "agent");
@@ -599,7 +691,7 @@ async fn workflow_handoff_saved_workflow_runs_returns_reenters_and_completes() -
         move_step(&gateway, &context, "agent").await?;
         let second = started(&mut rx).await?;
         assert_ne!(first.run_id, second.run_id);
-        actions.send(Some(true))?;
+        actions.send(StepAction::Return)?;
         finished(&gateway, &context, &second.run_id).await?;
         let returned = gateway.task_board_status("project".into(), context.clone()).await?;
         assert_eq!(returned.tasks[0].status_key, "human");
@@ -609,7 +701,7 @@ async fn workflow_handoff_saved_workflow_runs_returns_reenters_and_completes() -
         move_step(&gateway, &context, "agent").await?;
         let third = started(&mut rx).await?;
         assert!(owner(&gateway.store, &second).move_workflow_step(false).is_err());
-        actions.send(Some(false))?;
+        actions.send(StepAction::Complete)?;
         finished(&gateway, &context, &third.run_id).await?;
         let completed = gateway.task_board_status("project".into(), context.clone()).await?;
         assert_eq!(completed.tasks[0].status_key, "done");
@@ -675,7 +767,7 @@ async fn workflow_handoff_manual_takeover_rejects_old_run_and_isolates_scopes() 
     let running = started(&mut rx).await?;
     move_step(&gateway, &context, "human").await?;
     assert!(owner(&gateway.store, &running).move_workflow_step(false).is_err());
-    actions.send(None)?;
+    actions.send(StepAction::Finish)?;
     finished(&gateway, &context, &running.run_id).await?;
     let snapshot = gateway.task_board_status("project".into(), context.clone()).await?;
     assert_eq!(snapshot.tasks[0].status_key, "human");

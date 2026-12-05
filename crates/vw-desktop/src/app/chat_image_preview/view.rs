@@ -72,8 +72,9 @@ fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         image.image.dimensions(),
         preview.zoom,
         preview.id,
-    )
-    .map(|edit| event(Event::Canvas(edit)));
+        |edit| event(Event::Canvas(edit)),
+        move |value| text_entry(value, i18n),
+    );
     let canvas = if preview.busy.is_some() { settings_inactive_view(canvas) } else { canvas };
 
     column![
@@ -86,6 +87,19 @@ fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
+}
+
+fn text_entry(value: &str, i18n: I18n) -> Element<'static, Message> {
+    let input = settings_text_input(i18n.__("输入图片上的文字"), value)
+        .id(TEXT_INPUT)
+        .on_input(|value| event(Event::TextChanged(value)))
+        .on_submit(event(Event::TextConfirmed));
+    let confirm = labeled_action(i18n.__("确认"), Some(Event::TextConfirmed));
+    let cancel = labeled_action(i18n.__("取消"), Some(Event::TextCanceled));
+    container(row![input, confirm, cancel].spacing(6).align_y(Alignment::Center))
+        .padding(7)
+        .style(surface_style)
+        .into()
 }
 
 fn header(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
@@ -147,23 +161,37 @@ fn zoom_control(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
                 Zoom::Fit => i18n.__("适合窗口").to_owned(),
                 Zoom::Percent(percent) => format!("{percent}%"),
             };
-            let selected = preview.zoom == zoom;
             let mut item =
                 row![text(label).size(13).width(Length::Fill)].align_y(Alignment::Center);
-            if selected {
+            if preview.zoom == zoom {
                 item = item.push(icon_svg(Icon::Check, 14.0).style(icon_btn_svg_style));
             }
             items.push(
                 button(item)
                     .width(Length::Fill)
                     .padding([7, 9])
-                    .style(move |theme, status| action_style(theme, status, selected))
+                    .style(|theme, status| {
+                        let mut style = action_style(theme, status, false);
+                        style.border.width = 0.0;
+                        if status == button::Status::Active {
+                            style.background = None;
+                        }
+                        style
+                    })
                     .on_press(event(Event::SetZoom(zoom))),
             )
         });
     popover(
         trigger.into(),
-        container(menu).padding(7).width(154).style(surface_style).into(),
+        container(menu)
+            .padding(7)
+            .width(154)
+            .style(|theme| {
+                let mut style = surface_style(theme);
+                style.border.width = 0.0;
+                style
+            })
+            .into(),
         open,
         false,
     )
@@ -236,25 +264,6 @@ fn footer(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         );
     }
     let mut bar = column![].spacing(6).align_x(Alignment::Center);
-    if let Some(value) = preview.editor.text_draft() {
-        let input = settings_text_input(i18n.__("输入图片上的文字"), value)
-            .id(TEXT_INPUT)
-            .on_input_maybe(idle.then_some(|value| event(Event::TextChanged(value))))
-            .on_submit_maybe(idle.then(|| event(Event::TextConfirmed)));
-        let confirm = labeled_action(i18n.__("确认"), idle.then_some(Event::TextConfirmed));
-        let cancel = labeled_action(i18n.__("取消"), idle.then_some(Event::TextCanceled));
-        bar = bar.push(
-            container(
-                row![container(input).width(Length::Fill), confirm, cancel]
-                    .spacing(6)
-                    .align_y(Alignment::Center),
-            )
-            .width(Length::Fill)
-            .max_width(470)
-            .padding(7)
-            .style(surface_style),
-        );
-    }
     if preview.busy == Some(Operation::Download) {
         bar = bar.push(
             container(text(i18n.__("正在导出图片…")).size(12).style(settings_muted_text_style))

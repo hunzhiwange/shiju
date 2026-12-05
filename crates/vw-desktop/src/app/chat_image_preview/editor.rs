@@ -44,6 +44,7 @@ pub(crate) enum Shape {
 #[derive(Debug, Clone)]
 pub(crate) enum Edit {
     FitPercent { image_id: u64, percent: u16 },
+    Pan { offset: Vector, clear_selection: bool },
     Gesture(GestureEdit),
 }
 
@@ -57,6 +58,7 @@ enum Change {
     Move { index: usize, delta: Vector },
     Erase(Vec<usize>),
     Text { index: Option<usize>, origin: Point, size: f32, wrap_width: f32 },
+    ConfirmText,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -73,14 +75,6 @@ struct TextDraft {
     wrap_width: f32,
     color: Color,
     value: String,
-    preview: Option<Layer>,
-}
-
-impl TextDraft {
-    fn refresh_preview(&mut self) {
-        self.preview =
-            Layer::text(self.origin, &self.value, self.size, self.wrap_width, self.color);
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -94,7 +88,7 @@ pub(crate) struct Editor {
     undo_stack: Vec<Revision>,
     redo_stack: Vec<Revision>,
     draft: Option<TextDraft>,
-    draft_id: u64,
+    pan: Vector,
 }
 
 impl Default for Editor {
@@ -109,7 +103,7 @@ impl Default for Editor {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             draft: None,
-            draft_id: 0,
+            pan: Vector::ZERO,
         }
     }
 }
@@ -167,8 +161,6 @@ impl Editor {
         self.color = color;
         if let Some(draft) = &mut self.draft {
             draft.color = color;
-            draft.refresh_preview();
-            self.draft_id += 1;
         } else if self.tool == Tool::Select
             && let Some(index) = self.selection
             && let Some(layer) = self.current.layers.get(index)
@@ -186,15 +178,14 @@ impl Editor {
     pub(crate) fn set_text_draft(&mut self, value: String) {
         if let Some(draft) = &mut self.draft {
             draft.value = value.chars().take(TEXT_LIMIT).collect();
-            draft.refresh_preview();
-            self.draft_id += 1;
         }
     }
 
     pub(crate) fn commit_text(&mut self) {
         let Some(draft) = self.draft.take() else { return };
-        self.draft_id += 1;
-        let Some(layer) = draft.preview else {
+        let Some(layer) =
+            Layer::text(draft.origin, &draft.value, draft.size, draft.wrap_width, draft.color)
+        else {
             if draft.value.trim().is_empty()
                 && let Some(index) = draft.index
             {
@@ -217,13 +208,25 @@ impl Editor {
     }
 
     pub(crate) fn cancel_text(&mut self) {
-        if self.draft.take().is_some() {
-            self.draft_id += 1;
-        }
+        self.draft = None;
+    }
+
+    pub(crate) fn reset_pan(&mut self) {
+        self.pan = Vector::ZERO;
     }
 
     pub(crate) fn apply(&mut self, edit: Edit) {
-        let Edit::Gesture(GestureEdit(change)) = edit else { return };
+        let change = match edit {
+            Edit::Gesture(GestureEdit(change)) => change,
+            Edit::Pan { offset, clear_selection } => {
+                self.pan = offset;
+                if clear_selection {
+                    self.select(None);
+                }
+                return;
+            }
+            Edit::FitPercent { .. } => return,
+        };
         match change {
             Change::Add(layer) => self.add(layer),
             Change::Select(index) => self.select(index),
@@ -237,6 +240,7 @@ impl Editor {
             Change::Text { index, origin, size, wrap_width } => {
                 self.begin_text(index, origin, size, wrap_width);
             }
+            Change::ConfirmText => self.commit_text(),
         }
     }
 
@@ -260,15 +264,8 @@ impl Editor {
     }
 
     fn begin_text(&mut self, index: Option<usize>, origin: Point, size: f32, wrap_width: f32) {
-        let mut draft = TextDraft {
-            index,
-            origin,
-            size,
-            wrap_width,
-            color: self.color,
-            value: String::new(),
-            preview: None,
-        };
+        let mut draft =
+            TextDraft { index, origin, size, wrap_width, color: self.color, value: String::new() };
         if let Some(layer) = index.and_then(|index| self.current.layers.get(index))
             && let Some(TextLayer { value, size, wrap_width, .. }) = layer.text_content()
         {
@@ -277,12 +274,10 @@ impl Editor {
             draft.wrap_width = *wrap_width;
             draft.color = layer.color;
             draft.value = value.to_string();
-            draft.preview = Some(layer.clone());
             self.color = layer.color;
         }
         self.selection = index;
         self.draft = Some(draft);
-        self.draft_id += 1;
     }
 
     fn edit_layers(&mut self, edit: impl FnOnce(&mut Vec<Layer>)) {

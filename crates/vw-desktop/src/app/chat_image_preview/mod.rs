@@ -213,6 +213,9 @@ pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
             preview.color_hex = color_hex(color);
         }
         Event::SetZoom(zoom) => {
+            if preview.zoom != zoom {
+                preview.editor.reset_pan();
+            }
             preview.zoom = zoom;
             preview.popup = None;
         }

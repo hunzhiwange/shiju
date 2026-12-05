@@ -12,7 +12,7 @@ use desktop_ui_controls::overlays::SideOverlay;
 use desktop_i18n::I18n;
 use super::events::*;
 use super::presentation::WORK_SIDEBAR_RAIL_WIDTH;
-use super::{NavigationPage, ViewInput, navigation_selection_style};
+use super::{NavigationPage, ViewInput, WORK_SIDEBAR_BORDER_OVERLAP, navigation_selection_style};
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::expert_hub_message;
@@ -66,9 +66,12 @@ pub(super) fn view(app: &ViewInput<'_>) -> Element<'static, Message> {
         .align_x(iced::Alignment::Center)
         .width(Length::Fill);
     container(controls)
-        .width(Length::Fixed(WORK_SIDEBAR_RAIL_WIDTH))
+        .width(Length::Fixed(WORK_SIDEBAR_RAIL_WIDTH + WORK_SIDEBAR_BORDER_OVERLAP))
         .height(Length::Fill)
-        .padding([10, 9])
+        .padding(iced::Padding {
+            right: 9.0 + WORK_SIDEBAR_BORDER_OVERLAP,
+            ..[10, 9].into()
+        })
         .style(sidebar_style)
         .into()
 }

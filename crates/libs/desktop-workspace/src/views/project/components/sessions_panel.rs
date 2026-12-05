@@ -352,6 +352,40 @@ pub fn project_sessions_header_with_tools<'a>(
     show_tools_menu: bool,
     refreshing: bool,
 ) -> Element<'a, Message> {
+    let title_label = project_title_label(title.clone());
+    let title_label: Element<'a, Message> = if clickable {
+        iced::widget::mouse_area(title_label)
+            .on_press(Message::Project(message::ProjectMessage::OpenRecentPressed(path.clone())))
+            .into()
+    } else {
+        title_label.into()
+    };
+    let title = title_tooltip(title_label, title, Position::Right);
+    project_sessions_header_with_title(
+        i18n,
+        title,
+        path,
+        toggle_tools,
+        show_tools_menu,
+        refreshing,
+        |message| message,
+    )
+}
+
+pub fn project_title_label(title: String) -> SingleLineLabel {
+    SingleLineLabel::new(title, 16.0)
+        .font(iced::Font { weight: iced::font::Weight::Bold, ..Default::default() })
+}
+
+pub fn project_sessions_header_with_title<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    title: Element<'a, M>,
+    path: String,
+    toggle_tools: M,
+    show_tools_menu: bool,
+    refreshing: bool,
+    map: impl Fn(Message) -> M + Copy + 'a,
+) -> Element<'a, M> {
     let refresh_btn = Tooltip::new(
         button(
             container(icon_svg(Icon::ArrowRepeat, 12.0).style(icon_btn_svg_style))
@@ -385,23 +419,12 @@ pub fn project_sessions_header_with_tools<'a>(
     .padding(0)
     .style(icon_action_button_style);
 
-    let tools: Element<'a, Message> =
-        PointBelowOverlay::new(more_btn, build_project_tools_menu(i18n, path.clone()))
+    let tools: Element<'a, M> =
+        PointBelowOverlay::new(more_btn, build_project_tools_menu(i18n, path.clone()).map(map))
             .show(show_tools_menu)
             .anchor(Point::new(20.0, 20.0))
-            .on_close(Message::Project(message::ProjectMessage::ProjectToolsMenuClosed))
+            .on_close(map(Message::Project(message::ProjectMessage::ProjectToolsMenuClosed)))
             .into();
-
-    let title_label = SingleLineLabel::new(title.clone(), 16.0)
-        .font(iced::Font { weight: iced::font::Weight::Bold, ..Default::default() });
-    let title_label: Element<'a, Message> = if clickable {
-        iced::widget::mouse_area(title_label)
-            .on_press(Message::Project(message::ProjectMessage::OpenRecentPressed(path.clone())))
-            .into()
-    } else {
-        title_label.into()
-    };
-    let title_text = title_tooltip(title_label, title, Position::Right);
 
     let path_label = container(SingleLineLabel::new(path.clone(), 11.0)).style(|theme| {
         iced::widget::container::Style {
@@ -410,9 +433,10 @@ pub fn project_sessions_header_with_tools<'a>(
         }
     });
 
-    let actions = row![refresh_btn, tools].spacing(6).align_y(iced::Alignment::Center);
+    let refresh: Element<'_, Message> = refresh_btn.into();
+    let actions = row![refresh.map(map), tools].spacing(6).align_y(iced::Alignment::Center);
     column![
-        row![title_text, actions].spacing(8).align_y(iced::Alignment::Center).width(Length::Fill),
+        row![title, actions].spacing(8).align_y(iced::Alignment::Center).width(Length::Fill),
         title_tooltip(path_label, path, Position::Right),
     ]
     .spacing(3)
@@ -640,6 +664,28 @@ pub fn project_sessions_panel(
     app: &Input<'_>,
     target_path: Option<String>,
 ) -> Element<'static, Message> {
+    project_sessions_panel_with_header(
+        app,
+        target_path,
+        |title, path| {
+            project_sessions_header(
+                desktop_i18n::I18n::new(app.desktop_locale),
+                title,
+                path.to_owned(),
+                false,
+                app.project_tools_menu_path.as_deref() == Some(path),
+            )
+        },
+        |message| message,
+    )
+}
+
+pub fn project_sessions_panel_with_header<'a, M: Clone + 'a>(
+    app: &Input<'_>,
+    target_path: Option<String>,
+    header: impl FnOnce(String, &str) -> Element<'a, M>,
+    map: impl Fn(Message) -> M + Copy + 'a,
+) -> Element<'a, M> {
     if let Some(path) = target_path {
         let horizontal_padding = 14.0;
         let title = project_panel_title(&path, app.recent_projects, app.recent_projects_edits);
@@ -650,16 +696,11 @@ pub fn project_sessions_panel(
             app.project_session_has_vertical_scrollbar.get(&path).copied().unwrap_or(false);
         let session_list_width_reduction = if has_vertical_scrollbar { 8.0 } else { 7.0 };
         let sessions = app.project_sessions.get(&path);
-        let header = project_sessions_header(
-            desktop_i18n::I18n::new(app.desktop_locale),
-            title.clone(),
-            path.clone(),
-            false,
-            app.project_tools_menu_path.as_ref() == Some(&path),
-        );
-        let new_session_btn = new_session_button(&app.new_session, path.clone()).map(Message::NewSession);
+        let header = header(title.clone(), &path);
+        let new_session_btn = new_session_button(&app.new_session, path.clone())
+            .map(move |event| map(Message::NewSession(event)));
         let session_items =
-            session_items_list(app, &path, sessions, &title, load_count, is_loading);
+            session_items_list(app, &path, sessions, &title, load_count, is_loading).map(map);
         let task_pool_btn = button(
             container(
                 row![
@@ -677,7 +718,7 @@ pub fn project_sessions_panel(
             .width(Length::Fill)
             .align_x(iced::alignment::Horizontal::Center),
         )
-        .on_press(Message::ToggleBoard)
+        .on_press(map(Message::ToggleBoard))
         .padding([10, 14])
         .style(task_pool_button_style);
 
@@ -704,11 +745,11 @@ pub fn project_sessions_panel(
                 iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
             ))
             .on_scroll(move |viewport| {
-                Message::Project(message::ProjectMessage::ProjectSessionListScrollChanged {
+                map(Message::Project(message::ProjectMessage::ProjectSessionListScrollChanged {
                     project_path: path_for_scroll.clone(),
                     has_vertical_scrollbar: viewport.content_bounds().height
                         > viewport.bounds().height,
-                })
+                }))
             })
             .width(Length::Fill)
             .height(Length::Fill);

@@ -35,6 +35,7 @@ impl SidebarViewFixture {
             &WorkSidebarModel { tasks: vec![], spaces: vec![], task_total: 0, space_total: 0 },
             None,
             &|_| unreachable!("empty sidebar has no task rows"),
+            |message| message,
         )
     }
 }

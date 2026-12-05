@@ -44,7 +44,56 @@ fn input(app: &App) -> domain::Input<'_> {
  project_tools_menu_path: &app.workspace_state.project_tools_menu_path,
  new_session: super::new_session::button_input(app), }
 }
-pub fn project_sessions_panel(app: &App, path: Option<String>) -> iced::Element<'_, Message> { domain::project_sessions_panel(&input(app), path).map(map) }
+pub fn project_sessions_panel(app: &App, path: Option<String>) -> iced::Element<'_, Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if path.is_some()
+        && path.as_deref() == crate::app::workbench_projects::workspace_picker_target(app)
+    {
+        return domain::project_sessions_panel_with_header(
+            &input(app),
+            path,
+            |title, path| {
+                workspace_project_header(
+                    app,
+                    title,
+                    path,
+                    message::ProjectMessage::ProjectToolsMenuToggled(path.to_owned()),
+                    app.workspace_state.project_tools_menu_path.as_deref() == Some(path),
+                    false,
+                )
+            },
+            map,
+        );
+    }
+    domain::project_sessions_panel(&input(app), path).map(map)
+}
+
+pub(in crate::app::views::project) fn workspace_project_header<'a>(
+    app: &'a App,
+    title: String,
+    path: &str,
+    toggle_tools: message::ProjectMessage,
+    show_tools_menu: bool,
+    refreshing: bool,
+) -> iced::Element<'a, Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let title = crate::app::components::workbench_sidebar::workspace_project_title(app, title, path);
+    #[cfg(target_arch = "wasm32")]
+    let title = desktop_workspace::views::project::components::projects_list::title_tooltip(
+        domain::project_title_label(title.clone()),
+        title,
+        iced::widget::tooltip::Position::Right,
+    );
+    domain::project_sessions_header_with_title(
+        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+        title,
+        path.to_owned(),
+        Message::Project(toggle_tools),
+        show_tools_menu,
+        refreshing,
+        map,
+    )
+}
 #[cfg(test)]
 pub fn build_session_menu<'a>(i18n: crate::app::i18n::I18n, id: String, path: String, disabled: bool) -> iced::Element<'a, Message> { domain::build_session_menu(i18n, id, path, disabled).map(map) }
 #[cfg(test)]

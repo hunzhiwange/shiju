@@ -17,7 +17,7 @@ use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 
 use crate::app::message::{ProjectMessage, TaskBoardMessage, project, task_board};
 use crate::app::project_order::ProjectList;
-use crate::app::state::ToastKind;
+use crate::app::state::{LayoutMode, ToastKind, WorkspaceMode};
 use crate::app::{App, Message, RecentProjectMeta, Screen};
 
 type RemovedProjects = BTreeMap<String, BTreeSet<String>>;
@@ -63,6 +63,9 @@ pub(crate) enum Event {
     },
     RefreshTerminal,
     RefreshTaskBoard,
+    RefreshWorkspace,
+    WorkspacePickerChanged(bool),
+    WorkspaceProjectSelected(String),
     ResizeTerminalSidebar(ResizeEvent),
     CatalogLoaded(u64, String, bool, Result<Vec<CliWorkbenchProject>, String>),
     SearchOpened(ProjectList),
@@ -115,6 +118,7 @@ pub(crate) struct State {
     pub(crate) new_project: Option<NewWorkProject>,
     new_project_generation: u64,
     search: Option<Search>,
+    workspace_picker: Option<(WorkspaceMode, String)>,
     pub(super) switcher_screen: Option<Screen>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
     pub(crate) catalog_loading: bool,
@@ -164,6 +168,7 @@ impl State {
             self.editing = None;
             self.new_project = None;
             self.search = None;
+            self.workspace_picker = None;
             self.switcher_screen = None;
             self.catalog = None;
             self.catalog_loading = false;
@@ -246,6 +251,7 @@ pub(crate) fn with_remove_confirmation<'a>(
 
 pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
     if app.workbench_projects.bind_endpoint(endpoint) {
+        app.project_order.cancel_drag(ProjectList::WorkspacePicker);
         app.task_board.clear_work_project_snapshots();
         if let Some(previous) = app.terminal_project_override.take() {
             let project = app.navigation_tabs.project_path.clone();
@@ -255,6 +261,60 @@ pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
         app.workspace_state.recent_projects_edits.clear();
         app.workspace_state.recent_project_delete_confirm_idx = None;
         app.workspace_state.recent_project_remove_confirm_path = None;
+    }
+}
+
+pub(super) fn workspace_picker_target(app: &App) -> Option<&str> {
+    let path = app.navigation_tabs.project_path.as_deref()?;
+    if app.navigation_tabs.screen != Screen::Project
+        || app.mobile_layout.mode() == LayoutMode::Mobile
+        || app.navigation_panels.show_system_settings
+        || app.terminal.is_fullscreen
+        || app.project_editor.project_edit_path.is_some()
+        || app.workbench_projects.has_remove_confirmation()
+        || app.input_feedback.error_message.is_some()
+        || !super::project_switcher::surface_idle(app)
+    {
+        return None;
+    }
+    match app.navigation_mode.workspace_mode {
+        WorkspaceMode::Work
+            if app.navigation_workspace.work_chat_fullscreen
+                || app.navigation_workspace.work_resource_fullscreen =>
+        {
+            None
+        }
+        WorkspaceMode::Code
+            if !app.navigation_panels.show_settings
+                && app.workspace_state.hovered_recent_project.as_deref() != Some(path) =>
+        {
+            None
+        }
+        _ => Some(path),
+    }
+}
+
+pub(super) fn workspace_picker_open(app: &App) -> bool {
+    app.workbench_projects.workspace_picker.as_ref().is_some_and(|(mode, path)| {
+        *mode == app.navigation_mode.workspace_mode
+            && workspace_picker_target(app) == Some(path.as_str())
+    })
+}
+
+fn close_workspace_picker(app: &mut App) {
+    let list = ProjectList::WorkspacePicker;
+    let state = &mut app.workbench_projects;
+    state.workspace_picker = None;
+    state.close_menu(list);
+    if state.search(list).is_some() {
+        state.search = None;
+    }
+    app.project_order.cancel_drag(list);
+}
+
+pub(super) fn close_workspace_picker_if_hidden(app: &mut App) {
+    if app.workbench_projects.workspace_picker.is_some() && !workspace_picker_open(app) {
+        close_workspace_picker(app);
     }
 }
 
@@ -348,6 +408,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 ProjectList::Terminal => AddDestination::Catalog,
                 _ => AddDestination::Chat,
             };
+            if list == ProjectList::WorkspacePicker {
+                close_workspace_picker(app);
+            }
             return pick_folder(app, destination);
         }
         Event::NewProjectFolderPicked { scope, result } => {
@@ -484,6 +547,30 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 super::project_order::ensure_loaded(app, endpoint),
                 task_board::update(app, TaskBoardMessage::LoadTasks),
             ]);
+        }
+        Event::RefreshWorkspace if workspace_picker_open(app) => return refresh_catalog(app, true),
+        Event::WorkspacePickerChanged(false) => close_workspace_picker(app),
+        Event::WorkspacePickerChanged(true) => {
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            bind_endpoint(app, &endpoint);
+            if let Some(path) = workspace_picker_target(app).map(str::to_owned) {
+                app.navigation_mode.work_current_project_menu = None;
+                app.workspace_state.project_tools_menu_path = None;
+                app.workbench_projects.workspace_picker =
+                    Some((app.navigation_mode.workspace_mode, path));
+                return Task::batch([
+                    ensure_project_catalog(app),
+                    super::project_order::ensure_loaded(app, endpoint),
+                ]);
+            }
+        }
+        Event::WorkspaceProjectSelected(path)
+            if workspace_picker_open(app) && app.workspace_state.recent_projects.contains(&path) =>
+        {
+            close_workspace_picker(app);
+            if app.navigation_tabs.project_path.as_deref() != Some(path.as_str()) {
+                return project::update(app, ProjectMessage::OpenRecentPressed(path));
+            }
         }
         Event::ResizeTerminalSidebar(event) if event.ratio.is_finite() => {
             app

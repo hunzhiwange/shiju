@@ -19,6 +19,8 @@ pub(crate) enum ProjectList {
     Terminal,
     #[cfg(not(target_arch = "wasm32"))]
     TaskBoardPicker,
+    #[cfg(not(target_arch = "wasm32"))]
+    WorkspacePicker,
 }
 
 impl ProjectList {
@@ -44,6 +46,8 @@ impl ProjectList {
                     && app.task_board.work_toolbar_menu
                         == Some(desktop_task_board::work_views::WorkToolbarMenu::Projects)
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::WorkspacePicker => super::workbench_projects::workspace_picker_open(app),
         }
     }
 }
@@ -88,6 +92,13 @@ impl State {
     pub(crate) fn drag(&self, list: ProjectList) -> Option<DragView<'_>> {
         let drag = self.drag.as_ref().filter(|drag| drag.list == list)?;
         Some(DragView { source: &drag.source, target: drag.target.as_deref() })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn cancel_drag(&mut self, list: ProjectList) {
+        if self.drag(list).is_some() {
+            self.drag = None;
+        }
     }
 }
 
@@ -291,7 +302,13 @@ pub(super) fn ordered_projects(app: &App, list: ProjectList, filtered: bool) -> 
 }
 
 fn project_entries(app: &App, list: ProjectList, filtered: bool) -> Vec<(&str, &str)> {
-    if !list.is_task_board() && !matches!(list, ProjectList::Page(Screen::Home | Screen::Projects)) {
+    let uses_recent_projects = match list {
+        ProjectList::Page(Screen::Home | Screen::Projects) => true,
+        #[cfg(not(target_arch = "wasm32"))]
+        ProjectList::WorkspacePicker => true,
+        _ => list.is_task_board(),
+    };
+    if !uses_recent_projects {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let query = if filtered {
@@ -310,7 +327,7 @@ fn project_entries(app: &App, list: ProjectList, filtered: bool) -> Vec<(&str, &
             workspace.recent_project_query.trim().to_lowercase()
         }
         #[cfg(not(target_arch = "wasm32"))]
-        (list, true) if list.is_task_board() => {
+        (list, true) if list.is_task_board() || list == ProjectList::WorkspacePicker => {
             super::components::workbench_sidebar::project_query(app, list)
         }
         _ => String::new(),
@@ -343,3 +360,7 @@ fn workbench_entries<'a>(app: &'a App, list: ProjectList, query: &str) -> Vec<(&
     paths.retain(|(path, name)| matches_project(query, name, path));
     paths
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "project_order_tests.rs"]
+mod tests;

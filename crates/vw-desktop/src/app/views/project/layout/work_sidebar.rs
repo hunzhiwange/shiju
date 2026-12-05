@@ -144,7 +144,20 @@ new_session_creating: app.workspace_state.new_session_creating,
 }}
 pub(super) fn view(app: &App) -> Element<'_, Message> {
  let model = cached_model(app);
- let card = domain::current_project_card(&input(app), app.navigation_tabs.project_path.as_deref(), &app.workspace_state.recent_projects_edits, app.navigation_mode.work_current_project_menu.as_deref());
+ let card = app.navigation_tabs.project_path.as_deref().map(|path| {
+     let title = domain::project_label(
+         &app.workspace_state.recent_projects, &app.workspace_state.recent_projects_edits, path,
+     );
+     let header = super::super::components::sessions_panel::workspace_project_header(
+         app,
+         title,
+         path,
+         crate::app::message::ProjectMessage::CurrentProjectMenuToggled(path.to_owned()),
+         app.navigation_mode.work_current_project_menu.as_deref() == Some(path),
+         app.workspace_state.project_sessions_loading.contains(path),
+     );
+     iced::widget::container(header).padding([6, 10]).into()
+ });
  let render = |task: &domain::WorkTaskItem| {
  let mut row = super::super::components::session_row::row_input(app, &task.id, task.details.title(), task.details.updated);
  row.pinned = app.session_ui_projection.pinned.contains(&(task.details.project_id().to_owned(), task.id.clone()));
@@ -155,7 +168,7 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
  });
  domain::TaskPresentation {row, menu}
  };
- domain::view(&input(app), &model, card, &render).map(map)
+ domain::view(&input(app), &model, card, &render, map)
 }
 #[cfg(test)]
 pub(super) fn refresh_all_message(app: &App) -> Message { map(domain::refresh_all_message(&input(app))) }

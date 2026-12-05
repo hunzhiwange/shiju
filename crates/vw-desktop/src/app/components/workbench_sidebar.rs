@@ -1,11 +1,11 @@
 //! 工作台、终端和任务池共享的项目侧栏控件。
 use super::system_settings_projects::project_avatar_for_path;
 use crate::app::project_order::{self, ProjectList};
-use crate::app::workbench_projects::{Event, SEARCH_INPUT};
+use crate::app::workbench_projects::{self, Event, SEARCH_INPUT};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
-use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_ui_controls::overlays::{BelowOverlay, PointBelowOverlay};
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
@@ -15,6 +15,9 @@ use desktop_ui_controls::system_settings_common::{
 };
 use desktop_ui_controls::tooltip::{project_tooltip, tooltip_dark_style};
 use desktop_workspace::project_order::view as project_drag;
+use desktop_workspace::views::project::components::{
+    projects_list::title_tooltip, sessions_panel::project_title_label,
+};
 use iced::widget::{
     Column, Space, button, column, container, row, scrollable, svg, text, tooltip,
 };
@@ -104,7 +107,8 @@ pub(crate) fn project_header<'a>(
     };
     let sort_button = (matches!(
         list,
-        ProjectList::Terminal | ProjectList::Page(Screen::GitWorkbench | Screen::CliWorkbench)
+        ProjectList::Terminal | ProjectList::WorkspacePicker
+            | ProjectList::Page(Screen::GitWorkbench | Screen::CliWorkbench)
     ) || list.is_task_board())
     .then(|| {
         project_header_button(
@@ -171,6 +175,90 @@ pub(crate) fn matches_project(query: &str, name: &str, directory: &str) -> bool 
     query.is_empty() || name.to_lowercase().contains(query) || directory.to_lowercase().contains(query)
 }
 
+pub(crate) fn workspace_project_title<'a>(
+    app: &'a App,
+    title: String,
+    path: &str,
+) -> Element<'a, Message> {
+    if workbench_projects::workspace_picker_target(app) != Some(path) {
+        return title_tooltip(project_title_label(title.clone()), title, tooltip::Position::Right);
+    }
+
+    let list = ProjectList::WorkspacePicker;
+    let open = workbench_projects::workspace_picker_open(app);
+    let change = |open| Message::WorkbenchProjects(Event::WorkspacePickerChanged(open));
+    let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
+    let anchor = button(
+        row![
+            project_title_label(title.clone()),
+            icon_svg(icon, 11.0).style(icon_btn_svg_style),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center),
+    )
+    .on_press(change(!open))
+    .padding(0)
+    .width(Length::Fill)
+    .style(icon_btn_style);
+    if !open {
+        return title_tooltip(anchor, title, tooltip::Position::Right);
+    }
+
+    let refresh = (!app.workbench_projects.catalog_loading)
+        .then_some(Message::WorkbenchProjects(Event::RefreshWorkspace));
+    let projects = project_order::ordered_projects(app, list, true);
+    let mut rows = column![].spacing(3).width(Length::Fill);
+    if projects.is_empty() {
+        let i18n = I18n::new(app.general_settings.desktop_locale);
+        let label = if app.workbench_projects.catalog_loading {
+            "加载中"
+        } else if !project_query(app, list).is_empty() {
+            "未找到匹配的项目"
+        } else {
+            "暂无项目"
+        };
+        rows = rows.push(sidebar_note(i18n.__(label)));
+    }
+    let catalog = app.workbench_projects.catalog();
+    for (directory, name) in projects {
+        let id = catalog
+            .and_then(|catalog| catalog.get(directory))
+            .map(|project| project.id.as_str());
+        rows = rows.push(project_avatar_row(
+            app,
+            list,
+            name.to_owned(),
+            directory,
+            id,
+            directory == path,
+            Some(Message::WorkbenchProjects(Event::WorkspaceProjectSelected(
+                directory.to_owned(),
+            ))),
+            tooltip::Position::Bottom,
+        ));
+    }
+    let popup = container(column![
+        project_header(app, list, refresh),
+        vertical(rows).height(Length::Shrink),
+    ])
+    .width(270)
+    .max_height(320)
+    .padding([6, 2])
+    .style(settings_panel_style);
+    let popup = with_project_menu(app, list, popup.into());
+    let overlay = BelowOverlay::new(anchor, popup)
+        .show(true)
+        .within_window()
+        .gap(6.0)
+        .capture_keyboard()
+        .on_close(change(false));
+    if app.workbench_projects.search(list).is_some() || app.workbench_projects.menu(list).is_some() {
+        overlay.into()
+    } else {
+        overlay.dismiss_on_escape().into()
+    }
+}
+
 pub(crate) fn with_project_menu<'a>(
     app: &App,
     list: ProjectList,
@@ -179,7 +267,11 @@ pub(crate) fn with_project_menu<'a>(
     let menu = app.workbench_projects.menu(list);
     let popup = menu.map_or_else(|| Space::new().into(), |menu| project_menu(app, list, menu));
     let overlay = PointBelowOverlay::new(base, popup);
-    let overlay = if list.is_task_board() { overlay.within_window() } else { overlay };
+    let overlay = if list.is_task_board() || list == ProjectList::WorkspacePicker {
+        overlay.within_window()
+    } else {
+        overlay
+    };
     match menu {
         Some(menu) => overlay
             .show(true)

@@ -21,6 +21,7 @@ use presentation::*;
 mod rail;
 pub const WORK_SIDEBAR_SCROLLBAR_WIDTH: u32 = 4;
 pub const WORK_SIDEBAR_SCROLLBAR_GUTTER: f32 = 8.0;
+const WORK_SIDEBAR_BORDER_OVERLAP: f32 = 1.0;
 const WORK_NAVIGATION_ICON_COLUMN_WIDTH: f32 = 22.0;
 const WORK_HEADER_ICON_SIZE: f32 = 16.0;
 const WORK_HEADER_CONTROL_SIZE: f32 = 32.0;
@@ -178,14 +179,19 @@ fn tabs(
     .into()
 }
 
-pub fn view(app: &ViewInput<'_>, model: &WorkSidebarModel, current_project: Option<Element<'static, Message>>, render: &dyn Fn(&WorkTaskItem) -> TaskPresentation) -> Element<'static, Message> {
-
+pub fn view<'a, M: Clone + 'static>(
+    app: &ViewInput<'_>,
+    model: &WorkSidebarModel,
+    current_project: Option<Element<'a, M>>,
+    render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
     let active_list = match app.work_sidebar_tab {
         WorkSidebarTab::Tasks => tasks_section(app, model, render),
         WorkSidebarTab::Spaces => spaces_section(app, model, render),
     };
     let scroll = scrollable(
-        container(active_list)
+        container(active_list.map(map))
             .width(Length::Fill)
             .padding(iced::Padding::default().right(WORK_SIDEBAR_SCROLLBAR_GUTTER)),
     )
@@ -199,18 +205,20 @@ pub fn view(app: &ViewInput<'_>, model: &WorkSidebarModel, current_project: Opti
 
     let mut navigation = column![].spacing(9);
     if !app.work_sidebar_collapsed {
-        navigation = navigation.push(expanded_header(app));
+        navigation = navigation.push(expanded_header(app).map(map));
     }
-    if let Some(card) = current_project { navigation = navigation.push(card); }
-    let navigation = navigation.push(if app.work_sidebar_collapsed {
+    if let Some(card) = current_project {
+        navigation = navigation.push(card);
+    }
+    let primary_navigation = if app.work_sidebar_collapsed {
         new_task_button(app)
     } else {
         navigation_section(app)
-    });
+    };
     let sidebar = container(
         column![
-            navigation,
-            tabs(desktop_i18n::I18n::new(app.desktop_locale), model, app.work_sidebar_tab),
+            navigation.push(primary_navigation.map(map)),
+            tabs(desktop_i18n::I18n::new(app.desktop_locale), model, app.work_sidebar_tab).map(map),
             scroll,
         ]
         .spacing(9)
@@ -222,8 +230,13 @@ pub fn view(app: &ViewInput<'_>, model: &WorkSidebarModel, current_project: Opti
     .padding([10, 10])
     .style(sidebar_style);
 
-    let rail = if app.work_sidebar_collapsed { rail::view(app) } else { Space::new().into() };
-    row![rail, sidebar].into()
+    let (rail, spacing) = if app.work_sidebar_collapsed {
+        // 让任务栏左边框盖住折叠工具栏的右边框。
+        (rail::view(app).map(map), -WORK_SIDEBAR_BORDER_OVERLAP)
+    } else {
+        (Space::new().into(), 0.0)
+    };
+    row![rail, sidebar].spacing(spacing).into()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,35 +272,3 @@ pub struct ViewInput<'a> {
 #[cfg(test)]
 #[path = "work_sidebar/tests.rs"]
 mod tests;
-
-/// Current-project controls share the sidebar's project labels and local events.
-pub fn current_project_card(
-    input: &ViewInput<'_>,
-    path: Option<&str>,
-    labels: &[String],
-    menu: Option<&str>,
-) -> Option<Element<'static, Message>> {
-    let path = path?;
-    let owned_path = path.to_owned();
-    Some(
-        container(
-            sessions_panel::project_sessions_header_with_tools(
-                desktop_i18n::I18n::new(input.desktop_locale),
-                project_label(input.recent_projects, labels, path),
-                path.to_owned(),
-                false,
-                sessions_panel::Message::HeaderToolsToggle,
-                menu == Some(path),
-                input.project_sessions_loading.contains(path),
-            )
-            .map(move |event| match event {
-                sessions_panel::Message::HeaderToolsToggle => {
-                    Message::Project(ProjectMessage::CurrentProjectMenuToggled(owned_path.clone()))
-                }
-                event => Message::Session(event),
-            }),
-        )
-        .padding([6, 10])
-        .into(),
-    )
-}

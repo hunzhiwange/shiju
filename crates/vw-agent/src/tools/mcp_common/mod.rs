@@ -31,14 +31,7 @@ mod wire_stdio;
 use wire_stdio::ProbeChild;
 
 /// 加载会话项目的 ACP 配置，无项目上下文时使用进程工作目录。
-///
-/// # 返回值
-///
-/// 成功时返回已合并默认值和本地配置的 `ResolvedAcpxConfig`。
-///
-/// # 错误
-///
-/// 当当前目录不可读取，或 ACP 配置加载、解析失败时返回错误。
+/// 合并默认值和本地配置；目录读取或配置解析失败时返回错误。
 pub async fn load_resolved_acp_config() -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
     // The plugin snapshot is admitted against the request root for the entire turn.
     let session_root = crate::tools::current_tool_use_context().and_then(|context| context.root_path());
@@ -49,19 +42,7 @@ pub async fn load_resolved_acp_config() -> anyhow::Result<acp_config::ResolvedAc
     load_resolved_acp_config_from(workspace).await
 }
 
-/// 从指定工作目录加载解析完成的 ACP 配置。
-///
-/// # 参数
-///
-/// - `cwd`: 用于解析项目级 `.vwacprc.json` 的工作目录。
-///
-/// # 返回值
-///
-/// 成功时返回已合并默认值和本地配置的 `ResolvedAcpxConfig`。
-///
-/// # 错误
-///
-/// 当 ACP 配置加载或解析失败时返回错误。
+/// 从 `cwd` 的项目级 `.vwacprc.json` 加载配置并合并默认值；加载或解析失败时返回错误。
 pub async fn load_resolved_acp_config_from(
     cwd: impl AsRef<Path>,
 ) -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
@@ -174,21 +155,8 @@ fn agent_mcp_config_values(config: &Config) -> mcp_client::resolution::McpConfig
     }
 }
 
-/// 为指定 MCP server 建立客户端 peer，并在 peer 生命周期内执行回调。
-///
-/// # 参数
-///
-/// - `server`: 已解析配置中的 MCP server 定义。
-/// - `f`: 接收活动 peer 的异步回调，所有 MCP 请求应在该回调内完成。
-///
-/// # 返回值
-///
-/// 返回回调的执行结果。
-///
-/// # 错误
-///
-/// 当传输不受支持、进程启动失败、网络连接失败、MCP 握手失败或回调自身失败时
-/// 返回错误。
+/// 为指定 MCP server 建立 peer，所有请求须在回调及 peer 生命周期内完成。
+/// 返回回调结果；传输、连接、握手或回调失败时传播错误。
 pub async fn with_server_peer<T>(
     server: &McpServer,
     f: impl for<'a> FnOnce(

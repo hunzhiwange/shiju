@@ -1,29 +1,7 @@
-//! 代理工具子系统 - 提供代理可调用的能力接口
-//!
-//! 本模块实现了在代理循环（agentic loop）过程中暴露给大语言模型（LLM）的工具执行面。
-//! 每个工具都需要实现 [`traits`] 模块中定义的 [`Tool`] trait，该 trait 要求实现：
-//! - 工具名称（`name`）
-//! - 工具描述（`description`）
-//! - JSON 参数 schema（`parameters_schema`）
-//! - 异步执行方法（`execute`），返回结构化的 [`ToolResult`]
-//!
-//! # 工具注册集
-//!
-//! 模块提供两个主要的工具注册函数：
-//! - [`default_tools`]：默认工具集，包含 shell、文件读写等基础工具
-//! - [`all_tools`]：完整工具集，包含记忆、浏览器、定时任务、HTTP、委托代理、可选集成等
-//!
-//! # 安全策略
+//! 代理工具的宿主类型组合与注册入口。
 //!
 //! 安全策略通过 [`SecurityPolicy`](crate::app::agent::security::SecurityPolicy) 在构造时注入，
 //! 用于控制工具的访问权限和执行边界。
-//!
-//! # 扩展指南
-//!
-//! 添加新工具的步骤：
-//! 1. 在新的子模块中实现 [`Tool`] trait
-//! 2. 在 [`all_tools_with_runtime`] 函数中注册该工具
-//! 3. 参见 `AGENTS.md` 第 7.3 节获取完整的变更手册
 
 mod agent_hosts;
 pub mod agent_tool;

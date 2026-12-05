@@ -12,15 +12,7 @@ mod tests {
         FileReadStateEntry, ToolUseContext, execute_tool_from_registry,
     };
 
-    /// 创建基础测试安全策略
-    ///
-    /// 使用默认配置创建一个监督级别的安全策略，用于大多数基本测试。
-    ///
-    /// # 参数
-    /// - `workspace`: 测试工作区目录路径
-    ///
-    /// # 返回
-    /// 返回包装在 `Arc` 中的安全策略实例
+    /// 为测试工作空间创建监督级别的安全策略。
     fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
@@ -204,16 +196,6 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════════
-    // E2E 测试：完整代理流水线集成测试（真实 FileReadTool + PDF 提取）
-    // ═══════════════════════════════════════════════════════════════════════════════
-
-    /// E2E 测试辅助工具模块
-    ///
-    /// 提供端到端测试所需的基础设施：
-    /// - `RecordingProvider`: 记录所有请求的模拟 Provider
-    /// - `make_memory`: 创建测试用内存后端
-    /// - `make_observer`: 创建空操作观察器
     mod e2e_helpers {
         use crate::app::agent::config::MemoryConfig;
         use crate::app::agent::memory::{self, Memory};
@@ -221,30 +203,15 @@ mod tests {
         use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
         use std::sync::{Arc, Mutex};
 
-        /// 共享请求记录类型
-        ///
-        /// 用于在测试中访问 Provider 接收到的所有聊天请求历史。
         pub type SharedRequests = Arc<Mutex<Vec<Vec<ChatMessage>>>>;
 
-        /// 可录制请求的模拟 Provider
-        ///
-        /// 预设响应序列并记录所有接收到的请求，
-        /// 用于验证代理与工具的交互流程。
+        /// 按顺序返回预设响应，并记录请求以验证代理与工具的交互。
         pub struct RecordingProvider {
-            /// 预设的响应队列
             responses: Mutex<Vec<ChatResponse>>,
-            /// 记录的所有请求历史
             pub requests: SharedRequests,
         }
 
         impl RecordingProvider {
-            /// 创建新的录制 Provider
-            ///
-            /// # 参数
-            /// - `responses`: 预设的响应序列，按先进先出顺序返回
-            ///
-            /// # 返回
-            /// 返回 Provider 实例和共享请求记录器的元组
             pub fn new(responses: Vec<ChatResponse>) -> (Self, SharedRequests) {
                 let requests: SharedRequests = Arc::new(Mutex::new(Vec::new()));
                 let provider =
@@ -271,12 +238,10 @@ mod tests {
                 _model: &str,
                 _temperature: f64,
             ) -> anyhow::Result<ChatResponse> {
-                // 记录本次请求的消息历史
                 self.requests.lock().unwrap().push(request.messages.to_vec());
 
                 let mut guard = self.responses.lock().unwrap();
                 if guard.is_empty() {
-                    // 响应队列为空时返回默认完成响应
                     return Ok(ChatResponse {
                         text: Some("done".into()),
                         tool_calls: vec![],
@@ -284,22 +249,15 @@ mod tests {
                         reasoning_content: None,
                     });
                 }
-                // 返回队列中的下一个预设响应
                 Ok(guard.remove(0))
             }
         }
 
-        /// 创建测试用内存后端
-        ///
-        /// 使用 "none" 后端配置，适用于不需要持久化的测试场景。
         pub fn make_memory() -> Arc<dyn Memory> {
             let cfg = MemoryConfig { backend: "none".into(), ..MemoryConfig::default() };
             Arc::from(memory::create_memory(&cfg, &std::env::temp_dir(), None).unwrap())
         }
 
-        /// 创建空操作观察器
-        ///
-        /// 用于不需要观测输出的测试场景。
         pub fn make_observer() -> Arc<dyn Observer> {
             Arc::from(NoopObserver {})
         }
@@ -318,14 +276,12 @@ mod tests {
         use model_types::{ChatResponse, Provider, ToolCall};
         use e2e_helpers::*;
 
-        // ── 设置包含 PDF 测试文件的工作区 ──
         let workspace = std::env::temp_dir().join("vibewindow_test_e2e_file_read_pdf");
         let _ = tokio::fs::remove_dir_all(&workspace).await;
         tokio::fs::create_dir_all(&workspace).await.unwrap();
 
         tokio::fs::write(workspace.join("report.pdf"), minimal_pdf_bytes()).await.unwrap();
 
-        // ── 构建真实 FileReadTool ──
         let security = Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
             allowed_roots: vec![workspace.clone()],
@@ -334,7 +290,6 @@ mod tests {
         });
         let file_read_tool: Box<dyn Tool> = Box::new(FileReadTool::new(security));
 
-        // ── 脚本化 Provider：调用 file_read → 然后回答 ──
         let (provider, recorded) = RecordingProvider::new(vec![
             // 第 1 轮响应：Provider 请求读取 PDF
             ChatResponse {
@@ -367,10 +322,8 @@ mod tests {
             .build()
             .unwrap();
 
-        // ── 执行代理 ──
         let response = agent.turn("Read report.pdf and tell me what it says").await.unwrap();
 
-        // ── 验证最终响应 ──
         assert!(
             response.contains("Hello PDF"),
             "agent response must contain PDF content, got: {response}",

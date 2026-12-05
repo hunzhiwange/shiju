@@ -1,12 +1,4 @@
-//! Agent 核心模块
-//!
-//! 本模块提供 VibeWindow 代理的核心实现，包括：
-//! - 代理的构建和配置
-//! - 对话历史管理
-//! - 工具调用循环
-//! - 记忆系统与上下文加载
-//! - 研究阶段的自动触发和执行
-//! - 查询分类与模型路由
+//! Agent 构建、运行与宿主集成测试入口。
 
 mod builder;
 mod core;
@@ -27,9 +19,6 @@ pub use core::Agent;
 #[cfg(not(target_arch = "wasm32"))]
 pub use run::run;
 
-/// 单元测试模块
-///
-/// 测试代码位于同目录的 `tests.rs` 文件中。
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

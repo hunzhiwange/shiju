@@ -7,16 +7,6 @@
 //! 通道实例由 [`start_channels`] 根据运行时配置创建。该子系统管理
 //! 每个发送者的会话历史、可配置并行度的并发消息处理，以及指数退避重连机制以保证弹性。
 //!
-//! # 扩展指南
-//!
-//! 添加新通道的步骤：
-//! 1. 在新的子模块中实现 [`Channel`] trait
-//! 2. 在 [`start_channels`] 中注册该通道
-//! 3. 完整变更手册参见 `AGENTS.md` §7.2
-
-// ============================================================================
-// 子模块声明
-// ============================================================================
 
 /// CLI 命令行通道实现
 pub mod cli;
@@ -43,10 +33,6 @@ pub mod wechat;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wecom;
 
-// ============================================================================
-// 公开类型重导出
-// ============================================================================
-
 pub use cli::CliChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use dingtalk::DingTalkChannel;
@@ -61,10 +47,6 @@ pub use channel_types::{Channel, SendMessage};
 pub use wechat::WeChatChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use wecom::WeComChannel;
-
-// ============================================================================
-// 内部子模块
-// ============================================================================
 
 /// 通道配置处理
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -88,10 +70,6 @@ pub(crate) mod runtime_command;
 pub(crate) mod scope;
 /// 会话状态管理
 pub(crate) mod session;
-
-// ============================================================================
-// 外部依赖导入
-// ============================================================================
 
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::memory::MemoryCategory;
@@ -168,27 +146,13 @@ use std::time::Instant;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-// ============================================================================
-// 类型别名定义
-// ============================================================================
-
-// ============================================================================
-// 常量定义
-// ============================================================================
-
-/// 自动保存到记忆的最小用户消息长度（字符数）。
-///
-/// 短于此长度的消息（如 "好的"、"谢谢"）不会被存储，
-/// 以减少记忆检索时的噪音。此设计避免将无意义的简短回复
-/// 污染长期记忆存储。
+/// 自动保存到记忆的最小用户消息长度（字符数），用于减少简短回复的检索噪音。
 const AUTOSAVE_MIN_MESSAGE_CHARS: usize = 20;
 
 /// 通道初始重连退避时间（秒）。
-/// 连接失败后首次重试前的等待时间。
 const DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS: u64 = 2;
 
 /// 通道最大重连退避时间（秒）。
-/// 指数退避算法的上限，避免无限增长导致过长的等待。
 const DEFAULT_CHANNEL_MAX_BACKOFF_SECS: u64 = 60;
 
 /// 处理单个通道消息的默认超时时间（秒）。
@@ -198,44 +162,31 @@ const DEFAULT_CHANNEL_MAX_BACKOFF_SECS: u64 = 60;
 const CHANNEL_MESSAGE_TIMEOUT_SECS: u64 = 300;
 
 /// 每个通道的并行处理消息数。
-/// 单个通道实例可同时处理的消息上限。
 const CHANNEL_PARALLELISM_PER_CHANNEL: usize = 4;
 
 /// 最小同时处理消息数。
-/// 系统保证至少能同时处理此数量的消息。
 const CHANNEL_MIN_IN_FLIGHT_MESSAGES: usize = 8;
 
 /// 最大同时处理消息数。
-/// 系统同时处理消息的上限，防止资源耗尽。
 const CHANNEL_MAX_IN_FLIGHT_MESSAGES: usize = 64;
 
 /// Hook 修改后的出站消息内容最大字符数。
-/// 防止 Hook 产生过长的输出内容。
 const CHANNEL_HOOK_MAX_OUTBOUND_CHARS: usize = 20_000;
 
 /// 一次性批准所有工具的特殊令牌。
-/// 用于审批流程中标记"本次会话批准所有工具"的状态。
 const APPROVAL_ALL_TOOLS_ONCE_TOKEN: &str = "__all_tools_once__";
 
 /// Systemd 服务状态检查参数。
-/// 用于检查 vibewindow 服务的运行状态。
 const SYSTEMD_STATUS_ARGS: [&str; 3] = ["--user", "is-active", "vibewindow.service"];
 
 /// Systemd 服务重启参数。
-/// 用于重启 vibewindow 服务。
 const SYSTEMD_RESTART_ARGS: [&str; 3] = ["--user", "restart", "vibewindow.service"];
 
 /// OpenRC 服务状态检查参数。
-/// 用于在 OpenRC init 系统上检查服务状态。
 const OPENRC_STATUS_ARGS: [&str; 2] = ["vibewindow", "status"];
 
 /// OpenRC 服务重启参数。
-/// 用于在 OpenRC init 系统上重启服务。
 const OPENRC_RESTART_ARGS: [&str; 2] = ["vibewindow", "restart"];
-
-// ============================================================================
-// 结构体定义
-// ============================================================================
 
 pub use channel_runtime::ChannelCommands;
 
@@ -255,10 +206,6 @@ pub(crate) use channel_support::scope::{InFlightSenderTaskState, InFlightTaskCom
 pub(crate) use channel_runtime::ChannelHealthState;
 
 pub(crate) use channel_runtime::ConfiguredChannel;
-
-// ============================================================================
-// 辅助函数
-// ============================================================================
 
 #[cfg(not(target_arch = "wasm32"))]
 use channel_support::blocking::block_on_future;

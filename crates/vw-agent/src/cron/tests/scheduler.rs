@@ -1,14 +1,5 @@
 //! 定时任务真实宿主集成测试（纯领域测试位于 agent-cron）。
 //!
-//! 本模块提供了调度器核心功能的单元测试和集成测试，包括：
-//! - Shell 命令执行与安全策略验证
-//! - Agent 任务执行与权限检查
-//! - 任务重试机制
-//! - 任务结果持久化
-//! - 投递配置处理
-//! - 组件健康状态标记
-//!
-//! 所有测试都遵循 VibeWindow 的安全默认策略，确保定时任务在受控环境下运行。
 
 use crate::app::agent::config::Config;
 use crate::app::agent::cron;
@@ -28,50 +19,20 @@ use tokio::{
     net::TcpListener,
 };
 
-/// 获取测试环境全局锁
-///
-/// 用于确保涉及环境变量修改的测试不会并发执行，避免测试间的状态干扰。
-/// 这是一个静态的 Tokio 互斥锁，在首次调用时初始化。
-///
-/// # 返回值
-///
-/// 返回互斥锁的守卫，在守卫生命周期内持有锁
+/// 串行化修改环境变量的测试，避免测试间状态干扰。
 async fn env_lock() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock().await
 }
 
-/// 环境变量守卫
-///
-/// 用于在测试中临时操作环境变量，并在测试结束后自动恢复原始状态。
-/// 这确保了测试的隔离性和可重复性。
-///
-/// # 字段说明
-///
-/// - `key`: 环境变量名称
-/// - `original`: 原始环境变量值（如果存在）
+/// 临时清除环境变量，在丢弃时恢复原始状态。
 struct EnvGuard {
     key: &'static str,
     original: Option<String>,
 }
 
 impl EnvGuard {
-    /// 创建一个环境变量守卫并清除指定变量
-    ///
-    /// 该方法会保存原始值并在守卫被丢弃时恢复。
-    ///
-    /// # 参数
-    ///
-    /// - `key`: 要清除的环境变量名称
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个 `EnvGuard` 实例，它会记住原始值以便恢复
-    ///
-    /// # 安全性
-    ///
-    /// 使用 `unsafe` 块是因为在多线程环境中修改环境变量不是线程安全的，
-    /// 但在测试场景中配合 `env_lock()` 使用是可接受的。
+    /// 调用方须持有 `env_lock()`，避免并发修改进程环境。
     fn unset(key: &'static str) -> Self {
         let original = std::env::var(key).ok();
         unsafe {
@@ -82,9 +43,6 @@ impl EnvGuard {
 }
 
 impl Drop for EnvGuard {
-    /// 析构时恢复环境变量原始状态
-    ///
-    /// 如果原始值存在则恢复，否则清除该环境变量。
     fn drop(&mut self) {
         match self.original.as_ref() {
             Some(value) => unsafe {
@@ -97,17 +55,7 @@ impl Drop for EnvGuard {
     }
 }
 
-/// 创建测试用的配置对象
-///
-/// 为每个测试生成独立的临时工作空间，确保测试之间完全隔离。
-///
-/// # 参数
-///
-/// - `tmp`: 临时目录引用
-///
-/// # 返回值
-///
-/// 返回配置好的 `Config` 实例
+/// 为测试创建独立的临时工作空间。
 async fn test_config(tmp: &TempDir) -> Config {
     let config = Config {
         workspace_dir: tmp.path().join("workspace"),
@@ -118,17 +66,7 @@ async fn test_config(tmp: &TempDir) -> Config {
     config
 }
 
-/// 创建测试用的定时任务对象
-///
-/// 生成一个标准的测试任务，每分钟执行一次指定的命令。
-///
-/// # 参数
-///
-/// - `command`: 要执行的 shell 命令
-///
-/// # 返回值
-///
-/// 返回配置好的 `CronJob` 实例
+/// 创建每分钟执行一次的测试 Shell 任务。
 fn test_job(command: &str) -> CronJob {
     CronJob {
         id: "test-job".into(),
@@ -160,12 +98,7 @@ fn test_job(command: &str) -> CronJob {
     }
 }
 
-
-/// 测试 Agent 任务在没有 API 密钥时返回错误
-///
-/// 验证 Agent 类型任务对 API 密钥的依赖：
-/// - 没有配置任何 API 密钥时，Agent 任务会失败
-/// - 使用环境变量守卫确保测试隔离
+/// 缺少 API 密钥时，Agent 任务必须明确失败。
 #[tokio::test]
 async fn run_agent_job_returns_error_without_provider_key() {
     let tmp = TempDir::new().unwrap();

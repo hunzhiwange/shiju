@@ -36,33 +36,8 @@ pub(crate) async fn create_channel_session(snapshot: &ChannelMessageSnapshot, ro
     channel_support::session::create_channel_session(&ChannelSessionHost, snapshot, route).await
 }
 
-/// 异步为通道运行会话处理器
-///
-/// 启动会话处理器并处理其产生的流式事件，将增量内容收集并可选地转发到外部通道。
-/// 这是将底层会话处理器与通道集成的主要接口。
-///
-/// # 参数
-///
-/// - `req`：会话处理器请求，包含执行所需的所有信息
-/// - `delta_tx`：可选的增量内容发送器，用于实时转发输出内容
-///
-/// # 返回值
-///
-/// - `Ok(String)`：返回完整的输出内容
-/// - `Err(anyhow::Error)`：处理器出错或异常退出
-///
-/// # 事件处理
-///
-/// 处理以下流式事件：
-/// - `Delta`：增量内容，追加到输出并通过 `delta_tx` 转发（如果提供）
-/// - `Done`：处理完成，返回累积的输出
-/// - `Error`：处理错误，立即返回错误
-/// - `StepStart` / `StepFinish`：步骤事件，当前被忽略
-///
-/// # 并发模型
-///
-/// 使用 `spawn_blocking` 在独立线程中运行同步的会话处理器，
-/// 通过无界通道异步接收事件
+/// 收集会话处理器的完整输出，并通过 `delta_tx` 可选地转发增量。
+/// 同步处理器在阻塞线程中运行，事件通过无界通道异步接收；处理失败返回错误。
 pub(crate) async fn run_session_processor_for_channel(
     req: crate::app::agent::session::processor::Request,
     delta_tx: Option<tokio::sync::mpsc::Sender<String>>,
@@ -97,7 +72,6 @@ pub(crate) async fn collect_channel_response(
             .await;
     }
 
-    // 创建无界通道用于事件传递
     let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<
         session_port::PromptEvent,
     >();
@@ -139,32 +113,7 @@ pub(crate) async fn collect_channel_response(
     ).await
 }
 
-/// 将通道聊天消息转换为会话历史格式
-///
-/// 将通道模块的 `ChatMessage` 转换为模型层的 `ChatMessage` 格式，
-/// 用于传递给会话处理器或 AI 模型。
-///
-/// # 参数
-///
-/// - `turns`：通道聊天消息切片，包含对话轮次
-///
-/// # 返回值
-///
-/// 返回转换后的模型层消息向量 `Vec<crate::session::ui_types::ChatMessage>`
-///
-/// # 角色映射
-///
-/// - `"user"` -> `ChatRole::User`
-/// - `"assistant"` -> `ChatRole::Assistant`
-/// - `"system"` -> `ChatRole::System`
-/// - `"developer"` -> `ChatRole::Developer`
-/// - `"tool"` -> `ChatRole::Tool`
-/// - 其他 -> 跳过（过滤掉）
-///
-/// # 注意
-///
-/// - `think_timing` 字段被初始化为空向量
-/// - 无法识别的角色会被过滤掉
+/// 转换通道历史，过滤未知角色，并将 `think_timing` 初始化为空。
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use channel_support::session_events::to_session_history;
 

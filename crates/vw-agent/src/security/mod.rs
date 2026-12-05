@@ -1,36 +1,6 @@
-//! # 安全模块 (Security Module)
+//! 安全领域库的兼容入口。
 //!
-//! 本模块提供 VibeWindow 代理运行时的核心安全防护机制，涵盖多层防御策略和隔离机制。
-//!
-//! ## 模块职责
-//!
-//! - **审计与日志**：记录安全相关事件和操作轨迹
-//! - **沙箱隔离**：通过多种沙箱技术隔离代理执行环境
-//! - **密钥管理**：安全存储和处理敏感信息
-//! - **输入防护**：防御提示注入和恶意输入
-//! - **访问控制**：配对验证和自主级别控制
-//! - **异常检测**：系统调用监控和泄漏检测
-//!
-//! ## 子模块概览
-//!
-//! | 模块 | 功能描述 |
-//! |------|----------|
-//! | `audit` | 安全审计事件记录 |
-//! | `bubblewrap` | Bubblewrap 沙箱实现（可选） |
-//! | `detect` | 沙箱创建和检测工具 |
-//! | `docker` | Docker 容器隔离 |
-//! | `firejail` | Firejail 沙箱（仅 Linux） |
-//! | `landlock` | Landlock LSM 沙箱（可选） |
-//! | `leak_detector` | 敏感信息泄漏检测 |
-//! | `pairing` | 设备配对防护 |
-//! | `policy` | 安全策略定义 |
-//! | `prompt_guard` | 提示防护器 |
-//! | `secrets` | 密钥安全存储 |
-//! | `syscall_anomaly` | 系统调用异常检测 |
-//! | `traits` | 沙箱 trait 定义 |
-//!
-//! ## 设计原则
-//!
+//! 安全约束：
 //! 1. **默认拒绝**：所有访问边界采用默认拒绝策略
 //! 2. **最小权限**：限制网络/文件系统/命令行范围
 //! 3. **快速失败**：对不安全状态优先显式错误
@@ -84,11 +54,6 @@ pub mod syscall_anomaly;
 /// Trait 定义模块：定义沙箱和相关安全组件的核心接口
 pub use process_sandbox::traits as traits;
 
-// ============================================================================
-// 公开 API 重导出
-// ============================================================================
-
-/// 重导出审计相关类型
 #[allow(unused_imports)]
 pub use audit::{AuditEvent, AuditEventType, AuditLogger};
 
@@ -96,18 +61,14 @@ pub use audit::{AuditEvent, AuditEventType, AuditLogger};
 #[allow(unused_imports)]
 pub use detect::create_sandbox;
 
-/// 重导出配对防护器
 #[allow(unused_imports)]
 pub use pairing::PairingGuard;
 
-/// 重导出安全策略相关类型
 pub use policy::{AutonomyLevel, SecurityPolicy, ShellRedirectPolicy};
 
-/// 重导出密钥存储
 #[allow(unused_imports)]
 pub use secrets::SecretStore;
 
-/// 重导出系统调用异常检测相关类型
 #[allow(unused_imports)]
 pub use syscall_anomaly::{SyscallAnomalyAlert, SyscallAnomalyDetector, SyscallAnomalyKind};
 
@@ -115,16 +76,10 @@ pub use syscall_anomaly::{SyscallAnomalyAlert, SyscallAnomalyDetector, SyscallAn
 #[allow(unused_imports)]
 pub use traits::{NoopSandbox, Sandbox};
 
-/// 重导出泄漏检测相关类型（提示注入防御组件）
 #[allow(unused_imports)]
 pub use leak_detector::{LeakDetector, LeakResult};
 
-/// 重导出提示防护相关类型（提示注入防御组件）
 #[allow(unused_imports)]
 pub use prompt_guard::{GuardAction, GuardResult, PromptGuard};
-
-// ============================================================================
-// 工具函数
-// ============================================================================
 
 pub use agent_security::redact;

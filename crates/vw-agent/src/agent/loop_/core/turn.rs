@@ -1,18 +1,4 @@
-//! 代理轮次执行模块
-//!
-//! 本模块提供代理循环的单次轮次执行功能，负责协调消息发送、工具调用和响应处理。
-//!
-//! ## 主要功能
-//!
-//! - 执行代理的单次交互轮次
-//! - 管理工具调用循环的上下文作用域
-//! - 传播通道审批上下文
-//!
-//! ## 模块结构
-//!
-//! 本模块提供两个核心函数：
-//! - [`agent_turn`] - 基础代理轮次执行
-//! - [`run_tool_call_loop_with_non_cli_approval_context`] - 带非 CLI 审批上下文的工具循环
+//! 将宿主技能能力与非 CLI 审批上下文传入共享轮次编排。
 
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::hooks::HookRunner;

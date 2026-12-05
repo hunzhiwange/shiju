@@ -878,6 +878,9 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     /// 用户修改文件搜索框的输入内容
     FileSearchInputChanged(String),
 
+    /// 执行节流后最新的文件查询。
+    FileSearchRefreshDue,
+
     /// 文件搜索选择
     ///
     /// 用户从搜索结果中选择一个文件

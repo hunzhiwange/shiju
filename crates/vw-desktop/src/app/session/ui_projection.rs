@@ -95,6 +95,12 @@ fn preserves_projection(message: &Message) -> bool {
             | ChatMessage::FileReferenceHoverChanged(_)
             | ChatMessage::InputChanged(_)
             | ChatMessage::InputEditorAction(_)
+            | ChatMessage::FileSearchInputChanged(_)
+            | ChatMessage::FileSearchRefreshDue
+            | ChatMessage::FileSearchNavigateUp
+            | ChatMessage::FileSearchNavigateDown
+            | ChatMessage::FileSearchSelectCurrent
+            | ChatMessage::FileSearchSelect(_)
             | ChatMessage::MessageEditorAction(..)
             | ChatMessage::SpecialTextEditorAction(..)
             | ChatMessage::ToolTextEditorAction(..)

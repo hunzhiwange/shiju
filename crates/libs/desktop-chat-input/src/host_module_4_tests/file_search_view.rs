@@ -25,7 +25,7 @@ fn overlay(app: &Fixture) -> iced::Element<'static, crate::input_panel::slice_me
         .collect::<Vec<_>>();
     file_search::file_search_overlay(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-        &entries,
+        Some(&entries),
         &app.file_search_query,
         app.project.as_deref(),
         app.file_search_selected_index,

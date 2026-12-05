@@ -4,20 +4,9 @@
 use super::shared::{
     close_input_context_menu, focus_input_editor, sync_global_input_editor_if_needed,
 };
-use crate::app::{App, FocusArea, Message};
+use crate::app::{App, FocusArea, Message, message};
+use iced::time::{Duration, Instant};
 use iced::{Task, widget::operation, widget::text_editor};
-
-/// 模块内可见函数，执行 ranked_file_search_results 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
-pub(crate) fn ranked_file_search_results(app: &App) -> Vec<String> {
-    ranked_file_search_entries(app).into_iter().map(|entry| entry.path).collect()
-}
-
-/// 模块内可见函数，执行 ranked_file_search_entries 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
-pub(crate) fn ranked_file_search_entries(app: &App) -> Vec<FileSearchResult> {
-    app.cached_file_search_entries().to_vec()
-}
 
 /// 模块内可见函数，执行 handle_input_editor_action 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
@@ -27,9 +16,17 @@ pub(super) fn handle_input_editor_action(app: &mut App, act: text_editor::Action
     let mut state = std::mem::take(&mut app.input_suggestions);
     let empty = app.skills_settings.catalog.is_empty();
     let loading = app.skills_settings.loading;
-    let effects = state.editor_action(&mut app.current_session_runtime_mut().input_editor, act, empty, loading);
+    let edited = matches!(&act, text_editor::Action::Edit(_));
+    let effects = state.editor_action(
+        &mut app.current_session_runtime_mut().input_editor,
+        act,
+        empty,
+        loading,
+    );
     app.input_suggestions = state;
-    sync_global_input_editor_if_needed(app);
+    if edited {
+        sync_global_input_editor_if_needed(app);
+    }
     apply_suggestion_effects(app, effects)
 }
 
@@ -40,10 +37,28 @@ pub(super) fn handle_file_search_input_changed(app: &mut App, value: String) -> 
     apply_suggestion_effects(app, effects)
 }
 
+fn file_search_timer(delay: Duration) -> Task<Message> {
+    message::after(delay, Message::Chat(message::ChatMessage::FileSearchRefreshDue))
+}
+
+pub(super) fn handle_file_search_refresh_due(app: &mut App) -> Task<Message> {
+    let Some(delay) = app.input_suggestions.poll_file_search(Instant::now()) else {
+        return Task::none();
+    };
+    if !delay.is_zero() {
+        return file_search_timer(delay);
+    }
+    app.refresh_file_search_cache();
+    scroll_file_search_to_top(app)
+}
+
 /// 模块内可见函数，执行 handle_file_search_navigate_up 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_navigate_up(app: &mut App) -> Task<Message> {
-    let total = ranked_file_search_results(app).len().min(20);
+    if app.input_suggestions.file_search_waiting() {
+        return Task::none();
+    }
+    let total = app.cached_file_search_entries().len();
     app.input_suggestions.navigate_file(false, total);
     scroll_file_search_to_selected(app, total)
 }
@@ -51,7 +66,10 @@ pub(super) fn handle_file_search_navigate_up(app: &mut App) -> Task<Message> {
 /// 模块内可见函数，执行 handle_file_search_navigate_down 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_navigate_down(app: &mut App) -> Task<Message> {
-    let total = ranked_file_search_results(app).len().min(20);
+    if app.input_suggestions.file_search_waiting() {
+        return Task::none();
+    }
+    let total = app.cached_file_search_entries().len();
     app.input_suggestions.navigate_file(true, total);
     scroll_file_search_to_selected(app, total)
 }
@@ -59,6 +77,9 @@ pub(super) fn handle_file_search_navigate_down(app: &mut App) -> Task<Message> {
 /// 模块内可见函数，执行 handle_file_search_select_current 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_select_current(app: &mut App) -> Task<Message> {
+    if app.input_suggestions.file_search_waiting() {
+        app.refresh_file_search_cache();
+    }
     if let Some(path) = app.input_suggestions.current_file() {
         return select_file_search_path(app, &path);
     }
@@ -68,6 +89,9 @@ pub(super) fn handle_file_search_select_current(app: &mut App) -> Task<Message> 
 /// 模块内可见函数，执行 handle_file_search_select 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_select(app: &mut App, path: String) -> Task<Message> {
+    if app.input_suggestions.file_search_waiting() {
+        return Task::none();
+    }
     select_file_search_path(app, &path)
 }
 
@@ -179,11 +203,22 @@ fn scroll_file_search_to_selected(app: &App, total: usize) -> Task<Message> {
 pub(crate) use desktop_session::message::chat::input::file_search::*;
 
 /// 将局部转换结果映射到索引与 Iced 生命周期操作。
-pub(super) fn apply_suggestion_effects(app: &mut App, effects: desktop_chat_input::input_panel::suggestions::Effects) -> Task<Message> {
+pub(super) fn apply_suggestion_effects(
+    app: &mut App,
+    effects: desktop_chat_input::input_panel::suggestions::Effects,
+) -> Task<Message> {
     let mut tasks = Vec::new();
-    if effects.refresh_files { app.refresh_file_search_cache(); }
+    if effects.refresh_files {
+        if app.input_suggestions.file_search_query.is_empty()
+            || !app.input_suggestions.file_search_waiting()
+        {
+            app.refresh_file_search_cache();
+            tasks.push(scroll_file_search_to_top(app));
+        } else if let Some(delay) = app.input_suggestions.schedule_file_search(Instant::now()) {
+            tasks.push(file_search_timer(delay));
+        }
+    }
     if effects.focus { tasks.push(focus_input_editor(app)); }
-    if effects.scroll_files_to_top { tasks.push(scroll_file_search_to_top(app)); }
     if effects.scroll_slash_to_top { tasks.push(super::slash_palette::scroll_slash_palette_to_top(app)); }
     if effects.refresh_skills { tasks.push(Task::done(Message::Settings(crate::app::message::SettingsMessage::SkillsRefresh))); }
     Task::batch(tasks)

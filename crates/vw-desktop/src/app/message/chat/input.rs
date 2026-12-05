@@ -132,6 +132,12 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
         message,
         ChatMessage::InputChanged(_)
             | ChatMessage::InputEditorAction(_)
+            | ChatMessage::FileSearchInputChanged(_)
+            | ChatMessage::FileSearchRefreshDue
+            | ChatMessage::FileSearchNavigateUp
+            | ChatMessage::FileSearchNavigateDown
+            | ChatMessage::FileSearchSelectCurrent
+            | ChatMessage::FileSearchSelect(_)
             | ChatMessage::Media(_)
             | ChatMessage::MediaShortcutMenuChanged(_)
             | ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
@@ -781,6 +787,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::FileSearchInputChanged(value) => {
             file_search::handle_file_search_input_changed(app, value)
         }
+        ChatMessage::FileSearchRefreshDue => file_search::handle_file_search_refresh_due(app),
         ChatMessage::FileSearchNavigateUp => file_search::handle_file_search_navigate_up(app),
         ChatMessage::FileSearchNavigateDown => file_search::handle_file_search_navigate_down(app),
         ChatMessage::FileSearchSelectCurrent => file_search::handle_file_search_select_current(app),

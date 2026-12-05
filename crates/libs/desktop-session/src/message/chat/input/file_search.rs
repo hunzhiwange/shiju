@@ -1,5 +1,5 @@
 use desktop_editor::components::input_mention_highlighter::{file_mention, is_mention_char};
-use std::collections::BTreeSet;
+use std::{cmp::Reverse, collections::BTreeSet};
 #[derive(Debug, Clone)]
 pub struct FileSearchResult {
     pub path: String,
@@ -10,47 +10,78 @@ pub struct DroppedPath {
     pub path: String,
     pub is_dir: bool,
 }
-pub fn build_ranked_file_search_entries(
-    file_index: &[String],
-    query: &str,
-) -> Vec<FileSearchResult> {
-    let mut seen_dirs = BTreeSet::new();
-    let mut candidates = Vec::new();
+#[derive(Debug)]
+struct PreparedEntry {
+    result: FileSearchResult,
+    normalized_path: String,
+}
 
-    for path in file_index {
-        candidates.push(FileSearchResult { path: path.clone(), is_dir: false });
+#[derive(Debug, Default)]
+pub struct FileSearchIndex {
+    entries: Vec<PreparedEntry>,
+}
 
-        let normalized = path.replace('\\', "/");
-        let mut parts = normalized.split('/').filter(|part| !part.is_empty()).collect::<Vec<_>>();
-        if parts.len() <= 1 {
-            continue;
-        }
-
-        parts.pop();
-        let mut prefix = String::new();
-        for part in parts {
-            if !prefix.is_empty() {
+impl FileSearchIndex {
+    pub fn new(files: &[String]) -> Self {
+        let mut directories = BTreeSet::new();
+        let mut entries = Vec::with_capacity(files.len());
+        for path in files {
+            let mut normalized = path.replace('\\', "/");
+            let mut parts = normalized.split('/').filter(|part| !part.is_empty()).peekable();
+            let mut prefix = String::new();
+            while let Some(part) = parts.next() {
+                if parts.peek().is_none() {
+                    break;
+                }
+                prefix.push_str(part);
                 prefix.push('/');
+                if !directories.contains(prefix.as_str()) {
+                    directories.insert(prefix.clone());
+                }
             }
-            prefix.push_str(part);
-
-            let dir_path = format!("{}/", prefix);
-            if seen_dirs.insert(dir_path.clone()) {
-                candidates.push(FileSearchResult { path: dir_path, is_dir: true });
-            }
+            normalized.make_ascii_lowercase();
+            entries.push(PreparedEntry {
+                result: FileSearchResult { path: path.clone(), is_dir: false },
+                normalized_path: normalized,
+            });
         }
+        entries.extend(directories.into_iter().map(|path| PreparedEntry {
+            normalized_path: path.to_ascii_lowercase(),
+            result: FileSearchResult { path, is_dir: true },
+        }));
+        // The position also breaks ties between entries with the same query score.
+        entries.sort_unstable_by(|a, b| {
+            a.result.is_dir.cmp(&b.result.is_dir).then_with(|| a.result.path.cmp(&b.result.path))
+        });
+        Self { entries }
     }
 
-    let mut ranked = candidates
-        .iter()
-        .filter_map(|entry| {
-            let score = if query.is_empty() { 0 } else { file_match_score(&entry.path, query)? };
-            Some((score, entry.is_dir, entry.path.clone()))
-        })
-        .collect::<Vec<_>>();
+    pub fn search(&self, query: &str, limit: usize) -> Vec<FileSearchResult> {
+        if query.is_empty() || limit == 0 {
+            return self.entries.iter().take(limit).map(|entry| entry.result.clone()).collect();
+        }
 
-    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
-    ranked.into_iter().map(|(_, is_dir, path)| FileSearchResult { path, is_dir }).collect()
+        let mut ranked = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                let score = normalized_file_match_score(&entry.normalized_path, query)?;
+                Some((Reverse(score), index))
+            })
+            .collect::<Vec<_>>();
+
+        if ranked.len() > limit {
+            ranked.select_nth_unstable(limit);
+            ranked.truncate(limit);
+        }
+        ranked.sort_unstable();
+        ranked.into_iter().map(|(_, index)| self.entries[index].result.clone()).collect()
+    }
+}
+
+pub fn build_ranked_file_search_entries(files: &[String], query: &str) -> Vec<FileSearchResult> {
+    FileSearchIndex::new(files).search(query, usize::MAX)
 }
 
 pub fn format_drop_mentions(
@@ -98,59 +129,52 @@ pub fn normalized_lower_path(path: &str) -> String {
 }
 
 pub fn fuzzy_subsequence_score(candidate: &str, query: &str) -> Option<i64> {
-    if query.is_empty() {
-        return Some(0);
-    }
-
-    let cand = candidate.chars().collect::<Vec<_>>();
-    let needle = query.chars().collect::<Vec<_>>();
+    let mut candidate = candidate.chars().enumerate();
     let mut score = 0i64;
-    let mut cand_i = 0usize;
-    let mut prev_match: Option<usize> = None;
+    let mut previous_char = None;
+    let mut previous_match: Option<usize> = None;
 
-    for q in needle {
-        let mut found = None;
-        while cand_i < cand.len() {
-            if cand[cand_i] == q {
-                found = Some(cand_i);
-                break;
+    for query_char in query.chars() {
+        let index = loop {
+            let (index, candidate_char) = candidate.next()?;
+            if candidate_char == query_char {
+                break index;
             }
-            cand_i += 1;
-        }
-
-        let idx = found?;
+            previous_char = Some(candidate_char);
+        };
         score += 10;
 
-        if let Some(prev) = prev_match {
-            if idx == prev + 1 {
+        if let Some(previous) = previous_match {
+            if index == previous + 1 {
                 score += 8;
             } else {
-                score -= (idx.saturating_sub(prev + 1) as i64).min(8);
+                score -= (index - previous - 1).min(8) as i64;
             }
         }
 
-        if idx == 0 {
+        if index == 0 {
             score += 15;
-        } else if matches!(cand[idx - 1], '/' | '_' | '-' | '.' | ' ') {
+        } else if matches!(previous_char, Some('/' | '_' | '-' | '.' | ' ')) {
             score += 5;
         }
 
-        prev_match = Some(idx);
-        cand_i = idx + 1;
+        previous_char = Some(query_char);
+        previous_match = Some(index);
     }
 
     Some(score)
 }
 
 pub fn file_match_score(path: &str, query: &str) -> Option<i64> {
-    let normalized = normalized_lower_path(path);
-    let file_name = normalized.rsplit('/').next().unwrap_or(&normalized);
-
     if query.is_empty() {
         return Some(0);
     }
+    normalized_file_match_score(&normalized_lower_path(path), query)
+}
 
-    let full_subseq = fuzzy_subsequence_score(&normalized, query)?;
+fn normalized_file_match_score(normalized: &str, query: &str) -> Option<i64> {
+    let full_subseq = fuzzy_subsequence_score(normalized, query)?;
+    let file_name = normalized.rsplit('/').next().unwrap_or(normalized);
     let name_subseq = fuzzy_subsequence_score(file_name, query).unwrap_or(i64::MIN / 2);
     let mut score = full_subseq.max(name_subseq.saturating_add(120));
 
@@ -181,13 +205,7 @@ pub fn is_file_search_char(c: char) -> bool {
 }
 
 pub fn trailing_token(text: &str) -> &str {
-    let mut token_start = 0usize;
-    for (i, c) in text.char_indices() {
-        if c.is_whitespace() {
-            token_start = i + c.len_utf8();
-        }
-    }
-    &text[token_start..]
+    text.rsplit(char::is_whitespace).next().unwrap_or_default()
 }
 
 pub fn active_file_search_query(text: &str) -> Option<&str> {
@@ -227,15 +245,4 @@ pub fn replace_or_append_file_mention(text: &str, mention_with_at: &str) -> Stri
 }
 pub fn normalize_file_search_query(query: &str) -> String {
     query.trim().replace('\\', "/").to_ascii_lowercase()
-}
-
-/// Reuse the cached projection until its query, project or file index changes.
-pub fn refresh_file_search_entries(
-    files: &[String], query: &str, project: Option<&str>, revision: u64,
-    cached_query: &str, cached_project: Option<&str>, cached_revision: u64,
-) -> Option<Vec<FileSearchResult>> {
-    if cached_query == query && cached_project == project && cached_revision == revision {
-        return None;
-    }
-    Some(build_ranked_file_search_entries(files, query))
 }

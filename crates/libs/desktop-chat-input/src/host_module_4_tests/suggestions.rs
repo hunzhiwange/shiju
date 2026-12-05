@@ -55,6 +55,56 @@ fn file_search_navigation_limits_selection_to_twenty_visible_results() {
     assert_eq!(app.file_search_selected_index, 19);
 }
 
+#[test]
+fn file_search_cache_keeps_the_best_twenty_results_for_each_query() {
+    let mut state = State::default();
+    let mut files =
+        (0..25).rev().map(|index| format!("src/a{index:02}_main.rs")).collect::<Vec<_>>();
+    files.push("src/z/main.rs".to_string());
+
+    state.refresh_file_cache(&files, Some("/workspace"), 1);
+    assert_eq!(state.file_search_cache_entries.len(), 20);
+    assert_eq!(state.file_search_cache_entries[0].path, "src/a00_main.rs");
+
+    state.file_search_query = "main.rs".to_string();
+    state.refresh_file_cache(&files, Some("/workspace"), 1);
+    assert_eq!(state.file_search_cache_entries.len(), 20);
+    assert_eq!(state.file_search_cache_entries[0].path, "src/z/main.rs");
+    assert_eq!(state.file_search_cache_entries[19].path, "src/a18_main.rs");
+}
+
+#[test]
+fn backspaces_share_one_timer_and_only_the_latest_file_query_becomes_due() {
+    use iced::time::{Duration, Instant};
+
+    let mut state = State::default();
+    let mut editor = text_editor::Content::new();
+    let now = Instant::now();
+    paste(&mut state, &mut editor, "@abcd".into());
+    let delay = state.schedule_file_search(now).expect("initial file search timer");
+    let gap = delay / 2;
+
+    let effects = state.editor_action(
+        &mut editor,
+        text_editor::Action::Edit(text_editor::Edit::Backspace),
+        true,
+        false,
+    );
+    assert!(effects.refresh_files);
+    assert!(!effects.focus);
+    assert_eq!(editor.text(), "@abc");
+    assert_eq!(state.file_search_query, "abc");
+    assert!(state.file_search_waiting());
+    assert_eq!(state.schedule_file_search(now + gap), None);
+    assert_eq!(state.poll_file_search(now + delay), Some(gap));
+    assert_eq!(state.poll_file_search(now + delay + gap), Some(Duration::ZERO));
+    assert_eq!(state.poll_file_search(now + delay * 2), None);
+
+    assert!(state.schedule_file_search(now + delay * 2).is_some());
+    state.clear_files();
+    assert_eq!(state.poll_file_search(now + delay * 3), None);
+}
+
 fn set_text(editor: &mut text_editor::Content, text: &str) {
     *editor = text_editor::Content::with_text(text);
     editor.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));

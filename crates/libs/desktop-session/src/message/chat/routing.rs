@@ -87,6 +87,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::SearchContextMenuWithGoogle
             | ChatMessage::SearchContextMenuWithBing
             | ChatMessage::FileSearchInputChanged(_)
+            | ChatMessage::FileSearchRefreshDue
             | ChatMessage::FileSearchSelect(_)
             | ChatMessage::FileSearchNavigateUp
             | ChatMessage::FileSearchNavigateDown

@@ -69,6 +69,7 @@ fn normalized_lower_path_converts_separators_and_ascii_case() {
 fn fuzzy_subsequence_score_handles_empty_missing_contiguous_and_gapped_queries() {
     assert_eq!(fuzzy_subsequence_score("src/main.rs", ""), Some(0));
     assert_eq!(fuzzy_subsequence_score("src/main.rs", "xyz"), None);
+    assert_eq!(fuzzy_subsequence_score("目录/文档.txt", "文档"), Some(33));
 
     let contiguous = fuzzy_subsequence_score("file_search.rs", "file").expect("contiguous match");
     let gapped = fuzzy_subsequence_score("f_i_l_e.rs", "file").expect("gapped match");

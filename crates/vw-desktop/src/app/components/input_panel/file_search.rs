@@ -1,15 +1,16 @@
 pub fn file_search_overlay(app: &crate::app::App) -> iced::Element<'_, crate::app::Message> {
-    let files = app.cached_file_search_entries();
-    let entries = files
-        .iter()
-        .map(|e| desktop_chat_input::input_panel::file_search::FileSearchEntry {
-            path: &e.path,
-            is_dir: e.is_dir,
-        })
-        .collect::<Vec<_>>();
+    let entries = (!app.input_suggestions.file_search_waiting()).then(|| {
+        app.cached_file_search_entries()
+            .iter()
+            .map(|e| desktop_chat_input::input_panel::file_search::FileSearchEntry {
+                path: &e.path,
+                is_dir: e.is_dir,
+            })
+            .collect::<Vec<_>>()
+    });
     desktop_chat_input::input_panel::file_search::file_search_overlay(
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        &entries,
+        entries.as_deref(),
         &app.input_suggestions.file_search_query,
         app.navigation_tabs.project_path.as_deref(),
         app.input_suggestions.file_search_selected_index,

@@ -1,19 +1,26 @@
 //! 输入建议状态及编辑转换。系统焦点、索引刷新和滚动由宿主承接。
 use desktop_session::message::chat::input::{
-    file_search::active_file_search_query,
+    file_search::{
+        FileSearchIndex, FileSearchResult, active_file_search_query, normalize_file_search_query,
+    },
     slash_palette::{SlashPaletteKind, active_slash_query},
 };
+use iced::time::{Duration, Instant};
 use iced::widget::text_editor;
 use std::collections::BTreeSet;
+
+pub(crate) const FILE_SEARCH_LIMIT: usize = 20;
+const FILE_SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
 
 #[derive(Debug, Default)]
 pub struct State {
     pub tool_files_filter: String,
+    pub(crate) file_search_index: FileSearchIndex,
+    pub(crate) file_search_deadline: Option<Instant>,
     pub file_search_cache_query: String,
     pub file_search_cache_project_path: Option<String>,
     pub file_search_cache_revision: u64,
-    pub file_search_cache_entries:
-        Vec<desktop_session::message::chat::input::file_search::FileSearchResult>,
+    pub file_search_cache_entries: Vec<FileSearchResult>,
     pub file_ref_hovered_index: Option<usize>,
     pub file_search_query: String,
     pub show_file_search: bool,
@@ -28,7 +35,6 @@ pub struct State {
 pub struct Effects {
     pub focus: bool,
     pub refresh_files: bool,
-    pub scroll_files_to_top: bool,
     pub scroll_slash_to_top: bool,
     pub refresh_skills: bool,
 }
@@ -58,16 +64,10 @@ impl State {
         }
     }
     pub fn change_files(&mut self, value: String) -> Effects {
-        let changed = self.file_search_query != value;
         self.show_file_search = !value.trim().is_empty();
         self.file_search_query = value;
         self.file_search_selected_index = 0;
-        Effects {
-            focus: true,
-            refresh_files: true,
-            scroll_files_to_top: self.show_file_search && changed,
-            ..Default::default()
-        }
+        Effects { focus: true, refresh_files: self.show_file_search, ..Default::default() }
     }
     pub fn editor_action(
         &mut self,
@@ -81,34 +81,28 @@ impl State {
         if !edited {
             return Effects::default();
         }
-        let text = editor.text();
-        let old_file = self.file_search_query.clone();
-        let old_slash = self.slash_palette_query.clone();
-        if !text.chars().last().is_some_and(char::is_whitespace) {
-            if let Some(query) = active_slash_query(&text) {
-                return self.open_slash(query, skills_empty, skills_loading);
+        let line = editor.line(editor.line_count().saturating_sub(1));
+        let text = line.as_ref().map_or("", |line| line.text.as_ref());
+        if let Some(query) = active_slash_query(text) {
+            return self.open_slash(query, skills_empty, skills_loading);
+        }
+        if let Some(query) = active_file_search_query(text) {
+            self.clear_slash();
+            if self.show_file_search && self.file_search_query == query {
+                return Effects::default();
             }
-            if let Some(query) = active_file_search_query(&text) {
-                self.clear_slash();
-                self.show_file_search = true;
-                self.file_search_query = query.to_string();
-                self.file_search_selected_index = 0;
-                return Effects {
-                    focus: true,
-                    refresh_files: true,
-                    scroll_files_to_top: old_file != self.file_search_query
-                        || old_slash != self.slash_palette_query,
-                    ..Default::default()
-                };
-            }
+            self.show_file_search = true;
+            self.file_search_query = query.to_string();
+            self.file_search_selected_index = 0;
+            return Effects { refresh_files: true, ..Default::default() };
         }
         self.clear_files();
         self.clear_slash();
-        Effects { refresh_files: true, ..Default::default() }
+        Effects::default()
     }
     pub fn navigate_file(&mut self, down: bool, total: usize) {
         if down {
-            if self.file_search_selected_index < total.min(20).saturating_sub(1) {
+            if self.file_search_selected_index < total.min(FILE_SEARCH_LIMIT).saturating_sub(1) {
                 self.file_search_selected_index += 1;
             }
         } else {
@@ -164,7 +158,7 @@ impl State {
     ) -> Effects {
         select_file(editor, project_root, path);
         self.clear_files();
-        Effects { focus: true, refresh_files: true, ..Default::default() }
+        Effects { focus: true, ..Default::default() }
     }
 }
 
@@ -253,31 +247,50 @@ pub fn mcp_toggle(editor: &str, server_name: &str) -> Option<(usize, bool)> {
 }
 
 impl State {
+    pub fn file_search_waiting(&self) -> bool {
+        self.show_file_search
+            && self.file_search_cache_query != normalize_file_search_query(&self.file_search_query)
+    }
+
+    pub fn schedule_file_search(&mut self, now: Instant) -> Option<Duration> {
+        // A single timer follows the latest deadline as the user continues editing.
+        self.file_search_deadline
+            .replace(now + FILE_SEARCH_DEBOUNCE)
+            .is_none()
+            .then_some(FILE_SEARCH_DEBOUNCE)
+    }
+
+    pub fn poll_file_search(&mut self, now: Instant) -> Option<Duration> {
+        if !self.file_search_waiting() {
+            self.file_search_deadline = None;
+            return None;
+        }
+        let delay = self.file_search_deadline?.saturating_duration_since(now);
+        if delay.is_zero() {
+            self.file_search_deadline = None;
+        }
+        Some(delay)
+    }
+
     pub fn refresh_file_cache(
         &mut self,
         file_index: &[String],
         project_path: Option<&str>,
         revision: u64,
     ) {
-        use desktop_session::message::chat::input::file_search::{
-            normalize_file_search_query, refresh_file_search_entries,
-        };
         let query = normalize_file_search_query(&self.file_search_query);
-        let Some(results) = refresh_file_search_entries(
-            file_index,
-            &query,
-            project_path,
-            revision,
-            &self.file_search_cache_query,
-            self.file_search_cache_project_path.as_deref(),
-            self.file_search_cache_revision,
-        ) else {
+        let index_changed = self.file_search_cache_project_path.as_deref() != project_path
+            || self.file_search_cache_revision != revision;
+        if !index_changed && self.file_search_cache_query == query {
             return;
-        };
+        }
+        if index_changed {
+            self.file_search_index = FileSearchIndex::new(file_index);
+            self.file_search_cache_project_path = project_path.map(str::to_owned);
+            self.file_search_cache_revision = revision;
+        }
+        self.file_search_cache_entries = self.file_search_index.search(&query, FILE_SEARCH_LIMIT);
         self.file_search_cache_query = query;
-        self.file_search_cache_project_path = project_path.map(str::to_owned);
-        self.file_search_cache_revision = revision;
-        self.file_search_cache_entries = results;
     }
 }
 

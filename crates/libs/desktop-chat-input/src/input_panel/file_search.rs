@@ -9,6 +9,7 @@ use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Element, Length, Theme};
 
 use super::slice_message::Message;
+use super::suggestions::FILE_SEARCH_LIMIT;
 /// 重新导出 use desktop_assets::assets::{self, Icon}，让上层模块通过稳定路径访问。
 use desktop_assets::assets::{self, Icon};
 
@@ -60,7 +61,7 @@ pub use super::styles::popover_style as file_search_overlay_style;
 /// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn file_search_overlay(
     i18n: desktop_i18n::I18n,
-    files: &[FileSearchEntry<'_>],
+    files: Option<&[FileSearchEntry<'_>]>,
     query: &str,
     project_root: Option<&str>,
     selected_index: usize,
@@ -70,11 +71,8 @@ pub fn file_search_overlay(
 
     let mut list = column![].spacing(4);
 
-    if files.is_empty() {
-        list =
-            list.push(text(i18n.__("没有匹配的文件")).size(13).style(empty_file_search_text_style));
-    } else {
-        for (i, entry) in files.iter().take(20).enumerate() {
+    if let Some(files) = files.filter(|files| !files.is_empty()) {
+        for (i, entry) in files.iter().take(FILE_SEARCH_LIMIT).enumerate() {
             let path = &entry.path;
             let display_path = display_file_search_path(path, project_root);
 
@@ -99,6 +97,13 @@ pub fn file_search_overlay(
 
             list = list.push(btn);
         }
+    } else {
+        let status = if files.is_none() {
+            i18n.__("搜索中...")
+        } else {
+            i18n.__("没有匹配的文件")
+        };
+        list = list.push(text(status).size(13).style(empty_file_search_text_style));
     }
 
     container(

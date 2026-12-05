@@ -1,16 +1,37 @@
 use tao::event::{ElementState, Event, WindowEvent};
 use tao::event_loop::ControlFlow;
 use tao::keyboard::Key;
-use tao::window::Fullscreen;
+use tao::window::{Fullscreen, Window};
 use webview_browser_views::to_wry_rect;
 use webview_core::events::UserEvent;
 use webview_core::navigation::{ExternalTarget, is_safe_navigation_url};
 use webview_launch::DEFAULT_TARGET;
 use webview_toolbar::{toolbar_address_script, window_regions};
 
+#[cfg(all(unix, not(target_os = "macos")))]
+use {gtk::prelude::*, tao::platform::unix::WindowExtUnix};
+
+pub(crate) fn set_window_visible(window: &Window, webview: &wry::WebView, visible: bool) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let native = window.gtk_window();
+        if visible {
+            native.show_all();
+            native.present();
+        } else {
+            native.hide();
+        }
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    window.set_visible(visible);
+    if visible {
+        let _ = webview.focus();
+    }
+}
+
 pub(crate) struct BrowserEvents {
     pub(crate) page_find: crate::page_find::PageFind,
-    pub(crate) window: tao::window::Window,
+    pub(crate) window: Window,
     pub(crate) webview: wry::WebView,
     pub(crate) toolbar_webview: Option<wry::WebView>,
     pub(crate) popups: std::rc::Rc<webview_popup::PopupWindows>,
@@ -64,7 +85,7 @@ impl BrowserEvents {
                 visibility.set_requested(window, webview, visible);
                 return;
             }
-            window.set_visible(visible);
+            set_window_visible(window, webview, visible);
         };
         match event {
             Event::UserEvent(UserEvent::PageFind(event)) => {
@@ -161,9 +182,6 @@ impl BrowserEvents {
                 if let Some(visible) = pending_visibility.take() {
                     if visible {
                         set_visible(true);
-                        if *read_only_address && !*embedded_mode {
-                            let _ = webview.focus();
-                        }
                     }
                     if *embedded_mode {
                         crate::control_pipe::emit_content_ready();
@@ -212,6 +230,9 @@ impl BrowserEvents {
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. }
                 if *embedded_mode =>
             {
+                if window_id == window.id() && window.is_visible() && !page_find.is_open() {
+                    let _ = webview.focus();
+                }
                 if focused_window.replace(window_id).is_none() {
                     crate::control_pipe::emit_focus(true);
                 }

@@ -354,6 +354,8 @@ pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch
     controller.sync_bounds(bounds)?;
     controller.set_always_on_top(state.window_focused)?;
     controller.set_visible(true)?;
+    #[cfg(target_os = "macos")]
+    controller.activate_if_requested(state.window_focused);
     Ok(started)
 }
 

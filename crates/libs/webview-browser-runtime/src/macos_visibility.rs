@@ -12,7 +12,6 @@ pub(crate) struct EmbeddedVisibility {
     desktop_pid: libc::pid_t,
     requested: bool,
     helper_active: bool,
-    focus_on_show: bool,
     focus_on_activation: bool,
     workspace: Retained<NSWorkspace>,
     notifications: Retained<NSNotificationCenter>,
@@ -20,7 +19,7 @@ pub(crate) struct EmbeddedVisibility {
 }
 
 impl EmbeddedVisibility {
-    pub(crate) fn new(proxy: EventLoopProxy<UserEvent>, focus_on_show: bool) -> Self {
+    pub(crate) fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
         let desktop_pid = unsafe { libc::getppid() };
         let workspace = NSWorkspace::sharedWorkspace();
         let notifications = workspace.notificationCenter();
@@ -40,7 +39,6 @@ impl EmbeddedVisibility {
             desktop_pid,
             requested: false,
             helper_active: false,
-            focus_on_show,
             focus_on_activation: false,
             workspace,
             notifications,
@@ -64,13 +62,11 @@ impl EmbeddedVisibility {
         match (native.isVisible(), visible) {
             (false, true) => {
                 native.orderFrontRegardless();
-                if self.focus_on_show {
-                    let _ = webview.focus();
-                    self.focus_on_activation = true;
-                    // Request activation once per reveal so the desktop toolbar can keep focus.
-                    if desktop_active {
-                        crate::control_pipe::emit_app_focus_request();
-                    }
+                let _ = webview.focus();
+                self.focus_on_activation = true;
+                // Request activation once per reveal so the desktop toolbar can keep focus.
+                if desktop_active {
+                    crate::control_pipe::emit_app_focus_request();
                 }
             }
             (true, false) => native.orderOut(None),

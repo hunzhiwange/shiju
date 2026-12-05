@@ -57,17 +57,35 @@ pub struct WorkBrowserLaunch {
 pub enum WorkBrowserEvent {
     NavigationChanged(String),
     Focused(bool),
+    #[cfg(target_os = "macos")]
+    FocusRequested,
 }
 
 #[derive(Debug, Default)]
 pub struct EmbeddedWebviewFocus {
     helper_focused: bool,
     unfocused_since: Option<Instant>,
+    #[cfg(target_os = "macos")]
+    focus_requested: bool,
 }
 
 impl EmbeddedWebviewFocus {
     pub fn set_helper_focused(&mut self, focused: bool) {
         self.helper_focused = focused;
+        #[cfg(target_os = "macos")]
+        if focused {
+            self.focus_requested = false;
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn request_activation(&mut self) {
+        self.focus_requested = true;
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn take_activation_request(&mut self, main_focused: bool) -> bool {
+        main_focused && std::mem::take(&mut self.focus_requested)
     }
 
     pub fn can_show(&mut self, main_focused: bool, visible: bool) -> bool {
@@ -83,6 +101,11 @@ impl EmbeddedWebviewFocus {
 }
 
 pub trait BrowserProcess: Send {
+    #[cfg(target_os = "macos")]
+    fn pid(&self) -> Option<u32> {
+        None
+    }
+
     fn write_protocol(&mut self, bytes: &[u8]) -> io::Result<()>;
     fn take_events(&mut self) -> Vec<WorkBrowserEvent>;
     fn is_running(&mut self) -> io::Result<bool>;
@@ -97,6 +120,11 @@ struct ChildBrowserProcess {
 }
 
 impl BrowserProcess for ChildBrowserProcess {
+    #[cfg(target_os = "macos")]
+    fn pid(&self) -> Option<u32> {
+        Some(self.child.id())
+    }
+
     fn write_protocol(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.stdin.write_all(bytes)?;
         self.stdin.flush()
@@ -240,6 +268,12 @@ impl WorkBrowserController {
                     }
                 }
                 WorkBrowserEvent::Focused(focused) => self.focus.set_helper_focused(focused),
+                #[cfg(target_os = "macos")]
+                WorkBrowserEvent::FocusRequested => {
+                    if self.visible {
+                        self.focus.request_activation();
+                    }
+                }
             }
         }
         latest
@@ -251,6 +285,16 @@ impl WorkBrowserController {
 
     pub fn can_show(&mut self, main_focused: bool) -> bool {
         self.focus.can_show(main_focused, self.visible)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn activate_if_requested(&mut self, main_focused: bool) {
+        if self.visible
+            && self.focus.take_activation_request(main_focused)
+            && let Some(pid) = self.process.as_ref().and_then(|process| process.pid())
+        {
+            activate_webview(pid);
+        }
     }
 
     pub fn sync_bounds(&mut self, bounds: WebviewBounds) -> Result<(), String> {
@@ -335,6 +379,33 @@ impl Drop for WorkBrowserController {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+#[cfg(target_os = "macos")]
+pub fn activate_webview(pid: u32) {
+    use objc2::runtime::NSObjectProtocol;
+    use objc2::{MainThreadMarker, sel};
+    use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication};
+
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    if !app.isActive() {
+        return;
+    }
+    let Some(helper) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)
+    else {
+        return;
+    };
+
+    // macOS 14+ expects the foreground app to yield before activating the helper.
+    let options = if app.respondsToSelector(sel!(yieldActivationToApplication:)) {
+        app.yieldActivationToApplication(&helper);
+        NSApplicationActivationOptions::empty()
+    } else {
+        #[allow(deprecated)]
+        NSApplicationActivationOptions::ActivateIgnoringOtherApps
+    };
+    let _ = helper.activateWithOptions(options);
 }
 
 pub fn work_browser_bounds(layout: WorkBrowserLayout) -> Option<WebviewBounds> {
@@ -519,6 +590,10 @@ fn spawn_embedded_webview(
 }
 
 fn parse_webview_event(line: &str) -> Option<WorkBrowserEvent> {
+    #[cfg(target_os = "macos")]
+    if line == "shiju-app-focus-requested" {
+        return Some(WorkBrowserEvent::FocusRequested);
+    }
     if let Some(focused) = line.strip_prefix("embedded-webview-focus ") {
         return focused.parse().ok().map(WorkBrowserEvent::Focused);
     }

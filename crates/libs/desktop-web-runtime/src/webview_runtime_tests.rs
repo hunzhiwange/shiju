@@ -154,6 +154,36 @@ fn work_browser_event_protocol_parses_json_encoded_navigation() {
     assert_eq!(parse_webview_event("navigation not-json"), None);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn work_browser_only_consumes_focus_requests_once_while_visible_and_foreground() {
+    let probe = Arc::new(Mutex::new(ProcessProbe { running: true, ..ProcessProbe::default() }));
+    let mut controller = WorkBrowserController::default();
+    controller
+        .ensure_started_with(
+            "https://example.com/",
+            WebviewBounds { x: 0, y: 0, width: 800, height: 600 },
+            |_| Ok(Box::new(MemoryProcess { probe: Arc::clone(&probe) })),
+        )
+        .expect("controlled browser should start");
+    let request = parse_webview_event("shiju-app-focus-requested").expect("focus request event");
+
+    probe.lock().unwrap().events.push(request.clone());
+    assert_eq!(controller.take_latest_navigation_url(), None);
+    assert!(!controller.focus.take_activation_request(true));
+
+    controller.set_visible(true).expect("show command");
+    probe.lock().unwrap().events.push(request.clone());
+    assert_eq!(controller.take_latest_navigation_url(), None);
+    assert!(!controller.focus.take_activation_request(false));
+    assert!(controller.focus.take_activation_request(true));
+    assert!(!controller.focus.take_activation_request(true));
+
+    probe.lock().unwrap().events.extend([request, WorkBrowserEvent::Focused(true)]);
+    assert_eq!(controller.take_latest_navigation_url(), None);
+    assert!(!controller.focus.take_activation_request(true));
+}
+
 #[test]
 fn work_browser_bounds_follow_main_window_and_work_split() {
     let layout = WorkBrowserLayout {

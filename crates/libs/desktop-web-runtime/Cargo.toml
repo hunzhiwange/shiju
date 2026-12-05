@@ -46,5 +46,5 @@ open = { version = "5", features = ["shellexecute-on-windows"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = "0.3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSWindow", "NSView"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["libc", "std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSRunningApplication", "NSWindow", "NSView"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }

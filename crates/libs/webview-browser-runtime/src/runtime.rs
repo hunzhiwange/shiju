@@ -226,13 +226,12 @@ pub fn run(args: Vec<String>) {
             return;
         }
     } else if !embedded_mode {
-        window.set_visible(true);
+        crate::window_events::set_window_visible(&window, &webview, true);
     }
 
     #[cfg(target_os = "macos")]
-    let embedded_visibility = embedded_mode.then(|| {
-        crate::macos_visibility::EmbeddedVisibility::new(proxy.clone(), read_only_address)
-    });
+    let embedded_visibility =
+        embedded_mode.then(|| crate::macos_visibility::EmbeddedVisibility::new(proxy.clone()));
     let mut events = crate::window_events::BrowserEvents {
         page_find: crate::page_find::PageFind::new(!embedded_mode, locale),
         window, webview, toolbar_webview, popups, external, proxy, dialog_i18n,

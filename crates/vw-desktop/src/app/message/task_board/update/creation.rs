@@ -16,7 +16,7 @@ use iced::widget::{operation, text_editor};
 use vw_api_agent_scheduler::{
     AgentSchedulerCreateTaskRequest, AgentSchedulerTaskBoardCreateDetailsDto,
     AgentSchedulerTaskLabelMutation, AgentSchedulerTaskModuleMutation, AgentSchedulerTaskPropertyKind as Kind,
-    AgentSchedulerTaskPropertyValue as Value, TASK_BOARD_CREATE_DETAILS_METADATA_KEY,
+    AgentSchedulerTaskPropertyValue as Value,
     TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY,
 };
 
@@ -588,22 +588,6 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
     };
     task.assignee.clone_from(&board.task_board_draft.assignee);
     task.title_color = state.title_color;
-    task.agent.clone_from(&board.task_board_draft.agent);
-    let mut request =
-        helpers::execution::agent_scheduler_new_task_request(&task, &settings.workflow_id);
-    request.title.clone_from(&task.description);
-    request.metadata["task_board.status_key"] = serde_json::json!(status.key);
-    if let Some(ids) = board.task_board_draft.label_ids.as_ref() {
-        request.metadata[TASK_LABEL_IDS_METADATA_KEY] = serde_json::json!(ids);
-    }
-    for field in TaskVersionField::ALL {
-        if let Some(ids) = board.task_board_draft.version_ids(field) {
-            request.metadata[field.metadata_key()] = serde_json::json!(ids);
-        }
-    }
-    if let Some(ids) = board.task_board_draft.module_ids.as_ref() {
-        request.metadata[TASK_MODULE_IDS_METADATA_KEY] = serde_json::json!(ids);
-    }
     let details = AgentSchedulerTaskBoardCreateDetailsDto {
         task_type: (task.task_type != desktop_task_model::TaskType::Task).then_some(task.task_type),
         title_color: task.title_color,
@@ -620,7 +604,22 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         child_task_ids: state.child_ids.clone(),
         properties: board.task_board_draft.property_changes.clone(),
     };
-    request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = serde_json::json!(details);
+    let mut request = helpers::execution::agent_scheduler_new_board_task_request(
+        &task, &settings.workflow_id, &details,
+    );
+    request.title.clone_from(&task.description);
+    request.metadata["task_board.status_key"] = serde_json::json!(status.key);
+    if let Some(ids) = board.task_board_draft.label_ids.as_ref() {
+        request.metadata[TASK_LABEL_IDS_METADATA_KEY] = serde_json::json!(ids);
+    }
+    for field in TaskVersionField::ALL {
+        if let Some(ids) = board.task_board_draft.version_ids(field) {
+            request.metadata[field.metadata_key()] = serde_json::json!(ids);
+        }
+    }
+    if let Some(ids) = board.task_board_draft.module_ids.as_ref() {
+        request.metadata[TASK_MODULE_IDS_METADATA_KEY] = serde_json::json!(ids);
+    }
     request.next_scheduled_at = scheduled_at;
     let request = retry_request(request, state.retry_request.as_ref());
     if schedule_in_past && state.retry_request.as_ref() != Some(&request) {
@@ -645,6 +644,9 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
             task.id = created.task_id;
             task.description = created.task.title;
             task.scheduled_at = created.task.next_scheduled_at;
+            task.agent = created.task.metadata["agent"].as_str().map(str::to_owned);
+            let acp_agent = created.task.metadata["acp_agent"].as_str().map(str::to_owned);
+            draft::set_task_executor_selection(&mut task, acp_agent);
             task.archived = details.archived;
             task.resolved = details.resolved;
             task.resolution = details.resolution;

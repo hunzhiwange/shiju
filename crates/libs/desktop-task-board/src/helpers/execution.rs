@@ -120,6 +120,21 @@ pub fn agent_scheduler_new_task_request(
     request
 }
 
+pub fn agent_scheduler_new_board_task_request(
+    task: &Task,
+    workflow_id: &str,
+    details: &vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto,
+) -> vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
+    let mut request = agent_scheduler_new_task_request(task, workflow_id);
+    let execution_agent = details.execution_agent.as_ref();
+    request.metadata["agent"] = serde_json::json!(execution_agent.map(|choice| &choice.agent));
+    request.metadata["acp_agent"] =
+        serde_json::json!(execution_agent.and_then(|choice| choice.acp_agent.as_ref()));
+    request.metadata[vw_api_agent_scheduler::TASK_BOARD_CREATE_DETAILS_METADATA_KEY] =
+        serde_json::json!(details);
+    request
+}
+
 fn create_task_request_with_workflow(
     task: &Task,
     workflow_id: &str,

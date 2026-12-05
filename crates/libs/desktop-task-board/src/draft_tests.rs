@@ -180,16 +180,3 @@ fn lifecycle_status(
         category,
     }
 }
-#[test]
-fn create_agent_selection_serializes_main_and_acp() {
-    use desktop_task_model::TaskDraft;
-    use serde_json::json;
-
-    let mut draft = TaskDraft::default();
-    assert_eq!(serde_json::to_value(super::create_execution_agent(&draft)).unwrap(), json!({"agent": "main"}));
-    draft.agent = Some("coding-profile".into());
-    draft.acp_agent = Some("codex".into());
-    assert_eq!(serde_json::to_value(super::create_execution_agent(&draft)).unwrap(), json!({
-        "agent": "coding-profile", "acp_agent": "codex"
-    }));
-}

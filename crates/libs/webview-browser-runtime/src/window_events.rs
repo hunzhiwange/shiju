@@ -71,11 +71,18 @@ impl BrowserEvents {
             pending_visibility,
         } = self;
         #[cfg(target_os = "macos")]
-        if matches!(&event, Event::UserEvent(UserEvent::FrontmostApplicationChanged)) {
-            if let Some(visibility) = embedded_visibility {
-                visibility.sync(window, webview);
+        match &event {
+            Event::UserEvent(UserEvent::FrontmostApplicationChanged) => {
+                if let Some(visibility) = embedded_visibility {
+                    visibility.sync(window, webview);
+                }
+                return;
             }
-            return;
+            Event::UserEvent(UserEvent::ContentPointerEntered) => {
+                crate::macos_hover::focus_hovered(window, webview, embedded_visibility.as_mut());
+                return;
+            }
+            _ => {}
         }
 
         #[allow(unused_mut)] // The macOS path updates the native visibility guard.

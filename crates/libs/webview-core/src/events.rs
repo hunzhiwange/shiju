@@ -24,6 +24,8 @@ pub enum UserEvent {
     ContentLoaded,
     #[cfg(target_os = "macos")]
     FrontmostApplicationChanged,
+    #[cfg(target_os = "macos")]
+    ContentPointerEntered,
     ToolbarReady,
     PageFind(PageFindEvent),
     SetLocale(config_ui::DesktopLocale),

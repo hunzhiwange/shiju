@@ -190,10 +190,22 @@ pub fn run(args: Vec<String>) {
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
-    webview_media_permissions::install(dialog_i18n.clone(), &webview, window.gtk_window().upcast_ref());
+    {
+        webview_media_permissions::install(
+            dialog_i18n.clone(),
+            &webview,
+            window.gtk_window().upcast_ref(),
+        );
+        crate::gtk_hover::install(&webview);
+    }
 
     #[cfg(target_os = "macos")]
     let attachment_delegate = webview_downloads::enable_attachments(&webview);
+
+    #[cfg(target_os = "macos")]
+    let content_hover = crate::macos_hover::ContentHover::install(&webview, proxy.clone());
+    #[cfg(target_os = "windows")]
+    let mut content_hover = webview_browser_views::ContentHover::default();
 
     if let Some(set_cookie) = shiju_app_set_cookie.as_deref() {
         #[cfg(target_os = "macos")]
@@ -249,6 +261,8 @@ pub fn run(args: Vec<String>) {
         #[cfg(target_os = "macos")]
         let _attachment_delegate = &attachment_delegate;
         #[cfg(target_os = "macos")]
+        let _content_hover = &content_hover;
+        #[cfg(target_os = "macos")]
         if matches!(&event, tao::event::Event::Reopen { has_visible_windows: false, .. }) {
             // A fixed Dock tile can target this helper because it shares the desktop bundle.
             crate::launch::reopen_bundled_desktop(&log_path);
@@ -266,6 +280,16 @@ pub fn run(args: Vec<String>) {
                 }
                 ControlFlow::Exit
             };
+            #[cfg(target_os = "windows")]
+            if let Some(hover_check) = content_hover.update(&events.window, &events.webview) {
+                *control_flow = match *control_flow {
+                    ControlFlow::Wait => ControlFlow::WaitUntil(hover_check),
+                    ControlFlow::WaitUntil(deadline) => {
+                        ControlFlow::WaitUntil(deadline.min(hover_check))
+                    }
+                    other => other,
+                };
+            }
         }
     });
 }

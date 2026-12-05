@@ -51,6 +51,23 @@ impl EmbeddedVisibility {
         self.sync(window, webview);
     }
 
+    pub(crate) fn focus_hovered(&mut self, window: &NSWindow, webview: &wry::WebView) {
+        if !self.requested {
+            return;
+        }
+        let frontmost = self.workspace.frontmostApplication().map(|app| app.processIdentifier());
+        if frontmost == Some(self.desktop_pid) {
+            let _ = webview.focus();
+            self.focus_on_activation = true;
+            crate::control_pipe::emit_app_focus_request();
+        } else if frontmost == Some(std::process::id() as libc::pid_t) {
+            if !window.isKeyWindow() {
+                window.makeKeyWindow();
+            }
+            let _ = webview.focus();
+        }
+    }
+
     pub(crate) fn sync(&mut self, window: &Window, webview: &wry::WebView) {
         let frontmost = self.workspace.frontmostApplication().map(|app| app.processIdentifier());
         let helper_active = frontmost == Some(std::process::id() as libc::pid_t);

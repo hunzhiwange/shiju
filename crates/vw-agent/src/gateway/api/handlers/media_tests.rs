@@ -31,6 +31,48 @@ fn unpaired_catalog_requires_a_direct_local_default_scope_request() {
     assert!(!is_unpaired_local_catalog(&global, &tenant, local, loopback, &headers));
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn local_media_principal_requires_private_native_credentials_and_direct_default_scope() {
+    use gateway_http::local_media::HEADER;
+    use gateway_pairing::pairing::hash_skey;
+
+    let tenant = TenantScope::default();
+    let other_tenant = TenantScope::new("media-fixture", "other").unwrap();
+    let local_uri = Uri::from_static("http://127.0.0.1:1234/media");
+    let remote_uri = Uri::from_static("http://example.invalid/media");
+    let loopback = Some(Extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1234)))));
+    let remote = Some(Extension(ConnectInfo(SocketAddr::from(([192, 0, 2, 1], 1234)))));
+    let token = "a".repeat(64);
+    let access = LocalMediaAccess(hash_skey(&token));
+    let mut headers = HeaderMap::new();
+    assert!(local_principal(&tenant, Some(&access), loopback, &local_uri, &headers).is_none());
+    headers.insert(HEADER, "b".repeat(64).parse().unwrap());
+    assert!(local_principal(&tenant, Some(&access), loopback, &local_uri, &headers).is_none());
+    headers.insert(HEADER, token.parse().unwrap());
+    assert!(local_principal(&tenant, Some(&access), loopback, &local_uri, &headers).is_some());
+    for (scope, access, peer, uri) in [
+        (&other_tenant, Some(&access), loopback, &local_uri),
+        (&tenant, None, loopback, &local_uri),
+        (&tenant, Some(&access), None, &local_uri),
+        (&tenant, Some(&access), remote, &local_uri),
+        (&tenant, Some(&access), loopback, &remote_uri),
+    ] {
+        assert!(local_principal(scope, access, peer, uri, &headers).is_none());
+    }
+    for (name, value) in [
+        ("x-forwarded-for", "192.0.2.1"),
+        ("origin", "http://localhost:1234"),
+        ("x-user-id", "1"),
+        ("authorization", "Bearer fixture"),
+        (HEADER, &token),
+    ] {
+        let mut headers = headers.clone();
+        headers.append(name, value.parse().unwrap());
+        assert!(local_principal(&tenant, Some(&access), loopback, &local_uri, &headers).is_none());
+    }
+}
+
 #[test]
 fn media_gateway_flow_rechecks_input_shape() {
     let file = |mime: &str| MediaFile { mime: mime.into(), bytes: vec![1] };
@@ -329,7 +371,7 @@ impl Fixture {
         }
         crate::session::ui_store::with_tenant_scope(tenant.clone(), async {
             let ((context, _), _) =
-                Host::authenticated_tool_context(&tenant, Some(SESSION), &headers).await;
+                Host::authenticated_tool_context(&tenant, Some(SESSION), &headers, None).await;
             context
         })
         .await

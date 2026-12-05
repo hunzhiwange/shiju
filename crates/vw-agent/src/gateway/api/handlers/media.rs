@@ -54,6 +54,55 @@ static REQUESTS: Semaphore = Semaphore::const_new(MAX_ACTIVE_WORKERS);
 #[derive(Clone, Copy)]
 pub(crate) struct LocalMediaCatalog;
 
+/// Installed on a direct loopback listener for native clients of the same OS user.
+#[derive(Clone)]
+pub(crate) struct LocalMediaAccess(String);
+
+impl LocalMediaAccess {
+    #[cfg(any(unix, windows))]
+    pub(crate) fn issue(address: SocketAddr) -> std::io::Result<Self> {
+        gateway_http::local_media::issue(address)
+            .map(|credential| Self(gateway_pairing::pairing::hash_skey(&credential)))
+    }
+}
+
+pub(super) fn local_principal(
+    tenant: &TenantScope,
+    access: Option<&LocalMediaAccess>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    uri: &Uri,
+    headers: &HeaderMap,
+) -> Option<[u8; 32]> {
+    #[cfg(not(any(unix, windows)))]
+    return None;
+
+    #[cfg(any(unix, windows))]
+    {
+        use gateway_pairing::pairing::{constant_time_eq, hash_skey};
+
+        let access = access?;
+        if headers.contains_key(header::AUTHORIZATION)
+            || headers.contains_key(header::ORIGIN)
+            || gateway_types::tenant_scope::user_id(headers).ok()?.as_ref()
+                != vw_api_transport::DEFAULT_USER_ID
+            || !gateway_provider::is_local_catalog_request(
+                tenant, Some(Extension(gateway_provider::LocalProviderCatalog)), peer, uri, headers,
+            )
+        {
+            return None;
+        }
+        let mut credentials = headers.get_all(gateway_http::local_media::HEADER).iter();
+        let credential = credentials.next()?.to_str().ok()?;
+        if credentials.next().is_some() || credential.len() != 64
+            || !constant_time_eq(&access.0, &hash_skey(credential))
+        {
+            return None;
+        }
+        // One owner for this OS user's media store, independent of the listener port.
+        Some(Sha256::digest(b"shiju:media:local-owner:v1").into())
+    }
+}
+
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     let api_path = |path: &'static str| path.strip_prefix("/api").expect("media contract prefix");
     Router::new()
@@ -78,7 +127,14 @@ async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Response {
-    match authenticate_headers(tenant, request.headers()).await {
+    let local = local_principal(
+        &tenant,
+        request.extensions().get::<LocalMediaAccess>(),
+        request.extensions().get::<ConnectInfo<SocketAddr>>().cloned().map(Extension),
+        request.uri(),
+        request.headers(),
+    );
+    match authenticate_request(tenant, request.headers(), local).await {
         Ok(identity) => {
             request.extensions_mut().insert(identity);
             next.run(request).await
@@ -91,13 +147,26 @@ pub(crate) async fn authenticate_headers(
     tenant: TenantScope,
     headers: &HeaderMap,
 ) -> Result<Identity, Code> {
-    if headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
-        return Err(Code::Unauthorized);
-    }
-    let token = extract_auth_skey(headers).ok_or(Code::Unauthorized)?;
+    authenticate_request(tenant, headers, None).await
+}
+
+pub(super) async fn authenticate_request(
+    tenant: TenantScope,
+    headers: &HeaderMap,
+    local: Option<[u8; 32]>,
+) -> Result<Identity, Code> {
+    let token = match headers.get_all(header::AUTHORIZATION).iter().count() {
+        1 => Some(extract_auth_skey(headers).ok_or(Code::Unauthorized)?),
+        0 if local.is_some() => None,
+        _ => return Err(Code::Unauthorized),
+    };
     let config = agent_config::runtime::get_global_for_tenant(&tenant)
         .await
         .map_err(|_| Code::Unavailable)?;
+    if !config.gateway.auth_enabled && let (None, Some(principal)) = (token, local) {
+        return Ok(Identity { tenant, principal });
+    }
+    let token = token.ok_or(Code::Unauthorized)?;
     let guard = gateway_pairing::pairing::PairingGuard::from_skeys(
         config.gateway.auth_enabled,
         &config.gateway.skeys,
@@ -226,7 +295,9 @@ fn is_unpaired_local_catalog(
 async fn models(
     Extension(tenant): Extension<TenantScope>,
     local: Option<Extension<LocalMediaCatalog>>,
+    access: Option<Extension<LocalMediaAccess>>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    uri: Uri,
     headers: HeaderMap,
     query: Result<Query<CatalogQuery>, QueryRejection>,
 ) -> Response {
@@ -243,7 +314,8 @@ async fn models(
                 }
                 None
             } else {
-                Some(authenticate_headers(tenant.clone(), &headers).await?)
+                let local = local_principal(&tenant, access.as_deref(), peer, &uri, &headers);
+                Some(authenticate_request(tenant.clone(), &headers, local).await?)
             };
             let _slot = REQUESTS.try_acquire().map_err(|_| Code::Backpressure)?;
             let Query(query) = query.map_err(|_| Code::InvalidRequest)?;

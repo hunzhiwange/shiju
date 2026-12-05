@@ -271,6 +271,19 @@ async fn serve_gateway(
         app
     };
 
+    #[cfg(any(unix, windows))]
+    let app = if local_only {
+        match api::handlers::media::LocalMediaAccess::issue(listener.local_addr()?) {
+            Ok(access) => app.layer(axum::Extension(access)),
+            Err(_) => {
+                tracing::warn!("local media credential storage unavailable");
+                app
+            }
+        }
+    } else {
+        app
+    };
+
     // The loopback test fixture is captured before axum starts polling request tasks.
     #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "model-connection-test-support")))]
     let app = app.layer(axum::Extension(crate::provider::connections::chatgpt::local()));

@@ -2330,7 +2330,7 @@ pub async fn chat_stream<H: StreamHost>(
     headers: HeaderMap,
     Json(body): Json<GatewayChatStreamRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    chat_stream_with_employee::<H>(Query(query), headers, Json(body), false).await
+    chat_stream_with_employee::<H>(Query(query), headers, Json(body), false, None).await
 }
 
 pub async fn chat_stream_with_employee<H: StreamHost>(
@@ -2338,6 +2338,7 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
     headers: HeaderMap,
     Json(mut body): Json<GatewayChatStreamRequest>,
     local_employee_gateway: bool,
+    local_media_principal: Option<[u8; 32]>,
 ) -> Result<impl IntoResponse, ApiError> {
     validate_public_acp_chat_options(body.options.as_ref())?;
     // Public background requests can only opt into the restricted ACP path.
@@ -2414,7 +2415,7 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
                     .map_err(|_| ApiError::bad_request("invalid session id"))?;
             }
             let (tool_context, tool_principal) = H::authenticated_tool_context(
-                &tenant_for_stream, session_id.as_deref(), &headers,
+                &tenant_for_stream, session_id.as_deref(), &headers, local_media_principal,
             ).await;
             if let Some(principal) = tool_principal {
                 // Replay can contain tool results from jobs owned by this principal.

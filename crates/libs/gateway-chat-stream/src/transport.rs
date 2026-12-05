@@ -168,6 +168,17 @@ async fn stream_chat_attempt(
     if scoped_headers && (cfg!(target_arch = "wasm32") || !endpoint.is_loopback()) {
         return Err("员工聊天需要本机网关".into());
     }
+    let base_url = endpoint.base_url();
+    #[cfg(any(unix, windows))]
+    let (base_url, headers) = match gateway_http::local_media::request(endpoint) {
+        Some((address, value)) => {
+            let mut headers = headers;
+            headers.insert(gateway_http::local_media::HEADER, value);
+            (format!("http://{address}"), headers)
+        }
+        None => (base_url, headers),
+    };
+    let scoped_headers = !headers.is_empty();
     log_request("POST", endpoint, CHAT_STREAM_PATH, &directory_query(directory), Some(body));
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -188,8 +199,7 @@ async fn stream_chat_attempt(
     };
     let client =
         builder.build().map_err(|err| transport_error("POST", endpoint, CHAT_STREAM_PATH, err))?;
-    let mut request =
-        client.post(format!("{}{}", endpoint.base_url(), CHAT_STREAM_PATH)).json(body);
+    let mut request = client.post(format!("{base_url}{CHAT_STREAM_PATH}")).json(body);
     if let Some(directory) = directory.filter(|value| !value.trim().is_empty()) {
         request = request.query(&[("directory", directory)]);
     }

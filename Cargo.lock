@@ -9096,10 +9096,16 @@ dependencies = [
 name = "gateway-http"
 version = "0.7.10"
 dependencies = [
+ "config-runtime-paths",
+ "directories",
  "gateway-endpoint",
+ "getrandom 0.4.3",
+ "hex",
+ "libc",
  "reqwest 0.13.4",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "vw-api-transport",

@@ -4,6 +4,8 @@ use gateway_endpoint::GatewayEndpoint;
 
 mod http;
 mod request_helpers;
+#[cfg(any(unix, windows))]
+pub mod local_media;
 pub use http::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use request_helpers::get_json_blocking;

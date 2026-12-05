@@ -51,6 +51,7 @@ impl StreamHost for Host {
         tenant: &TenantScope,
         session: Option<&str>,
         headers: &axum::http::HeaderMap,
+        local_media_principal: Option<[u8; 32]>,
     ) -> (Self::ToolContext, Option<[u8; 32]>) {
         let (inherited, execution) = Self::tool_context();
         let inherited = inherited.map(|context| {
@@ -63,7 +64,9 @@ impl StreamHost for Host {
         let Some(session) = session else {
             return ((inherited, execution), None);
         };
-        let Ok(identity) = super::super::media::authenticate_headers(tenant.clone(), headers).await
+        let Ok(identity) = super::super::media::authenticate_request(
+            tenant.clone(), headers, local_media_principal,
+        ).await
         else {
             return ((inherited, execution), None);
         };
@@ -426,15 +429,22 @@ pub(crate) async fn chat_stream(
     Query(query): Query<InstanceQuery>,
     local: Option<Extension<super::employee_account::LocalEmployeeGateway>>,
     peer: Option<Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+    media_access: Option<Extension<super::super::media::LocalMediaAccess>>,
+    uri: axum::http::Uri,
     headers: HeaderMap,
     Json(body): Json<GatewayChatStreamRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let local = super::employee_account::allowed(local, peer, &headers);
+    let tenant = crate::session::ui_store::current_tenant_scope();
+    let local_media = super::super::media::local_principal(
+        &tenant, media_access.as_deref(), peer, &uri, &headers,
+    );
     domain::chat_stream_with_employee::<Host>(
         Query(gateway_instance::host::InstanceQuery { directory: query.directory }),
         headers,
         Json(body),
         local,
+        local_media,
     )
     .await
 }

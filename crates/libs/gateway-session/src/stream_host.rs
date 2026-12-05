@@ -41,6 +41,7 @@ pub trait StreamHost: crate::message_host::MessageHost {
         _tenant: &TenantScope,
         _session: Option<&str>,
         _headers: &axum::http::HeaderMap,
+        _local_media_principal: Option<[u8; 32]>,
     ) -> impl Future<Output = (Self::ToolContext, Option<[u8; 32]>)> + Send {
         async { (Self::tool_context(), None) }
     }

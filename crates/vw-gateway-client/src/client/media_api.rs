@@ -229,10 +229,14 @@ impl GatewayClient {
     fn media_request(&self, method: Method, path: &str) -> RequestBuilder {
         let endpoint = self.endpoint();
         // The native transport disables both redirects and automatic POST retries.
-        let request = self
-            .transport()
-            .dynamic_host_client()
-            .request(method, format!("{}{path}", endpoint.base_url()));
+        let client = self.transport().dynamic_host_client();
+        #[cfg(any(unix, windows))]
+        if let Some((address, value)) = gateway_http::local_media::request(endpoint) {
+            let request = client.request(method, format!("http://{address}{path}"))
+                .header(gateway_http::local_media::HEADER, value);
+            return apply_request_context(request, endpoint);
+        }
+        let request = client.request(method, format!("{}{path}", endpoint.base_url()));
         apply_request_context(request, endpoint)
     }
 }

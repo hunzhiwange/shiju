@@ -158,7 +158,6 @@ pub(crate) fn normalize_shell_command_from_raw(raw: &str) -> Option<String> {
         return None;
     }
 
-    // 去除引号包裹（支持双引号和单引号）
     let unwrapped = trimmed
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
@@ -177,7 +176,6 @@ pub(crate) fn normalize_shell_command_from_raw(raw: &str) -> Option<String> {
         return None;
     }
 
-    // 如果是 URL，构建 curl 命令
     if unwrapped.starts_with("http://") || unwrapped.starts_with("https://") {
         return build_curl_command(unwrapped).or_else(|| Some(unwrapped.to_string()));
     }
@@ -231,7 +229,6 @@ pub(crate) fn normalize_shell_arguments(
 ) -> serde_json::Value {
     match arguments {
         serde_json::Value::Object(mut map) => {
-            // 如果已存在有效的 command 字段，直接返回
             if map
                 .get("command")
                 .and_then(|v| v.as_str())
@@ -241,7 +238,6 @@ pub(crate) fn normalize_shell_arguments(
                 return serde_json::Value::Object(map);
             }
 
-            // 尝试从各种别名字段提取命令
             for alias in ["cmd", "script", "shell_command", "command_line", "bash", "sh", "input"] {
                 if let Some(value) = map.get(alias).and_then(|v| v.as_str())
                     && let Some(command) = normalize_shell_command_from_raw(value) {
@@ -250,7 +246,6 @@ pub(crate) fn normalize_shell_arguments(
                     }
             }
 
-            // 尝试从 url 或 http_url 字段提取并构建 curl 命令
             if let Some(url) = map
                 .get("url")
                 .or_else(|| map.get("http_url"))
@@ -262,18 +257,15 @@ pub(crate) fn normalize_shell_arguments(
                     return serde_json::Value::Object(map);
                 }
 
-            // 最后尝试使用原始字符串提示
             if let Some(raw) = raw_string_hint.and_then(normalize_shell_command_from_raw) {
                 map.insert("command".to_string(), serde_json::Value::String(raw));
             }
 
             serde_json::Value::Object(map)
         }
-        // 字符串参数：直接作为命令处理
         serde_json::Value::String(raw) => normalize_shell_command_from_raw(&raw)
             .map(|command| serde_json::json!({ "command": command }))
             .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new())),
-        // 其他类型：尝试使用原始字符串提示
         _ => raw_string_hint
             .and_then(normalize_shell_command_from_raw)
             .map(|command| serde_json::json!({ "command": command }))
@@ -403,12 +395,10 @@ pub fn normalize_tool_arguments(
 pub fn parse_xml_attribute_tool_calls(response: &str) -> Vec<ParsedToolCall> {
     let mut calls = Vec::new();
 
-    // 匹配 <invoke name="toolname">...</invoke> 块的正则表达式
     static INVOKE_RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?s)<invoke\s+name=\"([^\"]+)\"[^>]*>(.*?)</invoke>"#).unwrap()
     });
 
-    // 匹配 <parameter name="paramname">value</parameter> 的正则表达式
     static PARAM_RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"<parameter\s+name=\"([^\"]+)\"[^>]*>([^<]*)</parameter>"#).unwrap()
     });
@@ -419,7 +409,6 @@ pub fn parse_xml_attribute_tool_calls(response: &str) -> Vec<ParsedToolCall> {
 
         let mut arguments = serde_json::Map::new();
 
-        // 解析所有参数
         for param_cap in PARAM_RE.captures_iter(inner) {
             let param_name = param_cap.get(1).map(|m| m.as_str()).unwrap_or("");
             let param_value = param_cap.get(2).map(|m| m.as_str()).unwrap_or("");
@@ -477,22 +466,18 @@ pub fn parse_perl_style_tool_calls(response: &str) -> Vec<ParsedToolCall> {
     static PERL_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?s)TOOL_CALL\s*\{(.+?)\}\}\s*/TOOL_CALL").unwrap());
 
-    // 匹配 tool => "name" 的正则
     static TOOL_NAME_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"tool\s*=>\s*\"([^\"]+)\""#).unwrap());
 
-    // 匹配 args => { ... } 块的正则
     static ARGS_BLOCK_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?s)args\s*=>\s*\{(.+?)\}").unwrap());
 
-    // 匹配 --key "value" 参数对的正则
     static ARGS_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"--(\w+)\s+\"([^\"]+)\""#).unwrap());
 
     for cap in PERL_RE.captures_iter(response) {
         let content = cap.get(1).map(|m| m.as_str()).unwrap_or("");
 
-        // 提取工具名称
         let tool_name =
             TOOL_NAME_RE.captures(content).and_then(|c| c.get(1)).map(|m| m.as_str()).unwrap_or("");
 
@@ -500,7 +485,6 @@ pub fn parse_perl_style_tool_calls(response: &str) -> Vec<ParsedToolCall> {
             continue;
         }
 
-        // 提取参数块
         let args_block = ARGS_BLOCK_RE
             .captures(content)
             .and_then(|c| c.get(1))
@@ -509,7 +493,6 @@ pub fn parse_perl_style_tool_calls(response: &str) -> Vec<ParsedToolCall> {
 
         let mut arguments = serde_json::Map::new();
 
-        // 解析所有 --key "value" 参数
         for arg_cap in ARGS_RE.captures_iter(args_block) {
             let key = arg_cap.get(1).map(|m| m.as_str()).unwrap_or("");
             let value = arg_cap.get(2).map(|m| m.as_str()).unwrap_or("");
@@ -555,7 +538,6 @@ pub fn parse_perl_style_tool_calls(response: &str) -> Vec<ParsedToolCall> {
 pub fn parse_function_call_tool_calls(response: &str) -> Vec<ParsedToolCall> {
     let mut calls = Vec::new();
 
-    // 匹配 <FunctionCall> 块的正则
     static FUNC_RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?s)<FunctionCall>\s*(\w+)\s*<code>([^<]+)</code>\s*</FunctionCall>").unwrap()
     });
@@ -564,7 +546,6 @@ pub fn parse_function_call_tool_calls(response: &str) -> Vec<ParsedToolCall> {
         let tool_name = cap.get(1).map(|m| m.as_str()).unwrap_or("");
         let args_text = cap.get(2).map(|m| m.as_str()).unwrap_or("");
 
-        // 解析 key>value 参数对（例如 path>/Users/.../file.txt）
         let mut arguments = serde_json::Map::new();
         for line in args_text.lines() {
             let line = line.trim();
@@ -627,20 +608,15 @@ pub fn parse_function_call_tool_calls(response: &str) -> Vec<ParsedToolCall> {
 pub fn canonicalize_tool_name(tool_name: &str) -> &str {
     let normalized = tool_name.to_ascii_lowercase();
     match normalized.as_str() {
-        // Shell 工具变体（包括映射到 shell 的 GLM 别名）
         "shell" | "bash" | "sh" | "exec" | "command" | "cmd" | "browser_open" => "shell",
-        // 消息工具变体
         "send_message" | "sendmessage" => "message_send",
-        // 文件工具变体
         "fileread" | "file_read" | "readfile" | "read_file" | "file" => "file_read",
         "file_edit" | "editfile" | "edit_file" => "file_edit",
         "write" | "filewrite" | "file_write" | "writefile" | "write_file" => "file_write",
         "filelist" | "file_list" | "listfiles" | "list_files" => "file_list",
-        // 记忆工具变体
         "memoryrecall" | "memory_recall" | "recall" | "memrecall" => "memory_recall",
         "memorystore" | "memory_store" | "store" | "memstore" => "memory_store",
         "memoryforget" | "memory_forget" | "forget" | "memforget" => "memory_forget",
-        // HTTP 工具变体
         "http_request" | "http" | "fetch" | "curl" | "wget" => "http_request",
         _ => tool_name,
     }
@@ -678,7 +654,6 @@ pub fn parse_glm_style_tool_calls(
             continue;
         }
 
-        // 处理纯 URL：转换为 shell curl 命令
         if let Some(command) = build_curl_command(line) {
             calls.push((
                 "shell".to_string(),
@@ -693,20 +668,17 @@ pub fn parse_glm_style_tool_calls(
             let tool_part = &line[..pos];
             let rest = &line[pos + 1..];
 
-            // 验证工具名称格式：仅允许字母数字和下划线
             if !tool_part.chars().all(|c| c.is_alphanumeric() || c == '_') {
                 continue;
             }
 
             let tool_name = canonicalize_tool_name(tool_part);
 
-            // 处理 param>value 格式
             if let Some(gt_pos) = rest.find('>') {
                 let param_name = rest[..gt_pos].trim();
                 let value = rest[gt_pos + 1..].trim();
 
                 let arguments = match tool_name {
-                    // Shell 工具：特殊处理 URL 参数
                     "shell" => {
                         if param_name == "url" {
                             let Some(command) = build_curl_command(value) else {
@@ -714,7 +686,6 @@ pub fn parse_glm_style_tool_calls(
                             };
                             serde_json::json!({ "command": command })
                         } else if value.starts_with("http://") || value.starts_with("https://") {
-                            // 值本身是 URL
                             if let Some(command) = build_curl_command(value) {
                                 serde_json::json!({ "command": command })
                             } else {
@@ -724,9 +695,7 @@ pub fn parse_glm_style_tool_calls(
                             serde_json::json!({ "command": value })
                         }
                     }
-                    // HTTP 工具：自动添加 GET 方法
                     "http_request" => serde_json::json!({"url": value, "method": "GET"}),
-                    // 其他工具：直接使用参数名和值
                     _ => serde_json::json!({ param_name: value }),
                 };
 
@@ -734,7 +703,6 @@ pub fn parse_glm_style_tool_calls(
                 continue;
             }
 
-            // 处理 JSON 格式参数
             if !rest.starts_with('{') {
                 continue;
             }
@@ -785,18 +753,15 @@ pub fn parse_glm_style_tool_calls(
 pub fn default_param_for_tool(tool: &str) -> &'static str {
     match tool {
         "shell" | "bash" | "sh" | "exec" | "command" | "cmd" => "command",
-        // 所有文件工具默认使用 path 参数
         "file_read" | "fileread" | "readfile" | "read_file" | "file" | "write" | "file_write"
         | "filewrite" | "writefile" | "write_file" | "file_list" | "filelist" | "listfiles"
         | "list_files" => "path",
         "grep" | "glob" => "pattern",
         "codesearch" => "query",
-        // 记忆召回和删除默认使用 query 参数
         "memory_recall" | "memoryrecall" | "recall" | "memrecall" | "memory_forget"
         | "memoryforget" | "forget" | "memforget" => "query",
         "memory_store" | "memorystore" | "store" | "memstore" => "content",
         "web_search_tool" | "websearch" | "web_search" | "WebSearch" => "query",
-        // HTTP 和浏览器工具默认使用 url 参数
         "http_request" | "http" | "fetch" | "curl" | "wget" | "browser_open" | "BrowserOpen"
         | "web_fetch" | "webfetch" | "WebFetch" => "url",
         _ => "input",
@@ -847,7 +812,6 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
         return None;
     }
 
-    // 检测函数调用风格：tool_name(args)
     let function_body = body.trim_end_matches('>').trim();
     let function_style = function_body.find('(').and_then(|open| {
         if function_body.ends_with(')') && open > 0 {
@@ -865,7 +829,6 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
     let (tool_raw, value_part) = if let Some((tool, args)) = function_style {
         (tool, args)
     } else if body.contains("=\"") {
-        // 属性风格：在第一个空白处分割以获取工具名
         let split_pos = body.find(|c: char| c.is_whitespace()).unwrap_or(body.len());
         let tool = body[..split_pos].trim();
         let attrs = body[split_pos..]
@@ -877,7 +840,6 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
         (tool, attrs)
     } else {
         let gt_pos = body.find('>')?;
-        // GLM 缩写格式：`tool_name>value`
         let tool = body[..gt_pos].trim();
         let value = body[gt_pos + 1..].trim();
         // 去除某些模型输出的尾部自闭合标记
@@ -885,7 +847,6 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
         (tool, value)
     };
 
-    // 验证工具名称：仅允许字母数字和下划线
     let tool_raw = tool_raw.trim_end_matches(|c: char| c.is_whitespace());
     if tool_raw.is_empty() || !tool_raw.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return None;
@@ -893,13 +854,10 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
 
     let tool_name = canonicalize_tool_name(tool_raw);
 
-    // 尝试属性风格解析：`key="value" key2="value2"`
     if value_part.contains("=\"") {
         let mut args = serde_json::Map::new();
-        // 简单属性解析器：处理 key="value" 对
         let mut rest = value_part;
         while let Some(eq_pos) = rest.find("=\"") {
-            // 向后查找键名的起始位置
             let key_start =
                 rest[..eq_pos].rfind(|c: char| c.is_whitespace()).map(|p| p + 1).unwrap_or(0);
             let key = rest[key_start..eq_pos].trim().trim_matches(|c: char| c == ',' || c == ';');
@@ -935,7 +893,6 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
                 let key = line[..colon_pos].trim();
                 let value = line[colon_pos + 1..].trim();
                 if !key.is_empty() && !value.is_empty() {
-                    // 规范化布尔值
                     let json_value = match value {
                         "true" | "yes" => serde_json::Value::Bool(true),
                         "false" | "no" => serde_json::Value::Bool(false),
@@ -954,11 +911,9 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
         }
     }
 
-    // 单值缩写格式：`tool>value`
     if !value_part.is_empty() {
         let param = default_param_for_tool(tool_raw);
         let arguments = match tool_name {
-            // Shell 工具：URL 自动转换为 curl 命令
             "shell" => {
                 if value_part.starts_with("http://") || value_part.starts_with("https://") {
                     if let Some(cmd) = build_curl_command(value_part) {
@@ -970,9 +925,7 @@ pub fn parse_glm_shortened_body(body: &str) -> Option<ParsedToolCall> {
                     serde_json::json!({ "command": value_part })
                 }
             }
-            // HTTP 工具：自动添加 GET 方法
             "http_request" => serde_json::json!({"url": value_part, "method": "GET"}),
-            // 其他工具：使用默认参数名
             _ => serde_json::json!({ param: value_part }),
         };
         return Some(ParsedToolCall { name: tool_name.to_string(), arguments, tool_call_id: None });

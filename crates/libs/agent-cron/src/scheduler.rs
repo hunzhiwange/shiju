@@ -264,7 +264,6 @@ pub async fn execute_job_with_retry(host: &dyn SchedulerHost,
 
     let mut last_output = String::new();
     let retries = run_config.reliability.scheduler_retries;
-    // 初始退避时间，确保最小值为 200ms
     let mut backoff_ms = run_config.reliability.provider_backoff_ms.max(200);
 
     // 执行重试循环：0 表示首次尝试，1..=retries 表示重试
@@ -273,14 +272,12 @@ pub async fn execute_job_with_retry(host: &dyn SchedulerHost,
         if let Some(error) = job.window_error(Utc::now()) {
             return (false, error.to_string());
         }
-        // 根据任务类型选择执行器
         let (success, output) = match effective_job_type(job) {
             JobType::Shell => run_job_command(&run_config, security, job).await,
             JobType::Agent => run_agent_job(host, &run_config, security, job).await,
         };
         last_output = output;
 
-        // 执行成功，立即返回
         if success {
             return (true, last_output);
         }
@@ -290,12 +287,10 @@ pub async fn execute_job_with_retry(host: &dyn SchedulerHost,
             return (false, last_output);
         }
 
-        // 如果还有重试机会，等待后继续
         if attempt < retries {
             // 添加随机抖动（0-250ms）避免重试风暴
             let jitter_ms = u64::from(Utc::now().timestamp_subsec_millis() % 250);
             time::sleep(Duration::from_millis(backoff_ms + jitter_ms)).await;
-            // 指数退避，最大 30 秒
             backoff_ms = (backoff_ms.saturating_mul(2)).min(30_000);
         }
     }
@@ -350,16 +345,12 @@ pub async fn process_due_jobs(host: &dyn SchedulerHost,
     jobs: Vec<CronJob>,
     component: &str,
 ) {
-    // 刷新调度器健康状态
     agent_health::mark_component_ok(component);
 
-    // 获取最大并发数，确保至少为 1
     let max_concurrent = config.scheduler.max_concurrent.max(1);
-    // 创建并发执行的流
     let mut in_flight =
         stream::iter(
             jobs.into_iter().map(|job| {
-                // 克隆配置和安全策略用于异步闭包
                 let config = config.clone();
                 let security = Arc::clone(security);
                 let component = component.to_owned();
@@ -370,7 +361,6 @@ pub async fn process_due_jobs(host: &dyn SchedulerHost,
         )
         .buffer_unordered(max_concurrent);
 
-    // 等待所有任务完成，记录失败的任务
     while let Some((job_id, success, output)) = in_flight.next().await {
         if !success {
             tracing::warn!("Scheduler job '{job_id}' failed: {output}");
@@ -431,22 +421,17 @@ pub async fn execute_and_persist_job(host: &dyn SchedulerHost,
     if !job.enabled {
         return (job.id.clone(), false, "Cron job is disabled".to_string());
     }
-    // 更新健康检查状态
     agent_health::mark_component_ok(component);
     if let Some(output) = invalid_job_payload(job) {
         disable_invalid_job(config, job, &output, Utc::now());
         return (job.id.clone(), false, output);
     }
-    // 检查并警告高频 Agent 任务
     warn_if_high_frequency_agent_job(job);
 
-    // 记录执行时间用于统计
     let started_at = Utc::now();
     let _active_run = super::active_runs::register(config, job, started_at);
-    // 执行任务（含重试逻辑）
     let (success, output) = execute_job_with_retry(host, config, security, job).await;
     let finished_at = Utc::now();
-    // 持久化执行结果
     let success = persist_job_result(host, config, job, success, &output, started_at, finished_at).await;
 
     (job.id.clone(), success, output)
@@ -487,7 +472,6 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
     job: &CronJob,
 ) -> (bool, String) {
     if !job.full_access {
-        // 安全策略检查：是否允许自主操作
         if !security.can_act() {
             return (false, "blocked by security policy: autonomy is read-only".to_string());
         }
@@ -495,7 +479,6 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
     }
 
     let run_config = if job.full_access { cron_full_access_config(config) } else { config.clone() };
-    // 准备任务参数
     let name = job.name.clone().unwrap_or_else(|| "cron-job".to_string());
     let prompt = job.prompt.clone().unwrap_or_default();
     // 添加任务标识前缀，便于追踪
@@ -524,7 +507,6 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
             #[cfg(target_arch = "wasm32")]
             {
                 let _ = model_override;
-                // WASM 平台不支持 Agent 任务
                 Ok("agent job executed".to_string())
             }
         };
@@ -545,7 +527,6 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
         None => Ok(()),
     };
 
-    // 返回执行结果
     match run_result {
         Ok(_) => (true, "agent job executed".to_string()),
         Err(e) => (false, format!("agent job failed: {e}")),
@@ -685,13 +666,11 @@ pub async fn persist_job_result(host: &dyn SchedulerHost,
     started_at: DateTime<Utc>,
     finished_at: DateTime<Utc>,
 ) -> bool {
-    // 计算执行时长（毫秒）
     let duration_ms = (finished_at - started_at).num_milliseconds();
 
     let (success, recorded_output) =
         super::delivery::apply_result(host, config, job, success, output).await;
 
-    // 记录执行历史到数据库
     let _ = record_run(
         config,
         &job.id,
@@ -702,10 +681,8 @@ pub async fn persist_job_result(host: &dyn SchedulerHost,
         duration_ms,
     );
 
-    // 处理一次性任务的特殊逻辑
     if is_one_shot_auto_delete(job) {
         if success {
-            // 一次性任务成功：删除任务
             if let Err(e) = remove_job(config, &job.id) {
                 tracing::warn!("Failed to remove one-shot cron job after success: {e}");
             }
@@ -723,7 +700,6 @@ pub async fn persist_job_result(host: &dyn SchedulerHost,
         return success;
     }
 
-    // 对于周期性任务：更新下次执行时间
     if let Err(e) = reschedule_after_run(config, job, success, &recorded_output) {
         tracing::warn!("Failed to persist scheduler run result: {e}");
     }
@@ -779,12 +755,10 @@ pub fn warn_if_high_frequency_agent_job(job: &CronJob) {
 }
 
 pub fn is_high_frequency_agent_job(job: &CronJob) -> bool {
-    // 只检查 Agent 类型任务
     if !matches!(effective_job_type(job), JobType::Agent) {
         return false;
     }
 
-    // 判断任务是否过于频繁
     match &job.schedule {
         Schedule::Every { every_ms } => *every_ms < 5 * 60 * 1000,
         Schedule::Cron { .. } => {

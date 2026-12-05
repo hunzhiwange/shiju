@@ -156,10 +156,8 @@ async fn migrate_openclaw_memory(
     source_workspace: Option<PathBuf>,
     dry_run: bool,
 ) -> Result<()> {
-    // 解析源工作区路径（显式指定或使用默认值）
     let source_workspace = resolve_openclaw_workspace(config, source_workspace);
 
-    // 如果源工作区不存在，根据工作区类型进行不同处理
     if !source_workspace.path.exists() {
         return handle_missing_source_workspace(config, &source_workspace, dry_run);
     }
@@ -169,13 +167,10 @@ async fn migrate_openclaw_memory(
         bail!("Source workspace matches current VibeWindow workspace; refusing self-migration");
     }
 
-    // 初始化迁移统计信息
     let mut stats = MigrationStats::default();
 
-    // 从源工作区收集所有可迁移的记忆条目
     let entries = collect_source_entries(&source_workspace.path, &mut stats)?;
 
-    // 如果没有找到任何可迁移的条目，提前返回
     if entries.is_empty() {
         println!("No importable memory found in {}", source_workspace.path.display());
         println!("Checked for: memory/brain.db, MEMORY.md, memory/*.md");
@@ -199,20 +194,15 @@ async fn migrate_openclaw_memory(
         println!("🛟 Backup created: {}", backup_dir.display());
     }
 
-    // 获取目标记忆后端
     let memory = target_memory_backend(config)?;
 
-    // 逐条处理并导入记忆条目
     for (idx, entry) in entries.into_iter().enumerate() {
-        // 规范化键名，处理空键情况
         let mut key = entry.key.trim().to_string();
         if key.is_empty() {
             key = format!("openclaw_{idx}");
         }
 
-        // 检查目标位置是否已存在相同键的条目
         if let Some(existing) = memory.get(&key).await? {
-            // 如果内容完全相同，跳过此条目
             if existing.content.trim() == entry.content.trim() {
                 stats.skipped_unchanged += 1;
                 continue;
@@ -224,12 +214,10 @@ async fn migrate_openclaw_memory(
             stats.renamed_conflicts += 1;
         }
 
-        // 存储记忆条目到目标后端
         memory.store(&key, &entry.content, entry.category, None).await?;
         stats.imported += 1;
     }
 
-    // 输出迁移完成报告
     println!("✅ OpenClaw memory migration complete");
     println!("  Source: {}", source_workspace.path.display());
     println!("  Target: {}", config.workspace_dir.display());
@@ -283,19 +271,16 @@ fn collect_source_entries(
 ) -> Result<Vec<SourceEntry>> {
     let mut entries = Vec::new();
 
-    // 读取 SQLite 数据库中的记忆条目
     let sqlite_path = source_workspace.join("memory").join("brain.db");
     let sqlite_entries = read_openclaw_sqlite_entries(&sqlite_path)?;
     stats.from_sqlite = sqlite_entries.len();
     entries.extend(sqlite_entries);
 
-    // 读取 Markdown 文件中的记忆条目
     let markdown_entries = read_openclaw_markdown_entries(source_workspace)?;
     stats.from_markdown = markdown_entries.len();
     entries.extend(markdown_entries);
 
     // 去除完全重复的条目，确保重复运行时的行为确定性
-    // 使用键、内容和分类的组合作为唯一性签名
     let mut seen = HashSet::new();
     entries.retain(|entry| {
         let sig = format!("{}\u{0}{}\u{0}{}", entry.key, entry.content, entry.category);
@@ -330,16 +315,13 @@ fn collect_source_entries(
 /// - 数据库打开失败时返回错误
 /// - 找不到内容类列时返回错误
 fn read_openclaw_sqlite_entries(db_path: &Path) -> Result<Vec<SourceEntry>> {
-    // 如果数据库文件不存在，返回空列表
     if !db_path.exists() {
         return Ok(Vec::new());
     }
 
-    // 以只读模式打开数据库连接
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| format!("Failed to open source db {}", db_path.display()))?;
 
-    // 检查 memories 表是否存在
     let table_exists: Option<String> = conn
         .query_row(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='memories' LIMIT 1",
@@ -348,7 +330,6 @@ fn read_openclaw_sqlite_entries(db_path: &Path) -> Result<Vec<SourceEntry>> {
         )
         .optional()?;
 
-    // 如果表不存在，返回空列表
     if table_exists.is_none() {
         return Ok(Vec::new());
     }
@@ -356,7 +337,6 @@ fn read_openclaw_sqlite_entries(db_path: &Path) -> Result<Vec<SourceEntry>> {
     // 获取表的列信息，用于自适应不同版本的数据库模式
     let columns = table_columns(&conn, "memories")?;
 
-    // 根据可用列名确定 SQL 表达式
     let key_expr = pick_column_expr(&columns, &["key", "id", "name"], "CAST(rowid AS TEXT)");
     let Some(content_expr) =
         pick_optional_column_expr(&columns, &["content", "value", "text", "memory"])
@@ -365,7 +345,6 @@ fn read_openclaw_sqlite_entries(db_path: &Path) -> Result<Vec<SourceEntry>> {
     };
     let category_expr = pick_column_expr(&columns, &["category", "kind", "type"], "'core'");
 
-    // 构建动态 SQL 查询
     let sql = format!(
         "SELECT {key_expr} AS key, {content_expr} AS content, {category_expr} AS category FROM memories ORDER BY rowid ASC"
     );
@@ -376,16 +355,11 @@ fn read_openclaw_sqlite_entries(db_path: &Path) -> Result<Vec<SourceEntry>> {
     let mut entries = Vec::new();
     let mut idx = 0_usize;
 
-    // 遍历结果集并构建记忆条目
     while let Some(row) = rows.next()? {
-        // 读取键，如果失败则生成默认键
         let key: String = row.get(0).unwrap_or_else(|_| format!("openclaw_sqlite_{idx}"));
-        // 读取内容，如果失败则使用空字符串
         let content: String = row.get(1).unwrap_or_default();
-        // 读取分类，如果失败则默认为 "core"
         let category_raw: String = row.get(2).unwrap_or_else(|_| "core".to_string());
 
-        // 跳过内容为空的条目
         if content.trim().is_empty() {
             continue;
         }
@@ -418,7 +392,6 @@ fn read_openclaw_sqlite_entries(db_path: &Path) -> Result<Vec<SourceEntry>> {
 fn read_openclaw_markdown_entries(source_workspace: &Path) -> Result<Vec<SourceEntry>> {
     let mut all = Vec::new();
 
-    // 读取核心记忆文件 MEMORY.md
     let core_path = source_workspace.join("MEMORY.md");
     if core_path.exists() {
         let content = fs::read_to_string(&core_path)?;
@@ -430,11 +403,9 @@ fn read_openclaw_markdown_entries(source_workspace: &Path) -> Result<Vec<SourceE
         ));
     }
 
-    // 读取 memory 目录下的所有 Markdown 文件（日常记忆）
     let daily_dir = source_workspace.join("memory");
     if daily_dir.exists() {
         let mut markdown_paths = Vec::new();
-        // 收集所有 .md 文件路径
         for file in fs::read_dir(&daily_dir)? {
             let path = file?.path();
             if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
@@ -444,7 +415,6 @@ fn read_openclaw_markdown_entries(source_workspace: &Path) -> Result<Vec<SourceE
         // 按文件名排序以确保迁移顺序的可确定性
         markdown_paths.sort();
 
-        // 解析每个 Markdown 文件
         for path in markdown_paths {
             let content = fs::read_to_string(&path)?;
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("openclaw_daily");
@@ -481,29 +451,24 @@ fn parse_markdown_file(
 ) -> Vec<SourceEntry> {
     let mut entries = Vec::new();
 
-    // 逐行处理文件内容
     for (idx, raw_line) in content.lines().enumerate() {
         let trimmed = raw_line.trim();
 
-        // 跳过空行和标题行
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
 
-        // 移除列表项的前缀 "- "
         let line = trimmed.strip_prefix("- ").unwrap_or(trimmed);
 
         // 尝试解析结构化格式的行（**键名**: 内容）
         let (key, text) = match parse_structured_memory_line(line) {
             Some((k, v)) => (normalize_key(k, idx), v.trim().to_string()),
             None => (
-                // 非结构化行：自动生成键名
                 format!("openclaw_{stem}_{}", idx + 1),
                 line.trim().to_string(),
             ),
         };
 
-        // 跳过内容为空的条目
         if text.is_empty() {
             continue;
         }
@@ -534,20 +499,16 @@ fn parse_markdown_file(
 /// // 返回 Some(("用户偏好", "喜欢使用深色主题"))
 /// ```
 fn parse_structured_memory_line(line: &str) -> Option<(&str, &str)> {
-    // 必须以 "**" 开头
     if !line.starts_with("**") {
         return None;
     }
 
-    // 移除开头的 "**"
     let rest = line.strip_prefix("**")?;
 
-    // 查找结束的 "**:" 标记
     let key_end = rest.find("**:")?;
     let key = rest.get(..key_end)?.trim();
     let value = rest.get(key_end + 3..)?.trim();
 
-    // 键和值都不能为空
     if key.is_empty() || value.is_empty() {
         return None;
     }
@@ -618,7 +579,6 @@ fn normalize_key(key: &str, fallback_idx: usize) -> String {
 /// let key = next_available_key(&memory, "user_preference").await?;
 /// ```
 async fn next_available_key(memory: &dyn Memory, base: &str) -> Result<String> {
-    // 尝试最多 10000 个后缀变体
     for i in 1..=10_000 {
         let candidate = format!("{base}__openclaw_{i}");
         if memory.get(&candidate).await?.is_none() {
@@ -708,7 +668,6 @@ fn pick_column_expr(columns: &[String], candidates: &[&str], fallback: &str) -> 
 ///
 /// 返回源工作区信息（包含路径和类型）
 fn resolve_openclaw_workspace(config: &Config, source: Option<PathBuf>) -> SourceWorkspace {
-    // 如果用户显式指定了源路径
     if let Some(src) = source {
         return SourceWorkspace { path: src, kind: SourceWorkspaceKind::Explicit };
     }
@@ -781,7 +740,6 @@ fn print_dry_run_preview(
     println!("    - from markdown: {}", stats.from_markdown);
     println!();
 
-    // 如果迁移被跳过，显示相关说明
     if skipped_memory_migration {
         println!("  Notes:");
         println!("    - memory migration skipped: default OpenClaw workspace not found");
@@ -811,7 +769,6 @@ fn handle_missing_source_workspace(
     source_workspace: &SourceWorkspace,
     dry_run: bool,
 ) -> Result<()> {
-    // 如果用户显式指定了路径但路径不存在，返回错误
     if source_workspace.kind == SourceWorkspaceKind::Explicit {
         bail!(
             "OpenClaw workspace not found at {}. Pass --source <path> if needed.",
@@ -819,7 +776,6 @@ fn handle_missing_source_workspace(
         );
     }
 
-    // dry-run 模式下显示预览
     if dry_run {
         print_dry_run_preview(
             &source_workspace.path,
@@ -831,7 +787,6 @@ fn handle_missing_source_workspace(
         return Ok(());
     }
 
-    // 默认路径不存在时的友好提示
     println!("No OpenClaw workspace found at default source {}", source_workspace.path.display());
     println!("Skipping memory migration because no default source data is available.");
     println!("Config migration skipped: this command only imports memory entries.");
@@ -858,7 +813,6 @@ fn handle_missing_source_workspace(
 /// - 如果备份了任何文件，返回 `Some(备份目录路径)`
 /// - 如果没有需要备份的文件，返回 `None`
 fn backup_target_memory(workspace_dir: &Path) -> Result<Option<PathBuf>> {
-    // 生成带时间戳的备份目录名
     let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let backup_root =
         workspace_dir.join("memory").join("migrations").join(format!("openclaw-{timestamp}"));
@@ -866,11 +820,9 @@ fn backup_target_memory(workspace_dir: &Path) -> Result<Option<PathBuf>> {
     let mut copied_any = false;
     fs::create_dir_all(&backup_root)?;
 
-    // 需要备份的主要文件列表
     let files_to_copy =
         [workspace_dir.join("memory").join("brain.db"), workspace_dir.join("MEMORY.md")];
 
-    // 复制主要文件
     for source in files_to_copy {
         if source.exists() {
             let Some(name) = source.file_name() else {
@@ -881,14 +833,12 @@ fn backup_target_memory(workspace_dir: &Path) -> Result<Option<PathBuf>> {
         }
     }
 
-    // 备份 memory 目录下的所有 Markdown 文件
     let daily_dir = workspace_dir.join("memory");
     if daily_dir.exists() {
         let daily_backup = backup_root.join("daily");
         for file in fs::read_dir(&daily_dir)? {
             let file = file?;
             let path = file.path();
-            // 只备份 .md 文件
             if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
                 continue;
             }
@@ -901,7 +851,6 @@ fn backup_target_memory(workspace_dir: &Path) -> Result<Option<PathBuf>> {
         }
     }
 
-    // 如果没有备份任何文件，删除空的备份目录
     if copied_any {
         Ok(Some(backup_root))
     } else {

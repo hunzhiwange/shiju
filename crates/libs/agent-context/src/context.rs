@@ -32,11 +32,7 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-// 线程本地上下文存储
-//
-// 使用 `TypeId` 作为键，存储该类型的值栈（Vec）。
-// 使用栈结构是为了支持嵌套的上下文值，内层值会覆盖外层值。
-// 当 `provide` 结束时，值会从栈中弹出，恢复到外层的值。
+// 按线程和类型维护值栈，同类型的嵌套作用域通过出栈恢复外层值。
 thread_local! {
     static STORE: RefCell<HashMap<TypeId, Vec<Box<dyn Any>>>> = RefCell::new(HashMap::new());
 }
@@ -51,7 +47,6 @@ thread_local! {
 /// - `name`: 上下文的名称，用于错误信息展示
 #[derive(Debug)]
 pub struct NotFound {
-    // 上下文的名称标识
     pub name: &'static str,
 }
 
@@ -101,9 +96,7 @@ impl std::error::Error for NotFound {}
 /// assert!(ctx.use_value().is_err());
 /// ```
 pub struct Context<T: 'static> {
-    // 上下文的名称，用于错误信息和调试
     name: &'static str,
-    // 类型标记，用于编译时类型检查
     _marker: PhantomData<T>,
 }
 
@@ -138,101 +131,29 @@ pub fn create<T: 'static>(name: &'static str) -> Context<T> {
 }
 
 impl<T: 'static> Context<T> {
-    // 获取当前作用域中的上下文值
-    //
-    // 从线程本地存储中获取当前类型的上下文值。如果有多个嵌套的
-    // `provide` 调用，返回最内层（最近）提供的值。
-    //
-    // # 返回值
-    //
-    // - `Ok(Arc<T>)`: 成功获取上下文值的共享引用
-    // - `Err(NotFound)`: 当前作用域中没有提供该类型的值
-    //
-    // # 示例
-    //
-    // ```rust
-    // let ctx = context::create::<String>("greeting");
-    //
-    // ctx.provide("Hello".to_string(), || {
-    //     match ctx.use_value() {
-    //         Ok(value) => println!("问候语: {}", value),
-    //         Err(e) => eprintln!("错误: {}", e),
-    //     }
-    // });
-    // ```
-    //
-    // # 线程安全
-    //
-    // 此方法是线程安全的，每个线程访问自己的上下文存储。
-    // 在一个线程中提供的值，无法在另一个线程中访问。
+    /// 读取当前线程为该类型提供的最内层值。缺失时返回 `NotFound`。
     pub fn use_value(&self) -> Result<Arc<T>, NotFound> {
         STORE.with(|store| {
-            // 获取存储的不可变引用
             let store = store.borrow();
 
-            // 尝试获取该类型的值栈
             let Some(stack) = store.get(&TypeId::of::<T>()) else {
                 return Err(NotFound { name: self.name });
             };
 
-            // 获取栈顶元素（最近提供的值）
             let Some(top) = stack.last() else { return Err(NotFound { name: self.name }) };
 
-            // 尝试将 Any 类型转换为具体的 Arc<T> 类型
             let Some(v) = top.downcast_ref::<Arc<T>>() else {
                 return Err(NotFound { name: self.name });
             };
 
-            // 返回值的克隆引用
             Ok(v.clone())
         })
     }
 
-    // 在指定作用域内提供上下文值
-    //
-    // 将值推入上下文存储，执行闭包，然后在闭包结束时自动移除该值。
-    // 支持嵌套调用，内层值会覆盖外层值。
-    //
-    // # 参数
-    //
-    // - `value`: 要提供的上下文值
-    // - `f`: 在上下文值有效期间执行的闭包
-    //
-    // # 返回值
-    //
-    // 返回闭包 `f` 的执行结果
-    //
-    // # 生命周期
-    //
-    // - 值在调用 `provide` 时被推入栈
-    // - 值在闭包 `f` 执行完毕后自动从栈中弹出
-    // - 如果栈变空，会从存储中移除该类型的条目以节省内存
-    //
-    // # 示例
-    //
-    // ```rust
-    // let ctx = context::create::<Config>("config");
-    // let config = Config::load();
-    //
-    // let result = ctx.provide(config, || {
-    //     // 在此作用域内可以访问 config
-    //     let cfg = ctx.use_value().unwrap();
-    //     process_with_config(&cfg)
-    // });
-    //
-    // // 作用域外，config 不再可用
-    // assert!(ctx.use_value().is_err());
-    // ```
-    //
-    // # RAII 保证
-    //
-    // 使用 Guard 模式确保即使闭包 panic，上下文值也会被正确清理。
+    /// 在闭包执行期间提供上下文值，闭包发生 panic 时也会恢复外层值。
     pub fn provide<R>(&self, value: T, f: impl FnOnce() -> R) -> R {
-        // 将值包装在 Arc 中，以便可以在多个地方共享
         let v = Arc::new(value);
 
-        // 清理守卫，在作用域结束时自动移除上下文值
-        // 使用 RAII 模式确保即使 panic 也能正确清理
         struct Guard<T: 'static> {
             _marker: PhantomData<T>,
         }
@@ -241,11 +162,8 @@ impl<T: 'static> Context<T> {
             fn drop(&mut self) {
                 STORE.with(|store| {
                     let mut store = store.borrow_mut();
-                    // 获取该类型的值栈
                     if let Some(stack) = store.get_mut(&TypeId::of::<T>()) {
-                        // 弹出栈顶元素
                         stack.pop();
-                        // 如果栈为空，移除整个条目以节省内存
                         if stack.is_empty() {
                             store.remove(&TypeId::of::<T>());
                         }
@@ -254,17 +172,13 @@ impl<T: 'static> Context<T> {
             }
         }
 
-        // 将值推入线程本地存储的栈中
         STORE.with(|store| {
             let mut store = store.borrow_mut();
-            // 如果该类型还没有栈，创建一个新的；否则使用现有栈
             store.entry(TypeId::of::<T>()).or_default().push(Box::new(v) as Box<dyn Any>);
         });
 
-        // 创建守卫，确保在作用域结束时清理
         let _guard = Guard::<T> { _marker: PhantomData };
 
-        // 执行用户提供的闭包
         f()
     }
 }

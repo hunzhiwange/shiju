@@ -264,15 +264,10 @@ fn provider_alias_matches(spec: &DashboardAiIntegrationSpec, provider: &str) -> 
 
     // 根据集成 ID 使用不同的别名匹配策略
     match spec.id {
-        // Google 集成支持多个常见别名
         "google" => matches!(normalized.as_str(), "google" | "google-gemini" | "gemini"),
-        // xAI 集成支持 "xai" 和 "grok" 两种命名
         "xai" => matches!(normalized.as_str(), "xai" | "grok"),
-        // Vercel AI 集成支持 "vercel" 和 "vercel-ai"
         "vercel" => matches!(normalized.as_str(), "vercel" | "vercel-ai"),
-        // Cloudflare AI 集成支持 "cloudflare" 和 "cloudflare-ai"
         "cloudflare" => matches!(normalized.as_str(), "cloudflare" | "cloudflare-ai"),
-        // 其他集成直接比较规范化名称与 provider_id
         _ => normalized == spec.provider_id,
     }
 }
@@ -350,11 +345,8 @@ fn has_non_empty(value: Option<&str>) -> bool {
 /// println!("Current config revision: {}", revision);
 /// ```
 pub fn config_revision(config: &Config) -> String {
-    // 将配置序列化为 TOML 字符串
     let serialized = toml::to_string(config).unwrap_or_default();
-    // 计算 SHA256 哈希
     let digest = Sha256::digest(serialized.as_bytes());
-    // 格式化为十六进制字符串
     hex::encode(digest)
 }
 
@@ -419,36 +411,27 @@ fn active_dashboard_provider_id(config: &Config) -> Option<String> {
 /// // payload.integrations - 所有集成列表
 /// ```
 pub fn build_integration_settings_payload(config: &Config) -> IntegrationSettingsPayload {
-    // 获取所有集成注册信息
     let all_integrations = agent_integrations::registry::all_integrations();
     let mut entries = Vec::new();
 
-    // 遍历每个仪表盘集成规范
     for spec in DASHBOARD_AI_INTEGRATION_SPECS {
-        // 查找对应的注册条目；静态仪表盘规范必须与集成注册表保持同步。
+        // 静态仪表盘规范必须与集成注册表保持同步。
         let registry_entry = all_integrations
             .iter()
             .find(|entry| entry.name == spec.integration_name)
             .expect("dashboard AI integration spec missing from registry");
 
-        // 获取集成状态
         let status = (registry_entry.status_fn)(config);
 
-        // 检查是否为当前活跃的提供商
         let is_active_provider = is_spec_active(config, spec);
 
-        // 检查是否已配置 API Key
         let has_key = has_non_empty(config.api_key.as_deref());
 
-        // 检查是否已配置默认模型（仅在活跃提供商时有效）
         let has_model = is_active_provider && has_non_empty(config.default_model.as_deref());
 
-        // 检查是否已配置 API URL（仅在活跃提供商时有效）
         let has_api_url = is_active_provider && has_non_empty(config.api_url.as_deref());
 
-        // 构建凭据字段列表
         let mut fields = vec![
-            // API Key 字段
             IntegrationCredentialsField {
                 key: "api_key".to_string(),
                 label: "API Key".to_string(),
@@ -457,19 +440,15 @@ pub fn build_integration_settings_payload(config: &Config) -> IntegrationSetting
                 input_type: "secret",
                 options: Vec::new(),
                 current_value: None,
-                // 如果有值则显示掩码
                 masked_value: has_key.then(|| "••••••••".to_string()),
             },
-            // 默认模型字段
             IntegrationCredentialsField {
                 key: "default_model".to_string(),
                 label: "Default Model".to_string(),
                 required: false,
                 has_value: has_model,
                 input_type: "select",
-                // 提供模型选项列表
                 options: spec.model_options.iter().map(|value| (*value).to_string()).collect(),
-                // 仅在活跃提供商时显示当前值
                 current_value: if is_active_provider {
                     config
                         .default_model
@@ -483,7 +462,6 @@ pub fn build_integration_settings_payload(config: &Config) -> IntegrationSetting
             },
         ];
 
-        // 如果集成支持自定义 API URL，添加该字段
         if spec.supports_api_url {
             fields.push(IntegrationCredentialsField {
                 key: "api_url".to_string(),
@@ -492,7 +470,6 @@ pub fn build_integration_settings_payload(config: &Config) -> IntegrationSetting
                 has_value: has_api_url,
                 input_type: "text",
                 options: Vec::new(),
-                // 仅在活跃提供商时显示当前值
                 current_value: if is_active_provider {
                     config
                         .api_url
@@ -506,13 +483,9 @@ pub fn build_integration_settings_payload(config: &Config) -> IntegrationSetting
             });
         }
 
-        // 确定配置完成状态
-        // 如果需要 API Key，则必须在活跃提供商且有 Key 的情况下才算配置完成
-        // 否则，只要提供商活跃即算配置完成
         let configured =
             if spec.requires_api_key { is_active_provider && has_key } else { is_active_provider };
 
-        // 构建集成设置条目
         entries.push(IntegrationSettingsEntry {
             id: spec.id.to_string(),
             name: registry_entry.name.to_string(),
@@ -525,7 +498,6 @@ pub fn build_integration_settings_payload(config: &Config) -> IntegrationSetting
         });
     }
 
-    // 构建并返回完整载荷
     IntegrationSettingsPayload {
         revision: config_revision(config),
         active_default_provider_integration_id: active_dashboard_provider_id(config),
@@ -592,33 +564,25 @@ pub fn apply_integration_credentials_update(
     integration_id: &str,
     fields: &BTreeMap<String, String>,
 ) -> Result<Config, String> {
-    // 查找集成规范，如果找不到则返回错误
     let Some(spec) = find_dashboard_spec(integration_id) else {
         return Err(format!("Unknown integration id: {integration_id}"));
     };
 
-    // 记录是否之前就是活跃提供商
     let was_active_provider = is_spec_active(config, spec);
 
-    // 克隆配置以进行修改
     let mut updated = config.clone();
 
-    // 遍历所有提交的字段并应用更新
     for (key, value) in fields {
         let trimmed = value.trim();
         match key.as_str() {
-            // 更新 API Key
             "api_key" => {
                 updated.api_key = if trimmed.is_empty() { None } else { Some(trimmed.to_string()) };
             }
-            // 更新默认模型
             "default_model" => {
                 updated.default_model =
                     if trimmed.is_empty() { None } else { Some(trimmed.to_string()) };
             }
-            // 更新 API URL（需要验证支持性）
             "api_url" => {
-                // 检查集成是否支持自定义 API URL
                 if !spec.supports_api_url {
                     return Err(format!(
                         "Integration '{}' does not support api_url",
@@ -627,7 +591,6 @@ pub fn apply_integration_credentials_update(
                 }
                 updated.api_url = if trimmed.is_empty() { None } else { Some(trimmed.to_string()) };
             }
-            // 不支持的字段
             _ => {
                 return Err(format!(
                     "Unsupported field '{key}' for integration '{integration_id}'"
@@ -636,7 +599,6 @@ pub fn apply_integration_credentials_update(
         }
     }
 
-    // 设置默认提供商为该集成的 provider_id
     updated.default_provider = Some(spec.provider_id.to_string());
 
     // 如果是首次激活且未指定默认模型，使用第一个选项
@@ -644,14 +606,11 @@ pub fn apply_integration_credentials_update(
         updated.default_model = spec.model_options.first().map(|value| (*value).to_string());
     }
 
-    // 清理 API URL 设置
-    // 如果集成不支持自定义 URL，且之前不是活跃提供商，清空 api_url
-    // 如果支持但未在本次更新中指定且之前不是活跃提供商，也清空
+    // 切换提供商且未提交新 URL 时，丢弃旧提供商的 URL。
     if !was_active_provider && (!spec.supports_api_url || !fields.contains_key("api_url")) {
         updated.api_url = None;
     }
 
-    // 验证更新后的配置
     validate_config(&updated).map_err(|err| format!("Invalid integration config update: {err}"))?;
 
     Ok(updated)

@@ -215,7 +215,6 @@ pub fn publish<T: Serialize>(
     properties: T,
     directory: Option<String>,
 ) -> Result<(), serde_json::Error> {
-    // 将属性序列化为 JSON Value 后调用底层发布函数
     publish_value(def, serde_json::to_value(properties)?, directory);
     Ok(())
 }
@@ -239,13 +238,11 @@ pub fn publish<T: Serialize>(
 /// 4. 依次调用所有订阅回调
 /// 5. 触发全局事件发射
 pub fn publish_value(def: Definition, properties: Value, directory: Option<String>) {
-    // 构造标准事件载荷格式
     let payload = json!({
         "type": def.r#type,
         "properties": properties
     });
 
-    // 记录事件发布日志
     LOG.debug(
         "publishing",
         Some({
@@ -255,12 +252,10 @@ pub fn publish_value(def: Definition, properties: Value, directory: Option<Strin
         }),
     );
 
-    // 从状态中提取订阅回调（分为类型化订阅和通配符订阅）
-    // 使用 lock 期间最小化临界区，避免在持有锁时调用用户回调
+    // 复制订阅回调后释放锁，允许回调重新进入事件总线。
     let (typed, wildcard) = {
         let lock = STATE.lock().unwrap_or_else(|e| e.into_inner());
 
-        // 获取该事件类型的订阅回调
         let typed = lock
             .subscriptions
             .get(def.r#type)
@@ -270,7 +265,6 @@ pub fn publish_value(def: Definition, properties: Value, directory: Option<Strin
             .map(|(_, f)| f)
             .collect::<Vec<_>>();
 
-        // 获取通配符订阅（"*" 类型）的回调
         let wildcard = lock
             .subscriptions
             .get("*")
@@ -287,7 +281,6 @@ pub fn publish_value(def: Definition, properties: Value, directory: Option<Strin
         sub(payload.clone());
     }
 
-    // 发射全局事件，通知全局订阅者
     emit_global(GlobalEvent { directory, payload });
 }
 
@@ -384,11 +377,9 @@ pub fn subscribe_all(callback: impl Fn(Value) + Send + Sync + 'static) -> Unsubs
 /// });
 /// ```
 pub fn once(def: Definition, callback: impl Fn(Value) -> bool + Send + Sync + 'static) {
-    // 共享槽位，用于存储取消订阅函数
     let slot: Arc<Mutex<Option<Unsubscribe>>> = Arc::new(Mutex::new(None));
     let slot2 = slot.clone();
 
-    // 注册订阅，包装用户回调
     let unsub = subscribe(def, move |event| {
         // 用户回调返回 true 时取消订阅
         if callback(event)
@@ -398,7 +389,6 @@ pub fn once(def: Definition, callback: impl Fn(Value) -> bool + Send + Sync + 's
         }
     });
 
-    // 将取消订阅函数存入槽位
     if let Ok(mut s) = slot.lock() {
         *s = Some(unsub);
     }
@@ -424,7 +414,6 @@ pub fn once(def: Definition, callback: impl Fn(Value) -> bool + Send + Sync + 's
 /// 3. 将订阅添加到状态映射表
 /// 4. 返回闭包，调用时从映射表中移除订阅
 fn raw(type_key: &str, callback: impl Fn(Value) + Send + Sync + 'static) -> Unsubscribe {
-    // 记录订阅操作日志
     LOG.info(
         "subscribing",
         Some({
@@ -434,24 +423,18 @@ fn raw(type_key: &str, callback: impl Fn(Value) + Send + Sync + 'static) -> Unsu
         }),
     );
 
-    // 分配唯一订阅 ID
     let id = SUB_ID.fetch_add(1, Ordering::Relaxed);
 
-    // 将回调包装为 Arc
     let cb: Subscription = Arc::new(callback);
 
-    // 将订阅添加到状态映射表
     {
         let mut lock = STATE.lock().unwrap_or_else(|e| e.into_inner());
         lock.subscriptions.entry(type_key.to_string()).or_default().push((id, cb));
     }
 
-    // 捕获类型键用于取消订阅
     let type_key = type_key.to_string();
 
-    // 返回取消订阅函数
     Arc::new(move || {
-        // 记录取消订阅日志
         LOG.info(
             "unsubscribing",
             Some({
@@ -461,13 +444,10 @@ fn raw(type_key: &str, callback: impl Fn(Value) + Send + Sync + 'static) -> Unsu
             }),
         );
 
-        // 从状态映射表中移除订阅
         let mut lock = STATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(list) = lock.subscriptions.get_mut(&type_key) {
-            // 保留 ID 不匹配的订阅
             list.retain(|(sub_id, _)| *sub_id != id);
 
-            // 如果列表为空，移除整个类型条目以节省内存
             if list.is_empty() {
                 lock.subscriptions.remove(&type_key);
             }
@@ -506,19 +486,15 @@ pub fn global_subscribe(callback: impl Fn(GlobalEvent) + Send + Sync + 'static) 
     // 分配唯一订阅 ID（复用同一计数器）
     let id = SUB_ID.fetch_add(1, Ordering::Relaxed);
 
-    // 包装回调
     let cb: GlobalCallback = Arc::new(callback);
 
-    // 添加到全局订阅列表
     {
         let mut lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
         lock.subscriptions.push((id, cb));
     }
 
-    // 返回取消订阅函数
     Arc::new(move || {
         let mut lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
-        // 移除匹配 ID 的订阅
         lock.subscriptions.retain(|(sub_id, _)| *sub_id != id);
     })
 }
@@ -536,13 +512,12 @@ pub fn global_subscribe(callback: impl Fn(GlobalEvent) + Send + Sync + 'static) 
 /// 1. 在锁保护下克隆所有回调引用
 /// 2. 释放锁后依次调用回调，避免死锁风险
 fn emit_global(event: GlobalEvent) {
-    // 克隆回调列表，最小化临界区
+    // 释放锁后再调用订阅者，允许回调重新进入事件总线。
     let subs = {
         let lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
         lock.subscriptions.iter().map(|(_, f)| f.clone()).collect::<Vec<_>>()
     };
 
-    // 依次调用所有全局订阅回调
     for f in subs {
         f(event.clone());
     }

@@ -96,22 +96,17 @@ pub(crate) fn extract_xml_pairs(input: &str) -> Vec<(&str, &str)> {
     let mut results = Vec::new();
     let mut search_start = 0;
 
-    // 循环查找所有开始标签
     while let Some(open_cap) = XML_OPEN_TAG_RE.captures(&input[search_start..]) {
         let full_open = open_cap.get(0).unwrap();
         let tag_name = open_cap.get(1).unwrap().as_str();
         let open_end = search_start + full_open.end();
 
-        // 构建对应的闭合标签并查找其位置
         let closing_tag = format!("</{tag_name}>");
         if let Some(close_pos) = input[open_end..].find(&closing_tag) {
-            // 提取标签内部内容，去除首尾空白
             let inner = &input[open_end..open_end + close_pos];
             results.push((tag_name, inner.trim()));
-            // 更新搜索起点为闭合标签之后
             search_start = open_end + close_pos + closing_tag.len();
         } else {
-            // 未找到闭合标签，跳过当前位置继续搜索
             search_start = open_end;
         }
     }
@@ -155,57 +150,46 @@ pub(crate) fn parse_xml_tool_calls(xml_content: &str) -> Option<Vec<ParsedToolCa
     let mut calls = Vec::new();
     let trimmed = xml_content.trim();
 
-    // 快速检查：必须以 '<' 开头且包含 '>'
     if !trimmed.starts_with('<') || !trimmed.contains('>') {
         return None;
     }
 
-    // 遍历所有 XML 标签对
     for (tool_name_str, inner_content) in extract_xml_pairs(trimmed) {
         let tool_name = tool_name_str.to_string();
 
-        // 跳过元标签
         if is_xml_meta_tag(&tool_name) {
             continue;
         }
 
-        // 跳过空内容
         if inner_content.is_empty() {
             continue;
         }
 
         let mut args = serde_json::Map::new();
 
-        // 优先尝试解析 JSON 参数
         if let Some(first_json) = super::json::extract_json_values(inner_content).into_iter().next()
         {
             match first_json {
-                // JSON 对象：直接作为参数映射
                 serde_json::Value::Object(object_args) => {
                     args = object_args;
                 }
-                // 其他 JSON 值：包装为 "value" 参数
                 other => {
                     args.insert("value".to_string(), other);
                 }
             }
         } else {
-            // 非 JSON：解析嵌套 XML 标签作为参数
             for (key_str, value) in extract_xml_pairs(inner_content) {
                 let key = key_str.to_string();
 
-                // 跳过元标签作为参数名
                 if is_xml_meta_tag(&key) {
                     continue;
                 }
 
-                // 添加非空值参数
                 if !value.is_empty() {
                     args.insert(key, serde_json::Value::String(value.to_string()));
                 }
             }
 
-            // 如果没有嵌套标签参数，将整个内容作为 "content" 参数
             if args.is_empty() {
                 args.insert(
                     "content".to_string(),
@@ -214,7 +198,6 @@ pub(crate) fn parse_xml_tool_calls(xml_content: &str) -> Option<Vec<ParsedToolCa
             }
         }
 
-        // 构建解析后的工具调用
         calls.push(ParsedToolCall {
             name: tool_name,
             arguments: serde_json::Value::Object(args),

@@ -80,7 +80,7 @@ pub(super) fn view<'a>(
             None => property_rows::value(property_rows::mark(Icon::ShieldLock), i18n.__("查看"), true),
         };
         let access = property_rows::trigger(
-            property(i18n.__("访问权限"), access),
+            access,
             Some(TaskBoardMessage::WorkProjectAccess(WorkProjectAccessEvent::Open).into()),
             false,
         );
@@ -88,7 +88,7 @@ pub(super) fn view<'a>(
             .push(status)
             .push(priority)
             .push(lead)
-            .push(access)
+            .push(property(i18n.__("访问权限"), access))
             .push(date(i18n, state, WorkProjectProperty::StartDate, props.start_date))
             .push(date(i18n, state, WorkProjectProperty::DueDate, props.due_date));
     } else if state.request.is_none() {
@@ -133,10 +133,9 @@ pub(super) fn view<'a>(
         row![container(value).width(Length::Fill), property_rows::mark(Icon::ChevronRight),]
             .spacing(4)
             .align_y(Alignment::Center);
-    let workflow =
-        property_rows::trigger(property(i18n.__("任务工作流"), value), Some(open_workflow), false);
+    let workflow = property_rows::trigger(value, Some(open_workflow), false);
 
-    fields.push(workflow).into()
+    fields.push(property(i18n.__("任务工作流"), workflow)).into()
 }
 
 fn editor<'a>(
@@ -152,8 +151,8 @@ fn editor<'a>(
         .request
         .is_none()
         .then(|| TaskBoardMessage::EditWorkProjectProperty((!open).then_some(field)).into());
-    let trigger = property_rows::trigger(property(label, value), on_press, open);
-    if open {
+    let trigger = property_rows::trigger(value, on_press, open);
+    let action = if open {
         property_rows::picker_popup(
             trigger,
             options(),
@@ -163,7 +162,8 @@ fn editor<'a>(
         )
     } else {
         trigger
-    }
+    };
+    property(label, action)
 }
 
 fn status_value(i18n: I18n, status: WorkProjectStatus) -> Element<'static, Message> {
@@ -431,7 +431,7 @@ fn save(change: WorkProjectPropertyChange) -> Message {
     TaskBoardMessage::SaveWorkProjectProperty(change).into()
 }
 
-fn property<'a>(label: &'a str, value: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+fn property<'a>(label: &'a str, action: Element<'a, Message>) -> Element<'a, Message> {
     row![
         container(
             text(label)
@@ -439,10 +439,10 @@ fn property<'a>(label: &'a str, value: impl Into<Element<'a, Message>>) -> Eleme
                 .style(settings_muted_text_style)
                 .wrapping(text::Wrapping::WordOrGlyph),
         )
+        .padding([0, 7])
         .width(Length::FillPortion(2)),
-        container(value).width(Length::FillPortion(3)),
+        container(action).width(Length::FillPortion(3)),
     ]
-    .spacing(6)
     .width(Length::Fill)
     .align_y(Alignment::Center)
     .into()

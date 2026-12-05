@@ -1,7 +1,4 @@
 //! 系统设置中 embedding routes 配置页面的界面拼装与交互消息转换。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
@@ -64,19 +61,7 @@ fn template_button(
         .into()
 }
 
-/// 构建记忆配置中嵌入路由页签的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
+/// 构建记忆配置中的嵌入路由页签。
 pub fn embedded_view<'a>(s: &'a EmbeddingRoutesSettingsState, style: ViewStyle<'_>) -> Element<'a, Message> {
 
     let header = row![

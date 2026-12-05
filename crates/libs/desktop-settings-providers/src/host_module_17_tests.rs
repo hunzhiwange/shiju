@@ -81,8 +81,6 @@ fn model_toggle_updates_locally_and_starts_save_without_reloading() {
     assert_eq!(state.providers[0].models[0].detail["status"], "disabled");
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn enabling_model_updates_locally_and_schedules_save_without_forcing_auto_model() {
     let mut state = crate::state::ModelSettingsState::default();
@@ -159,8 +157,6 @@ fn models_set_all_updates_every_connected_model_with_one_save() {
     assert!(iced_runtime::task::into_stream(task.collect()).is_some());
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn model_status_save_error_rolls_back_local_changes() {
     let mut state = crate::state::ModelSettingsState {

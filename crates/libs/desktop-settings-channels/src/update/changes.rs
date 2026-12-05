@@ -126,9 +126,6 @@ fn apply_instance_receive_mode_change(app: &mut ChannelsSettingsState, key: &str
 
 pub(super) use super::text_changes::apply_text_change;
 
-/// 处理 `apply_bool_change` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub(super) fn apply_bool_change(app: &mut ChannelsSettingsState, key: &str, value: bool) {
     match key {
         #[cfg(not(target_arch = "wasm32"))]
@@ -141,9 +138,6 @@ pub(super) fn apply_bool_change(app: &mut ChannelsSettingsState, key: &str, valu
     }
 }
 
-/// 处理 `apply_number_change` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub(super) fn apply_number_change(app: &mut ChannelsSettingsState, key: &str, value: u32) {
     if apply_instance_number_change(app, key, value) {
         return;
@@ -192,9 +186,6 @@ pub(super) fn apply_number_change(app: &mut ChannelsSettingsState, key: &str, va
     }
 }
 
-/// 处理 `apply_receive_mode_change` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub(super) fn apply_receive_mode_change(app: &mut ChannelsSettingsState, key: &str, value: String) {
     if apply_instance_receive_mode_change(app, key, &value) {
         return;

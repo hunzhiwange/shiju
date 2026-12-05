@@ -1,7 +1,4 @@
 //! 维护系统设置状态及其按领域拆分的派生逻辑。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -336,19 +333,11 @@ impl ChannelsSettingsState {
         }
     }
 
-    /// 执行 project_dir 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn project_dir(&self) -> Option<PathBuf> {
         let value = self.project_dir_input.trim();
         if value.is_empty() { None } else { Some(PathBuf::from(value)) }
     }
 
-    /// 执行 refresh_text_inputs 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn refresh_text_inputs(&mut self) {
         self.text_inputs.retain(|key, _| {
             !is_multiline_channel_key(key)

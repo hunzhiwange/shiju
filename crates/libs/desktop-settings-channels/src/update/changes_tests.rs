@@ -1,7 +1,6 @@
 #![allow(unused_imports, dead_code)]
 
 // 验证频道及动态实例字段变更对配置状态的映射。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use super::super::changes::{apply_bool_change, apply_number_change, apply_receive_mode_change};
@@ -17,8 +16,6 @@ fn app() -> App {
     App::default()
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn channel_changes_apply_text_bool_number_and_modes() {
     let mut app = app();
@@ -46,8 +43,6 @@ fn channel_changes_apply_text_bool_number_and_modes() {
     );
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 
 #[test]
 fn unknown_instance_fields_and_channel_keys_preserve_existing_values() {
@@ -67,8 +62,6 @@ fn unknown_instance_fields_and_channel_keys_preserve_existing_values() {
     assert_eq!(feishu.receive_mode, LarkReceiveMode::Webhook);
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn channel_number_changes_enforce_lower_and_upper_bounds() {
     let mut app = app();
@@ -122,8 +115,6 @@ fn channel_receive_mode_changes_cover_group_and_transport_modes() {
     assert_eq!(app.qq.as_ref().unwrap().receive_mode, QQReceiveMode::Webhook);
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn instance_number_changes_clamp_feishu_port_to_valid_lower_bound() {
     let mut app = app();

@@ -105,9 +105,6 @@ fn persist_embedding_routes_settings(state: &mut EmbeddingRoutesSettingsState) -
 #[path = "embedding_routes_tests.rs"]
 mod embedding_routes_tests;
 
-/// 处理 `update` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 保存通过校验后返回配置；异步持久化与反馈由宿主处理。
 pub fn update(state: &mut EmbeddingRoutesSettingsState, message: EmbeddingRoutesMessage) -> Option<Vec<EmbeddingRouteConfig>> {
     match message {

@@ -74,7 +74,6 @@ fn model_matches_filter(enabled: bool, filter: CustomProviderModelFilter) -> boo
 /// 表单字段、请求头列表、模型列表以及操作按钮。
 /// 当 `custom_provider_modal_open` 标志为 true 时，会在原有对话框之上
 /// 叠加显示配置模态框。
-///
 pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: ViewStyle<'a>) -> Option<(Message, Element<'a, Message>)> {
     if s.custom_provider_modal_open {
         let is_editing = s.custom_editing_provider_id.is_some();

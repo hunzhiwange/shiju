@@ -19,10 +19,6 @@ fn persist_scheduler_settings(app: &mut Inputs<'_>) -> Task<Message> {
     }).map(Message::ConfigSaved)
 }
 
-/// 处理 `update` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
 pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
     match message {
         SettingsMessage::SchedulerEnabledToggled(v) => {

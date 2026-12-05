@@ -1,7 +1,4 @@
 //! 系统设置中技能管理页面的浏览、目录或帮助视图。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use super::Event as Message;
 use super::Event;
@@ -17,19 +14,6 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Background, Border, Element, Length, Point};
 
-/// 构建或处理 `catalog_matches_query` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn catalog_matches_query(locale: DesktopLocale, skill: &CatalogSkillMeta, query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -51,19 +35,6 @@ pub fn icon_svg(icon: Icon, size: f32) -> iced::widget::Svg<'static> {
     })
 }
 
-/// 构建或处理 `section_card_style` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn section_card_style(theme: &iced::Theme) -> iced::widget::container::Style {
     let mut style = settings_panel_style(theme);
     style.shadow = iced::Shadow::default();
@@ -71,19 +42,6 @@ pub fn section_card_style(theme: &iced::Theme) -> iced::widget::container::Style
     style
 }
 
-/// 构建或处理 `skill_badge` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn skill_badge(label: impl Into<String>, emphasized: bool) -> Element<'static, Message> {
     let label = label.into();
     if !emphasized {
@@ -317,19 +275,6 @@ fn catalog_item_with_sync(
         .into()
 }
 
-/// 构建或处理 `catalog_group_section` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn catalog_group_section<'a>(
     locale: DesktopLocale,
     source: &'static str,

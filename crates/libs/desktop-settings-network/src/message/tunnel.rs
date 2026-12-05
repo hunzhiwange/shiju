@@ -71,9 +71,6 @@ fn persist_tunnel_settings(app: &mut TunnelSettingsState) -> Effect {
     Effect::Persist(config)
 }
 
-/// 处理 `update` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回领域效果，由宿主执行持久化或平台动作。
 pub fn update(app: &mut TunnelSettingsState, message: SettingsMessage) -> Effect {
     let SettingsMessage::Tunnel(message) = message else {

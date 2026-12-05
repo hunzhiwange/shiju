@@ -122,9 +122,6 @@ pub fn browser_config(s: &BrowserSettingsState) -> Result<config_tools::BrowserC
     Ok(browser)
 }
 
-/// 处理 `update` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回局部效果，由宿主继续执行保存、安装或反馈。
 pub fn update(app: &mut BrowserSettingsState, message: BrowserMessage) -> Effect {
 

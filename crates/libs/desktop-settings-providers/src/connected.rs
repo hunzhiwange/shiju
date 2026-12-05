@@ -125,7 +125,6 @@ pub(super) fn popular_provider_match(
 }
 
 /// 渲染“模型提供商”设置页面的已连接/热门/自定义提供商视图。
-///
 pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: ViewStyle<'a>) -> Element<'a, Message> {
     let header_busy = s.loading || s.models_syncing;
 

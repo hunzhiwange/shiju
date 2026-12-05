@@ -181,8 +181,6 @@ fn set_server_enabled_rejects_missing_index_without_changing_source() {
     assert!(!editor.text().contains("enabled"));
 }
 
-// 提交与删除：覆盖保存、安装或移除操作前后的状态衔接。
-// 这里关注校验、任务载荷和结果反馈，不绑定底层实现。
 #[test]
 fn delete_server_removes_selected_server_and_recounts() {
     let editor = text_editor::Content::with_text(

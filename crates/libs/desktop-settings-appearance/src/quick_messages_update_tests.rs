@@ -8,8 +8,6 @@ fn update(app: &mut Fixture, message: SettingsMessage) -> Effect {
 fn quick_message(text: &str) -> QuickMessageConfig {
     QuickMessageConfig { text: text.into(), group: QuickMessageGroup::General, kind: QuickMessageKind::Message }
 }
-// 行为契约：使用代表性场景固定该分支的可观察结果。
-// 断言聚焦输入、状态与返回任务，不复述内部控制流程。
 #[test]
 fn quick_message_settings_mutations_are_ordered_and_bounds_safe() {
     let mut app = Fixture { quick_messages: Vec::new() };

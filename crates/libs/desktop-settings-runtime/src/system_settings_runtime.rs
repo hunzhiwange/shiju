@@ -1,9 +1,6 @@
 use crate::state::*;
 use crate::help::*;
 // 系统设置中 runtime 配置页面的界面拼装与交互消息转换。
-//
-// 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-// 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 
 use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;

@@ -69,10 +69,6 @@ pub fn build_channels_config_from_settings(
     Ok(channels)
 }
 
-/// 处理 `persist_channels_settings` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
 /// 返回 `None` 表示输入为空或当前状态不需要生成后续值。
 pub(super) fn persist_channels_settings(app: &mut ChannelsSettingsState, services: &super::Services) -> Option<Task<Message>> {
     let settings = &*app;

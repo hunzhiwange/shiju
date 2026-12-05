@@ -3,9 +3,6 @@ use super::changes::apply_instance_text_change;
 use super::parse_comma_or_newline_list;
 use super::helpers::{trim_to_option, set_group_reply_allowed};
 
-/// 处理 `apply_text_change` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub(super) fn apply_text_change(app: &mut ChannelsSettingsState, key: &str, value: String) {
     if apply_instance_text_change(app, key, &value) {
         return;

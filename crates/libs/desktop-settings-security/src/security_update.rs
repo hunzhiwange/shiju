@@ -3,30 +3,7 @@ use crate::security_state::{SecurityListKind, SecuritySettingsState};
 use crate::security_message::Message;
 pub use crate::security_config::apply_security_settings_to_config;
 
-/// 规范化沙箱启用状态输入
-///
-/// 将用户输入的沙箱启用状态转换为标准格式。支持以下值：
-/// - `"auto"`：自动检测是否启用沙箱
-/// - `"true"`：强制启用沙箱
-/// - `"false"`：强制禁用沙箱
-///
-/// 任何无效输入都会被转换为 `"false"`，确保默认禁用沙箱。
-///
-/// # 参数
-///
-/// - `raw`：用户输入的原始字符串
-///
-/// # 返回值
-///
-/// 规范化后的字符串，值为 `"auto"`、`"true"` 或 `"false"`
-///
-/// # 示例
-///
-/// ```ignore
-/// assert_eq!(normalize_security_sandbox_enabled("  AUTO  "), "auto");
-/// assert_eq!(normalize_security_sandbox_enabled("True"), "true");
-/// assert_eq!(normalize_security_sandbox_enabled("invalid"), "false");
-/// ```
+/// 规范化 `auto`、`true`、`false`；无效输入回退为 `false`（禁用沙箱）。
 pub(crate) fn normalize_security_sandbox_enabled(raw: &str) -> String {
     let v = raw.trim().to_ascii_lowercase();
     match v.as_str() {
@@ -35,33 +12,7 @@ pub(crate) fn normalize_security_sandbox_enabled(raw: &str) -> String {
     }
 }
 
-/// 规范化沙箱后端类型输入
-///
-/// 将用户输入的沙箱后端类型转换为标准格式。支持以下后端：
-/// - `"auto"`：自动选择最适合的后端
-/// - `"landlock"`：Linux Landlock LSM
-/// - `"firejail"`：Firejail 沙箱
-/// - `"bubblewrap"`：Bubblewrap 容器
-/// - `"docker"`：Docker 容器
-/// - `"none"`：不使用沙箱
-///
-/// 任何无效输入都会被转换为 `"none"`。
-///
-/// # 参数
-///
-/// - `raw`：用户输入的原始字符串
-///
-/// # 返回值
-///
-/// 规范化后的字符串，表示沙箱后端类型
-///
-/// # 示例
-///
-/// ```ignore
-/// assert_eq!(normalize_security_sandbox_backend("  LANDLOCK  "), "landlock");
-/// assert_eq!(normalize_security_sandbox_backend("Firejail"), "firejail");
-/// assert_eq!(normalize_security_sandbox_backend("unknown"), "none");
-/// ```
+/// 规范化已知沙箱后端；无效输入回退为 `none`。
 fn normalize_security_sandbox_backend(raw: &str) -> String {
     let v = raw.trim().to_ascii_lowercase();
     match v.as_str() {

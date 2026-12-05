@@ -104,9 +104,6 @@ fn persist_runtime_settings(s: &RuntimeSettingsState) -> Result<RuntimeConfig, S
     Ok(runtime)
 }
 
-/// 处理 `update` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回校验后的配置供宿主持久化；刷新、无关消息或校验失败时返回 None。
 pub fn update(state: &mut RuntimeSettingsState, message: SettingsMessage) -> Option<RuntimeConfig> {
     let SettingsMessage::Runtime(message) = message else {

@@ -1,5 +1,4 @@
 // 验证沙箱与一次性密码安全选项的规范化约束。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::security_state::{SecurityListKind, SecuritySettingsTab};
@@ -18,8 +17,6 @@ fn add_security_list_value(app: &mut SecuritySettingsState, kind: SecurityListKi
     apply(app, Message::SecurityListAdd(kind));
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn sandbox_enabled_normalization_accepts_known_values_and_defaults_unknown_values() {
     for (input, expected) in [
@@ -106,8 +103,6 @@ fn bash_security_message_updates_disabled_by_default_switch() {
     assert!(app.bash.enabled);
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn bash_nested_messages_only_update_target_fields_and_persistence_preserves_siblings() {
     use crate::security_message::{BashPolicyCheck, BashValidatorCheck};
@@ -341,8 +336,6 @@ fn help_messages_toggle_modal_without_clearing_save_error() {
     assert_eq!(app.save_error.as_deref(), Some("keep me"));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn numeric_security_messages_preserve_values_inside_allowed_ranges() {
     let mut app = app();

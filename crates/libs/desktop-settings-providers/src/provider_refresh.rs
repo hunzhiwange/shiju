@@ -43,10 +43,6 @@ fn popular_providers_patch(list: Vec<String>) -> serde_json::Value {
     serde_json::Value::Object(root)
 }
 
-/// 处理 `refresh_task` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
 pub fn refresh_task(
     endpoint: GatewayEndpoint,
     config: ConfigAccess,
@@ -64,10 +60,6 @@ pub fn refresh_task(
 
 
 
-/// 处理 `sync_remote_task` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
 pub fn sync_remote_task(
     endpoint: GatewayEndpoint,
     config: ConfigAccess,
@@ -84,10 +76,6 @@ pub fn sync_remote_task(
     )
 }
 
-/// 处理 `load_catalog_task` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
 pub fn load_catalog_task(endpoint: GatewayEndpoint, directory: Option<String>) -> Task<Message> {
     let request_directory = directory.clone();
     Task::perform(
@@ -103,10 +91,6 @@ pub fn load_catalog_task(endpoint: GatewayEndpoint, directory: Option<String>) -
     )
 }
 
-/// 处理 `save_popular_providers_task` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
 pub fn save_popular_providers_task(config: ConfigAccess, list: Vec<String>) -> Task<Message> {
     Task::perform(
         async move {

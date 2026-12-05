@@ -1,5 +1,4 @@
 // 验证自主模式配置解析、字段更新与风险选项处理。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 
@@ -14,8 +13,6 @@ fn apply(app: &mut AutonomySettingsState, message: crate::autonomy_message::Mess
     let _ = update(app, message);
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn update_tracks_field_changes_and_help_modal() {
     let mut app = app();
@@ -190,8 +187,6 @@ fn update_switches_tab_without_persisting() {
     assert_eq!(app.save_error.as_deref(), Some("keep"));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn update_ignores_non_autonomy_messages() {
     let mut app = app();

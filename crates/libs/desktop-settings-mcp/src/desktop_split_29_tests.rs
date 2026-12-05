@@ -1,5 +1,4 @@
 // 验证 MCP 服务配置、传输字段与覆盖项的精确校验。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use crate::configuration_update::{update, Message as McpMessage};
 use crate::state::{State, McpSettingsTab, McpNewServerState, McpNewServerTransport};
@@ -10,8 +9,6 @@ fn app() -> State {
     State::default()
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn loaded_message_populates_servers_and_overrides_or_reports_invalid_servers() {
     let mut app = app();
@@ -276,8 +273,6 @@ fn save_and_toggle_messages_set_saving_or_report_validation_errors() {
     );
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn add_server_message_persists_valid_form_and_keeps_invalid_form_for_correction() {
     let mut app = app();
@@ -434,8 +429,6 @@ fn delete_request_rejects_invalid_index_and_confirm_without_pending_is_noop() {
     assert!(app.editor.text().contains("local"));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn saved_message_distinguishes_success_refresh_from_failure() {
     let mut app = app();

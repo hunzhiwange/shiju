@@ -68,10 +68,6 @@ impl DelegateAgentSettingsEntry {
             && !matches!(self.kind, AgentSettingsEntryKind::BuiltinWorker)
     }
 
-    /// 执行 from_config 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn from_config(key: &str, config: Option<DelegateAgentConfig>) -> Self {
         let kind = match builtin_agent_spec(key).map(|spec| spec.kind) {
             Some(BuiltinAgentKind::Main) => AgentSettingsEntryKind::Main,
@@ -198,10 +194,6 @@ fn default_agent_description(key: &str, config: &DelegateAgentConfig) -> String 
         .unwrap_or_default()
 }
 
-/// 执行 ordered_agent_keys 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn ordered_agent_keys(
     configured_agents: &std::collections::HashMap<String, DelegateAgentConfig>,
 ) -> Vec<String> {

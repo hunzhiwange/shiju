@@ -216,8 +216,6 @@ fn model_detail_open_renders_boolean_interleaved_capability() {
     assert_eq!(row_value(rows, "混合输入 (capabilities.interleaved)"), "false");
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn model_detail_toggle_is_safe_without_modal_and_reversible_with_modal() {
     let mut app = crate::state::ModelSettingsState::default();

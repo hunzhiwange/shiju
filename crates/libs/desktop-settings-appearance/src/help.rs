@@ -310,19 +310,6 @@ fn help_content(tab: SystemTab) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// 构建或处理 `help_open_for_tab` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn help_open_for_tab(open_tab: Option<SystemTab>, active_tab: SystemTab) -> bool {
     open_tab == Some(active_tab) && help_content(active_tab).is_some()
 }
@@ -333,19 +320,6 @@ pub fn help_button<Message: Clone + 'static>(locale: config_ui::DesktopLocale, t
  Some(settings_help_button_with_locale(locale, open))
 }
 
-/// 构建或处理 `with_help_modal` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn with_help_modal<'a, Message: SelectionMessage + 'static>(
     locale: config_ui::DesktopLocale,
     copied_hash: Option<u64>,

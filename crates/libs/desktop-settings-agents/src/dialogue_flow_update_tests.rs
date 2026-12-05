@@ -24,8 +24,6 @@ fn permission_result(messages: Vec<Message>) -> Result<String, String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[tokio::test(flavor = "multi_thread")]
 async fn permission_load_without_project_or_config_returns_empty_object() {
     let without_project =
@@ -114,8 +112,6 @@ async fn permission_reset_removes_permission_and_preserves_other_fields() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[tokio::test(flavor = "multi_thread")]
 async fn permission_reset_replaces_non_object_root_with_empty_object() {
     let project = tempfile::tempdir().expect("temporary project should be created");

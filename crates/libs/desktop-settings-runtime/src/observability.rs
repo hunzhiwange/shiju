@@ -42,9 +42,6 @@ fn persist_observability_settings(state: &mut ObservabilitySettingsState) -> Opt
     Some(observability)
 }
 
-/// 处理 `update` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回需要宿主持久化的配置；仅本地更新或校验失败时返回 None。
 pub fn update(state: &mut ObservabilitySettingsState, message: SettingsMessage) -> Option<config_observability::ObservabilityConfig> {
     match message {

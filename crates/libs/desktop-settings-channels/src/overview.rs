@@ -327,19 +327,6 @@ pub fn channel_tabs(
     sections.into()
 }
 
-/// 构建或处理 `view` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn view<'a, M: Clone + 'static>(
     app: ViewState<'a>,
     selected_panel: Element<'a, M>,

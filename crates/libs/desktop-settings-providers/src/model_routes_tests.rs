@@ -1,5 +1,4 @@
 // 验证模型路由行的规范化、必填校验与错误定位。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::*;
 use crate::state::ModelRoute;
@@ -14,8 +13,6 @@ fn route(pattern: &str, provider: &str, model: &str, priority: &str) -> ModelRou
     }
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn validate_routes_skips_blank_rows_and_trims_complete_routes() {
     let mut input = Vec::new();
@@ -46,8 +43,6 @@ fn validate_routes_accepts_complete_route_without_priority() {
     assert_eq!(routes[0].model, "claude-sonnet");
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn validate_routes_reports_provider_model_and_priority_errors_with_row_number() {
     let mut input = Vec::new();

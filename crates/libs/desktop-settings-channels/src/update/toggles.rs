@@ -10,9 +10,6 @@ use config_channels::DEFAULT_CHANNEL_INSTANCE_ID;
 
 use super::helpers::{default_dingtalk_config, default_feishu_config};
 
-/// 处理 `toggle_enabled` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub(super) fn toggle_enabled(app: &mut ChannelsSettingsState, channel: &str, enabled: bool) {
     match channel {
         "webhook" => {

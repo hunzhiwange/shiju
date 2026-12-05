@@ -1,7 +1,4 @@
 //! 系统设置中渠道配置页面的分组界面与配置项渲染。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use crate::help::{settings_flexible_row_with_help, settings_hover_help_label, settings_selectable_click_help_label};
 use desktop_ui_controls::number_input::NumberInput;
@@ -24,9 +21,6 @@ use config_ui::DesktopLocale;
 use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-/// `LabeledOption` 结构体，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub struct LabeledOption {
     pub value: &'static str,
     label: &'static str,
@@ -38,25 +32,16 @@ impl std::fmt::Display for LabeledOption {
     }
 }
 
-/// `GROUP_REPLY_MODE_OPTIONS` 常量，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub const GROUP_REPLY_MODE_OPTIONS: [LabeledOption; 2] = [
     LabeledOption { value: "all_messages", label: "全部消息" },
     LabeledOption { value: "mention_only", label: "仅被提及" },
 ];
 
-/// `LARK_RECEIVE_MODE_OPTIONS` 常量，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub const LARK_RECEIVE_MODE_OPTIONS: [LabeledOption; 2] = [
     LabeledOption { value: "websocket", label: "WebSocket" },
     LabeledOption { value: "webhook", label: "Webhook" },
 ];
 
-/// `QQ_RECEIVE_MODE_OPTIONS` 常量，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub const QQ_RECEIVE_MODE_OPTIONS: [LabeledOption; 2] = [
     LabeledOption { value: "webhook", label: "Webhook" },
     LabeledOption { value: "websocket", label: "WebSocket" },
@@ -72,19 +57,6 @@ fn named_instance_field<'a>(key: &'a str, prefix: &str) -> Option<&'a str> {
     Some(field)
 }
 
-/// 构建或处理 `group_reply_mode_value` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn group_reply_mode_value(group_reply: &Option<GroupReplyConfig>) -> &'static str {
     match group_reply.as_ref().and_then(|cfg| cfg.mode) {
         Some(config_channel_types::GroupReplyMode::MentionOnly) => "mention_only",
@@ -92,19 +64,6 @@ pub fn group_reply_mode_value(group_reply: &Option<GroupReplyConfig>) -> &'stati
     }
 }
 
-/// 构建或处理 `lark_receive_mode_value` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn lark_receive_mode_value(mode: LarkReceiveMode) -> &'static str {
     match mode {
         LarkReceiveMode::Webhook => "webhook",
@@ -112,19 +71,6 @@ pub fn lark_receive_mode_value(mode: LarkReceiveMode) -> &'static str {
     }
 }
 
-/// 构建或处理 `qq_receive_mode_value` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn qq_receive_mode_value(mode: QQReceiveMode) -> &'static str {
     match mode {
         QQReceiveMode::Webhook => "webhook",
@@ -187,19 +133,6 @@ pub fn multiline_placeholder(placeholder: &'static str) -> &'static str {
     }
 }
 
-/// 构建或处理 `text_row` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn text_row<'a>(
     app: ViewState<'a>,
     label: &'static str,
@@ -267,19 +200,6 @@ pub fn text_row_with_key<'a>(
     })
 }
 
-/// 构建或处理 `bool_row` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn bool_row<'a>(
     locale: DesktopLocale,
     label: &'static str,
@@ -312,19 +232,6 @@ pub fn bool_row_with_key<'a>(
     })
 }
 
-/// 构建或处理 `number_row` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn number_row<'a>(
     locale: DesktopLocale,
     label: &'static str,
@@ -417,19 +324,6 @@ fn number_control(
     .into()
 }
 
-/// 构建或处理 `pick_row` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn pick_row<'a>(
     locale: DesktopLocale,
     label: &'static str,
@@ -497,36 +391,10 @@ pub fn add_instance_row<'a>(
         .into()
 }
 
-/// 构建或处理 `hint_row` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn hint_row<'a>(message: &'a str) -> Element<'a, Message> {
     text(message).size(13).style(settings_muted_text_style).into()
 }
 
-/// 构建或处理 `panel` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn panel<'a>(
     app: ViewState<'a>,
     id: &'static str,
@@ -595,19 +463,6 @@ pub(super) fn channel_header<'a, M: Clone + 'a>(
     settings_group_header(header)
 }
 
-/// 构建或处理 `enabled_channels` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn enabled_channels(app: ViewState<'_>) -> Vec<&'static str> {
     let s = &app.channels_settings;
     let mut items = Vec::new();

@@ -1,7 +1,4 @@
 //! 系统设置中渠道配置页面的分组界面与配置项渲染。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use crate::help::{settings_group_heading_with_help};
 use desktop_ui_controls::system_settings_common::{
@@ -217,19 +214,6 @@ fn qr_authorization_for<'a>(
     settings_group_card(container(content).padding([14, 0])).into()
 }
 
-/// 构建或处理 `feishu_panel` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn feishu_panel(app: ViewState<'_>) -> Element<'_, Message> {
     let s = &app.channels_settings;
     let mut body = column![qr_authorization(app, "feishu")].spacing(12);
@@ -470,19 +454,6 @@ pub fn feishu_panel(app: ViewState<'_>) -> Element<'_, Message> {
     )
 }
 
-/// 构建或处理 `dingtalk_panel` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn dingtalk_panel(app: ViewState<'_>) -> Element<'_, Message> {
     let s = &app.channels_settings;
     let mut body = column![
@@ -621,19 +592,6 @@ fn named_bot_card<'a>(
     enterprise_instance_card(app, channel, Some(index), title, fields)
 }
 
-/// 构建或处理 `qq_panel` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn qq_panel(app: ViewState<'_>) -> Element<'_, Message> {
     let s = &app.channels_settings;
     let body = if let Some(cfg) = s.qq.as_ref() {

@@ -9,9 +9,6 @@ use crate::models::is_provider_connected;
 use crate::provider_state::ProviderSummary;
 use model_types as model_provider;
 
-/// 处理 `summarize_providers` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub fn summarize_providers(
     providers: std::collections::HashMap<String, model_provider::Info>,
 ) -> Vec<ProviderSummary> {
@@ -40,9 +37,6 @@ pub fn summarize_providers(
 #[path = "provider_helpers_tests.rs"]
 mod helpers_tests;
 
-/// 处理 `is_valid_provider_id` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub fn is_valid_provider_id(s: &str) -> bool {
     if s.is_empty() {
         return false;

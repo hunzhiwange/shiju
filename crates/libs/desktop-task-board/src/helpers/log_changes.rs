@@ -1,7 +1,9 @@
 use desktop_i18n::I18n;
 use vw_api_agent_scheduler::{
+    AgentSchedulerTaskAgentTurnStatus as ReplyStatus,
     AgentSchedulerTaskChangeField as Field, AgentSchedulerTaskChangeValue as Value,
-    AgentSchedulerTaskFieldChangeDto, AgentSchedulerTaskFieldChangesDto,
+    AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskFieldChangeDto,
+    AgentSchedulerTaskFieldChangesDto,
 };
 
 use crate::detail::time_tracking;
@@ -49,16 +51,78 @@ pub fn row(i18n: I18n, change: &AgentSchedulerTaskFieldChangeDto) -> (String, St
 }
 
 pub fn summary(i18n: I18n, details: &AgentSchedulerTaskFieldChangesDto) -> String {
-    details
-        .changes
-        .iter()
-        .map(|change| {
+    let mut lines = Vec::new();
+    if let Some(activity) = &details.activity {
+        lines.push(activity_summary(i18n, activity));
+    }
+    if !matches!(&details.activity, Some(Activity::TaskCopied { .. })) {
+        lines.extend(details.changes.iter().map(|change| change_summary(i18n, change)));
+    }
+    lines.join("\n")
+}
+
+fn activity_summary(i18n: I18n, activity: &Activity) -> String {
+    let (label, value) = match activity {
+        Activity::SubtaskAdded { task_id } => ("添加了子任务 %s", Some(task_id)),
+        Activity::SubtaskRemoved { task_id } => ("移除了子任务 %s", Some(task_id)),
+        Activity::SubtaskUpdated { task_id } => ("更新了子任务 %s", Some(task_id)),
+        Activity::SubtaskStatusChanged { task_id } => ("更改了子任务 %s 的状态", Some(task_id)),
+        Activity::SubtaskArchived { task_id } => ("归档了子任务 %s", Some(task_id)),
+        Activity::SubtaskDeleted { task_id } => ("删除了子任务 %s", Some(task_id)),
+        Activity::SubtaskRestored { task_id } => ("恢复了子任务 %s", Some(task_id)),
+        Activity::AttachmentAdded => ("添加了附件", None),
+        Activity::AttachmentRemoved => ("移除了附件", None),
+        Activity::TaskCopied { task_id } => ("复制了任务，副本为 %s", Some(task_id)),
+        Activity::CommentPosted { reply: true, .. } => ("回复了备注", None),
+        Activity::CommentPosted { reply: false, .. } => ("添加了备注", None),
+        Activity::CommentEdited => ("编辑了备注", None),
+        Activity::CommentDeleted => ("删除了备注", None),
+        Activity::ThreadResolved => ("解决了话题", None),
+        Activity::ThreadReopened => ("重新打开了话题", None),
+        Activity::ReactionChanged { emoji, comment, added } => {
+            let label = match (*comment, *added) {
+                (false, true) => "为任务添加了表情 %s",
+                (false, false) => "移除了任务表情 %s",
+                (true, true) => "为备注添加了表情 %s",
+                (true, false) => "移除了备注表情 %s",
+            };
+            (label, Some(emoji))
+        }
+        Activity::WorkLogAdded { .. } => ("添加了工作日志", None),
+        Activity::WorkLogEdited => ("编辑了工作日志", None),
+        Activity::WorkLogDeleted => ("删除了工作日志", None),
+        Activity::ReplyStatusChanged { status } => {
+            let label = match status {
+                ReplyStatus::Queued => "ACP 回复已排队",
+                ReplyStatus::Running => "ACP 开始回复",
+                ReplyStatus::Completed => "ACP 回复已完成",
+                ReplyStatus::Stopped => "ACP 回复已停止",
+                ReplyStatus::Failed => "ACP 回复失败",
+            };
+            (label, None)
+        }
+        Activity::Unknown => ("任务详情已更新", None),
+    };
+    match value {
+        Some(value) => i18n.format(label, &[value.clone().into()]).expect("valid task activity template"),
+        None => i18n.__(label).to_owned(),
+    }
+}
+
+fn change_summary(i18n: I18n, change: &AgentSchedulerTaskFieldChangeDto) -> String {
+    let (field, from, to) = (&change.field, &change.from, &change.to);
+    let action = match (field, from, to) {
+        (Field::IssueLinks, None, Some(Value::Content)) => "添加了关联链接",
+        (Field::IssueLinks, Some(Value::Content), None) => "移除了关联链接",
+        (Field::PullRequests, None, Some(Value::Content)) => "关联了拉取请求",
+        (Field::PullRequests, Some(Value::Content), None) => "取消关联拉取请求",
+        _ => {
             let (field, from, to) = row(i18n, change);
-            i18n.format("%s 从 %s 改为 %s", &[field.into(), from.into(), to.into()])
-                .expect("valid task field change template")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+            return i18n.format("%s 从 %s 改为 %s", &[field.into(), from.into(), to.into()])
+                .expect("valid task field change template");
+        }
+    };
+    i18n.__(action).to_owned()
 }
 
 fn value(i18n: I18n, value: Option<&Value>) -> String {

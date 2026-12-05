@@ -135,7 +135,7 @@ pub(in crate::store) fn prepare_relations(
     children: Vec<TaskId>,
     source_comment_id: Option<String>,
     mut load_task: impl FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
-) -> Result<Vec<StoredAgentTask>> {
+) -> Result<Vec<(StoredAgentTask, StoredAgentTask)>> {
     if parent.as_ref() == Some(&task.id) || children.contains(&task.id) {
         bail!(invalid(anyhow!("task cannot be its own parent or child")));
     }
@@ -177,14 +177,15 @@ pub(in crate::store) fn prepare_relations(
     }
     let mut updated_children = Vec::with_capacity(children.len());
     for child in children {
-        let mut child = related_task(&child, &mut load_task)?;
+        let before = related_task(&child, &mut load_task)?;
+        let mut child = before.clone();
         let metadata = child.metadata.as_object_mut().context("task metadata must be an object")?;
         if metadata.get(PARENT_TASK_KEY).and_then(Value::as_str) != Some(task.id.as_str()) {
             metadata.remove(SUBTASK_PHASE_KEY);
         }
         metadata.insert(PARENT_TASK_KEY.to_owned(), json!(task.id.as_str()));
         child.updated_at_ms.0 = child.updated_at_ms.0.max(task.created_at_ms.0);
-        updated_children.push(child);
+        updated_children.push((before, child));
     }
     if let Some(parent) = parent {
         let metadata = task

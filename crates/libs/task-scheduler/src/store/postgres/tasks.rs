@@ -17,7 +17,10 @@ use crate::domain::{AgentSchedulerContext, AssigneeId, TaskId, TeamId};
 use crate::lifecycle_bridge::normalize_workflow_transitions;
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus, ensure_transition};
 use crate::store::AgentSchedulerStorageContext;
-use crate::store::logs::{task_field_changes_log, title_change_log};
+use crate::store::logs::{
+    TaskFieldChangesLog, copied_task_log, subtask_relation_logs, subtask_update_logs,
+    task_field_changes_log, title_change_log,
+};
 use crate::store::tasks::copy::{
     COPY_ATTACHMENTS, collect_copy_sources, copied_task_ids, copy_event,
     load_copied_tasks, prepare_copies,
@@ -31,6 +34,7 @@ use crate::store::tasks::{
     assign_task_number, task_board_sort_key, task_creation_key, task_kind_key, workflow_changed,
     workflow_task_conflicts,
 };
+use crate::task_board::detail::parent_task_id;
 
 
 const TASK_COLUMNS: &str = "id, kind, status, title, spec_uri, meta_uri, assigned_to, team_id, \
@@ -72,13 +76,17 @@ impl PostgresAgentSchedulerStore {
                 load_task_for_update(&mut transaction, &scope, id)
             })?;
             insert_task_with_client(&mut transaction, &scope, &task)?;
-            for child in children {
+            for (before, child) in children {
                 write_related_task_metadata(&mut transaction, &scope, &child)?;
+                write_task_field_changes(&mut transaction, &scope, &before, &child)?;
             }
             let stored =
                 load_task_with_client(&mut transaction, &scope, &task.id)?.with_context(|| {
                     format!("PostgreSQL task disappeared after create: {}", task.id.as_str())
                 })?;
+            write_parent_task_logs(&mut transaction, &scope, subtask_relation_logs(
+                &scope, &stored.id, None, parent_task_id(&stored.metadata), stored.created_at_ms,
+            )?)?;
             transaction.commit().context("commit PostgreSQL agent task create")?;
             Ok((stored, true))
         })
@@ -154,6 +162,8 @@ impl PostgresAgentSchedulerStore {
             link_task_copy(&mut original, &stored[0])
                 .map_err(crate::store::tasks::create_details::invalid)?;
             write_related_task_metadata(&mut tx, scope, &original)?;
+            let (log, activity) = copied_task_log(scope, &original, &stored[0]);
+            super::logs::insert_task_log_with_client(&mut tx, scope, &log, None, Some(&activity))?;
             upsert_meta(&mut tx, scope, key, &copied_task_ids(&stored)?)?;
             tx.commit()?;
             Ok(Some((stored, true)))
@@ -311,7 +321,7 @@ impl PostgresAgentSchedulerStore {
         edit: impl FnOnce(
             &StoredAgentTask,
             &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
-        ) -> Result<AgentTaskBoardUpdate>
+        ) -> Result<(AgentTaskBoardUpdate, Option<TaskFieldChangesLog>)>
         + Send,
     ) -> Result<Option<AgentTaskBoardEdit>> {
         agent_database::run_sync_database(|| {
@@ -325,7 +335,7 @@ impl PostgresAgentSchedulerStore {
                 return Ok(None);
             };
             let lookup_scope = lookup_scope.as_ref().unwrap_or(&scope);
-            let mut update = edit(&current, &mut |id| {
+            let (mut update, activity) = edit(&current, &mut |id| {
                 load_task_with_client(&mut transaction, lookup_scope, id)
             })?;
             if !property_update.is_empty() {
@@ -377,10 +387,9 @@ impl PostgresAgentSchedulerStore {
                 )?;
                 logged_changes = true;
             }
-            if let Some((log, changes)) = task_field_changes_log(&current, &updated, &scope, |key| {
-                load_meta(&mut transaction, &scope, key)
-            })? {
-                super::logs::insert_task_log_with_client(&mut transaction, &scope, &log, None, Some(&changes))?;
+            logged_changes |= write_task_field_changes(&mut transaction, &scope, &current, &updated)?;
+            if let Some((log, activity)) = activity {
+                super::logs::insert_task_log_with_client(&mut transaction, &scope, &log, None, Some(&activity))?;
                 logged_changes = true;
             }
             transaction.commit().context("commit PostgreSQL task board update")?;
@@ -734,6 +743,35 @@ fn insert_task_with_client(
             ],
         )
         .with_context(|| format!("create scoped PostgreSQL task: {}", task.id.as_str()))?;
+    Ok(())
+}
+
+fn write_task_field_changes(
+    client: &mut impl GenericClient,
+    scope: &AgentSchedulerScope,
+    before: &StoredAgentTask,
+    after: &StoredAgentTask,
+) -> Result<bool> {
+    let field_log = task_field_changes_log(before, after, scope, |key| load_meta(client, scope, key))?;
+    let changes = field_log.as_ref().map(|(_, log)| log.changes.as_slice()).unwrap_or_default();
+    write_parent_task_logs(client, scope, subtask_update_logs(scope, before, after, changes)?)?;
+    let Some((log, changes)) = field_log else {
+        return Ok(false);
+    };
+    super::logs::insert_task_log_with_client(client, scope, &log, None, Some(&changes))?;
+    Ok(true)
+}
+
+fn write_parent_task_logs(
+    client: &mut impl GenericClient,
+    scope: &AgentSchedulerScope,
+    logs: Vec<TaskFieldChangesLog>,
+) -> Result<()> {
+    for (log, changes) in logs {
+        if super::logs::lock_task_for_log(client, scope, &log.task_id)? {
+            super::logs::insert_task_log_with_client(client, scope, &log, None, Some(&changes))?;
+        }
+    }
     Ok(())
 }
 

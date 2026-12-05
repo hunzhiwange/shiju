@@ -104,26 +104,11 @@ impl PostgresAgentSchedulerStore {
     ) -> Result<StoredAgentTaskLog> {
         agent_database::run_sync_database(|| {
             let scope = context.storage_scope()?;
-            let project = scope.project_scope();
             let mut connection = self.database.connect_postgres()?;
             let mut transaction =
                 connection.transaction().context("begin PostgreSQL task log append")?;
 
-            let task_exists = transaction
-                .query_opt(
-                    "SELECT id FROM scheduler_tasks
-                 WHERE platform_id = $1 AND company_id = $2 AND project_id = $3 AND id = $4
-                 FOR UPDATE",
-                    &[
-                        &project.platform_id().as_ref(),
-                        &project.company_id().as_ref(),
-                        &project.project_id().as_ref(),
-                        &request.task_id.as_str(),
-                    ],
-                )
-                .context("lock scoped PostgreSQL task for log append")?
-                .is_some();
-            if !task_exists {
+            if !lock_task_for_log(&mut transaction, &scope, &request.task_id)? {
                 bail!("PostgreSQL task log task not found: {}", request.task_id.as_str());
             }
             ensure_run_matches_task(
@@ -294,6 +279,26 @@ fn load_run_task_id(
             TaskId::new(task_id).context("parse PostgreSQL run task id")
         })
         .transpose()
+}
+
+pub(super) fn lock_task_for_log(
+    client: &mut impl GenericClient,
+    scope: &AgentSchedulerScope,
+    task_id: &TaskId,
+) -> Result<bool> {
+    let project = scope.project_scope();
+    let row = client.query_opt(
+        "SELECT id FROM scheduler_tasks
+         WHERE platform_id = $1 AND company_id = $2 AND project_id = $3 AND id = $4
+         FOR UPDATE",
+        &[
+            &project.platform_id().as_ref(),
+            &project.company_id().as_ref(),
+            &project.project_id().as_ref(),
+            &task_id.as_str(),
+        ],
+    ).context("lock scoped PostgreSQL task for log append")?;
+    Ok(row.is_some())
 }
 
 pub(super) fn insert_task_log_with_client(

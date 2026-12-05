@@ -523,12 +523,15 @@ impl<'a> AgentTaskBoardService<'a> {
                 if let Some(change) = change {
                     detail::apply_change(&mut metadata, "", change, None, now_ms, task_id, load_task)?;
                 }
-                Ok(AgentTaskBoardUpdate {
-                    title: None,
-                    status: None,
-                    metadata: Value::Object(metadata),
-                    updated_at_ms: TimestampMs(now_ms.0.max(current.updated_at_ms.0)),
-                })
+                Ok((
+                    AgentTaskBoardUpdate {
+                        title: None,
+                        status: None,
+                        metadata: Value::Object(metadata),
+                        updated_at_ms: TimestampMs(now_ms.0.max(current.updated_at_ms.0)),
+                    },
+                    None,
+                ))
             },
         )?;
         let Some(edit) = outcome else {

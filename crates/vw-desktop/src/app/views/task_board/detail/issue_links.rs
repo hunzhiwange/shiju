@@ -18,10 +18,14 @@ use desktop_ui_controls::system_settings_common::{
     icons::icon_btn_tooltip_style, settings_flexible_row_with_label,
     settings_modal_overlay_with_escape,
 };
-use iced::widget::{Container, Space, Text, button, column, container, row, text, tooltip};
+use iced::widget::{
+    Container, Space, Text, button, column, container, hover, opaque, row, text, tooltip,
+};
 use iced::{Alignment, Element, Length, Theme};
 use std::time::Duration;
 use vw_api_agent_scheduler::AgentSchedulerTaskIssueLink as IssueLink;
+
+const REMOVE_ACTION_SIZE: u32 = 24;
 
 pub(super) fn view<'a>(
     app: &'a App,
@@ -123,7 +127,7 @@ fn link_row<'a>(
         ..Default::default()
     });
     let marker: Element<'_, Message> = kind.map_or_else(|| icon(glyph).into(), task_type::icon);
-    let mut label = row![marker, title].spacing(8).align_y(Alignment::Center);
+    let mut label = row![title].spacing(8).align_y(Alignment::Center);
     if let Some((url, note)) = web_details {
         preview = preview.push(muted(url.as_str()).wrapping(text::Wrapping::WordOrGlyph));
         let summary = if note.is_empty() {
@@ -132,29 +136,60 @@ fn link_row<'a>(
             preview = preview.push(wrapped(note.as_str(), 13));
             format!("{url} · {note}")
         };
-        label = label.push(muted_line(SingleLineLabel::new(summary, 12.0)));
+        label = label.push(
+            muted_line(SingleLineLabel::new(summary, 12.0).shrink())
+                .width(Length::Fill)
+                .align_x(Alignment::End),
+        );
     }
-    let link_button =
-        button(label).width(Length::Fill).padding([5, 7]).style(quiet_action).on_press_maybe(open);
     let preview = container(preview).max_width(380).padding([4, 7]).style(icon_btn_tooltip_style);
-    let link_button = tooltip(link_button, preview, tooltip::Position::Top)
+    let label = tooltip(label, preview, tooltip::Position::Top)
         .delay(Duration::from_millis(400))
         .gap(5)
         .padding(0);
-    let mut line = row![link_button].spacing(6).align_y(Alignment::Center);
+    let link_button = button(row![marker, label].spacing(8).align_y(Alignment::Center))
+        .width(Length::Fill)
+        .padding([5, 7])
+        .style(quiet_action)
+        .on_press_maybe(open);
+    let mut line = row![link_button].spacing(6).align_y(Alignment::Center).width(Length::Fill);
     if let Some(status) = status {
-        line = line.push(muted_line(SingleLineLabel::new(status, 12.0).shrink()).max_width(110));
+        line = line.push(
+            muted_line(SingleLineLabel::new(status, 12.0).shrink())
+                .max_width(110)
+                .padding(iced::Padding::ZERO.right(7)),
+        );
     }
-    if editable {
-        line = line.push(discussion::with_tooltip(
-            button(icon(Icon::X))
-                .padding(6)
-                .style(quiet_action)
-                .on_press_maybe(idle.then(|| message(Event::Remove(link.clone())))),
-            i18n.__("移除链接"),
-        ));
+    if !editable {
+        return line.into();
     }
-    line.width(Length::Fill).into()
+    let remove = discussion::with_tooltip(
+        button(icon(Icon::X))
+            .width(REMOVE_ACTION_SIZE)
+            .height(REMOVE_ACTION_SIZE)
+            .padding(5)
+            .style(|theme: &Theme, status| {
+                let mut style = rounded_action_btn_style(theme, status);
+                let background = theme.extended_palette().background;
+                let color = match status {
+                    button::Status::Hovered => background.weak.color,
+                    button::Status::Pressed => background.strong.color,
+                    _ => background.base.color,
+                };
+                style.background = Some(color.into());
+                style.border = iced::border::rounded(5);
+                style
+            })
+            .on_press_maybe(idle.then(|| message(Event::Remove(link.clone())))),
+        i18n.__("移除链接"),
+    );
+    hover(
+        line,
+        container(opaque(remove))
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
+            .padding(iced::Padding::ZERO.left(3)),
+    )
 }
 
 fn muted_line(label: SingleLineLabel) -> Container<'static, Message> {

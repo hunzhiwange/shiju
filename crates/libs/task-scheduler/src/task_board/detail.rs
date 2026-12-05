@@ -6,12 +6,13 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use vw_api_transport::ProjectScope;
 
-use crate::store::tasks::AgentTaskBoardPropertyUpdate;
+use crate::store::{logs::task_detail_activity_log, tasks::AgentTaskBoardPropertyUpdate};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use vw_api_agent_scheduler::{
     AgentSchedulerSubtaskChange, AgentSchedulerTaskAgentTurnDto, AgentSchedulerTaskAgentTurnStatus,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCollaborationDto, AgentSchedulerTaskCommentDto,
-    AgentSchedulerScope, AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
+    AgentSchedulerScope, AgentSchedulerTaskDetailActivity as Activity,
+    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
     AgentSchedulerTaskIssueLink, AgentSchedulerTaskReactionDto,
     AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS, TASK_REACTION_GROUPS,
 };
@@ -235,7 +236,7 @@ impl AgentTaskBoardService<'_> {
                 task.metadata.get("task_board.archived").and_then(Value::as_bool) != Some(true),
                 "task has been archived"
             );
-            self.store.delete_task_attachment(context, id, attachment)?;
+            self.store.delete_task_attachment(context, id, attachment, now)?;
             return Ok(self.task_detail(context, id)?.map(|detail| (detail, false)));
         }
         if let AgentSchedulerTaskDetailChange::Comment { file_ids, .. } = &change
@@ -344,7 +345,7 @@ impl AgentTaskBoardService<'_> {
                 let deleting_work_log =
                     matches!(&change, AgentSchedulerTaskDetailChange::DeleteWorkLog { .. });
                 let mut metadata = object_metadata(task.metadata.clone())?;
-                inserted = apply_change(
+                let activity = apply_change(
                     &mut metadata,
                     author,
                     change,
@@ -353,18 +354,20 @@ impl AgentTaskBoardService<'_> {
                     &task.id,
                     load_task,
                 )?;
+                inserted = matches!(&activity, Some(Activity::CommentPosted { .. }));
+                let activity = activity.map(|activity| {
+                    task_detail_activity_log(author, task.id.clone(), now, activity)
+                });
                 let metadata = Value::Object(metadata);
                 let updated_at_ms = if deleting_work_log && metadata == task.metadata {
                     task.updated_at_ms
                 } else {
                     TimestampMs(now.0.max(task.updated_at_ms.0))
                 };
-                Ok(AgentTaskBoardUpdate {
-                    title: None,
-                    status: None,
-                    metadata,
-                    updated_at_ms,
-                })
+                Ok((
+                    AgentTaskBoardUpdate { title: None, status: None, metadata, updated_at_ms },
+                    activity,
+                ))
             },
         )?;
         changed
@@ -392,28 +395,46 @@ impl AgentTaskBoardService<'_> {
         status: AgentSchedulerTaskAgentTurnStatus,
         response: String,
         execution: Option<AgentSchedulerTaskReplyExecutionDto>,
+        now: TimestampMs,
     ) -> Result<()> {
-        self.store.edit_task_board_task(context, id, Default::default(), |task| {
-            let mut metadata = object_metadata(task.metadata.clone())?;
-            let mut detail = read_collaboration(metadata.get(COLLABORATION_KEY))?;
-            let turn = detail
-                .detail
-                .comments
-                .iter_mut()
-                .find(|comment| comment.id == comment_id)
-                .and_then(|comment| comment.agent_turn.as_mut())
-                .context("task reply turn not found")?;
-            turn.status = status;
-            turn.response = response;
-            turn.execution = execution;
-            metadata.insert(COLLABORATION_KEY.to_owned(), serde_json::to_value(detail)?);
-            Ok(AgentTaskBoardUpdate {
-                title: None,
-                status: None,
-                metadata: Value::Object(metadata),
-                updated_at_ms: task.updated_at_ms,
-            })
-        })?;
+        self.store.edit_task_board_task_with_property_update(
+            context,
+            id,
+            AgentTaskBoardPropertyUpdate::Set(Default::default()),
+            None,
+            |task, _| {
+                let mut metadata = object_metadata(task.metadata.clone())?;
+                let mut detail = read_collaboration(metadata.get(COLLABORATION_KEY))?;
+                let turn = detail
+                    .detail
+                    .comments
+                    .iter_mut()
+                    .find(|comment| comment.id == comment_id)
+                    .and_then(|comment| comment.agent_turn.as_mut())
+                    .context("task reply turn not found")?;
+                let activity = (turn.status != status).then(|| {
+                    task_detail_activity_log(
+                        &turn.agent,
+                        task.id.clone(),
+                        now,
+                        Activity::ReplyStatusChanged { status },
+                    )
+                });
+                turn.status = status;
+                turn.response = response;
+                turn.execution = execution;
+                metadata.insert(COLLABORATION_KEY.to_owned(), serde_json::to_value(detail)?);
+                Ok((
+                    AgentTaskBoardUpdate {
+                        title: None,
+                        status: None,
+                        metadata: Value::Object(metadata),
+                        updated_at_ms: task.updated_at_ms,
+                    },
+                    activity,
+                ))
+            },
+        )?;
         Ok(())
     }
 }
@@ -587,7 +608,7 @@ fn set_reaction(
     emoji: String,
     reacted: bool,
     count: usize,
-) -> Result<()> {
+) -> Result<bool> {
     ensure!(
         TASK_REACTION_GROUPS
             .iter()
@@ -596,17 +617,19 @@ fn set_reaction(
     );
     if reacted {
         if reactions.get(&emoji).is_some_and(|authors| authors.contains(author)) {
-            return Ok(());
+            return Ok(false);
         }
         ensure!(count < MAX_REACTIONS, "task reaction limit reached");
         reactions.entry(emoji).or_default().insert(author.to_owned());
+        return Ok(true);
     } else if let Some(authors) = reactions.get_mut(&emoji) {
-        authors.remove(author);
+        let removed = authors.remove(author);
         if authors.is_empty() {
             reactions.remove(&emoji);
         }
+        return Ok(removed);
     }
-    Ok(())
+    Ok(false)
 }
 
 fn validate_duplicate_of(
@@ -644,21 +667,23 @@ pub(super) fn apply_change(
     now: TimestampMs,
     task_id: &TaskId,
     load_task: &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
-) -> Result<bool> {
+) -> Result<Option<Activity>> {
     let mut stored = read_collaboration(metadata.get(COLLABORATION_KEY))?;
     let detail = &mut stored.detail;
-    let mut inserted = false;
+    let mut activity = None;
     match change {
         AgentSchedulerTaskDetailChange::SetReaction { emoji, reacted } => {
             let mut reactions = read_reactions(metadata.get(REACTIONS_KEY))?;
             let count = reactions.values().map(BTreeSet::len).sum();
-            set_reaction(&mut reactions, author, emoji, reacted, count)?;
+            let changed = set_reaction(&mut reactions, author, emoji.clone(), reacted, count)?;
             if reactions.is_empty() {
                 metadata.remove(REACTIONS_KEY);
             } else {
                 metadata.insert(REACTIONS_KEY.to_owned(), serde_json::to_value(reactions)?);
             }
-            return Ok(false);
+            return Ok(changed.then_some(Activity::ReactionChanged {
+                emoji, comment: false, added: reacted,
+            }));
         }
         AgentSchedulerTaskDetailChange::SetCommentReaction { id, emoji, reacted } => {
             ensure!(
@@ -672,10 +697,13 @@ pub(super) fn apply_change(
                 .map(BTreeSet::len)
                 .sum();
             let reactions = stored.comment_reactions.entry(id.clone()).or_default();
-            set_reaction(reactions, author, emoji, reacted, count)?;
+            let changed = set_reaction(reactions, author, emoji.clone(), reacted, count)?;
             if reactions.is_empty() {
                 stored.comment_reactions.remove(&id);
             }
+            activity = changed.then_some(Activity::ReactionChanged {
+                emoji, comment: true, added: reacted,
+            });
         }
         AgentSchedulerTaskDetailChange::EditComment { id, body, expected_body } => {
             let comment = detail
@@ -686,7 +714,7 @@ pub(super) fn apply_change(
             ensure!(comment.author == author, "only the author can edit this comment");
             let body = body.trim();
             if comment.body == body {
-                return Ok(false);
+                return Ok(None);
             }
             ensure!(comment.body == expected_body, "comment has changed since editing began");
             validate_comment_body(
@@ -695,14 +723,15 @@ pub(super) fn apply_change(
             )?;
             comment.body = body.to_owned();
             comment.edited_at_ms = Some(now);
+            activity = Some(Activity::CommentEdited);
         }
         AgentSchedulerTaskDetailChange::DeleteComment { id } => {
             let Some(comment) = detail.comments.iter_mut().find(|comment| comment.id == id) else {
-                return Ok(false);
+                return Ok(None);
             };
             ensure!(comment.author == author, "only the author can delete this comment");
             if comment.deleted {
-                return Ok(false);
+                return Ok(None);
             }
             comment.deleted = true;
             comment.body.clear();
@@ -711,6 +740,7 @@ pub(super) fn apply_change(
             comment.agent_turn = None;
             comment.edited_at_ms = None;
             stored.comment_reactions.remove(&id);
+            activity = Some(Activity::CommentDeleted);
         }
         AgentSchedulerTaskDetailChange::SetThreadResolved { id, resolved } => {
             let root = detail
@@ -718,12 +748,16 @@ pub(super) fn apply_change(
                 .iter_mut()
                 .find(|comment| comment.id == id && comment.reply_to.is_none())
                 .context("comment thread not found")?;
+            if root.resolved_at_ms.is_some() == resolved {
+                return Ok(None);
+            }
             root.resolved_at_ms = resolved.then(|| root.resolved_at_ms.unwrap_or(now));
+            activity = Some(if resolved { Activity::ThreadResolved } else { Activity::ThreadReopened });
         }
         AgentSchedulerTaskDetailChange::SetAssignee { assignee } => {
             let assignee = validate_assignee(&assignee)?;
             metadata.insert("assignee".to_owned(), json!(assignee));
-            return Ok(false);
+            return Ok(None);
         }
         AgentSchedulerTaskDetailChange::SetFollower { member_id, following, keep_viewer_following } => {
             let member_id = validate_assignee(&member_id)?;
@@ -745,11 +779,11 @@ pub(super) fn apply_change(
         }
         AgentSchedulerTaskDetailChange::SetPriority { priority } => {
             metadata.insert("priority".to_owned(), json!(priority));
-            return Ok(false);
+            return Ok(None);
         }
         AgentSchedulerTaskDetailChange::SetParent { parent_task_id } => {
             crate::store::tasks::set_parent(task_id, metadata, parent_task_id, load_task)?;
-            return Ok(false);
+            return Ok(None);
         }
         AgentSchedulerTaskDetailChange::SetSubtaskPhase { phase } => {
             if let Some(phase) = phase {
@@ -758,7 +792,7 @@ pub(super) fn apply_change(
             } else {
                 metadata.remove(SUBTASK_PHASE_KEY);
             }
-            return Ok(false);
+            return Ok(None);
         }
         AgentSchedulerTaskDetailChange::SetDuplicateOf { original_task_id } => {
             if let Some(original_id) = original_task_id {
@@ -768,7 +802,7 @@ pub(super) fn apply_change(
             } else {
                 metadata.remove(DUPLICATE_OF_TASK_KEY);
             }
-            return Ok(false);
+            return Ok(None);
         }
         AgentSchedulerTaskDetailChange::Comment {
             id, reply_to, body, attachments, file_ids, delivery,
@@ -793,7 +827,7 @@ pub(super) fn apply_change(
                             == delivery.as_ref().map(|delivery| &delivery.agent),
                     "comment ID already exists"
                 );
-                return Ok(false);
+                return Ok(None);
             }
             ensure!(delivery.is_some() == agent_turn.is_some(), "invalid task reply delivery");
             if let Some(parent) = &reply_to {
@@ -811,6 +845,7 @@ pub(super) fn apply_change(
                 ensure!(parent.resolved_at_ms.is_none(), "comment thread has been resolved");
             }
             ensure!(detail.comments.len() < 1000, "task comment limit reached");
+            activity = Some(Activity::CommentPosted { comment_id: id.clone(), reply: reply_to.is_some() });
             detail.comments.push(AgentSchedulerTaskCommentDto {
                 id,
                 reply_to,
@@ -826,7 +861,6 @@ pub(super) fn apply_change(
                 can_manage: false,
                 reactions: Vec::new(),
             });
-            inserted = true;
         }
         AgentSchedulerTaskDetailChange::SetStartDate { date } => {
             detail.start_date = validate_date(date)?
@@ -851,14 +885,22 @@ pub(super) fn apply_change(
             time_tracking::optional_seconds(remaining_minutes_override, remaining_second_remainder)?,
         )?,
         AgentSchedulerTaskDetailChange::SaveWorkLog { log } => {
-            time_tracking::save_log(&mut detail.time_tracking, author, log, now)?;
+            let action = if log.expected_revision.is_some() {
+                Activity::WorkLogEdited
+            } else {
+                Activity::WorkLogAdded { work_log_id: log.id.clone() }
+            };
+            if time_tracking::save_log(&mut detail.time_tracking, author, log, now)? {
+                activity = Some(action);
+            }
         }
         AgentSchedulerTaskDetailChange::DeleteWorkLog { id, expected_revision } => {
             let deleted =
                 time_tracking::delete_log(&mut detail.time_tracking, author, &id, expected_revision)?;
             if !deleted {
-                return Ok(false);
+                return Ok(None);
             }
+            activity = Some(Activity::WorkLogDeleted);
         }
         AgentSchedulerTaskDetailChange::AddIssueLink { link } => {
             issue_links::add(&mut detail.issue_links, task_id, link, load_task)?;
@@ -885,7 +927,7 @@ pub(super) fn apply_change(
     }
     validate_date_order(detail)?;
     metadata.insert(COLLABORATION_KEY.to_owned(), serde_json::to_value(stored)?);
-    Ok(inserted)
+    Ok(activity)
 }
 
 fn validate_comment_body(body: &str, has_attachments: bool) -> Result<()> {

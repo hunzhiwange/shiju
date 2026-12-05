@@ -243,6 +243,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 Status::Running,
                 String::new(),
                 None,
+                current_timestamp_ms(),
             ) {
                 Ok(()) => {
                     let started = Instant::now();
@@ -302,7 +303,10 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             };
             let _guard = lock.lock().await;
             if service
-                .update_reply_turn(&context, task_id, &comment_id, status, response, execution)
+                .update_reply_turn(
+                    &context, task_id, &comment_id, status, response, execution,
+                    current_timestamp_ms(),
+                )
                 .is_err()
             {
                 tracing::warn!("could not persist the result of a task ACP reply");

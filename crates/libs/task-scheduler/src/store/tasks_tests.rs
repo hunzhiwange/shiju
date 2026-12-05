@@ -1091,7 +1091,8 @@ fn for_each_task_store_provider(
 fn task_copy_creates_a_new_tree_and_reciprocal_issue_links_atomically() -> Result<()> {
     use vw_api_agent_scheduler::{
         AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
-        AgentSchedulerTaskIssueLink,
+        AgentSchedulerTaskChangeField as Field, AgentSchedulerTaskChangeValue as Value,
+        AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskIssueLink,
     };
     use vw_api_transport::id::UserId;
 
@@ -1158,6 +1159,18 @@ fn task_copy_creates_a_new_tree_and_reciprocal_issue_links_atomically() -> Resul
             .expect("saved copy request");
         assert!(!created);
         assert_eq!(retried, copied);
+        let logs = store.list_task_logs(context, &source.id)?;
+        assert_eq!(logs.len(), 2);
+        let link_log = logs[1].field_changes.as_ref().unwrap();
+        assert_eq!(link_log.author, copier.as_ref());
+        assert_eq!(link_log.changes.len(), 1);
+        assert_eq!(link_log.changes[0].field, Field::IssueLinks);
+        assert_eq!(link_log.changes[0].from, None);
+        assert_eq!(link_log.changes[0].to, Some(Value::Content));
+        assert_eq!(
+            link_log.activity,
+            Some(Activity::TaskCopied { task_id: root.id.as_str().into() }),
+        );
 
         let before = store.list_tasks(context, AgentTaskFilter::default())?.len();
         let events_before = store.list_events_after(context, None, 100)?.len();
@@ -1214,7 +1227,10 @@ fn numbered_task_creation_is_sequential_and_retries_reuse_the_number() -> Result
 
 #[test]
 fn task_attachments_keep_binary_content_scoped_to_the_task() -> Result<()> {
-    use vw_api_agent_scheduler::{AgentSchedulerTaskAttachmentDto, MAX_TASK_ATTACHMENTS};
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskDetailActivity as Activity,
+        MAX_TASK_ATTACHMENTS,
+    };
 
     for_each_task_store_provider(|store, context| {
         let task_id = TaskId::new("task-with-attachment")?;
@@ -1241,6 +1257,21 @@ fn task_attachments_keep_binary_content_scoped_to_the_task() -> Result<()> {
         assert!(!store.write_task_attachment(context, &task_id, &attachment, &content, TimestampMs(12))?);
         assert_eq!(store.list_task_attachments(context, &task_id)?.len(), MAX_TASK_ATTACHMENTS);
 
+        store.delete_task_attachment(context, &task_id, "attachment-0", TimestampMs(13))?;
+        store.delete_task_attachment(context, &task_id, "attachment-0", TimestampMs(14))?;
+        let logs = store.list_task_logs(context, &task_id)?;
+        assert_eq!(logs.len(), MAX_TASK_ATTACHMENTS + 1);
+        for log in &logs[..MAX_TASK_ATTACHMENTS] {
+            assert_eq!(
+                log.field_changes.as_ref().unwrap().activity,
+                Some(Activity::AttachmentAdded),
+            );
+        }
+        assert_eq!(
+            logs[MAX_TASK_ATTACHMENTS].field_changes.as_ref().unwrap().activity,
+            Some(Activity::AttachmentRemoved),
+        );
+
         store.edit_task_board_task(context, &task_id, Default::default(), |task| {
             let mut metadata = task.metadata.clone();
             metadata["task_board.deleted"] = json!(true);
@@ -1251,7 +1282,7 @@ fn task_attachments_keep_binary_content_scoped_to_the_task() -> Result<()> {
                 updated_at_ms: task.updated_at_ms,
             })
         })?;
-        assert!(store.read_task_attachment(context, &task_id, "attachment-0")?.is_none());
+        assert!(store.read_task_attachment(context, &task_id, "attachment-1")?.is_none());
         Ok(())
     })
 }
@@ -1260,6 +1291,7 @@ fn task_attachments_keep_binary_content_scoped_to_the_task() -> Result<()> {
 fn issue_links_store_scoped_tasks_and_safe_web_urls() -> Result<()> {
     use crate::task_board::AgentTaskBoardService;
     use vw_api_agent_scheduler::{
+        AgentSchedulerTaskChangeField as Field, AgentSchedulerTaskChangeValue as Value,
         AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as Link,
     };
 
@@ -1302,6 +1334,25 @@ fn issue_links_store_scoped_tasks_and_safe_web_urls() -> Result<()> {
         save(Change::RemoveIssueLink { link: webpage.clone() })?;
         save(Change::RemoveIssueLink { link: webpage })?;
         assert_eq!(links()?, vec![task(target.as_str())]);
+        let pull = "https://example.test/team/project/pull/12";
+        for _ in 0..2 {
+            save(Change::LinkPullRequest { url: pull.into() })?;
+        }
+        for _ in 0..2 {
+            save(Change::UnlinkPullRequest { url: pull.into() })?;
+        }
+        let changes = store.list_task_logs(context, &source)?.into_iter()
+            .flat_map(|log| log.field_changes.unwrap().changes)
+            .map(|change| (change.field, change.from, change.to))
+            .collect::<Vec<_>>();
+        assert_eq!(changes, vec![
+            (Field::IssueLinks, None, Some(Value::Content)),
+            (Field::IssueLinks, None, Some(Value::Content)),
+            (Field::IssueLinks, Some(Value::Content), None),
+            (Field::PullRequests, None, Some(Value::Content)),
+            (Field::PullRequests, Some(Value::Content), None),
+        ]);
+        assert!(store.list_task_logs(context, &target)?.is_empty());
         Ok(())
     })
 }
@@ -1351,8 +1402,8 @@ fn issue_links_distinguish_projects_without_crossing_tenants() -> Result<()> {
 fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
     use crate::task_board::AgentTaskBoardService;
     use vw_api_agent_scheduler::{
-        AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskRemainingAdjustment as Adjustment,
-        AgentSchedulerTaskWorkLogChange as LogChange,
+        AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
+        AgentSchedulerTaskRemainingAdjustment as Adjustment, AgentSchedulerTaskWorkLogChange as LogChange,
     };
 
     for_each_task_store_provider(|store, context| {
@@ -1375,17 +1426,17 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
             remaining_minutes_override: None,
             remaining_second_remainder: 0,
         })?;
-        save(Change::SaveWorkLog {
-            log: LogChange {
-                id: "work-1".into(),
-                expected_revision: None,
-                started_at_ms: start,
-                spent_minutes: 60,
-                spent_second_remainder: 3,
-                description: "实现任务".into(),
-                remaining: Adjustment::Auto,
-            },
-        })?;
+        let log = LogChange {
+            id: "work-1".into(),
+            expected_revision: None,
+            started_at_ms: start,
+            spent_minutes: 60,
+            spent_second_remainder: 3,
+            description: "实现任务".into(),
+            remaining: Adjustment::Auto,
+        };
+        save(Change::SaveWorkLog { log: log.clone() })?;
+        save(Change::SaveWorkLog { log: log.clone() })?;
         save(Change::SetDueDate { date: Some("2026-12-03".into()) })?;
         let tracking = service.task_detail(context, &task)?.unwrap().collaboration.time_tracking;
         assert_eq!(tracking.started_at_ms, Some(start));
@@ -1396,6 +1447,22 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
         assert_eq!(tracking.remaining_seconds(), Some(3602));
         assert_eq!(tracking.work_logs.len(), 1);
         assert!(tracking.work_logs[0].can_manage);
+        save(Change::SaveWorkLog { log: LogChange { expected_revision: Some(1), ..log.clone() } })?;
+        save(Change::SaveWorkLog { log: LogChange {
+            expected_revision: Some(1), description: "实现并验证任务".into(), ..log
+        } })?;
+        for _ in 0..2 {
+            save(Change::DeleteWorkLog { id: "work-1".into(), expected_revision: 2 })?;
+        }
+        assert!(service.task_detail(context, &task)?.unwrap().collaboration.time_tracking.work_logs.is_empty());
+        let activities = store.list_task_logs(context, &task)?.into_iter()
+            .filter_map(|log| log.field_changes.and_then(|details| details.activity))
+            .collect::<Vec<_>>();
+        assert_eq!(activities, vec![
+            Activity::WorkLogAdded { work_log_id: "work-1".into() },
+            Activity::WorkLogEdited,
+            Activity::WorkLogDeleted,
+        ]);
         Ok(())
     })
 }
@@ -1591,9 +1658,10 @@ fn workflow_handoff_same_step_and_stale_run_match_across_storage_backends() -> R
 #[test]
 fn task_board_creation_keeps_properties_and_hierarchy_atomic_on_both_backends() -> Result<()> {
     use vw_api_agent_scheduler::{
-        AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskPropertyDto,
-        AgentSchedulerTaskPropertyKind, AgentSchedulerTaskPropertyValue,
-        TASK_PROPERTY_VALUES_METADATA_KEY,
+        AgentSchedulerMoveTaskPayloadDto, AgentSchedulerTaskBoardCreateDetailsDto,
+        AgentSchedulerTaskChangeField as Field, AgentSchedulerTaskDetailActivity as Activity,
+        AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyKind,
+        AgentSchedulerTaskPropertyValue, TASK_PROPERTY_VALUES_METADATA_KEY,
     };
 
     for_each_task_store_provider(|store, context| {
@@ -1668,6 +1736,59 @@ fn task_board_creation_keeps_properties_and_hierarchy_atomic_on_both_backends() 
             service.task_detail(context, &child.id)?.expect("child task").parent_task_id.as_deref(),
             Some("middle")
         );
+
+        for (parent, subtask) in [(&top.id, &middle.id), (&middle.id, &child.id)] {
+            let logs = store.list_task_logs(context, parent)?;
+            assert_eq!(logs.len(), 1);
+            assert_eq!(
+                logs[0].field_changes.as_ref().unwrap().activity,
+                Some(Activity::SubtaskAdded { task_id: subtask.as_str().into() }),
+            );
+        }
+
+        for now in [20, 21] {
+            service.change_task_detail(
+                context, &child.id, "member",
+                Change::SetParent { parent_task_id: Some(top.id.as_str().into()) },
+                None, TimestampMs(now),
+            )?;
+        }
+        let child_id = child.id.as_str().to_owned();
+        for (parent, activity) in [
+            (&middle.id, Activity::SubtaskRemoved { task_id: child_id.clone() }),
+            (&top.id, Activity::SubtaskAdded { task_id: child_id }),
+        ] {
+            let logs = store.list_task_logs(context, parent)?;
+            assert_eq!(logs.len(), 2);
+            assert_eq!(logs[1].field_changes.as_ref().unwrap().activity, Some(activity));
+        }
+        service.change_task_detail(
+            context, &child.id, "member", Change::SetPriority { priority: 7 }, None, TimestampMs(22),
+        )?;
+        service.move_task(
+            context, &child.id,
+            AgentSchedulerMoveTaskPayloadDto {
+                from_status_key: None,
+                to_status_key: "backlog".into(),
+                to_status: None,
+                order_no: None,
+            },
+            None, TimestampMs(23),
+        )?;
+        service.archive_task(context, &child.id, None, TimestampMs(24))?;
+        service.restore_task(context, &child.id, None, TimestampMs(25))?;
+        service.soft_delete_task(context, &child.id, None, TimestampMs(26))?;
+        let child_id = || child.id.as_str().to_owned();
+        let logs = store.list_task_logs(context, &top.id)?;
+        let details = logs[2..].iter().map(|log| log.field_changes.as_ref().unwrap()).collect::<Vec<_>>();
+        assert_eq!(details[0].changes[0].field, Field::Priority);
+        assert_eq!(details.iter().filter_map(|entry| entry.activity.clone()).collect::<Vec<_>>(), vec![
+            Activity::SubtaskUpdated { task_id: child_id() },
+            Activity::SubtaskStatusChanged { task_id: child_id() },
+            Activity::SubtaskArchived { task_id: child_id() },
+            Activity::SubtaskRestored { task_id: child_id() },
+            Activity::SubtaskDeleted { task_id: child_id() },
+        ]);
         Ok(())
     })
 }
@@ -1745,7 +1866,8 @@ fn task_followers_preserve_existing_members_and_distinguish_an_empty_list() -> R
 #[test]
 fn task_reactions_are_idempotent_and_scoped_to_the_actor() -> Result<()> {
     use vw_api_agent_scheduler::{
-        AgentSchedulerTaskDetailChange::SetReaction, AgentSchedulerTaskReactionDto,
+        AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange::SetReaction,
+        AgentSchedulerTaskReactionDto,
     };
 
     for_each_task_store_provider(|store, context| {
@@ -1781,6 +1903,17 @@ fn task_reactions_are_idempotent_and_scoped_to_the_actor() -> Result<()> {
         );
         set("another-reactor", "👍", false)?;
         assert!(reactions()?.is_empty());
+        let activities = store.list_task_logs(context, &task.id)?.into_iter()
+            .map(|log| log.field_changes.unwrap())
+            .map(|entry| (entry.author, entry.activity))
+            .collect::<Vec<_>>();
+        let reaction = |added| Some(Activity::ReactionChanged { emoji: "👍".into(), comment: false, added });
+        assert_eq!(activities, vec![
+            (viewer.into(), reaction(true)),
+            ("another-reactor".into(), reaction(true)),
+            (viewer.into(), reaction(false)),
+            ("another-reactor".into(), reaction(false)),
+        ]);
         Ok(())
     })
 }
@@ -1788,7 +1921,8 @@ fn task_reactions_are_idempotent_and_scoped_to_the_actor() -> Result<()> {
 #[test]
 fn comment_reactions_and_resolution_persist_on_their_own_thread() -> Result<()> {
     use vw_api_agent_scheduler::{
-        AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskReactionDto,
+        AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
+        AgentSchedulerTaskReactionDto,
     };
 
     for_each_task_store_provider(|store, context| {
@@ -1846,13 +1980,24 @@ fn comment_reactions_and_resolution_persist_on_their_own_thread() -> Result<()> 
         );
         save(viewer, resolve("root", false), 23)?;
         assert!(save(viewer, comment("late", Some("root")), 24)?.unwrap().1);
+        let activities = store.list_task_logs(context, &task.id)?.into_iter()
+            .filter_map(|log| log.field_changes.and_then(|details| details.activity))
+            .filter(|entry| !matches!(entry, Activity::CommentPosted { .. }))
+            .collect::<Vec<_>>();
+        let reaction = |added| Activity::ReactionChanged { emoji: "👍".into(), comment: true, added };
+        assert_eq!(activities, vec![
+            reaction(true), reaction(true), Activity::ThreadResolved,
+            reaction(false), Activity::ThreadReopened,
+        ]);
         Ok(())
     })
 }
 
 #[test]
 fn editing_and_deleting_comments_enforces_ownership_and_preserves_replies() -> Result<()> {
-    use vw_api_agent_scheduler::AgentSchedulerTaskDetailChange as Change;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
+    };
 
     for_each_task_store_provider(|store, context| {
         let task = store.create_task(context, finite_task("edit-comments")?)?;
@@ -1898,6 +2043,77 @@ fn editing_and_deleting_comments_enforces_ownership_and_preserves_replies() -> R
         assert_eq!(comments[1].reply_to.as_deref(), Some("root"));
         assert!(save(viewer, post("root", None)).is_err());
         save(viewer, delete())?;
+        let logs = store.list_task_logs(context, &task.id)?;
+        assert_eq!(logs.len(), 4);
+        let changes = logs.into_iter().map(|log| log.field_changes.unwrap()).collect::<Vec<_>>();
+        assert!(changes.iter().all(|activity| activity.changes.is_empty()));
+        assert_eq!(changes[1].author, "other-member");
+        assert_eq!(changes.into_iter().filter_map(|entry| entry.activity).collect::<Vec<_>>(), vec![
+            Activity::CommentPosted { comment_id: "root".into(), reply: false },
+            Activity::CommentPosted { comment_id: "reply".into(), reply: true },
+            Activity::CommentEdited,
+            Activity::CommentDeleted,
+        ]);
+        Ok(())
+    })
+}
+
+#[test]
+fn task_agent_reply_status_changes_are_logged_without_the_response() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskAgentTurnDto, AgentSchedulerTaskAgentTurnStatus as Status,
+        AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
+        AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let task = store.create_task(context, finite_task("task-reply-activity")?)?;
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let author = context.scope().project_scope().user_id().as_ref();
+        let agent = "acp-test";
+        let comment_id = "comment-with-reply";
+        service.change_task_detail(
+            context,
+            &task.id,
+            author,
+            Change::Comment {
+                id: comment_id.into(),
+                reply_to: None,
+                body: "Private note".into(),
+                attachments: Vec::new(),
+                file_ids: Vec::new(),
+                delivery: Some(AgentSchedulerTaskReplyDelivery {
+                    agent: agent.into(),
+                    mode: AgentSchedulerTaskReplyMode::Start,
+                    active_turn_id: None,
+                }),
+            },
+            Some(AgentSchedulerTaskAgentTurnDto {
+                agent: agent.into(),
+                session_id: "test-session".into(),
+                status: Status::Queued,
+                response: String::new(),
+                execution: None,
+            }),
+            TimestampMs(10),
+        )?;
+
+        for (status, now) in [(Status::Running, 11), (Status::Completed, 12), (Status::Completed, 13)] {
+            service.update_reply_turn(
+                context, &task.id, comment_id, status, "Private response".into(), None, TimestampMs(now),
+            )?;
+        }
+        let logs = store.list_task_logs(context, &task.id)?;
+        assert_eq!(logs.len(), 3);
+        for (log, status, now) in
+            [(&logs[1], Status::Running, 11), (&logs[2], Status::Completed, 12)]
+        {
+            let entry = log.field_changes.as_ref().unwrap();
+            assert_eq!(entry.author, agent);
+            assert_eq!(entry.activity, Some(Activity::ReplyStatusChanged { status }));
+            assert_eq!(log.timestamp_ms, TimestampMs(now));
+            assert!(!serde_json::to_string(entry)?.contains("Private"));
+        }
         Ok(())
     })
 }

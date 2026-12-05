@@ -1,13 +1,14 @@
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use vw_api_agent_scheduler::{AgentSchedulerTaskAttachmentDto, MAX_TASK_ATTACHMENTS};
 use vw_api_transport::common::TimestampMs;
 
 use crate::domain::TaskId;
 
+use super::logs::{attachment_change_log, insert_task_log_with_conn};
 use super::{
     AgentSchedulerStorageContext, AgentSchedulerStore, open_initialized_connection,
-    postgres_provider, scope_params,
+    open_locked_initialized_connection, postgres_provider, scope_params,
 };
 
 pub(super) const ATTACHMENTS_FOR_TASK: &str = "
@@ -44,14 +45,16 @@ impl AgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         task: &TaskId,
         attachment: &str,
+        now: TimestampMs,
     ) -> Result<()> {
         if let Some(store) = postgres_provider(self, context)? {
-            return store.delete_task_attachment(context, task, attachment);
+            return store.delete_task_attachment(context, task, attachment, now);
         }
-        let conn = open_initialized_connection(self, context)?;
+        let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
         let scope = context.storage_scope()?;
         let (platform, company, project) = scope_params(&scope);
-        conn.execute(
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
             &format!(
                 "{DELETE_ATTACHMENT}
                  AND coalesce(json_type(metadata_json, '$.\"task_board.deleted\"'), '') != 'true'
@@ -59,6 +62,11 @@ impl AgentSchedulerStore {
             ),
             params![platform, company, project, task.as_str(), attachment],
         )?;
+        if changed == 1 {
+            let (log, changes) = attachment_change_log(&scope, task, now, false);
+            insert_task_log_with_conn(&tx, &scope, &log, None, Some(&changes))?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -95,10 +103,11 @@ impl AgentSchedulerStore {
         if let Some(store) = postgres_provider(self, context)? {
             return store.write_task_attachment(context, task, attachment, content, now);
         }
-        let conn = open_initialized_connection(self, context)?;
+        let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
         let scope = context.storage_scope()?;
         let (platform, company, project) = scope_params(&scope);
-        let changed = conn.execute(
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
             &format!(
                 "{INSERT_ATTACHMENT}
                  AND coalesce(json_type(metadata_json, '$.\"task_board.deleted\"'), '') != 'true'
@@ -117,6 +126,11 @@ impl AgentSchedulerStore {
                 MAX_TASK_ATTACHMENTS as i64,
             ],
         )?;
+        if changed == 1 {
+            let (log, changes) = attachment_change_log(&scope, task, now, true);
+            insert_task_log_with_conn(&tx, &scope, &log, None, Some(&changes))?;
+        }
+        tx.commit()?;
         Ok(changed == 1)
     }
 

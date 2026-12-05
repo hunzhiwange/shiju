@@ -40,7 +40,7 @@ pub(super) fn save_log(
     author: &str,
     change: LogChange,
     now: TimestampMs,
-) -> Result<()> {
+) -> Result<bool> {
     validate_log_id(&change.id)?;
     validate_timestamp(change.started_at_ms)?;
     let spent = checked_seconds(change.spent_minutes, change.spent_second_remainder)?;
@@ -60,7 +60,7 @@ pub(super) fn save_log(
                         && log.description == description,
                     "work log ID already exists"
                 );
-                return Ok(());
+                return Ok(false);
             }
             ensure!(
                 change.expected_revision == Some(log.revision),
@@ -92,6 +92,16 @@ pub(super) fn save_log(
         }
     };
 
+    if existing.is_some_and(|index| {
+        let log = &tracking.work_logs[index];
+        log.started_at_ms == change.started_at_ms
+            && log.spent_seconds() == spent
+            && log.description == description
+            && tracking.remaining_override_seconds() == remaining
+    }) {
+        return Ok(false);
+    }
+
     let revision_after_save = next_revision(tracking.revision)?;
     let log = WorkLog {
         id: change.id,
@@ -113,7 +123,7 @@ pub(super) fn save_log(
     (tracking.remaining_minutes_override, tracking.remaining_second_remainder) =
         split_optional_duration_seconds(remaining);
     tracking.revision = revision_after_save;
-    Ok(())
+    Ok(true)
 }
 
 pub(super) fn delete_log(

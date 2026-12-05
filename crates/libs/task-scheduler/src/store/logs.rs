@@ -4,12 +4,16 @@ use anyhow::{Context, Result, bail};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use vw_api_agent_scheduler::{
-    AgentSchedulerScope, AgentSchedulerTaskFieldChangesDto, AgentSchedulerTaskTitleChangeDto,
+    AgentSchedulerScope, AgentSchedulerTaskChangeField as Field,
+    AgentSchedulerTaskChangeValue as Value, AgentSchedulerTaskDetailActivity as Activity,
+    AgentSchedulerTaskFieldChangeDto as Change, AgentSchedulerTaskFieldChangesDto,
+    AgentSchedulerTaskTitleChangeDto,
 };
 use vw_api_transport::common::TimestampMs;
 
 use crate::domain::{RunId, TaskId};
 use crate::state_machine::AgentTaskStatus;
+use crate::task_board::{detail::parent_task_id, task_board_status_key, task_is_archived};
 
 use super::tasks::StoredAgentTask;
 use super::{
@@ -66,15 +70,137 @@ pub(super) fn task_field_changes_log(
     updated: &StoredAgentTask,
     scope: &AgentSchedulerScope,
     load_directory: impl FnMut(&str) -> Result<Option<String>>,
-) -> Result<Option<(AppendAgentTaskLogRequest, AgentSchedulerTaskFieldChangesDto)>> {
+) -> Result<Option<TaskFieldChangesLog>> {
     let changes = super::tasks::field_changes::task_field_changes(current, updated, load_directory)?;
-    Ok((!changes.is_empty()).then(|| (
-        task_change_log(updated, "Task fields changed"),
+    Ok((!changes.is_empty()).then(|| {
+        (
+            task_change_log(updated.id.clone(), updated.updated_at_ms, "Task fields changed"),
+            AgentSchedulerTaskFieldChangesDto {
+                author: scope.project_scope().user_id().as_ref().to_owned(),
+                changes,
+                activity: None,
+            },
+        )
+    }))
+}
+
+pub(crate) type TaskFieldChangesLog = (AppendAgentTaskLogRequest, AgentSchedulerTaskFieldChangesDto);
+
+pub(crate) fn task_detail_activity_log(
+    author: &str,
+    task_id: TaskId,
+    timestamp_ms: TimestampMs,
+    activity: Activity,
+) -> TaskFieldChangesLog {
+    (
+        task_change_log(task_id, timestamp_ms, "Task detail changed"),
         AgentSchedulerTaskFieldChangesDto {
-            author: scope.project_scope().user_id().as_ref().to_owned(),
-            changes,
+            author: author.to_owned(),
+            changes: Vec::new(),
+            activity: Some(activity),
         },
-    )))
+    )
+}
+
+pub(super) fn subtask_relation_logs(
+    scope: &AgentSchedulerScope,
+    child_id: &TaskId,
+    previous_parent: Option<&str>,
+    next_parent: Option<&str>,
+    now: TimestampMs,
+) -> Result<Vec<TaskFieldChangesLog>> {
+    if previous_parent == next_parent {
+        return Ok(Vec::new());
+    }
+    [(previous_parent, false), (next_parent, true)]
+        .into_iter()
+        .filter_map(|(parent, added)| parent.map(|parent| (parent, added)))
+        .map(|(parent, added)| {
+            let task_id = child_id.as_str().to_owned();
+            let activity = if added {
+                Activity::SubtaskAdded { task_id }
+            } else {
+                Activity::SubtaskRemoved { task_id }
+            };
+            Ok(task_detail_activity_log(
+                scope.project_scope().user_id().as_ref(), TaskId::new(parent)?, now, activity,
+            ))
+        })
+        .collect()
+}
+
+pub(super) fn subtask_update_logs(
+    scope: &AgentSchedulerScope,
+    before: &StoredAgentTask,
+    after: &StoredAgentTask,
+    changes: &[Change],
+) -> Result<Vec<TaskFieldChangesLog>> {
+    let previous = parent_task_id(&before.metadata);
+    let next = parent_task_id(&after.metadata);
+    if previous != next {
+        return subtask_relation_logs(scope, &after.id, previous, next, after.updated_at_ms);
+    }
+    let Some(parent) = next else {
+        return Ok(Vec::new());
+    };
+    let task_id = after.id.as_str().to_owned();
+    let deleted = |task: &StoredAgentTask| {
+        task.metadata["task_board.deleted"].as_bool().unwrap_or(false)
+    };
+    let inline_changes = changes
+        .iter()
+        .filter(|change| matches!(
+            &change.field,
+            Field::TaskType | Field::Priority | Field::Assignee | Field::Resolution | Field::Labels
+                | Field::Modules | Field::AffectedVersions | Field::Releases | Field::StartDate
+                | Field::DueDate | Field::SubtaskPhase | Field::CustomProperty(_)
+        ))
+        .cloned()
+        .collect::<Vec<_>>();
+    let lifecycle = (deleted(before), deleted(after), task_is_archived(before), task_is_archived(after));
+    let activity = match lifecycle {
+        (false, true, _, _) => Activity::SubtaskDeleted { task_id },
+        (true, false, _, _) | (false, false, true, false) => Activity::SubtaskRestored { task_id },
+        (false, false, false, true) => Activity::SubtaskArchived { task_id },
+        _ if task_board_status_key(before) != task_board_status_key(after) => {
+            Activity::SubtaskStatusChanged { task_id }
+        }
+        _ if !inline_changes.is_empty() || before.title != after.title => {
+            Activity::SubtaskUpdated { task_id }
+        }
+        _ => return Ok(Vec::new()),
+    };
+    let (log, mut details) = task_detail_activity_log(
+        scope.project_scope().user_id().as_ref(),
+        TaskId::new(parent)?,
+        after.updated_at_ms,
+        activity,
+    );
+    details.changes = inline_changes;
+    Ok(vec![(log, details)])
+}
+
+pub(super) fn copied_task_log(
+    scope: &AgentSchedulerScope,
+    source: &StoredAgentTask,
+    copy: &StoredAgentTask,
+) -> TaskFieldChangesLog {
+    let (log, mut details) = task_detail_activity_log(
+        scope.project_scope().user_id().as_ref(), source.id.clone(), source.updated_at_ms,
+        Activity::TaskCopied { task_id: copy.id.as_str().to_owned() },
+    );
+    details.changes.push(Change { field: Field::IssueLinks, from: None, to: Some(Value::Content) });
+    (log, details)
+}
+
+pub(super) fn attachment_change_log(
+    scope: &AgentSchedulerScope,
+    task_id: &TaskId,
+    now: TimestampMs,
+    added: bool,
+) -> TaskFieldChangesLog {
+    let activity = if added { Activity::AttachmentAdded } else { Activity::AttachmentRemoved };
+    task_detail_activity_log(scope.project_scope().user_id().as_ref(), task_id.clone(), now, activity)
 }
 
 pub(super) fn title_change_log(
@@ -85,16 +211,20 @@ pub(super) fn title_change_log(
         return None;
     }
     Some((
-        task_change_log(updated, "Task title changed"),
+        task_change_log(updated.id.clone(), updated.updated_at_ms, "Task title changed"),
         AgentSchedulerTaskTitleChangeDto { from: current.title.clone(), to: updated.title.clone() },
     ))
 }
 
-fn task_change_log(task: &StoredAgentTask, message: &str) -> AppendAgentTaskLogRequest {
+fn task_change_log(
+    task_id: TaskId,
+    timestamp_ms: TimestampMs,
+    message: &str,
+) -> AppendAgentTaskLogRequest {
     AppendAgentTaskLogRequest {
-        task_id: task.id.clone(),
+        task_id,
         run_id: None,
-        timestamp_ms: task.updated_at_ms,
+        timestamp_ms,
         from_status: None,
         to_status: None,
         from_status_key: None,

@@ -811,7 +811,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 continue;
             }
             let now = current_timestamp_ms();
-            let outcome = (|| {
+            let outcome = (|| -> Result<(), ApiError> {
                 let outcome = match &request.change {
                     Change::Status { status_key } => service.move_task_checked(
                         &context, &id,

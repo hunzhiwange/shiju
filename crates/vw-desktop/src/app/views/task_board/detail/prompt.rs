@@ -54,7 +54,7 @@ pub(super) fn view<'a>(app: &'a App, i18n: I18n, task: &'a Task) -> Element<'a, 
     let theme = &app.appearance.app_theme;
     let body =
         render(i18n, theme, Some(state), &state.prompt_markdown.document, task.prompt.as_str());
-    column![heading(i18n.__("任务需求"), 15), body].spacing(8).width(Length::Fill).into()
+    container(body).width(Length::Fill).into()
 }
 
 type EditorMessage = fn(PromptEditorEvent) -> Message;

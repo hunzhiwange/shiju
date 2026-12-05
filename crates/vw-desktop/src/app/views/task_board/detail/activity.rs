@@ -18,7 +18,8 @@ use iced::{Alignment, Element, Length};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskCommentDto as Comment, AgentSchedulerTaskWorkLog as WorkLog,
+    AgentSchedulerTaskCommentDto as Comment, AgentSchedulerTaskDetailActivity as Activity,
+    AgentSchedulerTaskWorkLog as WorkLog,
 };
 
 #[cfg(test)]
@@ -85,6 +86,18 @@ pub(super) fn view<'a>(
 
         let recent_logs_start = task.logs.len().saturating_sub(30);
         entries.extend(task.logs.iter().enumerate().filter_map(|(index, log)| {
+            let activity = log.field_changes.as_ref().and_then(|change| change.details.activity.as_ref());
+            if tab != ActivityTab::Changes && match activity {
+                Some(Activity::CommentPosted { comment_id, .. }) => {
+                    comments.iter().any(|comment| &comment.id == comment_id && !comment.deleted)
+                }
+                Some(Activity::WorkLogAdded { work_log_id }) => detail.is_some_and(|detail| {
+                    detail.collaboration.time_tracking.work_logs.iter().any(|log| &log.id == work_log_id)
+                }),
+                _ => false,
+            } {
+                return None;
+            }
             let recent_activity = tab != ActivityTab::Changes && index >= recent_logs_start;
             (recent_activity
                 || log.title_change.is_some()

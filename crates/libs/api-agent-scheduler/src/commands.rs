@@ -989,6 +989,36 @@ pub struct AgentSchedulerTaskTitleChangeDto {
 pub struct AgentSchedulerTaskFieldChangesDto {
     pub author: String,
     pub changes: Vec<AgentSchedulerTaskFieldChangeDto>,
+    /// Actions without a field value can be skipped by older clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<AgentSchedulerTaskDetailActivity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentSchedulerTaskDetailActivity {
+    SubtaskAdded { task_id: String },
+    SubtaskRemoved { task_id: String },
+    SubtaskUpdated { task_id: String },
+    SubtaskStatusChanged { task_id: String },
+    SubtaskArchived { task_id: String },
+    SubtaskDeleted { task_id: String },
+    SubtaskRestored { task_id: String },
+    AttachmentAdded,
+    AttachmentRemoved,
+    TaskCopied { task_id: String },
+    CommentPosted { comment_id: String, reply: bool },
+    CommentEdited,
+    CommentDeleted,
+    ThreadResolved,
+    ThreadReopened,
+    ReactionChanged { emoji: String, comment: bool, added: bool },
+    WorkLogAdded { work_log_id: String },
+    WorkLogEdited,
+    WorkLogDeleted,
+    ReplyStatusChanged { status: crate::AgentSchedulerTaskAgentTurnStatus },
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

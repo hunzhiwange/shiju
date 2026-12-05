@@ -15,6 +15,7 @@ use vw_api_transport::TimestampMs;
 use crate::events::AgentEventKind;
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus};
 use crate::store::events::{AppendAgentEventRequest, insert_event_with_conn};
+use crate::store::logs::{copied_task_log, insert_task_log_with_conn};
 use crate::task_board::apply_workflow_status;
 use crate::task_board::detail::{
     COLLABORATION_KEY, CREATOR_KEY, PARENT_TASK_KEY, SUBTASK_PHASE_KEY, copy_collaboration,
@@ -82,6 +83,8 @@ impl AgentSchedulerStore {
         }
         link_task_copy(&mut original, &stored[0]).map_err(invalid)?;
         write_related_task_metadata(&tx, &scope, &original)?;
+        let (log, activity) = copied_task_log(&scope, &original, &stored[0]);
+        insert_task_log_with_conn(&tx, &scope, &log, None, Some(&activity))?;
         upsert_meta(&tx, &scope, &key, &copied_task_ids(&stored)?)?;
         tx.commit()?;
         Ok(Some((stored, true)))

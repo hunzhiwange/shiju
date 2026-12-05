@@ -744,6 +744,14 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 detail.attachments.extend(result.uploaded);
             }
             let poll = poll_replies(state);
+            let logs = if uploaded > 0 {
+                super::sync_agent_scheduler_logs_for_project_path(
+                    state.project.clone(),
+                    state.task_id.clone(),
+                )
+            } else {
+                Task::none()
+            };
             let toast = match result.failures.first() {
                 Some(error) => app.show_localized_toast(
                     if uploaded == 0 { ToastKind::Error } else { ToastKind::Warning },
@@ -758,7 +766,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 None => Task::none(),
             };
             let focus = editor.map_or_else(Task::none, iced::widget::operation::focus);
-            return Task::batch([poll, toast, focus]);
+            return Task::batch([poll, logs, toast, focus]);
         }
         Event::AttachmentMenu { target, show } => {
             if show && state.data.as_ref().is_some_and(|detail| detail.attachments.iter().any(|file| file.id == target.id)) {
@@ -1134,6 +1142,14 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             let relations_changed = parent_changed || state.data.as_ref().is_some_and(|previous| {
                 previous.child_task_ids != data.child_task_ids
             });
+            let reply_status = |comment: &vw_api_agent_scheduler::AgentSchedulerTaskCommentDto| {
+                comment.agent_turn.as_ref().map(|turn| turn.status)
+            };
+            let reply_progressed = matches!(operation, Operation::PollReplies | Operation::StopReply)
+                && state.data.as_ref().is_some_and(|previous| {
+                    previous.collaboration.comments.iter().map(reply_status)
+                        .ne(data.collaboration.comments.iter().map(reply_status))
+                });
             if data.parent_task_id.is_none() || parent_changed {
                 state.phase_picker_open = false;
             }
@@ -1179,10 +1195,12 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
             let poll = poll_replies(state);
-            let logs = if matches!(
+            let logs = if reply_progressed || matches!(
                 operation,
                 Operation::SaveField | Operation::SaveTimeTracking | Operation::AddIssueLink
-                    | Operation::RemoveIssueLink | Operation::Unlink
+                    | Operation::RemoveIssueLink | Operation::Unlink | Operation::DeleteAttachment
+                    | Operation::PostComment | Operation::EditComment | Operation::DeleteComment
+                    | Operation::SetReaction | Operation::SetThreadResolved | Operation::SaveWorkLog
             ) {
                 super::sync_agent_scheduler_logs_for_project_path(
                     state.project.clone(),

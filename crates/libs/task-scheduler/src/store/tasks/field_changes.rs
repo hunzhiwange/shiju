@@ -106,23 +106,18 @@ pub(in crate::store) fn task_field_changes(
             );
         }
     }
-    changes.extend(
-        [
-            content_change(Field::Description, &old["prompt"], &new["prompt"]),
-            content_change(
-                Field::IssueLinks,
-                &old_collaboration["issue_links"],
-                &new_collaboration["issue_links"],
-            ),
-            content_change(
-                Field::PullRequests,
-                &old_collaboration["pull_requests"],
-                &new_collaboration["pull_requests"],
-            ),
-        ]
-        .into_iter()
-        .flatten(),
-    );
+    changes.extend(content_change(Field::Description, &old["prompt"], &new["prompt"]));
+    for (field, key) in [(Field::IssueLinks, "issue_links"), (Field::PullRequests, "pull_requests")] {
+        let old_items = old_collaboration[key].as_array().map(Vec::as_slice).unwrap_or_default();
+        let new_items = new_collaboration[key].as_array().map(Vec::as_slice).unwrap_or_default();
+        // Compare entries without copying URLs, titles or notes into history.
+        if old_items.iter().any(|item| !new_items.contains(item)) {
+            changes.push(Change { field: field.clone(), from: Some(Detail::Content), to: None });
+        }
+        if new_items.iter().any(|item| !old_items.contains(item)) {
+            changes.push(Change { field, from: None, to: Some(Detail::Content) });
+        }
+    }
 
     for (catalog, fields) in [
         (TASK_LABELS_META_KEY, [(Field::Labels, TASK_LABEL_IDS_METADATA_KEY)].as_slice()),

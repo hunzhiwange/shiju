@@ -4,8 +4,10 @@ use vw_api_transport::common::TimestampMs;
 
 use crate::domain::TaskId;
 use crate::store::attachments::{ATTACHMENTS_FOR_TASK, DELETE_ATTACHMENT, INSERT_ATTACHMENT, READ_ATTACHMENT};
+use crate::store::logs::attachment_change_log;
 use crate::store::{AgentSchedulerStorageContext, scope_params};
 
+use super::logs::{insert_task_log_with_client, lock_task_for_log};
 use super::{PostgresAgentSchedulerStore, lock_project_for_task_update};
 
 impl PostgresAgentSchedulerStore {
@@ -14,6 +16,7 @@ impl PostgresAgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         task: &TaskId,
         attachment: &str,
+        now: TimestampMs,
     ) -> Result<()> {
         agent_database::run_sync_database(|| {
             let scope = context.storage_scope()?;
@@ -21,7 +24,10 @@ impl PostgresAgentSchedulerStore {
             let mut conn = self.database.connect_postgres()?;
             let mut tx = conn.transaction()?;
             lock_project_for_task_update(&mut tx, &scope)?;
-            tx.execute(
+            if !lock_task_for_log(&mut tx, &scope, task)? {
+                return Ok(());
+            }
+            let changed = tx.execute(
                 &format!(
                     "{DELETE_ATTACHMENT}
                      AND metadata_json::jsonb -> 'task_board.deleted' IS DISTINCT FROM 'true'::jsonb
@@ -29,6 +35,10 @@ impl PostgresAgentSchedulerStore {
                 ),
                 &[&platform, &company, &project, &task.as_str(), &attachment],
             )?;
+            if changed == 1 {
+                let (log, changes) = attachment_change_log(&scope, task, now, false);
+                insert_task_log_with_client(&mut tx, &scope, &log, None, Some(&changes))?;
+            }
             tx.commit()?;
             Ok(())
         })
@@ -71,6 +81,9 @@ impl PostgresAgentSchedulerStore {
             let mut conn = self.database.connect_postgres()?;
             let mut tx = conn.transaction()?;
             lock_project_for_task_update(&mut tx, &scope)?;
+            if !lock_task_for_log(&mut tx, &scope, task)? {
+                return Ok(false);
+            }
             let changed = tx.execute(
                 &format!(
                     "{INSERT_ATTACHMENT}
@@ -82,6 +95,10 @@ impl PostgresAgentSchedulerStore {
                     &attachment.size_bytes, &content, &now.0, &(MAX_TASK_ATTACHMENTS as i64),
                 ],
             )?;
+            if changed == 1 {
+                let (log, changes) = attachment_change_log(&scope, task, now, true);
+                insert_task_log_with_client(&mut tx, &scope, &log, None, Some(&changes))?;
+            }
             tx.commit()?;
             Ok(changed == 1)
         })

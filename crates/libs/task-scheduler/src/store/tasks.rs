@@ -24,8 +24,12 @@ use crate::lifecycle_bridge::{
     LifecycleBridge, normalize_workflow_transitions, task_workflow_snapshot,
 };
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus, ensure_transition};
+use crate::task_board::detail::parent_task_id;
 
-use super::logs::{insert_task_log_with_conn, task_field_changes_log, title_change_log};
+use super::logs::{
+    TaskFieldChangesLog, insert_task_log_with_conn, subtask_relation_logs, subtask_update_logs,
+    task_field_changes_log, title_change_log,
+};
 use super::{
     AgentSchedulerStorageContext, AgentSchedulerStore, open_initialized_connection,
     open_locked_initialized_connection, postgres_provider, scope_params,
@@ -306,11 +310,15 @@ impl AgentSchedulerStore {
             load_task_with_conn(&tx, context, id)
         })?;
         insert_task_with_conn(&tx, &scope, &task)?;
-        for child in children {
+        for (before, child) in children {
             write_related_task_metadata(&tx, &scope, &child)?;
+            write_task_field_changes(&tx, &scope, &before, &child)?;
         }
         let stored = load_task_with_conn(&tx, context, &task.id)?
             .with_context(|| format!("task disappeared after create: {}", task.id.as_str()))?;
+        write_parent_task_logs(&tx, &scope, subtask_relation_logs(
+            &scope, &stored.id, None, parent_task_id(&stored.metadata), stored.created_at_ms,
+        )?)?;
         tx.commit()?;
 
         Ok((stored, true))
@@ -542,7 +550,8 @@ impl AgentSchedulerStore {
         + Send,
     ) -> Result<Option<AgentTaskBoardEdit>> {
         self.edit_task_board_task_with_property_update(
-            context, task_id, AgentTaskBoardPropertyUpdate::Set(property_changes), None, edit,
+            context, task_id, AgentTaskBoardPropertyUpdate::Set(property_changes), None,
+            |task, lookup| edit(task, lookup).map(|update| (update, None)),
         )
     }
 
@@ -555,7 +564,7 @@ impl AgentSchedulerStore {
         edit: impl FnOnce(
             &StoredAgentTask,
             &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
-        ) -> Result<AgentTaskBoardUpdate>
+        ) -> Result<(AgentTaskBoardUpdate, Option<TaskFieldChangesLog>)>
         + Send,
     ) -> Result<Option<AgentTaskBoardEdit>> {
         if let Some(store) = postgres_provider(self, context)? {
@@ -569,7 +578,8 @@ impl AgentSchedulerStore {
             return Ok(None);
         };
         let lookup_scope = lookup_scope.as_ref().unwrap_or(&scope);
-        let mut update = edit(&current, &mut |id| load_task_in_scope(&tx, lookup_scope, id))?;
+        let (mut update, activity) =
+            edit(&current, &mut |id| load_task_in_scope(&tx, lookup_scope, id))?;
         if !property_update.is_empty() {
             let properties = parse_directory(load_meta(&tx, &scope, TASK_PROPERTIES_META_KEY)?)?;
             property_update.apply(&mut update.metadata, &properties)?;
@@ -607,10 +617,9 @@ impl AgentSchedulerStore {
             insert_task_log_with_conn(&tx, &scope, &log, Some(&change), None)?;
             logged_changes = true;
         }
-        if let Some((log, changes)) = task_field_changes_log(&current, &updated, &scope, |key| {
-            load_meta(&tx, &scope, key)
-        })? {
-            insert_task_log_with_conn(&tx, &scope, &log, None, Some(&changes))?;
+        logged_changes |= write_task_field_changes(&tx, &scope, &current, &updated)?;
+        if let Some((log, activity)) = activity {
+            insert_task_log_with_conn(&tx, &scope, &log, None, Some(&activity))?;
             logged_changes = true;
         }
         tx.commit()?;
@@ -1320,6 +1329,35 @@ fn insert_task_with_conn(
             task.created_at_ms.0,
         ],
     )?;
+    Ok(())
+}
+
+fn write_task_field_changes(
+    conn: &Connection,
+    scope: &AgentSchedulerScope,
+    before: &StoredAgentTask,
+    after: &StoredAgentTask,
+) -> Result<bool> {
+    let field_log = task_field_changes_log(before, after, scope, |key| load_meta(conn, scope, key))?;
+    let changes = field_log.as_ref().map(|(_, log)| log.changes.as_slice()).unwrap_or_default();
+    write_parent_task_logs(conn, scope, subtask_update_logs(scope, before, after, changes)?)?;
+    let Some((log, changes)) = field_log else {
+        return Ok(false);
+    };
+    insert_task_log_with_conn(conn, scope, &log, None, Some(&changes))?;
+    Ok(true)
+}
+
+fn write_parent_task_logs(
+    conn: &Connection,
+    scope: &AgentSchedulerScope,
+    logs: Vec<TaskFieldChangesLog>,
+) -> Result<()> {
+    for (log, changes) in logs {
+        if load_task_in_scope(conn, scope, &log.task_id)?.is_some() {
+            insert_task_log_with_conn(conn, scope, &log, None, Some(&changes))?;
+        }
+    }
     Ok(())
 }
 

@@ -608,7 +608,7 @@ async fn help_rollout_21_renders_contextual_help() {
                     .is_empty()
                 );
                 let hover = frame(&mut ui, &mut renderer, "hover", mouse::Cursor::Unavailable);
-                assert!(hover == idle, "{tab:?}: hover must keep help closed for {title}");
+                assert!(hover != idle, "{tab:?}: hovering must show help for {title}");
                 assert!(click(&mut ui, &mut renderer, icon).is_empty());
                 let pinned = frame(&mut ui, &mut renderer, "pinned", mouse::Cursor::Unavailable);
                 assert!(pinned != idle, "{tab:?}: help must stay open after clicking {title}");

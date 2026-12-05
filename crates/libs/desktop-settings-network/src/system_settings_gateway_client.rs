@@ -161,8 +161,13 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let theme = app.app_theme;
 
-    let help_btn = settings_help_button_with_locale(
-        app.desktop_locale,
+    let help_btn = settings_help_button(
+        (app.render_help)(
+            connection_text(app.desktop_locale, "客户端网关配置帮助"),
+            desktop_i18n::settings_models::help::gateway_client(app.desktop_locale).into(),
+            Some(theme.palette().text),
+            i18n,
+        ),
         Message::GatewayClient(GatewayClientMessage::HelpOpen),
     );
 

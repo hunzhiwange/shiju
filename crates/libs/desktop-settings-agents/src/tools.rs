@@ -1,4 +1,4 @@
-use crate::help::{settings_click_help_label, settings_group_heading_with_help};
+use crate::help::{settings_hover_help_label, settings_group_heading_with_help};
 // 系统设置中智能体配置页面的界面拼装与交互消息转换。
 
 use super::shared::is_dark_theme;
@@ -793,7 +793,7 @@ pub fn view<'a>(
                         desktop_i18n::__!(i18n, "%u 项", cards.len()).expect("valid tool count template");
                     Some(
                         column![
-                            settings_click_help_label(input.help,
+                            settings_hover_help_label(input.help,
                                 i18n,
                                 input.theme,
                                 title,

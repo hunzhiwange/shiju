@@ -6,7 +6,7 @@ use desktop_i18n::I18n;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_lsp::install::Server;
 use desktop_ui_controls::system_settings_common::{
-    help::{settings_click_help_label, settings_hover_help_label},
+    help::settings_hover_help_label,
     panels::settings_flexible_row_with_label,
 };
 use desktop_ui_controls::system_settings_common::{
@@ -193,7 +193,7 @@ pub fn view<Help: Clone + 'static>(
     );
 
     let group_label = |title: &'static str, description: Cow<'static, str>| {
-        settings_click_help_label(
+        settings_hover_help_label(
             text(title).size(17),
             render_help(title, description).map(Message::Help),
         )

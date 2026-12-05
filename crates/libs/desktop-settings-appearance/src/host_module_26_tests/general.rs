@@ -247,11 +247,12 @@ mod tab_appearance {
         let mut tree = Tree::new(element.as_widget());
         let limits = layout::Limits::new(Size::ZERO, Size::from((SIZE.width, SIZE.height)));
         let node = element.as_widget_mut().layout(&mut tree, renderer, &limits);
-        let row = Layout::new(&node).children().nth(1).expect("tab row");
+        let row = Layout::new(&node).children().next().expect("tab row");
         row.children()
             .map(|button| {
                 let bounds = button.bounds();
-                let label = button.children().next().expect("tab label").bounds();
+                let content = button.children().next().expect("tab content");
+                let label = content.children().next().unwrap_or(content).bounds();
                 let offset = if cfg!(target_os = "macos") { 0.5 } else { 0.0 };
                 assert_eq!(label.x - bounds.x, 14.0);
                 assert_eq!(label.center_y(), bounds.center_y() - offset);
@@ -261,14 +262,20 @@ mod tab_appearance {
             .collect()
     }
 
-    fn page_help_bounds(element: &mut Element<'_, Message>, renderer: &Renderer) -> Rectangle {
+    fn active_tab_help_bounds(element: &mut Element<'_, Message>, renderer: &Renderer) -> Rectangle {
         let mut tree = Tree::new(element.as_widget());
         let limits = layout::Limits::new(Size::ZERO, Size::from((SIZE.width, SIZE.height)));
         let node = element.as_widget_mut().layout(&mut tree, renderer, &limits);
         Layout::new(&node)
             .children()
             .next()
-            .expect("page heading")
+            .expect("tab row")
+            .children()
+            .next()
+            .expect("first tab")
+            .children()
+            .next()
+            .expect("tab content")
             .children()
             .nth(1)
             .expect("help icon")
@@ -533,8 +540,8 @@ mod tab_appearance {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn interface_startup_help_opens_on_hover() {
-        if !run_isolated("interface_startup_help_opens_on_hover") {
+    async fn interface_content_help_opens_on_hover() {
+        if !run_isolated("interface_content_help_opens_on_hover") {
             return;
         }
         let mut app = test_app();
@@ -553,39 +560,38 @@ mod tab_appearance {
         let idle = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
         let mut labels = TextBounds::default();
         ui.operate(&renderer, &mut labels);
-        let title = I18n::new(app.desktop_locale).__(general_fields::LAUNCH_ON_LOGIN.label);
-        let (_, bounds) = labels
-            .0
-            .iter()
-            .find(|(label, _)| label == title)
-            .expect("startup label");
-        let point = Point::new(bounds.x + bounds.width + 15.0, bounds.center_y());
-        assert!(
-            send(
-                &mut ui,
-                &mut renderer,
-                mouse::Cursor::Available(point),
-                Event::Mouse(mouse::Event::CursorMoved { position: point }),
-            )
-            .is_empty()
-        );
-        let hovered = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
-        assert!(
-            hovered != idle,
-            "hovering the startup help icon opens its card"
-        );
+        let i18n = I18n::new(app.desktop_locale);
+        for title in [i18n.__("界面"), i18n.__(general_fields::LAUNCH_ON_LOGIN.label)] {
+            let (_, bounds) = labels
+                .0
+                .iter()
+                .rfind(|(label, _)| label == title)
+                .expect("content label");
+            let point = Point::new(bounds.x + bounds.width + 15.0, bounds.center_y());
+            assert!(
+                send(
+                    &mut ui,
+                    &mut renderer,
+                    mouse::Cursor::Available(point),
+                    Event::Mouse(mouse::Event::CursorMoved { position: point }),
+                )
+                .is_empty()
+            );
+            let hovered = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
+            assert!(hovered != idle, "{title}: hovering the question mark opens help");
 
-        assert!(
-            send(
-                &mut ui,
-                &mut renderer,
-                no_cursor,
-                Event::Mouse(mouse::Event::CursorLeft),
-            )
-            .is_empty()
-        );
-        let closed = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
-        assert!(closed == idle, "the hover card closes when the pointer leaves");
+            assert!(
+                send(
+                    &mut ui,
+                    &mut renderer,
+                    no_cursor,
+                    Event::Mouse(mouse::Event::CursorLeft),
+                )
+                .is_empty()
+            );
+            let closed = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
+            assert!(closed == idle, "{title}: the card closes when the pointer leaves");
+        }
     }
 
     async fn check_contextual_help<'a>(
@@ -743,7 +749,7 @@ mod tab_appearance {
             "编辑器配置",
             "配置主题、字号与行高等编辑体验参数。",
             "主题与显示",
-            false,
+            true,
         )
         .await;
 
@@ -757,7 +763,7 @@ mod tab_appearance {
             "主题与显示",
             "统一编辑器主题来源及排版参数。",
             "编辑器主题",
-            false,
+            true,
         )
         .await;
     }
@@ -789,7 +795,7 @@ mod tab_appearance {
             "主题",
             "浏览内置、预设与自定义主题，应用或管理本地主题包。",
             "Fixture theme",
-            false,
+            true,
         )
         .await;
 
@@ -855,7 +861,7 @@ mod tab_appearance {
                 title,
                 description,
                 visible,
-                tab != ThemeEditorTab::Preview,
+                true,
             )
             .await;
         }
@@ -922,10 +928,10 @@ mod tab_appearance {
                     assert_eq!(app.general_settings_tab, active);
                     let (bounds, help) = {
                         let mut element = view(&app);
-                        (
-                            tab_bounds(&mut element, &renderer),
-                            page_help_bounds(&mut element, &renderer),
-                        )
+                        let bounds = tab_bounds(&mut element, &renderer);
+                        let help = (active == GeneralSettingsTab::Interface)
+                            .then(|| active_tab_help_bounds(&mut element, &renderer));
+                        (bounds, help)
                     };
                     assert_eq!(bounds.len(), names.len());
                     for pair in bounds.windows(2) {
@@ -940,9 +946,9 @@ mod tab_appearance {
                     );
                     let mut labels = Labels::default();
                     ui.operate(&renderer, &mut labels);
-                    assert_eq!(&labels.0[1..1 + names.len()], &names);
+                    assert_eq!(&labels.0[..names.len()], &names);
                     assert!(
-                        labels.0[1 + names.len()..].iter().any(|label| label == i18n.__(content)),
+                        labels.0[names.len()..].iter().any(|label| label == i18n.__(content)),
                         "{content:?} missing from {active:?}"
                     );
 
@@ -958,8 +964,8 @@ mod tab_appearance {
                             &mut renderer,
                             &theme,
                             &idle,
-                            help,
-                            i18n.__("常规"),
+                            help.expect("active tab help icon"),
+                            i18n.__("界面"),
                             description,
                         );
                     }

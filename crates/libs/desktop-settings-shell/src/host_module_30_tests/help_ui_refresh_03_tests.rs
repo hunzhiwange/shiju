@@ -1,6 +1,6 @@
 use super::support::{Message, SettingsMessage};
 use desktop_ui_controls::system_settings_common::{
-    settings_modal_overlay, settings_select,
+    settings_help_button, settings_modal_overlay, settings_select,
 };
 use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, Shell, clipboard, layout, widget::Tree};
@@ -194,6 +194,47 @@ fn modal_card(node: &layout::Node) -> Layout<'_> {
 
 fn cancel() -> Message {
     Message::Settings(SettingsMessage::CustomProviderModelClose)
+}
+
+#[tokio::test]
+async fn modal_header_help_previews_on_hover_and_keeps_its_click_action() {
+    let background = full_window(settings_help_button(
+        text("Background guide").into(),
+        Message::GatewayHealthTick,
+    ));
+    let header = settings_modal_header(
+        text("Configuration"),
+        settings_help_button(text("Configuration guide").into(), selection("guide".into())),
+    );
+    let card = settings_modal_layout(header, text("Options"), None).width(320).height(210);
+    let mut scene =
+        Scene::new(settings_modal_overlay(Some(background), cancel(), card), 520.0, 360.0)
+            .await;
+    let icon = modal_card(&scene.node).child(0).child(0).child(0).child(1).bounds().center();
+    let move_to = |scene: &mut Scene<'_>, point| {
+        scene.dispatch(
+            Event::Mouse(mouse::Event::CursorMoved { position: point }),
+            mouse::Cursor::Available(point),
+        );
+    };
+
+    let background_icon = Point::new(13.0, 11.0);
+    move_to(&mut scene, background_icon);
+    assert!(scene.overlay().is_none(), "the background help is behind the modal");
+    move_to(&mut scene, icon);
+    assert!(scene.overlay().is_some(), "the modal header help opens on hover");
+    assert!(scene.messages.is_empty());
+    move_to(&mut scene, background_icon);
+    assert!(scene.overlay().is_none(), "moving away dismisses the preview");
+
+    move_to(&mut scene, icon);
+    scene.click(icon);
+    assert!(matches!(
+        scene.messages.as_slice(),
+        [Message::Settings(SettingsMessage::General(
+            GeneralSettingsMessage::TimezoneSelected(value)
+        ))] if value == "guide"
+    ));
 }
 
 fn selection(value: String) -> Message {

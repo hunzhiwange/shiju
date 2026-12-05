@@ -1,9 +1,9 @@
-use super::icons::{icon_btn, icon_btn_tooltip_style, icon_svg};
+use super::icons::{icon_btn, icon_btn_style, icon_btn_svg_style, icon_btn_tooltip_style, icon_svg};
 use super::theme::is_dark_theme;
 use crate::overlays::SideOverlay;
 use crate::selectable_text::markdown_selection::{SelectionMessage, selectable_readonly_text};
 use desktop_assets::assets::Icon;
-use iced::widget::{Row, Text, button, container, mouse_area, row, svg};
+use iced::widget::{Row, Text, button, container, mouse_area, row, scrollable, svg};
 use iced::{Alignment, Border, Color, Element, Font, Length, Shadow, Vector, mouse};
 use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
@@ -53,22 +53,26 @@ pub fn settings_close_button_style(
         ..Default::default()
     }
 }
-pub fn settings_help_button<Message: Clone + 'static>(
+/// Preview the help on hover and open its full guide when the icon is clicked.
+pub fn settings_help_button<'a, Message: Clone + 'static>(
+    content: Element<'a, Message>,
     on_press: Message,
-) -> Element<'static, Message> {
-    settings_help_button_with_locale(config_ui::DesktopLocale::SimplifiedChinese, on_press)
-}
-pub fn settings_help_button_with_locale<Message: Clone + 'static>(
-    locale: config_ui::DesktopLocale,
-    on_press: Message,
-) -> Element<'static, Message> {
-    settings_help_button_with_tooltip(desktop_i18n::I18n::new(locale).__("帮助"), on_press)
-}
-pub fn settings_help_button_with_tooltip<Message: Clone + 'static>(
-    tooltip: &'static str,
-    on_press: Message,
-) -> Element<'static, Message> {
-    icon_btn(Icon::QuestionCircle, tooltip, Some(on_press))
+) -> Element<'a, Message> {
+    let trigger = button(icon_svg(Icon::QuestionCircle, 14.0).style(icon_btn_svg_style))
+        .padding([4, 6])
+        .style(icon_btn_style)
+        .on_press(on_press);
+    let scroll = scrollable(container(content).padding([0, 7]).width(Length::Fill))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
+        .width(Length::Fill)
+        .height(Length::Shrink);
+    SideOverlay::new(trigger, settings_help_card(container(scroll).max_height(280).into()))
+        .gap(4.0)
+        .min_y(8.0)
+        .interactive_hover()
+        .into()
 }
 pub fn settings_help_copy_state(
     last_copied_code_hash: Option<u64>,
@@ -128,15 +132,20 @@ fn settings_help_popover<'a, Message: Clone + 'static>(
         container(icon).center_x(22).center_y(22),
     )
     .interaction(mouse::Interaction::Pointer);
-    let card = container(content).width(300).padding([10, 12]).style(|theme| container::Style {
+    SideOverlay::new(icon, settings_help_card(content)).gap(4.0).min_y(8.0)
+}
+
+fn settings_help_card<'a, Message>(
+    content: Element<'a, Message>,
+) -> iced::widget::Container<'a, Message> {
+    container(content).width(300).padding([10, 12]).style(|theme| container::Style {
         shadow: Shadow {
             color: Color::BLACK.scale_alpha(0.22),
             offset: Vector::new(0.0, 4.0),
             blur_radius: 12.0,
         },
         ..icon_btn_tooltip_style(theme)
-    });
-    SideOverlay::new(icon, card).gap(4.0).min_y(8.0)
+    })
 }
 
 pub fn settings_hover_help_label<'a, Message: Clone + 'static>(
@@ -144,13 +153,6 @@ pub fn settings_hover_help_label<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
 ) -> Row<'a, Message> {
     row![label, settings_hover_help(content)].spacing(4).align_y(Alignment::Center)
-}
-
-pub fn settings_click_help_label<'a, Message: Clone + 'static>(
-    label: Text<'a>,
-    content: Element<'a, Message>,
-) -> Row<'a, Message> {
-    row![label, settings_click_help(content)].spacing(4).align_y(Alignment::Center)
 }
 
 pub fn settings_click_help_label_with_icon_color<'a, Message: Clone + 'static>(
@@ -262,22 +264,6 @@ where
             i18n,
         ),
     )
-}
-
-pub fn settings_selectable_click_help_label<'a, 'theme, Message>(
-    i18n: desktop_i18n::I18n,
-    theme: impl Into<Option<&'theme iced::Theme>>,
-    title: &'a str,
-    label: Text<'a>,
-    description: impl Into<Cow<'a, str>>,
-) -> Row<'a, Message>
-where
-    Message: SelectionMessage + 'static,
-{
-    let color = theme.into().map(|theme| theme.palette().text);
-    let content =
-        crate::selectable_text::markdown_selection::selectable_titled_text(title, description, color, i18n);
-    settings_click_help_label(label, content)
 }
 
 /// Localize the help and map its copy action at the application boundary.

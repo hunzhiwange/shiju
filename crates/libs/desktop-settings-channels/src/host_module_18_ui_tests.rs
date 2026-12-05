@@ -561,7 +561,7 @@ async fn help_rollout_11_renders_contextual_help() {
             ("已启用通道", "快速查看当前已打开的入口，便于核对多通道部署状态。"),
             ("通道", "选择一个通道进行配置。"),
         ] {
-            assert_channel_help(&mut ui, &mut renderer, context, "global", title, description, false);
+            assert_channel_help(&mut ui, &mut renderer, context, "global", title, description, true);
         }
         let positions = geometry(&mut ui, &renderer);
         positions.label(ERROR);
@@ -590,7 +590,7 @@ async fn help_rollout_11_renders_contextual_help() {
             let size = context.0;
             let mut ui = scene(view(app.view()), &mut renderer, size);
             let icon =
-                assert_channel_help(&mut ui, &mut renderer, context, channel, title, description, false);
+                assert_channel_help(&mut ui, &mut renderer, context, channel, title, description, true);
             if matches!(channel, "feishu" | "email") {
                 assert_channel_help(
                     &mut ui,
@@ -613,7 +613,7 @@ async fn help_rollout_11_renders_contextual_help() {
                     channel,
                     "飞书详细配置",
                     "覆盖 app_id、app_secret、加密字段、接收模式、端口和草稿编辑参数。",
-                    false,
+                    true,
                 );
                 let positions = geometry(&mut ui, &renderer);
                 positions.input(&"•".repeat("fixture-secret".len()));

@@ -3,7 +3,7 @@ use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use crate::message::{AgentsMessage, Event as Message};
 use crate::state::*;
-use crate::help::settings_click_help_label;
+use crate::help::settings_hover_help_label;
 use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
@@ -90,7 +90,7 @@ fn profile_form<'a>(
 
 fn header<'a>(input: &Input<'a>, title: &'a str) -> Element<'a, Message> {
     settings_modal_header(
-        settings_click_help_label(input.help,
+        settings_hover_help_label(input.help,
             I18n::new(input.locale),
             input.theme,
             title,

@@ -5,10 +5,7 @@ use iced::{
     Element,
     widget::{Row, Text},
 };
-pub use shared::{
-    settings_close_button,
-    settings_help_button, settings_help_button_with_locale, settings_help_copy_state,
-};
+pub use shared::{settings_close_button, settings_help_copy_state};
 use std::borrow::Cow;
 pub(crate) fn settings_hover_help_label<'a, 'theme>(
     i18n: I18n,

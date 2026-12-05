@@ -6,7 +6,6 @@ use iced::{
     widget::{Row, Text, text},
 };
 use std::borrow::Cow;
-pub use desktop_ui_controls::system_settings_common::help::settings_selectable_click_help_label;
 pub fn settings_hover_help_label<'a, 'theme>(
     i18n: I18n,
     theme: impl Into<Option<&'theme Theme>>,
@@ -31,7 +30,7 @@ pub fn settings_group_heading_with_help<'a, 'theme>(
     description: impl Into<Cow<'a, str>>,
 ) -> Element<'a, Message> {
     desktop_ui_controls::system_settings_common::settings_group_header(
-        settings_selectable_click_help_label::<Message>(i18n, theme, title, text(title).size(17), description).wrap(),
+        settings_hover_help_label(i18n, theme, title, text(title).size(17), description).wrap(),
     )
 }
 pub fn settings_flexible_row_with_help<'a>(

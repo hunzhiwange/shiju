@@ -19,13 +19,52 @@
 
 use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 use desktop_ui_controls::system_settings_common::*;
-use desktop_ui_controls::system_settings_common::settings_help_button_with_locale as settings_help_button;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help};
 use desktop_i18n::I18n;
 use crate::Message;
 use iced::widget::{checkbox, column};
 use iced::{Element, Length};
 use config_proxy::ProxyScope;
+
+const PROXY_HELP: &str = r#"代理配置说明
+
+一、作用
+- proxy 用于配置 VibeWindow 的 HTTP/HTTPS/SOCKS5 代理。
+- scope 决定代理生效范围。
+
+二、字段含义
+1) enabled
+- 是否启用代理。
+
+2) http_proxy / https_proxy / all_proxy
+- 分别对应 HTTP、HTTPS 或兜底代理地址。
+- 支持 http/https/socks5/socks5h。
+
+3) no_proxy
+- 代理排除列表，与 NO_PROXY 格式一致。
+
+4) scope
+- environment：仅使用系统环境变量。
+- vibewindow：所有 VibeWindow 管理的 HTTP 流量。
+- services：仅对指定服务选择器生效。
+
+5) services
+- scope=services 时使用。
+- 例如：provider.openai、tool.http_request、channel.feishu。
+
+三、示例
+{
+  "proxy": {
+    "enabled": false,
+    "http_proxy": null,
+    "https_proxy": null,
+    "all_proxy": null,
+    "no_proxy": [],
+    "scope": "vibewindow",
+    "services": []
+  }
+}
+"#;
 
 const PROXY_SCOPE_OPTIONS: [&str; 3] = ["系统环境", "ShiJu", "指定服务"];
 
@@ -74,7 +113,15 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                 i18n.__("代理配置"),
                 i18n.__("配置 HTTP、HTTPS、SOCKS5 代理以及生效范围。"),
             ),
-            settings_help_button(app.desktop_locale, Message::ProxyHelpOpen),
+            settings_help_button(
+                (app.render_help)(
+                    i18n.__("Proxy 配置帮助"),
+                    i18n.__(PROXY_HELP).into(),
+                    Some(app.app_theme.palette().text),
+                    i18n,
+                ),
+                Message::ProxyHelpOpen,
+            ),
         ),
         content(app),
     ]
@@ -202,51 +249,11 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: View<'a>, dialog: Element<'a, 
         return dialog;
     }
 
-    let help_text = r#"代理配置说明
-
-一、作用
-- proxy 用于配置 VibeWindow 的 HTTP/HTTPS/SOCKS5 代理。
-- scope 决定代理生效范围。
-
-二、字段含义
-1) enabled
-- 是否启用代理。
-
-2) http_proxy / https_proxy / all_proxy
-- 分别对应 HTTP、HTTPS 或兜底代理地址。
-- 支持 http/https/socks5/socks5h。
-
-3) no_proxy
-- 代理排除列表，与 NO_PROXY 格式一致。
-
-4) scope
-- environment：仅使用系统环境变量。
-- vibewindow：所有 VibeWindow 管理的 HTTP 流量。
-- services：仅对指定服务选择器生效。
-
-5) services
-- scope=services 时使用。
-- 例如：provider.openai、tool.http_request、channel.feishu。
-
-三、示例
-{
-  "proxy": {
-    "enabled": false,
-    "http_proxy": null,
-    "https_proxy": null,
-    "all_proxy": null,
-    "no_proxy": [],
-    "scope": "vibewindow",
-    "services": []
-  }
-}
-"#;
-
     crate::help::with_settings_help_modal_mapped(
         app.desktop_locale, app.last_copied_code_hash,
         dialog,
         "Proxy 配置帮助",
-        help_text,
+        PROXY_HELP,
         Message::ProxyHelpClose, map,
     )
 }

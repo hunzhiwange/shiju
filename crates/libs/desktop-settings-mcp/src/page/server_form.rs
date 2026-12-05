@@ -130,7 +130,7 @@ pub fn new_server_panel<'a, Message: Clone + 'static>(event: fn(McpMessage) -> M
     }
     body = body.push(settings_section_content(fields));
 
-    let heading = desktop_ui_controls::system_settings_common::help::settings_click_help_label(
+    let heading = desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
         text(title).size(20),
         help(i18n, theme, title, description.into()),
     )

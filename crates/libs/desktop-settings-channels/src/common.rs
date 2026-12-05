@@ -1,6 +1,6 @@
 //! 系统设置中渠道配置页面的分组界面与配置项渲染。
 
-use crate::help::{settings_flexible_row_with_help, settings_hover_help_label, settings_selectable_click_help_label};
+use crate::help::{settings_flexible_row_with_help, settings_hover_help_label};
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, rounded_action_btn_style, settings_checkbox_style,
@@ -441,7 +441,7 @@ pub(super) fn channel_header<'a, M: Clone + 'a>(
         help = Cow::Owned(format!("{help}\n\n{}", tr(locale, "启用后显示该通道的详细配置表单。")));
     }
     let heading = Element::from(
-        settings_selectable_click_help_label(I18n::new(locale), app.app_theme, title, text(title).size(17), help)
+        settings_hover_help_label(I18n::new(locale), app.app_theme, title, text(title).size(17), help)
             .wrap(),
     )
     .map(map);

@@ -697,10 +697,9 @@ fn assert_contextual_help(
         send(ui, renderer, cursor, &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    assert_eq!(
+    assert!(
         idle != frame(ui, renderer, "hover", mouse::Cursor::Unavailable),
-        title == "项目技能",
-        "{title}: unexpected hover behavior"
+        "{title}: hovering opens help"
     );
     assert!(click(ui, renderer, icon).is_empty());
     assert!(

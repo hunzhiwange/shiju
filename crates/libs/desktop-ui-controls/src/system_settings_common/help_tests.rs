@@ -30,8 +30,11 @@ fn settings_close_button_is_a_fixed_square_with_one_child() {
 }
 
 #[test]
-fn settings_help_button_uses_a_shrink_sized_tooltip_shell() {
-    let element = super::help::settings_help_button(Message::GatewayHealthTick);
+fn settings_help_button_keeps_the_preview_out_of_its_layout_size() {
+    let element = super::help::settings_help_button(
+        text("Configuration guide").into(),
+        Message::GatewayHealthTick,
+    );
     let size = element.as_widget().size();
 
     assert_eq!(size.width, Length::Shrink);

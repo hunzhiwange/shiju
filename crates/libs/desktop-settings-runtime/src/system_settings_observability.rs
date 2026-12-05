@@ -24,9 +24,8 @@ use crate::help::*;
 // - `runtime_trace_max_entries`：rolling 模式下保留的最大条目数
 
 use desktop_ui_controls::system_settings_common::{
-    settings_control_with_hint, settings_divider,
-    settings_group_card,  settings_help_button_with_locale,
-     settings_select, settings_text_input, settings_value_badge,
+    settings_control_with_hint, settings_divider, settings_group_card, settings_help_button,
+    settings_select, settings_text_input, settings_value_badge,
 };
 use desktop_i18n::I18n;
 use desktop_i18n::settings_runtime::text as runtime_text;
@@ -55,8 +54,13 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let s = &app.observability_settings;
     let i18n = I18n::new(locale);
     let theme = app.app_theme;
-    let help_btn = settings_help_button_with_locale(
-        locale,
+    let help_btn = settings_help_button(
+        (app.render_help)(
+            i18n.__("可观测性配置帮助"),
+            desktop_i18n::settings_runtime::observability_help(locale).into(),
+            Some(theme.palette().text),
+            i18n,
+        ),
         Message::Settings(message::SettingsMessage::ObservabilityHelpOpen),
     );
 

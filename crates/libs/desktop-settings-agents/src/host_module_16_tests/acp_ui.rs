@@ -671,7 +671,7 @@ async fn help_rollout_09_renders_contextual_help() {
         positions.label(i18n.__("诊断在网关主机执行。"));
         positions.input("/示例路徑/bin/fixture-agent");
         let description = "每项独立保存，保留空格与逗号。";
-        let icon = assert_help_card(&mut form, &mut renderer, context, "参数", description, false);
+        let icon = assert_help_card(&mut form, &mut renderer, context, "参数", description, true);
         assert!(click(&mut form, &mut renderer, icon).is_empty());
         if locale == DesktopLocale::English {
             // Open the real text menu and check the messages at the OS integration boundary.
@@ -729,7 +729,7 @@ async fn help_rollout_09_renders_contextual_help() {
             ("可用 ACP", "启用后会出现在聊天、任务和设计生成的 ACP 后端选择中。"),
             ("自定义 ACP", acp_description("fixture-agent")),
         ] {
-            assert_help_card(&mut catalog, &mut renderer, context, title, description, false);
+            assert_help_card(&mut catalog, &mut renderer, context, title, description, true);
         }
         let positions = geometry(&mut catalog, &renderer);
         let detail = i18n.__(setup_hint("fixture-agent"));
@@ -810,7 +810,7 @@ async fn help_rollout_09_mcp_server_and_policy_help() {
             context,
             "新增 MCP 服务器",
             "按服务器逐项添加；复杂字段可继续在高级 JSON 中编辑。",
-            false,
+            true,
         );
         assert_help_card(
             &mut add,
@@ -872,7 +872,7 @@ async fn help_rollout_09_mcp_server_and_policy_help() {
             context,
             "默认 MCP",
             "继承当前会话工作区启用的服务；固定空列表不启用默认 MCP。这里只选择服务，不配置连接或凭据。",
-            false,
+            true,
         );
         let positions = geometry(&mut policy, &renderer);
         let title = positions.label(tr("默认 MCP"));
@@ -914,7 +914,7 @@ async fn settings_help_gap_13_mcp_edit_heading_moves_preservation_rule() {
         (size, &app.app_theme, locale),
         "编辑 MCP 服务器",
         rule,
-        false,
+        true,
     );
 }
 
@@ -926,7 +926,7 @@ fn assert_gap_13_help(
     source: &'static str,
     expected: &str,
 ) {
-    let icon = assert_help_card(ui, renderer, context, title, source, title == "类型");
+    let icon = assert_help_card(ui, renderer, context, title, source, true);
     assert!(click(ui, renderer, icon).is_empty());
     let (size, theme, _) = context;
     let idle = mouse::Cursor::Unavailable;

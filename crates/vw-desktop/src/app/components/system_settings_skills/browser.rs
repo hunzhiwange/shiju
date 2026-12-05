@@ -172,18 +172,13 @@ fn help<'a>(
     label: iced::widget::Text<'a>,
     description: std::borrow::Cow<'a, str>,
 ) -> iced::widget::Row<'a, desktop_settings_skills::Event> {
-    let content = crate::app::components::chat_panel::message_view::selectable_titled_text(
-        title,
-        description,
-        theme.map(|t| t.palette().text),
+    desktop_ui_controls::system_settings_common::help::settings_selectable_help_label(
         i18n,
+        theme,
+        title,
+        label,
+        description,
     )
-    .map(|message| match message {
-        Message::CopyCode(text) => desktop_settings_skills::Event::CopyText(text),
-        Message::None => desktop_settings_skills::Event::None,
-        _ => unreachable!("plain selectable help only emits copy or no-op events"),
-    });
-    desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, content)
 }
 
 #[cfg(test)]

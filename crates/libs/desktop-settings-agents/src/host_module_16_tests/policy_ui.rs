@@ -733,8 +733,8 @@ async fn help_rollout_14_security_renders_contextual_help() {
                     "已保存，当前不生效",
                 ][..],
                 &[
-                    ("策略检查", 0, "命令、路径、风险与重定向策略。", false),
-                    ("Shell 语法检测", 0, "按 validator 独立控制 Shell 语法检查。", false),
+                    ("策略检查", 0, "命令、路径、风险与重定向策略。", true),
+                    ("Shell 语法检测", 0, "按 validator 独立控制 Shell 语法检查。", true),
                 ][..],
             ),
             (
@@ -744,15 +744,15 @@ async fn help_rollout_14_security_renders_contextual_help() {
                     "不使用任何沙箱。仅在你明确接受更低隔离级别时使用。",
                 ][..],
                 &[
-                    ("沙箱", 0, "控制是否启用沙箱以及选择具体后端。", false),
-                    ("资源限制", 0, "约束进程的内存、CPU 与子进程数量。", false),
+                    ("沙箱", 0, "控制是否启用沙箱以及选择具体后端。", true),
+                    ("资源限制", 0, "约束进程的内存、CPU 与子进程数量。", true),
                 ][..],
             ),
             (
                 SecuritySettingsTab::Audit,
                 &["为审计事件添加签名，提高完整性。"][..],
                 &[
-                    ("审计日志", 0, "记录并限制安全事件日志。", false),
+                    ("审计日志", 0, "记录并限制安全事件日志。", true),
                     ("审计日志路径", 0, "指定审计日志文件的写入位置。", true),
                 ][..],
             ),
@@ -760,7 +760,7 @@ async fn help_rollout_14_security_renders_contextual_help() {
                 SecuritySettingsTab::Syscall,
                 &["使用更严格的异常检测规则。"][..],
                 &[
-                    ("系统调用异常检测", 0, "监控系统调用行为并限制告警节奏。", false),
+                    ("系统调用异常检测", 0, "监控系统调用行为并限制告警节奏。", true),
                     ("系统调用日志路径", 0, "指定系统调用异常日志的写入位置。", true),
                 ][..],
             ),

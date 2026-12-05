@@ -9,7 +9,7 @@ pub fn settings_hover_help_label<'a>(view: &SecurityView<'_>, title: &'a str, la
 pub fn settings_group_heading_with_help<'a>(view: &SecurityView<'_>, title: &'a str, description: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(view.desktop_locale);
     let content = (view.help_text)(title, description.into(), Some(view.app_theme.palette().text), i18n);
-    settings_group_header(help::settings_click_help_label(text(title).size(17), content).wrap())
+    settings_group_header(help::settings_hover_help_label(text(title).size(17), content).wrap())
 }
 pub fn settings_flexible_row_with_help<'a>(view: &SecurityView<'_>, label: &'a str, description: impl Into<Cow<'a, str>>, width: f32, control: impl Into<Element<'a, Message>>) -> iced::widget::Container<'a, Message> {
     let label = settings_hover_help_label(view, label, settings_field_label(label), description).width(Length::Fill).wrap();

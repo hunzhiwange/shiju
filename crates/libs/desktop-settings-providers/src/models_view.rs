@@ -1,5 +1,5 @@
 use desktop_ui_controls::system_settings_common::*;
-use desktop_assets::assets::Icon;
+use desktop_i18n::I18n;
 use desktop_i18n::settings_models::{self, text as model_text};
 use crate::state::{ModelCapabilityFilter, ModelSummary};
 use crate::view_message::{Message, SettingsMessage};
@@ -231,6 +231,19 @@ pub fn main_view<'a>(s: &'a crate::state::ModelSettingsState, style: ViewStyle<'
                     m.attachment,
                     &format_context_limit(m.context_limit),
                 );
+                let io_metadata = model_io_metadata(m, style.locale);
+                let preview = [&p.name, &m.id, &metadata, &io_metadata]
+                    .into_iter()
+                    .filter(|value| !value.is_empty())
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let help = (style.help_text)(
+                    &m.name,
+                    preview.into(),
+                    Some(style.theme.palette().text),
+                    I18n::new(style.locale),
+                );
                 let mut description = column![
                     text(&m.name).size(15).wrapping(Wrapping::WordOrGlyph),
                     text(&m.id)
@@ -241,7 +254,6 @@ pub fn main_view<'a>(s: &'a crate::state::ModelSettingsState, style: ViewStyle<'
                 ]
                 .spacing(4)
                 .width(Length::Fill);
-                let io_metadata = model_io_metadata(m, style.locale);
                 if !io_metadata.is_empty() {
                     description = description.push(
                         text(io_metadata)
@@ -253,13 +265,12 @@ pub fn main_view<'a>(s: &'a crate::state::ModelSettingsState, style: ViewStyle<'
                 let item = container(
                     row![
                         description,
-                        icon_btn(
-                            Icon::QuestionCircle,
-                            model_text(style.locale, "更多"),
-                            Some(Message::Settings(SettingsMessage::ModelDetailOpen(
+                        settings_help_button(
+                            help,
+                            Message::Settings(SettingsMessage::ModelDetailOpen(
                                 p.id.clone(),
                                 m.id.clone(),
-                            ))),
+                            )),
                         ),
                         model_toggle,
                     ]

@@ -7,18 +7,18 @@ use std::borrow::Cow;
 
 pub type HelpRenderer<Message> = for<'a> fn(&'a str, Cow<'a, str>, Option<iced::Color>, I18n) -> Element<'a, Message>;
 
-pub fn settings_click_help_label<'a, 'theme, Message: Clone + 'static>(
+pub fn settings_hover_help_label<'a, 'theme, Message: Clone + 'static>(
     render: HelpRenderer<Message>, i18n: I18n, theme: impl Into<Option<&'theme Theme>>,
     title: &'a str, label: Text<'a>, description: impl Into<Cow<'a, str>>,
 ) -> Row<'a, Message> {
-    shared::settings_click_help_label(label, render(title, description.into(), theme.into().map(|t| t.palette().text), i18n))
+    shared::settings_hover_help_label(label, render(title, description.into(), theme.into().map(|t| t.palette().text), i18n))
 }
 pub fn settings_page_heading_with_help<'a, Message: Clone + 'static>(render: HelpRenderer<Message>, i18n: I18n, theme: &Theme, title: &'a str, description: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
-    settings_click_help_label(render, i18n, theme, title, text(title).size(panels::SETTINGS_PAGE_TITLE_SIZE), description).wrap().into()
+    settings_hover_help_label(render, i18n, theme, title, text(title).size(panels::SETTINGS_PAGE_TITLE_SIZE), description).wrap().into()
 }
 pub fn settings_group_heading_with_help<'a, 'theme, Message: Clone + 'static>(render: HelpRenderer<Message>, i18n: I18n, theme: impl Into<Option<&'theme Theme>>, title: &'a str, description: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     panels::settings_group_header(
-        settings_click_help_label(render, i18n, theme, title, text(title).size(17), description).wrap(),
+        settings_hover_help_label(render, i18n, theme, title, text(title).size(17), description).wrap(),
     )
 }
 pub fn settings_flexible_row_with_help<'a, Message: Clone + 'static>(render: HelpRenderer<Message>, i18n: I18n, theme: &Theme, label: &'a str, description: impl Into<Cow<'a, str>>, width: f32, control: impl Into<Element<'a, Message>>) -> iced::widget::Container<'a, Message> {

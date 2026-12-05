@@ -15,7 +15,7 @@ pub fn settings_hover_help_label<'a, 'theme, Message: Clone + 'static>(
 }
 pub fn settings_group_heading_with_help<'a, 'theme, Message: Clone + 'static>(render: HelpRenderer<Message>, i18n: I18n, theme: impl Into<Option<&'theme Theme>>, title: &'a str, description: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let content = render(title, description.into(), theme.into().map(|t| t.palette().text), i18n);
-    panels::settings_group_header(shared::settings_click_help_label(text(title).size(17), content).wrap())
+    panels::settings_group_header(shared::settings_hover_help_label(text(title).size(17), content).wrap())
 }
 pub fn settings_flexible_row_with_help<'a, Message: Clone + 'static>(render: HelpRenderer<Message>, i18n: I18n, theme: &Theme, label: &'a str, description: impl Into<Cow<'a, str>>, width: f32, control: impl Into<Element<'a, Message>>) -> iced::widget::Container<'a, Message> {
     let label = settings_hover_help_label(render, i18n, theme, label, desktop_ui_controls::system_settings_common::settings_field_label(label), description).width(Length::Fill).wrap();

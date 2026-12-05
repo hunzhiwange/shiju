@@ -1,7 +1,7 @@
-use desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage;
+use desktop_ui_controls::selectable_text::markdown_selection::{SelectionMessage, selectable_titled_text};
 use desktop_ui_controls::settings_navigation::SystemTab;
 use desktop_ui_controls::system_settings_common::help::{
-    selectable_settings_help_modal, settings_help_button_with_locale,
+    selectable_settings_help_modal, settings_help_button,
 };
 use desktop_ui_controls::system_settings_common::panels::with_settings_modal_escape;
 use iced::Element;
@@ -315,9 +315,15 @@ pub fn help_open_for_tab(open_tab: Option<SystemTab>, active_tab: SystemTab) -> 
 }
 
 /// 为有通用帮助内容的页面提供标题栏入口。
-pub fn help_button<Message: Clone + 'static>(locale: config_ui::DesktopLocale, tab: SystemTab, open: Message) -> Option<Element<'static, Message>> {
- help_content(tab)?;
- Some(settings_help_button_with_locale(locale, open))
+pub fn help_button<Message: SelectionMessage + 'static>(
+    locale: config_ui::DesktopLocale,
+    tab: SystemTab,
+    open: Message,
+) -> Option<Element<'static, Message>> {
+    let (title, body) = help_content(tab)?;
+    let i18n = desktop_i18n::I18n::new(locale);
+    let preview = selectable_titled_text(i18n.__(title), i18n.__(body), None, i18n);
+    Some(settings_help_button(preview, open))
 }
 
 pub fn with_help_modal<'a, Message: SelectionMessage + 'static>(

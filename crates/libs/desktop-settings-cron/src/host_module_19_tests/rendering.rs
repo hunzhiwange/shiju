@@ -726,7 +726,7 @@ async fn help_rollout_15_cron_add_config_and_scheduler_render_help() {
             if tab == CronSettingsTab::Scheduler {
                 assert_fits(positions.label("63"), size);
             }
-            assert_schedule_help(&app, &mut ui, &mut renderer, size, entry, help, tab != CronSettingsTab::Config);
+            assert_schedule_help(&app, &mut ui, &mut renderer, size, entry, help, true);
             if tab == CronSettingsTab::Scheduler {
                 assert!(matches!(
                     click(

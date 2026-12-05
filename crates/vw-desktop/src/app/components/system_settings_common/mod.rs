@@ -18,7 +18,7 @@ pub(in crate::app) mod tab_appearance_tests;
 
 pub(crate) use help::settings_hover_help_label;
 pub use help::{
-    settings_close_button, settings_help_button, settings_help_button_with_locale,
+    settings_close_button,
     settings_help_copy_state, with_settings_help_modal,
 };
 pub use icons::{icon_btn, icon_svg, provider_logo_svg};

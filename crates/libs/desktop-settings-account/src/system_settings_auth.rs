@@ -286,7 +286,7 @@ fn service_summary<U: Clone + 'static>(i18n: I18n, service: &ServiceAccounts) ->
         i18n,
     );
     let help_content = column![title(help_title, 14), help_content].spacing(5);
-    let name = help::settings_click_help_label(title(service_name, 16), help_content.into());
+    let name = help::settings_hover_help_label(title(service_name, 16), help_content.into());
     row![
         container(logo).center_x(34).center_y(34).style(settings_icon_tile_style),
         name.width(Length::Fill),

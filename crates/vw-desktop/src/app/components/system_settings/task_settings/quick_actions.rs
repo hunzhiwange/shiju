@@ -1,6 +1,6 @@
 use super::catalog as ui;
 use crate::app::components::system_settings_common::{
-    settings_divider, settings_error_banner, settings_group_card, settings_help_button_with_locale,
+    settings_divider, settings_error_banner, settings_group_card,
     settings_page_heading, settings_text_editor, settings_text_input,
 };
 use crate::app::i18n::I18n;
@@ -10,7 +10,10 @@ use crate::app::state::AgentConfigTab;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_settings_shell::SystemTab;
-use desktop_ui_controls::system_settings_common::help::selectable_settings_help_modal;
+use desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text;
+use desktop_ui_controls::system_settings_common::help::{
+    selectable_settings_help_modal, settings_help_button,
+};
 use desktop_ui_controls::system_settings_common::panels::settings_responsive_row;
 use iced::widget::{column, container, operation, row, text, text_editor};
 use iced::{Alignment, Element, Length, Task};
@@ -231,7 +234,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let path = super::project_path(app);
     let title = row![
         settings_page_heading(i18n.__(TITLE), i18n.__("保存当前项目常用的任务请求。")),
-        settings_help_button_with_locale(locale, message(Event::Help(true))),
+        settings_help_button(
+            selectable_titled_text(i18n.__(TITLE), i18n.__(HELP), None, i18n),
+            message(Event::Help(true)),
+        ),
     ]
     .align_y(Alignment::Center)
     .spacing(8);

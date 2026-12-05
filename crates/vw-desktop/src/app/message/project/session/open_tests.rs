@@ -1251,17 +1251,29 @@ fn handle_returns_none_for_message_owned_by_another_project_submodule() {
 }
 
 #[test]
-fn bounded_session_open_and_prepend_keep_save_sequence_base() {
+fn bounded_session_open_and_prepend_keep_message_times_and_save_sequence_base() {
+    use crate::app::i18n::chat::MessageMeta;
     use crate::app::message::project::{PreparedSessionOpenSource, ProjectMessage};
-    use session_ui_types::SessionMessageRecord;
+    use session_ui_types::{ChatRole, ProcessingTiming, SessionMessageRecord};
     let mut app = app();
     app.session_state.active_session_id = Some("paged".into());
     let generation = app.session_state.session_view_cache.begin_open("paged");
-    let record = |seq_no| SessionMessageRecord {
-        seq_no,
-        message_id: Some(format!("message-{seq_no}")),
-        message: chat_message("loaded history"),
+    let record = |seq_no| {
+        let mut message = chat_message("loaded history");
+        if seq_no == 100 {
+            message.role = ChatRole::Assistant;
+            message.model = Some("provider/model".into());
+            message.processing_timing = Some(ProcessingTiming {
+                started_ms: 1_000,
+                completed_ms: Some(2_000),
+                processing_elapsed_ms: Some(1_000),
+                llm_elapsed_ms: None,
+            });
+        }
+        SessionMessageRecord { seq_no, message_id: Some(format!("message-{seq_no}")), message }
     };
+    let reply_meta =
+        Some(MessageMeta::Model { model: "provider/model".into(), time_ms: Some(2_000) });
     let prepared = crate::app::session::prepare_bounded_session_open(
         vw_api_session::GatewaySessionUiSummary {
             agent_binding: None,
@@ -1292,6 +1304,10 @@ fn bounded_session_open_and_prepend_keep_save_sequence_base() {
         },
     );
     assert_eq!(app.session_state.session_runtime_states["paged"].stream_save.seq_base, 100);
+    assert_eq!(
+        app.chat_view.active_session_view_state.message_meta_texts,
+        vec![reply_meta.clone(), None],
+    );
     assert!(app.session_state.paged_chat_timeline.as_mut().unwrap().begin_prepend("older"));
     let page = crate::app::session::prepare_timeline_page(
         "paged",
@@ -1313,12 +1329,15 @@ fn bounded_session_open_and_prepend_keep_save_sequence_base() {
     );
     assert_eq!(app.chat_view.chat.len(), 4);
     assert_eq!(app.session_state.session_runtime_states["paged"].stream_save.seq_base, 98);
+    let paged_meta = vec![None, Some(MessageMeta::Time(1_000)), reply_meta, None];
+    assert_eq!(app.chat_view.active_session_view_state.message_meta_texts, paged_meta);
 
     app.navigation_tabs.project_path = Some("/repo".into());
     assert!(app.session_state.paged_chat_timeline.as_mut().unwrap().begin_prepend("older-again"));
     let _ = super::open_project_session(&mut app, "/repo".into(), "other".into(), None, None);
     assert!(app.session_state.paged_chat_timeline.is_none());
     let _ = super::open_project_session(&mut app, "/repo".into(), "paged".into(), None, None);
+    assert_eq!(app.chat_view.active_session_view_state.message_meta_texts, paged_meta);
     let reopened = app.session_state.session_view_cache.open_generation();
     let timeline = app.session_state.paged_chat_timeline.as_mut().unwrap();
     assert_ne!(generation, reopened);

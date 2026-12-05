@@ -127,6 +127,7 @@ impl ExploreCounts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MessageMeta {
     Model { model: String, time_ms: Option<u64> },
+    Time(u64),
     TaskSource,
 }
 impl MessageMeta {
@@ -135,23 +136,25 @@ impl MessageMeta {
     }
 
     pub fn render_in_timezone(&self, i18n: I18n, timezone: NamedTimeZone) -> String {
+        let render_time = |timestamp| {
+            let time = crate::chat_time::format_chat_time_label_in_timezone(timestamp, timezone);
+            if time == "刚刚" { i18n.__("刚刚").to_string() } else { time }
+        };
         match self {
-            Self::TaskSource => i18n
-                .__(session_text::TASK_SESSION_SOURCE_DISPLAY_LABEL)
-                .to_string(),
+            Self::TaskSource => {
+                i18n.__(session_text::TASK_SESSION_SOURCE_DISPLAY_LABEL).to_string()
+            }
             Self::Model { model, time_ms: None } => model.clone(),
             Self::Model { model, time_ms: Some(timestamp) } => {
-                let time =
-                    crate::chat_time::format_chat_time_label_in_timezone(*timestamp, timezone);
-                let time = if time == "刚刚" { i18n.__("刚刚") } else { &time };
-                format!("{model} · {time}")
+                format!("{model} · {}", render_time(*timestamp))
             }
+            Self::Time(timestamp) => render_time(*timestamp),
         }
     }
     pub fn cached_bytes(&self) -> usize {
         match self {
             Self::Model { model, .. } => model.len(),
-            Self::TaskSource => 0,
+            Self::Time(_) | Self::TaskSource => 0,
         }
     }
 }

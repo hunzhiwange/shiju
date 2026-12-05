@@ -162,6 +162,7 @@ impl<P: Default> HistoryState<'_, P> {
             .collect::<Vec<_>>();
         self.chat.splice(0..0, messages);
         self.ids.splice(0..0, ids);
+        self.view.rebuild_active_session_message_meta(self.chat);
         Some(PrependCommit {
             inserted,
             seq_base: timeline.loaded_seq_range().map_or(0, |(first, _)| first),

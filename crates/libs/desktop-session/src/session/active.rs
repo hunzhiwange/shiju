@@ -1,5 +1,6 @@
 //! 活动会话的步骤与消息派生数据。
 use crate::message::chat::trajectory::SessionStepRawKey;
+use desktop_i18n::chat::MessageMeta;
 use serde_json::Value;
 use session_ui_types::{ChatMessage, ChatRole, ChatSessionStep};
 use std::collections::HashMap;
@@ -30,15 +31,12 @@ pub struct UserQuestionMarker {
     pub preview: String,
 }
 
-pub fn message_meta_text(
-    model: Option<&str>,
-    time_ms: Option<u64>,
-) -> Option<desktop_i18n::chat::MessageMeta> {
+pub fn message_meta_text(model: Option<&str>, time_ms: Option<u64>) -> Option<MessageMeta> {
     let model = model?.trim();
     if model.is_empty() {
         return None;
     }
-    Some(desktop_i18n::chat::MessageMeta::Model { model: model.to_string(), time_ms })
+    Some(MessageMeta::Model { model: model.to_string(), time_ms })
 }
 
 pub fn normalize_step_turn_id(step: &mut ChatSessionStep) {
@@ -50,56 +48,49 @@ pub fn normalize_step_turn_id(step: &mut ChatSessionStep) {
 pub fn build_message_meta_labels(
     chat: &[ChatMessage],
     step_index_map: &HashMap<u32, StepUiMeta>,
-) -> Vec<Option<desktop_i18n::chat::MessageMeta>> {
+) -> Vec<Option<MessageMeta>> {
     let mut assistant_count = 0u32;
-    let mut labels = Vec::with_capacity(chat.len());
-
-    for message in chat {
-        let label = match message.role {
-            ChatRole::Assistant => {
-                assistant_count += 1;
-                let time_ms = step_index_map.get(&assistant_count).map(|step| step.display_time_ms);
-                message_meta_text(message.model.as_deref(), time_ms)
-            }
-            ChatRole::User => {
-                if session_text::parse_task_session_source_marker(&message.content).is_some() {
-                    Some(desktop_i18n::chat::MessageMeta::TaskSource)
-                } else {
-                    let step_index = assistant_count + 1;
-                    let time_ms = step_index_map.get(&step_index).map(|step| step.started_ms);
-                    message_meta_text(message.model.as_deref(), time_ms)
-                }
-            }
-            ChatRole::System | ChatRole::Developer | ChatRole::Tool => None,
-        };
-        labels.push(label);
-    }
-
-    labels
+    (0..chat.len())
+        .map(|idx| build_message_meta_label(chat, idx, &mut assistant_count, step_index_map))
+        .collect()
 }
 
-pub fn build_message_meta_label(
-    message: &ChatMessage,
+fn build_message_meta_label(
+    chat: &[ChatMessage],
+    idx: usize,
     assistant_count: &mut u32,
     step_index_map: &HashMap<u32, StepUiMeta>,
-) -> Option<desktop_i18n::chat::MessageMeta> {
-    match message.role {
+) -> Option<MessageMeta> {
+    let message = &chat[idx];
+    let (recorded_ms, step_ms) = match message.role {
         ChatRole::Assistant => {
             *assistant_count += 1;
-            let time_ms = step_index_map.get(assistant_count).map(|step| step.display_time_ms);
-            message_meta_text(message.model.as_deref(), time_ms)
+            let completed_ms =
+                message.processing_timing.as_ref().and_then(|timing| timing.completed_ms);
+            (
+                completed_ms.filter(|&ms| ms > 0),
+                step_index_map.get(assistant_count).map(|step| step.display_time_ms),
+            )
         }
         ChatRole::User => {
             if session_text::parse_task_session_source_marker(&message.content).is_some() {
-                Some(desktop_i18n::chat::MessageMeta::TaskSource)
-            } else {
-                let step_index = *assistant_count + 1;
-                let time_ms = step_index_map.get(&step_index).map(|step| step.started_ms);
-                message_meta_text(message.model.as_deref(), time_ms)
+                return Some(MessageMeta::TaskSource);
             }
+            // The gateway records the request start on its reply, including split replies.
+            let started_ms = chat[idx + 1..]
+                .iter()
+                .take_while(|message| message.role != ChatRole::User)
+                .filter(|message| message.role == ChatRole::Assistant)
+                .filter_map(|message| message.processing_timing.as_ref())
+                .map(|timing| timing.started_ms)
+                .find(|&ms| ms > 0);
+            let step_index = *assistant_count + 1;
+            (started_ms, step_index_map.get(&step_index).map(|step| step.started_ms))
         }
-        ChatRole::System | ChatRole::Developer | ChatRole::Tool => None,
-    }
+        ChatRole::System | ChatRole::Developer | ChatRole::Tool => return None,
+    };
+    message_meta_text(message.model.as_deref(), recorded_ms.or(step_ms))
+        .or_else(|| recorded_ms.map(MessageMeta::Time))
 }
 
 pub fn build_user_question_markers(chat: &[ChatMessage]) -> Vec<UserQuestionMarker> {
@@ -198,30 +189,30 @@ pub fn sync_user_question_index(
 
 pub fn refresh_tail_message_meta(
     chat: &[ChatMessage],
-    labels: &mut Vec<Option<desktop_i18n::chat::MessageMeta>>,
+    labels: &mut Vec<Option<MessageMeta>>,
     step_index_map: &HashMap<u32, StepUiMeta>,
     changed_idx: usize,
 ) {
-    if changed_idx >= chat.len() {
-        labels.truncate(chat.len());
-        return;
-    }
-
-    let meta_len = labels.len();
-    if meta_len > chat.len() {
-        labels.truncate(chat.len());
-    }
-
-    if meta_len < changed_idx || labels.len() + 1 < chat.len() {
+    if labels.len() > chat.len() || labels.len() + 1 < chat.len() {
         *labels = build_message_meta_labels(chat, step_index_map);
         return;
     }
+    if changed_idx >= chat.len() {
+        return;
+    }
 
-    let mut assistant_count = chat[..changed_idx]
-        .iter()
-        .filter(|message| matches!(message.role, ChatRole::Assistant))
-        .count() as u32;
-    let label = build_message_meta_label(&chat[changed_idx], &mut assistant_count, step_index_map);
+    let user_idx = (chat[changed_idx].role == ChatRole::Assistant)
+        .then(|| chat[..changed_idx].iter().rposition(|message| message.role == ChatRole::User))
+        .flatten();
+    let (before, since) = chat[..changed_idx].split_at(user_idx.unwrap_or(changed_idx));
+    let mut assistant_count =
+        before.iter().filter(|message| message.role == ChatRole::Assistant).count() as u32;
+    if let Some(idx) = user_idx {
+        labels[idx] = build_message_meta_label(chat, idx, &mut assistant_count, step_index_map);
+        assistant_count +=
+            since.iter().filter(|message| message.role == ChatRole::Assistant).count() as u32;
+    }
+    let label = build_message_meta_label(chat, changed_idx, &mut assistant_count, step_index_map);
 
     if changed_idx < labels.len() {
         labels[changed_idx] = label;

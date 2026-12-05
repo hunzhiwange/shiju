@@ -53,9 +53,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         ViewMessage::ToggleAcpPopover => domain::Message::Toggle(Popover::Acp),
         ViewMessage::ToggleUsagePopover => domain::Message::Toggle(Popover::Usage),
-        ViewMessage::ToggleSessionToolSelectorPopover => {
-            domain::Message::Toggle(Popover::SessionToolSelector)
-        }
         ViewMessage::ToggleSessionActionsPopover => {
             domain::Message::Toggle(Popover::SessionActions)
         }

@@ -389,6 +389,8 @@ fn open_session_tool_selector_tab_selects_and_toggles_popover() {
     let (mut app, _task) = crate::app::App::new();
     app.popover_visibility.model = true;
     app.popover_visibility.acp = true;
+    app.popover_visibility.file = true;
+    app.popover_visibility.file_section = Some(desktop_chat_input::popovers::FileMenuSection::Files);
 
     let _ = super::update(
         &mut app,
@@ -397,6 +399,8 @@ fn open_session_tool_selector_tab_selects_and_toggles_popover() {
     assert!(app.popover_visibility.session_tool_selector);
     assert!(!app.popover_visibility.model);
     assert!(!app.popover_visibility.acp);
+    assert!(!app.popover_visibility.file);
+    assert!(app.popover_visibility.file_section.is_none());
     assert_eq!(
         app.current_session_runtime().tool_selector.active_tab(),
         SessionToolSelectorTab::Agent
@@ -411,6 +415,9 @@ fn open_session_tool_selector_tab_selects_and_toggles_popover() {
         app.current_session_runtime().tool_selector.active_tab(),
         SessionToolSelectorTab::Tools
     );
+    let selector = &mut app.current_session_runtime_mut().tool_selector;
+    selector.set_query("file_read".into());
+    selector.toggle_manual_tool("file_read");
 
     let _ = super::update(
         &mut app,
@@ -427,10 +434,10 @@ fn open_session_tool_selector_tab_selects_and_toggles_popover() {
         super::ChatMessage::OpenSessionToolSelectorTab(SessionToolSelectorTab::Skills),
     );
     assert!(app.popover_visibility.session_tool_selector);
-    assert_eq!(
-        app.current_session_runtime().tool_selector.active_tab(),
-        SessionToolSelectorTab::Skills
-    );
+    let runtime = app.current_session_runtime();
+    assert_eq!(runtime.tool_selector.active_tab(), SessionToolSelectorTab::Skills);
+    assert!(runtime.tool_selector.query().is_empty());
+    assert!(runtime.tool_selector.is_manual_tool_selected("file_read"));
 }
 
 #[test]

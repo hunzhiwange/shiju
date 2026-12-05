@@ -1101,60 +1101,23 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             }
         }
         ChatMessage::OpenSessionToolSelectorTab(tab) => {
-            let same_tab_open = app.popover_visibility.session_tool_selector
-                && app.current_session_runtime().visible_session_tool_selector_tab() == tab;
-            {
-                let runtime = app.current_session_runtime_mut();
-                runtime.tool_selector.select_tab(tab);
+            use desktop_chat_input::popovers::{Popover, close, toggle};
+
+            let runtime = app.current_session_runtime();
+            if tab == SessionToolSelectorTab::Tools && runtime.acp_agent.is_some() {
+                return Task::none();
             }
+            let same_tab_open = app.popover_visibility.session_tool_selector
+                && runtime.visible_session_tool_selector_tab() == tab;
+            let visibility = close(app.popover_visibility, Popover::SessionToolSelector);
             if same_tab_open {
-                app.popover_visibility.session_tool_selector = false;
+                app.popover_visibility = visibility;
                 return Task::none();
             }
 
-            app.popover_visibility.session_tool_selector = true;
-            app.popover_visibility.model = false;
-            app.popover_visibility.mode = false;
-            app.popover_visibility.send_mode = false;
-            app.popover_visibility = desktop_chat_input::popovers::close(
-                app.popover_visibility,
-                desktop_chat_input::popovers::Popover::File,
-            );
-            app.popover_visibility.acp = false;
-            app.popover_visibility.usage = false;
-            app.popover_visibility.session_actions = false;
-            app.popover_visibility.executor = false;
-
-            if tab == SessionToolSelectorTab::Agent {
-                let status = Task::perform(
-                    async {
-                        gateway_config::GatewayConfigClient::new(
-                            crate::app::gateway_client()?.transport().clone(),
-                        )
-                        .global_acp_installed_get()
-                        .await
-                    },
-                    |result| Message::Chat(ChatMessage::AgentInstallationStatusesLoaded(result)),
-                );
-                let profiles = if !app.agents_settings.dirty && !app.agents_settings.save_in_flight
-                {
-                    crate::app::message::settings::update(
-                        app,
-                        message::SettingsMessage::Agents(message::settings::AgentsMessage::Refresh),
-                    )
-                } else {
-                    Task::none()
-                };
-                return Task::batch([status, profiles]);
-            }
-            if tab == SessionToolSelectorTab::Skills
-                && app.skills_settings.catalog.is_empty()
-                && !app.skills_settings.loading
-            {
-                Task::done(Message::Settings(message::SettingsMessage::SkillsRefresh))
-            } else {
-                Task::none()
-            }
+            app.popover_visibility = toggle(visibility, Popover::SessionToolSelector);
+            app.current_session_runtime_mut().tool_selector.set_query(String::new());
+            update(app, ChatMessage::SessionToolSelectorTabSelected(tab))
         }
         ChatMessage::SessionToolSelectorSearchChanged(query) => selection_message(
             app,

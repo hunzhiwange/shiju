@@ -327,8 +327,6 @@ pub enum ViewMessage {
     ToggleAcpPopover,
     /// 切换使用量详情弹窗
     ToggleUsagePopover,
-    /// 切换会话工具选择弹窗
-    ToggleSessionToolSelectorPopover,
     /// 切换会话操作弹窗
     ToggleSessionActionsPopover,
     /// 切换执行器选择弹窗
@@ -1151,7 +1149,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::SelectFileMenuSection(_)
         | ViewMessage::ToggleAcpPopover
         | ViewMessage::ToggleUsagePopover
-        | ViewMessage::ToggleSessionToolSelectorPopover
         | ViewMessage::ToggleSendModePopover
         | ViewMessage::ToggleSessionActionsPopover
         | ViewMessage::ToggleExecutorPopover

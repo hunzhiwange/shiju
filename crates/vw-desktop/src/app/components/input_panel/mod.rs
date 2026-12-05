@@ -50,10 +50,7 @@ mod tests;
 #[path = "todo_panel_tests.rs"]
 mod todo_panel_tests;
 
-use crate::app::components::chat_panel::{
-    tool_selector::session_tool_selector_popover,
-};
-use crate::app::components::overlays::AboveOverlay;
+use crate::app::components::chat_panel::tool_selector::session_tool_selector_popover;
 
 use crate::app::{App, Message, TodoPanelPlacement, message};
 use file_references::{extract_file_mentions, render_file_references};
@@ -99,13 +96,12 @@ pub(super) fn session_tool_tab_button<'a>(
     );
 
     if popover_open && active_tab == tab {
-        AboveOverlay::new(toggle, session_tool_selector_popover(app))
-            .show(true)
-            .block_background_events(true)
-            .flip_if_clipped()
-            .gap(6.0)
-            .on_close(Message::View(message::ViewMessage::ClosePopovers))
-            .into()
+        attachment::attachment_popover(
+            toggle,
+            session_tool_selector_popover(app, tab),
+            true,
+            Message::View(message::ViewMessage::ClosePopovers),
+        )
     } else {
         toggle
     }
@@ -125,7 +121,7 @@ pub(super) fn session_tool_tab_buttons<'a>(
     )
 }
 
-pub(super) fn skill_title(app: &App, skill_id: &str) -> String {
+pub(crate) fn skill_title(app: &App, skill_id: &str) -> String {
     let titles = app.skills_settings.catalog.iter().map(|skill| (skill.id.as_str(), skill.title.as_str()));
     #[cfg(not(target_arch = "wasm32"))]
     let titles = {
@@ -142,12 +138,22 @@ pub(super) fn selected_context_card<'a>(
     app: &'a App,
     chrome: &desktop_theme::ChromeStyleOverrides,
 ) -> Option<Element<'a, Message>> {
+    use crate::app::state::SessionToolSelectorTab;
+
     let summary = selected_context_summary(app)?;
+    let selector = &app.current_session_runtime_ref()?.tool_selector;
+    let tab = if selector.selected_manual_skills().is_empty()
+        && selector.selected_shiju_skills().is_empty()
+    {
+        SessionToolSelectorTab::Tools
+    } else {
+        SessionToolSelectorTab::Skills
+    };
     Some(desktop_chat_input::input_panel::panel::selected_context_card(
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         summary,
         chrome,
-        Message::View(message::ViewMessage::ToggleSessionToolSelectorPopover),
+        Message::Chat(message::ChatMessage::OpenSessionToolSelectorTab(tab)),
         Message::Chat(message::ChatMessage::SessionManualContextCleared),
     ))
 }

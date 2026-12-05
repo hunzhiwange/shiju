@@ -121,7 +121,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::SelectFileMenuSection(_)
         | ViewMessage::ToggleAcpPopover
         | ViewMessage::ToggleUsagePopover
-        | ViewMessage::ToggleSessionToolSelectorPopover
         | ViewMessage::ToggleSessionActionsPopover
         | ViewMessage::ToggleExecutorPopover
         | ViewMessage::ClosePopovers

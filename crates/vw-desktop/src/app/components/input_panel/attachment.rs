@@ -67,6 +67,15 @@ pub fn attachment_button(app: &App, mobile: bool) -> Element<'_, Message> {
     } else {
         Space::new().into()
     };
+    attachment_popover(trigger, menu, expanded, close)
+}
+
+pub(crate) fn attachment_popover<'a>(
+    trigger: Element<'a, Message>,
+    menu: Element<'a, Message>,
+    expanded: bool,
+    close: Message,
+) -> Element<'a, Message> {
     AboveOverlay::new(trigger, menu)
         .show(expanded)
         .block_background_events(true)
@@ -83,10 +92,36 @@ fn attachment_menu(
 ) -> Element<'static, Message> {
     let select = |section| Message::View(message::ViewMessage::SelectFileMenuSection(section));
     let section = app.popover_visibility.file_section;
-    let mut categories = column![].spacing(3);
     let show_tools =
         app.current_session_runtime_ref().is_none_or(|runtime| runtime.acp_agent.is_none());
+    #[cfg(not(target_arch = "wasm32"))]
+    let connector = Some(iced::Element::from(mouse_area(menu_row(
+        i18n,
+        ComposerIcon::Connector,
+        "管理连接器",
+        false,
+        false,
+        close_then(close, Message::SkillHub(message::SkillHubMessage::SelectSection(
+            ExpertHubSection::Connectors,
+        ))),
+    )).on_enter(select(None))));
+    #[cfg(target_arch = "wasm32")]
+    let connector = None;
+    attachment_categories(i18n, section, true, show_tools, select, |item| {
+        section_menu(app, i18n, item, close)
+    }, connector)
+}
 
+pub(crate) fn attachment_categories(
+    i18n: crate::app::i18n::I18n,
+    section: Option<FileMenuSection>,
+    show_agent: bool,
+    show_tools: bool,
+    select: impl Fn(Option<FileMenuSection>) -> Message,
+    submenu: impl Fn(FileMenuSection) -> Element<'static, Message>,
+    footer: Option<Element<'static, Message>>,
+) -> Element<'static, Message> {
+    let mut categories = column![].spacing(3);
     for (item, icon, title) in [
         (FileMenuSection::Files, ComposerIcon::Attachment, "添加文件"),
         (FileMenuSection::Experts, ComposerIcon::Expert, "专家"),
@@ -94,7 +129,9 @@ fn attachment_menu(
         (FileMenuSection::Tools, ComposerIcon::Tools, "工具"),
         (FileMenuSection::Skills, ComposerIcon::Skill, "技能"),
     ] {
-        if item == FileMenuSection::Tools && !show_tools {
+        if (item == FileMenuSection::Tools && !show_tools)
+            || (item == FileMenuSection::Agent && !show_agent)
+        {
             continue;
         }
         let event = select(Some(item));
@@ -103,7 +140,7 @@ fn attachment_menu(
         let trigger = mouse_area(trigger).on_enter(event);
         if selected {
             categories = categories.push(
-                SideOverlay::new(trigger, section_menu(app, i18n, item, close))
+                SideOverlay::new(trigger, submenu(item))
                     .show(true)
                     .gap(9.0),
             );
@@ -111,23 +148,9 @@ fn attachment_menu(
             categories = categories.push(trigger);
         }
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    let categories = categories.push(
-        mouse_area(menu_row(
-            i18n,
-            ComposerIcon::Connector,
-            "管理连接器",
-            false,
-            false,
-            close_then(
-                close,
-                Message::SkillHub(message::SkillHubMessage::SelectSection(
-                    ExpertHubSection::Connectors,
-                )),
-            ),
-        ))
-        .on_enter(select(None)),
-    );
+    if let Some(footer) = footer {
+        categories = categories.push(footer);
+    }
 
     container(categories)
         .padding(7)

@@ -1,22 +1,4 @@
-//! 关于模态框组件
-//!
-//! 本模块提供应用"关于"对话框的视图实现，展示 ShiJu 的基本信息。
-//!
-//! # 功能概述
-//!
-//! - 显示应用名称和描述
-//! - 展示核心功能列表
-//! - 提供复制应用信息和关闭按钮
-//! - 半透明遮罩层背景
-//!
-//! # 使用示例
-//!
-//! ```ignore
-//! use desktop_navigation::components::about_modal;
-//!
-//! // 在视图层渲染关于模态框
-//! let modal = about_modal::view(app);
-//! ```
+//! 关于对话框与应用信息复制。
 
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_group_card,
@@ -51,31 +33,7 @@ fn hash_copy_text(content: &str) -> u64 {
     hasher.finish()
 }
 
-/// 创建关于模态框视图
-///
-/// 构建并返回一个完整的关于对话框组件，包含以下元素：
-/// - 卡片容器：承载所有内容，带有圆角边框和阴影效果
-/// - 应用信息：名称、描述和功能列表
-/// - 复制按钮：复制当前应用信息，并在 2 秒内显示完成状态
-/// - 关闭按钮：触发模态框关闭操作
-/// - 遮罩层：半透明黑色背景，点击可关闭模态框
-///
-/// # 返回值
-///
-/// 返回一个 `Element<'a, Message>` 类型的 UI 元素，可被直接集成到
-/// 应用的视图层次结构中。
-///
-/// # 交互行为
-///
-/// - 点击"关闭"按钮：发送 `ToggleAboutModal` 消息，关闭模态框
-/// - 点击遮罩层：同样发送 `ToggleAboutModal` 消息，关闭模态框
-///
-/// # 示例
-///
-/// ```ignore
-/// let about_view = view(app);
-/// // 将 about_view 添加到应用的主视图中
-/// ```
+/// 复制反馈由当前文案的哈希匹配决定。
 pub fn view<'a>(app: &Input) -> Element<'a, Message> {
     let close_message = Message::Close;
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);

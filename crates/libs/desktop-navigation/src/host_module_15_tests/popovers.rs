@@ -60,8 +60,6 @@ fn send_mode_popover_stays_closed_when_session_is_not_requesting() {
     assert!(app.input_popovers.model);
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn opening_acp_popover_with_empty_inventory_requests_bootstrap_and_closes_peers() {
     let mut app = test_app();
@@ -115,8 +113,6 @@ fn individual_close_messages_only_close_their_target() {
     }
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn closing_model_popover_also_clears_hover_details() {
     let mut app = test_app();
@@ -154,6 +150,3 @@ fn model_hover_changed_replaces_and_clears_hover_state() {
     let _ = update(&mut app, domain::Message::HoverChanged(None));
     assert!(app.model_popover_hover.is_none());
 }
-
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。

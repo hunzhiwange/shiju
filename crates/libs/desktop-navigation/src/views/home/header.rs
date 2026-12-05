@@ -31,16 +31,6 @@ pub enum Message {
 
 use super::common::{icon_svg, is_dark_theme, primary_button, secondary_button};
 
-/// 渲染对应界面。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn render(i18n: desktop_i18n::I18n, scroll_id: iced::widget::Id) -> Element<'static, Message> {
     let choose = primary_button(i18n.__("选择文件夹"), Message::OpenFolderPressed);
     let open = secondary_button(i18n.__("打开最近的项目"), Message::OpenProjectPressed);

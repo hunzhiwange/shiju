@@ -1,7 +1,4 @@
 //! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::white_label_button_background;
@@ -11,36 +8,10 @@ use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, container, row, text};
 use iced::{Color, Element, Length, Theme};
 
-/// 构建或处理 `color_with_alpha` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn color_with_alpha(color: Color, alpha: f32) -> Color {
     Color { a: alpha, ..color }
 }
 
-/// 构建或处理 `icon_svg` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn icon_svg(icon: Icon) -> Svg<'static> {
     Svg::new(assets::get_icon(icon)).width(Length::Fixed(14.0)).height(Length::Fixed(14.0))
 }
@@ -95,19 +66,6 @@ pub fn icon_tooltip_style(theme: &Theme) -> iced::widget::container::Style {
     }
 }
 
-/// 构建或处理 `icon_button` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn icon_button<'a, M: Clone + 'static>(
     icon: Icon,
     tip: &'a str,
@@ -117,19 +75,6 @@ pub fn icon_button<'a, M: Clone + 'static>(
     icon_toggle_button(icon, tip, position, false, on)
 }
 
-/// 构建或处理 `icon_toggle_button` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn icon_toggle_button<'a, M: Clone + 'static>(
     icon: Icon,
     tip: &'a str,
@@ -140,19 +85,6 @@ pub fn icon_toggle_button<'a, M: Clone + 'static>(
     icon_toggle_button_opt(icon, tip, position, active, Some(on))
 }
 
-/// 构建或处理 `icon_toggle_button_opt` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn icon_toggle_button_opt<'a, M: Clone + 'static>(
     icon: Icon,
     tip: &'a str,
@@ -227,19 +159,6 @@ pub fn workspace_mode_button_style(
     }
 }
 
-/// 构建或处理 `menu_btn` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 /// 生成顶部菜单浮层样式。
 pub fn menu_container_style(theme: &Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
@@ -262,19 +181,6 @@ pub fn menu_container_style(theme: &Theme) -> iced::widget::container::Style {
     }
 }
 
-/// 构建或处理 `menu_container` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn menu_container<'a, M: Clone + 'static>(content: Element<'a, M>) -> Element<'a, M> {
     container(content).padding(4).width(Length::Fixed(220.0)).style(menu_container_style).into()
 }
@@ -307,19 +213,6 @@ pub fn menu_item_button_style(
     }
 }
 
-/// 构建或处理 `menu_item_btn` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn menu_item_btn_with_action<'a, M: Clone + 'static>(
     label: &'a str,
     shortcut: Option<&'a str>,
@@ -355,19 +248,6 @@ pub fn menu_separator_style(theme: &Theme) -> iced::widget::container::Style {
     }
 }
 
-/// 构建或处理 `menu_separator` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn menu_separator<'a, M: Clone + 'static>() -> Element<'a, M> {
     container(
         container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
@@ -377,19 +257,6 @@ pub fn menu_separator<'a, M: Clone + 'static>() -> Element<'a, M> {
     .into()
 }
 
-/// 构建或处理 `menu_item_icon_btn` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn menu_item_icon_btn_with_action<'a, M: Clone + 'static>(
     icon: Element<'a, M>,
     label: &'a str,

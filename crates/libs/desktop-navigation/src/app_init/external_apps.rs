@@ -1,11 +1,8 @@
-//! 组织桌面应用初始化阶段的 external_apps.rs 逻辑。
-//! 本模块把启动输入、配置加载和初始状态装配拆开，便于定位启动失败路径。
+//! 检测本机外部应用并选择已配置或按平台优先的默认入口。
 
 use std::collections::HashMap;
 use crate::components::top_bar::types::{ExternalOpenApp, RuntimePlatform};
 
-/// 模块内可见函数，执行 resolve_external_apps 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn resolve_external_apps(
     cfg: &serde_json::Value,
 ) -> (Option<RuntimePlatform>, HashMap<ExternalOpenApp, bool>, ExternalOpenApp) {

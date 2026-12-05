@@ -1,4 +1,3 @@
-/// 公开的 FocusArea 枚举，描述该模块支持的一组离散状态或事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusArea {
     None,
@@ -16,7 +15,6 @@ pub enum ClipboardShortcutKind {
     Paste,
 }
 
-/// 公开的 SettingsTab 枚举，描述该模块支持的一组离散状态或事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     Settings,
@@ -27,9 +25,6 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    /// 公开的 all 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     #[allow(dead_code)]
     pub(crate) fn all() -> [SettingsTab; 3] {
         [SettingsTab::Settings, SettingsTab::Files, SettingsTab::Projects]
@@ -48,7 +43,6 @@ impl std::fmt::Display for SettingsTab {
     }
 }
 
-/// 公开的 Screen 枚举，描述该模块支持的一组离散状态或事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Home,

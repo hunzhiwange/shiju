@@ -83,16 +83,6 @@ pub struct State<'a> {
     pub project_order: Option<&'a ProjectOrder>,
 }
 
-/// 渲染对应界面。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn render_body<'a>(app: &State<'_>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let recent = if app.recent_projects.is_empty() {

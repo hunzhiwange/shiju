@@ -63,8 +63,6 @@ struct SharedLspService {
     pending_requests: Arc<Mutex<HashMap<u64, LspRequestKind>>>,
 }
 
-/// 模块内可见结构体，承载 SharedLspClient 对应的状态数据。
-/// 字段保持与相邻业务流程和序列化格式一致。
 struct SharedLspClient {
     service: Arc<SharedLspService>,
 }
@@ -84,14 +82,10 @@ enum LspRequestKind {
 }
 
 impl LspServiceManager {
-    /// 执行 new 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn new(event_sender: mpsc::Sender<LspEvent>) -> Self {
         Self { event_sender, services: HashMap::new(), prestarted_projects: HashSet::new() }
     }
 
-    /// 执行 get_or_create 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn get_or_create(
         &mut self,
         server_key: &str,
@@ -112,8 +106,6 @@ impl LspServiceManager {
         Ok(Box::new(SharedLspClient { service }))
     }
 
-    /// 执行 prestart_for_project 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn prestart_for_project(&mut self, project_path: &str) {
         if !self.prestarted_projects.insert(project_path.to_string()) {
             return;
@@ -139,8 +131,6 @@ impl LspServiceManager {
         }
     }
 
-    /// 执行 shutdown_all 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn shutdown_all(&mut self) {
         self.services.clear();
     }

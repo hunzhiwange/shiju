@@ -1,7 +1,4 @@
 //! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use super::widgets::{menu_container, menu_separator};
 use desktop_ui_controls::overlays::BelowOverlay;
@@ -297,19 +294,6 @@ pub fn help_menu_entries() -> Vec<MenuEntry> {
     ]
 }
 
-/// 构建或处理 `file_menu` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn file_menu(app: &Inputs<'_>) -> Element<'static, Message> {
     let file_btn = menu_btn(
         app.i18n.__("文件"),
@@ -328,19 +312,6 @@ pub fn file_menu(app: &Inputs<'_>) -> Element<'static, Message> {
         .into()
 }
 
-/// 构建或处理 `edit_menu` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn edit_menu(app: &Inputs<'_>) -> Element<'static, Message> {
     let edit_btn = menu_btn(
         app.i18n.__("编辑"),
@@ -359,19 +330,6 @@ pub fn edit_menu(app: &Inputs<'_>) -> Element<'static, Message> {
         .into()
 }
 
-/// 构建或处理 `view_menu` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn view_menu(app: &Inputs<'_>) -> Element<'static, Message> {
     let view_btn = menu_btn(
         app.i18n.__("视图"),
@@ -389,19 +347,6 @@ pub fn view_menu(app: &Inputs<'_>) -> Element<'static, Message> {
         .into()
 }
 
-/// 构建或处理 `help_menu` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn help_menu(app: &Inputs<'_>) -> Element<'static, Message> {
     let help_btn = menu_btn(
         app.i18n.__("帮助"),

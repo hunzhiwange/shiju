@@ -3,7 +3,6 @@
 //! 本模块把通知队列转换为可复制、可删除的紧凑通知列表。
 
 use desktop_assets::assets::{self, Icon};
-/// 重新导出 use desktop_ui_controls::system_settings_common::{，让上层模块通过稳定路径访问。
 use desktop_ui_controls::system_settings_common::{
     round_icon_btn_style, rounded_action_btn_style,
 };
@@ -20,33 +19,16 @@ pub struct Input<'a> {
 #[derive(Debug, Clone)]
 pub enum Message { Notification(NotificationMessage) }
 
-/// 重新导出 use iced::widget::svg::{self, Svg}，让上层模块通过稳定路径访问。
 use iced::widget::svg::{self, Svg};
-/// 重新导出 use iced::widget::{，让上层模块通过稳定路径访问。
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, row, scrollable, text, text_editor,
 };
-/// 重新导出 use iced::{Alignment, Color, Element, Length, Theme}，让上层模块通过稳定路径访问。
 use iced::{Alignment, Color, Element, Length, Theme};
 
 pub(crate) use super::notification_styles::*;
 
 pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
-    /// 处理 icon svg 对应的局部职责。
-    ///
-    /// # 参数
-    ///
-    /// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-    ///
-    /// # 返回值
-    ///
-    /// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-    ///
-    /// # 错误处理
-    ///
-    /// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
     fn icon_svg(icon: Icon, size: f32) -> Svg<'static> {
-        // Svg 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Svg::new(assets::get_icon(icon))
             .width(Length::Fixed(size))
             .height(Length::Fixed(size))
@@ -60,7 +42,6 @@ pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
         container(
             column![
                 container(icon_svg(Icon::Journals, 16.0).style(move |_theme: &Theme, _status| {
-                    // svg 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     svg::Style { color: Some(accent) }
                 }),)
                 .width(Length::Fixed(38.0))
@@ -71,7 +52,6 @@ pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
                 text(desktop_i18n::I18n::new(app.desktop_locale).__("暂无通知"))
                     .size(14)
                     .style(|theme: &Theme| iced::widget::text::Style {
-                        // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                         color: Some(if is_dark_theme(theme) {
                             theme.extended_palette().background.base.text.scale_alpha(0.92)
                         } else {
@@ -124,7 +104,6 @@ pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
                 container(
                     text_editor(editor_content)
                         .on_action(move |a| {
-                            // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                             Message::Notification(NotificationMessage::EditorAction(
                                 notification_id,
                                 a,
@@ -142,7 +121,6 @@ pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
                     .size(13)
                     .width(Length::Fill)
                     .style(|theme: &Theme| iced::widget::text::Style {
-                        // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                         color: Some(if is_dark_theme(theme) {
                             theme.extended_palette().background.base.text.scale_alpha(0.92)
                         } else {
@@ -159,9 +137,7 @@ pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
                 column![
                     row![
                         text(time_str).size(10).width(Length::Fill).style(|theme: &Theme| {
-                            // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                             iced::widget::text::Style {
-                                // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                                 color: Some(
                                     theme.extended_palette().background.weak.text.scale_alpha(0.72),
                                 ),
@@ -208,7 +184,6 @@ pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
         .style(move |theme: &Theme| accent_badge_style(theme, accent))
         .into()
     } else {
-        // Space 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Space::new().width(Length::Fixed(0.0)).height(Length::Fixed(0.0)).into()
     };
 

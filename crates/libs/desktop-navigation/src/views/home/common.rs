@@ -13,47 +13,15 @@ use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style,
 };
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `theme`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回判断结果，供调用方选择分支或样式。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn is_dark_theme(theme: &Theme) -> bool {
     let palette = theme.palette();
     palette.background.r + palette.background.g + palette.background.b < 1.5
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `icon`: 当前视图构建所需的状态、配置或消息。
-/// - `size`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn icon_svg(icon: Icon, size: f32) -> Svg<'static> {
     Svg::new(assets::get_icon(icon)).width(Length::Fixed(size)).height(Length::Fixed(size))
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `label`: 当前视图构建所需的状态、配置或消息。
-/// - `on`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn primary_button<'a, Message: Clone + 'a>(label: &'a str, on: Message) -> Element<'a, Message> {
     button(text(label).size(13).align_y(iced::alignment::Vertical::Center))
         .on_press(on)
@@ -72,17 +40,6 @@ pub fn primary_button<'a, Message: Clone + 'a>(label: &'a str, on: Message) -> E
         .into()
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `label`: 当前视图构建所需的状态、配置或消息。
-/// - `on`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn secondary_button<'a, Message: Clone + 'a>(label: &'a str, on: Message) -> Element<'a, Message> {
     button(text(label).size(13).align_y(iced::alignment::Vertical::Center))
         .on_press(on)
@@ -96,16 +53,6 @@ pub fn secondary_button<'a, Message: Clone + 'a>(label: &'a str, on: Message) ->
         .into()
 }
 
-/// 解析输入值。
-///
-/// # 参数
-/// - `input`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回匹配到的值；无法安全转换或当前状态不适用时返回 `None`。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn parse_hex_color(input: &str) -> Option<Color> {
     let hex = input.trim().trim_start_matches('#');
     if hex.len() != 6 {
@@ -171,16 +118,6 @@ fn stable_hash32(s: &str) -> u32 {
     hash
 }
 
-/// 计算颜色表现。
-///
-/// # 参数
-/// - `seed`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回根据输入和主题计算出的颜色。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn project_accent_color(seed: &str) -> Color {
     let palette = [
         Color::from_rgb8(0x8A, 0x3F, 0xFF),
@@ -199,16 +136,6 @@ pub fn project_accent_color(seed: &str) -> Color {
     palette[index]
 }
 
-/// 计算颜色表现。
-///
-/// # 参数
-/// - `bg`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回根据输入和主题计算出的颜色。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn contrast_text_color(bg: Color) -> Color {
     let lum = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
     if lum > 0.62 { Color::from_rgb8(18, 18, 18) } else { Color::WHITE }
@@ -239,20 +166,6 @@ fn lighten_color(color: Color) -> Color {
     }
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `title`: 当前视图构建所需的状态、配置或消息。
-/// - `path`: 当前视图构建所需的状态、配置或消息。
-/// - `custom_icon`: 当前视图构建所需的状态、配置或消息。
-/// - `custom_color`: 当前视图构建所需的状态、配置或消息。
-/// - `size`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn project_avatar<'a, Message: Clone + 'a>(
     title: &str,
     path: &str,

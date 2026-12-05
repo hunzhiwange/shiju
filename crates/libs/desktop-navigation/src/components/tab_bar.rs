@@ -1,31 +1,4 @@
-//! 标签栏组件模块
-//!
-//! 本模块实现了应用程序顶部的标签栏（Tab Bar）UI 组件，用于管理和显示当前打开的标签页。
-//!
-//! # 主要功能
-//!
-//! - **标签页显示**：放不下的末尾标签收进下拉菜单，支持点击切换活动标签
-//! - **标签页关闭**：非首页标签支持悬停时显示关闭按钮
-//! - **新增标签**：提供"+"按钮用于创建新标签或打开应用列表
-//! - **自适应主题**：根据当前主题（亮色/暗色）自动调整样式
-//! - **悬停交互**：支持鼠标悬停高亮和关闭按钮显示
-//!
-//! # 组件结构
-//!
-//! ```text
-//! ┌────────────────────────────────────────────────────────┐
-//! │ 🏠 │ 标签1 ╳ │ 标签2 │ 标签3 │ + │
-//! └────────────────────────────────────────────────────────┘
-//! ```
-//!
-//! # 使用示例
-//!
-//! ```ignore
-//! use desktop_navigation::components::tab_bar;
-//!
-//! // 在视图中渲染标签栏
-//! let tab_bar_element = tab_bar::view(&app);
-//! ```
+//! 标签栏：末尾溢出标签收进下拉菜单，非首页标签悬停时显示关闭按钮。
 
 use desktop_assets::assets::{self, Icon};
 use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
@@ -55,8 +28,6 @@ use iced::widget::{MouseArea, Space, button, canvas, container, stack, text};
 use iced::{Element, Length, Point, Rectangle, Renderer, Theme};
 
 /// 标签栏的默认高度（像素）
-///
-/// 此常量定义了标签栏组件的固定高度，用于保持整个应用程序中标签栏高度的一致性。
 pub const TAB_BAR_HEIGHT: f32 = 36.0;
 
 fn is_dark_theme(theme: &Theme) -> bool {
@@ -162,30 +133,11 @@ fn tab_label_style(theme: &Theme, active: bool, hovered: bool) -> iced::widget::
     }
 }
 
-/// 渲染标签栏视图
-///
-/// 根据当前状态和可用宽度显示标签、新增按钮和溢出菜单。
-///
-/// # 参数
-///
-/// - `app`: 标签栏只读状态，包含打开的标签列表、活动标签 ID 等信息
-///
-/// # 返回值
-///
-/// 返回一个 `Element<Message>`，表示渲染后的标签栏 UI 组件
-///
-/// # 行为说明
+/// 按可用宽度显示标签、新增按钮和溢出菜单。
 ///
 /// - 过滤掉以 `"find:"` 开头的标签（这些是搜索功能的内部标签，不显示在标签栏中）
 /// - 如果不存在 `"apps"` 标签，则在标签栏末尾显示一个"+"按钮
 /// - 在项目页和带会话侧栏的页面隐藏标签栏边框，避免与下方的面板描边重叠
-///
-/// # 示例
-///
-/// ```ignore
-/// let tab_bar = view(&app);
-/// // 将 tab_bar 添加到布局中
-/// ```
 pub fn view(app: &State<'_>) -> Element<'static, Message> {
     let screen = app.screen;
     let bar = container(Element::new(strip::TabStrip::new(app)))
@@ -218,42 +170,13 @@ pub fn view(app: &State<'_>) -> Element<'static, Message> {
     }
 }
 
-/// 关闭按钮角标三角形绘制器
-///
-/// 此结构体实现了 `Program` trait，用于在标签关闭按钮的右上角绘制一个红色三角形背景，
-/// 并在其中绘制白色的"X"关闭图标。
-///
-/// # 视觉效果
-///
-/// ```text
-/// ┌────────
-/// │\  X   │
-/// │ \     │
-/// │  \    │
-/// └────────┘
-/// ```
-///
-/// 三角形位于按钮的右上角，使用红色填充（#FF3B30），中间绘制白色的叉号图标。
+/// 在关闭区域右上角绘制红色三角形和白色叉号。
 #[derive(Debug, Clone, Copy)]
 struct CloseCornerTriangle;
 
 impl Program<Message> for CloseCornerTriangle {
-    /// 程序状态（此绘制器不需要维护状态）
     type State = ();
 
-    /// 绘制关闭按钮角标
-    ///
-    /// # 参数
-    ///
-    /// - `_state`: 程序状态（未使用）
-    /// - `renderer`: 渲染器引用，用于创建图形帧
-    /// - `theme`: 当前主题（此绘制器使用固定颜色，未使用主题）
-    /// - `bounds`: 绘制区域的边界矩形
-    /// - `_cursor`: 鼠标光标位置（未使用）
-    ///
-    /// # 返回值
-    ///
-    /// 返回包含绘制几何体的向量
     fn draw(
         &self,
         _state: &Self::State,
@@ -299,40 +222,12 @@ impl Program<Message> for CloseCornerTriangle {
     }
 }
 
-/// 创建单个标签按钮元素
-///
-/// 根据标签的状态和属性创建一个可交互的标签按钮组件。
-///
-/// # 参数
-///
-/// - `id`: 标签的唯一标识符
-/// - `label`: 标签显示的标题文本
-/// - `active`: 是否为当前活动标签
-/// - `hovered`: 鼠标是否悬停在此标签上
-/// - `msg`: 点击标签时发送的消息
-///
-/// # 返回值
-///
-/// 返回一个 `Element<Message>`，表示渲染后的标签按钮组件
-///
-/// # 行为说明
+/// 创建标签按钮；首页不可关闭，其他标签悬停时显示关闭角标。
 ///
 /// - 首页标签（id == "home"）显示为房子图标，不可关闭
 /// - 非首页标签在悬停时显示关闭按钮（右上角红色三角形 + X 图标）
 /// - 标签标题过长时会被截断并添加省略号
 /// - 活动标签和悬停标签有不同的背景色和文本颜色
-///
-/// # 示例
-///
-/// ```ignore
-/// let tab = tab_btn(
-///     "document-1".to_string(),
-///     "我的文档.md".to_string(),
-///     true,
-///     false,
-///     Message::TabSelected("document-1".to_string()),
-/// );
-/// ```
 fn tab_btn<'a>(
     id: String,
     label: String,

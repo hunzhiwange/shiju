@@ -1,16 +1,4 @@
-//! CLI 安装提示模态框组件
-//!
-//! 本模块提供 CLI（命令行工具）安装提示的模态框界面组件。
-//! 当检测到 CLI 未安装或需要用户安装时，使用此模态框向用户
-//! 展示安装相关信息并引导用户完成安装流程。
-//!
-//! # 组件特性
-//!
-//! - 居中显示的卡片式模态框
-//! - 带有品牌 Logo 标识
-//! - 可自定义标题和内容文本
-//! - 半透明背景遮罩层
-//! - 点击遮罩或关闭按钮可关闭模态框
+//! CLI 安装提示与桌面更新弹窗。
 
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::{
@@ -36,42 +24,7 @@ const UPDATE_LOGO_IMAGE_SIZE: f32 = 144.0;
 const UPDATE_LOGO_BADGE_SIZE: f32 = 160.0;
 const UPDATE_LOGO_BADGE_RADIUS: f32 = 26.0;
 
-/// 渲染 CLI 安装提示模态框
-///
-/// 创建一个居中显示的模态框，用于提示用户安装 CLI 工具。
-/// 模态框包含品牌 Logo、标题、内容文本和关闭按钮，
-/// 并带有半透明的背景遮罩层。
-///
-/// # 参数
-///
-/// * `title` - 模态框标题文本，通常为"安装 CLI"或类似的提示文字
-/// * `content` - 模态框内容文本，详细说明安装步骤或相关说明
-///
-/// # 返回值
-///
-/// 返回一个 `Element<Message>` 类型的 UI 元素，可直接嵌入到
-/// 应用程序的视图层级中。
-///
-/// # 示例
-///
-/// ```ignore
-/// use desktop_navigation::components::install_cli_modal;
-///
-/// let modal = install_cli_modal::view(
-///     "安装 VibeWindow CLI",
-///     "请按照以下步骤安装 CLI 工具..."
-/// );
-/// ```
-///
-/// # UI 结构
-///
-/// 模态框采用层叠布局：
-/// 1. 底层：半透明黑色遮罩（点击可关闭）
-/// 2. 顶层：居中的白色卡片容器
-///    - 品牌 Logo 图标
-///    - 标题文本
-///    - 内容描述文本
-///    - 关闭按钮
+/// 渲染 CLI 安装提示，使用简体中文默认语言。
 pub fn view<'a>(title: &'a str, content: &'a str, help: HelpRenderer) -> Element<'a, Message> {
     view_inner(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),

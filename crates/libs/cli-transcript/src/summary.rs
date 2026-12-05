@@ -1,21 +1,4 @@
-//! CLI 会话摘要转写渲染模块
-//!
-//! 本模块提供将转写条目（transcript entries）转换为可渲染的 TUI 行的功能。
-//! 主要用于在命令行界面中以格式化的方式显示代理与用户之间的对话历史。
-//!
-//! # 核心功能
-//!
-//! - 将转写条目转换为带有角色前缀和样式的显示行
-//! - 支持工具块（tool blocks）的折叠/展开控制
-//! - 支持思考块（think blocks）的按需展开
-//! - 管理思考块 ID 映射，用于用户交互（如点击展开）
-//! - 处理草稿内容的实时显示
-//!
-//! # 架构位置
-//!
-//! 该模块位于 CLI 转写系统的摘要视图层，负责最终的行渲染逻辑。
-//! 它依赖于上游的解析器（`parse_assistant_segments`）和样式工具
-//!（`transcript_prefix_style`）来完成完整的内容渲染。
+//! 将会话转录与草稿组装成终端行，并保留思考块的交互元数据。
 
 use cli_terminal::theme::TEXT_MUTED;
 use super::{
@@ -30,81 +13,10 @@ fn assistant_think_id_salt(visible_entry_idx: usize) -> u64 {
     u64::try_from(visible_entry_idx).unwrap_or(u64::MAX)
 }
 
-/// 将转写条目列表转换为可渲染的 TUI 行
+/// 渲染可见转录项；进度和错误由其他组件处理。
 ///
-/// 该函数遍历所有转写条目，根据角色类型和展开状态，
-/// 生成带有样式前缀的显示行，并维护思考块 ID 到行索引的映射。
-///
-/// # 参数
-///
-/// * `transcript` - 转写条目切片，包含完整的对话历史
-/// * `expand_tool_blocks` - 是否展开所有工具块（显示完整内容）
-/// * `expand_think_all` - 是否展开所有思考块（忽略 `expanded_think_blocks` 集合）
-/// * `think_detail_overrides` - 已被手动切换的思考块 ID 集合，用于覆盖默认展开状态
-/// * `draft` - 当前草稿内容，将作为灰色文本附加到末尾
-///
-/// # 返回值
-///
-/// 返回一个元组：
-/// - `Vec<Line<'a>>`: 可渲染的行列表，包含文本和样式信息
-/// - `Vec<Option<ThinkBlockMeta>>`: 思考块元数据映射，每行对应一个可选的思考块元数据
-///   - `Some(meta)`: 该行属于指定的思考块，可用于交互和状态推导
-///   - `None`: 该行不属于任何思考块或为非助手内容
-///
-/// # 渲染规则
-///
-/// ## 角色前缀
-///
-/// - 助手消息：带样式的角色前缀，内容支持多行
-/// - 用户消息：带样式的角色前缀
-/// - 系统消息：带样式的角色前缀
-/// - 进度/错误消息：跳过不渲染（这些由其他组件处理）
-///
-/// ## 助手内容处理
-///
-/// 助手消息需要特殊处理，因为可能包含：
-/// - 嵌入的工具调用块
-/// - 思考块（可折叠）
-/// - 多格式文本
-///
-/// 只有首行添加角色前缀，后续行保持对齐。
-///
-/// # 示例
-///
-/// ```ignore
-/// use std::collections::BTreeSet;
-///
-/// let transcript = vec![
-///     TranscriptEntry {
-///         role: TranscriptRole::User,
-///         text: "Hello".to_string(),
-///         // ... 其他字段
-///     },
-///     TranscriptEntry {
-///         role: TranscriptRole::Assistant,
-///         text: "Hi there!".to_string(),
-///         // ... 其他字段
-///     },
-/// ];
-///
-/// let expanded = BTreeSet::new();
-/// let (lines, think_map) = transcript_to_lines(
-///     &transcript,
-///     false,  // 不展开工具块
-///     false,  // 不展开所有思考块
-///     &expanded,
-///     "",     // 无草稿
-/// );
-///
-/// assert_eq!(lines.len(), 2);
-/// assert!(think_map.iter().all(|m| m.is_none())); // 无思考块
-/// ```
-///
-/// # 性能考虑
-///
-/// - 预分配向量容量以减少重新分配
-/// - 使用迭代器避免中间集合
-/// - 仅在必要时克隆或转换数据
+/// 返回的元数据与显示行一一对应，非思考块行对应 `None`。
+/// `think_detail_overrides` 覆盖思考块的默认展开状态，草稿以弱化样式附在末尾。
 pub fn transcript_to_lines<'a>(
     transcript: &'a [TranscriptEntry],
     expand_tool_blocks: bool,

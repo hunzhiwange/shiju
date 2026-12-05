@@ -22,9 +22,6 @@ pub(crate) enum AssistantSegment {
     Tool { name: String, summary: String, input_raw: String },
 }
 
-/// 执行 parse_assistant_segments 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub(crate) fn parse_assistant_segments(content: &str) -> Vec<AssistantSegment> {
     let lines: Vec<&str> = content.lines().collect();
     let mut out = Vec::new();
@@ -83,9 +80,6 @@ pub(crate) fn parse_assistant_segments(content: &str) -> Vec<AssistantSegment> {
     out
 }
 
-/// 执行 assistant_segments_to_lines 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 #[cfg(test)]
 pub(crate) fn assistant_segments_to_lines(
     segments: Vec<AssistantSegment>,
@@ -119,9 +113,6 @@ pub(crate) fn assistant_segments_to_lines(
     out
 }
 
-/// 执行 assistant_segments_to_lines_with_meta 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub(crate) fn assistant_segments_to_lines_with_meta(
     segments: Vec<AssistantSegment>,
     expand_tool_details: bool,

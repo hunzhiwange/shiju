@@ -7,9 +7,6 @@ use super::truncate::truncate_chars_cli;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
-/// 执行 render_tool_card 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub(crate) fn render_tool_card(
     name: &str,
     summary: &str,
@@ -36,9 +33,6 @@ pub(crate) fn render_tool_card(
     out
 }
 
-/// 执行 tool_summary_cli 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub(crate) fn tool_summary_cli(tool_name: &str, input: &str) -> String {
     let trimmed = input.trim();
     let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) else {
@@ -133,9 +127,6 @@ pub(crate) fn tool_summary_cli(tool_name: &str, input: &str) -> String {
     }
 }
 
-/// 执行 compact_cli_path 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub(crate) fn compact_cli_path(path: &str, max_chars: usize) -> String {
     if path.chars().count() <= max_chars {
         return path.to_string();

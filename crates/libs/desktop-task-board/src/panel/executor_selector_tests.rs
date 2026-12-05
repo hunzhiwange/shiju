@@ -180,14 +180,29 @@ fn draft_agent_choices_merge_profiles_and_backends() {
         profile("acp-claude", "claude", false),
         profile("custom", "opencode", true),
     ];
-    let options = draft_agent_choices(app.executor(), &entries);
+    let options = draft_agent_choices(app.executor(), &entries, false);
     assert_eq!(
         options.iter().map(|choice| (choice.key, choice.backend)).collect::<Vec<_>>(),
         [
-            (MAIN_AGENT_KEY, None),
-            ("acp-codex", Some("codex")),
-            ("custom", Some("opencode")),
-            (MAIN_AGENT_KEY, Some("opencode")),
+            (Some(MAIN_AGENT_KEY), None),
+            (Some("acp-codex"), Some("codex")),
+            (Some("custom"), Some("opencode")),
+            (Some(MAIN_AGENT_KEY), Some("opencode")),
         ],
     );
+}
+
+#[test]
+fn create_agent_selection_inherits_workflow_until_explicit_choice() {
+    let mut app = test_app();
+    app.task_board_draft.acp_agent = Some("codex".into());
+    app.task_board_draft.model = desktop_task_model::TASK_MODEL_ACP_NATIVE.into();
+    crate::draft::inherit_workflow_execution_agent(&mut app.task_board_draft);
+    assert!(crate::draft::create_execution_agent(&app.task_board_draft).is_none());
+    assert!(app.task_board_draft.acp_agent.is_none());
+    assert_eq!(app.task_board_draft.model, desktop_task_model::TASK_MODEL_AUTO);
+
+    let options = draft_agent_choices(app.executor(), &[], true);
+    assert_eq!(options[0].key, None);
+    assert_eq!(options[1].key, Some(MAIN_AGENT_KEY));
 }

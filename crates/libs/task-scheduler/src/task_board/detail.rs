@@ -109,7 +109,7 @@ impl AgentTaskBoardService<'_> {
         id: &TaskId,
         change: AgentSchedulerSubtaskChange,
         now: TimestampMs,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         use AgentSchedulerSubtaskChange as Change;
         use vw_api_agent_scheduler::{
             AgentSchedulerTaskReleaseSelection, TASK_AFFECTED_VERSION_IDS_METADATA_KEY,
@@ -135,7 +135,7 @@ impl AgentTaskBoardService<'_> {
             Change::Property { field_id, value } => [(field_id.clone(), value.clone())].into(),
             _ => BTreeMap::new(),
         };
-        self.store.edit_task_board_task_with_lookup(context, id, properties, |task, load_task| {
+        let edit = self.store.edit_task_board_task_with_lookup(context, id, properties, |task, load_task| {
             if matches!(&change, Change::Resolved { .. } | Change::Resolution { .. }) {
                 ensure_subtask_membership(task, parent)?;
             } else {
@@ -199,7 +199,8 @@ impl AgentTaskBoardService<'_> {
                 updated_at_ms: TimestampMs(now.0.max(task.updated_at_ms.0)),
             })
         })?.context("task not found")?;
-        Ok(())
+        Ok(subtask_phase(&edit.before.metadata).is_some()
+            && parent_task_id(&edit.before.metadata) != parent_task_id(&edit.after.metadata))
     }
 
     pub fn task_detail(

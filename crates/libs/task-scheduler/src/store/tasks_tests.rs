@@ -2011,13 +2011,17 @@ fn parentless_task_detail_omits_phase_and_rejects_phase_changes() -> Result<()> 
 fn subtask_phases_gate_both_claim_paths_until_lower_runs_finish() -> Result<()> {
     use crate::engine::dispatch::{DispatchBlocker, DispatchReadinessSnapshot, ready_queued_finite_task};
     use crate::store::runs::{AgentRunFinishStatus, ClaimReadyTaskRunRequest};
-    use vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto;
+    use crate::task_board::{AgentTaskBoardService, apply_workflow_status};
+    use vw_api_agent_scheduler::{AgentSchedulerMoveTaskPayloadDto, AgentSchedulerTaskBoardCreateDetailsDto};
 
     for_each_task_store_provider(|store, context| {
+        let workflow = crate::lifecycle_bridge_tests::workflow();
+        store.save_task_board_workflow(context, &workflow)?;
         let parent = store.create_task(context, finite_task("phase-parent")?)?;
         let other_parent = store.create_task(context, finite_task("phase-other-parent")?)?;
         let child = |id: &str, parent: &TaskId, phase, status| -> Result<_> {
             let mut task = finite_task(id)?;
+            apply_workflow_status(&workflow, "agent", task.metadata.as_object_mut().unwrap())?;
             task.status = status;
             let details = AgentSchedulerTaskBoardCreateDetailsDto {
                 parent_task_id: Some(parent.as_str().to_owned()),
@@ -2058,6 +2062,23 @@ fn subtask_phases_gate_both_claim_paths_until_lower_runs_finish() -> Result<()> 
             })?.expect("phased task");
             Ok(())
         };
+        let close_step = |task: &TaskId| -> Result<()> {
+            AgentTaskBoardService::new(store)
+                .move_task(
+                    context,
+                    task,
+                    AgentSchedulerMoveTaskPayloadDto {
+                        from_status_key: Some("agent".into()),
+                        to_status_key: "done".into(),
+                        to_status: None,
+                        order_no: None,
+                    },
+                    None,
+                    now,
+                )?
+                .expect("phased task");
+            Ok(())
+        };
 
         let early_run = claim(&early.id)?.expect("phase 1 can run");
         let peer_run = claim(&peer.id)?.expect("same phase can run in parallel");
@@ -2076,9 +2097,25 @@ fn subtask_phases_gate_both_claim_paths_until_lower_runs_finish() -> Result<()> 
 
         mark_done(&early.id)?;
         mark_done(&peer.id)?;
-        store.finish_run(context, &early_run.id, AgentRunFinishStatus::Succeeded, now, None)?;
+        close_step(&early.id)?;
         assert!(claim_later()?.is_none(), "a lower-phase lease still holds the barrier");
+        assert_eq!(
+            DispatchReadinessSnapshot::load(store, context)?.blocker_for(&later)?,
+            Some(DispatchBlocker::SubtaskPhase {
+                phase: 1,
+                task_ids: vec![early.id.clone(), peer.id.clone()],
+            })
+        );
+        store.finish_run(context, &early_run.id, AgentRunFinishStatus::Succeeded, now, None)?;
         store.finish_run(context, &peer_run.id, AgentRunFinishStatus::Succeeded, now, None)?;
+        assert!(claim_later()?.is_none(), "a successful run did not close the workflow step");
+        assert!(claim(&last.id)?.is_none());
+        assert!(ready_queued_finite_task(store, context, Some(&later.id))?.is_none());
+        assert_eq!(
+            DispatchReadinessSnapshot::load(store, context)?.blocker_for(&later)?,
+            Some(DispatchBlocker::SubtaskPhase { phase: 1, task_ids: vec![peer.id.clone()] })
+        );
+        close_step(&peer.id)?;
         assert!(claim_later()?.is_some());
         assert!(claim(&last.id)?.is_none());
         Ok(())

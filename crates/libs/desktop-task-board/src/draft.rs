@@ -51,6 +51,20 @@ pub fn set_draft_executor_selection(draft: &mut TaskDraft, value: Option<String>
     }
 }
 
+pub fn inherit_workflow_execution_agent(draft: &mut TaskDraft) {
+    draft.agent = None;
+    draft.reasoning_effort = None;
+    draft.model = desktop_task_model::TASK_MODEL_AUTO.to_owned();
+    set_draft_executor_selection(draft, None);
+}
+
+pub fn create_execution_agent(draft: &TaskDraft) -> Option<vw_api_agent_scheduler::AgentSchedulerTaskExecutionAgentDto> {
+    Some(vw_api_agent_scheduler::AgentSchedulerTaskExecutionAgentDto {
+        agent: draft.agent.clone()?,
+        acp_agent: normalize_task_acp_agent(draft.acp_agent.as_deref()),
+    })
+}
+
 /// 执行 set_task_executor_selection 对应的领域操作。
 ///
 /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。

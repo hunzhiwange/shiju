@@ -20,6 +20,16 @@ pub(crate) struct SchedulerGatewayHost;
 impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for SchedulerGatewayHost {
     type ContextHost = crate::tools::context::AgentContextHost;
     async fn agent_exists(name: &str) -> bool { crate::agent::get(name).await.is_some() }
+    async fn execution_agent_matches(name: &str, backend: Option<&str>) -> bool {
+        let Some(profile) = crate::agent::get(name).await else { return false };
+        match profile.runtime {
+            config_agent::AgentRuntime::Native => backend.is_none(),
+            config_agent::AgentRuntime::Acp { backend: configured } => {
+                backend == Some(configured.as_str())
+                    && configured != acp_agent_registry::EMPLOYEE_ACP_BACKEND
+            }
+        }
+    }
     fn worktree_pool() -> &'static task_scheduler::runner::gateway_executor::TaskWorktreePoolService {
         gateway_task::task_pool::task_worktree_pool_service()
     }

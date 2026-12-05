@@ -135,7 +135,7 @@ fn build_selector<'a>(app: ExecutorView<'a>, kind: TaskBoardExecutorSelectorKind
 }
 
 struct DraftAgentChoice<'a> {
-    key: &'a str,
+    key: Option<&'a str>,
     backend: Option<&'a str>,
     label: String,
 }
@@ -143,13 +143,22 @@ struct DraftAgentChoice<'a> {
 fn draft_agent_choices<'a>(
     app: ExecutorView<'a>,
     entries: &'a [DelegateAgentSettingsEntry],
+    allow_inherit: bool,
 ) -> Vec<DraftAgentChoice<'a>> {
     let i18n = I18n::new(app.desktop_locale);
-    let mut choices = vec![DraftAgentChoice {
-        key: MAIN_AGENT_KEY,
+    let mut choices = Vec::new();
+    if allow_inherit {
+        choices.push(DraftAgentChoice {
+            key: None,
+            backend: None,
+            label: i18n.__("请选择智能体").to_owned(),
+        });
+    }
+    choices.push(DraftAgentChoice {
+        key: Some(MAIN_AGENT_KEY),
         backend: None,
         label: i18n.__("主智能体").to_owned(),
-    }];
+    });
     choices.extend(entries.iter().filter_map(|entry| {
         if entry.key == MAIN_AGENT_KEY || !entry.enabled || is_retired_builtin_agent_key(&entry.key)
         {
@@ -164,7 +173,7 @@ fn draft_agent_choices<'a>(
             }
             AgentRuntime::Acp { .. } => return None,
         };
-        Some(DraftAgentChoice { key: &entry.key, backend, label: entry.label.clone() })
+        Some(DraftAgentChoice { key: Some(&entry.key), backend, label: entry.label.clone() })
     }));
     choices.extend(app.acp_agents.iter().filter_map(|backend| {
         // A backend's default profile and its direct entry resolve to the same gateway route.
@@ -175,7 +184,7 @@ fn draft_agent_choices<'a>(
             return None;
         }
         Some(DraftAgentChoice {
-            key: MAIN_AGENT_KEY,
+            key: Some(MAIN_AGENT_KEY),
             backend: Some(backend),
             label: crate::draft::task_acp_agent_label(Some(backend)),
         })
@@ -187,18 +196,35 @@ pub fn build_draft_agent_selector<'a>(
     app: ExecutorView<'a>,
     entries: &'a [DelegateAgentSettingsEntry],
 ) -> Element<'a, Message> {
+    build_agent_selector(app, entries, false)
+}
+
+pub fn build_create_agent_selector<'a>(
+    app: ExecutorView<'a>,
+    entries: &'a [DelegateAgentSettingsEntry],
+) -> Element<'a, Message> {
+    build_agent_selector(app, entries, true)
+}
+
+fn build_agent_selector<'a>(
+    app: ExecutorView<'a>,
+    entries: &'a [DelegateAgentSettingsEntry],
+    allow_inherit: bool,
+) -> Element<'a, Message> {
     let open = app.task_board_executor_popover;
     let draft = app.task_board_draft;
-    let key = draft.agent.as_deref().unwrap_or(MAIN_AGENT_KEY);
+    let key = draft.agent.as_deref().or_else(|| (!allow_inherit).then_some(MAIN_AGENT_KEY));
     let backend = draft.acp_agent.as_deref();
     let default_profile = backend.map(|backend| format!("acp-{backend}"));
-    let choices = draft_agent_choices(app, entries);
+    let choices = draft_agent_choices(app, entries, allow_inherit);
     let selected = choices.iter().position(|choice| {
         choice.backend == backend
             && (choice.key == key
-                || (key == MAIN_AGENT_KEY && default_profile.as_deref() == Some(choice.key)))
+                || (key == Some(MAIN_AGENT_KEY)
+                    && default_profile.as_deref().is_some_and(|profile| choice.key == Some(profile))))
     });
     let label = selected.map(|index| choices[index].label.clone()).unwrap_or_else(|| {
+        let key = key.unwrap_or(MAIN_AGENT_KEY);
         if key == MAIN_AGENT_KEY {
             crate::draft::task_acp_agent_label(backend)
         } else {
@@ -207,7 +233,7 @@ pub fn build_draft_agent_selector<'a>(
         }
     });
     let toggle = agent_toggle(
-        open || key != MAIN_AGENT_KEY || backend.is_some(),
+        open || key.is_some_and(|key| allow_inherit || key != MAIN_AGENT_KEY) || backend.is_some(),
         label,
         backend,
         None,
@@ -219,24 +245,28 @@ pub fn build_draft_agent_selector<'a>(
 
     let i18n = I18n::new(app.desktop_locale);
     let list = column(choices.into_iter().enumerate().map(|(index, choice)| {
-        let (icon, subtitle) = match choice.backend {
-            Some(backend) => (acp_agent_icon(backend, 16.0), format!("ACP · {backend}")),
-            None => (
+        let (icon, subtitle) = match (choice.key, choice.backend) {
+            (_, Some(backend)) => (acp_agent_icon(backend, 16.0), format!("ACP · {backend}")),
+            (key, None) => (
                 icon_svg(Icon::Hexagon, 16.0)
                     .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
                     .into(),
-                i18n.__("识矩原生").to_owned(),
+                key.map(|_| i18n.__("识矩原生").to_owned()).unwrap_or_default(),
             ),
+        };
+        let select = match choice.key {
+            Some(agent) => TaskBoardMessage::SelectDraftAgent {
+                agent: agent.to_owned(),
+                acp_agent: choice.backend.map(str::to_owned),
+            },
+            None => TaskBoardMessage::InheritDraftAgent,
         };
         agent_option(
             choice.label,
             subtitle,
             icon,
             selected == Some(index),
-            Some(TaskBoardMessage::SelectDraftAgent {
-                agent: choice.key.to_owned(),
-                acp_agent: choice.backend.map(str::to_owned),
-            }),
+            Some(select),
         )
         .into()
     }))

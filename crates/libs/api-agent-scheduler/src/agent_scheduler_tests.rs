@@ -164,3 +164,18 @@ fn task_pool_workspace_serializes_without_git_metadata() {
         serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(workspace).unwrap(), value);
 }
+#[test]
+fn create_details_preserves_explicit_execution_agent() {
+    use crate::AgentSchedulerTaskBoardCreateDetailsDto;
+    use serde_json::json;
+
+    for value in [
+        json!({}),
+        json!({"execution_agent": {"agent": "main"}}),
+        json!({"execution_agent": {"agent": "reviewer", "acp_agent": "codex"}}),
+    ] {
+        let details: AgentSchedulerTaskBoardCreateDetailsDto =
+            serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(details).unwrap(), value);
+    }
+}

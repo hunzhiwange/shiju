@@ -11,6 +11,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskResolution, TASK_RESOLUTION_METADATA_KEY, TASK_RESOLVED_AT_METADATA_KEY, TASK_RESOLVED_METADATA_KEY,
     AgentSchedulerTaskBoardDetailUpdate, AgentSchedulerTaskDetailChange, AgentSchedulerTaskType, TASK_TYPE_METADATA_KEY,
     AgentSchedulerTaskTitleColorChange, TASK_TITLE_COLOR_METADATA_KEY,
+    AgentSchedulerTaskExecutionAgentDto,
 };
 use vw_api_transport::common::TimestampMs;
 use vw_api_task::{TaskPoolStatus, TaskPoolWorkflowSnapshotDto};
@@ -30,6 +31,7 @@ use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 pub mod detail;
 
 const DEFAULT_IMPORT_MODEL: &str = "auto";
+pub const WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY: &str = "task_board.execution_agent_override";
 
 /// 将原生任务映射为调度任务，分配项目任务编号并持久化。
 pub fn create_native_task(
@@ -930,9 +932,16 @@ pub fn apply_workflow_status(
             metadata.insert("assignee".into(), json!(member_id));
         },
         TaskPoolWorkflowStepHandoffDto::Agent { agent_id, instructions, .. } => {
-            metadata.insert("assignee".into(), json!(agent_id));
-            metadata.insert("agent".into(), json!(agent_id));
+            let selection = metadata.remove(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY)
+                .map(serde_json::from_value::<AgentSchedulerTaskExecutionAgentDto>)
+                .transpose().context("invalid workflow execution agent selection")?;
+            let agent = selection.as_ref().map_or(agent_id.as_str(), |choice| choice.agent.as_str());
+            metadata.insert("assignee".into(), json!(agent));
+            metadata.insert("agent".into(), json!(agent));
             metadata.remove("acp_agent");
+            if let Some(backend) = selection.and_then(|choice| choice.acp_agent) {
+                metadata.insert("acp_agent".into(), json!(backend));
+            }
             metadata.insert("task_board.step_instructions".into(), json!(instructions));
         },
     }
@@ -1079,6 +1088,7 @@ pub(super) fn new_task_from_legacy_import(
     let mut metadata = object_metadata(legacy.metadata)?;
     metadata.remove(detail::COLLABORATION_KEY);
     metadata.remove(detail::CREATOR_KEY);
+    metadata.remove(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY);
     metadata.remove(TASK_RESOLVED_AT_METADATA_KEY);
     metadata.insert("priority".to_string(), json!(legacy.priority));
     metadata.insert("order_no".to_string(), json!(legacy.order_no));

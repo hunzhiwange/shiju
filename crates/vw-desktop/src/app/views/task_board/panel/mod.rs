@@ -54,11 +54,14 @@ pub(super) fn build_create_panel(app: &App) -> iced::Element<'_, Message> {
 fn create_execution_controls(app: &App) -> iced::Element<'_, Message> {
     use iced::widget::row;
 
-    let executor = desktop_task_board::panel::executor_selector::build_draft_agent_selector(
+    let executor = desktop_task_board::panel::executor_selector::build_create_agent_selector(
         executor_selector::input(app),
         &app.agents_settings.entries,
     )
     .map(Message::TaskBoard);
+    if app.task_board.task_board_draft.agent.is_none() {
+        return executor;
+    }
     let model = desktop_task_board::model_selector::build_model_selector(model_selector::view(app), false)
         .map(model_selector::map);
     row![executor, model]

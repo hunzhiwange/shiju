@@ -1109,7 +1109,8 @@ pub(super) fn preserve_runtime_step(current: &Value, metadata: &mut Value) -> Re
     anyhow::ensure!(current.get("task_board.entry_revision") == metadata.get("task_board.entry_revision"), "workflow step changed during runtime update");
     if !metadata.is_object() { *metadata = json!({}); }
     for key in ["task_board.status_key", "task_board.workflow_id", "task_board.status_category",
-        "task_board.entry_revision", "task_board.active_run_id", "task_board.step_instructions", "agent", "acp_agent"] {
+        "task_board.entry_revision", "task_board.active_run_id", "task_board.step_instructions",
+        crate::task_board::WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY, "agent", "acp_agent"] {
         if let Some(value) = current.get(key) { metadata[key] = value.clone(); }
         else if let Some(map) = metadata.as_object_mut() { map.remove(key); }
     }

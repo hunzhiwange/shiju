@@ -303,7 +303,22 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
     let project_path = request.scheduler_context.clone();
     let task_id = request.task_id.clone();
     let run_id = request.run_id.clone();
-    let body = gateway_local_agent_stream_request(&request);
+    let mut body = gateway_local_agent_stream_request(&request);
+    if let (Some(agent), Some(backend)) = (request.agent.as_ref(), request.acp_agent.as_ref())
+        && store.load_task(&project_path, &task_id)?.is_some_and(|task| {
+            task.metadata.get("task_board.entry_revision").is_some()
+        })
+    {
+        let (profile, backend) = (agent.clone(), backend.clone());
+        let matches_profile = run_gateway_future("validate workflow execution agent", async move {
+            Ok(H::execution_agent_matches(&profile, Some(&backend)).await)
+        })?;
+        anyhow::ensure!(matches_profile, "workflow execution agent is unavailable or does not match the ACP backend");
+        if let Some(options) = body.options.as_mut().and_then(serde_json::Value::as_object_mut) {
+            options.insert("agent".into(), serde_json::json!(agent));
+        }
+        body.agent = Some(agent.clone());
+    }
     let tool_context = H::tool_context(
         body.session_id.as_ref().expect("scheduler session").as_ref().to_string(),
         workspace_path.clone(),
@@ -414,6 +429,7 @@ fn current_timestamp_ms() -> TimestampMs {
 pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
     type ContextHost: tool_context::host::ContextHost;
     fn agent_exists(name: &str) -> impl Future<Output = bool> + Send;
+    fn execution_agent_matches(name: &str, backend: Option<&str>) -> impl Future<Output = bool> + Send;
     fn worktree_pool() -> &'static task_worktree_pool::TaskWorktreePoolService;
     fn chat_stream() -> Arc<dyn GatewayChatStreamClient>;
     fn tool_context(session_id: String, workspace_path: String,

@@ -59,6 +59,8 @@ pub(super) fn sqlite_phase_blocked(
     Ok(false)
 }
 
+// A finite runner can complete while its workflow step is still open. An
+// active lease also holds the phase barrier while a terminal step settles.
 fn sqlite_unfinished_phases(
     connection: &Connection,
     scope: &AgentSchedulerScope,
@@ -71,7 +73,14 @@ fn sqlite_unfinished_phases(
            FROM scheduler_tasks
            WHERE platform_id = ?1 AND company_id = ?2 AND project_id = ?3
              AND kind = 'finite' AND (
-                 (status NOT IN ('completed', 'cancelled', 'archived')
+                 (status NOT IN ('cancelled', 'archived')
+                  AND CASE json_extract(metadata_json, '$."task_board.status_category"')
+                      WHEN 'done' THEN FALSE
+                      WHEN 'closed' THEN FALSE
+                      WHEN 'started' THEN TRUE
+                      WHEN 'unstarted' THEN TRUE
+                      ELSE status <> 'completed'
+                  END
                   AND COALESCE(json_type(metadata_json, '$."task_board.archived"'), '') != 'true'
                   AND COALESCE(json_type(metadata_json, '$."task_board.deleted"'), '') != 'true')
                  OR EXISTS (
@@ -122,7 +131,14 @@ pub(super) fn postgres_unfinished_phases(
          FROM scheduler_tasks
          WHERE platform_id = $1 AND company_id = $2 AND project_id = $3
            AND kind = 'finite' AND (
-               (status NOT IN ('completed', 'cancelled', 'archived')
+               (status NOT IN ('cancelled', 'archived')
+                AND CASE metadata_json::jsonb ->> 'task_board.status_category'
+                    WHEN 'done' THEN FALSE
+                    WHEN 'closed' THEN FALSE
+                    WHEN 'started' THEN TRUE
+                    WHEN 'unstarted' THEN TRUE
+                    ELSE status <> 'completed'
+                END
                 AND metadata_json::jsonb -> 'task_board.archived' IS DISTINCT FROM 'true'::jsonb
                 AND metadata_json::jsonb -> 'task_board.deleted' IS DISTINCT FROM 'true'::jsonb)
                OR EXISTS (

@@ -203,6 +203,7 @@ pub enum TaskBoardMessage {
         agent: String,
         acp_agent: Option<String>,
     },
+    InheritDraftAgent,
     UpdateDraftReasoningEffort(Option<vw_api_chat_identity::ReasoningEffortDto>),
     UpdateDraftDescription(String),
     UpdateDraftPrompt(String),

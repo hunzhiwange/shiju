@@ -11,7 +11,6 @@ use desktop_task_board::creation::{Event, Field, INPUT_ID, ScheduleDraft};
 use desktop_task_board::update::{forms, projection};
 use desktop_task_board::{draft, helpers};
 use desktop_task_model::TaskVersionField;
-use desktop_task_model::workflow::TaskPoolWorkflowStepHandoffDto;
 use iced::Task;
 use iced::widget::{operation, text_editor};
 use vw_api_agent_scheduler::{
@@ -589,12 +588,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
     };
     task.assignee.clone_from(&board.task_board_draft.assignee);
     task.title_color = state.title_color;
-    if workflow.steps.iter().any(|step| {
-        step.status_key == status.key
-            && matches!(step.handoff, TaskPoolWorkflowStepHandoffDto::Agent { .. })
-    }) {
-        draft::set_task_executor_selection(&mut task, None);
-    }
+    task.agent.clone_from(&board.task_board_draft.agent);
     let mut request =
         helpers::execution::agent_scheduler_new_task_request(&task, &settings.workflow_id);
     request.title.clone_from(&task.description);
@@ -621,6 +615,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         due_date: state.due_date.clone(),
         parent_task_id: state.parent_id.clone(),
         subtask_phase: state.parent_id.as_ref().and(state.subtask_phase),
+        execution_agent: draft::create_execution_agent(&board.task_board_draft),
         source_comment_id: state.comment_source.as_ref().map(|source| source.comment_id.clone()),
         child_task_ids: state.child_ids.clone(),
         properties: board.task_board_draft.property_changes.clone(),
@@ -691,6 +686,7 @@ fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
             board.task_board_last_model.clone(),
             board.task_board_last_acp_agent.clone(),
         );
+        draft::inherit_workflow_execution_agent(&mut board.task_board_draft);
         let open = open_created_task(app, project, task);
         return Task::batch([
             open,
@@ -713,6 +709,7 @@ fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
         board.create.parent_id = None;
         board.create.subtask_phase = None;
     }
+    draft::inherit_workflow_execution_agent(&mut board.task_board_draft);
     board.create.child_ids.clear();
     board.create.schedule = None;
     board.create.retry_request = None;

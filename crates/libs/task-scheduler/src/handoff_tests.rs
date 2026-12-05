@@ -11,6 +11,32 @@ use serde_json::json;
 use vw_api_agent_scheduler::AgentSchedulerMoveTaskPayloadDto;
 use vw_api_transport::common::TimestampMs;
 
+#[test]
+fn workflow_first_agent_step_consumes_explicit_selection() -> Result<()> {
+    use crate::task_board::{WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY, apply_workflow_status};
+
+    let workflow = crate::lifecycle_bridge_tests::workflow();
+    let mut metadata = serde_json::Map::new();
+    metadata.insert(
+        WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY.into(),
+        json!({"agent": "acp-codex", "acp_agent": "codex"}),
+    );
+    assert_eq!(apply_workflow_status(&workflow, "human", &mut metadata)?, AgentTaskStatus::Draft);
+    assert!(metadata.contains_key(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY));
+
+    assert_eq!(apply_workflow_status(&workflow, "agent", &mut metadata)?, AgentTaskStatus::Queued);
+    assert_eq!(metadata["agent"], "acp-codex");
+    assert_eq!(metadata["acp_agent"], "codex");
+    assert_eq!(metadata["task_board.step_instructions"], "Review the evidence");
+    assert!(!metadata.contains_key(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY));
+
+    apply_workflow_status(&workflow, "human", &mut metadata)?;
+    apply_workflow_status(&workflow, "agent", &mut metadata)?;
+    assert_eq!(metadata["agent"], "main");
+    assert!(!metadata.contains_key("acp_agent"));
+    Ok(())
+}
+
 fn move_to(
     store: &AgentSchedulerStore,
     path: &std::path::Path,

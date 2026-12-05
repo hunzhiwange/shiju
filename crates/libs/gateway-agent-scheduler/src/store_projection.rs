@@ -565,9 +565,11 @@ pub(super) fn task_is_archived(task: &StoredAgentTask) -> bool {
 
 pub(super) fn phased_subtask_has_closed_status(task: &StoredAgentTask) -> bool {
     task_scheduler::task_board::detail::subtask_phase(&task.metadata).is_some()
-        && (matches!(task.status, AgentTaskStatus::Completed | AgentTaskStatus::Cancelled | AgentTaskStatus::Archived)
+        && (matches!(task.status, AgentTaskStatus::Cancelled | AgentTaskStatus::Archived)
             || task.metadata.get("task_board.deleted").and_then(Value::as_bool) == Some(true)
-            || task_is_archived(task))
+            || task_is_archived(task)
+            || task_board_status_category_from_metadata(&task.metadata)
+                .map_or(task.status == AgentTaskStatus::Completed, |category| category.is_terminal()))
 }
 
 pub(super) fn dispatch_blocker_to_dto(blocker: DispatchBlocker) -> AgentSchedulerDispatchBlockerDto {

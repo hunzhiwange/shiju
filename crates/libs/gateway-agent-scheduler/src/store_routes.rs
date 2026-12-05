@@ -3,6 +3,7 @@ use super::*;
 use std::collections::BTreeSet;
 use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
 use task_scheduler::store::tasks::TaskBoardCreateInputError;
+use task_scheduler::task_board::WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY;
 use vw_api_agent_scheduler::{
     AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse, AgentSchedulerUpdateWorkflowHandoffRequest,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse, AgentSchedulerSubtaskChange,
@@ -29,7 +30,10 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let _dispatch_guard = dispatch_lock.lock().await;
         let generate_task_id = request.generate_task_id;
         let mut task = new_task_from_request(request)?;
-        let details = task.metadata.as_object_mut()
+        if task.metadata.get(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY).is_some() {
+            return Err(ApiError::bad_request("use create details to select a workflow execution agent"));
+        }
+        let mut details = task.metadata.as_object_mut()
             .and_then(|metadata| metadata.remove(TASK_BOARD_CREATE_DETAILS_METADATA_KEY))
             .map(serde_json::from_value::<AgentSchedulerTaskBoardCreateDetailsDto>)
             .transpose()
@@ -38,6 +42,10 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let existed =
             self.store.load_task_for_creation(&context, &task_id, generate_task_id)
                 .map_err(map_scheduler_error)?.is_some();
+        let execution_agent = details.as_mut().and_then(|details| details.execution_agent.take());
+        if execution_agent.is_some() && task.kind != AgentTaskKind::Finite {
+            return Err(ApiError::bad_request("workflow execution agent requires a finite task"));
+        }
         if !existed {
             if task.metadata.is_null() {
                 task.metadata = json!({});
@@ -55,6 +63,15 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             self.validate_step_handoff(&context, &key, &workflow).await?;
             let metadata = task.metadata.as_object_mut().ok_or_else(|| ApiError::bad_request("task metadata must be an object"))?;
             metadata.remove("task_board.active_run_id");
+            if let Some(mut selection) = execution_agent {
+                if selection.agent == "main" && let Some(backend) = &selection.acp_agent {
+                    selection.agent = format!("acp-{backend}");
+                }
+                if !H::execution_agent_matches(&selection.agent, selection.acp_agent.as_deref()).await {
+                    return Err(ApiError::bad_request("workflow execution agent is unavailable or does not match the ACP backend"));
+                }
+                metadata.insert(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY.into(), json!(selection));
+            }
             task.status = task_scheduler::task_board::apply_workflow_status(&workflow, &key, metadata).map_err(map_bad_request)?;
             task_scheduler::scheduler::one_shot::validate_new(&task).map_err(map_bad_request)?;
         }
@@ -213,6 +230,11 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             request.reason.as_deref(),
             now_ms,
         )?;
+        if request.command == AgentSchedulerCommandKindDto::Cancel
+            && phased_subtask_has_closed_status(&task_after)
+        {
+            self.wake_after_handoff(&project_path)?;
+        }
         let task = task_board_task_to_dto(
             &self.store,
             &project_id,
@@ -792,9 +814,11 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                     Change::Delete => service.soft_delete_task_checked(
                         &context, &id, None, now, Some(&parent_id),
                     ),
-                    change => return service.change_subtask(
-                        &context, &parent_id, &id, change.clone(), now,
-                    ).map_err(map_task_board_error),
+                    change => {
+                        wake |= service.change_subtask(&context, &parent_id, &id, change.clone(), now)
+                            .map_err(map_task_board_error)?;
+                        return Ok(());
+                    }
                 }.map_err(map_task_board_error)?
                     .ok_or_else(|| ApiError::not_found("task not found"))?;
                 wake |= (matches!(request.change, Change::Status { .. } | Change::Restore)

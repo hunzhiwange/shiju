@@ -420,6 +420,13 @@ pub fn update_local(
         TaskBoardMessage::ToggleImportMode(enabled) => {
             (*state.is_import_mode) = enabled;
             *state.executor_popover = false;
+            if enabled && state.draft.agent.is_none() {
+                state.draft.agent = Some(main_agent_key.to_owned());
+                state.draft.model.clone_from(state.last_model);
+                crate::draft::set_draft_executor_selection(state.draft, state.last_acp_agent.clone());
+            } else if !enabled {
+                crate::draft::inherit_workflow_execution_agent(state.draft);
+            }
         }
         TaskBoardMessage::ImportEditorAction(action) => {
             (*state.import_editor).perform(action);
@@ -462,6 +469,10 @@ pub fn update_local(
             (*state.last_model).clone_from(&state.draft.model);
             (*state.executor_popover) = false;
         }
+        TaskBoardMessage::InheritDraftAgent => {
+            crate::draft::inherit_workflow_execution_agent(state.draft);
+            *state.executor_popover = false;
+        }
         TaskBoardMessage::CreateTaskCancelled => {
             (*state.create_modal_open) = false;
             (*state.create_submit_success) = false;
@@ -471,6 +482,9 @@ pub fn update_local(
             (*state.create_modal_open) = true;
             (*state.create_submit_success) = false;
             reset_draft(&mut state);
+            if !*state.is_import_mode {
+                crate::draft::inherit_workflow_execution_agent(state.draft);
+            }
         }
         other => return Err(other),
     }

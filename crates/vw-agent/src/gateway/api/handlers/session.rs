@@ -41,16 +41,7 @@ use gateway_session::ui_ops::{
     session_ui_preview_meta, session_ui_previews, session_ui_save_request, session_ui_summary,
 };
 
-/// 构建会话相关路由器
-///
-/// 返回配置好所有会话端点的 Axum Router 实例
-///
-/// # 示例
-///
-/// ```ignore
-/// let router = router();
-/// // router 现在包含 /session、/chat/stream 等路由
-/// ```
+/// 注册会话端点，统一绑定请求用户与租户作用域。
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(

@@ -1,48 +1,8 @@
-//! # API 处理器模块
+//! 网关宿主处理器入口：组合领域模块并重导出路由注册所需入口。
 //!
-//! 本模块保留在网关宿主中，仅组合各领域处理器模块并重导出路由注册所需入口。
-//! 业务实现由各领域模块及其下层库持有；本模块不持有共享状态或执行处理逻辑。
-//! 将该入口单独建库会引入跨领域处理器依赖，因此保留宿主组装职责。
-//!
-//! ## 模块职责
-//!
-//! - 组织和管理各类 API 端点的处理器实现
-//! - 提供统一的处理器导出接口，供上层路由注册使用
-//! - 按功能域划分子模块，保持代码的模块化和可维护性
-//!
-//! ## 子模块结构
-//!
-//! | 模块 | 功能描述 |
-//! |------|----------|
-//! | `config` | 配置管理相关处理器（获取/更新配置） |
-//! | `cron` | 定时任务管理处理器（添加/删除/列出任务） |
-//! | `integrations` | 第三方集成处理器（集成列表/凭证/设置） |
-//! | `memory` | 记忆存储处理器（存储/列出/删除记忆） |
-//! | `status` | 系统状态处理器（健康检查/运行状态） |
-//! | `tools` | 工具管理处理器（CLI工具/成本/诊断） |
-//!
-//! ## 使用示例
-//!
-//! ```ignore
-//! use vw_agent::gateway::api::handlers::{
-//!     handle_api_health,
-//!     handle_api_config_get,
-//!     handle_api_cron_list,
-//! };
-//!
-//! // 在路由中注册处理器
-//! router.route("/health", get(handle_api_health));
-//! router.route("/config", get(handle_api_config_get));
-//! router.route("/cron", get(handle_api_cron_list));
-//! ```
+//! 业务实现及共享状态由领域模块和下层库持有。入口保留在宿主，避免单独建库
+//! 引入跨领域处理器依赖。
 
-// ============================================================================
-// 子模块声明
-// ============================================================================
-
-/// 配置管理处理器模块
-///
-/// 提供配置的获取（GET）和更新（PUT）操作处理器。
 pub mod config;
 
 /// 身份认证路由处理器模块
@@ -78,14 +38,8 @@ pub(crate) mod shiju_account;
 pub(crate) mod shiju_apps;
 pub(crate) mod shiju_skills;
 
-/// 定时任务（Cron）管理处理器模块
-///
-/// 提供定时任务的添加、删除和列表查询操作处理器。
 pub mod cron;
 
-/// 第三方集成处理器模块
-///
-/// 处理外部服务集成的配置、凭证和设置管理。
 pub mod integrations;
 
 /// 文件与搜索路由处理器模块
@@ -105,9 +59,6 @@ pub mod knowledge;
 /// 实例相关路由处理器模块
 pub mod instance;
 
-/// 记忆存储处理器模块
-///
-/// 提供代理记忆的存储、检索和管理操作处理器。
 pub mod memory;
 
 /// MCP 检查处理器模块
@@ -139,9 +90,6 @@ pub(super) mod resumable_stream;
 /// Session 路由处理器模块
 pub mod session;
 
-/// 系统状态处理器模块
-///
-/// 提供系统健康检查和运行状态查询处理器。
 pub mod status;
 
 /// 任务池 worktree 池路由处理器模块
@@ -153,17 +101,10 @@ pub mod task_lifecycle;
 /// 聊天工作流执行（task-plan-run）SSE 路由处理器模块
 pub mod task_plan_run;
 
-/// 工具管理处理器模块
-///
-/// 提供 CLI 工具、成本统计和系统诊断相关的处理器。
 pub mod tools;
 
 /// Workflow 执行路由处理器模块
 pub mod workflow;
-
-// ============================================================================
-// 处理器重新导出
-// ============================================================================
 
 /// 重新导出配置处理器
 ///
@@ -209,8 +150,6 @@ pub use mcp::{handle_api_mcp_app_call, handle_api_mcp_inspect};
 /// - `handle_api_status`: 系统运行状态（GET /api/status）
 pub use status::{handle_api_health, handle_api_status};
 
-/// 重新导出员工任务流 IPC 消息处理器
-
 /// 重新导出任务池 worktree pool 处理器
 pub use task_pool::{
     handle_api_task_pool_worktree_acquire, handle_api_task_pool_worktree_maintain,
@@ -242,18 +181,6 @@ pub(crate) mod agent_apps;
 pub(crate) mod agent_apps_auth_read;
 #[cfg(all(test, target_os = "macos"))]
 mod agent_apps_auth_read_tests;
-
-// agent_apps_auth_binding is owned by gateway-agent-apps.
-
-// agent_apps_auth_cancel is owned by gateway-agent-apps.
-
-// agent_apps_auth_default is owned by gateway-agent-apps.
-
-// agent_apps_auth_logout is owned by gateway-agent-apps.
-
-// agent_apps_auth_poll is owned by gateway-agent-apps.
-
-// agent_apps_auth_remove is owned by gateway-agent-apps.
 
 mod agent_apps_auth_start;
 #[cfg(all(test, target_os = "macos"))]

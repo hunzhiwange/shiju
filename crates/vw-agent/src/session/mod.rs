@@ -14,7 +14,6 @@ pub mod child_agent;
 mod child_agent_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod codex_alignment_tests;
-/// 声明 compaction 子模块，保持当前领域的职责拆分清晰。
 pub mod compaction;
 pub(crate) mod compaction_checkpoint;
 pub(crate) mod compaction_summary;
@@ -22,52 +21,36 @@ pub(crate) mod compaction_summary;
 pub mod context_injection;
 /// Persisted inherited boundary and execution latch for turn forks.
 pub(crate) mod fork_execution;
-/// 声明 instruction 子模块，保持当前领域的职责拆分清晰。
 pub mod instruction;
 /// 声明 instruction discovery 子模块，集中确定 AGENTS 文件的来源与优先级。
 pub mod instruction_discovery;
-/// 声明 llm 子模块，保持当前领域的职责拆分清晰。
 pub mod llm;
 /// 声明 LLM 原始记录的增量模型与重建器。
 pub mod llm_raw;
 
-/// 声明 message 子模块，保持当前领域的职责拆分清晰。
 pub mod message;
-/// 声明 processor 子模块，保持当前领域的职责拆分清晰。
 pub mod processor;
-/// 声明 prompt 子模块，保持当前领域的职责拆分清晰。
 pub mod prompt;
-/// 声明 retry 子模块，保持当前领域的职责拆分清晰。
 pub mod retry;
-/// 声明 revert 子模块，保持当前领域的职责拆分清晰。
 pub mod revert;
 /// 声明可供协议适配器和 Gateway 复用的会话运行时边界。
 pub mod runtime;
-/// 声明 session 子模块，保持当前领域的职责拆分清晰。
 pub mod session;
 pub(crate) mod session_io;
 pub(crate) mod skill_checkpoint;
-/// 声明 status 子模块，保持当前领域的职责拆分清晰。
 pub mod status;
 /// 声明 store 子模块，提供原生全局数据库会话持久化。
 #[cfg(not(target_arch = "wasm32"))]
 pub mod store;
-/// 声明 summary 子模块，保持当前领域的职责拆分清晰。
 pub mod summary;
-/// 声明 system 子模块，保持当前领域的职责拆分清晰。
 pub mod system;
 /// 声明可见任务会话的运行状态协调器。
 pub(crate) mod task_session;
 // Task-session coordinator tests are registered by session-engine::task_session.
-/// 声明 title 子模块，保持当前领域的职责拆分清晰。
 pub mod title;
-/// 声明 todo 子模块，保持当前领域的职责拆分清晰。
 pub mod todo;
-/// 声明 ui_config 子模块，保持当前领域的职责拆分清晰。
 pub mod ui_config;
-/// 声明 ui_store 子模块，保持当前领域的职责拆分清晰。
 pub mod ui_store;
-/// 声明 ui_types 子模块，保持当前领域的职责拆分清晰。
 pub mod ui_types;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -2,7 +2,6 @@
 //!
 //! 该模块把 VibeWindow 内部的 LLM 流式请求转换为 Agent Client Protocol
 //! (ACP) 客户端调用，并集中暴露配置解析、历史重放、会话缓存和更新转换等窄接口。
-//! 这里不直接承载传输细节，而是把具体职责拆到相邻子模块中，便于请求流程保持清晰。
 
 #[allow(unused_imports)]
 pub(crate) use config::{

@@ -1,16 +1,14 @@
 //! 目标引擎，维护持久化目标、步骤状态、重试计数与提示上下文。
 //!
-//! 状态保存在工作区 `state/goals.json`；选择逻辑只推进可执行步骤，达到重试上限后标记阻塞。
+//! 状态保存在工作区 `state/goals.json`；步骤达到重试上限后不再参与选择。
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// Maximum retry attempts per step before marking the goal as blocked.
+/// 单步骤允许的最大尝试次数。
 const MAX_STEP_ATTEMPTS: u32 = 3;
-
-// ── Data Structures ─────────────────────────────────────────────
 
 /// 持久化到工作区 `state/goals.json` 的根状态。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -45,7 +43,6 @@ pub struct Goal {
     /// 由既往步骤结果累计出的后续执行上下文。
     #[serde(default)]
     pub context: String,
-    /// Last error encountered during step execution.
     #[serde(default)]
     /// 最近一次失败信息。
     pub last_error: Option<String>,
@@ -142,8 +139,6 @@ impl<'de> Deserialize<'de> for StepStatus {
     }
 }
 
-// ── GoalEngine ──────────────────────────────────────────────────
-
 /// 绑定单个工作区状态文件的目标引擎。
 pub struct GoalEngine {
     state_path: PathBuf,
@@ -161,7 +156,6 @@ impl GoalEngine {
         Ok(GoalState::default())
     }
 
-    /// Load goal state from disk. Returns empty state if file doesn't exist.
     #[cfg(not(target_arch = "wasm32"))]
     /// 读取状态文件；文件不存在时返回默认空状态。
     pub async fn load_state(&self) -> Result<GoalState> {
@@ -182,9 +176,8 @@ impl GoalEngine {
         Ok(())
     }
 
-    /// Atomic save: write to .tmp then rename.
     #[cfg(not(target_arch = "wasm32"))]
-    /// 原子保存完整目标状态，并在需要时创建父目录。
+    /// 创建父目录，将完整状态写入 `.json.tmp` 后重命名替换状态文件。
     pub async fn save_state(&self, state: &GoalState) -> Result<()> {
         if let Some(parent) = self.state_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
@@ -196,11 +189,7 @@ impl GoalEngine {
         Ok(())
     }
 
-    /// Select the next actionable (goal_index, step_index) pair.
-    ///
-    /// Strategy: highest-priority in-progress goal, first pending step
-    /// that hasn't exceeded `MAX_STEP_ATTEMPTS`.
-    /// 选择下一个可执行目标和步骤索引，不返回已阻塞或已完成项。
+    /// 从进行中目标里优先选择最高优先级目标的首个待执行步骤，跳过已耗尽重试次数的步骤。
     pub fn select_next_actionable(state: &GoalState) -> Option<(usize, usize)> {
         let mut best: Option<(usize, usize, GoalPriority)> = None;
 
@@ -223,14 +212,12 @@ impl GoalEngine {
         best.map(|(gi, si, _)| (gi, si))
     }
 
-    /// Build a focused prompt for the agent to execute one step.
     /// 构造包含目标上下文、当前步骤和剩余重试预算的执行提示。
     pub fn build_step_prompt(goal: &Goal, step: &Step) -> String {
         let mut prompt = String::new();
 
         let _ = writeln!(prompt, "[Goal Loop] Executing step for goal: {}\n", goal.description);
 
-        // Completed steps summary
         let completed: Vec<&Step> =
             goal.steps.iter().filter(|s| s.status == StepStatus::Completed).collect();
         if !completed.is_empty() {
@@ -246,12 +233,10 @@ impl GoalEngine {
             prompt.push('\n');
         }
 
-        // Accumulated context
         if !goal.context.is_empty() {
             let _ = write!(prompt, "Context so far:\n{}\n\n", goal.context);
         }
 
-        // Current step
         let _ = write!(
             prompt,
             "Current step: {}\n\
@@ -259,7 +244,6 @@ impl GoalEngine {
             step.description
         );
 
-        // Retry warning
         if step.attempts > 0 {
             let _ = write!(
                 prompt,
@@ -274,7 +258,6 @@ impl GoalEngine {
         prompt
     }
 
-    /// Simple heuristic: output containing error indicators → failure.
     /// 输出含常见错误标志时判为失败，否则判为成功。
     pub fn interpret_result(output: &str) -> bool {
         let lower = output.to_ascii_lowercase();
@@ -288,13 +271,7 @@ impl GoalEngine {
         MAX_STEP_ATTEMPTS
     }
 
-    /// Find in-progress goals that have no actionable steps remaining.
-    ///
-    /// A goal is "stalled" when it is `InProgress` but every step is either
-    /// completed, blocked, or has exhausted its retry attempts. These goals
-    /// need a reflection session to decide: add new steps, mark completed,
-    /// mark blocked, or escalate to the user.
-    /// 返回已无可执行步骤但尚未正确收敛的目标索引。
+    /// 返回有步骤但已无可执行步骤的进行中目标，交由反思决定补充步骤、完成或阻塞。
     pub fn find_stalled_goals(state: &GoalState) -> Vec<usize> {
         state
             .goals
@@ -312,10 +289,6 @@ impl GoalEngine {
             .collect()
     }
 
-    /// Build a reflection prompt for a stalled goal.
-    ///
-    /// The agent is asked to review the goal's overall progress and decide
-    /// what to do next: add new steps, mark the goal completed, or escalate.
     /// 为停滞目标构造反思提示，帮助诊断阻塞原因。
     pub fn build_reflection_prompt(goal: &Goal) -> String {
         let mut prompt = String::new();

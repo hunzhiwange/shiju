@@ -7,19 +7,7 @@ pub fn looks_like_unified_diff(s: &str) -> bool {
     !t.is_empty() && t.starts_with("--- ") && t.contains("\n+++ ") && t.contains("\n@@")
 }
 
-/// 从原始输入中提取 diff block。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 提取首个 `<diff>...</diff>` 块；标签缺失或标签间无字符时返回 `None`。
 pub fn extract_diff_block(s: &str) -> Option<String> {
     let start = s.find("<diff>")? + "<diff>".len();
     let end = start + s[start..].find("</diff>")?;
@@ -29,19 +17,7 @@ pub fn extract_diff_block(s: &str) -> Option<String> {
     Some(s[start..end].trim_matches('\n').to_string())
 }
 
-/// 解析 apply patch summary 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回集合保持输入顺序或界面展示顺序，空集合表示没有可展示项。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 按输出顺序解析补丁摘要中的文件状态与路径。
 pub fn parse_apply_patch_summary(output: &str) -> Vec<(char, String)> {
     let mut out = Vec::new();
     let mut in_updated_list = false;
@@ -81,19 +57,7 @@ pub fn parse_apply_patch_summary(output: &str) -> Vec<(char, String)> {
     out
 }
 
-/// 解析 apply patch line changes 的输入文本，返回后续视图可以直接消费的结构化结果。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 汇总补丁摘要状态行中的增删行数。
 pub fn parse_apply_patch_line_changes(output: &str) -> (usize, usize) {
     let mut adds = 0usize;
     let mut dels = 0usize;
@@ -131,19 +95,7 @@ pub fn parse_apply_patch_line_changes(output: &str) -> (usize, usize) {
     (adds, dels)
 }
 
-/// 统计 unified diff changes 中的增删或数量信息。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 统计 unified diff 的增删行数，不计 `+++` 和 `---` 文件头。
 pub fn count_unified_diff_changes(diff: &str) -> (usize, usize) {
     let mut adds = 0usize;
     let mut dels = 0usize;
@@ -166,19 +118,7 @@ pub fn count_unified_diff_changes(diff: &str) -> (usize, usize) {
     (adds, dels)
 }
 
-/// 统计 apply patch format changes 中的增删或数量信息。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值保持当前模块的领域语义，供相邻视图或测试继续使用。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 统计 apply_patch 格式补丁的增删行数，跳过 `***` 元数据行。
 pub fn count_apply_patch_format_changes(patch: &str) -> (usize, usize) {
     let mut adds = 0usize;
     let mut dels = 0usize;
@@ -197,19 +137,7 @@ pub fn count_apply_patch_format_changes(patch: &str) -> (usize, usize) {
     (adds, dels)
 }
 
-/// 处理 file preview 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 优先从输出提取 diff，否则从工具输入提取补丁或文件内容；过滤省略占位符。
 pub fn file_preview(tool_name: &str, input: &str, output: &str) -> Option<String> {
     if tool_name == "apply_patch" {
         if let Some(diff) = extract_diff_block(output) {
@@ -263,24 +191,10 @@ fn is_omitted_placeholder(value: &str) -> bool {
     !count.is_empty() && count.chars().all(|ch| ch.is_ascii_digit())
 }
 
-/// 处理 string or string array 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `None` 表示输入缺少必要字段、当前状态不匹配，或该视图片段不需要展示。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 接受字符串或字符串数组；数组忽略非字符串项，并用换行连接。
 fn string_or_string_array(value: &serde_json::Value) -> Option<String> {
     match value {
-        // serde_json 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         serde_json::Value::String(text) => Some(text.clone()),
-        // serde_json 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         serde_json::Value::Array(items) => {
             let lines = items
                 .iter()
@@ -293,19 +207,7 @@ fn string_or_string_array(value: &serde_json::Value) -> Option<String> {
     }
 }
 
-/// 处理 is likely file path 对应的局部职责。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// `true` 表示当前输入满足该辅助函数描述的条件。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
+/// 用路径特征过滤摘要中的普通文本、URL 和含空白的内容。
 fn is_likely_file_path(s: &str) -> bool {
     let t = s.trim();
     if t.is_empty() || t.contains('\n') || t.contains('\r') {

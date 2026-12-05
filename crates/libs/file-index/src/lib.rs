@@ -42,8 +42,7 @@ struct FileIndexCache {
     entries: Vec<DirEntry>,
 }
 
-/// 公开结构体，承载 FileIndexLoadResult 对应的状态数据。
-/// 字段保持与相邻业务流程和序列化格式一致。
+/// 缓存中的文件列表及是否需要后台刷新。
 #[derive(Debug, Clone, Default)]
 pub struct FileIndexLoadResult {
     pub files: Vec<String>,
@@ -141,7 +140,6 @@ fn cache_files(cache: &FileIndexCache) -> Vec<String> {
 }
 
 /// 读取指定缓存目录中的项目索引；未提供目录时请求刷新。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn load_file_index(root: &str, cache_dir: Option<&Path>) -> FileIndexLoadResult {
     let Some(cache) = load_file_index_cache(root, cache_dir) else {
         return FileIndexLoadResult { files: Vec::new(), needs_refresh: true };
@@ -154,7 +152,6 @@ pub fn load_file_index(root: &str, cache_dir: Option<&Path>) -> FileIndexLoadRes
 }
 
 /// 刷新项目索引；仅在提供缓存目录时读写缓存。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn refresh_file_index(root: &str, cache_dir: Option<&Path>) -> Vec<String> {
     let cache = load_file_index_cache(root, cache_dir);
     let cache = cache.filter(|item| item.gitignore_mtime == gitignore_mtime(Path::new(root)));
@@ -164,8 +161,7 @@ pub fn refresh_file_index(root: &str, cache_dir: Option<&Path>) -> Vec<String> {
     files
 }
 
-/// 公开函数，执行 index_files 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
+/// 扫描项目文件，应用忽略规则、深度与数量上限。
 pub fn index_files(root: String) -> Vec<String> {
     #[derive(Clone)]
     struct IgnoreRule {

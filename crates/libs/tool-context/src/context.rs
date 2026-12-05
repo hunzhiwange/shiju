@@ -288,6 +288,8 @@ impl<H: ContextHost> ToolUseContext<H> {
 
     pub fn for_child(mut self, session: String, tools: Vec<String>) -> Self {
         if session != self.session {
+            // The child can outlive the parent turn and admits its own plugin selection.
+            self.plugin_snapshot = None;
             self.media_model_selection = None;
             #[cfg(not(target_arch = "wasm32"))]
             {

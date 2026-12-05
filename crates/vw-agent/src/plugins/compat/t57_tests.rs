@@ -51,6 +51,39 @@ fn codex_plugin_compat_t57_rejects_invalid_input() {
             .is_err()
     );
 }
+
+#[test]
+fn subagent_can_discover_plugin_mcp_after_parent_turn_ends() {
+    let root = tempfile::tempdir().unwrap();
+    let mut c = config(root.path());
+    let source = root.path().join("fixture");
+    package(&source, "1");
+    install_plugin_from_marketplace(
+        source.to_str().unwrap(),
+        &c.workspace_dir.join("plugins"),
+        "alpha",
+    )
+    .unwrap();
+    c.plugins.enabled = vec!["fixture@alpha".into()];
+    let options = options(&c);
+    let turn = PluginTurnSnapshot::capture(&c).unwrap();
+    let parent = ToolUseContext::new("parent", Some(c.workspace_dir.to_string_lossy().into_owned()))
+        .with_plugin_snapshot(turn.data.clone());
+    drop(turn);
+
+    let child = parent.clone().for_child("child".into(), vec!["mcp_status".into()]);
+    assert!(child.delegated_tool_is_allowed("mcp_status"));
+    assert!(!child.delegated_tool_is_allowed("file_write"));
+    crate::tools::scope_tool_use_context_sync(Arc::new(parent), || {
+        assert!(merge_enabled_plugin_mcp_servers(&mut Vec::new(), &options).is_err());
+    });
+    crate::tools::scope_tool_use_context_sync(Arc::new(child), || {
+        let mut servers = Vec::new();
+        merge_enabled_plugin_mcp_servers(&mut servers, &options).unwrap();
+        assert_eq!(servers.len(), 1);
+    });
+}
+
 #[test]
 fn codex_plugin_compat_t57_preserves_isolation() {
     let root = tempfile::tempdir().unwrap();

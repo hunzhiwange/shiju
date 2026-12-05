@@ -1,37 +1,5 @@
-//! # 输入面板组件模块
-//!
-//! 本模块负责构建应用程序的输入面板UI，这是用户与代理进行交互的主要界面。
-//! 输入面板包含多个子组件，协同工作以提供完整的输入体验。
-//!
-//! ## 主要功能
-//!
-//!
-//! - **文本输入编辑器**：用户输入消息的主要区域
-//! - **文件附件处理**：支持拖拽添加文件附件
-//! - **模型选择**：切换和配置使用的AI模型
-//! - **任务模式**：支持高级任务执行模式配置
-//! - **队列管理**：显示和管理待处理的消息队列
-//! - **使用量显示**：显示当前资源使用情况
-//! - **TODO面板**：显示当前活跃的待办事项
-//!
-//! ## 模块结构
-//!
-//! - `attachment`: 文件附件相关组件
-//! - `drop_area`: 拖拽区域处理
-//! - `file_references`: 文件引用提取和渲染
-//! - `file_search`: 文件搜索功能
-//! - `icons`: 图标组件（公开模块）
-//! - `input_editor`: 输入编辑器组件
-//! - `model_popover`: 模型选择弹出框
-//! - `queue_panel`: 队列面板显示
-//! - `send_controls`: 发送控制按钮组
-//! - `styles`: 样式定义
-//! - `task_mode`: 任务模式表单
-//! - `todo_panel`: TODO面板
-//! - `usage`: 使用量统计
-//! - `usage_button`: 使用量显示按钮
+//! 桌面输入面板：装配编辑器、附件、模型选择、任务模式与队列等子视图。
 
-// 子模块声明
 pub(crate) mod acp_options;
 pub(crate) mod agent_sessions;
 pub(crate) mod attachment;
@@ -220,12 +188,7 @@ pub(super) fn selected_context_summary(app: &App) -> Option<String> {
 
 /// 投影桌面状态并装配各领域的输入面板子视图。
 pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
-    // ========== 从应用状态中提取当前会话的运行时信息 ==========
-    // 获取当前会话的运行时引用，如果不存在则使用 None
     let runtime = app.current_session_runtime_ref();
-
-    // 提取运行时状态，如果没有运行时则使用默认值
-    // 这些状态控制UI的显示和交互行为
     let is_requesting = runtime.map(|r| r.request_lifecycle.is_requesting).unwrap_or(false);
     let submit_anim = runtime.map(|r| r.request_lifecycle.submit_anim).unwrap_or(0);
     let queue = runtime.map(|r| r.request_lifecycle.queue.as_slice()).unwrap_or_default();
@@ -234,20 +197,14 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     let input_editor = runtime.map(|r| &r.input_editor).unwrap_or(&app.session_state.input_editor);
     let full_access_enabled = app.current_session_full_access();
     let workflow_mode_enabled = runtime.map(|r| r.workflow_mode_enabled).unwrap_or(false);
-
-    // 任务模式相关状态
     let task_mode_enabled = runtime.is_some_and(|r| r.task_mode_enabled);
     let task_mode_priority = runtime.map(|r| r.task_mode_priority.as_str()).unwrap_or("999");
     let task_mode_model = runtime.map(|r| r.task_mode_model.as_str()).unwrap_or("auto");
     let task_mode_executor = runtime.and_then(|r| r.task_mode_executor.clone());
     let task_mode_reasoning_effort = runtime.and_then(|r| r.task_mode_reasoning_effort);
     let has_permission_context = send_controls::has_permission_context(app);
-
-    // ========== 构建模型选择按钮和弹出框 ==========
     let model_toggle =
         model_popover::model_toggle_button(app, auto_model, &model, app.popover_visibility.model);
-
-    // 构建输入编辑器组件
     let input =
         input_editor::build_input_editor(app, input_editor, is_requesting, task_mode_enabled);
 
@@ -275,8 +232,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     } else {
         model_toggle
     };
-
-    // 构建附件按钮
     let attach_btn = attachment::attachment_button(app, mobile);
     #[cfg(not(target_arch = "wasm32"))]
     let voice_btn = Some(voice_controls::view(app));
@@ -343,16 +298,10 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         workflow_mode_enabled,
     );
-
-    // ========== 计算按钮启用状态 ==========
     let input_text = input_editor.text().to_string();
     let enabled = desktop_chat_input::input_panel::send_controls::has_sendable_input(&input_text, !app.session_state.files.is_empty());
     let can_send = enabled;
-
-    // 构建使用量按钮
     let usage_btn = usage_button::usage_button(app);
-
-    // 构建任务池按钮（仅在任务模式启用时显示）
     let pool_btn = if task_mode_enabled {
         Some(pool_button(
             crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
@@ -366,11 +315,7 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     } else {
         None
     };
-
-    // 构建发送按钮
     let send = send_button(app, enabled, can_send, is_requesting);
-
-    // 如果正在请求中，显示取消按钮
     let cancel = if is_requesting {
         Some(cancel_button(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), submit_anim))
     } else {
@@ -399,8 +344,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
             task_mode_reasoning_effort,
         )
     });
-
-    // 提取并渲染输入文本中的文件引用
     let file_mentions = extract_file_mentions(&input_text);
 
     let file_refs = (!file_mentions.is_empty()).then(|| {
@@ -408,8 +351,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     });
     let attachment_strip =
         (!app.session_state.files.is_empty()).then(|| attachment::attachment_strip(app));
-
-    // 读取当前会话的TODO项
     let todo_items: &[todo_types::Todo] = if app.todo_state.chat_todo_session_id == app.session_state.active_session_id
     {
         app.todo_state.chat_todo_items.as_slice()
@@ -431,8 +372,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         attachment_strip, file_refs, task_mode_form, input, bottom_bar,
         context_card: selected_context_card(app, &chrome), todo_panel, queue_panel,
     };
-
-    // 构建文件搜索覆盖层
     let file_search_content: Element<'_, Message> = if app.input_suggestions.show_file_search {
         file_search::file_search_overlay(app)
     } else {

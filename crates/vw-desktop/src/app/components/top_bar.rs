@@ -13,8 +13,6 @@ use crate::app::{App, Message};
 use iced::Element;
 
 /// 顶部菜单栏的高度（像素）
-///
-/// 此常量定义了顶部菜单栏的固定高度，用于布局计算和样式设置。
 pub use desktop_navigation::components::top_bar::TOP_BAR_HEIGHT;
 
 pub fn view(app: &App) -> Element<'_, Message> {

@@ -12,7 +12,6 @@ mod tool_renderer;
 mod types;
 mod workflow_view;
 
-// 工具视图函数重导出
 pub use crate::app::components::chat_panel::tool_text_support::{
     ToolTextTarget, chat_text_line_height, read_only_text_style, selected_chat_text_for_target,
     tool_inline_text_editor, tool_text_editor, tool_text_key, tool_text_style,
@@ -26,14 +25,12 @@ pub(crate) use tool_renderer::render_shared_tool_view;
 pub use workflow_view::tool_workflow_view;
 pub(crate) use workflow_view::workflow_node_detail_body;
 
-// 工具解析功能重导出
 pub use super::tool_names::canonical_tool_name;
 pub use tool_parse::{
     ExploreToolKind, explore_tool_kind, is_explore_tool, should_hide_tool_block,
     tool_call_id_from_raw, tool_identity_from_raw, tool_name_from_raw,
 };
 
-// 类型定义重导出
 pub use types::{ChangeFile, ChangeFileSummary, CommandItem, EXPLORE_GROUP_TOOL_IDX, ExploreItem};
 
 

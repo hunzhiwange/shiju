@@ -352,8 +352,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
         dialog = container(dialog).id(SELECT_FOCUS_SCOPE).into();
     }
 
-    // 为 Providers 标签页添加额外的浮层视图
-    // 这些浮层用于显示自定义提供商、目录、连接等子对话框
     if app.navigation_panels.system_settings_tab == SystemTab::Providers {
         dialog = crate::app::components::system_settings_providers::custom_provider::view_overlays(
             app, dialog,
@@ -368,7 +366,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
             );
     }
 
-    // 为 Models 标签页添加额外的浮层视图
     if app.navigation_panels.system_settings_tab == SystemTab::Models {
         dialog = crate::app::components::system_settings_models::view_overlays(app, dialog);
     }

@@ -7,11 +7,8 @@ mod editor_popovers;
 #[cfg(test)]
 #[path = "editor_popovers_tests.rs"]
 mod editor_popovers_tests;
-/// header_tabs 子模块承载当前组件的一部分独立职责。
 mod header_tabs;
-/// menus 子模块承载当前组件的一部分独立职责。
 mod menus;
-/// settings 子模块承载当前组件的一部分独立职责。
 mod settings;
 
 #[cfg(test)]
@@ -33,13 +30,9 @@ mod settings_tests;
 use crate::app::{App, Message, Screen, message};
 use iced::Element;
 
-/// 重新导出 content::build_content_base，让上层模块通过稳定路径访问。
 pub use content::build_content_base;
-/// 重新导出 header_tabs::build_header_tabs，让上层模块通过稳定路径访问。
 pub use header_tabs::build_header_tabs;
-/// 重新导出 menus::build_menu_ui，让上层模块通过稳定路径访问。
 pub use menus::build_menu_ui;
-/// 重新导出 settings::build_settings_overlay，让上层模块通过稳定路径访问。
 pub use settings::build_settings_overlay;
 
 fn show_fullscreen_controls(app: &App) -> bool {

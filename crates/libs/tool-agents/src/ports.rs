@@ -72,7 +72,7 @@ pub trait ChildCoordinator: Clone + Send + Sync + 'static {
         parent_session_id: &str,
         child_session_ids: &[String],
     ) -> Result<usize>;
-    fn attach_continuation(&self, child: &str) -> mpsc::Receiver<String>;
+    fn attach_continuation(&self, child: &str) -> mpsc::Receiver<ChildAgentFollowup>;
     fn followup_task(&self, parent: &str, child: &str, prompt: String) -> Result<()>;
     fn turn_cancellation(
         &self,
@@ -178,7 +178,6 @@ pub trait AgentHost: Send + Sync + 'static {
         created: Self::Run,
         executor: Option<ChildStreamExecutor<Self::Error>>,
         cancellation: CancellationToken,
-        _foreground: bool,
     ) -> Result<ChildAgentRunResult> {
         tokio::select! {
             biased;

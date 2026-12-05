@@ -12,10 +12,12 @@ pub struct ArchivedChatDeleteResponse {
     pub deleted_ids: Vec<String>,
 }
 
-/// Summary of a native AgentTool child session and its live controls.
+/// Summary of a child session and its available controls.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GatewaySubagentSummary {
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_run: bool,
     pub title: String,
     pub agent: Option<String>,
     pub task: Option<String>,

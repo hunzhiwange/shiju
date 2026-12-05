@@ -10,6 +10,7 @@ pub trait PreparedTurnFork: Send {
 pub trait SessionHost: crate::message_host::MessageHost {
     type State: Clone + Send + Sync + 'static;
     type Fork: PreparedTurnFork + 'static;
+    fn child_followup(prompt: String) -> session_port::child_agent::ChildAgentFollowup;
     fn with_tenant_scope<T: Send>(tenant: TenantScope, future: impl Future<Output = T> + Send) -> impl Future<Output = T> + Send;
     fn status_list() -> std::collections::HashMap<String, session_port::SessionStatus>;
     fn is_successful_finish_reason(reason: Option<&str>) -> bool;

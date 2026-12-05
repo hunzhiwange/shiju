@@ -96,6 +96,29 @@ impl GatewaySessionClient {
             .await
     }
 
+    pub async fn session_subagent_history(
+        &self, parent: &str, child: &str, directory: Option<&str>,
+    ) -> Result<Vec<SessionMessageRecord>, String> {
+        self.transport.get_json(&format!("{}/history", subagent_path(parent, child)?), &directory_query(directory)).await
+    }
+
+    pub async fn stream_subagent_chat(
+        &self, parent: &str, child: &str, directory: Option<&str>, turn: u64,
+        resume: Option<(&str, u64)>,
+        mut on_event: impl FnMut(u64, gateway_chat_stream::GatewayChatStreamEvent) -> bool,
+    ) -> Result<gateway_chat_stream::GatewayStreamAttemptResult, String> {
+        let mut query = directory_query(directory);
+        query.push(("turn".into(), turn.to_string()));
+        if let Some((stream, after)) = resume {
+            query.push(("stream".into(), stream.to_owned()));
+            query.push(("after".into(), after.to_string()));
+        }
+        gateway_chat_stream::stream_json_sse(
+            self.transport.endpoint(), &format!("{}/stream", subagent_path(parent, child)?), &query,
+            move |frame| frame.id.is_none_or(|id| on_event(id, gateway_chat_stream::parse_stream_event(frame.data))),
+        ).await
+    }
+
     /// Read the summary and live controls of a native subagent descendant.
     pub async fn session_subagent(
         &self,

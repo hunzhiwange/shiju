@@ -47,6 +47,26 @@ use stream_transcript::StreamTranscript;
 
 pub(crate) const COLLECTED_CHILD_SUCCEEDED: &str = "child_agent_succeeded";
 
+tokio::task_local! {
+    static SUBAGENT_CHAT_TURN: u64;
+}
+
+pub async fn start_subagent_chat_stream<H: StreamHost>(
+    tenant: TenantScope,
+    dir: String,
+    body: GatewayChatStreamRequest,
+    cancellation: tokio_util::sync::CancellationToken,
+) -> Result<UnboundedReceiver<Value>, ApiError> {
+    let turn = body.session_id.as_ref().and_then(|child| {
+        session_engine::child_agent::coordinator::global_child_agent_coordinator().running_child_turn(&child.0)
+    });
+    let stream = start_gateway_chat_stream::<H>(tenant, dir, body, None, Some(cancellation));
+    match turn {
+        Some(turn) => SUBAGENT_CHAT_TURN.scope(turn, stream).await,
+        None => stream.await,
+    }
+}
+
 /// 单轮流式对话预分配的消息 id。
 ///
 /// 预分配 id 让前端可以在流完成事件中得到稳定的 assistant/user 消息关联。
@@ -1662,6 +1682,32 @@ async fn start_chat_producer<H: StreamHost>(
     H::start_fork_execution(&project_context.project.id, &stream_session_id)
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
+    if let Some(ids) = stream_message_ids.as_ref().filter(|ids| ids.append_user) {
+        session_engine::child_agent::coordinator::record_followup_user_message(&stream_session_id, &ids.user_id);
+    }
+    let subagent_delivery = SUBAGENT_CHAT_TURN.try_with(|turn| *turn).ok().zip(stream_message_ids.as_ref()).and_then(|(turn, ids)| {
+        let producer = global_stream_store().open_subagent_chat(
+            tenant.clone(), stream_session_id.clone(), turn, ids.assistant_id.clone(),
+        ).ok()?.producer?;
+        let started = serde_json::json!({
+            "type": "chat.started",
+            "message_id": ids.assistant_id,
+            "parent_message_id": ids.user_id,
+            "preview_id": session_engine::child_agent::coordinator::followup_preview_id(&stream_session_id, &ids.user_id),
+            "query": query,
+            "model": model,
+            "started_ms": H::now_ms(),
+        });
+        producer.publish(started.to_string(), false);
+        Some(producer)
+    });
+    let mut send = send;
+    let send = move |payload: Value, terminal| {
+        if let Some(delivery) = &subagent_delivery {
+            delivery.publish(payload.to_string(), terminal);
+        }
+        send(payload, terminal)
+    };
     let runtime_handle = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
         let _prompt_guard = prompt_guard;
@@ -2731,6 +2777,7 @@ pub async fn persist_stream_messages(
 
     let _history = message::lock_history(session_id).await;
     if preallocated_ids.is_none_or(|ids| ids.append_user) {
+        session_engine::child_agent::coordinator::record_followup_user_message(session_id, &user_id);
         let user_part_id = id::ascending(id::Prefix::Part, None)
             .map_err(|err| ApiError::internal(err.to_string()))?;
         let user_info = message::Info::User(Box::new(message::UserInfo {

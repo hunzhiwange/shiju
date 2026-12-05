@@ -18,6 +18,9 @@ impl gateway_session::session_host::PreparedTurnFork for PreparedFork {
 impl gateway_session::session_host::SessionHost for Host {
     type State = AppState;
     type Fork = PreparedFork;
+    fn child_followup(prompt: String) -> session_port::child_agent::ChildAgentFollowup {
+        agent_session::child_agent::followup_request(prompt)
+    }
     async fn with_tenant_scope<T: Send>(tenant: TenantScope, future: impl Future<Output = T> + Send) -> T { crate::session::ui_store::with_tenant_scope(tenant, future).await }
     fn status_list() -> std::collections::HashMap<String, session_port::SessionStatus> { crate::session::status::list() }
     fn is_successful_finish_reason(reason: Option<&str>) -> bool { crate::session::runtime::is_successful_finish_reason(reason) }

@@ -19,7 +19,23 @@ pub(crate) fn integrate_agent_tool_children(context: &tools::ToolUseContext, mes
 #[path = "../../../../libs/session-engine/tests/host_suites/tools_exec_tests.rs"]
 mod tools_exec_tests;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::provider::connections::chatgpt;
+
 impl session_engine::tools_exec::ToolExecutionHost for crate::tools::context::AgentContextHost {
+    #[cfg(not(target_arch = "wasm32"))]
+    type AgentToolScope = chatgpt::Local;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn capture_agent_tool_scope() -> Self::AgentToolScope {
+        chatgpt::local()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn with_agent_tool_scope<T>(scope: &Self::AgentToolScope, execute: impl FnOnce() -> T) -> T {
+        chatgpt::with_local_sync(scope.clone(), execute)
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn prepare_native_search(discovery: &Self::ToolDiscoverySession, call: &model_types::ToolCall) -> anyhow::Result<()> { discovery.prepare_native_search(call) }
     #[cfg(not(target_arch = "wasm32"))]

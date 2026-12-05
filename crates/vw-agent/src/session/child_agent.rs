@@ -9,6 +9,21 @@ use vw_api_chat::chat::GatewayChatStreamRequest;
 use crate::gateway::ApiError;
 use crate::gateway::api::handlers::session::stream::GatewayChatStreamCollected;
 pub(crate) mod coordinator;
+
+pub(crate) fn followup_request(prompt: String) -> session_port::child_agent::ChildAgentFollowup {
+    use session_port::child_agent::ChildAgentFollowup;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use crate::provider::connections::chatgpt;
+        let local = chatgpt::local();
+        ChildAgentFollowup {
+            prompt,
+            scope: Some(Box::new(move |run| Box::pin(chatgpt::with_local(local, run)))),
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    ChildAgentFollowup { prompt, scope: None }
+}
 // Child history projection is owned by session-engine.
 pub use session_engine::child_agent::run::{ChildAgentRunInput, ChildAgentRunResult, ChildAgentTerminalState, ForkTurns};
 #[cfg(all(not(test), not(target_arch = "wasm32")))]

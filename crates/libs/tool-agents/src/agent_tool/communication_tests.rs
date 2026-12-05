@@ -47,7 +47,7 @@ async fn agcollab_tool_actions_reach_shared_runtime() {
                     .await
                     .unwrap();
                 assert!(result.success);
-                assert_eq!(continuation.recv().await.unwrap(), "next");
+                assert_eq!(continuation.recv().await.unwrap().prompt, "next");
                 let result = tool.execute(json!({"action":"list_agents"})).await.unwrap();
                 let body: Value = serde_json::from_str(&result.output).unwrap();
                 assert_eq!(body["tasks"][0]["child_session_id"], child.id);

@@ -24,19 +24,26 @@ fn session(id: &str, parent_id: Option<&str>, is_subagent: bool) -> Info {
 }
 
 #[test]
-fn subagent_transcript_requires_a_same_scope_native_agent_tool_lineage() {
+fn subagent_transcript_and_controls_require_scoped_child_sessions() {
     let parent = session("parent", None, false);
     let mut other_workspace = session("outside", Some("parent"), true);
     other_workspace.directory = "/project/different-worktree".to_owned();
+    let mut workflow = session("workflow", Some("parent"), false);
+    workflow.slug = Info::plan_run_slug(&workflow.slug);
+    let mut other_workflow = session("other-workflow", Some("different-parent"), false);
+    other_workflow.slug = Info::plan_run_slug(&other_workflow.slug);
     let sessions = [
         session("child", Some("parent"), true),
         session("descendant", Some("child"), true),
         session("fork", Some("parent"), false),
         session("under-fork", Some("fork"), true),
+        session("different-parent", None, false),
         session("other-tree", Some("different-parent"), true),
         session("cycle-one", Some("cycle-two"), true),
         session("cycle-two", Some("cycle-one"), true),
         other_workspace,
+        workflow,
+        other_workflow,
     ];
     let load = |id: &str| {
         sessions
@@ -49,18 +56,37 @@ fn subagent_transcript_requires_a_same_scope_native_agent_tool_lineage() {
     };
 
     for (id, immediate_parent) in [("child", "parent"), ("descendant", "child")] {
-        let info = resolve_descendant(&parent, id, load)
+        let info = resolve_descendant(&parent, id, SubagentAccess::AgentTool, load)
             .expect("authorized native lineage")
             .expect("native descendant");
         assert_eq!(info.id, id);
         assert_eq!(info.parent_id.as_deref(), Some(immediate_parent));
     }
-    for id in ["parent", "fork", "under-fork", "cycle-one"] {
-        assert!(resolve_descendant(&parent, id, load).expect("invalid ancestry").is_none());
+    for id in ["parent", "fork", "under-fork", "other-tree", "cycle-one"] {
+        assert!(
+            resolve_descendant(&parent, id, SubagentAccess::Conversation, load)
+                .expect("invalid ancestry")
+                .is_none()
+        );
     }
-    for id in ["other-tree", "outside", "missing"] {
-        assert!(resolve_descendant(&parent, id, load).is_err());
+    for id in ["outside", "missing"] {
+        assert!(resolve_descendant(&parent, id, SubagentAccess::Conversation, load).is_err());
     }
+    assert!(
+        resolve_descendant(&parent, "workflow", SubagentAccess::Conversation, load)
+            .expect("authorized workflow ancestry")
+            .is_some_and(|info| info.is_plan_run())
+    );
+    assert!(
+        resolve_descendant(&parent, "workflow", SubagentAccess::AgentTool, load)
+            .expect("workflow controls are restricted")
+            .is_none()
+    );
+    assert!(
+        resolve_descendant(&parent, "other-workflow", SubagentAccess::Conversation, load)
+            .expect("workflow in a different conversation")
+            .is_none()
+    );
 }
 
 #[test]

@@ -116,7 +116,7 @@ impl ChildCoordinator for InputCoordinator {
     ) -> Result<usize> {
         panic!("input/specification test reached host service: cancel_descendants")
     }
-    fn attach_continuation(&self, child: &str) -> mpsc::Receiver<String> {
+    fn attach_continuation(&self, child: &str) -> mpsc::Receiver<session_port::child_agent::ChildAgentFollowup> {
         panic!("input/specification test reached host service: attach_continuation")
     }
     fn followup_task(&self, parent: &str, child: &str, prompt: String) -> Result<()> {

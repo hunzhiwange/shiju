@@ -76,8 +76,10 @@ impl ChildCoordinator for ChildCoordinatorHost {
         parent_session_id: &str,
         child_session_ids: &[String],
     ) -> Result<usize> { self.0.cancel_descendants(parent_session_id, child_session_ids) }
-    fn attach_continuation(&self, child: &str) -> mpsc::Receiver<String> { self.0.attach_continuation(child) }
-    fn followup_task(&self, parent: &str, child: &str, prompt: String) -> Result<()> { self.0.followup_task(parent, child, prompt) }
+    fn attach_continuation(&self, child: &str) -> mpsc::Receiver<ChildAgentFollowup> { self.0.attach_continuation(child) }
+    fn followup_task(&self, parent: &str, child: &str, prompt: String) -> Result<()> {
+        self.0.followup_task(parent, child, child_agent::followup_request(prompt))
+    }
     fn turn_cancellation(
         &self,
         child: &str,
@@ -162,14 +164,17 @@ pub struct ToolAgentHost;
 pub struct HostChildRun {
     run: child_agent::CreatedChildAgentRun,
     #[cfg(not(target_arch = "wasm32"))]
-    foreground_local: crate::provider::connections::chatgpt::Local,
+    initial_local: Option<crate::provider::connections::chatgpt::Local>,
 }
 #[async_trait::async_trait]
 impl ChildRun for HostChildRun {
     fn child_session_id(&self) -> &str { &self.run.child_session_id }
     async fn prepare_followup(&mut self, prompt: String) -> Result<()> {
+        // The follow-up queue supplies the new caller's scope for this turn.
         #[cfg(not(target_arch = "wasm32"))]
-        { self.foreground_local = Default::default(); }
+        {
+            self.initial_local = None;
+        }
         self.run.prepare_followup(prompt).await
     }
 }
@@ -190,7 +195,7 @@ impl AgentHost for ToolAgentHost {
         Ok(HostChildRun {
             run: child_agent::create_with_fork(input, fork).await?,
             #[cfg(not(target_arch = "wasm32"))]
-            foreground_local: crate::provider::connections::chatgpt::local(),
+            initial_local: Some(crate::provider::connections::chatgpt::local()),
         })
     }
     async fn run(created: Self::Run, executor: Option<ChildStreamExecutor<Self::Error>>) -> Result<ChildAgentRunResult> {
@@ -202,7 +207,6 @@ impl AgentHost for ToolAgentHost {
         created: Self::Run,
         executor: Option<ChildStreamExecutor<Self::Error>>,
         cancellation: CancellationToken,
-        foreground: bool,
     ) -> Result<ChildAgentRunResult> {
         if let Some(executor) = executor {
             return tokio::select! {
@@ -224,11 +228,9 @@ impl AgentHost for ToolAgentHost {
             Some(cancellation),
         );
         #[cfg(not(target_arch = "wasm32"))]
-        if foreground {
-            return crate::provider::connections::chatgpt::with_local(created.foreground_local, execution).await;
+        if let Some(local) = created.initial_local {
+            return crate::provider::connections::chatgpt::with_local(local, execution).await;
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = foreground;
         execution.await
     }
 }

@@ -95,6 +95,7 @@ fn switching_subagents_preserves_each_draft_and_rejects_events_from_the_previous
 
 fn finished_subagent() -> GatewaySubagentSummary {
     GatewaySubagentSummary {
+        plan_run: false,
         session_id: String::from("child"),
         title: String::new(),
         agent: None,

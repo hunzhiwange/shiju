@@ -56,6 +56,27 @@ async fn reconnect_replays_after_cursor_without_restarting_producer() {
     assert_eq!(starts.load(Ordering::SeqCst), 1, "producer starts exactly once");
 }
 
+#[tokio::test]
+async fn child_chat_replays_only_the_subscribed_tenant_child_and_turn() {
+    let store = ResumableStreamStore::new(8, Duration::from_secs(60));
+    let company = tenant("company-a");
+    let opened = store.open_subagent_chat(company.clone(), "child".into(), 2, "reply".into())
+        .expect("register child chat");
+    let producer = opened.producer.expect("child chat producer");
+    producer.publish(r#"{"type":"chat.started"}"#, false);
+    producer.publish(r#"{"type":"chat.delta","delta":"思考"}"#, false);
+    producer.publish(r#"{"type":"chat.done"}"#, true);
+
+    assert!(store.subscribe_subagent_chat(&tenant("other"), "child", 2, None, 0).is_none());
+    assert!(store.subscribe_subagent_chat(&company, "another-child", 2, None, 0).is_none());
+    assert!(store.subscribe_subagent_chat(&company, "child", 1, None, 0).is_none());
+    let mut resumed = store.subscribe_subagent_chat(&company, "child", 2, Some("reply"), 1)
+        .expect("resume after the start event");
+    assert_eq!(resumed.next().await.expect("delta").id, 2);
+    assert_eq!(resumed.next().await.expect("done").id, 3);
+    assert!(resumed.next().await.is_none());
+}
+
 #[test]
 fn duplicate_request_id_with_different_body_is_rejected() {
     let store = ResumableStreamStore::new(8, Duration::from_secs(60));

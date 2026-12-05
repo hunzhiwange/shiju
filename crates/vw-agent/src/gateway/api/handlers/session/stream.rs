@@ -306,7 +306,7 @@ pub(crate) async fn collect_controlled_child_chat_stream(
     let _cancel_on_drop = cancellation.clone().drop_guard();
     let receiver = Host::with_tenant_instance(tenant.clone(), dir.clone(), move || {
         Box::pin(async move {
-            domain::start_gateway_chat_stream::<Host>(tenant, dir, body, None, Some(cancellation))
+            domain::start_subagent_chat_stream::<Host>(tenant, dir, body, cancellation)
                 .await
         })
     })

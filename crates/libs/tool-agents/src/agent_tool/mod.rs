@@ -5,7 +5,7 @@
 use tool_types::{Tool, ToolCallResult, ToolRenderHint, ToolResult, ToolSpec};
 use config_agent::{DelegateAgentConfig, MAX_PARALLEL_SUBAGENTS};
 use tool_context::context::current_tool_use_context;
-use session_port::child_agent::{ChildAgentRunInput, ChildAgentTerminalState, ForkTurns, ChildAgentRunResult, WaitCondition};
+use session_port::child_agent::{ChildAgentFollowup, ChildAgentRunInput, ChildAgentTerminalState, ForkTurns, ChildAgentRunResult, ChildFollowupScope, WaitCondition};
 use crate::ports::{AgentHost, ChildCoordinator, ChildRun, ChildStreamExecutor};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -207,6 +207,7 @@ impl<H: AgentHost> AgentTool<H> {
                     .expect("failed to build child agent runtime");
                 runtime.block_on(H::with_tenant(tenant, async move {
                     let mut needs_permit = false;
+                    let mut followup_scope: Option<ChildFollowupScope> = None;
                     loop {
                         let Ok(snapshots) = coordinator.snapshots(&parent, std::slice::from_ref(&child)) else {
                             break;
@@ -220,20 +221,24 @@ impl<H: AgentHost> AgentTool<H> {
                         let caller_abort = first.as_ref()
                             .map(|first| first.abandoned.clone())
                             .unwrap_or_default();
-                        let foreground = first.is_some();
                         let execution = async {
                             if needs_permit {
                                 tokio::select! {
                                     biased;
                                     _ = turn_cancellation.cancelled() => {
+                                        drop(followup_scope.take());
                                         return H::cancel(created.clone(), "child turn cancelled").await;
                                     }
                                     result = coordinator.resume_execution(&child) => result?,
                                 }
                             }
-                            H::run_controlled(
-                                created.clone(), execute_stream.clone(), turn_cancellation.clone(), foreground,
-                            ).await
+                            let run = H::run_controlled(
+                                created.clone(), execute_stream.clone(), turn_cancellation.clone(),
+                            );
+                            match followup_scope.take() {
+                                Some(scope) => scope(run).await,
+                                None => run.await,
+                            }
                         };
                         let execution = {
                             tokio::pin!(execution);
@@ -290,11 +295,11 @@ impl<H: AgentHost> AgentTool<H> {
                         if closing || failed {
                             break;
                         }
-                        let prompt = tokio::select! {
+                        let ChildAgentFollowup { prompt, scope } = tokio::select! {
                             biased;
                             _ = cancellation.cancelled() => break,
                             _ = parent_abort.cancelled() => break,
-                            prompt = followups.recv() => match prompt { Some(prompt) => prompt, None => break },
+                            next = followups.recv() => match next { Some(next) => next, None => break },
                         };
                         if coordinator.begin_followup(&parent, &child, &prompt).is_err() {
                             break;
@@ -303,6 +308,7 @@ impl<H: AgentHost> AgentTool<H> {
                             let _ = coordinator.mark_failed(&parent, &child, error.to_string());
                             break;
                         }
+                        followup_scope = scope;
                         needs_permit = true;
                     }
                 }));

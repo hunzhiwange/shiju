@@ -76,6 +76,14 @@ pub(crate) fn router() -> Router<AppState> {
             get(gateway_session::subagents::messages::<message_ops::Host>),
         )
         .route(
+            "/session/{session_id}/subagents/{child_id}/history",
+            get(gateway_session::subagents::history::<message_ops::Host>),
+        )
+        .route(
+            "/session/{session_id}/subagents/{child_id}/stream",
+            get(gateway_session::subagents::stream::<message_ops::Host>),
+        )
+        .route(
             "/session/{session_id}/subagents/{child_id}/followup",
             post(gateway_session::subagents::followup::<message_ops::Host>),
         )

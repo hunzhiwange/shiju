@@ -32,6 +32,13 @@ use tool_agents::agent_tool::{AgentToolChildSessionCreated, AgentToolChildSessio
 /// Runtime receipt access; orchestration and protocol decisions remain in this module.
 pub trait ToolExecutionHost: RuntimeHost<ToolCatalogSnapshot = tool_catalog::catalog::ToolCatalogSnapshot, ToolCatalog = tool_catalog::catalog::ToolCatalog> + Clone {
     #[cfg(not(target_arch = "wasm32"))]
+    type AgentToolScope: Send + Sync;
+    #[cfg(not(target_arch = "wasm32"))]
+    fn capture_agent_tool_scope() -> Self::AgentToolScope;
+    #[cfg(not(target_arch = "wasm32"))]
+    fn with_agent_tool_scope<T>(scope: &Self::AgentToolScope, execute: impl FnOnce() -> T) -> T;
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn prepare_native_search(discovery: &Self::ToolDiscoverySession, call: &model_types::ToolCall) -> anyhow::Result<()>;
     #[cfg(not(target_arch = "wasm32"))]
     fn take_native_output(discovery: &Self::ToolDiscoverySession, call: &model_types::ToolCall) -> anyhow::Result<aisdk::core::Message>;
@@ -608,18 +615,20 @@ pub(crate) enum AgentToolWorkerEvent {
 
 // The processor's task-local scopes do not cross the worker thread boundary.
 #[cfg(not(target_arch = "wasm32"))]
-struct AgentToolWorkerScope {
+struct AgentToolWorkerScope<H: ToolExecutionHost> {
     tenant: Option<vw_api_transport::TenantScope>,
     project: Option<agent_project::instance::Context>,
+    host: H::AgentToolScope,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl AgentToolWorkerScope {
+impl<H: ToolExecutionHost> AgentToolWorkerScope<H> {
     fn capture() -> Self {
         use agent_project::instance;
 
         Self {
             tenant: session_store::ui_store::explicit_tenant_scope(),
+            host: H::capture_agent_tool_scope(),
             project: instance::project().map(|project| instance::Context {
                 directory: instance::directory(),
                 worktree: instance::worktree(),
@@ -629,6 +638,7 @@ impl AgentToolWorkerScope {
     }
 
     fn run<T>(&self, execute: impl FnOnce() -> T) -> T {
+        let execute = || H::with_agent_tool_scope(&self.host, execute);
         let run_in_project = || match &self.project {
             Some(context) => {
                 agent_project::instance::provide_context_sync(context.clone(), execute)
@@ -668,7 +678,7 @@ where
         .clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS)
         .min(planned.len());
     let next_call = AtomicUsize::new(0);
-    let worker_scope = AgentToolWorkerScope::capture();
+    let worker_scope = AgentToolWorkerScope::<H>::capture();
 
     std::thread::scope(|scope| {
         let (event_tx, event_rx) = std::sync::mpsc::channel();
@@ -803,7 +813,7 @@ pub(crate) fn execute_tool_call_with_agent_lifecycle<H: ToolExecutionHost>(
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let worker_scope = AgentToolWorkerScope::capture();
+        let worker_scope = AgentToolWorkerScope::<H>::capture();
         let (created_tx, created_rx) = std::sync::mpsc::channel();
         let callback = Arc::new(move |created| {
             let _ = created_tx.send(created);
@@ -1533,6 +1543,8 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
         #[cfg(not(target_arch = "wasm32"))]
         let tenant = session_store::ui_store::current_tenant_scope();
         #[cfg(not(target_arch = "wasm32"))]
+        let agent_scope = Arc::new(H::capture_agent_tool_scope());
+        #[cfg(not(target_arch = "wasm32"))]
         let computed = block_on(async move {
             use std::sync::Arc;
 
@@ -1546,6 +1558,7 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
                 let sem = sem.clone();
                 let ctx = ctx.clone();
                 let tenant = tenant.clone();
+                let agent_scope = agent_scope.clone();
                 set.spawn(async move {
                     // 获取信号量许可（限制并发）
                     let _permit =
@@ -1554,7 +1567,13 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
                     // 在阻塞线程池中执行工具（避免阻塞异步运行时）
                     let computed = tokio::task::spawn_blocking(move || {
                         session_store::ui_store::with_tenant_scope_sync(tenant, || {
-                            compute_single_tool(item, ctx)
+                            if is_agent_tool(&item.tool) {
+                                H::with_agent_tool_scope(&agent_scope, || {
+                                    compute_single_tool(item, ctx)
+                                })
+                            } else {
+                                compute_single_tool(item, ctx)
+                            }
                         })
                     })
                     .await

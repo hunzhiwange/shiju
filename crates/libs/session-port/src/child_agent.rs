@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use config_agent::DelegateCapabilityPolicy;
+use std::{future::Future, pin::Pin};
 
 /// 启动一次持久化子会话所需的输入。
 #[derive(Debug, Clone)]
@@ -50,6 +51,15 @@ pub struct ChildAgentRunResult {
     pub output: Option<String>,
     /// 失败时的错误文本。
     pub error: Option<String>,
+}
+
+type ChildExecution = Pin<Box<dyn Future<Output = anyhow::Result<ChildAgentRunResult>> + Send>>;
+pub type ChildFollowupScope = Box<dyn FnOnce(ChildExecution) -> ChildExecution + Send>;
+
+/// 续发消息及其本轮执行作用域，只在运行时队列中传递。
+pub struct ChildAgentFollowup {
+    pub prompt: String,
+    pub scope: Option<ChildFollowupScope>,
 }
 
 /// 子任务生命周期状态。

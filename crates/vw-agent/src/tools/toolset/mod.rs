@@ -63,6 +63,8 @@ where
             }
         });
         if tokio::runtime::Handle::try_current().is_ok() {
+            use crate::provider::connections::chatgpt;
+            let fut = chatgpt::with_local(chatgpt::local(), fut);
             return std::thread::scope(|scope| {
                 scope
                     .spawn(move || {

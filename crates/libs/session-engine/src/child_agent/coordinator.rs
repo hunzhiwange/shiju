@@ -7,7 +7,7 @@ pub mod mailbox;
 use mailbox::Mailbox;
 #[path = "continuation.rs"]
 mod continuation;
-pub use continuation::MAX_FOLLOWUP_BYTES;
+pub use continuation::{MAX_FOLLOWUP_BYTES, PendingFollowupMessage, followup_preview_id, record_followup_user_message};
 #[path = "delivery.rs"]
 mod delivery;
 
@@ -18,6 +18,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
+use session_port::child_agent::ChildAgentFollowup;
 
 pub use session_port::child_agent::{ChildAgentTaskState, ChildAgentTaskSnapshot, WaitCondition, ChildAgentWaitOutcome};
 
@@ -26,6 +27,7 @@ struct TaskEntry {
     snapshot: ChildAgentTaskSnapshot,
     cancellation: CancellationToken,
     turn_cancellation: CancellationToken,
+    pending_followups: Vec<std::sync::Weak<PendingFollowupMessage>>,
     sequence: u64,
     scoped: bool,
 }
@@ -33,7 +35,7 @@ struct TaskEntry {
 #[derive(Debug, Default)]
 struct CoordinatorState {
     tasks: HashMap<String, TaskEntry>,
-    continuations: HashMap<String, tokio::sync::mpsc::Sender<String>>,
+    continuations: HashMap<String, tokio::sync::mpsc::Sender<ChildAgentFollowup>>,
     version: u64,
     mailboxes: HashMap<String, Mailbox>,
     teams: HashMap<String, TeamCapacity>,
@@ -346,6 +348,7 @@ impl ChildAgentCoordinator {
                     },
                     cancellation: cancellation.clone(),
                     turn_cancellation: cancellation.child_token(),
+                    pending_followups: Vec::new(),
                     sequence,
                     scoped,
                 },
@@ -462,6 +465,22 @@ impl ChildAgentCoordinator {
             .get(child)
             .filter(|entry| entry.snapshot.parent_session_id == parent)
             .map(|entry| entry.snapshot.clone())
+    }
+
+    /// Look up a workflow execution after the caller has authorized its stored session.
+    pub fn scoped_child_snapshot(&self, child: &str) -> Option<ChildAgentTaskSnapshot> {
+        self.lock_state()
+            .tasks
+            .get(child)
+            .filter(|entry| entry.scoped)
+            .map(|entry| entry.snapshot.clone())
+    }
+
+    /// The trusted child executor uses this identity to publish its existing chat stream.
+    pub fn running_child_turn(&self, child: &str) -> Option<u64> {
+        self.lock_state().tasks.get(child)
+            .filter(|entry| entry.snapshot.state == ChildAgentTaskState::Running && !entry.cancellation.is_cancelled())
+            .map(|entry| entry.snapshot.turn)
     }
 
     /// 查找当前会话父链中与候选任务相同的既有委派。

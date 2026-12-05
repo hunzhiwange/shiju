@@ -723,6 +723,108 @@ pub(super) mod local {
     }
 
     #[cfg(all(test, unix))]
+    async fn assert_subscription_child_launches(gateway: &super::super::end_to_end_tests::Gateway) {
+        use crate::session::{
+            llm::{StreamEvent, ToolCall, ToolCallKind},
+            processor::{enqueue_test_llm_stream, take_test_llm_messages, test_llm_stream_guard_async},
+        };
+        use session_port::child_agent::ChildAgentTaskState;
+
+        let _stream_guard = test_llm_stream_guard_async().await;
+        let directory = std::env::current_dir().unwrap().to_str().unwrap().to_owned();
+        let parent = gateway_session::child_acceptance::create_collaboration_parent::<
+            crate::session::session_io::NativeSessionIo,
+        >(directory).await;
+        let model = format!("openai/{MODEL}");
+        let calls = ["launch", "launch", "run"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, action)| ToolCall {
+                kind: ToolCallKind::Function,
+                namespace: None,
+                id: format!("delegate-{index}"),
+                name: "AgentTool".into(),
+                arguments: json!({
+                    "action": action, "agent": "researcher", "fork_turns": "none",
+                    "prompt": format!("Write a separate note for task {index}")
+                })
+                .to_string(),
+            })
+            .collect();
+        let done = || StreamEvent::Done {
+            finish_reason: Some("stop".into()),
+            usage: Default::default(),
+        };
+        enqueue_test_llm_stream(vec![StreamEvent::ToolCalls(calls), done()]);
+        // All children and the parent can consume the same scripted final response in any order.
+        for _ in 0..5 {
+            enqueue_test_llm_stream(vec![StreamEvent::Delta("fixture handoff".into()), done()]);
+        }
+
+        let stream = gateway.send(axum::http::Method::POST, "/chat/stream")
+            .json(&json!({
+                "session_id": parent.id,
+                "agent": "main",
+                "model": model,
+                "allowed_tools": ["AgentTool"],
+                "messages": [{"role": "user", "content": "Delegate three notes independently."}]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(stream.contains("chat.done") && !stream.contains("chat.error"), "{stream}");
+        let coordinator =
+            crate::session::child_agent::coordinator::global_child_agent_coordinator();
+        let tasks = coordinator.snapshots(&parent.id, &[]).unwrap();
+        assert_eq!(tasks.len(), 3, "{stream}");
+        for task in &tasks {
+            assert_eq!(task.state, ChildAgentTaskState::Succeeded, "{task:?}");
+            let requests = take_test_llm_messages(&task.child_session_id);
+            assert!(!requests.is_empty(), "{task:?}");
+            assert!(requests.iter().all(|request| request.model.as_deref() == Some(model.as_str())));
+        }
+
+        let child = &tasks[0].child_session_id;
+        let path = format!("/session/{}/subagents/{child}/followup", parent.id);
+        let submit_followup = async |turn, forwarded| {
+            let mut request = gateway.send(axum::http::Method::POST, &path)
+                .json(&json!({"prompt": format!("Follow-up {turn}")}));
+            if forwarded {
+                request = request.header("forwarded", "for=192.0.2.1");
+            }
+            request.send().await.unwrap().error_for_status().unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    let current = coordinator.snapshot(&parent.id, child).unwrap();
+                    if current.turn == turn && current.state.is_terminal() {
+                        return current;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            }).await.expect("child follow-up must reach its own terminal state")
+        };
+        enqueue_test_llm_stream(vec![StreamEvent::Delta("fixture follow-up".into()), done()]);
+        let local = submit_followup(2, false).await;
+        assert_eq!(local.state, ChildAgentTaskState::Succeeded, "{local:?}");
+        let requests = take_test_llm_messages(child);
+        assert!(!requests.is_empty());
+        assert!(requests.iter().all(|request| request.model.as_deref() == Some(model.as_str())));
+
+        let forwarded = submit_followup(3, true).await;
+        assert_eq!(forwarded.state, ChildAgentTaskState::Failed, "{forwarded:?}");
+        assert!(forwarded.error.as_deref().is_some_and(|error| error.contains("未找到模型")));
+        assert!(take_test_llm_messages(child).is_empty());
+        for task in tasks {
+            coordinator.cancel(&parent.id, &task.child_session_id).unwrap();
+        }
+    }
+
+    #[cfg(all(test, unix))]
     async fn assert_subscription_plan_admission(gateway: &super::super::end_to_end_tests::Gateway) {
         use crate::session::{
             llm::StreamEvent,
@@ -915,6 +1017,11 @@ pub(super) mod local {
                 )
                 .await
                 .unwrap();
+            #[cfg(test)]
+            {
+                assert_subscription_plan_admission(&gateway).await;
+                assert_subscription_child_launches(&gateway).await;
+            }
             upstream.calls.lock().unwrap().push("deny models".into());
             let (status, catalog) =
                 gateway.request(Method::GET, "/provider?refresh=true", Value::Null).await;
@@ -1017,10 +1124,6 @@ pub(super) mod local {
         assert_eq!(status, StatusCode::OK, "ChatGPT fixture authorization completion");
         let ProviderConnectionFlow::Connected { connection } = serde_json::from_value(body).unwrap() else {
             panic!("ChatGPT fixture authorization did not yield a connection");
-            #[cfg(test)]
-            {
-                assert_subscription_plan_admission(&gateway).await;
-            }
         };
         (gateway, connection, server, scope)
     }

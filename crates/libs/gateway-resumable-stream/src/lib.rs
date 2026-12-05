@@ -30,6 +30,7 @@ const MAX_REQUEST_ID_LEN: usize = 128;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum StreamKind {
     Chat,
+    SubagentChat,
     TaskPlanRun,
 }
 
@@ -151,6 +152,39 @@ impl ResumableStreamStore {
             resume_after.unwrap_or_default(),
             Some((session_id, resume_after.is_some())),
         )
+    }
+
+    pub fn open_subagent_chat(
+        &self,
+        tenant: TenantScope,
+        child: String,
+        turn: u64,
+        request_id: String,
+    ) -> Result<OpenedStream, StreamOpenError> {
+        self.open_run(tenant, StreamKind::SubagentChat, request_id, turn.to_string(), 0, Some((Some(child), false)))
+    }
+
+    pub fn subscribe_subagent_chat(
+        &self,
+        tenant: &TenantScope,
+        child: &str,
+        turn: u64,
+        request_id: Option<&str>,
+        after: u64,
+    ) -> Option<ResumableSubscription> {
+        let mut state = lock_or_recover(&self.state);
+        self.prune_locked(&mut state, Instant::now());
+        let turn = turn.to_string();
+        let run = state.runs.values().filter(|run| {
+            run.key.kind == StreamKind::SubagentChat && &run.key.tenant == tenant
+                && run.chat_session_id.as_deref() == Some(child) && run.request_signature == turn
+        }).max_by(|left, right| left.key.request_id.cmp(&right.key.request_id))?;
+        let cursor = if request_id == Some(run.key.request_id.as_str()) { after } else { 0 };
+        let stream = lock_or_recover(&run.state);
+        if stream.terminal && stream.events.last().is_none_or(|event| event.id <= cursor) {
+            return None;
+        }
+        Some(ResumableSubscription { run: Arc::clone(run), cursor, changes: run.changes.subscribe() })
     }
 
     fn open_run(
@@ -337,7 +371,7 @@ impl ResumableProducer {
 
 impl Drop for ResumableProducer {
     fn drop(&mut self) {
-        if self.run.key.kind != StreamKind::Chat {
+        if !matches!(self.run.key.kind, StreamKind::Chat | StreamKind::SubagentChat) {
             return;
         }
         let started = {

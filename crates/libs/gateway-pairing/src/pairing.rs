@@ -271,42 +271,34 @@ impl PairingGuard {
         let client_id = normalize_client_key(client_id);
         let now = Instant::now();
 
-        // 阶段1：定期清理和锁定检查
         {
             let mut guard = self.failed_attempts.lock();
             let (ref mut map, ref mut last_sweep) = *guard;
 
-            // 按间隔清理过期的失败尝试记录
             if now.duration_since(*last_sweep).as_secs() >= FAILED_ATTEMPT_SWEEP_INTERVAL_SECS {
                 prune_failed_attempts(map, now);
                 *last_sweep = now;
             }
 
-            // 检查该客户端是否被锁定
             if let Some(until) = map.get(&client_id).and_then(|state| state.lockout_until) {
                 if now < until {
-                    // 仍在锁定期内，返回剩余时间
                     let remaining = (until - now).as_secs();
                     return Err(remaining.max(1));
                 }
-                // 锁定期已过，移除记录
                 map.remove(&client_id);
             }
         }
 
-        // 阶段2：验证配对码
         {
             let mut pairing_code = self.pairing_code.lock();
             if let Some(ref expected) = *pairing_code {
                 // 使用恒定时间比较防止时序攻击
                 if constant_time_eq(code.trim(), expected.trim()) {
-                    // 配对成功：清除该客户端的失败记录
                     {
                         let mut guard = self.failed_attempts.lock();
                         guard.0.remove(&client_id);
                     }
 
-                    // 生成新令牌并存储哈希值
                     let token = generate_token();
                     let mut skeys = self.skeys.lock();
                     let hash = hash_token(&token);
@@ -322,7 +314,6 @@ impl PairingGuard {
             }
         }
 
-        // 阶段3：配对失败，更新失败计数
         {
             let mut guard = self.failed_attempts.lock();
             let (ref mut map, _) = *guard;
@@ -332,7 +323,6 @@ impl PairingGuard {
                 prune_failed_attempts(map, now);
             }
             if map.len() >= MAX_TRACKED_CLIENTS {
-                // 驱逐最久未活跃的条目
                 if let Some(lru_key) =
                     map.iter().min_by_key(|(_, s)| s.last_attempt).map(|(k, _)| k.clone())
                 {
@@ -340,7 +330,6 @@ impl PairingGuard {
                 }
             }
 
-            // 更新或创建失败记录
             let entry = map.entry(client_id).or_insert(FailedAttemptState {
                 count: 0,
                 lockout_until: None,
@@ -350,7 +339,6 @@ impl PairingGuard {
             entry.last_attempt = now;
             entry.count += 1;
 
-            // 达到阈值时实施锁定
             if entry.count >= MAX_PAIR_ATTEMPTS {
                 entry.lockout_until = Some(now + std::time::Duration::from_secs(PAIR_LOCKOUT_SECS));
             }
@@ -398,7 +386,6 @@ impl PairingGuard {
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // 非WASM平台：使用阻塞线程池执行
             let handle =
                 tokio::task::spawn_blocking(move || this.try_pair_blocking(&code, &client_id));
 
@@ -413,7 +400,6 @@ impl PairingGuard {
 
         #[cfg(target_arch = "wasm32")]
         {
-            // WASM平台：直接执行
             this.try_pair_blocking(&code, &client_id)
         }
     }
@@ -561,16 +547,13 @@ fn prune_failed_attempts(map: &mut HashMap<String, FailedAttemptState>, now: Ins
 ///
 /// 6位数字字符串（000000-999999）
 fn generate_code() -> String {
-    // 模运算的上界（1,000,000种可能）
     const UPPER_BOUND: u32 = 1_000_000;
     // 拒绝阈值：u32范围内1,000,000的最大倍数
     const REJECT_THRESHOLD: u32 = (u32::MAX / UPPER_BOUND) * UPPER_BOUND;
 
     loop {
-        // 生成随机UUID
         let uuid = uuid::Uuid::new_v4();
         let bytes = uuid.as_bytes();
-        // 提取前4字节作为随机数
         let raw = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
 
         // 拒绝采样：仅接受低于阈值的值以消除模偏倚
@@ -699,7 +682,6 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
         byte_diff |= x ^ y;
     }
 
-    // 仅当长度和内容都相同时返回 true
     (len_diff == 0) & (byte_diff == 0)
 }
 

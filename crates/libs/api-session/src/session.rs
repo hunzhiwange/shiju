@@ -1,18 +1,4 @@
 //! 会话列表、详情与网关会话操作相关类型。
-//!
-//! 本模块承载“会话”这一顶层业务域的协议结构，覆盖：
-//! - 会话摘要与完整详情
-//! - 创建、更新、分叉、归档、标题生成等请求响应
-//! - 会话绑定的工作树、分支、活跃请求与 token 用量
-//! - 与兼容网关交互时使用的请求体和查询参数
-//!
-//! # 主要类型
-//!
-//! - [`SessionSummaryDto`][]: 用于列表视图的会话摘要
-//! - [`SessionDto`][]: 用于详情页或状态同步的完整会话对象
-//! - [`CreateSessionRequest`][]: 创建新会话的标准请求
-//! - [`UpdateSessionRequest`][]: 局部更新会话属性的请求
-//! - [`ListSessionsResponse`][]: 标准分页列表响应
 
 use vw_api_transport::common::{JsonMap, PaginatedResponse, TimestampMs};
 use vw_api_transport::id::{MessageId, ProjectId, RequestId, SessionId, WorktreeId};

@@ -50,18 +50,7 @@ use crate::instance_support::resolve_directory;
 use crate::instance_support::with_instance;
 use agent_project::instance;
 
-/// 创建文件操作路由器
-///
-/// 返回配置了所有文件操作端点的 Axum 路由器实例。
-///
-/// # 路由说明
-///
-/// - `/find` - 文本内容搜索，使用 ripgrep 引擎
-/// - `/find/file` - 文件名搜索，支持模糊匹配
-/// - `/find/symbol` - 符号搜索（当前返回未实现响应）
-/// - `/file` - 列出指定路径的目录内容
-/// - `/file/content` - 读取指定文件的内容
-/// - `/file/status` - 获取工作目录的 Git 状态
+/// 创建文件操作路由；`/find/symbol` 当前返回未实现响应。
 pub fn router<S, H: Host>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,

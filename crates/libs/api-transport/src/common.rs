@@ -1,12 +1,4 @@
-//! 通用基础类型，供多个 API 模块复用。
-//!
-//! 本模块放置不属于单一业务域、但会被多个 API 子模块反复引用的基础结构，主要包括：
-//! - 时间表达：[`TimestampMs`]
-//! - 通用确认响应：[`OperationAck`]
-//! - 分页协议：[`PaginationRequest`] 与 [`PaginatedResponse`]
-//! - 可透传的键值映射：[`StringMap`] 与 [`JsonMap`]
-//!
-//! 这些类型保持足够小和稳定，便于跨 crate 复用。
+//! 跨 API 模块复用的时间戳、确认响应、分页与键值映射。
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

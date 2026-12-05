@@ -1,9 +1,4 @@
-//! 会话待办项相关类型。
-//!
-//! 本模块定义代理在执行过程中维护的待办项结构，便于前端展示：
-//! - 当前任务拆解出的待办列表
-//! - 每个待办的状态与优先级
-//! - 单条待办的增量更新请求与响应
+//! 会话待办项及其状态、优先级与增量更新协议。
 
 use vw_api_transport::common::TimestampMs;
 use vw_api_transport::id::{SessionId, TodoId};

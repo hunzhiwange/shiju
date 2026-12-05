@@ -1,12 +1,4 @@
 //! 项目实体与项目级操作相关类型。
-//!
-//! 本模块定义项目域的外部表示，负责表达：
-//! - 一个工作目录如何被识别为项目
-//! - 项目的 Git 状态、分支状态与活跃工作树
-//! - 项目列表、项目详情以及项目名片式摘要
-//! - 面向项目级别的会话列表和变更记录
-//!
-//! 项目是多数其他域对象的上层归属单位，因此这里的类型经常被其他模块引用。
 
 use vw_api_transport::common::{PaginatedResponse, TimestampMs};
 use vw_api_transport::id::{ProjectId, WorktreeId};

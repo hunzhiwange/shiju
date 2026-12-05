@@ -1,11 +1,4 @@
 //! 模型提供商与模型列表相关类型。
-//!
-//! 本模块描述 LLM 提供商及其模型能力，主要包括：
-//! - 提供商连接状态、鉴权方式与默认模型
-//! - 模型是否启用、是否支持工具、是否支持 reasoning
-//! - 提供商连接、断开、刷新与模型补丁更新请求
-//!
-//! 这些结构通常由设置页、模型选择器和能力探测逻辑共同消费。
 
 use vw_api_transport::{ModelId, ProviderId, TimestampMs};
 use serde::{Deserialize, Serialize};

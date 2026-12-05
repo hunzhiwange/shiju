@@ -45,9 +45,6 @@ pub enum PendingPermissionReplyDto {
 }
 
 impl GatewayInteractionClient {
-    /// 提供 permission list 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub async fn permission_list(
         &self,
         directory: Option<&str>,
@@ -55,9 +52,6 @@ impl GatewayInteractionClient {
         self.transport.get_json("/v1/permission", &directory_query(directory)).await
     }
 
-    /// 提供 permission reply 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub async fn permission_reply(
         &self,
         request_id: &str,

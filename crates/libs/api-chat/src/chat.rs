@@ -1,18 +1,4 @@
 //! 聊天消息、流式事件与请求体类型。
-//!
-//! 本模块定义聊天域的核心协议类型，覆盖：
-//! - 会话中的消息角色、状态与消息分片
-//! - 发起聊天补全或流式生成所需的请求体
-//! - 从网关或代理运行时回传到 UI 的事件流
-//! - 工具调用、待办更新、问题提问等聊天期内附属事件
-//!
-//! # 主要类型
-//!
-//! - [`MessageDto`][]: 单条消息的标准表示
-//! - [`MessagePartDto`][]: 消息的结构化内容片段
-//! - [`ChatStreamRequest`][]: 发起聊天流式生成时的请求体
-//! - [`ChatEvent`][]: UI 或客户端消费的统一事件枚举
-//! - [`GatewayChatStreamRequest`][]: 面向网关兼容层的请求格式
 
 use vw_api_transport::common::{JsonMap, TimestampMs};
 use vw_api_transport::id::{MessageId, ProjectId, RequestId, SessionId, WorktreeId};

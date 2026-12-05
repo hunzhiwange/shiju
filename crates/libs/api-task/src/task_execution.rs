@@ -1,12 +1,4 @@
-//! 后台任务、任务流事件与执行请求相关类型。
-//!
-//! 本模块建模后台任务系统的 API 边界，主要用于：
-//! - 创建命令任务
-//! - 追踪任务状态迁移
-//! - 订阅 stdout、stderr 与完成事件
-//! - 列出或取消已有任务
-//!
-//! 当前任务模型以命令执行为主，但协议设计上保留了任务种类枚举，便于后续扩展。
+//! 后台命令任务、状态与输出流事件协议。
 
 use vw_api_transport::common::{OperationAck, StringMap, TimestampMs};
 use vw_api_transport::id::{ProjectId, TaskId, WorktreeId};

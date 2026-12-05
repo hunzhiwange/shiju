@@ -12,9 +12,6 @@ use crate::http::{
 };
 
 impl GatewayTransport {
-    /// 提供 get json 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub async fn get_json<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -29,9 +26,6 @@ impl GatewayTransport {
         parse_json_response("GET", &self.endpoint, path, response).await
     }
 
-    /// 提供 post json 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub async fn post_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -51,9 +45,6 @@ impl GatewayTransport {
         parse_json_response("POST", &self.endpoint, path, response).await
     }
 
-    /// 提供 patch json 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub async fn patch_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -73,9 +64,6 @@ impl GatewayTransport {
         parse_json_response("PATCH", &self.endpoint, path, response).await
     }
 
-    /// 提供 put json 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub async fn put_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -139,9 +127,6 @@ impl GatewayTransport {
         parse_json_response("DELETE", &self.endpoint, path, response).await
     }
 
-    /// 提供 get json with 404 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub async fn get_json_with_404<T: DeserializeOwned>(
         &self,
         path: &str,

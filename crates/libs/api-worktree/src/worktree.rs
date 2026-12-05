@@ -1,10 +1,4 @@
-//! 工作树生命周期与切换相关类型。
-//!
-//! 本模块定义项目工作树的生命周期协议，包括：
-//! - 创建与删除工作树
-//! - 查询工作树列表与单个工作树详情
-//! - 在工作树内切换分支或执行 reset
-//! - 通过状态字段反馈创建中、忙碌、异常或已移除等阶段
+//! 工作树生命周期、分支切换与 reset 协议。
 
 use vw_api_transport::common::TimestampMs;
 use vw_api_transport::id::{ProjectId, WorktreeId};

@@ -1,12 +1,4 @@
 //! Git 状态、分支、diff、提交历史与远端同步协议。
-//!
-//! 本模块封装项目仓库相关的只读与写入协议，覆盖：
-//! - 工作区状态与文件变更列表
-//! - 不同范围的 diff 查询
-//! - 分支枚举与检出
-//! - 基于文件、hunk、行级粒度的提交选择
-//!
-//! 这些 DTO 主要服务于桌面端 Git 面板、变更预览和提交流程。
 
 use vw_api_transport::id::{ProjectId, WorktreeId};
 use serde::{Deserialize, Serialize};

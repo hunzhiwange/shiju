@@ -14,8 +14,6 @@ pub enum ClipboardPastePayload {
 pub type PersistClipboardImage = fn(u32, u32, &[u8]) -> Result<String, desktop_i18n::project::ProjectFeedback>;
 use iced::Task;
 
-/// 模块内可见函数，执行 read_clipboard_for_input 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn read_clipboard_for_input(
     #[cfg(not(target_arch = "wasm32"))] persist_clipboard_image_attachment: PersistClipboardImage,
 ) -> Task<ClipboardPastePayload> {

@@ -3,16 +3,10 @@
 use super::*;
 use iced::widget::{column, mouse_area, row};
 
-/// 构建 status chip 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub(crate) fn build_status_chip(status: impl Into<String>) -> Element<'static, Message> {
     container(text(status.into()).size(12)).padding([8, 12]).style(floating_panel_style).into()
 }
 
-/// 构建 canvas area 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_canvas_area<'a>(
     i18n: desktop_i18n::I18n,
     state: &'a WorkflowState,
@@ -140,9 +134,6 @@ pub fn build_canvas_area<'a>(
     canvas_with_overlays
 }
 
-/// 构建 left toolbar overlay 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 #[allow(dead_code)]
 pub(crate) fn build_left_toolbar_overlay(
     i18n: desktop_i18n::I18n,
@@ -204,9 +195,6 @@ pub(crate) fn build_left_toolbar_overlay(
         .into()
 }
 
-/// 构建 canvas context menu overlay 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub(crate) fn build_canvas_context_menu_overlay(
     i18n: desktop_i18n::I18n,
     state: &WorkflowState,
@@ -294,9 +282,6 @@ pub(crate) fn build_canvas_context_menu_overlay(
     .into()
 }
 
-/// 提供 variable panel is open 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 pub(crate) fn variable_panel_is_open(
     state: &WorkflowState,
     kind: WorkflowVariablePanelKind,
@@ -304,9 +289,6 @@ pub(crate) fn variable_panel_is_open(
     state.variable_panel.as_ref() == Some(&kind)
 }
 
-/// 提供 toolbar icon button 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 #[allow(dead_code)]
 pub(crate) fn toolbar_icon_button(
     icon: Icon,
@@ -346,9 +328,6 @@ pub(crate) fn toolbar_icon_button(
     Tooltip::new(button, toolbar_tooltip_bubble(tooltip), TooltipPosition::Right).gap(8.0).into()
 }
 
-/// 提供 toolbar tooltip bubble 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 pub(crate) fn toolbar_tooltip_bubble<'a>(label: &'a str) -> Element<'a, Message> {
     container(text(label).size(12).color(Color::WHITE))
         .padding([6, 10])
@@ -366,9 +345,6 @@ pub(crate) fn toolbar_tooltip_bubble<'a>(label: &'a str) -> Element<'a, Message>
         .into()
 }
 
-/// 提供 available node types 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 pub fn available_node_types(
     state: &WorkflowState,
     exclude_start: bool,
@@ -384,9 +360,6 @@ pub fn available_node_types(
         .collect()
 }
 
-/// 构建 quick insert panel 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub(crate) fn build_quick_insert_panel(
     i18n: desktop_i18n::I18n,
     state: &WorkflowState,
@@ -432,9 +405,6 @@ pub(crate) fn build_quick_insert_panel(
     .into()
 }
 
-/// 提供 quick insert node button 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 pub(crate) fn quick_insert_node_button(
     i18n: desktop_i18n::I18n,
     node_type: WorkflowNodeTypeDescriptor,

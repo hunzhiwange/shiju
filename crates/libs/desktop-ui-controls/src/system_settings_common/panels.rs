@@ -1,7 +1,4 @@
 //! 系统设置页面复用的通用控件、样式与辅助能力。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use super::styles::{
     settings_modal_backdrop_style, settings_modal_card_style, settings_muted_text_style,
@@ -24,19 +21,6 @@ use std::borrow::Cow;
 pub const SETTINGS_PAGE_TITLE_SIZE: u32 = 18;
 pub const SETTINGS_SECTION_CONTENT_PADDING: Padding = Padding::ZERO;
 
-/// 构建或处理 `settings_panel` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_panel<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
@@ -262,38 +246,12 @@ pub fn settings_modal_layout_with_scroll_id<'a, Message: Clone + 'a>(
     settings_modal_card(content.height(Length::Fill))
 }
 
-/// 构建或处理 `settings_modal_card` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_modal_card<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
     container(content.into()).padding([22, 24]).style(settings_modal_card_style)
 }
 
-/// 构建或处理 `settings_modal_overlay` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_modal_overlay<'a, Message: Clone + 'a>(
     base: Option<Element<'a, Message>>,
     close_message: Message,
@@ -517,19 +475,6 @@ impl<Message> Widget<Message, Theme, Renderer> for ModalBackground<'_, Message> 
     }
 }
 
-/// 构建或处理 `settings_section_card` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_section_card<'a, Message: Clone + 'a>(
     title: &'a str,
     description: &'a str,
@@ -544,19 +489,6 @@ pub fn settings_section_card<'a, Message: Clone + 'a>(
     .style(settings_section_card_style)
 }
 
-/// 构建或处理 `settings_page_intro` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_page_intro<'a, Message: Clone + 'a>(
     title: &'a str,
     description: &'a str,
@@ -567,36 +499,10 @@ pub fn settings_page_intro<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 构建或处理 `settings_divider` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_divider<'a, Message: Clone + 'a>() -> Element<'a, Message> {
     container(Space::new()).width(Length::Fill).height(1.0).style(settings_divider_style).into()
 }
 
-/// 构建或处理 `settings_value_badge` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_value_badge<Message: Clone + 'static>(
     value: impl ToString,
 ) -> Element<'static, Message> {
@@ -634,19 +540,6 @@ pub fn settings_control_with_hint<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 构建或处理 `settings_error_banner` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_error_banner<'a, Message: Clone + 'a>(
     message: impl iced::widget::text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
@@ -657,19 +550,6 @@ pub fn settings_error_banner<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 构建或处理 `settings_success_banner` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回可交给 Iced 渲染树使用的 `Element`，其中已绑定必要的消息回调。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn settings_success_banner<'a, Message: Clone + 'a>(
     message: impl iced::widget::text::IntoFragment<'a>,
 ) -> Element<'a, Message> {

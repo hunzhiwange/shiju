@@ -51,8 +51,6 @@ fn deactivate_bulk_selection_mode_clears_only_active_status_selection() {
     assert!(app.task_board_selected_tasks.contains("T-running"));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn deactivate_bulk_selection_mode_without_active_status_preserves_selection() {
     let mut app = super::Fixture::default();
@@ -173,6 +171,3 @@ fn start_manual_merge_queue_task_with_eligible_task_adds_log_and_pops_queue() {
             .contains("手动批量合并已发送 Agent Scheduler 合并命令")
     );
 }
-
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。

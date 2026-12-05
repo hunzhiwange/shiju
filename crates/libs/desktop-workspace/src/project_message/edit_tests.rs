@@ -277,7 +277,6 @@ fn edit_simple_field_messages_update_state() {
     assert!(!app.project_editor.project_edit_icon_color_picker_open);
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
 // 这里固定可观察结果，避免依赖处理过程中的临时实现细节。#[test]
 fn edit_color_format_preset_and_editor_action_update_state() {
     let mut app = app();

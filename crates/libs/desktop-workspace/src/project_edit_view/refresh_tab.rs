@@ -66,8 +66,6 @@ fn task_board_refresh_interval_input_changed(value: String) -> Message {
     )
 }
 
-/// 模块内可见函数，执行 refresh_tab 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn refresh_tab<'a>(app: &View<'a>) -> Element<'a, Message> {
     let app = *app;
     let i18n = I18n::new(app.desktop_locale);

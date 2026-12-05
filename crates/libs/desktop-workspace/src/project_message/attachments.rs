@@ -5,10 +5,6 @@ use std::collections::HashSet;
 use sha2::{Digest, Sha256};
 #[cfg(not(target_arch = "wasm32"))]
 use image::{ImageFormat, RgbaImage};
-/// is_supported_image_attachment 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub fn is_supported_image_attachment(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -125,10 +121,6 @@ fn attachment_name(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
-/// collect_local_attachments 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub fn collect_local_attachments(
     files: &[String],
     project_path: Option<&str>,

@@ -19,7 +19,6 @@ fn scheduler_deadline_is_preserved_while_still_in_the_future() {
     assert_eq!(app.task_board_next_scheduler_tick_at_ms, u64::MAX);
 }
 
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
 // 完成、失败与过期响应均按当前场景的既定契约处理。#[test]
 fn scheduler_deadline_is_refreshed_after_expiry() {
     let (mut app, _task) = super::fixture_pair();
@@ -66,6 +65,3 @@ fn auto_promote_scheduler_uses_sanitized_interval_for_deadline() {
     let end_ms = now_ms();
     assert_deadline_in_window(app.task_board_next_auto_promote_tick_at_ms, start_ms, end_ms, 1);
 }
-
-// 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-// 完成、失败与过期响应均按当前场景的既定契约处理。

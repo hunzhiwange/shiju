@@ -28,8 +28,6 @@ impl std::fmt::Display for WorkflowOption {
     }
 }
 
-/// 模块内可见函数，执行 scheduling_tab 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn scheduling_tab<'a>(app: &View<'a>) -> Element<'a, Message> {
     let app = *app;
     let i18n = I18n::new(app.desktop_locale);

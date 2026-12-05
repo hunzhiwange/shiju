@@ -4,9 +4,6 @@ use super::*;
 use desktop_workflow_state::state::WorkflowState;
 use iced::Task;
 
-/// 构建或更新 handle 相关行为。
-///
-/// 参数由调用方提供，返回值直接交给上层视图或状态处理；本函数不执行额外错误恢复。
 pub fn handle(
     state: &mut WorkflowState,
     window_size: (f32, f32),

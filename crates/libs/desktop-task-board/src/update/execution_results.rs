@@ -28,10 +28,6 @@ fn is_late_success_after_running_timeout(task: &Task, result: &Result<String, St
         && result.is_ok()
 }
 
-/// 执行 update 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn update(
     app: &mut ResultState<'_>,
     message: TaskBoardMessage,

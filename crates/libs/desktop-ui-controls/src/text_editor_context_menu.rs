@@ -1,7 +1,4 @@
 //! 文本编辑器组件的上下文菜单或滚动面板控件。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use crate::overlays::PointBelowOverlay;
 use crate::right_click_area::RightClickArea;
@@ -10,18 +7,12 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Point, Task, T
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Default)]
-/// `TextEditorContextMenuState` 结构体，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub struct TextEditorContextMenuState {
     pub open: bool,
     pub position: Option<(f32, f32)>,
 }
 
 #[derive(Debug, Clone)]
-/// `TextEditorContextMenuMessages` 结构体，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub struct TextEditorContextMenuMessages<Message> {
     pub close: Message,
     pub undo: Option<Message>,
@@ -78,9 +69,6 @@ impl TextContextAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// `SelectionActionOutcome` 枚举，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub enum SelectionActionOutcome {
     None,
     Copied,
@@ -88,19 +76,6 @@ pub enum SelectionActionOutcome {
     Deleted,
 }
 
-/// 构建或处理 `wrap_with_context_menu` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn wrap_with_context_menu<'a, Message: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     content: impl Into<Element<'a, Message>>,
@@ -144,55 +119,16 @@ pub fn wrap_with_copy_context_menu<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 构建或处理 `open_menu` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn open_menu(state: &mut TextEditorContextMenuState, point: Point) {
     state.open = true;
     state.position = Some((point.x, point.y));
 }
 
-/// 构建或处理 `close_menu` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn close_menu(state: &mut TextEditorContextMenuState) {
     state.open = false;
     state.position = None;
 }
 
-/// 构建或处理 `selection_copy_task` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn selection_copy_task<Message: Send + 'static>(
     editor: &text_editor::Content,
     editor_id: &iced::widget::Id,
@@ -209,19 +145,6 @@ pub fn selection_copy_task<Message: Send + 'static>(
     }
 }
 
-/// 构建或处理 `selection_cut_task` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn selection_cut_task<Message: Send + 'static>(
     editor: &mut text_editor::Content,
     editor_id: &iced::widget::Id,
@@ -239,19 +162,6 @@ pub fn selection_cut_task<Message: Send + 'static>(
     }
 }
 
-/// 构建或处理 `selection_delete_task` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn selection_delete_task<Message: Send + 'static>(
     editor: &mut text_editor::Content,
     editor_id: &iced::widget::Id,
@@ -266,19 +176,6 @@ pub fn selection_delete_task<Message: Send + 'static>(
     }
 }
 
-/// 构建或处理 `paste_task` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn paste_task<Message: Send + 'static>(
     editor_id: &iced::widget::Id,
     on_paste: impl Fn(String) -> Message + Send + 'static,
@@ -289,36 +186,10 @@ pub fn paste_task<Message: Send + 'static>(
     ])
 }
 
-/// 构建或处理 `focus_editor_task` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn focus_editor_task<Message: Send + 'static>(editor_id: &iced::widget::Id) -> Task<Message> {
     operation::focus(editor_id.clone())
 }
 
-/// 构建或处理 `paste_action` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn paste_action(content: String) -> text_editor::Action {
     text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(content)))
 }

@@ -6,13 +6,6 @@ use iced::border::Border;
 use iced::widget::{Space, container, row, text};
 use iced::{Color, Element, Length, Point, Theme};
 
-/// 构建拖拽交互界面。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn drag_badge_layer<Message: 'static>(paths: &[String], project_root: Option<&str>, cursor: Point, window_size: (f32, f32), top_chrome_height: f32) -> Element<'static, Message> {
     if let Some(path) = paths.first() {
         let display_path = display_drag_path(path, project_root);

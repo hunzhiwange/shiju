@@ -1,7 +1,4 @@
 //! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use desktop_task_model::{Task, TaskStatus, TaskLogEntry};
 
@@ -25,10 +22,6 @@ pub struct TaskLogsState<'a> {
 /// TASK_BOARD_LOG_VIEWER_MAX_VISIBLE 使用的固定配置值。
 pub const TASK_BOARD_LOG_VIEWER_MAX_VISIBLE: usize = 400;
 
-/// 执行 format_task_log_timestamp 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn format_task_log_timestamp(timestamp_ms: u64) -> String {
     let total_seconds = timestamp_ms / 1000;
     let hh = (total_seconds / 3600) % 24;
@@ -37,10 +30,6 @@ pub fn format_task_log_timestamp(timestamp_ms: u64) -> String {
     format!("[{:02}:{:02}:{:02}] ", hh, mm, ss)
 }
 
-/// 执行 task_logs_viewer_text 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 #[cfg(test)]
 pub fn task_logs_viewer_text(task: &Task) -> String {
     localized_task_logs_viewer_text(
@@ -66,10 +55,6 @@ pub fn localized_task_logs_viewer_text(task: &Task, i18n: desktop_i18n::I18n) ->
         .join("\n")
 }
 
-/// 执行 sync_task_logs_editor 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn sync_task_logs_editor(app: &mut TaskLogsState<'_>, task: Option<&Task>) {
     let next_text = task
         .map(|task| {
@@ -98,10 +83,6 @@ pub fn sync_task_logs_editor(app: &mut TaskLogsState<'_>, task: Option<&Task>) {
     }
 }
 
-/// 执行 task_logs_should_stay_in_memory 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn task_logs_should_stay_in_memory(status: TaskStatus) -> bool {
     matches!(
         status,
@@ -110,10 +91,6 @@ pub fn task_logs_should_stay_in_memory(status: TaskStatus) -> bool {
     )
 }
 
-/// 执行 merge_task_logs_with_cache 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn merge_task_logs_with_cache(
     logs: &[TaskLogEntry],
     cached_logs: Option<&[TaskLogEntry]>,
@@ -137,19 +114,11 @@ pub fn merge_task_logs_with_cache(
     merged
 }
 
-/// 执行 apply_cached_logs_to_task 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn apply_cached_logs_to_task(app: &mut TaskLogsState<'_>, task: &mut Task) {
     let cached = app.task_board_log_cache.get(task.id.as_str()).map(Vec::as_slice);
     task.logs = merge_task_logs_with_cache(&task.logs, cached);
 }
 
-/// 执行 refresh_task_log_cache 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn refresh_task_log_cache(app: &mut TaskLogsState<'_>, task: &Task) {
     if task_logs_should_stay_in_memory(task.status) {
         app.task_board_log_cache.insert(task.id.clone(), task.logs.clone());
@@ -158,20 +127,12 @@ pub fn refresh_task_log_cache(app: &mut TaskLogsState<'_>, task: &Task) {
     }
 }
 
-/// 执行 refresh_task_log_cache_by_id 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn refresh_task_log_cache_by_id(app: &mut TaskLogsState<'_>, task_id: &str) {
     if let Some(task) = app.task_board_tasks.iter().find(|task| task.id == task_id).cloned() {
         refresh_task_log_cache(app, &task);
     }
 }
 
-/// 执行 sync_task_log_cache_for_loaded_tasks 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn sync_task_log_cache_for_loaded_tasks(app: &mut TaskLogsState<'_>) {
     let valid_ids = app
         .task_board_tasks
@@ -194,10 +155,6 @@ pub fn sync_task_log_cache_for_loaded_tasks(app: &mut TaskLogsState<'_>) {
     }
 }
 
-/// 执行 set_viewing_logs 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn set_viewing_logs(app: &mut TaskLogsState<'_>, task: Option<Task>) {
     let task = task.map(|mut task| {
         apply_cached_logs_to_task(app, &mut task);
@@ -209,10 +166,6 @@ pub fn set_viewing_logs(app: &mut TaskLogsState<'_>, task: Option<Task>) {
     sync_task_logs_editor(app, viewing_task.as_ref());
 }
 
-/// 执行 sync_viewing_logs 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn sync_viewing_logs(app: &mut TaskLogsState<'_>, task_id: &str) {
     if app.task_board_viewing_logs.as_ref().is_some_and(|viewing| viewing.id == task_id) {
         if let Some(updated) = app.task_board_tasks.iter().find(|t| t.id == task_id).cloned() {
@@ -223,19 +176,11 @@ pub fn sync_viewing_logs(app: &mut TaskLogsState<'_>, task_id: &str) {
     }
 }
 
-/// 执行 close_logs_context_menu 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn close_logs_context_menu(app: &mut TaskLogsState<'_>) {
     *app.task_board_logs_context_menu_open = false;
     *app.task_board_logs_context_menu_pos = None;
 }
 
-/// 执行 task_logs_max_scroll_top_line 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn task_logs_max_scroll_top_line(app: &TaskLogsState<'_>) -> f32 {
     max_scroll_top_line(*app.task_board_logs_viewport_height, *app.current_line_height, app.task_board_logs_editor.line_count())
 }
@@ -248,10 +193,6 @@ pub fn max_scroll_top_line(viewport_height: f32, line_height: f32, total_lines: 
     (total_lines - visible_lines).max(0.0)
 }
 
-/// 执行 apply_task_logs_scroll_lines 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn apply_task_logs_scroll_lines(app: &mut TaskLogsState<'_>, delta_lines: i32) {
     let max_scroll = task_logs_max_scroll_top_line(app);
     *app.task_board_logs_scroll_top_line =
@@ -259,10 +200,6 @@ pub fn apply_task_logs_scroll_lines(app: &mut TaskLogsState<'_>, delta_lines: i3
     *app.task_board_logs_auto_scroll = *app.task_board_logs_scroll_top_line >= max_scroll;
 }
 
-/// 执行 restore_task_logs_scroll 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn restore_task_logs_scroll(app: &mut TaskLogsState<'_>, target_top_line: f32) {
     let max_scroll = task_logs_max_scroll_top_line(app);
     let target_top_line = target_top_line.round().clamp(0.0, max_scroll);
@@ -277,10 +214,6 @@ pub fn restore_task_logs_scroll(app: &mut TaskLogsState<'_>, target_top_line: f3
     *app.task_board_logs_auto_scroll = target_top_line >= max_scroll;
 }
 
-/// 执行 scroll_task_logs_to_bottom 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn scroll_task_logs_to_bottom(app: &mut TaskLogsState<'_>) {
     restore_task_logs_scroll(app, task_logs_max_scroll_top_line(app));
 }

@@ -268,16 +268,6 @@ fn task_status_label<M: Clone + From<TaskBoardMessage>>(app: &BoardView<'_, M>, 
     }
 }
 
-/// 构建对应界面片段。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_kanban_board<'a, M: Clone + From<TaskBoardMessage> + 'a>(app: &BoardView<'a, M>) -> Element<'a, M> {
     kanban_board(app, None, false, true, &WorkDisplay::default(), None)
 }

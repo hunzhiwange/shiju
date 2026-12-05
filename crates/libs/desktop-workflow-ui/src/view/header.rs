@@ -3,9 +3,6 @@
 use super::*;
 use iced::widget::{column, row};
 
-/// 构建 header 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 #[allow(dead_code)]
 pub(crate) fn build_header(
     i18n: desktop_i18n::I18n,
@@ -176,9 +173,6 @@ pub(crate) fn build_header(
     .into()
 }
 
-/// 构建 action bar 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub(crate) fn build_action_bar(
     i18n: desktop_i18n::I18n,
     state: &WorkflowState,
@@ -306,9 +300,6 @@ pub(crate) fn action_bar_button_style(
     }
 }
 
-/// 构建 action menu overlay 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub(crate) fn build_action_menu_overlay(
     i18n: desktop_i18n::I18n,
     state: &WorkflowState,

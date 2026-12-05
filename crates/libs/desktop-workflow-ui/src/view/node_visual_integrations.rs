@@ -11,9 +11,6 @@ use iced::widget::{column, row};
 #[path = "node_visual_integrations_tests.rs"]
 mod tests;
 
-/// 构建 knowledge visual section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_knowledge_visual_section<'a>(
     i18n: desktop_i18n::I18n,
     validation: &'a super::state::WorkflowNodeEditorValidation,
@@ -192,9 +189,6 @@ pub fn build_knowledge_visual_section<'a>(
     .into()
 }
 
-/// 构建 tool visual section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_tool_visual_section<'a>(
     i18n: desktop_i18n::I18n,
     validation: &'a super::state::WorkflowNodeEditorValidation,
@@ -301,9 +295,6 @@ pub fn build_tool_visual_section<'a>(
     .into()
 }
 
-/// 构建 agent visual section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_agent_visual_section<'a>(
     i18n: desktop_i18n::I18n,
     validation: &'a super::state::WorkflowNodeEditorValidation,

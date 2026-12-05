@@ -153,11 +153,7 @@ mod logs {
         Task { id: id.to_string(), status, logs, ..Task::default() }
     }
 
-    // 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-    // 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 
-    // 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-    // 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 
     #[test]
     fn apply_and_refresh_task_log_cache_merge_active_logs_and_remove_terminal_cache() {
@@ -231,8 +227,6 @@ mod logs {
         assert!(app.task_board_logs_editor.text().is_empty());
     }
 
-    // 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-    // 完成、失败与过期响应均按当前场景的既定契约处理。
     #[test]
     fn sync_viewing_logs_updates_viewed_task_and_other_task_cache() {
         let mut app = LogsFixture::default();
@@ -334,8 +328,6 @@ mod logs {
         assert!(app.task_board_logs_auto_scroll);
     }
 
-    // 任务与结果：覆盖任务构造、调度或结果回写对公开状态的影响。
-    // 完成、失败与过期响应均按当前场景的既定契约处理。
     #[test]
     fn sync_task_logs_editor_replaces_text_resets_remainder_and_restores_position() {
         let mut app = LogsFixture {

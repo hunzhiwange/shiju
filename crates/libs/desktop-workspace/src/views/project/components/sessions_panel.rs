@@ -210,17 +210,6 @@ fn project_panel_title(
         .unwrap_or_else(|| path.to_string())
 }
 
-/// 构建菜单界面。
-///
-/// # 参数
-/// - `label`: 当前视图构建所需的状态、配置或消息。
-/// - `msg`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn session_menu_button<'a>(label: &str, msg: Message) -> Element<'a, Message> {
     let label = label.to_string();
     button(container(text(label).size(12)).width(Length::Fill).padding([2, 6]))
@@ -245,16 +234,6 @@ fn session_compact_message(session_id: &str, project_path: &str) -> Message {
     }
 }
 
-/// 构建对应界面片段。
-///
-/// # 参数
-/// - `id`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_session_menu<'a>(
     i18n: desktop_i18n::I18n,
     id: String,
@@ -303,16 +282,6 @@ pub fn build_session_menu<'a>(
         .into()
 }
 
-/// 构建对应界面片段。
-///
-/// # 参数
-/// - `path`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_project_tools_menu<'a>(
     i18n: desktop_i18n::I18n,
     path: String,
@@ -355,19 +324,6 @@ pub fn build_project_tools_menu<'a>(
         .into()
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `title`: 当前视图构建所需的状态、配置或消息。
-/// - `path`: 当前视图构建所需的状态、配置或消息。
-/// - `clickable`: 当前视图构建所需的状态、配置或消息。
-/// - `show_tools_menu`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn project_sessions_header<'a>(
     i18n: desktop_i18n::I18n,
     title: String,
@@ -680,17 +636,6 @@ pub fn session_items_list<'a>(
     session_items.into()
 }
 
-/// 构建面板界面。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-/// - `target_path`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn project_sessions_panel(
     app: &Input<'_>,
     target_path: Option<String>,

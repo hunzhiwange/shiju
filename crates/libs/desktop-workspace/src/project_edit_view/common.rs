@@ -10,8 +10,6 @@ use iced::{Alignment, Color, Element, Length};
 
 use super::Message;
 
-/// 模块内可见函数，执行 parse_hex_color 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn parse_hex_color(input: &str) -> Option<Color> {
     let hex = input.trim().trim_start_matches('#');
     if hex.len() != 6 {
@@ -24,8 +22,6 @@ pub(super) fn parse_hex_color(input: &str) -> Option<Color> {
     Some(Color::from_rgb8(red, green, blue))
 }
 
-/// 模块内可见函数，执行 format_hex_color 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn format_hex_color(color: Color) -> String {
     let red = (color.r * 255.0).round() as u8;
     let green = (color.g * 255.0).round() as u8;
@@ -33,8 +29,6 @@ pub(super) fn format_hex_color(color: Color) -> String {
     format!("#{:02x}{:02x}{:02x}", red, green, blue)
 }
 
-/// 模块内可见函数，执行 icon_image_handle 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn icon_image_handle(icon: &str) -> Option<iced::widget::image::Handle> {
     let raw = icon.trim();
     if raw.is_empty() {

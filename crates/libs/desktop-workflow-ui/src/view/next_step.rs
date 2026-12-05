@@ -7,9 +7,6 @@ use iced::widget::{column, row};
 #[path = "next_step_tests.rs"]
 mod tests;
 
-/// 构建 node next step existing item 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_next_step_existing_item<'a>(
     i18n: desktop_i18n::I18n,
     edge: &'a WorkflowEdge,
@@ -65,9 +62,6 @@ pub fn build_node_next_step_existing_item<'a>(
     .into()
 }
 
-/// 构建 node next step section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_next_step_section<'a>(
     i18n: desktop_i18n::I18n,
     state: &'a WorkflowState,
@@ -229,9 +223,6 @@ fn node_next_step_supports_fail_branch(
     )
 }
 
-/// 构建 start next step button 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_start_next_step_button(
     source_node_id: String,
     source_handle_id: Option<&str>,

@@ -187,18 +187,10 @@ fn session_usage_from_steps(steps: &[ChatSessionStep]) -> TokenUsage {
     usage
 }
 
-/// 执行 shared_chat_messages 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn shared_chat_messages(chat: Vec<ChatMessage>) -> SharedChatMessages {
     Arc::from(chat)
 }
 
-/// 执行 build_session_previews 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn build_session_previews(
     previews: Vec<ChatSessionMeta>,
 ) -> std::collections::HashMap<String, String> {
@@ -212,10 +204,6 @@ pub fn build_session_previews(
         .collect()
 }
 
-/// 执行 session_usage 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn session_usage(session: &ChatSession) -> TokenUsage {
     session_usage_from_steps(&session.steps)
 }

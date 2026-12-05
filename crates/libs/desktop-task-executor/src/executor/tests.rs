@@ -1,6 +1,4 @@
 //! 任务执行器的 tests.rs 子模块。
-//!
-//! 该模块聚焦任务运行过程中的一个局部职责，供执行器入口组合调用。注释说明边界、错误传播和平台差异，避免调用方需要阅读完整执行链才能理解行为。
 
 use super::process_utils::{build_command_failure_detail, normalize_path};
 use super::programs::{

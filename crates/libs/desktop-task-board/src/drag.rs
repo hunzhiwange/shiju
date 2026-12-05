@@ -109,16 +109,6 @@ fn drag_preview_card_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// 构建对应界面片段。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_drag_preview_layer<'a>(app: DragView<'a>) -> Element<'a, Message> {
     if let Some((task_id, _)) = app.task_board_dragging
         && let Some(task) = app.task_board_tasks.iter().find(|t| &t.id == task_id)

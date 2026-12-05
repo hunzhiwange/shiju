@@ -128,8 +128,6 @@ fn existing_profile_without_trailing_newline_gets_a_separate_path_line() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn path_profiles_are_created_only_inside_supplied_home() {
     let home = tempfile::tempdir().expect("temporary home should be created");

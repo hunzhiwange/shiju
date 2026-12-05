@@ -1,7 +1,4 @@
 //! 定义任务看板消息类型，作为界面事件与状态更新之间的契约。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use desktop_task_model::{Task, TaskBoardSettings, TaskStatus, TaskType};
 use desktop_task_executor::executor::state::WorktreePoolSnapshot;

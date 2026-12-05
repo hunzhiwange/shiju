@@ -8,13 +8,6 @@ use iced::{Element, Length, Theme};
 use super::super::handles::{HResizeHandle, TopBorderCover};
 use super::styles::{right_column_inner_style, work_surface_style};
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn right_column_chrome<'a, Message: 'a>(
     right_column: Element<'a, Message>,
     corner_radius: f32,
@@ -42,13 +35,6 @@ fn overlay_divider_width(spacing: f32) -> f32 {
     (HResizeHandle::HIT_WIDTH - spacing).max(1.0)
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn overlay_divider<'a, Message: 'a>(spacing: f32) -> Element<'a, Message> {
     container(TopBorderCover)
         .width(Length::Fixed(overlay_divider_width(spacing)))

@@ -58,13 +58,6 @@ pub fn sidebar_group<'a, Message: Clone + 'static>(show_settings: bool, rail: El
     }
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn hover_overlay_layout<'a, Message: Clone + 'static>(left_sidebar: Element<'a, Message>, right_column: Element<'a, Message>, hover_panel: Option<Element<'a, Message>>, close: Message, settings_panel_width: f32, left_rail_width: f32, session_panel_width_scale: f32, spacing: f32) -> Element<'a, Message> {
     if let Some(hover_sessions_panel) = hover_panel {
         let panel_width = ((settings_panel_width-left_rail_width)*session_panel_width_scale).max(0.0);

@@ -8,13 +8,6 @@ use iced::{Element, Length};
 use super::super::handles::HResizeHandle;
 use super::super::badge_styles::content_panel_style;
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 #[derive(Clone, Copy)]
 pub struct MainLayout {
     pub chat_panel_fullscreen: bool,

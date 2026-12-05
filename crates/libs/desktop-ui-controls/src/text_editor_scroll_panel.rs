@@ -1,7 +1,4 @@
 //! 文本编辑器组件的上下文菜单或滚动面板控件。
-//!
-//! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
-//! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use iced::advanced::layout;
 use iced::advanced::overlay;
@@ -18,9 +15,6 @@ use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, Vector
 mod tests;
 
 #[derive(Debug, Clone, Copy)]
-/// `TextEditorScrollPanelMetrics` 结构体，用于表达本模块对该领域对象的建模。
-///
-/// 该定义保持在当前模块职责内，调用方应通过显式字段、变体或别名理解其语义。
 pub struct TextEditorScrollPanelMetrics {
     pub viewport_padding: f32,
     pub line_height: f32,
@@ -89,19 +83,6 @@ fn panel_style(theme: &Theme) -> iced::widget::container::Style {
     }
 }
 
-/// 构建或处理 `text_editor_scroll_panel` 对应的界面片段与交互数据。
-///
-/// # 参数
-///
-/// 参数来自调用方持有的应用状态、配置快照或控件输入，用于保持渲染结果与当前状态同步。
-///
-/// # 返回值
-///
-/// 返回本函数生成的状态、样式或辅助值，供同一流程继续组合使用。
-///
-/// # 错误处理
-///
-/// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
 pub fn text_editor_scroll_panel<'a, Message>(
     content: impl Into<Element<'a, Message>>,
     size: Size,

@@ -47,10 +47,6 @@ pub fn agent_scheduler_lifecycle_error(workflow_id: &str) -> Option<String> {
         .then(|| format!("Agent Scheduler 已阻塞：任务生命周期未加载: {workflow_id}"))
 }
 
-/// 执行 update 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn update(
     app: &mut ExecutionState<'_>,
     message: TaskBoardMessage,

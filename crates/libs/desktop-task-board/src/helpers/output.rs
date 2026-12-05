@@ -1,12 +1,5 @@
 //! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
-/// 执行 split_output_and_git_metadata 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn split_output_and_git_metadata(
     output: &str,
 ) -> (String, Option<String>, Option<String>, Option<String>, Option<String>) {
@@ -46,10 +39,6 @@ pub fn split_output_and_git_metadata(
     (body, summary, source_branch, target_branch, worktree_path)
 }
 
-/// 执行 build_task_prompt_from_input 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn build_task_prompt_from_input(
     raw: &str,
     _priority: Option<u32>,

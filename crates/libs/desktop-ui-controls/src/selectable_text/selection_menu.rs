@@ -46,32 +46,23 @@ pub fn chat_context_menu_button_style(
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let hovered_bg = if is_dark_theme(theme) {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0xFF, 0xFF, 0xFF, 0.05)
     } else {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0xEA, 0xED, 0xF1, 0.85)
     };
     let pressed_bg = if is_dark_theme(theme) {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0xFF, 0xFF, 0xFF, 0.09)
     } else {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0xE2, 0xE6, 0xEB, 0.95)
     };
 
     iced::widget::button::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: match status {
-            // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             iced::widget::button::Status::Pressed => Some(Background::Color(pressed_bg)),
-            // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             iced::widget::button::Status::Hovered => Some(Background::Color(hovered_bg)),
             _ => None,
         },
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 5.0.into() },
-        // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         text_color: theme.palette().text,
         ..Default::default()
     }
@@ -79,32 +70,22 @@ pub fn chat_context_menu_button_style(
 
 pub fn chat_context_menu_style(theme: &Theme) -> iced::widget::container::Style {
     let background = if is_dark_theme(theme) {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0x22, 0x22, 0x24, 0.98)
     } else {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0xF3, 0xF4, 0xF6, 0.98)
     };
     let border = if is_dark_theme(theme) {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0x3A, 0x3A, 0x3F, 0.95)
     } else {
-        // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Color::from_rgba8(0xDD, 0xE1, 0xE6, 1.0)
     };
 
     iced::widget::container::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: Some(Background::Color(background)),
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border { width: 1.0, color: border, radius: 8.0.into() },
-        // shadow 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         shadow: iced::Shadow {
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: Color::BLACK.scale_alpha(if is_dark_theme(theme) { 0.20 } else { 0.08 }),
-            // offset 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             offset: iced::Vector::new(0.0, 4.0),
-            // blur_radius 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             blur_radius: 10.0,
         },
         ..Default::default()

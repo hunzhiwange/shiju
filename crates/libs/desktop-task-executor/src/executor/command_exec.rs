@@ -1,7 +1,4 @@
 //! 实现任务执行器的命令调度、进程输出和辅助处理。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::backend_output::{
     emit_claude_line, emit_opencode_line, extract_claude_terminal_error,
@@ -16,10 +13,6 @@ use super::programs::{
 };
 use super::*;
 
-/// 执行 execute_task_command 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn execute_task_command(cmd: &ExecutorCommand) -> Result<String, String> {
     let mut child = spawn_executor_child(cmd)?;
 
@@ -69,10 +62,6 @@ pub fn execute_task_command(cmd: &ExecutorCommand) -> Result<String, String> {
     }
 }
 
-/// 执行 execute_task_command_with_streaming 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn execute_task_command_with_streaming(
     cmd: &ExecutorCommand,
     log_sender: Sender<TaskLogStream>,
@@ -109,10 +98,6 @@ pub fn execute_task_command_with_streaming(
     })
 }
 
-/// 执行 execute_task_with_streaming 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn execute_task_with_streaming(
     cmd: &ExecutorCommand,
     log_sender: Sender<TaskLogStream>,

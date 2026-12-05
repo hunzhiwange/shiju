@@ -10,9 +10,6 @@ pub struct RightClickArea<'a, MessageT, ThemeT = Theme, RendererT = iced::Render
 }
 
 impl<'a, MessageT, ThemeT, RendererT> RightClickArea<'a, MessageT, ThemeT, RendererT> {
-    /// 构建或更新 new 相关行为。
-    ///
-    /// 参数由调用方提供，返回值直接交给上层视图或状态处理；本函数不执行额外错误恢复。
     pub fn new(
         content: Element<'a, MessageT, ThemeT, RendererT>,
         on_right_click: Box<dyn Fn(Point) -> MessageT + 'a>,

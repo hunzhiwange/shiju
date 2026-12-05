@@ -1,30 +1,19 @@
 //! 任务执行器的 programs.rs 子模块。
-//!
-//! 该模块聚焦任务运行过程中的一个局部职责，供执行器入口组合调用。注释说明边界、错误传播和平台差异，避免调用方需要阅读完整执行链才能理解行为。
 
 use super::*;
 
 const OPENCODE_PACKAGE_SPEC: &str = "opencode-ai@latest";
 
-/// 模块内部可见的 user_home_dir 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn user_home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
 }
 
-/// 模块内部可见的 opencode_binary_name 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn opencode_binary_name() -> &'static str {
     if cfg!(windows) { "opencode.exe" } else { "opencode" }
 }
 
-/// 模块内部可见的 claude_binary_name 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn claude_binary_name() -> &'static str {
     if cfg!(windows) { "claude.exe" } else { "claude" }
 }
@@ -38,16 +27,10 @@ fn normalize_program_name(program: &str) -> Option<String> {
     Some(file_name)
 }
 
-/// 模块内部可见的 is_opencode_program 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn is_opencode_program(program: &str) -> bool {
     normalize_program_name(program).is_some_and(|name| name == opencode_binary_name())
 }
 
-/// 模块内部可见的 is_claude_program 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn is_claude_program(program: &str) -> bool {
     normalize_program_name(program).is_some_and(|name| name == claude_binary_name())
 }
@@ -101,9 +84,6 @@ fn resolve_opencode_program_and_prefix_args() -> (String, Vec<String>) {
     )
 }
 
-/// 模块内部可见的 resolve_claude_program 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn select_claude_program(
     claude_bin: Option<String>,
     home: Option<&Path>,
@@ -149,9 +129,6 @@ fn resolve_codex_program() -> String {
     codex_binary_name().to_string()
 }
 
-/// 模块内部可见的 spawn_executor_child 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn spawn_executor_child(cmd: &ExecutorCommand) -> Result<std::process::Child, String> {
     let program = resolve_executable(&cmd.program).unwrap_or_else(|| PathBuf::from(&cmd.program));
     let mut command = std_command(program.to_string_lossy().as_ref());
@@ -166,7 +143,6 @@ pub fn spawn_executor_child(cmd: &ExecutorCommand) -> Result<std::process::Child
     command.spawn().map_err(|e| format!("Failed to spawn {}: {}", program.display(), e))
 }
 
-/// 公开的 ExecutorCommand 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone)]
 pub struct ExecutorCommand {
     pub program: String,
@@ -198,17 +174,11 @@ impl ExecutorCommand {
         Self { program, args, cwd: project_path.to_string(), stdin_content: None }
     }
 
-    /// 公开的 for_opencode 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn for_opencode(project_path: &str, model: &str, prompt: &str) -> Self {
         let (program, args) = resolve_opencode_program_and_prefix_args();
         Self::for_opencode_resolved(project_path, model, prompt, program, args)
     }
 
-    /// 公开的 for_claude 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn for_claude(project_path: &str, model: &str, prompt: &str) -> Self {
         let mut args = vec![
             "--output-format".to_string(),
@@ -237,9 +207,6 @@ impl ExecutorCommand {
         }
     }
 
-    /// 公开的 for_codex 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn for_codex(project_path: &str, model: &str, prompt: &str) -> Self {
         let mut args = vec!["exec".to_string(), "--skip-git-repo-check".to_string()];
         if model != "auto" {
@@ -256,9 +223,6 @@ impl ExecutorCommand {
     }
 }
 
-/// 公开的 build_executor_command 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn build_executor_command(
     backend: TaskExecutorBackend,
     project_path: &str,

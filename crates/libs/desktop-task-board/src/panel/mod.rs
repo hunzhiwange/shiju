@@ -145,17 +145,6 @@ fn section_block_with_map<'a, M: Clone + 'a>(
         .into()
 }
 
-/// 构建对应界面片段。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-/// - `is_edit_mode`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn build_task_panel<'a>(app: PanelView<'a>, is_edit_mode: bool, slots: PanelSlots<'a>) -> Element<'a, Message> {
     build_task_panel_with_content(app, is_edit_mode, slots, |message| message, None, None)
 }

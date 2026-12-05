@@ -1,5 +1,4 @@
 // 验证终端顶层消息向标签、重命名和事件模块路由。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
 
 use super::support::{Routing, update};
 use crate::message::TerminalMessage;
@@ -8,8 +7,6 @@ fn test_app() -> Routing {
     Routing::new()
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn selecting_unknown_tab_closes_context_menu_without_taking_focus() {
     let mut app = test_app();
@@ -24,8 +21,6 @@ fn selecting_unknown_tab_closes_context_menu_without_taking_focus() {
     assert_eq!(app.terminal.tab_context_menu_pos, None);
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn rename_cancel_routes_to_rename_and_closes_context_menu_for_unknown_tab() {
     let mut app = test_app();

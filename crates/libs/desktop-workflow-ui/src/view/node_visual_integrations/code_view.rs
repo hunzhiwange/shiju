@@ -2,9 +2,6 @@
 use super::*;
 use iced::widget::column;
 
-/// 构建 code visual section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_code_visual_section<'a>(
     i18n: desktop_i18n::I18n,
     state: &'a WorkflowState,

@@ -1,7 +1,5 @@
 // 验证任务输出的元数据拆分与提示文本处理。
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn split_output_without_metadata_trims_and_preserves_body_lines() {
     let parsed = super::split_output_and_git_metadata("  first line  \nsecond line\n");

@@ -12,8 +12,6 @@ fn normalize_path_rewrites_separators_and_trims_trailing_slashes() {
     assert_eq!(normalize_path("/tmp/project///"), "/tmp/project");
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn normalize_path_handles_empty_and_root_only_inputs() {
     assert_eq!(normalize_path(""), "");

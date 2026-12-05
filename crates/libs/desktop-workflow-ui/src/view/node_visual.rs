@@ -12,9 +12,6 @@ use super::*;
 use desktop_ui_controls::system_settings_common::settings_toggle;
 use iced::widget::{column, row};
 
-/// 构建 node visual section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_visual_section<'a>(
     i18n: desktop_i18n::I18n,
     editor: &'a super::state::WorkflowNodeEditorDraft,

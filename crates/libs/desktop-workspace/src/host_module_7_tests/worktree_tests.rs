@@ -283,8 +283,6 @@ fn delete_worktree_confirmed_blocks_primary_and_result_handles_success_error_and
     assert!(app.new_session_last_directory.is_none());
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn delete_worktree_success_preserves_a_different_last_directory() {
     let mut app = app();
@@ -403,6 +401,3 @@ fn reset_worktree_confirmed_for_secondary_clears_prompt_before_async_task() {
     assert!(app.new_session_confirm_reset_directory.is_none());
     assert!(app.new_session_reset_error.is_none());
 }
-
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。

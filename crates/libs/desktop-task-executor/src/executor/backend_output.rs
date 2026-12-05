@@ -1,14 +1,7 @@
 //! 实现任务执行器的命令调度、进程输出和辅助处理。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::*;
 
-/// 执行 extract_opencode_message 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn extract_opencode_message(line: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
     let candidates = [
@@ -27,10 +20,6 @@ pub fn extract_opencode_message(line: &str) -> Option<String> {
         .map(|text| text.trim().to_string())
 }
 
-/// 执行 extract_opencode_error_message 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn extract_opencode_error_message(line: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
     if value.get("type").and_then(|v| v.as_str()) != Some("error") {
@@ -61,10 +50,6 @@ pub fn extract_opencode_error_message(line: &str) -> Option<String> {
     }
 }
 
-/// 执行 extract_opencode_terminal_error 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn extract_opencode_terminal_error(stdout: &str, stderr: &str) -> Option<String> {
     let stdout_last = stdout.lines().rev().find(|line| !line.trim().is_empty());
     if let Some(message) = stdout_last.and_then(extract_opencode_error_message) {
@@ -75,10 +60,6 @@ pub fn extract_opencode_terminal_error(stdout: &str, stderr: &str) -> Option<Str
     stderr_last.and_then(extract_opencode_error_message)
 }
 
-/// 执行 extract_claude_message 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn extract_claude_message(line: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
 
@@ -135,10 +116,6 @@ fn extract_claude_text_block(block: &serde_json::Value) -> Option<String> {
     Some(text.to_string())
 }
 
-/// 执行 extract_claude_error_message 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn extract_claude_error_message(line: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
     let event_type = value.get("type").and_then(|v| v.as_str());
@@ -163,10 +140,6 @@ pub fn extract_claude_error_message(line: &str) -> Option<String> {
     .or_else(|| Some("未知错误".to_string()))
 }
 
-/// 执行 extract_claude_terminal_error 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn extract_claude_terminal_error(stdout: &str, stderr: &str) -> Option<String> {
     let stdout_last = stdout.lines().rev().find(|line| !line.trim().is_empty());
     if let Some(message) = stdout_last.and_then(extract_claude_error_message) {
@@ -181,10 +154,6 @@ pub fn extract_claude_terminal_error(stdout: &str, stderr: &str) -> Option<Strin
 pub const TASK_AUTOMATION_TOOL_GUARDRAIL: &str = "任务执行约束：不要调用名为 `node`、`node_repl` 或 `nodeRepl` 的 MCP/REPL 工具；解析 JSON、coverage 或报告数据时，优先使用 shell 命令、仓库已有工具或目标语言原生命令。";
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 执行 build_model_prompt 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn build_model_prompt(task: &Task, prompt: &str) -> String {
     let trimmed = prompt.trim_start();
     format!(
@@ -193,10 +162,6 @@ pub fn build_model_prompt(task: &Task, prompt: &str) -> String {
     )
 }
 
-/// 执行 emit_opencode_line 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn emit_opencode_line(sender: &Sender<TaskLogStream>, line: &str, is_stderr: bool) {
     let line = line.trim();
     if line.is_empty() {
@@ -211,10 +176,6 @@ pub fn emit_opencode_line(sender: &Sender<TaskLogStream>, line: &str, is_stderr:
     }
 }
 
-/// 执行 emit_claude_line 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn emit_claude_line(sender: &Sender<TaskLogStream>, line: &str, is_stderr: bool) {
     let line = line.trim();
     if line.is_empty() {

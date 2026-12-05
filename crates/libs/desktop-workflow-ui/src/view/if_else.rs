@@ -4,9 +4,6 @@ use super::*;
 use desktop_ui_controls::system_settings_common::settings_group_card;
 use iced::widget::{column, row};
 
-/// 构建 if else visual section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_if_else_visual_section<'a>(
     i18n: desktop_i18n::I18n,
     cases: &'a [super::state::WorkflowIfElseCaseDraft],
@@ -41,9 +38,6 @@ pub fn build_if_else_visual_section<'a>(
     .into()
 }
 
-/// 构建 if else case card 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_if_else_case_card<'a>(
     i18n: desktop_i18n::I18n,
     index: usize,
@@ -116,9 +110,6 @@ pub fn build_if_else_case_card<'a>(
     .into()
 }
 
-/// 构建 if else condition card 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_if_else_condition_card<'a>(
     i18n: desktop_i18n::I18n,
     case_index: usize,

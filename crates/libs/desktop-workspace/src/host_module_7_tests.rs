@@ -58,8 +58,6 @@ fn clear_new_session_picker_messages_preserves_picker_selection() {
     assert!(app.new_session_reset_error.is_none());
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn reset_new_session_picker_state_clears_selection_options_and_messages() {
     let mut app = PickerFixture {

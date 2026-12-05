@@ -4,8 +4,6 @@
 use std::collections::HashMap;
 use iced::widget::text_editor;
 
-/// 模块内可见函数，执行 handle_message_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_message_editor_action(
     editors: &mut [text_editor::Content],
     idx: usize,
@@ -21,8 +19,6 @@ pub fn handle_message_editor_action(
     }
 }
 
-/// 模块内可见函数，执行 handle_special_text_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_special_text_editor_action(
     editors: &mut HashMap<u64, text_editor::Content>,
     msg_idx: usize,
@@ -40,8 +36,6 @@ pub fn handle_special_text_editor_action(
     }
 }
 
-/// 模块内可见函数，执行 handle_tool_text_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_text_editor_action(
     editors: &mut HashMap<u128, text_editor::Content>,
     msg_idx: usize,
@@ -60,8 +54,6 @@ pub fn handle_tool_text_editor_action(
     }
 }
 
-/// 模块内可见函数，执行 handle_markdown_block_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_markdown_block_editor_action(
     editors: &mut HashMap<u128, text_editor::Content>,
     key: u128,
@@ -77,8 +69,6 @@ pub fn handle_markdown_block_editor_action(
     }
 }
 
-/// 模块内可见函数，执行 handle_think_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_think_editor_action(
     editors: &mut HashMap<u64, text_editor::Content>,
     msg_idx: usize,

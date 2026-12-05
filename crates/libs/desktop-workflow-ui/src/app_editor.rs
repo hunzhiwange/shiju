@@ -9,9 +9,6 @@ use iced::{Alignment, Element, Length, Theme};
 
 use iced::widget::{column, row};
 
-/// 构建或更新 build app editor modal 相关行为。
-///
-/// 参数由调用方提供，返回值直接交给上层视图或状态处理；本函数不执行额外错误恢复。
 pub fn build_app_editor_modal<'a, Message: Clone + Send + 'static>(
     i18n: desktop_i18n::I18n,
     state: &'a WorkflowState,

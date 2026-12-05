@@ -25,8 +25,6 @@ fn worktree_toggled(value: bool) -> Message {
     ))
 }
 
-/// 模块内可见函数，执行 launch_tab 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn launch_tab<'a>(app: &View<'a>) -> Element<'a, Message> {
     let app = *app;
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);

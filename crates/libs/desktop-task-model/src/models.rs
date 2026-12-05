@@ -7,32 +7,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 use vw_api_chat_identity::ReasoningEffortDto;
-
-/// 公开的 TASK_MODEL_AUTO 常量，集中保存该模块复用的稳定取值。
 pub const TASK_MODEL_AUTO: &str = "auto";
 pub use vw_api_agent_scheduler::{
     AgentSchedulerTaskResolution as TaskResolution, AgentSchedulerTaskType as TaskType,
     TASK_MODEL_ACP_NATIVE,
 };
 pub const TASK_AGENT_MAIN: &str = "main";
-/// 公开的 CLAUDE_DEFAULT_MODEL_ALIAS 常量，集中保存该模块复用的稳定取值。
 pub const CLAUDE_DEFAULT_MODEL_ALIAS: &str = "default";
-/// 公开的 CLAUDE_SUPPORTED_MODEL_ALIASES 常量，集中保存该模块复用的稳定取值。
 pub const CLAUDE_SUPPORTED_MODEL_ALIASES: &[&str] =
     &[CLAUDE_DEFAULT_MODEL_ALIAS, "sonnet", "opus", "haiku"];
 
 
-/// 公开的 normalize_task_model_input 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn normalize_task_model_input(model: &str) -> String {
     let trimmed = model.trim();
     if trimmed.is_empty() { TASK_MODEL_AUTO.to_string() } else { trimmed.to_string() }
 }
 
-/// 公开的 claude_model_alias 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn claude_model_alias(model: &str) -> Option<&'static str> {
     match model.trim().to_ascii_lowercase().as_str() {
         "" | TASK_MODEL_AUTO | CLAUDE_DEFAULT_MODEL_ALIAS => Some(CLAUDE_DEFAULT_MODEL_ALIAS),
@@ -43,9 +33,6 @@ pub fn claude_model_alias(model: &str) -> Option<&'static str> {
     }
 }
 
-/// 公开的 normalize_task_acp_agent_input 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn normalize_task_acp_agent_input(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -58,9 +45,6 @@ pub fn normalize_task_acp_agent_input(value: &str) -> Option<String> {
     }
 }
 
-/// 公开的 legacy_executor_to_task_acp_agent 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub fn legacy_executor_to_task_acp_agent(executor: TaskExecutorBackend) -> Option<String> {
     match executor {
         TaskExecutorBackend::Internal => None,
@@ -70,7 +54,6 @@ pub fn legacy_executor_to_task_acp_agent(executor: TaskExecutorBackend) -> Optio
     }
 }
 
-/// 公开的 TaskExecutorBackend 枚举，描述该模块支持的一组离散状态或事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum TaskExecutorBackend {
     #[default]
@@ -81,9 +64,6 @@ pub enum TaskExecutorBackend {
 }
 
 impl TaskExecutorBackend {
-    /// 公开的 all 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn all() -> [TaskExecutorBackend; 4] {
         [
             TaskExecutorBackend::Internal,
@@ -93,9 +73,6 @@ impl TaskExecutorBackend {
         ]
     }
 
-    /// 公开的 label 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn label(&self) -> &'static str {
         match self {
             TaskExecutorBackend::Internal => "ACP 智能体",
@@ -105,9 +82,6 @@ impl TaskExecutorBackend {
         }
     }
 
-    /// 公开的 id 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn id(&self) -> &'static str {
         match self {
             TaskExecutorBackend::Internal => "internal",
@@ -117,9 +91,6 @@ impl TaskExecutorBackend {
         }
     }
 
-    /// 公开的 from_id 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn from_id(s: &str) -> Option<TaskExecutorBackend> {
         match s {
             "internal" | "Internal" | "内置执行器" | "ACP 智能体" | "ACP 网关" | "acp_gateway" => {
@@ -452,7 +423,6 @@ fn generate_task_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-/// 公开的 TaskLogEntry 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskLogEntry {
     #[serde(skip)]
@@ -481,9 +451,6 @@ pub struct TaskLogFieldChanges {
 }
 
 impl TaskLogEntry {
-    /// 公开的 new_status_change 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn new_status_change(from: TaskStatus, to: TaskStatus) -> Self {
         Self {
             localized_message: None,
@@ -496,9 +463,6 @@ impl TaskLogEntry {
         }
     }
 
-    /// 公开的 new_message 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn new_message(message: String) -> Self {
         Self {
             localized_message: None,
@@ -551,7 +515,6 @@ impl TaskVersionField {
     }
 }
 
-/// 公开的 Task 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
@@ -704,9 +667,6 @@ impl Task {
         }
     }
 
-    /// 公开的 new 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn new(priority: u32) -> Self {
         let now = now_ms();
         Self {
@@ -761,9 +721,6 @@ impl Task {
         }
     }
 
-    /// 公开的 set_status 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn set_status(&mut self, new_status: TaskStatus) {
         let old_status = self.status;
         let now = now_ms();
@@ -798,9 +755,6 @@ impl Task {
         Ok(())
     }
 
-    /// 公开的 add_log 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn add_localized_log(
         &mut self,
         source: &str,
@@ -850,9 +804,6 @@ impl Task {
         Ok(())
     }
 
-    /// 公开的 start_merge_execution 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn start_merge_execution(&mut self, trigger_log: String) {
         let now = now_ms();
         self.pause_reason = None;
@@ -862,9 +813,6 @@ impl Task {
         self.add_log(trigger_log);
     }
 
-    /// 公开的 should_auto_merge 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn should_auto_merge(&self) -> bool {
         self.merge_source_branch.as_deref().is_some_and(|value| !value.trim().is_empty())
             && self.merge_target_branch.as_deref().is_some_and(|value| !value.trim().is_empty())
@@ -885,9 +833,6 @@ impl Task {
         self.add_localized_log("失败原因: %s", vec![error.into()]);
     }
 
-    /// 公开的 mark_execution_succeeded 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn mark_execution_succeeded(&mut self) {
         self.last_error = None;
         self.pause_reason = None;
@@ -911,9 +856,6 @@ impl Task {
         self.add_localized_log("暂停原因: %s", vec![reason.into()]);
     }
 
-    /// 公开的 running_duration_ms 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn running_duration_ms(&self, now_ms: u64) -> Option<u64> {
         if self.status != TaskStatus::Running {
             return None;
@@ -922,15 +864,11 @@ impl Task {
         Some(now_ms.saturating_sub(started_at))
     }
 
-    /// 公开的 display_execution_duration_ms 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn display_execution_duration_ms(&self, now_ms: u64) -> Option<u64> {
         self.running_duration_ms(now_ms).or(self.last_execution_duration_ms)
     }
 }
 
-/// 公开的 TaskIndex 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TaskIndex {
     pub tasks: HashMap<String, String>,
@@ -942,9 +880,6 @@ pub struct TaskIndex {
 }
 
 impl TaskIndex {
-    /// 公开的 new 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn new() -> Self {
         let mut order_by_status = HashMap::new();
         for status in TaskStatus::all() {
@@ -954,7 +889,6 @@ impl TaskIndex {
     }
 }
 
-/// 公开的 TaskBoardSettings 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskBoardSettings {
     pub max_concurrent: u32,
@@ -1003,9 +937,6 @@ impl TaskBoardSettings {
         }
     }
 
-    /// 公开的 new 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn new() -> Self {
         Self {
             max_concurrent: 3,
@@ -1024,9 +955,6 @@ impl TaskBoardSettings {
         }
     }
 
-    /// 公开的 sanitized 函数。
-    ///
-    /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
     pub fn sanitized(mut self) -> Self {
         self.max_concurrent = self.max_concurrent.clamp(1, 10);
         self.refresh_interval_seconds = self.refresh_interval_seconds.clamp(1, 3600);
@@ -1089,7 +1017,6 @@ fn default_task_workflow_id() -> String {
     crate::workflow::DEFAULT_TASK_WORKFLOW_ID.to_string()
 }
 
-/// 公开的 TaskDraft 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone)]
 pub struct TaskDraft {
     pub task_type: TaskType,

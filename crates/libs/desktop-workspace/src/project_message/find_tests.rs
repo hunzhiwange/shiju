@@ -290,8 +290,6 @@ fn refresh_active_with_empty_query_sets_error() {
     assert_eq!(app.find_results_tabs[0].error.as_deref(), Some("请输入查找关键字"));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn refresh_without_active_tab_is_a_noop() {
     let mut app = super::FindState::default();

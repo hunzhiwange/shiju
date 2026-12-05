@@ -14,8 +14,6 @@ use iced::{Task, mouse, widget::text_editor};
 
 pub const TOOL_DETAIL_HISTORY_LIMIT: usize = 100;
 
-/// 模块内可见函数，执行 handle_open_tool_detail 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_open_tool_detail(
     app: &mut ToolDetailState,
     msg_idx: usize,
@@ -45,8 +43,6 @@ pub fn handle_open_tool_detail(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_editor_action(
     app: &mut ToolDetailState,
     action: text_editor::Action,
@@ -93,8 +89,6 @@ pub fn handle_tool_detail_redo(app: &mut ToolDetailState) -> Task<ToolDetailMess
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_open_context_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_open_context_menu(app: &mut ToolDetailState, x: f32, y: f32) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         dialog.context_menu_open = true;
@@ -103,8 +97,6 @@ pub fn handle_tool_detail_open_context_menu(app: &mut ToolDetailState, x: f32, y
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_close_context_menu 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_close_context_menu(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         close_tool_detail_context_menu(dialog);
@@ -113,8 +105,6 @@ pub fn handle_tool_detail_close_context_menu(app: &mut ToolDetailState) -> Task<
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_context_menu_copy 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_context_menu_copy(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         close_tool_detail_context_menu(dialog);
@@ -124,8 +114,6 @@ pub fn handle_tool_detail_context_menu_copy(app: &mut ToolDetailState) -> Task<T
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_context_menu_cut 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_context_menu_cut(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         close_tool_detail_context_menu(dialog);
@@ -137,8 +125,6 @@ pub fn handle_tool_detail_context_menu_cut(app: &mut ToolDetailState) -> Task<To
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_context_menu_paste 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_context_menu_paste(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         close_tool_detail_context_menu(dialog);
@@ -149,8 +135,6 @@ pub fn handle_tool_detail_context_menu_paste(app: &mut ToolDetailState) -> Task<
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_context_menu_delete 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_context_menu_delete(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         close_tool_detail_context_menu(dialog);
@@ -162,8 +146,6 @@ pub fn handle_tool_detail_context_menu_delete(app: &mut ToolDetailState) -> Task
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_editor_wheel_scrolled 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_editor_wheel_scrolled(
     app: &mut ToolDetailState,
     delta: mouse::ScrollDelta,
@@ -202,8 +184,6 @@ pub fn handle_tool_detail_editor_wheel_scrolled(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_tool_detail_scrollbar_changed 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_tool_detail_scrollbar_changed(
     app: &mut ToolDetailState,
     top_line: f32,
@@ -230,8 +210,6 @@ pub fn handle_tool_detail_scrollbar_changed(
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_close_tool_detail 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn handle_close_tool_detail(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     app.tool_detail_dialog = None;
     Task::none()

@@ -94,9 +94,6 @@ impl TaskBoardModelSelectorKind {
 
 }
 
-/// 构建或更新 build model selector 相关行为。
-///
-/// 参数由调用方提供，返回值直接交给上层视图或状态处理；本函数不执行额外错误恢复。
 pub fn build_model_selector<'a>(app: SelectorView<'a>, is_edit_mode: bool) -> Element<'a, Message> {
     let kind = if is_edit_mode {
         TaskBoardModelSelectorKind::Edit
@@ -106,9 +103,6 @@ pub fn build_model_selector<'a>(app: SelectorView<'a>, is_edit_mode: bool) -> El
     build_selector(app, kind)
 }
 
-/// 构建或更新 build bulk model selector 相关行为。
-///
-/// 参数由调用方提供，返回值直接交给上层视图或状态处理；本函数不执行额外错误恢复。
 pub fn build_bulk_model_selector<'a>(app: SelectorView<'a>) -> Element<'a, Message> {
     build_selector(app, TaskBoardModelSelectorKind::Bulk)
 }

@@ -16,7 +16,6 @@ pub mod gateway_output;
 pub mod git;
 pub mod programs;
 
-/// 公开的 TaskLogStream 枚举，描述该模块支持的一组离散状态或事件。
 #[derive(Debug, Clone)]
 pub enum TaskLogStream {
     Stdout(String),
@@ -105,10 +104,6 @@ fn normalize_non_default_commit_title(raw: &str) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 执行 task_session_id 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(super) fn task_session_id(task_id: &str) -> String {
     format!("task-board-{}", task_id)
 }
@@ -123,18 +118,10 @@ pub(super) fn load_task_session_title(gateway_client: fn() -> Result<vw_gateway_
 }
 
 #[cfg(target_arch = "wasm32")]
-/// 执行 load_task_session_title 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(super) fn load_task_session_title(_gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, _task: &Task) -> Option<String> {
     None
 }
 
-/// 执行 build_task_commit_message 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(super) fn build_task_commit_message(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, task: &Task, fallback: &str) -> String {
     match load_task_session_title(gateway_client, task) {
         Some(title) => format!("task({}): {}", task.id, title),

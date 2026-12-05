@@ -1,7 +1,4 @@
 //! 实现任务执行器的命令调度、进程输出和辅助处理。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::process_utils::{
     build_command_failure_detail, emit_stderr_log, emit_stdout_log, tail_chars, to_shell_command,
@@ -44,10 +41,6 @@ impl From<GitCommandResponse> for GitCommandOutput {
     }
 }
 
-/// 执行 abort_git_in_progress_states 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn abort_git_in_progress_states(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, cwd: &str, sender: Option<&Sender<TaskLogStream>>) {
     for args in [["merge", "--abort"], ["rebase", "--abort"], ["cherry-pick", "--abort"]] {
         let args_vec = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -138,10 +131,6 @@ fn git_maintenance_timeout() -> Duration {
     Duration::from_secs(GIT_MAINTENANCE_COMMAND_TIMEOUT_SECS)
 }
 
-/// 执行 run_git_maintenance_logged 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn run_git_maintenance_logged(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>,
     sender: Option<&Sender<TaskLogStream>>,
     cwd: &str,
@@ -151,18 +140,10 @@ pub fn run_git_maintenance_logged(gateway_client: fn() -> Result<vw_gateway_clie
     Ok(output)
 }
 
-/// 执行 run_git 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn run_git(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, cwd: &str, args: &[&str]) -> Result<GitCommandOutput, String> {
     run_git_gateway(gateway_client, cwd, args, None)
 }
 
-/// 执行 run_git_with_timeout 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn run_git_with_timeout(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>,
     cwd: &str,
     args: &[&str],
@@ -208,10 +189,6 @@ fn run_git_local(cwd: &str, args: &[&str]) -> Result<GitCommandOutput, String> {
     })
 }
 
-/// 执行 run_git_logged 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn run_git_logged(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>,
     sender: Option<&Sender<TaskLogStream>>,
     cwd: &str,
@@ -244,10 +221,6 @@ pub fn run_git_logged(gateway_client: fn() -> Result<vw_gateway_client::GatewayC
     Ok(output)
 }
 
-/// 执行 run_git_logged_with_timeout 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn run_git_logged_with_timeout(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>,
     sender: Option<&Sender<TaskLogStream>>,
     cwd: &str,
@@ -291,10 +264,6 @@ pub fn run_git_logged_with_timeout(gateway_client: fn() -> Result<vw_gateway_cli
     Ok((output, elapsed))
 }
 
-/// 执行 git_branch_name 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn git_branch_name(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, cwd: &str) -> Option<String> {
     let output = run_git(gateway_client, cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
     if !output.status.success() {
@@ -304,10 +273,6 @@ pub fn git_branch_name(gateway_client: fn() -> Result<vw_gateway_client::Gateway
     if value.is_empty() { None } else { Some(value) }
 }
 
-/// 执行 git_repo_root 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn git_repo_root(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, cwd: &str) -> Option<String> {
     let output = run_git(gateway_client, cwd, &["rev-parse", "--show-toplevel"]).ok()?;
     if !output.status.success() {
@@ -317,10 +282,6 @@ pub fn git_repo_root(gateway_client: fn() -> Result<vw_gateway_client::GatewayCl
     if value.is_empty() { None } else { Some(value) }
 }
 
-/// 执行 git_is_clean 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 #[cfg(test)]
 pub fn git_is_clean(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, cwd: &str) -> Result<bool, String> {
     let output = run_git(gateway_client, cwd, &["status", "--porcelain=v1"])?;
@@ -331,10 +292,6 @@ pub fn git_is_clean(gateway_client: fn() -> Result<vw_gateway_client::GatewayCli
     Ok(stdout.trim().is_empty())
 }
 
-/// 执行 git_has_staged_changes 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn git_has_staged_changes(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>, cwd: &str) -> Result<bool, String> {
     let output = run_git(gateway_client, cwd, &["diff", "--cached", "--quiet"])?;
     match output.status.code() {
@@ -344,10 +301,6 @@ pub fn git_has_staged_changes(gateway_client: fn() -> Result<vw_gateway_client::
     }
 }
 
-/// 执行 git_output_failure_detail 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn git_output_failure_detail(output: &GitCommandOutput) -> String {
     build_command_failure_detail(
         output.status.code(),
@@ -358,10 +311,6 @@ pub fn git_output_failure_detail(output: &GitCommandOutput) -> String {
     )
 }
 
-/// 执行 build_review_diff_context 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn build_review_diff_context(gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>,
     project_path: &str,
     source_branch: Option<&str>,

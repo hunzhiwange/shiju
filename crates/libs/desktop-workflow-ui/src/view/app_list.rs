@@ -12,9 +12,6 @@ const SAVED_APPS_SEARCH_INPUT_LINE_HEIGHT: f32 = 20.0;
 const SAVED_APP_RUN_PROMPT_WIDTH: f32 = 520.0;
 const SAVED_APP_RUN_PROMPT_HEIGHT: f32 = 560.0;
 
-/// 构建 saved apps view 对应的界面元素。
-///
-/// 参数由当前工作流状态提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_saved_apps_view(
     i18n: desktop_i18n::I18n,
     state: &WorkflowState,

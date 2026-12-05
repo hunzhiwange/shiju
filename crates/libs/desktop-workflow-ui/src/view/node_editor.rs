@@ -9,9 +9,6 @@ use iced::widget::{column, mouse_area, opaque, row};
 const NODE_EDITOR_CANVAS_PORTION: u16 = 3;
 const NODE_EDITOR_DRAWER_PORTION: u16 = 2;
 
-/// 构建 node editor modal 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_editor_modal<'a, M: Clone + 'static>(
     i18n: desktop_i18n::I18n,
     state: &'a WorkflowState,
@@ -80,9 +77,6 @@ pub fn build_node_editor_modal<'a, M: Clone + 'static>(
     .into()
 }
 
-/// 构建 embedded text editor 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_embedded_text_editor<'a, F>(
     content: &'a text_editor::Content,
     placeholder: &'static str,
@@ -129,9 +123,6 @@ impl std::fmt::Display for StartVariableTypeOption {
     }
 }
 
-/// 构建 node editor header 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_editor_header(
     i18n: desktop_i18n::I18n,
     editor: &super::state::WorkflowNodeEditorDraft,
@@ -189,9 +180,6 @@ fn build_node_connection_hint(i18n: desktop_i18n::I18n) -> Element<'static, Mess
     .into()
 }
 
-/// 构建 node editor tabs 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_editor_tabs(
     i18n: desktop_i18n::I18n,
     has_visual_tab: bool,
@@ -227,9 +215,6 @@ pub fn build_node_editor_tabs(
     tabs.wrap().into()
 }
 
-/// 构建 node editor tab button 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_editor_tab_button(
     label: &'static str,
     tab: WorkflowNodeEditorTab,
@@ -250,9 +235,6 @@ pub fn build_node_editor_tab_button(
         .into()
 }
 
-/// 构建 node advanced dsl section 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_advanced_dsl_section<'a>(
     i18n: desktop_i18n::I18n,
     state: &'a WorkflowState,
@@ -317,9 +299,6 @@ fn node_editor_dsl_key_binding(
         .or_else(|| text_editor::Binding::from_key_press(key_press))
 }
 
-/// 构建 node visual placeholder 对应的界面元素。
-///
-/// 参数由当前工作流状态或编辑草稿提供；返回值是可直接嵌入 iced 视图树的元素。
 pub fn build_node_visual_placeholder(
     i18n: desktop_i18n::I18n,
 ) -> Element<'static, Message> {

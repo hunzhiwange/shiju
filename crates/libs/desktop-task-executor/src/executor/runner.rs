@@ -1,6 +1,4 @@
 //! 任务执行器的 runner.rs 子模块。
-//!
-//! 该模块聚焦任务运行过程中的一个局部职责，供执行器入口组合调用。注释说明边界、错误传播和平台差异，避免调用方需要阅读完整执行链才能理解行为。
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::backend_output::{TASK_AUTOMATION_TOOL_GUARDRAIL, build_model_prompt};
@@ -207,9 +205,6 @@ fn ensure_gateway_stream_done(
     Err("gateway 流式响应未完成：连接在 chat.done 前关闭".to_string())
 }
 
-/// 公开的 execute_gateway_prompt_with_streaming 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn execute_gateway_prompt_with_streaming(endpoint: fn() -> vw_gateway_client::GatewayEndpoint,
     session_id: &str,
@@ -398,9 +393,6 @@ fn gateway_task_stream_request(
     }
 }
 
-/// 公开的 execute_gateway_prompt_with_streaming 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 #[cfg(target_arch = "wasm32")]
 pub fn execute_gateway_prompt_with_streaming(endpoint: fn() -> vw_gateway_client::GatewayEndpoint,
     _session_id: &str,
@@ -417,9 +409,6 @@ pub fn execute_gateway_prompt_with_streaming(endpoint: fn() -> vw_gateway_client
     Err("WASM 平台暂不支持通过网关执行流式任务".to_string())
 }
 
-/// 模块内部可见的 resolve_task_execution_acp_agent 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn resolve_task_execution_acp_agent(task: &Task) -> Option<String> {
     task.acp_agent.as_deref().and_then(normalize_task_acp_agent_input)
@@ -972,9 +961,6 @@ fn execute_task_merge_blocking(endpoint: fn() -> vw_gateway_client::GatewayEndpo
     (task_id, merge_result)
 }
 
-/// 公开的 execute_task_merge_async 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub async fn execute_task_merge_async(endpoint: fn() -> vw_gateway_client::GatewayEndpoint,
     task: Task,
     project_path: String,

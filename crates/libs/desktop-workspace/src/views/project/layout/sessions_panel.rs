@@ -22,13 +22,6 @@ fn project_sessions_panel_container_style(
     session_panel_style(theme, corner_radius)
 }
 
-/// 构建面板界面。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn project_sessions_panel_container<'a, Message: 'a>(
     content: Element<'a, Message>,
     settings_panel_width: f32,

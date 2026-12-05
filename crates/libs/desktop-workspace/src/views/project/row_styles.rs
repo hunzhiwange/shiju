@@ -25,16 +25,6 @@ pub(crate) fn tooltip_bubble_style(_theme: &Theme) -> ContainerStyle {
     }
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `tip`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn tooltip_bubble<'a, Message: 'a>(tip: String) -> iced::widget::Container<'a, Message> {
     container(text(tip).size(12)).padding([6, 10]).style(tooltip_bubble_style)
 }

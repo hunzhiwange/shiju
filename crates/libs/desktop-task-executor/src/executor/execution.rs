@@ -1,9 +1,6 @@
 //! 任务线程与工作树租约的执行生命周期。
 use super::{Sender, TaskLogStream};
 use desktop_task_model::Task;
-/// 公开的 execute_task_async 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub async fn execute_task_async(
     endpoint: fn() -> vw_gateway_client::GatewayEndpoint,
     gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>,
@@ -34,9 +31,6 @@ pub async fn execute_task_async(
     }
 }
 
-/// 公开的 execute_task_retry_async 函数。
-///
-/// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
 pub async fn execute_task_retry_async(
     endpoint: fn() -> vw_gateway_client::GatewayEndpoint,
     gateway_client: fn() -> Result<vw_gateway_client::GatewayClient, String>,

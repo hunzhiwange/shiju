@@ -48,8 +48,6 @@ impl App {
                     .as_millis()
             }
         };
-        // 解析应用程序配置中的各个选项
-        // 终端显示开关
         let cfg_show_terminal =
             cfg.get("show_terminal").and_then(|v: &serde_json::Value| v.as_bool()).unwrap_or(false);
         let cfg_acp_agent = cfg
@@ -57,7 +55,6 @@ impl App {
             .and_then(|v: &serde_json::Value| v.as_str())
             .map(ToString::to_string);
 
-        // Git差异显示配置
         let cfg_show_git_diff_summary = cfg
             .get("show_git_diff_summary")
             .and_then(|v: &serde_json::Value| v.as_bool())
@@ -66,7 +63,6 @@ impl App {
             .get("show_git_diff_highlight")
             .and_then(|v: &serde_json::Value| v.as_bool())
             .unwrap_or(false);
-        // 项目worktree功能开关
         let cfg_project_worktree_enabled = system_settings_cfg.project_worktree_enabled.clone();
         let gateway_client_cfg = config::load_gateway_client_config();
 
@@ -82,12 +78,10 @@ impl App {
         let gateway_cfg_result: Result<_, String> = Ok(full_agent_cfg.gateway.clone());
         let channels_cfg = full_agent_cfg.channels_config.clone();
 
-        // 新建会话时的默认目录
 
         let (open_external_platform, open_external_exists, open_external_app) =
             external_apps::resolve_external_apps(&cfg);
 
-        // 初始化会话相关状态
 
         let recent_meta = load_recent_projects_meta();
 
@@ -102,12 +96,10 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let lsp_manager = lsp_event_sender.as_ref().cloned().map(LspServiceManager::new);
         let channels_settings = settings_builders::build_channels_settings(&channels_cfg);
-        // 创建应用程序实例并初始化所有状态字段
         let mut app = Self {
             #[cfg(not(target_arch = "wasm32"))]
             chat_image_preview: Default::default(),
             git: desktop_git_ui::state::State::new(cfg_show_git_diff_summary, cfg_show_git_diff_highlight),
-            // ========== 基础状态 ==========
             #[cfg(not(target_arch = "wasm32"))]
             startup_state: state::NativeStartupState::Starting,
             #[cfg(not(target_arch = "wasm32"))]
@@ -142,7 +134,6 @@ impl App {
             project_input: Default::default(),
             project_find: Default::default(),
 
-            // ========== 输入和模型配置 ==========
             #[cfg(not(target_arch = "wasm32"))]
             voice: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -152,7 +143,6 @@ impl App {
             acp_settings: super::state::AcpSettingsState::default(),
             mcp_settings: super::state::McpSettingsState::default(),
 
-            // ========== 聊天相关状态 ==========
             chat_view: desktop_chat_view::view_snapshot::SessionViewSnapshot::initial(),
 
             chat_interaction: desktop_chat_view::interaction::State::new(),
@@ -161,7 +151,6 @@ impl App {
 
             usage_center: Default::default(),
 
-            // ========== 窗口和布局 ==========
             window_size: (1200.0, 800.0),
             #[cfg(target_arch = "wasm32")]
             mobile_layout: crate::app::state::MobileLayoutState::new(1200.0, 800.0),
@@ -176,7 +165,6 @@ impl App {
             fullscreen_layout_settling: false,
             startup_resize_checked: false,
 
-            // ========== 设置面板 ==========
             general_settings: desktop_settings_appearance::general_state::State::new(&system_settings_cfg),
             #[cfg(not(target_arch = "wasm32"))]
             web_install: Default::default(),
@@ -184,13 +172,11 @@ impl App {
 
             open_external_platform,
 
-            // ========== 面板拖拽和尺寸 ==========
             file_manager: desktop_workspace::file_manager::FileManagerState::from_config(&cfg),
             status_animation_frame: 0,
 
             model_popover_hover: None,
 
-            // ========== 搜索和缓存 ==========
             search: desktop_search::State::default(),
 
             clipboard_state: desktop_navigation::clipboard::Feedback::new(),
@@ -203,7 +189,6 @@ impl App {
             slash_palette_scroll_id: iced::widget::Id::new("slash_palette"),
             preview_state: desktop_editor::preview::state::State::new(&system_settings_cfg),
 
-            // ========== 光标和窗口位置 ==========
             cursor_position: iced::Point::ORIGIN,
             window_position: (0.0, 0.0),
             main_window_id: None,
@@ -224,10 +209,8 @@ impl App {
 
             spinner_frame: 0,
 
-            // ========== 项目编辑 ==========
             project_editor: Default::default(),
 
-            // ========== Diff和终端 ==========
             terminal_config_persistence: Default::default(),
             terminal: TerminalState::with_system_settings(cfg_show_terminal, &system_settings_cfg),
             terminals_by_project: HashMap::new(),
@@ -268,19 +251,14 @@ impl App {
                 &full_agent_cfg,
             ),
 
-            // ========== 定时任务设置 ==========
             cron_settings: settings::build_cron_settings(&full_agent_cfg),
 
-            // ========== 调度器设置 ==========
             scheduler_settings: settings::build_scheduler_settings(&full_agent_cfg),
 
-            // ========== Hooks 设置 ==========
             hooks_settings: settings::build_hooks_settings(&full_agent_cfg),
 
-            // ========== 运行时设置 ==========
             runtime_settings: settings::build_runtime_settings(&full_agent_cfg),
 
-            // ========== 技能设置 ==========
             skills_settings: desktop_settings_skills::update::state::build_skills_settings(&full_agent_cfg.skills),
 
             web_search_settings: settings::build_web_search_settings(&full_agent_cfg),
@@ -310,48 +288,35 @@ impl App {
                 state
             },
 
-            // ========== 成本控制设置 ==========
             cost_settings: super::state::CostSettingsState::default(),
 
-            // ========== 记忆系统设置 ==========
             memory_settings: settings::build_memory_settings(&full_agent_cfg),
 
             channels_settings,
 
-            // ========== 可靠性设置 ==========
             reliability_settings: settings::build_reliability_settings(&full_agent_cfg),
 
             multimodal_settings: build_multimodal_settings(&full_agent_cfg),
 
-            // ========== 安全设置 ==========
             security_settings: settings::build_security_settings(&full_agent_cfg),
 
-            // ========== 自主性设置 ==========
             autonomy_settings: super::state::AutonomySettingsState::from_config(&autonomy_cfg),
             autonomy_save_in_flight: false,
             autonomy_save_pending: false,
 
-            // ========== 可观测性设置 ==========
             observability_settings: settings::build_observability_settings(&full_agent_cfg),
 
-            // ========== 存储设置 ==========
             storage_settings: settings::build_storage_settings(&full_agent_cfg),
 
-            // ========== 代理设置 ==========
             proxy_settings: settings::build_proxy_settings(&full_agent_cfg),
 
-            // ========== 隧道设置 ==========
             tunnel_settings: settings::build_tunnel_settings(&full_agent_cfg),
 
-            // ========== 主题设置 ==========
             themes_settings: super::state::ThemesSettingsState::default(),
 
             file_tree_interaction: Default::default(),
             input_suggestions: Default::default(),
 
-            // ========== 查找结果标签页 ==========
-
-            // ========== LSP状态（仅非WASM平台） ==========
             #[cfg(not(target_arch = "wasm32"))]
             lsp_events,
             #[cfg(not(target_arch = "wasm32"))]
@@ -364,7 +329,6 @@ impl App {
             knowledge: super::state::KnowledgeUiState::default(),
             workflow_state: crate::apps::workflow::state::WorkflowState::default(),
 
-            // ========== 通知系统 ==========
             notification_state: desktop_navigation::message::notification::OwnedState::new(),
 
             toast_state: desktop_ui_controls::toast::State::new(),

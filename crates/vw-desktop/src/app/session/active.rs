@@ -1,7 +1,4 @@
 //! 维护聊天会话的加载、运行态和 UI 分块派生逻辑。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::loading::{SharedChatMessages, shared_chat_messages};
 use super::view_cache::{SessionViewCacheInsertResult, SessionViewSnapshot};
@@ -163,8 +160,6 @@ impl App {
         );
     }
 
-    /// 执行 replace_active_session_calls 对应的领域操作。
-    ///
     /// 原始调用记录来自会话 UI 快照，单独维护以避免历史加载时覆盖步骤索引。
     #[cfg(test)]
     pub(crate) fn replace_active_session_calls(&mut self, calls: Vec<Value>) {
@@ -267,8 +262,6 @@ impl App {
         self.session_state.session_chat_message_id_cache.get(session_id).cloned()
     }
 
-    /// 执行 mark_session_history_reset_boundary 对应的领域操作。
-    ///
     /// 记录重置时保留的消息 ID 序列，后续网关旧加载结果必须按该边界裁剪。
     pub(crate) fn mark_session_history_reset_boundary(
         &mut self,

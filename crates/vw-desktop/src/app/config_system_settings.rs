@@ -101,8 +101,6 @@ pub(super) fn save_gateway_client_bootstrap_config(config: &GatewayClientSystemS
     assert!(WINDOW_TEST_BOOTSTRAP.get().is_none(), "window fixture must not write bootstrap files");
     bootstrap_store().save_gateway_client_bootstrap_config(config)
 }
-/// 公开函数，执行 load_gateway_client_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn load_gateway_client_config() -> GatewayClientSystemSettingsConfig {
     load_gateway_client_bootstrap_config()
 }
@@ -116,22 +114,16 @@ pub fn update_gateway_client_config(
     bootstrap_store().update_gateway_client_config(update)
 }
 
-/// 公开函数，执行 load_system_settings_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn load_system_settings_config_async() -> Result<AppSystemSettingsConfig, String> {
     config_access().load_system_settings_config_async().await
 }
 
-/// 公开函数，执行 update_system_settings_config_result_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn update_system_settings_config_result_async(
     update: impl FnOnce(&mut AppSystemSettingsConfig) + Send,
 ) -> Result<(), String> {
     config_access().update_system_settings_config_result_async(update).await
 }
 
-/// 公开函数，执行 update_system_settings_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn update_system_settings_config_async(
     update: impl FnOnce(&mut AppSystemSettingsConfig) + Send + 'static,
@@ -141,8 +133,6 @@ pub fn update_system_settings_config_async(
     })
 }
 
-/// 公开函数，执行 update_system_settings_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn update_system_settings_config_async(
     update: impl FnOnce(&mut AppSystemSettingsConfig) + Send + 'static,
@@ -152,8 +142,6 @@ pub fn update_system_settings_config_async(
     })
 }
 
-/// 公开函数，执行 load_system_settings_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn load_system_settings_config() -> AppSystemSettingsConfig {
     config_access().load_system_settings_config()
 }

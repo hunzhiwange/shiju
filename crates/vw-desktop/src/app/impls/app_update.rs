@@ -1,21 +1,4 @@
-//! 应用程序消息更新模块
-//!
-//! 本模块实现了应用程序的核心消息处理逻辑，基于 Elm 架构的更新模式。
-//! 所有用户交互、系统事件和异步操作结果都通过统一的消息机制路由到对应的处理器。
-//!
-//! # 主要功能
-//!
-//! - 消息路由：将不同类型的消息分发到对应的功能模块处理器
-//! - 屏幕上下文感知：根据当前屏幕状态执行不同的逻辑分支
-//! - 快捷键处理：处理复制、粘贴等全局快捷键操作
-//! - 批量消息处理：支持批量执行多个消息以优化性能
-//!
-//! # 架构设计
-//!
-//! 采用 Elm 架构的 Update 模式，所有状态变更都通过消息驱动：
-//! - 每个功能模块有独立的消息类型和更新函数
-//! - 通过模式匹配实现消息分发
-//! - 返回 Task 用于执行异步操作（如剪贴板写入）
+//! 应用消息分派与跨领域更新收尾。
 
 use iced::Task;
 
@@ -165,42 +148,7 @@ fn copy_text_task(text: String, hash: u64) -> Task<Message> {
 }
 
 impl App {
-    /// 处理应用程序消息并更新状态
-    ///
-    /// 这是应用程序的核心更新函数，实现了 Elm 架构中的 update 模式。
-    /// 所有状态变更都通过此函数进行，确保状态变更的可追踪性和可预测性。
-    ///
-    /// # 参数
-    ///
-    /// - `message`: 要处理的消息枚举，包含各种用户交互、系统事件或异步操作结果
-    ///
-    /// # 返回值
-    ///
-    /// 返回 `Task<Message>`，表示可能需要执行的异步操作。返回的 Task 可能是：
-    /// - `Task::none()`: 无需执行任何操作
-    /// - `Task::done()`: 立即产生一个新消息
-    /// - `Task::batch()`: 批量执行多个任务
-    /// - 其他异步任务（如剪贴板操作）
-    ///
-    /// # 消息处理流程
-    ///
-    /// 1. 根据消息类型进行模式匹配
-    /// 2. 检查当前屏幕上下文（某些操作仅在特定屏幕下有效）
-    /// 3. 委托给对应功能模块的更新函数
-    /// 4. 返回可能需要的后续任务
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// // 处理项目消息
-    /// let task = app.update(Message::Project(ProjectMessage::OpenFile(path)));
-    ///
-    /// // 批量处理多个消息
-    /// let task = app.update(Message::Batch(vec![
-    ///     Message::CopyCode(content),
-    ///     Message::Notification(NotificationMessage::Show("已复制".into())),
-    /// ]));
-    /// ```
+    /// 分派消息并执行更新后的跨领域状态同步，返回后续异步任务。
     pub fn update(&mut self, message: Message) -> Task<Message> {
         if matches!(message, Message::View(message::ViewMessage::TaskPetMotionTick)) {
             return self.refresh_task_pet_window();
@@ -444,26 +392,20 @@ impl App {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Message::SkillHub(msg) => message::skill_hub::update(self, msg),
-            // 项目管理相关消息，委托给 project 模块处理
             Message::Project(msg) => message::project::update(self, msg),
 
-            // 视图相关消息，委托给 view 模块处理
             Message::View(msg) => message::view::update(self, msg),
 
-            // Git 版本控制相关消息
             Message::Git(msg) => message::git::update(self, msg),
             #[cfg(not(target_arch = "wasm32"))]
             Message::GitWorkbench(event) => crate::app::git_workbench::update(self, event),
 
-            // 聊天功能相关消息
             #[cfg(not(target_arch = "wasm32"))]
             Message::Voice(event) => message::voice::update(self, event),
             Message::Chat(msg) => message::chat::update(self, msg),
 
-            // 搜索功能相关消息
             Message::Search(msg) => message::search::update(self, msg),
 
-            // 设置相关消息
             Message::Settings(msg) => message::settings::update(self, msg),
             Message::ProjectWorktrees(event) => message::project_worktrees::update(self, event),
             Message::TaskSettingsProjectSelected(path) => {
@@ -483,7 +425,6 @@ impl App {
                 crate::app::components::system_settings::task_settings::modules::update(self, event)
             }
 
-            // 终端相关消息
             #[cfg(not(target_arch = "wasm32"))]
             Message::Terminal(
                 message::TerminalMessage::ClipboardShortcut(..)
@@ -494,7 +435,6 @@ impl App {
             }
             Message::Terminal(msg) => message::terminal::update(self, msg),
 
-            // 预览相关消息
             Message::Preview(msg) => message::preview::update(self, msg),
             Message::PreviewIoFinished { project_path, message } => {
                 message::preview::tab::finish_io(self, project_path.as_deref(), message)
@@ -506,7 +446,6 @@ impl App {
                 message::preview::tab::editor_unfocused(self, project_path.as_deref(), tab_id)
             }
 
-            // 编辑器相关消息
             #[cfg(not(target_arch = "wasm32"))]
             Message::Editor(message::EditorMessage::OpenSearch) => {
                 crate::app::shiju_apps::preview::open_find(self).unwrap_or_else(|| {
@@ -515,20 +454,16 @@ impl App {
             }
             Message::Editor(msg) => message::editor::update(self, msg),
 
-            // 知识库工作台相关消息
             Message::Knowledge(msg) => message::knowledge_tool::update(self, msg),
 
-            // Dify 工作流工具相关消息
             Message::WorkflowTool(msg) => crate::apps::workflow::update(self, msg),
 
             Message::WorkflowManager(msg) => {
                 crate::app::views::workflow_manager::update_app(self, msg)
             }
 
-            // 通知相关消息
             Message::Notification(msg) => message::notification::update(self, msg),
 
-            // 任务看板相关消息
             Message::TaskBoard(msg) => message::task_board::update(self, msg),
             #[cfg(not(target_arch = "wasm32"))]
             Message::TaskQuickActions(msg) => message::task_quick_actions::update(self, msg),
@@ -566,7 +501,6 @@ impl App {
                 }
             },
 
-            // 复制代码到剪贴板
             Message::CopyCode(s) => copy_code(self, s),
             Message::ChatMarkdownSelectionChanged { session_id, message_idx, text_idx, text } => {
                 desktop_chat_view::chat_ui::update_markdown_selection(
@@ -584,7 +518,6 @@ impl App {
                 copy_chat_message(self, session_id, message_idx)
             }
 
-            // 复制文件内容到剪贴板
             Message::CopyFile(path) => match std::fs::read_to_string(path) {
                 Ok(content) => copy_code(self, content),
                 Err(_) => self.show_localized_toast(
@@ -607,7 +540,6 @@ impl App {
                 }
             }
 
-            // 复制完成消息，无需执行任何操作
             Message::CopyDone => Task::none(),
 
             Message::CopyFeedbackExpired(hash) => {
@@ -615,21 +547,16 @@ impl App {
                 Task::none()
             }
 
-            // 关闭错误提示
             Message::CloseError => {
                 self.input_feedback.error_message = None;
                 Task::none()
             }
 
-            // 空消息，无需执行任何操作
             Message::None => Task::none(),
 
-            // 批量消息处理
             Message::Batch(messages) => {
-                // 对每个消息递归调用 update，收集所有返回的 Task
                 let tasks: Vec<Task<Message>> =
                     messages.into_iter().map(|msg| self.update(msg)).collect();
-                // 将多个 Task 合并为一个批量 Task
                 Task::batch(tasks)
             }
 

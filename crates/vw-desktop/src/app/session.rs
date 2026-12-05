@@ -1,7 +1,4 @@
 //! 聚合会话子模块并导出会话 UI 与加载相关能力。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::App;
 #[cfg(test)]
@@ -25,13 +22,11 @@ pub use self::agent_children::{
     AgentChildSession, AgentChildSessionKind, AgentChildSessionStatus,
     agent_child_session_projection,
 };
-/// 对外暴露当前模块需要复用的能力。
 pub use self::chat_ui::{
     CHAT_UI_CHUNK_SIZE, PreparedChatUiChunk, PreparedChatUiMessage, PreparedChatUiPhase,
     chat_ui_chunk_bounds, chat_ui_chunk_start_idx, prepare_chat_ui_chunk_phase,
     prepare_chat_ui_message_phase,
 };
-/// 对外暴露当前模块需要复用的能力。
 pub use self::loading::{
     PreparedSessionOpen, SharedChatMessages, build_session_previews, prepare_bounded_session_open,
     prepare_session_open, prepare_session_open_from_ui_store, prepare_timeline_page,

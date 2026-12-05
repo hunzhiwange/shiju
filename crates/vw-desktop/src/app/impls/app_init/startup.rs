@@ -5,8 +5,6 @@ use iced::Task;
 
 use super::*;
 
-/// 模块内可见函数，执行 build_startup_task 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn build_startup_task(app: &mut App) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {

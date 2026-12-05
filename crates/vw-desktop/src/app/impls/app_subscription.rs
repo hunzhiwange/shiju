@@ -279,8 +279,6 @@ pub(super) fn adapt_global_event(event: desktop_navigation::global_events::Messa
 }
 
 impl App {
-    /// 公开函数，执行 subscription 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn subscription(&self) -> Subscription<Message> {
         let agent = self.agent_stream_subscription();
 

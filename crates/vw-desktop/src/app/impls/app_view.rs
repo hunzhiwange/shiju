@@ -1,24 +1,4 @@
-//! 应用视图模块
-//!
-//! 本模块为 `App` 结构体实现了主视图渲染逻辑，负责构建整个应用的 UI 界面。
-//! 该视图采用分层架构，从上到下依次为：
-//!
-//! - **顶部栏**（top bar）：包含应用标题和全局操作按钮
-//! - **标签栏**（tab bar）：用于在不同功能模块间切换
-//! - **内容区域**（content）：根据当前屏幕状态显示相应的功能视图
-//! - **状态栏**（status bar）：显示应用状态信息
-//!
-//! 此外，该模块还负责处理各种模态框和叠加层的显示逻辑：
-//!
-//! - 系统设置面板
-//! - 通知面板
-//! - 错误提示横幅
-//! - 关于弹窗
-//! - CLI 安装提示
-//! - 文件树重命名对话框
-//! - 会话重命名对话框
-//! - 项目编辑对话框
-//! - 确认对话框
+//! 主窗口布局与按叠加顺序装配的设置、通知、错误及模态浮层。
 
 use iced::Element;
 
@@ -68,34 +48,7 @@ impl App {
         }
     }
 
-    /// 渲染应用的主视图
-    ///
-    /// 该方法是整个应用的视图入口，负责构建完整的 UI 元素树。
-    /// 它根据应用当前的状态（如当前屏幕、是否显示模态框等）来决定渲染哪些组件。
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个 `Element<Message>` 类型的 UI 元素，这是 iced 框架的根视图元素。
-    /// 该元素包含了整个应用的所有可见内容。
-    ///
-    /// # 视图结构
-    ///
-    /// 视图按照以下层次结构进行组织：
-    ///
-    /// 1. **基础布局**：垂直排列的顶部栏、标签栏、内容区域和状态栏
-    /// 2. **系统设置层**：如果启用了系统设置，则在基础布局之上叠加设置面板
-    /// 3. **通知层**：如果通知面板展开，则在主视图之上叠加通知组件
-    /// 4. **错误提示层**：如果存在错误消息，则在最顶部显示红色错误横幅
-    /// 5. **模态框层**：依次叠加各种模态框（关于、CLI 安装、重命名等）
-    ///
-    /// # 示例
-    ///
-    /// ```rust,ignore
-    /// // 在应用的主循环中调用此方法
-    /// fn view(&self) -> Element<Message> {
-    ///     self.app.view()
-    /// }
-    /// ```
+    /// 构建当前页面，并在基础布局上依次叠加设置、通知、错误与模态浮层。
     pub fn view(&self) -> Element<'_, Message> {
         let wallpaper = self.appearance
             .active_theme_skin
@@ -134,7 +87,6 @@ impl App {
             tab_bar = iced::widget::themer(Some(navigation_theme), tab_bar).into();
         }
 
-        // 根据当前屏幕状态选择对应的内容视图
         let content: Element<'_, Message> = match self.navigation_tabs.screen {
             Screen::Home => views::home::view(self),
             Screen::Project => views::project::view(self),
@@ -188,7 +140,6 @@ impl App {
             Screen::ExpertHub => views::expert_hub::view(self),
         };
 
-        // 将内容视图包装在容器中，使其填充整个可用空间
         let content: Element<'_, Message> = iced::widget::container(content)
             .width(iced::Length::Fill)
             .height(iced::Length::Fill)
@@ -201,7 +152,6 @@ impl App {
             views::project::with_terminal_dock(self, content)
         };
 
-        // 构建状态栏组件
         let status_bar: Element<'_, Message> = app_view_status::status_bar(self);
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -234,7 +184,6 @@ impl App {
                 .height(iced::Length::Fill)
                 .into()
         } else if show_tab_bar(self.navigation_tabs.screen, self.navigation_mode.workspace_mode) {
-            // 组装主视图：垂直排列顶部栏、标签栏、内容区域和状态栏
             iced::widget::column![top, tab_bar, content, status_bar]
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill)
@@ -318,8 +267,6 @@ impl App {
             main_view
         };
 
-        // 如果存在错误消息，则在最顶部显示红色错误横幅
-        // 错误横幅包含错误文本和关闭按钮
         let root_content = if let Some(error) = &self.input_feedback.error_message {
             desktop_navigation::view_layout::with_error(
                 main_view,
@@ -348,14 +295,12 @@ impl App {
         let root_content = views::workflow_manager::with_project_drawer(self, root_content);
         let root_content = views::task_board::with_project_access_dialog(self, root_content);
 
-        // 如果显示了"关于"模态框，则在根内容之上叠加
         let root_content: Element<'_, Message> = if self.navigation_panels.show_about_modal {
             iced::widget::stack![root_content, components::about_modal::view(self)].into()
         } else {
             root_content
         };
 
-        // 如果显示了 CLI 安装提示模态框，则在根内容之上叠加
         let root_content: Element<'_, Message> = if self.update_panel.show_cli_install_modal {
             let modal = if self.update_panel.cli_install_modal_use_app_update_action
                 || self.update_panel.cli_install_modal_show_update_action
@@ -376,14 +321,10 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = components::install_web_modal::with_modal(self, root_content);
 
-        // 依次叠加各种功能性模态框
-        // 文件树删除确认模态框
         let root_content = app_view_modals::with_file_tree_delete_confirm(self, root_content);
-        // 会话重命名模态框
         let root_content = app_view_modals::with_session_rename(self, root_content);
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = views::task_board::modals::with_quick_actions(self, root_content);
-        // 项目编辑模态框
         let root_content = app_view_modals::with_project_edit(self, root_content);
         let root_content = app_view_modals::with_git_diff_overlays(self, root_content);
         let root_content = app_view_modals::with_account_details(self, root_content);
@@ -398,7 +339,6 @@ impl App {
         let root_content = views::task_board::with_new_project_dialog(self, root_content);
         let root_content =
             components::system_settings_skills::with_plugin_install(self, root_content);
-        // 确认对话框（问题模态框）
         let root_content = app_view_modals::with_question_modal(self, root_content);
         let root_content = app_view_modals::with_permission_modal(self, root_content);
         let root_content = components::search_panel::with_overlay(self, root_content);

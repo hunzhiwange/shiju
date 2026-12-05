@@ -91,28 +91,20 @@ impl App {
 }
 
 
-/// 公开函数，执行 load_app_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn load_app_config_async() -> Result<serde_json::Value, String> {
     config_access().load_app_config_async().await
 }
 
-/// 公开函数，执行 save_app_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_app_config_async(v: serde_json::Value) -> Result<(), String> {
     config_access().save_app_config_async(v).await
 }
 
-/// 公开函数，执行 update_agents_compat_registry_result_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn update_agents_compat_registry_result_async(
     update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
 ) -> Result<(), String> {
     config_access().update_agents_compat_registry_result_async(update).await
 }
 
-/// 公开函数，执行 update_agents_compat_registry_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn update_agents_compat_registry_async(
     update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) + 'static,
@@ -121,8 +113,6 @@ pub fn update_agents_compat_registry_async(
         Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: saved.tag, result: saved.result }))
 }
 
-/// 公开函数，执行 update_agents_compat_registry_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn update_agents_compat_registry_async(
     update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) + Send + 'static,
@@ -131,26 +121,18 @@ pub fn update_agents_compat_registry_async(
         Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: saved.tag, result: saved.result }))
 }
 
-/// 公开函数，执行 load_app_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn load_app_config() -> serde_json::Value {
     config_access().load_app_config()
 }
 
-/// 公开函数，执行 save_app_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn save_app_config(v: &serde_json::Value) {
     config_access().save_app_config(v)
 }
 
-/// 公开函数，执行 set_config_field 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn set_config_field(key: &str, value: serde_json::Value) {
     config_access().set_config_field(key, value)
 }
 
-/// 公开函数，执行 load_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_project_chat_preferences(
     _project_path: &str,
@@ -158,8 +140,6 @@ pub fn load_project_chat_preferences(
     config_access().load_project_chat_preferences(_project_path)
 }
 
-/// 公开函数，执行 save_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_project_chat_preferences(
     _project_path: &str,
@@ -170,23 +150,17 @@ pub fn save_project_chat_preferences(
     config_access().save_project_chat_preferences(_project_path, _model, _auto_model, _acp_agent)
 }
 
-/// 公开函数，执行 load_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_project_chat_preferences(project_path: &str) -> Option<(String, bool, Option<String>)> {
     config_access().load_project_chat_preferences(project_path)
 }
 
-/// 公开函数，执行 load_project_chat_preferences_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn load_project_chat_preferences_async(
     project_path: &str,
 ) -> Result<Option<(String, bool, Option<String>)>, String> {
     config_access().load_project_chat_preferences_async(project_path).await
 }
 
-/// 公开函数，执行 save_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_project_chat_preferences(
     project_path: &str,
@@ -197,8 +171,6 @@ pub fn save_project_chat_preferences(
     config_access().save_project_chat_preferences(project_path, model, auto_model, acp_agent)
 }
 
-/// 公开函数，执行 save_project_chat_preferences_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_project_chat_preferences_async(
     project_path: &str,
     model: &str,
@@ -208,104 +180,74 @@ pub async fn save_project_chat_preferences_async(
     config_access().save_project_chat_preferences_async(project_path, model, auto_model, acp_agent).await
 }
 
-/// 公开函数，执行 load_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_json_tool_content() -> String {
     config_access().load_json_tool_content()
 }
 
-/// 公开函数，执行 save_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_json_tool_content(_content: &str) {
     config_access().save_json_tool_content(_content)
 }
 
-/// 公开函数，执行 load_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_sql_tool_content() -> String {
     config_access().load_sql_tool_content()
 }
 
-/// 公开函数，执行 save_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_sql_tool_content(_content: &str) {
     config_access().save_sql_tool_content(_content)
 }
 
-/// 公开函数，执行 load_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_html_tool_content() -> String {
     config_access().load_html_tool_content()
 }
 
-/// 公开函数，执行 save_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_html_tool_content(_content: &str) {
     config_access().save_html_tool_content(_content)
 }
 
-/// 公开函数，执行 load_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_json_tool_content() -> String {
     config_access().load_json_tool_content()
 }
 
-/// 公开函数，执行 save_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_json_tool_content(content: &str) {
     config_access().save_json_tool_content(content)
 }
 
-/// 公开函数，执行 save_json_tool_content_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_json_tool_content_async(content: &str) -> Result<(), String> {
     config_access().save_json_tool_content_async(content).await
 }
 
-/// 公开函数，执行 load_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_sql_tool_content() -> String {
     config_access().load_sql_tool_content()
 }
 
-/// 公开函数，执行 save_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_sql_tool_content(content: &str) {
     config_access().save_sql_tool_content(content)
 }
 
-/// 公开函数，执行 save_sql_tool_content_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_sql_tool_content_async(content: &str) -> Result<(), String> {
     config_access().save_sql_tool_content_async(content).await
 }
 
-/// 公开函数，执行 load_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_html_tool_content() -> String {
     config_access().load_html_tool_content()
 }
 
-/// 公开函数，执行 save_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_html_tool_content(content: &str) {
     config_access().save_html_tool_content(content)
 }
 
-/// 公开函数，执行 save_html_tool_content_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_html_tool_content_async(content: &str) -> Result<(), String> {
     config_access().save_html_tool_content_async(content).await
 }

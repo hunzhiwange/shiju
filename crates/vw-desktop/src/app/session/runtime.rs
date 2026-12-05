@@ -1,7 +1,4 @@
 //! 维护聊天会话的加载、运行态和 UI 分块派生逻辑。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 use super::{App, EMPTY_SESSION_ID};
 use crate::app::state::{SessionRuntimeState, SessionToolInventory};

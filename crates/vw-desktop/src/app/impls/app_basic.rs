@@ -21,68 +21,48 @@ impl App {
         desktop_session::message::chat::input::file_search::normalize_file_search_query(query)
     }
 
-    /// 模块内可见函数，执行 is_diff_file_expanded 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     #[cfg(test)]
     pub(crate) fn is_diff_file_expanded(&self, path: &str) -> bool {
         desktop_git_ui::message_git::diff::is_diff_file_expanded(&self.git.expanded_files_set, path)
     }
 
-    /// 模块内可见函数，执行 toggle_diff_file_expanded 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     #[allow(dead_code)]
     pub(crate) fn toggle_diff_file_expanded(&mut self, path: String) {
         desktop_git_ui::message_git::diff::toggle_diff_file_expanded(&mut self.git.expanded_files, &mut self.git.expanded_files_set, path)
     }
 
-    /// 模块内可见函数，执行 ensure_diff_file_expanded 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     #[cfg(test)]
     pub(crate) fn ensure_diff_file_expanded(&mut self, path: String) {
         desktop_git_ui::message_git::diff::ensure_diff_file_expanded(&mut self.git.expanded_files_set, &mut self.git.expanded_files, path)
     }
 
-    /// 模块内可见函数，执行 replace_expanded_files 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     #[allow(dead_code)]
     pub(crate) fn replace_expanded_files(&mut self, files: Vec<String>) {
         desktop_git_ui::message_git::diff::replace_expanded_files(&mut self.git.expanded_files, &mut self.git.expanded_files_set, files)
     }
 
-    /// 模块内可见函数，执行 clear_expanded_files 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn clear_expanded_files(&mut self) {
         desktop_git_ui::message_git::diff::clear_expanded_files(&mut self.git.expanded_files, &mut self.git.expanded_files_set)
     }
 
-    /// 模块内可见函数，执行 set_single_expanded_file 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     #[cfg(test)]
     pub(crate) fn set_single_expanded_file(&mut self, path: String) {
         desktop_git_ui::message_git::diff::set_single_expanded_file(&mut self.git.expanded_files, &mut self.git.expanded_files_set, path)
     }
 
-    /// 模块内可见函数，执行 is_file_tree_dir_expanded 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     #[cfg(test)]
     pub(crate) fn is_file_tree_dir_expanded(&self, path: &str) -> bool {
         self.workspace_state.file_tree_expanded_set.contains(path)
     }
 
-    /// 模块内可见函数，执行 toggle_file_tree_dir_expanded 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn toggle_file_tree_dir_expanded(&mut self, path: String) {
         desktop_file_tree::state::toggle_file_tree_dir_expanded(&mut self.workspace_state.file_tree_expanded, &mut self.workspace_state.file_tree_expanded_set, path)
     }
 
-    /// 模块内可见函数，执行 ensure_file_tree_dir_expanded 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn ensure_file_tree_dir_expanded(&mut self, path: String) {
         desktop_file_tree::state::ensure_file_tree_dir_expanded(&mut self.workspace_state.file_tree_expanded, &mut self.workspace_state.file_tree_expanded_set, path)
     }
 
-    /// 公开函数，执行 title 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn title(&self) -> String {
         desktop_navigation::window_lifecycle::title(self.navigation_tabs.screen, self.general_settings.desktop_locale)
     }
@@ -95,22 +75,16 @@ impl App {
         }
     }
 
-    /// 模块内可见函数，执行 current_file_index 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn current_file_index(&self) -> &[String] {
         self.workspace_state.current_file_index(self.navigation_tabs.project_path.as_deref())
     }
 
-    /// 模块内可见函数，执行 current_file_tree_model 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn current_file_tree_model(
         &self,
     ) -> Option<&crate::app::components::file_tree::model::FileTreeNode> {
         self.navigation_tabs.project_path.as_ref().and_then(|path| self.workspace_state.file_tree_model_cache.get(path))
     }
 
-    /// 模块内可见函数，执行 refresh_search_panel_file_cache 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn refresh_search_panel_file_cache(&mut self) {
         self.workspace_state.refresh_search_panel(
             self.navigation_tabs.project_path.as_deref(),
@@ -118,30 +92,22 @@ impl App {
         );
     }
 
-    /// 模块内可见函数，执行 cached_search_panel_file_results 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn cached_search_panel_file_results(&self) -> &[String] {
         &self.workspace_state.search_panel_file_cache_results
     }
 
-    /// 模块内可见函数，执行 refresh_file_search_cache 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn refresh_file_search_cache(&mut self) {
         let mut state = std::mem::take(&mut self.input_suggestions);
         state.refresh_file_cache(self.current_file_index(), self.navigation_tabs.project_path.as_deref(), self.workspace_state.file_index_revision);
         self.input_suggestions = state;
     }
 
-    /// 模块内可见函数，执行 cached_file_search_entries 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn cached_file_search_entries(
         &self,
     ) -> &[crate::app::message::chat::input::FileSearchResult] {
         &self.input_suggestions.file_search_cache_entries
     }
 
-    /// 模块内可见函数，执行 set_file_index 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn set_file_index(&mut self, path: &str, files: Vec<String>) {
         self.workspace_state.set_file_index(path, files);
         self.refresh_search_panel_file_cache();
@@ -161,14 +127,10 @@ impl App {
         }
     }
 
-    /// 模块内可见函数，执行 has_file_index 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub(crate) fn has_file_index(&self, path: &str) -> bool {
         self.workspace_state.file_index_cache.contains_key(path)
     }
 
-    /// 模块内可见函数，执行 can_open_external 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     #[cfg(test)]
     pub(crate) fn can_open_external(&self, target: ExternalOpenApp) -> bool {
         desktop_navigation::external_apps_update::can_open_external(
@@ -177,8 +139,6 @@ impl App {
         )
     }
 
-    /// 公开函数，执行 push_notification 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn push_notification(&mut self, message: String) {
         desktop_navigation::components::notification::push_notification(
             &mut self.notification_state.notifications, &mut self.notification_state.next_notification_id, message,
@@ -226,8 +186,6 @@ impl App {
         );
     }
 
-    /// 公开函数，执行 show_toast 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn show_toast(
         &mut self,
         kind: ToastKind,
@@ -246,8 +204,6 @@ impl App {
         )
     }
 
-    /// 公开函数，执行 show_success_toast 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn show_localized_toast(
         &mut self,
         kind: ToastKind,
@@ -276,8 +232,6 @@ impl App {
         self.show_toast(ToastKind::Success, message)
     }
 
-    /// 公开函数，执行 show_error_toast 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn show_error_toast(
         &mut self,
         message: impl Into<String>,
@@ -299,8 +253,6 @@ impl App {
         self.show_toast(ToastKind::Warning, message)
     }
 
-    /// 公开函数，执行 theme 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn theme(&self) -> Theme {
         self.appearance.app_theme.clone()
     }
@@ -317,14 +269,10 @@ impl App {
         desktop_navigation::window_lifecycle::window_style(theme)
     }
 
-    /// 公开函数，执行 effective_editor_theme 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn effective_editor_theme(&self) -> Theme {
         self.appearance.effective_editor_theme().clone()
     }
 
-    /// 公开函数，执行 effective_editor_theme_ref 对应的应用流程。
-    /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
     pub fn effective_editor_theme_ref(&self) -> &Theme {
         self.appearance.effective_editor_theme()
     }

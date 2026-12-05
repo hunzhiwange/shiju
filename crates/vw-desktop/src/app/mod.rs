@@ -1,16 +1,10 @@
 //! 汇总应用层模块声明和对外导出，是桌面应用核心模块的入口。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
 
 pub(crate) mod account;
 #[cfg(not(target_arch = "wasm32"))]
 mod chat_image_preview;
-/// assets 子模块，拆分当前领域的局部职责。
 pub mod assets;
-/// components 子模块，拆分当前领域的局部职责。
 pub mod components;
-/// config 子模块，拆分当前领域的局部职责。
 pub mod config;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod cli_workbench;
@@ -32,38 +26,27 @@ pub(crate) mod provider_link_preview;
 pub(crate) mod mcp_link_preview;
 #[cfg(test)]
 mod desktop_integration_46_tests;
-/// desktop_models 子模块，拆分当前领域的局部职责。
 pub mod desktop_models;
 pub(crate) mod desktop_notification;
 #[cfg(test)]
 mod desktop_integration_29_tests;
 pub(crate) mod desktop_update;
-/// files 子模块，拆分当前领域的局部职责。
 pub mod files;
-/// git 子模块，拆分当前领域的局部职责。
 pub mod git;
 pub mod i18n;
 mod impls;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod installer_update;
-/// lsp 子模块，拆分当前领域的局部职责。
 pub mod lsp;
-/// message 子模块，拆分当前领域的局部职责。
 pub mod message;
-/// models 子模块，拆分当前领域的局部职责。
 pub(crate) mod models;
 /// 原生系统菜单（macOS）。
 pub(crate) mod native_menu;
 mod page_history;
-/// preview 子模块，拆分当前领域的局部职责。
 pub mod preview;
-/// projects 子模块，拆分当前领域的局部职责。
 pub mod projects;
-/// provider 子模块，拆分当前领域的局部职责。
 pub mod provider;
-/// session 子模块，拆分当前领域的局部职责。
 pub mod session;
-/// session_gateway 子模块，拆分当前领域的局部职责。
 pub mod session_gateway;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod digital_employees;
@@ -72,19 +55,13 @@ pub(crate) mod shiju_apps;
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(dead_code, unused_imports)]
 pub(crate) mod skill_hub;
-/// state 子模块，拆分当前领域的局部职责。
 pub mod state;
 pub(crate) mod subagents;
-/// task 子模块，拆分当前领域的局部职责。
 pub mod task;
-/// terminal 子模块，拆分当前领域的局部职责。
 pub mod terminal;
-/// theme_catalog 子模块，拆分当前领域的局部职责。
 pub mod theme_catalog;
-/// ui 子模块，拆分当前领域的局部职责。
 pub mod ui;
 mod ui_types;
-/// views 子模块，拆分当前领域的局部职责。
 pub mod views;
 /// 本机语音能力与权限边界。
 pub mod voice;
@@ -97,10 +74,6 @@ pub(crate) mod webview_runtime;
 pub(crate) static TEST_PROCESS_STATE_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
 
-/// 执行 project_dirs 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub(crate) fn project_dirs() -> Option<directories::ProjectDirs> {
     if let Some(directory) =
         std::env::var_os("VIBEWINDOW_CONFIG_DIR").filter(|value| !value.is_empty())
@@ -126,7 +99,6 @@ pub(crate) fn project_dirs() -> Option<directories::ProjectDirs> {
     directories::ProjectDirs::from("dev", "VibeWindow", APP_NAME)
 }
 
-/// 对外暴露当前模块需要复用的能力。
 pub use self::config::{
     gateway_client, gateway_client_endpoint, load_app_config, load_autonomy_config,
     load_browser_config, load_browser_config_async, load_channels_config, load_cron_config,
@@ -166,37 +138,25 @@ pub use self::config::{
     update_tunnel_config, update_tunnel_config_async, update_tunnel_config_result,
     update_web_search_config, update_web_search_config_async, update_web_search_config_result,
 };
-/// 对外暴露当前模块需要复用的能力。
 pub use self::files::{FileIndexLoadResult, load_file_index, refresh_file_index};
-/// 对外暴露当前模块需要复用的能力。
 pub use self::git::{
     git_discard_file, git_discard_hunk, git_revert_line_delete, git_revert_line_restore,
 };
-/// 对外暴露当前模块需要复用的能力。
 pub use self::message::{after, spawn_blocking_opt};
-/// 对外暴露当前模块需要复用的能力。
 pub use self::preview::{PreviewTab, preview_open_error, safe_preview};
-/// 对外暴露当前模块需要复用的能力。
 pub use self::projects::{
     load_recent_projects, load_recent_projects_meta, push_recent_project, save_recent_projects,
     save_recent_projects_meta,
     save_recent_projects_meta_background,
 };
-/// 对外暴露当前模块需要复用的能力。
 pub(crate) use self::state::{AgentRequest, QueueItem};
-/// 对外暴露当前模块需要复用的能力。
 pub use self::state::{App, AppTab, CookieConfig, RecentProjectMeta, WebBookmark};
-/// 对外暴露当前模块需要复用的能力。
 pub use self::terminal::{Shell, TerminalState, TerminalTheme, build_palette};
-/// 对外暴露当前模块需要复用的能力。
 pub(crate) use self::ui_types::FocusArea;
-/// 对外暴露当前模块需要复用的能力。
 pub use self::ui_types::{DiffTheme, Message, Screen, SettingsTab, TodoPanelPlacement};
 
 pub use desktop_settings_channels::state::ChannelQrFlowSnapshot;
-/// 对外暴露当前模块需要复用的能力。
 pub use config_ui::PreviewAutoSaveMode;
-/// 对外暴露当前模块需要复用的能力。
 pub use runtime_time as time;
 
 #[cfg(test)]

@@ -745,10 +745,8 @@ impl Backend {
 
     /// The whole buffer as text, scrollback first and the visible screen last.
     ///
-    /// [`Term::bounds_to_string`] does the work: it already trims each line at
-    /// its last written cell, skips wide-character spacers, collapses tab runs
-    /// and joins a row flagged `WRAPLINE` to the next, so what comes back is
-    /// logical lines rather than however the window happened to split them.
+    /// [`Term::bounds_to_string`] trims trailing blanks, skips wide-character
+    /// spacers, collapses tab runs, and joins `WRAPLINE` rows into logical lines.
     ///
     /// Unlike [`Self::renderable_content`] this reads the terminal itself, not
     /// the last synced snapshot of it.

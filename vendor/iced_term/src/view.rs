@@ -459,7 +459,6 @@ impl<'a> TerminalView<'a> {
             _ => {},
         }
 
-        // Handle link hover if applicable
         if state.keyboard_modifiers == Modifiers::COMMAND {
             commands.push(Command::ProcessLink(
                 LinkAction::Hover,
@@ -627,13 +626,11 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
         let font_size = self.term.font.size;
         let font_scale_factor = self.term.font.scale_factor;
         let geom = self.term.cache.draw(renderer, text_area.size(), |frame| {
-            // Precompute constants used in the inner loop
             let display_offset = content.grid.display_offset() as f32;
             let cell_size = Size::new(cell_width, cell_height);
             let half_w = cell_width * 0.5;
             let half_h = cell_height * 0.5;
-            // We use the background pallete color as a default
-            // because the widget global background color must be the same
+            // Match the widget's global background color.
             let default_bg = self
                 .term
                 .theme
@@ -648,18 +645,14 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
             let mut adaptive_bg = None;
 
             for indexed in content.grid.display_iter() {
-                // Compute per-cell geometry cheaply
                 let line = indexed.point.line.0;
                 let col = indexed.point.column.0 as f32;
 
-                // Resolve position point for this cell
                 let x = col * cell_width;
                 let y = (line as f32 + display_offset) * cell_height;
                 let cell_center_y = y + half_h;
                 let cell_center_x = x + half_w;
 
-                // If the new line was detected,
-                // need to flush pending background rect and init the new one
                 if last_line != Some(line) {
                     if bg_batch_rect.can_flush() {
                         let line = last_line.unwrap_or(line);
@@ -690,7 +683,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                 // The cursor glyph uses the background before selection or reverse video.
                 let cell_bg = bg;
 
-                // Handle dim, inverse, and selected text
                 if indexed
                     .cell
                     .flags
@@ -709,10 +701,8 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                 // Batch draw backgrounds: skip default background (container already paints it)
                 if bg != default_bg {
                     if bg_batch_rect.can_extend(bg, x) {
-                        // Same color and contiguous: extend current run
                         bg_batch_rect.extend(cell_width);
                     } else {
-                        // New colored run (or non-contiguous): flush previous run if any
                         if bg_batch_rect.can_flush() {
                             frame.fill(
                                 &bg_batch_rect.build(line),
@@ -720,7 +710,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                             );
                         }
 
-                        // Start a new run but do not draw yet; wait for potential extensions
                         bg_batch_rect = BackgroundRect::default()
                             .with_cell_height(cell_height)
                             .with_display_offset(display_offset)
@@ -730,7 +719,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                             .with_width(cell_width);
                     }
                 } else if bg_batch_rect.can_flush() {
-                    // Background returns to default, flush current background rect and init the new one
                     frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
 
                     bg_batch_rect = BackgroundRect::default()
@@ -757,7 +745,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     );
                 }
 
-                // Handle cursor rendering
                 if content.grid.cursor.point == indexed.point
                     && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
                 {
@@ -768,7 +755,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     frame.fill(&cursor_rect, cursor_color);
                 }
 
-                // Draw text
                 if indexed.c != ' ' && indexed.c != '\t' {
                     // The glyph under the block cursor must contrast with
                     // the cursor rect (painted above in the cell's pre-swap
@@ -781,7 +767,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     {
                         fg = cell_bg;
                     }
-                    // Resolve font style (bold/italic) from cell flags
                     let mut font = self.term.font.font_type;
                     if indexed
                         .cell
@@ -809,7 +794,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                 }
             }
 
-            // Flush any remaining background run at the end
             if bg_batch_rect.can_flush() {
                 frame.fill(
                     &bg_batch_rect.build(last_line.unwrap_or(0)),

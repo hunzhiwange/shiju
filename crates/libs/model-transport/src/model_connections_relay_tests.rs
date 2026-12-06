@@ -1468,6 +1468,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn sigit_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("sigit").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn qwen_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("qwen").await;
     }

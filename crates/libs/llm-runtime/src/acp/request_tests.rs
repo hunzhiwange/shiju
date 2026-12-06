@@ -479,11 +479,11 @@ fn managed_dirac_subscription_requires_bound_official_responses() {
 }
 
 #[test]
-fn managed_glm_and_grok_subscriptions_require_bound_official_responses() {
+fn managed_glm_grok_and_sigit_subscriptions_require_bound_official_responses() {
     use crate::prompt::acp_connection_protocol;
     use model_protocols::ModelProtocol::Chat;
 
-    for agent in ["glm-acp-agent", "grok"] {
+    for agent in ["glm-acp-agent", "grok", "sigit"] {
         let mut model = bound_model("openai", "openai-responses");
         model.api.url = "https://api.openai.com/v1".into();
         assert_eq!(

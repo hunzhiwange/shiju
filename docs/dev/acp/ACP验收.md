@@ -1301,6 +1301,14 @@ Rust重型命令经scripts/cargo_slot.py的slot(number=6)串行执行，CARGO_TA
 没有运行桌面编译、全仓测试/构建、全特性Clippy、全仓格式检查、wasm或Makefile，也没有在页面创建后追加浏览器、页面构建或页面测试。完整文件创建、实际模型绑定、目录边界及本任务配置恢复均有最终轮新证据；原生免审批、其他操作系统和飞书配置变化归因仍不在本次通过声明内。
 
 
+## siGit Code 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验受管 siGit Code 1.7.10 v4。接通已绑定的官方 OpenAI Token Sharing 后，原会话因继承的 MCP 配置被原生端拒绝。归档原会话，仅为 siGit 临时选择空 MCP 清单后重放原提示。
+
+替代会话 HTTP 200、curl 0、69.270244 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-sigit / sigit`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。同会话中继账本确认 7 条 OpenAI HTTP 200，实际请求与响应模型均为 `gpt-6.2-sol`。
+
+工具写入 `acpdemo/sigit/` 的 5 个文件，编辑器和运行说明通过静态核对。目标外 Git 状态一致，文件摘要差异为 Git 忽略的 RustCodeGraph 运行文件。两项定向测试通过，未运行浏览器或页面构建。有效预设恢复停用并继承 MCP，订阅连接保持原选择，临时网关已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/30-sigit.md)
+
 # siGit Code 验收（2026-11-18）
 
 结论：**指定模型完整文件创建验收通过**。首次客户端300秒超时后，通过现有续传接口取得原请求chat.done；不把HTTP200或诊断结果当成成功终态。

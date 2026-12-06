@@ -6,6 +6,7 @@ pub const COMPACTION_STARTED_TEXT: &str = "正在压缩会话";
 pub const COMPACTION_COMPLETED_TEXT: &str = "压缩完成";
 pub const COMPACTION_FAILED_TEXT: &str = "会话压缩失败";
 pub const COMPACTION_CANCELLED_TEXT: &str = "会话压缩已取消";
+pub const PLAN_RUN_PLANNING_SUCCEEDED: &str = "plan_run_planning_succeeded";
 
 /// 单步或整轮会话的 token 使用统计。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

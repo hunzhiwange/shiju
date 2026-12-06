@@ -139,12 +139,18 @@ async fn plan_run_binds_child_session_info_with_parent() {
         "规划 · bind-demo",
         "user prompt",
         "assistant reply",
+        Some(created),
     )
     .await
     .expect("history persist should succeed");
 
     let chat = session_store::ui_store::load_session_any(session_id)
         .expect("ChatSession should be loadable");
+    assert!(chat.steps.iter().any(|step| {
+        step.finish_reason.as_deref() == Some(session_ui_types::PLAN_RUN_PLANNING_SUCCEEDED)
+            && step.started_ms == created
+            && step.finished_ms.is_some_and(|finished| finished >= created)
+    }));
     assert!(
         !chat.messages.is_empty() || !chat.calls.is_empty(),
         "messages or calls must be non-empty for desktop render"
@@ -406,7 +412,7 @@ async fn plan_run_retry_replaces_legacy_failure_history_and_preserves_title() {
     ui_store::save_session_scoped(&legacy, scope).unwrap();
 
     ensure_plan_run_session_info(session_id, Some("parent-chat"), root).await.unwrap();
-    persist_plan_run_session_history(session_id, root, "Stage label", "retry prompt", "new answer")
+    persist_plan_run_session_history(session_id, root, "Stage label", "retry prompt", "new answer", None)
         .await
         .unwrap();
 

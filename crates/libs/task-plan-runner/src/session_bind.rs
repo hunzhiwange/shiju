@@ -5,7 +5,9 @@ use agent_project as project;
 use session_info::{Info, TimeInfo};
 use session_store::FirstResponseCommit;
 use crate::store_port as ui_store;
-use session_ui_types::{ChatMessage, ChatRole, ChatSession};
+use session_ui_types::{
+    ChatMessage, ChatRole, ChatSession, ChatSessionStep, PLAN_RUN_PLANNING_SUCCEEDED,
+};
 use std::path::Path;
 use vw_api_transport::id::TenantScope;
 
@@ -59,12 +61,14 @@ pub async fn ensure_plan_run_session_info(
 }
 
 /// 原子提交本次成功的 user/assistant 历史和阶段标题。
+/// 已通过任务清单校验的规划可传入开始时间，同步保存规划终态。
 pub async fn persist_plan_run_session_history(
     session_id: &str,
     root: &str,
     title: &str,
     user_content: &str,
     assistant_content: &str,
+    planning_started_ms: Option<u64>,
 ) -> Result<(), String> {
     let session_id = session_id.trim();
     let root = root.trim();
@@ -136,6 +140,28 @@ pub async fn persist_plan_run_session_history(
             },
         ];
         chat.message_ids = vec![None, None];
+        if let Some(started_ms) = planning_started_ms {
+            let next_index = chat
+                .steps
+                .iter()
+                .map(|step| step.index)
+                .max()
+                .map_or(Some(0), |index| index.checked_add(1))
+                .ok_or_else(|| "无法保存规划终态：会话步骤序号已用尽".to_string())?;
+            chat.steps.push(ChatSessionStep {
+                index: next_index,
+                turn_id: None,
+                started_ms,
+                finished_ms: Some(now.max(started_ms)),
+                finish_reason: Some(PLAN_RUN_PLANNING_SUCCEEDED.to_owned()),
+                start_snapshot_path: None,
+                finish_snapshot_path: None,
+                usage: Default::default(),
+                cost_usd: None,
+                model: None,
+                tool_timings: Vec::new(),
+            });
+        }
         chat.updated_ms = chat.updated_ms.max(now);
         chat.title = info.title;
         if pending {

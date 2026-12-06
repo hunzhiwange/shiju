@@ -167,3 +167,55 @@ fn stored_subagent_outcomes_restore_without_a_measured_interval() {
         assert!(!restored.can_interrupt);
     }
 }
+
+#[test]
+fn stored_planning_completion_has_no_dependency_on_model_turn_metadata() {
+    let mut planning = session("task-plan", Some("parent"), false);
+    planning.slug = Info::plan_run_slug(&planning.slug);
+    let stored = ChatSession {
+        id: planning.id.clone(),
+        title: "Planning".into(),
+        messages: Vec::new(),
+        message_ids: Vec::new(),
+        calls: Vec::new(),
+        steps: vec![serde_json::from_value(serde_json::json!({
+            "index": 0,
+            "started_ms": 20,
+            "finished_ms": 30,
+            "finish_reason": PLAN_RUN_PLANNING_SUCCEEDED,
+        })).unwrap()],
+        created_ms: 10,
+        updated_ms: 30,
+    };
+    let summary = summarize(&planning, None, Some(&stored));
+    assert_eq!(summary.status, GatewaySubagentStatus::Succeeded);
+    assert_eq!(summary.started_at_ms, Some(20));
+    assert_eq!(summary.finished_at_ms, Some(30));
+}
+
+#[test]
+fn only_completed_planning_events_recover_legacy_planning_sessions() {
+    let event = |role, event_type, status, session_id: &str| ChatMessage {
+        role,
+        content: format!("tool workflow_node\n{}\n", serde_json::json!({
+            "tool_call_id": "plan-run-task-planning",
+            "status": status,
+            "metadata": {
+                "plan_run": true,
+                "event_type": event_type,
+                "task_id": "task",
+                "session_id": session_id,
+            },
+        })),
+        model: None,
+        think_timing: Vec::new(),
+        processing_timing: None,
+    };
+    let history = [
+        event(ChatRole::User, "plan_created", "completed", "user-plan"),
+        event(ChatRole::Assistant, "plan_created", "error", "failed-plan"),
+        event(ChatRole::Assistant, "planning_started", "running", "running-plan"),
+        event(ChatRole::Assistant, "plan_created", "completed", "task-plan"),
+    ];
+    assert_eq!(completed_planning_sessions(&history).collect::<Vec<_>>(), ["task-plan"]);
+}

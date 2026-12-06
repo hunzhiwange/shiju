@@ -218,6 +218,7 @@ where
     // 网关 plan-run 固定目标模式：规划提示始终要求独立验收关卡。
     let planning_prompt = build_goal_planning_prompt_for_dir(task_id, &request.query, &plan_abs);
     let (planning_delta_tx, mut planning_delta_rx) = tokio::sync::mpsc::channel(64);
+    let planning_started_ms = crate::host::host().now_ms();
     let planning_run = runner.run_session(
         SessionRunRequest {
             session_id: planning_session.clone(),
@@ -275,17 +276,6 @@ where
     let planning_output = match planning_result.and_then(require_stage_response) {
         Ok(mut output) => {
             append_descendant_evidence(&mut output, &planning_descendants);
-            if let Err(error) = persist_plan_run_session_history(
-                &planning_session,
-                root,
-                &planning_title,
-                &planning_prompt,
-                &output,
-            )
-            .await
-            {
-                tracing::warn!(session_id = %planning_session, %error, "提交规划会话历史失败");
-            }
             output
         }
         Err(mut error) => {
@@ -301,9 +291,20 @@ where
 
     let restrict_files = selected_acp_agent(request.acp_agent.as_deref()).is_some();
     let tasks_json_path = plan_abs.join("tasks.json");
-    let document = match check_plan_file(&plan_abs, &tasks_json_path, restrict_files)
-        .and_then(|()| load_tasks_json(&tasks_json_path))
-    {
+    let plan = check_plan_file(&plan_abs, &tasks_json_path, restrict_files)
+        .and_then(|()| load_tasks_json(&tasks_json_path));
+    if let Err(error) = persist_plan_run_session_history(
+        &planning_session,
+        root,
+        &planning_title,
+        &planning_prompt,
+        &planning_output,
+        plan.is_ok().then_some(planning_started_ms),
+    )
+    .await {
+        tracing::warn!(session_id = %planning_session, %error, "提交规划会话历史失败");
+    }
+    let document = match plan {
         Ok(document) => document,
         Err(error) => {
             let preview = truncate_for_error(&planning_output, 800);
@@ -708,6 +709,7 @@ where
                     &continuation_title,
                     &continuation_prompt,
                     &output,
+                    None,
                 )
                 .await
                 {
@@ -906,11 +908,17 @@ where
 
         match result {
             Ok(output) => {
-                let result =
-                    persist_plan_run_session_history(&session_id, &root, &title, &query, &output)
-                        .await
-                        .map(|()| output)
-                        .map_err(|error| format!("子任务会话持久化失败: {error}"));
+                let result = persist_plan_run_session_history(
+                    &session_id,
+                    &root,
+                    &title,
+                    &query,
+                    &output,
+                    None,
+                )
+                .await
+                .map(|()| output)
+                .map_err(|error| format!("子任务会话持久化失败: {error}"));
                 return (launch.index, launch.task, launch.task_file_display, result);
             }
             Err(error) if retry_attempt < SUBTASK_RETRY_MAX_ATTEMPTS => {

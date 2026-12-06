@@ -18,7 +18,9 @@ use session_info::Info;
 use session_port::SessionScope;
 use session_port::child_agent::{ChildAgentTaskSnapshot, ChildAgentTaskState};
 use session_store::ui_store;
-use session_ui_types::{ChatMessage, ChatRole, ChatSession, SessionMessageRecord};
+use session_ui_types::{
+    ChatMessage, ChatRole, ChatSession, PLAN_RUN_PLANNING_SUCCEEDED, SessionMessageRecord,
+};
 use vw_api_session::session::{
     GatewaySubagentFollowupBody, GatewaySubagentInterruptBody, GatewaySubagentStatus,
     GatewaySubagentSummary,
@@ -76,6 +78,7 @@ pub async fn list<H: SessionHost>(
                         summarize_in_scope(&scope, &project_id, &parent.id, &child, live)
                     })
                     .collect::<Result<Vec<_>, ApiError>>()?;
+                recover_planning_completions(&scope, &project_id, &parent.id, &mut roster)?;
                 let unbound = roster.iter().filter(|summary| summary.agent.is_none());
                 let agent_keys = load_scoped_agent_keys(
                     &agent_paths::paths().home,
@@ -107,6 +110,7 @@ pub async fn get<H: SessionHost>(
     with_subagent::<H, _>(parent_id, child_id, query, headers, SubagentAccess::Conversation, |scope, project, parent, child| {
         let live = global_child_agent_coordinator().snapshot(parent, &child.id);
         let mut summary = summarize_in_scope(scope, project, parent, child, live)?;
+        recover_planning_completions(scope, project, parent, std::slice::from_mut(&mut summary))?;
         if summary.agent.is_none() {
             summary.agent = load_scoped_agent_keys(
                 &agent_paths::paths().home,
@@ -344,6 +348,57 @@ fn transcript(
         .map_err(storage_error)
 }
 
+fn recover_planning_completions(
+    scope: &SessionScope,
+    project: &str,
+    parent: &str,
+    rows: &mut [GatewaySubagentSummary],
+) -> Result<(), ApiError> {
+    let mut unresolved = rows
+        .iter_mut()
+        .filter(|row| {
+            row.plan_run
+                && row.status == GatewaySubagentStatus::Unknown
+                && row.session_id.ends_with("-plan")
+        })
+        .map(|row| (row.session_id.clone(), row))
+        .collect::<HashMap<_, _>>();
+    if !unresolved.is_empty()
+        && let Some(parent) = transcript(scope.tenant(), project, parent)?
+    {
+        for id in completed_planning_sessions(&parent.messages) {
+            if let Some(row) = unresolved.remove(&id) {
+                row.status = GatewaySubagentStatus::Succeeded;
+                row.initializing = false;
+            }
+            if unresolved.is_empty() {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn completed_planning_sessions(messages: &[ChatMessage]) -> impl Iterator<Item = String> + '_ {
+    messages
+        .iter()
+        .rev()
+        .filter(|message| matches!(message.role, ChatRole::Assistant | ChatRole::Tool))
+        .flat_map(|message| message.content.lines().zip(message.content.lines().skip(1)))
+        .filter(|(header, body)| header.trim() == "tool workflow_node" && body.contains("plan_created"))
+        .filter_map(|(_, body)| {
+            let event = serde_json::from_str::<serde_json::Value>(body).ok()?;
+            let metadata = event.get("metadata")?;
+            let session = metadata.get("session_id")?.as_str()?;
+            let task = metadata.get("task_id")?.as_str()?;
+            (event.get("status")?.as_str()? == "completed"
+                && event.get("tool_call_id")?.as_str()? == format!("plan-run-{task}-planning")
+                && metadata.get("plan_run")?.as_bool()?
+                && metadata.get("event_type")?.as_str()? == "plan_created")
+                .then(|| session.to_owned())
+        })
+}
+
 fn summarize_in_scope(
     scope: &SessionScope,
     project: &str,
@@ -440,6 +495,17 @@ fn apply_stored_state(
         .rfind(|message| message.role == ChatRole::User)
         .map(|message| task_summary(message.content.trim()))
         .filter(|task| !task.is_empty());
+    if summary.plan_run
+        && let Some(step) = session.steps.iter().rev().find(|step| {
+            step.finish_reason.as_deref() == Some(PLAN_RUN_PLANNING_SUCCEEDED)
+                && step.finished_ms.is_some()
+        })
+    {
+        summary.status = GatewaySubagentStatus::Succeeded;
+        summary.started_at_ms = Some(step.started_ms);
+        summary.finished_at_ms = step.finished_ms;
+        return;
+    }
     let Some((position, assistant)) = session
         .messages
         .iter()

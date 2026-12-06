@@ -9,10 +9,17 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         profile.config().args == ["--acp"],
         "ACP codebuddy custom launch arguments has not been verified"
     );
-    anyhow::ensure!(
-        profile.model_supports_temperature,
-        "CodeBuddy Chat requires a model supporting temperature"
-    );
+    if !profile.model_supports_temperature {
+        // The pinned client's Chat SDK can supply sampling options even when
+        // the subscription deployment owns sampling. Only that bound relay
+        // strips those options before forwarding the request.
+        anyhow::ensure!(
+            profile.model_has_connection
+                && super::launch_route("codebuddy", profile)
+                    .is_ok_and(|route| model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)),
+            "CodeBuddy Chat requires a model supporting temperature"
+        );
+    }
     let url = reqwest::Url::parse(endpoint)?;
     anyhow::ensure!(
         url.scheme() == "http"

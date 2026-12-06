@@ -585,7 +585,17 @@ impl ProviderTransport {
         let openclaw_chat = source == P::Chat && identity.session.ends_with(":openclaw");
         let openclaw_chat_subscription = openclaw_chat
             && chatgpt_plan
-            && crate::routing_selection::is_openclaw_subscription_bridge(&route);
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        let codebuddy_chat = source == P::Chat && identity.session.ends_with(":codebuddy");
+        let codebuddy_subscription = codebuddy_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if codebuddy_chat && route.conversion_required && !codebuddy_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if codebuddy_subscription {
+            prepare_codebuddy_subscription(&mut input)?;
+        }
         if openclaw_chat && route.conversion_required && !openclaw_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
@@ -598,6 +608,8 @@ impl ProviderTransport {
         {
             return Err(StatusCode::FORBIDDEN);
         }
+        let inline_chat_subscription =
+            cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -841,6 +853,9 @@ impl ProviderTransport {
                 &identity.model,
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
+        } else if codebuddy_subscription {
+            let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
+            model_protocol::chat::prepare(model, &identity.model, &chat)?
         } else {
             model_protocol::chat::prepare(model, &identity.model, body)?
         };
@@ -877,7 +892,7 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
-        if cursor_subscription || auggie_subscription || gemini_subscription || openclaw_chat_subscription {
+        if inline_chat_subscription || auggie_subscription {
             // Chat validation already checked the limit against the bound model.
             // Subscription Responses supplies its own generation limit.
             body.as_object_mut()
@@ -889,7 +904,7 @@ impl ProviderTransport {
         {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
-        if (gemini_subscription || openclaw_chat_subscription) && model.capabilities.reasoning {
+        if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription) && model.capabilities.reasoning {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
         }
         let auggie_turn = if auggie_subscription {
@@ -940,7 +955,7 @@ impl ProviderTransport {
                 body["instructions"] = "".into();
             }
         }
-        let inline_chat_history = if (cursor_subscription || gemini_subscription || openclaw_chat_subscription)
+        let inline_chat_history = if inline_chat_subscription
             && matches!(&credential, CredentialSource::Bound(_))
         {
             let connection = model.connection().ok_or(StatusCode::FORBIDDEN)?;
@@ -1180,6 +1195,66 @@ impl ProviderTransport {
         }
         crate::execution::chat_response(response, streaming, cancel)
     }
+}
+
+fn prepare_codebuddy_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+    // CodeBuddy's pinned Chat client sends sampling defaults and internal
+    // request metadata. Subscription sampling and cache policy are server-owned.
+    for (field, max) in [("temperature", 2.0), ("top_p", 1.0)] {
+        if let Some(value) = object.remove(field)
+            && !value.is_null()
+            && !value.as_f64().is_some_and(|n| (0.0..=max).contains(&n))
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+    }
+    object.remove("cache_retention");
+    object.remove("extra_vars");
+    // The auxiliary request uses this pair even for models that cannot
+    // disable reasoning. Use the subscription model's default for that call.
+    if object.get("reasoning_summary").and_then(serde_json::Value::as_str) == Some("auto")
+        && object.get("reasoning_effort").and_then(serde_json::Value::as_str) == Some("none")
+    {
+        object.remove("reasoning_summary");
+        object.remove("reasoning_effort");
+    }
+    let messages = object.get_mut("messages")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    for message in messages {
+        let message = message.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+        for field in [
+            "agent",
+            "conversationRequestId",
+            "entryId",
+            "messageId",
+            "model",
+            "queuePosition",
+            "queueTotal",
+            "requestModelId",
+            "requestModelName",
+            "startsNewUserRequest",
+            "stepSeq",
+            "traceId",
+        ] {
+            message.remove(field);
+        }
+        if message.get("role").and_then(serde_json::Value::as_str) == Some("assistant")
+            && let Some(parts) = message.get_mut("content").and_then(serde_json::Value::as_array_mut)
+        {
+            // CodeBuddy wraps streamed Chat text with an empty Responses annotation list.
+            for part in parts {
+                if part["type"] == "text"
+                    && part["annotations"].as_array().is_some_and(Vec::is_empty)
+                    && let Some(part) = part.as_object_mut()
+                {
+                    part.remove("annotations");
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn prepare_chatgpt_plan(

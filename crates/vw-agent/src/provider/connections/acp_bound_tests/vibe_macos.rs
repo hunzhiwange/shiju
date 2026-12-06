@@ -11,6 +11,15 @@ impl TitleRequests {
     }
 
     pub(super) fn respond(&self, case: &Case, request: &Parts, body: &Value) -> Option<Response> {
+        self.respond_to_prefix(
+            case, request, body,
+            "You name coding-agent sessions so the user can find one", "Vibe fixture session",
+        )
+    }
+
+    pub(super) fn respond_to_prefix(
+        &self, case: &Case, request: &Parts, body: &Value, prefix: &str, marker: &str,
+    ) -> Option<Response> {
         let responses = case.upstream_protocol == ModelProtocol::Responses;
         let (messages, system_role) = match case.upstream_protocol {
             ModelProtocol::Chat => (&body["messages"], "system"),
@@ -26,7 +35,7 @@ impl TitleRequests {
         if request.method != Method::POST
             || system["role"] != system_role
             || user["role"] != "user"
-            || !prompt.starts_with("You name coding-agent sessions so the user can find one")
+            || !prompt.starts_with(prefix)
             || !(body["tools"].is_null() || body["tools"].as_array().is_some_and(Vec::is_empty))
             || body["model"] != case.model.as_str()
         {
@@ -37,28 +46,27 @@ impl TitleRequests {
             return None;
         }
         self.0.fetch_add(1, Ordering::Relaxed);
-        let marker = "Vibe fixture session";
         if responses {
             return Some(responses_title(&case.model, marker));
         }
         let usage = json!({"prompt_tokens":1,"completion_tokens":1,"total_tokens":2});
         if body["stream"] == true {
-            let start = json!({"id":"vibe-title","object":"chat.completion.chunk","created":1,
+            let start = json!({"id":"fixture-title","object":"chat.completion.chunk","created":1,
                 "model":case.model,"choices":[{"index":0,"delta":{"role":"assistant","content":marker},"finish_reason":null}]});
-            let end = json!({"id":"vibe-title","object":"chat.completion.chunk","created":1,
+            let end = json!({"id":"fixture-title","object":"chat.completion.chunk","created":1,
                 "model":case.model,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":usage});
             let events = format!("data: {start}\n\ndata: {end}\n\ndata: [DONE]\n\n");
             Some(([("content-type", "text/event-stream")], events).into_response())
         } else {
-            Some(Json(json!({"id":"vibe-title","object":"chat.completion","created":1,
+            Some(Json(json!({"id":"fixture-title","object":"chat.completion","created":1,
                 "model":case.model,"choices":[{"index":0,"message":{"role":"assistant","content":marker},"finish_reason":"stop"}],"usage":usage})).into_response())
         }
     }
 }
 
 fn responses_title(model: &str, title: &str) -> Response {
-    let id = format!("resp_vibe_title_{}", uuid::Uuid::new_v4().simple());
-    let message = json!({"id":"msg_vibe_title","type":"message","role":"assistant",
+    let id = format!("resp_fixture_title_{}", uuid::Uuid::new_v4().simple());
+    let message = json!({"id":"msg_fixture_title","type":"message","role":"assistant",
         "status":"completed","content":[{"type":"output_text","text":title,"annotations":[]}]});
     let frames = [
         json!({"type":"response.created","response":{"id":id,"object":"response","model":model,

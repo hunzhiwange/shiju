@@ -33,3 +33,40 @@ fn acp_macos_codebuddy_intel_only_publishes_cli_local() {
         ]
     );
 }
+
+#[test]
+fn acp_model_source_codebuddy_uses_subscription_sampling_only_on_the_bound_route() {
+    use super::{configure, AcpLaunchProfile};
+    use agent_config::schema::AcpAgentConfig;
+
+    let config = AcpAgentConfig {
+        command: "codebuddy".into(),
+        args: vec!["--acp".into()],
+        ..Default::default()
+    };
+    let endpoint = "http://127.0.0.1:12345";
+    for (bound, url, accepted) in [
+        (true, "https://api.openai.com/v1", cfg!(all(target_os = "macos", target_arch = "aarch64"))),
+        (false, "https://api.openai.com/v1", false),
+        (true, "https://example.invalid/v1", false),
+    ] {
+        let identity = model_transport::RelayIdentity {
+            tenant: vw_api_transport::TenantScope::default(),
+            project: "codebuddy-test".into(),
+            session: "isolated:codebuddy".into(),
+            provider: "openai".into(),
+            model: "gpt-6.2-sol".into(),
+            generation: 0,
+        };
+        let mut launch = AcpLaunchProfile::new(&config, identity).unwrap();
+        launch.model_has_connection = bound;
+        launch.model_supports_tool_call = true;
+        launch.model_api = Some(ApiInfo {
+            id: "gpt-6.2-sol".into(),
+            url: url.into(),
+            adapter: "openai-responses".into(),
+            protocols: None,
+        });
+        assert_eq!(configure(&mut launch, endpoint).is_ok(), accepted, "{bound} {url}");
+    }
+}

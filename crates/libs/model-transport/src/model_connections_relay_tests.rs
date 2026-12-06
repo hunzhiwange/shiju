@@ -1352,14 +1352,26 @@ mod model_connection_acp_bound_protocol_bridge {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
     async fn openclaw_chat_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("openclaw").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn codebuddy_subscription_replays_tool_history_without_sampling_parameters() {
+        check_chat_subscription_tool_history("codebuddy").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
         let mut binding = subscription_binding();
         binding.relay.provider = "openai".into();
-        binding.relay.session = "openclaw-loopback:openclaw".into();
+        binding.relay.session = format!("{agent}-loopback:{agent}");
         let mut model = responses_model(address);
         model.provider_id = "openai".into();
         model.capabilities.reasoning = true;
+        model.capabilities.temperature = false;
         let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
         let execute = |binding, body: Value, cancel| {
             let (transport, model, credential) = (&transport, &model, &credential);
@@ -1370,12 +1382,44 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "codebuddy" {
+            let mut auxiliary = chat_request();
+            auxiliary.as_object_mut().unwrap().remove("tools");
+            auxiliary["messages"][0]["content"] = json!("auxiliary");
+            auxiliary["cache_retention"] = json!("long");
+            auxiliary["extra_vars"] = json!({"harnessMetadata":"fixture-private"});
+            auxiliary["reasoning_effort"] = json!("none");
+            auxiliary["reasoning_summary"] = json!("auto");
+            let reply = execute(&binding, auxiliary, CancellationToken::new()).await.unwrap();
+            assert!(wire(reply).await.contains("data: [DONE]"));
+            let (_, _, upstream) = requests.try_recv().unwrap();
+            for field in ["cache_retention", "extra_vars", "reasoning"] {
+                assert!(upstream.get(field).is_none(), "{field}");
+            }
+            chat["messages"][0]["agent"] = json!("fixture-agent");
+            chat["messages"][0]["conversationRequestId"] = json!("fixture-conversation");
+            chat["messages"][0]["startsNewUserRequest"] = json!(true);
+            chat["cache_retention"] = json!("long");
+            chat["extra_vars"] = json!({"harnessMetadata":"fixture-private"});
+            chat["temperature"] = json!(0.2);
+            chat["top_p"] = json!(0.9);
+            let mut malformed = chat.clone();
+            malformed["temperature"] = json!("invalid");
+            assert_eq!(
+                execute(&binding, malformed, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
         let first = wire(execute(&binding, chat.clone(), CancellationToken::new()).await.unwrap()).await;
         assert!(!first.contains("fixture-auggie-ciphertext"));
         let (uri, headers, upstream) = requests.try_recv().unwrap();
         assert_eq!(uri.path(), "/v1/responses");
         assert_eq!(headers["authorization"], "Bearer fixture-subscription");
         assert_eq!(upstream["store"], false);
+        assert!(upstream.get("temperature").is_none());
+        assert!(upstream.get("top_p").is_none());
+        assert!(!upstream.to_string().contains("fixture-conversation"));
         assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
         let mut call = data_frames(&first)
             .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
@@ -1385,6 +1429,25 @@ mod model_connection_acp_bound_protocol_bridge {
             json!({"role":"assistant","content":null,"tool_calls":[call]}),
             json!({"role":"tool","tool_call_id":CALL_ID,"content":"found"}),
         ]);
+        if agent == "codebuddy" {
+            chat["messages"][1]["content"] = json!([{"type":"text","text":"","annotations":[]}]);
+            chat["messages"][1]["entryId"] = json!("fixture-entry");
+            chat["messages"][1]["messageId"] = json!("fixture-assistant");
+            chat["messages"][1]["queuePosition"] = json!(0);
+            chat["messages"][1]["queueTotal"] = json!(4);
+            chat["messages"][1]["stepSeq"] = json!(1);
+            chat["messages"][2]["traceId"] = json!("fixture-trace");
+            chat["messages"][2]["requestModelId"] = json!("fixture-model");
+        }
+        if agent == "codebuddy" {
+            let mut annotated = chat.clone();
+            annotated["messages"][1]["content"][0]["annotations"] = json!([{"type":"fixture"}]);
+            assert_eq!(
+                execute(&binding, annotated, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
         let second = wire(execute(&binding, chat.clone(), CancellationToken::new()).await.unwrap()).await;
         assert!(second.contains("data: [DONE]"));
         let (_, _, upstream) = requests.try_recv().unwrap();

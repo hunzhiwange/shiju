@@ -286,6 +286,8 @@ struct Capture {
     opencode_title: Option<opencode_macos::TitleRequests>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     vibe_title: Option<vibe_macos::TitleRequests>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    codebuddy_title: Option<vibe_macos::TitleRequests>,
     changed: Notify,
     closed: mpsc::UnboundedSender<()>,
 }
@@ -380,6 +382,15 @@ async fn inference(
     {
         return response;
     }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let (Some(title), Some(body)) = (&capture.codebuddy_title, &json)
+        && let Some(response) = title.respond_to_prefix(
+            &capture.case, &parts, body,
+            "Generate a concise, sentence-case title", "CodeBuddy fixture session",
+        )
+    {
+        return response;
+    }
     let request = {
         let mut seen = capture.seen.lock().unwrap();
         let expected = capture.expected.get(seen.len());
@@ -399,6 +410,17 @@ async fn inference(
         seen.push(record);
         capture.changed.notify_one();
         if record != VALID {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if capture.codebuddy_title.is_some() {
+                let request = json.as_ref().unwrap_or(&Value::Null);
+                let history = request["input"].as_array().or_else(|| request["messages"].as_array());
+                let encrypted = history.is_some_and(|items| items.iter().any(|item| item.get("encrypted_content").is_some()));
+                println!(
+                    "acp-bound-stage CodeBuddy request {} endpoint={} model={} authenticated={} fields={} tools={} encrypted_history={encrypted}",
+                    seen.len(), record.endpoint, record.model, record.authenticated, record.fields,
+                    request["tools"].as_array().map_or(0, Vec::len),
+                );
+            }
             return StatusCode::BAD_REQUEST.into_response();
         }
         expected.unwrap()
@@ -585,6 +607,9 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             .then(kilocode_macos::TitleRequests::default),
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         vibe_title: (key == "vibe" && matches!(&case.expected, Expected::Reply { .. }))
+            .then(vibe_macos::TitleRequests::default),
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        codebuddy_title: (key == "codebuddy" && matches!(&case.expected, Expected::Reply { .. }))
             .then(vibe_macos::TitleRequests::default),
         case: case.clone(),
         expected,
@@ -825,6 +850,8 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             let kilocode_titles_before = capture.kilocode_title.as_ref().map(|titles| titles.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             let vibe_titles_before = capture.vibe_title.as_ref().map(|requests| requests.count());
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            let codebuddy_titles_before = capture.codebuddy_title.as_ref().map(|titles| titles.count());
             let (status, removed) = gateway
                 .request(
                     Method::DELETE,
@@ -878,6 +905,14 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                     return Err("Vibe title inference continued after revocation");
                 }
                 println!("acp-bound-result vibe_title_requests={count}");
+            }
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(titles) = &capture.codebuddy_title {
+                let count = titles.count();
+                if Some(count) != codebuddy_titles_before {
+                    return Err("CodeBuddy title inference continued after revocation");
+                }
+                println!("acp-bound-result codebuddy_title_requests={count}");
             }
             println!(
                 "acp-bound-result client_protocol={:?} upstream_protocol={:?} authenticated=true inference_requests={count} turns={} cancelled={} revoked=true",

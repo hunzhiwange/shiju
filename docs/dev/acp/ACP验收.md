@@ -462,6 +462,15 @@ pnpm exec vite --config acpdemo/auggie/vite.config.mjs
 
 # CodeBuddy 验收
 
+## CodeBuddy 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 使用受管 CodeBuddy 2.179.3 v2，在原会话重放 Rue.js 编辑器提示。网关将 Chat 转换为已绑定 OpenAI 订阅的 Responses 请求，按实际模型能力处理采样，续轮回放加密推理项和工具结果。
+
+HTTP 200、curl 退出 0，耗时 114.026289 秒。SSE 有 1 个 `chat.done`、0 个 `chat.error` 和 3 个成功编辑事件，16 条同会话订阅中继均 HTTP 200。会话读回 `acp-codebuddy / codebuddy`、`full_access=true`、`session_model / openai/gpt-6.2-sol`。
+
+`acpdemo/codebuddy/` 实际写入 `index.html`、`editor.js` 和 `README.md`。页面、编辑脚本与本仓库 Rue 浏览器构建的 HTTP 静态访问均为 200。Chrome 验证实时计数、Unicode 组合字符、刷新恢复及清空后刷新，默认 favicon 请求返回 404。目录外 Git 状态一致，普通文件快照仅另外记录 RustCodeGraph 运行文件变化。预设已恢复停用，临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/8-codebuddy.md)
+
+
 2026-11-12：**编辑器创建成功**。按用户本轮要求，以实际创建编辑器文件为验收终点；未启动页面、未执行构建、浏览器行为测试或 Cargo 检查，不将这些检查记为通过。
 
 - 原端口 42617 不可连接；使用现有 `target/rust-slot-1/debug/shiju` 构建及现有开发配置启动临时网关 `127.0.0.1:57723`，本轮未修改 Rust 或重新编译。

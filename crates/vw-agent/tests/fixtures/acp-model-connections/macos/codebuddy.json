@@ -53,11 +53,6 @@
                   "reply": "CODEBUDDY_BOUND_SECOND",
                   "requests": [
                     {
-                      "chat_tool_result": {
-                        "call_id": "call_codebuddy_bound_read",
-                        "name": "Read",
-                        "contains": "{}"
-                      },
                       "frames": [
                         {"id":"chatcmpl-codebuddy-second","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CODEBUDDY_BOUND_SECOND"},"finish_reason":null}]},
                         {"id":"chatcmpl-codebuddy-second","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
@@ -84,12 +79,100 @@
           {
             "connection": "chat_gpt",
             "model": "gpt-6.1-sol",
+            "model_reasoning": true,
             "client_protocol": "chat",
             "upstream_protocol": "responses",
             "expected": {
-              "outcome": "reject",
-              "phase": "selection",
-              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+              "outcome": "reply",
+              "revoked_error": "未找到模型：openai/gpt-6.1-sol",
+              "turns": [
+                {
+                  "prompt": "Use Read to read the synthetic models.json file in the current workspace.",
+                  "reply": "CODEBUDDY_CHATGPT_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codebuddy_gpt_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_codebuddy_gpt","summary":[]},"sequence_number":1},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_codebuddy_gpt","summary":[],"encrypted_content":"opaque-codebuddy-fixture"},"sequence_number":2},
+                        {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_codebuddy_gpt_bound_read","status":"in_progress","call_id":"call_codebuddy_gpt_bound_read","name":"Read","arguments":""},"sequence_number":3},
+                        {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_codebuddy_gpt_bound_read","delta":"{\"file_path\":\"models.json\"}","sequence_number":4},
+                        {"type":"response.function_call_arguments.done","output_index":1,"item_id":"fc_codebuddy_gpt_bound_read","arguments":"{\"file_path\":\"models.json\"}","sequence_number":5},
+                        {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_codebuddy_gpt_bound_read","status":"completed","call_id":"call_codebuddy_gpt_bound_read","name":"Read","arguments":"{\"file_path\":\"models.json\"}"},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_codebuddy_gpt_tool","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"reasoning","id":"rs_codebuddy_gpt","summary":[],"encrypted_content":"opaque-codebuddy-fixture"},{"type":"function_call","id":"fc_codebuddy_gpt_bound_read","status":"completed","call_id":"call_codebuddy_gpt_bound_read","name":"Read","arguments":"{\"file_path\":\"models.json\"}"}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content",
+                        "/input/2/encrypted_content": "opaque-codebuddy-fixture"
+                      },
+                      "responses_tool_result": {
+                        "call_id": "call_codebuddy_gpt_bound_read",
+                        "name": "Read",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codebuddy_gpt_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_codebuddy_gpt_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_first","delta":"CODEBUDDY_CHATGPT_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_first","text":"CODEBUDDY_CHATGPT_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_first","part":{"type":"output_text","text":"CODEBUDDY_CHATGPT_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_codebuddy_gpt_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEBUDDY_CHATGPT_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_codebuddy_gpt_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_codebuddy_gpt_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEBUDDY_CHATGPT_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue the same conversation and report the second fixture marker.",
+                  "reply": "CODEBUDDY_CHATGPT_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codebuddy_gpt_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_codebuddy_gpt_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_second","delta":"CODEBUDDY_CHATGPT_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_second","text":"CODEBUDDY_CHATGPT_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_codebuddy_gpt_second","part":{"type":"output_text","text":"CODEBUDDY_CHATGPT_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_codebuddy_gpt_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEBUDDY_CHATGPT_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_codebuddy_gpt_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_codebuddy_gpt_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEBUDDY_CHATGPT_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep the current request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codebuddy_gpt_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           }
         ]

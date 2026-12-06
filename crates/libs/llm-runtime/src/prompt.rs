@@ -192,9 +192,10 @@ pub(crate) fn acp_connection_protocol(
         && agent == "gemini"
         && source == Gemini;
     let openclaw_subscription = agent == "openclaw" && source == Chat;
+    let codebuddy_subscription = agent == "codebuddy" && source == Chat && model.connection().is_some();
     let conversions = if model.provider_id == "openai"
         && (matches!((agent, source), ("claude", Messages) | ("cursor", Chat))
-            || auggie_subscription || gemini_subscription || openclaw_subscription)
+            || auggie_subscription || gemini_subscription || openclaw_subscription || codebuddy_subscription)
     {
         &responses[..]
     } else {
@@ -209,7 +210,10 @@ pub(crate) fn acp_connection_protocol(
         let supported = match agent {
             "claude" => crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route),
             "cursor" => model_transport::routing_selection::is_openai_chat_responses_bridge(&route),
-            "openclaw" => model_transport::routing_selection::is_openclaw_subscription_bridge(&route),
+            "codebuddy" if codebuddy_subscription => {
+                model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
+            }
+            "openclaw" => model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route),
             "gemini" if gemini_subscription => {
                 model_transport::routing_selection::is_openai_gemini_subscription_bridge(&route)
             }

@@ -5,9 +5,22 @@ pub async fn generate_from_content(session_id: String, content: String, preferre
     session_engine::title::generate_from_content(session_id, content, preferred_model, acp_agent).await
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn spawn_first_response_title(runtime: &tokio::runtime::Handle, tenant: vw_api_transport::TenantScope, context: crate::project::instance::Context, session_id: String, preview: String, preferred_model: Option<String>) {
+pub(crate) fn spawn_first_response_title(
+    runtime: &tokio::runtime::Handle,
+    local: crate::provider::connections::chatgpt::Local,
+    tenant: vw_api_transport::TenantScope,
+    context: crate::project::instance::Context,
+    session_id: String,
+    preview: String,
+    preferred_model: Option<String>,
+) {
     super::llm::prompt::ensure_host();
-    session_engine::title::spawn_first_response_title(runtime, tenant, context, session_id, preview, preferred_model)
+    runtime.spawn(crate::provider::connections::chatgpt::with_local(
+        local,
+        session_engine::title::generate_first_response_title(
+            tenant, context, session_id, preview, preferred_model,
+        ),
+    ));
 }
 
 #[cfg(test)]

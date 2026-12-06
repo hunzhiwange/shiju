@@ -185,25 +185,33 @@ impl StreamHost for Host {
     }
     fn spawn_first_response_title(
         runtime: &tokio::runtime::Handle,
+        request_context: &Self::ToolContext,
         tenant: TenantScope,
         context: agent_project::instance::Context,
         session: String,
         preview: String,
         model: Option<String>,
     ) {
+        // Reuse the subscription scope captured before starting the stream worker.
         crate::session::title::spawn_first_response_title(
-            runtime, tenant, context, session, preview, model,
+            runtime,
+            request_context.1.clone(),
+            tenant,
+            context,
+            session,
+            preview,
+            model,
         )
     }
     fn start_prompt(
         tenant: TenantScope,
-        context: Self::ToolContext,
+        context: &Self::ToolContext,
         approval: Self::Approval,
         mut input: PromptInput,
         mut before_emit: impl FnMut(&session_port::PromptEvent) + Send + 'static,
     ) -> session_port::PromptTurn {
         use super::super::cli_workbench;
-        let (context, _execution) = context;
+        let (context, _execution) = context.clone();
         let workbench_turn = input
             .options
             .as_object_mut()

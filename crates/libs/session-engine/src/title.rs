@@ -362,36 +362,38 @@ pub async fn generate_message_title(
 mod title_tests;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn spawn_first_response_title(
-    runtime: &tokio::runtime::Handle,
+pub async fn generate_first_response_title(
     tenant: vw_api_transport::TenantScope,
     context: agent_project::instance::Context,
     session_id: String,
     preview: String,
     preferred_model: Option<String>,
 ) {
-    runtime.spawn(session_store::ui_store::with_tenant_scope(tenant.clone(), async move {
+    session_store::ui_store::with_tenant_scope(tenant.clone(), async move {
         let project_id = context.project.id.clone();
         let generate = agent_project::instance::provide_context(
             context,
             Box::pin(generate_from_content(session_id.clone(), preview, preferred_model, None)),
         );
         // The native, tool-free title prompt also serves conversations run through ACP.
-        if let Ok(Ok(title)) =
-            tokio::time::timeout(std::time::Duration::from_secs(30), generate).await
-        {
-            let result = agent_database::run_isolated(move || {
-                session_store::ui_store::set_first_response_title(
-                    &tenant,
-                    &project_id,
-                    &session_id,
-                    &title,
-                )
-            })
-            .await;
-            if let Err(error) = result.and_then(|result| result) {
-                tracing::warn!(%error, "failed to persist first response title");
+        let title = match tokio::time::timeout(std::time::Duration::from_secs(30), generate).await {
+            Ok(Ok(title)) => title,
+            Ok(Err(_)) => {
+                tracing::warn!(%session_id, "failed to generate first response title");
+                return;
             }
+            Err(_) => {
+                tracing::warn!(%session_id, "first response title generation timed out");
+                return;
+            }
+        };
+        let result = agent_database::run_isolated(move || {
+            session_store::ui_store::set_first_response_title(&tenant, &project_id, &session_id, &title)
+        })
+        .await;
+        if let Err(error) = result.and_then(|result| result) {
+            tracing::warn!(%error, "failed to persist first response title");
         }
-    }));
+    })
+    .await;
 }

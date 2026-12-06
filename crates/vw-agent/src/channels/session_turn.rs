@@ -50,7 +50,9 @@ impl channel_support::session_turn::ChannelTurnHost for ChannelTurnHost {
     }
     fn spawn_title(snapshot: &ChannelMessageSnapshot, tenant: vw_api_transport::id::TenantScope, id: String, preview: String, model: String) {
         crate::session::title::spawn_first_response_title(
-            &tokio::runtime::Handle::current(), tenant,
+            &tokio::runtime::Handle::current(),
+            crate::provider::connections::chatgpt::local(),
+            tenant,
             crate::project::instance::Context {
                 directory: snapshot.directory.to_string_lossy().into(),
                 worktree: snapshot.project.worktree.clone(),

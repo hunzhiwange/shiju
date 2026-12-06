@@ -48,7 +48,7 @@ pub trait StreamHost: crate::message_host::MessageHost {
     fn approval_manager() -> impl Future<Output = Self::Approval> + Send;
     fn start_prompt(
         tenant: TenantScope,
-        context: Self::ToolContext,
+        context: &Self::ToolContext,
         approval: Self::Approval,
         input: PromptInput,
         before_emit: impl FnMut(&session_port::PromptEvent) + Send + 'static,
@@ -128,6 +128,7 @@ pub trait StreamHost: crate::message_host::MessageHost {
     ) -> impl Future<Output = anyhow::Result<session_info::Summary>> + Send;
     fn spawn_first_response_title(
         runtime: &tokio::runtime::Handle,
+        request_context: &Self::ToolContext,
         tenant: TenantScope,
         context: agent_project::instance::Context,
         session: String,

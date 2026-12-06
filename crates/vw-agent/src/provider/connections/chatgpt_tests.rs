@@ -158,10 +158,19 @@ pub(super) mod local {
                 && item["call_id"] == "call_fixture"
                 && item["output"].to_string().contains("fixture value")
         });
-        let item = if returned {
+        let title_request = input.iter().any(|item| item.to_string().contains("Generate a concise title"));
+        let text = if title_request {
+            assert!(body["tools"].is_null() || body["tools"].as_array().is_some_and(Vec::is_empty));
+            Some("Fixture subscription title")
+        } else if returned {
             calls.push("tool output".into());
+            Some("fixture complete")
+        } else {
+            None
+        };
+        let item = if let Some(text) = text {
             json!({"type":"message","id":"msg_fixture","role":"assistant","status":"completed",
-                "content":[{"type":"output_text","text":"fixture complete","annotations":[],"logprobs":[]}]})
+                "content":[{"type":"output_text","text":text,"annotations":[],"logprobs":[]}]})
         } else {
             calls.push("tool call".into());
             assert!(body["tools"].as_array().unwrap().iter().any(|group| {
@@ -183,12 +192,12 @@ pub(super) mod local {
                 "status":"in_progress","model":MODEL,"output":[]}}),
             json!({"type":"response.output_item.added","output_index":0,"item":item}),
         ];
-        if returned {
+        if let Some(text) = text {
             events.extend([
                 json!({"type":"response.content_part.added","item_id":item["id"],
                     "output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}),
                 json!({"type":"response.output_text.delta","item_id":item["id"],
-                    "output_index":0,"content_index":0,"delta":"fixture complete"}),
+                    "output_index":0,"content_index":0,"delta":text}),
                 json!({"type":"response.content_part.done","item_id":item["id"],
                     "output_index":0,"content_index":0,"part":item["content"][0]}),
             ]);
@@ -860,6 +869,52 @@ pub(super) mod local {
         assert!(forwarded.contains("规划会话失败") && forwarded.contains("未找到模型"), "{forwarded}");
     }
 
+    #[cfg(all(test, unix))]
+    async fn assert_subscription_session_title(gateway: &super::super::end_to_end_tests::Gateway) {
+        use crate::session::{
+            llm::StreamEvent,
+            processor::{enqueue_test_llm_stream, test_llm_stream_guard_async},
+        };
+        use axum::http::Method;
+        use std::time::Duration;
+
+        let _stream_guard = test_llm_stream_guard_async().await;
+        enqueue_test_llm_stream(vec![
+            StreamEvent::Delta("Here are two constellations.".into()),
+            StreamEvent::Done { finish_reason: Some("stop".into()), usage: Default::default() },
+        ]);
+        let response = gateway
+            .send(Method::POST, "/chat/stream")
+            .json(&json!({
+                "model": format!("openai/{MODEL}"),
+                "messages": [{"role": "user", "content": "Name two constellations."}]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        let session_id = response.headers()["x-vw-session-id"].to_str().unwrap().to_owned();
+        let stream = response.text().await.unwrap();
+        assert!(stream.contains("chat.done") && !stream.contains("chat.error"), "{stream}");
+
+        let session_path = format!("/session/{session_id}");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let (status, session) = gateway.request(Method::GET, &session_path, Value::Null).await;
+                assert_eq!(status, StatusCode::OK, "{session}");
+                let title = session["title"].as_str().unwrap();
+                if !title.is_empty() {
+                    assert_eq!(title, "Fixture subscription title");
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("gateway must save the title from the subscription model");
+    }
+
     #[cfg(unix)]
     pub(in crate::provider::connections) async fn ordinary_session_through_gateway() {
         use super::super::end_to_end_tests::{
@@ -885,7 +940,7 @@ pub(super) mod local {
             database,
             issuer: issuer.clone(),
             api: format!("{issuer}/v1"),
-            inference: None,
+            inference: Some(address),
         });
         let gateway = chatgpt::with_local(scope.clone(), Gateway::start(tenant.clone())).await;
         let other = gateway
@@ -1019,6 +1074,7 @@ pub(super) mod local {
                 .unwrap();
             #[cfg(test)]
             {
+                assert_subscription_session_title(&gateway).await;
                 assert_subscription_plan_admission(&gateway).await;
                 assert_subscription_child_launches(&gateway).await;
             }

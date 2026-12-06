@@ -1743,7 +1743,7 @@ async fn start_chat_producer<H: StreamHost>(
             let event_assistant = stream_message_ids.as_ref().map(|ids| ids.assistant_id.clone());
             let turn = H::start_prompt(
                 tenant.clone(),
-                delegated_context,
+                &delegated_context,
                 approval_manager,
                 PromptInput {
                     session: stream_session_id.clone(),
@@ -1975,6 +1975,7 @@ async fn start_chat_producer<H: StreamHost>(
                                                 };
                                                 H::spawn_first_response_title(
                                                     &runtime_handle,
+                                                    &delegated_context,
                                                     tenant.clone(),
                                                     project_context.clone(),
                                                     stream_session_id.clone(),

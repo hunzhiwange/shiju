@@ -432,7 +432,7 @@ pnpm exec vite --config acpdemo/openclaw/vite.config.mjs
 
 成功轮 HTTP 200、curl 退出 0，耗时 231.087979 秒。SSE 有 1 个 `chat.done`、0 个 `chat.error` 和 2 个成功编辑事件。15 条 OpenAI 中继请求全部 HTTP 200。会话读回确认 `acp-auggie / auggie`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。连接在执行时有效，结束后释放，选模仍可读回。
 
-编辑器位于 `acpdemo/auggie/`，复用仓库的 Rue.js 源码和 Vite 配置。Auggie 在本轮完成生产构建和 Playwright 验证，覆盖 Unicode 实时计数、刷新恢复、清空后刷新及禁用存储提示。Auggie 编辑事件均指向目标目录。目录外 Git 状态一致，普通文件快照另有 RustCodeGraph 运行文件及并行 Cursor 文件变化。预设已恢复为停用，临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/7-auggie.md)
+编辑器位于 `acpdemo/auggie/`，复用仓库的 Rue.js 源码和 Vite 配置。Auggie 在本轮完成生产构建和 Playwright 验证，覆盖 Unicode 实时计数、刷新恢复、清空后刷新及禁用存储提示。Auggie 编辑事件均指向目标目录。目录外 Git 状态一致，普通文件快照另有 RustCodeGraph 运行文件及并行 Cursor 文件变化。预设已恢复为停用，临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/7-auggie.md)
 
 # Auggie CLI 验收
 

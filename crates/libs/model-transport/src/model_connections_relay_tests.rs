@@ -1398,6 +1398,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn qoder_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("qoder").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();

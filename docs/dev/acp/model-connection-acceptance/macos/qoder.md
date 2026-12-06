@@ -1,10 +1,10 @@
 # Qoder CLI · macOS 绑定模型连接
 
-2026-12-02 静态记录。本轮实际执行测试数为 0。Cargo 检查、编译、红绿灯、单元测试及实机验收均留待统一回归。两种架构的实际 OS、Rust host、CLI 与 Node 版本、制品摘要、退出码、实际协议和认证布尔值均待采集。
+2026-12-06 更新。Apple 芯片开发网关在受管 Qoder 1.1.88 上接通了已绑定的官方 OpenAI Token Sharing，保留工具续轮所需的 Responses 推理状态。Chat API key 的原生回环在请求字段比对处失败，Intel 实机待验。 [订阅复验](../../ACP验收.md#qoder-回执openai-订阅)
 
 | 原生 Rust host | 制品与当前门控 | 网关夹具预期 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | 受管 `@qoder-ai/qodercli@1.1.88`，安装修订 `qoder-1.1.88-model-source-v2`。入口 `qodercli --acp`，目标 bundle SHA-256 为 `a1f407619fbc3fcf771a2512c385ec318680b407dd1c113d45ec713cd20bd225`，会话模型桥为 `f9381ff8c6870ba7d45a3b59116e978a37c50c41fdfc9806920d8d1ad7c811de`。生产能力要求制品通过核验。 | 支持工具的 API key 模型经 Chat 完成两轮、回放 `Read` 工具调用及同一 ID 的结果，再验证取消与撤权。ChatGPT 的 GPT-6.1 Sol 使用 Responses，预期在选模阶段按协议拒绝，推理零请求。 |
+| `aarch64-apple-darwin` | 受管 `@qoder-ai/qodercli@1.1.88`，安装修订 `qoder-1.1.88-model-source-v3`。入口 `qodercli --acp`，目标 bundle SHA-256 为 `a1f407619fbc3fcf771a2512c385ec318680b407dd1c113d45ec713cd20bd225`，会话模型桥为 `8f7e62c52c13a8ed8449a12a168b4bc9971538f80aaf494eb7924c554974eea8`。生产能力要求制品通过核验。 | 支持工具的 API key 模型经 Chat 完成两轮、回放 `Read` 工具调用及同一 ID 的结果，再验证取消与撤权。绑定官方订阅允许 Chat → Responses，API key 的 Responses 路径在选模阶段拒绝。 |
 | `x86_64-apple-darwin` | 当前 macOS 客户端模型平台门控仅覆盖 arm64。Intel 原生安装和供应商配置待验。 | API key 和 ChatGPT 都应在选模阶段按平台拒绝，推理零请求。这两个选模场景无需启动 CLI。 |
 
 [受管制品合约](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [平台与协议门控](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [双架构绑定夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/qoder.json)
@@ -15,7 +15,7 @@
 
 ## 统一回归
 
-分别在原生 Apple 芯片和 Intel 主机运行 `rustc -vV`。Apple 芯片须将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向专用无凭据暂存树，按夹具路径放置受审的完整 v2 npm 安装，保留 `.bin/qodercli` 的相对符号链接，并放置可在隔离环境执行的原生 `bin/node`。在暂存环境记录 Node、Qoder 版本及两个固定文件的 SHA-256。Intel 选模对照无需准备制品。
+分别在原生 Apple 芯片和 Intel 主机运行 `rustc -vV`。Apple 芯片须将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向专用无凭据暂存树，按夹具路径放置受审的完整 v3 npm 安装，保留 `.bin/qodercli` 的相对符号链接，并放置可在隔离环境执行的原生 `bin/node`。在暂存环境记录 Node、Qoder 版本及两个固定文件的 SHA-256。Intel 选模对照无需准备制品。
 
 ```sh
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_qoder -- --ignored --exact --nocapture

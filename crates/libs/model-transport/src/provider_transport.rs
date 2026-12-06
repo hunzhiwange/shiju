@@ -525,6 +525,7 @@ impl ProviderTransport {
         let hermes_chat = source == P::Chat && identity.session.ends_with(":hermes");
         let iflow_chat = source == P::Chat && identity.session.ends_with(":iflow");
         let kilocode_chat = source == P::Chat && identity.session.ends_with(":kilocode");
+        let qoder_chat = source == P::Chat && identity.session.ends_with(":qoder");
         // These Chat clients express Responses effort as a separate Chat field.
         let managed_chat_effort = if (goose_chat || kilocode_chat)
             && chatgpt_plan
@@ -676,10 +677,16 @@ impl ProviderTransport {
         {
             return Err(StatusCode::FORBIDDEN);
         }
+        let qoder_subscription = qoder_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if qoder_chat && route.conversion_required && !qoder_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let inline_chat_subscription =
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
                 || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
-                || kilocode_subscription;
+                || kilocode_subscription || qoder_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -977,7 +984,8 @@ impl ProviderTransport {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
-            || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription)
+            || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
+            || qoder_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);

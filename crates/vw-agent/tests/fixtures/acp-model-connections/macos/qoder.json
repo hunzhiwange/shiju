@@ -5,7 +5,7 @@
     "aarch64-apple-darwin": {
       "runtime": {
         "discovery": "reviewed",
-        "entry": "config/acp-runtime/qoder-1.1.88-model-source-v2/node_modules/.bin/qodercli",
+        "entry": "config/acp-runtime/qoder-1.1.88-model-source-v3/node_modules/.bin/qodercli",
         "version": "1.1.88",
         "sha256": "a1f407619fbc3fcf771a2512c385ec318680b407dd1c113d45ec713cd20bd225"
       },
@@ -93,8 +93,8 @@
             }
           },
           {
-            "connection": "chat_gpt",
-            "model": "gpt-6.1-sol",
+            "connection": "api_key",
+            "model": "fixture-qoder-responses",
             "client_protocol": "chat",
             "upstream_protocol": "responses",
             "expected": {

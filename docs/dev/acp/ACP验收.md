@@ -754,6 +754,17 @@ pnpm exec vite --config acpdemo/pi/vite.config.mjs
 
 # Qoder CLI 验收
 
+## Qoder 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 Qoder 1.1.88。修复选模中的 Chat → Responses 协议拒绝，为官方 OpenAI Token Sharing 保留工具续轮与加密推理回放。原提示轮及保活诊断轮均遇到 Qoder 流终止，保活改动已撤回。
+
+在替代会话按原功能要求逐文件续办，HTTP 200、curl 0、66.959251 秒，收到 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-qoder / qoder`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。中继账本有 5 条成功的 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+Qoder 写入 `acpdemo/qoder/index.html` 和 `acpdemo/qoder/README.md`。Node 语法、按说明启动的 HTTP 页面及本地 Rue 模块加载、jsdom 输入与实时计数、恢复、清空及存储失败反馈均通过。目标外 Git 状态一致，普通文件差异只剩被忽略的 RustCodeGraph 日志。预设已恢复停用，项目连接选择与基线一致，临时网关已关闭。
+
+网关构建、订阅选模和中继定向测试通过。独立的原生 Chat API key 夹具在请求字段比对处失败。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/18-qoder.md)
+
+
 2026-11-13：**指定模型实际创建编辑器成功**。批次 18，批次 17 PI 已结束归档。按最新授权，以完整编辑器文件和运行说明落盘为终点；未执行浏览器、编辑器构建或创建后的额外回归，不将这些检查记为通过。
 
 - 沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-qoder / qoder`、`session_model`、`full_access=true`。没有更换模型、账号或引擎。

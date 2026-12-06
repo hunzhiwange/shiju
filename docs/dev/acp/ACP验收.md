@@ -1860,3 +1860,11 @@ macOS arm64 的托管安装已实测，指定模型和 Rue.js 落盘验收仍阻
 修复后重放原提示收到 HTTP 200、curl 0 和一个 `chat.done`。Corust 在搜索失败后结束，随后明确拒绝恢复原生会话。提供已核实的目录和 Rue API 信息后，三个替代会话各完成一次原生写入，分别生成 `index.html`、`editor.tsx` 和 `README.md`。三个写入会话的账本共六条 OpenAI HTTP 200，请求模型和响应模型均为 `gpt-6.2-sol`。
 
 本地修正组件的委托输入事件后，静态核对了页面入口、Rue 源码引用、实时计数、草稿保存和刷新恢复，TSX 语法解析通过。目录外摘要差异仅涉及五个 Git 忽略的 RustCodeGraph 运行文件。未启动页面或浏览器。macOS 绑定连接夹具的 API key 用例仍未收到预期的上游请求。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/33-corust-agent.md)
+
+## Harn 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关验收受管 Harn 0.10.201 v5。源码安装耗时 659.460077 秒。将该平台 Harn 安装 POST 的截止时间调整为 910 秒，修复旧网关拒绝 Chat → Responses 选模的问题。私有选择器使 Harn 保持 Chat 请求，中继校验工具结果的函数名与调用 ID 后转换续轮。
+
+最终原提示得到 HTTP 200、curl 0、114.385667 秒，含一个 `chat.done`、零个 `chat.error`。运行中读回 `acp-harn / harn`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。同会话账本有六条 OpenAI HTTP 200，请求模型均为 `gpt-6.2-sol`。五条记录的响应模型读回相同，另有一条未记录响应模型。
+
+Harn 在 `acpdemo/harn/` 实际写入四个文件。静态核对了 Rue 源码入口、输入、实时计数、草稿保存恢复和运行说明。页面运行检查为零项。目标外 Git 状态与基线一致，普通文件剩余差异为五个 Git 忽略的 RustCodeGraph 运行文件。项目连接、有效预设和安装状态已恢复，四个临时网关均已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/34-harn.md)

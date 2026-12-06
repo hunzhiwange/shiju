@@ -685,7 +685,8 @@ impl ProviderTransport {
             prepare_grok_subscription(&mut input, &identity.model)?;
         }
         let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
-        let native_chat = corust_chat || (source == P::Chat
+        let harn_chat = source == P::Chat && identity.session.ends_with(":harn");
+        let native_chat = corust_chat || harn_chat || (source == P::Chat
             && [":cortex-code", ":sigit"]
                 .into_iter()
                 .any(|suffix| identity.session.ends_with(suffix)));
@@ -695,6 +696,10 @@ impl ProviderTransport {
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
         if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
+        }
+        let harn_subscription = harn_chat && native_chat_subscription;
+        if harn_subscription {
+            normalize_named_tool_results(&mut input, None)?;
         }
         let corust_subscription = corust_chat && native_chat_subscription;
         // The reviewed Corust OneRouter client always sends this sampling default.
@@ -1055,7 +1060,7 @@ impl ProviderTransport {
             )?
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
-            || named_tool_subscription || corust_subscription
+            || named_tool_subscription || corust_subscription || harn_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
@@ -1493,10 +1498,16 @@ fn prepare_named_tool_result_subscription(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
+    normalize_named_tool_results(input, assistant_name)
+}
 
+fn normalize_named_tool_results(
+    input: &mut serde_json::Value,
+    assistant_name: Option<&str>,
+) -> Result<(), StatusCode> {
     // The pinned clients repeat the function name on Chat tool results. Responses identifies
     // each result by call ID, so confirm the redundant name before converting it.
-    let messages = object.get_mut("messages")
+    let messages = input.get_mut("messages")
         .and_then(serde_json::Value::as_array_mut)
         .ok_or(StatusCode::BAD_REQUEST)?;
     let mut call_names = std::collections::HashMap::new();

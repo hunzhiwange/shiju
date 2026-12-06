@@ -1508,6 +1508,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn harn_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("harn").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn qwen_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("qwen").await;
     }
@@ -1855,7 +1861,7 @@ mod model_connection_acp_bound_protocol_bridge {
             );
             assert!(requests.try_recv().is_err());
         }
-        if matches!(agent, "autohand" | "deepagents" | "hermes") {
+        if matches!(agent, "autohand" | "deepagents" | "harn" | "hermes") {
             chat["messages"][2]["name"] = json!("lookup");
             let mut mismatched = chat.clone();
             mismatched["messages"][2]["name"] = json!("different");

@@ -303,6 +303,41 @@ async fn aionrs_cold_build_timeout_is_bounded_and_specific_to_linux_x86_64_post(
 }
 
 #[tokio::test(start_paused = true)]
+async fn harn_cold_build_timeout_is_bounded_and_specific_to_macos_arm64_post() {
+    let install = |request: Request<Body>| async move {
+        let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        StatusCode::OK
+    };
+    let harn = "/v1/desktop/acp-install/harn";
+    let app = Router::new()
+        .route(harn, any(install))
+        .layer(from_fn(request_timeout_middleware));
+    let cold_build_status = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        StatusCode::OK
+    } else {
+        StatusCode::REQUEST_TIMEOUT
+    };
+
+    for (method, wait, expected) in [
+        ("POST", 309, StatusCode::OK),
+        ("POST", 311, cold_build_status),
+        ("POST", 909, cold_build_status),
+        ("POST", 911, StatusCode::REQUEST_TIMEOUT),
+        ("GET", 311, StatusCode::REQUEST_TIMEOUT),
+        ("DELETE", 311, StatusCode::REQUEST_TIMEOUT),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{harn}?{wait}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), expected, "{method} {harn} after {wait}s");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn acp_installed_timeout_is_extended_only_for_the_exact_get_and_stays_bounded() {
     let verify = |request: Request<Body>| async move {
         let wait = request.uri().query().unwrap().parse::<u64>().unwrap();

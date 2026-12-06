@@ -22,6 +22,8 @@ const ACP_INSTALLED_TIMEOUT_SECS: u64 = 150;
 const ACP_SESSION_MODEL_SOURCE_TIMEOUT_SECS: u64 = 150;
 const AIONRS_INSTALL_PATH: &str = "/v1/desktop/acp-install/aionrs";
 const AIONRS_LINUX_X86_64_INSTALL_TIMEOUT_SECS: u64 = 2_700;
+const HARN_INSTALL_PATH: &str = "/v1/desktop/acp-install/harn";
+const HARN_MACOS_ARM64_INSTALL_TIMEOUT_SECS: u64 = 910;
 
 pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path();
@@ -37,6 +39,12 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
     {
         // The reviewed x86-64 source build took about 2,063 seconds under emulation.
         Duration::from_secs(AIONRS_LINUX_X86_64_INSTALL_TIMEOUT_SECS)
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && req.method() == Method::POST
+        && path == HARN_INSTALL_PATH
+    {
+        // The reviewed Harn source build can exceed the default install deadline.
+        Duration::from_secs(HARN_MACOS_ARM64_INSTALL_TIMEOUT_SECS)
     } else {
         request_timeout_for_path(path)
     };

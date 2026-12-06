@@ -53,16 +53,19 @@ pub fn configure(
             }
         }
     }
-    let provider = profile.binding.identity().provider.clone();
+    let provider = profile.binding.identity().provider.as_str();
     anyhow::ensure!(
         !provider.is_empty() && !provider.contains(['/', ':']),
         "Invalid Harn provider selector"
     );
+    // The built-in OpenAI selector can switch GPT models to Responses despite
+    // the Chat endpoint override. Keep the managed loopback client on Chat.
+    let provider = if provider == "openai" { "shiju-relay" } else { provider };
     let quote = |value: &str| serde_json::to_string(value);
     let configuration = format!(
         "default_provider = {}\n[providers.{}]\nbase_url = {}\nchat_endpoint = \"/chat/completions\"\nauth_style = \"bearer\"\nauth_env = \"SHIJU_HARN_RELAY_TOKEN\"\n",
-        quote(&provider)?,
-        quote(&provider)?,
+        quote(provider)?,
+        quote(provider)?,
         quote(&format!("{}/v1", endpoint.trim_end_matches('/')))?
     );
     let file = profile.write_config("providers.toml", configuration.as_bytes())?;
@@ -95,8 +98,9 @@ pub fn configure(
     ] {
         env.insert(key.into(), state.to_string_lossy().into_owned());
     }
+    let session_model_id = format!("{provider}/{}", profile.model_alias);
     profile.overlay_environment(env)?;
-    profile.session_model_id = Some(format!("{provider}/{}", profile.model_alias));
+    profile.session_model_id = Some(session_model_id);
     Ok(())
 }
 

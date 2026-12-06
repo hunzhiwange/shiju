@@ -690,7 +690,7 @@ impl ProviderTransport {
         let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
         let harn_chat = source == P::Chat && identity.session.ends_with(":harn");
         let native_chat = corust_chat || harn_chat || junie_chat || (source == P::Chat
-            && [":cortex-code", ":poolside", ":sigit"]
+            && [":cortex-code", ":poolside", ":sigit", ":stakpak"]
                 .into_iter()
                 .any(|suffix| identity.session.ends_with(suffix)));
         let native_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
@@ -699,6 +699,14 @@ impl ProviderTransport {
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
         if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
+        }
+        let stakpak_subscription = native_chat_subscription && identity.session.ends_with(":stakpak");
+        // The reviewed Stakpak profile sends a fixed temperature. Responses chooses sampling.
+        if stakpak_subscription
+            && let Some(temperature) = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature")
+            && temperature.as_f64() != Some(0.0)
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
         let poolside_subscription = native_chat_subscription && identity.session.ends_with(":poolside");
         if poolside_subscription {
@@ -1072,7 +1080,7 @@ impl ProviderTransport {
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
             || named_tool_subscription || corust_subscription || harn_subscription || junie_subscription
-            || poolside_subscription
+            || poolside_subscription || stakpak_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?

@@ -197,7 +197,7 @@ pub(crate) fn acp_connection_protocol(
         && source == Messages
         && model.connection().is_some();
     let managed_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && matches!(agent, "autohand" | "corust-agent" | "cortex-code" | "deepagents" | "dimcode" | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "harn" | "hermes" | "iflow" | "junie" | "kilocode" | "poolside" | "qoder" | "qwen" | "sigit" | "trae")
+        && matches!(agent, "autohand" | "corust-agent" | "cortex-code" | "deepagents" | "dimcode" | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "harn" | "hermes" | "iflow" | "junie" | "kilocode" | "poolside" | "qoder" | "qwen" | "sigit" | "stakpak" | "trae")
         && source == Chat
         && model.connection().is_some();
     let conversions = if model.provider_id == "openai"
@@ -224,7 +224,7 @@ pub(crate) fn acp_connection_protocol(
             "codebuddy" if codebuddy_subscription => {
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
             }
-            "autohand" | "corust-agent" | "cortex-code" | "deepagents" | "dimcode" | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "harn" | "hermes" | "iflow" | "junie" | "kilocode" | "poolside" | "qoder" | "qwen" | "sigit" | "trae"
+            "autohand" | "corust-agent" | "cortex-code" | "deepagents" | "dimcode" | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "harn" | "hermes" | "iflow" | "junie" | "kilocode" | "poolside" | "qoder" | "qwen" | "sigit" | "stakpak" | "trae"
                 if managed_chat_subscription =>
             {
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)

@@ -1526,6 +1526,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn stakpak_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("stakpak").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn qwen_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("qwen").await;
     }
@@ -1651,6 +1657,19 @@ mod model_connection_acp_bound_protocol_bridge {
         if agent == "corust-agent" {
             chat["temperature"] = json!(0.5);
             chat["stream_options"] = json!({"include_usage": true});
+            let mut unsupported = chat.clone();
+            unsupported["temperature"] = json!(0.7);
+            assert_eq!(
+                execute(&binding, unsupported, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
+        if agent == "stakpak" {
+            chat["temperature"] = json!(0.0);
+            chat["stream_options"] = json!({"include_usage": true});
+            let output_limit = chat.as_object_mut().unwrap().remove("max_tokens").unwrap_or(json!(500));
+            chat["max_completion_tokens"] = output_limit;
             let mut unsupported = chat.clone();
             unsupported["temperature"] = json!(0.7);
             assert_eq!(
@@ -1819,7 +1838,7 @@ mod model_connection_acp_bound_protocol_bridge {
         assert_eq!(upstream["store"], false);
         assert!(upstream.get("temperature").is_none());
         assert!(upstream.get("top_p").is_none());
-        if matches!(agent, "dimcode" | "glm-acp-agent") {
+        if matches!(agent, "dimcode" | "glm-acp-agent" | "stakpak") {
             assert_eq!(upstream["stream"], true);
             assert!(upstream.get("max_output_tokens").is_none());
         }

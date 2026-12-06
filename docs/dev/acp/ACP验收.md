@@ -1884,3 +1884,11 @@ Harn 在 `acpdemo/harn/` 实际写入四个文件。静态核对了 Rue 源码�
 最终原提示 HTTP 200、curl 0、62.647845 秒，SSE 一个 `chat.done`、零个 `chat.error`。推理账本五条 OpenAI HTTP 200，请求与响应模型均为 `gpt-6.2-sol`。会话读回 `acp-poolside / poolside`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。
 
 两条已完成的原生编辑写入 `acpdemo/poolside/index.html` 和 `README.md`。静态核对本仓库的 Rue 运行时、实时字数、草稿保存恢复和运行说明。目录外仅两项 Git 忽略的 RustCodeGraph 运行文件变化。有效预设、项目连接和安装状态已恢复，临时网关与本轮退出的容器已清理。选模和中继定向测试各通过一项。未运行页面或浏览器。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/36-poolside.md)
+
+## Stakpak 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关确认受管 Stakpak 0.3.88 v4 已安装。首轮在协议准入阶段返回 `chat.error`。网关接入已绑定的官方 OpenAI Token Sharing Chat → Responses 中继，并按回环捕获校验和移除该受管版本发送的固定 `temperature: 0.0`。两次无法恢复的会话分别因继承的 MCP 挂载失败和原生会话丢失而归档。
+
+最终用原提示在替代会话完成验收。HTTP 200、curl 0、68.629960 秒，收到一个 `chat.done`、零个 `chat.error`。推理账本五条 OpenAI HTTP 200，请求及响应模型均为 `gpt-6.2-sol`。执行期间读回 `acp-stakpak / stakpak`、`full_access=true`、`connected=true` 和 `session_model / openai/gpt-6.2-sol`。连接释放后仍可读回模型绑定。
+
+两条原生编辑工具成功写入 `acpdemo/stakpak/index.html` 和 `README.md`。静态核对本地 Rue 浏览器构建、纯文本输入、实时字数、草稿保存恢复和运行说明。目标外仅四个 Git 忽略的 RustCodeGraph 运行文件变化。有效预设、连接和安装状态已恢复，两个临时网关退出。选模和中继定向测试各通过一项。页面和浏览器未运行。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/37-stakpak.md)

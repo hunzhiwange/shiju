@@ -255,10 +255,15 @@ pub(crate) fn validate_connection_environment(
     config: &agent_config::schema::AcpAgentConfig,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
-        config.env.keys().all(|key| matches!((agent, key.as_str()),
-            ("copilot", drivers::copilot::PROJECT_SKILLS_ENV)
-                | ("openclaw", drivers::openclaw::RESTRICTED_ENV | "SHIJU_OPENCLAW_SKILL_ROOT")
-        )),
+        config.env.iter().all(|(key, value)| {
+            matches!((agent, key.as_str()),
+                ("copilot", drivers::copilot::PROJECT_SKILLS_ENV)
+                    | ("openclaw", drivers::openclaw::RESTRICTED_ENV | "SHIJU_OPENCLAW_SKILL_ROOT")
+            ) || cfg!(all(target_os = "macos", target_arch = "aarch64"))
+                && agent == "auggie"
+                && key == "AUGMENT_DISABLE_AUTO_UPDATE"
+                && value == "1"
+        }),
         "Bound ACP launches require a gateway-owned model environment"
     );
     Ok(())

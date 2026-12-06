@@ -43,6 +43,8 @@ impl ResponsesTool {
     }
 }
 
+type CommitReplay = Box<dyn FnOnce(&Value) -> Result<(), StatusCode> + Send>;
+
 pub struct Decoder {
     target: P,
     id: String,
@@ -57,6 +59,7 @@ pub struct Decoder {
     responses_id: Option<String>,
     reasoning_items: BTreeMap<u64, (String, Option<Value>)>,
     cursor_history: Option<CursorChat>,
+    commit_auggie: Option<CommitReplay>,
     text: String,
     started: bool,
 }
@@ -76,6 +79,7 @@ impl Decoder {
             responses_id: None,
             reasoning_items: BTreeMap::new(),
             cursor_history: None,
+            commit_auggie: None,
             text: String::new(),
             started: false,
         }
@@ -109,9 +113,13 @@ impl Decoder {
         out
     }
 
+    fn replays_reasoning(&self) -> bool {
+        self.cursor_history.is_some() || self.commit_auggie.is_some()
+    }
+
     fn responses_output_item(&mut self, event: &Value, done: bool) -> Result<(), StatusCode> {
         let item = &event["item"];
-        if self.cursor_history.is_some() && item["type"] == "reasoning" {
+        if self.replays_reasoning() && item["type"] == "reasoning" {
             let index = event["output_index"].as_u64().ok_or(BAD)?;
             let id = item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 1024).ok_or(BAD)?;
             if done {
@@ -295,6 +303,12 @@ impl Decoder {
                     text.push_str(v["delta"].as_str().ok_or(BAD)?)
                 }
                 Some("response.completed" | "response.incomplete") => {
+                    if self.commit_auggie.is_some()
+                        && (self.responses_id.is_none()
+                            || v["response"]["id"].as_str() != self.responses_id.as_deref())
+                    {
+                        return Err(BAD);
+                    }
                     self.native = v["response"].clone()
                 }
                 Some("response.output_item.added") => self.responses_output_item(&v, false)?,
@@ -321,7 +335,7 @@ impl Decoder {
                 Some("response.reasoning_summary_part.added" | "response.reasoning_summary_part.done"
                     | "response.reasoning_summary_text.delta" | "response.reasoning_summary_text.done"
                     | "response.reasoning_text.delta" | "response.reasoning_text.done")
-                    if self.cursor_history.is_some() =>
+                    if self.replays_reasoning() =>
                 {
                     let index = v["output_index"].as_u64().ok_or(BAD)?;
                     let (id, completed) = self.reasoning_items.get(&index).ok_or(BAD)?;
@@ -384,7 +398,7 @@ impl Decoder {
             self.verify_responses_tools()?;
         }
         let visible;
-        let native = if self.cursor_history.is_some() {
+        let native = if self.replays_reasoning() {
             visible = self.visible_response()?;
             &visible
         } else {
@@ -397,6 +411,11 @@ impl Decoder {
         }
         if let Some(history) = self.cursor_history.take() {
             history.remember(&self.native, &responses_visible_items(message)?)?;
+        }
+        if let Some(commit) = self.commit_auggie.take()
+            && self.native["status"] == "completed"
+        {
+            commit(&self.native["output"])?;
         }
         let mut delta = json!({});
         if let Some(calls) = message.get("tool_calls") {
@@ -432,7 +451,38 @@ pub async fn response_with_history(
     cancel: CancellationToken,
     history: Option<CursorChat>,
 ) -> Result<reqwest::Response, StatusCode> {
-    if history.is_some() && (target != P::Responses || !streaming) {
+    response_with_replay(response, target, model, streaming, cancel, history, None).await
+}
+
+/// Commit trusted Auggie replay state only after verified upstream EOF.
+pub async fn auggie_subscription_response(
+    response: reqwest::Response,
+    model: String,
+    cancel: CancellationToken,
+    commit: impl FnOnce(&Value) -> Result<(), StatusCode> + Send + 'static,
+) -> Result<reqwest::Response, StatusCode> {
+    response_with_replay(
+        response,
+        P::Responses,
+        model,
+        true,
+        cancel,
+        None,
+        Some(Box::new(commit)),
+    )
+    .await
+}
+
+async fn response_with_replay(
+    response: reqwest::Response,
+    target: P,
+    model: String,
+    streaming: bool,
+    cancel: CancellationToken,
+    history: Option<CursorChat>,
+    commit_auggie: Option<CommitReplay>,
+) -> Result<reqwest::Response, StatusCode> {
+    if (history.is_some() || commit_auggie.is_some()) && (target != P::Responses || !streaming) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     if !streaming {
@@ -466,6 +516,7 @@ pub async fn response_with_history(
     }
     let mut decoder = Decoder::new(target, model);
     decoder.cursor_history = history;
+    decoder.commit_auggie = commit_auggie;
     let stream = futures_util::stream::unfold(
         (response.bytes_stream(), decoder, cancel, false),
         |(mut stream, mut decoder, cancel, done)| async move {

@@ -4,7 +4,7 @@
 
 批次 7。任务 6 已结束并恢复环境后执行。
 
-状态：已阻塞
+状态：待回归
 
 历史原请求来自 `aaad90ae55` 的 `.plans/2026-11-10-ACP安装与编辑器验收/7-auggie.md`。本项使用 `ACP_AGENT=acp-auggie`、后端 `auggie` 和目标 `acpdemo/auggie/`。选用 OpenAI 订阅 `openai/gpt-6.2-sol`。
 
@@ -36,4 +36,19 @@
 - 受管安装和模型目录均已排除为本轮断点。项目只有一个选中的可推理 OpenAI 订阅连接，模型读回启用了推理和工具。API key 可以走已有的 Chat 合同，`cli_local` 可以走原生供应商配置，两条路径都无法验证指定的 OpenAI 订阅和会话绑定。切换适配器或手工生成编辑器也无法提供 Auggie 的工具写入证据。
 - 用原会话、固定模型和原提示复验，HTTP 200、curl 退出 0、0.617615 秒。SSE 仍为 1 个 `chat.error`、0 个 `chat.done` 和 0 个工具事件。会话读回 `session_model`、`selected_model=null`、`connected=false`。同会话中继请求为 0，目标目录仍不存在。编辑器静态和页面检查未运行。
 - 临时启用和恢复停用均返回 HTTP 200。恢复后预设、项目连接、安装列表和模型来源均与本轮基线一致，Rue.js 文件摘要和目录外 Git 状态一致。网关仍由原进程监听，复验结束未发现 Auggie 进程。原始复验数据位于同一私有证据目录的 `recovery.` 子目录。
-- 复验条件是提供适用于 Auggie 受管制品和 OpenAI 订阅的路由，并先证明流式文本、推理状态和工具 ID 能跨工具结果续轮完整回放，保留会话绑定、撤权和取消约束。路由可用后重放本项原会话，采集模型读回、订阅用量、真实工具写入、正常 SSE 终态与产物核对。当前保持已阻塞。
+- 复验条件是提供适用于 Auggie 受管制品和 OpenAI 订阅的路由，并先证明流式文本、推理状态和工具 ID 能跨工具结果续轮完整回放，保留会话绑定、撤权和取消约束。路由可用后重放本项原会话，采集模型读回、订阅用量、真实工具写入、正常 SSE 终态与产物核对。本段为修复前的阻塞证据。
+
+## 网关修复与验证计划
+
+- 把 Chat → Responses 订阅转换限于现有受管 macOS ARM Auggie 及已绑定的 OpenAI 订阅。沿用会话权限、网关短期令牌、连接版本验证和取消机制。
+- 由网关在验证上游 SSE 终态后保存推理项，按租户、项目、会话、模型、连接修订和历史摘要匹配续轮。工具结果沿用原调用 ID 和历史校验。先覆盖两轮回放、跨绑定拒绝及流截断，再构建网关并重跑原会话。
+
+## 修复及通过证据
+
+- macOS ARM 受管 Auggie 通过现有连接绑定进入 OpenAI 订阅 Responses 路由。网关在校验完整 SSE 和工具输出后，将加密推理状态、工具调用 ID 和参数与连接修订及规范化历史摘要关联。下一轮复用原工具 ID 及结果，回放状态仅保存在网关内存。过期连接修订和不匹配的历史无法读取原状态。
+- 启动校验仅接受 Auggie 官方预设的 `AUGMENT_DISABLE_AUTO_UPDATE=1`。首个修复版用原会话选模后触发该固定环境项的拒绝，HTTP 200、curl 退出 0、2.117335 秒，SSE 有 1 个 `chat.error`、0 条订阅推理。精确匹配固定值后，按原会话、原提示和 `openai/gpt-6.2-sol` 复跑成功。
+- 成功轮 HTTP 200、curl 退出 0、231.087979 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`、2 个成功编辑事件。同会话 15 条 OpenAI 中继请求全部 HTTP 200，请求与响应模型均为 `gpt-6.2-sol`。执行期间 `connected=true`，结束后 `connected=false`。会话读回确认 `acp-auggie / auggie`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。
+- 原 Rue.js 工作区的 `acpdemo/auggie/` 新增 6 个源文件和 3 个构建文件。源码静态核对与 Vite 配置语法检查通过。Auggie 在同一会话内执行的 Vite 生产构建及 Playwright 实测通过，覆盖 Unicode 实时计数、刷新恢复、清空后刷新和禁用存储提示。目标外 Git 状态一致。普通文件摘要另有 3 个 RustCodeGraph 运行文件及 2 个并行 Cursor 文件变化。Auggie 的两次成功编辑事件均只指向 Auggie 目录。
+- 临时启用和恢复停用均 HTTP 200。预设、安装、连接及默认模型来源读回与成功轮基线一致。成功轮复用共享槽位 1 的构建，二进制 SHA-256 为 `2ac2d9973efb93ef116888f349752c63d4db6a8d1ff195a13b1d2f0dd8c59fd8`。临时网关退出 0，监听释放。主开发网关继续监听。原始证据保存在开发数据目录中以 `acp-auggie-subscription.` 开头的私有目录，权限 0700，请求头权限 0600。
+- 传输定向验证 `cargo test -p model-transport --lib --features test-support,tokio-util/rt auggie_subscription` 在槽位 1 实际执行 2 个，全部通过。仅启用 `test-support` 会因已有测试引用 `tokio_util::task` 缺少 `rt` 特性而编译失败，补充现有依赖特性后通过。网关构建使用槽位 1。共用传输模块的 OpenClaw 判定位置已在 `3d6a1cc361` 单独修正。macOS 矩阵中的合成订阅用例已更新，留待公共回归。
+- 启动环境定向验证 `cargo test -j 4 -p llm-runtime --lib auggie_bound_environment_allows_only_the_pinned_update_guard` 在槽位 1 实际执行 1 个，通过。首次编译遇到共享工作区的中继历史类型正在更名，接口同步后复跑通过。校验覆盖固定开关值、认证注入和尝试启用自动更新。

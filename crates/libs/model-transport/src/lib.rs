@@ -1,4 +1,5 @@
 //! Authorized model HTTP transport and account-scoped wire policies.
+mod auggie_subscription;
 pub mod binding;
 pub mod upstream;
 pub mod quota_gate;

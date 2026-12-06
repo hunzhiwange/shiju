@@ -547,3 +547,18 @@ for line in sys.stdin:
         assert!(prompt.contains("current text"));
     })).await;
 }
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn auggie_bound_environment_allows_only_the_pinned_update_guard() {
+    use crate::acp::model_source::validate_connection_environment;
+
+    let mut config = agent_config::schema::AcpAgentConfig::default();
+    config.env.insert("AUGMENT_DISABLE_AUTO_UPDATE".into(), "1".into());
+    assert!(validate_connection_environment("auggie", &config).is_ok());
+    config.env.insert("AUGMENT_SESSION_AUTH".into(), "fixture".into());
+    assert!(validate_connection_environment("auggie", &config).is_err());
+    config.env.remove("AUGMENT_SESSION_AUTH");
+    config.env.insert("AUGMENT_DISABLE_AUTO_UPDATE".into(), "0".into());
+    assert!(validate_connection_environment("auggie", &config).is_err());
+}

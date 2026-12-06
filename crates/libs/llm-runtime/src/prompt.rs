@@ -194,8 +194,11 @@ pub(crate) fn acp_connection_protocol(
         target: Responses,
         capabilities: &required,
     }];
+    let auggie_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && agent == "auggie"
+        && source == Chat;
     let conversions = if model.provider_id == "openai"
-        && matches!((agent, source), ("claude", Messages) | ("cursor", Chat))
+        && (matches!((agent, source), ("claude", Messages) | ("cursor", Chat)) || auggie_subscription)
     {
         &responses[..]
     } else {
@@ -210,6 +213,9 @@ pub(crate) fn acp_connection_protocol(
         let supported = match agent {
             "claude" => crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route),
             "cursor" => model_transport::routing_selection::is_openai_chat_responses_bridge(&route),
+            "auggie" if auggie_subscription => {
+                model_transport::routing_selection::is_openai_chat_responses_bridge(&route)
+            }
             _ => false,
         };
         if !supported {

@@ -33,6 +33,13 @@ fn sanitize_reasoning_item(item: &Value) -> Value {
     Value::Object(sanitized)
 }
 
+/// Return the input-safe state from a trusted, completed upstream reasoning item.
+pub fn replayable_openai_reasoning(item: &Value) -> Option<Value> {
+    (item["type"] == "reasoning"
+        && item["encrypted_content"].as_str().is_some_and(|value| !value.is_empty()))
+        .then(|| sanitize_reasoning_item(item))
+}
+
 pub fn reasoning_summary_text(item: &Value) -> String {
     item.get("summary")
         .and_then(Value::as_array)

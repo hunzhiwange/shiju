@@ -1115,12 +1115,19 @@ mod model_connection_acp_bound_protocol_bridge {
         model
     }
 
-    async fn responses_api() -> (
+    type ResponsesFixture = (
         std::net::SocketAddr,
         tokio::sync::mpsc::UnboundedReceiver<(Uri, HeaderMap, Value)>,
         tokio::task::JoinHandle<()>,
-    ) {
+    );
+
+    async fn responses_api() -> ResponsesFixture {
+        responses_api_inner(false).await
+    }
+
+    async fn responses_api_inner(with_reasoning: bool) -> ResponsesFixture {
         let (capture, requests) = tokio::sync::mpsc::unbounded_channel();
+
         let router = Router::new().fallback(post(
             move |OriginalUri(uri): OriginalUri, headers: HeaderMap, body: Bytes| {
                 let capture = capture.clone();
@@ -1143,21 +1150,34 @@ mod model_connection_acp_bound_protocol_bridge {
                     let output = if continued {
                         json!([])
                     } else {
+                        let reasoning = json!({"type":"reasoning","id":"rs_auggie","summary":[],
+                            "encrypted_content":"fixture-auggie-ciphertext"});
+                        let mut output = Vec::new();
+                        if with_reasoning {
+                            events.extend([
+                                json!({"type":"response.output_item.added","output_index":0,
+                                    "item":{"type":"reasoning","id":"rs_auggie","summary":[]}}),
+                                json!({"type":"response.output_item.done","output_index":0,"item":reasoning}),
+                            ]);
+                            output.push(reasoning);
+                        }
+                        let output_index = output.len();
                         let mut call = json!({"type":"function_call","id":"fc_fixture",
                             "call_id":CALL_ID,"name":"lookup","arguments":"","status":"in_progress"});
                         events.push(json!({"type":"response.output_item.added",
-                            "output_index":0,"item":call}));
+                            "output_index":output_index,"item":call}));
                         events.push(json!({"type":"response.function_call_arguments.delta",
-                            "output_index":0,"item_id":"fc_fixture","delta":"{\"key\":\"value\"}"}));
+                            "output_index":output_index,"item_id":"fc_fixture","delta":"{\"key\":\"value\"}"}));
                         call["arguments"] = r#"{"key":"value"}"#.into();
                         call["status"] = "completed".into();
                         events.push(json!({"type":"response.function_call_arguments.done",
-                            "output_index":0,"item_id":"fc_fixture","arguments":call["arguments"]}));
+                            "output_index":output_index,"item_id":"fc_fixture","arguments":call["arguments"]}));
                         if !interrupted {
                             events.push(json!({"type":"response.output_item.done",
-                                "output_index":0,"item":call}));
+                                "output_index":output_index,"item":call}));
                         }
-                        json!([call])
+                        output.push(call);
+                        json!(output)
                     };
                     let completed = json!({"id":"resp_fixture","object":"response",
                         "model":"subscription-model","status":"completed","output":output,"usage":usage});
@@ -1286,6 +1306,64 @@ mod model_connection_acp_bound_protocol_bridge {
             assert_eq!(body["input"][2]["call_id"], CALL_ID);
         }
         assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn auggie_subscription_streams_and_replays_opaque_reasoning() {
+        let (address, mut requests, server) = responses_api_inner(true).await;
+        let mut binding = subscription_binding();
+        binding.relay.provider = "openai".into();
+        binding.relay.session = "auggie-loopback:auggie".into();
+        let mut model = responses_model(address);
+        model.provider_id = "openai".into();
+        model.capabilities.reasoning = true;
+        let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let execute = |body: Value| {
+            let (binding, model, credential) = (&binding, &model, &credential);
+            with_loopback_chatgpt(address, async move {
+                // The gateway can re-create a transport for the same bound session.
+                ProviderTransport::new().unwrap().execute_bound(
+                    binding, model, credential, CHAT, body.to_string().as_bytes(), CancellationToken::new(),
+                ).await
+            })
+        };
+
+        let continued = |mut request: Value, call: Value| {
+            request["messages"].as_array_mut().unwrap().extend([
+                json!({"role":"assistant","content":null,"tool_calls":[call]}),
+                json!({"role":"tool","tool_call_id":CALL_ID,"content":"found"}),
+            ]);
+            request
+        };
+        let mut interrupted = chat_request();
+        interrupted["messages"][0]["content"] = "interrupt fixture".into();
+        let response = execute(interrupted.clone()).await.unwrap();
+        assert!(to_bytes(response.into_body(), 16 * 1024).await.is_err());
+        let _ = requests.try_recv().unwrap();
+        let forged = json!({"id":CALL_ID,"type":"function","function":{"name":"lookup",
+            "arguments":"{\"key\":\"value\"}"}});
+        assert_eq!(execute(continued(interrupted, forged)).await.unwrap_err(), StatusCode::FORBIDDEN);
+        assert!(requests.try_recv().is_err());
+
+        let chat = chat_request();
+        let first = wire(execute(chat.clone()).await.unwrap()).await;
+        assert!(!first.contains("fixture-auggie-ciphertext"));
+        assert!(first.contains("data: [DONE]"));
+        let (_, _, upstream) = requests.try_recv().unwrap();
+        assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
+        assert_eq!(upstream["store"], false);
+        let mut call = data_frames(&first)
+            .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
+            .unwrap();
+        call.as_object_mut().unwrap().remove("index");
+        let second = wire(execute(continued(chat, call)).await.unwrap()).await;
+        assert!(second.contains("data: [DONE]"));
+        let (_, _, upstream) = requests.try_recv().unwrap();
+        assert_eq!(upstream["input"][1]["encrypted_content"], "fixture-auggie-ciphertext");
+        assert_eq!(upstream["input"][2]["call_id"], CALL_ID);
+        assert_eq!(upstream["input"][3]["call_id"], CALL_ID);
+        assert_eq!(upstream["input"][3]["output"], "found");
         server.abort();
     }
 

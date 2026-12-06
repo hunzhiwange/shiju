@@ -4,12 +4,12 @@
 
 | 原生 Rust host | 制品与现有门控 | 夹具预期 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | 受管 `@augmentcode/auggie@0.37.1`、供应商提交 `e8d38687`、安装修订 `auggie-0.37.1-model-source-v2`。`augment.mjs` SHA-256 为 `c8d0c76c7ef7eaa1a4837f7cda2eec3eeecd9d8bf28da2db9697993d98300ba9`，模型桥为 `7d0afac3f9242e473a40a42f75aebf7bc48fd611aee50f375a04d92afc3fe162`。桌面受限启动要求受审 v2 和读取审批。 | API key 经 Chat 中继完成两轮和工具回放，随后验证取消及撤权。Responses 型 ChatGPT 连接在选模阶段按协议拒绝，推理零请求。 |
+| `aarch64-apple-darwin` | 受管 `@augmentcode/auggie@0.37.1`、供应商提交 `e8d38687`、安装修订 `auggie-0.37.1-model-source-v2`。`augment.mjs` SHA-256 为 `c8d0c76c7ef7eaa1a4837f7cda2eec3eeecd9d8bf28da2db9697993d98300ba9`，模型桥为 `7d0afac3f9242e473a40a42f75aebf7bc48fd611aee50f375a04d92afc3fe162`。桌面受限启动要求受审 v2 和读取审批。 | API key 经 Chat 中继完成两轮和工具回放，随后验证取消及撤权。ChatGPT 订阅经网关转换到 Responses，验证加密推理项和工具结果在同一会话续接。 |
 | `x86_64-apple-darwin` | 缺少已审原生绑定制品与会话证据。选模能力门控仅覆盖 Darwin arm64。Intel 拒绝对照选用 0.37.1 原版 `augment.mjs`，合同中原版的 SHA-256 为 `7d809fef34f9cb0eae57559ced737e225ec74a390cf325ea453871d847d716c9`。 | API key 和 ChatGPT 均在选模阶段按平台拒绝，推理零请求。Intel 的原版 CLI 与 `cli_local` 独立使用供应商原生配置待验。 |
 
 [制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [平台与驱动门控](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [历史 ARM64 v2 网关回执](../../skill-coexistence/auggie.md)
 
-旧的流入口统一拒绝所有带连接的 ACP 模型。共享提交 `5fe52fb082` 将其替换为按平台、受审制品、工具能力和协议准入。Auggie 用 `--acp` 启动，受管驱动通过私有 `model.json` 和 `session.json` 交付选定模型、本地端点和临时中继令牌，网关掌握供应商认证。Auggie 模型桥发送 `POST /v1/chat/completions`。当前绑定选模只允许原生协议路由，因此 Responses 型 `gpt-6.1-sol` 在本组合中应被拒绝。本卡沿用现有生产路径及能力门控。
+旧的流入口统一拒绝所有带连接的 ACP 模型。共享提交 `5fe52fb082` 将其替换为按平台、受审制品、工具能力和协议准入。Auggie 用 `--acp` 启动，受管驱动通过私有 `model.json` 和 `session.json` 交付选定模型、本地端点和临时中继令牌，网关掌握供应商认证。Auggie 模型桥发送 `POST /v1/chat/completions`。macOS ARM 的受管入口可经网关连接 OpenAI 订阅。网关保留通过完整流校验的加密推理项，绑定租户、项目、会话、模型、连接修订和消息历史。工具调用与结果继续按原调用 ID 关联。推理状态保存在网关进程内。
 
 [绑定准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [Auggie 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/auggie.rs) · [Chat 模型桥](../../../../../patches/acp-model-source/auggie/session-model.mjs)
 

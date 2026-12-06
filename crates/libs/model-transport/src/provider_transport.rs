@@ -582,10 +582,20 @@ impl ProviderTransport {
         let cursor_subscription = identity.session.ends_with(":cursor")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
+        let auggie_subscription = identity.session.ends_with(":auggie")
+            && (chatgpt_plan || codex_quota.is_some())
+            && crate::routing_selection::is_openai_chat_responses_bridge(&route);
+        if matches!(&credential, CredentialSource::Bound(_))
+            && identity.session.ends_with(":auggie")
+            && route.conversion_required
+            && !auggie_subscription
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
         if let Some(quota) = codex_quota {
             crate::quota_gate::admit(quota)?;
             if !claude_codex_oauth
-                && (!(native_responses || cursor_subscription) || !streaming_requested)
+                && (!(native_responses || cursor_subscription || auggie_subscription) || !streaming_requested)
             {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
@@ -605,7 +615,7 @@ impl ProviderTransport {
             && native_responses
             && official_responses;
         let upstream_streaming = streaming_requested || claude_subscription;
-        if chatgpt_plan || claude_codex_oauth || cursor_subscription {
+        if chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription {
             crate::routing_selection::validate_chatgpt_plan(
                 &route,
                 &required,
@@ -851,16 +861,29 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
-        if cursor_subscription {
+        if cursor_subscription || auggie_subscription {
             // Chat validation already checked the limit against the bound model.
             // Subscription Responses supplies its own generation limit.
             body.as_object_mut()
                 .ok_or(StatusCode::BAD_REQUEST)?
                 .remove("max_output_tokens");
         }
-        if (chatgpt_plan || claude_codex_oauth || cursor_subscription) && route.conversion_required {
+        if (chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription)
+            && route.conversion_required
+        {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
+        let auggie_turn = if auggie_subscription {
+            let connection = model.connection().ok_or(StatusCode::FORBIDDEN)?;
+            let scope = ConnectionRelayIdentity {
+                relay: identity.clone(),
+                connection_id: connection.id.clone(),
+                revision: connection.revision.clone(),
+            };
+            Some(crate::auggie_subscription::REPLAY.prepare(scope, &mut body)?)
+        } else {
+            None
+        };
         // Keep the request's Messages fields subject to the existing conversion checks.
         if let Some(effort) = claude_responses_effort {
             if !model_protocol::responses::supports_effort(model, effort) {
@@ -1057,7 +1080,15 @@ impl ProviderTransport {
             )
             .await;
         }
-        let response = if route.conversion_required && route.target != P::Chat {
+        let response = if let Some(turn) = auggie_turn {
+            model_protocol::protocol_bridge_stream::auggie_subscription_response(
+                response,
+                identity.model.clone(),
+                cancel.clone(),
+                move |output| turn.complete(output),
+            )
+            .await?
+        } else if route.conversion_required && route.target != P::Chat {
             model_protocol::protocol_bridge_stream::response_with_history(
                 response,
                 route.target,

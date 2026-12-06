@@ -96,12 +96,89 @@
           {
             "connection": "chat_gpt",
             "model": "gpt-6.1-sol",
+            "model_reasoning": true,
             "client_protocol": "chat",
             "upstream_protocol": "responses",
             "expected": {
-              "outcome": "reject",
-              "phase": "selection",
-              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Read the synthetic auggie-bound-probe.txt file in the current workspace.",
+                  "reply": "AUGGIE_CHATGPT_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_auggie_gpt_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_auggie_gpt","summary":[]},"sequence_number":1},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_auggie_gpt","summary":[],"encrypted_content":"opaque-auggie-fixture"},"sequence_number":2},
+                        {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_auggie_gpt_bound_read","status":"in_progress","call_id":"call_auggie_gpt_bound_read","name":"view","arguments":""},"sequence_number":3},
+                        {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_auggie_gpt_bound_read","delta":"{\"type\":\"file\",\"path\":\"auggie-bound-probe.txt\"}","sequence_number":4},
+                        {"type":"response.function_call_arguments.done","output_index":1,"item_id":"fc_auggie_gpt_bound_read","arguments":"{\"type\":\"file\",\"path\":\"auggie-bound-probe.txt\"}","sequence_number":5},
+                        {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_auggie_gpt_bound_read","status":"completed","call_id":"call_auggie_gpt_bound_read","name":"view","arguments":"{\"type\":\"file\",\"path\":\"auggie-bound-probe.txt\"}"},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_auggie_gpt_tool","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"reasoning","id":"rs_auggie_gpt","summary":[],"encrypted_content":"opaque-auggie-fixture"},{"type":"function_call","id":"fc_auggie_gpt_bound_read","status":"completed","call_id":"call_auggie_gpt_bound_read","name":"view","arguments":"{\"type\":\"file\",\"path\":\"auggie-bound-probe.txt\"}"}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content",
+                        "/input/2/encrypted_content": "opaque-auggie-fixture"
+                      },
+                      "responses_tool_result": {
+                        "call_id": "call_auggie_gpt_bound_read",
+                        "name": "view",
+                        "contains": "AUGGIE_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_auggie_gpt_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_auggie_gpt_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_first","delta":"AUGGIE_CHATGPT_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_first","text":"AUGGIE_CHATGPT_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_first","part":{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_auggie_gpt_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_auggie_gpt_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_auggie_gpt_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue the same conversation and report the second fixture marker.",
+                  "reply": "AUGGIE_CHATGPT_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content",
+                        "/input/2/encrypted_content": "opaque-auggie-fixture"
+                      },
+                      "responses_tool_result": {
+                        "call_id": "call_auggie_gpt_bound_read",
+                        "name": "view",
+                        "contains": "AUGGIE_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_auggie_gpt_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_auggie_gpt_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_second","delta":"AUGGIE_CHATGPT_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_second","text":"AUGGIE_CHATGPT_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_second","part":{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_auggie_gpt_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_auggie_gpt_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_auggie_gpt_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           }
         ]

@@ -44,5 +44,6 @@
 - 新的对照会话在相同开发数据、项目、原提示、`full_access=true` 和 `openai/gpt-6.2-sol` 下运行，临时关闭项目附加 MCP，使用原生文件工具。HTTP 200、curl 退出 0、154.468292 秒，1 个 `chat.done`、0 个 `chat.error`。读回 `acp-openclaw / openclaw`、`session_model / openai/gpt-6.2-sol`。同会话 16 条中继请求全部 HTTP 200，供应商为 OpenAI，请求和响应模型均为 `gpt-6.2-sol`。
 - 对照会话通过 `apply_patch` 写入编辑器。目标目录新增 6 个项目文件（含运行说明）和 3 个构建产物。静态检查确认本地 Rue.js 别名、输入处理、实时字数和本地草稿保存及恢复，构建产物的 JavaScript 语法检查通过。未执行浏览器行为检查。目录外 Git 状态一致，普通文件摘要仅有 3 个被忽略的 RustCodeGraph 运行文件变化。
 - 在对照会话收到首条模型增量后调用停止接口，HTTP 200 且 `cancelled=true`，SSE 以单个 `chat.error`、`error="cancelled"` 结束，符合现行网关取消语义。端到端验收的取消判定接受该终态，并继续要求上游流实际关闭。
+- 槽位 2 的 `model-transport` 定向测试以 `test-support,tokio-util/rt` 运行，1 项通过。回环捕获到匹配调用 ID 的工具结果和加密推理，取消后上游流关闭，失效连接修订返回 403 且未触达上游。同一测试二进制中的中继令牌撤销测试另有 1 项通过，确认令牌撤销后无法再使用。
 - 运行 `cargo test -j 4 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_openclaw -- --ignored --exact --nocapture` 时，槽位 2 的编译被既有 `gateway-session/src/host_lifecycle_acceptance.rs:675` 缺少 `cursor` 字段阻塞，退出 101，实际执行 0 项。待该编译错误修复后重跑原生 ACP 夹具，核对真实网关删除合成连接后推理计数保持不变。
 - 项目临时覆盖已移除。连接、预设、安装状态和模型来源与 v3 安装后的基线一致。独立验证网关已退出、临时端口已关闭，保留受管 v3。证据位于原私有证据目录的 `native.` 子目录。

@@ -20,6 +20,7 @@ pub use crate::app::components::chat_panel::tool_text_support::{
 pub(crate) use command_summary_view::tool_command_summary_view;
 pub use explore_summary_view::tool_explore_summary_view;
 pub use tool_detail_dialog::tool_detail_dialog_view;
+pub(crate) use tool_detail_dialog::with_tool_detail_dialog;
 pub use tool_meta::tool_header_label;
 pub(crate) use tool_renderer::render_shared_tool_view;
 pub use workflow_view::tool_workflow_view;

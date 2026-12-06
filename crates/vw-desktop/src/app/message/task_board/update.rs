@@ -47,6 +47,8 @@ mod work_log;
 mod execution_results_update;
 #[path = "update/execution.rs"]
 mod execution_update;
+#[path = "update/execution_sessions.rs"]
+mod execution_sessions;
 
 fn open_tab(app: &mut App, project_path: String) -> iced::Task<Message> {
     let navigation = &mut app.navigation_tabs;
@@ -290,6 +292,7 @@ pub fn update(
     use taskboard::{creation, message::AdvancedWorkFilterAction, work_log::Event as WorkLogEvent};
 
     let message = match message {
+        TaskBoardMessage::ExecutionSessions(event) => return execution_sessions::update(app, event),
         TaskBoardMessage::LoadWorkProjectActivity { append } => {
             return work_project_activity::load(app, append);
         }
@@ -813,7 +816,9 @@ fn update_with_parent(
             app.workflow_manager.close_project_drawer();
             app.task_board.work_toolbar_menu = None;
             super::advanced_filter::discard(&mut app.task_board);
-            refresh_work_projects = work_projects::refresh(app);
+            if !matches!(&message, TaskBoardMessage::SelectWorkView(BuiltinWorkView::AllTasks)) {
+                refresh_work_projects = work_projects::refresh(app);
+            }
         }
     }
     if let Some(task) = super::work_view_prefs::update(app, &message) {
@@ -1026,6 +1031,7 @@ fn update_with_parent(
         }
         TaskBoardMessage::SelectDetailTab(tab) if *tab != TaskBoardDetailTab::Logs => {
             close_logs_context_menu(app);
+            crate::app::subagents::execution::close(app);
         }
         TaskBoardMessage::ToggleWorkDisplayGroup(group) => {
             let groups = &mut app.task_board.collapsed_work_groups;
@@ -1049,7 +1055,11 @@ fn update_with_parent(
         }
         TaskBoardMessage::SelectWorkView(view) => {
             app.task_board.switch_work_view(*view);
-            return iced::Task::none();
+            return if *view == BuiltinWorkView::AllTasks {
+                iced::Task::done(TaskBoardMessage::LoadTasks.into())
+            } else {
+                refresh_work_projects
+            };
         }
         #[cfg(not(target_arch = "wasm32"))]
         TaskBoardMessage::OpenFromHome => {
@@ -2037,7 +2047,7 @@ fn update_with_parent(
             {
                 return iced::Task::none();
             }
-            let responses = match result {
+            let mut responses = match result {
                 Ok(response) => response,
                 Err(error) => {
                     tracing::warn!(error = %error, "agent scheduler logs sync failed");
@@ -2054,8 +2064,9 @@ fn update_with_parent(
                     return iced::Task::none();
                 }
             };
+            let history = execution_sessions::sync(app, &project_path, &mut responses);
             let _updated_tasks = apply_agent_scheduler_logs(app, responses);
-            iced::Task::none()
+            history
         }
 
         TaskBoardMessage::ImportFilePick => {

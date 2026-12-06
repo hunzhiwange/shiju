@@ -41,7 +41,8 @@ pub(in crate::app) const LIST_BULK_INPUT_ID: &str = "task-list-bulk-picker-input
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
     let page = responsive(move |size| page(app, size.width)).into();
-    detail::with_field_modal(app, board::with_list_bulk_modal(app, page))
+    let page = detail::with_field_modal(app, board::with_list_bulk_modal(app, page));
+    crate::app::components::chat_panel::tools::with_tool_detail_dialog(app, page)
 }
 
 fn page(app: &App, width: f32) -> iced::Element<'_, Message> {
@@ -91,7 +92,7 @@ fn page(app: &App, width: f32) -> iced::Element<'_, Message> {
                     .into()
             }),
             drag: Box::new(|| drag::build_drag_preview_layer(app)),
-            detail: Box::new(move || panel::build_panel(app, true, show_detail)),
+            detail: Box::new(move || detail::execution_sessions::view(app, width)),
             settings: Box::new(|| modals::build_task_settings_modal(app)),
             context_closed: Message::TaskBoard(TaskBoardMessage::ContextMenuClosed),
             close_logs: Message::TaskBoard(if show_detail {

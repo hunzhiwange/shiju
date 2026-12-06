@@ -45,6 +45,10 @@ MemoryForgetTool,
 ScheduleTool,
 MoveWorkflowStepTool,
 #[cfg(not(target_arch = "wasm32"))]
+TaskBoardReadTool,
+#[cfg(not(target_arch = "wasm32"))]
+TaskBoardWriteTool,
+#[cfg(not(target_arch = "wasm32"))]
 ShellToolWithSyscallDetector,
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 PowerShellTool,
@@ -272,6 +276,12 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
         H::construct(ToolConstruction::ScheduleTool, &construction),
         H::construct(ToolConstruction::MoveWorkflowStepTool, &construction),
     ];
+
+    #[cfg(not(target_arch = "wasm32"))]
+    tool_arcs.extend([
+        H::construct(ToolConstruction::TaskBoardReadTool, &construction),
+        H::construct(ToolConstruction::TaskBoardWriteTool, &construction),
+    ]);
 
     #[cfg(not(target_arch = "wasm32"))]
     if has_shell_access {

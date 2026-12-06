@@ -60,7 +60,7 @@ fn owner(
         store: store.clone(),
         project_path: request.project_path.clone(),
         context: request.scheduler_context.clone(),
-        agent_exists: |agent| Ok(agent == "main"),
+        agent_exists: |_, agent| Ok(agent == "main"),
         task_id: request.task_id.clone(),
         run_id: request.run_id.clone(),
         claims: Arc::new(Mutex::new(Vec::new())),
@@ -757,7 +757,7 @@ async fn workflow_handoff_manual_takeover_rejects_old_run_and_isolates_scopes() 
         "id":"takeover", "label":"Takeover", "initial_status_key":"human",
         "statuses":[{"key":"human","label":"Human","category":"unstarted"}, {"key":"agent","label":"Agent","category":"started"}],
         "steps":[{"status_key":"human","handoff":{"kind":"member","member_id":context.scope().project_scope().user_id().as_ref()}},
-            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main","completion_status_key":"human"}}]
+            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main","instructions":"Execute the assigned step","completion_status_key":"human"}}]
     }))?;
     gateway.store.save_task_board_workflow(&context, &workflow)?;
     gateway

@@ -11,7 +11,7 @@ pub struct SchedulerWorktreeOwner {
     pub store: AgentSchedulerStore,
     pub project_path: PathBuf,
     pub context: crate::domain::AgentSchedulerContext,
-    pub agent_exists: fn(&str) -> anyhow::Result<bool>,
+    pub agent_exists: fn(&vw_api_transport::TenantScope, &str) -> anyhow::Result<bool>,
     pub task_id: TaskId,
     pub run_id: RunId,
     pub claims: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
@@ -28,7 +28,9 @@ impl tool_context::run_worktree::RunWorktreePort for SchedulerWorktreeOwner {
                     TaskPoolWorkflowStepHandoffDto::KeepAssignee => {},
                     TaskPoolWorkflowStepHandoffDto::Member { member_id } => anyhow::ensure!(
                         member_id == self.context.scope().project_scope().user_id().as_ref(), "member must be current ShiJu login user"),
-                    TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => anyhow::ensure!((self.agent_exists)(agent_id)?, "unknown workflow agent"),
+                    TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => anyhow::ensure!(
+                        (self.agent_exists)(self.context.scope().project_scope().tenant_scope(), agent_id)?,
+                        "unknown workflow agent"),
                 }
                 Ok(())
             })?;

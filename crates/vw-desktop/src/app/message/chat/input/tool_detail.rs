@@ -81,17 +81,31 @@ pub(super) fn handle_tool_detail_copy_expired(app: &mut App, request: Id) -> Tas
     Task::none()
 }
 
-pub(super) fn handle_open_tool_detail(
+pub(crate) fn handle_open_tool_detail(
     app: &mut App,
     msg_idx: usize,
     tool_idx: usize,
     raw: String,
+    panel: Option<Id>,
 ) -> Task<Message> {
- let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
- let task = domain::handle_open_tool_detail(&mut state, msg_idx, tool_idx, tool_detail_from_raw(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), &raw));
- app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let Some(detail) = tool_detail_from_raw(i18n, &raw) else { return Task::none() };
+    let mut state = domain::ToolDetailState {
+        tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(),
+        current_line_height: app.preview_state.current_line_height,
+    };
+    let task = domain::handle_open_tool_detail(&mut state, msg_idx, tool_idx, Some(detail));
+    if let Some(dialog) = &mut state.tool_detail_dialog {
+        dialog.panel = panel;
+    }
+    app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
+    task.map(|message| match message {
+        domain::ToolDetailMessage::EditorAction(action) => {
+            Message::Chat(ChatMessage::ToolDetailEditorAction(action))
+        }
+    })
 }
+
 pub(super) fn handle_tool_detail_editor_action(
     app: &mut App,
     action: text_editor::Action,

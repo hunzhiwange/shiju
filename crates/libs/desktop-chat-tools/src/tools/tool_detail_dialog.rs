@@ -34,6 +34,11 @@ use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, Vector
 
 /// 处理 tool detail dialog view 对应的局部职责。
 pub fn tool_detail_dialog_view<'a>(app: DetailInput<'a>) -> Option<Element<'a, Message>> {
+    let card = tool_detail_dialog_card(app)?;
+    Some(settings_modal_overlay(None, Message::CloseToolDetail, card))
+}
+
+pub fn tool_detail_dialog_card<'a>(app: DetailInput<'a>) -> Option<Element<'a, Message>> {
     let dialog = app.dialog?;
     let close_message = Message::CloseToolDetail;
 
@@ -82,7 +87,7 @@ pub fn tool_detail_dialog_view<'a>(app: DetailInput<'a>) -> Option<Element<'a, M
     .width(Length::Fixed(760.0))
     .height(Length::Fixed(560.0));
 
-    Some(settings_modal_overlay(None, close_message, panel))
+    Some(panel.into())
 }
 
 /// 构建 editor panel 对应的 Iced 界面片段或中间数据。

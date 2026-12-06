@@ -62,10 +62,10 @@ impl ContextHost for TestHost {
 
 impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for TestHost {
     type ContextHost = Self;
-    async fn agent_exists(name: &str) -> bool { matches!(name, "main" | "worker" | "agent-a") }
-    async fn execution_agent_matches(name: &str, backend: Option<&str>) -> bool {
+    async fn agent_exists(_: &vw_api_transport::TenantScope, name: &str) -> bool { matches!(name, "main" | "worker" | "agent-a") }
+    async fn execution_agent_matches(tenant: &vw_api_transport::TenantScope, name: &str, backend: Option<&str>) -> bool {
         match backend {
-            None => Self::agent_exists(name).await,
+            None => Self::agent_exists(tenant, name).await,
             Some("codex") => name == "acp-codex",
             Some(_) => false,
         }

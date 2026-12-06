@@ -29,6 +29,7 @@ mod slash_palette_apply_tests;
 mod slash_palette_tests;
 
 pub(crate) use slash_palette::ranked_slash_palette_sections;
+pub(crate) use tool_detail::handle_open_tool_detail;
 
 use super::ChatMessage;
 use super::ClipboardPastePayload;
@@ -709,7 +710,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             Task::none()
         }
         ChatMessage::OpenToolDetail(msg_idx, tool_idx, raw) => {
-            tool_detail::handle_open_tool_detail(app, msg_idx, tool_idx, raw)
+            handle_open_tool_detail(app, msg_idx, tool_idx, raw, None)
         }
         ChatMessage::CopyToolDetail(kind) => tool_detail::handle_copy_tool_detail(app, kind),
         ChatMessage::ToolDetailCopyFinished(request, succeeded) => {

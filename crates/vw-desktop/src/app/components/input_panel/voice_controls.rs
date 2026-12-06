@@ -10,7 +10,7 @@ pub(super) fn main_draft(app: &App) -> bool {
     use crate::app::message::voice_draft::Phase;
     let busy = app.voice.draft.pending.is_some()
         || matches!(app.voice.draft.phase, Phase::Recording | Phase::Transcribing);
-    !busy || !app.voice.draft.scope.as_ref().is_some_and(|scope| matches!(&scope.composer, Composer::Subagent { .. }))
+    !busy || !app.voice.draft.scope.as_ref().is_some_and(|scope| matches!(&scope.composer, Composer::Panel { .. }))
 }
 pub(super) fn view(app: &App) -> iced::Element<'_, Message> {
     if !main_draft(app) {

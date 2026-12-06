@@ -31,20 +31,6 @@ fn gateway_project_path_normalization_handles_platform_separators_and_edges() {
 }
 
 #[test]
-fn gateway_delta_logs_trim_limit_and_truncate_output() {
-    let long_line = "界".repeat(GATEWAY_STREAM_DELTA_LOG_LIMIT + 5);
-    let delta = format!("  first  \n\n{long_line}\nthird\nfourth");
-
-    let messages = gateway_delta_log_messages(&delta);
-
-    assert_eq!(messages.len(), 3);
-    assert_eq!(messages[0], "gateway stream output: first");
-    assert!(messages[1].ends_with("..."));
-    assert_eq!(messages[1].chars().count(), "gateway stream output: ".chars().count() + 280);
-    assert_eq!(messages[2], "gateway stream output: third");
-}
-
-#[test]
 fn gateway_stream_payload_logs_cover_lifecycle_and_error_events() {
     assert_eq!(
         gateway_stream_payload_log_messages(&json!({
@@ -186,7 +172,7 @@ fn gateway_stream_request_preserves_reasoning_effort_without_acp() -> Result<()>
 }
 
 #[test]
-fn gateway_stream_payload_task_log_appends_each_message_with_run_context() -> Result<()> {
+fn gateway_stream_payload_task_log_keeps_run_context_without_recording_text_deltas() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let project_path = temp.path().join("gateway-stream-log-project");
     std::fs::create_dir_all(&project_path)?;
@@ -215,17 +201,20 @@ fn gateway_stream_payload_task_log_appends_each_message_with_run_context() -> Re
         TimestampMs(123),
         &json!({
             "type": "chat.delta",
-            "delta": " first line \n second line \n third line \n fourth line "
+            "delta": " <think>intermediate content</think> final message "
         }),
+    )?;
+    assert!(store.list_task_logs(&project_path, &task_id)?.is_empty());
+    append_gateway_stream_payload_task_log(
+        &store, &project_path, &task_id, &run_id, TimestampMs(124),
+        &json!({"type": "chat.done"}),
     )?;
 
     let logs = store.list_task_logs(&project_path, &task_id)?;
-    assert_eq!(logs.len(), 3);
-    assert!(logs.iter().all(|log| log.run_id.as_ref() == Some(&run_id)));
-    assert!(logs.iter().all(|log| log.timestamp_ms == TimestampMs(123)));
-    assert_eq!(logs[0].message, "gateway stream output: first line");
-    assert_eq!(logs[1].message, "gateway stream output: second line");
-    assert_eq!(logs[2].message, "gateway stream output: third line");
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].run_id.as_ref(), Some(&run_id));
+    assert_eq!(logs[0].timestamp_ms, TimestampMs(124));
+    assert_eq!(logs[0].message, "gateway stream completed");
     Ok(())
 }
 
@@ -258,13 +247,13 @@ fn gateway_project_lookup_matches_registered_worktree_and_sandbox_paths() -> Res
     let found_worktree = {
         let worktree = worktree.clone();
         run_gateway_future("find registered worktree", async move {
-            project_for_local_workspace(&worktree).await
+            project_for_local_workspace(&Default::default(), &worktree).await
         })?
     };
     let found_sandbox = {
         let sandbox = sandbox.clone();
         run_gateway_future("find registered sandbox", async move {
-            project_for_local_workspace(&sandbox).await
+            project_for_local_workspace(&Default::default(), &sandbox).await
         })?
     };
 
@@ -513,6 +502,7 @@ fn execution_request(
 fn workspace_request(task_id: &str) -> Result<LocalAgentWorkspaceRequest> {
     Ok(LocalAgentWorkspaceRequest {
         agent: None,
+        tenant: Default::default(),
         project_path: PathBuf::from("/repo"),
         task_id: TaskId::new(task_id)?,
         run_id: RunId::new("run-1")?,
@@ -521,6 +511,7 @@ fn workspace_request(task_id: &str) -> Result<LocalAgentWorkspaceRequest> {
 
 fn release_request(task_id: &str) -> Result<LocalAgentWorkspaceReleaseRequest> {
     Ok(LocalAgentWorkspaceReleaseRequest {
+        tenant: Default::default(),
         project_path: PathBuf::from("/repo"),
         task_id: TaskId::new(task_id)?,
         run_id: RunId::new("run-1")?,
@@ -535,6 +526,7 @@ fn release_request(task_id: &str) -> Result<LocalAgentWorkspaceReleaseRequest> {
 fn recycle_request(task_id: &str, taint_reason: &str) -> Result<LocalAgentWorkspaceRecycleRequest> {
     let release = release_request(task_id)?;
     Ok(LocalAgentWorkspaceRecycleRequest {
+        tenant: release.tenant,
         project_path: release.project_path,
         task_id: release.task_id,
         run_id: release.run_id,

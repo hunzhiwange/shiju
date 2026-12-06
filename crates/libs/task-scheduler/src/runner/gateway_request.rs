@@ -3,7 +3,7 @@ use anyhow::Result;
 use serde_json::{Map, Value, json};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE;
-use vw_api_chat::chat::GatewayChatStreamRequest;
+use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_EXECUTION_SESSION_PREFIX};
 use vw_api_transport::common::TimestampMs;
 use crate::domain::{RunId, TaskId};
 use crate::runner::local::LocalAgentExecutionRequest;
@@ -40,11 +40,6 @@ pub fn append_gateway_stream_payload_task_log(
 
 pub fn gateway_stream_payload_log_messages(payload: &Value) -> Vec<String> {
     match payload.get("type").and_then(Value::as_str) {
-        Some("chat.delta") => payload
-            .get("delta")
-            .and_then(Value::as_str)
-            .map(gateway_delta_log_messages)
-            .unwrap_or_default(),
         Some("chat.step_start") => vec![gateway_stream_step_message(
             payload,
             "started",
@@ -82,21 +77,6 @@ pub fn gateway_stream_payload_log_messages(payload: &Value) -> Vec<String> {
         Some("chat.done") => vec!["gateway stream completed".to_string()],
         _ => Vec::new(),
     }
-}
-
-pub fn gateway_delta_log_messages(delta: &str) -> Vec<String> {
-    delta
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .take(3)
-        .map(|line| {
-            format!(
-                "gateway stream output: {}",
-                truncate_log_text(line, GATEWAY_STREAM_DELTA_LOG_LIMIT)
-            )
-        })
-        .collect()
 }
 
 pub fn gateway_stream_step_message(payload: &Value, action: &str, suffix: Option<String>) -> String {
@@ -143,10 +123,7 @@ pub fn gateway_local_agent_stream_request(
         } else {
             AcpModelSource::SessionModel
         },
-        session_id: Some(
-            format!("agent-scheduler-{}-{}", request.task_id.as_str(), request.run_id.as_str())
-                .into(),
-        ),
+        session_id: Some(gateway_execution_session_id(&request.task_id, &request.run_id).into()),
         messages: vec![json!({ "role": "user", "content": request.prompt.clone() })],
         system: None,
         model: request.model.clone().filter(|_| !native_model),
@@ -158,6 +135,10 @@ pub fn gateway_local_agent_stream_request(
         acp_allowed_tools: None,
         options: Some(Value::Object(options)),
     }
+}
+
+pub fn gateway_execution_session_id(task_id: &TaskId, run_id: &RunId) -> String {
+    format!("{SCHEDULER_EXECUTION_SESSION_PREFIX}{}-{}", task_id.as_str(), run_id.as_str())
 }
 
 pub fn gateway_local_agent_options(cwd: String) -> Map<String, Value> {

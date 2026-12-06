@@ -148,6 +148,7 @@ fn base_layout_builds_with_tool_detail_overlay() {
     app.chat_interaction.tool_detail_dialog = Some(ToolDetailDialog {
         msg_idx: 1,
         tool_idx: 2,
+        panel: None,
         title: "Tool output".to_string(),
         content: "line 1\nline 2".to_string(),
         command: Some("pwd".to_string()),

@@ -149,6 +149,7 @@ pub struct StoreBackedAgentSchedulerGateway<H: GatewayExecutorHost> {
     executor: Arc<dyn LocalAgentExecutor + Send + Sync>,
     dispatch_locks: ProjectDispatchLocks,
     reply_queues: task_replies::ReplyQueues,
+    background_runtime: Option<tokio::runtime::Handle>,
 }
 
 impl<H: GatewayExecutorHost> Default for StoreBackedAgentSchedulerGateway<H> {
@@ -159,12 +160,23 @@ impl<H: GatewayExecutorHost> Default for StoreBackedAgentSchedulerGateway<H> {
             executor: Arc::new(GatewayLocalAgentExecutor::<H>::new(store.clone())),
             dispatch_locks: ProjectDispatchLocks::default(),
             reply_queues: Default::default(),
+            background_runtime: None,
             store,
         }
     }
 }
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
+    /// Keep dispatch and refill alive after an Agent tool's turn runtime exits.
+    pub fn with_background_runtime(mut self, runtime: tokio::runtime::Handle) -> Self {
+        self.background_runtime = Some(runtime);
+        self
+    }
+
+    fn background_runtime(&self) -> tokio::runtime::Handle {
+        self.background_runtime.clone().unwrap_or_else(tokio::runtime::Handle::current)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_executor<E>(executor: E) -> Self
     where
@@ -176,6 +188,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             executor: Arc::new(executor),
             dispatch_locks: ProjectDispatchLocks::default(),
             reply_queues: Default::default(),
+            background_runtime: None,
         }
     }
 
@@ -188,8 +201,10 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(workflow);
         bridge.status(key).map_err(map_bad_request)?;
         let handoff = &bridge.step(key).map_err(map_bad_request)?.handoff;
+        let scope = context.storage_scope().map_err(map_scheduler_error)?;
+        let tenant = scope.project_scope().tenant_scope();
         if let Some(selection) = execution_agent
-            && !H::execution_agent_matches(&selection.agent, selection.acp_agent.as_deref()).await
+            && !H::execution_agent_matches(tenant, &selection.agent, selection.acp_agent.as_deref()).await
         {
             return Err(ApiError::bad_request(
                 "workflow execution agent is unavailable or does not match the ACP backend",
@@ -198,14 +213,13 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         match handoff {
             TaskPoolWorkflowStepHandoffDto::KeepAssignee => Ok(()),
             TaskPoolWorkflowStepHandoffDto::Member { member_id } => {
-                let scope = context.storage_scope().map_err(map_scheduler_error)?;
                 if member_id != scope.project_scope().user_id().as_ref() {
                     return Err(ApiError::bad_request("member handoff must target the current ShiJu login user"));
                 }
                 Ok(())
             },
             TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => {
-                if execution_agent.is_none() && !H::agent_exists(agent_id).await {
+                if execution_agent.is_none() && !H::agent_exists(tenant, agent_id).await {
                     return Err(ApiError::bad_request(format!("unknown agent: {agent_id}")));
                 }
                 Ok(())
@@ -256,7 +270,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     fn wake_after_handoff(&self, context: &(impl AgentSchedulerStorageContext + ?Sized)) -> Result<(), ApiError> {
         let context = owned_scheduler_context(context)?;
         let gateway = self.clone();
-        tokio::spawn(async move {
+        self.background_runtime().spawn(async move {
             if let Err(error) = gateway.fill_project_slots(&context, current_timestamp_ms(), DEFAULT_PROJECT_WAKE_MAX_CONCURRENT).await {
                 tracing::warn!(%error, "scheduler step handoff wake failed");
             }
@@ -807,7 +821,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             let finish_task_id = started_run.task_id.clone();
             let finish_run_id = started_run.run.id.clone();
             let finish_request = request;
-            let finish = tokio::task::spawn_blocking(move || {
+            let runtime = self.background_runtime();
+            let finish = runtime.spawn_blocking(move || {
                 let runner = LocalAgentRunner::new(&finish_store, finish_executor.as_ref());
                 if let Err(error) = runner.finish_started_run(
                     &finish_project_path,
@@ -823,7 +838,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     );
                 }
             });
-            tokio::spawn(self.refill_after_local_run(project_path, max_concurrent, finish));
+            runtime.spawn(self.refill_after_local_run(project_path, max_concurrent, finish));
         } else {
             tracing::info!(
                 project_path = %project_path.storage_project_path().display(),

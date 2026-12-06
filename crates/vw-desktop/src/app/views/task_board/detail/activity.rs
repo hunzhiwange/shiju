@@ -4,6 +4,7 @@ use super::{
     quiet_action, subscription, time_tracking,
 };
 use crate::app::i18n::I18n;
+use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use chrono::{DateTime, Local, NaiveDate};
 use desktop_assets::assets::Icon;
@@ -19,6 +20,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskCommentDto as Comment, AgentSchedulerTaskDetailActivity as Activity,
+    AgentSchedulerTaskExecutionDto,
     AgentSchedulerTaskWorkLog as WorkLog,
 };
 
@@ -29,6 +31,7 @@ mod tests;
 enum Entry<'a> {
     Created { at: u64, author: Option<&'a str> },
     Log { index: usize, log: &'a TaskLogEntry },
+    Execution(&'a AgentSchedulerTaskExecutionDto),
     Note(&'a Comment),
     WorkLog(&'a WorkLog),
 }
@@ -38,6 +41,7 @@ impl Entry<'_> {
         match self {
             Self::Created { at, .. } => *at,
             Self::Log { log, .. } => log.timestamp_ms,
+            Self::Execution(run) => u64::try_from(run.started_at_ms.0).unwrap_or_default(),
             Self::Note(comment) => u64::try_from(comment.created_at_ms.0).unwrap_or_default(),
             Self::WorkLog(log) => u64::try_from(log.created_at_ms.0).unwrap_or_default(),
         }
@@ -48,6 +52,7 @@ impl Entry<'_> {
 enum EntryKey {
     Created,
     Log(usize),
+    Execution(u64),
     Thread(u64),
     Note(u64),
     WorkLog(u64),
@@ -105,6 +110,12 @@ pub(super) fn view<'a>(
                 || status_change(log).is_some())
             .then_some(Entry::Log { index, log })
         }));
+    }
+    if matches!(tab, ActivityTab::All | ActivityTab::Activity)
+        && crate::app::subagents::execution::log_scope_matches(app)
+        && app.task_board.task_board_viewing_logs.as_ref().is_some_and(|current| current.id == task.id)
+    {
+        entries.extend(app.task_board.execution_sessions.runs.iter().map(Entry::Execution));
     }
 
     let mut replies = HashMap::<&str, Vec<&Comment>>::new();
@@ -166,6 +177,10 @@ pub(super) fn view<'a>(
             Entry::Log { index, log } => {
                 (EntryKey::Log(index), log_row(i18n, &selection, workflow, log))
             }
+            Entry::Execution(run) => (
+                EntryKey::Execution(entry_id_key(&run.run_id)),
+                execution_link(i18n, &task.id, &run.run_id, timestamp),
+            ),
             Entry::Note(comment) if activity_feed => (
                 EntryKey::Note(entry_id_key(&comment.id)),
                 discussion::activity_entry(i18n, state, comment, &selection),
@@ -225,6 +240,31 @@ pub(super) fn view<'a>(
         .spacing(10)
         .width(Length::Fill)
         .into()
+}
+
+fn execution_link(
+    i18n: I18n,
+    task_id: &str,
+    run_id: &str,
+    timestamp: u64,
+) -> Element<'static, Message> {
+    let open = TaskBoardMessage::ExecutionSessions(
+        desktop_task_board::execution_sessions::Event::OpenFromHistory {
+            task_id: task_id.to_owned(),
+            run_id: run_id.to_owned(),
+        },
+    );
+    row![
+        button(
+            row![icon(Icon::Link), text(i18n.__("查看本次执行日志")).size(13)]
+                .spacing(7).align_y(Alignment::Center)
+        )
+        .padding([5, 7])
+        .style(quiet_action)
+        .on_press(open.into()),
+        iced::widget::Space::new().width(Length::Fill),
+        muted(time_label(i18n, timestamp)),
+    ].spacing(7).padding([0, 7]).align_y(Alignment::Center).into()
 }
 
 fn tab_bar(i18n: I18n, selected: ActivityTab, newest_first: bool) -> Element<'static, Message> {

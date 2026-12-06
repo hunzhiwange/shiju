@@ -62,3 +62,28 @@ fn voice_task_07_scope_and_phase_reject_unrelated_completion() {
         assert!(draft.pending.is_none());
     }
 }
+
+#[test]
+fn voice_task_07_panel_dictation_is_bound_to_the_open_view() {
+    let original = Scope {
+        composer: Composer::Panel {
+            session: "task-execution".into(),
+            view: iced::widget::Id::unique(),
+        },
+        ..scope("main")
+    };
+    let reopened = Scope {
+        composer: Composer::Panel {
+            session: "task-execution".into(),
+            view: iced::widget::Id::unique(),
+        },
+        ..original.clone()
+    };
+    assert_eq!(original.session_id(), Some("task-execution"));
+
+    let mut draft = Draft::default();
+    let generation = draft.start(original.clone(), String::new()).unwrap();
+    draft.phase = Phase::Transcribing;
+    assert_eq!(draft.complete(generation, &reopened, "", "迟到".into()), None);
+    assert_eq!(draft.complete(generation, &original, "", "听写".into()), Some("听写".into()));
+}

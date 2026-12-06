@@ -9,7 +9,7 @@ use std::thread;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::Value;
 use vw_api_chat::chat::GatewayChatStreamRequest;
-use vw_api_transport::common::TimestampMs;
+use vw_api_transport::{TenantScope, common::TimestampMs};
 use vw_api_task::{TaskPoolWorktreeRecycleResponse, TaskPoolWorktreeReleaseResponse};
 
 use crate::runner::local::{
@@ -77,15 +77,15 @@ pub trait GatewayChatStreamClient: std::fmt::Debug + Send + Sync {
         observe_payload: GatewayPayloadObserver<'a>,
     ) -> GatewayFuture<'a, GatewayChatStreamCollected>;
 
-    fn collect_task_reply<'a>(
+    fn collect_scoped<'a>(
         &'a self,
-        _tenant: vw_api_transport::id::TenantScope,
-        _workspace_path: String,
-        _body: GatewayChatStreamRequest,
-        _cancellation: tokio_util::sync::CancellationToken,
-        _observe_payload: GatewayPayloadObserver<'a>,
+        _tenant: TenantScope,
+        workspace_path: String,
+        body: GatewayChatStreamRequest,
+        cancellation: tokio_util::sync::CancellationToken,
+        observe_payload: GatewayPayloadObserver<'a>,
     ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
-        Box::pin(async { bail!("task reply sessions are unavailable") })
+        self.collect_with_observer(workspace_path, body, cancellation, observe_payload)
     }
 }
 
@@ -144,7 +144,7 @@ fn lease_gateway_local_agent_workspace<H: GatewayExecutorHost>(
     request: LocalAgentWorkspaceRequest,
 ) -> Result<LocalAgentWorkspace> {
     run_gateway_future("create agent scheduler gateway worktree lease runtime", async move {
-        let project = project_for_local_workspace(&request.project_path).await?;
+        let project = project_for_local_workspace(&request.tenant, &request.project_path).await?;
         let task_id = vw_api_transport::TaskId(request.task_id.as_str().to_string());
         let run_id = request.run_id.as_str().to_string();
         let agent = request.agent.clone();
@@ -186,7 +186,7 @@ pub async fn lease_gateway_local_agent_workspace_for_project(
 
 fn release_gateway_local_agent_workspace<H: GatewayExecutorHost>(request: LocalAgentWorkspaceReleaseRequest) -> Result<()> {
     run_gateway_future("create agent scheduler gateway worktree release runtime", async move {
-        let project = project_for_local_workspace(&request.project_path).await?;
+        let project = project_for_local_workspace(&request.tenant, &request.project_path).await?;
         H::worktree_pool()
             .finish_run(
                 &project,
@@ -225,7 +225,7 @@ pub async fn release_gateway_local_agent_workspace_for_project(
 
 fn recycle_gateway_local_agent_workspace<H: GatewayExecutorHost>(request: LocalAgentWorkspaceRecycleRequest) -> Result<()> {
     run_gateway_future("create agent scheduler gateway worktree recycle runtime", async move {
-        let project = project_for_local_workspace(&request.project_path).await?;
+        let project = project_for_local_workspace(&request.tenant, &request.project_path).await?;
         H::worktree_pool()
             .finish_run(
                 &project,
@@ -262,10 +262,9 @@ pub async fn recycle_gateway_local_agent_workspace_for_project(
     Ok(())
 }
 
-pub async fn project_for_local_workspace(project_path: &Path) -> Result<project::Info> {
+pub async fn project_for_local_workspace(tenant: &TenantScope, project_path: &Path) -> Result<project::Info> {
     let target = normalize_project_path(project_path);
-    let tenant = project::default_tenant_scope();
-    let projects = project::list(&tenant).await.context("list registered projects")?;
+    let projects = project::accessible_projects(tenant).await.context("list accessible projects")?;
     projects
         .into_iter()
         .find(|info| {
@@ -277,7 +276,7 @@ pub async fn project_for_local_workspace(project_path: &Path) -> Result<project:
         })
         .with_context(|| {
             format!(
-                "registered git project not found for local agent workspace: {}",
+                "registered project not found for local agent workspace: {}",
                 project_path.display()
             )
         })
@@ -303,6 +302,7 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
     let project_path = request.scheduler_context.clone();
     let task_id = request.task_id.clone();
     let run_id = request.run_id.clone();
+    let tenant = request.scheduler_context.scope().project_scope().tenant_scope().clone();
     let mut body = gateway_local_agent_stream_request(&request);
     if let (Some(agent), Some(backend)) = (request.agent.as_ref(), request.acp_agent.as_ref())
         && store.load_task(&project_path, &task_id)?.is_some_and(|task| {
@@ -310,8 +310,9 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
         })
     {
         let (profile, backend) = (agent.clone(), backend.clone());
+        let agent_tenant = tenant.clone();
         let matches_profile = run_gateway_future("validate workflow execution agent", async move {
-            Ok(H::execution_agent_matches(&profile, Some(&backend)).await)
+            Ok(H::execution_agent_matches(&agent_tenant, &profile, Some(&backend)).await)
         })?;
         anyhow::ensure!(matches_profile, "workflow execution agent is unavailable or does not match the ACP backend");
         if let Some(options) = body.options.as_mut().and_then(serde_json::Value::as_object_mut) {
@@ -325,7 +326,10 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
         crate::runner::worktree_owner::SchedulerWorktreeOwner {
             claims: Default::default(), store: store.clone(), project_path: request.project_path.clone(),
             context: request.scheduler_context.clone(),
-            agent_exists: |name| { let name = name.to_owned(); run_gateway_future("resolve workflow agent", async move { Ok(H::agent_exists(&name).await) }) },
+            agent_exists: |tenant, name| {
+                let (tenant, name) = (tenant.clone(), name.to_owned());
+                run_gateway_future("resolve workflow agent", async move { Ok(H::agent_exists(&tenant, &name).await) })
+            },
             task_id: task_id.clone(), run_id: run_id.clone(),
         },
     );
@@ -341,7 +345,8 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
             let cancellation = tokio_util::sync::CancellationToken::new();
             let mut collection = Box::pin(tool_context::context::scope_tool_use_context(
                 tool_context,
-                chat_stream.collect_with_observer(
+                chat_stream.collect_scoped(
+                    tenant,
                     workspace_path,
                     body,
                     cancellation.clone(),
@@ -371,7 +376,11 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
                     _ = poll.tick() => {
                         // Read failure is fail-closed: stop execution but keep waiting for shutdown.
                         let running = store_for_cancel.load_task(&cancel_project, &cancel_task)
-                            .ok().flatten().is_some_and(|task| task.status == crate::state_machine::AgentTaskStatus::Running)
+                            .ok().flatten().is_some_and(|task| {
+                                (task.status == crate::state_machine::AgentTaskStatus::Running
+                                    && task.metadata["task_board.active_run_id"].as_str() == Some(cancel_run.as_str()))
+                                    || crate::task_board::task_was_moved_by_run(&task, &cancel_run)
+                            })
                             && store_for_cancel.load_run(&cancel_project, &cancel_run)
                                 .ok().flatten().is_some_and(|run| run.status == crate::domain::AgentRunStatus::Running);
                         if !running { cancellation.cancel(); }
@@ -428,8 +437,8 @@ fn current_timestamp_ms() -> TimestampMs {
 /// 实际网关I/O与工具上下文组合；业务流程由本模块保有。
 pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
     type ContextHost: tool_context::host::ContextHost;
-    fn agent_exists(name: &str) -> impl Future<Output = bool> + Send;
-    fn execution_agent_matches(name: &str, backend: Option<&str>) -> impl Future<Output = bool> + Send;
+    fn agent_exists(tenant: &TenantScope, name: &str) -> impl Future<Output = bool> + Send;
+    fn execution_agent_matches(tenant: &TenantScope, name: &str, backend: Option<&str>) -> impl Future<Output = bool> + Send;
     fn worktree_pool() -> &'static task_worktree_pool::TaskWorktreePoolService;
     fn chat_stream() -> Arc<dyn GatewayChatStreamClient>;
     fn tool_context(session_id: String, workspace_path: String,

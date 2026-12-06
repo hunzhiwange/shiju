@@ -2,7 +2,7 @@ use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style, settings_muted_text_style,
 };
-use desktop_workspace::views::project::layout::subagents as shared;
+use desktop_workspace::views::project::layout::{chat::conversation_layout, subagents as shared};
 use iced::widget::{button, column, container, text};
 use iced::{Alignment, Element, Length};
 
@@ -30,25 +30,9 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
     } else if !app.subagents.is_current(app) {
         notice(i18n.__("加载中…"), None, i18n)
     } else if let Some(detail) = &app.subagents.selected {
-        let transcript = transcript_view(app, detail, i18n);
-        let conversation = if !detail.summary.value.as_ref().is_some_and(|summary| summary.plan_run)
-            && let Some(state) = app.subagents.composers.get(&detail.id)
-        {
-            let composer = composer::view(app, i18n, detail, state, detail.summary.value.as_ref());
-            column![transcript, composer].width(Length::Fill).height(Length::Fill).into()
-        } else {
-            transcript
-        };
         let entry = entry(app, &detail.id);
         let stop = stop_plan_run(app, &entry);
-        shared::detail(
-            i18n,
-            entry,
-            detail.displayed_history().and_then(super::Transcript::model),
-            conversation,
-            stop,
-            action_message,
-        )
+        conversation(app, detail, entry, None, stop, action_message)
     } else if app.subagents.roster.value.is_some() {
         let now = crate::app::time::now_ms();
         shared::roster(
@@ -71,10 +55,31 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
         return body;
     }
     let refresh = app.session_state.active_session_id.is_some().then(|| message(Event::Refresh));
-    column![shared::panel_header(i18n, refresh, message(Event::Close)), body]
+    column![shared::panel_header(i18n, "子智能体列表", None, refresh, message(Event::Close)), body]
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+pub(super) fn conversation<'a>(
+    app: &'a App,
+    detail: &'a Detail,
+    entry: shared::Entry,
+    model: Option<&str>,
+    stop: Option<Message>,
+    action: fn(shared::Action) -> Message,
+) -> Element<'a, Message> {
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let transcript = container(transcript_view(app, detail, i18n))
+        .height(Length::Fill)
+        .padding(iced::Padding { top: 12.0, ..iced::Padding::ZERO });
+    let summary = detail.summary.value.as_ref();
+    let composer = app.subagents.composers.get(&detail.id)
+        .filter(|_| !summary.is_some_and(|summary| summary.plan_run))
+        .map(|state| composer::view(app, i18n, detail, state, summary));
+    let body = conversation_layout(transcript.into(), composer, 0.0, 0.0, false);
+    let model = detail.displayed_history().and_then(super::Transcript::model).or(model);
+    shared::detail(i18n, entry, model, body, stop, action)
 }
 
 fn stop_plan_run(app: &App, entry: &shared::Entry) -> Option<Message> {
@@ -107,13 +112,15 @@ fn notice<'a>(label: &'a str, retry: Option<Event>, i18n: I18n) -> Element<'a, M
 }
 
 fn transcript_view<'a>(app: &'a App, detail: &'a Detail, i18n: I18n) -> Element<'a, Message> {
+    let execution = super::execution::is_execution_detail(app, detail);
+    let unavailable = i18n.__(if execution { "无法读取对话" } else { "无法读取子会话" });
     let transcript = match detail.displayed_history() {
         Some(transcript) if !transcript.is_empty() => transcript,
         _ if detail.history.pending.is_some() => return notice(i18n.__("加载中…"), None, i18n),
         _ if detail.history.failed => {
-            return notice(i18n.__("无法读取子会话"), Some(Event::Refresh), i18n);
+            return notice(unavailable, Some(Event::Refresh), i18n);
         }
-        _ => return notice(i18n.__("子会话暂无消息"), None, i18n),
+        _ => return notice(i18n.__(if execution { "暂无对话记录" } else { "子会话暂无消息" }), None, i18n),
     };
 
     let recovery = detail.live.turn.as_ref().and_then(|turn| {
@@ -134,6 +141,6 @@ fn transcript_view<'a>(app: &'a App, detail: &'a Detail, i18n: I18n) -> Element<
     if !detail.history.failed {
         return view;
     }
-    let warning = text(i18n.__("无法读取子会话")).size(12).style(settings_muted_text_style);
+    let warning = text(unavailable).size(12).style(settings_muted_text_style);
     column![container(warning).padding([6, 18]), view].height(Length::Fill).into()
 }

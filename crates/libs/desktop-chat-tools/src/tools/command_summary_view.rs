@@ -64,7 +64,7 @@ pub fn tool_command_summary_view<'a>(
     command_summary_view(app, msg_idx, items, true)
 }
 
-pub fn read_only_command_summary_view<'a>(
+pub fn panel_command_summary_view<'a>(
     app: &CardInput<'a>,
     msg_idx: usize,
     items: &[CommandItem],
@@ -76,7 +76,7 @@ fn command_summary_view<'a>(
     app: &CardInput<'a>,
     msg_idx: usize,
     items: &[CommandItem],
-    show_details: bool,
+    hover_summary: bool,
 ) -> Option<Element<'a, Message>> {
     let first_tool_idx = items.first()?.tool_idx;
     let key = ((msg_idx as u64) << 32) | first_tool_idx as u64;
@@ -90,7 +90,7 @@ fn command_summary_view<'a>(
             color: Some(chat_secondary_subtle_text_color(theme)),
         });
     let toggle = Message::ToggleTool(msg_idx, first_tool_idx);
-    let toggle_slot: Element<'a, Message> = if !show_details {
+    let toggle_slot: Element<'a, Message> = if !hover_summary {
         toggle_icon.into()
     } else if is_hovered {
         button(toggle_icon)
@@ -110,7 +110,7 @@ fn command_summary_view<'a>(
         toggle_slot,
     ))
     .width(Length::Fill);
-    let head: Element<'a, Message> = if show_details {
+    let head: Element<'a, Message> = if hover_summary {
         mouse_area(head)
             .on_enter(Message::ToolHover(msg_idx, first_tool_idx))
             .on_exit(Message::ToolHoverLeave)
@@ -129,7 +129,7 @@ fn command_summary_view<'a>(
         let mut commands = column![].spacing(3);
         for item in items {
             if let Some(view) =
-                tool_bash_activity(app, msg_idx, item.tool_idx, &item.raw, show_details)
+                tool_bash_activity(app, msg_idx, item.tool_idx, &item.raw, !hover_summary)
             {
                 commands = commands.push(view);
             }

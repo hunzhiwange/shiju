@@ -519,6 +519,7 @@ fn local_executor_default_release_and_recycle_succeed() -> Result<()> {
     LocalAgentExecutor::release_workspace(
         &executor,
         LocalAgentWorkspaceReleaseRequest {
+            tenant: Default::default(),
             project_path: project_path.clone(),
             task_id: task_id.clone(),
             run_id: run_id.clone(),
@@ -528,6 +529,7 @@ fn local_executor_default_release_and_recycle_succeed() -> Result<()> {
     LocalAgentExecutor::recycle_workspace(
         &executor,
         LocalAgentWorkspaceRecycleRequest {
+            tenant: Default::default(),
             project_path,
             task_id,
             run_id,

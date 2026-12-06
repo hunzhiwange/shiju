@@ -45,5 +45,31 @@ fn map(message: Local) -> Message {
  })
 }
 pub fn tool_detail_dialog_view(app: &App) -> Option<iced::Element<'_, Message>> {
- domain::tool_detail_dialog_view(input(app)).map(|v| v.map(map))
+    let dialog = app.chat_interaction.tool_detail_dialog.as_ref()?;
+    if dialog.panel.as_ref().is_some_and(|panel| !crate::app::subagents::tool_detail_visible(app, panel)) {
+        return None;
+    }
+    domain::tool_detail_dialog_view(input(app)).map(|view| view.map(map))
+}
+
+pub(crate) fn with_tool_detail_dialog<'a>(
+    app: &'a App,
+    base: iced::Element<'a, Message>,
+) -> iced::Element<'a, Message> {
+    use desktop_ui_controls::system_settings_common::{
+        settings_optional_modal_overlay, with_settings_modal_escape,
+    };
+
+    let panel = app.chat_interaction.tool_detail_dialog.as_ref().and_then(|dialog| dialog.panel.as_ref());
+    let card = panel
+        .filter(|panel| crate::app::subagents::tool_detail_visible(app, panel))
+        .and_then(|_| domain::tool_detail_dialog_card(input(app)));
+    let close = Message::Chat(ChatMessage::CloseToolDetail);
+    let open = card.is_some();
+    let layer = settings_optional_modal_overlay(base, card.map(|card| (close.clone(), card.map(map))));
+    if open {
+        with_settings_modal_escape(layer, close)
+    } else {
+        iced::widget::stack![layer].into()
+    }
 }

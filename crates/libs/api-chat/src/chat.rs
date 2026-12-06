@@ -7,6 +7,9 @@ use vw_api_todo::todo::TodoDto;
 use serde::{Deserialize, Serialize};
 use vw_api_question::QuestionDto;
 
+/// Session IDs owned by individual scheduler executions.
+pub const SCHEDULER_EXECUTION_SESSION_PREFIX: &str = "agent-scheduler-";
+
 /// 消息角色。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

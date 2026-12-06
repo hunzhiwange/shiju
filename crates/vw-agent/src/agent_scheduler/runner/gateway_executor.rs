@@ -5,6 +5,7 @@ use anyhow::anyhow;
 #[cfg(test)]
 use anyhow::bail;
 use vw_api_chat::chat::GatewayChatStreamRequest;
+use vw_api_transport::TenantScope;
 use session_port::chat_stream::GatewayChatStreamCollected;
 use task_scheduler::runner::gateway_executor::{GatewayChatStreamClient, GatewayFuture, GatewayPayloadObserver};
 #[cfg(test)]
@@ -19,9 +20,11 @@ use crate::agent_scheduler::runner::local::*;
 pub(crate) struct SchedulerGatewayHost;
 impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for SchedulerGatewayHost {
     type ContextHost = crate::tools::context::AgentContextHost;
-    async fn agent_exists(name: &str) -> bool { crate::agent::get(name).await.is_some() }
-    async fn execution_agent_matches(name: &str, backend: Option<&str>) -> bool {
-        let Some(profile) = crate::agent::get(name).await else { return false };
+    async fn agent_exists(tenant: &TenantScope, name: &str) -> bool {
+        crate::session::ui_store::with_tenant_scope(tenant.clone(), crate::agent::get(name)).await.is_some()
+    }
+    async fn execution_agent_matches(tenant: &TenantScope, name: &str, backend: Option<&str>) -> bool {
+        let Some(profile) = crate::session::ui_store::with_tenant_scope(tenant.clone(), crate::agent::get(name)).await else { return false };
         match profile.runtime {
             config_agent::AgentRuntime::Native => backend.is_none(),
             config_agent::AgentRuntime::Acp { backend: configured } => {
@@ -35,8 +38,11 @@ impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for Scheduler
     }
     fn chat_stream() -> Arc<dyn GatewayChatStreamClient> { Arc::new(RealGatewayChatStreamClient) }
     fn tool_context(session_id: String, workspace_path: String, owner: task_scheduler::runner::worktree_owner::SchedulerWorktreeOwner) -> Arc<crate::tools::ToolUseContext> {
-        Arc::new(crate::tools::ToolUseContext::new(session_id, Some(workspace_path))
-            .with_run_worktree_owner(crate::tools::RunWorktreeOwner::new(owner)))
+        let tenant = owner.context.scope().project_scope().tenant_scope().clone();
+        crate::session::ui_store::with_tenant_scope_sync(tenant, || {
+            Arc::new(crate::tools::ToolUseContext::new(session_id, Some(workspace_path))
+                .with_run_worktree_owner(crate::tools::RunWorktreeOwner::new(owner)))
+        })
     }
 }
 pub(crate) type GatewayLocalAgentExecutor = task_scheduler::runner::gateway_executor::GatewayLocalAgentExecutor<SchedulerGatewayHost>;
@@ -70,9 +76,9 @@ impl GatewayChatStreamClient for RealGatewayChatStreamClient {
         })
     }
 
-    fn collect_task_reply<'a>(
+    fn collect_scoped<'a>(
         &'a self,
-        tenant: vw_api_transport::id::TenantScope,
+        tenant: TenantScope,
         workspace_path: String,
         body: GatewayChatStreamRequest,
         cancellation: tokio_util::sync::CancellationToken,

@@ -32,6 +32,16 @@ pub mod detail;
 
 const DEFAULT_IMPORT_MODEL: &str = "auto";
 pub const WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY: &str = "task_board.execution_agent_override";
+const WORKFLOW_MOVED_BY_RUN_KEY: &str = "task_board.workflow_moved_by_run";
+
+/// A run that handed off its own step can finish the reply while holding its workspace claim.
+pub(crate) fn task_was_moved_by_run(task: &StoredAgentTask, run_id: &crate::domain::RunId) -> bool {
+    let marker = &task.metadata[WORKFLOW_MOVED_BY_RUN_KEY];
+    marker["run_id"].as_str() == Some(run_id.as_str())
+        && marker["status"].as_str() == Some(task.status.as_str())
+        && !metadata_bool(&task.metadata, "task_board.deleted")
+        && !metadata_bool(&task.metadata, "task_board.archived")
+}
 
 /// 将原生任务映射为调度任务，分配项目任务编号并持久化。
 pub fn create_native_task(
@@ -357,6 +367,9 @@ impl<'a> AgentTaskBoardService<'a> {
             anyhow::ensure!(task_board_status_key(current) == source, "workflow step changed before action");
             let mut metadata = object_metadata(current.metadata.clone())?;
             let status = apply_workflow_status(&workflow, &target, &mut metadata)?;
+            metadata.insert(WORKFLOW_MOVED_BY_RUN_KEY.into(), json!({
+                "run_id": run_id.as_str(), "status": status.as_str(),
+            }));
             Ok(AgentTaskBoardUpdate { title: None, status: Some(status), metadata: Value::Object(metadata), updated_at_ms: now })
         })?.context("task not found")?;
         let from = task_board_status_key(&outcome.before);
@@ -928,6 +941,7 @@ pub fn apply_workflow_status(
     let revision = metadata.get("task_board.entry_revision").and_then(Value::as_u64).unwrap_or(0);
     metadata.insert("task_board.entry_revision".into(), json!(revision.checked_add(1).context("step revision exhausted")?));
     metadata.remove("task_board.active_run_id");
+    metadata.remove(WORKFLOW_MOVED_BY_RUN_KEY);
     metadata.remove("task_board.step_instructions");
     match &bridge.step(key)?.handoff {
         TaskPoolWorkflowStepHandoffDto::KeepAssignee => {},

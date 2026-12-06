@@ -102,7 +102,9 @@ impl ChatUi<'_> {
             });
             if (*self.tool_detail_dialog)
                 .as_ref()
-                .is_some_and(|dialog| (chunk_start_idx..chunk_end_idx).contains(&dialog.msg_idx))
+                .is_some_and(|dialog| {
+                    dialog.panel.is_none() && (chunk_start_idx..chunk_end_idx).contains(&dialog.msg_idx)
+                })
             {
                 (*self.tool_detail_dialog) = None;
             }

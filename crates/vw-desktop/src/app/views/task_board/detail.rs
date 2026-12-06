@@ -45,6 +45,9 @@ pub(super) mod prompt;
 #[path = "detail/activity.rs"]
 pub(super) mod activity;
 
+#[path = "detail/execution_sessions.rs"]
+pub(super) mod execution_sessions;
+
 #[path = "detail/property_rows.rs"]
 pub(super) mod property_rows;
 

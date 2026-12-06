@@ -8,7 +8,7 @@
 //! - 支持鼠标悬停和展开/折叠交互
 //! - 自动截断过长的命令和输出内容
 
-use iced::widget::{Space, button, container, mouse_area};
+use iced::widget::{Space, button, container, mouse_area, row};
 use iced::{Color, Element, Length, Theme};
 
 use desktop_assets::assets::Icon;
@@ -77,7 +77,7 @@ pub fn tool_bash_view<'a>(
     tool_idx: usize,
     visible: &str,
 ) -> Option<Element<'a, Message>> {
-    tool_bash_activity(app, msg_idx, tool_idx, visible, true)
+    tool_bash_activity(app, msg_idx, tool_idx, visible, false)
 }
 
 pub(super) fn tool_bash_activity<'a>(
@@ -85,7 +85,7 @@ pub(super) fn tool_bash_activity<'a>(
     msg_idx: usize,
     tool_idx: usize,
     visible: &str,
-    show_details: bool,
+    always_show_details: bool,
 ) -> Option<Element<'a, Message>> {
     // 解析第一行获取工具名称
     let (first, rest) = visible.split_once('\n')?;
@@ -117,7 +117,7 @@ pub(super) fn tool_bash_activity<'a>(
 
     // 生成命令标题，空命令显示app.i18n.__("运行命令")，否则截断显示
     let cmd_title = bash_command_preview(app.i18n, &cmd_line);
-    let detail_slot: Element<'a, Message> = if show_details && app.hovered == Some(key) {
+    let detail_slot: Element<'a, Message> = if always_show_details || app.hovered == Some(key) {
         button(
             icon_svg(Icon::ChevronRight)
                 .width(Length::Fixed(10.0))
@@ -129,18 +129,23 @@ pub(super) fn tool_bash_activity<'a>(
         .on_press(Message::OpenToolDetail(msg_idx, tool_idx, visible.to_owned()))
         .into()
     } else {
-        Space::new().width(Length::Fixed(if show_details { 22.0 } else { 0.0 })).into()
+        Space::new().width(Length::Fixed(22.0)).into()
     };
-    // 构建头部行：仅显示摘要，详细输出统一进弹窗。
-    let head_row = tool_activity_header(
-        "bash",
-        app.i18n.__("运行"),
-        cmd_title,
-        visual,
-        detail_slot,
-    );
-    let head = container(head_row).width(Length::Fill);
-    let head: Element<'a, Message> = if show_details {
+    let (inline_details, trailing_details) = if always_show_details {
+        (Space::new().into(), Some(detail_slot))
+    } else {
+        (detail_slot, None)
+    };
+    let activity = tool_activity_header("bash", app.i18n.__("运行"), cmd_title, visual, inline_details);
+    let head: Element<'a, Message> = if let Some(details) = trailing_details {
+        row![container(activity).width(Length::Fill).clip(true), details]
+            .align_y(iced::Alignment::Center)
+            .into()
+    } else {
+        activity.into()
+    };
+    let head = container(head).width(Length::Fill);
+    let head: Element<'a, Message> = if !always_show_details {
         mouse_area(head)
             .on_enter(Message::ToolHover(msg_idx, tool_idx))
             .on_exit(Message::ToolHoverLeave)

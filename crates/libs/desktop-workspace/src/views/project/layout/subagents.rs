@@ -105,13 +105,15 @@ pub(super) fn refresh_button<Message: Clone + 'static>(
 
 pub fn panel_header<Message: Clone + 'static>(
     i18n: I18n,
+    title: &str,
+    action: Option<Element<'static, Message>>,
     refresh: Option<Message>,
     close: Message,
 ) -> Element<'static, Message> {
     let title = container(
         row![
             icon_svg(Icon::Robot, 15.0).style(icon_btn_svg_style),
-            SingleLineLabel::new(i18n.__("子智能体列表").to_owned(), 14.0).shrink(),
+            SingleLineLabel::new(i18n.__(title).to_owned(), 14.0).shrink(),
             icon_btn(Icon::X, i18n.__("关闭"), Some(close)),
         ]
         .spacing(7)
@@ -124,7 +126,7 @@ pub fn panel_header<Message: Clone + 'static>(
         ..Default::default()
     });
     let toolbar = container(
-        row![title, Space::new().width(Length::Fill), refresh_button(i18n, refresh)]
+        row![title, Space::new().width(Length::Fill), action, refresh_button(i18n, refresh)]
             .spacing(7)
             .align_y(Alignment::Center),
     )

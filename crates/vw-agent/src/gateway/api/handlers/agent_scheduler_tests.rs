@@ -63,6 +63,7 @@ async fn task_pool_capacity_gateway_runtime_projects_logical_station() {
     let task_id = TaskId::new("task-local-worktree").expect("task id");
     let request = LocalAgentWorkspaceRequest {
         agent: None,
+        tenant: Default::default(),
         project_path: project_path.clone(),
         task_id: task_id.clone(),
         run_id: RunId::new("run-local-worktree").expect("run id"),
@@ -88,6 +89,7 @@ async fn task_pool_capacity_gateway_runtime_projects_logical_station() {
     tokio::task::spawn_blocking(move || {
         GatewayLocalAgentExecutor::default().release_workspace(
             crate::agent_scheduler::runner::local::LocalAgentWorkspaceReleaseRequest {
+                tenant: Default::default(),
                 project_path: release_path,
                 task_id,
                 run_id: RunId::new("run-local-worktree").unwrap(),

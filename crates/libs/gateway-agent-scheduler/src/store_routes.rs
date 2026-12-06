@@ -7,7 +7,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse, AgentSchedulerUpdateWorkflowHandoffRequest,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse, AgentSchedulerSubtaskChange,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
-    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, AgentSchedulerWorkLogsQuery,
+    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, AgentSchedulerTaskExecutionDto, AgentSchedulerWorkLogsQuery,
     AgentSchedulerWorkLogsResponse, MAX_TASK_ATTACHMENT_BYTES,
     MAX_TASK_ATTACHMENTS, TASK_BOARD_CREATE_DETAILS_METADATA_KEY, valid_task_attachment_name,
 };
@@ -964,12 +964,52 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         task_id: String,
     ) -> Result<AgentSchedulerTaskLogsResponse, ApiError> {
         let task_id = TaskId::new(task_id).map_err(map_bad_request)?;
-        let mut previous_change = None;
-        let logs = self
+        let stored_logs = self
             .store
             .list_task_logs(&project_path, &task_id)
-            .map_err(map_scheduler_error)?
+            .map_err(map_scheduler_error)?;
+        let mut run_models = std::collections::HashMap::new();
+        for log in &stored_logs {
+            if let Some(run_id) = &log.run_id
+                && run_id.as_str().starts_with("local-run-")
+            {
+                let model = run_models.entry(run_id.clone()).or_insert(None);
+                if model.is_none() && log.message.starts_with("gateway stream step ") {
+                    *model = log.message.split_once(" started model=").map(|(_, value)| value.to_owned());
+                }
+            }
+        }
+        let mut directories = std::collections::HashMap::new();
+        if !run_models.is_empty() {
+            for artifact in self.store.list_task_artifacts_by_kind(&project_path, &task_id, Some("execution_workspace"))
+                .map_err(map_scheduler_error)?
+            {
+                if let (Some(run_id), Some(path)) = (artifact.run_id, artifact.path) {
+                    directories.insert(run_id, path);
+                }
+            }
+        }
+        let mut executions = Vec::with_capacity(run_models.len());
+        for (run_id, model) in run_models {
+            let Some(run) = self.store.load_run(&project_path, &run_id).map_err(map_scheduler_error)? else {
+                continue;
+            };
+            executions.push(AgentSchedulerTaskExecutionDto {
+                run_id: run_id.as_str().to_owned(),
+                session_id: task_scheduler::runner::gateway_request::gateway_execution_session_id(&task_id, &run_id),
+                directory: directories.remove(&run_id),
+                stage: run_stage_from_run_status(run.status).unwrap_or_default().to_owned(),
+                started_at_ms: run.started_at_ms.or(run.lease_acquired_at_ms).unwrap_or(TimestampMs(0)),
+                model,
+            });
+        }
+        executions.sort_by(|a, b| b.started_at_ms.0.cmp(&a.started_at_ms.0).then_with(|| b.run_id.cmp(&a.run_id)));
+        let mut previous_change = None;
+        let logs = stored_logs
             .into_iter()
+            // A local run is already represented by its conversation in `executions`.
+            .filter(|log| !log.run_id.as_ref().is_some_and(|run| run.as_str().starts_with("local-run-")))
+            .filter(|log| !(log.run_id.is_some() && log.message.starts_with("gateway stream output: ")))
             .filter(|log| {
                 let follows_change = log
                     .seq_no
@@ -993,7 +1033,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                     || log.from_status_key != log.to_status_key
             })
             .collect();
-        Ok(AgentSchedulerTaskLogsResponse { task_id: task_id.as_str().into(), logs })
+        Ok(AgentSchedulerTaskLogsResponse { task_id: task_id.as_str().into(), logs, executions })
     }
 
     async fn task_artifacts(

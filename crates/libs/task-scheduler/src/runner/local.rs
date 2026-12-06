@@ -7,7 +7,7 @@ use std::process::Output;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use vw_api_chat_identity::ReasoningEffortDto;
-use vw_api_transport::common::TimestampMs;
+use vw_api_transport::{TenantScope, common::TimestampMs};
 
 use crate::domain::{RunId, TaskId};
 use crate::engine::dispatch::{dispatch_status_key, load_dispatch_workflow, ready_queued_finite_task};
@@ -47,6 +47,7 @@ pub struct LocalAgentRunnerOutcome {
 /// 执行器申请任务隔离工作区时接收的上下文。
 pub struct LocalAgentWorkspaceRequest {
     pub agent: Option<String>,
+    pub tenant: TenantScope,
     pub project_path: PathBuf,
     pub task_id: TaskId,
     pub run_id: RunId,
@@ -84,6 +85,7 @@ pub struct LocalAgentExecutionOutput {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalAgentWorkspaceRecycleRequest {
+    pub tenant: TenantScope,
     pub project_path: PathBuf,
     pub task_id: TaskId,
     pub run_id: RunId,
@@ -93,6 +95,7 @@ pub struct LocalAgentWorkspaceRecycleRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalAgentWorkspaceReleaseRequest {
+    pub tenant: TenantScope,
     pub project_path: PathBuf,
     pub task_id: TaskId,
     pub run_id: RunId,
@@ -380,8 +383,11 @@ where
         let acp_agent = execution_acp_agent(task);
         let reasoning_effort =
             reasoning_effort_from_metadata(&task.metadata)?;
+        let scope = project_path.storage_scope()?;
+        let tenant = scope.project_scope().tenant_scope();
         let workspace_request = LocalAgentWorkspaceRequest {
             agent: execution_agent(task, acp_agent.as_deref()).or_else(|| acp_agent.clone()),
+            tenant: tenant.clone(),
             project_path: project_path.storage_project_path().to_path_buf(),
             task_id: task.id.clone(),
             run_id: run_id.clone(),
@@ -409,6 +415,7 @@ where
         ) {
             // 尚未启动执行器，可以安全释放已经领取的逻辑工位。
             self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
+                tenant: tenant.clone(),
                 project_path: project_path.storage_project_path().to_path_buf(),
                 task_id: task.id.clone(),
                 run_id: run_id.clone(),
@@ -498,6 +505,7 @@ where
                     message.clone(),
                 )?;
                 self.executor.recycle_workspace(LocalAgentWorkspaceRecycleRequest {
+                    tenant: tenant.clone(),
                     project_path: project_path.storage_project_path().to_path_buf(),
                     task_id: task.id.clone(),
                     run_id: run_id.clone(),
@@ -522,13 +530,17 @@ where
     ) -> Result<StoredAgentRun> {
         let submitted_at_ms = add_ms(request.now_ms, 5)?;
         self.sync_task_workspace_metadata(project_path, task, run_id, workspace, submitted_at_ms)?;
-        self.store.update_task_for_run(project_path, &task.id, run_id,
+        let step_retained = self.store.update_task_for_run(project_path, &task.id, run_id,
             Some(AgentTaskStatus::Completed), Map::new(), submitted_at_ms)?;
+        let (from, to, message) = if step_retained {
+            (Some(AgentTaskStatus::Running), Some(AgentTaskStatus::Completed), "local execution completed; step retained")
+        } else {
+            (None, None, "local execution completed after the task moved")
+        };
         self.append_log(project_path, &task.id, Some(run_id), submitted_at_ms,
-            Some(AgentTaskStatus::Running), Some(AgentTaskStatus::Completed), "local execution completed; step retained")?;
+            from, to, message)?;
         self.append_event(project_path, &task.id, Some(run_id), AgentEventKind::RunCompleted,
-            Some(AgentTaskStatus::Running), Some(AgentTaskStatus::Completed),
-            "local execution completed; step retained", json!({"dispatch_target": "local", "outcome": "success"}), submitted_at_ms)?;
+            from, to, message, json!({"dispatch_target": "local", "outcome": "success"}), submitted_at_ms)?;
         self.record_execution_artifact(
             project_path,
             &task.id,

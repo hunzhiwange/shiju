@@ -1,15 +1,25 @@
 //! Real scheduler gateway executor binding and host acceptance fixtures.
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use axum::Router;
 use crate::agent_scheduler::runner::gateway_executor::SchedulerGatewayHost;
 type StoreBackedAgentSchedulerGateway = gateway_agent_scheduler::store_gateway::StoreBackedAgentSchedulerGateway<SchedulerGatewayHost>;
 type SharedAgentSchedulerGateway = Arc<dyn gateway_agent_scheduler::AgentSchedulerGateway>;
+
+static SCHEDULER: LazyLock<Arc<StoreBackedAgentSchedulerGateway>> = LazyLock::new(|| {
+    Arc::new(StoreBackedAgentSchedulerGateway::default()
+        .with_background_runtime(tokio::runtime::Handle::current()))
+});
+
+pub(crate) fn scheduler() -> &'static dyn gateway_agent_scheduler::AgentSchedulerGateway {
+    SCHEDULER.as_ref()
+}
+
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    router_with_gateway(Arc::new(StoreBackedAgentSchedulerGateway::default()))
+    router_with_gateway(SCHEDULER.clone())
 }
 
 pub(crate) async fn run_one_shot_schedule() {
-    StoreBackedAgentSchedulerGateway::default().run_one_shot_schedule().await;
+    SCHEDULER.run_one_shot_schedule().await;
 }
 
 fn router_with_gateway<S: Clone + Send + Sync + 'static>(gateway: SharedAgentSchedulerGateway) -> Router<S> {

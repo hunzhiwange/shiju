@@ -201,6 +201,72 @@ fn workflow_child_uses_live_output_until_stored_history_arrives() {
 }
 
 #[test]
+fn task_execution_uses_the_shared_composer_without_switching_the_parent_chat() {
+    use crate::app::message::TaskBoardMessage;
+    use crate::app::state::TaskBoardDetailTab;
+    use desktop_task_board::execution_sessions::Event as ExecutionEvent;
+    #[cfg(target_arch = "wasm32")]
+    use desktop_chat_input::input_panel::slice_message::Message as Input;
+    #[cfg(target_arch = "wasm32")]
+    use iced::widget::text_editor::{Action as EditorAction, Edit};
+    use vw_api_agent_scheduler::AgentSchedulerTaskExecutionDto;
+    use vw_api_transport::common::TimestampMs;
+
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.session_state.active_session_id = Some("parent-chat".into());
+    let mut task = crate::app::task::Task::new(1);
+    task.id = "ISSUE-5".into();
+    app.task_board.task_board_viewing_logs = Some(task);
+    let state = &mut app.task_board.execution_sessions;
+    state.scope = Some(("/project".into(), "ISSUE-5".into(), app.session_state.gateway_user_generation));
+    let session = "agent-scheduler-ISSUE-5-run";
+    state.runs.push(AgentSchedulerTaskExecutionDto {
+        run_id: "run".into(), session_id: session.into(), directory: Some("/project".into()),
+        stage: "succeeded".into(), started_at_ms: TimestampMs(10), model: None,
+    });
+
+    let _ = crate::app::message::task_board::update(
+        &mut app,
+        TaskBoardMessage::ExecutionSessions(ExecutionEvent::OpenFromHistory {
+            task_id: "ISSUE-5".into(),
+            run_id: "run".into(),
+        }),
+    );
+    assert_eq!(app.task_board.task_board_detail_tab, TaskBoardDetailTab::Logs);
+    let detail = visible_detail(&app).expect("task execution");
+    let request = detail.history.pending.expect("execution history request");
+    let editor = detail.scroll.clone();
+    let history = Arc::new(Transcript::new(vec![ChatMessage {
+        role: ChatRole::Assistant, content: "Execution result".into(), model: None,
+        think_timing: Vec::new(), processing_timing: None,
+    }]));
+    let _ = update(&mut app, Event::ExecutionHistoryLoaded(request, Some(history), Some("main".into())));
+    #[cfg(not(target_arch = "wasm32"))]
+    let dictation = dictation_target(&app, session).expect("task dictation target");
+    #[cfg(not(target_arch = "wasm32"))]
+    paste_dictation(&mut app, &dictation, None, "语音草稿".into());
+    #[cfg(target_arch = "wasm32")]
+    let _ = update(&mut app, Event::Composer(editor.clone(), composer::Action::Input(
+        Input::InputEditorAction(EditorAction::Edit(Edit::Paste(Arc::new("语音草稿".into())))),
+    )));
+
+    assert_eq!(app.subagents.composers[session].prompt().as_deref(), Some("语音草稿"));
+    let _ = update(&mut app, Event::Composer(editor, composer::Action::Send));
+    assert!(app.subagents.composers[session].is_sending());
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("parent-chat"));
+    assert!(app.subagents.selected.is_none());
+    execution::close(&mut app);
+    assert!(visible_detail(&app).is_none());
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = execution::open(&mut app, "run");
+        assert!(dictation_editor(&app, &dictation).is_none());
+    }
+}
+
+#[test]
 fn subagent_elapsed_uses_terminal_time_only_when_known() {
     let mut summary = finished_subagent();
     assert_eq!(projected(&summary, 80_000).elapsed, Some(20));

@@ -7,7 +7,7 @@ use crate::app::message::project::helpers::{
     load_project_worktree_picker_options, prepare_session_ui_task,
 };
 use crate::app::projects::save_recent_projects_meta_background;
-use crate::app::{App, Message};
+use crate::app::{App, Message, Screen};
 use session_info::Info;
 use web_time::Instant;
 
@@ -289,7 +289,8 @@ fn request_session_navigation(app: &mut App, path: String, id: String) -> iced::
 }
 
 fn resume_project_from_sidebar(app: &mut App, project_path: &str) -> iced::Task<Message> {
-    if app.navigation_tabs.screen.shows_workspace_session_sidebar() {
+    let screen = app.navigation_tabs.screen;
+    if screen == Screen::TaskBoard || screen.shows_workspace_session_sidebar() {
         let (tab_id, _) = desktop_workspace::projects::project_tab(project_path);
         if app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == tab_id) {
             return crate::app::message::view::update(

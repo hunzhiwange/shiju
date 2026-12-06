@@ -25,6 +25,7 @@ pub fn handle_open_tool_detail(
         app.tool_detail_dialog = Some(ToolDetailDialog {
             msg_idx,
             tool_idx,
+            panel: None,
             title,
             content,
             command,
@@ -265,6 +266,7 @@ fn apply_tool_detail_scroll_lines(app: &mut ToolDetailState, delta: i32) {
 pub struct ToolDetailDialog {
     pub msg_idx: usize,
     pub tool_idx: usize,
+    pub panel: Option<Id>,
     pub title: String,
     pub content: String,
     pub command: Option<String>,

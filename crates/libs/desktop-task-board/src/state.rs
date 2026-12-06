@@ -60,6 +60,7 @@ impl WorkProjectSnapshot {
 pub struct State {
     pub work_prefs_project: Option<String>,
     pub detail: crate::detail::State,
+    pub execution_sessions: crate::execution_sessions::State,
     pub create: crate::creation::State,
     pub detail_sidebar: crate::detail::SidebarPreferences,
     pub work_detail_inline: bool,
@@ -318,6 +319,7 @@ impl State {
         Self {
             // ========== 任务板基础状态 ==========
             work_prefs_project: None,
+            execution_sessions: Default::default(),
             detail: Default::default(),
             detail_sidebar: Default::default(),
             work_detail_inline: false,

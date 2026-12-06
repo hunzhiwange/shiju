@@ -1393,6 +1393,70 @@ async fn task_board_rename_exposes_title_change_and_hides_legacy_metadata_receip
 }
 
 #[tokio::test]
+async fn task_logs_report_one_conversation_per_run_without_legacy_fragments() -> anyhow::Result<()> {
+    use task_scheduler::store::{
+        artifacts::RecordTaskArtifactRequest, logs::AppendAgentTaskLogRequest,
+        runs::ClaimTaskRunRequest,
+    };
+
+    let project = tempfile::tempdir()?;
+    let gateway = StoreBackedAgentSchedulerGateway::default();
+    let store = gateway.store.clone();
+    store.initialize_project(project.path())?;
+    let task = task_graph_task("conversation", AgentTaskStatus::Assigned);
+    let task_id = task.id.clone();
+    store.create_task(project.path(), task)?;
+    let run_id = RunId::new("local-run-conversation-test")?;
+    assert!(store.claim_task_run(project.path(), ClaimTaskRunRequest {
+        task_id: task_id.clone(), run_id: run_id.clone(),
+        lease_acquired_at_ms: TimestampMs(100), lease_expires_at_ms: Some(TimestampMs(200)),
+    })?.is_some());
+    let path = project.path().to_string_lossy().into_owned();
+    store.record_task_artifact(project.path(), RecordTaskArtifactRequest {
+        task_id: task_id.clone(), run_id: Some(run_id.clone()), kind: "execution_workspace".into(),
+        name: "execution workspace".into(), path: Some(path.clone()), payload: json!({}),
+        created_at_ms: TimestampMs(100),
+    })?;
+    for message in [
+        "gateway stream step 1 started model=fixture/model",
+        "gateway stream output: <think>legacy fragment",
+        "gateway stream output: second fragment",
+        "gateway stream completed",
+        "local execution workspace recorded",
+    ] {
+        store.append_task_log(project.path(), AppendAgentTaskLogRequest {
+            task_id: task_id.clone(), run_id: Some(run_id.clone()), timestamp_ms: TimestampMs(101),
+            from_status: None, to_status: None, from_status_key: None, to_status_key: None,
+            message: message.into(),
+        })?;
+    }
+    store.append_task_log(project.path(), AppendAgentTaskLogRequest {
+        task_id: task_id.clone(), run_id: Some(run_id.clone()), timestamp_ms: TimestampMs(101),
+        from_status: Some(AgentTaskStatus::Assigned), to_status: Some(AgentTaskStatus::Dispatched),
+        from_status_key: None, to_status_key: None, message: "local dispatch prepared".into(),
+    })?;
+    store.append_task_log(project.path(), AppendAgentTaskLogRequest {
+        task_id: task_id.clone(), run_id: None, timestamp_ms: TimestampMs(102),
+        from_status: None, to_status: None, from_status_key: Some("pending".into()),
+        to_status_key: Some("running".into()), message: "workflow step moved".into(),
+    })?;
+    let project_id = scheduler_project_id(project.path());
+    let app = router_with_gateway::<()>(Arc::new(gateway)).with_state(());
+    let response = get_json(app, &format!("/agent-scheduler/projects/{project_id}/tasks/{}/logs", task_id.as_str())).await;
+    assert_eq!(response["executions"].as_array().unwrap().len(), 1);
+    assert_eq!(response["executions"][0]["session_id"], "agent-scheduler-conversation-local-run-conversation-test");
+    assert_eq!(response["executions"][0]["directory"], path);
+    assert_eq!(response["executions"][0]["model"], "fixture/model");
+    assert_eq!(response["executions"][0]["run_id"], run_id.as_str());
+    let logs = response["logs"].as_array().unwrap();
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["from_status_key"], "pending");
+    assert_eq!(logs[0]["to_status_key"], "running");
+    assert!(!response.to_string().contains("fragment"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn task_board_history_keeps_catalog_names_and_records_date_changes() {
     use task_scheduler::store::logs::AppendAgentTaskLogRequest;
     use vw_api_agent_scheduler::{
@@ -2122,15 +2186,10 @@ fn gateway_local_agent_stream_payloads_append_task_logs() {
     }
 
     let logs = store.list_task_logs(&project_path, &task_id).expect("logs");
-    assert_eq!(logs.len(), 6);
+    assert_eq!(logs.len(), 5);
     assert!(logs.iter().all(|log| log.run_id.as_ref() == Some(&run_id)));
     assert!(logs.iter().any(|log| log.message == "gateway stream step 1 started model=test/model"));
-    let delta_log = logs
-        .iter()
-        .find(|log| log.message.starts_with("gateway stream output: visible output"))
-        .expect("delta log");
-    assert!(delta_log.message.len() < 360);
-    assert!(delta_log.message.ends_with("..."));
+    assert!(logs.iter().all(|log| !log.message.starts_with("gateway stream output:")));
     assert!(logs.iter().any(|log| log.message == "gateway stream step 1 completed tool round"));
     assert!(
         logs.iter()

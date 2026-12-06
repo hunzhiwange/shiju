@@ -221,6 +221,9 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
                         "read_thread",
                         "send_message_to_thread",
                         "handoff_thread",
+                        "read_task_board",
+                        "manage_task_board",
+                        "move_workflow_step",
                         "set_thread_title",
                         "set_thread_pinned",
                         "set_thread_archived",
@@ -441,6 +444,21 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
         "send_message_to_thread" => ToolMeta {
             name: "续发任务消息",
             description: "向空闲的可见任务发送消息。",
+            group: ToolGroup::Collaboration,
+        },
+        "read_task_board" => ToolMeta {
+            name: "查看任务池",
+            description: "读取当前项目的任务、流程和可用智能体。",
+            group: ToolGroup::Collaboration,
+        },
+        "manage_task_board" => ToolMeta {
+            name: "管理任务池",
+            description: "创建、分派和流转当前项目任务，配置流程交接。",
+            group: ToolGroup::Collaboration,
+        },
+        "move_workflow_step" => ToolMeta {
+            name: "流转当前步骤",
+            description: "由正在执行的智能体完成或退回自己的任务步骤。",
             group: ToolGroup::Collaboration,
         },
         "handoff_thread" => ToolMeta {

@@ -128,6 +128,7 @@ pub(super) fn view<'a>(
     }
 
     let can_followup = summary.is_some_and(|summary| summary.can_followup);
+    let task_execution = super::execution::is_execution_detail(app, detail);
     let can_interrupt =
         summary.filter(|summary| summary.can_interrupt).and_then(|summary| summary.turn);
     let skin = app.appearance.active_theme_skin.as_ref();
@@ -153,7 +154,7 @@ pub(super) fn view<'a>(
                 show_file_search: state.context.suggestions.show_file_search,
                 input_editor_id: state.context.editor_id.clone(),
                 i18n,
-                placeholder: "给子智能体发消息…",
+                placeholder: if task_execution { "继续回复…" } else { "给子智能体发消息…" },
                 context_menu_position: state.context.input_menu.position,
                 context_menu_open: state.context.input_menu.open,
             },
@@ -172,9 +173,13 @@ pub(super) fn view<'a>(
     let hint = state
         .pending
         .map(|(_, kind)| kind.pending_label())
-        .or_else(|| (!can_followup).then_some("此子会话当前无法继续对话"))
+        .or_else(|| (!can_followup).then_some(if task_execution {
+            "当前无法继续回复"
+        } else {
+            "此子会话当前无法继续对话"
+        }))
         .or_else(|| too_long.then_some("子会话消息过长"))
-        .or_else(|| state.accepted.map(RequestKind::accepted_label));
+        .or_else(|| (!task_execution).then(|| state.accepted.map(RequestKind::accepted_label)).flatten());
     let status: Element<'_, Message> = match hint {
         Some(hint) => {
             text(i18n.__(hint)).size(12).width(Length::Fill).style(settings_muted_text_style).into()

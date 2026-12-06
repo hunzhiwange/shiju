@@ -112,10 +112,9 @@ fn workflow_step_survives_running_success_and_failure_snapshots() {
             let mut value = snapshot("task-step", key);
             value.status = Some(runtime);
             value.run_stage = Some("running".into());
-            assert_eq!(
-                task_status_from_agent_scheduler_snapshot(&value),
-                TaskStatus::parse_key(key).unwrap()
-            );
+            let task = task_from_agent_scheduler_snapshot(&value);
+            assert_eq!(task.status, TaskStatus::parse_key(key).unwrap());
+            assert!(task.logs.is_empty());
         }
     }
 }

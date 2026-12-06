@@ -214,7 +214,7 @@ fn explore_item_compact_view<'a>(
     app: &ExploreInput<'a>,
     msg_idx: usize,
     item: &ExploreItem,
-    show_details: bool,
+    always_show_details: bool,
 ) -> Option<Element<'a, Message>> {
     let (first, rest) = item.raw.split_once('\n')?;
     let tool_name = canonical_tool_name(first.trim().strip_prefix("tool ")?.trim());
@@ -232,7 +232,7 @@ fn explore_item_compact_view<'a>(
     let summary = truncate_chars(summary.replace(['\n', '\r'], " ").trim(), 64);
 
     let key = ((msg_idx as u64) << 32) | (item.tool_idx as u64);
-    let mut content = row![
+    let content = row![
         text(app.i18n.__(&tool_header_label(tool_name)).to_string())
             .size(13)
             .font(chat_text_font())
@@ -247,37 +247,35 @@ fn explore_item_compact_view<'a>(
     ]
     .spacing(6)
     .align_y(Alignment::Center);
-    if show_details {
-        let detail_slot: Element<'a, Message> = if app.hovered == Some(key) {
-            let eye_icon = svg::Svg::new(assets::get_icon(Icon::ChevronRight))
-                .width(Length::Fixed(5.0))
-                .height(Length::Fixed(5.0))
-                .style(|theme: &Theme, _status| svg::Style {
-                    color: Some(chat_secondary_subtle_text_color(theme)),
-                });
-            button(eye_icon)
-                .width(Length::Fixed(10.0))
-                .height(Length::Fixed(10.0))
-                .padding(0)
-                .style(compact_eye_button_style)
-                .on_press(Message::OpenToolDetail(msg_idx, item.tool_idx, item.raw.clone()))
-                .into()
-        } else {
-            Space::new().width(Length::Fixed(10.0)).height(Length::Fixed(10.0)).into()
-        };
-        content = content.push(detail_slot);
-    }
-    let item_row = container(content.push(Space::new().width(Length::Fill)))
-        .width(Length::Fill)
-        .padding([1, 0]);
-    Some(if show_details {
-        mouse_area(item_row)
+    let detail_slot: Element<'a, Message> = if always_show_details || app.hovered == Some(key) {
+        let eye_icon = svg::Svg::new(assets::get_icon(Icon::ChevronRight))
+            .width(Length::Fixed(5.0))
+            .height(Length::Fixed(5.0))
+            .style(|theme: &Theme, _status| svg::Style {
+                color: Some(chat_secondary_subtle_text_color(theme)),
+            });
+        button(eye_icon)
+            .width(Length::Fixed(10.0))
+            .height(Length::Fixed(10.0))
+            .padding(0)
+            .style(compact_eye_button_style)
+            .on_press(Message::OpenToolDetail(msg_idx, item.tool_idx, item.raw.clone()))
+            .into()
+    } else {
+        Space::new().width(Length::Fixed(10.0)).height(Length::Fixed(10.0)).into()
+    };
+    let item: Element<'a, Message> = if always_show_details {
+        row![container(content).width(Length::Fill).clip(true), detail_slot]
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        let inline = content.push(detail_slot).push(Space::new().width(Length::Fill));
+        mouse_area(container(inline).width(Length::Fill))
             .on_enter(Message::ToolHover(msg_idx, item.tool_idx))
             .on_exit(Message::ToolHoverLeave)
             .into()
-    } else {
-        item_row.into()
-    })
+    };
+    Some(container(item).width(Length::Fill).padding([1, 0]).into())
 }
 
 pub(super) fn latest_explore_items(items: &[ExploreItem]) -> Vec<&ExploreItem> {
@@ -349,7 +347,7 @@ pub fn tool_explore_summary_view<'a>(
     )
 }
 
-pub fn read_only_explore_summary_view<'a>(
+pub fn panel_explore_summary_view<'a>(
     app: &ExploreInput<'a>,
     msg_idx: usize,
     group_idx: usize,
@@ -375,7 +373,7 @@ fn explore_summary_view<'a>(
     items: &[ExploreItem],
     force_running: bool,
     closed_by_following_block: bool,
-    show_details: bool,
+    hover_summary: bool,
 ) -> Option<Element<'a, Message>> {
     // 空列表直接返回 None
     if items.is_empty() {
@@ -421,7 +419,7 @@ fn explore_summary_view<'a>(
     let group_running_idx = group_base_idx.saturating_sub(1);
     // 后续可见块会结束摘要文案上的运行态，但仍沿用运行态槽位来保留展开状态与文本编辑器映射。
     // 子会话的只读摘要在轮询更新时使用同一槽位，以保留展开状态。
-    let use_running_group_slot = show_details && (has_running_tool || force_running);
+    let use_running_group_slot = hover_summary && (has_running_tool || force_running);
     let group_tool_idx = if use_running_group_slot { group_running_idx } else { group_base_idx };
     let key = ((msg_idx as u64) << 32) | (group_tool_idx as u64);
 
@@ -474,7 +472,7 @@ fn explore_summary_view<'a>(
         ..Default::default()
     };
     let toggle = Message::ToggleExploreSummary(msg_idx, group_tool_idx);
-    let toggle_slot: Element<'a, Message> = if !show_details {
+    let toggle_slot: Element<'a, Message> = if !hover_summary {
         toggle_icon.into()
     } else if app.hovered == Some(key) {
         button(toggle_icon).padding([0, 1]).style(toggle_style).on_press(toggle.clone()).into()
@@ -488,7 +486,7 @@ fn explore_summary_view<'a>(
 
     // 创建可交互的头部区域
     let head = container(head_row).width(Length::Fill);
-    let head: Element<'a, Message> = if show_details {
+    let head: Element<'a, Message> = if hover_summary {
         mouse_area(head)
             .on_enter(Message::ToolHover(msg_idx, group_tool_idx))
             .on_exit(Message::ToolHoverLeave)
@@ -502,7 +500,7 @@ fn explore_summary_view<'a>(
         let mut list = column![].spacing(3);
         let mut has_visible_items = false;
         for item in latest_items {
-            if let Some(view) = explore_item_compact_view(app, msg_idx, item, show_details) {
+            if let Some(view) = explore_item_compact_view(app, msg_idx, item, !hover_summary) {
                 list = list.push(view);
                 has_visible_items = true;
             }

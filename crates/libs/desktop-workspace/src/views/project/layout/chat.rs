@@ -5,11 +5,35 @@
 
 use iced::border::Border;
 use iced::widget::{Space, column, container};
-use iced::{Background, Element, Length, Theme};
+use iced::{Background, Element, Length, Padding, Theme};
 
 use desktop_theme::theme_catalog::ChromeStyleOverrides;
 
 use super::styles::work_surface_style;
+
+pub fn conversation_layout<'a, Message: 'a>(
+    transcript: Element<'a, Message>,
+    composer: Option<Element<'a, Message>>,
+    transcript_padding: f32,
+    composer_bottom_padding: f32,
+    center_empty_conversation: bool,
+) -> Element<'a, Message> {
+    let transcript = container(transcript)
+        .width(Length::Fill)
+        .height(Length::FillPortion(2))
+        .padding(transcript_padding);
+    let mut content = column![transcript].width(Length::Fill).height(Length::Fill);
+    if let Some(composer) = composer {
+        content = content.push(
+            container(composer).width(Length::Fill)
+                .padding(Padding { bottom: composer_bottom_padding, ..Padding::ZERO }),
+        );
+    }
+    if center_empty_conversation {
+        content = content.push(Space::new().height(Length::FillPortion(1)));
+    }
+    content.into()
+}
 
 /// 构建聊天区域的完整布局
 ///
@@ -45,27 +69,10 @@ pub fn chat_area<'a, Message: 'a>(
     corner_radius: f32,
     chat_content_pad: f32,
 ) -> Element<'a, Message> {
-    // 构建聊天消息视图容器
-    let chat_view_base = container(chat)
-        .width(Length::Fill)
-        .height(Length::FillPortion(2))
-        .padding(chat_content_pad);
-    let chat_view: Element<'a, Message> = chat_view_base.into();
-
     let radius = corner_radius + 4.0;
     let use_work_surface = work_mode && chrome.panel_bg.is_none();
 
-    // 组装完整的聊天区域布局
-    let chat_area = column![
-        chat_view,
-        container(input).width(Length::Fill).padding(iced::Padding {
-            bottom: 16.0,
-            ..iced::Padding::ZERO
-        }),
-        Space::new().height(if empty { Length::FillPortion(1) } else { Length::Fixed(0.0) }),
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let chat_area = conversation_layout(chat, Some(input), chat_content_pad, 16.0, empty);
 
     // 应用样式并返回最终布局
     container(chat_area)

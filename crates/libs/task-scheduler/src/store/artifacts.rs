@@ -88,8 +88,17 @@ impl AgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         task_id: &TaskId,
     ) -> Result<Vec<StoredTaskArtifact>> {
+        self.list_task_artifacts_by_kind(context, task_id, None)
+    }
+
+    pub fn list_task_artifacts_by_kind(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        kind: Option<&str>,
+    ) -> Result<Vec<StoredTaskArtifact>> {
         if let Some(store) = postgres_provider(self, context)? {
-            return store.list_task_artifacts(context, task_id);
+            return store.list_task_artifacts(context, task_id, kind);
         }
         let conn = open_initialized_connection(self, context)?;
         let scope = context.storage_scope()?;
@@ -98,10 +107,11 @@ impl AgentSchedulerStore {
             "SELECT {ARTIFACT_COLUMNS}
              FROM scheduler_task_artifacts
              WHERE platform_id = ?1 AND company_id = ?2 AND project_id = ?3 AND task_id = ?4
+               AND (?5 IS NULL OR kind = ?5)
              ORDER BY id"
         ))?;
         let rows = stmt.query_map(
-            params![platform_id, company_id, project_id, task_id.as_str()],
+            params![platform_id, company_id, project_id, task_id.as_str(), kind],
             map_artifact_row,
         )?;
         rows.collect::<rusqlite::Result<Vec<_>>>().context("list agent scheduler task artifacts")

@@ -608,7 +608,7 @@ pub async fn agent_scheduler_project_drain_outbox(
     gateway.drain_project_outbox(project_path, body).await.map(Json)
 }
 
-async fn resolve_project_context(
+pub async fn resolve_project_context(
     tenant: TenantScope,
     project_id: &str,
 ) -> Result<AgentSchedulerContext, ApiError> {

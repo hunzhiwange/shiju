@@ -69,6 +69,7 @@ impl PostgresAgentSchedulerStore {
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         task_id: &TaskId,
+        kind: Option<&str>,
     ) -> Result<Vec<StoredTaskArtifact>> {
         agent_database::run_sync_database(|| {
             let scope = context.storage_scope()?;
@@ -79,7 +80,7 @@ impl PostgresAgentSchedulerStore {
                     &format!(
                         "SELECT {ARTIFACT_COLUMNS} FROM scheduler_task_artifacts
                      WHERE platform_id = $1 AND company_id = $2 AND project_id = $3
-                       AND task_id = $4
+                       AND task_id = $4 AND ($5::text IS NULL OR kind = $5)
                      ORDER BY id"
                     ),
                     &[
@@ -87,6 +88,7 @@ impl PostgresAgentSchedulerStore {
                         &project.company_id().as_ref(),
                         &project.project_id().as_ref(),
                         &task_id.as_str(),
+                        &kind,
                     ],
                 )
                 .context("list scoped PostgreSQL task artifacts")?

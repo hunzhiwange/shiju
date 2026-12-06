@@ -118,16 +118,18 @@ pub fn gateway_executor_workspace_methods_fail_before_pool_io_for_unregistered_p
     let lease_error = executor
         .lease_workspace(LocalAgentWorkspaceRequest {
             agent: None,
+            tenant: Default::default(),
             project_path: project_path.clone(),
             task_id: task_id.clone(),
             run_id: run_id.clone(),
         })
         .expect_err("lease should fail before pool IO")
         .to_string();
-    assert!(lease_error.contains("registered git project not found"));
+    assert!(lease_error.contains("registered project not found"));
 
     let release_error = executor
         .release_workspace(LocalAgentWorkspaceReleaseRequest {
+            tenant: Default::default(),
             project_path: project_path.clone(),
             task_id: task_id.clone(),
             run_id: run_id.clone(),
@@ -135,10 +137,11 @@ pub fn gateway_executor_workspace_methods_fail_before_pool_io_for_unregistered_p
         })
         .expect_err("release should fail before pool IO")
         .to_string();
-    assert!(release_error.contains("registered git project not found"));
+    assert!(release_error.contains("registered project not found"));
 
     let recycle_error = executor
         .recycle_workspace(LocalAgentWorkspaceRecycleRequest {
+            tenant: Default::default(),
             project_path,
             task_id,
             run_id,
@@ -147,7 +150,7 @@ pub fn gateway_executor_workspace_methods_fail_before_pool_io_for_unregistered_p
         })
         .expect_err("recycle should fail before pool IO")
         .to_string();
-    assert!(recycle_error.contains("registered git project not found"));
+    assert!(recycle_error.contains("registered project not found"));
     Ok(())
 }
 
@@ -201,11 +204,9 @@ pub fn gateway_executor_execute_collects_stream_output_and_appends_observed_logs
     assert_eq!(call.1.as_deref(), Some("agent-scheduler-task-execute-run-execute"));
     assert_eq!(call.2, vec![json!({"role": "user", "content": "Do the task"})]);
     let logs = store.list_task_logs(&project_path, &task_id)?;
-    assert_eq!(logs.len(), 4);
+    assert_eq!(logs.len(), 2);
     assert_eq!(logs[0].message, "gateway stream step 0 started model=gpt-5");
-    assert_eq!(logs[1].message, "gateway stream output: hello");
-    assert_eq!(logs[2].message, "gateway stream output: world");
-    assert_eq!(logs[3].message, "gateway stream completed");
+    assert_eq!(logs[1].message, "gateway stream completed");
     assert!(logs.iter().all(|log| log.run_id.as_ref() == Some(&run_id)));
     Ok(())
 }

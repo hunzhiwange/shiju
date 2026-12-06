@@ -393,9 +393,7 @@ pub(super) fn update_input(app: &mut App, child: &str, id: Id, input: Input) -> 
             | Input::SlashPaletteNavigateDown
             | Input::SlashPaletteSelectCurrent
     ) {
-        app.subagents
-            .selected
-            .as_ref()
+        super::visible_detail(app)
             .zip(app.subagents.composers.get(child))
             .map(|(detail, draft)| slash_sections(app, detail, &draft.context))
             .unwrap_or_default()
@@ -636,11 +634,9 @@ pub(super) fn update(app: &mut App, child: &str, id: Id, action: Action) -> Task
 
 #[cfg(not(target_arch = "wasm32"))]
 fn voice_owned_by_child(app: &App, id: &str) -> bool {
-    use crate::app::message::voice_draft::Composer;
-    app.voice.draft.scope.as_ref().is_some_and(|scope| {
-        matches!(&scope.composer, Composer::Subagent { parent, child }
-            if child == id && app.session_state.active_session_id.as_ref() == Some(parent))
-    })
+    super::dictation_target(app, id)
+        .zip(app.voice.draft.scope.as_ref())
+        .is_some_and(|(target, scope)| target == scope.composer)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -688,15 +684,13 @@ pub(super) fn update_voice(
     use crate::app::message::voice::{self, Event as Voice};
     use desktop_chat_input::input_panel::voice_controls::Event;
     if matches!(event, Event::Start) {
-        if app
-            .subagents
-            .selected
-            .as_ref()
+        if super::visible_detail(app)
+            .filter(|detail| detail.id == child)
             .and_then(|detail| detail.summary.value.as_ref())
             .is_some_and(|summary| summary.can_followup)
             && app.subagents.composers.get(child).is_some_and(|draft| draft.pending.is_none())
         {
-            return voice::start_subagent_dictation(app, child);
+            return voice::start_panel_dictation(app, child);
         }
         return Task::none();
     }

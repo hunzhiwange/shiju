@@ -149,6 +149,10 @@ impl FactoryHost for super::context::AgentContextHost {
   if let Some(tool) = tool_assembly::domain_construction::construct_domain_tool::<Self>(&tool, context) { return tool; }
   if let Some(tool) = tool_assembly::domain_construction::construct_thread_tool::<super::agent_hosts::ToolAgentHost>(&tool, context) { return tool; }
   match tool {
+#[cfg(not(target_arch = "wasm32"))]
+ToolConstruction::TaskBoardReadTool => Arc::new(super::task_board::TaskBoardTool::Read),
+#[cfg(not(target_arch = "wasm32"))]
+ToolConstruction::TaskBoardWriteTool => Arc::new(super::task_board::TaskBoardTool::Write),
 ToolConstruction::CronAddTool => { let cron_full_access = context.cron_full_access;
 let security = context.security;
 let config = context.config.expect("full factory config");

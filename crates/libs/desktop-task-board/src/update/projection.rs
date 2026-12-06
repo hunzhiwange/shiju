@@ -159,15 +159,6 @@ pub fn apply_agent_scheduler_task_snapshot(
         task.updated_at_ms = updated_at_ms;
         task.last_active_at_ms = updated_at_ms;
     }
-
-    if let Some(stage) =
-        snapshot.run_stage.as_deref().map(str::trim).filter(|stage| !stage.is_empty())
-    {
-        let message = format!("Agent Scheduler 阶段: {stage}");
-        if !task.logs.iter().rev().take(8).any(|entry| entry.message == message) {
-            task.add_log(message);
-        }
-    }
 }
 
 fn apply_work_item_read_model(

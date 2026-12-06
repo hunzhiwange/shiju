@@ -62,6 +62,7 @@ pub enum WorkProjectAccessEvent {
 /// 描述 TaskBoardMessage 支持的离散状态或消息分支。
 pub enum TaskBoardMessage {
     Detail(crate::detail::Event),
+    ExecutionSessions(crate::execution_sessions::Event),
     FormPrompt(crate::detail::PromptEditorEvent),
     WorkLog(crate::work_log::Event),
     OpenWorkViewEditor,

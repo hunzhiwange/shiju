@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
-use vw_api_chat::chat::{GatewayChatStreamRequest, INHERIT_MCP_TOOLS};
+use vw_api_chat::chat::{GatewayChatStreamRequest, INHERIT_MCP_TOOLS, SCHEDULER_EXECUTION_SESSION_PREFIX};
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_transport::id::TenantScope;
 
@@ -1313,7 +1313,15 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         // CLI-local execution takes its model from the CLI's own configuration.
         body.acp_model_source = AcpModelSource::SessionModel;
     }
-    let model = if employee { None } else { session_model::<H>(body, &binding, session).await? };
+    let model = if employee {
+        None
+    } else {
+        let inherit_source = background_full_access.is_none()
+            && session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX);
+        let (model, source) = session_model::<H>(body, &binding, session, inherit_source).await?;
+        body.acp_model_source = source;
+        model
+    };
     let explicit_full_access = options
         .and_then(|options| options.get("full_access"))
         .map(|value| {
@@ -1366,14 +1374,24 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     Ok(overrides)
 }
 
-pub async fn session_model<H: StreamHost>(
+async fn session_model<H: StreamHost>(
     body: &GatewayChatStreamRequest,
     binding: &session_engine::agent_binding::AgentBinding,
     session: &str,
-) -> Result<Option<String>, ApiError> {
+    inherit_source: bool,
+) -> Result<(Option<String>, AcpModelSource), ApiError> {
+    let mut source = body.acp_model_source;
     if session.is_empty() {
-        return Ok(body.model.clone());
+        return Ok((body.model.clone(), source));
     }
+    let mut select_source = |locked| {
+        if inherit_source {
+            source = locked;
+            Ok(())
+        } else {
+            validate_session_model_source(source, locked)
+        }
+    };
     let fork_execution = if let Some(project) = instance::project() {
         H::fork_execution(&project.id, session)
             .await
@@ -1388,7 +1406,7 @@ pub async fn session_model<H: StreamHost>(
         && let Some(locked) =
             H::locked_acp_model(session, &instance::directory()).map_err(ApiError::bad_request)?
     {
-        validate_session_model_source(body.acp_model_source, locked.source)?;
+        select_source(locked.source)?;
         locked.provider_id.zip(locked.model).map(|(provider, model)| format!("{provider}/{model}"))
     } else {
         let history = if fork_selectable {
@@ -1416,22 +1434,16 @@ pub async fn session_model<H: StreamHost>(
         });
         match previous {
             Some((provider, _)) if acp && provider == "acp" => {
-                validate_session_model_source(
-                    body.acp_model_source,
-                    vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal,
-                )?;
+                select_source(AcpModelSource::CliLocal)?;
                 None
             }
             Some((provider, model)) => {
                 if acp {
-                    validate_session_model_source(
-                        body.acp_model_source,
-                        vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel,
-                    )?;
+                    select_source(AcpModelSource::SessionModel)?;
                 }
                 Some(format!("{provider}/{model}"))
             }
-            None if acp => return Ok(body.model.clone()),
+            None if acp => return Ok((body.model.clone(), source)),
             None => match &binding.defaults.model {
                 config_agent_profile::AgentDefault::Fixed(model) => {
                     Some(format!("{}/{}", model.provider, model.model))
@@ -1447,7 +1459,7 @@ pub async fn session_model<H: StreamHost>(
     {
         return Err(ApiError::bad_request("changing a session model requires a new session"));
     }
-    Ok(locked)
+    Ok((locked, source))
 }
 
 pub(crate) fn validate_session_model_source(
@@ -1621,11 +1633,14 @@ async fn start_chat_producer<H: StreamHost>(
         Some(preallocate_stream_turn_message_ids()?)
     };
     // Snapshot before reserve_stream_agent_session or any current-turn append.
-    // The caller supplies only the latest user message; its alleged older
-    // messages cannot replace the tenant's persisted transcript.
-    let fork_history = if persisted_acp_history && fork_history.is_none() {
+    // Follow-ups to scheduler executions and supported ACP turns use the tenant's
+    // stored transcript and accept only the new user message from the caller.
+    let scheduler_followup = background_full_access.is_none()
+        && stream_session_id.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX);
+    let use_persisted_history = persisted_acp_history || scheduler_followup;
+    let fork_history = if use_persisted_history && fork_history.is_none() {
         Some(acp_history::load::<H>(
-            &tenant, app_session_scope.as_deref().expect("ACP project scope"),
+            &tenant, app_session_scope.as_deref().expect("persisted history project scope"),
             &root_dir, &stream_session_id,
         ).await?)
     } else {
@@ -1636,7 +1651,7 @@ async fn start_chat_producer<H: StreamHost>(
             let (query, preview) = if resume_history_only {
                 (String::new(), String::new())
             } else {
-                let message = if persisted_acp_history {
+                let message = if use_persisted_history {
                     acp_history::latest_user(&messages)?
                 } else {
                     messages.last().filter(|msg| msg["role"] == "user").ok_or_else(|| {

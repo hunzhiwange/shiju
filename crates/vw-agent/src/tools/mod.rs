@@ -90,6 +90,8 @@ pub mod thread_tool;
 pub mod todo;
 pub(crate) mod tool_search;
 mod toolset;
+#[cfg(not(target_arch = "wasm32"))]
+mod task_board;
 pub mod traits;
 pub mod url_validation;
 pub mod web_fetch;

@@ -418,7 +418,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         }
         let tenant = context.scope().project_scope().tenant_scope().clone();
         let result = H::chat_stream()
-            .collect_task_reply(tenant, cwd, body, cancel.clone(), observe_payload)
+            .collect_scoped(tenant, cwd, body, cancel.clone(), observe_payload)
             .await?;
         Ok(result.output)
     }

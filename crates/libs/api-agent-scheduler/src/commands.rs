@@ -1076,6 +1076,18 @@ pub enum AgentSchedulerTaskChangeValue {
 pub struct AgentSchedulerTaskLogsResponse {
     pub task_id: TaskId,
     pub logs: Vec<AgentSchedulerTaskLogDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub executions: Vec<AgentSchedulerTaskExecutionDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskExecutionDto {
+    pub run_id: String,
+    pub session_id: String,
+    pub directory: Option<String>,
+    pub stage: String,
+    pub started_at_ms: TimestampMs,
+    pub model: Option<String>,
 }
 
 /// Agent Scheduler 桌面任务板产物。

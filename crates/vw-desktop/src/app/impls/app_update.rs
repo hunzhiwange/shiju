@@ -599,6 +599,7 @@ impl App {
         message::agent_apps_diagnostics::model::invalidate(self);
         #[cfg(not(target_arch = "wasm32"))]
         message::voice::invalidate(self);
+        crate::app::subagents::invalidate_tool_detail(self);
         crate::app::components::system_settings_mcp::reconcile(self);
         let cron_history = message::settings::cron_history::reconcile(self);
         let leave = crate::app::message::app_providers::leave::resume(self);

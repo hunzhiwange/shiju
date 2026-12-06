@@ -523,6 +523,7 @@ impl ProviderTransport {
             if gemini_request { gemini_streaming } else { input["stream"] == true };
         let goose_chat = source == P::Chat && identity.session.ends_with(":goose");
         let hermes_chat = source == P::Chat && identity.session.ends_with(":hermes");
+        let iflow_chat = source == P::Chat && identity.session.ends_with(":iflow");
         // The subscription bridge validates and projects Goose's effort separately.
         let goose_effort = if goose_chat
             && chatgpt_plan
@@ -539,7 +540,7 @@ impl ProviderTransport {
         };
         let required = crate::routing_selection::required(
             &input,
-            streaming_requested || (hermes_chat && chatgpt_plan),
+            streaming_requested || ((hermes_chat || iflow_chat) && chatgpt_plan),
         );
         let conversions = crate::routing_selection::relay_conversions_for_request(claude_messages);
         let route = crate::routing_selection::select(
@@ -647,6 +648,15 @@ impl ProviderTransport {
         if hermes_subscription {
             prepare_hermes_subscription(&mut input)?;
         }
+        let iflow_subscription = iflow_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if iflow_chat && route.conversion_required && !iflow_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if iflow_subscription {
+            prepare_iflow_subscription(&mut input)?;
+        }
         let gemini_subscription = identity.session.ends_with(":gemini")
             && chatgpt_plan
             && crate::routing_selection::is_openai_gemini_subscription_bridge(&route);
@@ -658,7 +668,7 @@ impl ProviderTransport {
         }
         let inline_chat_subscription =
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
-                || droid_subscription || goose_subscription || hermes_subscription;
+                || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -691,7 +701,7 @@ impl ProviderTransport {
             && chatgpt_plan
             && native_responses
             && official_responses;
-        let upstream_streaming = streaming_requested || claude_subscription || hermes_subscription;
+        let upstream_streaming = streaming_requested || claude_subscription || hermes_subscription || iflow_subscription;
         if chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription {
             crate::routing_selection::validate_chatgpt_plan(
                 &route,
@@ -902,7 +912,7 @@ impl ProviderTransport {
                 &identity.model,
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
-        } else if codebuddy_subscription || droid_subscription || goose_subscription || hermes_subscription {
+        } else if codebuddy_subscription || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
         } else {
@@ -954,7 +964,7 @@ impl ProviderTransport {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
-            || goose_subscription || hermes_subscription)
+            || goose_subscription || hermes_subscription || iflow_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
@@ -1183,7 +1193,7 @@ impl ProviderTransport {
                 move |output| turn.complete(output),
             )
             .await?
-        } else if hermes_subscription && !streaming {
+        } else if (hermes_subscription || iflow_subscription) && !streaming {
             model_protocol::protocol_bridge_stream::responses_json_from_stream(
                 response, identity.model.clone(), cancel.clone(), inline_chat_history,
             ).await?
@@ -1252,6 +1262,28 @@ impl ProviderTransport {
         }
         crate::execution::chat_response(response, streaming, cancel)
     }
+}
+
+fn prepare_iflow_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+    // iFlow supplies sampling defaults and an iFlow-specific limit. The
+    // subscription owns sampling and output limits after Chat validation.
+    for (field, max) in [("temperature", 2.0), ("top_p", 1.0)] {
+        if let Some(value) = object.remove(field)
+            && !value.as_f64().is_some_and(|value| (0.0..=max).contains(&value))
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+    }
+    if let Some(limit) = object.remove("max_new_tokens") {
+        if object.get("max_tokens").is_some_and(|value| value != &limit)
+            || object.contains_key("max_completion_tokens")
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        object.insert("max_tokens".into(), limit);
+    }
+    Ok(())
 }
 
 fn prepare_hermes_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {

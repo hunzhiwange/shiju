@@ -33,7 +33,7 @@ fn iflow_macos_launch_rejects_unpinned_arguments_and_unowned_relay() {
     )
     .unwrap();
     profile.model_supports_temperature = true;
-    let error = configure(&mut profile, "http://127.0.0.1:12345").unwrap_err();
+    let error = configure(&mut profile, "http://127.0.0.1:12345", false).unwrap_err();
     assert!(error.to_string().contains("pinned ACP argument list"));
 
     let mut config = profile.config().clone();
@@ -46,7 +46,7 @@ fn iflow_macos_launch_rejects_unpinned_arguments_and_unowned_relay() {
         "http://127.0.0.1:12345/v1",
         "http://user@127.0.0.1:12345",
     ] {
-        let error = configure(&mut profile, endpoint).unwrap_err();
+        let error = configure(&mut profile, endpoint, false).unwrap_err();
         assert!(error.to_string().contains("owned loopback"));
         assert!(!profile.config().env.contains_key("IFLOW_apiKey"));
     }

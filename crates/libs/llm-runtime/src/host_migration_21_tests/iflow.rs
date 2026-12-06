@@ -35,7 +35,7 @@ fn profile() -> AcpLaunchProfile {
 #[test]
 fn acp_model_source_iflow_child_receives_private_route_and_revokes_on_drop() {
     let mut launch = profile();
-    configure(&mut launch, "http://127.0.0.1:12345").unwrap();
+    configure(&mut launch, "http://127.0.0.1:12345", false).unwrap();
     let result = std::process::Command::new("python3")
         .args(["-c", "import os,sys; assert os.environ['IFLOW_baseUrl']=='http://127.0.0.1:12345/v1'; assert os.environ['IFLOW_modelName']=='acp-fixture-primary'; assert os.environ['IFLOW_selectedAuthType']=='openai-compatible'; assert os.environ['IFLOW_tokensLimit']=='32768'; assert os.environ['IFLOW_outputTokensLimit']=='4096'; assert os.environ['SHIJU_IFLOW_MODEL_LOCK']==os.environ['IFLOW_modelName']; assert os.path.isdir(os.environ['IFLOW_HOME']); assert os.environ['IFLOW_apiKey'] not in sys.argv; print('PRIVATE')"])
         .args(&launch.config().args)
@@ -73,7 +73,7 @@ fn acp_model_source_iflow_conflicts_and_resume_fail_before_launch() {
         launch
             .append_arguments(&args[1..].iter().map(|s| (*s).into()).collect::<Vec<_>>())
             .unwrap();
-        assert!(configure(&mut launch, "http://127.0.0.1:12345").is_err());
+        assert!(configure(&mut launch, "http://127.0.0.1:12345", false).is_err());
     }
     let mut launch = profile();
     launch
@@ -82,17 +82,17 @@ fn acp_model_source_iflow_conflicts_and_resume_fail_before_launch() {
             "native-secret".into(),
         )]))
         .unwrap();
-    let error = configure(&mut launch, "http://127.0.0.1:12345").unwrap_err().to_string();
+    let error = configure(&mut launch, "http://127.0.0.1:12345", false).unwrap_err().to_string();
     assert!(!error.contains("native-secret"));
 }
 
 #[test]
 fn acp_model_source_iflow_nonlocal_endpoint_and_sampling_fail_closed() {
     let mut launch = profile();
-    assert!(configure(&mut launch, "https://example.com").is_err());
+    assert!(configure(&mut launch, "https://example.com", false).is_err());
     let mut launch = profile();
     launch.model_supports_temperature = false;
-    assert!(configure(&mut launch, "http://127.0.0.1:12345").is_err());
+    assert!(configure(&mut launch, "http://127.0.0.1:12345", false).is_err());
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn acp_model_source_iflow_history_survives_rotation_without_route_credentials() 
     };
     first = AcpLaunchProfile::new(&config, identity.clone()).unwrap();
     first.model_supports_temperature = true;
-    configure(&mut first, "http://127.0.0.1:12345").unwrap();
+    configure(&mut first, "http://127.0.0.1:12345", false).unwrap();
     let history = std::path::PathBuf::from(&first.config().env["SHIJU_IFLOW_HISTORY_HOME"]);
     assert!(!history.starts_with(first.directory()));
     let anchor = history.join("rotation-test.json");
@@ -121,7 +121,7 @@ fn acp_model_source_iflow_history_survives_rotation_without_route_credentials() 
     identity.model = "acp-fixture-switched".into();
     let mut next = AcpLaunchProfile::new(&config, identity).unwrap();
     next.model_supports_temperature = true;
-    configure(&mut next, "http://127.0.0.1:12346").unwrap();
+    configure(&mut next, "http://127.0.0.1:12346", false).unwrap();
     assert_eq!(next.config().env["SHIJU_IFLOW_HISTORY_HOME"], history.to_str().unwrap());
     assert_ne!(next.binding.bearer_token(), old_token);
     assert!(!std::fs::read_to_string(&anchor).unwrap().contains(&old_token));

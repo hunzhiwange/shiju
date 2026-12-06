@@ -1139,7 +1139,8 @@ mod model_connection_acp_bound_protocol_bridge {
                         .iter()
                         .any(|item| item["type"] == "function_call_output");
                     let interrupted = request["input"].to_string().contains("interrupt fixture");
-                    let hermes_title = request["input"].to_string().contains("Choose a Hermes title");
+                    let auxiliary_title = ["Choose a Hermes title", "Choose an iFlow title"]
+                        .iter().any(|prompt| request["input"].to_string().contains(prompt));
                     let streaming = request["stream"] == true;
                     capture.send((uri, headers, request)).unwrap();
 
@@ -1148,7 +1149,7 @@ mod model_connection_acp_bound_protocol_bridge {
                         "type":"response.created",
                         "response":{"id":"resp_fixture","object":"response","status":"in_progress"}
                     })];
-                    let output = if hermes_title {
+                    let output = if auxiliary_title {
                         events.push(json!({"type":"response.output_text.delta","delta":"Rue editor"}));
                         json!([{"type":"message","id":"msg_title","role":"assistant","status":"completed",
                             "content":[{"type":"output_text","text":"Rue editor","annotations":[]}]}])
@@ -1385,6 +1386,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn iflow_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("iflow").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1427,6 +1434,32 @@ mod model_connection_acp_bound_protocol_bridge {
             auxiliary["temperature"] = json!("invalid");
             assert_eq!(
                 execute(&binding, auxiliary, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
+        if agent == "iflow" {
+            let auxiliary = json!({
+                "model":"selected", "temperature":0.6, "max_new_tokens":500,
+                "messages":[{"role":"user","content":"Choose an iFlow title"}]
+            });
+            let reply = execute(&binding, auxiliary, CancellationToken::new()).await.unwrap();
+            assert_eq!(reply.headers()["content-type"], "application/json");
+            let reply: Value = serde_json::from_str(&wire(reply).await).unwrap();
+            assert_eq!(reply["choices"][0]["message"]["content"], "Rue editor");
+            let (_, _, upstream) = requests.try_recv().unwrap();
+            assert_eq!(upstream["stream"], true);
+            for field in ["temperature", "max_new_tokens", "max_output_tokens"] {
+                assert!(upstream.get(field).is_none(), "{field}");
+            }
+
+            chat["top_p"] = json!(0.95);
+            let output_limit = chat.as_object_mut().unwrap().remove("max_tokens").unwrap_or(json!(500));
+            chat["max_new_tokens"] = output_limit;
+            let mut malformed = chat.clone();
+            malformed["max_tokens"] = json!(10);
+            assert_eq!(
+                execute(&binding, malformed, CancellationToken::new()).await.unwrap_err(),
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
             assert!(requests.try_recv().is_err());

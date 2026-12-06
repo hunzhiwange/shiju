@@ -1,11 +1,18 @@
 use super::AcpLaunchProfile;
 
-pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+pub fn configure(
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+    subscription: bool,
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         profile.config().args.as_slice() == ["--experimental-acp"],
         "iFlow managed model requires the pinned ACP argument list"
     );
-    anyhow::ensure!(profile.model_supports_temperature, "iFlow requires temperature support");
+    anyhow::ensure!(
+        profile.model_supports_temperature || subscription,
+        "iFlow requires temperature support"
+    );
     let url = reqwest::Url::parse(endpoint)
         .map_err(|_| anyhow::anyhow!("invalid iFlow model relay endpoint"))?;
     let loopback = match url.host() {

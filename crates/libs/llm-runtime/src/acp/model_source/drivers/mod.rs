@@ -351,7 +351,7 @@ pub fn configure(
     let agent = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
     #[cfg(windows)]
     super::verify_session_model_config(agent, profile.config())?;
-    launch_route(agent, profile)?;
+    let route = launch_route(agent, profile)?;
     if let Some(driver) = linux_driver(agent) {
         driver.verify(agent, profile.config())?;
         #[cfg(target_os = "linux")]
@@ -394,7 +394,11 @@ pub fn configure(
         "sigit" => sigit::configure(profile, endpoint),
         "dirac" => dirac::configure(profile, endpoint),
         "gemini" => gemini::configure(profile, endpoint),
-        "iflow" => iflow::configure(profile, endpoint),
+        "iflow" => {
+            let subscription = profile.model_has_connection
+                && model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+            iflow::configure(profile, endpoint, subscription)
+        }
         "kilocode" => kilocode::configure(profile, endpoint),
         "kimi" => kimi::configure(profile, endpoint),
         "kiro" => kiro::configure(profile, endpoint),

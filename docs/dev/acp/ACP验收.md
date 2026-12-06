@@ -614,6 +614,14 @@ pnpm exec vite --config acpdemo/hermes/vite.config.mjs
 
 # iFlow 验收
 
+## iFlow 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 iFlow 0.5.19 v2。首次选模拒绝 Chat → Responses。网关接通已绑定的官方 token sharing 订阅路由并校验 iFlow 的采样和输出参数，将非流式请求对应的上游 SSE 转为 Chat JSON，保留后续工具历史。
+
+原会话两次复验最终遇到中继 502。替代会话沿用原提示和 `openai/gpt-6.2-sol`，初始 HTTP 200、curl 28、300.007344 秒，用原请求标识和最后事件 ID 续传，HTTP 200、curl 0、117.631201 秒。合并流收到 1 个 `chat.done` 和 0 个 `chat.error`。会话读回 `acp-iflow / iflow`、`full_access=true`、`session_model / openai/gpt-6.2-sol`。59 条成功中继记录的请求和响应模型均为 `gpt-6.2-sol`。
+
+工具实际写入 `acpdemo/iflow/index.html` 和 `README.md`。Chromium 验证本地 Rue 加载、实时计数、刷新恢复、清空和禁用存储时继续编辑，控制台有一次 favicon 404。目录外 Git 状态一致，唯一普通文件变化为忽略的 RustCodeGraph 日志。预设与订阅选择恢复，临时服务均关闭。原生 API key 对照报告端点或模型不匹配，未获准的 Responses 对照在选模时拒绝且零推理请求。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/13-iflow.md)
+
 2026-11-13：**指定模型实际创建编辑器成功**。批次 13，批次 12 Hermes 已结束归档。按最新授权，以创建完整编辑器文件为终点；未执行浏览器、编辑器构建或额外回归，不将这些检查记为通过。
 
 - 沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-iflow / iflow`、`session_model`、`full_access=true`；未更换模型、账号或引擎。

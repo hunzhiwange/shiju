@@ -425,7 +425,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 right_click
             };
 
-            col = col.push(item);
+            col = col.push(container(item).width(Length::Fill).id(crate::reveal::row_id(&abs)));
         }
 
         col.into()

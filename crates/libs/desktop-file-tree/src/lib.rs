@@ -5,6 +5,7 @@ pub mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_drop;
 pub mod row_layout;
+pub mod reveal;
 pub mod selection;
 pub mod tree_gutter;
 pub mod find_results;

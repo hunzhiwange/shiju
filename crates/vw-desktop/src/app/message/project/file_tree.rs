@@ -8,7 +8,7 @@ use crate::app::message::project::helpers::{
 use crate::app::message::project::{FileTreeAction, ProjectMessage};
 use crate::app::{
     App, AppTab, Message, Screen,
-    state::{FileTreeClipboardMode, ToastKind},
+    state::{FileTreeClipboardMode, ToastKind, WorkResourceMode, WorkspaceMode},
 };
 use desktop_file_tree::inline_rename::CREATE_INPUT_ID;
 use desktop_workspace::operations::Operation;
@@ -552,6 +552,53 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         }
         _ => None,
     }
+}
+
+pub(crate) fn reveal_file(app: &mut App, path: &str) -> iced::Task<Message> {
+    let Some(root) = app.navigation_tabs.project_path.clone()
+        .filter(|_| app.navigation_tabs.screen == Screen::Project)
+    else {
+        return iced::Task::none();
+    };
+    let Some(relative) = relative_to_project(&root, path)
+        .filter(|path| path.split('/').all(|part| !matches!(part, "" | "." | "..")))
+    else {
+        return app.show_localized_toast(ToastKind::Error, "文件树中找不到此文件", vec![]);
+    };
+    let target = std::path::Path::new(&root).join(&relative).to_string_lossy().into_owned();
+    app.file_tree_interaction.collapsed_project_roots.remove(&root);
+    for parent in desktop_file_tree::reveal::ancestors(&relative) {
+        app.ensure_file_tree_dir_expanded(parent.to_owned());
+    }
+    let visible = crate::app::components::file_tree::selection::visible_paths(app, &root);
+    if !app.file_tree_interaction.select(&root, &target, false, false, &visible) {
+        return app.show_localized_toast(ToastKind::Error, "文件树中找不到此文件", vec![]);
+    }
+
+    app.file_tree_interaction.close_menu();
+    app.file_manager.select_changes(false);
+    app.project_find.active_find_results_tab_id = None;
+    let reveal_panel = if !crate::app::views::project::work_resources::preview_visible(app)
+        || (app.navigation_mode.workspace_mode == WorkspaceMode::Work
+            && !app.navigation_workspace.work_show_file_manager)
+    {
+        crate::app::message::view::update(
+            app,
+            crate::app::message::ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles),
+        )
+    } else {
+        iced::Task::none()
+    };
+    let fields = serde_json::Map::from_iter([
+        ("file_manager_show_changes".into(), false.into()),
+        ("show_file_manager".into(), true.into()),
+        ("file_tree_expanded".into(), serde_json::json!(app.workspace_state.file_tree_expanded)),
+    ]);
+    iced::Task::batch([
+        reveal_panel,
+        app.save_desktop_preferences(fields),
+        desktop_file_tree::reveal::scroll_to_file(&root, &target).discard(),
+    ])
 }
 
 #[cfg(not(target_arch = "wasm32"))]

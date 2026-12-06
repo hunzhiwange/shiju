@@ -339,6 +339,8 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench) -> Element<'a, Message> {
                 return tab.into();
             }
             use files::{Event as FileEvent, PreviewGroup};
+            let has_file = state.files.previews.iter().any(|tab| tab.id == id && tab.path().is_some());
+            let file_action = |action| state.file_message(FileEvent::PreviewFileAction(id, action));
             let menu = preview_tab_menu(
                 i18n,
                 [
@@ -348,6 +350,8 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench) -> Element<'a, Message> {
                     FileEvent::ClosePreviews(PreviewGroup::All),
                 ]
                 .map(|event| state.file_message(event)),
+                has_file.then_some(&file_action),
+                state.files.root.is_some(),
             );
             PointBelowOverlay::new(tab, menu)
                 .show(true)

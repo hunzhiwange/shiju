@@ -3,10 +3,13 @@ use super::PreviewMessage;
 use crate::app::{App, AppTab, FocusArea, Message, Screen, state::{WorkResourceMode, WorkspaceMode}};
 use crate::app::message::ViewMessage;
 use desktop_navigation::panel::tabs::EDITOR_TAB_ID;
+use desktop_editor::preview::message::TabFileAction;
 use desktop_editor::preview::tab::{self as domain, Appearance, Effect, HostAction, TabState};
+use desktop_workspace::project_message::paths::relative_to_project;
 use iced::Task;
 use crate::app::{PreviewAutoSaveMode, PreviewTab};
 use serde_json::{Map, Value};
+use std::path::Path;
 
 pub(super) fn state(app: &mut App) -> TabState<'_> {
     let project_path = app.navigation_tabs.project_path.clone();
@@ -207,6 +210,58 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
     update_in_surface(app, message, false)
 }
 
+pub(super) fn file_action(app: &mut App, path: &str, action: TabFileAction) -> Task<Message> {
+    domain::dismiss_preview_popup_menus(&mut state(app));
+    let navigation = &app.navigation_tabs;
+    let Some(tab) = navigation.preview_tabs.iter().find(|tab| tab.path == path && !tab.read_only)
+    else {
+        return Task::none();
+    };
+    let root = tab.standalone_project_root.as_deref().or(navigation.project_path.as_deref());
+    // 网关返回的绝对路径可能采用与客户端不同的平台格式。
+    let absolute = Path::new(path).is_absolute()
+        || matches!(path.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..])
+        || path.starts_with(r"\\");
+    let absolute_path = || match root.filter(|_| !absolute) {
+        Some(root) => Path::new(root).join(path).to_string_lossy().into_owned(),
+        None => path.to_owned(),
+    };
+    match action {
+        TabFileAction::CopyPath => iced::clipboard::write(absolute_path()),
+        TabFileAction::CopyRelativePath => {
+            let text = if absolute {
+                root.and_then(|root| relative_to_project(root, path))
+                    .unwrap_or_else(|| path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned())
+            } else {
+                path.replace('\\', "/")
+            };
+            iced::clipboard::write(text)
+        }
+        TabFileAction::RevealInFileTree => {
+            let path = absolute_path();
+            crate::app::message::project::file_tree::reveal_file(app, &path)
+        }
+        TabFileAction::RevealInFinder => {
+            Task::done(Message::View(ViewMessage::OpenPathInFinder(absolute_path())))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        TabFileAction::OpenInTerminal => {
+            if !crate::app::config::gateway_client_endpoint().is_loopback() {
+                return show_toast(app, false, "远端终端只能通过网关 PTY 打开", vec![]);
+            }
+            let path = absolute_path();
+            let Some(directory) = Path::new(&path).parent().filter(|dir| dir.is_absolute()) else {
+                return show_toast(app, false, "无法打开终端：%s", vec![path]);
+            };
+            let project = root
+                .map(str::to_owned)
+                .unwrap_or_else(|| directory.to_string_lossy().into_owned());
+            app.select_terminal_project(project);
+            crate::app::message::project::file_tree::open_terminal_at(app, directory.to_path_buf())
+        }
+    }
+}
+
 pub(crate) fn ensure_standalone_tab(app: &mut App) {
     if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == EDITOR_TAB_ID) {
         app.navigation_tabs.open_tabs.push(AppTab {
@@ -232,9 +287,10 @@ pub(super) fn open_active_in_standalone(app: &mut App) -> Task<Message> {
     if tab.is_dirty {
         return show_toast(app, false, "有未保存的修改", vec![]);
     }
+    let project_root = app.navigation_tabs.project_path.clone();
     let mut path = std::path::PathBuf::from(&tab.path);
     if path.is_relative() {
-        let Some(root) = app.navigation_tabs.project_path.as_deref() else {
+        let Some(root) = project_root.as_deref() else {
             return Task::none();
         };
         path = std::path::Path::new(root).join(path);
@@ -244,7 +300,7 @@ pub(super) fn open_active_in_standalone(app: &mut App) -> Task<Message> {
     #[cfg(target_arch = "wasm32")]
     let cursor = None;
     let content = tab.content.clone();
-    open_standalone(app, path.to_string_lossy().into_owned(), cursor, Some(&content))
+    open_standalone(app, path.to_string_lossy().into_owned(), cursor, Some(&content), project_root)
 }
 
 pub(crate) fn open_standalone(
@@ -252,6 +308,7 @@ pub(crate) fn open_standalone(
     path: String,
     cursor: Option<(usize, usize)>,
     saved_content: Option<&str>,
+    project_root: Option<String>,
 ) -> Task<Message> {
     domain::dismiss_preview_popup_menus(&mut state(app));
     app.navigation_tabs.switch_preview_project(None);
@@ -262,7 +319,13 @@ pub(crate) fn open_standalone(
     }
     app.preview_state.pending_preview_goto =
         cursor.map(|(line, column)| (path.clone(), line, column));
-    update_in_surface(app, PreviewMessage::Open(path), true)
+    let task = update_in_surface(app, PreviewMessage::Open(path.clone()), true);
+    if let Some(project_root) = project_root
+        && let Some(tab) = app.navigation_tabs.preview_tabs.iter_mut().find(|tab| tab.path == path)
+    {
+        tab.standalone_project_root = Some(project_root);
+    }
+    task
 }
 
 fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -> Task<Message> {

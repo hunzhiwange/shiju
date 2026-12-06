@@ -23,6 +23,7 @@ fn update_context_target_from_editor_event(app: &mut Fixture, event: &iced_code_
 fn tab(path: &str, content: &str) -> PreviewTab {
     PreviewTab {
         path: path.to_string(),
+        standalone_project_root: None,
         title: path.rsplit('/').next().unwrap_or(path).to_string(),
         content: content.to_string(),
         is_dirty: false,

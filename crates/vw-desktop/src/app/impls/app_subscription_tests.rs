@@ -25,6 +25,7 @@ fn subscription_builds(app: &App) {
 fn preview_tab(path: &str) -> PreviewTab {
     PreviewTab {
         path: path.to_string(),
+        standalone_project_root: None,
         title: "main.rs".to_string(),
         content: "fn main() {}\n".to_string(),
         is_dirty: false,

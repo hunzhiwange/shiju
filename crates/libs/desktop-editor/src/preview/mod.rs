@@ -29,6 +29,8 @@ pub mod snapshot;
 pub struct PreviewTab {
     /// 文件的完整路径
     pub path: String,
+    /// 独立编辑器中用于复制相对路径的原项目目录。
+    pub standalone_project_root: Option<String>,
     /// 标签页显示标题
     pub title: String,
     /// 文件内容

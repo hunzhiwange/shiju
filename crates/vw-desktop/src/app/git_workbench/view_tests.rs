@@ -5,6 +5,48 @@ use desktop_i18n::I18n;
 use iced::advanced::{Layout, layout, renderer, renderer::Headless, widget::Tree};
 use iced::{Font, Pixels, Rectangle, Size, Theme, mouse};
 
+#[test]
+fn reveal_preview_waits_for_nested_checkout_folders() {
+    use desktop_editor::preview::message::TabFileAction;
+    use vw_api_file::file::{FileNodeDto, FileNodeKind};
+
+    let mut app = App::new().0;
+    let root = std::env::temp_dir().join("shiju-workbench-tree-test");
+    let target = "src/ui/main.rs";
+    let absolute = root.join(target).to_string_lossy().into_owned();
+    let root = root.to_string_lossy().into_owned();
+    app.navigation_tabs.screen = crate::app::Screen::GitWorkbench;
+    app.git_workbench.projects = vec![Project { id: "demo".into(), name: "Demo".into(), directory: root.clone() }];
+    app.git_workbench.selected = Some("demo".into());
+    app.git_workbench.files.root = Some(root.clone());
+    let _ = files::open_file(&mut app.git_workbench, target.to_owned(), None);
+    let id = app.git_workbench.files.active_preview().unwrap().id;
+    let _ = files::open_file(&mut app.git_workbench, "other.rs".into(), None);
+    let active = app.git_workbench.files.active_preview().unwrap().id;
+
+    let _ = files::update(&mut app, files::Event::PreviewFileAction(id, TabFileAction::RevealInFileTree));
+    assert!(app.git_workbench.files.show_all_files);
+    assert!(!app.git_workbench.files.interaction.file_tree_selection.contains(&root, &absolute));
+
+    for (directory, entry, kind) in [
+        ("", "src", FileNodeKind::Directory),
+        ("src", "src/ui", FileNodeKind::Directory),
+        ("src/ui", target, FileNodeKind::File),
+    ] {
+        let file = FileNodeDto {
+            path: entry.into(),
+            name: entry.rsplit('/').next().unwrap().into(),
+            kind,
+            size_bytes: None,
+            children: None,
+        };
+        let _ = files::update(&mut app, files::Event::FolderReady(0, directory.into(), Ok(vec![file])));
+    }
+
+    assert!(app.git_workbench.files.interaction.file_tree_selection.contains(&root, &absolute));
+    assert_eq!(app.git_workbench.files.active_preview().unwrap().id, active);
+}
+
 #[tokio::test]
 async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     let mut app = App::new().0;

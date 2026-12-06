@@ -14,6 +14,7 @@ pub fn tab() -> PreviewTab {
 
     PreviewTab {
         path: path.clone(),
+        standalone_project_root: None,
         title: "editor-config-acceptance.rs".into(),
         content: content.clone(),
         is_dirty: false,

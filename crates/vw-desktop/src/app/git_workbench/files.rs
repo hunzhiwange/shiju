@@ -10,6 +10,7 @@ use desktop_editor::components::editor::Editor;
 use desktop_editor::components::preview_panel::view::{
     Message as EditorTool, options::EditorPopover,
 };
+use desktop_editor::preview::message::TabFileAction;
 use desktop_file_tree::ProjectMessage;
 use desktop_file_tree::model::{FileTreeNode, build_file_tree_model_from_dto};
 use desktop_workspace::interaction::InteractionState;
@@ -39,6 +40,7 @@ pub(crate) enum Event {
     SelectPreview(u64),
     ShowPreviewMenu(u64, Point),
     DismissPreviewMenu,
+    PreviewFileAction(u64, TabFileAction),
     ClosePreviews(PreviewGroup),
     ClosePreview(u64),
     ConfirmClosePreview(bool),
@@ -64,6 +66,7 @@ pub(super) struct State {
     active_preview_id: Option<u64>,
     pub(super) editor_popover: Option<EditorPopover>,
     pub(super) preview_menu: Option<(u64, Point)>,
+    reveal_path: Option<String>,
     pub(super) closing_preview_id: Option<u64>,
     pending_preview_closes: VecDeque<u64>,
     pub(super) refresh_frame: usize,
@@ -276,7 +279,14 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 path.is_empty() && std::mem::take(&mut state.files.files_refreshing);
             let entries = match result {
                 Ok(entries) => entries,
-                Err(error) => return app.show_error_toast(error),
+                Err(error) => {
+                    if state.files.reveal_path.as_deref().is_some_and(|target| {
+                        path.is_empty() || target.strip_prefix(&path).is_some_and(|rest| rest.starts_with('/'))
+                    }) {
+                        state.files.reveal_path = None;
+                    }
+                    return app.show_error_toast(error);
+                }
             };
             let Some(root) = state.files.root.as_deref() else {
                 return Task::none();
@@ -307,6 +317,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 .collect::<Vec<_>>();
             let mut tasks: Vec<_> =
                 open_folders.into_iter().map(|child| list_folder(state, child)).collect();
+            tasks.push(advance_reveal(app));
             if manual_refresh {
                 tasks.push(app.show_localized_toast(
                     crate::app::state::ToastKind::Success,
@@ -399,6 +410,32 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             state.files.preview_menu = Some((id, position));
         }
         Event::DismissPreviewMenu => state.files.preview_menu = None,
+        Event::PreviewFileAction(id, action) => {
+            state.files.preview_menu = None;
+            let Some((root, path)) = state.checkout_directory().zip(
+                state.files.previews.iter().find(|tab| tab.id == id).and_then(Preview::path),
+            ) else {
+                return Task::none();
+            };
+            return match action {
+                TabFileAction::CopyPath => iced::clipboard::write(absolute_path(root, path)),
+                TabFileAction::CopyRelativePath => iced::clipboard::write(path.to_owned()),
+                TabFileAction::RevealInFileTree => {
+                    let path = path.to_owned();
+                    reveal_file(app, path)
+                }
+                TabFileAction::RevealInFinder => {
+                    let path = absolute_path(root, path);
+                    actions::reveal_path(state, path)
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                TabFileAction::OpenInTerminal => {
+                    let directory = Path::new(root).join(path);
+                    let directory = directory.parent().unwrap_or(Path::new(root)).to_path_buf();
+                    actions::open_terminal(app, directory)
+                }
+            };
+        }
         Event::ClosePreviews(group) => {
             let files = &mut state.files;
             files.preview_menu = None;
@@ -498,6 +535,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
         }
         ProjectMessage::ToggleTreeDir(path) => {
             state.files.interaction.cancel_inline_edit();
+            state.files.reveal_path = None;
             toggle_directory(state, path)
         }
         ProjectMessage::FileTreeSelected { project_path, path, directory, modifiers } => {
@@ -517,6 +555,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
                 shift,
                 &visible,
             );
+            state.files.reveal_path = None;
             if command || shift {
                 return Task::none();
             }
@@ -598,11 +637,54 @@ fn select_tree_mode(state: &mut Workbench, show_all_files: bool) -> Task<Message
     state.files.find.active_find_results_tab_id = None;
     state.files.interaction.close_menu();
     state.files.interaction.cancel_inline_edit();
+    state.files.reveal_path = None;
     if show_all_files && !state.files.loaded.contains("") {
         list_folder(state, String::new())
     } else {
         Task::none()
     }
+}
+
+fn reveal_file(app: &mut App, path: String) -> Task<Message> {
+    let state = &mut app.git_workbench;
+    let Some(root) = state.files.root.as_deref() else {
+        return Task::none();
+    };
+    state.files.interaction.collapsed_project_roots.remove(root);
+    state.files.expanded.extend(desktop_file_tree::reveal::ancestors(&path).map(str::to_owned));
+    let show_tree = select_tree_mode(state, true);
+    state.files.reveal_path = Some(path);
+    Task::batch([show_tree, advance_reveal(app)])
+}
+
+fn advance_reveal(app: &mut App) -> Task<Message> {
+    let state = &mut app.git_workbench;
+    let Some(path) = state.files.reveal_path.take() else {
+        return Task::none();
+    };
+    let Some(root) = state.files.root.clone().filter(|_| {
+        app.navigation_tabs.screen == Screen::GitWorkbench
+            && state.files.show_all_files && state.files.find.active_find_results_tab_id.is_none()
+    }) else {
+        return Task::none();
+    };
+    let folder = std::iter::once("")
+        .chain(desktop_file_tree::reveal::ancestors(&path))
+        .find(|folder| !state.files.loaded.contains(*folder) || state.files.loading.contains(*folder))
+        .map(str::to_owned);
+    if let Some(folder) = folder {
+        if folder_mut(&mut state.files.tree, &folder).is_some() {
+            state.files.reveal_path = Some(path);
+            return list_folder(state, folder);
+        }
+    } else {
+        let target = absolute_path(&root, &path);
+        let visible = state.files.visible_paths(&root);
+        if state.files.interaction.select(&root, &target, false, false, &visible) {
+            return desktop_file_tree::reveal::scroll_to_file(&root, &target).discard();
+        }
+    }
+    app.show_localized_toast(crate::app::state::ToastKind::Error, "文件树中找不到此文件", vec![])
 }
 
 pub(super) fn refresh_tree(state: &mut Workbench) -> Task<Message> {
@@ -986,7 +1068,8 @@ fn open_in_standalone(app: &mut App) -> Task<Message> {
         preview.location.map(|(line, column)| (line.saturating_sub(1), column.saturating_sub(1)))
     });
     let saved = preview.editor().map(|document| document.saved_content.clone());
-    crate::app::message::preview::tab::open_standalone(app, path, cursor, saved.as_deref())
+    let project_root = Some(root.to_owned());
+    crate::app::message::preview::tab::open_standalone(app, path, cursor, saved.as_deref(), project_root)
 }
 
 pub(crate) fn clipboard_shortcut(

@@ -77,6 +77,8 @@ fn preview_tab_menu_builds_for_owned_path_messages() {
     let menu = build_preview_tab_menu(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         "/tmp/src/main.rs",
+        true,
+        false,
     );
     let element: iced::Element<'_, Message> = menu;
 
@@ -84,14 +86,16 @@ fn preview_tab_menu_builds_for_owned_path_messages() {
 }
 
 #[test]
-fn preview_tab_menu_keeps_four_actions_and_two_separators() {
-    let menu = build_preview_tab_menu(
-        desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-        "项目/含 空格.rs",
-    );
-    let children = menu.as_widget().children();
+fn preview_tab_menu_includes_copy_and_open_groups_for_files() {
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+    let menu = build_preview_tab_menu(i18n, "项目/含 空格.rs", true, false);
+    let embedded_menu = build_preview_tab_menu(i18n, "项目/含 空格.rs", true, true);
+    let close_only_menu = build_preview_tab_menu(i18n, "snapshot", false, true);
 
-    assert_eq!(children.len(), 6);
+    let file_menu_items = if cfg!(target_arch = "wasm32") { 11 } else { 12 };
+    assert_eq!(menu.as_widget().children().len(), file_menu_items);
+    assert_eq!(embedded_menu.as_widget().children().len(), file_menu_items + 1);
+    assert_eq!(close_only_menu.as_widget().children().len(), 6);
 }
 
 #[test]

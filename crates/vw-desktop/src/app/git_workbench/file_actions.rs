@@ -1,5 +1,5 @@
 //! File menu actions operate on the selected checkout and use the project file APIs.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use desktop_file_tree::{FileTreeAction, inline_rename::CREATE_INPUT_ID};
 use desktop_workspace::file_tree::{
@@ -59,9 +59,7 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
     if !action.available_in(&source) || (relative.is_empty() && !action.available_in("tree-root")) {
         return Task::none();
     }
-    if matches!(action, FileTreeAction::AddToChat | FileTreeAction::OpenInTerminal)
-        && state.client().is_err()
-    {
+    if action == FileTreeAction::AddToChat && state.client().is_err() {
         return app.show_localized_toast(ToastKind::Error, "网关已切换，请刷新项目列表", vec![]);
     }
     let directory = matches!(source.as_str(), "tree-root" | "tree-dir" | "changes-dir");
@@ -90,44 +88,14 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
             }
             Task::none()
         }
-        FileTreeAction::RevealInFinder => {
-            let client = state.client();
-            Task::perform(
-                async move {
-                    let result = match client {
-                        Ok(client) => {
-                            crate::app::config::reveal_gateway_path_locally(
-                                client.endpoint(),
-                                &path,
-                            )
-                            .await
-                        }
-                        Err(error) => Err(error),
-                    };
-                    ViewMessage::PathRevealFinished { path, result }
-                },
-                Message::View,
-            )
-        }
+        FileTreeAction::RevealInFinder => reveal_path(state, path),
         FileTreeAction::OpenInTerminal => {
-            if !state.local() {
-                return app.show_localized_toast(
-                    ToastKind::Error,
-                    "远端终端只能通过网关 PTY 打开",
-                    vec![],
-                );
-            }
-            let Some(project) = state.project_directory().map(str::to_owned) else {
-                return Task::none();
-            };
             let dir = if directory {
                 Path::new(&path)
             } else {
                 Path::new(&path).parent().unwrap_or(Path::new(root))
             };
-            let directory = dir.to_path_buf();
-            app.select_terminal_project(project);
-            project::file_tree::open_terminal_at(app, directory)
+            open_terminal(app, dir.to_path_buf())
         }
         FileTreeAction::AddToChat => add_to_chat(app, root, paths),
         FileTreeAction::Cut | FileTreeAction::Copy => {
@@ -186,6 +154,37 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
             Task::none()
         }
     }
+}
+
+pub(super) fn reveal_path(state: &Workbench, path: String) -> Task<Message> {
+    let client = state.client();
+    Task::perform(
+        async move {
+            let result = match client {
+                Ok(client) => {
+                    crate::app::config::reveal_gateway_path_locally(client.endpoint(), &path).await
+                }
+                Err(error) => Err(error),
+            };
+            ViewMessage::PathRevealFinished { path, result }
+        },
+        Message::View,
+    )
+}
+
+pub(super) fn open_terminal(app: &mut App, directory: PathBuf) -> Task<Message> {
+    let state = &app.git_workbench;
+    if state.client().is_err() {
+        return app.show_localized_toast(ToastKind::Error, "网关已切换，请刷新项目列表", vec![]);
+    }
+    if !state.local() {
+        return app.show_localized_toast(ToastKind::Error, "远端终端只能通过网关 PTY 打开", vec![]);
+    }
+    let Some(project) = state.project_directory().map(str::to_owned) else {
+        return Task::none();
+    };
+    app.select_terminal_project(project);
+    project::file_tree::open_terminal_at(app, directory)
 }
 
 fn show_project(app: &mut App, path: String) -> Task<Message> {

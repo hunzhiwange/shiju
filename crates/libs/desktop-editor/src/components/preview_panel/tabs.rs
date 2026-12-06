@@ -1,9 +1,12 @@
+use crate::preview::message::TabFileAction;
+
 #[derive(Debug, Clone)]
 pub enum Message {
     Close(String),
     TabMenuCloseLeft(String),
     TabMenuCloseRight(String),
     TabMenuCloseAll,
+    FileAction { path: String, action: TabFileAction },
 }
 use iced::widget::{Space, button, column, container, text};
 use iced::{Background, Color, Element, Length, Theme, Vector};
@@ -84,13 +87,23 @@ pub(crate) fn preview_tab_menu_container_style(theme: &Theme) -> container::Styl
 pub fn build_preview_tab_menu<'a>(
     i18n: desktop_i18n::I18n,
     path: &str,
+    has_file: bool,
+    can_reveal_in_tree: bool,
 ) -> Element<'a, Message> {
-    preview_tab_menu(i18n, preview_tab_menu_messages(path))
+    let file_action = |action| Message::FileAction { path: path.to_owned(), action };
+    preview_tab_menu(
+        i18n,
+        preview_tab_menu_messages(path),
+        has_file.then_some(&file_action),
+        can_reveal_in_tree,
+    )
 }
 
 pub fn preview_tab_menu<'a, M: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     [close, close_left, close_right, close_all]: [M; 4],
+    file_action: Option<&dyn Fn(TabFileAction) -> M>,
+    can_reveal_in_tree: bool,
 ) -> Element<'a, M> {
     let menu_btn = |label: String, msg: M| -> Element<'a, M> {
         button(container(text(label).size(13)).width(Length::Fill).padding([2, 8]))
@@ -108,7 +121,7 @@ pub fn preview_tab_menu<'a, M: Clone + 'a>(
             .into()
     };
 
-    let content = column![
+    let mut content = column![
         menu_btn(i18n.__("关闭").to_string(), close),
         separator(),
         menu_btn(i18n.__("关闭左侧").to_string(), close_left),
@@ -116,9 +129,36 @@ pub fn preview_tab_menu<'a, M: Clone + 'a>(
         separator(),
         menu_btn(i18n.__("关闭所有").to_string(), close_all),
     ]
-    .width(Length::Fixed(140.0))
+    .width(Length::Fixed(if file_action.is_some() { 216.0 } else { 140.0 }))
     .padding(2)
     .spacing(1);
+    if let Some(file_action) = file_action {
+        content = content
+            .push(separator())
+            .push(menu_btn(i18n.__("复制路径").to_string(), file_action(TabFileAction::CopyPath)))
+            .push(menu_btn(
+                i18n.__("复制相对路径").to_string(),
+                file_action(TabFileAction::CopyRelativePath),
+            ))
+            .push(separator());
+        if can_reveal_in_tree {
+            content = content.push(menu_btn(
+                i18n.__("在文件树中定位").to_string(),
+                file_action(TabFileAction::RevealInFileTree),
+            ));
+        }
+        content = content.push(menu_btn(
+            i18n.__("在 Finder 中显示").to_string(),
+            file_action(TabFileAction::RevealInFinder),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            content = content.push(menu_btn(
+                i18n.__("在集成终端中打开").to_string(),
+                file_action(TabFileAction::OpenInTerminal),
+            ));
+        }
+    }
 
     container(content).style(preview_tab_menu_container_style).into()
 }

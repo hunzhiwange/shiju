@@ -377,6 +377,7 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
                 }
                 app.preview_tabs.push(PreviewTab {
                     path: path_clone.clone(),
+                    standalone_project_root: None,
                     title,
                     content: initial_content,
                     is_dirty: false,

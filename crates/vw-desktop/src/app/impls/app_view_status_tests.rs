@@ -22,6 +22,7 @@ use iced::{Event, Font, Pixels, Rectangle, Size};
 fn preview_tab(path: &str, server_key: Option<&'static str>) -> PreviewTab {
     PreviewTab {
         path: path.to_string(),
+        standalone_project_root: None,
         title: "main.rs".to_string(),
         content: "fn main() {}\n".to_string(),
         is_dirty: false,

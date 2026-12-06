@@ -43,17 +43,16 @@ pub fn view(app: FileTreeView<'_>) -> Element<'_, Message> {
     } else {
         let list_content = tree_list::build_file_tree_list(app);
         let list = column![list_content].spacing(2).width(Length::Fill);
-        scroll_tree(container(list).padding([0, 7]).width(Length::Fill).into(), true)
+        scroll_tree(container(list).padding([0, 7]).width(Length::Fill).into(), true, app.project_path.as_deref())
     }
 }
 
-pub(crate) fn scroll_tree(content: Element<'_, Message>, file_tree: bool) -> Element<'_, Message> {
-    scroll_surface(
-        scrollable(content)
-            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-            .height(Length::Fill),
-        file_tree,
-    )
+pub(crate) fn scroll_tree<'a>(content: Element<'a, Message>, file_tree: bool, root: Option<&str>) -> Element<'a, Message> {
+    let scroll = scrollable(content)
+        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
+        .height(Length::Fill);
+    let scroll = if let Some(root) = root { scroll.id(crate::reveal::scroll_id(root)) } else { scroll };
+    scroll_surface(scroll, file_tree)
 }
 
 pub(crate) fn scroll_surface(scroll: Scrollable<'_, Message>, drag_targets: bool) -> Element<'_, Message> {
@@ -261,6 +260,7 @@ pub fn view_file_manager_with_changes<'a>(
         scroll_tree(
             container(tree_list::build_changes_list_for(app, changes)).width(Length::Fill).into(),
             false,
+            None,
         )
     } else {
         // 否则显示完整的文件树
@@ -270,6 +270,7 @@ pub fn view_file_manager_with_changes<'a>(
                 .width(Length::Fill)
                 .into(),
             app.drag_enabled,
+            app.project_path.as_deref(),
         )
     };
 

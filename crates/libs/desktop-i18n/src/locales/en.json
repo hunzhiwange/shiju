@@ -3451,6 +3451,8 @@
   "输入窗口: %d / %u": "Input window: %d / %u",
   "搜索文件 / 项目 / 历史会话": "Search files / projects / conversation history",
   "在 Finder 中显示": "Reveal in Finder",
+  "在文件树中定位": "Reveal in File Tree",
+  "文件树中找不到此文件": "This file could not be found in the file tree",
   "在集成终端中打开": "Open in integrated terminal",
   "在文件夹中查找": "Find in folder",
   "复制路径": "Copy path",

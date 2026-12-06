@@ -157,6 +157,8 @@ pub fn view(app: &State<'_>) -> Element<'static, Message> {
                 Message::CloseTabs(id.clone(), TabCloseScope::Right),
                 Message::CloseTabs(id.clone(), TabCloseScope::All),
             ],
+            None,
+            false,
         );
         PointBelowOverlay::new(bar, menu)
             .show(true)

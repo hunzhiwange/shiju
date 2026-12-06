@@ -1044,6 +1044,7 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 })
                 .into(),
             false,
+            None,
         )
     ]
     .spacing(8)

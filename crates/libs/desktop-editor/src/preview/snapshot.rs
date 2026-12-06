@@ -28,6 +28,7 @@ pub fn open(
         editor.configure_preview_context_menu(locale, false);
         tabs.push(PreviewTab {
             path: key.clone(),
+            standalone_project_root: None,
             title: format!(
                 "{title} · {}",
                 desktop_i18n::I18n::new(locale).__("只读")

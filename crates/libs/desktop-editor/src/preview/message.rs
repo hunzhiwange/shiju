@@ -1,5 +1,16 @@
 use iced::widget::text_editor::Action;
 use iced_code_editor::Message as EditorMessage;
+
+#[derive(Debug, Clone, Copy)]
+pub enum TabFileAction {
+    CopyPath,
+    CopyRelativePath,
+    RevealInFileTree,
+    RevealInFinder,
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenInTerminal,
+}
+
 /// 预览模块消息枚举
 ///
 /// 定义了文件预览器支持的所有用户交互与系统事件。
@@ -307,4 +318,7 @@ pub enum PreviewMessage {
 
     /// 关闭所有标签页
     TabMenuCloseAll,
+
+    /// 操作右键点击的文件标签。
+    TabMenuFileAction { path: String, action: TabFileAction },
 }

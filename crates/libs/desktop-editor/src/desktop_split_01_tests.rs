@@ -66,6 +66,7 @@ fn safe_preview_formats_text_and_reports_large_files() {
 fn preview_tab_debug_omits_content_and_editor_state() {
     let tab = PreviewTab {
         path: "/tmp/example.rs".to_string(),
+        standalone_project_root: None,
         title: "example.rs".to_string(),
         content: "secret content".to_string(),
         is_dirty: true,

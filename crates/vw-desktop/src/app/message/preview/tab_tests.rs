@@ -10,6 +10,7 @@ fn app() -> App {
 fn preview_tab(path: &str, content: &str) -> PreviewTab {
     PreviewTab {
         path: path.to_string(),
+        standalone_project_root: None,
         title: std::path::Path::new(path)
             .file_name()
             .and_then(|name| name.to_str())
@@ -110,9 +111,116 @@ fn opening_project_file_in_standalone_preserves_project_tabs_and_file_tree() {
         Some("/workspace/project/src/lib.rs"),
     );
     assert!(app.file_manager.file_manager_show_changes);
+    assert_eq!(app.navigation_tabs.preview_tabs[0].standalone_project_root.as_deref(), Some(project));
     app.navigation_tabs.switch_preview_project(Some(project.into()));
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(path));
     assert_eq!(app.navigation_tabs.preview_tabs[0].editor.content(), "fn main() {}");
+}
+
+#[tokio::test]
+async fn copies_the_clicked_tab_path_in_project_and_standalone_editors() {
+    use iced_runtime::futures::futures::StreamExt;
+
+    let mut app = app();
+    let project = std::env::temp_dir().join("shiju-preview-path-test");
+    let path = "src/含 空格.rs";
+    let absolute_path = project.join(path).to_string_lossy().into_owned();
+    let project = project.to_string_lossy().into_owned();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some(project);
+    app.navigation_tabs.preview_tabs.push(preview_tab(path, ""));
+    app.navigation_tabs.preview_tabs.push(preview_tab("src/active.rs", ""));
+    app.navigation_tabs.active_preview_path = Some("src/active.rs".into());
+
+    for (action, expected) in [
+        (TabFileAction::CopyPath, absolute_path.as_str()),
+        (TabFileAction::CopyRelativePath, path),
+    ] {
+        app.navigation_tabs.preview_tab_menu_path = Some(path.to_owned());
+        app.navigation_tabs.preview_tab_menu_pos = Some(iced::Point::new(4.0, 8.0));
+        let task = crate::app::message::preview::update(
+            &mut app,
+            PreviewMessage::TabMenuFileAction { path: path.to_owned(), action },
+        );
+        let mut actions = iced_runtime::task::into_stream(task).expect("clipboard task");
+        assert!(matches!(
+            actions.next().await,
+            Some(iced_runtime::Action::Clipboard(iced_runtime::clipboard::Action::Write {
+                contents, ..
+            })) if contents == expected
+        ));
+        assert!(app.navigation_tabs.preview_tab_menu_path.is_none());
+        assert!(app.navigation_tabs.preview_tab_menu_pos.is_none());
+        assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("src/active.rs"));
+    }
+
+    app.navigation_tabs.active_preview_path = Some(path.into());
+    let _ = crate::app::message::preview::update(&mut app, PreviewMessage::OpenStandalone);
+    let task = crate::app::message::preview::update(
+        &mut app,
+        PreviewMessage::TabMenuFileAction { path: absolute_path, action: TabFileAction::CopyRelativePath },
+    );
+    let mut actions = iced_runtime::task::into_stream(task).expect("clipboard task");
+    assert!(matches!(
+        actions.next().await,
+        Some(iced_runtime::Action::Clipboard(iced_runtime::clipboard::Action::Write {
+            contents, ..
+        })) if contents == path
+    ));
+}
+
+#[tokio::test]
+async fn reveal_tab_in_finder_uses_the_clicked_files_full_path() {
+    let mut app = app();
+    let project = std::env::temp_dir().join("shiju-preview-finder-test");
+    let path = "src/含 空格.rs";
+    let absolute = project.join(path).to_string_lossy().into_owned();
+    app.navigation_tabs.project_path = Some(project.to_string_lossy().into_owned());
+    app.navigation_tabs.preview_tabs.push(preview_tab(path, ""));
+    app.navigation_tabs.active_preview_path = Some("src/active.rs".into());
+    app.navigation_tabs.preview_tab_menu_path = Some(path.into());
+
+    let task = crate::app::message::preview::update(
+        &mut app,
+        PreviewMessage::TabMenuFileAction { path: path.into(), action: TabFileAction::RevealInFinder },
+    );
+
+    assert!(matches!(
+        collect_task_messages(task).await.as_slice(),
+        [Message::View(ViewMessage::OpenPathInFinder(target))] if target == &absolute
+    ));
+    assert!(app.navigation_tabs.preview_tab_menu_path.is_none());
+}
+
+#[test]
+fn reveal_tab_in_file_tree_opens_and_selects_the_nested_file() {
+    let mut app = app();
+    let project = std::env::temp_dir().join("shiju-preview-tree-test");
+    let path = "src/ui/含 空格.rs";
+    let target = project.join(path).to_string_lossy().into_owned();
+    let project = project.to_string_lossy().into_owned();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some(project.clone());
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.navigation_workspace.work_show_file_manager = false;
+    app.file_manager.file_manager_show_changes = true;
+    app.file_tree_interaction.collapsed_project_roots.insert(project.clone());
+    app.set_file_index(&project, vec![target.clone()]);
+    app.navigation_tabs.preview_tabs.push(preview_tab(path, ""));
+    app.navigation_tabs.active_preview_path = Some("src/active.rs".into());
+
+    let task = crate::app::message::preview::update(
+        &mut app,
+        PreviewMessage::TabMenuFileAction { path: path.into(), action: TabFileAction::RevealInFileTree },
+    );
+
+    assert!(app.navigation_workspace.work_show_file_manager);
+    assert!(!app.file_manager.file_manager_show_changes);
+    assert!(app.is_file_tree_dir_expanded("src"));
+    assert!(app.is_file_tree_dir_expanded("src/ui"));
+    assert!(app.file_tree_interaction.file_tree_selection.contains(&project, &target));
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("src/active.rs"));
+    assert!(has_scheduled_action(task));
 }
 
 #[test]

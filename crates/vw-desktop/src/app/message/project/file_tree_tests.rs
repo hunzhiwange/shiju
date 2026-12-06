@@ -15,6 +15,7 @@ fn app() -> crate::app::App {
 pub(super) fn preview_tab(path: &str) -> crate::app::PreviewTab {
     crate::app::PreviewTab {
         path: path.to_string(),
+        standalone_project_root: None,
         title: path.to_string(),
         content: String::new(),
         is_dirty: false,

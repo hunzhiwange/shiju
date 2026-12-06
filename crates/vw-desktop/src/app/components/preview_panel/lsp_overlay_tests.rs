@@ -23,6 +23,7 @@ mod native {
     fn tab(path: &str) -> PreviewTab {
         PreviewTab {
             path: path.to_string(),
+            standalone_project_root: None,
             title: path.rsplit('/').next().unwrap_or(path).to_string(),
             content: "fn main() {}".to_string(),
             is_dirty: false,

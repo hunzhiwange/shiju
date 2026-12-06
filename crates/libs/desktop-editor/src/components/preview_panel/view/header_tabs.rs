@@ -316,6 +316,8 @@ pub fn build_header_tabs<'a>(
     active_path: Option<&str>,
     menu_path: Option<&'a str>,
     menu_pos: Option<Point>,
+    has_file: bool,
+    can_reveal_in_tree: bool,
     i18n: desktop_i18n::I18n,
 ) -> Element<'a, Message> {
     let tabs = tabs_data
@@ -343,11 +345,14 @@ pub fn build_header_tabs<'a>(
         );
 
         if tab_context_menu_matches(menu_path, path) {
-            PointBelowOverlay::new(tab, build_preview_tab_menu(i18n, path).map(Message::TabMenu))
+            let menu = build_preview_tab_menu(i18n, path, has_file, can_reveal_in_tree)
+                .map(Message::TabMenu);
+            PointBelowOverlay::new(tab, menu)
                 .show(true)
                 .anchor(tab_menu_anchor(menu_pos))
                 .on_close(Message::MenuClose)
-                .capture_outside_click(false)
+                .close_on_target_click(true)
+                .capture_keyboard()
                 .into()
         } else {
             tab.into()

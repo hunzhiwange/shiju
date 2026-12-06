@@ -10,7 +10,7 @@ fn i18n() -> desktop_i18n::I18n {
 }
 #[test]
 fn header_tabs_builds_for_empty_tabs() {
-    keep(build_header_tabs(std::iter::empty(), None, None, None, i18n()));
+    keep(build_header_tabs(std::iter::empty(), None, None, None, false, false, i18n()));
 }
 #[test]
 fn header_tabs_builds_selected_and_unselected_tabs() {
@@ -19,6 +19,8 @@ fn header_tabs_builds_selected_and_unselected_tabs() {
         Some("/tmp/a.rs"),
         None,
         None,
+        false,
+        false,
         i18n(),
     ));
 }
@@ -29,6 +31,8 @@ fn header_tabs_builds_context_menu_overlay_for_target_tab() {
         Some("/tmp/a.rs"),
         Some("/tmp/b.ts"),
         Some(Point::new(12.0, 24.0)),
+        true,
+        true,
         i18n(),
     ));
 }
@@ -42,6 +46,8 @@ async fn right_click_opens_the_overflow_and_selects_a_hidden_file() {
             Some("/tmp/c.rs"),
             None,
             None,
+            false,
+            false,
             i18n(),
         ),
         Size::new(232.0, 400.0),

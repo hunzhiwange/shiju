@@ -7,6 +7,7 @@ use std::collections::HashMap;
 fn preview_tab(path: &str, content: &str) -> PreviewTab {
     PreviewTab {
         path: path.to_string(),
+        standalone_project_root: None,
         title: std::path::Path::new(path)
             .file_name()
             .and_then(|name| name.to_str())

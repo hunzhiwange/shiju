@@ -37,11 +37,18 @@ pub(super) fn tab_right_click_message(path: &str, pos: Point) -> Message {
 }
 
 pub fn build_header_tabs(app: &App) -> Element<'_, Message> {
+    let menu_path = app.navigation_tabs.preview_tab_menu_path.as_deref();
+    let has_file = menu_path.is_some_and(|path| {
+        app.navigation_tabs.preview_tabs.iter().any(|tab| tab.path == path && !tab.read_only)
+    });
     desktop_editor::components::preview_panel::view::header_tabs::build_header_tabs(
         app.navigation_tabs.preview_tabs.iter().map(|tab| (tab.path.as_str(), tab.title.as_str())),
         app.navigation_tabs.active_preview_path.as_deref(),
-        app.navigation_tabs.preview_tab_menu_path.as_deref(),
+        menu_path,
         app.navigation_tabs.preview_tab_menu_pos,
+        has_file,
+        app.navigation_tabs.screen == crate::app::Screen::Project
+            && app.navigation_tabs.project_path.is_some(),
         desktop_i18n::I18n::new(app.general_settings.desktop_locale),
     ).map(map_message)
 }

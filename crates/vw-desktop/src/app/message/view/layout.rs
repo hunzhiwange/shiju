@@ -144,7 +144,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             }
             app.file_tree_interaction.clear_drag();
             app.navigation_panels.show_system_settings = false;
-            crate::app::message::preview::tab::open_standalone(app, path, None, None)
+            crate::app::message::preview::tab::open_standalone(app, path, None, None, None)
         }
         ViewMessage::HoveredFilesLeft => {
             app.file_tree_interaction.leave_external_files();

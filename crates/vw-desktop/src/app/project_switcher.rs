@@ -13,7 +13,7 @@ use iced::{Element, Length, Theme};
 
 use super::cli_workbench;
 use super::i18n::I18n;
-use super::message::{ViewMessage, terminal, view};
+use super::message::{TaskBoardMessage, ViewMessage, task_board, terminal, view};
 use super::state::{LayoutMode, ToastKind, WorkspaceMode};
 use super::workbench_projects::Event;
 use super::{App, Message, Screen};
@@ -31,6 +31,7 @@ pub(crate) enum Destination {
     Workbench,
     WorkbenchFromDock,
     ProjectTerminal,
+    TaskBoard,
 }
 
 impl Destination {
@@ -39,6 +40,7 @@ impl Destination {
             Self::Git => Some(Screen::GitWorkbench),
             Self::Workbench | Self::WorkbenchFromDock => Some(Screen::CliWorkbench),
             Self::ProjectTerminal => None,
+            Self::TaskBoard => Some(Screen::TaskBoard),
         }
     }
 }
@@ -46,6 +48,7 @@ impl Destination {
 fn available(app: &App) -> bool {
     !app.navigation_panels.show_system_settings
         && app.input_feedback.error_message.is_none()
+        && !task_board::history_navigation_blocked(app)
         && surface_idle(app)
 }
 
@@ -71,6 +74,9 @@ pub(super) fn surface_idle(app: &App) -> bool {
 
 fn source_directory(app: &App) -> Option<&str> {
     match app.navigation_tabs.screen {
+        Screen::Project | Screen::TaskBoard if app.navigation_tabs.project_path.is_some() => {
+            app.navigation_tabs.project_path.as_deref()
+        }
         Screen::GitWorkbench => app.git_workbench.switcher_project_directory(),
         Screen::CliWorkbench => app.cli_workbench.switcher_project_directory(),
         _ if cli_workbench::terminal_panel_visible(app) => app.terminal_project_path(),
@@ -115,6 +121,9 @@ pub(super) fn navigate(app: &mut App, source: Screen, target: Destination) -> ic
             if source != Screen::CliWorkbench || source_directory(app) != Some(directory.as_str()) =>
         {
             app.update(Message::CliWorkbench(cli_workbench::Event::OpenProject(directory)))
+        }
+        (Destination::TaskBoard, Some(directory)) => {
+            task_board::update(app, TaskBoardMessage::OpenWorkProjectTasks(directory))
         }
         _ => iced::Task::none(),
     }
@@ -269,7 +278,8 @@ fn switcher(app: &App) -> Element<'static, Message> {
     ]);
     for (target, icon, label, x, y) in [
         (Destination::Git, Icon::GitBranch, "Git 工作台", 35.0, 86.0),
-        (Destination::Workbench, Icon::Grid1x2, "我的工作台", 88.0, 29.0),
+        (Destination::Workbench, Icon::Grid1x2, "我的工作台", 103.0, 29.0),
+        (Destination::TaskBoard, Icon::ClipboardCheck, "任务池", WIDTH - 103.0, 29.0),
         (Destination::ProjectTerminal, Icon::FolderClosed, "聊天终端", WIDTH - 35.0, 86.0),
     ]
     .into_iter()
@@ -335,3 +345,7 @@ fn target_style(theme: &Theme, status: button::Status, active: bool) -> button::
     };
     style
 }
+
+#[cfg(test)]
+#[path = "project_switcher_tests.rs"]
+mod tests;

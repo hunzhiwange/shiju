@@ -72,8 +72,8 @@ fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> 
     if !std::path::Path::new(path).is_dir() {
         return work_project_unavailable(app);
     }
-    let same_board = app.navigation_tabs.screen == Screen::TaskBoard
-        && app.navigation_tabs.project_path.as_deref() == Some(path);
+    let same_project = app.navigation_tabs.project_path.as_deref() == Some(path);
+    let same_board = app.navigation_tabs.screen == Screen::TaskBoard && same_project;
     app.task_board.work_log = None;
     app.task_board.work_sidebar_opening_task = None;
     let close_detail = close_task_detail(app);
@@ -81,6 +81,8 @@ fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> 
     app.task_board.work_editor_open = false;
     let open = if same_board {
         iced::Task::none()
+    } else if same_project {
+        open_tab(app, path.to_owned())
     } else {
         let project = app.open_project_and_index(path.to_owned());
         iced::Task::batch([project, open_tab(app, path.to_owned())])

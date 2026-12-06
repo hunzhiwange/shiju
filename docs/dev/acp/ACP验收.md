@@ -106,6 +106,16 @@ PY
 
 # Codex CLI 验收
 
+## Codex CLI 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关 `127.0.0.1:42617` 验收。请求范围沿用开发桌面当前租户、用户和 Rue.js 项目。项目连接 `openai / chatgpt-token-sharing` 已选中且可推理，`/v1/provider` 返回 `gpt-6.2-sol`。`/v1/models` 只返回网关兼容接口的默认模型。预检的无会话能力接口报告 `unsupported_cli`，实际会话读回为 `session_model` 已连接。
+
+受管 Codex ACP 2.5.0、Codex CLI 0.165.0 的入口与 Darwin ARM64 引擎摘要均匹配安装合同。原提示新建独立会话，HTTP 200、curl 退出 0、耗时 217.381 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`，并有 2 次目标目录补丁成功事件。会话摘要和 ACP 选项读回确认 `acp-codex / codex`、`full_access=true`、`session_model` 和 `openai/gpt-6.2-sol`。验收时段的同组订阅中继有 25 条 HTTP 200 记录，请求和响应模型均为 `gpt-6.2-sol`。
+
+首轮 Chrome 检查发现默认 favicon 请求返回 404。原会话补写内联图标，HTTP 200、curl 退出 0、耗时 29.990 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`。按 README 启动后，输入混合文本实时计数为 4，刷新恢复内容和计数，清空并刷新后计数为 0。控制台错误为 0，Vite 生产构建通过。代码通过仓库插件别名加载本仓库的 `@rue-js/rue` 源码。
+
+编辑器文件、构建产物和 Vite 缓存均在 `acpdemo/codex/`。目录外普通文件摘要记录到 5 个 Git 忽略的 RustCodeGraph 运行文件变化，涉及日志、PID 和索引数据库，目录外 Git 状态一致。订阅选择和预设读回与基线一致，验收启动的 Vite 和 Chrome 已关闭。
+
 ```bash
 curl -sS -N --max-time 180 -H 'Content-Type: application/json' \
   -H 'X-Platform-ID: 10001' \

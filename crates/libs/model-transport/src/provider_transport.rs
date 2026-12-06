@@ -555,8 +555,9 @@ impl ProviderTransport {
             && (identity.session.ends_with(":autohand") || identity.session.ends_with(":deepagents"));
         let qwen_chat = source == P::Chat && identity.session.ends_with(":qwen");
         let junie_chat = source == P::Chat && identity.session.ends_with(":junie");
+        let omp_chat = source == P::Chat && identity.session.ends_with(":omp");
         // These Chat clients express Responses effort as a separate Chat field.
-        let managed_chat_effort = if (goose_chat || grok_chat || kilocode_chat || managed_dirac_chat)
+        let managed_chat_effort = if (goose_chat || grok_chat || kilocode_chat || managed_dirac_chat || omp_chat)
             && chatgpt_plan
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
         {
@@ -689,7 +690,7 @@ impl ProviderTransport {
         }
         let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
         let harn_chat = source == P::Chat && identity.session.ends_with(":harn");
-        let native_chat = corust_chat || harn_chat || junie_chat || (source == P::Chat
+        let native_chat = corust_chat || harn_chat || junie_chat || omp_chat || (source == P::Chat
             && [":cortex-code", ":mimo-code", ":poolside", ":sigit", ":stakpak", ":vtcode"]
                 .into_iter()
                 .any(|suffix| identity.session.ends_with(suffix)));
@@ -699,6 +700,14 @@ impl ProviderTransport {
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
         if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
+        }
+        let omp_subscription = omp_chat && native_chat_subscription;
+        // The subscription relay already disables storage. OMP explicitly sends store=false.
+        if omp_subscription
+            && let Some(store) = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("store")
+            && store != false
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
         let vtcode_subscription = native_chat_subscription && identity.session.ends_with(":vtcode");
         if vtcode_subscription {
@@ -1084,7 +1093,7 @@ impl ProviderTransport {
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
             || named_tool_subscription || corust_subscription || harn_subscription || junie_subscription
-            || poolside_subscription || stakpak_subscription || vtcode_subscription
+            || omp_subscription || poolside_subscription || stakpak_subscription || vtcode_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?

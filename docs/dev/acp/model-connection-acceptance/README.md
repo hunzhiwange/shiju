@@ -13,7 +13,7 @@
 - Windows 的 `config/acp-runtime/windows` 隔离副本使用生产助手建立受保护 DACL，后续仍走生产发现。Windows 的无制品拒绝及暂存接线可独立于任务 6 的原生 ChatGPT 登录取证。待任务 6 的实际开放范围确定后，复核订阅连接阶段的拒绝预期。
 - macOS aionrs、OMP、VT Code、Stakpak 的夹具将工作区与制品、HOME 及私有临时目录分开。aionrs 使用短暂存路径。VT Code 的非流式 Chat 用例检查 JSON、取消和工具回放。Stakpak 的一次性审批限于当前会话的固定只读探针，回放要求同一 ID 与探针标记。原生权限载荷、工具结果形状和缺失的 Intel 制品仍待各卡核对。
 - macOS MiMo Code 与 Junie 使用同一暂存根下的独立 HOME 与工作区。受审制品和启动临时目录位于 HOME，Junie 的 Seatbelt 写入范围限于工作区与驱动声明的私有状态目录。Intel 两卡分别通过 API key 与合成 ChatGPT 验证选模门槛，预期零推理请求。ARM64 仍需验收受审产物、工具回放、取消、撤权和辅助请求。 [MiMo Code](macos/mimo-code.md) · [Junie](macos/junie.md)
-- macOS OMP 已补受管会话重开和同 ID 工具回放断言，另有两架构 `cli_local` 对照。绑定订阅与无工具能力模型在选模阶段预期拒绝且上游零请求。绑定准入要求受审驱动和带认证的同协议端点，通用传输的协议转换独立验证。 [绑定准入](../../../../crates/libs/llm-runtime/src/prompt.rs)
+- macOS OMP 已补受管会话重开和同 ID 工具回放断言，另有两架构 `cli_local` 对照。Apple 芯片支持通过受管 Chat → Responses 中继选用已绑定的官方 OpenAI 订阅。无工具能力模型在选模阶段预期拒绝且上游零请求。 [绑定准入](../../../../crates/libs/llm-runtime/src/prompt.rs)
 - Linux Kilo Code、Goose、DeepAgents、Mimo Code、Stakpak 仍需各卡的受审制品或受管隔离和启动证据。Windows Codex、Claude、OpenCode、Copilot、Droid 等仍需按原卡补生产私有目录、进程隔离、模型或 MCP 转发与制品。单项所需条件见各行链接。
 - macOS Codex 曾在具名 MCP 回环记录工具 ID 回放，OpenCode 有历史 Darwin ARM64 Chat 回环，OMP 有历史原生 Chat 与指定模型回执。当前网关、源码与制品的验收仍待补齐。 [Codex 历史回环](../mcp-policy-audit/coexistence/codex.md) · [OpenCode 原卡](macos/opencode.md) · [OMP 历史回环](../mcp-acceptance/omp.md)
 
@@ -82,7 +82,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 | [`kiro`](macos/kiro.md) | 缺制品<br>键 Responses 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 受审记录<br>键 Responses 回环待验<br>订阅 Responses 回环待验<br>键 Responses → Messages 预期拒绝（协议） |
 | [`mimo-code`](macos/mimo-code.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>绑定 OpenAI 订阅 Chat → Responses 已接入 |
 | [`nova`](macos/nova.md) | 缺制品<br>键 Messages 预期拒绝（平台）<br>订阅 Messages → Responses 预期拒绝（平台） | 受审记录<br>键 Messages 回环待验<br>订阅 Messages → Responses 受管中继 |
-| [`omp`](macos/omp.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议）<br>键 Chat 预期拒绝（模型能力） |
+| [`omp`](macos/omp.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>绑定 OpenAI 订阅 Chat → Responses 已接入<br>键 Chat 预期拒绝（模型能力） |
 | [`openclaw`](macos/openclaw.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 回环待验 |
 | [`opencode`](macos/opencode.md) | 安装记录<br>键 Responses 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 受审记录<br>键 Responses 回环待验<br>订阅 Responses 回环待验<br>键 Responses 预期拒绝（模型能力） |
 | [`pi`](macos/pi.md) | 受审记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |

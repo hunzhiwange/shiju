@@ -1526,6 +1526,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn omp_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("omp").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn poolside_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("poolside").await;
     }
@@ -1606,7 +1612,7 @@ mod model_connection_acp_bound_protocol_bridge {
                 values: vec!["low".into()],
             }]);
         }
-        if agent == "grok" {
+        if matches!(agent, "grok" | "omp") {
             model.capabilities.reasoning_options = Some(vec![model_types::ReasoningOption::Effort {
                 values: vec!["high".into()],
             }]);
@@ -1662,6 +1668,20 @@ mod model_connection_acp_bound_protocol_bridge {
             assert_eq!(upstream["tool_choice"]["name"], "session_title");
             assert!(upstream.get("temperature").is_none());
             assert!(upstream.get("max_output_tokens").is_none());
+        }
+        if agent == "omp" {
+            chat["store"] = json!(false);
+            chat["reasoning_effort"] = json!("high");
+            chat["stream_options"] = json!({"include_usage": true});
+            for (field, value) in [("store", json!(true)), ("reasoning_effort", json!("unsupported"))] {
+                let mut unsupported = chat.clone();
+                unsupported[field] = value;
+                assert_eq!(
+                    execute(&binding, unsupported, CancellationToken::new()).await.unwrap_err(),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                );
+                assert!(requests.try_recv().is_err());
+            }
         }
         if agent == "deepagents" {
             chat["stream_options"] = json!({"include_usage": true});
@@ -1872,7 +1892,7 @@ mod model_connection_acp_bound_protocol_bridge {
         }
         assert!(!upstream.to_string().contains("fixture-conversation"));
         assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
-        if agent == "grok" {
+        if matches!(agent, "grok" | "omp") {
             assert_eq!(upstream["reasoning"], json!({"effort":"high"}));
         }
         if matches!(agent, "dirac" | "kilocode") {

@@ -1617,6 +1617,14 @@ Rust重型命令经scripts/cargo_slot.py槽位入口串行执行，对应CARGO_T
 - 两个自有网关和最终探针均退出 0，回环端口复查关闭。结束全局配置与本轮及首轮基线一致，Rue.js 6303 项普通文件 SHA-256 零差异，Git 状态一致，目标目录未创建。本轮无代码变更，沿用首轮 3 项定向单测证据，未重跑 Cargo、浏览器或页面构建。私有证据目录为 `/tmp/shiju-mimo-code-retry-20261118.eAGmwr/`。
 
 
+## OMP 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验 OMP 18.22.0。首次选模拒绝 Chat → Responses，接入已有的绑定官方 OpenAI Token Sharing 中继。首次重放的原生 Chat 请求收到 422，随后限定 OMP 订阅路径接纳 `store=false`，并按模型目录校验和转换 `reasoning_effort`。
+
+修复后在原会话重放原提示，HTTP 200、curl 0、71.810982 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`。读回 `acp-omp / omp`、`full_access=true`、`session_model / openai/gpt-6.2-sol`。本轮有 20 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`，另有 5 条 422。
+
+四个工具调用的写入内容与 `acpdemo/omp/` 页面、组件、Vite 配置及运行说明一致。静态检查、网关构建与两项定向测试通过。未运行浏览器、页面构建或完整原生平台夹具。目录外 Git 状态一致，普通文件差异限于 RustCodeGraph 的忽略文件。预设已恢复，订阅选择与基线一致，两个临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/40-omp.md)
+
 ## omp 验收（2026-11-18）
 
 结论为已阻塞。系统安装器装入了 OMP 18.22.0，网关可以发现入口。入口缺少 Bun 无法启动，ShiJu 对指定的会话模型来源返回 `unsupported_cli`。

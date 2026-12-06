@@ -1362,6 +1362,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn droid_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("droid").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1382,6 +1388,16 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "droid" {
+            chat["temperature"] = json!(1);
+            let mut unsupported = chat.clone();
+            unsupported["temperature"] = json!(0.5);
+            assert_eq!(
+                execute(&binding, unsupported, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
         if agent == "codebuddy" {
             let mut auxiliary = chat_request();
             auxiliary.as_object_mut().unwrap().remove("tools");
@@ -1425,9 +1441,15 @@ mod model_connection_acp_bound_protocol_bridge {
             .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
             .unwrap();
         call.as_object_mut().unwrap().remove("index");
+        let next_call_id = if agent == "droid" {
+            call["id"] = json!("call_droid_rewritten");
+            "call_droid_rewritten"
+        } else {
+            CALL_ID
+        };
         chat["messages"].as_array_mut().unwrap().extend([
             json!({"role":"assistant","content":null,"tool_calls":[call]}),
-            json!({"role":"tool","tool_call_id":CALL_ID,"content":"found"}),
+            json!({"role":"tool","tool_call_id":next_call_id,"content":"found"}),
         ]);
         if agent == "codebuddy" {
             chat["messages"][1]["content"] = json!([{"type":"text","text":"","annotations":[]}]);
@@ -1455,6 +1477,17 @@ mod model_connection_acp_bound_protocol_bridge {
         assert_eq!(upstream["input"][2]["call_id"], CALL_ID);
         assert_eq!(upstream["input"][3]["call_id"], CALL_ID);
         assert_eq!(upstream["input"][3]["output"], "found");
+        if agent == "droid" {
+            let mut changed = chat.clone();
+            changed["messages"][1]["tool_calls"][0]["function"]["arguments"] =
+                json!("{\"key\":\"changed\"}");
+            let reply = execute(&binding, changed, CancellationToken::new()).await.unwrap();
+            assert!(wire(reply).await.contains("data: [DONE]"));
+            let (_, _, upstream) = requests.try_recv().unwrap();
+            assert_eq!(upstream["input"].as_array().unwrap().len(), 3);
+            assert_eq!(upstream["input"][1]["call_id"], next_call_id);
+            assert_eq!(upstream["input"][2]["call_id"], next_call_id);
+        }
         let cancelled = CancellationToken::new();
         cancelled.cancel();
         assert_eq!(

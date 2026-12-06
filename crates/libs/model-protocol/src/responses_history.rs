@@ -4,7 +4,7 @@ use axum::{body::Body, http::StatusCode};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -164,6 +164,7 @@ impl Context {
 pub struct InlineChatHistory {
     history: Context,
     visible: ring::digest::Context,
+    tool_ordinals: Option<HashMap<String, usize>>,
 }
 
 impl InlineChatHistory {
@@ -171,17 +172,19 @@ impl InlineChatHistory {
         store: Arc<Store>,
         binding: &ConnectionRelayIdentity,
         body: &mut Value,
+        renumbered_tool_ids: bool,
     ) -> Result<Self, StatusCode> {
         let items = body["input"].as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
         let scope = ReferenceScope(binding.relay.clone());
         let mut visible = ring::digest::Context::new(&ring::digest::SHA256);
+        let mut tool_ordinals = renumbered_tool_ids.then(HashMap::new);
         let connection = json!([binding.connection_id, binding.revision]);
-        Self::hash_item(&mut visible, &connection)?;
+        Self::hash_item(&mut visible, &mut tool_ordinals, &connection)?;
         let mut entries = store.0.lock();
         entries.retain(|entry| entry.born.elapsed() < TTL);
         let mut prefix = None;
         for (index, item) in items.iter().enumerate() {
-            Self::hash_item(&mut visible, item)?;
+            Self::hash_item(&mut visible, &mut tool_ordinals, item)?;
             let id = Self::key(&visible);
             if let Some(entry) = entries.iter().find(|entry| entry.scope == scope && entry.id == id) {
                 prefix = Some((index + 1, &entry.input));
@@ -189,12 +192,15 @@ impl InlineChatHistory {
         }
         if let Some((count, previous)) = prefix {
             let mut input = previous.clone();
+            if renumbered_tool_ids {
+                Self::restore_tool_ids(&mut items[..], count, previous)?;
+            }
             input.extend(items.drain(count..));
             *items = input;
         }
         drop(entries);
         let history = Context { store, scope, input: items.clone() };
-        Ok(Self { history, visible })
+        Ok(Self { history, visible, tool_ordinals })
     }
 
     pub(crate) fn remember(mut self, response: &Value, visible: &[Value]) -> Result<(), StatusCode> {
@@ -202,13 +208,30 @@ impl InlineChatHistory {
             return Ok(());
         }
         for item in visible {
-            Self::hash_item(&mut self.visible, item)?;
+            Self::hash_item(&mut self.visible, &mut self.tool_ordinals, item)?;
         }
         self.history.remember_with_id(response, &Self::key(&self.visible))
     }
 
-    fn hash_item(hash: &mut ring::digest::Context, item: &Value) -> Result<(), StatusCode> {
+    fn hash_item(
+        hash: &mut ring::digest::Context,
+        tool_ordinals: &mut Option<HashMap<String, usize>>,
+        item: &Value,
+    ) -> Result<(), StatusCode> {
         let mut item = item.clone();
+        // Droid regenerates IDs for historical calls and their results. Match
+        // the validated call graph by order while hashing all other fields.
+        if let Some(ordinals) = tool_ordinals
+            && let Some(id) = item["call_id"].as_str()
+        {
+            if item["type"] == "function_call" {
+                let next = ordinals.len();
+                ordinals.insert(id.to_owned(), next);
+            }
+            if let Some(ordinal) = ordinals.get(id) {
+                item["call_id"] = json!(ordinal);
+            }
+        }
         // Gemini carries a function's arguments as an object on its wire.
         if item["type"] == "function_call"
             && let Some(arguments) = item["arguments"].as_str()
@@ -221,6 +244,29 @@ impl InlineChatHistory {
         item.sort_all_objects();
         hash.update(&serde_json::to_vec(&item).map_err(|_| StatusCode::BAD_GATEWAY)?);
         hash.update(b"\n");
+        Ok(())
+    }
+
+    fn restore_tool_ids(
+        items: &mut [Value],
+        prefix_len: usize,
+        previous: &[Value],
+    ) -> Result<(), StatusCode> {
+        let (prefix, suffix) = items.split_at_mut(prefix_len);
+        let mut upstream = previous.iter().filter(|item| item["type"] == "function_call");
+        let mut ids = HashMap::new();
+        for call in prefix.iter().filter(|item| item["type"] == "function_call") {
+            let original = upstream.next().ok_or(StatusCode::BAD_GATEWAY)?;
+            ids.insert(call["call_id"].as_str().ok_or(StatusCode::BAD_GATEWAY)?, &original["call_id"]);
+        }
+        if upstream.next().is_some() {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        for result in suffix.iter_mut().filter(|item| item["type"] == "function_call_output") {
+            if let Some(id) = result["call_id"].as_str().and_then(|id| ids.get(id)) {
+                result["call_id"] = (*id).clone();
+            }
+        }
         Ok(())
     }
 

@@ -530,6 +530,18 @@ pnpm exec vite --config acpdemo/cursor/vite.config.mjs
 
 # Factory Droid 验收
 
+## Factory Droid 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 使用受管 Factory Droid 1.9.0 v2。安装接口 HTTP 200、curl 退出 0，制品版本、签名和摘要均匹配合约。Rue.js 项目已有可推理的 `openai / chatgpt-token-sharing` 连接。最终会话读回 `acp-droid / droid`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。
+
+原提示先在协议准入被拒绝。网关接通官方订阅的 Chat → Responses 中继，处理 Droid 默认采样温度，并在匹配历史内关联重编号的工具调用和结果。替代会话的原提示在断流后续传收到正常终态。Droid 原生补丁拒绝了新增文件，原生会话也无法恢复。归档失败会话后，在新会话补充使用 Droid Execute 写入的指示。
+
+最终回合 HTTP 200、curl 退出 0、81.248679 秒，收到 1 个 `chat.done` 和 0 个 `chat.error`。同会话 9 条订阅推理均为 HTTP 200，实际请求与响应模型均为 `gpt-6.2-sol`。Droid 写入 `acpdemo/droid/index.html`、`editor.mjs` 和 `README.md`。脚本语法和静态 HTTP 资源核对通过。源码包含 Unicode 字数、草稿保存与恢复。页面交互未运行。
+
+目标目录外 Git 状态一致，普通文件摘要只显示 5 个 Git 忽略的 RustCodeGraph 运行文件变化。Droid 预设恢复停用，项目订阅选择保持原值，保留受管 v2。临时网关与静态服务已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/10-droid.md)
+
+## Factory Droid 回执（DeepSeek Flash）
+
 日期：2026-11-12。按最新授权，以指定模型实际创建编辑器文件为本项终点，不执行浏览器或编辑器构建测试。
 
 - 固定 Factory Droid 1.9.0 / Darwin arm64 官方制品，SHA-256 为 `b62ce8de0ed7ffaada1abb2a017fe182021003694e85fe7f3b1136ad43628a5d`。使用原生 `exec --output-format acp`、Airgap 与 BYOK，不修改供应商二进制，不替换模型、账号或引擎。模式依据：[Airgapped Deployment](https://docs.factory.com/enterprise/airgapped-deployment)、[Custom Models](https://docs.factory.com/model-independence/byok)；固定制品实测确认环境入口及 ACP 会话只公布隔离自定义模型。

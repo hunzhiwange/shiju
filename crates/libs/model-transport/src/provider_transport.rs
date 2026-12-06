@@ -599,6 +599,20 @@ impl ProviderTransport {
         if openclaw_chat && route.conversion_required && !openclaw_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
+        let droid_chat = source == P::Chat && identity.session.ends_with(":droid");
+        let droid_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && droid_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if droid_chat && route.conversion_required && !droid_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if droid_subscription
+            && let Some(temperature) = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature")
+            && temperature.as_f64() != Some(1.0)
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
         let gemini_subscription = identity.session.ends_with(":gemini")
             && chatgpt_plan
             && crate::routing_selection::is_openai_gemini_subscription_bridge(&route);
@@ -609,7 +623,8 @@ impl ProviderTransport {
             return Err(StatusCode::FORBIDDEN);
         }
         let inline_chat_subscription =
-            cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription;
+            cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
+                || droid_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -853,7 +868,7 @@ impl ProviderTransport {
                 &identity.model,
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
-        } else if codebuddy_subscription {
+        } else if codebuddy_subscription || droid_subscription {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
         } else {
@@ -904,7 +919,9 @@ impl ProviderTransport {
         {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
-        if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription) && model.capabilities.reasoning {
+        if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription)
+            && model.capabilities.reasoning
+        {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
         }
         let auggie_turn = if auggie_subscription {
@@ -968,6 +985,7 @@ impl ProviderTransport {
                 self.inline_chat_history.clone(),
                 &binding,
                 &mut body,
+                droid_subscription,
             )?)
         } else {
             None

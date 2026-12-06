@@ -202,7 +202,7 @@ fn acp_bound_chat_responses_tool_roundtrip_preserves_cursor_opaque_history() {
     let user = json!({"type":"message","role":"user","content":[{"type":"input_text","text":"查资料"}]});
     let mut request = json!({"input":[user]});
     let mut decoder = Decoder::new(P::Responses, "bound".into());
-    decoder.inline_chat_history = Some(InlineChatHistory::prepare(store.clone(), &binding, &mut request).unwrap());
+    decoder.inline_chat_history = Some(InlineChatHistory::prepare(store.clone(), &binding, &mut request, false).unwrap());
 
     let mut events = responses_tool_turn();
     let reasoning = json!({
@@ -233,14 +233,14 @@ fn acp_bound_chat_responses_tool_roundtrip_preserves_cursor_opaque_history() {
     let mut foreign = next.clone();
     let mut foreign_binding = binding.clone();
     foreign_binding.revision = "2".into();
-    InlineChatHistory::prepare(store.clone(), &foreign_binding, &mut foreign).unwrap();
+    InlineChatHistory::prepare(store.clone(), &foreign_binding, &mut foreign, false).unwrap();
     assert_eq!(foreign, next);
     let mut changed = next.clone();
     changed["input"][0]["content"][0]["text"] = "另一条提示".into();
-    InlineChatHistory::prepare(store.clone(), &binding, &mut changed).unwrap();
+    InlineChatHistory::prepare(store.clone(), &binding, &mut changed, false).unwrap();
     assert_eq!(changed["input"].as_array().unwrap().len(), input.len());
 
-    InlineChatHistory::prepare(store, &binding, &mut next).unwrap();
+    InlineChatHistory::prepare(store, &binding, &mut next, false).unwrap();
     assert_eq!(next["input"][0], input[0]);
     assert_eq!(&next["input"].as_array().unwrap()[1..1 + output.len()], output);
     assert_eq!(&next["input"].as_array().unwrap()[1 + output.len()..], &results);

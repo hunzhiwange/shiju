@@ -91,8 +91,8 @@
             }
           },
           {
-            "connection": "chat_gpt",
-            "model": "gpt-6.1-sol",
+            "connection": "api_key",
+            "model": "fixture-droid-unapproved-responses",
             "client_protocol": "chat",
             "upstream_protocol": "responses",
             "expected": {

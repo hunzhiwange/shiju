@@ -210,7 +210,7 @@ pub fn view<'a, Message: Clone + 'a>(
 pub struct Controls<'a, Message> {
     pub agent_tab_btn: Element<'a, Message>,
     pub skills_tab_btn: Element<'a, Message>,
-    pub workflow_btn: Element<'a, Message>,
+    pub workflow_btn: Option<Element<'a, Message>>,
     pub model_btn: Element<'a, Message>,
     pub usage_btn: Element<'a, Message>,
     pub attach_btn: Element<'a, Message>,
@@ -253,13 +253,10 @@ pub fn controls<'a, Message: Clone + 'a>(
         let mut options = iced::widget::row![agent_tab_btn, skills_tab_btn]
             .spacing(8)
             .align_y(iced::Alignment::Center);
-        if let Some(control) = tools_tab_btn {
+        for control in [tools_tab_btn, acp_btn, workflow_btn].into_iter().flatten() {
             options = options.push(control);
         }
-        if let Some(control) = acp_btn {
-            options = options.push(control);
-        }
-        options = options.push(workflow_btn).push(usage_btn);
+        options = options.push(usage_btn);
         let menu =
             container(column![options.wrap(), mobile_model_content].spacing(8).width(Length::Fill))
                 .padding(7)

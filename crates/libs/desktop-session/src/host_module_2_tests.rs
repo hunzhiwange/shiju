@@ -245,6 +245,20 @@ fn send_current_session_input_keeps_workflow_mode_for_root_session() {
 }
 
 #[test]
+fn send_current_session_input_skips_workflow_mode_for_acp_agent() {
+    let mut runtime = crate::session::agent::SessionRuntimeState::<()>::default();
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("plan this");
+    runtime.workflow_mode_enabled = true;
+    runtime.acp_agent = Some("opencode".into());
+
+    send_runtime(&mut runtime, false);
+    let request =
+        runtime.request_lifecycle.active_agent_request.as_ref().expect("request should start");
+    assert_eq!(request.acp_agent.as_deref(), Some("opencode"));
+    assert!(!request.workflow_mode_enabled);
+}
+
+#[test]
 fn send_current_session_input_keeps_workflow_mode_for_any_query_when_toggle_on() {
     for query in [
         "这个模块是做什么的？",

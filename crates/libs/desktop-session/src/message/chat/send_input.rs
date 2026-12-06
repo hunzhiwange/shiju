@@ -93,7 +93,10 @@ pub fn prepare_send_input<R>(
     runtime.draft_media_prompt = None;
     let media_model = runtime.pending_media_model.take()
         .filter(|_| runtime.acp_agent.is_none());
-    let workflow_mode_enabled = runtime.workflow_mode_enabled && !plan_run_child && media_model.is_none();
+    let workflow_mode_enabled = runtime.supports_workflow_mode()
+        && runtime.workflow_mode_enabled
+        && !plan_run_child
+        && media_model.is_none();
     let send_behavior = if media_model.is_some() && send_behavior == ChatSendBehavior::Guide {
         ChatSendBehavior::Queue
     } else {

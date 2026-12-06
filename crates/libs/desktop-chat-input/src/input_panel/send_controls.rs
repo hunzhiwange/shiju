@@ -794,7 +794,7 @@ pub(crate) fn bottom_bar<'a, Message: Clone + 'a>(
     tools_tab_btn: Option<Element<'a, Message>>,
     skills_tab_btn: Option<Element<'a, Message>>,
     acp_btn: Option<Element<'a, Message>>,
-    workflow_btn: Element<'a, Message>,
+    workflow_btn: Option<Element<'a, Message>>,
     model_btn: Element<'a, Message>,
     usage_btn: Element<'a, Message>,
     attach_btn: Element<'a, Message>,
@@ -808,8 +808,7 @@ pub(crate) fn bottom_bar<'a, Message: Clone + 'a>(
         .spacing(5)
         .align_y(Alignment::Center)
         .width(Length::Fill);
-    options = options.push(workflow_btn);
-    for option in [agent_tab_btn, tools_tab_btn, skills_tab_btn, acp_btn]
+    for option in [workflow_btn, agent_tab_btn, tools_tab_btn, skills_tab_btn, acp_btn]
         .into_iter()
         .flatten()
     {

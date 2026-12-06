@@ -202,7 +202,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     let model = runtime.map(|r| r.model.clone()).unwrap_or_else(|| app.session_state.model.clone());
     let input_editor = runtime.map(|r| &r.input_editor).unwrap_or(&app.session_state.input_editor);
     let full_access_enabled = app.current_session_full_access();
-    let workflow_mode_enabled = runtime.map(|r| r.workflow_mode_enabled).unwrap_or(false);
     let task_mode_enabled = runtime.is_some_and(|r| r.task_mode_enabled);
     let task_mode_priority = runtime.map(|r| r.task_mode_priority.as_str()).unwrap_or("999");
     let task_mode_model = runtime.map(|r| r.task_mode_model.as_str()).unwrap_or("auto");
@@ -300,10 +299,9 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     )
     .padding([4, 10])
     .into();
-    let workflow_btn = workflow_mode_button(
-        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        workflow_mode_enabled,
-    );
+    let workflow_btn = runtime
+        .is_none_or(|r| r.supports_workflow_mode())
+        .then(|| workflow_mode_button(i18n, runtime.is_some_and(|r| r.workflow_mode_enabled)));
     let input_text = input_editor.text().to_string();
     let enabled = desktop_chat_input::input_panel::send_controls::has_sendable_input(&input_text, !app.session_state.files.is_empty());
     let can_send = enabled;

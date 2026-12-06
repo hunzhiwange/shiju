@@ -404,7 +404,7 @@ fn bottom_bar_places_optional_prefix_utility_and_action_controls() {
         Some(spacer()),
         Some(spacer()),
         Some(spacer()),
-        spacer(),
+        Some(spacer()),
         button(text("model")).into(),
         button(text("usage")).into(),
         button(text("attach")).into(),
@@ -429,7 +429,7 @@ fn bottom_bar_keeps_minimal_non_task_utility_and_attachment_clusters() {
         None,
         None,
         None,
-        spacer(),
+        None,
         button(text("model")).into(),
         button(text("usage")).into(),
         button(text("attach")).into(),
@@ -442,7 +442,7 @@ fn bottom_bar_keeps_minimal_non_task_utility_and_attachment_clusters() {
     let children = normal.as_widget().children();
 
     assert_eq!(children.len(), 3);
-    assert_eq!(children[1].children.len(), 1);
+    assert!(children[1].children.is_empty());
     assert_eq!(children[2].children.len(), 2);
 }
 
@@ -453,7 +453,7 @@ fn bottom_bar_task_mode_keeps_pool_and_omits_send_actions() {
         None,
         None,
         None,
-        spacer(),
+        Some(spacer()),
         button(text("model")).into(),
         button(text("usage")).into(),
         button(text("attach")).into(),
@@ -477,7 +477,7 @@ fn bottom_bar_task_mode_without_pool_keeps_usage_model_and_attachment() {
         None,
         None,
         None,
-        spacer(),
+        Some(spacer()),
         button(text("model")).into(),
         button(text("usage")).into(),
         button(text("attach")).into(),

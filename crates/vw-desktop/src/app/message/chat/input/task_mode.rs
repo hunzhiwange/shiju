@@ -9,10 +9,11 @@ pub(super) fn handle_task_mode_toggled(app: &mut App, enabled: bool) -> Task<Mes
  Task::none()
 }
 pub(super) fn handle_workflow_mode_toggled(app: &mut App, enabled: bool) -> Task<Message> {
-
- let runtime = app.current_session_runtime_mut();
- domain::handle_workflow_mode_toggled(&mut runtime.workflow_mode_enabled, enabled);
- Task::none()
+    let runtime = app.current_session_runtime_mut();
+    if !enabled || runtime.supports_workflow_mode() {
+        domain::handle_workflow_mode_toggled(&mut runtime.workflow_mode_enabled, enabled);
+    }
+    Task::none()
 }
 pub(super) fn handle_goal_mode_toggled(app: &mut App, _enabled: bool) -> Task<Message> {
 

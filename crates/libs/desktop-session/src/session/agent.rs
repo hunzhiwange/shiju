@@ -268,6 +268,10 @@ impl<R> SessionRuntimeState<R> {
         self.employee_target.is_some() || self.agent.as_deref() == Some(EMPLOYEE_CHAT_PROFILE)
     }
 
+    pub fn supports_workflow_mode(&self) -> bool {
+        self.acp_agent.is_none() && !self.is_employee_chat()
+    }
+
     pub fn clear_employee_chat(&mut self) {
         if self.is_employee_chat() {
             self.employee_target = None;

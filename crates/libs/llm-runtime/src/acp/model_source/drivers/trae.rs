@@ -1,7 +1,22 @@
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
-pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+pub fn configure(
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+    route: &provider_protocol_routes::ProtocolRoute,
+) -> anyhow::Result<()> {
+    let subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && profile.model_has_connection
+        && model_transport::routing_selection::is_openai_chat_token_sharing_bridge(route);
+    configure_bound(profile, endpoint, subscription)
+}
+
+fn configure_bound(
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+    subscription: bool,
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         !cfg!(windows),
         "TRAE session_model requires a reviewed Windows private launch with relay-only network isolation"
@@ -39,7 +54,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         "TRAE requires an owned loopback relay"
     );
     anyhow::ensure!(
-        profile.model_supports_tool_call && profile.model_supports_temperature,
+        profile.model_supports_tool_call && (profile.model_supports_temperature || subscription),
         "TRAE requires a tool-capable Chat model supporting temperature"
     );
     acp_agent_registry::verify_reviewed_agent_executable("trae", &profile.config().command)

@@ -690,10 +690,21 @@ impl ProviderTransport {
         if qwen_chat && route.conversion_required && !qwen_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
+        let trae_chat = source == P::Chat && identity.session.ends_with(":trae");
+        let trae_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && trae_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if trae_chat && route.conversion_required && !trae_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if trae_subscription {
+            prepare_trae_subscription(&mut input)?;
+        }
         let inline_chat_subscription =
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
                 || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
-                || kilocode_subscription || qoder_subscription || qwen_subscription;
+                || kilocode_subscription || qoder_subscription || qwen_subscription || trae_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -939,7 +950,7 @@ impl ProviderTransport {
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
         } else if codebuddy_subscription || droid_subscription || goose_subscription
-            || hermes_subscription || iflow_subscription || kilocode_subscription
+            || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
@@ -993,7 +1004,7 @@ impl ProviderTransport {
         }
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
-            || qoder_subscription || qwen_subscription)
+            || qoder_subscription || qwen_subscription || trae_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
@@ -1291,6 +1302,31 @@ impl ProviderTransport {
         }
         crate::execution::chat_response(response, streaming, cancel)
     }
+}
+
+fn prepare_trae_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    let messages = input.get_mut("messages")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    for message in messages {
+        if message["role"] != "assistant" {
+            continue;
+        }
+        let Some(calls) = message.get_mut("tool_calls").and_then(serde_json::Value::as_array_mut) else {
+            continue;
+        };
+        for call in calls {
+            // TRAE replays streaming chunk indices in complete Chat messages.
+            // The Responses bridge correlates calls and results by their original IDs.
+            let call = call.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+            if let Some(index) = call.remove("index")
+                && index.as_u64().is_none()
+            {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn prepare_iflow_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {

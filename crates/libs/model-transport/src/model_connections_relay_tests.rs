@@ -1410,6 +1410,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn trae_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("trae").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1481,6 +1487,10 @@ mod model_connection_acp_bound_protocol_bridge {
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
             assert!(requests.try_recv().is_err());
+        }
+        if agent == "trae" {
+            chat["tool_choice"] = json!("auto");
+            chat["stream_options"] = json!({"include_usage":true});
         }
         if agent == "qwen" {
             let mut auxiliary = chat_request();
@@ -1580,6 +1590,16 @@ mod model_connection_acp_bound_protocol_bridge {
             json!({"role":"assistant","content":null,"tool_calls":[call]}),
             json!({"role":"tool","tool_call_id":next_call_id,"content":"found"}),
         ]);
+        if agent == "trae" {
+            chat["messages"][1]["tool_calls"][0]["index"] = json!(0);
+            let mut malformed = chat.clone();
+            malformed["messages"][1]["tool_calls"][0]["index"] = json!(-1);
+            assert_eq!(
+                execute(&binding, malformed, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
         if agent == "codebuddy" {
             chat["messages"][1]["content"] = json!([{"type":"text","text":"","annotations":[]}]);
             chat["messages"][1]["entryId"] = json!("fixture-entry");

@@ -1,15 +1,15 @@
 # TRAE macOS 绑定模型连接
 
-2026-12-02 静态记录。已编写双架构夹具。红灯、绿灯、原生回环和真实账户验收留待统一回归，本轮运行 0 项测试。原生 OS、Rust host、版本输出、实际制品摘要、退出码、请求协议和认证布尔值待采集。
+受审运行时为 TRAE CLI 0.121.3。下表记录各平台的模型连接范围。
 
 | 原生目标 | 固定制品与门控 | 待验场景 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | TRAE CLI 0.121.3，`config/acp-runtime/trae-0.121.3-model-source-v1/traecli`，入口为 `acp serve`。受审安装确认后开放 `session_model`。 | API key 绑定通过 Chat Completions 完成两轮。检查 `Skill` 结果和同一工具调用 ID、取消及撤权。当前 Responses 型 ChatGPT 组合在选模阶段按协议拒绝，上游推理零请求。 |
+| `aarch64-apple-darwin` | TRAE CLI 0.121.3，`config/acp-runtime/trae-0.121.3-model-source-v1/traecli`，入口为 `acp serve`。受审安装确认后开放 `session_model`。 | API key 绑定通过 Chat Completions 完成两轮。检查 `Skill` 结果和同一工具调用 ID、取消及撤权。已绑定的官方 OpenAI Token Sharing 可使用 Chat → Responses。Responses 型 API key 组合作为选模拒绝用例。 |
 | `x86_64-apple-darwin` | 当前受审安装器和私有本地组合只覆盖 Apple 芯片。Intel 缺受审入口、私有二进制与回环隔离回执。 | API key 和 ChatGPT 绑定均按平台门控在选模阶段拒绝，上游推理零请求。正向回环待补齐 Intel 受审制品。 |
 
-Apple 芯片合同中的启动器 SHA-256 为 `de3bb2e987468cfc57023dbf64b8e990ef7228a4253b6f7f0e5e50201d3f1f1c`。受审清单同时固定原始 `native/trae-cli` 与私有 `native/trae-local` 的摘要。启动器核验会话引用及私有配置权限，通过 Seatbelt 将网络限制到绑定的本机中继端口。TRAE 只持有会话中继令牌，上游认证由网关执行。驱动要求模型具备工具调用和温度能力。历史技能回执提供协议、制品和工具名称依据。 [制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [TRAE 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/trae.rs) · [私有启动器](../../../../../patches/acp-model-source/trae/launcher.py) · [历史 TRAE 回执](../../skill-coexistence/trae.md)
+Apple 芯片合同中的启动器 SHA-256 为 `de3bb2e987468cfc57023dbf64b8e990ef7228a4253b6f7f0e5e50201d3f1f1c`。受审清单同时固定原始 `native/trae-cli` 与私有 `native/trae-local` 的摘要。启动器核验会话引用及私有配置权限，通过 Seatbelt 将网络限制到绑定的本机中继端口。TRAE 只持有会话中继令牌，上游认证由网关执行。驱动要求模型具备工具调用能力。历史技能回执提供协议、制品和工具名称依据。 [制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [TRAE 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/trae.rs) · [私有启动器](../../../../../patches/acp-model-source/trae/launcher.py) · [历史 TRAE 回执](../../skill-coexistence/trae.md)
 
-旧聊天入口曾统一拒绝绑定连接。共享修复 `5fe52fb082` 依据当前平台受审驱动、模型工具能力和已认证路由准入。生产分派为 TRAE 选择 Chat。绑定选模要求该连接提供原生 Chat 路由，当前 ChatGPT 登录连接只提供 Responses 路由。已写夹具隔离验证两种来源，保持生产门控。 [绑定准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [协议分派](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/trae.json)
+旧聊天入口曾统一拒绝绑定连接。共享修复 `5fe52fb082` 依据当前平台受审驱动、模型工具能力和已认证路由准入。生产分派为 TRAE 选择 Chat。macOS ARM 的受管 TRAE 可使用连接绑定的官方 OpenAI Token Sharing 订阅桥接，复用按会话、连接和修订隔离的工具历史。原生 Chat 路径要求模型支持温度参数。订阅路径由上游管理采样，仍要求工具调用能力。 [绑定准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [协议分派](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/trae.json)
 
 两种架构的能力表均允许选择 `cli_local`。该路径使用原版 CLI 的供应商账户和配置，独立的已授权账户回合与私有配置隔离待验。受审会话组合的回环覆盖选定的自带供应商连接。真实供应商请求须在已获授权的私有环境另验。
 

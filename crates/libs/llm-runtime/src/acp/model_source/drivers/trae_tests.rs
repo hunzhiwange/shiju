@@ -23,15 +23,18 @@ fn trae_unreviewed_or_conflicting_launch_cannot_publish_credentials() {
     .unwrap();
     profile.model_supports_tool_call = true;
     profile.model_supports_temperature = true;
-    assert!(configure(&mut profile, "https://example.invalid").is_err());
-    let rejection = configure(&mut profile, "http://127.0.0.1:12345").unwrap_err();
+    assert!(configure_bound(&mut profile, "https://example.invalid", false).is_err());
+    let rejection = configure_bound(&mut profile, "http://127.0.0.1:12345", false).unwrap_err();
     if cfg!(target_os = "linux") {
         assert!(rejection.to_string().contains("relay-only network isolation"));
     }
+    profile.model_supports_temperature = false;
+    assert!(configure_bound(&mut profile, "http://127.0.0.1:12345", false).is_err());
+    assert!(configure_bound(&mut profile, "http://127.0.0.1:12345", true).is_err());
     profile
         .overlay_environment(HashMap::from([("COCO_NEXTCODE_URL".into(), "conflict".into())]))
         .unwrap();
-    assert!(configure(&mut profile, "http://127.0.0.1:12345").is_err());
+    assert!(configure_bound(&mut profile, "http://127.0.0.1:12345", false).is_err());
     assert_eq!(std::fs::read_dir(profile.directory()).unwrap().count(), 0);
     assert!(!profile.config().env.contains_key("VW_TRAE_RELAY_TOKEN"));
 }
@@ -61,7 +64,7 @@ fn windows_trae_stock_entry_cannot_publish_model_credentials() {
     profile.model_supports_tool_call = true;
     profile.model_supports_temperature = true;
 
-    let error = configure(&mut profile, "http://127.0.0.1:12345").unwrap_err();
+    let error = configure_bound(&mut profile, "http://127.0.0.1:12345", false).unwrap_err();
     assert!(error.to_string().contains("reviewed Windows private launch"));
     assert!(!profile.directory().join("binding.json").exists());
     assert!(!profile.config().env.contains_key("SHIJU_TRAE_MODEL_CONFIG"));

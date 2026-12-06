@@ -407,7 +407,7 @@ pub fn configure(
         "pi" => pi::configure(profile, endpoint),
         "qoder" => qoder::configure(profile, endpoint),
         "qwen" => qwen::configure(profile, endpoint),
-        "trae" => trae::configure(profile, endpoint),
+        "trae" => trae::configure(profile, endpoint, &route),
         _ => anyhow::bail!("unknown ACP model-source driver"),
     }
 }

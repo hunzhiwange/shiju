@@ -159,8 +159,7 @@ impl StreamObserver {
         if !value.is_object() || value.get("error").is_some_and(|value| !value.is_null()) {
             return Err(InvalidStream::Malformed);
         }
-        let metadata = |kind: &str| matches!(kind, "ping" | "heartbeat" | "keepalive");
-        if metadata(event) || value["type"].as_str().is_some_and(metadata) {
+        if is_keepalive(event) || value["type"].as_str().is_some_and(is_keepalive) {
             return Ok(false);
         }
         if self.completed && self.protocol != GenerationProtocol::Gemini {
@@ -416,6 +415,10 @@ impl StreamObserver {
         }
         Ok(text)
     }
+}
+
+pub(super) fn is_keepalive(kind: &str) -> bool {
+    matches!(kind, "ping" | "heartbeat" | "keepalive")
 }
 
 fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {

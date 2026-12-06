@@ -1,7 +1,7 @@
 //! Request-local, size-bounded SSE conversion; cancellation drops the upstream stream.
 use super::{
     responses::{self, ChatTools},
-    stream_observer::InvalidStream,
+    stream_observer::{InvalidStream, is_keepalive},
 };
 use axum::{
     body::{Body, Bytes},
@@ -323,6 +323,12 @@ impl Decoder {
         }
         if let Some(native) = &self.native {
             let kind = chunk["type"].as_str().ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
+            if is_keepalive(&kind)
+                && chunk.get("response").is_none()
+                && chunk.get("response_id").is_none()
+            {
+                return Ok(": keepalive\n\n".into());
+            }
             if !kind.starts_with("response.")
                 || !self.started && kind != "response.created"
                 || self.started && kind == "response.created"

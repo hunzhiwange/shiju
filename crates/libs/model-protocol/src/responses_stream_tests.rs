@@ -127,6 +127,23 @@ async fn native_responses_accept_metadata_with_a_null_error() {
 }
 
 #[tokio::test]
+async fn native_responses_preserve_keepalive_without_forwarding_metadata_events() {
+    let mut bytes = event(json!({"type": "ping"}));
+    bytes.push_str(&snapshot("created", "in_progress", "upstream"));
+    bytes.push_str(&event(json!({"type": "heartbeat"})));
+    bytes.push_str(&event(json!({"type": "response.output_text.delta", "delta": "你好"})));
+    bytes.push_str(&event(json!({"type": "keepalive"})));
+    bytes.push_str(&terminal("completed"));
+    let upstream = stream::iter([Ok::<_, io::Error>(Bytes::from(bytes))]);
+    let body = decoded_body(upstream, decoder(), CancellationToken::new());
+    let bytes = to_bytes(body, 16 * 1024).await.unwrap();
+    let wire = std::str::from_utf8(&bytes).unwrap();
+
+    assert_eq!(wire.matches(": keepalive\n\n").count(), 3);
+    assert_terminal(&events(&bytes), "completed");
+}
+
+#[tokio::test]
 async fn native_responses_reject_errors_before_a_valid_terminal() {
     let created = snapshot("created", "in_progress", "upstream");
     let failed = snapshot("failed", "failed", "upstream");
@@ -137,6 +154,7 @@ async fn native_responses_reject_errors_before_a_valid_terminal() {
         "response_id": "upstream",
         "error": {"code": "server_error"},
     }));
+    let failed_keepalive = event(json!({"type": "ping", "error": {"code": "server_error"}}));
     let oversized = vec![b'x'; LIMIT + 1];
     let size_error = "Upstream Responses event or output exceeded the relay size limit";
     for (invalid, expected) in [
@@ -144,6 +162,7 @@ async fn native_responses_reject_errors_before_a_valid_terminal() {
         (&b"data: [DONE]\n\n"[..], INVALID),
         (failed.as_bytes(), INVALID),
         (non_null_error.as_bytes(), INVALID),
+        (failed_keepalive.as_bytes(), INVALID),
         (wrong_id.as_bytes(), INVALID),
         (oversized.as_slice(), size_error),
     ] {

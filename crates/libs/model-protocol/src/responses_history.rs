@@ -1,5 +1,5 @@
 //! Transient, owner-scoped Responses history for protocol bridges.
-use model_relay_state::reference_scope::ReferenceScope;
+use model_relay_state::{ConnectionRelayIdentity, reference_scope::ReferenceScope};
 use axum::{body::Body, http::StatusCode};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -159,21 +159,24 @@ impl Context {
     }
 }
 
-/// Cursor sends its complete visible Chat history on each request. Match only
-/// exact prefixes so upstream items retain their original order and phase.
-pub struct CursorChat {
+/// Match complete visible history prefixes within one bound connection so
+/// upstream items retain their original order and phase.
+pub struct InlineChatHistory {
     history: Context,
     visible: ring::digest::Context,
 }
 
-impl CursorChat {
+impl InlineChatHistory {
     pub fn prepare(
         store: Arc<Store>,
-        scope: ReferenceScope,
+        binding: &ConnectionRelayIdentity,
         body: &mut Value,
     ) -> Result<Self, StatusCode> {
         let items = body["input"].as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
+        let scope = ReferenceScope(binding.relay.clone());
         let mut visible = ring::digest::Context::new(&ring::digest::SHA256);
+        let connection = json!([binding.connection_id, binding.revision]);
+        Self::hash_item(&mut visible, &connection)?;
         let mut entries = store.0.lock();
         entries.retain(|entry| entry.born.elapsed() < TTL);
         let mut prefix = None;
@@ -206,6 +209,15 @@ impl CursorChat {
 
     fn hash_item(hash: &mut ring::digest::Context, item: &Value) -> Result<(), StatusCode> {
         let mut item = item.clone();
+        // Gemini carries a function's arguments as an object on its wire.
+        if item["type"] == "function_call"
+            && let Some(arguments) = item["arguments"].as_str()
+            && let Ok(mut object) = serde_json::from_str::<Value>(arguments)
+            && object.is_object()
+        {
+            object.sort_all_objects();
+            item["arguments"] = object.to_string().into();
+        }
         item.sort_all_objects();
         hash.update(&serde_json::to_vec(&item).map_err(|_| StatusCode::BAD_GATEWAY)?);
         hash.update(b"\n");
@@ -213,7 +225,7 @@ impl CursorChat {
     }
 
     fn key(hash: &ring::digest::Context) -> String {
-        format!("cursor-chat:{}", hex::encode(hash.clone().finish()))
+        format!("inline-chat:{}", hex::encode(hash.clone().finish()))
     }
 }
 

@@ -371,19 +371,19 @@ pub struct BoundRequest<'a> {
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
-    cursor_history: std::sync::Arc<model_protocol::responses_history::Store>,
+    inline_chat_history: std::sync::Arc<model_protocol::responses_history::Store>,
 }
 impl ProviderTransport {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
             client: crate::upstream::upstream_http_client()?,
             references: Default::default(),
-            cursor_history: Default::default(),
+            inline_chat_history: Default::default(),
         })
     }
     #[cfg(feature = "test-support")]
     pub fn with_test_client(client: reqwest::Client) -> Self {
-        Self { client, references: Default::default(), cursor_history: Default::default() }
+        Self { client, references: Default::default(), inline_chat_history: Default::default() }
     }
 
     pub async fn execute(
@@ -582,6 +582,15 @@ impl ProviderTransport {
         let cursor_subscription = identity.session.ends_with(":cursor")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
+        let gemini_subscription = identity.session.ends_with(":gemini")
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_gemini_subscription_bridge(&route);
+        if gemini_request && identity.session.ends_with(":gemini")
+            && matches!(&credential, CredentialSource::Bound(_))
+            && route.conversion_required && !gemini_subscription
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -861,7 +870,7 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
-        if cursor_subscription || auggie_subscription {
+        if cursor_subscription || auggie_subscription || gemini_subscription {
             // Chat validation already checked the limit against the bound model.
             // Subscription Responses supplies its own generation limit.
             body.as_object_mut()
@@ -872,6 +881,9 @@ impl ProviderTransport {
             && route.conversion_required
         {
             prepare_chatgpt_plan(&mut body, false, identity)?;
+        }
+        if gemini_subscription && model.capabilities.reasoning {
+            body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
         }
         let auggie_turn = if auggie_subscription {
             let connection = model.connection().ok_or(StatusCode::FORBIDDEN)?;
@@ -921,10 +933,18 @@ impl ProviderTransport {
                 body["instructions"] = "".into();
             }
         }
-        let cursor_history = if cursor_subscription && matches!(&credential, CredentialSource::Bound(_)) {
-            Some(model_protocol::responses_history::CursorChat::prepare(
-                self.cursor_history.clone(),
-                model_relay_state::ReferenceScope(identity.clone()),
+        let inline_chat_history = if (cursor_subscription || gemini_subscription)
+            && matches!(&credential, CredentialSource::Bound(_))
+        {
+            let connection = model.connection().ok_or(StatusCode::FORBIDDEN)?;
+            let binding = ConnectionRelayIdentity {
+                relay: identity.clone(),
+                connection_id: connection.id.clone(),
+                revision: connection.revision.clone(),
+            };
+            Some(model_protocol::responses_history::InlineChatHistory::prepare(
+                self.inline_chat_history.clone(),
+                &binding,
                 &mut body,
             )?)
         } else {
@@ -1095,7 +1115,7 @@ impl ProviderTransport {
                 identity.model.clone(),
                 streaming,
                 cancel.clone(),
-                cursor_history,
+                inline_chat_history,
             )
             .await?
         } else {

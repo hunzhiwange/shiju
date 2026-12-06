@@ -183,22 +183,26 @@ async fn bridged_responses(events: &[Value]) -> (Vec<Value>, String) {
 #[test]
 fn acp_bound_chat_responses_tool_roundtrip_preserves_cursor_opaque_history() {
     use crate::responses_history::Store;
-    use model_relay_state::{ReferenceScope, RelayIdentity};
+    use model_relay_state::{ConnectionRelayIdentity, RelayIdentity};
     use std::sync::Arc;
 
-    let scope = ReferenceScope(RelayIdentity {
-        tenant: vw_api_transport::TenantScope::default(),
-        project: "project".into(),
-        session: "session:cursor".into(),
-        provider: "openai".into(),
-        model: "selected".into(),
-        generation: 1,
-    });
+    let binding = ConnectionRelayIdentity {
+        relay: RelayIdentity {
+            tenant: vw_api_transport::TenantScope::default(),
+            project: "project".into(),
+            session: "session:cursor".into(),
+            provider: "openai".into(),
+            model: "selected".into(),
+            generation: 1,
+        },
+        connection_id: "connection".into(),
+        revision: "1".into(),
+    };
     let store = Arc::new(Store::default());
     let user = json!({"type":"message","role":"user","content":[{"type":"input_text","text":"查资料"}]});
     let mut request = json!({"input":[user]});
     let mut decoder = Decoder::new(P::Responses, "bound".into());
-    decoder.cursor_history = Some(CursorChat::prepare(store.clone(), scope.clone(), &mut request).unwrap());
+    decoder.inline_chat_history = Some(InlineChatHistory::prepare(store.clone(), &binding, &mut request).unwrap());
 
     let mut events = responses_tool_turn();
     let reasoning = json!({
@@ -224,17 +228,19 @@ fn acp_bound_chat_responses_tool_roundtrip_preserves_cursor_opaque_history() {
     ];
     input.extend(results.clone());
     let mut next = json!({"input":input});
+    next["input"][2]["arguments"] =
+        format!(" {} ", next["input"][2]["arguments"].as_str().unwrap()).into();
     let mut foreign = next.clone();
-    let mut foreign_scope = scope.clone();
-    foreign_scope.0.generation += 1;
-    CursorChat::prepare(store.clone(), foreign_scope, &mut foreign).unwrap();
+    let mut foreign_binding = binding.clone();
+    foreign_binding.revision = "2".into();
+    InlineChatHistory::prepare(store.clone(), &foreign_binding, &mut foreign).unwrap();
     assert_eq!(foreign, next);
     let mut changed = next.clone();
     changed["input"][0]["content"][0]["text"] = "另一条提示".into();
-    CursorChat::prepare(store.clone(), scope.clone(), &mut changed).unwrap();
+    InlineChatHistory::prepare(store.clone(), &binding, &mut changed).unwrap();
     assert_eq!(changed["input"].as_array().unwrap().len(), input.len());
 
-    CursorChat::prepare(store, scope, &mut next).unwrap();
+    InlineChatHistory::prepare(store, &binding, &mut next).unwrap();
     assert_eq!(next["input"][0], input[0]);
     assert_eq!(&next["input"].as_array().unwrap()[1..1 + output.len()], output);
     assert_eq!(&next["input"].as_array().unwrap()[1 + output.len()..], &results);

@@ -1,6 +1,6 @@
 //! Native SSE to Chat deltas; no successful terminal is emitted before validated EOF.
 use super::protocol_bridge::{responses_item, responses_text, responses_visible_items};
-use super::responses_history::CursorChat;
+use super::responses_history::InlineChatHistory;
 use axum::{
     body::Bytes,
     http::{StatusCode, header},
@@ -58,7 +58,7 @@ pub struct Decoder {
     responses_tools: BTreeMap<u64, ResponsesTool>,
     responses_id: Option<String>,
     reasoning_items: BTreeMap<u64, (String, Option<Value>)>,
-    cursor_history: Option<CursorChat>,
+    inline_chat_history: Option<InlineChatHistory>,
     commit_auggie: Option<CommitReplay>,
     text: String,
     started: bool,
@@ -78,7 +78,7 @@ impl Decoder {
             responses_tools: BTreeMap::new(),
             responses_id: None,
             reasoning_items: BTreeMap::new(),
-            cursor_history: None,
+            inline_chat_history: None,
             commit_auggie: None,
             text: String::new(),
             started: false,
@@ -114,7 +114,7 @@ impl Decoder {
     }
 
     fn replays_reasoning(&self) -> bool {
-        self.cursor_history.is_some() || self.commit_auggie.is_some()
+        self.inline_chat_history.is_some() || self.commit_auggie.is_some()
     }
 
     fn responses_output_item(&mut self, event: &Value, done: bool) -> Result<(), StatusCode> {
@@ -409,7 +409,7 @@ impl Decoder {
         if message["content"].as_str() != Some(self.text.as_str()) {
             return Err(BAD);
         }
-        if let Some(history) = self.cursor_history.take() {
+        if let Some(history) = self.inline_chat_history.take() {
             history.remember(&self.native, &responses_visible_items(message)?)?;
         }
         if let Some(commit) = self.commit_auggie.take()
@@ -449,7 +449,7 @@ pub async fn response_with_history(
     model: String,
     streaming: bool,
     cancel: CancellationToken,
-    history: Option<CursorChat>,
+    history: Option<InlineChatHistory>,
 ) -> Result<reqwest::Response, StatusCode> {
     response_with_replay(response, target, model, streaming, cancel, history, None).await
 }
@@ -479,7 +479,7 @@ async fn response_with_replay(
     model: String,
     streaming: bool,
     cancel: CancellationToken,
-    history: Option<CursorChat>,
+    history: Option<InlineChatHistory>,
     commit_auggie: Option<CommitReplay>,
 ) -> Result<reqwest::Response, StatusCode> {
     if (history.is_some() || commit_auggie.is_some()) && (target != P::Responses || !streaming) {
@@ -515,7 +515,7 @@ async fn response_with_replay(
         return Err(BAD);
     }
     let mut decoder = Decoder::new(target, model);
-    decoder.cursor_history = history;
+    decoder.inline_chat_history = history;
     decoder.commit_auggie = commit_auggie;
     let stream = futures_util::stream::unfold(
         (response.bytes_stream(), decoder, cancel, false),

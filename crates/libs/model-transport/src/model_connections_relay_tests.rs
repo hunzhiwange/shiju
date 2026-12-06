@@ -1234,6 +1234,46 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[tokio::test]
+    async fn gemini_subscription_uses_the_bound_streaming_responses_route() {
+        let (address, mut requests, server) = responses_api().await;
+        let transport = ProviderTransport::new().unwrap();
+        let mut binding = subscription_binding();
+        binding.relay.provider = "openai".into();
+        binding.relay.session = "gemini-loopback:gemini".into();
+        let mut model = responses_model(address);
+        model.provider_id = binding.relay.provider.clone();
+        model.capabilities.reasoning = true;
+        let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let mut body = gemini_request();
+        body["generationConfig"]["maxOutputTokens"] = 128.into();
+        let execute = |path, cancel| {
+            let (transport, binding, model, credential, body) =
+                (&transport, &binding, &model, &credential, &body);
+            with_loopback_chatgpt(address, async move {
+                transport
+                    .execute_bound(binding, model, credential, path, body.to_string().as_bytes(), cancel)
+                    .await
+            })
+        };
+        let first = wire(execute(GEMINI, CancellationToken::new()).await.unwrap()).await;
+        assert!(first.contains(CALL_ID));
+        let (uri, _, upstream) = requests.try_recv().unwrap();
+        assert_eq!(uri.to_string(), "/v1/responses");
+        assert_eq!(upstream["model"], "subscription-model");
+        assert_eq!(upstream["store"], false);
+        assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
+        assert!(upstream.get("max_output_tokens").is_none());
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert_eq!(
+            execute(GEMINI, cancelled).await.unwrap_err(),
+            StatusCode::REQUEST_TIMEOUT,
+        );
+        assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn chatgpt_streams_chat_and_gemini_tool_round_trips() {
         let (address, mut requests, server) = responses_api().await;
         let transport = ProviderTransport::new().unwrap();

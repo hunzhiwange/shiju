@@ -357,6 +357,14 @@ pnpm exec vite --config acpdemo/copilot/vite.config.mjs
 
 # Gemini CLI 验收
 
+## Gemini CLI 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 Gemini CLI 0.66.0 v3。补齐受管制品后，首轮仍在协议准入处拒绝。修复后，已选用的 `openai / chatgpt-token-sharing` 通过官方 Responses 端点承载 Gemini 流式工具调用。网关在原会话和连接修订范围内回放经验证的加密推理。会话读回确认 `acp-gemini / gemini`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。
+
+在原会话重发原提示，再确认写入权限并让 Gemini 用文件工具完成页面。原提示与后续四轮均为 HTTP 200、curl 退出 0、1 个 `chat.done` 和 0 个 `chat.error`。实际写入四个源文件，最后一轮更新内联图标。同会话中继有 43 条 HTTP 200 成功，请求和响应模型均为 `gpt-6.2-sol`。另有 2 条 HTTP 200 的中继失败记录和 1 条 HTTP 401。
+
+编辑器位于 `acpdemo/gemini/`，通过仓库 Vite 别名加载本仓库的 `@rue-js/rue`。Chrome 验证实时计数、刷新恢复和清空，最终控制台与 HTTP 资源错误均为 0，生产构建通过。目录外 Git 状态一致，普通文件摘要只有 4 个被 Git 忽略的 RustCodeGraph 运行文件变化。临时网关和 Vite 已停止，开发配置读回与基线一致。6 项定向 Rust 测试通过。原生回环因既有测试夹具缺少 `cursor` 字段未运行。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/5-gemini.md)
+
 2026-11-12：**编辑器创建成功**。按用户要求，以实际创建编辑器文件为验收终点；未运行编辑器构建、浏览器或功能测试，不将这些检查记为通过。
 
 - 租户 `10001 / 100010005`；模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`；`acp-gemini / gemini`、`session_model`、`full_access=true`。未更换账号、模型或引擎。

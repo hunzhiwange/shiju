@@ -164,7 +164,7 @@ pub(crate) fn acp_connection_protocol(
     agent: &str,
 ) -> Result<model_protocols::ModelProtocol, &'static str> {
     use model_transport::routing_selection::{Execution, select};
-    use model_protocols::ModelProtocol::{Chat, Messages, Responses};
+    use model_protocols::ModelProtocol::{Chat, Gemini, Messages, Responses};
     use provider_protocol_routes::ConversionSupport;
     use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
     use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
@@ -197,8 +197,12 @@ pub(crate) fn acp_connection_protocol(
     let auggie_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && agent == "auggie"
         && source == Chat;
+    let gemini_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && agent == "gemini"
+        && source == Gemini;
     let conversions = if model.provider_id == "openai"
-        && (matches!((agent, source), ("claude", Messages) | ("cursor", Chat)) || auggie_subscription)
+        && (matches!((agent, source), ("claude", Messages) | ("cursor", Chat))
+            || auggie_subscription || gemini_subscription)
     {
         &responses[..]
     } else {
@@ -213,6 +217,9 @@ pub(crate) fn acp_connection_protocol(
         let supported = match agent {
             "claude" => crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route),
             "cursor" => model_transport::routing_selection::is_openai_chat_responses_bridge(&route),
+            "gemini" if gemini_subscription => {
+                model_transport::routing_selection::is_openai_gemini_subscription_bridge(&route)
+            }
             "auggie" if auggie_subscription => {
                 model_transport::routing_selection::is_openai_chat_responses_bridge(&route)
             }

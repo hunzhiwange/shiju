@@ -157,6 +157,14 @@ pub fn is_openai_chat_responses_bridge(route: &ProtocolRoute) -> bool {
         )
 }
 
+pub fn is_openai_gemini_subscription_bridge(route: &ProtocolRoute) -> bool {
+    route.binding.provider == "openai"
+        && route.source == ModelProtocol::Gemini
+        && route.target == ModelProtocol::Responses
+        && route.endpoint.url == "https://api.openai.com/v1/responses"
+        && matches!(route.endpoint.authentication, ProtocolAuthentication::Bearer {})
+}
+
 fn supported_authentication(authentication: &ProtocolAuthentication) -> bool {
     match authentication {
         ProtocolAuthentication::None {}

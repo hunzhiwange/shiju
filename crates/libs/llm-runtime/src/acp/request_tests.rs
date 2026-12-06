@@ -224,6 +224,25 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
 }
 
 #[test]
+fn managed_gemini_subscription_admission_requires_the_official_responses_route() {
+    use crate::prompt::acp_connection_protocol;
+    use model_protocols::ModelProtocol::Gemini;
+
+    let mut model = bound_model("openai", "openai-responses");
+    model.id = "gpt-6.2-sol".into();
+    model.api.id = model.id.clone();
+    model.api.url = "https://api.openai.com/v1".into();
+    assert_eq!(
+        acp_connection_protocol(&model, "gemini").ok(),
+        cfg!(all(target_os = "macos", target_arch = "aarch64")).then_some(Gemini),
+    );
+    for url in ["https://example.invalid/v1", "https://chatgpt.com/backend-api/codex"] {
+        model.api.url = url.into();
+        assert!(acp_connection_protocol(&model, "gemini").is_err());
+    }
+}
+
+#[test]
 fn managed_claude_bound_responses_requires_the_official_openai_endpoint() {
     use crate::prompt::{acp_connection_protocol, acp_model_connection_filter};
     use model_protocols::ModelProtocol::Messages;

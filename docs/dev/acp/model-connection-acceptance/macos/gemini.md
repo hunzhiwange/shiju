@@ -1,15 +1,15 @@
 # Gemini CLI macOS 绑定模型连接静态记录
 
-2026-12-02。已编写回归夹具和断言单测。红灯、绿灯、Cargo 检查、编译、单测和实机均未执行，实际测试数为 0。实际 OS、Rust host、运行时版本与摘要、进程退出码、推理请求数及认证布尔值待统一回归采集。
+2026-12-06 已在 macOS ARM 使用真实 OpenAI 订阅验证编辑器写入及工具续轮。原生回环目标本次因既有会话夹具编译失败而未执行，原生 Gemini API key 和跨架构回环继续按本卡命令验证。 [真实订阅回执](../../ACP验收.md#gemini-cli-回执openai-订阅)
 
 | 原生目标 | 制品与预期门控 | 待验分支 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | 受审 Gemini CLI `0.66.0`，npm 修订目录 `gemini-0.66.0-model-source-v3`。入口 `node_modules/.bin/gemini --experimental-acp` 指向 `bundle/gemini.js`。合同入口 SHA-256 为 `f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6`。 | 已选 API key 连接使用原生 Gemini 协议，两次同会话回复，核对工具回放、取消和撤权。ChatGPT 刷新后选模预期按协议拒绝，推理请求为零。 |
+| `aarch64-apple-darwin` | 受审 Gemini CLI `0.66.0`，npm 修订目录 `gemini-0.66.0-model-source-v3`。入口 `node_modules/.bin/gemini --experimental-acp` 指向 `bundle/gemini.js`。合同入口 SHA-256 为 `f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6`。 | 已选 API key 连接使用原生 Gemini 协议。ChatGPT 订阅使用 Gemini → OpenAI Responses 流式转换，固定模型为 `gpt-6.2-sol`。回环覆盖同会话续轮、取消和撤权。 |
 | `x86_64-apple-darwin` | 当前生产门控只在 Darwin arm64 发布 Gemini `session_model`。`cli_local` 保留原生路径。 | 无运行时的隔离场景分别选择 Gemini API key 和 ChatGPT，预期均在选模阶段按平台拒绝，推理请求为零。Intel 的原生 `cli_local` 待独立制品和获授权配置。 |
 
 [受管制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [正式驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/gemini.rs) · [平台门控](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/gemini.json)
 
-旧流入口统一拒绝已绑定供应商连接。共享修复 `5fe52fb082` 在正式选模入口按受审平台、原生协议及模型能力判定。Gemini 的客户端协议为 Gemini，当前绑定准入要求原生路由。GPT-6.1 Sol 的 ChatGPT 连接使用 Responses，因此在 Apple 芯片预期按协议拒绝。私有启动配置向受管 Gemini 提供回环地址及短期中继令牌。管理员自有路由或认证配置发生冲突时，驱动按既有策略停止启动。
+旧流入口统一拒绝已绑定供应商连接。正式入口校验受审平台、协议、模型能力和连接绑定。Apple 芯片上的 Gemini 可以用已选 `chatgpt-token-sharing` 连接将流式文本和工具请求转到官方 OpenAI Responses 端点。网关在原会话及连接修订内匹配历史，回放经校验的加密推理项并保留函数调用 ID。受管 Gemini 使用私有回环地址及短期中继令牌。管理员自有路由或认证配置发生冲突时，驱动按既有策略停止启动。
 
 [绑定选模](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [历史 Darwin arm64 技能共存回执](../../skill-coexistence/gemini.md)
 

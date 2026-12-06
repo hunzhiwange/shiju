@@ -373,7 +373,6 @@ pub enum Event {
     ToggleQuickActions,
     ToggleDetails,
     SelectActivityTab(ActivityTab),
-    HoverWorkLog(String, bool),
     SetActivityNewestFirst(bool),
     ToggleRun(String),
     Loaded { request: u64, result: Result<AgentSchedulerTaskDetailDto, String> },
@@ -390,6 +389,7 @@ pub enum PropertySubmission {
 pub enum Operation {
     SaveTimeTracking,
     SaveWorkLog,
+    DeleteWorkLog,
     OpenRelated,
     ChangeSubtasks,
     AssignSubtask,
@@ -571,6 +571,7 @@ pub struct TitleCopy {
 #[derive(Default)]
 pub struct State {
     pub time_tracking_editor: Option<time_tracking::Editor>,
+    pub deleting_work_log: Option<crate::work_log::Deletion>,
     pub release_status: vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus,
     pub subtasks: subtasks::State,
     pub project: String,
@@ -613,13 +614,16 @@ pub struct State {
     pub quick_actions_collapsed: bool,
     pub details_collapsed: bool,
     pub activity_tab: ActivityTab,
-    pub hovered_work_log: Option<String>,
     pub activity_newest_first: Option<bool>,
     pub phase_picker_open: bool,
     pub expanded_run: Option<String>,
 }
 
 impl State {
+    pub fn has_time_tracking_dialog(&self) -> bool {
+        self.time_tracking_editor.is_some() || self.deleting_work_log.is_some()
+    }
+
     pub fn reply_mode_allowed(&self, mode: AgentSchedulerTaskReplyMode) -> bool {
         let Some(detail) = self.data.as_ref().filter(|detail| detail.reply_agent.is_some()) else {
             return false;

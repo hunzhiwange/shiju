@@ -30,8 +30,8 @@ use desktop_ui_controls::system_settings_common::{
     settings_text_editor, settings_text_input,
 };
 use iced::widget::{
-    Column, Space, Svg, TextInput, button, column, container, mouse_area, progress_bar, responsive,
-    row, scrollable, text,
+    Column, Space, Svg, TextInput, button, column, container, progress_bar, responsive, row,
+    scrollable, svg, text,
 };
 use iced::{Alignment, Background, Element, Length, Theme};
 use vw_api_agent_scheduler::{
@@ -122,14 +122,12 @@ pub(super) fn add_button(i18n: I18n, enabled: bool) -> Element<'static, Message>
 pub(super) fn entry<'a>(
     i18n: I18n,
     log: &'a WorkLog,
+    task: &Task,
     state: &State,
-    editable: bool,
     selection: &TextBlock,
 ) -> Element<'a, Message> {
     let author = display_author(i18n, &log.author);
     let date = time_input(Some(log.created_at_ms));
-    let can_edit = log.can_manage && editable;
-    let tracks_hover = can_edit && state.time_tracking_editor.is_none();
     let selected = selection.row();
     let mut metadata = row![
         selected.heading(author, 13.0, Length::Shrink),
@@ -140,13 +138,25 @@ pub(super) fn entry<'a>(
     .align_y(Alignment::Center)
     .extend(log.edited_at_ms.map(|_| selected.muted(i18n.__("已编辑"), 12.0, Length::Shrink)))
     .width(Length::Fill);
-    if can_edit {
-        let edit = if tracks_hover && state.hovered_work_log.as_ref() == Some(&log.id) {
-            action(edit_icon(), i18n.__("编辑工作日志"), true, Event::EditLog(log.id.clone()))
-        } else {
-            Space::new().width(ACTION_SIZE).height(ACTION_SIZE).into()
-        };
-        metadata = metadata.push(edit);
+    if log.can_manage && !task.deleted {
+        let enabled = !state.write_pending();
+        let mut actions = row![].spacing(3);
+        if !task.archived {
+            actions = actions.push(action(
+                edit_icon(),
+                i18n.__("编辑工作日志"),
+                enabled,
+                Event::EditLog(log.id.clone()),
+            ));
+        }
+        let trash = icon_svg(Icon::Trash, 12.0)
+            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().danger) });
+        metadata = metadata.push(actions.push(action(
+            trash,
+            i18n.__("删除工作日志"),
+            enabled,
+            Event::RequestDelete(log.id.clone()),
+        )));
     }
     let selected = selection.row();
     let mut work = column![
@@ -169,7 +179,7 @@ pub(super) fn entry<'a>(
             1.45.into(),
         ));
     }
-    let card = container(
+    container(
         column![
             row![discussion::avatar_with_size(author, 24), metadata.wrap()]
                 .spacing(8)
@@ -180,15 +190,8 @@ pub(super) fn entry<'a>(
     )
     .padding([10, 12])
     .width(Length::Fill)
-    .style(super::surface);
-    if tracks_hover {
-        mouse_area(card)
-            .on_enter(event(DetailEvent::HoverWorkLog(log.id.clone(), true)))
-            .on_exit(event(DetailEvent::HoverWorkLog(log.id.clone(), false)))
-            .into()
-    } else {
-        card.into()
-    }
+    .style(super::surface)
+    .into()
 }
 
 pub(super) fn modal<'a>(

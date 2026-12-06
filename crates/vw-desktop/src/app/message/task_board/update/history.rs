@@ -228,5 +228,5 @@ pub(crate) fn history_navigation_blocked(app: &App) -> bool {
                     || board.detail.prompt_draft.is_some()
                     || board.detail.deleting_comment.is_some()
                     || board.detail.issue_link_draft.is_some()
-                    || board.detail.time_tracking_editor.is_some())))
+                    || board.detail.has_time_tracking_dialog())))
 }

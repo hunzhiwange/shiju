@@ -228,8 +228,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             return copy_task(app);
         }
         Event::TimeTracking(event) => {
-            let editable = !task.archived && !task.deleted;
-            return time_tracking::update(app, event, editable);
+            return time_tracking::update(app, event);
         }
         Event::CopyTitle if state.title_copy.as_ref().is_none_or(|copy| copy.copied) => {
             let text = numbered_title(&task.id, full_task_title(task));
@@ -1028,12 +1027,19 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.request = None;
             let submitted_target = state.posting_comment.take();
             state.reply_poll_generation = id;
+            if operation == Operation::DeleteWorkLog {
+                state.deleting_work_log = None;
+            }
             let data = match result {
                 Ok(data) => data,
                 Err(_) if operation == Operation::PollReplies => return poll_replies(state),
                 Err(error) => {
                     state.load_failed = operation == Operation::Load && state.data.is_none();
-                    if matches!(operation, Operation::PostComment | Operation::EditComment | Operation::DeleteComment) {
+                    if matches!(
+                        operation,
+                        Operation::PostComment | Operation::EditComment | Operation::DeleteComment
+                            | Operation::DeleteWorkLog
+                    ) {
                         return Task::batch([
                             app.show_error_toast(error),
                             request(app, Operation::PollReplies, None),
@@ -1201,6 +1207,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                     | Operation::RemoveIssueLink | Operation::Unlink | Operation::DeleteAttachment
                     | Operation::PostComment | Operation::EditComment | Operation::DeleteComment
                     | Operation::SetReaction | Operation::SetThreadResolved | Operation::SaveWorkLog
+                    | Operation::DeleteWorkLog
             ) {
                 super::sync_agent_scheduler_logs_for_project_path(
                     state.project.clone(),
@@ -1216,6 +1223,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 Operation::RemoveIssueLink => "链接已移除",
                 Operation::SaveTimeTracking => "时间追踪已保存",
                 Operation::SaveWorkLog => "工作日志已保存",
+                Operation::DeleteWorkLog => "工时记录已删除",
                 _ => return Task::batch([poll, logs]),
             };
             return Task::batch([
@@ -1964,18 +1972,10 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         Event::SelectActivityTab(tab) => {
             if state.activity_tab != tab {
                 state.activity_tab = tab;
-                state.hovered_work_log = None;
                 state.thread_menu = None;
                 state.reaction_picker = None;
                 state.attachment_menu = None;
                 state.reply_menu_target = None;
-            }
-        }
-        Event::HoverWorkLog(id, hovered) => {
-            if hovered {
-                state.hovered_work_log = Some(id);
-            } else if state.hovered_work_log.as_ref() == Some(&id) {
-                state.hovered_work_log = None;
             }
         }
         Event::SetActivityNewestFirst(newest_first) => {

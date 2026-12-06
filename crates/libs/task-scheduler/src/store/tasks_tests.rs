@@ -1449,12 +1449,32 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
         assert!(tracking.work_logs[0].can_manage);
         save(Change::SaveWorkLog { log: LogChange { expected_revision: Some(1), ..log.clone() } })?;
         save(Change::SaveWorkLog { log: LogChange {
-            expected_revision: Some(1), description: "实现并验证任务".into(), ..log
+            expected_revision: Some(1), description: "实现并验证任务".into(), ..log.clone()
         } })?;
+        service.archive_task(context, &task, None, end)?.unwrap();
+        let entries = store.list_work_logs(context, start, end)?;
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].archived);
+        assert!(save(Change::SaveWorkLog {
+            log: LogChange { expected_revision: Some(2), ..log },
+        })
+        .is_err());
+        assert!(save(Change::DeleteWorkLog { id: "work-1".into(), expected_revision: 1 }).is_err());
+        assert!(service
+            .change_task_detail(
+                context,
+                &task,
+                "another-user",
+                Change::DeleteWorkLog { id: "work-1".into(), expected_revision: 2 },
+                None,
+                end,
+            )
+            .is_err());
         for _ in 0..2 {
             save(Change::DeleteWorkLog { id: "work-1".into(), expected_revision: 2 })?;
         }
         assert!(service.task_detail(context, &task)?.unwrap().collaboration.time_tracking.work_logs.is_empty());
+        assert!(store.list_work_logs(context, start, end)?.is_empty());
         let activities = store.list_task_logs(context, &task)?.into_iter()
             .filter_map(|log| log.field_changes.and_then(|details| details.activity))
             .collect::<Vec<_>>();

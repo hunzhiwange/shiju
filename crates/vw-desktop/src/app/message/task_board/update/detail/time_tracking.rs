@@ -1,11 +1,13 @@
 use super::request;
 use crate::app::{App, Message};
 use desktop_settings_cron::system_settings_cron::date_time::PickerEvent;
+use desktop_task_board::board::task_title;
 use desktop_task_board::detail::Operation;
 use desktop_task_board::detail::time_tracking::{Draft, Editor, Event, FIRST_INPUT_ID};
+use desktop_task_board::work_log::Deletion;
 use iced::Task;
 
-pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Message> {
+pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     let state = &mut app.task_board.detail;
     let dismiss_overlay = matches!(event, Event::DatePicker(PickerEvent::Cancel));
     if state.write_pending() && !dismiss_overlay {
@@ -15,7 +17,16 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
         state.time_tracking_editor = None;
         return Task::none();
     }
-    let Some(data) = state.data.as_ref().filter(|_| editable || dismiss_overlay) else {
+    if matches!(event, Event::CancelDelete) {
+        state.deleting_work_log = None;
+        return Task::none();
+    }
+    let Some(task) = &app.task_board.task_board_viewing_logs else {
+        return Task::none();
+    };
+    let deleting = matches!(event, Event::RequestDelete(_) | Event::ConfirmDelete);
+    let available = !task.deleted && (!task.archived || deleting);
+    let Some(data) = state.data.as_ref().filter(|_| available || dismiss_overlay) else {
         return Task::none();
     };
     let tracking = &data.collaboration.time_tracking;
@@ -33,6 +44,23 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
             .iter()
             .find(|log| log.id == id && log.can_manage)
             .map(Editor::edit_log),
+        Event::RequestDelete(id) => {
+            if !state.has_time_tracking_dialog()
+                && let Some(log) = tracking.work_logs.iter().find(|log| log.id == id && log.can_manage)
+            {
+                state.toolbar = None;
+                state.deleting_work_log = Some(Deletion::new(task.id.clone(), task_title(task), log));
+            }
+            return Task::none();
+        }
+        Event::ConfirmDelete => {
+            let Some(deletion) = &mut state.deleting_work_log else {
+                return Task::none();
+            };
+            deletion.pending = true;
+            let change = deletion.change();
+            return request(app, Operation::DeleteWorkLog, Some(change));
+        }
         edit => {
             let Some(editor) = state.time_tracking_editor.as_mut() else {
                 return Task::none();
@@ -75,7 +103,6 @@ pub(super) fn update(app: &mut App, event: Event, editable: bool) -> Task<Messag
 
     if let Some(editor) = open {
         state.toolbar = None;
-        state.hovered_work_log = None;
         state.time_tracking_editor = Some(editor);
         return iced::widget::operation::focus(FIRST_INPUT_ID);
     }

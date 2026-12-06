@@ -1327,7 +1327,7 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
         || board.detail.prompt_draft.is_some()
         || board.detail.deleting_comment.is_some()
         || board.detail.issue_link_draft.is_some()
-        || board.detail.time_tracking_editor.is_some()
+        || board.detail.has_time_tracking_dialog()
         || board.detail.subtasks.menu == Some(desktop_task_board::detail::subtasks::Menu::Delete)
         || board.task_board_context_menu.is_some()
         || board.bulk_catalog_open.is_some()

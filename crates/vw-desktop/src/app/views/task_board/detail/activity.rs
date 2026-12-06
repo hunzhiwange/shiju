@@ -183,7 +183,7 @@ pub(super) fn view<'a>(
             ),
             Entry::WorkLog(log) => (
                 EntryKey::WorkLog(entry_id_key(&log.id)),
-                time_tracking::entry(i18n, log, state, editable, &selection),
+                time_tracking::entry(i18n, log, task, state, &selection),
             ),
         };
         key.hash(&mut order);

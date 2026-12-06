@@ -106,7 +106,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             return focus(if selected.is_some() { DURATION_INPUT_ID } else { SEARCH_INPUT_ID });
         }
         Event::Edit { task_id, log_id } if !state.has_dialog() => {
-            if let Some(entry) = state.editable_entry(&task_id, &log_id) {
+            if let Some(entry) =
+                state.manageable_entry(&task_id, &log_id).filter(|entry| !entry.archived)
+            {
                 state.editor = Some(Editor {
                     date: entry.date,
                     task_id: Some(task_id),
@@ -121,17 +123,12 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::RequestDelete { task_id, log_id } if !state.has_dialog() => {
-            if let Some(entry) = state.editable_entry(&task_id, &log_id) {
-                state.deletion = Some(Deletion {
+            if let Some(entry) = state.manageable_entry(&task_id, &log_id) {
+                state.deletion = Some(Deletion::new(
                     task_id,
-                    task_title: entry.task_title.clone(),
-                    log_id,
-                    revision: entry.log.revision,
-                    date: entry.date,
-                    seconds: entry.log.spent_seconds(),
-                    pending: false,
-                    error: None,
-                });
+                    entry.task_title.clone(),
+                    &entry.log,
+                ));
             }
         }
         Event::ConfirmDelete => return delete(state),
@@ -294,8 +291,7 @@ fn delete(state: &mut State) -> Task<Message> {
     deletion.error = None;
     let project = state.project.clone();
     let task_id = deletion.task_id.clone();
-    let change =
-        Change::DeleteWorkLog { id: deletion.log_id.clone(), expected_revision: deletion.revision };
+    let change = deletion.change();
     Task::perform(async move { apply_change(&project, &task_id, &change).await }, move |result| {
         message(Event::Deleted { request, result })
     })

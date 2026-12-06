@@ -116,7 +116,14 @@ pub(in crate::app) fn with_work_log_modal<'a>(
         && let Some(state) = app.task_board.work_log.as_ref()
     {
         if let Some(deletion) = &state.deletion {
-            return work_log::delete::modal(app, deletion, base);
+            use desktop_task_board::work_log::Event;
+            return work_log::delete::modal(
+                crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+                deletion,
+                TaskBoardMessage::WorkLog(Event::CancelDelete).into(),
+                TaskBoardMessage::WorkLog(Event::ConfirmDelete).into(),
+                base,
+            );
         }
         if let Some(editor) = &state.editor {
             return work_log::editor::modal(app, editor, base);

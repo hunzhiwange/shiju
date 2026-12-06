@@ -1,7 +1,7 @@
 use crate::detail::time_tracking::Draft;
-use chrono::{Datelike, Local, NaiveDate, TimeDelta};
+use chrono::{DateTime, Datelike, Local, NaiveDate, TimeDelta};
 use iced::widget::text_editor;
-use vw_api_agent_scheduler::AgentSchedulerTaskWorkLog;
+use vw_api_agent_scheduler::{AgentSchedulerTaskDetailChange, AgentSchedulerTaskWorkLog};
 
 pub const SEARCH_INPUT_ID: &str = "work-log-task-search";
 pub const DURATION_INPUT_ID: &str = "work-log-duration";
@@ -61,15 +61,12 @@ impl State {
         self.editor.is_some() || self.deletion.is_some()
     }
 
-    pub fn editable_entry(&self, task_id: &str, log_id: &str) -> Option<&Entry> {
+    pub fn manageable_entry(&self, task_id: &str, log_id: &str) -> Option<&Entry> {
         if self.loading {
             return None;
         }
         self.data.as_ref()?.entries.iter().find(|entry| {
-            entry.task_id == task_id
-                && entry.log.id == log_id
-                && !entry.archived
-                && entry.log.can_manage
+            entry.task_id == task_id && entry.log.id == log_id && entry.log.can_manage
         })
     }
 }
@@ -109,12 +106,35 @@ pub struct Editor {
 pub struct Deletion {
     pub task_id: String,
     pub task_title: String,
-    pub log_id: String,
-    pub revision: u32,
-    pub date: NaiveDate,
+    log_id: String,
+    revision: u32,
+    pub date: Option<NaiveDate>,
     pub seconds: u64,
     pub pending: bool,
     pub error: Option<String>,
+}
+
+impl Deletion {
+    pub fn new(task_id: String, task_title: String, log: &AgentSchedulerTaskWorkLog) -> Self {
+        Self {
+            task_id,
+            task_title,
+            log_id: log.id.clone(),
+            revision: log.revision,
+            date: DateTime::from_timestamp_millis(log.started_at_ms.0)
+                .map(|date| date.with_timezone(&Local).date_naive()),
+            seconds: log.spent_seconds(),
+            pending: false,
+            error: None,
+        }
+    }
+
+    pub fn change(&self) -> AgentSchedulerTaskDetailChange {
+        AgentSchedulerTaskDetailChange::DeleteWorkLog {
+            id: self.log_id.clone(),
+            expected_revision: self.revision,
+        }
+    }
 }
 
 pub fn current_week() -> NaiveDate {

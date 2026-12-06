@@ -6685,6 +6685,7 @@
   "添加了工作日志": "added a work log",
   "工作开始时间": "Work started",
   "编辑工作日志": "Edit work log",
+  "删除工作日志": "Delete work log",
   "留空时按预估和已登记工时计算": "Leave blank to calculate from the estimate and time logged",
   "记录": "Log",
   "自动调整": "Adjust automatically",

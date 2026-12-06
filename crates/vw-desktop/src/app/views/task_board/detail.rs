@@ -1062,6 +1062,16 @@ pub(super) fn with_field_modal<'a>(
     if let Some(draft) = &state.issue_link_draft {
         return issue_links::modal(app, i18n, task, draft, base);
     }
+    if let Some(deletion) = state.deleting_work_log.as_ref().filter(|_| !task.deleted) {
+        use desktop_task_board::detail::time_tracking::Event as TimeTrackingEvent;
+        return super::work_log::delete::modal(
+            i18n,
+            deletion,
+            event(Event::TimeTracking(TimeTrackingEvent::CancelDelete)),
+            event(Event::TimeTracking(TimeTrackingEvent::ConfirmDelete)),
+            base,
+        );
+    }
     if let Some(editor) = &state.time_tracking_editor {
         return time_tracking::modal(app, i18n, task, editor, base);
     }

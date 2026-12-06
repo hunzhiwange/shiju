@@ -665,7 +665,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 response.summary_seconds = response.summary_seconds.saturating_add(seconds);
             }
             if started_at >= query.start_ms && started_at < query.end_ms {
-                entry.log.can_manage = !entry.archived;
+                // The store only returns logs authored by the current user.
+                entry.log.can_manage = true;
                 response.entries.push(entry);
             }
         }

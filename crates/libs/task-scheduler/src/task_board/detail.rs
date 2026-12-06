@@ -307,7 +307,6 @@ impl AgentTaskBoardService<'_> {
                         | AgentSchedulerTaskDetailChange::RemoveIssueLink { .. }
                         | AgentSchedulerTaskDetailChange::SetTimeTracking { .. }
                         | AgentSchedulerTaskDetailChange::SaveWorkLog { .. }
-                        | AgentSchedulerTaskDetailChange::DeleteWorkLog { .. }
                 ) {
                     ensure!(
                         task.metadata.get("task_board.archived").and_then(Value::as_bool)
@@ -319,7 +318,6 @@ impl AgentTaskBoardService<'_> {
                     &change,
                     AgentSchedulerTaskDetailChange::SetTimeTracking { .. }
                         | AgentSchedulerTaskDetailChange::SaveWorkLog { .. }
-                        | AgentSchedulerTaskDetailChange::DeleteWorkLog { .. }
                 ) {
                     ensure!(
                         task.status != crate::state_machine::AgentTaskStatus::Archived,

@@ -343,12 +343,12 @@ fn day_header(
         .into()
 }
 
-fn log_card(i18n: I18n, entry: &Entry, can_edit: bool) -> Element<'_, Message> {
-    let manageable = can_edit && entry.log.can_manage && !entry.archived;
+fn log_card(i18n: I18n, entry: &Entry, enabled: bool) -> Element<'_, Message> {
+    let can_delete = enabled && entry.log.can_manage;
     let title = SingleLineLabel::new(entry.task_title.clone(), 12.0).font(semibold());
     let mut card = column![
         container(SingleLineLabel::new(entry.task_id.clone(), 10.0))
-            .padding(Padding::ZERO.right(if manageable { 20 } else { 0 })),
+            .padding(Padding::ZERO.right(if can_delete { 20 } else { 0 })),
         title,
     ]
     .spacing(4)
@@ -364,10 +364,23 @@ fn log_card(i18n: I18n, entry: &Entry, can_edit: bool) -> Element<'_, Message> {
             ..Default::default()
         });
     card = card.push(container(amount).align_right(Length::Fill));
-    if manageable {
-        let edit = button(card).width(Length::Fill).padding([6, 6]).style(entry_button).on_press(
-            message(Event::Edit { task_id: entry.task_id.clone(), log_id: entry.log.id.clone() }),
-        );
+    let card: Element<'_, Message> = if can_delete && !entry.archived {
+        button(card)
+            .width(Length::Fill)
+            .padding([6, 6])
+            .style(entry_button)
+            .on_press(message(Event::Edit {
+                task_id: entry.task_id.clone(),
+                log_id: entry.log.id.clone(),
+            }))
+            .into()
+    } else {
+        dark_tooltip(
+            container(card).width(Length::Fill).padding([6, 6]).style(entry_surface),
+            entry.task_title.as_str(),
+        )
+    };
+    if can_delete {
         let remove = dark_tooltip(
             button(
                 icon_svg(Icon::Trash, 12.0)
@@ -382,14 +395,11 @@ fn log_card(i18n: I18n, entry: &Entry, can_edit: bool) -> Element<'_, Message> {
             i18n.__("删除工时记录"),
         );
         hover(
-            edit,
+            card,
             container(remove).align_right(Length::Fill).padding(Padding::ZERO.top(2).right(3)),
         )
     } else {
-        dark_tooltip(
-            container(card).width(Length::Fill).padding([6, 6]).style(entry_surface),
-            entry.task_title.as_str(),
-        )
+        card
     }
 }
 

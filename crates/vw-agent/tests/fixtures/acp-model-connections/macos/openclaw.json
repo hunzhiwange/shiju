@@ -94,12 +94,103 @@
           {
             "connection": "chat_gpt",
             "model": "gpt-6.1-sol",
-            "client_protocol": "chat",
+            "model_reasoning": true,
+            "client_protocol": "responses",
             "upstream_protocol": "responses",
             "expected": {
-              "outcome": "reject",
-              "phase": "selection",
-              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use the native read tool to open openclaw-bound-probe.txt.",
+                  "reply": "OPENCLAW_RESPONSES_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_openclaw_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_openclaw_bound","summary":[]},"sequence_number":1},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_openclaw_bound","summary":[],"encrypted_content":"fixture-openclaw-encrypted-reasoning"},"sequence_number":2},
+                        {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_openclaw_bound_read","status":"in_progress","call_id":"call_openclaw_bound_read","name":"read","arguments":""},"sequence_number":3},
+                        {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_openclaw_bound_read","delta":"{\"path\":\"openclaw-bound-probe.txt\"}","sequence_number":4},
+                        {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_openclaw_bound_read","status":"completed","call_id":"call_openclaw_bound_read","name":"read","arguments":"{\"path\":\"openclaw-bound-probe.txt\"}"},"sequence_number":5},
+                        {"type":"response.completed","response":{"id":"resp_openclaw_tool","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"reasoning","id":"rs_openclaw_bound","summary":[],"encrypted_content":"fixture-openclaw-encrypted-reasoning"},{"type":"function_call","id":"fc_openclaw_bound_read","status":"completed","call_id":"call_openclaw_bound_read","name":"read","arguments":"{\"path\":\"openclaw-bound-probe.txt\"}"}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":6}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "responses_tool_result": {
+                        "call_id": "call_openclaw_bound_read",
+                        "name": "read",
+                        "contains": "OPENCLAW_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_openclaw_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_openclaw_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_openclaw_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_openclaw_first","delta":"OPENCLAW_RESPONSES_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_openclaw_first","text":"OPENCLAW_RESPONSES_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_openclaw_first","part":{"type":"output_text","text":"OPENCLAW_RESPONSES_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_openclaw_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCLAW_RESPONSES_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_openclaw_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_openclaw_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCLAW_RESPONSES_FIRST","annotations":[]}]}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session with the file contents and reply with the second fixture marker.",
+                  "reply": "OPENCLAW_RESPONSES_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "responses_tool_result": {
+                        "call_id": "call_openclaw_bound_read",
+                        "name": "read",
+                        "contains": "OPENCLAW_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_openclaw_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_openclaw_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_openclaw_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_openclaw_second","delta":"OPENCLAW_RESPONSES_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_openclaw_second","text":"OPENCLAW_RESPONSES_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_openclaw_second","part":{"type":"output_text","text":"OPENCLAW_RESPONSES_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_openclaw_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCLAW_RESPONSES_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_openclaw_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_openclaw_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCLAW_RESPONSES_SECOND","annotations":[]}]}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_openclaw_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           }
         ]

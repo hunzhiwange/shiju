@@ -32,3 +32,29 @@ fn acp_macos_openclaw_keeps_chat_as_the_client_protocol() {
         assert_eq!(source_protocol("openclaw", &api).unwrap(), ModelProtocol::Chat);
     }
 }
+
+#[test]
+fn acp_macos_openclaw_limits_native_responses_to_the_official_openai_route() {
+    use super::super::openclaw::uses_native_responses;
+
+    let official = model_types::ApiInfo {
+        id: "gpt-6.2-sol".into(),
+        url: "https://api.openai.com/v1".into(),
+        adapter: "openai-responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        uses_native_responses(&official, "openai"),
+        cfg!(target_arch = "aarch64")
+    );
+    assert!(!uses_native_responses(&official, "other-provider"));
+
+    let untrusted = model_types::ApiInfo {
+        url: "https://example.invalid/v1/responses".into(),
+        ..official.clone()
+    };
+    assert!(!uses_native_responses(&untrusted, "openai"));
+
+    let chat = model_types::ApiInfo { adapter: "openai".into(), ..official };
+    assert!(!uses_native_responses(&chat, "openai"));
+}

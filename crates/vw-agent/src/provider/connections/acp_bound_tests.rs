@@ -496,13 +496,19 @@ async fn chat_result(
         .filter(|event| event["type"] == "chat.delta")
         .filter_map(|event| event["delta"].as_str())
         .collect();
-    let done = events.iter().any(|event| {
-        event["type"] == "chat.done" && (event["finish_reason"] == "cancelled") == cancelled
-    });
-    if !done
-        || events.iter().any(|event| event["type"] == "chat.error")
-        || (!cancelled && !text.contains(reply))
-    {
+    let terminals: Vec<_> = events
+        .iter()
+        .filter(|event| matches!(event["type"].as_str(), Some("chat.done" | "chat.error")))
+        .collect();
+    let completed = match terminals.as_slice() {
+        [event] if event["type"] == "chat.done" => {
+            (event["finish_reason"] == "cancelled") == cancelled
+        }
+        // Gateway prompt termination reports a user cancellation as a terminal error.
+        [event] if cancelled => event["error"] == "cancelled",
+        _ => false,
+    };
+    if !completed || (!cancelled && !text.contains(reply)) {
         return Err("ACP process did not return the expected reply and completion state");
     }
     Ok(())

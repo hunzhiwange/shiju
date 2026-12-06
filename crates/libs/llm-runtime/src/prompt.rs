@@ -177,8 +177,17 @@ pub(crate) fn acp_connection_protocol(
     {
         return Err(Reason::UnsupportedModelCapability.message());
     }
-    let source = crate::acp::model_source::drivers::source_protocol(agent, &model.api)
-        .map_err(|_| Reason::UnsupportedProtocol.message())?;
+    let source = if agent == "openclaw"
+        && crate::acp::model_source::drivers::openclaw::uses_native_responses(
+            &model.api,
+            &model.provider_id,
+        )
+    {
+        Responses
+    } else {
+        crate::acp::model_source::drivers::source_protocol(agent, &model.api)
+            .map_err(|_| Reason::UnsupportedProtocol.message())?
+    };
     let required = [Text, Streaming, Tools];
     let responses = [ConversionSupport {
         source,

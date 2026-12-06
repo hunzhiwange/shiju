@@ -609,6 +609,11 @@ impl ProviderTransport {
             )
             .inspect_err(|status| {
                 tracing::warn!(
+        let openclaw_subscription = agent == Some("openclaw")
+            && identity.provider == "openai"
+            && chatgpt_plan
+            && native_responses
+            && official_responses;
                     status = status.as_u16(),
                     streaming = streaming_requested,
                     ?required,
@@ -634,6 +639,21 @@ impl ProviderTransport {
             return Err(StatusCode::FORBIDDEN);
         }
         let mut search = model_protocol::hosted_search::Search::default();
+        if openclaw_subscription && model.capabilities.reasoning {
+            // OpenClaw replays inline history. Request the opaque reasoning item
+            // needed for subsequent tool results with storage disabled.
+            let include = input
+                .as_object_mut()
+                .ok_or(StatusCode::BAD_REQUEST)?
+                .entry("include")
+                .or_insert_with(|| serde_json::json!([]))
+                .as_array_mut()
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let encrypted_reasoning = serde_json::json!("reasoning.encrypted_content");
+            if !include.contains(&encrypted_reasoning) {
+                include.push(encrypted_reasoning);
+            }
+        }
         let thinking = (messages_request
             && !native
             && route.target == P::Chat
@@ -683,7 +703,8 @@ impl ProviderTransport {
             let normalized = normalize_responses.then(|| input.to_string());
             let body = normalized.as_deref().map_or(body, str::as_bytes);
             let subscription = (chatgpt_plan && official_responses) || codex_quota.is_some();
-            let stateless_openai = subscription && (responses_acp || agent == Some("codex"));
+            let stateless_openai =
+                subscription && (responses_acp || agent == Some("codex") || openclaw_subscription);
             let prepare = if stateless_openai {
                 model_protocol::responses::native_openai_stateless
             } else {

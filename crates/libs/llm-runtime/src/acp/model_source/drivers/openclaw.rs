@@ -16,6 +16,25 @@ const LINUX_GNU: bool = cfg!(all(
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
+/// Select the reviewed native protocol for an OpenAI connection on Apple silicon.
+pub(crate) fn uses_native_responses(api: &model_types::ApiInfo, provider: &str) -> bool {
+    use model_protocols::{ModelProtocol::Responses, ProtocolAuthentication};
+    use model_transport::routing_selection::{Execution, select_api};
+    use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
+
+    let capabilities = [Text, Streaming, Tools];
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && provider == "openai"
+        && select_api(api, provider, Responses, &capabilities, &capabilities, &[], Execution::Relay)
+            .is_ok_and(|route| {
+                route.endpoint.url == "https://api.openai.com/v1/responses"
+                    && matches!(
+                        route.endpoint.authentication,
+                        ProtocolAuthentication::Bearer {} | ProtocolAuthentication::OAuthBearer {}
+                    )
+            })
+}
+
 /// OpenClaw 2026.10.10 ACP is only a bridge. Put the provider on an owned
 /// foreground Gateway, and bind the bridge explicitly to its fresh loopback port.
 pub fn configure(
@@ -103,6 +122,15 @@ pub(crate) fn configure_with_mcp(
         None
     };
     let state = if restricted { profile.directory().join("native") } else { state_directory(profile)? };
+    let api = if profile.model_has_connection
+        && profile.model_api.as_ref().is_some_and(|api| {
+            uses_native_responses(api, &profile.binding.identity().provider)
+        })
+    {
+        "openai-responses"
+    } else {
+        "openai-completions"
+    };
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
     let mut bytes = [0u8; 32];
@@ -124,7 +152,7 @@ pub(crate) fn configure_with_mcp(
             "heartbeat":{"every":"0m"}, "skipBootstrap":true}},
         "models":{"mode":"replace","providers":{"session-provider":{
             "baseUrl":format!("{endpoint}/v1"), "apiKey":"${VW_OPENCLAW_RELAY_TOKEN}",
-            "api":"openai-completions", "models":[{"id":profile.model_alias,"name":"Session model",
+            "api":api, "models":[{"id":profile.model_alias,"name":"Session model",
                 "contextWindow":profile.model_context_limit.max(16000), "maxTokens":profile.model_output_limit.max(1),
                 "reasoning":false,"input":profile.model_input_modalities()}]
         }}}

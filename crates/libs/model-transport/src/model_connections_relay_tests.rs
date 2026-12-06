@@ -668,6 +668,91 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     server.abort();
 }
 
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn openclaw_subscription_replays_tools_and_stops_after_cancellation_or_revocation() {
+    use futures_util::{StreamExt, stream};
+    use std::{convert::Infallible, time::Duration};
+
+    let (capture, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new().route(
+        "/v1/responses",
+        post(move |headers: HeaderMap, body: Bytes| {
+            let capture = capture.clone();
+            async move {
+                let (stream_closed, closed) = tokio::sync::oneshot::channel::<()>();
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                capture.send((headers, request, closed)).unwrap();
+                let hold = stream::poll_fn(move |_| {
+                    let _until_stream_closes = &stream_closed;
+                    std::task::Poll::Pending
+                });
+                let start = stream::once(async {
+                    Ok::<_, Infallible>(Bytes::from_static(concat!(
+                        "data: {\"type\":\"response.created\",\"response\":",
+                        "{\"object\":\"response\",\"status\":\"in_progress\",\"id\":\"upstream\"}}\n\n"
+                    ).as_bytes()))
+                });
+                axum::response::Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(axum::body::Body::from_stream(start.chain(hold)))
+                    .unwrap()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.provider_id = "openai".into();
+    model.api.url = "https://api.openai.com/v1".into();
+    model.api.adapter = "openai-responses".into();
+    model.api.protocols = None;
+    model.capabilities.reasoning = true;
+    let mut binding = subscription_binding();
+    binding.relay.provider = "openai".into();
+    binding.relay.session = "session:openclaw".into();
+    let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+    let transport = ProviderTransport::new().unwrap();
+    let input = br#"{"model":"selected","stream":true,"input":[
+        {"role":"user","content":"Read the probe"},
+        {"type":"reasoning","id":"rs_probe","summary":[],"encrypted_content":"fixture-ciphertext"},
+        {"type":"function_call","call_id":"call_probe","name":"read","arguments":"{}"},
+        {"type":"function_call_output","call_id":"call_probe","output":"fixture result"}
+    ]}"#;
+    let execute = |binding, cancel| {
+        crate::provider_transport::with_loopback_chatgpt(
+            address,
+            transport.execute_bound(binding, &model, &credential, "/v1/responses", input, cancel),
+        )
+    };
+    let cancel = CancellationToken::new();
+    let response = execute(&binding, cancel.clone()).await.unwrap();
+    let (headers, request, closed) = requests.recv().await.unwrap();
+    assert_eq!(headers["authorization"], "Bearer fixture-subscription");
+    assert_eq!(request["model"], "subscription-model");
+    assert_eq!(request["store"], false);
+    assert_eq!(request["include"], json!(["reasoning.encrypted_content"]));
+    assert_eq!(request["input"][1]["encrypted_content"], "fixture-ciphertext");
+    assert_eq!(request["input"][2]["call_id"], "call_probe");
+    assert_eq!(request["input"][3]["call_id"], "call_probe");
+    assert_eq!(request["input"][3]["output"], "fixture result");
+
+    let mut body = response.into_body().into_data_stream();
+    let timeout = Duration::from_secs(5);
+    let frame = tokio::time::timeout(timeout, body.next()).await.unwrap().unwrap().unwrap();
+    assert!(std::str::from_utf8(&frame).unwrap().contains("response.created"));
+    cancel.cancel();
+    assert!(tokio::time::timeout(timeout, body.next()).await.unwrap().is_none());
+    assert!(tokio::time::timeout(timeout, closed).await.unwrap().is_err());
+    let revoked = ConnectionRelayIdentity { revision: "revoked".into(), ..binding.clone() };
+    assert_eq!(execute(&revoked, CancellationToken::new()).await.unwrap_err(), StatusCode::FORBIDDEN);
+    assert!(requests.try_recv().is_err());
+    server.abort();
+}
+
 #[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn model_connection_acp_routes_managed_codex_responses() {

@@ -36,3 +36,13 @@
 - 在同一网关和同一 ACP 会话重放原提示，HTTP 200、curl 退出 0、0.667439 秒，仍在选模阶段返回原协议拒绝。SSE 有 1 个 `chat.error`、0 个 `chat.done`。读回 `session_model`、`selected_model=null`、`connected=false`，同会话中继请求及成功工具写入均为 0。未生成编辑器，未执行产物静态检查、页面检查或 Cargo 验证。
 - 复验前后连接选择、ACP 预设、安装状态、模型来源以及订阅模型目录一致。Rue.js 文件摘要和 Git 状态一致，目标目录仍不存在。未修改临时配置或重启开发网关，复验结束未发现 OpenClaw 进程。追加证据保存在同一私有目录的 `recovery.` 子目录。
 - 等受审 OpenClaw 订阅路由可用后，在原会话使用 `session_model / openai/gpt-6.2-sol` 重放原提示。验收要求订阅模型读回、实际中继推理、至少一次工具写入及结果续接、1 个 `chat.done`、0 个 `chat.error`，随后核对编辑器、运行说明和目录外差异。
+
+## 原生 Responses 路由复验
+
+- 用户批准更新受管合同后，macOS Apple 芯片上的 OpenClaw 可使用绑定 OpenAI 模型的官方 Responses 路由。仍由会话中继验证端点、选定模型和连接凭据。OpenAI 订阅请求关闭服务端存储，允许续传内联工具结果和加密推理。安装接口 HTTP 200、耗时 7.085861 秒，v3 入口及两个补丁文件摘要均符合受管合同。 [路由合同](../../docs/dev/acp/model-connection-acceptance/macos/openclaw.md)
+- 原会话以固定模型通过选模，随即因已绑定的浏览 MCP 带环境变量而被 OpenClaw 的 stdio 规则拒绝。暂时关闭该项目继承的 MCP 后，原会话在其固定的 MCP 选集校验处收到「MCP capability is disabled」。保留原会话绑定和 MCP 门禁。要在该会话完成复验，需要受支持的会话 MCP 缩减入口，或让已绑定服务符合受管 stdio 合同并保留其原有安全设置。
+- 新的对照会话在相同开发数据、项目、原提示、`full_access=true` 和 `openai/gpt-6.2-sol` 下运行，临时关闭项目附加 MCP，使用原生文件工具。HTTP 200、curl 退出 0、154.468292 秒，1 个 `chat.done`、0 个 `chat.error`。读回 `acp-openclaw / openclaw`、`session_model / openai/gpt-6.2-sol`。同会话 16 条中继请求全部 HTTP 200，供应商为 OpenAI，请求和响应模型均为 `gpt-6.2-sol`。
+- 对照会话通过 `apply_patch` 写入编辑器。目标目录新增 6 个项目文件（含运行说明）和 3 个构建产物。静态检查确认本地 Rue.js 别名、输入处理、实时字数和本地草稿保存及恢复，构建产物的 JavaScript 语法检查通过。未执行浏览器行为检查。目录外 Git 状态一致，普通文件摘要仅有 3 个被忽略的 RustCodeGraph 运行文件变化。
+- 在对照会话收到首条模型增量后调用停止接口，HTTP 200 且 `cancelled=true`，SSE 以单个 `chat.error`、`error="cancelled"` 结束，符合现行网关取消语义。端到端验收的取消判定接受该终态，并继续要求上游流实际关闭。
+- 运行 `cargo test -j 4 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_openclaw -- --ignored --exact --nocapture` 时，槽位 2 的编译被既有 `gateway-session/src/host_lifecycle_acceptance.rs:675` 缺少 `cursor` 字段阻塞，退出 101，实际执行 0 项。待该编译错误修复后重跑原生 ACP 夹具，核对真实网关删除合成连接后推理计数保持不变。
+- 项目临时覆盖已移除。连接、预设、安装状态和模型来源与 v3 安装后的基线一致。独立验证网关已退出、临时端口已关闭，保留受管 v3。证据位于原私有证据目录的 `native.` 子目录。

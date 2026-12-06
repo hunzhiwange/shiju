@@ -193,6 +193,7 @@ pub(crate) fn acp_connection_protocol(
         && source == Gemini;
     let openclaw_subscription = agent == "openclaw" && source == Chat;
     let codebuddy_subscription = agent == "codebuddy" && source == Chat && model.connection().is_some();
+    let nova_subscription = agent == "nova" && source == Messages && model.connection().is_some();
     let managed_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && matches!(agent, "autohand" | "deepagents" | "dimcode" | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "hermes" | "iflow" | "kilocode" | "qoder" | "qwen" | "trae")
         && source == Chat
@@ -200,7 +201,7 @@ pub(crate) fn acp_connection_protocol(
     let conversions = if model.provider_id == "openai"
         && (matches!((agent, source), ("claude", Messages) | ("cursor", Chat))
             || auggie_subscription || gemini_subscription || openclaw_subscription || codebuddy_subscription
-            || managed_chat_subscription)
+            || managed_chat_subscription || nova_subscription)
     {
         &responses[..]
     } else {
@@ -214,6 +215,9 @@ pub(crate) fn acp_connection_protocol(
     if route.conversion_required {
         let supported = match agent {
             "claude" => crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route),
+            "nova" if nova_subscription => {
+                model_transport::routing_selection::is_openai_nova_token_sharing_bridge(&route)
+            }
             "cursor" => model_transport::routing_selection::is_openai_chat_responses_bridge(&route),
             "codebuddy" if codebuddy_subscription => {
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)

@@ -110,12 +110,13 @@
           {
             "connection": "chat_gpt",
             "model": "gpt-6.1-sol",
+            "model_tool_call": false,
             "client_protocol": "messages",
             "upstream_protocol": "responses",
             "expected": {
               "outcome": "reject",
               "phase": "selection",
-              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+              "error": "所选模型缺少 ACP 所需的工具调用能力，请更换模型"
             }
           }
         ]

@@ -508,13 +508,32 @@ fn managed_claude_bound_responses_requires_the_official_openai_endpoint() {
     model.api.url = "https://api.openai.com/v1".into();
     model.capabilities.temperature = false;
     assert_eq!(acp_connection_protocol(&model, "claude"), Ok(Messages));
-    assert!(acp_connection_protocol(&model, "nova").is_err());
     let supported = cfg!(all(target_os = "macos", target_arch = "aarch64"));
     assert_eq!(acp_model_connection_filter(Some("claude"))(&model), supported);
     assert_eq!(validate_session_model("claude", &model, &bound_provider(&model), None).is_ok(), supported);
 
     model.provider_id = "other-provider".into();
     assert!(acp_connection_protocol(&model, "claude").is_err());
+}
+
+#[test]
+fn managed_nova_subscription_requires_bound_official_bearer_responses() {
+    use crate::prompt::acp_connection_protocol;
+    use model_protocols::ModelProtocol::Messages;
+
+    let mut model = bound_model("openai", "openai-responses");
+    model.api.url = "https://api.openai.com/v1".into();
+    assert_eq!(
+        acp_connection_protocol(&model, "nova").ok(),
+        cfg!(all(target_os = "macos", target_arch = "aarch64")).then_some(Messages),
+    );
+    for url in ["https://example.invalid/v1", "https://chatgpt.com/backend-api/codex"] {
+        model.api.url = url.into();
+        assert!(acp_connection_protocol(&model, "nova").is_err());
+    }
+    model.api.url = "https://api.openai.com/v1".into();
+    model.capabilities.catalog_execution = None;
+    assert!(acp_connection_protocol(&model, "nova").is_err());
 }
 
 #[test]

@@ -1239,6 +1239,69 @@ mod model_connection_acp_bound_protocol_bridge {
         String::from_utf8(bytes.to_vec()).unwrap()
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn nova_subscription_replays_messages_tool_results_on_bound_responses() {
+        let (address, mut requests, server) = responses_api_inner(true).await;
+        let transport = ProviderTransport::new().unwrap();
+        let mut binding = subscription_binding();
+        binding.relay.session.push_str(":nova");
+        binding.relay.provider = "openai".into();
+        let mut model = responses_model(address);
+        model.provider_id = binding.relay.provider.clone();
+        model.capabilities.reasoning = true;
+        let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let execute = |request: Value| {
+            let (transport, binding, model, credential) = (&transport, &binding, &model, &credential);
+            with_loopback_chatgpt(address, async move {
+                transport
+                    .execute_bound(
+                        binding, model, credential, MESSAGES, request.to_string().as_bytes(),
+                        CancellationToken::new(),
+                    )
+                    .await
+            })
+        };
+
+        let mut request = messages_request();
+        request["temperature"] = json!(1.0);
+        let first = wire(execute(request.clone()).await.unwrap()).await;
+        assert!(data_frames(&first).any(|event| event["type"] == "message_stop"));
+        let (uri, headers, upstream) = requests.try_recv().unwrap();
+        assert_eq!(uri.path(), "/v1/responses");
+        assert_eq!(headers["authorization"], "Bearer fixture-subscription");
+        assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
+        assert_eq!(upstream["store"], false);
+        assert!(upstream.get("max_output_tokens").is_none());
+        assert!(upstream.get("temperature").is_none());
+
+        let signature = data_frames(&first)
+            .find_map(|event| event["delta"]["signature"].as_str().map(str::to_owned))
+            .unwrap();
+        let tool = data_frames(&first)
+            .find(|event| event["content_block"]["type"] == "tool_use")
+            .unwrap();
+        assert_eq!(tool["content_block"]["id"], CALL_ID);
+        request["messages"].as_array_mut().unwrap().extend([
+            json!({"role":"assistant","content":[
+                {"type":"thinking","thinking":"","signature":signature},
+                {"type":"tool_use","id":CALL_ID,"name":"lookup","input":{"key":"value"}}
+            ]}),
+            json!({"role":"user","content":[
+                {"type":"tool_result","tool_use_id":CALL_ID,"content":"found"}
+            ]}),
+        ]);
+        request["stream"] = false.into();
+        let second: Value = serde_json::from_str(&wire(execute(request).await.unwrap()).await).unwrap();
+        assert_eq!(second["stop_reason"], "end_turn");
+        let (_, _, upstream) = requests.try_recv().unwrap();
+        assert_eq!(upstream["stream"], true);
+        assert_eq!(upstream["input"][1]["encrypted_content"], "fixture-auggie-ciphertext");
+        assert_eq!(upstream["input"][2]["call_id"], CALL_ID);
+        assert_eq!(upstream["input"][3]["call_id"], CALL_ID);
+        server.abort();
+    }
+
     #[tokio::test]
     async fn gemini_subscription_uses_the_bound_streaming_responses_route() {
         let (address, mut requests, server) = responses_api().await;

@@ -38,11 +38,15 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         "outputLimit": profile.model_output_limit,
     }))?;
     let path = profile.directory().join("nova-model.json");
+    let token = profile.binding.bearer_token();
+    // Nova's SDK uses x-api-key for bound Messages. A second Authorization
+    // header would be rejected by the relay's single-credential check.
+    let auth_token = if profile.model_has_connection { "" } else { token };
     profile.overlay_environment(HashMap::from([
         ("SHIJU_NOVA_MODEL_CONFIG".into(), path.to_string_lossy().into_owned()),
-        ("SHIJU_NOVA_RELAY_TOKEN".into(), profile.binding.bearer_token().into()),
-        ("ANTHROPIC_AUTH_TOKEN".into(), profile.binding.bearer_token().into()),
-        ("ANTHROPIC_API_KEY".into(), profile.binding.bearer_token().into()),
+        ("SHIJU_NOVA_RELAY_TOKEN".into(), token.into()),
+        ("ANTHROPIC_AUTH_TOKEN".into(), auth_token.into()),
+        ("ANTHROPIC_API_KEY".into(), token.into()),
         ("COMPASS_MODEL".into(), profile.model_alias.clone()),
         ("NODE_OPTIONS".into(), "--no-addons".into()),
         ("COMPASS_TELEMETRY".into(), "false".into()),

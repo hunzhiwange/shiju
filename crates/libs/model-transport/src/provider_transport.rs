@@ -502,6 +502,7 @@ impl ProviderTransport {
         }
         let messages_request = path == "/v1/messages";
         let claude_messages = claude_session && messages_request && identity.provider == "openai";
+        let nova_messages = messages_request && identity.session.ends_with(":nova");
         let responses_request = path == "/v1/responses";
         let source = if gemini_request {
             P::Gemini
@@ -550,7 +551,10 @@ impl ProviderTransport {
             &input,
             streaming_requested || ((named_tool_chat || hermes_chat || iflow_chat || qwen_chat) && chatgpt_plan),
         );
-        let conversions = crate::routing_selection::relay_conversions_for_request(claude_messages);
+        let nova_token_sharing = nova_messages && chatgpt_plan
+            && cfg!(all(target_os = "macos", target_arch = "aarch64"));
+        let conversions =
+            crate::routing_selection::relay_conversions_for_request(claude_messages || nova_token_sharing);
         let route = crate::routing_selection::select(
             model,
             source,
@@ -607,6 +611,9 @@ impl ProviderTransport {
         }
         let claude_subscription = claude_codex_oauth
             || (claude_messages && chatgpt_plan && official_responses);
+        let nova_subscription = nova_token_sharing
+            && crate::routing_selection::is_openai_nova_token_sharing_bridge(&route);
+        let messages_subscription = claude_subscription || nova_subscription;
         let cursor_subscription = identity.session.ends_with(":cursor")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -790,13 +797,14 @@ impl ProviderTransport {
             && official_responses;
         let buffered_chat_subscription = hermes_subscription || iflow_subscription || qwen_subscription
             || named_tool_subscription;
-        let upstream_streaming = streaming_requested || claude_subscription || buffered_chat_subscription;
+        let upstream_streaming = streaming_requested || messages_subscription || buffered_chat_subscription;
         if chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription {
             crate::routing_selection::validate_chatgpt_plan(
                 &route,
                 &required,
                 upstream_streaming,
                 claude_subscription,
+                nova_subscription,
             )
             .inspect_err(|status| {
                 tracing::warn!(
@@ -816,10 +824,10 @@ impl ProviderTransport {
             })?;
         }
         // The direct Messages bridge preserves text and tool ordering on the OpenAI
-        // Responses API. A bound Claude SDK also uses it with the ChatGPT plan.
+        // Responses API, including the reviewed Messages clients on the ChatGPT plan.
         let messages_responses = messages_request
             && matches!(&credential, CredentialSource::Bound(_))
-            && (!chatgpt_plan || claude_subscription)
+            && (!chatgpt_plan || messages_subscription)
             && (official_responses || claude_codex_oauth);
         if claude_responses_effort.is_some() && !(claude_messages && messages_responses) {
             return Err(StatusCode::FORBIDDEN);
@@ -950,10 +958,10 @@ impl ProviderTransport {
             if required.contains(&C::Tools) && !model.capabilities.toolcall {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
-            let upstream_owns_sampling = claude_subscription
+            let upstream_owns_sampling = messages_subscription
                 || (claude_session && identity.provider == "openai" && !model.capabilities.temperature);
             if upstream_owns_sampling && input["temperature"].as_f64() == Some(1.0) {
-                // Claude's reviewed SDK supplies this default when thinking is off.
+                // The reviewed Messages clients can supply this default.
                 input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature");
             }
             (_, _, search) = model_protocol::hosted_search::request(&input)?;
@@ -976,15 +984,14 @@ impl ProviderTransport {
             {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
-            if claude_subscription {
+            if messages_subscription {
                 // The Messages SDK requires an output limit. Validate it against the
                 // selected model above, then let the subscription endpoint set the limit.
                 converted
                     .as_object_mut()
                     .ok_or(StatusCode::BAD_REQUEST)?
                     .remove("max_output_tokens");
-                // Claude also makes non-streaming requests. The subscription expects
-                // SSE, so convert the final response back to JSON for those callers.
+                // The subscription expects SSE, including for clients requesting JSON.
                 converted["stream"] = true.into();
             }
             converted["model"] = model.api.id.clone().into();
@@ -1058,7 +1065,8 @@ impl ProviderTransport {
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
             || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription
-            || dimcode_subscription || dirac_subscription || glm_subscription || grok_subscription)
+            || dimcode_subscription || dirac_subscription || glm_subscription || grok_subscription
+            || nova_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);

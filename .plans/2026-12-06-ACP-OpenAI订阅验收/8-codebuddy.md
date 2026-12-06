@@ -29,3 +29,10 @@
 - CodeBuddy 受管驱动使用 Chat Completions，订阅连接使用 Responses，实测符合 macOS 合同的协议拒绝预期。现有无状态桥无法回放带加密状态的 Responses 推理项。CodeBuddy 驱动还要求模型支持温度，当前订阅模型目录不具备该能力。本轮无可用的受管兼容路由。复验条件是提供兼容路由并验证跨工具续轮的推理状态、工具 ID 和 CodeBuddy 的温度约束，再用原会话提交原提示。 [macOS 合同](../../docs/dev/acp/model-connection-acceptance/macos/codebuddy.md) · [选模准入](../../crates/libs/llm-runtime/src/prompt.rs#L162) · [驱动约束](../../crates/libs/llm-runtime/src/acp/model_source/drivers/codebuddy.rs#L7) · [推理回放](../../crates/libs/model-protocol/src/protocol_bridge_response.rs#L95)
 - 两轮结束时 `acpdemo/codebuddy/` 均不存在，真实文件写入为 0，Rue.js 普通文件摘要和目录外 Git 状态一致。编辑器静态检查、页面行为检查及 Cargo 验证均未运行。
 - 临时配置已恢复。两轮停用操作均为 HTTP 200，结束时预设显式保存为 `enabled=false`，有效预设列表、项目连接选择、受管安装列表和 ACP 模型来源均与基线一致。排序后供应商目录一致，网关模型列表仅生成时间变化。开发网关保持原 PID，保留原有受管 v2。原始证据和脱敏回执保存在开发数据目录下以 `acp-codebuddy-subscription.` 开头的私有目录，权限为 0700，请求头为 0600。
+
+## 共享工作区复核
+
+- CodeBuddy macOS 驱动对 Chat 和 Responses 上游适配器都固定发出 Chat。受管 v2 补丁仅涉及技能发现及 ACP 工具交互，没有接入 Responses。共享工作区的相关未提交改动针对 Copilot 入口和 Claude 的 Messages 中继，CodeBuddy 的协议规则保持原状。 [macOS 驱动断言](../../crates/libs/llm-runtime/src/acp/model_source/drivers/codebuddy_macos_tests.rs#L5) · [受管补丁](../../patches/acp-model-source/codebuddy/patch.json)
+- 复核已有替代路径。Cursor 对订阅的转换按会话代理区分，现有 Chat 转换仍拒绝带加密状态的推理项。Claude 的签名推理块依赖 Messages 载体。Codex 的绑定在客户端从原生 Responses 开始，CodeBuddy 受管驱动无法直接采用。回环 Chat 夹具、Chat API key 和 `cli_local` 各自有不同的连接或模型来源合同，无法满足本项固定订阅验收。当前驱动还在启动前检查温度能力，实际订阅模型仍为 `temperature=false`。 [中继协议与订阅分支](../../crates/libs/model-transport/src/provider_transport.rs#L565) · [温度约束断言](../../crates/libs/llm-runtime/src/host_migration_21_tests/codebuddy.rs#L90)
+- 本轮只读复核，网关 PID 和二进制摘要与实测一致。CodeBuddy 预设停用，未发现 CodeBuddy 进程，目标目录仍不存在。受管安装、订阅连接及模型来源均已读回，项目连接和模型来源与验收基线一致。本轮没有重复发送相同请求，前两轮原会话的拒绝仍是最近的执行结果。
+- 保持已阻塞。复验需要受审的 CodeBuddy 受管版本或中继路由，能够绑定当前 OpenAI 订阅、按实际能力处理采样参数、跨工具续轮回放同一会话的推理状态和工具 ID，并保留现有取消及撤权约束。满足后用原会话重放原提示并收集 SSE、模型读回、订阅用量、工具写入和编辑器检查证据。

@@ -689,6 +689,15 @@ pnpm exec vite --config acpdemo/kilocode/vite.config.mjs
 pnpm exec vite --config acpdemo/kimi/vite.config.mjs
 ```
 
+## Kiro 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关安装受管 Kiro 3.0.0，并通过 `acp-kiro / kiro` 重放 Rue.js 编辑器提示。会话读回 `full_access=true` 和 `session_model / openai/gpt-6.2-sol`。同会话中继账本记录 36 条 OpenAI HTTP 200，其中 32 条成功并读回 `gpt-6.2-sol`，4 条记录为上游请求失败。
+
+首个连接 HTTP 200、curl 28、300.006148 秒。沿同一请求 ID 和游标续传，HTTP 200、curl 0、159.743841 秒。合并后有 1 个 `chat.done`、0 个 `chat.error`，正常停止。
+
+Kiro 工具实际写入 `acpdemo/kiro/` 的 5 个交付文件。静态核对确认引用本仓库 Rue 源码，Vite 构建通过。Chrome 首次因状态定位器匹配两个元素失败，修正定位器后，混合文本实时计数、刷新恢复、清空及存储禁用场景通过。目标外 Git 状态一致，普通文件差异限 RustCodeGraph 的忽略缓存。预设已恢复停用，项目订阅连接与基线一致。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/16-kiro.md)
+
+
 # Kiro 验收
 
 2026-11-13：**指定模型实际创建编辑器成功**。批次 16，批次 15 Kimi 已结束归档。按最新授权，以完整编辑器文件及运行说明实际落盘为终点；未执行浏览器、编辑器构建或创建后的额外回归，不将这些检查记为通过。

@@ -1844,3 +1844,11 @@ macOS arm64 的托管安装已实测，指定模型和 Rue.js 落盘验收仍阻
 - 原请求的成功会话 `ses_1ede8fe02001DMLlZQYPMmLGm1` 返回 HTTP 200、curl 退出 0、198.310074 秒，收到一个 `chat.done` 且无 `chat.error`。运行中 summary/options 确认 `acp-cortex-code`、`cortex-code`、`full_access=true`、`connected=true`、`access_status.support=client_only`。运行中与终态重读均为 `source=session_model`、`provider_id=alibaba-token-plan-cn`、`model=alibaba-token-plan-cn/deepseek-v4.1-flash-1017`。完成后连接释放。共 47 条工具完成事件，含 7 个不同写入调用。
 - 在 `acpdemo/cortex-code/` 核对 `index.html`、`package.json`、`tsconfig.json`、`vite.config.ts`、`src/main.tsx`、`src/style.css` 和 `README.md`。Vite 通过工作区链接读取本仓库 `@rue-js/rue` 的现有构建产物，包入口已核实存在。源码用 Rue 的 signal 和 textarea 实现实时 Unicode 字符数，输入即保存到 localStorage，初始化恢复，README 给出启动命令。未运行页面构建、浏览器或桌面验证。
 - 成功轮 Rue.js 摘要从 6359 项增至 6366 项，差异仅以上 7 个文件。预设恢复为原停用值并重新读回，私有完整配置仅多一个显式停用覆写。两个回环网关均退出 0，端口 56147、56489 已关闭，两份私有租户副本均清理。原开发配置未收到 PATCH。原始证据和逐项校验保存于本机 0700 目录 `/tmp/shiju-cortex-local.Pi6oxR/`，Rue.js 产物留在其工作区。
+
+## Cortex Code 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验受管 Cortex Code 1.2.46 v6。修复绑定 OpenAI 订阅的 Chat → Responses 准入，并为 GPT 模型保留经原生审批的 `write` 和 `edit`。原会话固化了发现失败的 MCP 配置，归档后以本项临时空 MCP 选择新建会话。
+
+最终重放原提示返回 HTTP 200、curl 0、64.167021 秒，SSE 有 1 个 `chat.done` 和 0 个 `chat.error`。会话读回 `acp-cortex-code / cortex-code`、`full_access=true`、`session_model / openai/gpt-6.2-sol`。同会话中继账本有 6 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+三个原生编辑调用完成，在 `acpdemo/cortex-code/` 写入页面入口、Rue 编辑器和运行说明。静态核对本仓库 Rue 引用、实时字数、`localStorage` 保存与恢复，并解析了 TSX 语法。目录外摘要差异仅涉及五个 Git 忽略的 RustCodeGraph 运行文件。有效预设恢复停用并继承 MCP，项目订阅选择恢复基线，临时网关已关闭。未运行浏览器或页面构建。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/32-cortex-code.md)

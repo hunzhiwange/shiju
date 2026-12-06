@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import threading
 
 
-MODEL = 'cortex-mcp-probe'
+MODEL = 'gpt-6.2-sol'
 TOOLS = (
     ('query', {'search': 'createRueSiteApp'}, 'createRueSiteApp'),
     ('callers', {'symbol': 'createRueSiteApp'}, 'mountRueSiteApp'),

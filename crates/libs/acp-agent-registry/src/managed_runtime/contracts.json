@@ -68,7 +68,7 @@
     "files": {
       "cortex": "f92a402ec97d4a3d3fff7c7b34c835654d5d0e8eb658340b176ee7fe6e082dfa",
       "cortex-native": "f9753a0da7a733d4e782dfe633c7bd4fd5faca7b4960352d0aa464b62441178a",
-      "cortex-local": "9d2395d46b6497d398c928f6d328b521f141584a5dc041eeee305ebc222b2cf9",
+      "cortex-local": "2afa1e769621025531101f267b6081ccf597b8dc1123e56875e12c39338ab78b",
       "mcp_bridge.py": "3d64a35787047eaf3210ae6187434209e585ce223875200bd4a5e452bfdb6ece"
     }
   },

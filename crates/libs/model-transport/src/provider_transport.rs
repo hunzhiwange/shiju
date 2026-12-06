@@ -684,12 +684,13 @@ impl ProviderTransport {
         if grok_subscription {
             prepare_grok_subscription(&mut input, &identity.model)?;
         }
-        let sigit_chat = source == P::Chat && identity.session.ends_with(":sigit");
-        let sigit_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-            && sigit_chat
+        let native_chat = source == P::Chat
+            && (identity.session.ends_with(":sigit") || identity.session.ends_with(":cortex-code"));
+        let native_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && native_chat
             && chatgpt_plan
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
-        if sigit_chat && route.conversion_required && !sigit_subscription {
+        if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
         let droid_chat = source == P::Chat && identity.session.ends_with(":droid");
@@ -795,7 +796,7 @@ impl ProviderTransport {
                 || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
                 || kilocode_subscription || qoder_subscription || qwen_subscription || trae_subscription
                 || named_tool_subscription || dimcode_subscription || dirac_subscription || glm_subscription
-                || grok_subscription || sigit_subscription;
+                || grok_subscription || native_chat_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -1099,7 +1100,7 @@ impl ProviderTransport {
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
             || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription
             || dimcode_subscription || dirac_subscription || glm_subscription || grok_subscription
-            || managed_messages_subscription || sigit_subscription)
+            || managed_messages_subscription || native_chat_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);

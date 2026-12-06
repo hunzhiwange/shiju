@@ -9,7 +9,7 @@ SUPPLIER_SHA256 = 'f9753a0da7a733d4e782dfe633c7bd4fd5faca7b4960352d0aa464b624411
 SEA_OFFSET = 86687744
 
 
-def rewrite_script(binary, sea_offset):
+def rewrite_script(binary, sea_offset, *, use_native_write_tools=False):
     # Node SEA v22 stores the script inline. This release has no startup snapshot
     # or code cache. Keep the serialized fields that follow the script intact.
     magic, flags, format = struct.unpack_from('<IIB', binary, sea_offset)
@@ -78,6 +78,11 @@ def rewrite_script(binary, sea_offset):
     # The native terminal probe would start osascript. Managed contexts forbid
     # all child processes and use ACP for permission prompts.
     replace('function Ej_(){if(', 'function Ej_(){if(shijuLocal()||')
+    if use_native_write_tools:
+        # The managed tool list permits write/edit with native approval. Keep
+        # them for GPT models instead of substituting the unavailable apply_patch.
+        replace('fqe()&&uCm(this.getModel())){r=r.filter',
+                '!shijuLocal()&&fqe()&&uCm(this.getModel())){r=r.filter')
     replace('a=this.resolveActiveToolDefinitions();zi.info(`BENCHMARK: Making ${e.id}',
             'a=this.resolveActiveToolDefinitions();if(shijuLocal())a=a.filter(t=>shijuTool(t.name));'
             'zi.info(`BENCHMARK: Making ${e.id}')
@@ -95,7 +100,7 @@ def patch(source, destination):
     binary = bytearray(Path(source).read_bytes())
     if hashlib.sha256(binary).hexdigest() != SUPPLIER_SHA256:
         raise RuntimeError('Cortex Code supplier executable checksum mismatch')
-    size_offset, start, size, script = rewrite_script(binary, SEA_OFFSET)
+    size_offset, start, size, script = rewrite_script(binary, SEA_OFFSET, use_native_write_tools=True)
     segment = binary.index(b'NODE_SEA\0', 32, 4096) - 8
     section = segment + 72
     if (struct.unpack_from('<II', binary, segment) != (0x19, 152)

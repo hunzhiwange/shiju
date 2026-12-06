@@ -690,7 +690,7 @@ impl ProviderTransport {
         let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
         let harn_chat = source == P::Chat && identity.session.ends_with(":harn");
         let native_chat = corust_chat || harn_chat || junie_chat || (source == P::Chat
-            && [":cortex-code", ":poolside", ":sigit", ":stakpak"]
+            && [":cortex-code", ":poolside", ":sigit", ":stakpak", ":vtcode"]
                 .into_iter()
                 .any(|suffix| identity.session.ends_with(suffix)));
         let native_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
@@ -699,6 +699,10 @@ impl ProviderTransport {
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
         if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
+        }
+        let vtcode_subscription = native_chat_subscription && identity.session.ends_with(":vtcode");
+        if vtcode_subscription {
+            prepare_vtcode_subscription(&mut input)?;
         }
         let stakpak_subscription = native_chat_subscription && identity.session.ends_with(":stakpak");
         // The reviewed Stakpak profile sends a fixed temperature. Responses chooses sampling.
@@ -865,7 +869,7 @@ impl ProviderTransport {
             && native_responses
             && official_responses;
         let buffered_chat_subscription = hermes_subscription || iflow_subscription || qwen_subscription
-            || named_tool_subscription || junie_subscription;
+            || named_tool_subscription || junie_subscription || vtcode_subscription;
         let upstream_streaming = streaming_requested || messages_subscription || buffered_chat_subscription;
         if chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription {
             crate::routing_selection::validate_chatgpt_plan(
@@ -1080,7 +1084,7 @@ impl ProviderTransport {
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
             || named_tool_subscription || corust_subscription || harn_subscription || junie_subscription
-            || poolside_subscription || stakpak_subscription
+            || poolside_subscription || stakpak_subscription || vtcode_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
@@ -1534,6 +1538,23 @@ fn prepare_poolside_subscription(input: &mut serde_json::Value) -> Result<(), St
         for tool in tools {
             if tool["type"] == "function" {
                 remove_cache_hint(tool)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn prepare_vtcode_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    if let Some(tools) = input.get_mut("tools") {
+        for tool in tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)? {
+            let tool = tool.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+            // VT Code sends the same definition both flat and nested.
+            for field in ["name", "description", "parameters"] {
+                if let Some(value) = tool.remove(field)
+                    && tool.get("function").and_then(|function| function.get(field)) != Some(&value)
+                {
+                    return Err(StatusCode::UNPROCESSABLE_ENTITY);
+                }
             }
         }
     }

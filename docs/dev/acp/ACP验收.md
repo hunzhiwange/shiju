@@ -1892,3 +1892,11 @@ Harn 在 `acpdemo/harn/` 实际写入四个文件。静态核对了 Rue 源码�
 最终用原提示在替代会话完成验收。HTTP 200、curl 0、68.629960 秒，收到一个 `chat.done`、零个 `chat.error`。推理账本五条 OpenAI HTTP 200，请求及响应模型均为 `gpt-6.2-sol`。执行期间读回 `acp-stakpak / stakpak`、`full_access=true`、`connected=true` 和 `session_model / openai/gpt-6.2-sol`。连接释放后仍可读回模型绑定。
 
 两条原生编辑工具成功写入 `acpdemo/stakpak/index.html` 和 `README.md`。静态核对本地 Rue 浏览器构建、纯文本输入、实时字数、草稿保存恢复和运行说明。目标外仅四个 Git 忽略的 RustCodeGraph 运行文件变化。有效预设、连接和安装状态已恢复，两个临时网关退出。选模和中继定向测试各通过一项。页面和浏览器未运行。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/37-stakpak.md)
+
+## VT Code 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关核实受管 VT Code 0.183.0 v1。首轮在选模阶段拒绝 Chat → Responses。修复接通已绑定的官方 OpenAI Token Sharing，在上游流完成后向 VT Code 返回 Chat JSON。受审启动器设置固定 ACP 开关，私有配置使用独立提供商名称，中继仅在平面和嵌套工具定义一致时移除重复字段。
+
+归档无法恢复的会话后，用原提示在替代会话完成验收。HTTP 200、curl 0、47.963968 秒，SSE 一个 `chat.done`、零个 `chat.error`。执行期间读回 `acp-vtcode / vtcode`、`full_access=true`、`connected=true` 和 `session_model / openai/gpt-6.2-sol`。五条 OpenAI 推理均为 HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+一个原生补丁调用写入 `acpdemo/vtcode/index.html` 和 `README.md`。静态核对本仓库 Rue 浏览器构建、纯文本输入、实时字数、草稿恢复及运行说明。目标外仅两个 Git 忽略的 RustCodeGraph 运行文件变化。有效预设、连接和安装状态恢复，四个临时网关均退出。两项定向测试通过。未运行页面或浏览器。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/38-vtcode.md)

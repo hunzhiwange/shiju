@@ -1579,6 +1579,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    async fn vtcode_subscription_buffers_responses_and_replays_tool_history() {
+        check_chat_subscription_tool_history("vtcode").await;
+    }
+
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1681,6 +1687,22 @@ mod model_connection_acp_bound_protocol_bridge {
         if matches!(agent, "dimcode" | "dirac" | "glm-acp-agent") {
             chat["stream_options"] = json!({"include_usage": true});
             chat["tool_choice"] = json!("auto");
+        }
+        if agent == "vtcode" {
+            chat["stream"] = false.into();
+            chat["tool_choice"] = json!("auto");
+            let tool = &mut chat["tools"][0];
+            tool["function"]["description"] = json!("Lookup tool");
+            for field in ["name", "description", "parameters"] {
+                tool[field] = tool["function"][field].clone();
+            }
+            let mut mismatched = chat.clone();
+            mismatched["tools"][0]["name"] = json!("different-tool");
+            assert_eq!(
+                execute(&binding, mismatched, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
         }
         if agent == "junie" {
             chat["stream"] = false.into();
@@ -1850,7 +1872,7 @@ mod model_connection_acp_bound_protocol_bridge {
         if matches!(agent, "dirac" | "kilocode") {
             assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
         }
-        let mut call = if matches!(agent, "autohand" | "junie") {
+        let mut call = if matches!(agent, "autohand" | "junie" | "vtcode") {
             assert_eq!(upstream["stream"], true);
             let response: Value = serde_json::from_str(&first).unwrap();
             assert_eq!(response["choices"][0]["finish_reason"], "tool_calls");
@@ -1943,7 +1965,7 @@ mod model_connection_acp_bound_protocol_bridge {
             continuation.as_object_mut().unwrap().remove("stream_options");
         }
         let second = wire(execute(&binding, continuation, CancellationToken::new()).await.unwrap()).await;
-        if matches!(agent, "autohand" | "deepagents" | "junie") {
+        if matches!(agent, "autohand" | "deepagents" | "junie" | "vtcode") {
             assert!(serde_json::from_str::<Value>(&second).unwrap()["choices"].is_array());
         } else {
             assert!(second.contains("data: [DONE]"));

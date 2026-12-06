@@ -228,9 +228,9 @@ fn connection_launch_config<'a>(
 ) -> anyhow::Result<std::borrow::Cow<'a, agent_config::schema::AcpAgentConfig>> {
     use std::borrow::Cow;
 
-    // Linux VT Code's stock launch uses these two switches. The reviewed
-    // model sandbox enables ACP through the request-owned read-only TOML.
-    let config = if LINUX_GNU
+    // The reviewed VT Code sandbox supplies ACP activation through the Linux
+    // read-only TOML or the macOS launcher.
+    let config = if (LINUX_GNU || cfg!(all(target_os = "macos", target_arch = "aarch64")))
         && agent == "vtcode"
         && config.args == ["acp"]
         && config.env.len() == 2

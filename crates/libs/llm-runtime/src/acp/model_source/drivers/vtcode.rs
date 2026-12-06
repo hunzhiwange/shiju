@@ -63,6 +63,9 @@ pub fn configure(
         profile.model_supports_tool_call && !model.is_empty() && !provider.is_empty(),
         "VT Code requires a selected tool-capable model"
     );
+    // VT Code reserves "openai" for its built-in provider. The private custom
+    // provider still sends the bound model to the same session relay.
+    let provider = if provider == "openai" { "shiju-relay" } else { provider.as_str() };
     let quote = serde_json::to_string::<str>;
     #[cfg(target_os = "linux")]
     let api_key = "";

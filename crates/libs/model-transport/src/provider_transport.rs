@@ -599,6 +599,11 @@ impl ProviderTransport {
         );
         let normalize_responses =
             native_responses && (chatgpt_plan || (responses_acp && codex_quota.is_some()));
+        let openclaw_subscription = agent == Some("openclaw")
+            && identity.provider == "openai"
+            && chatgpt_plan
+            && native_responses
+            && official_responses;
         let upstream_streaming = streaming_requested || claude_subscription;
         if chatgpt_plan || claude_codex_oauth || cursor_subscription {
             crate::routing_selection::validate_chatgpt_plan(
@@ -609,11 +614,6 @@ impl ProviderTransport {
             )
             .inspect_err(|status| {
                 tracing::warn!(
-        let openclaw_subscription = agent == Some("openclaw")
-            && identity.provider == "openai"
-            && chatgpt_plan
-            && native_responses
-            && official_responses;
                     status = status.as_u16(),
                     streaming = streaming_requested,
                     ?required,

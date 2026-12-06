@@ -56,6 +56,29 @@ async fn converted_events(frames: impl IntoIterator<Item = Value>) -> Vec<Value>
     events(std::str::from_utf8(&bytes).unwrap())
 }
 
+#[tokio::test]
+async fn response_metadata_does_not_interrupt_messages_stream() {
+    let metadata = json!({
+        "type": "response.metadata",
+        "response_id": "resp_43",
+        "metadata": {},
+        "error": null,
+    });
+    let events =
+        converted_events([created(), metadata, terminal(json!([message("answer")]))]).await;
+    assert_eq!(events.last().unwrap()["type"], "message_stop");
+    assert_eq!(assistant_blocks(&events)[0]["text"], "answer");
+
+    let mut decoder = Decoder::new("selected".into());
+    frame(&mut decoder, created());
+    for invalid in [
+        json!({"type":"response.metadata","response_id":"other"}),
+        json!({"type":"response.metadata","response_id":"resp_43","error":{"code":"server_error"}}),
+    ] {
+        assert_eq!(decoder.frame(&invalid.to_string()), Err(StatusCode::BAD_GATEWAY));
+    }
+}
+
 fn assistant_blocks(events: &[Value]) -> Vec<Value> {
     let mut content = Vec::<Value>::new();
     let mut arguments = Vec::<String>::new();

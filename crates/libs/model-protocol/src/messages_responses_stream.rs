@@ -17,6 +17,46 @@ fn event(value: Value) -> String {
     format!("event: {}\ndata: {value}\n\n", value["type"].as_str().unwrap_or("error"))
 }
 
+fn stream_failure(stage: &'static str, reason: &'static str) -> StatusCode {
+    tracing::warn!(stage, reason, "Responses-to-Messages stream failed");
+    INVALID
+}
+
+fn read_chunk(next: Option<Result<Bytes, axum::Error>>) -> Result<Bytes, StatusCode> {
+    match next {
+        Some(Ok(bytes)) => Ok(bytes),
+        Some(Err(_)) => Err(stream_failure("upstream_stream", "read_error")),
+        None => Err(stream_failure("upstream_stream", "eof_before_terminal")),
+    }
+}
+
+fn event_kind(ty: &str) -> &'static str {
+    // Classify only known protocol constants. Arbitrary upstream strings can echo payloads.
+    match ty {
+        "response.metadata" => "response.metadata",
+        "codex.rate_limits" => "codex.rate_limits",
+        "responsesapi.websocket_timing" => "responsesapi.websocket_timing",
+        "response.queued" => "response.queued",
+        "response.created" | "response.in_progress" => "response_start",
+        "response.completed" | "response.incomplete" => "response_terminal",
+        "response.output_item.added" => "output_item_added",
+        "response.output_item.done" => "output_item_done",
+        "response.function_call_arguments.delta" | "response.function_call_arguments.done" => {
+            "function_call_arguments"
+        }
+        "response.output_text.delta" | "response.output_text.done" | "response.output_text.annotation.added" => {
+            "output_text"
+        }
+        "response.content_part.added" | "response.content_part.done" => "content_part",
+        "response.refusal.delta" | "response.refusal.done" => "refusal",
+        "response.web_search_call.in_progress"
+        | "response.web_search_call.searching"
+        | "response.web_search_call.completed" => "web_search",
+        ty if ty.starts_with("response.reasoning_summary_") => "reasoning_summary",
+        _ => "other",
+    }
+}
+
 struct Block {
     index: usize,
     kind: &'static str,
@@ -300,14 +340,38 @@ impl Decoder {
     }
 
     pub fn frame(&mut self, data: &str) -> Result<String, StatusCode> {
-        let value: Value = serde_json::from_str(data).map_err(|_| INVALID)?;
-        let ty = value["type"].as_str().ok_or(INVALID)?;
+        let value: Value = serde_json::from_str(data)
+            .map_err(|_| stream_failure("upstream_stream", "invalid_event_json"))?;
+        let ty = value["type"]
+            .as_str()
+            .ok_or_else(|| stream_failure("upstream_stream", "missing_event_type"))?;
         if self.done {
             return Err(INVALID);
         }
-        if matches!(ty, "error" | "response.failed" | "response.cancelled") {
-            return Err(INVALID);
+        match ty {
+            "error" => return Err(stream_failure("upstream_stream", "error_event")),
+            "response.failed" => return Err(stream_failure("upstream_stream", "response_failed")),
+            "response.cancelled" => {
+                return Err(stream_failure("upstream_stream", "response_cancelled"));
+            }
+            "response.metadata" if !value["error"].is_null() => {
+                return Err(stream_failure("upstream_stream", "response_metadata_error"));
+            }
+            _ => {}
         }
+
+        self.convert_frame(&value, ty).inspect_err(|_| {
+            tracing::warn!(
+                stage = "conversion",
+                event_kind = event_kind(ty),
+                has_output_index = value["output_index"].is_u64(),
+                stream_started = self.id.is_some(),
+                "Responses-to-Messages stream failed"
+            );
+        })
+    }
+
+    fn convert_frame(&mut self, value: &Value, ty: &str) -> Result<String, StatusCode> {
         let mut out = String::new();
         if matches!(ty, "response.created" | "response.in_progress") {
             return self.start(&value["response"]);
@@ -354,6 +418,13 @@ impl Decoder {
             return Err(INVALID);
         }
         if matches!(ty, "response.queued") {
+            return Ok(out);
+        }
+        if ty == "response.metadata" {
+            if value.get("response_id").is_some_and(|id| id.as_str() != self.id.as_deref()) {
+                return Err(INVALID);
+            }
+            // This event describes the response, so it has no Messages content block.
             return Ok(out);
         }
         let index = value["output_index"].as_u64().ok_or(INVALID)?;
@@ -438,11 +509,17 @@ impl Decoder {
             if self.done {
                 break;
             }
-            self.size = self.size.checked_add(fragment.len()).ok_or(INVALID)?;
+            let limit_failure = || stream_failure("conversion", "stream_size_limit");
+            self.size = self.size.checked_add(fragment.len()).ok_or_else(limit_failure)?;
             if self.size > LIMIT {
-                return Err(INVALID);
+                return Err(limit_failure());
             }
-            for line in self.lines.push(fragment, LIMIT).map_err(|_| INVALID)? {
+            for line in self.lines.push(fragment, LIMIT).map_err(|error| match error {
+                super::sse_framing::InvalidStream::LimitExceeded => limit_failure(),
+                super::sse_framing::InvalidStream::Malformed => {
+                    stream_failure("upstream_stream", "invalid_sse_framing")
+                }
+            })? {
                 if line.is_empty() {
                     if !self.data.is_empty() {
                         let data = std::mem::take(&mut self.data);
@@ -483,10 +560,7 @@ pub async fn with_search(
             }
             loop {
                 let next = tokio::select! { biased; () = cancel.cancelled() => return None, next = stream.next() => next };
-                let result = match next {
-                    Some(Ok(bytes)) => decoder.push(&bytes),
-                    _ => Err(INVALID),
-                };
+                let result = read_chunk(next).and_then(|bytes| decoder.push(&bytes));
                 match result {
                     Ok(out) if out.is_empty() => continue,
                     Ok(out) => {
@@ -528,7 +602,7 @@ pub async fn collect(
             () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
             next = stream.next() => next,
         };
-        let bytes = next.ok_or(INVALID)?.map_err(|_| INVALID)?;
+        let bytes = read_chunk(next)?;
         decoder.push(&bytes)?;
     }
     decoder.final_message.ok_or(INVALID)
@@ -541,5 +615,5 @@ fn require_event_stream(response: &Response) -> Result<(), StatusCode> {
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.starts_with("text/event-stream"))
         .then_some(())
-        .ok_or(INVALID)
+        .ok_or_else(|| stream_failure("upstream_stream", "unexpected_content_type"))
 }

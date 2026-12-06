@@ -905,16 +905,6 @@ impl ProviderTransport {
                 );
             })?;
         }
-        // The direct Messages bridge preserves text and tool ordering on the OpenAI
-        // Responses API, including the reviewed Messages clients on the ChatGPT plan.
-        let messages_responses = messages_request
-            && matches!(&credential, CredentialSource::Bound(_))
-            && (!chatgpt_plan || messages_subscription)
-            && (official_responses || claude_codex_oauth);
-        if claude_responses_effort.is_some() && !(claude_messages && messages_responses) {
-            return Err(StatusCode::FORBIDDEN);
-        }
-        let mut search = model_protocol::hosted_search::Search::default();
         if openclaw_subscription && model.capabilities.reasoning {
             // OpenClaw replays inline history. Request the opaque reasoning item
             // needed for subsequent tool results with storage disabled.
@@ -930,6 +920,16 @@ impl ProviderTransport {
                 include.push(encrypted_reasoning);
             }
         }
+        // The direct Messages bridge preserves text and tool ordering on the OpenAI
+        // Responses API, including the reviewed Messages clients on the ChatGPT plan.
+        let messages_responses = messages_request
+            && matches!(&credential, CredentialSource::Bound(_))
+            && (!chatgpt_plan || messages_subscription)
+            && (official_responses || claude_codex_oauth);
+        if claude_responses_effort.is_some() && !(claude_messages && messages_responses) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let mut search = model_protocol::hosted_search::Search::default();
         let thinking = (messages_request
             && !native
             && route.target == P::Chat
@@ -1345,6 +1345,14 @@ impl ProviderTransport {
         let mut response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential, identity,
         ).await?;
+        if messages_responses && let Some(subscription) = credential.responses_subscription() {
+            tracing::debug!(
+                subscription,
+                status = response.status().as_u16(),
+                client_streaming = streaming,
+                "Subscription Messages relay received Responses headers"
+            );
+        }
         if !response.status().is_success() {
             return crate::execution::reject(response, &cancel, &body, credential, responses_request)
                 .await;

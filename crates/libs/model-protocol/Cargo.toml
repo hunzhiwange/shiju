@@ -21,6 +21,7 @@ futures-util = "0.3.32"
 model-protocols = { path = "../model-protocols" }
 tokio-util = "0.7.18"
 tokio = { version = "1", features = ["macros"] }
+tracing = "0.1"
 
 model-relay-state = { path = "../model-relay-state" }
 model-reasoning = { path = "../model-reasoning" }

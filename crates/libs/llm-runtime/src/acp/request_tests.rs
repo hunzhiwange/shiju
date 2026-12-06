@@ -425,6 +425,24 @@ fn managed_autohand_subscription_requires_bound_official_responses() {
 }
 
 #[test]
+fn managed_deepagents_subscription_requires_bound_official_responses() {
+    use crate::prompt::acp_connection_protocol;
+    use model_protocols::ModelProtocol::Chat;
+
+    let mut model = bound_model("openai", "openai-responses");
+    model.api.url = "https://api.openai.com/v1".into();
+    assert_eq!(
+        acp_connection_protocol(&model, "deepagents").ok(),
+        cfg!(all(target_os = "macos", target_arch = "aarch64")).then_some(Chat),
+    );
+    model.api.url = "https://example.invalid/v1".into();
+    assert!(acp_connection_protocol(&model, "deepagents").is_err());
+    model.api.url = "https://api.openai.com/v1".into();
+    model.capabilities.catalog_execution = None;
+    assert!(acp_connection_protocol(&model, "deepagents").is_err());
+}
+
+#[test]
 fn managed_claude_bound_responses_requires_the_official_openai_endpoint() {
     use crate::prompt::{acp_connection_protocol, acp_model_connection_filter};
     use model_protocols::ModelProtocol::Messages;

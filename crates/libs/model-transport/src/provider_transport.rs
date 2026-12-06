@@ -526,7 +526,8 @@ impl ProviderTransport {
         let iflow_chat = source == P::Chat && identity.session.ends_with(":iflow");
         let kilocode_chat = source == P::Chat && identity.session.ends_with(":kilocode");
         let qoder_chat = source == P::Chat && identity.session.ends_with(":qoder");
-        let autohand_chat = source == P::Chat && identity.session.ends_with(":autohand");
+        let named_tool_chat = source == P::Chat
+            && (identity.session.ends_with(":autohand") || identity.session.ends_with(":deepagents"));
         let qwen_chat = source == P::Chat && identity.session.ends_with(":qwen");
         // These Chat clients express Responses effort as a separate Chat field.
         let managed_chat_effort = if (goose_chat || kilocode_chat)
@@ -544,7 +545,7 @@ impl ProviderTransport {
         };
         let required = crate::routing_selection::required(
             &input,
-            streaming_requested || ((autohand_chat || hermes_chat || iflow_chat || qwen_chat) && chatgpt_plan),
+            streaming_requested || ((named_tool_chat || hermes_chat || iflow_chat || qwen_chat) && chatgpt_plan),
         );
         let conversions = crate::routing_selection::relay_conversions_for_request(claude_messages);
         let route = crate::routing_selection::select(
@@ -650,7 +651,7 @@ impl ProviderTransport {
             return Err(StatusCode::FORBIDDEN);
         }
         if hermes_subscription {
-            prepare_named_tool_result_subscription(&mut input)?;
+            prepare_named_tool_result_subscription(&mut input, None)?;
         }
         let iflow_subscription = iflow_chat
             && chatgpt_plan
@@ -702,21 +703,24 @@ impl ProviderTransport {
         if trae_subscription {
             prepare_trae_subscription(&mut input)?;
         }
-        let autohand_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-            && autohand_chat
+        let named_tool_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && named_tool_chat
             && chatgpt_plan
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
-        if autohand_chat && route.conversion_required && !autohand_subscription {
+        if named_tool_chat && route.conversion_required && !named_tool_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
-        if autohand_subscription {
-            prepare_named_tool_result_subscription(&mut input)?;
+        if named_tool_subscription {
+            prepare_named_tool_result_subscription(
+                &mut input,
+                identity.session.ends_with(":deepagents").then_some("deepagents"),
+            )?;
         }
         let inline_chat_subscription =
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
                 || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
                 || kilocode_subscription || qoder_subscription || qwen_subscription || trae_subscription
-                || autohand_subscription;
+                || named_tool_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -750,7 +754,7 @@ impl ProviderTransport {
             && native_responses
             && official_responses;
         let buffered_chat_subscription = hermes_subscription || iflow_subscription || qwen_subscription
-            || autohand_subscription;
+            || named_tool_subscription;
         let upstream_streaming = streaming_requested || claude_subscription || buffered_chat_subscription;
         if chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription {
             crate::routing_selection::validate_chatgpt_plan(
@@ -964,7 +968,7 @@ impl ProviderTransport {
             )?
         } else if codebuddy_subscription || droid_subscription || goose_subscription
             || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
-            || autohand_subscription
+            || named_tool_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
@@ -1018,7 +1022,7 @@ impl ProviderTransport {
         }
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
-            || qoder_subscription || qwen_subscription || trae_subscription || autohand_subscription)
+            || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
@@ -1365,7 +1369,10 @@ fn prepare_iflow_subscription(input: &mut serde_json::Value) -> Result<(), Statu
     Ok(())
 }
 
-fn prepare_named_tool_result_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+fn prepare_named_tool_result_subscription(
+    input: &mut serde_json::Value,
+    assistant_name: Option<&str>,
+) -> Result<(), StatusCode> {
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
     // The pinned clients supply a sampling default. The subscription owns sampling.
     if let Some(temperature) = object.remove("temperature")
@@ -1385,6 +1392,13 @@ fn prepare_named_tool_result_subscription(input: &mut serde_json::Value) -> Resu
             call_names.extend(calls.iter().filter_map(|call| {
                 Some((call["id"].as_str()?.to_owned(), call["function"]["name"].as_str()?.to_owned()))
             }));
+        }
+        // LangChain tags the reviewed DeepAgents assistant's own reply with its graph name.
+        if message["role"] == "assistant"
+            && let Some(name) = assistant_name
+            && message["name"].as_str() == Some(name)
+        {
+            message.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("name");
         }
         if message["role"] == "tool"
             && let Some(name) = message.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("name")

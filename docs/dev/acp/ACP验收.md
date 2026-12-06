@@ -905,6 +905,16 @@ Vibe 在 `acpdemo/vibe/` 写入 5 个文件。静态核对和 Chrome 功能检�
 
 重跑条件：先完成并验证 Autohand 会话模型中继驱动，模型来源明确支持后，使用包含该驱动的已验证构建从任务步骤 1 重新执行；保持指定模型、租户、引擎和目录边界。
 
+
+## DeepAgents 回执（OpenAI 订阅）
+
+2026-12-07 在 Apple 芯片开发网关复验受管 DeepAgents 0.1.42 v5。首轮在 Chat → Responses 选模拒绝。复用官方 OpenAI Token Sharing 中继后，原会话保留的继承 MCP 配置触发受管校验。仅对本预设临时设为空 MCP，在替代会话接通推理。工具续轮的 422 由 LangChain 固定助手名称引起，网关在本订阅路由处理该名称并校验工具调用 ID。
+
+最终会话 HTTP 200、curl 0、75.914731 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-deepagents / deepagents`、`full_access=true` 及 `session_model / openai/gpt-6.2-sol`，本会话账本确认 7 条 OpenAI HTTP 200。两项定向 Rust 测试通过。
+
+DeepAgents 在 `acpdemo/deepagents/` 实际写入 3 个文件，页面入口、Rue 导入、输入计数、草稿保存恢复和运行说明通过静态核对。目标外 Git 状态一致，普通文件摘要变化仅涉及被忽略的 RustCodeGraph 文件。预设和订阅选择已恢复，临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/24-deepagents.md)
+
+
 # DeepAgents 验收
 
 2026-11-13：**已阻塞，未通过**。任务 23 核对当前实现与接入证据后，确认指定 `session_model` 未交付，未执行指定模型文件创建。

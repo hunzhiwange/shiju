@@ -1422,6 +1422,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn deepagents_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("deepagents").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1447,6 +1453,9 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "deepagents" {
+            chat["stream_options"] = json!({"include_usage": true});
+        }
         if agent == "autohand" {
             chat["stream"] = false.into();
             chat["temperature"] = json!(0.7);
@@ -1643,7 +1652,17 @@ mod model_connection_acp_bound_protocol_bridge {
             );
             assert!(requests.try_recv().is_err());
         }
-        if matches!(agent, "autohand" | "hermes") {
+        if agent == "deepagents" {
+            chat["messages"][1]["name"] = json!("deepagents");
+            let mut mismatched = chat.clone();
+            mismatched["messages"][1]["name"] = json!("other");
+            assert_eq!(
+                execute(&binding, mismatched, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
+        if matches!(agent, "autohand" | "deepagents" | "hermes") {
             chat["messages"][2]["name"] = json!("lookup");
             let mut mismatched = chat.clone();
             mismatched["messages"][2]["name"] = json!("different");
@@ -1653,8 +1672,13 @@ mod model_connection_acp_bound_protocol_bridge {
             );
             assert!(requests.try_recv().is_err());
         }
-        let second = wire(execute(&binding, chat.clone(), CancellationToken::new()).await.unwrap()).await;
-        if agent == "autohand" {
+        let mut continuation = chat.clone();
+        if agent == "deepagents" {
+            continuation["stream"] = false.into();
+            continuation.as_object_mut().unwrap().remove("stream_options");
+        }
+        let second = wire(execute(&binding, continuation, CancellationToken::new()).await.unwrap()).await;
+        if matches!(agent, "autohand" | "deepagents") {
             assert!(serde_json::from_str::<Value>(&second).unwrap()["choices"].is_array());
         } else {
             assert!(second.contains("data: [DONE]"));

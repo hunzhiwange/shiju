@@ -85,14 +85,10 @@ fn group_bar(app: &App) -> Element<'_, Message> {
     } else {
         (Icon::LayoutSidebar, i18n.__("收起侧边栏"))
     };
-    let open_app_terminal = if app.terminal_project_path().is_some() {
-        Message::WorkbenchProjects(workbench_projects::Event::SwitchSurface(
-            app.navigation_tabs.screen,
-            Destination::AppTerminal,
-        ))
-    } else {
-        Surface::AppTerminal.message(Event::Open { backend: None, native_app: None })
-    };
+    let open_workbench = Message::WorkbenchProjects(workbench_projects::Event::SwitchSurface(
+        app.navigation_tabs.screen,
+        Destination::WorkbenchFromDock,
+    ));
     let mut groups = row![].spacing(4).align_y(Alignment::Center);
     let group_ids: Vec<_> = app.terminal.groups().map(|(id, _)| id).collect();
     let can_close = group_ids.len() > 1;
@@ -128,7 +124,7 @@ fn group_bar(app: &App) -> Element<'_, Message> {
         .width(Length::Fill);
     let controls = row![
         icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects)),
-        icon_button(Icon::Terminal, i18n.__("应用终端"), open_app_terminal),
+        icon_button(Icon::Grid1x2, i18n.__("我的工作台"), open_workbench),
         icon_button(
             Icon::Globe,
             i18n.__("SSH 连接"),

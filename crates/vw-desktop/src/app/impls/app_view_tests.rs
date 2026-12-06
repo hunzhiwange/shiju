@@ -118,7 +118,6 @@ async fn dark_desktop_tools_keep_bright_wallpaper_out_of_gutters_and_status_bar(
 
         for screen in [
             Screen::CliWorkbench,
-            Screen::AppTerminal,
             Screen::GitWorkbench,
             Screen::Preview,
             Screen::Apps,
@@ -136,7 +135,7 @@ async fn dark_desktop_tools_keep_bright_wallpaper_out_of_gutters_and_status_bar(
             );
             if matches!(
                 screen,
-                Screen::CliWorkbench | Screen::AppTerminal | Screen::Apps | Screen::Usage
+                Screen::CliWorkbench | Screen::Apps | Screen::Usage
             ) {
                 assert_eq!(
                     &with_wallpaper[gutter..gutter + 4],

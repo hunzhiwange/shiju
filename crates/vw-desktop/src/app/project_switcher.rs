@@ -11,7 +11,7 @@ use iced::widget::{
 };
 use iced::{Element, Length, Theme};
 
-use super::cli_workbench::{self, Surface};
+use super::cli_workbench;
 use super::i18n::I18n;
 use super::message::{ViewMessage, terminal, view};
 use super::state::{LayoutMode, ToastKind, WorkspaceMode};
@@ -29,7 +29,7 @@ const TARGET_SIZE: f32 = 38.0;
 pub(crate) enum Destination {
     Git,
     Workbench,
-    AppTerminal,
+    WorkbenchFromDock,
     ProjectTerminal,
 }
 
@@ -37,8 +37,7 @@ impl Destination {
     fn screen(self) -> Option<Screen> {
         match self {
             Self::Git => Some(Screen::GitWorkbench),
-            Self::Workbench => Some(Screen::CliWorkbench),
-            Self::AppTerminal => Some(Screen::AppTerminal),
+            Self::Workbench | Self::WorkbenchFromDock => Some(Screen::CliWorkbench),
             Self::ProjectTerminal => None,
         }
     }
@@ -60,7 +59,6 @@ pub(super) fn surface_idle(app: &App) -> bool {
     }
     match app.navigation_tabs.screen {
         Screen::CliWorkbench => !app.cli_workbench.has_dialog(),
-        Screen::AppTerminal => !app.app_terminal.has_dialog(),
         Screen::Project => {
             app.workspace_state.new_session_picker_project.is_none()
                 && !app.current_session_runtime_ref().is_some_and(|runtime| {
@@ -75,7 +73,6 @@ fn source_directory(app: &App) -> Option<&str> {
     match app.navigation_tabs.screen {
         Screen::GitWorkbench => app.git_workbench.switcher_project_directory(),
         Screen::CliWorkbench => app.cli_workbench.switcher_project_directory(),
-        Screen::AppTerminal => app.app_terminal.switcher_project_directory(),
         _ if cli_workbench::terminal_panel_visible(app) => app.terminal_project_path(),
         _ => None,
     }
@@ -92,7 +89,9 @@ pub(super) fn close_if_hidden(app: &mut App) {
 
 pub(super) fn navigate(app: &mut App, source: Screen, target: Destination) -> iced::Task<Message> {
     app.workbench_projects.switcher_screen = None;
-    if source != app.navigation_tabs.screen || Some(source) == target.screen() {
+    if source != app.navigation_tabs.screen
+        || (Some(source) == target.screen() && !matches!(target, Destination::WorkbenchFromDock))
+    {
         return iced::Task::none();
     }
     if matches!(target, Destination::ProjectTerminal) {
@@ -105,13 +104,17 @@ pub(super) fn navigate(app: &mut App, source: Screen, target: Destination) -> ic
     if !available(app) {
         return iced::Task::none();
     }
-    let directory = source_directory(app).map(str::to_owned);
+    let directory = match target {
+        Destination::WorkbenchFromDock => app.terminal_project_path(),
+        _ => source_directory(app),
+    }
+    .map(str::to_owned);
     match (target, directory) {
         (Destination::Git, Some(directory)) => super::git_workbench::open_project(app, directory),
-        (Destination::Workbench | Destination::AppTerminal, Some(directory)) => {
-            let surface = target.screen().and_then(Surface::from_screen).expect("CLI workbench destination");
-            let message = cli_workbench::Event::OpenProject(directory);
-            app.update(surface.message(message))
+        (Destination::Workbench | Destination::WorkbenchFromDock, Some(directory))
+            if source != Screen::CliWorkbench || source_directory(app) != Some(directory.as_str()) =>
+        {
+            app.update(Message::CliWorkbench(cli_workbench::Event::OpenProject(directory)))
         }
         _ => iced::Task::none(),
     }
@@ -267,7 +270,6 @@ fn switcher(app: &App) -> Element<'static, Message> {
     for (target, icon, label, x, y) in [
         (Destination::Git, Icon::GitBranch, "Git 工作台", 35.0, 86.0),
         (Destination::Workbench, Icon::Grid1x2, "我的工作台", 88.0, 29.0),
-        (Destination::AppTerminal, Icon::Terminal, "应用终端", WIDTH - 88.0, 29.0),
         (Destination::ProjectTerminal, Icon::FolderClosed, "聊天终端", WIDTH - 35.0, 86.0),
     ]
     .into_iter()

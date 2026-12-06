@@ -1,4 +1,4 @@
-use crate::app::cli_workbench::{Event, Surface};
+use crate::app::cli_workbench::Event;
 use crate::app::{App, Message, Screen, TerminalState, project_dirs};
 use desktop_terminal::workspace::{read_json, write_json};
 use iced::Task;
@@ -12,7 +12,6 @@ enum StartupSurface {
     Home,
     Terminal(String),
     ProjectTerminal(Option<String>),
-    AppTerminal,
     Workbench,
 }
 
@@ -78,7 +77,6 @@ pub(crate) fn flush(app: &mut App) {
         save(project, terminal);
     }
     app.cli_workbench.checkpoint_layout();
-    app.app_terminal.checkpoint_layout();
     app.terminal_ssh.checkpoint_layout();
     let endpoint = crate::app::config::gateway_client_endpoint();
     // The default startup screen should not replace a saved surface before the catalog loads.
@@ -91,7 +89,6 @@ pub(crate) fn flush(app: &mut App) {
                 .project_path
                 .clone()
                 .map_or(StartupSurface::Home, StartupSurface::Terminal),
-            Screen::AppTerminal => StartupSurface::AppTerminal,
             Screen::CliWorkbench => StartupSurface::Workbench,
             _ if app.terminal.is_visible && endpoint.is_loopback() => {
                 StartupSurface::ProjectTerminal(app.terminal_project_path().map(str::to_owned))
@@ -138,15 +135,10 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             }
         }
     });
-    let workbench = match &surface {
-        Some(StartupSurface::Workbench) => Some(Surface::Workbench),
-        Some(StartupSurface::AppTerminal) => Some(Surface::AppTerminal),
-        _ => None,
-    };
-    if remembered.is_none() && let Some(surface) = workbench {
+    if remembered.is_none() && matches!(&surface, Some(StartupSurface::Workbench)) {
         return crate::app::cli_workbench::update(
             app,
-            surface.event(Event::Open { backend: None, native_app: None }),
+            Event::Open { backend: None, native_app: None },
         );
     }
     // Older clients stored the active project with the local terminal workspace.

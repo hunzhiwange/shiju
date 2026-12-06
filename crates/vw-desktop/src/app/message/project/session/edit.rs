@@ -314,7 +314,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     }
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::AppTerminal | crate::app::Screen::GitWorkbench) {
+                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::GitWorkbench) {
                     continue;
                 }
                 tasks.push(app.open_first_recent_project_or_home());
@@ -327,7 +327,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             }
             Effect::RuntimeError(err) => {
                 #[cfg(not(target_arch = "wasm32"))]
-                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::AppTerminal | crate::app::Screen::GitWorkbench)
+                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::GitWorkbench)
                     || app.terminal.is_fullscreen
                 {
                     tasks.push(app.show_localized_toast(crate::app::state::ToastKind::Error, "保存项目扩展配置失败: %s", vec![err.into()]));

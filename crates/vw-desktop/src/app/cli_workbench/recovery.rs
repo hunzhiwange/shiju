@@ -13,6 +13,8 @@ use vw_api_types::cli_workbench::{
 };
 use vw_gateway_client::GatewayClient;
 
+use crate::app::Screen;
+
 use super::{App, Message, Project, Surface, Workbench, update::Scope};
 
 #[derive(Default)]
@@ -109,7 +111,7 @@ pub(in crate::app) fn account_updated(
     if identity_changed {
         round.invalidate_account();
         refresh_terminal_scope(app);
-        for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
+        for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
             for project in state.projects.values_mut() {
                 project.recovery_pending = false;
             }
@@ -121,9 +123,7 @@ pub(in crate::app) fn account_updated(
     if app.cli_workbench.recovery_round.account_ready {
         return Task::done(Message::GatewayHealthTick);
     }
-    for state in [&mut app.cli_workbench, &mut app.app_terminal] {
-        state.recovery_discovering = false;
-    }
+    app.cli_workbench.recovery_discovering = false;
     fill_selected_shell(app)
 }
 
@@ -131,10 +131,8 @@ pub(in crate::app) fn account_updated(
 pub(in crate::app) fn prepare_startup(app: &mut App) {
     let endpoint = crate::app::config::gateway_client_endpoint();
     if cfg!(target_os = "macos") && endpoint.is_loopback() {
-        for state in [&mut app.cli_workbench, &mut app.app_terminal] {
-            super::update::bind_scope(state);
-            state.recovery_discovering = true;
-        }
+        super::update::bind_scope(&mut app.cli_workbench);
+        app.cli_workbench.recovery_discovering = true;
     }
 }
 
@@ -164,27 +162,22 @@ pub(in crate::app) fn gateway_ready(app: &mut App) -> Task<Message> {
     let Ok(client) = GatewayClient::new(endpoint) else { return Task::none() };
     if round.begin_catalog() {
         let generation = round.generation;
-        let visible = Surface::from_screen(app.navigation_tabs.screen);
-        let mut tasks = Vec::new();
-        for state in [&mut app.cli_workbench, &mut app.app_terminal] {
-            let changed = super::update::bind_scope(state);
-            state.recovery_discovering = true;
-            if changed
-                && visible == Some(state.surface)
-                && let Some(id) = app.main_window_id
-            {
-                let surface = state.surface;
-                tasks.push(
-                    super::update::reload_projects(state, id)
-                        .map(move |message| surface.route_message(message)),
-                );
-            }
-        }
-        tasks.push(Task::perform(
+        let state = &mut app.cli_workbench;
+        let changed = super::update::bind_scope(state);
+        state.recovery_discovering = true;
+        let reload = if changed
+            && app.navigation_tabs.screen == Screen::CliWorkbench
+            && let Some(id) = app.main_window_id
+        {
+            super::update::reload_projects(state, id)
+        } else {
+            Task::none()
+        };
+        let catalog = Task::perform(
             async move { client.cli_workbench_project_catalog().await },
             move |result| message(Event::Catalog(generation, result)),
-        ));
-        return Task::batch(tasks);
+        );
+        return Task::batch([reload, catalog]);
     }
     if app.cli_workbench.recovery_discovering {
         return Task::none();
@@ -209,7 +202,7 @@ fn reserve_project(app: &mut App, project: &str) -> bool {
     if !app.cli_workbench.recovery_round.pending.insert(project.to_owned()) {
         return false;
     }
-    for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
+    for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
         if let Some(project) = state.projects.get_mut(project) {
             project.recovery_pending = true;
         }
@@ -322,9 +315,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     let Ok(client) = GatewayClient::new(endpoint) else { return Task::none() };
     match event {
         Event::Catalog(_, result) => {
-            for state in [&mut app.cli_workbench, &mut app.app_terminal] {
-                state.recovery_discovering = false;
-            }
+            app.cli_workbench.recovery_discovering = false;
             let Ok(catalog) = result else {
                 app.cli_workbench.recovery_round.catalog_requested = false;
                 return fill_selected_shell(app);
@@ -337,7 +328,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                         .is_none_or(|paths| !paths.contains(&project.directory))
                 })
                 .collect::<Vec<_>>();
-            for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
+            for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
                 super::update::bind_scope(state);
                 for entry in &projects {
                     state.projects.entry(entry.id.clone()).or_insert_with(|| {
@@ -386,7 +377,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
             let mut starting = false;
-            for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
+            for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
                 if state.scope.as_ref() == Some(&scope) {
                     starting |= apply_snapshot(state, &project, &snapshot);
                 }
@@ -453,20 +444,11 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
 }
 
 fn fill_selected_shell(app: &mut App) -> Task<Message> {
-    if app.navigation_panels.show_system_settings {
+    if app.navigation_panels.show_system_settings || app.navigation_tabs.screen != Screen::CliWorkbench {
         return Task::none();
     }
     let Some(id) = app.main_window_id else { return Task::none() };
-    let Some(surface) = Surface::from_screen(app.navigation_tabs.screen) else {
-        return Task::none();
-    };
-    let state = match surface {
-        Surface::Workbench => &mut app.cli_workbench,
-        Surface::AppTerminal => &mut app.app_terminal,
-        Surface::Terminal => return Task::none(),
-    };
-    super::update::start_default_shell(state, id, true)
-        .map(move |message| surface.route_message(message))
+    super::update::start_default_shell(&mut app.cli_workbench, id, true)
 }
 
 pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: &Snapshot) -> bool {

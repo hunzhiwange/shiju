@@ -353,7 +353,6 @@ fn workbench_entries<'a>(app: &'a App, list: ProjectList, query: &str) -> Vec<(&
             .map(|project| (project.directory.as_str(), project.name.as_str()))
             .collect(),
         ProjectList::Page(Screen::CliWorkbench) => app.cli_workbench.project_names().collect(),
-        ProjectList::Page(Screen::AppTerminal) => app.app_terminal.project_names().collect(),
         ProjectList::Page(Screen::GitWorkbench) => app.git_workbench.project_names().collect(),
         _ => Vec::new(),
     };

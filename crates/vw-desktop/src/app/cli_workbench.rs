@@ -27,13 +27,12 @@ pub(crate) use view::{
 };
 
 const CODEX_APP_ID: &str = "codex";
-const APP_TERMINAL_SIDEBAR_COLLAPSED: &str = "app_terminal_sidebar_collapsed";
+const WORKBENCH_SIDEBAR_COLLAPSED: &str = "workbench_sidebar_collapsed";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Surface {
     #[default]
     Workbench,
-    AppTerminal,
     Terminal,
 }
 
@@ -41,7 +40,6 @@ impl Surface {
     pub(crate) fn from_screen(screen: super::Screen) -> Option<Self> {
         match screen {
             super::Screen::CliWorkbench => Some(Self::Workbench),
-            super::Screen::AppTerminal => Some(Self::AppTerminal),
             _ => None,
         }
     }
@@ -49,7 +47,6 @@ impl Surface {
     pub(crate) fn state(self, app: &App) -> &Workbench {
         match self {
             Self::Workbench => &app.cli_workbench,
-            Self::AppTerminal => &app.app_terminal,
             Self::Terminal => &app.terminal_ssh,
         }
     }
@@ -86,7 +83,6 @@ impl Surface {
     pub(super) fn event(self, event: Event) -> Event {
         match self {
             Self::Workbench => event,
-            Self::AppTerminal => Event::AppTerminal(Box::new(event)),
             Self::Terminal => Event::Terminal(Box::new(event)),
         }
     }
@@ -102,7 +98,6 @@ impl Surface {
     fn ssh_surface(self) -> SshSessionSurface {
         match self {
             Self::Workbench => SshSessionSurface::Workbench,
-            Self::AppTerminal => SshSessionSurface::AppTerminal,
             Self::Terminal => SshSessionSurface::Terminal,
         }
     }
@@ -110,7 +105,7 @@ impl Surface {
     fn includes_session(self, session: &CliWorkbenchSession) -> bool {
         match &session.target {
             CliWorkbenchTarget::Ssh { .. } => {
-                self.ssh_surface() == session.ssh_surface.unwrap_or(SshSessionSurface::AppTerminal)
+                session.ssh_surface == Some(self.ssh_surface())
             }
             CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::ManagedCodex { .. } => self == Self::Workbench,
             CliWorkbenchTarget::NativeCli { .. } => true,
@@ -172,21 +167,12 @@ struct SidebarLayout {
     workspace: pane_grid::State<bool>,
     terminal_pane: pane_grid::Pane,
     sections: pane_grid::State<bool>,
-    minimum_width_ratio: f32,
 }
 
 impl SidebarLayout {
     const DEFAULT_WIDTH_RATIO: f32 = 0.20;
     const MIN_WIDTH_RATIO: f32 = 0.10;
     const MAX_WIDTH_RATIO: f32 = 0.65;
-
-    fn for_surface(surface: Surface) -> Self {
-        if surface == Surface::AppTerminal {
-            Self::new(Self::DEFAULT_WIDTH_RATIO / 2.0, 0.07)
-        } else {
-            Self::default()
-        }
-    }
 
     fn collapsed(&self) -> bool {
         self.workspace.maximized() == Some(self.terminal_pane)
@@ -204,7 +190,7 @@ impl SidebarLayout {
         if event.ratio.is_finite() {
             self.workspace.resize(
                 event.split,
-                event.ratio.clamp(self.minimum_width_ratio, Self::MAX_WIDTH_RATIO),
+                event.ratio.clamp(Self::MIN_WIDTH_RATIO, Self::MAX_WIDTH_RATIO),
             );
         }
     }
@@ -218,22 +204,16 @@ impl SidebarLayout {
 
 impl Default for SidebarLayout {
     fn default() -> Self {
-        Self::new(Self::DEFAULT_WIDTH_RATIO, Self::MIN_WIDTH_RATIO)
-    }
-}
-
-impl SidebarLayout {
-    fn new(width_ratio: f32, minimum_width_ratio: f32) -> Self {
         let (mut workspace, sidebar) = pane_grid::State::new(false);
         let (terminal_pane, split) = workspace.split(pane_grid::Axis::Vertical, sidebar, true)
             .expect("the sidebar pane exists");
-        workspace.resize(split, width_ratio);
+        workspace.resize(split, Self::DEFAULT_WIDTH_RATIO);
 
         let (mut sections, projects) = pane_grid::State::new(false);
         sections.split(pane_grid::Axis::Horizontal, projects, true)
             .expect("the projects pane exists");
 
-        Self { workspace, terminal_pane, sections, minimum_width_ratio }
+        Self { workspace, terminal_pane, sections }
     }
 }
 
@@ -804,16 +784,8 @@ impl Workbench {
         })
     }
 
-    pub(crate) fn app_terminal() -> Self {
-        Self {
-            surface: Surface::AppTerminal,
-            sidebar_layout: SidebarLayout::for_surface(Surface::AppTerminal),
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn restore_app_terminal_preferences(&mut self, cfg: &serde_json::Value) {
-        if let Some(collapsed) = cfg.get(APP_TERMINAL_SIDEBAR_COLLAPSED).and_then(|value| value.as_bool())
+    pub(crate) fn restore_sidebar_preference(&mut self, cfg: &serde_json::Value) {
+        if let Some(collapsed) = cfg.get(WORKBENCH_SIDEBAR_COLLAPSED).and_then(|value| value.as_bool())
         {
             self.sidebar_layout.set_collapsed(collapsed);
         }
@@ -926,7 +898,7 @@ pub(super) fn refresh_projects(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn remove_project(app: &mut App, directory: &str) {
-    for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
+    for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
         if !update::current_scope(state) {
             continue;
         }

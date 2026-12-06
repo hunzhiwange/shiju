@@ -97,8 +97,6 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) cli_workbench: crate::app::cli_workbench::Workbench,
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) app_terminal: crate::app::cli_workbench::Workbench,
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) terminal_ssh: crate::app::cli_workbench::Workbench,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) git_workbench: crate::app::git_workbench::Workbench,

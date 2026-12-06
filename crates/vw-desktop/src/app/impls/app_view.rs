@@ -93,11 +93,10 @@ impl App {
             Screen::Preview => components::preview_panel::view(self),
             Screen::Apps => views::apps::view(self),
             #[cfg(not(target_arch = "wasm32"))]
-            screen @ (Screen::CliWorkbench | Screen::AppTerminal) => {
-                use crate::app::cli_workbench::{Surface, view};
-                match (self.main_window_id, Surface::from_screen(screen)) {
-                    (Some(id), Some(surface)) => view(self, id, surface),
-                    _ => iced::widget::Space::new().into(),
+            Screen::CliWorkbench => {
+                match self.main_window_id {
+                    Some(id) => crate::app::cli_workbench::view(self, id),
+                    None => iced::widget::Space::new().into(),
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -157,7 +156,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let workbench_active = matches!(
             self.navigation_tabs.screen,
-            Screen::CliWorkbench | Screen::AppTerminal | Screen::GitWorkbench
+            Screen::CliWorkbench | Screen::GitWorkbench
         );
         #[cfg(target_arch = "wasm32")]
         let workbench_active = false;

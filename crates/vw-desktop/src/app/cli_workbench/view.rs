@@ -166,19 +166,16 @@ pub(crate) fn terminal_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> 
     base
 }
 
-pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, Message> {
-    let ui = View::new(app, id, surface);
-    let state = surface.state(app);
-    let return_to_project = if surface == Surface::AppTerminal {
-        let project_tabs = app.navigation_tabs.open_tabs.iter().rev()
-            .filter(|tab| tab.screen == crate::app::Screen::Project);
-        let current_project = app.navigation_tabs.project_path.as_ref();
-        project_tabs.clone().find(|tab| tab.project_path.as_ref() == current_project)
-            .or_else(|| project_tabs.into_iter().next())
-            .map(|tab| tab.id.as_str())
-    } else {
-        None
-    };
+pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
+    let ui = View::new(app, id, Surface::Workbench);
+    let state = &app.cli_workbench;
+    let mut project_tabs = app.navigation_tabs.open_tabs.iter().rev()
+        .filter(|tab| tab.screen == crate::app::Screen::Project);
+    let current_project = app.navigation_tabs.project_path.as_ref();
+    let return_to_project = project_tabs.clone()
+        .find(|tab| tab.project_path.as_ref() == current_project)
+        .or_else(|| project_tabs.next())
+        .map(|tab| tab.id.as_str());
     responsive(move |size| {
         let selected = state
             .selected
@@ -189,18 +186,20 @@ pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, M
             None => {
                 let label = if state.discovering { "加载中" } else { "请选择项目" };
                 let prompt = container(text(ui.label(label)).size(16)).center(Length::Fill);
-                if surface == Surface::AppTerminal {
-                    column![
-                        container(app_terminal_navigation(ui, state, return_to_project)).padding([5, 7]),
-                        prompt,
-                    ]
-                    .into()
-                } else {
-                    column![container(ssh_button(ui)).padding([5, 7]), prompt].into()
-                }
+                column![
+                    container(workbench_navigation(ui, state, return_to_project)).padding([5, 7]),
+                    prompt,
+                ]
+                .into()
             }
         };
-        let content: Element<'_, Message> = if surface == Surface::Workbench && size.width < 680.0 {
+        let content: Element<'_, Message> = if state.sidebar_layout.collapsed() {
+            container(main())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(sidebar_surface)
+                .into()
+        } else if size.width < 680.0 {
             let sidebar = sidebar(app, ui, state, tooltip::Position::Bottom);
             column![container(sidebar).height(146), main()].spacing(8).into()
         } else {
@@ -219,7 +218,6 @@ pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, M
             let grid = with_sidebar_divider(grid, move |event| {
                 ui.msg(Action::ResizeSidebarWidth(event))
             });
-            let grid = if surface == Surface::AppTerminal { grid.min_size(0) } else { grid };
             container(grid).style(settings_divider_style).into()
         };
         let error = state.error.or_else(|| {
@@ -242,11 +240,7 @@ pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, M
             .height(Length::Fill)
             .into();
         let base = with_project_menu(app, crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen), base);
-        let base = if surface == Surface::Workbench {
-            with_agent_menu(ui, state, base)
-        } else {
-            base
-        };
+        let base = with_agent_menu(ui, state, base);
         overlay(ui, state, base)
     })
     .into()
@@ -285,9 +279,6 @@ fn sidebar<'a>(
     state: &'a Workbench,
     project_tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
-    if state.surface == Surface::AppTerminal {
-        return sidebar_projects(app, ui, state, project_tooltip_position);
-    }
     let grid = pane_grid::PaneGrid::new(&state.sidebar_layout.sections, |_, agents, _| {
         pane_grid::Content::new(if *agents {
             sidebar_agents(ui, state)
@@ -301,7 +292,7 @@ fn sidebar<'a>(
     container(grid).style(settings_divider_style).into()
 }
 
-fn app_terminal_navigation(
+fn workbench_navigation(
     ui: View,
     state: &Workbench,
     return_to_project: Option<&str>,
@@ -744,9 +735,7 @@ fn workspace<'a>(
         choices.retain(|choice| choice.target == CliWorkbenchTarget::Shell);
     }
     let empty_label = choices.is_empty().then(|| {
-        if state.surface == Surface::AppTerminal {
-            ui.label("当前网关未启用终端")
-        } else if state.agents_loading {
+        if state.agents_loading {
             ui.label("正在读取 ACP 智能体…")
         } else {
             ui.label("此项目暂无可用的 ACP 智能体")
@@ -873,11 +862,6 @@ fn workspace<'a>(
             (header, terminal_panel::pane_surface(body))
         },
     );
-    let navigation = match state.surface {
-        Surface::AppTerminal => Some(app_terminal_navigation(ui, state, return_to_project)),
-        Surface::Workbench => Some(ssh_button(ui)),
-        Surface::Terminal => None,
-    };
     let grid = container(grid)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -886,7 +870,7 @@ fn workspace<'a>(
         return grid.into();
     }
     let mut workspace = column![
-        layout_tabs(ui, project_id, project, navigation),
+        layout_tabs(ui, project_id, project, workbench_navigation(ui, state, return_to_project)),
         settings_divider()
     ];
     if let Some(label) = empty_label {
@@ -903,9 +887,8 @@ fn layout_tabs<'a>(
     ui: View,
     project_id: &str,
     project: &Project,
-    projects_toggle: Option<Element<'a, Message>>,
+    navigation: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let button_inset = if ui.surface == Surface::AppTerminal { TOOLBAR_BUTTON_INSET } else { 0.0 };
     let mut tabs = row![].spacing(4).align_y(Alignment::Center);
     let layout_ids: Vec<_> = project.layout_ids().collect();
     let can_close = layout_ids.len() > 1;
@@ -935,7 +918,7 @@ fn layout_tabs<'a>(
             toolbar_icon(
                 Icon::X,
                 ui.label("关闭分屏组"),
-                button_inset,
+                0.0,
                 Some(ui.msg(Action::CloseLayout(project_id.into(), id))),
             )
         });
@@ -960,13 +943,12 @@ fn layout_tabs<'a>(
             scrollable::Scrollbar::new().width(4).scroller_width(4),
         ))
         .width(Length::Fill);
-    let controls = row![]
-        .extend(projects_toggle)
+    let controls = row![navigation]
         .push(tabs)
         .push(toolbar_icon(
             Icon::Plus,
             ui.label("新建分屏组"),
-            button_inset,
+            0.0,
             Some(ui.msg(Action::NewLayout(project_id.into()))),
         ))
         .spacing(8)

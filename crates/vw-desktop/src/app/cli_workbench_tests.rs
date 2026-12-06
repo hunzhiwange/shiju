@@ -54,49 +54,29 @@ fn cli_workbench_sidebar_defaults_to_twenty_percent_and_clamps_to_ten() {
 }
 
 #[test]
-fn app_terminal_project_sidebar_starts_at_half_width_and_drags_in_both_directions() {
+fn cli_workbench_restores_sidebar_preference_and_keeps_resized_width() {
     use iced::widget::pane_grid::{Node, ResizeEvent};
 
-    let mut terminal = Workbench::app_terminal();
-    let Node::Split { id, ratio, .. } = terminal.sidebar_layout.workspace.layout() else {
+    let mut workbench = Workbench::default();
+    assert!(!workbench.sidebar_layout.collapsed());
+    let Node::Split { id, .. } = workbench.sidebar_layout.workspace.layout() else {
         panic!("expected a project divider");
     };
     let split = *id;
-    assert_eq!(*ratio, 0.10);
+    workbench.sidebar_layout.resize_width(ResizeEvent { split, ratio: 0.25 });
 
-    for ratio in [0.08, 0.25] {
-        terminal.sidebar_layout.resize_width(ResizeEvent { split, ratio });
-        let Node::Split { ratio: current, .. } = terminal.sidebar_layout.workspace.layout() else {
-            panic!("expected a project divider after resizing");
-        };
-        assert_eq!(*current, ratio);
-    }
-}
-
-#[test]
-fn app_terminal_restores_sidebar_preference_and_keeps_resized_width() {
-    use iced::widget::pane_grid::{Node, ResizeEvent};
-
-    let mut terminal = Workbench::app_terminal();
-    assert!(!terminal.sidebar_layout.collapsed());
-    let Node::Split { id, .. } = terminal.sidebar_layout.workspace.layout() else {
-        panic!("expected a project divider");
-    };
-    let split = *id;
-    terminal.sidebar_layout.resize_width(ResizeEvent { split, ratio: 0.25 });
-
-    terminal.restore_app_terminal_preferences(&serde_json::json!({
-        "app_terminal_sidebar_collapsed": true
+    workbench.restore_sidebar_preference(&serde_json::json!({
+        "workbench_sidebar_collapsed": true
     }));
-    assert!(terminal.sidebar_layout.collapsed());
-    terminal.restore_app_terminal_preferences(&serde_json::json!({}));
-    assert!(terminal.sidebar_layout.collapsed());
+    assert!(workbench.sidebar_layout.collapsed());
+    workbench.restore_sidebar_preference(&serde_json::json!({}));
+    assert!(workbench.sidebar_layout.collapsed());
 
-    terminal.restore_app_terminal_preferences(&serde_json::json!({
-        "app_terminal_sidebar_collapsed": false
+    workbench.restore_sidebar_preference(&serde_json::json!({
+        "workbench_sidebar_collapsed": false
     }));
-    assert!(!terminal.sidebar_layout.collapsed());
-    let Node::Split { ratio, .. } = terminal.sidebar_layout.workspace.layout() else {
+    assert!(!workbench.sidebar_layout.collapsed());
+    let Node::Split { ratio, .. } = workbench.sidebar_layout.workspace.layout() else {
         panic!("expected the restored project divider");
     };
     assert_eq!(*ratio, 0.25);
@@ -326,7 +306,34 @@ fn cli_workbench_catalog_uses_one_main_tab_and_preserves_sessions_when_closed() 
 }
 
 #[test]
-fn app_terminal_keeps_its_own_project_groups() {
+fn terminal_dock_opens_its_selected_project_in_the_workbench() {
+    use crate::app::config::desktop_test_gateway::{set_gateway_port, temp_home};
+    use crate::app::{Screen, project_switcher::Destination, workbench_projects};
+
+    let (_lock, home, _environment) = temp_home();
+    set_gateway_port(1);
+    let chat = tempfile::tempdir_in(home.path()).unwrap();
+    let dock = tempfile::tempdir_in(home.path()).unwrap();
+    let chat_path = chat.path().to_str().unwrap();
+    let dock_path = dock.path().to_str().unwrap();
+    let (mut app, _) = App::new();
+    app.register_window_ids(window::Id::unique(), None);
+    let _ = app.open_project(chat_path.to_owned());
+    assert!(app.select_terminal_project(dock_path.to_owned()));
+    app.terminal.set_visible(true);
+
+    let _ = app.update(Message::WorkbenchProjects(workbench_projects::Event::SwitchSurface(
+        Screen::Project,
+        Destination::WorkbenchFromDock,
+    )));
+
+    assert_eq!(app.navigation_tabs.screen, Screen::CliWorkbench);
+    assert_eq!(app.cli_workbench.preferred_directory.as_deref(), Some(dock_path));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(chat_path));
+}
+
+#[test]
+fn cli_workbench_keeps_late_shell_launch_in_its_original_group() {
     use crate::app::Screen;
     use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
 
@@ -334,57 +341,52 @@ fn app_terminal_keeps_its_own_project_groups() {
     let main = window::Id::unique();
     app.register_window_ids(main, None);
     let open = Event::Open { backend: None, native_app: None };
-    let _ = app.update(Surface::Workbench.message(open.clone()));
-    let _ = app.update(Surface::AppTerminal.message(open));
-    assert_eq!(app.navigation_tabs.screen, Screen::AppTerminal);
-    assert_eq!(app.navigation_tabs.open_tabs.iter().filter(|tab| {
-        matches!(tab.screen, Screen::CliWorkbench | Screen::AppTerminal)
-    }).count(), 2);
+    let _ = app.update(Surface::Workbench.message(open));
+    assert_eq!(app.navigation_tabs.screen, Screen::CliWorkbench);
 
     let codex = CliWorkbenchTarget::NativeCli { app_id: "codex".into() };
     let mut first = session("a", "codex", Process::Running);
     first.target = codex;
     let mut second = session("a", "shell", Process::Running);
     second.target = CliWorkbenchTarget::Shell;
-    update::apply_projects(&mut app.app_terminal, CliWorkbenchProjects {
+    update::apply_projects(&mut app.cli_workbench, CliWorkbenchProjects {
         preferred_project: Some("a".into()),
         terminal_available: true,
         projects: vec![CliWorkbenchProject {
             id: "a".into(),
             name: "A".into(),
             directory: "/projects/a".into(),
-            sessions: vec![first, second, session("a", "acp", Process::Ready)],
+            sessions: vec![first, second],
         }],
     }, true);
-    let project = app.app_terminal.projects.get_mut("a").unwrap();
+    let project = app.cli_workbench.projects.get_mut("a").unwrap();
     assert_eq!(project.tabs.len(), 2);
     project.select("shell");
     let layout = project.active_layout;
-    let action = |action| Surface::AppTerminal.message(Event::Window(main, action));
+    let action = |action| Surface::Workbench.message(Event::Window(main, action));
     assert_eq!(project.active_tab().unwrap().session.id, "shell");
 
     let _ = app.update(action(update::Action::NewLayout("a".into())));
-    let project = &app.app_terminal.projects["a"];
+    let project = &app.cli_workbench.projects["a"];
     assert_ne!(project.active_layout, layout);
     assert!(project.active_tab().is_none());
-    assert!(app.app_terminal.starting);
+    assert!(app.cli_workbench.starting);
     let (new_layout, pane) = (project.active_layout, project.panes.focused);
-    let generation = app.app_terminal.scope_generation;
+    let generation = app.cli_workbench.scope_generation;
 
     let _ = app.update(action(update::Action::NewLayout("a".into())));
     let mut shell = session("a", "new-shell", Process::Running);
     shell.target = CliWorkbenchTarget::Shell;
     shell.capabilities.terminal = true;
-    let _ = app.update(Surface::AppTerminal.message(Event::Response(
+    let _ = app.update(Surface::Workbench.message(Event::Response(
         main,
         generation,
         update::Action::Started("a".into(), new_layout, CliWorkbenchTarget::Shell, pane, None, false, Ok(shell)),
     )));
-    let project = &app.app_terminal.projects["a"];
+    let project = &app.cli_workbench.projects["a"];
     assert_eq!(project.layout_with_tab(project.tabs["new-shell"].view_id), Some(new_layout));
     assert!(project.panes.is_empty());
-    assert!(app.app_terminal.starting);
-    assert!(app.cli_workbench.projects.is_empty());
+    assert!(app.cli_workbench.starting);
 }
 
 fn ssh_session(id: &str, surface: Option<SshSessionSurface>) -> CliWorkbenchSession {
@@ -410,8 +412,7 @@ fn workbench_recovery_project_terminal_preserves_ssh_surface_routing() {
             sessions: vec![
                 ssh_session("regular", Some(SshSessionSurface::Terminal)),
                 ssh_session("workbench", Some(SshSessionSurface::Workbench)),
-                ssh_session("app-terminal", Some(SshSessionSurface::AppTerminal)),
-                ssh_session("legacy", None),
+                ssh_session("unassigned", None),
             ],
         }],
     };
@@ -419,7 +420,6 @@ fn workbench_recovery_project_terminal_preserves_ssh_surface_routing() {
     for (mut state, expected) in [
         (Workbench::terminal_ssh(), vec!["regular"]),
         (Workbench::default(), vec!["workbench"]),
-        (Workbench::app_terminal(), vec!["app-terminal", "legacy"]),
     ] {
         update::apply_projects(&mut state, snapshot.clone(), true);
         let tabs: Vec<_> = state.projects["a"].tabs.keys().map(String::as_str).collect();
@@ -487,7 +487,6 @@ fn workbench_recovery_project_terminal_ssh_stays_with_its_group() {
     app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
     assert!(app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), ssh_group));
     assert_eq!(app.terminal_ssh.projects["a"].active_tab().unwrap().session.id, "new");
-    assert!(app.app_terminal.projects.is_empty());
     assert!(app.cli_workbench.projects.is_empty());
 
     let select_session = Surface::Terminal.message(Event::Window(
@@ -521,68 +520,67 @@ fn workbench_recovery_project_terminal_ssh_stays_with_its_group() {
 fn empty_layouts_start_a_shell_on_open_and_after_hiding_the_last_tab() {
     use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
 
-    for surface in [Surface::Workbench, Surface::AppTerminal] {
-        let mut app = App::new().0;
-        let main = window::Id::unique();
-        app.register_window_ids(main, None);
-        app.navigation_tabs.project_path = Some("/projects/a".into());
-        let _ = app.update(surface.message(Event::Open { backend: None, native_app: None }));
-        let state = surface.state(&app);
-        let (generation, projects_epoch, epoch) =
-            (state.scope_generation, state.projects_epoch, state.epoch);
-        let respond = |action| surface.message(Event::Response(main, generation, action));
-        let select = |project: &str| {
-            surface.message(Event::Window(main, update::Action::SelectProject(project.into())))
-        };
+    let surface = Surface::Workbench;
+    let mut app = App::new().0;
+    let main = window::Id::unique();
+    app.register_window_ids(main, None);
+    app.navigation_tabs.project_path = Some("/projects/a".into());
+    let _ = app.update(surface.message(Event::Open { backend: None, native_app: None }));
+    let state = surface.state(&app);
+    let (generation, projects_epoch, epoch) =
+        (state.scope_generation, state.projects_epoch, state.epoch);
+    let respond = |action| surface.message(Event::Response(main, generation, action));
+    let select = |project: &str| {
+        surface.message(Event::Window(main, update::Action::SelectProject(project.into())))
+    };
 
-        let mut shell = session("a", "shell", Process::Running);
-        shell.target = CliWorkbenchTarget::Shell;
-        shell.capabilities.terminal = true;
-        shell.capabilities.delivery = CliWorkbenchDeliveryCapability::Unavailable;
-        let snapshot = |sessions| CliWorkbenchProjects {
-            preferred_project: Some("a".into()),
-            terminal_available: true,
-            projects: vec![CliWorkbenchProject {
-                id: "a".into(),
-                name: "A".into(),
-                directory: "/projects/a".into(),
-                sessions,
-            }],
-        };
-        let _ = app.update(respond(update::Action::ProjectsLoaded(
-            projects_epoch, epoch, Ok((snapshot(vec![]), false)),
-        )));
-        let state = surface.state(&app);
-        assert!(state.starting);
-        let project = &state.projects["a"];
-        let (layout, pane) = (project.active_layout, project.panes.focused);
-        let _ = app.update(respond(update::Action::Started(
-            "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false, Ok(shell.clone()),
-        )));
-        let _ = app.update(select("a"));
-        assert!(!surface.state(&app).starting);
+    let mut shell = session("a", "shell", Process::Running);
+    shell.target = CliWorkbenchTarget::Shell;
+    shell.capabilities.terminal = true;
+    shell.capabilities.delivery = CliWorkbenchDeliveryCapability::Unavailable;
+    let snapshot = |sessions| CliWorkbenchProjects {
+        preferred_project: Some("a".into()),
+        terminal_available: true,
+        projects: vec![CliWorkbenchProject {
+            id: "a".into(),
+            name: "A".into(),
+            directory: "/projects/a".into(),
+            sessions,
+        }],
+    };
+    let _ = app.update(respond(update::Action::ProjectsLoaded(
+        projects_epoch, epoch, Ok((snapshot(vec![]), false)),
+    )));
+    let state = surface.state(&app);
+    assert!(state.starting);
+    let project = &state.projects["a"];
+    let (layout, pane) = (project.active_layout, project.panes.focused);
+    let _ = app.update(respond(update::Action::Started(
+        "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false, Ok(shell.clone()),
+    )));
+    let _ = app.update(select("a"));
+    assert!(!surface.state(&app).starting);
 
-        let hide = update::Action::Hide(key("a", "shell"));
-        let _ = app.update(surface.message(Event::Window(main, hide)));
-        assert!(surface.state(&app).starting);
-        let _ = app.update(respond(update::Action::Started(
-            "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false,
-            Err(vw_api_types::cli_workbench::CliWorkbenchError {
-                code: vw_api_types::cli_workbench::CliWorkbenchErrorCode::GatewayFailure,
-                message: "launch failed".into(),
-            }),
-        )));
-        let epoch = surface.state(&app).epoch;
-        let _ = app.update(respond(update::Action::SessionsLoaded(
-            epoch, projects_epoch, Ok(snapshot(vec![shell])),
-        )));
-        let state = surface.state(&app);
-        assert!(!state.starting);
-        assert!(state.projects["a"].active_tab().is_none());
+    let hide = update::Action::Hide(key("a", "shell"));
+    let _ = app.update(surface.message(Event::Window(main, hide)));
+    assert!(surface.state(&app).starting);
+    let _ = app.update(respond(update::Action::Started(
+        "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false,
+        Err(vw_api_types::cli_workbench::CliWorkbenchError {
+            code: vw_api_types::cli_workbench::CliWorkbenchErrorCode::GatewayFailure,
+            message: "launch failed".into(),
+        }),
+    )));
+    let epoch = surface.state(&app).epoch;
+    let _ = app.update(respond(update::Action::SessionsLoaded(
+        epoch, projects_epoch, Ok(snapshot(vec![shell])),
+    )));
+    let state = surface.state(&app);
+    assert!(!state.starting);
+    assert!(state.projects["a"].active_tab().is_none());
 
-        let _ = app.update(select("a"));
-        assert!(surface.state(&app).starting);
-    }
+    let _ = app.update(select("a"));
+    assert!(surface.state(&app).starting);
 }
 
 #[test]
@@ -865,22 +863,14 @@ fn cli_workbench_layout_switch_restores_nested_split_geometry_and_focus() {
 }
 
 #[test]
-fn workbench_surfaces_restore_docked_sessions_and_split_ratios_from_disk() {
+fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
     use iced::widget::pane_grid::{Axis, Edge, Node, Target};
     use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
 
     let temp = tempfile::tempdir().unwrap();
-    for surface in [Surface::Workbench, Surface::AppTerminal] {
-        let mut state = match surface {
-            Surface::Workbench => Workbench::default(),
-            Surface::AppTerminal => Workbench::app_terminal(),
-            Surface::Terminal => Workbench::terminal_ssh(),
-        };
-        let path = temp.path().join(match surface {
-            Surface::Workbench => "workbench.json",
-            Surface::AppTerminal => "app-terminal.json",
-            Surface::Terminal => "terminal-ssh.json",
-        });
+    for (filename, shell) in [("acp.json", false), ("shell.json", true)] {
+        let mut state = Workbench::default();
+        let path = temp.path().join(filename);
         state.workspace = workspace::Store::load(path.clone());
         let snapshot = |preferred: Option<&str>, ids: &[&str]| CliWorkbenchProjects {
             preferred_project: preferred.map(str::to_owned),
@@ -891,7 +881,7 @@ fn workbench_surfaces_restore_docked_sessions_and_split_ratios_from_disk() {
                 directory: "/projects/a".into(),
                 sessions: ids.iter().map(|id| {
                     let mut session = session("a", id, Process::Running);
-                    if surface == Surface::AppTerminal {
+                    if shell {
                         session.target = CliWorkbenchTarget::Shell;
                     }
                     session
@@ -924,7 +914,7 @@ fn workbench_surfaces_restore_docked_sessions_and_split_ratios_from_disk() {
         let second_layout = project.active_layout;
         state.checkpoint_layout();
 
-        let mut restored = Workbench { surface, workspace: workspace::Store::load(path), ..Default::default() };
+        let mut restored = Workbench { workspace: workspace::Store::load(path), ..Default::default() };
         update::apply_projects(
             &mut restored, snapshot(None, &["right", "hidden", "bottom", "top", "new"]), true,
         );
@@ -963,13 +953,13 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     use iced::widget::pane_grid::{Edge, Node, Target};
 
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("app-terminal.json");
+    let path = temp.path().join("workbench.json");
     let shell = |id| CliWorkbenchSession {
         target: CliWorkbenchTarget::Shell,
         capabilities: CliWorkbenchCapabilities { available: true, terminal: true, delivery: CliWorkbenchDeliveryCapability::Unavailable },
         ..session("a", id, Process::Running)
     };
-    let mut state = Workbench::app_terminal();
+    let mut state = Workbench::default();
     state.workspace = workspace::Store::load(path.clone());
     let mut original = Project::new("A".into(), "/projects/a".into());
     state.workspace.merge_sessions("a", &mut original, vec![shell("left"), shell("right")]);
@@ -983,7 +973,7 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     state.checkpoint_layout();
 
     let restore = || Project::new("A".into(), "/projects/a".into());
-    let mut state = Workbench::app_terminal();
+    let mut state = Workbench::default();
     state.workspace = workspace::Store::load(path.clone());
     let mut restored = restore();
     state.workspace.merge_sessions("a", &mut restored, vec![]);
@@ -1226,64 +1216,61 @@ fn disconnected_agent_menu_removes_open_or_closed_tabs_and_survives_rediscovery(
 }
 
 #[test]
-fn workbench_recovery_desktop_reopened_native_tabs_are_live_on_both_surfaces() {
+fn workbench_recovery_desktop_reattaches_native_tabs_in_their_saved_panes() {
     use iced::widget::pane_grid::{Edge, Node, Target};
 
     let live = native_recovery_session();
     let temp = tempfile::tempdir().unwrap();
-    for (index, mut state) in
-        [Workbench::default(), Workbench::app_terminal()].into_iter().enumerate()
-    {
-        let path = temp.path().join(format!("{index}.json"));
-        state.workspace = workspace::Store::load(path.clone());
-        let mut saved = Project::new("A".into(), "/projects/a".into());
-        let mut shell = live.clone();
-        shell.id = "shell".into();
-        shell.target = CliWorkbenchTarget::Shell;
-        state.workspace.merge_sessions("a", &mut saved, vec![shell, live.clone()]);
-        saved.tabs.get_mut("native").unwrap().name = Some("Build".into());
-        let pane = saved.panes.focused;
-        assert!(saved.panes.dock_tab(
-            pane,
-            saved.tabs["native"].view_id,
-            Target::Edge(Edge::Right)
-        ));
-        let Node::Split { id, .. } = saved.panes.grid.layout() else { panic!("expected split") };
-        saved.panes.grid.resize(*id, 0.42);
-        saved.select("native");
-        state.projects.insert("a".into(), saved);
-        state.checkpoint_layout();
+    let mut state = Workbench::default();
+    let path = temp.path().join("workbench.json");
+    state.workspace = workspace::Store::load(path.clone());
+    let mut saved = Project::new("A".into(), "/projects/a".into());
+    let mut shell = live.clone();
+    shell.id = "shell".into();
+    shell.target = CliWorkbenchTarget::Shell;
+    state.workspace.merge_sessions("a", &mut saved, vec![shell, live.clone()]);
+    saved.tabs.get_mut("native").unwrap().name = Some("Build".into());
+    let pane = saved.panes.focused;
+    assert!(saved.panes.dock_tab(
+        pane,
+        saved.tabs["native"].view_id,
+        Target::Edge(Edge::Right)
+    ));
+    let Node::Split { id, .. } = saved.panes.grid.layout() else { panic!("expected split") };
+    saved.panes.grid.resize(*id, 0.42);
+    saved.select("native");
+    state.projects.insert("a".into(), saved);
+    state.checkpoint_layout();
 
-        state.workspace = workspace::Store::load(path);
-        let mut restored = Project::new("A".into(), "/projects/a".into());
-        state.workspace.merge_sessions("a", &mut restored, vec![]);
-        // Reopening with only the initial live list leaves both surfaces at a disconnected placeholder.
-        let tab = restored.active_tab().unwrap();
-        assert_eq!(tab.name.as_deref(), Some("Build"));
-        assert_eq!(tab.session.state, Process::Disconnected);
-        let view_id = tab.view_id;
-        let focused = restored.panes.focused;
-        state.projects.insert("a".into(), restored);
-        recovery::apply_snapshot(
-            &mut state,
-            "a",
-            &recovery_snapshot(recovery_record(RecoveryStatus::Reopened), vec![live.clone()]),
-        );
+    state.workspace = workspace::Store::load(path);
+    let mut restored = Project::new("A".into(), "/projects/a".into());
+    state.workspace.merge_sessions("a", &mut restored, vec![]);
+    // Reopening with only the initial live list leaves a disconnected placeholder.
+    let tab = restored.active_tab().unwrap();
+    assert_eq!(tab.name.as_deref(), Some("Build"));
+    assert_eq!(tab.session.state, Process::Disconnected);
+    let view_id = tab.view_id;
+    let focused = restored.panes.focused;
+    state.projects.insert("a".into(), restored);
+    recovery::apply_snapshot(
+        &mut state,
+        "a",
+        &recovery_snapshot(recovery_record(RecoveryStatus::Reopened), vec![live.clone()]),
+    );
 
-        let restored = &state.projects["a"];
-        let tab = restored.active_tab().unwrap();
-        assert_eq!(tab.session, live);
-        assert!(!tab.missing);
-        assert_eq!(tab.view_id, view_id);
-        assert_eq!(tab.name.as_deref(), Some("Build"));
-        assert_eq!(restored.tabs.len(), 2);
-        assert_eq!(restored.panes.focused, focused);
-        assert!(
-            matches!(restored.panes.grid.layout(), Node::Split { ratio, .. } if *ratio == 0.42)
-        );
-        assert!(tab.terminal.suppress_initial_focus);
-        assert!(tab.recovery.as_ref().unwrap().previous_turn_interrupted);
-    }
+    let restored = &state.projects["a"];
+    let tab = restored.active_tab().unwrap();
+    assert_eq!(tab.session, live);
+    assert!(!tab.missing);
+    assert_eq!(tab.view_id, view_id);
+    assert_eq!(tab.name.as_deref(), Some("Build"));
+    assert_eq!(restored.tabs.len(), 2);
+    assert_eq!(restored.panes.focused, focused);
+    assert!(
+        matches!(restored.panes.grid.layout(), Node::Split { ratio, .. } if *ratio == 0.42)
+    );
+    assert!(tab.terminal.suppress_initial_focus);
+    assert!(tab.recovery.as_ref().unwrap().previous_turn_interrupted);
 }
 
 #[test]
@@ -1312,17 +1299,16 @@ fn workbench_recovery_desktop_restores_acp_and_managed_codex_in_workbench() {
         recovery::apply_snapshot(&mut workbench, "a", &reopened);
         assert_eq!(workbench.projects["a"].tabs[&live.id].session, live);
 
-        for mut state in [Workbench::app_terminal(), Workbench::terminal_ssh()] {
-            state.projects.insert("a".into(), project("a", vec![]));
-            recovery::apply_snapshot(&mut state, "a", &reopened);
-            assert!(!state.projects["a"].tabs.contains_key(&live.id));
-        }
+        let mut terminal = Workbench::terminal_ssh();
+        terminal.projects.insert("a".into(), project("a", vec![]));
+        recovery::apply_snapshot(&mut terminal, "a", &reopened);
+        assert!(!terminal.projects["a"].tabs.contains_key(&live.id));
     }
 }
 
 #[test]
 fn workbench_recovery_desktop_failure_keeps_label_and_supports_retry_disable_and_hide() {
-    let mut state = Workbench::app_terminal();
+    let mut state = Workbench::default();
     let mut project = project("a", vec![native_recovery_session()]);
     project.merge_sessions(vec![]);
     project.tabs.get_mut("native").unwrap().name = Some("Build".into());
@@ -1351,7 +1337,7 @@ fn workbench_recovery_desktop_failure_keeps_label_and_supports_retry_disable_and
 
 #[test]
 fn workbench_recovery_desktop_pending_round_leaves_default_shell_pending() {
-    let mut state = Workbench::app_terminal();
+    let mut state = Workbench::default();
     let mut project = project("a", vec![]);
     project.layout_loaded = true;
     project.recovery_pending = true;
@@ -1501,7 +1487,7 @@ async fn workbench_recovery_desktop_automatic_uses_one_post_then_attaches_live_i
 }
 
 #[test]
-fn workbench_recovery_desktop_background_response_updates_both_without_navigation() {
+fn workbench_recovery_desktop_background_response_updates_workbench_without_navigation() {
     use vw_api_types::cli_workbench::CliWorkbenchProject;
 
     let mut app = App::new().0;
@@ -1534,7 +1520,6 @@ fn workbench_recovery_desktop_background_response_updates_both_without_navigatio
         recovery::Event::Snapshot(generation.wrapping_sub(1), "a".into(), snapshot.clone()),
     );
     assert!(app.cli_workbench.projects["a"].tabs.is_empty());
-    assert!(app.app_terminal.projects["a"].tabs.is_empty());
     app.shutdown_requested = true;
     let _ = recovery::update(
         &mut app,
@@ -1544,13 +1529,10 @@ fn workbench_recovery_desktop_background_response_updates_both_without_navigatio
     app.shutdown_requested = false;
 
     let _ = recovery::update(&mut app, recovery::Event::Snapshot(generation, "a".into(), snapshot));
-    for surface in [Surface::AppTerminal, Surface::Workbench] {
-        let state = surface.state(&app);
-        assert_eq!(state.projects["a"].tabs["native"].session, native_recovery_session());
-        assert!(state.selected.is_none());
-    }
+    assert_eq!(app.cli_workbench.projects["a"].tabs["native"].session, native_recovery_session());
+    assert!(app.cli_workbench.selected.is_none());
     let _ = terminal::output(
-        &mut app.app_terminal,
+        &mut app.cli_workbench,
         window::Id::unique(),
         key("a", "native"),
         iced::widget::Id::unique(),
@@ -1561,7 +1543,7 @@ fn workbench_recovery_desktop_background_response_updates_both_without_navigatio
         }),
         false,
     );
-    assert_eq!(app.app_terminal.projects["a"].tabs["native"].session.state, Process::Running);
+    assert_eq!(app.cli_workbench.projects["a"].tabs["native"].session.state, Process::Running);
     assert!(screen == app.navigation_tabs.screen);
     assert_eq!(active_tab, app.navigation_tabs.active_tab_id);
 }

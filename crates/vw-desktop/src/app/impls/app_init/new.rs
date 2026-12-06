@@ -195,8 +195,6 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             cli_workbench: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
-            app_terminal: crate::app::cli_workbench::Workbench::app_terminal(),
-            #[cfg(not(target_arch = "wasm32"))]
             terminal_ssh: crate::app::cli_workbench::Workbench::terminal_ssh(),
             #[cfg(not(target_arch = "wasm32"))]
             git_workbench: Default::default(),

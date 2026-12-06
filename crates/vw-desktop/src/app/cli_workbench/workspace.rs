@@ -78,7 +78,6 @@ impl Store {
         let Some(storage) = storage_dir(endpoint) else { return Self::default() };
         let file = match surface {
             Surface::Workbench => "workbench.json",
-            Surface::AppTerminal => "app-terminal.json",
             Surface::Terminal => "terminal-ssh.json",
         };
         Self::load(storage.join(file))

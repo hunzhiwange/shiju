@@ -23,12 +23,11 @@ pub enum CliWorkbenchTarget {
     Ssh { connection_id: String },
 }
 
-/// Desktop surface that owns an SSH tab. Older sessions belong to the app terminal.
+/// Desktop surface that owns an SSH tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SshSessionSurface {
     Terminal,
-    AppTerminal,
     Workbench,
 }
 

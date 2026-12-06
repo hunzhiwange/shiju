@@ -23,7 +23,7 @@ use vw_gateway_client::GatewayClient;
 use vw_api_project::ResolveProjectRequest;
 
 use super::{
-    ssh, APP_TERMINAL_SIDEBAR_COLLAPSED, App, AgentLaunch, Dialog, Message, Project, SessionKey,
+    ssh, WORKBENCH_SIDEBAR_COLLAPSED, App, AgentLaunch, Dialog, Message, Project, SessionKey,
     Surface, Turn, Workbench,
 };
 
@@ -105,7 +105,6 @@ pub(crate) struct ProjectUpdate {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    AppTerminal(Box<Event>),
     Terminal(Box<Event>),
     Recovery(super::recovery::Event),
     Open { backend: Option<String>, native_app: Option<String> },
@@ -194,8 +193,6 @@ pub(super) fn response(id: window::Id, scope_generation: u64, action: Action) ->
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Recovery(event) => super::recovery::update(app, event),
-        Event::AppTerminal(event) => update_surface(app, Surface::AppTerminal, *event)
-            .map(|message| Surface::AppTerminal.route_message(message)),
         Event::Terminal(event) => update_surface(app, Surface::Terminal, *event)
             .map(|message| Surface::Terminal.route_message(message)),
         event => update_surface(app, Surface::Workbench, event),
@@ -207,7 +204,6 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
 
     let navigation_target = match surface {
         Surface::Workbench => Some((Screen::CliWorkbench, TAB_ID, "我的工作台")),
-        Surface::AppTerminal => Some((Screen::AppTerminal, "app_terminal", "应用终端")),
         Surface::Terminal => None,
     };
     let embedded = surface == Surface::Terminal;
@@ -257,7 +253,6 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     }
     let state = match surface {
         Surface::Workbench => &mut app.cli_workbench,
-        Surface::AppTerminal => &mut app.app_terminal,
         Surface::Terminal => &mut app.terminal_ssh,
     };
     if embedded {
@@ -352,10 +347,10 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         }
         Event::Window(_, _) if !visible => Task::none(),
         Event::Window(source, _) if source != id => Task::none(),
-        Event::Window(_, Action::ToggleProjectsSidebar) if surface == Surface::AppTerminal => {
+        Event::Window(_, Action::ToggleProjectsSidebar) if surface == Surface::Workbench => {
             let collapsed = !state.sidebar_layout.collapsed();
             state.sidebar_layout.set_collapsed(collapsed);
-            app.save_desktop_preference(APP_TERMINAL_SIDEBAR_COLLAPSED, collapsed.into())
+            app.save_desktop_preference(WORKBENCH_SIDEBAR_COLLAPSED, collapsed.into())
         }
         Event::Window(_, action) | Event::Response(_, _, action) => {
             if matches!(&action, Action::OpenAgentMenu(..)) {
@@ -450,7 +445,7 @@ pub(super) fn bind_scope(state: &mut Workbench) -> bool {
     state.checkpoint_layout();
     state.workspace = super::workspace::Store::open(&scope.0, state.surface);
     let collapsed = state.sidebar_layout.collapsed();
-    state.sidebar_layout = super::SidebarLayout::for_surface(state.surface);
+    state.sidebar_layout = super::SidebarLayout::default();
     state.sidebar_layout.set_collapsed(collapsed);
     state.workspace.restore_sidebar(&mut state.sidebar_layout);
     state.client = GatewayClient::new(scope.0.clone()).ok();
@@ -1862,8 +1857,7 @@ pub(super) fn start(
     state.starting = true;
     let generation = state.scope_generation;
     state.error = None;
-    let ssh_surface = (matches!(&target, CliWorkbenchTarget::Ssh { .. })
-        && state.surface != Surface::AppTerminal).then(|| state.surface.ssh_surface());
+    let ssh_surface = matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface());
     let request = StartCliWorkbenchSession { target, directory, ssh_surface, acp, auto_resume };
     Task::perform(
         async move {

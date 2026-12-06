@@ -37,7 +37,7 @@ impl App {
         self.retain_unedited_desktop_preferences(&mut cfg);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.app_terminal.restore_app_terminal_preferences(&cfg);
+            self.cli_workbench.restore_sidebar_preference(&cfg);
             if let Some(collapsed) = cfg.get("terminal_projects_collapsed").and_then(|v| v.as_bool()) {
                 self.terminal_projects_collapsed = collapsed;
             }

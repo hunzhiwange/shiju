@@ -132,15 +132,9 @@ impl Subpage {
                 Self::Git(crate::app::git_workbench::history::HistoryPage::current(app))
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Screen::CliWorkbench | Screen::AppTerminal => {
-                crate::app::cli_workbench::Surface::from_screen(screen).map_or(
-                    Self::Main,
-                    |surface| {
-                        Self::Terminal(crate::app::cli_workbench::history::HistoryPage::current(
-                            app, surface,
-                        ))
-                    },
-                )
+            Screen::CliWorkbench => {
+                use crate::app::cli_workbench::{Surface, history::HistoryPage};
+                Self::Terminal(HistoryPage::current(app, Surface::Workbench))
             }
             _ => Self::Main,
         }
@@ -395,10 +389,7 @@ pub(super) fn blocked(app: &App) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         Screen::GitWorkbench => crate::app::git_workbench::history::blocked(app),
         #[cfg(not(target_arch = "wasm32"))]
-        Screen::CliWorkbench | Screen::AppTerminal => {
-            crate::app::cli_workbench::Surface::from_screen(app.navigation_tabs.screen)
-                .is_some_and(|surface| surface.state(app).has_dialog())
-        }
+        Screen::CliWorkbench => app.cli_workbench.has_dialog(),
         #[cfg(not(target_arch = "wasm32"))]
         Screen::ExpertHub | Screen::ShijuSkills | Screen::ShijuApps => catalog::blocked(app),
         _ => false,

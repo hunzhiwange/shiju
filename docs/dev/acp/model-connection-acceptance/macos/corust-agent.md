@@ -12,7 +12,7 @@
 旧 `stream_inner` 统一拒绝绑定连接和 ACP 的组合。提交 `5fe52fb082` 接入共享授权准入，现有 Corust 0.6.0 驱动已经注册原生 Chat 协议。OneRouter 在请求私有中继上访问 `/v1/onerouter/models` 和 `/v1/onerouter/chat/completions`，后者对应上游 `/v1/chat/completions`。Corust 收到请求私有中继令牌，上游凭据由网关使用。静态排查发现共用运行器原先让工作区等于 HOME，Corust 启动器会拒绝这一布局。回归入口为 macOS Corust 使用验收 HOME 内的独立工作区。 [共享准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/corust.rs) · [启动器](../../../../../patches/acp-model-source/corust-agent/launcher.py)
 
 - ARM64 的 API key 夹具要求同一会话获得两次完整回复。第三轮取消时须关闭上游流。撤权后须拒绝续发且上游零新增推理。回环上游检查精确模型、Chat 路径、流式标志和合成认证值。
-- ARM64 的 ChatGPT `gpt-6.1-sol` 使用 Responses 上游。当前绑定连接准入要求受审客户端原生协议与连接端点匹配。Corust 的 Chat 与该合同不匹配，夹具要求在选模时拒绝且零推理请求。真实账户回执独立收集。 [绑定连接夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/corust-agent.json)
+- ARM64 的受管 Corust 可通过官方 Bearer Responses 中继使用已绑定的 OpenAI Token Sharing，保留原生 Chat 工具历史和调用 ID。ChatGPT 夹具禁用工具调用能力，验证选模拒绝和零上游推理。 [绑定连接夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/corust-agent.json)
 - Intel 的两项夹具通过 `PUT /session/{id}/acp-model-source` 提交已选连接的模型。生产选模在解析模型、检查协议和准备启动前读取来源能力，返回 `UnsupportedCli` 的公开错误。共用运行器断言拒绝响应和零上游推理。独立单测同时固定正式 agent 可解析和选模门槛。 [驱动能力](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [选模校验](../../../../../crates/libs/llm-runtime/src/acp/source_selection.rs)
 - 共用绑定运行器未装配图谱服务。只读图谱、审批与续轮另用现有 Corust 正式网关共存探针复跑，探针使用独立配置的回环供应商。它核对选中的只读工具、批准后的结果、拒绝时零下游执行，以及模型工具结果的原始 `tool_call_id`。v4 原生进程的混合工具历史回执可用于对照。绑定 API key 与图谱挂载同时启用的组合待统一回归补证。 [网关探针](../../../../../scripts/verify_acp_skill_coexistence.py) · [共存回执](../../skill-coexistence/corust-agent.md) · [混合工具回执](../../mcp-policy-audit/coexistence/corust-agent.md)
 

@@ -684,14 +684,25 @@ impl ProviderTransport {
         if grok_subscription {
             prepare_grok_subscription(&mut input, &identity.model)?;
         }
-        let native_chat = source == P::Chat
-            && (identity.session.ends_with(":sigit") || identity.session.ends_with(":cortex-code"));
+        let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
+        let native_chat = corust_chat || (source == P::Chat
+            && [":cortex-code", ":sigit"]
+                .into_iter()
+                .any(|suffix| identity.session.ends_with(suffix)));
         let native_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
             && native_chat
             && chatgpt_plan
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
         if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
+        }
+        let corust_subscription = corust_chat && native_chat_subscription;
+        // The reviewed Corust OneRouter client always sends this sampling default.
+        if corust_subscription
+            && let Some(temperature) = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature")
+            && temperature.as_f64() != Some(0.5)
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
         let droid_chat = source == P::Chat && identity.session.ends_with(":droid");
         let droid_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
@@ -1044,7 +1055,7 @@ impl ProviderTransport {
             )?
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
-            || named_tool_subscription
+            || named_tool_subscription || corust_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?

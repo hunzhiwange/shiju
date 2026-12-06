@@ -1502,6 +1502,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn corust_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("corust-agent").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn qwen_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("qwen").await;
     }
@@ -1610,6 +1616,17 @@ mod model_connection_acp_bound_protocol_bridge {
         }
         if agent == "deepagents" {
             chat["stream_options"] = json!({"include_usage": true});
+        }
+        if agent == "corust-agent" {
+            chat["temperature"] = json!(0.5);
+            chat["stream_options"] = json!({"include_usage": true});
+            let mut unsupported = chat.clone();
+            unsupported["temperature"] = json!(0.7);
+            assert_eq!(
+                execute(&binding, unsupported, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
         }
         if matches!(agent, "dimcode" | "dirac" | "glm-acp-agent") {
             chat["stream_options"] = json!({"include_usage": true});

@@ -1852,3 +1852,11 @@ macOS arm64 的托管安装已实测，指定模型和 Rue.js 落盘验收仍阻
 最终重放原提示返回 HTTP 200、curl 0、64.167021 秒，SSE 有 1 个 `chat.done` 和 0 个 `chat.error`。会话读回 `acp-cortex-code / cortex-code`、`full_access=true`、`session_model / openai/gpt-6.2-sol`。同会话中继账本有 6 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
 
 三个原生编辑调用完成，在 `acpdemo/cortex-code/` 写入页面入口、Rue 编辑器和运行说明。静态核对本仓库 Rue 引用、实时字数、`localStorage` 保存与恢复，并解析了 TSX 语法。目录外摘要差异仅涉及五个 Git 忽略的 RustCodeGraph 运行文件。有效预设恢复停用并继承 MCP，项目订阅选择恢复基线，临时网关已关闭。未运行浏览器或页面构建。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/32-cortex-code.md)
+
+## Corust Agent 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关核实受管 Corust Agent 0.6.0 v4。首轮在选模阶段拒绝 Chat → Responses。修复为受管客户端复用已绑定的官方 OpenAI Bearer 中继，并在该路径移除固定的 `temperature: 0.5`。有效配置在验收结束时恢复停用并继承 MCP，项目订阅选择与基线一致，三个临时网关均已退出。
+
+修复后重放原提示收到 HTTP 200、curl 0 和一个 `chat.done`。Corust 在搜索失败后结束，随后明确拒绝恢复原生会话。提供已核实的目录和 Rue API 信息后，三个替代会话各完成一次原生写入，分别生成 `index.html`、`editor.tsx` 和 `README.md`。三个写入会话的账本共六条 OpenAI HTTP 200，请求模型和响应模型均为 `gpt-6.2-sol`。
+
+本地修正组件的委托输入事件后，静态核对了页面入口、Rue 源码引用、实时计数、草稿保存和刷新恢复，TSX 语法解析通过。目录外摘要差异仅涉及五个 Git 忽略的 RustCodeGraph 运行文件。未启动页面或浏览器。macOS 绑定连接夹具的 API key 用例仍未收到预期的上游请求。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/33-corust-agent.md)

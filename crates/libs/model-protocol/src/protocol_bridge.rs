@@ -9,6 +9,11 @@ mod decode;
 #[path = "protocol_bridge_request.rs"]
 mod encode;
 pub(crate) use decode::{responses_item, responses_text};
+
+pub(crate) fn responses_visible_items(message: &Value) -> Result<Vec<Value>> {
+    let body = encode::responses(&json!({"messages":[message]}))?;
+    body["input"].as_array().cloned().ok_or(UPSTREAM)
+}
 const INVALID: StatusCode = StatusCode::BAD_REQUEST;
 const UNSUPPORTED: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 const UPSTREAM: StatusCode = StatusCode::BAD_GATEWAY;

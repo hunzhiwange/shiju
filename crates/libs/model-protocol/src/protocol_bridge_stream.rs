@@ -1,5 +1,6 @@
 //! Native SSE to Chat deltas; no successful terminal is emitted before validated EOF.
-use super::protocol_bridge::{responses_item, responses_text};
+use super::protocol_bridge::{responses_item, responses_text, responses_visible_items};
+use super::responses_history::CursorChat;
 use axum::{
     body::Bytes,
     http::{StatusCode, header},
@@ -44,6 +45,7 @@ impl ResponsesTool {
 
 pub struct Decoder {
     target: P,
+    id: String,
     model: String,
     observer: super::stream_observer::StreamObserver,
     pending: super::sse_framing::Lines,
@@ -52,6 +54,9 @@ pub struct Decoder {
     native: Value,
     tool_json: BTreeMap<u64, String>,
     responses_tools: BTreeMap<u64, ResponsesTool>,
+    responses_id: Option<String>,
+    reasoning_items: BTreeMap<u64, (String, Option<Value>)>,
+    cursor_history: Option<CursorChat>,
     text: String,
     started: bool,
 }
@@ -59,6 +64,7 @@ impl Decoder {
     pub fn new(target: P, model: String) -> Self {
         Self {
             target,
+            id: format!("chatcmpl-{}", uuid::Uuid::new_v4().simple()),
             model,
             observer: super::stream_observer::StreamObserver::new(target),
             pending: super::sse_framing::Lines::default(),
@@ -67,6 +73,9 @@ impl Decoder {
             native: Value::Null,
             tool_json: BTreeMap::new(),
             responses_tools: BTreeMap::new(),
+            responses_id: None,
+            reasoning_items: BTreeMap::new(),
+            cursor_history: None,
             text: String::new(),
             started: false,
         }
@@ -94,14 +103,29 @@ impl Decoder {
         let mut out = String::new();
         if !self.started {
             self.started = true;
-            out.push_str(&format!("data: {}\n\n",json!({"id":"relay-native","object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]})));
+            out.push_str(&format!("data: {}\n\n",json!({"id":self.id,"object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]})));
         }
-        out.push_str(&format!("data: {}\n\n",json!({"id":"relay-native","object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":delta,"finish_reason":reason}],"usage":usage})));
+        out.push_str(&format!("data: {}\n\n",json!({"id":self.id,"object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":delta,"finish_reason":reason}],"usage":usage})));
         out
     }
 
     fn responses_output_item(&mut self, event: &Value, done: bool) -> Result<(), StatusCode> {
         let item = &event["item"];
+        if self.cursor_history.is_some() && item["type"] == "reasoning" {
+            let index = event["output_index"].as_u64().ok_or(BAD)?;
+            let id = item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 1024).ok_or(BAD)?;
+            if done {
+                let (started_id, completed) = self.reasoning_items.get_mut(&index).ok_or(BAD)?;
+                if started_id != id || completed.is_some() {
+                    return Err(BAD);
+                }
+                Self::validate_reasoning(item)?;
+                *completed = Some(item.clone());
+            } else if self.reasoning_items.insert(index, (id.to_owned(), None)).is_some() {
+                return Err(BAD);
+            }
+            return Ok(());
+        }
         responses_item(item).map_err(|_| BAD)?;
         if item["type"] != "function_call" {
             return Ok(());
@@ -135,6 +159,36 @@ impl Decoder {
             }
         }
         Ok(())
+    }
+
+    fn validate_reasoning(item: &Value) -> Result<(), StatusCode> {
+        if super::responses::is_inline_encrypted_reasoning(item) || responses_item(item).is_ok() {
+            Ok(())
+        } else {
+            Err(BAD)
+        }
+    }
+
+    fn visible_response(&self) -> Result<Value, StatusCode> {
+        let mut response = self.native.clone();
+        let output = response["output"].as_array_mut().ok_or(BAD)?;
+        let mut reasoning_count = 0;
+        for (index, item) in output.iter().enumerate() {
+            if item["type"] == "reasoning" {
+                Self::validate_reasoning(item)?;
+                let (_, completed) = self.reasoning_items.get(&(index as u64)).ok_or(BAD)?;
+                let completed = completed.as_ref().ok_or(BAD)?;
+                if completed["id"] != item["id"] || completed["encrypted_content"] != item["encrypted_content"] {
+                    return Err(BAD);
+                }
+                reasoning_count += 1;
+            }
+        }
+        if reasoning_count != self.reasoning_items.len() {
+            return Err(BAD);
+        }
+        output.retain(|item| item["type"] != "reasoning");
+        Ok(response)
     }
 
     fn responses_arguments(&mut self, event: &Value, done: bool) -> Result<(), StatusCode> {
@@ -254,7 +308,28 @@ impl Decoder {
                 Some("response.content_part.added" | "response.content_part.done") => {
                     responses_text(&v["part"]).map_err(|_| BAD)?;
                 }
-                Some("response.created" | "response.in_progress") => {}
+                Some("response.created") => {
+                    self.responses_id = v["response"]["id"].as_str().map(str::to_owned);
+                }
+                Some("response.metadata") => {
+                    if let Some(id) = v.get("response_id")
+                        && id.as_str().is_none_or(|id| Some(id) != self.responses_id.as_deref())
+                    {
+                        return Err(BAD);
+                    }
+                }
+                Some("response.reasoning_summary_part.added" | "response.reasoning_summary_part.done"
+                    | "response.reasoning_summary_text.delta" | "response.reasoning_summary_text.done"
+                    | "response.reasoning_text.delta" | "response.reasoning_text.done")
+                    if self.cursor_history.is_some() =>
+                {
+                    let index = v["output_index"].as_u64().ok_or(BAD)?;
+                    let (id, completed) = self.reasoning_items.get(&index).ok_or(BAD)?;
+                    if completed.is_some() || v["item_id"].as_str() != Some(id.as_str()) {
+                        return Err(BAD);
+                    }
+                }
+                Some("response.in_progress") => {}
                 Some("response.output_text.done") => {}
                 _ => return Err(BAD),
             },
@@ -308,10 +383,20 @@ impl Decoder {
         if self.target == P::Responses {
             self.verify_responses_tools()?;
         }
-        let chat = super::protocol_bridge::response(self.target, &self.native)?;
+        let visible;
+        let native = if self.cursor_history.is_some() {
+            visible = self.visible_response()?;
+            &visible
+        } else {
+            &self.native
+        };
+        let chat = super::protocol_bridge::response(self.target, native)?;
         let message = &chat["choices"][0]["message"];
         if message["content"].as_str() != Some(self.text.as_str()) {
             return Err(BAD);
+        }
+        if let Some(history) = self.cursor_history.take() {
+            history.remember(&self.native, &responses_visible_items(message)?)?;
         }
         let mut delta = json!({});
         if let Some(calls) = message.get("tool_calls") {
@@ -336,6 +421,20 @@ pub async fn response(
     streaming: bool,
     cancel: CancellationToken,
 ) -> Result<reqwest::Response, StatusCode> {
+    response_with_history(response, target, model, streaming, cancel, None).await
+}
+
+pub async fn response_with_history(
+    response: reqwest::Response,
+    target: P,
+    model: String,
+    streaming: bool,
+    cancel: CancellationToken,
+    history: Option<CursorChat>,
+) -> Result<reqwest::Response, StatusCode> {
+    if history.is_some() && (target != P::Responses || !streaming) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     if !streaming {
         let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
@@ -365,8 +464,10 @@ pub async fn response(
     {
         return Err(BAD);
     }
+    let mut decoder = Decoder::new(target, model);
+    decoder.cursor_history = history;
     let stream = futures_util::stream::unfold(
-        (response.bytes_stream(), Decoder::new(target, model), cancel, false),
+        (response.bytes_stream(), decoder, cancel, false),
         |(mut stream, mut decoder, cancel, done)| async move {
             if done {
                 return None;

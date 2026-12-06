@@ -371,14 +371,19 @@ pub struct BoundRequest<'a> {
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
+    cursor_history: std::sync::Arc<model_protocol::responses_history::Store>,
 }
 impl ProviderTransport {
     pub fn new() -> Result<Self, reqwest::Error> {
-        Ok(Self { client: crate::upstream::upstream_http_client()?, references: Default::default() })
+        Ok(Self {
+            client: crate::upstream::upstream_http_client()?,
+            references: Default::default(),
+            cursor_history: Default::default(),
+        })
     }
     #[cfg(feature = "test-support")]
     pub fn with_test_client(client: reqwest::Client) -> Self {
-        Self { client, references: Default::default() }
+        Self { client, references: Default::default(), cursor_history: Default::default() }
     }
 
     pub async fn execute(
@@ -872,6 +877,15 @@ impl ProviderTransport {
                 body["instructions"] = "".into();
             }
         }
+        let cursor_history = if cursor_subscription && matches!(&credential, CredentialSource::Bound(_)) {
+            Some(model_protocol::responses_history::CursorChat::prepare(
+                self.cursor_history.clone(),
+                model_relay_state::ReferenceScope(identity.clone()),
+                &mut body,
+            )?)
+        } else {
+            None
+        };
         if credential.is_opencode() {
             let limits = match route.target {
                 P::Chat => [body.get("max_tokens"), body.get("max_completion_tokens")],
@@ -1023,12 +1037,13 @@ impl ProviderTransport {
             .await;
         }
         let response = if route.conversion_required && route.target != P::Chat {
-            model_protocol::protocol_bridge_stream::response(
+            model_protocol::protocol_bridge_stream::response_with_history(
                 response,
                 route.target,
                 identity.model.clone(),
                 streaming,
                 cancel.clone(),
+                cursor_history,
             )
             .await?
         } else {

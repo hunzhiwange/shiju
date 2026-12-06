@@ -459,6 +459,18 @@ pnpm exec vite --config acpdemo/codebuddy/vite.config.mjs
 
 # Cursor CLI 验收
 
+## Cursor CLI 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验。受管安装补齐 Cursor `2026.11.11-b912975` v6，HTTP 200、curl 退出 0，351 个合同文件摘要全部匹配。Rue.js 项目已选用可推理的 `openai / chatgpt-token-sharing`。会话读回 `acp-cursor / cursor`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`，运行中已连接，结束后断开。
+
+原提示首轮 HTTP 200、curl 退出 0，9.686 秒，收到 1 个 `chat.error`、0 个 `chat.done`，无工具写入。诊断先定位到 Responses 转 Chat 拒绝 `response.metadata`，随后定位到工具续轮的加密推理项。修复后网关校验元数据与流终态，在绑定会话内按匹配的请求历史回放原始 Responses 项，保留上游工具 ID。加密推理项只留在网关内存。转换输出使用独立的请求 ID，以便用量账本区分每次调用。4 项协议回归测试通过，受影响的开发网关构建通过。 [OpenAI 无存储推理回放说明](https://developers.openai.com/api/docs/guides/reasoning)
+
+修复后重放原提示，Cursor 通过真实工具写入编辑器源码并构建成功。额外的浏览器检查中断后，沿用同一会话补齐 `README.md`，HTTP 200、curl 退出 0、29.708 秒，收到 1 个 `chat.done`。同一会话随后用 shell 修改 `index.html` 的图标，HTTP 200、curl 退出 0、28.777 秒，收到 1 个 `chat.done`、0 个 `chat.error`。本轮账本有 2 条独立的 HTTP 200 成功记录，请求和响应模型均为 `gpt-6.2-sol`。
+
+交付 `acpdemo/cursor/` 中的页面、源码、样式、Vite 配置、README 和忽略规则。Chrome 最终实测 `ABC` 为 3 字、`你好 A🙂` 为 4 字，刷新恢复原文，清空并刷新后为 0 字。页面脚本、控制台和资源请求均无错误。Vite 生产构建通过，Chrome、Vite 和生成缓存均已清理。最终图标回合的目录外文件摘要及 Git 状态一致。全程摘要另记录了目录外的 RustCodeGraph 运行文件及并行的 Auggie、OpenClaw 产物。
+
+Cursor 预设恢复停用，项目连接、安装列表和模型来源与基线一致。诊断制品已移回私有证据目录，开发网关运行修复版。原始请求和 SSE 保存在开发数据目录下权限为 0700 的 `acp-cursor-subscription.` 私有目录。
+
 2026-11-12：**编辑器创建成功**。按用户本轮要求，以实际创建编辑器文件为验收终点；仅核对文件、源码及运行说明，未启动页面、未执行编辑器构建或浏览器行为测试，不将这些检查记为通过。
 
 - 沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`；`acp-cursor / cursor`、`session_model`、`full_access=true`。未切换模型、账号或代理引擎。

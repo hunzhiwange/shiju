@@ -493,7 +493,7 @@ pub fn native_openai_stateless(
     prepare_native(model, identity, bytes, references, true)
 }
 
-fn is_inline_encrypted_reasoning(item: &Value) -> bool {
+pub(crate) fn is_inline_encrypted_reasoning(item: &Value) -> bool {
     fn text_parts(value: &Value, kind: &str) -> bool {
         value.as_array().is_some_and(|parts| {
             parts.iter().all(|part| {

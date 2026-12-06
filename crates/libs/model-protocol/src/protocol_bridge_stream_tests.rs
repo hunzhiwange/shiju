@@ -121,6 +121,7 @@ fn responses_tool_turn() -> Vec<Value> {
         json!({"type":"response.content_part.added","output_index":1,"item_id":"msg_1","content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}),
         json!({"type":"response.output_text.delta","output_index":1,"item_id":"msg_1","content_index":0,"delta":"正在"}),
         json!({"type":"response.output_text.delta","output_index":1,"item_id":"msg_1","content_index":0,"delta":"查询"}),
+        json!({"type":"response.metadata","response_id":"resp_1","metadata":{},"error":null}),
         json!({"type":"response.output_text.done","output_index":1,"item_id":"msg_1","content_index":0,"text":"正在查询"}),
         json!({"type":"response.content_part.done","output_index":1,"item_id":"msg_1","content_index":0,"part":message["content"][0]}),
         json!({"type":"response.output_item.done","output_index":1,"item":message}),
@@ -179,6 +180,66 @@ async fn bridged_responses(events: &[Value]) -> (Vec<Value>, String) {
     (chunks, chat)
 }
 
+#[test]
+fn acp_bound_chat_responses_tool_roundtrip_preserves_cursor_opaque_history() {
+    use crate::responses_history::Store;
+    use model_relay_state::{ReferenceScope, RelayIdentity};
+    use std::sync::Arc;
+
+    let scope = ReferenceScope(RelayIdentity {
+        tenant: vw_api_transport::TenantScope::default(),
+        project: "project".into(),
+        session: "session:cursor".into(),
+        provider: "openai".into(),
+        model: "selected".into(),
+        generation: 1,
+    });
+    let store = Arc::new(Store::default());
+    let user = json!({"type":"message","role":"user","content":[{"type":"input_text","text":"查资料"}]});
+    let mut request = json!({"input":[user]});
+    let mut decoder = Decoder::new(P::Responses, "bound".into());
+    decoder.cursor_history = Some(CursorChat::prepare(store.clone(), scope.clone(), &mut request).unwrap());
+
+    let mut events = responses_tool_turn();
+    let reasoning = json!({
+        "type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"fixture-opaque"
+    });
+    events[2]["item"] = reasoning.clone();
+    events.last_mut().unwrap()["response"]["output"][0] = reasoning;
+    let output = events.last().unwrap()["response"]["output"].as_array().unwrap().clone();
+    let wire = decoder.push(responses_wire(&events).as_bytes()).unwrap() + &decoder.finish().unwrap();
+    assert!(wire.ends_with("data: [DONE]\n\n"));
+    assert!(!wire.contains("fixture-opaque"));
+    let mut chat: Value = serde_json::from_str(wire.lines().rev().filter_map(|line|
+        line.strip_prefix("data: ").filter(|data| *data != "[DONE]")).next().unwrap()).unwrap();
+    let mut calls = chat["choices"][0]["delta"]["tool_calls"].take();
+    for call in calls.as_array_mut().unwrap() {
+        call.as_object_mut().unwrap().remove("index");
+    }
+    let mut input = vec![user];
+    input.extend(responses_visible_items(&json!({"role":"assistant","content":"正在查询","tool_calls":calls})).unwrap());
+    let results = [
+        json!({"type":"function_call_output","call_id":"call_lookup","output":"找到"}),
+        json!({"type":"function_call_output","call_id":"call_echo","output":"原样"}),
+    ];
+    input.extend(results.clone());
+    let mut next = json!({"input":input});
+    let mut foreign = next.clone();
+    let mut foreign_scope = scope.clone();
+    foreign_scope.0.generation += 1;
+    CursorChat::prepare(store.clone(), foreign_scope, &mut foreign).unwrap();
+    assert_eq!(foreign, next);
+    let mut changed = next.clone();
+    changed["input"][0]["content"][0]["text"] = "另一条提示".into();
+    CursorChat::prepare(store.clone(), scope.clone(), &mut changed).unwrap();
+    assert_eq!(changed["input"].as_array().unwrap().len(), input.len());
+
+    CursorChat::prepare(store, scope, &mut next).unwrap();
+    assert_eq!(next["input"][0], input[0]);
+    assert_eq!(&next["input"].as_array().unwrap()[1..1 + output.len()], output);
+    assert_eq!(&next["input"].as_array().unwrap()[1 + output.len()..], &results);
+}
+
 #[tokio::test]
 async fn acp_bound_chat_responses_tool_roundtrip() {
     let mut request = json!({"model":"api","stream":true,"stream_options":{"include_usage":true},
@@ -196,6 +257,8 @@ async fn acp_bound_chat_responses_tool_roundtrip() {
 
     let events = responses_tool_turn();
     let (chunks, wire) = bridged_responses(&events).await;
+    let completion_id = chunks[0]["id"].clone();
+    assert!(chunks.iter().all(|chunk| chunk["id"] == completion_id));
     let text: String = chunks
         .iter()
         .filter_map(|chunk| chunk["choices"][0]["delta"]["content"].as_str())
@@ -242,6 +305,7 @@ async fn acp_bound_chat_responses_tool_roundtrip() {
             "usage":{"input_tokens":18,"output_tokens":4,"total_tokens":22}}}),
     ]).await;
     assert!(wire.contains("已找到资料"));
+    assert_ne!(chunks[0]["id"], completion_id);
     assert_eq!(chunks.last().unwrap()["choices"][0]["finish_reason"], "stop");
     assert_eq!(chunks.last().unwrap()["usage"]["total_tokens"], 22);
     assert!(wire.ends_with("data: [DONE]\n\n"));
@@ -272,6 +336,16 @@ fn acp_bound_chat_responses_tool_roundtrip_rejects_unverified_calls() {
     wrong_usage.last_mut().unwrap()["response"]["usage"]["total_tokens"] = 19.into();
     let mut trailing = events.clone();
     trailing.push(events[1].clone());
+    let mut foreign_metadata = events.clone();
+    foreign_metadata
+        .iter_mut()
+        .find(|event| event["type"] == "response.metadata")
+        .unwrap()["response_id"] = "another-response".into();
+    let mut metadata_error = events.clone();
+    metadata_error
+        .iter_mut()
+        .find(|event| event["type"] == "response.metadata")
+        .unwrap()["error"] = json!({"code":"server_error"});
     let truncated = events[..events.len() - 1].to_vec();
     for events in [
         wrong_fragment,
@@ -282,6 +356,8 @@ fn acp_bound_chat_responses_tool_roundtrip_rejects_unverified_calls() {
         partial_call,
         wrong_usage,
         trailing,
+        foreign_metadata,
+        metadata_error,
         truncated,
     ] {
         let mut decoder = Decoder::new(P::Responses, "bound".into());

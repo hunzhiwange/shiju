@@ -1,4 +1,4 @@
-//! Transient history for the authorized resident Responses-to-Chat bridge only.
+//! Transient, owner-scoped Responses history for protocol bridges.
 use model_relay_state::reference_scope::ReferenceScope;
 use axum::{body::Body, http::StatusCode};
 use futures_util::StreamExt;
@@ -65,6 +65,10 @@ impl Context {
             .as_str()
             .filter(|id| !id.is_empty() && id.len() <= 1024)
             .ok_or(StatusCode::BAD_GATEWAY)?;
+        self.remember_with_id(response, id)
+    }
+
+    fn remember_with_id(&self, response: &Value, id: &str) -> Result<(), StatusCode> {
         if !matches!(response["status"].as_str(), Some("completed" | "incomplete")) {
             return Ok(());
         }
@@ -152,6 +156,64 @@ impl Context {
                 ))
             },
         ))
+    }
+}
+
+/// Cursor sends its complete visible Chat history on each request. Match only
+/// exact prefixes so upstream items retain their original order and phase.
+pub struct CursorChat {
+    history: Context,
+    visible: ring::digest::Context,
+}
+
+impl CursorChat {
+    pub fn prepare(
+        store: Arc<Store>,
+        scope: ReferenceScope,
+        body: &mut Value,
+    ) -> Result<Self, StatusCode> {
+        let items = body["input"].as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
+        let mut visible = ring::digest::Context::new(&ring::digest::SHA256);
+        let mut entries = store.0.lock();
+        entries.retain(|entry| entry.born.elapsed() < TTL);
+        let mut prefix = None;
+        for (index, item) in items.iter().enumerate() {
+            Self::hash_item(&mut visible, item)?;
+            let id = Self::key(&visible);
+            if let Some(entry) = entries.iter().find(|entry| entry.scope == scope && entry.id == id) {
+                prefix = Some((index + 1, &entry.input));
+            }
+        }
+        if let Some((count, previous)) = prefix {
+            let mut input = previous.clone();
+            input.extend(items.drain(count..));
+            *items = input;
+        }
+        drop(entries);
+        let history = Context { store, scope, input: items.clone() };
+        Ok(Self { history, visible })
+    }
+
+    pub(crate) fn remember(mut self, response: &Value, visible: &[Value]) -> Result<(), StatusCode> {
+        if visible.is_empty() {
+            return Ok(());
+        }
+        for item in visible {
+            Self::hash_item(&mut self.visible, item)?;
+        }
+        self.history.remember_with_id(response, &Self::key(&self.visible))
+    }
+
+    fn hash_item(hash: &mut ring::digest::Context, item: &Value) -> Result<(), StatusCode> {
+        let mut item = item.clone();
+        item.sort_all_objects();
+        hash.update(&serde_json::to_vec(&item).map_err(|_| StatusCode::BAD_GATEWAY)?);
+        hash.update(b"\n");
+        Ok(())
+    }
+
+    fn key(hash: &ring::digest::Context) -> String {
+        format!("cursor-chat:{}", hex::encode(hash.clone().finish()))
     }
 }
 

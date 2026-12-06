@@ -34,6 +34,16 @@ fn model_protocol_023_native_streams_emit_unicode_before_verified_terminal() {
         let tail = d.finish().unwrap();
         assert!(tail.contains("[DONE]"));
         assert!(tail.contains("\"total_tokens\":5"));
+        let created = out.lines().chain(tail.lines())
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter(|data| *data != "[DONE]")
+            .map(|data| {
+                let frame: Value = serde_json::from_str(data).unwrap();
+                frame["created"].as_i64().expect("Chat chunk creation time")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(created.len(), 3);
+        assert!(created[0] > 0 && created.iter().all(|time| *time == created[0]));
     }
 }
 #[test]

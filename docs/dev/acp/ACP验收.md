@@ -1172,6 +1172,15 @@ GLM 在 `acpdemo/glm-acp-agent/` 完成四次写入，生成 `index.html`、`mai
 
 # Grok Build 验收（2026-11-17）
 
+## Grok Build 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 使用受审 Grok Build 1.0.77。首次选模拒绝 Chat → Responses，接通已绑定的官方 Token Sharing 后，依次修复 Grok 请求字段转换及 Chat SSE 分片缺少 `created` 的问题。原会话最终 HTTP 200、curl 0、93.729371 秒，SSE 含 1 个 `chat.done`、0 个 `chat.error`。
+
+会话读回 `acp-grok / grok`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。同会话中继账本在最终轮记录 8 次 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`，另有 2 条已取消记录。
+
+Grok 工具在 `acpdemo/grok/` 写入 `index.html` 和 `README.md`。静态核对了本仓库 Rue 浏览器构建、纯文本输入、实时字数、刷新恢复和运行说明，内嵌模块语法检查通过。目标外 Git 状态一致，摘要差异为四个已忽略的 RustCodeGraph 文件。Grok 预设与订阅选项均读回基线，临时网关已退出。原生 Chat API key 夹具仍有请求匹配失败。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/28-grok.md)
+
+
 结论：**已阻塞，未通过**。本次卡在临时网关启动阶段，没有完成系统安装、指定模型会话或文件创建；不将来源接入证据或前序验收当作本次成功。
 
 - 前置：任务26已有 GLM 通过及环境清理记录，来源任务6已不存在；已读 Grok 接入证据、差异清单、只读 plan.md。通过 RustCodeGraph 核对当前 acp-agent-registry 注册、config-acp-install 白名单、agent-config 派生预设及 llm-runtime 驱动。grok 的固定备用/系统安装版本为 @xai-official/grok@1.0.77，本地入口优先 grok agent stdio；acp-grok 派生 builtin=true、backend=grok、默认停用。源码声明 session_model、Responses 中继及 Darwin arm64 审核边界，以上未冒称本次 API 或真实模型通过。

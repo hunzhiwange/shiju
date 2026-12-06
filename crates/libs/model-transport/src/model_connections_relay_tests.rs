@@ -1446,6 +1446,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn grok_subscription_streams_bound_responses_and_replays_tool_history() {
+        check_chat_subscription_tool_history("grok").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1461,6 +1467,11 @@ mod model_connection_acp_bound_protocol_bridge {
                 values: vec!["low".into()],
             }]);
         }
+        if agent == "grok" {
+            model.capabilities.reasoning_options = Some(vec![model_types::ReasoningOption::Effort {
+                values: vec!["high".into()],
+            }]);
+        }
         let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
         let execute = |binding, body: Value, cancel| {
             let (transport, model, credential) = (&transport, &model, &credential);
@@ -1471,6 +1482,35 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "grok" {
+            chat["reasoning_effort"] = json!("high");
+            chat["stream_options"] = json!({"include_usage": true});
+            let mut unsupported = chat.clone();
+            unsupported["reasoning_effort"] = json!("low");
+            assert_eq!(
+                execute(&binding, unsupported, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+
+            let mut title = chat_request();
+            title["tools"][0]["function"]["name"] = json!("session_title");
+            title["tool_choice"] = json!({"type":"function","function":{"name":"session_title"}});
+            title["max_tokens"] = json!(100);
+            title["temperature"] = json!(0.5);
+            assert_eq!(
+                execute(&binding, title.clone(), CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+            title["temperature"] = json!(1.0);
+            let reply = execute(&binding, title, CancellationToken::new()).await.unwrap();
+            assert!(wire(reply).await.contains("data: [DONE]"));
+            let (_, _, upstream) = requests.try_recv().unwrap();
+            assert_eq!(upstream["tool_choice"]["name"], "session_title");
+            assert!(upstream.get("temperature").is_none());
+            assert!(upstream.get("max_output_tokens").is_none());
+        }
         if agent == "deepagents" {
             chat["stream_options"] = json!({"include_usage": true});
         }
@@ -1625,6 +1665,9 @@ mod model_connection_acp_bound_protocol_bridge {
         }
         assert!(!upstream.to_string().contains("fixture-conversation"));
         assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
+        if agent == "grok" {
+            assert_eq!(upstream["reasoning"], json!({"effort":"high"}));
+        }
         if matches!(agent, "dirac" | "kilocode") {
             assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
         }
@@ -1649,6 +1692,16 @@ mod model_connection_acp_bound_protocol_bridge {
             json!({"role":"assistant","content":null,"tool_calls":[call]}),
             json!({"role":"tool","tool_call_id":next_call_id,"content":"found"}),
         ]);
+        if agent == "grok" {
+            let mut mismatched = chat.clone();
+            mismatched["messages"][1]["model_id"] = json!("different-model");
+            assert_eq!(
+                execute(&binding, mismatched, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::FORBIDDEN,
+            );
+            assert!(requests.try_recv().is_err());
+            chat["messages"][1]["model_id"] = json!("selected");
+        }
         if agent == "trae" {
             chat["messages"][1]["tool_calls"][0]["index"] = json!(0);
             let mut malformed = chat.clone();

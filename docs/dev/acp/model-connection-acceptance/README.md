@@ -72,7 +72,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 | [`gemini`](macos/gemini.md) | 缺制品<br>键 Gemini 预期拒绝（平台）<br>订阅 Gemini → Responses 预期拒绝（平台） | 受审记录<br>键 Gemini 回环待验<br>订阅 Gemini → Responses 支持流式文本和工具 |
 | [`glm-acp-agent`](macos/glm-acp-agent.md) | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） | 受审记录<br>键 Chat 回环通过<br>订阅 Chat → Responses 真实账户通过 |
 | [`goose`](macos/goose.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>官方订阅 Chat → Responses 已接通 |
-| [`grok`](macos/grok.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 安装记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
+| [`grok`](macos/grok.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 安装记录<br>键 Chat 回环请求匹配待回归<br>订阅 Chat → Responses 真实账户通过 |
 | [`harn`](macos/harn.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
 | [`hermes`](macos/hermes.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>官方订阅 Chat → Responses 支持 |
 | [`iflow`](macos/iflow.md) | 受审记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待回归<br>官方订阅 Chat → Responses 实测通过 |

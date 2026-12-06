@@ -48,6 +48,7 @@ type CommitReplay = Box<dyn FnOnce(&Value) -> Result<(), StatusCode> + Send>;
 pub struct Decoder {
     target: P,
     id: String,
+    created: i64,
     model: String,
     observer: super::stream_observer::StreamObserver,
     pending: super::sse_framing::Lines,
@@ -68,6 +69,7 @@ impl Decoder {
         Self {
             target,
             id: format!("chatcmpl-{}", uuid::Uuid::new_v4().simple()),
+            created: runtime_time::unix_seconds(),
             model,
             observer: super::stream_observer::StreamObserver::new(target),
             pending: super::sse_framing::Lines::default(),
@@ -107,9 +109,9 @@ impl Decoder {
         let mut out = String::new();
         if !self.started {
             self.started = true;
-            out.push_str(&format!("data: {}\n\n",json!({"id":self.id,"object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]})));
+            out.push_str(&format!("data: {}\n\n",json!({"id":self.id,"object":"chat.completion.chunk","created":self.created,"model":self.model,"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]})));
         }
-        out.push_str(&format!("data: {}\n\n",json!({"id":self.id,"object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":delta,"finish_reason":reason}],"usage":usage})));
+        out.push_str(&format!("data: {}\n\n",json!({"id":self.id,"object":"chat.completion.chunk","created":self.created,"model":self.model,"choices":[{"index":0,"delta":delta,"finish_reason":reason}],"usage":usage})));
         out
     }
 

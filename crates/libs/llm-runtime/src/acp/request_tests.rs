@@ -479,21 +479,23 @@ fn managed_dirac_subscription_requires_bound_official_responses() {
 }
 
 #[test]
-fn managed_glm_subscription_requires_bound_official_responses() {
+fn managed_glm_and_grok_subscriptions_require_bound_official_responses() {
     use crate::prompt::acp_connection_protocol;
     use model_protocols::ModelProtocol::Chat;
 
-    let mut model = bound_model("openai", "openai-responses");
-    model.api.url = "https://api.openai.com/v1".into();
-    assert_eq!(
-        acp_connection_protocol(&model, "glm-acp-agent").ok(),
-        cfg!(all(target_os = "macos", target_arch = "aarch64")).then_some(Chat),
-    );
-    model.api.url = "https://example.invalid/v1".into();
-    assert!(acp_connection_protocol(&model, "glm-acp-agent").is_err());
-    model.api.url = "https://api.openai.com/v1".into();
-    model.capabilities.catalog_execution = None;
-    assert!(acp_connection_protocol(&model, "glm-acp-agent").is_err());
+    for agent in ["glm-acp-agent", "grok"] {
+        let mut model = bound_model("openai", "openai-responses");
+        model.api.url = "https://api.openai.com/v1".into();
+        assert_eq!(
+            acp_connection_protocol(&model, agent).ok(),
+            cfg!(all(target_os = "macos", target_arch = "aarch64")).then_some(Chat),
+        );
+        model.api.url = "https://example.invalid/v1".into();
+        assert!(acp_connection_protocol(&model, agent).is_err());
+        model.api.url = "https://api.openai.com/v1".into();
+        model.capabilities.catalog_execution = None;
+        assert!(acp_connection_protocol(&model, agent).is_err());
+    }
 }
 
 #[test]

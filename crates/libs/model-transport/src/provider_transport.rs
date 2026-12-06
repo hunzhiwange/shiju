@@ -521,6 +521,7 @@ impl ProviderTransport {
         };
         let streaming_requested =
             if gemini_request { gemini_streaming } else { input["stream"] == true };
+        let grok_chat = source == P::Chat && identity.session.ends_with(":grok");
         let goose_chat = source == P::Chat && identity.session.ends_with(":goose");
         let dirac_chat = source == P::Chat && identity.session.ends_with(":dirac");
         let managed_dirac_chat = dirac_chat && cfg!(all(target_os = "macos", target_arch = "aarch64"));
@@ -532,7 +533,7 @@ impl ProviderTransport {
             && (identity.session.ends_with(":autohand") || identity.session.ends_with(":deepagents"));
         let qwen_chat = source == P::Chat && identity.session.ends_with(":qwen");
         // These Chat clients express Responses effort as a separate Chat field.
-        let managed_chat_effort = if (goose_chat || kilocode_chat || managed_dirac_chat)
+        let managed_chat_effort = if (goose_chat || grok_chat || kilocode_chat || managed_dirac_chat)
             && chatgpt_plan
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
         {
@@ -642,6 +643,16 @@ impl ProviderTransport {
         if glm_chat && route.conversion_required && !glm_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
+        let grok_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && grok_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if grok_chat && route.conversion_required && !grok_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if grok_subscription {
+            prepare_grok_subscription(&mut input, &identity.model)?;
+        }
         let droid_chat = source == P::Chat && identity.session.ends_with(":droid");
         let droid_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
             && droid_chat
@@ -744,7 +755,7 @@ impl ProviderTransport {
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
                 || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
                 || kilocode_subscription || qoder_subscription || qwen_subscription || trae_subscription
-                || named_tool_subscription || dimcode_subscription || dirac_subscription || glm_subscription;
+                || named_tool_subscription || dimcode_subscription || dirac_subscription || glm_subscription || grok_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -991,7 +1002,7 @@ impl ProviderTransport {
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
-            || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
+            || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
             || named_tool_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -1047,7 +1058,7 @@ impl ProviderTransport {
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
             || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription
-            || dimcode_subscription || dirac_subscription || glm_subscription)
+            || dimcode_subscription || dirac_subscription || glm_subscription || grok_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
@@ -1345,6 +1356,30 @@ impl ProviderTransport {
         }
         crate::execution::chat_response(response, streaming, cancel)
     }
+}
+
+fn prepare_grok_subscription(input: &mut serde_json::Value, model: &str) -> Result<(), StatusCode> {
+    let title_request = input.pointer("/tool_choice/function/name").and_then(serde_json::Value::as_str)
+        == Some("session_title");
+    let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+    // The reviewed Grok client supplies this sampling default when generating a title.
+    if title_request
+        && let Some(temperature) = object.remove("temperature")
+        && temperature.as_f64() != Some(1.0)
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let messages = object.get_mut("messages").and_then(serde_json::Value::as_array_mut)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    for message in messages {
+        if message["role"] == "assistant"
+            && let Some(model_id) = message.as_object_mut().and_then(|entry| entry.remove("model_id"))
+            && model_id.as_str() != Some(model)
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    Ok(())
 }
 
 fn prepare_trae_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {

@@ -805,6 +805,12 @@ pnpm exec vite --config acpdemo/qoder/vite.config.mjs
 
 # Snow CLI 验收
 
+## Snow CLI 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关完成 Snow CLI 0.9.14 复验。受管 v4 入口通过 SHA-256 核对与 ACP 连接诊断。原提示返回 HTTP 200、curl 退出 0，耗时 269.295004 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-snow / snow`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。选中的连接为 OpenAI Token Sharing，同会话中继账本 23 条成功，推理请求和响应模型均为 `gpt-6.2-sol`。
+
+Snow 工具在 `acpdemo/snow/` 写入 4 个文件。静态检查通过。Snow 在 Chrome 验证了计数、刷新恢复和清空。浏览器填充超时后改用输入事件，存储异常提示由后续页面快照确认。目录外 Git 状态一致，摘要差异仅涉及 5 个受忽略的 RustCodeGraph 文件。Snow 已恢复停用，保留受管安装和显式停用配置。订阅连接选择与基线一致。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/20-snow.md)
+
 2026-11-13：**指定模型实际创建编辑器成功**。批次 20；批次 19 Qwen 已结束归档。按最新授权，以完整文件创建为终点，未运行浏览器、编辑器构建或创建后的额外回归。
 
 - 沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-snow / snow`、`session_model`、`full_access=true`，未更换模型、账号或引擎。

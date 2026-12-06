@@ -389,7 +389,7 @@ impl Decoder {
         self.text.push_str(&text);
         Ok(self.chunk(json!({"content":text}), Value::Null, Value::Null))
     }
-    pub fn finish(&mut self) -> Result<String, StatusCode> {
+    fn finish_chat(&mut self) -> Result<Value, StatusCode> {
         self.observer.finish().map_err(|_| BAD)?;
         if !self.pending.is_empty() || !self.data.is_empty() || !self.tool_json.is_empty() {
             return Err(BAD);
@@ -417,6 +417,12 @@ impl Decoder {
         {
             commit(&self.native["output"])?;
         }
+        Ok(chat)
+    }
+
+    pub fn finish(&mut self) -> Result<String, StatusCode> {
+        let chat = self.finish_chat()?;
+        let message = &chat["choices"][0]["message"];
         let mut delta = json!({});
         if let Some(calls) = message.get("tool_calls") {
             let mut calls = calls.as_array().ok_or(BAD)?.clone();
@@ -505,15 +511,7 @@ async fn response_with_replay(
             .map_err(|_| BAD)?;
         return Ok(reqwest::Response::from(result));
     }
-    if !response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(';').next())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("text/event-stream"))
-    {
-        return Err(BAD);
-    }
+    require_event_stream(&response)?;
     let mut decoder = Decoder::new(target, model);
     decoder.inline_chat_history = history;
     decoder.commit_auggie = commit_auggie;
@@ -547,6 +545,44 @@ async fn response_with_replay(
         .map_err(|_| BAD)?;
     Ok(reqwest::Response::from(result))
 }
+/// Adapt a streamed Responses reply to a Chat client expecting JSON.
+pub async fn responses_json_from_stream(
+    response: reqwest::Response,
+    model: String,
+    cancel: CancellationToken,
+    history: Option<InlineChatHistory>,
+) -> Result<reqwest::Response, StatusCode> {
+    require_event_stream(&response)?;
+    let mut decoder = Decoder::new(P::Responses, model.clone());
+    decoder.inline_chat_history = history;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
+        chunk = stream.next() => chunk,
+    } {
+        decoder.push(&chunk.map_err(|_| BAD)?)?;
+    }
+    let mut chat = decoder.finish_chat()?;
+    chat["model"] = model.into();
+    let response = axum::http::Response::builder()
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(chat.to_string())
+        .map_err(|_| BAD)?;
+    Ok(reqwest::Response::from(response))
+}
+
+fn require_event_stream(response: &reqwest::Response) -> Result<(), StatusCode> {
+    response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("text/event-stream"))
+        .then_some(())
+        .ok_or(BAD)
+}
+
 #[cfg(test)]
 #[path = "protocol_bridge_stream_tests.rs"]
 mod tests;

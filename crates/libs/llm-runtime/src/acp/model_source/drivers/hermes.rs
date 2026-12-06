@@ -49,8 +49,11 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         ),
         "Hermes selected model protocol is unsupported"
     );
+    let route = super::launch_route("hermes", profile)?;
+    let bound_subscription = profile.model_has_connection
+        && model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route);
     anyhow::ensure!(
-        profile.model_supports_temperature,
+        profile.model_supports_temperature || bound_subscription,
         "Hermes requires a model supporting temperature"
     );
     let relay = reqwest::Url::parse(endpoint)

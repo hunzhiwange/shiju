@@ -1139,6 +1139,7 @@ mod model_connection_acp_bound_protocol_bridge {
                         .iter()
                         .any(|item| item["type"] == "function_call_output");
                     let interrupted = request["input"].to_string().contains("interrupt fixture");
+                    let hermes_title = request["input"].to_string().contains("Choose a Hermes title");
                     let streaming = request["stream"] == true;
                     capture.send((uri, headers, request)).unwrap();
 
@@ -1147,7 +1148,11 @@ mod model_connection_acp_bound_protocol_bridge {
                         "type":"response.created",
                         "response":{"id":"resp_fixture","object":"response","status":"in_progress"}
                     })];
-                    let output = if continued {
+                    let output = if hermes_title {
+                        events.push(json!({"type":"response.output_text.delta","delta":"Rue editor"}));
+                        json!([{"type":"message","id":"msg_title","role":"assistant","status":"completed",
+                            "content":[{"type":"output_text","text":"Rue editor","annotations":[]}]}])
+                    } else if continued {
                         json!([])
                     } else {
                         let reasoning = json!({"type":"reasoning","id":"rs_auggie","summary":[],
@@ -1374,6 +1379,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn hermes_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("hermes").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1399,6 +1410,27 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "hermes" {
+            let mut auxiliary = json!({
+                "model":"selected", "stream":false, "temperature":0.3, "max_tokens":500,
+                "messages":[{"role":"user","content":"Choose a Hermes title"}]
+            });
+            let reply = execute(&binding, auxiliary.clone(), CancellationToken::new()).await.unwrap();
+            assert_eq!(reply.headers()["content-type"], "application/json");
+            let reply: Value = serde_json::from_str(&wire(reply).await).unwrap();
+            assert_eq!(reply["choices"][0]["message"]["content"], "Rue editor");
+            let (_, _, upstream) = requests.try_recv().unwrap();
+            assert_eq!(upstream["stream"], true);
+            assert!(upstream.get("temperature").is_none());
+            assert!(upstream.get("max_output_tokens").is_none());
+
+            auxiliary["temperature"] = json!("invalid");
+            assert_eq!(
+                execute(&binding, auxiliary, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
         if agent == "goose" {
             let mut auxiliary = chat_request();
             auxiliary.as_object_mut().unwrap().remove("tools");
@@ -1493,6 +1525,16 @@ mod model_connection_acp_bound_protocol_bridge {
             annotated["messages"][1]["content"][0]["annotations"] = json!([{"type":"fixture"}]);
             assert_eq!(
                 execute(&binding, annotated, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
+        if agent == "hermes" {
+            chat["messages"][2]["name"] = json!("lookup");
+            let mut mismatched = chat.clone();
+            mismatched["messages"][2]["name"] = json!("different");
+            assert_eq!(
+                execute(&binding, mismatched, CancellationToken::new()).await.unwrap_err(),
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
             assert!(requests.try_recv().is_err());

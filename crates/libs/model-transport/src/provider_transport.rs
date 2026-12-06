@@ -522,6 +522,7 @@ impl ProviderTransport {
         let streaming_requested =
             if gemini_request { gemini_streaming } else { input["stream"] == true };
         let goose_chat = source == P::Chat && identity.session.ends_with(":goose");
+        let hermes_chat = source == P::Chat && identity.session.ends_with(":hermes");
         // The subscription bridge validates and projects Goose's effort separately.
         let goose_effort = if goose_chat
             && chatgpt_plan
@@ -536,7 +537,10 @@ impl ProviderTransport {
         } else {
             None
         };
-        let required = crate::routing_selection::required(&input, streaming_requested);
+        let required = crate::routing_selection::required(
+            &input,
+            streaming_requested || (hermes_chat && chatgpt_plan),
+        );
         let conversions = crate::routing_selection::relay_conversions_for_request(claude_messages);
         let route = crate::routing_selection::select(
             model,
@@ -634,6 +638,15 @@ impl ProviderTransport {
         if goose_chat && (route.conversion_required || goose_effort.is_some()) && !goose_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
+        let hermes_subscription = hermes_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if hermes_chat && route.conversion_required && !hermes_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if hermes_subscription {
+            prepare_hermes_subscription(&mut input)?;
+        }
         let gemini_subscription = identity.session.ends_with(":gemini")
             && chatgpt_plan
             && crate::routing_selection::is_openai_gemini_subscription_bridge(&route);
@@ -645,7 +658,7 @@ impl ProviderTransport {
         }
         let inline_chat_subscription =
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
-                || droid_subscription || goose_subscription;
+                || droid_subscription || goose_subscription || hermes_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -678,12 +691,12 @@ impl ProviderTransport {
             && chatgpt_plan
             && native_responses
             && official_responses;
-        let upstream_streaming = streaming_requested || claude_subscription;
+        let upstream_streaming = streaming_requested || claude_subscription || hermes_subscription;
         if chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription {
             crate::routing_selection::validate_chatgpt_plan(
                 &route,
                 &required,
-                streaming_requested,
+                upstream_streaming,
                 claude_subscription,
             )
             .inspect_err(|status| {
@@ -889,7 +902,7 @@ impl ProviderTransport {
                 &identity.model,
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
-        } else if codebuddy_subscription || droid_subscription || goose_subscription {
+        } else if codebuddy_subscription || droid_subscription || goose_subscription || hermes_subscription {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
         } else {
@@ -916,7 +929,7 @@ impl ProviderTransport {
             {
                 body["reasoning_effort"] = "none".into();
             }
-            body["stream"] = streaming.into();
+            body["stream"] = upstream_streaming.into();
             if route.target == P::Messages
                 && body.get("max_tokens").is_none()
                 && body.get("max_completion_tokens").is_none()
@@ -941,7 +954,7 @@ impl ProviderTransport {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
-            || goose_subscription)
+            || goose_subscription || hermes_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
@@ -1170,6 +1183,10 @@ impl ProviderTransport {
                 move |output| turn.complete(output),
             )
             .await?
+        } else if hermes_subscription && !streaming {
+            model_protocol::protocol_bridge_stream::responses_json_from_stream(
+                response, identity.model.clone(), cancel.clone(), inline_chat_history,
+            ).await?
         } else if route.conversion_required && route.target != P::Chat {
             model_protocol::protocol_bridge_stream::response_with_history(
                 response,
@@ -1235,6 +1252,41 @@ impl ProviderTransport {
         }
         crate::execution::chat_response(response, streaming, cancel)
     }
+}
+
+fn prepare_hermes_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+    // Hermes auxiliary prompts supply a sampling default. The subscription owns sampling.
+    if let Some(temperature) = object.remove("temperature")
+        && !temperature.as_f64().is_some_and(|value| (0.0..=2.0).contains(&value))
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    // Hermes repeats the function name on Chat tool results. Responses identifies
+    // each result by call ID, so confirm the redundant name before converting it.
+    let messages = object.get_mut("messages")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let mut call_names = std::collections::HashMap::new();
+    for message in messages {
+        if message["role"] == "assistant" && let Some(calls) = message["tool_calls"].as_array() {
+            call_names.extend(calls.iter().filter_map(|call| {
+                Some((call["id"].as_str()?.to_owned(), call["function"]["name"].as_str()?.to_owned()))
+            }));
+        }
+        if message["role"] == "tool"
+            && let Some(name) = message.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("name")
+        {
+            let expected = message["tool_call_id"].as_str()
+                .and_then(|id| call_names.get(id))
+                .map(String::as_str);
+            if name.as_str().is_none_or(|name| Some(name) != expected) {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn prepare_codebuddy_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {

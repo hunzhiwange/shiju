@@ -586,6 +586,14 @@ pnpm exec vite --config acpdemo/goose/vite.config.mjs
 
 # Hermes Agent 验收
 
+## Hermes Agent 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关受管安装 Hermes 0.19.0，实际使用 v3 受审入口。初次选模因 Chat → Responses 转换被拒绝。接通官方订阅中继后，网关适配非流式辅助请求，并在按调用 ID 转换工具结果前核对其重复函数名。
+
+同一会话重放原提示，HTTP 200、curl 退出 0、153.715985 秒，收到 1 个 `chat.done` 和 0 个 `chat.error`。会话读回 `acp-hermes / hermes`、`full_access=true`、`session_model / openai/gpt-6.2-sol`。本轮 13 条中继 HTTP 200 的请求和响应模型均为 `gpt-6.2-sol`。
+
+Hermes 实际创建 3 个编辑器文件。Chromium 验证本地 Rue 加载、实时计数、刷新恢复、清空和禁用存储时继续编辑，期间观察到一次 favicon 请求 404。目标目录外 Git 状态一致，普通文件只有 5 个 RustCodeGraph 运行文件有变化。预设和订阅选择复查与基线一致，临时网关和页面服务已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/12-hermes.md)
+
 2026-11-13：**指定模型实际创建编辑器成功**。按最新授权，以实际创建文件为终点；未执行浏览器行为、编辑器构建或额外回归，不将这些检查记为通过。
 
 - 批次 12；批次 11 Goose 已结束并归档。沿用租户 `10001 / 100010005`、模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-hermes / hermes`、`session_model`、`full_access=true`，未替换模型、账号或引擎。

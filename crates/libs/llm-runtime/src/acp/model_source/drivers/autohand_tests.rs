@@ -42,12 +42,12 @@ fn autohand_checks_direct_tool_launch_overrides() {
         let mut args = prefix.to_vec();
         args.extend(overrides);
         let mut direct = profile_with_args(&args);
-        autohand::configure(&mut direct, "http://127.0.0.1:12345").unwrap();
+        autohand::configure(&mut direct, "http://127.0.0.1:12345", false).unwrap();
         assert_eq!(direct.config().args, args);
 
         args.extend(["--set", "openai.baseUrl=https://example.invalid"]);
         let mut unrelated = profile_with_args(&args);
-        assert!(autohand::configure(&mut unrelated, "http://127.0.0.1:12345").is_err());
+        assert!(autohand::configure(&mut unrelated, "http://127.0.0.1:12345", false).is_err());
         assert!(!unrelated.directory().join("config.json").exists());
     }
 }
@@ -66,15 +66,29 @@ fn acp_linux_autohand_requires_the_paired_launch_overrides_in_order() {
         ][..],
     ] {
         let mut profile = profile_with_args(args);
-        assert!(autohand::configure(&mut profile, "http://127.0.0.1:12345").is_err());
+        assert!(autohand::configure(&mut profile, "http://127.0.0.1:12345", false).is_err());
         assert!(!profile.directory().join("config.json").exists());
     }
 }
 
 #[test]
+fn autohand_temperature_exception_is_limited_to_the_subscription_route() {
+    let endpoint = "http://127.0.0.1:12345";
+    let mut profile = profile();
+    profile.model_supports_temperature = false;
+    assert!(autohand::configure(&mut profile, endpoint, false).is_err());
+    assert!(!profile.directory().join("config.json").exists());
+    profile.model_supports_tool_call = false;
+    assert!(autohand::configure(&mut profile, endpoint, true).is_err());
+    assert!(!profile.directory().join("config.json").exists());
+    profile.model_supports_tool_call = true;
+    autohand::configure(&mut profile, endpoint, true).unwrap();
+}
+
+#[test]
 fn autohand_private_model_configuration_is_revoked() {
     let mut profile = profile();
-    autohand::configure(&mut profile, "http://127.0.0.1:12345").unwrap();
+    autohand::configure(&mut profile, "http://127.0.0.1:12345", false).unwrap();
     let path = profile.directory().to_owned();
     let value: serde_json::Value =
         serde_json::from_slice(&std::fs::read(path.join("config.json")).unwrap()).unwrap();
@@ -98,7 +112,7 @@ fn acp_macos_autohand_reuses_private_history_with_a_fresh_relay() {
     let launch = |port| {
         let mut profile = profile();
         profile.state_root = Some(root.path().to_path_buf());
-        autohand::configure(&mut profile, &format!("http://127.0.0.1:{port}")).unwrap();
+        autohand::configure(&mut profile, &format!("http://127.0.0.1:{port}"), false).unwrap();
         profile
     };
     let first = launch(12345);
@@ -125,14 +139,14 @@ fn acp_macos_autohand_reuses_private_history_with_a_fresh_relay() {
 
     let mut unrelated = profile_for_session(&["--acp"], "unrelated-session");
     unrelated.state_root = Some(root.path().to_path_buf());
-    autohand::configure(&mut unrelated, "http://127.0.0.1:12347").unwrap();
+    autohand::configure(&mut unrelated, "http://127.0.0.1:12347", false).unwrap();
     assert!(!unrelated.directory().join("sessions/history").exists());
 
     std::fs::remove_dir_all(&sessions).unwrap();
     std::os::unix::fs::symlink(root.path(), &sessions).unwrap();
     let mut redirected = profile();
     redirected.state_root = Some(root.path().to_path_buf());
-    assert!(autohand::configure(&mut redirected, "http://127.0.0.1:12348").is_err());
+    assert!(autohand::configure(&mut redirected, "http://127.0.0.1:12348", false).is_err());
     assert!(!redirected.directory().join("config.json").exists());
 }
 
@@ -142,7 +156,7 @@ fn autohand_rejects_overrides_and_nonlocal_relays_before_publication() {
         ["https://example.com", "http://127.0.0.1:12345/v1", "http://user@127.0.0.1:12345"]
     {
         let mut profile = profile();
-        assert!(autohand::configure(&mut profile, endpoint).is_err());
+        assert!(autohand::configure(&mut profile, endpoint, false).is_err());
         assert!(!profile.directory().join("config.json").exists());
     }
     let original = profile();
@@ -153,7 +167,7 @@ fn autohand_rejects_overrides_and_nonlocal_relays_before_publication() {
         AcpLaunchProfile::new(&config, original.binding.identity().clone()).unwrap();
     conflicting.model_supports_tool_call = true;
     conflicting.model_supports_temperature = true;
-    assert!(autohand::configure(&mut conflicting, "http://127.0.0.1:12345").is_err());
+    assert!(autohand::configure(&mut conflicting, "http://127.0.0.1:12345", false).is_err());
     assert!(!conflicting.directory().join("config.json").exists());
 }
 

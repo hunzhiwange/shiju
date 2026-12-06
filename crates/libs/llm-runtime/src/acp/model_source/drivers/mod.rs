@@ -373,7 +373,13 @@ pub fn configure(
         "poolside" => poolside::configure(profile, endpoint),
         "stakpak" => stakpak::configure(profile, endpoint, directory),
         "auggie" => auggie::configure(profile, endpoint),
-        "autohand" => autohand::configure(profile, endpoint),
+        "autohand" => autohand::configure(
+            profile,
+            endpoint,
+            cfg!(all(target_os = "macos", target_arch = "aarch64"))
+                && profile.model_has_connection
+                && model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route),
+        ),
         "deepagents" => deepagents::configure(profile, endpoint, directory),
         "dimcode" => dimcode::configure(profile, endpoint, directory),
         "claude" => claude::configure(profile, endpoint),

@@ -886,6 +886,15 @@ Vibe 在 `acpdemo/vibe/` 写入 5 个文件。静态核对和 Chrome 功能检�
 
 # Autohand Code 验收
 
+## Autohand Code 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验第 23 项。受管 Autohand 0.9.11 首轮在订阅协议准入被拒绝。接入官方 OpenAI Token Sharing 的 Chat → Responses 中继后，按原调用 ID 校验工具结果名称，修复首个工具完成后的 422。验收期间仅临时清空当前预设继承的 MCP 挂载，保留原请求权限及宿主审批策略。
+
+最终会话 HTTP 200、curl 0、68.331311 秒，1 个 `chat.done`、0 个 `chat.error`。读回 `acp-autohand / autohand`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。账本确认 8 次 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`，另有 1 条请求取消记录。
+
+实际写入 `acpdemo/autohand/` 下的 `index.html`、`editor.js`、`README.md`。静态核对本仓库 Rue 入口、纯文本输入、实时计数、刷新恢复和运行说明。未运行页面或浏览器。原生生成的项目记忆已移入私有证据，目标目录外 Git 状态恢复一致，RustCodeGraph 的忽略文件有变化。已恢复预设和项目连接，隔离网关已关闭。网关构建和 11 项定向测试通过。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/23-autohand.md)
+
+
 2026-11-13：**已阻塞，未通过**。任务 22 恢复后核对当前实现与接入证据，指定 `session_model` 尚无驱动，不能进行指定模型文件创建验收。
 
 - 已交付注册 `autohand`（固定 autohand-cli@0.9.11、--acp）、系统安装白名单和自动派生 `acp-autohand` builtin 预设。接入证据 `docs/dev/evidence/acp-onboarding-autohand.md` 明确保留会话模型中继拒绝门控；其中本地 fixture 成功不能替代本次指定模型验收。

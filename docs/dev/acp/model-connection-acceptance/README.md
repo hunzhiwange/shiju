@@ -56,7 +56,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 | [`aionrs`](macos/aionrs.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
 | [`amp-acp`](macos/amp-acp.md) | 缺制品<br>键 Messages 预期拒绝（平台）<br>订阅 Messages → Responses 预期拒绝（平台） | 受审记录<br>键 Messages 回环待验<br>订阅 Messages → Responses 预期拒绝（协议） |
 | [`auggie`](macos/auggie.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
-| [`autohand`](macos/autohand.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
+| [`autohand`](macos/autohand.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 已接入 |
 | [`claude`](macos/claude.md) | 安装记录<br>键 Messages 预期拒绝（平台）<br>订阅 Messages → Responses 预期拒绝（平台） | 安装记录<br>键 Messages 回环待验<br>订阅 Messages → Responses 预期拒绝（协议） |
 | [`codebuddy`](macos/codebuddy.md) | 受审记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环通过<br>订阅 Chat → Responses 回环和原会话均通过 |
 | [`codex`](macos/codex.md) | 受审记录<br>键 Responses 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 受审记录<br>键 Responses 回环待验<br>订阅 Responses 回环待验<br>键 Responses → Messages 预期拒绝（协议） |

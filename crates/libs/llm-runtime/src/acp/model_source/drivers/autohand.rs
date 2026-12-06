@@ -2,7 +2,11 @@
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
-pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+pub fn configure(
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+    subscription: bool,
+) -> anyhow::Result<()> {
     // A scoped ACP run can opt into direct tool calls and omit the automatic recap.
     // Match the exact native overrides so other provider or policy settings stay rejected.
     let args = match profile.config().args.as_slice() {
@@ -34,7 +38,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     );
     anyhow::ensure!(
         profile.model_supports_tool_call
-            && profile.model_supports_temperature
+            && (profile.model_supports_temperature || subscription)
             && !profile.model_alias.is_empty(),
         "Autohand Chat requires a selected tool-capable model supporting temperature"
     );

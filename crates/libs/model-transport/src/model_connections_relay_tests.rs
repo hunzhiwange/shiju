@@ -1416,6 +1416,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn autohand_subscription_buffers_responses_and_replays_tool_history() {
+        check_chat_subscription_tool_history("autohand").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1441,6 +1447,17 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "autohand" {
+            chat["stream"] = false.into();
+            chat["temperature"] = json!(0.7);
+            let mut malformed = chat.clone();
+            malformed["temperature"] = json!("invalid");
+            assert_eq!(
+                execute(&binding, malformed, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
         if agent == "hermes" {
             let mut auxiliary = json!({
                 "model":"selected", "stream":false, "temperature":0.3, "max_tokens":500,
@@ -1576,9 +1593,16 @@ mod model_connection_acp_bound_protocol_bridge {
         if agent == "kilocode" {
             assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
         }
-        let mut call = data_frames(&first)
-            .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
-            .unwrap();
+        let mut call = if agent == "autohand" {
+            assert_eq!(upstream["stream"], true);
+            let response: Value = serde_json::from_str(&first).unwrap();
+            assert_eq!(response["choices"][0]["finish_reason"], "tool_calls");
+            response["choices"][0]["message"]["tool_calls"][0].clone()
+        } else {
+            data_frames(&first)
+                .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
+                .unwrap()
+        };
         call.as_object_mut().unwrap().remove("index");
         let next_call_id = if agent == "droid" {
             call["id"] = json!("call_droid_rewritten");
@@ -1619,7 +1643,7 @@ mod model_connection_acp_bound_protocol_bridge {
             );
             assert!(requests.try_recv().is_err());
         }
-        if agent == "hermes" {
+        if matches!(agent, "autohand" | "hermes") {
             chat["messages"][2]["name"] = json!("lookup");
             let mut mismatched = chat.clone();
             mismatched["messages"][2]["name"] = json!("different");
@@ -1630,7 +1654,11 @@ mod model_connection_acp_bound_protocol_bridge {
             assert!(requests.try_recv().is_err());
         }
         let second = wire(execute(&binding, chat.clone(), CancellationToken::new()).await.unwrap()).await;
-        assert!(second.contains("data: [DONE]"));
+        if agent == "autohand" {
+            assert!(serde_json::from_str::<Value>(&second).unwrap()["choices"].is_array());
+        } else {
+            assert!(second.contains("data: [DONE]"));
+        }
         let (_, _, upstream) = requests.try_recv().unwrap();
         assert_eq!(upstream["input"][1]["encrypted_content"], "fixture-auggie-ciphertext");
         assert_eq!(upstream["input"][2]["call_id"], CALL_ID);

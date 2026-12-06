@@ -1876,3 +1876,11 @@ Harn 在 `acpdemo/harn/` 实际写入四个文件。静态核对了 Rue 源码�
 最终在替代会话重放原提示，HTTP 200、curl 0、113.487708 秒，收到一个 `chat.done`、零个 `chat.error`。会话读回 `acp-junie / junie`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。最终轮有 31 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
 
 两次原生编辑工具成功写入 `acpdemo/junie/index.html` 和 `README.md`。静态核对了本仓库 Rue 构建产物、实时字数、草稿保存恢复和运行说明。目标外普通文件差异只涉及四个 Git 忽略的 RustCodeGraph 运行文件。有效预设、项目连接和安装状态已恢复，三个临时网关均已退出。未运行页面、浏览器或桌面构建。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/35-junie.md)
+
+## Poolside 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验。Poolside 1.0.16 v3 通过受管安装，四个文件摘要匹配。首轮 HTTP 200、curl 0，SSE 在选模返回一个 `chat.error`。网关为此受管版本接通已绑定的官方 OpenAI Token Sharing Chat → Responses 中继，按原生探针校验并移除文本块及工具定义上的固定临时缓存提示。
+
+最终原提示 HTTP 200、curl 0、62.647845 秒，SSE 一个 `chat.done`、零个 `chat.error`。推理账本五条 OpenAI HTTP 200，请求与响应模型均为 `gpt-6.2-sol`。会话读回 `acp-poolside / poolside`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。
+
+两条已完成的原生编辑写入 `acpdemo/poolside/index.html` 和 `README.md`。静态核对本仓库的 Rue 运行时、实时字数、草稿保存恢复和运行说明。目录外仅两项 Git 忽略的 RustCodeGraph 运行文件变化。有效预设、项目连接和安装状态已恢复，临时网关与本轮退出的容器已清理。选模和中继定向测试各通过一项。未运行页面或浏览器。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/36-poolside.md)

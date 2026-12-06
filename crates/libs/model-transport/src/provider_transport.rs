@@ -690,7 +690,7 @@ impl ProviderTransport {
         let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
         let harn_chat = source == P::Chat && identity.session.ends_with(":harn");
         let native_chat = corust_chat || harn_chat || junie_chat || (source == P::Chat
-            && [":cortex-code", ":sigit"]
+            && [":cortex-code", ":poolside", ":sigit"]
                 .into_iter()
                 .any(|suffix| identity.session.ends_with(suffix)));
         let native_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
@@ -699,6 +699,10 @@ impl ProviderTransport {
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
         if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
+        }
+        let poolside_subscription = native_chat_subscription && identity.session.ends_with(":poolside");
+        if poolside_subscription {
+            prepare_poolside_subscription(&mut input)?;
         }
         let junie_subscription = junie_chat && native_chat_subscription;
         if junie_subscription {
@@ -1068,6 +1072,7 @@ impl ProviderTransport {
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
             || named_tool_subscription || corust_subscription || harn_subscription || junie_subscription
+            || poolside_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
@@ -1490,6 +1495,39 @@ fn prepare_iflow_subscription(input: &mut serde_json::Value) -> Result<(), Statu
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
         object.insert("max_tokens".into(), limit);
+    }
+    Ok(())
+}
+
+fn prepare_poolside_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    // Poolside adds ephemeral hints to Chat text parts and function definitions.
+    // Responses manages prompt caching independently.
+    let remove_cache_hint = |value: &mut serde_json::Value| {
+        if let Some(hint) = value.as_object_mut().and_then(|object| object.remove("cache_control"))
+            && hint != serde_json::json!({"type": "ephemeral"})
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        Ok(())
+    };
+    let messages = input.get_mut("messages")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    for message in messages {
+        if let Some(parts) = message.get_mut("content").and_then(serde_json::Value::as_array_mut) {
+            for part in parts {
+                if part["type"] == "text" {
+                    remove_cache_hint(part)?;
+                }
+            }
+        }
+    }
+    if let Some(tools) = input.get_mut("tools").and_then(serde_json::Value::as_array_mut) {
+        for tool in tools {
+            if tool["type"] == "function" {
+                remove_cache_hint(tool)?;
+            }
+        }
     }
     Ok(())
 }

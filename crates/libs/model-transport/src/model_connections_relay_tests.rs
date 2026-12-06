@@ -1520,6 +1520,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn poolside_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("poolside").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn qwen_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("qwen").await;
     }
@@ -1597,6 +1603,19 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "poolside" {
+            chat["stream_options"] = json!({"include_usage":true});
+            chat["messages"][0]["content"] =
+                json!([{"type":"text","text":"look up","cache_control":{"type":"ephemeral"}}]);
+            chat["tools"][0]["cache_control"] = json!({"type":"ephemeral"});
+            let mut unsupported = chat.clone();
+            unsupported["messages"][0]["content"][0]["cache_control"]["type"] = json!("persistent");
+            assert_eq!(
+                execute(&binding, unsupported, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+        }
         if agent == "grok" {
             chat["reasoning_effort"] = json!("high");
             chat["stream_options"] = json!({"include_usage": true});
@@ -1833,6 +1852,10 @@ mod model_connection_acp_bound_protocol_bridge {
             json!({"role":"assistant","content":null,"tool_calls":[call]}),
             json!({"role":"tool","tool_call_id":next_call_id,"content":"found"}),
         ]);
+        if agent == "poolside" {
+            chat["messages"][2]["content"] =
+                json!([{"type":"text","text":"found","cache_control":{"type":"ephemeral"}}]);
+        }
         if agent == "grok" {
             let mut mismatched = chat.clone();
             mismatched["messages"][1]["model_id"] = json!("different-model");

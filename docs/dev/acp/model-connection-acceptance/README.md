@@ -86,7 +86,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 | [`openclaw`](macos/openclaw.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 回环待验 |
 | [`opencode`](macos/opencode.md) | 安装记录<br>键 Responses 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 受审记录<br>键 Responses 回环待验<br>订阅 Responses 回环待验<br>键 Responses 预期拒绝（模型能力） |
 | [`pi`](macos/pi.md) | 受审记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
-| [`poolside`](macos/poolside.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
+| [`poolside`](macos/poolside.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 选模通过 |
 | [`qoder`](macos/qoder.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环请求字段比对失败<br>官方订阅 Chat → Responses 已接通 |
 | [`qwen`](macos/qwen.md) | 受审记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>键 Chat → Responses 预期拒绝（协议）<br>订阅 Chat → Responses |
 | [`sigit`](macos/sigit.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |

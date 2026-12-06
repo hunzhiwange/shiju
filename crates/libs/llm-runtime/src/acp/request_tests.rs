@@ -483,7 +483,7 @@ fn managed_chat_subscriptions_require_bound_official_responses() {
     use crate::prompt::acp_connection_protocol;
     use model_protocols::ModelProtocol::Chat;
 
-    for agent in ["corust-agent", "cortex-code", "glm-acp-agent", "grok", "harn", "junie", "sigit"] {
+    for agent in ["corust-agent", "cortex-code", "glm-acp-agent", "grok", "harn", "junie", "poolside", "sigit"] {
         let mut model = bound_model("openai", "openai-responses");
         model.api.url = "https://api.openai.com/v1".into();
         assert_eq!(

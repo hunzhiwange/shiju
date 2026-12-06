@@ -325,6 +325,16 @@ pnpm exec vite --config acpdemo/opencode/vite.config.mjs
 
 按 README 启动后，Chrome 实测输入 ABC 时计数为 3，输入含中文、换行和组合 emoji 的文本时计数为 6，刷新后正文及计数恢复，清空并刷新后保持为 0。最终控制台错误和 HTTP 资源错误均为 0，Vite 生产构建通过。产物位于 `acpdemo/opencode/`，通过仓库别名加载本仓库的 `@rue-js/rue` 源码。目标目录外的 Git 状态一致，普通文件摘要记录到 5 个 Git 忽略的 RustCodeGraph 运行文件变化。连接选择、预设及安装状态均与基线一致，验收启动的 Vite 和 Chrome 已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/3-opencode.md)
 
+## GitHub Copilot 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验。Rue.js 项目已选用可推理的 `openai / chatgpt-token-sharing`，供应商目录包含 `gpt-6.2-sol`，`acp-copilot` 已启用。首轮 HTTP 200、curl 退出 0，耗时 2.246 秒，SSE 有 1 个 `chat.error`、0 个 `chat.done`。安装列表报告已安装，但实际启动缺少当前要求的受审 v2 运行时，尚无推理或文件写入。通过开发网关受管安装接口补齐 v2，HTTP 200，入口版本 1.0.105，SHA-256 与安装合同一致。
+
+在原会话重发原提示，HTTP 200、curl 退出 0，耗时 132.122 秒。SSE 有 1 个 `chat.done`、0 个 `chat.error`，4 个成功编辑事件创建 3 个文件并更新编辑器脚本。会话读回确认 `acp-copilot / copilot`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`，执行中 `connected=true`。按会话关联的中继账本有 9 条 HTTP 200 成功记录，请求和响应模型均为 `gpt-6.2-sol`。
+
+产物位于 `acpdemo/copilot/`，包含 `index.html`、`editor.mjs` 和 `README.md`。静态检查和模块语法检查通过。页面通过 import map 加载本仓库的 Rue 浏览器构建。Copilot 首轮 Chrome 自检发现输入后计数未更新，并记录了默认图标请求 404。同一请求内将计数状态改为 `ref` 后，Chrome 复测通过实时字数、Unicode 字符、多行草稿恢复、清空和禁用存储场景，页面脚本异常为 0。
+
+目标目录外 Git 状态一致，普通文件摘要只发现 3 个 Git 忽略的 RustCodeGraph 数据库文件变化。项目连接选择、预设、安装列表和默认模型来源读回与基线一致。保留受管 v2 修复，开发网关未重启，临时页面服务和浏览器已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/4-copilot.md)
+
 # GitHub Copilot 验收
 
 2026-11-12：**编辑器创建成功**。按用户本轮要求，以编辑器文件创建完成为验收终点；未执行浏览器行为验证、构建或 Cargo 检查，不将这些检查记为通过。

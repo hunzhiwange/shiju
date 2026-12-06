@@ -1434,6 +1434,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn dirac_subscription_maps_chat_effort_and_replays_bound_tool_history() {
+        check_chat_subscription_tool_history("dirac").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1444,7 +1450,7 @@ mod model_connection_acp_bound_protocol_bridge {
         model.provider_id = "openai".into();
         model.capabilities.reasoning = true;
         model.capabilities.temperature = false;
-        if matches!(agent, "goose" | "kilocode") {
+        if matches!(agent, "dirac" | "goose" | "kilocode") {
             model.capabilities.reasoning_options = Some(vec![model_types::ReasoningOption::Effort {
                 values: vec!["low".into()],
             }]);
@@ -1462,7 +1468,7 @@ mod model_connection_acp_bound_protocol_bridge {
         if agent == "deepagents" {
             chat["stream_options"] = json!({"include_usage": true});
         }
-        if agent == "dimcode" {
+        if matches!(agent, "dimcode" | "dirac") {
             chat["stream_options"] = json!({"include_usage": true});
             chat["tool_choice"] = json!("auto");
         }
@@ -1541,7 +1547,7 @@ mod model_connection_acp_bound_protocol_bridge {
             assert_eq!(upstream["tools"][0]["name"], "lookup");
             assert!(upstream.get("max_output_tokens").is_none());
         }
-        if matches!(agent, "goose" | "kilocode") {
+        if matches!(agent, "dirac" | "goose" | "kilocode") {
             let mut auxiliary = chat_request();
             auxiliary.as_object_mut().unwrap().remove("tools");
             auxiliary["messages"][0]["content"] = json!("Choose an auxiliary title");
@@ -1557,7 +1563,7 @@ mod model_connection_acp_bound_protocol_bridge {
             let (_, _, upstream) = requests.try_recv().unwrap();
             assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
         }
-        if agent == "kilocode" {
+        if matches!(agent, "dirac" | "kilocode") {
             chat["reasoning_effort"] = json!("low");
         }
         if agent == "droid" {
@@ -1613,7 +1619,7 @@ mod model_connection_acp_bound_protocol_bridge {
         }
         assert!(!upstream.to_string().contains("fixture-conversation"));
         assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
-        if agent == "kilocode" {
+        if matches!(agent, "dirac" | "kilocode") {
             assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
         }
         let mut call = if agent == "autohand" {

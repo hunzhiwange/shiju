@@ -1,19 +1,19 @@
 # Dirac · macOS 绑定模型连接
 
-2026-12-02 静态核对。本轮未执行红灯、绿灯、单元测试或原生验收，实际运行测试数为 0。两种架构的 Rust host、Node 和 CLI 实际版本、进程退出码、请求协议及认证布尔值均待采集。真实账户待独立验收。
+2026-12-07 在 macOS ARM 开发网关验证了真实 OpenAI 订阅。受管 Dirac 0.5.24 通过 Chat → Responses 中继绑定 `openai/gpt-6.2-sol`，七次推理请求返回 HTTP 200，并在 Rue.js 工作区完成三个文件写入。[订阅回执](../../ACP验收.md#dirac-回执openai-订阅)
 
 | 原生 Rust host | 固定制品与当前门控 | 回归预期 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | 受审 npm `dirac-cli@0.5.24` 和 `@modelcontextprotocol/sdk@1.32.2`，宿主修订为 `dirac-0.5.24-model-source-v2`。入口 `node_modules/.bin/dirac` 指向 `dist/shiju-dirac.mjs`，摘要为 `abbc5f72264b5bf4da8692a93bdcc27e4490d95a9a230632885d77da8fed2096`。绑定启动核对制品。 | API key 的原生 Chat 回环预期完成两轮、原生读工具回放、取消和撤权。Responses 型 ChatGPT 连接预期在选模阶段按协议拒绝，推理零请求。 |
+| `aarch64-apple-darwin` | 受审 npm `dirac-cli@0.5.24` 和 `@modelcontextprotocol/sdk@1.32.2`，宿主修订为 `dirac-0.5.24-model-source-v2`。入口 `node_modules/.bin/dirac` 指向 `dist/shiju-dirac.mjs`，摘要为 `abbc5f72264b5bf4da8692a93bdcc27e4490d95a9a230632885d77da8fed2096`。绑定启动核对制品。 | API key 的原生 Chat 回环覆盖两轮、原生读工具回放、取消和撤权。ChatGPT 回环夹具验证缺工具能力时在选模阶段拒绝，推理零请求。 |
 | `x86_64-apple-darwin` | 原版 npm 发行物的 JavaScript 入口 `dist/cli.mjs` 可用于本地 CLI 对照，仓库本地缓存副本摘要为 `c88e043f590a520da3345050e32bbe6930a68cefad60945ef4a7d14648217429`。Intel 缺少受审绑定运行时回执，通用托管安装及客户端模型能力门控仅覆盖 Darwin arm64。 | API key 和 ChatGPT 均预期在选模阶段按平台拒绝，推理零请求。Intel 原生 Node 与独立 `cli_local` 路径待验。 |
 
 [受审制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [安装和注册](../../../../../crates/libs/acp-agent-registry/src/managed_runtime.rs) · [平台门控](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [历史 arm64 v2 回执](../../skill-coexistence/dirac.md)
 
-共享修复 `5fe52fb082` 将旧流入口的统一拒绝改为按正式适配器、活动模型、工具能力和连接的原生协议准入。Dirac 将显式 Provider 变量指向本地 Chat 中继，绑定令牌放入 `DIRAC_API_KEY`，并通过 `DIRAC_DIR`、`DIRAC_DATA_DIR` 和 `--config` 选择会话私有的 0700 目录。网关负责上游认证，启动配置释放时撤销中继令牌。当前绑定选模要求原生协议匹配，因此夹具中的 Responses 型 `gpt-6.1-sol` 与 Dirac 的 Chat 协议不兼容。
+Dirac 将显式 Provider 变量指向本地 Chat 中继，绑定令牌放入 `DIRAC_API_KEY`，并通过 `DIRAC_DIR`、`DIRAC_DATA_DIR` 和 `--config` 选择会话私有的 0700 目录。网关负责上游认证，启动配置释放时撤销中继令牌。Apple 芯片上已绑定的官方 OpenAI Token Sharing 连接可将 Dirac 的 Chat 请求转换为 Responses，沿用模型工具能力和推理强度校验。
 
 [绑定准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [Dirac 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/dirac.rs) · [启动配置的生命周期](../../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs)
 
-固定版 Dirac 的 OpenAI 兼容客户端携带 `reasoning_effort`，正向模型夹具显式声明推理能力。回环用真实网关、受管 ACP 和无凭据工作区。首轮预期读出合成 `models.json`，检查匹配的 Chat 工具调用 ID 和结果内容，再由 `respond` 返回标记。第二轮在同一会话检查该工具历史并返回第二个标记。第三轮保持上游流打开并由网关取消。撤权后要求原会话调用被拒绝，且推理计数不再增长。消息回放、完成和取消形态、撤权错误文本等待原生回执核对。
+固定版 Dirac 的 OpenAI 兼容客户端携带 `reasoning_effort`，正向模型夹具显式声明推理能力。macOS ARM 原生网关夹具命中 1 项，两个隔离场景均通过。API key 的 Chat 回环完成两轮，读工具结果按原调用 ID 回放，第三轮取消及撤权后拒绝通过，共 4 次推理请求。订阅夹具在选模阶段拒绝缺少工具能力的模型，推理零请求。
 
 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/dirac.json) · [正式网关回归入口](../../../../../crates/vw-agent/src/provider/connections/acp_bound_tests.rs) · [Dirac 本地模型来源历史记录](../../../evidence/acp-onboarding-dirac.md)
 

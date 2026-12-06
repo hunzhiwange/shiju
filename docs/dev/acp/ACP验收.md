@@ -1116,6 +1116,18 @@ Rust 重型命令均经 scripts/cargo_slot.py 的 slot(number=4)，CARGO_TARGET_
 
 # Dirac 验收（2026-11-17）
 
+## Dirac 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 使用受管 Dirac 0.5.24 v2。首次选模拒绝 Chat → Responses。补齐官方 Token Sharing 中继后，原会话仍继承 Dirac 无法加载的 MCP 配置，已归档。仅为当前预设临时选择空 MCP，按原提示创建替代会话。
+
+替代会话 HTTP 200、curl 0、57.915399 秒。SSE 含 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-dirac / dirac`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`，同会话中继账本确认 7 次成功的 OpenAI HTTP 200。
+
+网关构建及三项定向 Rust 测试通过，覆盖选模、订阅中继和原生网关回环。
+
+Dirac 在 `acpdemo/dirac/` 实际写入 `index.html`、`main.tsx` 和 `README.md`。静态核对了仓库 Rue 源码引用、纯文本输入、实时字数、刷新恢复及运行说明。目录外 Git 状态一致，文件摘要变化限五个已忽略的 RustCodeGraph 文件。预设已恢复，订阅选择与基线一致，临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/26-dirac.md)
+
+## 2026-11-17 历史验收
+
 结论：通过本次“完整文件创建为终点”验收。普通诊断返回 authentication_required，未计作通过；指定 session_model 的真实会话独立成功。
 
 - 前置核对：来源任务已不存在，已读 acp-onboarding-dirac.md、差异清单、当前注册/安装契约及模型驱动；任务24已有完成记录，环境已清理。当前代码拆分到 acp-agent-registry、config-acp-install、llm-runtime；旧 .plans/references/rust.md 不存在，沿用 scripts/cargo_slot.py。

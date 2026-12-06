@@ -522,6 +522,8 @@ impl ProviderTransport {
         let streaming_requested =
             if gemini_request { gemini_streaming } else { input["stream"] == true };
         let goose_chat = source == P::Chat && identity.session.ends_with(":goose");
+        let dirac_chat = source == P::Chat && identity.session.ends_with(":dirac");
+        let managed_dirac_chat = dirac_chat && cfg!(all(target_os = "macos", target_arch = "aarch64"));
         let hermes_chat = source == P::Chat && identity.session.ends_with(":hermes");
         let iflow_chat = source == P::Chat && identity.session.ends_with(":iflow");
         let kilocode_chat = source == P::Chat && identity.session.ends_with(":kilocode");
@@ -530,7 +532,7 @@ impl ProviderTransport {
             && (identity.session.ends_with(":autohand") || identity.session.ends_with(":deepagents"));
         let qwen_chat = source == P::Chat && identity.session.ends_with(":qwen");
         // These Chat clients express Responses effort as a separate Chat field.
-        let managed_chat_effort = if (goose_chat || kilocode_chat)
+        let managed_chat_effort = if (goose_chat || kilocode_chat || managed_dirac_chat)
             && chatgpt_plan
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
         {
@@ -652,6 +654,12 @@ impl ProviderTransport {
         if goose_chat && (route.conversion_required || managed_chat_effort.is_some()) && !goose_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
+        let dirac_subscription = managed_dirac_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if dirac_chat && (route.conversion_required || managed_chat_effort.is_some()) && !dirac_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let hermes_subscription = hermes_chat
             && chatgpt_plan
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
@@ -728,7 +736,7 @@ impl ProviderTransport {
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
                 || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
                 || kilocode_subscription || qoder_subscription || qwen_subscription || trae_subscription
-                || named_tool_subscription || dimcode_subscription;
+                || named_tool_subscription || dimcode_subscription || dirac_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -974,7 +982,7 @@ impl ProviderTransport {
                 &identity.model,
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
-        } else if codebuddy_subscription || droid_subscription || goose_subscription
+        } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
             || named_tool_subscription
         {
@@ -1031,7 +1039,7 @@ impl ProviderTransport {
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
             || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription
-            || dimcode_subscription)
+            || dimcode_subscription || dirac_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);

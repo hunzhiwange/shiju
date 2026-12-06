@@ -17,6 +17,10 @@
 
 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/auggie.json) · [正式网关回归入口](../../../../../crates/vw-agent/src/provider/connections/acp_bound_tests.rs)
 
+## macOS ARM 实测
+
+2026-12-06 运行下列定向测试，实际命中 1 个测试和 2 个隔离场景。API key 与 ChatGPT 订阅各通过 3 轮及 4 条推理请求，均验证工具结果续接、取消时关闭上游流和撤权后零新增推理。订阅场景核对了网关回放的加密推理项。真实订阅的原会话编辑器验收另见 [任务卡](../../../../../.plans/2026-12-06-ACP-OpenAI订阅验收/7-auggie.md)。
+
 ## 统一回归
 
 在两种原生主机分别运行 `rustc -vV`，记录 OS、源码版本、原生 Node 与 `auggie --version` 的输出及固定文件摘要。将专用无凭据暂存树设置为 `SHIJU_ACP_BOUND_RUNTIME_ROOT`。Apple 芯片按夹具路径暂存完整 v2 npm 安装，保留相对入口链接，并使用独立的原生 `bin/node`。Intel 将 `bin/auggie` 指向暂存树内的原版入口，可将包放在 `bin` 的子目录并保留相对链接。

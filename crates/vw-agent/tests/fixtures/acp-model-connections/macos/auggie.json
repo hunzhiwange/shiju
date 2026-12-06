@@ -101,7 +101,7 @@
             "upstream_protocol": "responses",
             "expected": {
               "outcome": "reply",
-              "revoked_error": "请重新选择连接",
+              "revoked_error": "未找到模型：openai/gpt-6.1-sol",
               "turns": [
                 {
                   "prompt": "Read the synthetic auggie-bound-probe.txt file in the current workspace.",
@@ -174,6 +174,24 @@
                         {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_auggie_gpt_second","part":{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_SECOND","annotations":[]},"sequence_number":5},
                         {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_auggie_gpt_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
                         {"type":"response.completed","response":{"id":"resp_auggie_gpt_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_auggie_gpt_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"AUGGIE_CHATGPT_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep the current request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/stream": true,
+                        "/include/0": "reasoning.encrypted_content",
+                        "/input/2/encrypted_content": "opaque-auggie-fixture"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_auggie_gpt_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
                       ]
                     }
                   ]

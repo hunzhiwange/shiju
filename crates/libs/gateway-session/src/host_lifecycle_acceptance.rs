@@ -675,6 +675,7 @@ pub async fn session_ops_cover_diff_summary_reset_and_title_errors<H: SessionHos
         Query(GatewaySessionMessageListQuery {
             directory: Some(project_path.to_string_lossy().into_owned()),
             limit: None,
+            cursor: None,
         }),
         HeaderMap::new(),
     )

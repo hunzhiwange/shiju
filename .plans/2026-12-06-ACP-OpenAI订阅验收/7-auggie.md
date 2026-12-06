@@ -4,7 +4,7 @@
 
 批次 7。任务 6 已结束并恢复环境后执行。
 
-状态：待回归
+状态：已完成
 
 历史原请求来自 `aaad90ae55` 的 `.plans/2026-11-10-ACP安装与编辑器验收/7-auggie.md`。本项使用 `ACP_AGENT=acp-auggie`、后端 `auggie` 和目标 `acpdemo/auggie/`。选用 OpenAI 订阅 `openai/gpt-6.2-sol`。
 
@@ -52,3 +52,10 @@
 - 临时启用和恢复停用均 HTTP 200。预设、安装、连接及默认模型来源读回与成功轮基线一致。成功轮复用共享槽位 1 的构建，二进制 SHA-256 为 `2ac2d9973efb93ef116888f349752c63d4db6a8d1ff195a13b1d2f0dd8c59fd8`。临时网关退出 0，监听释放。主开发网关继续监听。原始证据保存在开发数据目录中以 `acp-auggie-subscription.` 开头的私有目录，权限 0700，请求头权限 0600。
 - 传输定向验证 `cargo test -p model-transport --lib --features test-support,tokio-util/rt auggie_subscription` 在槽位 1 实际执行 2 个，全部通过。仅启用 `test-support` 会因已有测试引用 `tokio_util::task` 缺少 `rt` 特性而编译失败，补充现有依赖特性后通过。网关构建使用槽位 1。共用传输模块的 OpenClaw 判定位置已在 `3d6a1cc361` 单独修正。macOS 矩阵中的合成订阅用例已更新，留待公共回归。
 - 启动环境定向验证 `cargo test -j 4 -p llm-runtime --lib auggie_bound_environment_allows_only_the_pinned_update_guard` 在槽位 1 实际执行 1 个，通过。首次编译遇到共享工作区的中继历史类型正在更名，接口同步后复跑通过。校验覆盖固定开关值、认证注入和尝试启用自动更新。
+
+## 共享工作区补充回归
+
+- 纳入 Cursor、Gemini 和 OpenClaw 的共享变更后，在 `be5e6eb15b` 基线上对 Auggie 传输重跑定向测试，实际执行 2 个，全部通过。原会话仍以首次真实通过的记录为准。现有 9 个目标文件的 SHA-256 均与成功轮一致，开发网关上的 Auggie 预设仍为停用。
+- macOS ARM 受管回归首次编译被会话宿主测试夹具缺少 `cursor` 字段阻塞。补为 `None`，保持原来的无游标查询，再用相同过滤条件重跑。
+- 原生回归 `cargo test -j 4 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_auggie -- --ignored --exact --nocapture` 在共享槽位 1 实际执行 1 个测试，覆盖 2 个隔离场景。受管 Auggie 0.37.1 v2 的 API key 和订阅场景各执行 3 轮、4 条推理，均通过工具结果续接、取消后上游断流和撤权后零新增推理。订阅夹具确认加密推理状态随工具结果回放。首个受管回归已到达撤权，零新增推理断言通过，拒绝文案仍沿用其他适配器的提示。夹具改为精确核对当前目录查不到已撤权模型的错误后，全项通过。
+- 原生回归使用私有受管安装副本、合成凭据与回环上游，未修改开发网关的连接或预设。原始回归证据保存在此前私有证据目录的 `shared-head.` 子目录。

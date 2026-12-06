@@ -104,6 +104,15 @@ PY
 
 以下保留历次验收当时的请求和判据。现行复验使用本节流程。
 
+# OpenAI 订阅编辑器复验（2026-12-06）
+
+开发环境使用已登录的 OpenAI 订阅，模型固定为 `gpt-6.2-sol`，网关请求使用 `openai/gpt-6.2-sol`。逐项重放 DeepSeek Flash 组的 Rue.js 编辑器提示。使用 `shiju-dev-cargo` 准备 ShiJu 开发网关，每个 ACP 对应一张任务卡和一个独立会话，按顺序调试并记录实测结果。
+
+共 41 项。范围为下文的 40 个编辑器任务，以及旧计划中已用 DeepSeek Flash 发起同一编辑器请求的 Claude Code。各项沿用原提示和相对产物目录。 [任务入口](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/prompt.md) · [公共执行规则](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/plan.md)
+
+- [Codex CLI 回执](#codex-cli-回执openai-订阅)
+- [Claude Code 回执](#claude-code-回执openai-订阅)
+
 # Claude Code 验收
 
 ## Claude Code 回执（OpenAI 订阅）
@@ -114,7 +123,7 @@ PY
 
 首次 Chrome 检查的计数及恢复均符合预期，控制台出现默认图标请求 404。同一 ACP 会话补写内联 favicon，HTTP 200、curl 退出 0、耗时 48.032 秒，SSE 有 1 个 `chat.done` 和 0 个 `chat.error`。同会话中继记录 8 条 HTTP 200 成功。复验输入 ABC 显示 3，输入混合文本显示 6，刷新恢复为 6，清空并刷新后为 0。控制台错误和 HTTP 资源错误均为 0，Vite 生产构建通过。
 
-编辑器通过仓库别名加载本仓库的 `@rue-js/rue` 源码，产物保存在 `acpdemo/claude/`。目录外 Git 状态一致，普通文件摘要仅记录 5 个 RustCodeGraph 运行文件变更。连接选择、ACP 预设和安装状态读回与基线一致，验收启动的 Vite 和 Chrome 已关闭。
+编辑器通过仓库别名加载本仓库的 `@rue-js/rue` 源码，产物保存在 `acpdemo/claude/`。目录外 Git 状态一致，普通文件摘要仅记录 5 个 RustCodeGraph 运行文件变更。连接选择、ACP 预设和安装状态读回与基线一致，验收启动的 Vite 和 Chrome 已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/2-claude.md)
 
 # Codex CLI 验收
 
@@ -670,6 +679,15 @@ pnpm exec vite --config acpdemo/kilocode/vite.config.mjs
 ```
 
 
+## Kimi Code CLI 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关执行第 15 项。首次启动被原生制品校验拒绝，隔离网关改用 SHA-256 校验通过的官方 Kimi Code 2.5.0 ARM64。接通原生 Responses 后，网关将保活帧误判为流错误。修复将受认可的保活帧转为 SSE 注释。
+
+修复后在原会话重跑，HTTP 200、curl 0、198.868907 秒，SSE 含 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-kimi / kimi`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。中继账本确认 12 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。Responses 定向测试 8 项通过。
+
+工具实际在 `acpdemo/kimi/` 写入 6 个文件，包含页面、Rue 源码、Vite 配置与运行说明。Vite 开发探针和生产构建通过，jsdom 验证字数、保存恢复、清空和存储失败反馈。Chrome 设计检查未通过。目标外 Git 状态一致，RustCodeGraph 的忽略缓存有变化。预设已恢复停用，订阅连接选择与基线一致，临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/15-kimi.md)
+
+
 # Kimi Code CLI 验收
 
 2026-11-13：**指定模型实际创建编辑器成功**。批次 15，批次 14 Kilocode 已结束归档。按最新授权，以实际创建完整文件为终点；未执行浏览器、编辑器构建或额外回归，不将这些检查记为通过。
@@ -790,6 +808,16 @@ pnpm exec vite --config acpdemo/qoder/vite.config.mjs
 
 # Qwen Code 验收
 
+## Qwen Code 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 Qwen Code 0.26.7。首次选模拒绝 Chat → Responses。接通已绑定的官方 OpenAI Token Sharing 后，复验发现非流式 Chat 请求被拒绝，随后复用 Responses 流缓冲返回 Chat JSON。
+
+在原会话重放原提示，HTTP 200、curl 0、183.428540 秒，SSE 含 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-qwen / qwen`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。中继账本确认 15 条成功的 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+Qwen 在 `acpdemo/qwen/` 写入 5 个文件。页面静态检查和本地 Chrome 两项行为测试通过。目标外 Git 状态一致，普通文件差异为受忽略的 RustCodeGraph 运行文件。Qwen 已恢复停用，项目连接与基线一致，两次隔离网关均已退出。
+
+网关构建、订阅选模和中继定向检查通过。原生 Chat API key 夹具在请求字段比对失败，单独验证的 Responses 型 API key 在选模被拒绝，推理零请求。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/19-qwen.md)
+
 2026-11-13：**指定模型实际创建编辑器成功**。批次 19；批次 18 Qoder 已结束并归档。按最新授权，以文件创建为验收终点，未运行浏览器、编辑器构建或额外回归。
 
 - 沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-qwen / qwen`、`session_model`、`full_access=true`，未更换账号、模型或引擎。
@@ -814,16 +842,6 @@ Snow 工具在 `acpdemo/snow/` 写入 4 个文件。静态检查通过。Snow �
 2026-11-13：**指定模型实际创建编辑器成功**。批次 20；批次 19 Qwen 已结束归档。按最新授权，以完整文件创建为终点，未运行浏览器、编辑器构建或创建后的额外回归。
 
 - 沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-snow / snow`、`session_model`、`full_access=true`，未更换模型、账号或引擎。
-## Qwen Code 回执（OpenAI 订阅）
-
-2026-12-06 在 macOS ARM 开发网关复验受管 Qwen Code 0.26.7。首次选模拒绝 Chat → Responses。接通已绑定的官方 OpenAI Token Sharing 后，复验发现非流式 Chat 请求被拒绝，随后复用 Responses 流缓冲返回 Chat JSON。
-
-在原会话重放原提示，HTTP 200、curl 0、183.428540 秒，SSE 含 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-qwen / qwen`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。中继账本确认 15 条成功的 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
-
-Qwen 在 `acpdemo/qwen/` 写入 5 个文件。页面静态检查和本地 Chrome 两项行为测试通过。目标外 Git 状态一致，普通文件差异为受忽略的 RustCodeGraph 运行文件。Qwen 已恢复停用，项目连接与基线一致，两次隔离网关均已退出。
-
-网关构建、订阅选模和中继定向检查通过。原生 Chat API key 夹具在请求字段比对失败，单独验证的 Responses 型 API key 在选模被拒绝，推理零请求。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/19-qwen.md)
-
 - 复用前批已构建 CLI 的独立副本及现有开发配置启动临时网关 `127.0.0.1:52132`；二进制 SHA-256 `ae98ea828c3d489fd0409ea31d6d6fefb325bb1159f33f28972582e2b5399739`。本项未修改 Rust、安装器或补丁，未运行 Cargo、Clippy 或单元测试。
 - 系统安装 HTTP 200、curl 0、2.171400 秒，安装状态 false → true。解析入口 `/Users/xiangmin/.shiju-harness-dev/acp-runtime/snow-0.9.14-model-source-v1/node_modules/.bin/snow --acp`；版本命令退出码 0，输出 0.9.14。独立诊断 HTTP 200、curl 0、0.995240 秒，connected；模型来源 HTTP 200、curl 0，session_model supported、已审查 Darwin arm64 / 0.9.14。
 - 真实创建请求 HTTP 200、curl 0、127.753565 秒，终态 `chat.done`，无 chat.error。事件：chat.context_loaded ×1、chat.step_start ×1、chat.delta ×31、chat.tool ×52、chat.session_updated ×2、chat.step_finish ×1、chat.done ×1。提示要求实际调用工具创建文件，完成后简短回复，不运行额外测试。旧租户空参数审批后未生成文件的问题本次未复现，无需削弱权限检查。

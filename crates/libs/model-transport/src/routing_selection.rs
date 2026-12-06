@@ -178,7 +178,14 @@ pub(super) fn relay_conversions_for_request(claude_messages: bool) -> [Conversio
     use RouteCapability as C;
     const BASIC: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput];
     const GEMINI_CHAT: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput];
-    const MESSAGES_RESPONSES: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput, C::Image];
+    const MESSAGES_RESPONSES: &[C] = &[
+        C::Text,
+        C::Tools,
+        C::Streaming,
+        C::StructuredOutput,
+        C::Image,
+        C::ThinkingReplay,
+    ];
     const THINKING: &[C] = &[
         C::Text,
         C::Tools,
@@ -220,7 +227,8 @@ pub(super) fn validate_chatgpt_plan(
         || (route.conversion_required
             && required.iter().any(|capability| {
                 !matches!(capability, C::Text | C::Tools | C::Streaming)
-                    && !(claude_messages && matches!(capability, C::StructuredOutput | C::Image))
+                    && !(claude_messages
+                        && matches!(capability, C::StructuredOutput | C::Image | C::ThinkingReplay))
             }))
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);

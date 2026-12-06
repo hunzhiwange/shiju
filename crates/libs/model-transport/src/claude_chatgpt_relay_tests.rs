@@ -17,10 +17,16 @@ const MODEL: &str = "selected";
 const UPSTREAM_MODEL: &str = "account-model";
 const CALL_ID: &str = "call_from_upstream";
 
+fn reasoning_item() -> Value {
+    json!({"type":"reasoning","id":"rs_fixture","summary":[],
+        "encrypted_content":"fixture-encrypted-reasoning"})
+}
+
 fn account_model(binding: &ConnectionRelayIdentity) -> Model {
     let mut capabilities = provider::default_model_capabilities();
     capabilities.temperature = false;
     capabilities.toolcall = true;
+    capabilities.reasoning = true;
     capabilities.catalog_execution = Some(CatalogExecutionCapabilities {
         input: Some(capabilities.input.clone()),
         tool_calls_unsupported: false,
@@ -74,22 +80,26 @@ fn responses_frames(request: &Value) -> String {
         .iter()
         .any(|item| item["type"] == "function_call_output");
     let output = if request["text"]["format"]["type"] == "json_schema" {
-        json!({"type":"message","id":"msg_json","role":"assistant","status":"completed",
-            "content":[{"type":"output_text","text":r#"{"key":"value"}"#,"annotations":[]}]})
+        vec![json!({"type":"message","id":"msg_json","role":"assistant","status":"completed",
+            "content":[{"type":"output_text","text":r#"{"key":"value"}"#,"annotations":[]}]})]
     } else if continuation {
-        json!({"type":"message","id":"msg_reply","role":"assistant","status":"completed",
-            "content":[{"type":"output_text","text":"Found the value.","annotations":[]}]})
+        vec![json!({"type":"message","id":"msg_reply","role":"assistant","status":"completed",
+            "content":[{"type":"output_text","text":"Found the value.","annotations":[]}]})]
     } else {
+        let reasoning = reasoning_item();
         frames.push(json!({"type":"response.output_item.added","output_index":0,
+            "item":{"type":"reasoning","id":"rs_fixture","summary":[]}}));
+        frames.push(json!({"type":"response.output_item.done","output_index":0,"item":reasoning}));
+        frames.push(json!({"type":"response.output_item.added","output_index":1,
             "item":{"type":"function_call","id":"fc_lookup","call_id":CALL_ID,
                 "name":"lookup","arguments":"","status":"in_progress"}}));
-        frames.push(json!({"type":"response.function_call_arguments.delta","output_index":0,
+        frames.push(json!({"type":"response.function_call_arguments.delta","output_index":1,
             "item_id":"fc_lookup","delta":r#"{"key":"value"}"#}));
-        json!({"type":"function_call","id":"fc_lookup","call_id":CALL_ID,"name":"lookup",
-            "arguments":r#"{"key":"value"}"#,"status":"completed"})
+        vec![reasoning, json!({"type":"function_call","id":"fc_lookup","call_id":CALL_ID,"name":"lookup",
+            "arguments":r#"{"key":"value"}"#,"status":"completed"})]
     };
     frames.push(json!({"type":"response.completed","response":{
-        "id":"resp_fixture","status":"completed","model":UPSTREAM_MODEL,"output":[output],
+        "id":"resp_fixture","status":"completed","model":UPSTREAM_MODEL,"output":output,
         "usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}
     }}));
     frames.into_iter().map(|frame| format!("data: {frame}\n\n")).collect()
@@ -187,19 +197,30 @@ async fn claude_chatgpt_relay_streams_tools_within_the_bound_responses_contract(
     let input: Value = serde_json::from_str(&arguments).unwrap();
     assert_eq!(input, json!({"key":"value"}));
 
+    let signature = first.iter().find_map(|event| event["delta"]["signature"].as_str()).unwrap();
     request["messages"].as_array_mut().unwrap().extend([
-        json!({"role":"assistant","content":[{"type":"tool_use","id":tool["id"],
+        json!({"role":"assistant","content":[{"type":"thinking","thinking":"","signature":signature},
+            {"type":"tool_use","id":tool["id"],
             "name":tool["name"],"input":input}]}),
         json!({"role":"user","content":[{"type":"tool_result","tool_use_id":tool["id"],
             "content":"found"}]}),
     ]);
+    let mut invalid_replay = request.clone();
+    invalid_replay["messages"][1]["content"][0]["signature"] = "foreign-signature".into();
+    assert_eq!(
+        execute(&binding, &model, invalid_replay).await.unwrap_err(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert!(requests.try_recv().is_err());
+
     let second = messages_events(execute(&binding, &model, request).await.unwrap()).await;
     let (headers, outgoing) = requests.try_recv().unwrap();
     assert_eq!(headers["authorization"], "Bearer fixture-subscription");
     let input = outgoing["input"].as_array().unwrap();
-    assert_eq!(input[1]["type"], "function_call");
-    assert_eq!(input[1]["call_id"], CALL_ID);
-    assert_eq!(input[2], json!({"type":"function_call_output","call_id":CALL_ID,"output":"found"}));
+    assert_eq!(input[1], reasoning_item());
+    assert_eq!(input[2]["type"], "function_call");
+    assert_eq!(input[2]["call_id"], CALL_ID);
+    assert_eq!(input[3], json!({"type":"function_call_output","call_id":CALL_ID,"output":"found"}));
     assert!(second.iter().any(|event| event["delta"]["text"] == "Found the value."));
     assert_eq!(second[second.len() - 2]["delta"]["stop_reason"], "end_turn");
     assert_eq!(second.last().unwrap()["type"], "message_stop");

@@ -104,6 +104,18 @@ PY
 
 以下保留历次验收当时的请求和判据。现行复验使用本节流程。
 
+# Claude Code 验收
+
+## Claude Code 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 Claude ACP 0.26.0、SDK 0.2.96、Claude Code 2.1.96。项目已选中可推理的 `openai / chatgpt-token-sharing`。模型在 `/v1/provider` 目录中可见，兼容接口 `/v1/models` 返回网关默认模型。会话回读确认后端 `claude`、预设 `acp-claude`、`full_access=true`、选模来源 `session_model` 及 `openai/gpt-6.2-sol`。会话结束后的 ACP 选项返回 `connected=false`，实际推理由同会话的中继用量记录核实。
+
+初次请求在 Responses 的 `response.metadata` 转换处失败，重建后进入工具调用。续轮的 422 定位到路由准入缺少加密推理历史回放能力。补齐 Claude Messages → Responses 的回放能力并复验后，原提示 HTTP 200、curl 退出 0、耗时 134.007 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error` 和 4 个目标文件写入成功事件。同会话中继账本记录 13 条 HTTP 200 成功及 1 条 HTTP 200 流转换失败，请求和响应模型均为 `gpt-6.2-sol`。流转换告警后该轮继续执行并正常结束。
+
+首次 Chrome 检查的计数及恢复均符合预期，控制台出现默认图标请求 404。同一 ACP 会话补写内联 favicon，HTTP 200、curl 退出 0、耗时 48.032 秒，SSE 有 1 个 `chat.done` 和 0 个 `chat.error`。同会话中继记录 8 条 HTTP 200 成功。复验输入 ABC 显示 3，输入混合文本显示 6，刷新恢复为 6，清空并刷新后为 0。控制台错误和 HTTP 资源错误均为 0，Vite 生产构建通过。
+
+编辑器通过仓库别名加载本仓库的 `@rue-js/rue` 源码，产物保存在 `acpdemo/claude/`。目录外 Git 状态一致，普通文件摘要仅记录 5 个 RustCodeGraph 运行文件变更。连接选择、ACP 预设和安装状态读回与基线一致，验收启动的 Vite 和 Chrome 已关闭。
+
 # Codex CLI 验收
 
 ## Codex CLI 回执（OpenAI 订阅）

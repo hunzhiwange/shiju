@@ -1781,6 +1781,14 @@ macOS arm64 的托管安装已实测，指定模型和 Rue.js 落盘验收仍阻
 - 私有证据 `/tmp/shiju-mimo-code-implementation.wJIgOO/focused-accept/` 保存原始 SSE、会话回读、文件核对、快照及清理结果。未提交 Rue.js 产物、凭据或原始载荷。
 
 
+## aionrs 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验受管 aionrs 0.2.11。迁入并校验已有受管制品后，确认旧网关在选模阶段拒绝 Chat → Responses。修复复用了绑定账户的官方 OpenAI Token Sharing 中继。原会话保留了不受桥接支持的 MCP 配置，归档后用临时空 MCP 预设重放原提示。
+
+替代会话 HTTP 200、curl 0、57.133153 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-aionrs / aionrs`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。账本有 5 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+工具在 `acpdemo/aionrs/` 实际写入 4 个文件。Rue.js 编辑器和运行说明通过静态核对，未运行页面或浏览器。目标外 Git 状态一致，文件差异只有 5 项 Git 忽略的 RustCodeGraph 运行文件。预设已恢复，订阅连接选择与基线一致，临时网关均已退出。网关构建与两项定向测试通过。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/41-aionrs.md)
+
 ### aionrs 补丁与真实会话验收（2026-11-18）
 
 结论为通过。aionrs 0.2.11 通过系统安装与内置预设，使用原租户指定模型完成 Rue.js 编辑器的实际文件创建。

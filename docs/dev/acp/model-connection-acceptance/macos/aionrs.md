@@ -1,15 +1,15 @@
 # aionrs macOS 绑定连接验收记录
 
-本次完成静态核对和用例编写。双架构原生执行、Cargo 编译、单元测试、红灯和绿灯均未运行。尚无本次退出码、实际推理计数、认证回执或真实账户回执。
+2026-12-07，Darwin arm64 受管 aionrs 0.2.11 通过真实 OpenAI 订阅复验。会话绑定 `session_model / openai/gpt-6.2-sol`，5 条推理记录均为 HTTP 200，工具实际写入 4 个 Rue.js 编辑器文件。双架构完整夹具仍待执行。 [订阅回执](../../ACP验收.md#aionrs-回执openai-订阅)
 
 | 原生目标 | 制品和门控 | 后续验收 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | 受审运行时为 0.2.11 v3，正式入口为 `aionrs-acp`，同目录须有引擎及构建回执。夹具锁定历史 Darwin arm64 v3 桥接摘要，安装发现再校验桥接和引擎。 | 原生 Chat 正向与 ChatGPT Responses 拒绝对照，均待运行。历史 v3 回环走的是模型绑定及技能共存流程。 |
+| `aarch64-apple-darwin` | 受审运行时为 0.2.11 v3，正式入口为 `aionrs-acp`，同目录须有引擎及构建回执。夹具锁定历史 Darwin arm64 v3 桥接摘要，安装发现再校验桥接和引擎。 | 原生 Chat 正向回环及 ChatGPT Responses 选模夹具待运行。历史 v3 回环走的是模型绑定及技能共存流程。 |
 | `x86_64-apple-darwin` | 打包脚本未在该目标附带桥接，公开 `session_model` 能力和桥接受管沙箱启动均受架构门控。现有源码允许报告 `cli_local`，仍需外部安装及自有配置。 | 无制品网关夹具覆盖 API key Chat 和 ChatGPT Responses。两者预期在选模阶段返回 `UnsupportedCli`，上游推理计数为零。架构门控单测和网关用例均待运行。 |
 
 [安装契约](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [打包](../../../../../scripts/bundle_macos.sh) · [历史 v3 回执](../../skill-coexistence/aionrs.md) · [桥接启动门控](../../../../../crates/libs/acp-server/src/aionrs/process.rs)
 
-旧入口对绑定连接返回 `Use the official client's local model source for this connection`。共享提交 `5fe52fb082` 把准入改为受审运行时与所选连接的原生协议检查。现有 aionrs 驱动固定 `PROVIDER=openai`、所选 `MODEL` 和私有回环 `BASE_URL`，只传会话中继令牌。中继以每个请求为单位锁定模型并拒绝路由和认证覆盖，辅助请求同样受该检查。当前绑定连接准入要求带认证的同协议路由。ChatGPT 的 Responses 因此预期在选模阶段拒绝，上游推理计数为零。通用协议转换器的存在未改变当前准入。 [选模准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [aionrs 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/aionrs.rs) · [请求锁定](../../../../../crates/libs/model-relay-http/src/server.rs)
+共享提交 `5fe52fb082` 把准入改为受审运行时与所选连接的原生协议检查。aionrs 驱动固定 `PROVIDER=openai`、所选 `MODEL` 和私有回环 `BASE_URL`，只传会话中继令牌。中继以每个请求为单位锁定模型并拒绝路由和认证覆盖，辅助请求同样受该检查。Darwin arm64 受管运行时可通过绑定的官方 OpenAI Token Sharing 中继将 Chat 转为 Responses，其余转换仍按原有准入拒绝。 [选模准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [aionrs 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/aionrs.rs) · [请求锁定](../../../../../crates/libs/model-relay-http/src/server.rs)
 
 Apple 芯片夹具定义两次同会话回复、越界 Read 拒绝后的同 ID 工具结果回放、取消和撤权。工具结果位置与请求次数仍需用真实桥接校准。共用验收会核对请求路径、所选模型和脱敏认证布尔值。额外辅助推理会因请求数不符被发现，尚无实际发出辅助请求的证据。`cli_local` 使用原生配置和独立凭据，需单独补验。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/aionrs.json)
 

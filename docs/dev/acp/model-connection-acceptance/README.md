@@ -53,7 +53,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 
 | 注册 key 和原卡记录 | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
 | --- | --- | --- |
-| [`aionrs`](macos/aionrs.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
+| [`aionrs`](macos/aionrs.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 真实账户通过 |
 | [`amp-acp`](macos/amp-acp.md) | 缺制品<br>键 Messages 预期拒绝（平台）<br>订阅 Messages → Responses 预期拒绝（平台） | 受审记录<br>键 Messages 回环待验<br>订阅 Messages → Responses 真实工具回合通过 |
 | [`auggie`](macos/auggie.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
 | [`autohand`](macos/autohand.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 已接入 |

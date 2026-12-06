@@ -691,7 +691,7 @@ impl ProviderTransport {
         let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
         let harn_chat = source == P::Chat && identity.session.ends_with(":harn");
         let native_chat = corust_chat || harn_chat || junie_chat || omp_chat || (source == P::Chat
-            && [":cortex-code", ":mimo-code", ":poolside", ":sigit", ":stakpak", ":vtcode"]
+            && [":aionrs", ":cortex-code", ":mimo-code", ":poolside", ":sigit", ":stakpak", ":vtcode"]
                 .into_iter()
                 .any(|suffix| identity.session.ends_with(suffix)));
         let native_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))

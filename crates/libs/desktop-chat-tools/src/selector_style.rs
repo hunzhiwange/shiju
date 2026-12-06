@@ -22,26 +22,17 @@ pub fn agent_option<'a, Message: Clone + 'a>(
     } else {
         Space::new().width(14).into()
     };
-    button(
-        row![
-            identity_icon,
-            column![
-                text(label).size(13),
-                text(subtitle).size(11).style(|theme: &Theme| text::Style {
-                    color: Some(theme.palette().text.scale_alpha(0.62)),
-                }),
-            ]
-            .spacing(3)
-            .width(Length::Fill),
-            check,
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
-    )
-    .padding([8, 10])
-    .width(Length::Fill)
-    .style(move |theme, status| selectable_list_button_style(theme, status, selected))
-    .on_press_maybe(on_press)
+    let mut labels = column![text(label).size(13)].spacing(3).width(Length::Fill);
+    if !subtitle.is_empty() {
+        labels = labels.push(text(subtitle).size(11).style(|theme: &Theme| text::Style {
+            color: Some(theme.palette().text.scale_alpha(0.62)),
+        }));
+    }
+    button(row![identity_icon, labels, check].spacing(10).align_y(Alignment::Center))
+        .padding([8, 10])
+        .width(Length::Fill)
+        .style(move |theme, status| selectable_list_button_style(theme, status, selected))
+        .on_press_maybe(on_press)
 }
 
 pub fn selectable_list_button_style(

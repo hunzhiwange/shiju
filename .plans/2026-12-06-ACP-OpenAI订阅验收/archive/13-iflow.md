@@ -51,3 +51,46 @@
 - 使用槽位入口运行 `cargo test -p model-transport --lib --features test-support,tokio-util/rt subscription_replays_bound_responses_tool_history` 通过 5 项，`cargo test -p llm-runtime --lib iflow` 通过 10 项，`cargo test -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_connection_fixture_contract -- --exact` 通过 1 项，均退出 0。较早的一次中继夹具标题匹配失败和一次运行时测试调用签名编译失败已修正并重跑。
 - 原生 `acp_bound_macos_iflow -- --ignored --exact --nocapture` 命中 1 项，API key 场景在聊天阶段报告上游端点或模型不匹配，进程退出 101。用同一测试二进制及隔离环境单独执行未获准 Responses 对照，命中 1 项并退出 0，选模拒绝且推理请求为零。Intel 对照未运行。
 - 预设恢复停用，项目订阅选择与基线一致，受管安装保留。三个临时网关均退出 0，使用的端口已闭合，开发网关仍为 PID 58890。私有证据目录为开发数据目录下的 `acp-iflow-subscription.IG9vGJCJ`，目录 0700，请求头文件 0600。 [订阅回执](../../../docs/dev/acp/ACP验收.md#iflow-回执openai-订阅)
+
+## 2026-12-07 macOS ARM 合并回归
+
+从共享检出 `489720d0da` 开始。在 Rust 槽位 1 串行执行 `cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support`，仅运行下列精确过滤。基础产物 SHA-256 为 `ca3210354d4d4947e072e0b4aa8e9b8815766c5e864c4dba2be75d58ec922ec6`。正式构建耗时 5 分 47 秒。各场景使用无真实凭据的隔离目录和通过合同摘要校验的本机 ARM 受管制品。原始日志保存在开发数据目录下权限为 0700 的 `acp-arm-merge.bcRTAttG`。
+
+### 原生 API key 回环基线
+
+每行用同一产物执行 `acp_bound_macos_<名称> --ignored --exact --nocapture`，命中 1 项、通过 0 项、退出 101。均在第一个 API key 子场景退出。
+
+| 夹具 | 现行失败 |
+| --- | --- |
+| iFlow | 聊天阶段端点或模型校验不符 |
+| Qoder | 请求字段比对失败 |
+| Qwen | 请求字段比对失败 |
+| Trae | 缺少预期上游请求 |
+| DimCode | 请求字段比对失败 |
+| Grok | 上游请求多于预期 |
+| Corust Agent | 缺少预期上游请求 |
+
+### Gemini 与 OpenClaw 补跑
+
+先前的编译障碍本次未复现。Gemini 和 OpenClaw 各命中 1 项、通过 0 项、退出 101。Gemini 在原生 API key 分支未能持久化选定模型。OpenClaw 在原生 API key 分支收到额外的上游请求。两个组合用例均在首个场景退出。
+
+### Kilo Code 合同与原生对照
+
+共享 `acp_bound_connection_fixture_contract --exact --nocapture` 命中 1 项并通过，退出 0。用同一产物额外运行 `acp_bound_macos_kilocode --ignored --exact --nocapture`，命中 1 项、通过 0 项、退出 101，原生 API key 子场景未通过请求字段比对。
+
+### 共享原因与定向修补
+
+临时诊断产物以原断言串行重跑 10 个原生过滤，每项命中 1 项、退出 101。诊断产物 SHA-256 为 `02906dc314ab8a8f01e4618d139d6a7419f59d240f50cb73213cb58a4c63338a`。诊断只记录请求形态、断言命中和阶段，提交前移除。
+
+- iFlow 的第一条主请求具备预期端点、模型、认证和工具清单，原生请求省略 `stream`，而夹具要求 `stream: true`。拒绝后出现同形态重试。该差异与下述文本块问题无关。
+- Qoder、Qwen 均在第一次工具续轮命中调用 ID、原助手调用与函数名，也满足 `stream: true`。受管 CLI 发送文本块数组，而夹具仅匹配字符串结果。共享匹配器新增显式文本块模式，只在这两个 ARM 场景启用。要求数组元素均为合法文本块，真实工具标记必须出现在文本字段中。保留字符串场景、原调用 ID、函数名、配对关系、轮次和拒绝断言。
+- DimCode 续轮没有带回工具消息。Trae 已收到第一轮两次预期推理，后续会话操作出现 method not found，预期第三次请求缺失。Corust 在请求到达上游前出现 422。
+- Grok 的额外请求没有工具和原提示。OpenClaw 在收到额外请求之前，已观察到带工具清单但缺工具结果的后续请求。Gemini 的模型持久化返回 HTTP 400。Kilo Code 的调用 ID 和配对正常，工具内容为错误字符串，缺少预期标记。这些失败保留各自原断言。
+
+### 最终精确复验
+
+- 槽位 1 构建同一目标，退出 0，耗时 5 分 47 秒。最终产物 SHA-256 为 `4afd93bcda6d2bb3c141faf6fae4d2a9a41cce74e065519b4adc0b8cb6014cb0`。用该产物串行执行以下用例。
+- 合同过滤 `acp_bound_connection_fixture_contract` 命中 1 项、通过 1 项、退出 0，覆盖合法文本块及错误调用 ID、工具名、内容、块类型和字符串对照。
+- 完整 Qoder、Qwen 原生回环分别命中 1 项、通过 0 项、退出 101。原工具结果字段失败变为 Qoder 缺预期上游请求和 Qwen 存在额外上游请求。各自的续轮和请求总数断言仍生效。
+- 使用同一产物单独执行 iFlow、Qoder、Qwen、DimCode、Grok、Trae、Corust Agent、Kilo Code 的选模拒绝子场景，每个命中 1 项，8 项均通过、均退出 0，所有上游推理计数为零。Corust 初次子场景执行因暂存工作目录布局错误失败 1 项，按正式运行器布局纠正后通过。
+- 各轮共实际执行 33 次测试，其中 10 次通过、23 次失败，计入重复的基线、诊断与拒绝复验。仍失败的完整原生回环为 iFlow、Qoder、Qwen、Trae、DimCode、Grok、Corust Agent、Gemini、OpenClaw、Kilo Code。没有运行全仓检查或其他 Cargo 目标。

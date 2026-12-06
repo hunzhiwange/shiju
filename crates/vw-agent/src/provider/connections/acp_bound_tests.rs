@@ -122,9 +122,28 @@ struct ChatToolResult {
     call_id: Option<String>,
     name: String,
     contains: String,
+    #[serde(default)]
+    text_parts: bool,
 }
 
 impl ChatToolResult {
+    fn contains_marker(&self, content: &Value) -> bool {
+        if !self.text_parts {
+            return content.as_str().is_some_and(|text| text.contains(self.contains.as_str()));
+        }
+        let Some(parts) = content.as_array() else {
+            return false;
+        };
+        let mut found = false;
+        for part in parts {
+            let Some(text) = part["text"].as_str().filter(|_| part["type"] == "text") else {
+                return false;
+            };
+            found |= text.contains(self.contains.as_str());
+        }
+        found
+    }
+
     fn matches(&self, body: &Value) -> bool {
         let Some(messages) = body["messages"].as_array() else {
             return false;
@@ -136,9 +155,7 @@ impl ChatToolResult {
             result["role"] == "tool"
                 && !id.trim().is_empty()
                 && self.call_id.as_deref().is_none_or(|expected| id == expected)
-                && result["content"]
-                    .as_str()
-                    .is_some_and(|content| content.contains(self.contains.as_str()))
+                && self.contains_marker(&result["content"])
                 && messages[..index].iter().any(|message| {
                     message["role"] == "assistant"
                         && message["tool_calls"].as_array().is_some_and(|calls| {
@@ -940,6 +957,28 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
 }
 
 pub fn assert_receipt_contract() {
+    let text_parts: ChatToolResult = serde_json::from_value(json!({
+        "call_id": "call_probe", "name": "read", "contains": "fixture marker", "text_parts": true,
+    })).unwrap();
+    let mut history = json!({"messages": [
+        {"role": "assistant", "tool_calls": [{"id": "call_probe", "function": {"name": "read"}}]},
+        {"role": "tool", "tool_call_id": "call_probe",
+         "content": [{"type": "text", "text": "read fixture marker"}]},
+    ]});
+    assert!(text_parts.matches(&history));
+    history["messages"][1]["tool_call_id"] = "call_other".into();
+    assert!(!text_parts.matches(&history));
+    history["messages"][1]["tool_call_id"] = "call_probe".into();
+    history["messages"][0]["tool_calls"][0]["function"]["name"] = "other".into();
+    assert!(!text_parts.matches(&history));
+    history["messages"][0]["tool_calls"][0]["function"]["name"] = "read".into();
+    history["messages"][1]["content"][0]["text"] = "other file".into();
+    assert!(!text_parts.matches(&history));
+    history["messages"][1]["content"][0] = json!({"type": "image_url", "text": "fixture marker"});
+    assert!(!text_parts.matches(&history));
+    history["messages"][1]["content"] = "fixture marker".into();
+    assert!(!text_parts.matches(&history));
+
     let case: Case = serde_json::from_value(json!({
         "connection":"api_key", "model":"bound-model", "client_protocol":"responses",
         "upstream_protocol":"responses", "expected":{"outcome":"reject","phase":"chat","error":"fixture rejection"}

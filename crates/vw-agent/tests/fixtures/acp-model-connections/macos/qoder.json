@@ -47,6 +47,7 @@
                       ],
                       "chat_tool_result": {
                         "call_id": "call_qoder_bound_read",
+                        "text_parts": true,
                         "name": "Read",
                         "contains": "QODER_BOUND_TOOL_RESULT"
                       }
@@ -68,6 +69,7 @@
                       ],
                       "chat_tool_result": {
                         "call_id": "call_qoder_bound_read",
+                        "text_parts": true,
                         "name": "Read",
                         "contains": "QODER_BOUND_TOOL_RESULT"
                       }

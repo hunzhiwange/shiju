@@ -42,6 +42,7 @@
                       },
                       "chat_tool_result": {
                         "call_id": "call_qwen_bound_glob",
+                        "text_parts": true,
                         "name": "glob",
                         "contains": "Found 1 file(s) matching \"models.json\""
                       },
@@ -63,6 +64,7 @@
                       },
                       "chat_tool_result": {
                         "call_id": "call_qwen_bound_glob",
+                        "text_parts": true,
                         "name": "glob",
                         "contains": "Found 1 file(s) matching \"models.json\""
                       },

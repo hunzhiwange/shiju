@@ -1428,6 +1428,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn dimcode_subscription_streams_bound_responses_and_replays_tool_history() {
+        check_chat_subscription_tool_history("dimcode").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1455,6 +1461,10 @@ mod model_connection_acp_bound_protocol_bridge {
         let mut chat = chat_request();
         if agent == "deepagents" {
             chat["stream_options"] = json!({"include_usage": true});
+        }
+        if agent == "dimcode" {
+            chat["stream_options"] = json!({"include_usage": true});
+            chat["tool_choice"] = json!("auto");
         }
         if agent == "autohand" {
             chat["stream"] = false.into();
@@ -1597,6 +1607,10 @@ mod model_connection_acp_bound_protocol_bridge {
         assert_eq!(upstream["store"], false);
         assert!(upstream.get("temperature").is_none());
         assert!(upstream.get("top_p").is_none());
+        if agent == "dimcode" {
+            assert_eq!(upstream["stream"], true);
+            assert!(upstream.get("max_output_tokens").is_none());
+        }
         assert!(!upstream.to_string().contains("fixture-conversation"));
         assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
         if agent == "kilocode" {

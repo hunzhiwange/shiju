@@ -1056,6 +1056,16 @@ Rust 重型命令全部经 scripts/cargo_slot.py，串行复用槽位 3；CARGO_
 
 # DimCode 验收（2026-11-17 扩围恢复）
 
+## DimCode 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验受管 DimCode 0.5.28 v3。首次选模拒绝 Chat → Responses，修复后经官方 OpenAI Token Sharing 中继。原会话保留了 DimCode 不支持的 stdio MCP 配置，已归档。仅为当前预设临时选择空 MCP。首个替代会话读回指定模型，但上游流失败后 DimCode 以 refusal 结束，原生会话也无法恢复，已归档。
+
+最终替代会话 HTTP 200、curl 0、73.655991 秒，SSE 含 1 个 `chat.done` 和 0 个 `chat.error`。会话读回 `acp-dimcode / dimcode`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`，本会话账本确认 9 次 OpenAI HTTP 200。网关构建、7 项定向 Rust 测试及缺工具能力的隔离拒绝用例通过。原生 Chat 回环仍有字段比对失败，订阅正向回环仍待解决原生会话恢复。
+
+DimCode 在 `acpdemo/dimcode/` 实际写入 3 个文件。静态核对了页面入口、本地 Rue 导入、字数统计、保存恢复及运行说明。目标外 Git 状态一致，文件摘要变化限 3 个已忽略的 RustCodeGraph 文件。预设已恢复、订阅选择与基线一致，临时网关均已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/25-dimcode.md)
+
+## 2026-11-17 历史验收
+
 结论：**指定模型文件创建验收通过**。用户追加扩围授权后，本任务补齐宿主 session_model 驱动与 DimCode 只读初始化的底层适配；此结论替代此前能力缺失阻塞。严格 Clippy 的既有失败单独保留。
 
 ## 实现与权限边界

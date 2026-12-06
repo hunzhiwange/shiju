@@ -624,6 +624,14 @@ impl ProviderTransport {
         if openclaw_chat && route.conversion_required && !openclaw_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
+        let dimcode_chat = source == P::Chat && identity.session.ends_with(":dimcode");
+        let dimcode_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && dimcode_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if dimcode_chat && route.conversion_required && !dimcode_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let droid_chat = source == P::Chat && identity.session.ends_with(":droid");
         let droid_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
             && droid_chat
@@ -720,7 +728,7 @@ impl ProviderTransport {
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
                 || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
                 || kilocode_subscription || qoder_subscription || qwen_subscription || trae_subscription
-                || named_tool_subscription;
+                || named_tool_subscription || dimcode_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -1022,7 +1030,8 @@ impl ProviderTransport {
         }
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
-            || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription)
+            || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription
+            || dimcode_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);

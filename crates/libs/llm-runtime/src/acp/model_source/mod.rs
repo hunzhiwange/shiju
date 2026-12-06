@@ -197,6 +197,8 @@ fn verify_glm_launch_arguments(args: &[String]) -> anyhow::Result<()> {
 
 /// Apply launch policy to the freshly resolved catalog model and host-owned identity.
 pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfig, resolved: &model_types::Model, identity: model_transport::RelayIdentity, state_root: impl FnOnce() -> std::path::PathBuf) -> anyhow::Result<profile::AcpLaunchProfile> {
+    use std::borrow::Cow;
+
     anyhow::ensure!(
         resolved.status == "active" && !crate::prompt::is_acp_model(resolved),
         "ACP launch requires an active non-ACP model"
@@ -212,8 +214,23 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
     let bound = resolved.connection().is_some();
     let bound_config = bound.then(|| connection_launch_config(agent, config)).transpose()?;
     let config = bound_config.as_deref().unwrap_or(config);
-    verify_session_model_config_for_connection(agent, config, bound)?;
-    let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, config, identity)?;
+    let config = match verify_session_model_config_for_connection(agent, config, bound) {
+        Ok(()) => Cow::Borrowed(config),
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        Err(error) if agent == "copilot" => {
+            let command = acp_agent_registry::agent_registry::reviewed_macos_copilot_session_command(
+                &config.command,
+                &config.args,
+            )
+            .map_err(anyhow::Error::msg)?
+            .ok_or(error)?;
+            let config = agent_config::schema::AcpAgentConfig { command, ..config.clone() };
+            verify_session_model_config_for_connection(agent, &config, bound)?;
+            Cow::Owned(config)
+        }
+        Err(error) => return Err(error),
+    };
+    let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, &config, identity)?;
     profile.apply_model(resolved);
     if LINUX_GNU {
         drivers::launch_route(agent, &profile)?;

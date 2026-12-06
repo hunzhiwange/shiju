@@ -139,6 +139,26 @@ fn resolve_local_agent_command(candidates: &[&str]) -> Option<String> {
     })
 }
 
+/// Upgrade a saved default Copilot launcher for a gateway-managed model session.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn reviewed_macos_copilot_session_command(
+    command: &str,
+    args: &[String],
+) -> Result<Option<String>, String> {
+    if args != ["--acp", "--stdio"]
+        || (command != "copilot"
+            && resolve_local_agent_command(&["copilot"]).as_deref() != Some(command))
+    {
+        return Ok(None);
+    }
+
+    let install = "Install the reviewed GitHub Copilot runtime on the gateway host";
+    let (command, _) = crate::reviewed_agent_command("copilot")
+        .map_err(|error| format!("{install}: {error}"))?
+        .ok_or(install)?;
+    Ok(Some(command))
+}
+
 fn built_in_agent_command(definition: &BuiltInAgentDefinition) -> (String, Vec<String>) {
     #[cfg(windows)]
     return crate::managed_runtime::reviewed_agent_command(definition.name)

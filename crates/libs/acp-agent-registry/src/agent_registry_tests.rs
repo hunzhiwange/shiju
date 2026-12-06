@@ -520,6 +520,28 @@ fn local_agent_resolution_finds_fresh_user_installations_without_path_refresh() 
     );
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn macos_copilot_session_upgrades_only_default_launchers() {
+    let _lock = agent_registry_env_test_lock();
+    let directory = TestDir::new("copilot-session");
+    let local = directory.path().join("copilot");
+    write_file(&local);
+    let _path = EnvGuard::set_os("PATH", directory.path().as_os_str());
+    let _config_dir = EnvGuard::set_os("VIBEWINDOW_CONFIG_DIR", directory.path().as_os_str());
+    let args = ["--acp".into(), "--stdio".into()];
+    let local = local.to_str().unwrap();
+
+    for command in ["copilot", local] {
+        assert!(reviewed_macos_copilot_session_command(command, &args).is_err());
+    }
+    assert_eq!(
+        reviewed_macos_copilot_session_command("/custom/bin/copilot", &args).unwrap(),
+        None
+    );
+    assert_eq!(reviewed_macos_copilot_session_command(local, &[]).unwrap(), None);
+}
+
 #[test]
 fn agent_unified_selection_saved_official_launcher_uses_installed_cli() {
     let _lock = agent_registry_env_test_lock();

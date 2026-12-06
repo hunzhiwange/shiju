@@ -131,8 +131,6 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::ToggleResetMenu(_)
             | ChatMessage::CloseResetMenu
             | ChatMessage::SetTodoPanelPlacement(_)
-            | ChatMessage::ToggleAgentSessionsPopover
-            | ChatMessage::CloseAgentSessionsPopover
             | ChatMessage::StopPlanRun(_)
             | ChatMessage::StopPlanRunFinished { .. } => Route::Input,
 

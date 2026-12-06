@@ -389,6 +389,13 @@ fn summarize(
         agent: None,
         task: None,
         status: GatewaySubagentStatus::Unknown,
+        initializing: live.is_none()
+            && !published
+            && stored.is_none_or(|chat| {
+                chat.steps.is_empty()
+                    && chat.calls.is_empty()
+                    && chat.messages.iter().all(|message| message.role == ChatRole::User)
+            }),
         created_at_ms: child.time.created,
         updated_at_ms: child.time.updated,
         started_at_ms: None,

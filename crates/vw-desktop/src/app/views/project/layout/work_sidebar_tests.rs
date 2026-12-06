@@ -932,7 +932,7 @@ async fn session_ui_projection_open_scroll_probe() {
     let open_ms = started.elapsed().as_secs_f64() * 1000.0;
     let sidebar_snapshot = app.session_ui_projection.sidebar.borrow().as_ref().unwrap().clone();
     let agents_snapshot =
-        app.session_ui_projection.agent_sessions.borrow().as_ref().unwrap().clone();
+        crate::app::components::input_panel::agent_sessions::cached_running_agent_sessions(&app);
     let mut frames = Vec::new();
     for step in 0..60 {
         let started = Instant::now();

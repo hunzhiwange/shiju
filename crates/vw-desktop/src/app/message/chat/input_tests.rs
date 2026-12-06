@@ -99,16 +99,6 @@ async fn collect_task_messages(task: iced::Task<Message>) -> Vec<Message> {
     Vec::new()
 }
 
-fn running_child(parent_id: &str, child_id: &str) -> ChatEntry {
-    chat_entry(
-        ChatRole::Assistant,
-        &format!(
-            r#"tool AgentTool
-{{"status":"running","metadata":{{"parent_session_id":"{parent_id}","child_session_id":"{child_id}","agent":"writer","task":"build badge"}}}}"#
-        ),
-    )
-}
-
 #[test]
 fn input_changed_updates_legacy_input_text() {
     let (mut app, _) = crate::app::App::new();
@@ -119,42 +109,7 @@ fn input_changed_updates_legacy_input_text() {
 }
 
 #[test]
-fn agent_sessions_popover_toggle_requires_running_children_and_closes_when_list_clears() {
-    let (mut app, _) = crate::app::App::new();
-    app.session_state.active_session_id = Some("parent".to_string());
-
-    let _ = super::update(&mut app, ChatMessage::ToggleAgentSessionsPopover);
-    assert!(!app.session_state.input_popovers.agent_sessions);
-
-    app.chat_view.chat.push(running_child("parent", "child"));
-    let _ = super::update(&mut app, ChatMessage::ToggleAgentSessionsPopover);
-    assert!(app.session_state.input_popovers.agent_sessions);
-
-    app.chat_view.chat.push(chat_entry(
-        ChatRole::Assistant,
-        r#"tool AgentTool
-{"status":"completed","output":"{\"session_id\":\"child\",\"agent\":\"writer\",\"task\":\"build badge\"}"}"#,
-    ));
-    let _ = super::update(&mut app, ChatMessage::InputChanged(String::new()));
-    assert!(!app.session_state.input_popovers.agent_sessions);
-}
-
-#[test]
-fn agent_sessions_popover_closes_when_parent_session_changes() {
-    let (mut app, _) = crate::app::App::new();
-    app.session_state.active_session_id = Some("parent".to_string());
-    app.chat_view.chat.push(running_child("parent", "child"));
-
-    let _ = super::update(&mut app, ChatMessage::ToggleAgentSessionsPopover);
-    assert!(app.session_state.input_popovers.agent_sessions);
-
-    app.session_state.active_session_id = Some("other-parent".to_string());
-    let _ = super::update(&mut app, ChatMessage::InputChanged(String::new()));
-    assert!(!app.session_state.input_popovers.agent_sessions);
-}
-
-#[test]
-fn agent_sessions_popover_stop_rejects_missing_and_mismatched_plan_run_targets() {
+fn stop_plan_run_rejects_missing_and_mismatched_plan_run_targets() {
     let (mut app, _) = crate::app::App::new();
 
     let _ = super::update(&mut app, ChatMessage::StopPlanRun(" \t ".to_string()));

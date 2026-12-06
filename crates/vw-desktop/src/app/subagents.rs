@@ -270,9 +270,13 @@ fn work_panel(app: &App) -> bool {
 }
 
 pub(crate) fn should_poll(app: &App) -> bool {
+    project_visible(app) && app.session_state.active_session_id.is_some()
+}
+
+pub(crate) fn is_roster_active(app: &App) -> bool {
     project_visible(app)
-        && app.session_state.active_session_id.is_some()
-        && (app.mobile_layout.mode() == LayoutMode::Desktop || separate_visible(app))
+        && app.subagents.is_current(app)
+        && app.subagents.roster.value.iter().flatten().any(|row| projected_status(row).is_active())
 }
 
 pub(crate) fn refresh_visible(app: &mut App) -> Task<Message> {
@@ -381,7 +385,6 @@ fn reveal(app: &mut App) {
     } else {
         app.subagents.separate_visible = true;
     }
-    app.session_state.input_popovers.agent_sessions = false;
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -689,10 +692,7 @@ fn finish_composer(app: &mut App, child: &str, request: u64, success: bool) -> T
 }
 
 fn roster_due(app: &App, force: bool) -> bool {
-    let active = app.current_session_is_requesting()
-        || app.subagents.roster.value.iter().flatten().any(|row| {
-            matches!(row.status, GatewaySubagentStatus::Queued | GatewaySubagentStatus::Running)
-        });
+    let active = app.current_session_is_requesting() || is_roster_active(app);
     let interval = Duration::from_secs(if active { 3 } else { 30 });
     force || app.subagents.last_roster_request.is_none_or(|last| last.elapsed() >= interval)
 }
@@ -775,17 +775,23 @@ fn recover_plan_run_activity(app: &App, rows: &mut [GatewaySubagentSummary]) {
     }
 }
 
-fn projected(entry: &GatewaySubagentSummary, now: u64) -> Entry {
-    let status = match entry.status {
+fn projected_status(entry: &GatewaySubagentSummary) -> Status {
+    match entry.status {
         GatewaySubagentStatus::Queued => Status::Queued,
         GatewaySubagentStatus::Running => Status::Running,
         GatewaySubagentStatus::Succeeded => Status::Completed,
         GatewaySubagentStatus::Failed => Status::Failed,
         GatewaySubagentStatus::Cancelled if entry.can_followup => Status::Interrupted,
         GatewaySubagentStatus::Cancelled => Status::Cancelled,
+        GatewaySubagentStatus::Unknown if entry.initializing => Status::Initializing,
         GatewaySubagentStatus::Unknown => Status::Unknown,
-    };
-    let end = if status.is_active() { Some(now) } else { entry.finished_at_ms };
+    }
+}
+
+fn projected(entry: &GatewaySubagentSummary, now: u64) -> Entry {
+    let status = projected_status(entry);
+    let finished_ms = entry.finished_at_ms.filter(|_| status.is_finished());
+    let end = if status.is_active() { Some(now) } else { finished_ms };
     let elapsed = entry.started_at_ms.zip(end).map(|(start, end)| end.saturating_sub(start) / 1000);
     Entry {
         session_id: entry.session_id.clone(),
@@ -794,7 +800,7 @@ fn projected(entry: &GatewaySubagentSummary, now: u64) -> Entry {
         task: entry.task.clone().unwrap_or_default(),
         status,
         elapsed,
-        finished_ms: entry.finished_at_ms,
+        finished_ms,
         updated_ms: entry.updated_at_ms,
     }
 }

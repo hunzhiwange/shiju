@@ -41,7 +41,6 @@ pub struct InputPopoverState {
     pub shiju_skill: bool,
     pub media_shortcuts: bool,
     pub workbench_task_scheduler: Option<WorkbenchTaskSchedulerPage>,
-    pub agent_sessions: bool,
 }
 
 impl InputPopoverState {
@@ -112,9 +111,5 @@ impl InputPopoverState {
             self.shiju_skill = false;
             self.set_media_shortcuts(false);
         }
-    }
-
-    pub fn toggle_agent_sessions(&mut self, has_running_children: bool) {
-        self.agent_sessions = has_running_children && !self.agent_sessions;
     }
 }

@@ -207,13 +207,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         desktop_session::message::chat::routing::Route::Session => session::update(app, message),
     };
 
-    if app.session_state.input_popovers.agent_sessions
-        && crate::app::components::input_panel::agent_sessions::cached_running_agent_sessions(app)
-            .is_empty()
-    {
-        app.session_state.input_popovers.agent_sessions = false;
-    }
-
     if local_ui_event {
         return task;
     }

@@ -134,7 +134,9 @@ fn needs_activity_animation_tick(app: &App, startup_transition_active: bool) -> 
             && app.update_panel.cli_install_modal_use_app_update_action
             && app.desktop_update.busy,
         conversation_requesting: app.navigation_tabs.screen == Screen::Project
-            && (app.any_session_requesting() || crate::app::subagents::is_streaming(app)),
+            && (app.any_session_requesting()
+                || crate::app::subagents::is_streaming(app)
+                || crate::app::subagents::is_roster_active(app)),
         explore_animating: app.has_active_explore_summary_animation(),
         companion_visible: app.companion_navigation.task_pet_visible
             && app.task_pet_window_id.is_some(),

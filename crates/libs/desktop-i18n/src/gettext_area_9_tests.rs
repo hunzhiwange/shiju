@@ -8,7 +8,6 @@ fn desktop_gettext_area_9_display_keys_are_covered() {
     for key in [
         "%s\n标识：%s\n版本：%s\n\n%s",
         "%s（上次检测）",
-        "%u 个工作中",
         "ACP 智能体",
         "AI 未生成有效的提交标题和摘要，未执行提交",
         "Git 工作树已切换，未执行提交",
@@ -74,7 +73,6 @@ fn desktop_gettext_area_9_display_keys_are_covered() {
         "子智能体",
         "将执行 git reset --hard <base-ref> 和 git clean -fd",
         "展开发送方式",
-        "工作中的子代理会话",
         "工作区已重置",
         "工作流执行",
         "工具 %u：%s",

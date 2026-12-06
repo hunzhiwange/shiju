@@ -1,4 +1,4 @@
-//! Read-only subagent roster and conversation header for the workspace side pane.
+//! Subagent roster and conversation header for the workspace side pane.
 
 use std::cmp::Reverse;
 
@@ -9,6 +9,7 @@ use desktop_i18n::{
 };
 use desktop_ui_controls::agent_icons::subagent_badge;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
     icon_btn, icon_svg, rounded_action_btn_style, settings_muted_text_style,
@@ -19,6 +20,7 @@ use iced::{Alignment, Border, Color, Element, Length, Theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
+    Initializing,
     Queued,
     Running,
     Waiting,
@@ -31,11 +33,16 @@ pub enum Status {
 
 impl Status {
     pub fn is_active(self) -> bool {
-        matches!(self, Self::Queued | Self::Running | Self::Waiting)
+        matches!(self, Self::Initializing | Self::Queued | Self::Running | Self::Waiting)
+    }
+
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Interrupted | Self::Cancelled)
     }
 
     fn label(self) -> &'static str {
         match self {
+            Self::Initializing => "正在初始化",
             Self::Queued => "排队中",
             Self::Running => "运行中",
             Self::Waiting => "等待中",
@@ -43,7 +50,7 @@ impl Status {
             Self::Failed => "失败",
             Self::Interrupted => "已中断",
             Self::Cancelled => "已取消",
-            Self::Unknown => "状态未知",
+            Self::Unknown => "待确认",
         }
     }
 
@@ -130,6 +137,7 @@ pub fn panel_header<Message: Clone + 'static>(
 pub fn summary<Message: Clone + 'static>(
     i18n: I18n,
     entries: Option<&[Entry]>,
+    frame: usize,
     open: Message,
 ) -> Element<'static, Message> {
     let header = row![
@@ -142,19 +150,23 @@ pub fn summary<Message: Clone + 'static>(
     let mut content = column![header].spacing(7).width(Length::Fill);
     if let Some(entries) = entries.filter(|entries| !entries.is_empty()) {
         let active = entries.iter().filter(|entry| entry.status.is_active()).count();
-        let finished = entries.len() - active;
+        let finished = entries.iter().filter(|entry| entry.status.is_finished()).count();
+        let unconfirmed = entries.len() - active - finished;
         let active_count =
             i18n.format("进行中 %u 个", &[active.into()]).expect("valid active subagent count");
         let finished_count =
             i18n.format("已结束 %u 个", &[finished.into()]).expect("valid finished subagent count");
-        let counts = row![
-            text(active_count).size(12).style(settings_muted_text_style),
+        let mut counts = row![
+            active_label(active_count, active > 0, frame),
             text(finished_count).size(12).style(settings_muted_text_style),
-        ]
-        .spacing(9)
-        .width(Length::Fill)
-        .wrap()
-        .vertical_spacing(3);
+        ];
+        if unconfirmed > 0 {
+            let count = i18n
+                .format("待确认 %u 个", &[unconfirmed.into()])
+                .expect("valid unconfirmed subagent count");
+            counts = counts.push(text(count).size(12).style(settings_muted_text_style));
+        }
+        let counts = counts.spacing(9).width(Length::Fill).wrap().vertical_spacing(3);
         let mut badges = row![].spacing(4).align_y(Alignment::Center);
         let mut ordered = entries.iter().collect::<Vec<_>>();
         ordered.sort_by(|left, right| order(left).cmp(&order(right)));
@@ -175,10 +187,28 @@ pub fn summary<Message: Clone + 'static>(
         .into()
 }
 
+fn active_label<Message: 'static>(
+    label: String,
+    active: bool,
+    frame: usize,
+) -> Element<'static, Message> {
+    let label = text(label).size(12).style(settings_muted_text_style);
+    if active {
+        let spinner = activity_spinner(frame, 12.0).style(|theme: &Theme, _| {
+            iced::widget::svg::Style { color: Some(theme.extended_palette().primary.strong.color) }
+        });
+        row![spinner, label].spacing(4).align_y(Alignment::Center).into()
+    } else {
+        label.into()
+    }
+}
+
 pub fn roster<Message: Clone + 'static>(
     i18n: I18n,
     mut entries: Vec<Entry>,
+    frame: usize,
     relative_bucket: impl Fn(u64) -> (u8, u64),
+    stop_plan_run: impl Fn(&Entry) -> Option<Message>,
     emit: fn(Action) -> Message,
 ) -> Element<'static, Message> {
     if entries.is_empty() {
@@ -189,23 +219,32 @@ pub fn roster<Message: Clone + 'static>(
     }
 
     entries.sort_by(|left, right| order(left).cmp(&order(right)));
-    let finished_at = entries.partition_point(|entry| entry.status.is_active());
+    let active_end = entries.partition_point(|entry| entry.status.is_active());
+    let finished_start = entries.partition_point(|entry| !entry.status.is_finished());
     let mut content = column![].spacing(20).padding([12, 7]).width(Length::Fill);
-    for (heading, group) in
-        [("进行中", &entries[..finished_at]), ("已结束", &entries[finished_at..])]
-    {
+    for (heading, group, active) in [
+        ("进行中", &entries[..active_end], true),
+        ("待确认", &entries[active_end..finished_start], false),
+        ("已结束", &entries[finished_start..], false),
+    ] {
         if group.is_empty() {
             continue;
         }
-        let heading = container(
-            text(format!("{} · {}", i18n.__(heading), group.len()))
-                .size(12)
-                .style(settings_muted_text_style),
-        )
+        let heading = container(active_label(
+            format!("{} · {}", i18n.__(heading), group.len()),
+            active,
+            frame,
+        ))
         .padding([0, 10]);
         let mut rows = column![heading].spacing(5).width(Length::Fill);
         for entry in group {
-            rows = rows.push(roster_row(i18n, entry, &relative_bucket, emit));
+            let open = roster_row(i18n, entry, &relative_bucket, emit);
+            let item = if let Some(stop) = stop_plan_run(entry) {
+                row![open, stop_button(i18n, stop)].spacing(6).align_y(Alignment::Center).into()
+            } else {
+                open
+            };
+            rows = rows.push(item);
         }
         content = content.push(rows);
     }
@@ -227,8 +266,10 @@ fn roster_row<Message: Clone + 'static>(
     let active = entry.status.is_active();
     let timing = if active {
         entry.elapsed.map(|seconds| elapsed(i18n, seconds))
-    } else {
+    } else if entry.status.is_finished() {
         entry.finished_ms.map(|finished| relative_time(i18n, relative_bucket(finished)))
+    } else {
+        None
     };
     let show_status =
         timing.is_none() || !matches!(entry.status, Status::Running | Status::Completed);
@@ -278,8 +319,13 @@ fn roster_row<Message: Clone + 'static>(
     .into()
 }
 
-fn order(entry: &Entry) -> (bool, Reverse<u64>, &str) {
-    (!entry.status.is_active(), Reverse(entry.updated_ms), entry.session_id.as_str())
+fn order(entry: &Entry) -> (bool, bool, Reverse<u64>, &str) {
+    (
+        !entry.status.is_active(),
+        entry.status.is_finished(),
+        Reverse(entry.updated_ms),
+        entry.session_id.as_str(),
+    )
 }
 
 pub fn detail<'a, Message: Clone + 'static>(
@@ -287,6 +333,7 @@ pub fn detail<'a, Message: Clone + 'static>(
     entry: Entry,
     model: Option<&str>,
     transcript: Element<'a, Message>,
+    stop_plan_run: Option<Message>,
     emit: fn(Action) -> Message,
 ) -> Element<'a, Message> {
     let (title, agent) = identity(i18n, &entry);
@@ -306,20 +353,32 @@ pub fn detail<'a, Message: Clone + 'static>(
         metadata =
             metadata.push(text(elapsed(i18n, seconds)).size(11).style(settings_muted_text_style));
     }
-    let header = container(
-        row![
-            icon_btn(Icon::ArrowLeft, i18n.__("返回列表"), Some(emit(Action::Back))),
-            subagent_badge(&entry.session_id, &entry.agent, 26.0),
-            labels,
-            metadata,
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .padding([6, 7]);
+    let mut header = row![
+        icon_btn(Icon::ArrowLeft, i18n.__("返回列表"), Some(emit(Action::Back))),
+        subagent_badge(&entry.session_id, &entry.agent, 26.0),
+        labels,
+        metadata,
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if let Some(stop) = stop_plan_run {
+        header = header.push(stop_button(i18n, stop));
+    }
+    let header = container(header).width(Length::Fill).padding([6, 7]);
 
     column![header, separator(), transcript].width(Length::Fill).height(Length::Fill).into()
+}
+
+fn stop_button<Message: Clone + 'static>(i18n: I18n, stop: Message) -> Element<'static, Message> {
+    button(text(i18n.__("停止")).size(12))
+        .padding([5, 8])
+        .style(|theme, status| {
+            let mut style = rounded_action_btn_style(theme, status);
+            style.border.radius = 7.0.into();
+            style
+        })
+        .on_press(stop)
+        .into()
 }
 
 fn identity(i18n: I18n, entry: &Entry) -> (&str, &str) {
@@ -348,3 +407,7 @@ fn status_label(i18n: I18n, status: Status) -> text::Text<'static> {
         .size(11)
         .style(move |theme| text::Style { color: status.color(theme) })
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "subagents_tests.rs"]
+mod tests;

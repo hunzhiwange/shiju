@@ -7,16 +7,18 @@ use iced::widget::{button, column, container, text};
 use iced::{Alignment, Element, Length};
 
 use super::{Detail, Event, action_message, composer, entry, history, message, roster};
+use crate::app::components::input_panel::agent_sessions::cached_running_agent_sessions;
 use crate::app::{App, Message};
 
 pub(crate) fn summary(app: &App) -> Option<Element<'static, Message>> {
-    if !super::has_subagents(app) {
+    if !super::should_poll(app) || !super::has_subagents(app) {
         return None;
     }
     let entries = roster(app);
     Some(shared::summary(
         I18n::new(app.general_settings.desktop_locale),
         Some(&entries),
+        app.status_animation_frame,
         message(Event::OpenRoster),
     ))
 }
@@ -37,11 +39,14 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
         } else {
             transcript
         };
+        let entry = entry(app, &detail.id);
+        let stop = stop_plan_run(app, &entry);
         shared::detail(
             i18n,
-            entry(app, &detail.id),
+            entry,
             detail.displayed_history().and_then(super::Transcript::model),
             conversation,
+            stop,
             action_message,
         )
     } else if app.subagents.roster.value.is_some() {
@@ -49,9 +54,11 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
         shared::roster(
             i18n,
             roster(app),
+            app.status_animation_frame,
             |finished| {
                 crate::app::components::chat_panel::utils::relative_time_bucket(finished, now)
             },
+            |entry| stop_plan_run(app, entry),
             action_message,
         )
     } else if app.subagents.roster.failed && app.subagents.roster.pending.is_none() {
@@ -68,6 +75,20 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+fn stop_plan_run(app: &App, entry: &shared::Entry) -> Option<Message> {
+    use desktop_chat_input::input_panel::agent_sessions::stoppable_plan_run_task_id;
+
+    if !(entry.status.is_active() || entry.status == shared::Status::Unknown)
+        || !app.session_is_requesting(&entry.session_id)
+    {
+        return None;
+    }
+    let children = cached_running_agent_sessions(app);
+    let child = children.iter().find(|child| child.session_id == entry.session_id)?;
+    let task_id = stoppable_plan_run_task_id(child)?;
+    Some(Message::Chat(crate::app::message::ChatMessage::StopPlanRun(task_id.to_owned())))
 }
 
 fn notice<'a>(label: &'a str, retry: Option<Event>, i18n: I18n) -> Element<'a, Message> {

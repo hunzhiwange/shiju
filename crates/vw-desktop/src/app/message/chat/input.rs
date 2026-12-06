@@ -410,17 +410,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         | ChatMessage::SelectSkillManagementSkill => {
             app.show_localized_toast(crate::app::state::ToastKind::Warning, "识矩原生技能管理请使用桌面端", vec![])
         }
-        ChatMessage::ToggleAgentSessionsPopover => {
-            let has_running_children =
-                !crate::app::components::input_panel::agent_sessions::running_agent_sessions(app)
-                    .is_empty();
-            app.session_state.input_popovers.toggle_agent_sessions(has_running_children);
-            Task::none()
-        }
-        ChatMessage::CloseAgentSessionsPopover => {
-            app.session_state.input_popovers.agent_sessions = false;
-            Task::none()
-        }
         ChatMessage::StopPlanRun(task_id) => {
             let task_id = task_id.trim().to_string();
             if task_id.is_empty() {

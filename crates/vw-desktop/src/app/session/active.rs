@@ -124,7 +124,6 @@ impl App {
         self.session_state.chat_context_menu.text.clear();
         self.session_state.chat_reset_menu_idx = None;
         self.session_state.chat_fork_dialog = None;
-        self.session_state.input_popovers.agent_sessions = false;
         self.popover_visibility.session_tool_selector = false;
         self.popover_visibility.session_actions = false;
     }

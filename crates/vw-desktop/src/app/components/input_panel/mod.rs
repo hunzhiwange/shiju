@@ -390,7 +390,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     let fit = app.appearance.active_theme_skin.as_ref().and_then(|skin|
         crate::app::theme_catalog::PanelImageFit::parse(skin.chrome.chat_input_image_fit.as_deref()).ok()
     ).unwrap_or_default();
-    let running_agent_sessions = agent_sessions::cached_running_agent_sessions(app);
     desktop_chat_input::input_panel::layout::view(
         content,
         desktop_chat_input::input_panel::layout::Surface {
@@ -406,10 +405,9 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
             voice: super::voice_chat::local_inline(app),
             #[cfg(target_arch = "wasm32")]
             voice: None,
-            agent_sessions: agent_sessions::agent_sessions_entry(app, &running_agent_sessions),
             quick_messages: quick_messages::view(app, is_new_chat),
             companion: companion_button(app, mobile),
-            subagent_summary: if mobile { None } else { crate::app::subagents::summary(app) },
+            subagent_summary: crate::app::subagents::summary(app),
             context,
         },
         desktop_chat_input::input_panel::layout::SurfaceMessages {

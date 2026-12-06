@@ -38,32 +38,68 @@ fn work_roster_opens_child_alongside_the_current_chat() {
 }
 
 #[test]
-fn chat_summary_uses_the_current_roster_with_side_panels_closed_in_both_modes() {
+fn chat_summary_and_animation_follow_the_current_roster() {
+    use crate::app::state::LayoutPreference;
+
     let complete = |app: &mut App, rows| {
         let _ = refresh_visible(app);
         let request = app.subagents.roster.pending.expect("roster request");
         let _ = update(app, Event::RosterLoaded(request, Some(rows)));
     };
-    for mode in [WorkspaceMode::Work, WorkspaceMode::Code] {
+    for (mode, layout) in [
+        (WorkspaceMode::Work, LayoutPreference::Desktop),
+        (WorkspaceMode::Code, LayoutPreference::Desktop),
+        (WorkspaceMode::Work, LayoutPreference::Mobile),
+    ] {
         let (mut app, _) = App::new();
         app.navigation_tabs.screen = Screen::Project;
         app.navigation_mode.workspace_mode = mode;
-        app.mobile_layout.select(crate::app::state::LayoutPreference::Desktop);
+        app.mobile_layout.select(layout);
         app.navigation_workspace.work_resources_visible = false;
         app.session_state.active_session_id = Some("parent".into());
 
         assert!(should_poll(&app));
         assert!(!detail_visible(&app));
         assert!(summary(&app).is_none());
+        assert!(!is_roster_active(&app));
+
+        let mut unknown = finished_subagent();
+        unknown.status = GatewaySubagentStatus::Unknown;
+        complete(&mut app, vec![unknown.clone()]);
+        assert!(summary(&app).is_some());
+        assert!(!is_roster_active(&app));
+        let entry = &roster(&app)[0];
+        assert_eq!(entry.status, Status::Unknown);
+        assert!(!entry.status.is_finished());
+        assert_eq!(entry.finished_ms, None);
+
+        unknown.initializing = true;
+        unknown.started_at_ms = None;
+        unknown.finished_at_ms = None;
+        complete(&mut app, vec![unknown]);
+        assert_eq!(roster(&app)[0].status, Status::Initializing);
+        assert!(is_roster_active(&app));
+
+        for status in [GatewaySubagentStatus::Queued, GatewaySubagentStatus::Running] {
+            let mut active = finished_subagent();
+            active.status = status;
+            complete(&mut app, vec![active]);
+            assert!(summary(&app).is_some());
+            assert!(is_roster_active(&app));
+        }
 
         complete(&mut app, vec![finished_subagent()]);
         assert!(summary(&app).is_some());
+        assert!(!is_roster_active(&app));
         complete(&mut app, vec![]);
         assert!(summary(&app).is_none());
 
-        complete(&mut app, vec![finished_subagent()]);
+        let mut active = finished_subagent();
+        active.status = GatewaySubagentStatus::Running;
+        complete(&mut app, vec![active]);
         app.session_state.active_session_id = Some("other-parent".into());
         assert!(summary(&app).is_none());
+        assert!(!is_roster_active(&app));
     }
 }
 
@@ -117,6 +153,7 @@ fn finished_subagent() -> GatewaySubagentSummary {
         agent: None,
         task: None,
         status: GatewaySubagentStatus::Succeeded,
+        initializing: false,
         created_at_ms: 25_000,
         updated_at_ms: 50_000,
         started_at_ms: Some(30_000),

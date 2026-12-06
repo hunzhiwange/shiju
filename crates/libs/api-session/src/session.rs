@@ -22,6 +22,9 @@ pub struct GatewaySubagentSummary {
     pub agent: Option<String>,
     pub task: Option<String>,
     pub status: GatewaySubagentStatus,
+    /// A first-response reservation with no execution recorded yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub initializing: bool,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub started_at_ms: Option<u64>,

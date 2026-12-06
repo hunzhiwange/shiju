@@ -1,16 +1,11 @@
-//! 验证代理子会话弹窗的层级展示、生命周期消息与非 ASCII 渲染。
-//! 通过计划子树和实时工具事件覆盖徽标刷新、终止所有者与弹窗关闭流程。
+//! 验证子会话投影、生命周期事件和工作流停止目标。
 
-use super::agent_sessions::{
-    agent_session_status_label, agent_session_stop_message,
-    agent_session_tooltip_text,
-    agent_sessions_entry, agent_sessions_popover,
-    running_agent_sessions,
-};
+use super::agent_sessions::running_agent_sessions;
 use crate::app::models::{ChatMessage as ChatEntry, ChatRole};
 use crate::app::session::{AgentChildSessionKind, AgentChildSessionStatus};
 use crate::app::state::{AcpHistoryReplayMode, AgentRequest};
 use crate::app::{Message, message};
+use desktop_chat_input::input_panel::agent_sessions::stoppable_plan_run_task_id;
 use session_info::{Info, TimeInfo};
 
 // 会话与工具事件 fixture 只填充层级展示所需字段，避免无关运行时状态干扰断言。
@@ -130,7 +125,6 @@ fn workflow_plan_run_children_reuse_input_session_list() {
     assert_eq!(children[0].title, "实现输入面板复用");
     assert_eq!(children[0].kind, AgentChildSessionKind::WorkflowExecution);
     assert_eq!(children[0].directory, DIRECTORY);
-    assert!(agent_sessions_entry(&app, &children).is_some());
 
     app.get_session_runtime_mut(RUNNING_CHILD_ID).request_lifecycle.is_requesting = false;
     assert!(running_agent_sessions(&app).is_empty());
@@ -138,7 +132,7 @@ fn workflow_plan_run_children_reuse_input_session_list() {
 
 // 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
-fn workflow_planning_child_uses_compact_label_and_task_path_tooltip() {
+fn workflow_planning_child_retains_compact_label_and_task_path() {
     const TASK_ID: &str = "019fb6ed-fc1c-7c21-8d82-c13454526594";
     const SESSION_ID: &str = "019fb6ed-fc1c-7c21-8d82-c13454526594-plan";
     const DIRECTORY: &str = "/workspace/project";
@@ -192,19 +186,13 @@ fn workflow_planning_child_uses_compact_label_and_task_path_tooltip() {
         children[0].task_path.as_deref(),
         Some("/home/user/.shiju-harness/storage/plan/task-compact")
     );
-    assert_eq!(
-        agent_session_tooltip_text(&children[0]),
-        Some("/home/user/.shiju-harness/storage/plan/task-compact")
-    );
     assert_eq!(children[0].kind, AgentChildSessionKind::WorkflowPlanning);
     assert_eq!(children[0].status, AgentChildSessionStatus::Waiting);
-
-    assert!(!agent_sessions_popover(&app, &children).as_widget().children().is_empty());
 }
 
 // 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
-fn agent_sessions_popover_lists_nested_plan_run_descendants_and_stops_owner() {
+fn nested_agent_session_projection_identifies_the_owning_plan_run() {
     const DIRECTORY: &str = "/workspace/project";
     const ROOT_SESSION_ID: &str = "root-session";
     const TASK_ID: &str = "task-nested";
@@ -272,19 +260,14 @@ fn agent_sessions_popover_lists_nested_plan_run_descendants_and_stops_owner() {
     assert_eq!(children[0].depth, 0);
     assert_eq!(children[0].plan_run_task_id.as_deref(), Some(TASK_ID));
     assert_eq!(
-        agent_session_tooltip_text(&children[0]),
+        children[0].task_path.as_deref(),
         Some("/home/user/.shiju-harness/storage/plan/task-nested/3-实现递归会话树.md")
     );
     assert_eq!(children[1].depth, 1);
     assert_eq!(children[1].status, AgentChildSessionStatus::Waiting);
-    assert_eq!(agent_session_status_label(children[1].kind, children[1].status), "等待中");
 
-    assert!(agent_session_stop_message(&children[1]).is_none());
-    assert!(matches!(
-        agent_session_stop_message(&children[0]),
-        Some(Message::Chat(message::ChatMessage::StopPlanRun(task_id))) if task_id == TASK_ID
-    ));
-    assert!(!agent_sessions_popover(&app, &children).as_widget().children().is_empty());
+    assert_eq!(stoppable_plan_run_task_id(&children[1]), None);
+    assert_eq!(stoppable_plan_run_task_id(&children[0]), Some(TASK_ID));
 
     let _ = crate::app::message::chat::input::update(
         &mut app,
@@ -401,14 +384,7 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
     assert_eq!(children[0].session_id, SUCCESS_CHILD_ID);
     assert_eq!(children[0].title, "检查输入面板工作中入口");
     assert_eq!(children[0].directory, DIRECTORY);
-    assert!(agent_sessions_entry(&app, &children).is_some());
-    assert!(!agent_sessions_popover(&app, &children).as_widget().children().is_empty());
 
-    let _ = crate::app::message::chat::update(
-        &mut app,
-        message::ChatMessage::ToggleAgentSessionsPopover,
-    );
-    assert!(app.session_state.input_popovers.agent_sessions);
     assert_eq!(app.session_state.active_session_id.as_deref(), Some(PARENT_ID));
 
     release_success_tx.send(()).expect("release successful child executor");
@@ -441,11 +417,6 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
             .collect::<Vec<_>>(),
         vec![FAILED_CHILD_ID]
     );
-    let _ = crate::app::message::chat::update(
-        &mut app,
-        message::ChatMessage::ToggleAgentSessionsPopover,
-    );
-    assert!(app.session_state.input_popovers.agent_sessions);
 
     let failed_delta = delta_rx.recv().await.expect("failed terminal event");
     let _ = crate::app::message::chat::update(
@@ -458,13 +429,12 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
     );
     assert!(running_agent_sessions(&app).is_empty());
-    assert!(!app.session_state.input_popovers.agent_sessions);
     producer.await.expect("AgentTool event producer should finish");
 }
 
 // 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
-fn agent_tool_batch_lifecycle_stream_refreshes_badge_and_closes_popover() {
+fn agent_tool_batch_lifecycle_updates_the_running_session_projection() {
     const REQUEST_ID: u64 = 77;
     const PARENT_ID: &str = "parent-batch";
     let (mut app, _) = crate::app::App::new();
@@ -490,11 +460,6 @@ fn agent_tool_batch_lifecycle_stream_refreshes_badge_and_closes_popover() {
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
     );
     assert_eq!(running_agent_sessions(&app).len(), 2);
-    let _ = crate::app::message::chat::update(
-        &mut app,
-        message::ChatMessage::ToggleAgentSessionsPopover,
-    );
-    assert!(app.session_state.input_popovers.agent_sessions);
 
     let mixed_output = serde_json::json!({
         "action": "wait",
@@ -533,7 +498,6 @@ fn agent_tool_batch_lifecycle_stream_refreshes_badge_and_closes_popover() {
     assert_eq!(children.len(), 1);
     assert_eq!(children[0].session_id, "child-2");
     assert_eq!(children[0].status, AgentChildSessionStatus::Waiting);
-    assert!(app.session_state.input_popovers.agent_sessions);
 
     let terminal_output = serde_json::json!({
         "action": "wait",
@@ -560,12 +524,11 @@ fn agent_tool_batch_lifecycle_stream_refreshes_badge_and_closes_popover() {
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
     );
     assert!(running_agent_sessions(&app).is_empty());
-    assert!(!app.session_state.input_popovers.agent_sessions);
 }
 
 // 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
-fn agent_badge_reuses_projection_until_tool_or_session_data_changes() {
+fn running_agent_sessions_reuses_projection_until_tool_or_session_data_changes() {
     use super::agent_sessions::cached_running_agent_sessions;
     let mut app = crate::app::App::new().0;
     app.session_state.active_session_id = Some("parent".into());
@@ -582,7 +545,7 @@ fn agent_badge_reuses_projection_until_tool_or_session_data_changes() {
 
 // 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
-fn cached_agent_badge_tracks_lifecycle_and_active_session_switch() {
+fn cached_running_agent_sessions_tracks_lifecycle_and_active_session_switch() {
     use super::agent_sessions::cached_running_agent_sessions;
     let mut app = crate::app::App::new().0;
     app.session_state.active_session_id = Some("parent".into());
@@ -637,7 +600,6 @@ fn buffered_stream_tokens_reuse_projection_without_cloning_runtime() {
         .insert("/workspace".into(), vec![session("parent", None, "Parent", "/workspace")]);
     drop(crate::app::views::project::view(&app));
     let sidebar = app.session_ui_projection.sidebar.borrow().as_ref().unwrap().clone();
-    app.session_state.input_popovers.agent_sessions = true;
     let snapshot = cached_running_agent_sessions(&app);
     assert_eq!(snapshot.len(), 1);
     let before = app.chat_view.chat.last().unwrap().content.clone();

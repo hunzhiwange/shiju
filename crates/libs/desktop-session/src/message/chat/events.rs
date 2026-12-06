@@ -158,10 +158,6 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     },
     AcpHistoryModeSelected(super::request::AcpHistoryReplayMode),
     AcpHistoryRecentCountChanged(String),
-    /// 切换当前父会话的 AgentTool 子会话弹层。
-    ToggleAgentSessionsPopover,
-    /// 关闭当前父会话的 AgentTool 子会话弹层。
-    CloseAgentSessionsPopover,
     /// 请求停止子会话所属的真实 plan-run。
     StopPlanRun(String),
     /// plan-run 停止请求完成；实时状态仍由 SSE cancelled 事件收敛。

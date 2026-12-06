@@ -5,7 +5,6 @@ mod queue_panel_tests;
 mod reasoning_selector_tests;
 mod task_mode_tests;
 mod todo_panel_tests;
-mod agent_sessions_tests;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

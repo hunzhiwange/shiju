@@ -92,11 +92,20 @@ fn subagent_transcript_and_controls_require_scoped_child_sessions() {
 #[test]
 fn live_subagent_summary_uses_runtime_start_and_terminal_times() {
     let child = session("child", Some("parent"), true);
+    let reserved = summarize(&child, None, None);
+    assert_eq!(reserved.status, GatewaySubagentStatus::Unknown);
+    assert!(reserved.initializing);
+
+    let mut published = child.clone();
+    published.clear_first_response_pending();
+    assert!(!summarize(&published, None, None).initializing);
+
     let coordinator = session_engine::child_agent::coordinator::ChildAgentCoordinator::new(8);
     coordinator.register("parent", "child", "worker", "Inspect the results").unwrap();
     let snapshot = || coordinator.snapshots("parent", &[]).unwrap().pop();
     let queued = summarize(&child, snapshot(), None);
     assert_eq!(queued.status, GatewaySubagentStatus::Queued);
+    assert!(!queued.initializing);
     assert_eq!(queued.started_at_ms, None);
     assert_eq!(queued.finished_at_ms, None);
 
@@ -115,12 +124,13 @@ fn live_subagent_summary_uses_runtime_start_and_terminal_times() {
 }
 
 #[test]
-fn stored_collected_outcomes_restore_without_a_measured_interval() {
+fn stored_subagent_outcomes_restore_without_a_measured_interval() {
     let child = session("child", Some("parent"), true);
     for (finish_reason, expected) in [
-        (COLLECTED_CHILD_SUCCEEDED, GatewaySubagentStatus::Succeeded),
-        ("error", GatewaySubagentStatus::Failed),
-        ("cancelled", GatewaySubagentStatus::Cancelled),
+        (Some(COLLECTED_CHILD_SUCCEEDED), GatewaySubagentStatus::Succeeded),
+        (Some("error"), GatewaySubagentStatus::Failed),
+        (Some("cancelled"), GatewaySubagentStatus::Cancelled),
+        (None, GatewaySubagentStatus::Unknown),
     ] {
         let session = ChatSession {
             id: child.id.clone(),
@@ -148,6 +158,7 @@ fn stored_collected_outcomes_restore_without_a_measured_interval() {
         };
         let restored = summarize(&child, None, Some(&session));
         assert_eq!(restored.status, expected);
+        assert!(!restored.initializing);
         assert_eq!(restored.updated_at_ms, 20);
         assert_eq!(restored.started_at_ms, None);
         assert_eq!(restored.finished_at_ms, None);

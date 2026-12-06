@@ -125,7 +125,6 @@ pub struct Surface<'a, Message> {
     pub background: Option<&'a std::path::Path>,
     pub fit: desktop_theme::PanelImageFit,
     pub voice: Option<Element<'a, Message>>,
-    pub agent_sessions: Option<Element<'a, Message>>,
     pub quick_messages: Element<'a, Message>,
     pub companion: Option<Element<'a, Message>>,
     pub subagent_summary: Option<Element<'a, Message>>,
@@ -182,7 +181,7 @@ pub fn view<'a, Message: Clone + 'a>(
         header = header.push(companion);
     }
     let subagent_summary: Element<'_, Message> = match parts.subagent_summary {
-        Some(summary) => container(summary).padding(Padding::ZERO.bottom(6)).into(),
+        Some(summary) => container(summary).padding(Padding::ZERO.bottom(8)).into(),
         // Keep the editor in the same widget slot when the roster arrives.
         None => Space::new().into(),
     };
@@ -191,13 +190,12 @@ pub fn view<'a, Message: Clone + 'a>(
     if let Some(voice) = parts.voice {
         panel = panel.push(voice);
     }
-    if let Some(entry) = parts.agent_sessions {
-        panel = panel.push(entry);
-    }
     panel = panel.push(
-        column![header, column![subagent_summary, composer]]
-            .spacing(if companion_visible { 0 } else { 6 })
-            .width(Length::Fill),
+        column![
+            subagent_summary,
+            column![header, composer].spacing(if companion_visible { 0 } else { 6 }),
+        ]
+        .width(Length::Fill),
     );
     desktop_chat_view::panel::conversation_reading_column(
         panel,

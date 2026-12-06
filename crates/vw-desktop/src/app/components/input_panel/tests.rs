@@ -521,33 +521,6 @@ fn input_panel_view_renders_matching_todos_at_input_bottom() {
 
 // 宿主保留：输入面板跨域状态、布局与选择更新装配契约。
 #[test]
-fn input_panel_view_renders_agent_sessions_entry_only_for_running_children() {
-    let mut app = crate::app::App::new().0;
-    app.session_state.active_session_id = Some("parent".to_string());
-    app.navigation_tabs.project_path = Some("/workspace/project".to_string());
-
-    let empty = view(&app);
-    assert_eq!(empty.as_widget().size().width, Length::Fill);
-    drop(empty);
-
-    app.chat_view.chat = vec![crate::app::models::ChatMessage {
-        role: crate::app::models::ChatRole::Assistant,
-        content: r#"tool AgentTool
-{"status":"running","metadata":{"parent_session_id":"parent","child_session_id":"child","agent":"writer","task":"build badge"}}"#
-            .to_string(),
-        model: None,
-        think_timing: Vec::new(),
-        processing_timing: None,
-    }];
-    app.session_state.input_popovers.agent_sessions = true;
-
-    let with_running_child = view(&app);
-    assert_eq!(with_running_child.as_widget().size().width, Length::Fill);
-    assert!(!with_running_child.as_widget().children().is_empty());
-}
-
-// 宿主保留：输入面板跨域状态、布局与选择更新装配契约。
-#[test]
 fn agent_unified_selection_prompt_appends_to_existing_draft() {
     let (mut app, _) = crate::app::App::new();
     app.agents_settings

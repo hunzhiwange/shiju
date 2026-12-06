@@ -35,7 +35,6 @@ mod model_render;
 #[path = "host_module_4_tests/editor_actions.rs"]
 mod editor_actions_tests;
 mod task_mode_tests;
-mod agent_row;
 #[cfg(not(target_arch = "wasm32"))]
 mod send_controls;
 mod slash_view;

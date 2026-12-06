@@ -521,6 +521,21 @@ impl ProviderTransport {
         };
         let streaming_requested =
             if gemini_request { gemini_streaming } else { input["stream"] == true };
+        let goose_chat = source == P::Chat && identity.session.ends_with(":goose");
+        // The subscription bridge validates and projects Goose's effort separately.
+        let goose_effort = if goose_chat
+            && chatgpt_plan
+            && cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        {
+            input
+                .as_object_mut()
+                .ok_or(StatusCode::BAD_REQUEST)?
+                .remove("reasoning_effort")
+                .map(|value| value.as_str().map(str::to_owned).ok_or(StatusCode::UNPROCESSABLE_ENTITY))
+                .transpose()?
+        } else {
+            None
+        };
         let required = crate::routing_selection::required(&input, streaming_requested);
         let conversions = crate::routing_selection::relay_conversions_for_request(claude_messages);
         let route = crate::routing_selection::select(
@@ -613,6 +628,12 @@ impl ProviderTransport {
         {
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
+        let goose_subscription = goose_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if goose_chat && (route.conversion_required || goose_effort.is_some()) && !goose_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let gemini_subscription = identity.session.ends_with(":gemini")
             && chatgpt_plan
             && crate::routing_selection::is_openai_gemini_subscription_bridge(&route);
@@ -624,7 +645,7 @@ impl ProviderTransport {
         }
         let inline_chat_subscription =
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
-                || droid_subscription;
+                || droid_subscription || goose_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -868,7 +889,7 @@ impl ProviderTransport {
                 &identity.model,
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
-        } else if codebuddy_subscription || droid_subscription {
+        } else if codebuddy_subscription || droid_subscription || goose_subscription {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
         } else {
@@ -919,7 +940,8 @@ impl ProviderTransport {
         {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
-        if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription)
+        if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
+            || goose_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
@@ -935,8 +957,8 @@ impl ProviderTransport {
         } else {
             None
         };
-        // Keep the request's Messages fields subject to the existing conversion checks.
-        if let Some(effort) = claude_responses_effort {
+        // Apply the validated effort after the generic request conversion checks.
+        if let Some(effort) = claude_responses_effort.or(goose_effort.as_deref()) {
             if !model_protocol::responses::supports_effort(model, effort) {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }

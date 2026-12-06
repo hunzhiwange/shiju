@@ -557,6 +557,14 @@ pnpm exec vite --config acpdemo/cursor/vite.config.mjs
 
 # Goose 验收
 
+## Goose 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 的开发网关受管安装 Goose 1.57.0 v2，核对固定源码、补丁和二进制摘要。首次选模按协议拒绝。网关接通官方订阅的 Chat → Responses 转换，在已绑定连接内回放加密推理和工具历史，并按模型目录校验 Goose 请求的推理强度。
+
+同一会话重放原提示，HTTP 200、curl 退出 0、106.909744 秒，收到 1 个 `chat.done`、0 个 `chat.error`。会话读回为 `acp-goose / goose`、`full_access=true`、`session_model / openai/gpt-6.2-sol`，同一会话的本轮账本有 6 条 HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+Goose 的写入工具创建 5 个文件。Chromium 复验通过实时字数、逐字恢复、清空和存储故障提示，Vite 生产构建通过。目标目录外的 Git 状态一致，普通文件摘要有 5 个 Git 忽略的 RustCodeGraph 运行文件变化。Goose 预设恢复停用，订阅选择保持原值，受管 v2 保留，临时网关和页面服务已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/11-goose.md)
+
 2026-11-13：**指定模型实际创建编辑器成功**。按最新授权，以编辑器文件创建为本项终点；未执行浏览器行为、编辑器构建或额外回归，不将这些检查记为通过。
 
 - 批次 11；前一批 Droid 已结束并归档。沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-goose / goose`、`session_model`、`full_access=true`，未更换账号、模型或引擎。

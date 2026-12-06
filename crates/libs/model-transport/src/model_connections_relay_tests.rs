@@ -1368,6 +1368,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn goose_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("goose").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1378,6 +1384,11 @@ mod model_connection_acp_bound_protocol_bridge {
         model.provider_id = "openai".into();
         model.capabilities.reasoning = true;
         model.capabilities.temperature = false;
+        if agent == "goose" {
+            model.capabilities.reasoning_options = Some(vec![model_types::ReasoningOption::Effort {
+                values: vec!["low".into()],
+            }]);
+        }
         let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
         let execute = |binding, body: Value, cancel| {
             let (transport, model, credential) = (&transport, &model, &credential);
@@ -1388,6 +1399,22 @@ mod model_connection_acp_bound_protocol_bridge {
             })
         };
         let mut chat = chat_request();
+        if agent == "goose" {
+            let mut auxiliary = chat_request();
+            auxiliary.as_object_mut().unwrap().remove("tools");
+            auxiliary["messages"][0]["content"] = json!("Choose an auxiliary title");
+            auxiliary["reasoning_effort"] = json!("high");
+            assert_eq!(
+                execute(&binding, auxiliary.clone(), CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
+            auxiliary["reasoning_effort"] = json!("low");
+            let reply = execute(&binding, auxiliary, CancellationToken::new()).await.unwrap();
+            assert!(wire(reply).await.contains("data: [DONE]"));
+            let (_, _, upstream) = requests.try_recv().unwrap();
+            assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
+        }
         if agent == "droid" {
             chat["temperature"] = json!(1);
             let mut unsupported = chat.clone();

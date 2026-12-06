@@ -76,7 +76,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 | [`harn`](macos/harn.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审制品<br>Chat 原生合成回环通过<br>订阅 Chat → Responses 真实推理已验证 |
 | [`hermes`](macos/hermes.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>官方订阅 Chat → Responses 支持 |
 | [`iflow`](macos/iflow.md) | 受审记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待回归<br>官方订阅 Chat → Responses 实测通过 |
-| [`junie`](macos/junie.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
+| [`junie`](macos/junie.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 真实账户通过 |
 | [`kilocode`](macos/kilocode.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>官方订阅 Chat → Responses |
 | [`kimi`](macos/kimi.md) | 安装记录<br>键 Messages 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 安装记录<br>键 Messages 回环待验<br>订阅 Responses 回环待验 |
 | [`kiro`](macos/kiro.md) | 缺制品<br>键 Responses 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 受审记录<br>键 Responses 回环待验<br>订阅 Responses 回环待验<br>键 Responses → Messages 预期拒绝（协议） |

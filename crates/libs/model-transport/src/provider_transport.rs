@@ -554,6 +554,7 @@ impl ProviderTransport {
         let named_tool_chat = source == P::Chat
             && (identity.session.ends_with(":autohand") || identity.session.ends_with(":deepagents"));
         let qwen_chat = source == P::Chat && identity.session.ends_with(":qwen");
+        let junie_chat = source == P::Chat && identity.session.ends_with(":junie");
         // These Chat clients express Responses effort as a separate Chat field.
         let managed_chat_effort = if (goose_chat || grok_chat || kilocode_chat || managed_dirac_chat)
             && chatgpt_plan
@@ -570,7 +571,9 @@ impl ProviderTransport {
         };
         let required = crate::routing_selection::required(
             &input,
-            streaming_requested || ((named_tool_chat || hermes_chat || iflow_chat || qwen_chat) && chatgpt_plan),
+            streaming_requested
+                || ((named_tool_chat || hermes_chat || iflow_chat || qwen_chat || junie_chat)
+                    && chatgpt_plan),
         );
         let conversions =
             crate::routing_selection::relay_conversions_for_request(claude_messages || managed_messages_token_sharing);
@@ -686,7 +689,7 @@ impl ProviderTransport {
         }
         let corust_chat = source == P::Chat && identity.session.ends_with(":corust-agent");
         let harn_chat = source == P::Chat && identity.session.ends_with(":harn");
-        let native_chat = corust_chat || harn_chat || (source == P::Chat
+        let native_chat = corust_chat || harn_chat || junie_chat || (source == P::Chat
             && [":cortex-code", ":sigit"]
                 .into_iter()
                 .any(|suffix| identity.session.ends_with(suffix)));
@@ -696,6 +699,10 @@ impl ProviderTransport {
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
         if native_chat && route.conversion_required && !native_chat_subscription {
             return Err(StatusCode::FORBIDDEN);
+        }
+        let junie_subscription = junie_chat && native_chat_subscription;
+        if junie_subscription {
+            prepare_junie_subscription(&mut input)?;
         }
         let harn_subscription = harn_chat && native_chat_subscription;
         if harn_subscription {
@@ -846,7 +853,7 @@ impl ProviderTransport {
             && native_responses
             && official_responses;
         let buffered_chat_subscription = hermes_subscription || iflow_subscription || qwen_subscription
-            || named_tool_subscription;
+            || named_tool_subscription || junie_subscription;
         let upstream_streaming = streaming_requested || messages_subscription || buffered_chat_subscription;
         if chatgpt_plan || claude_codex_oauth || cursor_subscription || auggie_subscription {
             crate::routing_selection::validate_chatgpt_plan(
@@ -1060,7 +1067,7 @@ impl ProviderTransport {
             )?
         } else if codebuddy_subscription || dirac_subscription || droid_subscription || goose_subscription
             || grok_subscription || hermes_subscription || iflow_subscription || kilocode_subscription || trae_subscription
-            || named_tool_subscription || corust_subscription || harn_subscription
+            || named_tool_subscription || corust_subscription || harn_subscription || junie_subscription
         {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
@@ -1483,6 +1490,23 @@ fn prepare_iflow_subscription(input: &mut serde_json::Value) -> Result<(), Statu
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
         object.insert("max_tokens".into(), limit);
+    }
+    Ok(())
+}
+
+fn prepare_junie_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+    // The reviewed Junie Chat profile supplies these fixed defaults, including a
+    // legacy text delimiter. The Responses route carries structured tool calls.
+    for (field, expected) in [
+        ("user", serde_json::json!("primary")),
+        ("seed", serde_json::json!(100000)),
+        ("n", serde_json::json!(1)),
+        ("stop", serde_json::json!(["</COMMAND>"])),
+    ] {
+        if let Some(value) = object.remove(field) && value != expected {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
     }
     Ok(())
 }

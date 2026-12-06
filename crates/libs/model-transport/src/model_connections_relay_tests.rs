@@ -1514,6 +1514,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn junie_subscription_buffers_responses_and_replays_tool_history() {
+        check_chat_subscription_tool_history("junie").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn qwen_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("qwen").await;
     }
@@ -1637,6 +1643,21 @@ mod model_connection_acp_bound_protocol_bridge {
         if matches!(agent, "dimcode" | "dirac" | "glm-acp-agent") {
             chat["stream_options"] = json!({"include_usage": true});
             chat["tool_choice"] = json!("auto");
+        }
+        if agent == "junie" {
+            chat["stream"] = false.into();
+            chat["user"] = json!("primary");
+            chat["seed"] = json!(100000);
+            chat["n"] = json!(1);
+            chat["stop"] = json!(["</COMMAND>"]);
+            chat["parallel_tool_calls"] = json!(false);
+            let mut unsupported = chat.clone();
+            unsupported["stop"] = json!(["different"]);
+            assert_eq!(
+                execute(&binding, unsupported, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+            assert!(requests.try_recv().is_err());
         }
         if agent == "autohand" {
             chat["stream"] = false.into();
@@ -1791,7 +1812,7 @@ mod model_connection_acp_bound_protocol_bridge {
         if matches!(agent, "dirac" | "kilocode") {
             assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
         }
-        let mut call = if agent == "autohand" {
+        let mut call = if matches!(agent, "autohand" | "junie") {
             assert_eq!(upstream["stream"], true);
             let response: Value = serde_json::from_str(&first).unwrap();
             assert_eq!(response["choices"][0]["finish_reason"], "tool_calls");
@@ -1872,12 +1893,15 @@ mod model_connection_acp_bound_protocol_bridge {
             assert!(requests.try_recv().is_err());
         }
         let mut continuation = chat.clone();
+        if agent == "junie" {
+            continuation["messages"][2]["content"] = json!([{"type":"text","text":"found"}]);
+        }
         if agent == "deepagents" {
             continuation["stream"] = false.into();
             continuation.as_object_mut().unwrap().remove("stream_options");
         }
         let second = wire(execute(&binding, continuation, CancellationToken::new()).await.unwrap()).await;
-        if matches!(agent, "autohand" | "deepagents") {
+        if matches!(agent, "autohand" | "deepagents" | "junie") {
             assert!(serde_json::from_str::<Value>(&second).unwrap()["choices"].is_array());
         } else {
             assert!(second.contains("data: [DONE]"));

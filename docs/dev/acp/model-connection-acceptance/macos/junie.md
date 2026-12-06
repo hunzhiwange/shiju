@@ -13,7 +13,7 @@
 
 [Junie 自定义模型](https://junie.jetbrains.com/docs/custom-llm-models.html) · [Junie ACP 参数](https://junie.jetbrains.com/docs/parameters.html) · [既有原生技能验收](../../skill-coexistence/junie.md)
 
-现有共享授权修复按已审 ACP 和原生认证端点准入。夹具经正式网关验证 Chat API key 的两轮回复、`agent_skill_read_doc` 调用及工具结果 ID、取消关闭上游流、撤权后零新增推理请求。工具用例请求一个不存在的合成技能，断言错误工具结果按同一 ID 回放。ChatGPT 对照使用 GPT-6.1 Sol 和 Responses 上游。当前绑定选模未启用 Chat 转 Responses，预期在选模阶段拒绝且零推理请求。这些均为预期，真实 Junie 消息位置、终止工具处理与辅助模型请求的数量和流式形态待核对。共有夹具支持显式声明非流式 Chat，以实际请求形态确定 Junie 是否需要新增专门断言。
+现有共享授权修复按已审 ACP 和原生认证端点准入。夹具经正式网关验证 Chat API key 的两轮回复、`agent_skill_read_doc` 调用及工具结果 ID、取消关闭上游流、撤权后零新增推理请求。工具用例请求一个不存在的合成技能，断言错误工具结果按同一 ID 回放。ChatGPT 对照使用 GPT-6.1 Sol 和 Responses 上游。macOS ARM 的 ChatGPT 对照检查选模准入。受审驱动经绑定的官方 Bearer 中继连接 Responses。原生探针确认 Junie 的辅助请求和主工具请求使用非流式 Chat，中继聚合 Responses 事件后返回 Chat JSON。中继只移除受审版本发送的固定用户标记、采样种子、单候选值和文本命令结束符，继续校验工具历史。
 
 Intel 两例通过 `PUT /session/{id}/acp-model-source` 提交已选连接。生产选模在解析模型、检查协议和启动适配器之前调用 `validate_source_capability`，将 `UnsupportedCli` 映射为公开的平台拒绝。共有验收入口断言网关拒绝及零推理请求，Intel 单元用例覆盖同一能力校验。若后续支持 Intel 受管启动，仍需补查受审清单、私有启动及同端口隔离。
 
@@ -25,3 +25,5 @@ Intel 两例通过 `PUT /session/{id}/acp-model-source` 提交已选连接。生
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime junie_macos_
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_junie -- --ignored --exact --nocapture
 ```
+
+2026-12-07 在 Apple 芯片开发网关使用真实 OpenAI 订阅完成编辑器验收。选模和中继定向测试各通过 1 项，macOS 绑定连接组合夹具仍待运行。 [订阅回执](../../ACP验收.md#junie-回执openai-订阅)

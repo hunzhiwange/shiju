@@ -1868,3 +1868,11 @@ macOS arm64 的托管安装已实测，指定模型和 Rue.js 落盘验收仍阻
 最终原提示得到 HTTP 200、curl 0、114.385667 秒，含一个 `chat.done`、零个 `chat.error`。运行中读回 `acp-harn / harn`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。同会话账本有六条 OpenAI HTTP 200，请求模型均为 `gpt-6.2-sol`。五条记录的响应模型读回相同，另有一条未记录响应模型。
 
 Harn 在 `acpdemo/harn/` 实际写入四个文件。静态核对了 Rue 源码入口、输入、实时计数、草稿保存恢复和运行说明。页面运行检查为零项。目标外 Git 状态与基线一致，普通文件剩余差异为五个 Git 忽略的 RustCodeGraph 运行文件。项目连接、有效预设和安装状态已恢复，四个临时网关均已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/34-harn.md)
+
+## Junie 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关核实受管 Junie 26.11.2（4100.5）。为绑定的官方 OpenAI Bearer 中继接通 Chat → Responses，保留非流式 Chat 返回格式，并校验只移除受审版本发送的固定 Chat 默认值。Junie 的继承 MCP 绑定失败后，归档原会话并为替代会话临时选用空 MCP 列表。
+
+最终在替代会话重放原提示，HTTP 200、curl 0、113.487708 秒，收到一个 `chat.done`、零个 `chat.error`。会话读回 `acp-junie / junie`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。最终轮有 31 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+两次原生编辑工具成功写入 `acpdemo/junie/index.html` 和 `README.md`。静态核对了本仓库 Rue 构建产物、实时字数、草稿保存恢复和运行说明。目标外普通文件差异只涉及四个 Git 忽略的 RustCodeGraph 运行文件。有效预设、项目连接和安装状态已恢复，三个临时网关均已退出。未运行页面、浏览器或桌面构建。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/35-junie.md)

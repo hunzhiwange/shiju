@@ -8,7 +8,6 @@ pub(crate) fn snapshot(app: &App) -> NativeMenuSnapshot {
         locale: app.general_settings.desktop_locale,
         screen: app.navigation_tabs.screen,
         workspace_mode: app.navigation_mode.workspace_mode,
-        show_file_manager: app.file_manager.show_file_manager,
         file_manager_show_changes: app.file_manager.file_manager_show_changes,
         open_window_tabs: desktop_navigation::native_menu::window_tab_entries(
             app.general_settings.desktop_locale,

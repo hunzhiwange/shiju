@@ -3,9 +3,11 @@
 
 use super::super::{ViewMessage, update as update_panel};
 use crate::app::{App, state::{WorkResourceMode, WorkspaceMode}};
+use crate::app::views::project::work_resources;
 
 #[derive(Debug, PartialEq)]
 struct CodeLayoutSnapshot {
+    resources_hidden: bool,
     show_diff: bool,
     show_file_manager: bool,
     split_ratio: f32,
@@ -21,6 +23,7 @@ struct CodeLayoutSnapshot {
 
 fn code_layout_snapshot(app: &App) -> CodeLayoutSnapshot {
     CodeLayoutSnapshot {
+        resources_hidden: app.navigation_workspace.code_resources_hidden,
         show_diff: app.navigation_panels.show_diff,
         show_file_manager: app.file_manager.show_file_manager,
         split_ratio: app.layout_drag.split_ratio,
@@ -86,7 +89,35 @@ fn work_workspace_messages_preserve_code_layout_preferences() {
         update_panel(&mut app, ViewMessage::WorkResourceModeSelected(WorkResourceMode::Overview));
     assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Overview);
 
+    let _task = update_panel(&mut app, ViewMessage::ToggleWorkspacePanel);
+    assert!(!app.navigation_workspace.resources_showing());
     assert_eq!(code_layout_snapshot(&app), code_layout);
+}
+
+#[test]
+fn code_workspace_toggle_preserves_the_selected_tab_and_chat_layout() {
+    let mut app = App::new().0;
+    app.navigation_mode.workspace_mode = WorkspaceMode::Code;
+    app.navigation_workspace.code_resource_mode = WorkResourceMode::Overview;
+    app.navigation_panels.show_diff = true;
+    app.file_manager.file_manager_show_changes = true;
+
+    for half_chat in [false, true] {
+        app.chat_interaction.chat_panel_half_fullscreen = half_chat;
+        app.file_manager.show_file_manager = half_chat;
+        let layout = code_layout_snapshot(&app);
+        assert!(work_resources::panel_visible(&app, WorkspaceMode::Code));
+
+        let _task = update_panel(&mut app, ViewMessage::ToggleWorkspacePanel);
+        assert!(!work_resources::panel_visible(&app, WorkspaceMode::Code));
+        assert!(app.navigation_workspace.resources_showing());
+
+        let _task = update_panel(&mut app, ViewMessage::ToggleWorkspacePanel);
+        assert!(work_resources::panel_visible(&app, WorkspaceMode::Code));
+        assert_eq!(app.navigation_workspace.code_resource_mode, WorkResourceMode::Overview);
+        assert!(app.file_manager.file_manager_show_changes);
+        assert_eq!(code_layout_snapshot(&app), layout);
+    }
 }
 
 #[test]

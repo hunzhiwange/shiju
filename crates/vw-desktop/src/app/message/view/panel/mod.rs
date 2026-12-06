@@ -35,13 +35,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::CloseWorkspaceModePopover
         | ViewMessage::WorkspaceModeSelected(_) => workspace_mode::update(app, message),
 
-        ViewMessage::ToggleDiffPanel | ViewMessage::FileManagerPanelVisible(_)
-            if app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Work =>
-        {
-            work_workspace::update(app, message)
-        }
-
-        ViewMessage::WorkResourceModeSelected(_)
+        ViewMessage::ToggleWorkspacePanel
+        | ViewMessage::WorkResourceModeSelected(_)
         | ViewMessage::WorkSplitRatioChanged(_)
         | ViewMessage::WorkResourceFullscreenToggled
         | ViewMessage::WorkResourceHalfFullscreenToggled
@@ -109,10 +104,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::InstallCliToolFinished(_)
         | ViewMessage::CloseInstallCliModal
         | ViewMessage::AutoMaxToggled(_)
-        | ViewMessage::ToggleDiffPanel
         | ViewMessage::ToggleGitDiffSummary
         | ViewMessage::ToggleTerminalPanel
-        | ViewMessage::FileManagerPanelVisible(_)
         | ViewMessage::OpenTerminalPressed
         | ViewMessage::ToggleMenu(_)
         | ViewMessage::MenuAction(_)

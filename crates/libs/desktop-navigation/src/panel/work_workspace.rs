@@ -3,8 +3,7 @@ use std::collections::HashSet;
 #[derive(Debug, Clone)]
 pub enum Message {
     WorkResourceModeSelected(WorkResourceMode),
-    ToggleDiffPanel,
-    FileManagerPanelVisible(bool),
+    ToggleWorkspacePanel,
     WorkResourceFullscreenToggled,
     WorkResourceHalfFullscreenToggled,
     WorkSpaceToggled(String),
@@ -13,6 +12,7 @@ pub enum Message {
 #[derive(Default)]
 pub struct State {
     pub code_resource_mode: WorkResourceMode,
+    pub code_resources_hidden: bool,
     pub work_resource_mode: WorkResourceMode,
     pub work_resources_visible: bool,
     pub work_show_diff: bool,
@@ -37,13 +37,13 @@ impl State {
     pub fn show_workspace_files(&mut self) {
         self.work_show_diff = true;
         self.work_show_file_manager = true;
-        self.update_workspace_files();
+        self.work_resource_mode = WorkResourceMode::WorkspaceFiles;
+        self.set_resources_visible(true);
     }
 
-    fn update_workspace_files(&mut self) {
-        self.work_resource_mode = WorkResourceMode::WorkspaceFiles;
-        self.work_resources_visible = self.work_show_diff || self.work_show_file_manager;
-        if self.work_resources_visible {
+    fn set_resources_visible(&mut self, visible: bool) {
+        self.work_resources_visible = visible;
+        if visible {
             self.work_chat_fullscreen = false;
             self.work_chat_half_fullscreen = false;
         } else {
@@ -64,15 +64,8 @@ pub fn update(app: &mut State, message: Message) {
             app.work_resource_mode = mode;
             app.work_resources_visible = true;
         }
-        Message::ToggleDiffPanel => {
-            app.work_show_diff = !(app.resources_showing()
-                && app.work_resource_mode == WorkResourceMode::WorkspaceFiles
-                && app.work_show_diff);
-            app.update_workspace_files();
-        }
-        Message::FileManagerPanelVisible(visible) => {
-            app.work_show_file_manager = visible;
-            app.update_workspace_files();
+        Message::ToggleWorkspacePanel => {
+            app.set_resources_visible(!app.resources_showing());
         }
         Message::WorkSplitRatioChanged(ratio) if ratio.is_finite() => {
             app.work_split_ratio = ratio.clamp(MIN_WORK_SPLIT_RATIO, MAX_WORK_SPLIT_RATIO);

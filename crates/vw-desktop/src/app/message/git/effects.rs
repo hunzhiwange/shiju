@@ -67,6 +67,7 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
         }
         Effect::ShowDiff { changes } => {
             if app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Code {
+                app.navigation_workspace.code_resources_hidden = false;
                 app.navigation_workspace.code_resource_mode =
                     crate::app::state::WorkResourceMode::WorkspaceFiles;
                 app.chat_interaction.chat_panel_fullscreen = false;
@@ -83,6 +84,9 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
         Effect::Fullscreen(active) => {
             app.fullscreen_layout_settling = true;
             if active {
+                if app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Code {
+                    app.navigation_workspace.code_resources_hidden = false;
+                }
                 app.chat_interaction.chat_panel_fullscreen = false;
                 app.chat_interaction.chat_panel_half_fullscreen = false;
                 app.navigation_panels.show_diff = true;

@@ -38,18 +38,11 @@ pub fn project_view_tools(app: &State) -> Element<'static, Message> {
                 sidebar_action,
             ),
             icon_toggle_button(
-                Icon::Columns,
-                i18n.__("切换 GIT 审核"),
-                TooltipPosition::Bottom,
-                app.show_diff,
-                Message::ToggleDiffPanel,
-            ),
-            icon_toggle_button(
                 Icon::LayoutSidebarReverse,
-                i18n.__("切换工作树"),
+                i18n.__("切换工作空间"),
                 TooltipPosition::Bottom,
-                app.show_file_manager,
-                Message::FileManagerPanelVisible(!app.show_file_manager),
+                app.workspace_panel_visible,
+                Message::ToggleWorkspacePanel,
             ),
         ]
         .spacing(2);
@@ -91,8 +84,7 @@ pub struct State {
     pub workspace_mode: WorkspaceMode,
     pub desktop_locale: config_ui::DesktopLocale,
     pub show_settings: bool,
-    pub show_diff: bool,
-    pub show_file_manager: bool,
+    pub workspace_panel_visible: bool,
     pub work_sidebar_collapsed: bool,
     pub terminal_visible: bool,
     pub pet_visible: bool,

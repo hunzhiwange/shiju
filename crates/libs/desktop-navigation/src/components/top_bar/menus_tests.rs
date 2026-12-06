@@ -124,32 +124,30 @@ fn non_project_edit_menu_entries_are_empty() {
 }
 
 #[test]
-fn view_menu_entries_request_visible_panel_and_changed_files() {
-    let entries = view_menu_entries(WorkspaceMode::Code, false, false);
+fn view_menu_entries_toggle_workspace_and_request_changed_files() {
+    let entries = view_menu_entries(WorkspaceMode::Code, false);
 
-    assert_eq!(entries.len(), if cfg!(target_arch = "wasm32") { 4 } else { 5 });
+    assert_eq!(entries.len(), if cfg!(target_arch = "wasm32") { 3 } else { 4 });
     assert_eq!(item(&entries[0]).0, "切换左侧面板");
     assert!(matches!(
         item(&entries[0]).2,
         Message::ToggleSettingsPanel
     ));
-    assert_eq!(item(&entries[1]).0, "显示右侧面板");
+    assert_eq!(item(&entries[1]).0, "切换工作空间");
     assert!(matches!(
         item(&entries[1]).2,
-        Message::FileManagerPanelVisible(true)
+        Message::ToggleWorkspacePanel
     ));
     assert_eq!(item(&entries[2]).0, "切换到更改");
     assert!(matches!(
         item(&entries[2]).2,
         Message::FileManagerShowChanges(true)
     ));
-    assert_eq!(item(&entries[3]).0, "切换 GIT 审核");
-    assert!(matches!(item(&entries[3]).2, Message::ToggleDiffPanel));
     #[cfg(not(target_arch = "wasm32"))]
     {
-        assert_eq!(item(&entries[4]).0, "切换终端面板");
+        assert_eq!(item(&entries[3]).0, "切换终端面板");
         assert!(matches!(
-            item(&entries[4]).2,
+            item(&entries[3]).2,
             Message::ToggleTerminalPanel
         ));
     }
@@ -161,14 +159,14 @@ fn view_menu_entries_request_visible_panel_and_changed_files() {
 }
 
 #[test]
-fn view_menu_entries_request_hidden_panel_and_all_files() {
-    let entries = view_menu_entries(WorkspaceMode::Code, true, true);
+fn view_menu_entries_toggle_workspace_and_request_all_files() {
+    let entries = view_menu_entries(WorkspaceMode::Code, true);
 
-    assert_eq!(entries.len(), if cfg!(target_arch = "wasm32") { 4 } else { 5 });
-    assert_eq!(item(&entries[1]).0, "隐藏右侧面板");
+    assert_eq!(entries.len(), if cfg!(target_arch = "wasm32") { 3 } else { 4 });
+    assert_eq!(item(&entries[1]).0, "切换工作空间");
     assert!(matches!(
         item(&entries[1]).2,
-        Message::FileManagerPanelVisible(false)
+        Message::ToggleWorkspacePanel
     ));
     assert_eq!(item(&entries[2]).0, "切换到全部文件");
     assert!(matches!(
@@ -179,12 +177,14 @@ fn view_menu_entries_request_hidden_panel_and_all_files() {
 
 #[test]
 fn work_view_menu_exposes_only_work_mode_surfaces() {
-    let entries = view_menu_entries(WorkspaceMode::Work, true, true);
+    let entries = view_menu_entries(WorkspaceMode::Work, true);
 
-    assert_eq!(entries.len(), if cfg!(target_arch = "wasm32") { 3 } else { 4 });
+    assert_eq!(entries.len(), if cfg!(target_arch = "wasm32") { 4 } else { 5 });
     assert_eq!(item(&entries[0]).0, "切换工作侧栏");
     assert!(matches!(item(&entries[0]).2, Message::WorkSidebarToggled));
-    for (entry, expected_mode) in entries[1..].iter().zip([
+    assert_eq!(item(&entries[1]).0, "切换工作空间");
+    assert!(matches!(item(&entries[1]).2, Message::ToggleWorkspacePanel));
+    for (entry, expected_mode) in entries[2..].iter().zip([
         WorkResourceMode::Overview,
         WorkResourceMode::WorkspaceFiles,
         WorkResourceMode::Browser,
@@ -199,12 +199,10 @@ fn work_view_menu_exposes_only_work_mode_surfaces() {
         entries.iter().all(|entry| {
             !matches!(
                 item(entry).2,
-                Message::ToggleTerminalPanel
-                        | Message::ToggleDiffPanel
-
+                Message::ToggleTerminalPanel | Message::FileManagerShowChanges(_)
             )
         }),
-        "work mode must not expose terminal or review actions"
+        "work mode must expose its own workspace actions"
     );
 }
 

@@ -1,38 +1,28 @@
 use super::{Message as ViewMessage, State as App};
 use super::{WorkResourceMode, update as update_panel};
 #[test]
-fn work_diff_and_tree_toggle_independently_and_hide_the_empty_panel() {
+fn workspace_toggle_hides_and_restores_the_selected_work_resource() {
     let mut app = crate::app_init::work_workspace();
-    assert_eq!(app.work_resource_mode, WorkResourceMode::WorkspaceFiles);
-
-    update_panel(&mut app, ViewMessage::ToggleDiffPanel);
-    assert!(!app.work_show_diff);
-    assert!(app.work_show_file_manager);
-    assert!(app.work_resources_visible);
+    update_panel(&mut app, ViewMessage::WorkResourceModeSelected(WorkResourceMode::Browser));
 
     app.dragging_work_split = true;
     app.work_split_drag_anchor_x = Some(640.0);
     app.work_resource_fullscreen = true;
     app.work_resource_half_fullscreen = true;
 
-    update_panel(&mut app, ViewMessage::FileManagerPanelVisible(false));
+    update_panel(&mut app, ViewMessage::ToggleWorkspacePanel);
 
-    assert!(!app.work_resources_visible);
+    assert!(!app.resources_showing());
+    assert_eq!(app.work_resource_mode, WorkResourceMode::Browser);
     assert!(!app.dragging_work_split);
     assert!(app.work_split_drag_anchor_x.is_none());
     assert!(!app.work_resource_fullscreen);
     assert!(!app.work_resource_half_fullscreen);
 
-    update_panel(&mut app, ViewMessage::WorkResourceModeSelected(WorkResourceMode::Browser));
-    assert!(app.work_resources_visible);
+    update_panel(&mut app, ViewMessage::ToggleWorkspacePanel);
+
+    assert!(app.resources_showing());
     assert_eq!(app.work_resource_mode, WorkResourceMode::Browser);
-
-    update_panel(&mut app, ViewMessage::ToggleDiffPanel);
-    assert_eq!(app.work_resource_mode, WorkResourceMode::WorkspaceFiles);
-    assert!(app.work_show_diff);
-    assert!(!app.work_show_file_manager);
-
-    update_panel(&mut app, ViewMessage::FileManagerPanelVisible(true));
     assert!(app.work_show_diff);
     assert!(app.work_show_file_manager);
 }

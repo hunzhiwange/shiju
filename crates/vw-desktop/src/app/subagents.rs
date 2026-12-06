@@ -371,6 +371,7 @@ fn reveal(app: &mut App) {
         app.navigation_workspace.work_chat_half_fullscreen = false;
     } else if app.mobile_layout.mode() == LayoutMode::Desktop {
         app.subagents.separate_visible = false;
+        app.navigation_workspace.code_resources_hidden = false;
         app.navigation_workspace.code_resource_mode = WorkResourceMode::Subagents;
         if !crate::app::views::project::work_resources::code_resources_visible(app) {
             app.navigation_panels.show_diff = true;

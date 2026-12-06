@@ -244,8 +244,7 @@ async fn work_layout_hidden_resources_leave_chat_as_the_only_right_surface() {
     let mut app = App::new().0;
 
     app.navigation_mode.workspace_mode = WorkspaceMode::Work;
-    let _ = app.update(Message::View(ViewMessage::ToggleDiffPanel));
-    let _ = app.update(Message::View(ViewMessage::FileManagerPanelVisible(false)));
+    let _ = app.update(Message::View(ViewMessage::ToggleWorkspacePanel));
     assert!(!app.navigation_workspace.work_resources_visible);
     let hidden = {
         let mut element = super::build_work_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);

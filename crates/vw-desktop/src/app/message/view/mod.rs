@@ -354,17 +354,12 @@ pub enum ViewMessage {
     ModelPopoverHoverChanged(Option<ModelPopoverHover>),
     /// 选择发送模式
     SelectChatSendBehavior(ChatSendBehavior),
-    /// 切换差异对比面板的显示/隐藏
-    ToggleDiffPanel,
+    /// 切换右侧工作空间的显示/隐藏
+    ToggleWorkspacePanel,
     /// 切换 Git 差异摘要面板的显示/隐藏
     ToggleGitDiffSummary,
     /// 切换终端面板的显示/隐藏
     ToggleTerminalPanel,
-    /// 文件管理器面板可见性改变
-    ///
-    /// # 参数
-    /// - 新的可见性状态
-    FileManagerPanelVisible(bool),
     /// 首页应用栏滚动位置改变
     ///
     /// # 参数
@@ -641,18 +636,6 @@ pub enum ViewMessage {
 
 /// 处理视图交互，并将面板、布局和主题消息分发到对应子模块。
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
-    if matches!(&message, ViewMessage::ToggleDiffPanel | ViewMessage::FileManagerPanelVisible(true))
-        && app.navigation_mode.workspace_mode == WorkspaceMode::Code
-    {
-        app.subagents.close_separate();
-        if matches!(&message, ViewMessage::ToggleDiffPanel)
-            && crate::app::views::project::work_resources::selected_mode(app, WorkspaceMode::Code)
-                != WorkResourceMode::WorkspaceFiles
-        {
-            app.navigation_panels.show_diff = false;
-        }
-        app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
-    }
     if matches!(&message, ViewMessage::WindowResized(id, _, _) | ViewMessage::WindowUnfocused(id)
         if app.main_window_id == Some(*id))
     {
@@ -708,8 +691,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkspaceModeSelected(_)
             | ViewMessage::WorkResourceModeSelected(_)
             | ViewMessage::Subagents(crate::app::subagents::Event::Open(_) | crate::app::subagents::Event::OpenRoster)
-            | ViewMessage::ToggleDiffPanel
-            | ViewMessage::FileManagerPanelVisible(_)
+            | ViewMessage::ToggleWorkspacePanel
             | ViewMessage::WorkSidebarToggled
             | ViewMessage::WorkProjectHome
             | ViewMessage::WorkSplitRatioChanged(_)
@@ -1204,10 +1186,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::SelectChatSendBehavior(_) => panel::update(app, message),
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::OpenFileEditor => panel::update(app, message),
-        ViewMessage::ToggleDiffPanel
+        ViewMessage::ToggleWorkspacePanel
         | ViewMessage::ToggleGitDiffSummary
         | ViewMessage::ToggleTerminalPanel
-        | ViewMessage::FileManagerPanelVisible(_)
         | ViewMessage::HomeAppsBarScrollChanged(_)
         | ViewMessage::HomeAppsBarPrev
         | ViewMessage::HomeAppsBarNext

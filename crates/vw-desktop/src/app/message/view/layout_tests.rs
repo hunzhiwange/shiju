@@ -343,9 +343,9 @@ fn shutdown_waits_for_pending_layout_preferences() {
         let first = run_save(super::update(&mut app, ViewMessage::GlobalMouseReleased));
         capture_patch(json!({"file_manager_width": 320.0}));
 
-        let queued = panel::update(&mut app, ViewMessage::FileManagerPanelVisible(false));
+        let queued = app.save_desktop_preference("show_file_manager", json!(false));
         assert!(iced_runtime::task::into_stream(queued).is_none());
-        let queued = panel::update(&mut app, ViewMessage::FileManagerPanelVisible(true));
+        let queued = app.save_desktop_preference("show_file_manager", json!(true));
         assert!(iced_runtime::task::into_stream(queued).is_none());
         let _ = super::update(&mut app, ViewMessage::FileManagerDragStarted);
         app.layout_drag.file_manager_width = 340.0;

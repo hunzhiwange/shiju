@@ -19,7 +19,6 @@ fn snapshot_with(tabs: Vec<WindowTabEntry>) -> NativeMenuSnapshot {
         locale: config_ui::DesktopLocale::SimplifiedChinese,
         screen: Screen::Project,
         workspace_mode: WorkspaceMode::Work,
-        show_file_manager: true,
         file_manager_show_changes: false,
         open_window_tabs: tabs,
     }
@@ -80,7 +79,6 @@ fn menu_sections_exclude_browser_and_follow_workspace_mode() {
     let code = NativeMenuSnapshot {
         locale: config_ui::DesktopLocale::SimplifiedChinese,
         workspace_mode: WorkspaceMode::Code,
-        show_file_manager: false,
         file_manager_show_changes: false,
         open_window_tabs: Vec::new(),
         ..snapshot_with(Vec::new())
@@ -99,11 +97,17 @@ fn menu_sections_exclude_browser_and_follow_workspace_mode() {
     assert!(!sections.iter().any(|(title, _)| *title == "浏览器"));
 
     let work_view = &menu_sections(&work)[2].1;
-    assert_eq!(work_view.len(), 4);
+    assert_eq!(work_view.len(), if cfg!(target_arch = "wasm32") { 4 } else { 5 });
     assert!(matches!(
-        &work_view[1],
+        &work_view[2],
         MenuEntry::Item { action: Some(NativeMenuAction::ViewWorkOverview), .. }
     ));
+    for snapshot in [&code, &work] {
+        assert!(matches!(
+            resolve_native_menu_action(snapshot, NativeMenuAction::ViewToggleWorkspacePanel),
+            Some(Message::ToggleWorkspacePanel)
+        ));
+    }
 }
 
 #[test]

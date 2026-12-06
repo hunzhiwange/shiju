@@ -149,7 +149,6 @@ impl ToolbarInput {
             screen: self.screen,
             active_menu: None,
             workspace_mode: self.workspace_mode,
-            show_file_manager: false,
             file_manager_show_changes: false,
             update_version: None,
         };
@@ -158,8 +157,7 @@ impl ToolbarInput {
             workspace_mode: self.workspace_mode,
             desktop_locale: locale,
             show_settings: false,
-            show_diff: false,
-            show_file_manager: false,
+            workspace_panel_visible: false,
             work_sidebar_collapsed: false,
             terminal_visible: false,
             pet_visible: false,

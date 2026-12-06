@@ -195,6 +195,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             if app.navigation_tabs.screen == Screen::Project
                 && app.navigation_mode.workspace_mode == WorkspaceMode::Code
             {
+                app.navigation_workspace.code_resources_hidden = false;
                 app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
                 app.navigation_panels.show_diff = true;
                 app.chat_interaction.chat_panel_fullscreen = false;
@@ -260,6 +261,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         // 工作模式先跳到「工作空间文件 → 更改」，目录未展开则立刻展开，再聚焦该变更文件
         ProjectMessage::OpenChangedFile(path) => {
             if app.navigation_mode.workspace_mode == WorkspaceMode::Code {
+                app.navigation_workspace.code_resources_hidden = false;
                 app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
             }
             let mut tasks = Vec::new();

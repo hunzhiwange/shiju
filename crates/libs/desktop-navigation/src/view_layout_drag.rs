@@ -45,6 +45,26 @@ pub struct State {
 }
 
 impl State {
+    pub fn cancel_workspace_drag(&mut self, mode: crate::components::top_bar::types::WorkspaceMode) {
+        use crate::components::top_bar::types::WorkspaceMode;
+
+        if mode == WorkspaceMode::Code {
+            self.dragging_file_manager = false;
+            self.file_manager_drag_anchor_x = None;
+            self.dragging_split = false;
+            self.split_drag_anchor_x = None;
+        }
+        if self.horizontal_pane_drag.as_ref().is_some_and(|drag| {
+            matches!(
+                (mode, drag.pane),
+                (WorkspaceMode::Code, HorizontalPane::CodeResources)
+                    | (WorkspaceMode::Work, HorizontalPane::WorkResources)
+            )
+        }) {
+            self.horizontal_pane_drag = None;
+        }
+    }
+
     pub(crate) fn file_manager_dragging(&self) -> bool {
         self.dragging_file_manager
             || self.horizontal_pane_drag.as_ref().is_some_and(|drag| {

@@ -10,17 +10,16 @@ use crate::ui_types::Screen;
 use iced::{Element, Length, Size};
 
 #[cfg(not(target_arch = "wasm32"))]
-const PROJECT_CONTROL_COUNT: usize = 6;
+const PROJECT_CONTROL_COUNT: usize = 5;
 #[cfg(target_arch = "wasm32")]
-const PROJECT_CONTROL_COUNT: usize = 4;
+const PROJECT_CONTROL_COUNT: usize = 3;
 fn test_app() -> State {
     State {
         screen: Screen::Home,
         workspace_mode: WorkspaceMode::default(),
         desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
         show_settings: false,
-        show_diff: false,
-        show_file_manager: false,
+        workspace_panel_visible: false,
         work_sidebar_collapsed: false,
         terminal_visible: false,
         pet_visible: false,
@@ -74,8 +73,7 @@ fn project_view_tools_builds_project_controls_when_panels_are_hidden() {
     app.workspace_mode = WorkspaceMode::Code;
     app.show_settings = false;
     app.terminal_visible = false;
-    app.show_diff = false;
-    app.show_file_manager = false;
+    app.workspace_panel_visible = false;
 
     let element = controls::project_view_tools(&app);
 
@@ -89,8 +87,7 @@ fn project_view_tools_builds_project_controls_when_panels_are_visible() {
     app.workspace_mode = WorkspaceMode::Code;
     app.show_settings = true;
     app.terminal_visible = true;
-    app.show_diff = true;
-    app.show_file_manager = true;
+    app.workspace_panel_visible = true;
     #[cfg(not(target_arch = "wasm32"))]
     {
         app.pet_visible = true;
@@ -107,7 +104,7 @@ fn work_project_tools_share_the_code_toolbar_shape() {
     app.screen = Screen::Project;
     app.workspace_mode = WorkspaceMode::Work;
     app.terminal_visible = true;
-    app.show_diff = true;
+    app.workspace_panel_visible = true;
 
     let element = controls::project_view_tools(&app);
 
@@ -115,7 +112,7 @@ fn work_project_tools_share_the_code_toolbar_shape() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn toolbar_clicks_emit_review_tree_and_terminal_toggles_in_both_modes() {
+async fn toolbar_clicks_emit_workspace_and_terminal_toggles_in_both_modes() {
     use iced::advanced::{Layout, Shell, clipboard, layout, mouse, widget::Tree};
     use iced::{Event, Font, Pixels, Point, Rectangle};
     let renderer =
@@ -126,7 +123,7 @@ async fn toolbar_clicks_emit_review_tree_and_terminal_toggles_in_both_modes() {
     app.screen = Screen::Project;
     for mode in [WorkspaceMode::Code, WorkspaceMode::Work] {
         app.workspace_mode = mode;
-        app.show_file_manager = mode == WorkspaceMode::Work;
+        app.workspace_panel_visible = mode == WorkspaceMode::Work;
         let mut element = controls::project_view_tools(&app);
         let mut tree = Tree::new(element.as_widget());
         let node = element.as_widget_mut().layout(
@@ -134,7 +131,7 @@ async fn toolbar_clicks_emit_review_tree_and_terminal_toggles_in_both_modes() {
             &renderer,
             &layout::Limits::new(Size::ZERO, Size::new(600.0, 40.0)),
         );
-        let (mut review_toggles, mut file_tree_toggles, mut terminal_toggles) = (0, 0, 0);
+        let (mut workspace_toggles, mut terminal_toggles) = (0, 0);
         for child in Layout::new(&node).children() {
             let point = child.bounds().center();
             let mut messages = Vec::new();
@@ -156,18 +153,13 @@ async fn toolbar_clicks_emit_review_tree_and_terminal_toggles_in_both_modes() {
             }
             for message in messages {
                 match message {
-                    Message::ToggleDiffPanel => review_toggles += 1,
-                    Message::FileManagerPanelVisible(visible) => {
-                        assert_eq!(visible, !app.show_file_manager);
-                        file_tree_toggles += 1;
-                    }
+                    Message::ToggleWorkspacePanel => workspace_toggles += 1,
                     Message::ToggleTerminalPanel => terminal_toggles += 1,
                     _ => {}
                 }
             }
         }
-        assert_eq!(review_toggles, 1, "{mode:?} review toggle");
-        assert_eq!(file_tree_toggles, 1, "{mode:?} file tree toggle");
+        assert_eq!(workspace_toggles, 1, "{mode:?} workspace toggle");
         assert_eq!(
             terminal_toggles,
             usize::from(!cfg!(target_arch = "wasm32")),

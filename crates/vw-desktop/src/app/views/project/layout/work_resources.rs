@@ -15,7 +15,23 @@ pub(crate) fn selected_mode(app: &App, mode: WorkspaceMode) -> WorkResourceMode 
 }
 
 pub(crate) fn code_resources_visible(app: &App) -> bool {
-    app.file_manager.show_file_manager || code_preview_enabled(app)
+    !app.navigation_workspace.code_resources_hidden
+        && (app.file_manager.show_file_manager || code_preview_enabled(app))
+}
+
+pub(crate) fn panel_visible(app: &App, mode: WorkspaceMode) -> bool {
+    match mode {
+        WorkspaceMode::Work => app.navigation_workspace.resources_showing(),
+        WorkspaceMode::Code => {
+            !app.chat_interaction.chat_panel_fullscreen
+                && if app.chat_interaction.chat_panel_half_fullscreen {
+                    !app.navigation_workspace.code_resources_hidden
+                        && app.file_manager.show_file_manager
+                } else {
+                    code_resources_visible(app)
+                }
+        }
+    }
 }
 
 fn code_preview_enabled(app: &App) -> bool {
@@ -27,14 +43,8 @@ fn code_preview_enabled(app: &App) -> bool {
 pub(crate) fn tab_visible(app: &App, tab: WorkResourceMode) -> bool {
     let mode = app.navigation_mode.workspace_mode;
     selected_mode(app, mode) == tab
-        && match mode {
-            WorkspaceMode::Work => app.navigation_workspace.resources_showing(),
-            WorkspaceMode::Code => {
-                code_resources_visible(app)
-                    && !app.chat_interaction.chat_panel_fullscreen
-                    && !app.chat_interaction.chat_panel_half_fullscreen
-            }
-        }
+        && panel_visible(app, mode)
+        && (mode == WorkspaceMode::Work || !app.chat_interaction.chat_panel_half_fullscreen)
 }
 
 pub(crate) fn preview_visible(app: &App) -> bool {

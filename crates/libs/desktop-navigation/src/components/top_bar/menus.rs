@@ -177,9 +177,14 @@ pub fn edit_menu_entries(is_project: bool) -> Vec<MenuEntry> {
 
 pub fn view_menu_entries(
     workspace_mode: WorkspaceMode,
-    show_file_manager: bool,
     file_manager_show_changes: bool,
 ) -> Vec<MenuEntry> {
+    let workspace_toggle = MenuEntry::item(
+        NativeMenuAction::ViewToggleWorkspacePanel,
+        "切换工作空间",
+        None,
+        Message::ToggleWorkspacePanel,
+    );
     if workspace_mode == WorkspaceMode::Work {
         return vec![
             MenuEntry::item(
@@ -188,6 +193,7 @@ pub fn view_menu_entries(
                 None,
                 Message::WorkSidebarToggled,
             ),
+            workspace_toggle,
             MenuEntry::item(
                 NativeMenuAction::ViewWorkOverview,
                 "概览",
@@ -216,8 +222,6 @@ pub fn view_menu_entries(
         ];
     }
 
-    let file_manager_panel_toggle_label =
-        if show_file_manager { "隐藏右侧面板" } else { "显示右侧面板" };
     let file_manager_mode_toggle_label =
         if file_manager_show_changes { "切换到全部文件" } else { "切换到更改" };
 
@@ -228,12 +232,7 @@ pub fn view_menu_entries(
             None,
             Message::ToggleSettingsPanel,
         ),
-        MenuEntry::item(
-            NativeMenuAction::ViewToggleFileManager,
-            file_manager_panel_toggle_label,
-            None,
-            Message::FileManagerPanelVisible(!show_file_manager),
-        ),
+        workspace_toggle,
         MenuEntry::item(
             NativeMenuAction::ViewToggleFileManagerChanges,
             file_manager_mode_toggle_label,
@@ -241,12 +240,6 @@ pub fn view_menu_entries(
             Message::FileManagerShowChanges(
                 !file_manager_show_changes,
             ),
-        ),
-        MenuEntry::item(
-            NativeMenuAction::ViewToggleDiffPanel,
-            "切换 GIT 审核",
-            None,
-            Message::ToggleDiffPanel,
         ),
         #[cfg(not(target_arch = "wasm32"))]
         MenuEntry::item(
@@ -339,7 +332,7 @@ pub fn view_menu(app: &Inputs<'_>) -> Element<'static, Message> {
     );
     let view_content = menu_container(menu_entries(
         app.i18n,
-        view_menu_entries(app.workspace_mode, app.show_file_manager, app.file_manager_show_changes),
+        view_menu_entries(app.workspace_mode, app.file_manager_show_changes),
     ));
 
     BelowOverlay::new(view_btn, view_content)
@@ -407,7 +400,6 @@ pub struct Inputs<'a> {
  pub screen: Screen,
  pub active_menu: Option<MenuType>,
  pub workspace_mode: WorkspaceMode,
- pub show_file_manager: bool,
  pub file_manager_show_changes: bool,
  pub update_version: Option<&'a str>,
 }
@@ -422,8 +414,7 @@ pub enum Message {
  WorkSidebarToggled,
  WorkResourceModeSelected(WorkResourceMode),
  ToggleSettingsPanel,
- FileManagerPanelVisible(bool),
- ToggleDiffPanel,
+ ToggleWorkspacePanel,
  ToggleTerminalPanel,
  ToggleAboutModal,
  RestartApp,

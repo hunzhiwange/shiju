@@ -22,9 +22,8 @@ pub enum NativeMenuAction {
     ViewHistoryBack,
     ViewHistoryForward,
     ViewToggleSettingsPanel,
-    ViewToggleFileManager,
+    ViewToggleWorkspacePanel,
     ViewToggleFileManagerChanges,
-    ViewToggleDiffPanel,
     #[cfg(not(target_arch = "wasm32"))]
     ViewToggleTerminalPanel,
     ViewToggleWorkSidebar,
@@ -61,9 +60,8 @@ impl NativeMenuAction {
             Self::ViewHistoryBack => "native.view.history_back",
             Self::ViewHistoryForward => "native.view.history_forward",
             Self::ViewToggleSettingsPanel => "native.view.toggle_settings_panel",
-            Self::ViewToggleFileManager => "native.view.toggle_file_manager",
+            Self::ViewToggleWorkspacePanel => "native.view.toggle_workspace_panel",
             Self::ViewToggleFileManagerChanges => "native.view.toggle_file_manager_changes",
-            Self::ViewToggleDiffPanel => "native.view.toggle_diff_panel",
             #[cfg(not(target_arch = "wasm32"))]
             Self::ViewToggleTerminalPanel => "native.view.toggle_terminal_panel",
             Self::ViewToggleWorkSidebar => "native.view.toggle_work_sidebar",
@@ -100,9 +98,8 @@ impl NativeMenuAction {
             "native.view.history_back" => Self::ViewHistoryBack,
             "native.view.history_forward" => Self::ViewHistoryForward,
             "native.view.toggle_settings_panel" => Self::ViewToggleSettingsPanel,
-            "native.view.toggle_file_manager" => Self::ViewToggleFileManager,
+            "native.view.toggle_workspace_panel" => Self::ViewToggleWorkspacePanel,
             "native.view.toggle_file_manager_changes" => Self::ViewToggleFileManagerChanges,
-            "native.view.toggle_diff_panel" => Self::ViewToggleDiffPanel,
             #[cfg(not(target_arch = "wasm32"))]
             "native.view.toggle_terminal_panel" => Self::ViewToggleTerminalPanel,
             "native.view.toggle_work_sidebar" => Self::ViewToggleWorkSidebar,

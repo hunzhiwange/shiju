@@ -11,7 +11,7 @@ pub(in crate::app::components) fn map_message(message: desktop_navigation::compo
  match message {
  Local::ToggleSystemSettings => Message::View(View::ToggleSystemSettings),
  Local::ToggleSettingsPanel => Message::View(View::ToggleSettingsPanel),
- Local::ToggleDiffPanel => Message::View(View::ToggleDiffPanel),
+ Local::ToggleWorkspacePanel => Message::View(View::ToggleWorkspacePanel),
  Local::WorkSidebarToggled => Message::View(View::WorkSidebarToggled),
  Local::ToggleTerminalPanel => Message::View(View::ToggleTerminalPanel),
  Local::TaskPetToggleWindow => Message::View(View::TaskPetToggleWindow),
@@ -24,7 +24,6 @@ pub(in crate::app::components) fn map_message(message: desktop_navigation::compo
  Local::CloseTabs(id, scope) => Message::View(View::CloseTabs(id, scope)),
  Local::TabContextMenu(menu) => Message::View(View::TabContextMenu(menu)),
  Local::TabHovered(value) => Message::View(View::TabHovered(value)),
- Local::FileManagerPanelVisible(value) => Message::View(View::FileManagerPanelVisible(value)),
  Local::OpenProjectInExternalWith(value) => Message::View(View::OpenProjectInExternalWith(value)),
  Local::GatewayServicesTabSelected(value) => Message::View(View::GatewayServicesTabSelected(value)),
  Local::Search => Message::Search(crate::app::message::SearchMessage::Open),

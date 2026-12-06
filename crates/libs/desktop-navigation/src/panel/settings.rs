@@ -55,9 +55,7 @@ pub enum Message {
     OpenSystemSettingsModelDetail(String, String),
     ToggleAboutModal,
     CliCommandsTabSelected(CliCommandsTab),
-    ToggleDiffPanel,
     ToggleGitDiffSummary,
-    FileManagerPanelVisible(bool),
     AutoMaxToggled(bool),
     ToggleMenu(Option<MenuType>),
     GatewayServicesTabSelected(TopBarGatewayTab),
@@ -80,9 +78,7 @@ pub enum Effect {
 pub struct Context<'a> {
     pub state: &'a mut State,
     pub popovers: &'a mut Visibility,
-    pub drag: &'a mut crate::view_layout::drag::State,
     pub git_diff_summary: &'a mut bool,
-    pub file_manager_visible: &'a mut bool,
     pub plugin_catalog_empty: bool,
     pub plugin_loading: bool,
     pub mcp_loading: bool,
@@ -148,25 +144,12 @@ pub fn update(
         }
         Message::ToggleAboutModal => state.show_about_modal = !state.show_about_modal,
         Message::CliCommandsTabSelected(tab) => state.cli_commands_tab = tab,
-        Message::ToggleDiffPanel => {
-            if workspace_mode != WorkspaceMode::Work {
-                state.show_diff = !state.show_diff;
-            }
-        }
         Message::ToggleGitDiffSummary => {
             *app.git_diff_summary = !*app.git_diff_summary;
             return Some(Effect::SavePreference(
                 "show_git_diff_summary",
                 (*app.git_diff_summary).into(),
             ));
-        }
-        Message::FileManagerPanelVisible(visible) => {
-            *app.file_manager_visible = visible;
-            if !visible {
-                app.drag.dragging_file_manager = false;
-                app.drag.file_manager_drag_anchor_x = None;
-            }
-            return Some(Effect::SavePreference("show_file_manager", visible.into()));
         }
         Message::AutoMaxToggled(value) => {
             state.auto_max_mode = value;

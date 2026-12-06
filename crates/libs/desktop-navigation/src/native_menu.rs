@@ -19,7 +19,6 @@ pub struct NativeMenuSnapshot {
     pub locale: config_ui::DesktopLocale,
     pub screen: Screen,
     pub workspace_mode: WorkspaceMode,
-    pub show_file_manager: bool,
     pub file_manager_show_changes: bool,
     pub open_window_tabs: Vec<WindowTabEntry>,
 }
@@ -64,7 +63,6 @@ pub fn menu_sections(snapshot: &NativeMenuSnapshot) -> [(&'static str, Vec<MenuE
             "视图",
             view_menu_entries(
                 snapshot.workspace_mode,
-                snapshot.show_file_manager,
                 snapshot.file_manager_show_changes,
             ),
         ),

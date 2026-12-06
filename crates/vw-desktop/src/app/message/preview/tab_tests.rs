@@ -53,6 +53,7 @@ async fn collect_task_messages(task: Task<Message>) -> Vec<Message> {
 fn open_existing_tab_focuses_preview_and_preserves_single_tab() {
     let mut app = app();
     app.navigation_mode.workspace_mode = crate::app::state::WorkspaceMode::Code;
+    app.navigation_workspace.code_resources_hidden = true;
     app.navigation_tabs.preview_tabs.push(preview_tab("/tmp/a.txt", "a"));
     app.file_manager.show_file_manager = true;
     app.file_manager.file_manager_show_changes = false;
@@ -63,7 +64,7 @@ fn open_existing_tab_focuses_preview_and_preserves_single_tab() {
     assert_eq!(app.navigation_tabs.preview_tabs.len(), 1);
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/tmp/a.txt"));
     assert!(matches!(app.focus_area, FocusArea::Preview));
-    assert!(app.navigation_panels.show_diff);
+    assert!(crate::app::views::project::work_resources::preview_visible(&app));
     assert!(!has_scheduled_action(task));
 }
 
@@ -174,10 +175,9 @@ async fn open_file_in_work_mode_reveals_workspace_files() {
 
     desktop_navigation::panel::work_workspace::update(
         &mut app.navigation_workspace,
-        desktop_navigation::panel::work_workspace::Message::ToggleDiffPanel,
+        desktop_navigation::panel::work_workspace::Message::ToggleWorkspacePanel,
     );
-    assert!(!app.navigation_workspace.work_show_diff);
-    assert!(app.navigation_workspace.work_show_file_manager);
+    assert!(!app.navigation_workspace.resources_showing());
     let _task = update(&mut app, PreviewMessage::Open("/tmp/another.png".to_string()));
     assert!(crate::app::views::project::work_resources::preview_visible(&app));
 }

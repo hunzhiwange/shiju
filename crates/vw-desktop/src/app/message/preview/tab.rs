@@ -283,6 +283,7 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
             app.navigation_workspace.show_workspace_files();
         }
         if in_project && app.navigation_mode.workspace_mode == WorkspaceMode::Code {
+            app.navigation_workspace.code_resources_hidden = false;
             app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;
             app.chat_interaction.chat_panel_fullscreen = false;
             app.chat_interaction.chat_panel_half_fullscreen = false;

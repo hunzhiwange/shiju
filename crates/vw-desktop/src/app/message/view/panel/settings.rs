@@ -604,9 +604,7 @@ fn navigation_message(
         }
         ViewMessage::ToggleAboutModal => Local::ToggleAboutModal,
         ViewMessage::CliCommandsTabSelected(value) => Local::CliCommandsTabSelected(*value),
-        ViewMessage::ToggleDiffPanel => Local::ToggleDiffPanel,
         ViewMessage::ToggleGitDiffSummary => Local::ToggleGitDiffSummary,
-        ViewMessage::FileManagerPanelVisible(value) => Local::FileManagerPanelVisible(*value),
         ViewMessage::AutoMaxToggled(value) => Local::AutoMaxToggled(*value),
         ViewMessage::ToggleMenu(value) => Local::ToggleMenu(*value),
         ViewMessage::GatewayServicesTabSelected(value) => Local::GatewayServicesTabSelected(*value),
@@ -653,9 +651,7 @@ fn update_navigation(
         domain::Context {
             state: &mut app.navigation_panels,
             popovers: &mut app.popover_visibility,
-            drag: &mut app.layout_drag,
             git_diff_summary: &mut app.git.show_git_diff_summary,
-            file_manager_visible: &mut app.file_manager.show_file_manager,
             plugin_catalog_empty: app.skills_settings.plugin_catalog.is_empty(),
             plugin_loading: app.skills_settings.plugin_loading,
             mcp_loading: app.mcp_settings.loading,

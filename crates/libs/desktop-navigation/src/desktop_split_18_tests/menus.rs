@@ -7,7 +7,6 @@ fn test_app(is_project: bool) -> Inputs<'static> {
         screen: if is_project { crate::ui_types::Screen::Project } else { crate::ui_types::Screen::Home },
         active_menu: None,
         workspace_mode: crate::components::top_bar::types::WorkspaceMode::Code,
-        show_file_manager: false,
         file_manager_show_changes: false,
         update_version: None,
     }
@@ -50,12 +49,10 @@ fn edit_menu_renders_project_when_menu_is_closed() {
 fn view_menu_renders_panel_and_mode_toggle_states() {
     let mut app = test_app(true);
     app.active_menu = Some(MenuType::View);
-    app.show_file_manager = false;
     app.file_manager_show_changes = false;
     let _element = view_menu(&app);
     drop(_element);
 
-    app.show_file_manager = true;
     app.file_manager_show_changes = true;
     let _element = view_menu(&app);
 }

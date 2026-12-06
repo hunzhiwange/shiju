@@ -13,8 +13,7 @@ pub fn main_area(
     let half_chat = app.chat_interaction.chat_panel_half_fullscreen;
     let file_only = half_chat && app.file_manager.show_file_manager;
     let chat_fullscreen = app.chat_interaction.chat_panel_fullscreen;
-    let resources = (!chat_fullscreen
-        && (file_only || (!half_chat && work_resources::code_resources_visible(app))))
+    let resources = work_resources::panel_visible(app, WorkspaceMode::Code)
         .then(|| work_resources::view(app, WorkspaceMode::Code, file_only));
     main::main_area(
         MainLayout {

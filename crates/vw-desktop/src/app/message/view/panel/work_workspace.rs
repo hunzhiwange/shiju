@@ -1,11 +1,48 @@
 use super::ViewMessage;
 use crate::app::state::{WorkResourceMode, WorkspaceMode};
+use crate::app::views::project::work_resources;
 use crate::app::{App, Message};
 use desktop_navigation::panel::work_workspace as domain;
 use iced::Task;
 
+fn reveal_code_resources(app: &mut App) {
+    app.navigation_workspace.code_resources_hidden = false;
+    if !work_resources::code_resources_visible(app) {
+        app.navigation_panels.show_diff = true;
+    }
+    app.chat_interaction.chat_panel_fullscreen = false;
+    app.chat_interaction.chat_panel_half_fullscreen = false;
+}
+
 pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
-    if app.navigation_mode.workspace_mode == WorkspaceMode::Code {
+    let mode = app.navigation_mode.workspace_mode;
+    if matches!(message, ViewMessage::ToggleWorkspacePanel) {
+        let visible = work_resources::panel_visible(app, mode);
+        match mode {
+            WorkspaceMode::Work => {
+                domain::update(
+                    &mut app.navigation_workspace,
+                    domain::Message::ToggleWorkspacePanel,
+                );
+            }
+            WorkspaceMode::Code if visible => {
+                app.navigation_workspace.code_resources_hidden = true;
+                app.git.git_diff_fullscreen = false;
+                app.git.git_diff_half_fullscreen = false;
+            }
+            WorkspaceMode::Code => {
+                app.navigation_workspace.code_resources_hidden = false;
+                if !work_resources::panel_visible(app, mode) {
+                    reveal_code_resources(app);
+                }
+            }
+        }
+        if visible {
+            app.layout_drag.cancel_workspace_drag(mode);
+        }
+        return Task::none();
+    }
+    if mode == WorkspaceMode::Code {
         match message {
             ViewMessage::WorkResourceModeSelected(mode) => {
                 app.navigation_workspace.code_resource_mode = mode;
@@ -13,11 +50,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     app.file_manager.show_file_manager = true;
                     app.navigation_panels.show_diff = true;
                 }
-                if !crate::app::views::project::work_resources::code_resources_visible(app) {
-                    app.navigation_panels.show_diff = true;
-                }
-                app.chat_interaction.chat_panel_fullscreen = false;
-                app.chat_interaction.chat_panel_half_fullscreen = false;
+                reveal_code_resources(app);
                 return crate::app::subagents::refresh_visible(app);
             }
             ViewMessage::WorkSplitRatioChanged(ratio) => {
@@ -42,10 +75,6 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkResourceModeSelected(mode) => {
             domain::Message::WorkResourceModeSelected(mode)
         }
-        ViewMessage::ToggleDiffPanel => domain::Message::ToggleDiffPanel,
-        ViewMessage::FileManagerPanelVisible(visible) => {
-            domain::Message::FileManagerPanelVisible(visible)
-        }
         ViewMessage::WorkResourceFullscreenToggled => {
             domain::Message::WorkResourceFullscreenToggled
         }
@@ -58,12 +87,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkSplitRatioChanged(ratio) => domain::Message::WorkSplitRatioChanged(ratio),
         _ => return Task::none(),
     };
-    let refresh_subagents = matches!(
-        message,
-        domain::Message::WorkResourceModeSelected(_)
-            | domain::Message::ToggleDiffPanel
-            | domain::Message::FileManagerPanelVisible(_)
-    );
+    let refresh_subagents = matches!(message, domain::Message::WorkResourceModeSelected(_));
     domain::update(&mut app.navigation_workspace, message);
     if refresh_subagents { crate::app::subagents::refresh_visible(app) } else { Task::none() }
 }

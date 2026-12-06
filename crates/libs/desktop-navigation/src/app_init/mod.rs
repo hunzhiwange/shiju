@@ -14,6 +14,7 @@ fn file_manager_width(cfg: &serde_json::Value) -> f32 {
 pub fn work_workspace() -> crate::panel::work_workspace::State {
     crate::panel::work_workspace::State {
         code_resource_mode: crate::presentation::WorkResourceMode::default(),
+        code_resources_hidden: false,
         work_resource_mode: crate::presentation::WorkResourceMode::default(),
         work_resources_visible: true,
         work_show_diff: true,

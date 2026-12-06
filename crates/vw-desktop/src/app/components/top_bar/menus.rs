@@ -19,10 +19,10 @@ pub(crate) fn file_menu_entries(screen: Screen) -> Vec<MenuEntry> { domain::file
 #[cfg(test)]
 pub(crate) fn edit_menu_entries(is_project: bool) -> Vec<MenuEntry> { domain::edit_menu_entries(is_project).into_iter().map(adapt).collect() }
 #[cfg(test)]
-pub(crate) fn view_menu_entries(workspace_mode: WorkspaceMode, show_file_manager: bool, file_manager_show_changes: bool) -> Vec<MenuEntry> { domain::view_menu_entries(workspace_mode, show_file_manager, file_manager_show_changes).into_iter().map(adapt).collect() }
+pub(crate) fn view_menu_entries(workspace_mode: WorkspaceMode, file_manager_show_changes: bool) -> Vec<MenuEntry> { domain::view_menu_entries(workspace_mode, file_manager_show_changes).into_iter().map(adapt).collect() }
 #[cfg(test)]
 pub(crate) fn help_menu_entries() -> Vec<MenuEntry> { domain::help_menu_entries().into_iter().map(adapt).collect() }
-fn inputs(app: &App) -> domain::Inputs<'_> { domain::Inputs { i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale), screen: app.navigation_tabs.screen, active_menu: app.navigation_panels.active_menu, workspace_mode: app.navigation_mode.workspace_mode, show_file_manager: app.file_manager.show_file_manager, file_manager_show_changes: app.file_manager.file_manager_show_changes, update_version: app.desktop_update.notification_release().map(|r| r.version.as_str()), } }
+fn inputs(app: &App) -> domain::Inputs<'_> { domain::Inputs { i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale), screen: app.navigation_tabs.screen, active_menu: app.navigation_panels.active_menu, workspace_mode: app.navigation_mode.workspace_mode, file_manager_show_changes: app.file_manager.file_manager_show_changes, update_version: app.desktop_update.notification_release().map(|r| r.version.as_str()), } }
 pub(super) fn file_menu(app: &App) -> iced::Element<'_, Message> { domain::file_menu(&inputs(app)).map(map) }
 pub(super) fn edit_menu(app: &App) -> iced::Element<'_, Message> { domain::edit_menu(&inputs(app)).map(map) }
 pub(super) fn view_menu(app: &App) -> iced::Element<'_, Message> { domain::view_menu(&inputs(app)).map(map) }
@@ -37,8 +37,7 @@ domain::Message::GoHome => Message::View(message::ViewMessage::GoHome),
 domain::Message::WorkSidebarToggled => Message::View(message::ViewMessage::WorkSidebarToggled),
 domain::Message::WorkResourceModeSelected(value) => Message::View(message::ViewMessage::WorkResourceModeSelected(value)),
 domain::Message::ToggleSettingsPanel => Message::View(message::ViewMessage::ToggleSettingsPanel),
-domain::Message::FileManagerPanelVisible(value) => Message::View(message::ViewMessage::FileManagerPanelVisible(value)),
-domain::Message::ToggleDiffPanel => Message::View(message::ViewMessage::ToggleDiffPanel),
+domain::Message::ToggleWorkspacePanel => Message::View(message::ViewMessage::ToggleWorkspacePanel),
 domain::Message::ToggleTerminalPanel => Message::View(message::ViewMessage::ToggleTerminalPanel),
 domain::Message::ToggleAboutModal => Message::View(message::ViewMessage::ToggleAboutModal),
 domain::Message::RestartApp => Message::View(message::ViewMessage::RestartApp),

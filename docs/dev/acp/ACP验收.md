@@ -1145,6 +1145,16 @@ Dirac 在 `acpdemo/dirac/` 实际写入 `index.html`、`main.tsx` 和 `README.md
 
 # GLM Agent 验收（2026-11-17）
 
+## GLM Agent 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 使用受管 GLM Agent 1.17.1 v3。首次请求在受管入口门控处拒绝。通过系统安装恢复 `session_model` 后，原会话暴露 Chat → Responses 协议拒绝。网关为受管 GLM 接入现有官方 Token Sharing 中继后，原会话以 HTTP 200、curl 0 完成，耗时 75.209485 秒，SSE 含 1 个 `chat.done`、0 个 `chat.error`。
+
+会话读回 `acp-glm-acp-agent / glm-acp-agent`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。同一会话的中继账本记录 12 次 OpenAI HTTP 200，请求和响应的模型均为 `gpt-6.2-sol`。
+
+GLM 在 `acpdemo/glm-acp-agent/` 完成四次写入，生成 `index.html`、`main.tsx`、`vite.config.mts` 和 `README.md`。静态核对了仓库 Rue 源码引用、纯文本输入、实时字数、刷新恢复及运行说明。未启动页面或执行页面构建。目录外 Git 状态一致，普通文件变化限五个已忽略的 RustCodeGraph 文件。GLM 预设与项目连接选项均读回基线状态，临时网关已退出。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/27-glm-acp-agent.md)
+
+## 2026-11-17 历史验收
+
 结论：通过本次“完整文件创建为终点”验收。普通诊断 authentication_required 单独记录，不作为真实模型成功依据。
 
 - 前置：来源任务5已不存在，已核对接入证据、差异清单、当前注册/安装白名单、派生预设及模型驱动；任务25已有通过及清理记录。代码已拆分至 acp-agent-registry、config-acp-install、agent-config、llm-runtime。旧 .plans/references/rust.md 不存在，使用现有槽位约定。

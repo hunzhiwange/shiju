@@ -1392,6 +1392,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn kilocode_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("kilocode").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1402,7 +1408,7 @@ mod model_connection_acp_bound_protocol_bridge {
         model.provider_id = "openai".into();
         model.capabilities.reasoning = true;
         model.capabilities.temperature = false;
-        if agent == "goose" {
+        if matches!(agent, "goose" | "kilocode") {
             model.capabilities.reasoning_options = Some(vec![model_types::ReasoningOption::Effort {
                 values: vec!["low".into()],
             }]);
@@ -1464,7 +1470,7 @@ mod model_connection_acp_bound_protocol_bridge {
             );
             assert!(requests.try_recv().is_err());
         }
-        if agent == "goose" {
+        if matches!(agent, "goose" | "kilocode") {
             let mut auxiliary = chat_request();
             auxiliary.as_object_mut().unwrap().remove("tools");
             auxiliary["messages"][0]["content"] = json!("Choose an auxiliary title");
@@ -1479,6 +1485,9 @@ mod model_connection_acp_bound_protocol_bridge {
             assert!(wire(reply).await.contains("data: [DONE]"));
             let (_, _, upstream) = requests.try_recv().unwrap();
             assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
+        }
+        if agent == "kilocode" {
+            chat["reasoning_effort"] = json!("low");
         }
         if agent == "droid" {
             chat["temperature"] = json!(1);
@@ -1529,6 +1538,9 @@ mod model_connection_acp_bound_protocol_bridge {
         assert!(upstream.get("top_p").is_none());
         assert!(!upstream.to_string().contains("fixture-conversation"));
         assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
+        if agent == "kilocode" {
+            assert_eq!(upstream["reasoning"], json!({"effort":"low"}));
+        }
         let mut call = data_frames(&first)
             .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
             .unwrap();

@@ -4,14 +4,14 @@
 
 | 原生目标 | 制品与准入 | 待验场景 |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | `@kilocode/cli@7.8.18`，受管修订 `kilocode-7.8.18-model-source-v2`。正式发现和受限启动使用受审的 `reviewed/kilocode acp --pure`。 | API key 连接以 Chat 完成两轮、工具结果回放、取消和撤权。Responses 型 ChatGPT 连接在选模阶段按协议拒绝，推理零请求。 |
+| `aarch64-apple-darwin` | `@kilocode/cli@7.8.18`，受管修订 `kilocode-7.8.18-model-source-v2`。正式发现和受限启动使用受审的 `reviewed/kilocode acp --pure`。 | API key 连接以 Chat 完成两轮、工具结果回放、取消和撤权。自定义 Responses 连接在选模阶段按协议拒绝。官方 OpenAI 订阅使用 Chat → Responses。 |
 | `x86_64-apple-darwin` | 当前受管安装器、`session_model` 能力和 Seatbelt 启动合同仅覆盖 Apple 芯片。Intel 夹具仅核对选模阶段，无需启动制品。 | API key 与 ChatGPT 均按平台拒绝，推理零请求。`cli_local` 的原生安装、账户与隔离对照待在 Intel 设备核验。 |
 
 当前受审 Mach-O 的 SHA-256 为 `ffc69891010b026c41d2c04da987d311adc54408b3f83f7d6712243e1c38c88d`。重签前，固定 npm 平台制品的合同 SHA-256 为 `73e6626784cb314308e035f11b8cb8ab251624a593c2a110abeb94869514a237`。运行时由入口路径、包版本和受审文件摘要共同识别。此前的模型来源与技能回执保留原制品及运行条件，本卡的绑定连接回执尚待采集。
 
 [制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json) · [原生安装器](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py) · [历史模型来源回执](../../../../shiju/acp-model-source/evidence/kilocode.md) · [历史技能验收](../../skill-coexistence/kilocode.md)
 
-旧聊天入口曾统一拒绝绑定连接。共享修复 `5fe52fb082` 以正式驱动、工具能力和已认证的原生协议路由做准入。Kilocode 导入 `@ai-sdk/openai-compatible` Chat Provider，通过会话私有回环请求 `/v1/chat/completions`。主模型与标题使用的辅助模型均映射到同一会话别名，只将短期中继令牌交给子进程。有效的绑定 Chat 路由按现有规则通过，Responses 型 ChatGPT 连接因缺少原生 Chat 路由而拒绝。当前已有实现覆盖此准入路径，生产门控保持原状。
+旧聊天入口曾统一拒绝绑定连接。共享修复 `5fe52fb082` 以正式驱动、工具能力和已认证的原生协议路由做准入。Kilocode 导入 `@ai-sdk/openai-compatible` Chat Provider，通过会话私有回环请求 `/v1/chat/completions`。主模型与标题使用的辅助模型均映射到同一会话别名，只将短期中继令牌交给子进程。Apple 芯片上的受管 Kilo Code 可以通过 ShiJu 网关向已绑定的官方 OpenAI 订阅连接发送 Responses 请求。中继以会话和连接修订为范围回放加密推理及工具历史。
 
 [绑定准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [驱动协议分派](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [会话模型锁](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/kilocode.rs)
 

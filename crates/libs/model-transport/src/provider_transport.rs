@@ -524,8 +524,9 @@ impl ProviderTransport {
         let goose_chat = source == P::Chat && identity.session.ends_with(":goose");
         let hermes_chat = source == P::Chat && identity.session.ends_with(":hermes");
         let iflow_chat = source == P::Chat && identity.session.ends_with(":iflow");
-        // The subscription bridge validates and projects Goose's effort separately.
-        let goose_effort = if goose_chat
+        let kilocode_chat = source == P::Chat && identity.session.ends_with(":kilocode");
+        // These Chat clients express Responses effort as a separate Chat field.
+        let managed_chat_effort = if (goose_chat || kilocode_chat)
             && chatgpt_plan
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
         {
@@ -636,7 +637,7 @@ impl ProviderTransport {
         let goose_subscription = goose_chat
             && chatgpt_plan
             && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
-        if goose_chat && (route.conversion_required || goose_effort.is_some()) && !goose_subscription {
+        if goose_chat && (route.conversion_required || managed_chat_effort.is_some()) && !goose_subscription {
             return Err(StatusCode::FORBIDDEN);
         }
         let hermes_subscription = hermes_chat
@@ -666,9 +667,19 @@ impl ProviderTransport {
         {
             return Err(StatusCode::FORBIDDEN);
         }
+        let kilocode_subscription = kilocode_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openai_chat_token_sharing_bridge(&route);
+        if kilocode_chat
+            && (route.conversion_required || managed_chat_effort.is_some())
+            && !kilocode_subscription
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let inline_chat_subscription =
             cursor_subscription || gemini_subscription || openclaw_chat_subscription || codebuddy_subscription
-                || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription;
+                || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription
+                || kilocode_subscription;
         let auggie_subscription = identity.session.ends_with(":auggie")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -912,7 +923,9 @@ impl ProviderTransport {
                 &identity.model,
                 &serde_json::to_vec(&converted).map_err(|_| StatusCode::BAD_REQUEST)?,
             )?
-        } else if codebuddy_subscription || droid_subscription || goose_subscription || hermes_subscription || iflow_subscription {
+        } else if codebuddy_subscription || droid_subscription || goose_subscription
+            || hermes_subscription || iflow_subscription || kilocode_subscription
+        {
             let chat = serde_json::to_vec(&input).map_err(|_| StatusCode::BAD_REQUEST)?;
             model_protocol::chat::prepare(model, &identity.model, &chat)?
         } else {
@@ -964,7 +977,7 @@ impl ProviderTransport {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
         if (gemini_subscription || openclaw_chat_subscription || codebuddy_subscription || droid_subscription
-            || goose_subscription || hermes_subscription || iflow_subscription)
+            || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
@@ -981,7 +994,7 @@ impl ProviderTransport {
             None
         };
         // Apply the validated effort after the generic request conversion checks.
-        if let Some(effort) = claude_responses_effort.or(goose_effort.as_deref()) {
+        if let Some(effort) = claude_responses_effort.or(managed_chat_effort.as_deref()) {
             if !model_protocol::responses::supports_effort(model, effort) {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }

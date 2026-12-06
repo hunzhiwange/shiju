@@ -194,7 +194,7 @@ pub(crate) fn acp_connection_protocol(
     let openclaw_subscription = agent == "openclaw" && source == Chat;
     let codebuddy_subscription = agent == "codebuddy" && source == Chat && model.connection().is_some();
     let managed_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && matches!(agent, "droid" | "goose" | "hermes" | "iflow")
+        && matches!(agent, "droid" | "goose" | "hermes" | "iflow" | "kilocode")
         && source == Chat
         && model.connection().is_some();
     let conversions = if model.provider_id == "openai"
@@ -218,7 +218,7 @@ pub(crate) fn acp_connection_protocol(
             "codebuddy" if codebuddy_subscription => {
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
             }
-            "droid" | "goose" | "hermes" | "iflow" if managed_chat_subscription => {
+            "droid" | "goose" | "hermes" | "iflow" | "kilocode" if managed_chat_subscription => {
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
             }
             "openclaw" => model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route),

@@ -641,6 +641,14 @@ pnpm exec vite --config acpdemo/iflow/vite.config.mjs
 ```
 
 
+## Kilocode 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 Kilo Code 7.8.18 v2。首次在选模阶段拒绝 Chat → Responses。接通官方订阅中继后，主请求和标题请求的 `reasoning_effort=low` 在路由阶段收到 422。网关按已选订阅模型的目录校验强度，并映射为 Responses `reasoning.effort`。
+
+修复后在原会话重跑，HTTP 200、curl 0、131.271450 秒，SSE 为 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-kilocode / kilocode`、`full_access=true`、`session_model / openai/gpt-6.2-sol`。中继账本有 12 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+工具实际写入 `acpdemo/kilocode/` 下的页面、Rue 源码、Vite 配置和运行说明，并成功构建。jsdom 验证了实时字素计数、草稿保存与恢复、清空和存储失败反馈。真实浏览器未运行。目录外 Git 状态一致，RustCodeGraph 的忽略缓存有变化。预设已恢复停用，临时网关端口均已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/14-kilocode.md)
+
 # Kilocode 验收
 
 2026-11-13：**指定模型实际创建编辑器成功**。批次 14，批次 13 iFlow 已结束归档。按最新授权，以创建完整编辑器文件为终点；未执行浏览器、编辑器构建或额外回归，不将这些检查记为通过。

@@ -502,7 +502,8 @@ impl ProviderTransport {
         }
         let messages_request = path == "/v1/messages";
         let claude_messages = claude_session && messages_request && identity.provider == "openai";
-        let nova_messages = messages_request && identity.session.ends_with(":nova");
+        let amp_messages = messages_request && identity.session.ends_with(":amp-acp");
+        let managed_messages = amp_messages || (messages_request && identity.session.ends_with(":nova"));
         let responses_request = path == "/v1/responses";
         let source = if gemini_request {
             P::Gemini
@@ -515,6 +516,26 @@ impl ProviderTransport {
         };
         let mut input: serde_json::Value =
             serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let managed_messages_token_sharing = managed_messages && chatgpt_plan
+            && cfg!(all(target_os = "macos", target_arch = "aarch64"));
+        if amp_messages && managed_messages_token_sharing && model.capabilities.reasoning {
+            // The fixed Worker enables Claude thinking by default. Let the bound
+            // Responses model choose its default effort and preserve replay blocks.
+            let thinking = &input["thinking"];
+            let worker_default = thinking.as_object().is_some_and(|settings| {
+                match thinking["type"].as_str() {
+                    Some("adaptive") => settings.len() == 1,
+                    Some("enabled") => settings.len() == 2
+                        && thinking["budget_tokens"].as_u64().is_some_and(|budget| {
+                            budget >= 1024 && input["max_tokens"].as_u64().is_some_and(|max| budget < max)
+                        }),
+                    _ => false,
+                }
+            });
+            if worker_default {
+                input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("thinking");
+            }
+        }
         let kimi_effort = if credential.is_kimi_code() {
             kimi_code::effort(&input, source, model)?
         } else {
@@ -551,17 +572,20 @@ impl ProviderTransport {
             &input,
             streaming_requested || ((named_tool_chat || hermes_chat || iflow_chat || qwen_chat) && chatgpt_plan),
         );
-        let nova_token_sharing = nova_messages && chatgpt_plan
-            && cfg!(all(target_os = "macos", target_arch = "aarch64"));
         let conversions =
-            crate::routing_selection::relay_conversions_for_request(claude_messages || nova_token_sharing);
+            crate::routing_selection::relay_conversions_for_request(claude_messages || managed_messages_token_sharing);
         let route = crate::routing_selection::select(
             model,
             source,
             &required,
             &conversions,
             crate::routing_selection::Execution::Relay,
-        )?;
+        )
+        .inspect_err(|status| {
+            if amp_messages && managed_messages_token_sharing {
+                tracing::debug!(status = status.as_u16(), ?required, "Amp subscription route rejected");
+            }
+        })?;
         let native_gemini = source == P::Gemini && !route.conversion_required;
         let native_responses = source == P::Responses && !route.conversion_required;
         let native = source == P::Messages && !route.conversion_required;
@@ -611,9 +635,9 @@ impl ProviderTransport {
         }
         let claude_subscription = claude_codex_oauth
             || (claude_messages && chatgpt_plan && official_responses);
-        let nova_subscription = nova_token_sharing
-            && crate::routing_selection::is_openai_nova_token_sharing_bridge(&route);
-        let messages_subscription = claude_subscription || nova_subscription;
+        let managed_messages_subscription = managed_messages_token_sharing
+            && crate::routing_selection::is_openai_messages_token_sharing_bridge(&route);
+        let messages_subscription = claude_subscription || managed_messages_subscription;
         let cursor_subscription = identity.session.ends_with(":cursor")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
@@ -813,7 +837,7 @@ impl ProviderTransport {
                 &required,
                 upstream_streaming,
                 claude_subscription,
-                nova_subscription,
+                managed_messages_subscription,
             )
             .inspect_err(|status| {
                 tracing::warn!(
@@ -1075,7 +1099,7 @@ impl ProviderTransport {
             || goose_subscription || hermes_subscription || iflow_subscription || kilocode_subscription
             || qoder_subscription || qwen_subscription || trae_subscription || named_tool_subscription
             || dimcode_subscription || dirac_subscription || glm_subscription || grok_subscription
-            || nova_subscription || sigit_subscription)
+            || managed_messages_subscription || sigit_subscription)
             && model.capabilities.reasoning
         {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);

@@ -24,8 +24,8 @@
         }
       },
       "patch_inputs": {
-        "apply.py": "3246f91387082944dc28ac39bb74a8ee04f434fae9dc9fd65cbd857ba5ac0ed5",
-        "local.mjs": "1d9ca86954f98dc40c789eefdc42966612049b106dca79337e36c232ef858ac6"
+        "apply.py": "84f30a228fbc1f1d15a857b868a3fe0a3b5d3887a26fcd2da2d572808af15f49",
+        "local.mjs": "00b715e71328868c5c4e12ff2133a9f750fab9ff7a7d299c9896a7f28cf0992f"
       }
     }
   },
@@ -53,8 +53,8 @@
         }
       },
       "patch_inputs": {
-        "apply.py": "3246f91387082944dc28ac39bb74a8ee04f434fae9dc9fd65cbd857ba5ac0ed5",
-        "local.mjs": "1d9ca86954f98dc40c789eefdc42966612049b106dca79337e36c232ef858ac6"
+        "apply.py": "84f30a228fbc1f1d15a857b868a3fe0a3b5d3887a26fcd2da2d572808af15f49",
+        "local.mjs": "00b715e71328868c5c4e12ff2133a9f750fab9ff7a7d299c9896a7f28cf0992f"
       }
     }
   }

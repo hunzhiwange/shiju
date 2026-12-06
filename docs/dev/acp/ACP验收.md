@@ -1328,6 +1328,14 @@ Rust重型命令经scripts/cargo_slot.py的slot(number=6)串行执行，CARGO_TA
 - 原始配置、请求、响应、SSE、日志、入口收据/构建摘要与快照仅存本机0700目录 `/tmp/shiju-sigit-accept-20261118/`。本次无产品代码修复，复用已验证构建；执行系统安装、诊断、模型/预设/会话API、续传、文件内容与快照检查。未运行新Rust单测、Cargo检查、Clippy、桌面编译、全仓构建/测试、wasm或Makefile；历史单测不计本次证据。旧任务引用.plans/references/rust.md不存在，实际使用现有槽位入口完成安装。
 
 
+## Amp 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验受管 Amp 0.12.0 v6。修复 Python 3.9 安装兼容、Messages 到订阅 Responses 的选模准入、回环单凭据及 Worker 默认思考设置。在同一原会话重放原提示。
+
+最终 HTTP 200、curl 0、69.980358 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error` 和 14 个工具事件。会话读回 `acp-amp-acp / amp-acp`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。订阅中继与用量账本均确认该次回合有 7 条 OpenAI HTTP 200，请求与响应模型均为 `gpt-6.2-sol`。
+
+工具在 `acpdemo/amp-acp/` 写入 `index.html` 和 `README.md`。编辑器、仓库内 Rue 浏览器产物引用和运行说明通过静态核对。目标外 Git 状态一致，摘要差异限于 Git 忽略的 RustCodeGraph 运行文件。有效预设恢复停用并继承 MCP，项目订阅选择一致，临时网关已关闭。浏览器、页面构建和原生组合夹具未运行。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/31-amp-acp.md)
+
 # Amp 验收（2026-11-18）
 
 结论：**已阻塞**。系统安装与预设保存重读成功，但指定模型会话返回 chat.error，未创建文件；不以 HTTP200 或能力声明认定通过。

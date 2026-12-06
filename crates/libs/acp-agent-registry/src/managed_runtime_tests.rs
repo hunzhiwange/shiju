@@ -373,7 +373,7 @@ fn acp_platform_registry_contract_glm_requires_linux_overlay() {
 fn acp_platform_registry_contract_uses_separate_iflow_and_amp_linux_revisions() {
     for (agent, version_directory) in [
         ("iflow", "iflow-0.5.19-model-source-v4"),
-        ("amp-acp", "amp-acp-0.12.0-model-source-linux-v6"),
+        ("amp-acp", "amp-acp-0.12.0-model-source-linux-v7"),
     ] {
         let contract = contract(agent).unwrap();
         assert!(installed_directory(agent, &contract).unwrap().ends_with(version_directory));

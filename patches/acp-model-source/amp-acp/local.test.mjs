@@ -68,6 +68,10 @@ async function withLocalAmp(run) {
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   let received;
   const upstream = createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer test-token' || req.headers['x-api-key'] !== undefined) {
+      res.writeHead(401).end();
+      return;
+    }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     received = JSON.parse(Buffer.concat(chunks).toString());

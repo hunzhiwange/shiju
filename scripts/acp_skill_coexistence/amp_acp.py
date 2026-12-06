@@ -27,7 +27,7 @@ MANAGED = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime"
 PATCHES = ROOT / "patches/acp-model-source/amp-acp"
 VERSION = "0.12.0"
 ENGINE = "0.0.1778732631-gc5875c"
-REVISION = f"amp-acp-{VERSION}-model-source-v5"
+REVISION = f"amp-acp-{VERSION}-model-source-v6"
 
 
 def launch(env):

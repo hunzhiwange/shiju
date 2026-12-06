@@ -294,7 +294,7 @@ export class LocalAmp {
     res.on('close', () => { active.controller.signal.removeEventListener('abort', cancelUpstream); abort.abort(); });
     const upstream = await fetch(new URL('v1/messages', this.endpoint), {
       method: 'POST', redirect: 'error', signal: abort.signal,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.SHIJU_AMP_RELAY_TOKEN}`, 'x-api-key': process.env.SHIJU_AMP_RELAY_TOKEN, 'anthropic-version': '2023-06-01' },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.SHIJU_AMP_RELAY_TOKEN}`, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify(body),
     });
     if (!upstream.ok) {

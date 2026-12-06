@@ -172,7 +172,7 @@ pub fn is_openai_chat_token_sharing_bridge(route: &ProtocolRoute) -> bool {
         && matches!(route.endpoint.authentication, ProtocolAuthentication::Bearer {})
 }
 
-pub fn is_openai_nova_token_sharing_bridge(route: &ProtocolRoute) -> bool {
+pub fn is_openai_messages_token_sharing_bridge(route: &ProtocolRoute) -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && route.binding.provider == "openai"
         && route.source == ModelProtocol::Messages
@@ -244,7 +244,7 @@ pub(super) fn validate_chatgpt_plan(
     required: &[RouteCapability],
     streaming: bool,
     claude_messages: bool,
-    nova_messages: bool,
+    managed_messages: bool,
 ) -> Result<(), StatusCode> {
     use RouteCapability as C;
     if route.target != ModelProtocol::Responses
@@ -254,7 +254,7 @@ pub(super) fn validate_chatgpt_plan(
                 !matches!(capability, C::Text | C::Tools | C::Streaming)
                     && !(claude_messages
                         && matches!(capability, C::StructuredOutput | C::Image | C::ThinkingReplay))
-                    && !(nova_messages && *capability == C::ThinkingReplay)
+                    && !(managed_messages && *capability == C::ThinkingReplay)
             }))
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);

@@ -93,7 +93,7 @@ globalThis.fetch = (input, init) => {
 };
 """
 s = s.replace('\n', '\n' + guard, 1)
-engine.write_text(s, encoding='utf-8', newline='\n')
+engine.write_bytes(s.encode('utf-8'))
 s = entry.read_text(encoding='utf-8')
 replace('class AmpAcpAgent {', 'class AmpAcpAgent {\n  local;')
 replace('    this.client = client;\n    this.transport = transport;', '    this.client = client;\n    this.local = new LocalAmp(this);\n    this.transport = transport;')
@@ -155,7 +155,7 @@ s = s.replace('mcpCapabilities: { http: true, sse: true }', 'mcpCapabilities: { 
 main_start = s.index('if (process.argv.includes("--setup")) {')
 s = s[:main_start] + 'if (process.argv.length !== 2) throw new Error("Amp reviewed adapter requires empty arguments");\nrunAcp();\nprocess.stdin.resume();\n'
 s = s.replace('\n', '\nimport { LocalAmp, ampCommand, localAmpEnvironment, selectedStdio } from "./shiju-local.mjs";\n', 1)
-entry.write_text(s, encoding='utf-8', newline='\n')
+entry.write_bytes(s.encode('utf-8'))
 bridge = root / 'dist/shiju-local.mjs'
 shutil.copy2(Path(__file__).with_name('local.mjs'), bridge)
 if windows:
@@ -179,7 +179,7 @@ if windows:
   return Object.create(null);
 }
 """ + s[end:]
-    bridge.write_text(s, encoding='utf-8', newline='\n')
+    bridge.write_bytes(s.encode('utf-8'))
     sys.exit(0)
 launcher = root / 'dist/amp-cli'
 launcher.write_text('#!/bin/sh\nexec node "$(dirname "$0")/../../@sourcegraph/amp/dist/main.js" "$@"\n')

@@ -1242,14 +1242,28 @@ mod model_connection_acp_bound_protocol_bridge {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
     async fn nova_subscription_replays_messages_tool_results_on_bound_responses() {
+        check_managed_messages_subscription("nova").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn amp_subscription_replays_messages_tool_results_on_bound_responses() {
+        check_managed_messages_subscription("amp-acp").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    async fn check_managed_messages_subscription(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
         let mut binding = subscription_binding();
-        binding.relay.session.push_str(":nova");
+        binding.relay.session.push(':');
+        binding.relay.session.push_str(agent);
         binding.relay.provider = "openai".into();
         let mut model = responses_model(address);
         model.provider_id = binding.relay.provider.clone();
         model.capabilities.reasoning = true;
+        model.limit.context = 16_384;
+        model.limit.output = 4096;
         let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
         let execute = |request: Value| {
             let (transport, binding, model, credential) = (&transport, &binding, &model, &credential);
@@ -1265,6 +1279,9 @@ mod model_connection_acp_bound_protocol_bridge {
 
         let mut request = messages_request();
         request["temperature"] = json!(1.0);
+        if agent == "amp-acp" {
+            request["thinking"] = json!({"type":"adaptive"});
+        }
         let first = wire(execute(request.clone()).await.unwrap()).await;
         assert!(data_frames(&first).any(|event| event["type"] == "message_stop"));
         let (uri, headers, upstream) = requests.try_recv().unwrap();
@@ -1274,6 +1291,7 @@ mod model_connection_acp_bound_protocol_bridge {
         assert_eq!(upstream["store"], false);
         assert!(upstream.get("max_output_tokens").is_none());
         assert!(upstream.get("temperature").is_none());
+        assert!(upstream.get("reasoning").is_none());
 
         let signature = data_frames(&first)
             .find_map(|event| event["delta"]["signature"].as_str().map(str::to_owned))
@@ -1291,6 +1309,10 @@ mod model_connection_acp_bound_protocol_bridge {
                 {"type":"tool_result","tool_use_id":CALL_ID,"content":"found"}
             ]}),
         ]);
+        if agent == "amp-acp" {
+            request["max_tokens"] = json!(4096);
+            request["thinking"] = json!({"type":"enabled","budget_tokens":2048});
+        }
         request["stream"] = false.into();
         let second: Value = serde_json::from_str(&wire(execute(request).await.unwrap()).await).unwrap();
         assert_eq!(second["stop_reason"], "end_turn");

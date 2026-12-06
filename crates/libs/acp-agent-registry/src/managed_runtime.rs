@@ -358,8 +358,8 @@ fn installed_directory(agent: &str, contract: &Contract) -> Result<PathBuf, Stri
     // Install revised contracts beside their prior reviewed runtimes.
     let revision = match agent {
         "glm-acp-agent" if LINUX_GNU => 5,
-        "cursor" => 6,
-        "cortex-code" | "amp-acp" | "harn" | "deepagents" => 5,
+        "amp-acp" | "cursor" => 6,
+        "cortex-code" | "harn" | "deepagents" => 5,
         "pi" => 5,
         "vibe" | "corust-agent" | "sigit" | "snow" | "stakpak" => 4,
         "gemini" | "nova" | "glm-acp-agent" | "aionrs" | "dimcode" | "junie" | "hermes"

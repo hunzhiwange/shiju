@@ -75,6 +75,7 @@ enum Connection {
 #[derive(Clone, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 enum Expected {
+    Selected,
     Reply { turns: Vec<Turn>, revoked_error: String },
     Reject { phase: Phase, error: String },
 }
@@ -254,7 +255,7 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
             Expected::Reject { error, .. } if error.trim().is_empty() => {
                 return Err("a rejection requires the expected error");
             }
-            Expected::Reject { .. } => {}
+            Expected::Selected | Expected::Reject { .. } => {}
         }
     }
     Ok(())
@@ -592,7 +593,7 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             .iter()
             .flat_map(|turn| turn.requests.iter().cloned().map(|request| (request, turn.cancel)))
             .collect(),
-        Expected::Reject { .. } => Vec::new(),
+        Expected::Selected | Expected::Reject { .. } => Vec::new(),
     };
     let capture = Arc::new(Capture {
         opencode_title: (key == "opencode"
@@ -756,9 +757,21 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
         if !status.is_success() || body["selected_model"]["model"] != model {
             return Err("gateway did not persist the selected bound model");
         }
+        if matches!(&case.expected, Expected::Selected)
+            && (body["selected_model"]["source"] != "session_model"
+                || body["selected_model"]["provider_id"] != provider)
+        {
+            return Err("persisted model did not match the bound source and provider");
+        }
     }
-    println!("acp-bound-stage chat");
+    if !matches!(&case.expected, Expected::Selected) {
+        println!("acp-bound-stage chat");
+    }
     match &case.expected {
+        Expected::Selected => {
+            assert_receipts(&capture.seen.lock().unwrap(), 0)?;
+            println!("acp-bound-result phase=selection selected=true inference_requests=0");
+        }
         Expected::Reject { phase: Phase::Chat, error } => {
             let response = chat(
                 &gateway,

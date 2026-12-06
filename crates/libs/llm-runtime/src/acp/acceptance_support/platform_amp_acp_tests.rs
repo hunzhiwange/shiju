@@ -25,7 +25,7 @@ fn acp_platform_amp_acp_contract() {
     let artifact = &evidence["artifact"];
     assert_eq!(artifact["version"], "0.12.0");
     assert_eq!(artifact["engine"], "0.0.1778732631-gc5875c");
-    assert_eq!(artifact["revision"], "amp-acp-0.12.0-model-source-linux-v6");
+    assert_eq!(artifact["revision"], "amp-acp-0.12.0-model-source-linux-v7");
     assert_eq!(artifact["entry"], "dist/index.js");
     assert_eq!(artifact["model_endpoint"], "/v1/messages");
 

@@ -808,6 +808,16 @@ pnpm exec vite --config acpdemo/qoder/vite.config.mjs
 2026-11-13：**指定模型实际创建编辑器成功**。批次 20；批次 19 Qwen 已结束归档。按最新授权，以完整文件创建为终点，未运行浏览器、编辑器构建或创建后的额外回归。
 
 - 沿用租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-snow / snow`、`session_model`、`full_access=true`，未更换模型、账号或引擎。
+## Qwen Code 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 Qwen Code 0.26.7。首次选模拒绝 Chat → Responses。接通已绑定的官方 OpenAI Token Sharing 后，复验发现非流式 Chat 请求被拒绝，随后复用 Responses 流缓冲返回 Chat JSON。
+
+在原会话重放原提示，HTTP 200、curl 0、183.428540 秒，SSE 含 1 个 `chat.done`、0 个 `chat.error`。会话读回 `acp-qwen / qwen`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。中继账本确认 15 条成功的 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+Qwen 在 `acpdemo/qwen/` 写入 5 个文件。页面静态检查和本地 Chrome 两项行为测试通过。目标外 Git 状态一致，普通文件差异为受忽略的 RustCodeGraph 运行文件。Qwen 已恢复停用，项目连接与基线一致，两次隔离网关均已退出。
+
+网关构建、订阅选模和中继定向检查通过。原生 Chat API key 夹具在请求字段比对失败，单独验证的 Responses 型 API key 在选模被拒绝，推理零请求。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/19-qwen.md)
+
 - 复用前批已构建 CLI 的独立副本及现有开发配置启动临时网关 `127.0.0.1:52132`；二进制 SHA-256 `ae98ea828c3d489fd0409ea31d6d6fefb325bb1159f33f28972582e2b5399739`。本项未修改 Rust、安装器或补丁，未运行 Cargo、Clippy 或单元测试。
 - 系统安装 HTTP 200、curl 0、2.171400 秒，安装状态 false → true。解析入口 `/Users/xiangmin/.shiju-harness-dev/acp-runtime/snow-0.9.14-model-source-v1/node_modules/.bin/snow --acp`；版本命令退出码 0，输出 0.9.14。独立诊断 HTTP 200、curl 0、0.995240 秒，connected；模型来源 HTTP 200、curl 0，session_model supported、已审查 Darwin arm64 / 0.9.14。
 - 真实创建请求 HTTP 200、curl 0、127.753565 秒，终态 `chat.done`，无 chat.error。事件：chat.context_loaded ×1、chat.step_start ×1、chat.delta ×31、chat.tool ×52、chat.session_updated ×2、chat.step_finish ×1、chat.done ×1。提示要求实际调用工具创建文件，完成后简短回复，不运行额外测试。旧租户空参数审批后未生成文件的问题本次未复现，无需削弱权限检查。

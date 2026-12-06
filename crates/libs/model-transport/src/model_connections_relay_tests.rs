@@ -1139,7 +1139,7 @@ mod model_connection_acp_bound_protocol_bridge {
                         .iter()
                         .any(|item| item["type"] == "function_call_output");
                     let interrupted = request["input"].to_string().contains("interrupt fixture");
-                    let auxiliary_title = ["Choose a Hermes title", "Choose an iFlow title"]
+                    let auxiliary_title = ["Choose a Hermes title", "Choose an iFlow title", "Choose a Qwen title"]
                         .iter().any(|prompt| request["input"].to_string().contains(prompt));
                     let streaming = request["stream"] == true;
                     capture.send((uri, headers, request)).unwrap();
@@ -1404,6 +1404,12 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn qwen_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("qwen").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     async fn check_chat_subscription_tool_history(agent: &str) {
         let (address, mut requests, server) = responses_api_inner(true).await;
         let transport = ProviderTransport::new().unwrap();
@@ -1475,6 +1481,19 @@ mod model_connection_acp_bound_protocol_bridge {
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
             assert!(requests.try_recv().is_err());
+        }
+        if agent == "qwen" {
+            let mut auxiliary = chat_request();
+            auxiliary["stream"] = false.into();
+            auxiliary["messages"][0]["content"] = "Choose a Qwen title".into();
+            let reply = execute(&binding, auxiliary, CancellationToken::new()).await.unwrap();
+            assert_eq!(reply.headers()["content-type"], "application/json");
+            let reply: Value = serde_json::from_str(&wire(reply).await).unwrap();
+            assert_eq!(reply["choices"][0]["message"]["content"], "Rue editor");
+            let (_, _, upstream) = requests.try_recv().unwrap();
+            assert_eq!(upstream["stream"], true);
+            assert_eq!(upstream["tools"][0]["name"], "lookup");
+            assert!(upstream.get("max_output_tokens").is_none());
         }
         if matches!(agent, "goose" | "kilocode") {
             let mut auxiliary = chat_request();

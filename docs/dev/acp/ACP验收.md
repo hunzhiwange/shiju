@@ -862,6 +862,14 @@ Trae 在 `acpdemo/trae/` 实际写入 4 个文件。静态检查和两项 Chrome
 
 # Mistral Vibe 验收
 
+## Mistral Vibe 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关复验第 22 项。受管安装 Mistral Vibe 3.0.4 v4 后，`session_model` 读回支持。原提示首次 HTTP 200，300 秒时 curl 超时退出 28。按原请求续传后 HTTP 200、curl 0、45.248099 秒，完整 SSE 有 1 个 `chat.done`、0 个 `chat.error`，5 个写入调用完成。
+
+会话读回 `acp-vibe / vibe`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。中继账本确认 32 条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+Vibe 在 `acpdemo/vibe/` 写入 5 个文件。静态核对和 Chrome 功能检查通过，设计检查有 9 项失败。目标目录外 Git 状态一致，普通文件差异限于 5 个受忽略的 RustCodeGraph 运行文件。预设已恢复停用，订阅连接与基线一致，编辑器服务已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/22-vibe.md)
+
 2026-11-13：**指定模型实际创建编辑器成功**。批次 22，批次 21 TRAE 已归档。按最新授权，以完整文件创建为终点；未启动页面，未执行浏览器、编辑器构建或创建后的额外回归，不将页面行为记为通过。
 
 - 租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`，`acp-vibe / vibe`、`session_model`、`full_access=true`。未更换模型、账号或执行引擎。

@@ -1520,6 +1520,12 @@ mod model_connection_acp_bound_protocol_bridge {
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[tokio::test]
+    async fn mimo_code_subscription_replays_bound_responses_tool_history() {
+        check_chat_subscription_tool_history("mimo-code").await;
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
     async fn poolside_subscription_replays_bound_responses_tool_history() {
         check_chat_subscription_tool_history("poolside").await;
     }

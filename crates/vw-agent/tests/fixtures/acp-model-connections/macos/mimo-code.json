@@ -132,11 +132,7 @@
             "model": "gpt-6.1-sol",
             "client_protocol": "chat",
             "upstream_protocol": "responses",
-            "expected": {
-              "outcome": "reject",
-              "phase": "selection",
-              "error": "此 ACP 不支持所选连接的模型协议"
-            }
+            "expected": {"outcome": "selected"}
           }
         ]
       }

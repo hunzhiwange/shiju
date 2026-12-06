@@ -1900,3 +1900,11 @@ Harn 在 `acpdemo/harn/` 实际写入四个文件。静态核对了 Rue 源码�
 归档无法恢复的会话后，用原提示在替代会话完成验收。HTTP 200、curl 0、47.963968 秒，SSE 一个 `chat.done`、零个 `chat.error`。执行期间读回 `acp-vtcode / vtcode`、`full_access=true`、`connected=true` 和 `session_model / openai/gpt-6.2-sol`。五条 OpenAI 推理均为 HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
 
 一个原生补丁调用写入 `acpdemo/vtcode/index.html` 和 `README.md`。静态核对本仓库 Rue 浏览器构建、纯文本输入、实时字数、草稿恢复及运行说明。目标外仅两个 Git 忽略的 RustCodeGraph 运行文件变化。有效预设、连接和安装状态恢复，四个临时网关均退出。两项定向测试通过。未运行页面或浏览器。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/38-vtcode.md)
+
+## MiMo Code 回执（OpenAI 订阅）
+
+2026-12-07 在 macOS ARM 开发网关安装并核实受管 MiMo Code 0.1.17 v1。首轮 HTTP 200、curl 0，在选模阶段拒绝 Chat → Responses。修复接通已绑定的官方 OpenAI Token Sharing。原会话复验 HTTP 200、curl 0、63.000746 秒，一个 `chat.done`、零个 `chat.error`。运行中读回 `acp-mimo-code / mimo-code`、`full_access=true`、`connected=true` 和 `session_model / openai/gpt-6.2-sol`。
+
+原提示通过宿主工具写入 `index.html`。原生重复写入被隔离策略拒绝，工具报错后遗漏说明。原生会话恢复拒绝后归档该会话。替代会话通过工具写入并读回 `README.md`，HTTP 200、curl 0、22.034881 秒，一个 `chat.done`、零个 `chat.error`。两会话共十三条 OpenAI HTTP 200，请求和响应模型均为 `gpt-6.2-sol`。
+
+静态核对本仓库 Rue 浏览器构建、纯文本输入、实时字数、草稿保存恢复和运行说明。目标外只有四个 Git 忽略的 RustCodeGraph 运行文件变化。预设已恢复，项目连接读回一致，临时网关退出 0。两项定向测试各通过一项。未运行页面或浏览器。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/39-mimo-code.md)

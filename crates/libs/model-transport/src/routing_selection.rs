@@ -165,6 +165,13 @@ pub fn is_openai_gemini_subscription_bridge(route: &ProtocolRoute) -> bool {
         && matches!(route.endpoint.authentication, ProtocolAuthentication::Bearer {})
 }
 
+pub fn is_openclaw_subscription_bridge(route: &ProtocolRoute) -> bool {
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && is_openai_chat_responses_bridge(route)
+        && route.endpoint.url == "https://api.openai.com/v1/responses"
+        && matches!(route.endpoint.authentication, ProtocolAuthentication::Bearer {})
+}
+
 fn supported_authentication(authentication: &ProtocolAuthentication) -> bool {
     match authentication {
         ProtocolAuthentication::None {}

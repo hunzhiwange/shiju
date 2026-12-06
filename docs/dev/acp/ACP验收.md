@@ -400,6 +400,14 @@ pnpm exec vite --config acpdemo/gemini/vite.config.mjs
 
 # OpenClaw 验收
 
+## OpenClaw 回执（OpenAI 订阅）
+
+2026-12-06，原会话以 `acp-openclaw / openclaw`、`session_model / openai/gpt-6.2-sol` 重放原提示。受管 Chat 客户端经会话绑定中继使用 OpenAI Responses。HTTP 200、curl 退出 0、141.824 秒，1 个 `chat.done`、0 个 `chat.error`。同会话 12 条订阅推理均返回 HTTP 200。
+
+原会话以工具写入 `acpdemo/openclaw/` 中的编辑器和运行说明。Chrome 验证实时字数、刷新恢复和清空后的恢复，页面和资源错误均为 0。连接、预设和安装配置读回一致，临时网关和页面服务器已停止。 [任务回执](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/6-openclaw.md)
+
+## 历史 DeepSeek Flash 验收
+
 2026-11-12：**编辑器创建成功**。按用户本轮要求，以实际创建编辑器文件为验收终点；未启动页面、未运行浏览器行为验证、构建或 Cargo 检查，不将这些检查记为通过。
 
 - 网关 `127.0.0.1:42617`；沿用最近验收租户 `10001 / 100010005`，模型 `alibaba-token-plan-cn/deepseek-v4.1-flash-1017`；`acp-openclaw / openclaw`、`session_model`、`full_access=true`。未更换模型、账号或引擎。

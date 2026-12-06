@@ -95,7 +95,7 @@
             "connection": "chat_gpt",
             "model": "gpt-6.1-sol",
             "model_reasoning": true,
-            "client_protocol": "responses",
+            "client_protocol": "chat",
             "upstream_protocol": "responses",
             "expected": {
               "outcome": "reply",

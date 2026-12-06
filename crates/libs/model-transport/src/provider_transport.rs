@@ -582,6 +582,13 @@ impl ProviderTransport {
         let cursor_subscription = identity.session.ends_with(":cursor")
             && (chatgpt_plan || codex_quota.is_some())
             && crate::routing_selection::is_openai_chat_responses_bridge(&route);
+        let openclaw_chat = source == P::Chat && identity.session.ends_with(":openclaw");
+        let openclaw_chat_subscription = openclaw_chat
+            && chatgpt_plan
+            && crate::routing_selection::is_openclaw_subscription_bridge(&route);
+        if openclaw_chat && route.conversion_required && !openclaw_chat_subscription {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let gemini_subscription = identity.session.ends_with(":gemini")
             && chatgpt_plan
             && crate::routing_selection::is_openai_gemini_subscription_bridge(&route);
@@ -870,7 +877,7 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
-        if cursor_subscription || auggie_subscription || gemini_subscription {
+        if cursor_subscription || auggie_subscription || gemini_subscription || openclaw_chat_subscription {
             // Chat validation already checked the limit against the bound model.
             // Subscription Responses supplies its own generation limit.
             body.as_object_mut()
@@ -882,7 +889,7 @@ impl ProviderTransport {
         {
             prepare_chatgpt_plan(&mut body, false, identity)?;
         }
-        if gemini_subscription && model.capabilities.reasoning {
+        if (gemini_subscription || openclaw_chat_subscription) && model.capabilities.reasoning {
             body["include"] = serde_json::json!(["reasoning.encrypted_content"]);
         }
         let auggie_turn = if auggie_subscription {
@@ -933,7 +940,7 @@ impl ProviderTransport {
                 body["instructions"] = "".into();
             }
         }
-        let inline_chat_history = if (cursor_subscription || gemini_subscription)
+        let inline_chat_history = if (cursor_subscription || gemini_subscription || openclaw_chat_subscription)
             && matches!(&credential, CredentialSource::Bound(_))
         {
             let connection = model.connection().ok_or(StatusCode::FORBIDDEN)?;

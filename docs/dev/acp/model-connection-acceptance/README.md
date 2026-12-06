@@ -83,7 +83,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 | [`mimo-code`](macos/mimo-code.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
 | [`nova`](macos/nova.md) | 缺制品<br>键 Messages 预期拒绝（平台）<br>订阅 Messages → Responses 预期拒绝（平台） | 受审记录<br>键 Messages 回环待验<br>订阅 Messages → Responses 预期拒绝（协议） |
 | [`omp`](macos/omp.md) | 安装记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议）<br>键 Chat 预期拒绝（模型能力） |
-| [`openclaw`](macos/openclaw.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Responses 回环待验 |
+| [`openclaw`](macos/openclaw.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 回环待验 |
 | [`opencode`](macos/opencode.md) | 安装记录<br>键 Responses 预期拒绝（平台）<br>订阅 Responses 预期拒绝（平台） | 受审记录<br>键 Responses 回环待验<br>订阅 Responses 回环待验<br>键 Responses 预期拒绝（模型能力） |
 | [`pi`](macos/pi.md) | 受审记录<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |
 | [`poolside`](macos/poolside.md) | 缺制品<br>键 Chat 预期拒绝（平台）<br>订阅 Chat → Responses 预期拒绝（平台） | 受审记录<br>键 Chat 回环待验<br>订阅 Chat → Responses 预期拒绝（协议） |

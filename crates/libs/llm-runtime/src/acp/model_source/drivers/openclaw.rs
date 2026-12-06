@@ -1,6 +1,6 @@
 use super::AcpLaunchProfile;
 use acp_types::PermissionMode;
-use agent_client_protocol::McpServer;
+use agent_client_protocol::{McpServer, McpServerStdio};
 use serde_json::{Map, Value, json};
 use std::{
     collections::HashMap,
@@ -15,25 +15,6 @@ const LINUX_GNU: bool = cfg!(all(
     target_env = "gnu",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
-
-/// Select the reviewed native protocol for an OpenAI connection on Apple silicon.
-pub(crate) fn uses_native_responses(api: &model_types::ApiInfo, provider: &str) -> bool {
-    use model_protocols::{ModelProtocol::Responses, ProtocolAuthentication};
-    use model_transport::routing_selection::{Execution, select_api};
-    use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
-
-    let capabilities = [Text, Streaming, Tools];
-    cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && provider == "openai"
-        && select_api(api, provider, Responses, &capabilities, &capabilities, &[], Execution::Relay)
-            .is_ok_and(|route| {
-                route.endpoint.url == "https://api.openai.com/v1/responses"
-                    && matches!(
-                        route.endpoint.authentication,
-                        ProtocolAuthentication::Bearer {} | ProtocolAuthentication::OAuthBearer {}
-                    )
-            })
-}
 
 /// OpenClaw 2026.10.10 ACP is only a bridge. Put the provider on an owned
 /// foreground Gateway, and bind the bridge explicitly to its fresh loopback port.
@@ -122,15 +103,6 @@ pub(crate) fn configure_with_mcp(
         None
     };
     let state = if restricted { profile.directory().join("native") } else { state_directory(profile)? };
-    let api = if profile.model_has_connection
-        && profile.model_api.as_ref().is_some_and(|api| {
-            uses_native_responses(api, &profile.binding.identity().provider)
-        })
-    {
-        "openai-responses"
-    } else {
-        "openai-completions"
-    };
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
     let mut bytes = [0u8; 32];
@@ -152,7 +124,7 @@ pub(crate) fn configure_with_mcp(
             "heartbeat":{"every":"0m"}, "skipBootstrap":true}},
         "models":{"mode":"replace","providers":{"session-provider":{
             "baseUrl":format!("{endpoint}/v1"), "apiKey":"${VW_OPENCLAW_RELAY_TOKEN}",
-            "api":api, "models":[{"id":profile.model_alias,"name":"Session model",
+            "api":"openai-completions", "models":[{"id":profile.model_alias,"name":"Session model",
                 "contextWindow":profile.model_context_limit.max(16000), "maxTokens":profile.model_output_limit.max(1),
                 "reasoning":false,"input":profile.model_input_modalities()}]
         }}}
@@ -300,9 +272,8 @@ pub(crate) fn project_mcp<S>(
         anyhow::ensure!(
             command.is_some()
                 && server.command.is_absolute()
-                && server.args.iter().all(|arg| literal_mcp_value(arg))
-                && server.env.is_empty(),
-            "OpenClaw managed stdio MCP requires a literal absolute command and no environment overrides"
+                && server.args.iter().all(|arg| literal_mcp_value(arg)),
+            "OpenClaw managed stdio MCP requires a literal absolute command and arguments"
         );
         anyhow::ensure!(
             !server.name.is_empty()
@@ -312,13 +283,44 @@ pub(crate) fn project_mcp<S>(
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')),
             "OpenClaw managed MCP server name is invalid"
         );
-        let entry = json!({"transport":"stdio", "command":command, "args":server.args});
+        let mut entry = json!({"transport":"stdio", "command":command, "args":server.args});
+        if !server.env.is_empty() {
+            let browse_root = std::env::home_dir()
+                .map(|home| config_runtime_paths::home_config_dir(home).join("bin/browse"));
+            anyhow::ensure!(
+                browse_root.as_deref().is_some_and(|root| preserves_managed_browse_update_guard(server, root)),
+                "OpenClaw managed stdio MCP rejects environment overrides outside the managed Browse update guard"
+            );
+            entry["env"] = json!({"OPENCODE_BROWSER_AUTO_UPDATE":"off"});
+        }
         anyhow::ensure!(
             servers.insert(server.name.clone(), entry).is_none(),
             "OpenClaw managed MCP server names must be unique"
         );
     }
     Ok(servers)
+}
+
+fn preserves_managed_browse_update_guard(server: &McpServerStdio, root: &Path) -> bool {
+    let [guard] = server.env.as_slice() else { return false };
+    let Ok(relative) = server.command.strip_prefix(root) else { return false };
+    let mut components = relative.components();
+    let (Some(std::path::Component::Normal(version)), Some(std::path::Component::Normal(binary)), None) =
+        (components.next(), components.next(), components.next())
+    else { return false };
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && server.name == "browse"
+        && server.args == ["mcp"]
+        && binary == "browse"
+        && version.to_str().is_some_and(|version| {
+            version.strip_prefix('v').is_some_and(|version| {
+                version.split('.').count() == 3
+                    && version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            })
+        })
+        && guard.name == "OPENCODE_BROWSER_AUTO_UPDATE"
+        && guard.value == "off"
+        && server.command.canonicalize().is_ok_and(|command| command == server.command)
 }
 
 fn literal_mcp_value(value: &str) -> bool {

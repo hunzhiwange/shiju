@@ -177,17 +177,8 @@ pub(crate) fn acp_connection_protocol(
     {
         return Err(Reason::UnsupportedModelCapability.message());
     }
-    let source = if agent == "openclaw"
-        && crate::acp::model_source::drivers::openclaw::uses_native_responses(
-            &model.api,
-            &model.provider_id,
-        )
-    {
-        Responses
-    } else {
-        crate::acp::model_source::drivers::source_protocol(agent, &model.api)
-            .map_err(|_| Reason::UnsupportedProtocol.message())?
-    };
+    let source = crate::acp::model_source::drivers::source_protocol(agent, &model.api)
+        .map_err(|_| Reason::UnsupportedProtocol.message())?;
     let required = [Text, Streaming, Tools];
     let responses = [ConversionSupport {
         source,
@@ -200,9 +191,10 @@ pub(crate) fn acp_connection_protocol(
     let gemini_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && agent == "gemini"
         && source == Gemini;
+    let openclaw_subscription = agent == "openclaw" && source == Chat;
     let conversions = if model.provider_id == "openai"
         && (matches!((agent, source), ("claude", Messages) | ("cursor", Chat))
-            || auggie_subscription || gemini_subscription)
+            || auggie_subscription || gemini_subscription || openclaw_subscription)
     {
         &responses[..]
     } else {
@@ -217,6 +209,7 @@ pub(crate) fn acp_connection_protocol(
         let supported = match agent {
             "claude" => crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route),
             "cursor" => model_transport::routing_selection::is_openai_chat_responses_bridge(&route),
+            "openclaw" => model_transport::routing_selection::is_openclaw_subscription_bridge(&route),
             "gemini" if gemini_subscription => {
                 model_transport::routing_selection::is_openai_gemini_subscription_bridge(&route)
             }

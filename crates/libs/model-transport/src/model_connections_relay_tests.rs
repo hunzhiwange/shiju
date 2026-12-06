@@ -1349,6 +1349,64 @@ mod model_connection_acp_bound_protocol_bridge {
         server.abort();
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    async fn openclaw_chat_subscription_replays_bound_responses_tool_history() {
+        let (address, mut requests, server) = responses_api_inner(true).await;
+        let transport = ProviderTransport::new().unwrap();
+        let mut binding = subscription_binding();
+        binding.relay.provider = "openai".into();
+        binding.relay.session = "openclaw-loopback:openclaw".into();
+        let mut model = responses_model(address);
+        model.provider_id = "openai".into();
+        model.capabilities.reasoning = true;
+        let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let execute = |binding, body: Value, cancel| {
+            let (transport, model, credential) = (&transport, &model, &credential);
+            with_loopback_chatgpt(address, async move {
+                transport.execute_bound(
+                    binding, model, credential, CHAT, body.to_string().as_bytes(), cancel,
+                ).await
+            })
+        };
+        let mut chat = chat_request();
+        let first = wire(execute(&binding, chat.clone(), CancellationToken::new()).await.unwrap()).await;
+        assert!(!first.contains("fixture-auggie-ciphertext"));
+        let (uri, headers, upstream) = requests.try_recv().unwrap();
+        assert_eq!(uri.path(), "/v1/responses");
+        assert_eq!(headers["authorization"], "Bearer fixture-subscription");
+        assert_eq!(upstream["store"], false);
+        assert_eq!(upstream["include"], json!(["reasoning.encrypted_content"]));
+        let mut call = data_frames(&first)
+            .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
+            .unwrap();
+        call.as_object_mut().unwrap().remove("index");
+        chat["messages"].as_array_mut().unwrap().extend([
+            json!({"role":"assistant","content":null,"tool_calls":[call]}),
+            json!({"role":"tool","tool_call_id":CALL_ID,"content":"found"}),
+        ]);
+        let second = wire(execute(&binding, chat.clone(), CancellationToken::new()).await.unwrap()).await;
+        assert!(second.contains("data: [DONE]"));
+        let (_, _, upstream) = requests.try_recv().unwrap();
+        assert_eq!(upstream["input"][1]["encrypted_content"], "fixture-auggie-ciphertext");
+        assert_eq!(upstream["input"][2]["call_id"], CALL_ID);
+        assert_eq!(upstream["input"][3]["call_id"], CALL_ID);
+        assert_eq!(upstream["input"][3]["output"], "found");
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert_eq!(
+            execute(&binding, chat.clone(), cancelled).await.unwrap_err(),
+            StatusCode::REQUEST_TIMEOUT,
+        );
+        let revoked = ConnectionRelayIdentity { revision: "revoked".into(), ..binding.clone() };
+        assert_eq!(
+            execute(&revoked, chat, CancellationToken::new()).await.unwrap_err(),
+            StatusCode::FORBIDDEN,
+        );
+        assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+
     #[tokio::test]
     async fn auggie_subscription_streams_and_replays_opaque_reasoning() {
         let (address, mut requests, server) = responses_api_inner(true).await;

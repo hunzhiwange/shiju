@@ -317,6 +317,14 @@ pnpm exec vite --config acpdemo/opencode/vite.config.mjs
 
 本次验收使用独立修复版网关；用户原 42617 实例未被重启。后续重启到包含本次修改的构建后即可使用修复后的错误映射。临时测试服务已停止，构建槽位已释放，缓存保留。
 
+## OpenCode 回执（OpenAI 订阅）
+
+2026-12-06 在 macOS ARM 开发网关复验受管 OpenCode 1.19.5。安装接口返回已安装，`acp-opencode` 已启用，受审可执行文件的版本和 SHA-256 与安装合同一致。Rue.js 项目已选中可推理的 `openai / chatgpt-token-sharing`，供应商目录公布 `gpt-6.2-sol`。会话读回确认 `acp-opencode / opencode`、`full_access=true` 和 `session_model / openai/gpt-6.2-sol`。ACP 选项在执行时返回 `connected=true`，结束后返回 `connected=false`，选模仍可读回。
+
+原提示在新会话中返回 HTTP 200、curl 退出 0，耗时 104.329 秒。SSE 有 1 个 `chat.done`、0 个 `chat.error`，一次成功的编辑工具调用新增 6 个文件。首次 Chrome 检查通过实时计数、刷新恢复和清空，默认 `/favicon.ico` 返回 404。沿用同一会话补写内联图标，HTTP 200、curl 退出 0，耗时 22.403 秒，SSE 有 1 个 `chat.done`、0 个 `chat.error`，编辑工具成功更新 `index.html`。同会话中继账本分别记录 14 条和 4 条 HTTP 200 成功请求，请求和响应模型均为 `gpt-6.2-sol`。
+
+按 README 启动后，Chrome 实测输入 ABC 时计数为 3，输入含中文、换行和组合 emoji 的文本时计数为 6，刷新后正文及计数恢复，清空并刷新后保持为 0。最终控制台错误和 HTTP 资源错误均为 0，Vite 生产构建通过。产物位于 `acpdemo/opencode/`，通过仓库别名加载本仓库的 `@rue-js/rue` 源码。目标目录外的 Git 状态一致，普通文件摘要记录到 5 个 Git 忽略的 RustCodeGraph 运行文件变化。连接选择、预设及安装状态均与基线一致，验收启动的 Vite 和 Chrome 已关闭。 [任务卡](../../../.plans/2026-12-06-ACP-OpenAI订阅验收/archive/3-opencode.md)
+
 # GitHub Copilot 验收
 
 2026-11-12：**编辑器创建成功**。按用户本轮要求，以编辑器文件创建完成为验收终点；未执行浏览器行为验证、构建或 Cargo 检查，不将这些检查记为通过。

@@ -123,8 +123,9 @@ async fn started(
 }
 
 #[tokio::test]
-async fn workflow_gateway_entry_resolves_explicit_execution_agent() -> Result<()> {
-    use vw_api_agent_scheduler::TASK_BOARD_CREATE_DETAILS_METADATA_KEY;
+async fn task_board_execution_ownership_keeps_snapshot_until_reentry() -> Result<()> {
+    use task_scheduler::task_board::{WORKFLOW_STEP_EXECUTION_KEY, workflow_step_execution};
+    use vw_api_agent_scheduler::{AgentSchedulerBulkCommandRequest, AgentSchedulerCopyTaskRequest, TASK_BOARD_CREATE_DETAILS_METADATA_KEY, TASK_REPLY_PROFILE_PREFIX};
 
     let directory = tempfile::tempdir()?;
     let context = owned_scheduler_context(directory.path())?;
@@ -137,130 +138,138 @@ async fn workflow_gateway_entry_resolves_explicit_execution_agent() -> Result<()
         actions: Mutex::new(commands),
     });
     gateway.store = store;
-    let workflow: TaskPoolWorkflowSnapshotDto = serde_json::from_value(json!({
+    let mut workflow: TaskPoolWorkflowSnapshotDto = serde_json::from_value(json!({
         "id":"agent-selection", "label":"Agent selection", "initial_status_key":"human",
         "statuses":[{"key":"human","label":"Human","category":"unstarted"},
             {"key":"agent","label":"Agent","category":"started"}],
         "steps":[{"status_key":"human","handoff":{"kind":"keep_assignee"}},
-            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"worker","instructions":"Run the task","completion_status_key":"human"}}]
+            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"retired-agent","instructions":"Run the task",
+                "completion_status_key":"human","execution":{"model":"conn/v1","reasoning_effort":"high"}}}]
     }))?;
     gateway.store.save_task_board_workflow(&context, &workflow)?;
-
-    let mut invalid = super::cases::create_task_request("invalid-agent");
-    invalid.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
-        "execution_agent": {"agent": "main", "acp_agent": "invalid"},
+    let mut request = super::cases::create_task_request("handoff");
+    request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
+        "execution_agent": {"agent": "main", "acp_agent": "codex"},
     });
-    assert!(gateway.create_task_scoped(context.clone(), invalid).await.is_err());
-    assert!(gateway.store.load_task(&context, &TaskId::new("invalid-agent")?)?.is_none());
-
-    let mut stale_workflow = workflow.clone();
-    let TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } = &mut stale_workflow.steps[1].handoff
-    else {
-        unreachable!("agent step");
-    };
-    *agent_id = "retired-agent".into();
-    gateway.store.save_task_board_workflow(&context, &stale_workflow)?;
-    let mut unavailable = super::cases::create_task_request("unavailable-default");
-    unavailable.metadata = json!({"task_board.status_key": "agent"});
-    assert!(gateway.create_task_scoped(context.clone(), unavailable).await.is_err());
-
-    let mut explicit = super::cases::create_task_request("handoff");
-    explicit.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
-        "execution_agent": {"agent": "main"},
-    });
-    let created = gateway.create_task_scoped(context.clone(), explicit.clone()).await?;
+    let created = gateway.create_task_scoped(context.clone(), request.clone()).await?;
     assert_eq!(created.task.status, AgentTaskStatusDto::Draft);
+    assert!(move_step(&gateway, &context, "agent").await.is_err());
+
+    let first_handoff: TaskPoolWorkflowStepHandoffDto = serde_json::from_value(json!({
+        "kind":"agent","agent_id":"worker","instructions":"Run the task",
+        "completion_status_key":"human","execution":{"model":"conn/v1","reasoning_effort":"high"}
+    }))?;
+    workflow = gateway.update_task_board_workflow_handoff(
+        "project".into(), context.clone(), AgentSchedulerUpdateWorkflowHandoffRequest {
+            status_key: "agent".into(),
+            expected_workflow: Some(workflow.clone()),
+            handoff: first_handoff.clone(),
+        },
+    ).await?.workflow.unwrap();
+
     move_step(&gateway, &context, "agent").await?;
     let first = started(&mut rx).await?;
-    assert_eq!(first.agent.as_deref(), Some("main"));
+    assert_eq!(first.agent.as_deref(), Some("worker"));
+    assert!(first.acp_agent.is_none());
+    assert!(first.prompt.contains("Run the task"));
+    let before = gateway.store.load_task(&context, &first.task_id)?.unwrap();
+    let entry = workflow_step_execution(&before)?.unwrap();
+    assert_eq!(entry.entry_revision, 2);
+    assert_eq!(entry.handoff, first_handoff);
+    let replay = gateway.create_task_scoped(context.clone(), request).await?;
+    assert!(replay.task.metadata.get(WORKFLOW_STEP_EXECUTION_KEY).is_none());
+    assert!(replay.task.metadata.get("agent").is_none());
+
+    let copied = gateway.copy_task(
+        context.clone(),
+        "handoff".into(),
+        AgentSchedulerCopyTaskRequest { request_id: uuid::Uuid::new_v4().to_string() },
+    ).await?;
+    let copied = gateway.store.load_task(&context, &TaskId::new(copied.task_id)?)?.unwrap();
+    assert!(workflow_step_execution(&copied)?.is_none());
+    assert!(copied.metadata.get("agent").is_none());
+
+    for patch in [
+        json!({"model":"conn/override"}),
+        json!({"agent":"main"}),
+        json!({"acp_agent":"codex"}),
+        json!({"reasoning_effort":"low"}),
+        json!({"metadata_merge":{"model":"conn/override"}}),
+        json!({"metadata_remove_keys":["reasoning_effort"]}),
+        json!({"metadata_merge":{(WORKFLOW_STEP_EXECUTION_KEY): {}}}),
+        json!({"metadata_remove_keys":[WORKFLOW_STEP_EXECUTION_KEY]}),
+    ] {
+        let patch: AgentSchedulerTaskMetadataPatchDto = serde_json::from_value(patch)?;
+        assert!(gateway.update_task_metadata(
+            "project".into(), context.clone(), "handoff".into(),
+            AgentSchedulerTaskMetadataUpdateRequest { patch: patch.clone(), reason: None },
+        ).await.is_err());
+        let command = AgentSchedulerCommandRequest {
+            task_id: "handoff".into(),
+            command: AgentSchedulerCommandKindDto::UpdateMetadata,
+            max_concurrent: None,
+            reason: None,
+            payload: AgentSchedulerCommandPayloadDto { metadata_update: Some(patch), ..Default::default() },
+        };
+        let bulk = gateway.bulk_command("project".into(), context.clone(), AgentSchedulerBulkCommandRequest {
+            commands: vec![command], stop_on_error: false,
+        }).await?;
+        assert_eq!((bulk.accepted, bulk.rejected), (0, 1));
+    }
+    let unchanged = gateway.store.load_task(&context, &first.task_id)?.unwrap();
+    assert_eq!(workflow_step_execution(&unchanged)?, Some(entry));
+
     actions.send(StepAction::Fail)?;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let task = gateway.store.load_task(&context, &first.task_id)?.unwrap();
-            if task.status == AgentTaskStatus::Failed {
-                assert_eq!(task.metadata["task_board.status_key"], "agent");
+            if gateway.store.load_task(&context, &first.task_id)?.unwrap().status == AgentTaskStatus::Failed {
                 return Ok::<_, anyhow::Error>(());
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    })
-    .await??;
-    assert_eq!(
-        gateway.store.load_run(&context, &first.run_id)?.unwrap().status,
-        AgentRunStatus::Failed,
-    );
-
-    gateway.command(
-        "project".into(),
-        context.clone(),
-        AgentSchedulerCommandRequest {
-            task_id: first.task_id.as_str().into(),
-            command: AgentSchedulerCommandKindDto::Retry,
-            max_concurrent: None,
-            reason: None,
-            payload: Default::default(),
+    }).await??;
+    let replacement = serde_json::from_value(json!({
+        "kind":"agent","agent_id":"agent-a","instructions":"Check the result",
+        "completion_status_key":"human","execution":{"model":"conn/v2","tool_ids":[]}
+    }))?;
+    gateway.update_task_board_workflow_handoff(
+        "project".into(), context.clone(), AgentSchedulerUpdateWorkflowHandoffRequest {
+            status_key: "agent".into(),
+            expected_workflow: Some(workflow),
+            handoff: replacement,
         },
     ).await?;
+
+    gateway.command("project".into(), context.clone(), AgentSchedulerCommandRequest {
+        task_id: "handoff".into(),
+        command: AgentSchedulerCommandKindDto::Retry,
+        max_concurrent: None,
+        reason: None,
+        payload: Default::default(),
+    }).await?;
     let retried = started(&mut rx).await?;
-    assert_eq!(retried.task_id, first.task_id);
-    assert_ne!(retried.run_id, first.run_id);
-    assert_eq!(retried.agent.as_deref(), Some("main"));
-    let same_step = gateway.update_task_metadata(
-        "project".into(), context.clone(), "handoff".into(),
-        AgentSchedulerTaskMetadataUpdateRequest {
-            patch: AgentSchedulerTaskMetadataPatchDto {
-                status_key: Some("agent".into()),
-                ..Default::default()
-            },
-            reason: None,
-        },
-    ).await?;
-    assert_eq!(same_step.task.run_id.as_deref(), Some(retried.run_id.as_str()));
-    actions.send(StepAction::Finish)?;
+    assert_eq!(retried.agent.as_deref(), Some("worker"));
+    assert!(retried.prompt.contains("Run the task"));
+    actions.send(StepAction::Complete)?;
     finished(&gateway, &context, &retried.run_id).await?;
+    let next_step = gateway.store.load_task(&context, &first.task_id)?.unwrap();
+    assert!(workflow_step_execution(&next_step)?.is_none());
+    assert!(next_step.metadata.get("agent").is_none());
+    let detail = gateway.task_detail(context.clone(), "handoff".into()).await?;
+    assert_eq!(detail.reply_agent, Some(format!("{TASK_REPLY_PROFILE_PREFIX}worker")));
 
-    let mut metadata_entry = super::cases::create_task_request("metadata-handoff");
-    metadata_entry.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
-        "execution_agent": {"agent": "main"},
-    });
-    gateway.create_task_scoped(context.clone(), metadata_entry).await?;
-    gateway.update_task_metadata(
-        "project".into(), context.clone(), "metadata-handoff".into(),
-        AgentSchedulerTaskMetadataUpdateRequest {
-            patch: AgentSchedulerTaskMetadataPatchDto {
-                status_key: Some("agent".into()),
-                ..Default::default()
-            },
-            reason: None,
-        },
-    ).await?;
-    let from_metadata = started(&mut rx).await?;
-    assert_eq!(from_metadata.task_id.as_str(), "metadata-handoff");
-    assert_eq!(from_metadata.agent.as_deref(), Some("main"));
-    actions.send(StepAction::Finish)?;
-    finished(&gateway, &context, &from_metadata.run_id).await?;
-
-    gateway.create_task_scoped(context.clone(), explicit).await?;
-    gateway.store.save_task_board_workflow(&context, &workflow)?;
-    move_step(&gateway, &context, "human").await?;
     move_step(&gateway, &context, "agent").await?;
-    let inherited = started(&mut rx).await?;
-    assert_eq!(inherited.agent.as_deref(), Some("worker"));
+    let later = started(&mut rx).await?;
+    assert_eq!(later.agent.as_deref(), Some("agent-a"));
+    assert!(later.prompt.contains("Check the result"));
+    let newer = gateway.store.load_task(&context, &first.task_id)?.unwrap();
+    assert_eq!(newer.metadata[WORKFLOW_STEP_EXECUTION_KEY]["handoff"]["execution"]["model"], "conn/v2");
+    let stale = gateway.store.transition_task_status_with_metadata(
+        &context, &first.task_id, AgentTaskStatus::Running, before.metadata, TimestampMs(500),
+    ).unwrap_err();
+    assert!(stale.to_string().contains("workflow step changed"));
     actions.send(StepAction::Finish)?;
-    finished(&gateway, &context, &inherited.run_id).await?;
-
-    let mut acp = super::cases::create_task_request("explicit-acp");
-    acp.metadata = json!({"task_board.status_key": "agent"});
-    acp.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
-        "execution_agent": {"agent": "main", "acp_agent": "codex"},
-    });
-    gateway.store.save_task_board_workflow(&context, &stale_workflow)?;
-    gateway.create_task_scoped(context.clone(), acp).await?;
-    let acp = started(&mut rx).await?;
-    assert_eq!(acp.agent.as_deref(), Some("acp-codex"));
-    assert_eq!(acp.acp_agent.as_deref(), Some("codex"));
-    actions.send(StepAction::Finish)?;
-    finished(&gateway, &context, &acp.run_id).await?;
+    finished(&gateway, &context, &later.run_id).await?;
     Ok(())
 }
 
@@ -284,7 +293,7 @@ async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> 
         "statuses":[{"key":"human","label":"Human","category":"unstarted"},
             {"key":"agent","label":"Agent","category":"started"}],
         "steps":[{"status_key":"human","handoff":{"kind":"keep_assignee"}},
-            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"retired-agent","instructions":"Run the task","completion_status_key":"human"}}]
+            {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main","instructions":"Run the task","completion_status_key":"human"}}]
     }))?;
     gateway.store.save_task_board_workflow(&context, &workflow)?;
 
@@ -295,7 +304,6 @@ async fn workflow_gateway_entry_wakes_original_parent_after_batch_reparent() -> 
         let mut request = super::cases::create_task_request(id);
         request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = json!({
             "parent_task_id": "phase-parent", "subtask_phase": phase,
-            "execution_agent": {"agent": "main"},
         });
         gateway.create_task_scoped(context.clone(), request).await?;
     }
@@ -405,7 +413,9 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     gateway.create_task_scoped(context.clone(), first_request.clone()).await?;
     let first = started(&mut rx).await?;
     assert_eq!(first.task_id.as_str(), FIRST);
-    assert_eq!(first.agent.as_deref(), Some("main"));
+    assert_eq!(first.agent.as_deref(), Some("worker"));
+    assert!(first.prompt.contains("Build the task"));
+    assert!(!first.prompt.contains("Review the task"));
     for (id, parent, phase, status) in [
         (PEER, PARENT, 1, "build"),
         (LATER, PARENT, 3, "human"),
@@ -808,5 +818,45 @@ async fn workflow_handoff_manual_takeover_rejects_old_run_and_isolates_scopes() 
                 .is_err()
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn task_board_execution_ownership_creation_ignores_legacy_settings() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let context = owned_scheduler_context(directory.path())?;
+    let gateway = StoreBackedAgentSchedulerGateway::default();
+    let mut request = super::cases::create_task_request("legacy-settings");
+    request.metadata = json!({
+        "model": "legacy-model", "agent": "legacy-profile", "acp_agent": "codex",
+        "reasoning_effort": "high", "task_board.entry_revision": 100,
+        "task_board.step_execution": {"injected": true},
+        "task_board.execution_agent_override": {"agent": "legacy-profile"},
+    });
+    let created = gateway.create_task_scoped(context.clone(), request).await?;
+    let stored = gateway.store.load_task(&context, &TaskId::new(created.task_id)?)?.unwrap();
+    for key in ["model", "agent", "acp_agent", "reasoning_effort", "task_board.step_execution",
+        "task_board.execution_agent_override"] {
+        assert!(stored.metadata.get(key).is_none(), "unexpected task execution field {key}");
+        assert!(created.task.metadata.get(key).is_none(), "unexpected public field {key}");
+    }
+    assert_eq!(stored.metadata["task_board.entry_revision"], 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn task_board_execution_ownership_independent_scheduler_keeps_routing() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let context = owned_scheduler_context(directory.path())?;
+    let gateway = StoreBackedAgentSchedulerGateway::default();
+    let mut request = super::cases::create_task_request("independent-settings");
+    request.kind = vw_api_agent_scheduler::AgentTaskKindDto::Infinite;
+    request.status = Some(AgentTaskStatusDto::Draft);
+    request.metadata = json!({"model": "conn/model", "agent": "main", "reasoning_effort": "high"});
+    let created = gateway.create_task_scoped(context, request).await?;
+    assert_eq!(created.task.metadata["model"], "conn/model");
+    assert_eq!(created.task.metadata["agent"], "main");
+    assert_eq!(created.task.metadata["reasoning_effort"], "high");
+    assert!(created.task.metadata.get("task_board.entry_revision").is_none());
     Ok(())
 }

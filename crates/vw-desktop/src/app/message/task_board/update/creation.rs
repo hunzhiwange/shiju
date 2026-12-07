@@ -1,5 +1,5 @@
 use super::{
-    MAIN_AGENT_KEY, next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
+    next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
     sync_task_board_gateway_snapshot,
 };
 use crate::app::components::system_settings::task_settings::{catalog, properties, releases};
@@ -134,11 +134,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 source.expanded = !source.expanded;
             }
         }
-        Event::ToggleExecutionSettings => {
-            state.execution_settings_open = !state.execution_settings_open;
-            board.task_board_executor_popover = false;
-            board.task_board_model_popover = false;
-        }
+
         Event::EditField(Some(Field::Project | Field::Parent))
         | Event::PickProject(_)
         | Event::SetParent(_) if state.creating_subtask => {
@@ -582,7 +578,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         scheduled_at = Some(scheduled.to_rfc3339());
     }
     let Some(mut task) =
-        forms::task_from_draft(&board.task_board_draft, status.status, MAIN_AGENT_KEY)
+        forms::task_from_draft(&board.task_board_draft, status.status)
     else {
         return Task::none();
     };
@@ -599,7 +595,6 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         due_date: state.due_date.clone(),
         parent_task_id: state.parent_id.clone(),
         subtask_phase: state.parent_id.as_ref().and(state.subtask_phase),
-        execution_agent: draft::create_execution_agent(&board.task_board_draft),
         source_comment_id: state.comment_source.as_ref().map(|source| source.comment_id.clone()),
         child_task_ids: state.child_ids.clone(),
         properties: board.task_board_draft.property_changes.clone(),
@@ -644,9 +639,6 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
             task.id = created.task_id;
             task.description = created.task.title;
             task.scheduled_at = created.task.next_scheduled_at;
-            task.agent = created.task.metadata["agent"].as_str().map(str::to_owned);
-            let acp_agent = created.task.metadata["acp_agent"].as_str().map(str::to_owned);
-            draft::set_task_executor_selection(&mut task, acp_agent);
             task.archived = details.archived;
             task.resolved = details.resolved;
             task.resolution = details.resolution;
@@ -685,10 +677,7 @@ fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
         draft::reset_create_draft(
             &mut board.task_board_draft,
             &mut board.task_board_prompt_editor,
-            board.task_board_last_model.clone(),
-            board.task_board_last_acp_agent.clone(),
         );
-        draft::inherit_workflow_execution_agent(&mut board.task_board_draft);
         let open = open_created_task(app, project, task);
         return Task::batch([
             open,
@@ -711,7 +700,6 @@ fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
         board.create.parent_id = None;
         board.create.subtask_phase = None;
     }
-    draft::inherit_workflow_execution_agent(&mut board.task_board_draft);
     board.create.child_ids.clear();
     board.create.schedule = None;
     board.create.retry_request = None;

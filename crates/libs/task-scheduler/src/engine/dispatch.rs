@@ -56,6 +56,12 @@ pub fn task_lifecycle_dispatch_eligibility(
 ) -> Result<LifecycleDispatchEligibility> {
     let status_key = dispatch_status_key(task);
     let mut eligibility = LifecycleBridge::new(workflow).dispatch_eligibility(&status_key)?;
+    if crate::task_board::workflow_step_execution(task)?.is_some()
+        && !eligibility.status.status_category.is_terminal()
+    {
+        eligibility.status.runtime_status = AgentTaskStatus::Queued;
+        eligibility.eligible = true;
+    }
     if eligibility.status.runtime_status != task.status {
         bail!(
             "workflow status `{}` maps to runtime `{}`, task {} has runtime `{}`",

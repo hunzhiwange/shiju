@@ -16,7 +16,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
     AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation,
     AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyMutation,
-    AgentSchedulerTaskExecutionAgentDto, AgentSchedulerTaskPropertyOption,
+    AgentSchedulerTaskPropertyOption,
     TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
 };
 use vw_api_chat_identity::ReasoningEffortDto;
@@ -106,7 +106,7 @@ use task_scheduler::store::tasks::{
     AgentTaskBoardUpdate, AgentTaskDagNode, AgentTaskFilter, NewAgentTask, StoredAgentTask,
 };
 use task_scheduler::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
-use task_scheduler::task_board::{AgentTaskBoardService, WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY};
+use task_scheduler::task_board::AgentTaskBoardService;
 use task_scheduler::task_graph::{
     AgentTaskDependency, TaskGraph, TaskGraphReadiness, TaskGraphTaskSnapshot,
 };
@@ -195,7 +195,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     async fn validate_step_handoff(
         &self, context: &(impl AgentSchedulerStorageContext + ?Sized), key: &str,
         workflow: &vw_api_task::TaskPoolWorkflowSnapshotDto,
-        execution_agent: Option<&AgentSchedulerTaskExecutionAgentDto>,
     ) -> Result<(), ApiError> {
         use vw_api_task::TaskPoolWorkflowStepHandoffDto;
         let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(workflow);
@@ -203,13 +202,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let handoff = &bridge.step(key).map_err(map_bad_request)?.handoff;
         let scope = context.storage_scope().map_err(map_scheduler_error)?;
         let tenant = scope.project_scope().tenant_scope();
-        if let Some(selection) = execution_agent
-            && !H::execution_agent_matches(tenant, &selection.agent, selection.acp_agent.as_deref()).await
-        {
-            return Err(ApiError::bad_request(
-                "workflow execution agent is unavailable or does not match the ACP backend",
-            ));
-        }
         match handoff {
             TaskPoolWorkflowStepHandoffDto::KeepAssignee => Ok(()),
             TaskPoolWorkflowStepHandoffDto::Member { member_id } => {
@@ -219,7 +211,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 Ok(())
             },
             TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => {
-                if execution_agent.is_none() && !H::agent_exists(tenant, agent_id).await {
+                if !H::agent_exists(tenant, agent_id).await {
                     return Err(ApiError::bad_request(format!("unknown agent: {agent_id}")));
                 }
                 Ok(())
@@ -247,24 +239,10 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             ));
         }
         let key = key.trim();
-        let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(workflow);
-        let step = bridge.step(key).map_err(map_bad_request)?;
-        let execution_agent = match &step.handoff {
-            vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { .. } => {
-                if task_scheduler::task_board::task_board_status_key(&task) == key {
-                    return Ok(());
-                }
-                task.metadata
-                    .get(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY)
-                    .cloned()
-                    .map(serde_json::from_value)
-                    .transpose()
-                    .map_err(|error| map_bad_request(error.into()))?
-            }
-            _ => None,
-        };
-        self.validate_step_handoff(context, key, workflow, execution_agent.as_ref())
-            .await
+        if task_scheduler::task_board::task_board_status_key(&task) == key {
+            return Ok(());
+        }
+        self.validate_step_handoff(context, key, workflow).await
     }
 
     fn wake_after_handoff(&self, context: &(impl AgentSchedulerStorageContext + ?Sized)) -> Result<(), ApiError> {
@@ -755,12 +733,13 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let source = task_scheduler::task_board::task_board_status_key(&current);
         let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(&workflow);
         let target = bridge.resolve_status(&source).map_err(map_bad_request)?;
-        if target.runtime_status != AgentTaskStatus::Queued {
+        let entry = task_scheduler::task_board::workflow_step_execution(&current).map_err(map_bad_request)?;
+        if entry.is_none() && target.runtime_status != AgentTaskStatus::Queued {
             return Err(ApiError::bad_request("current step does not hand off to an agent"));
         }
         let metadata = current.metadata.clone();
         self.store.transition_task_status_with_metadata(
-            project_path, &task.id, target.runtime_status, metadata, now_ms,
+            project_path, &task.id, AgentTaskStatus::Queued, metadata, now_ms,
         ).map_err(map_scheduler_command_error)?
             .ok_or_else(|| ApiError::not_found("task not found"))?;
         Ok(())

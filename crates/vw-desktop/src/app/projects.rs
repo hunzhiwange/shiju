@@ -288,10 +288,6 @@ impl App {
         self.task_board.task_board_log_scan_cursor = 0;
         self.task_board.task_board_timeout_scan_cursor = 0;
         self.task_board.task_board_schedule_scan_cursor = 0;
-        self.task_board.task_board_executor_popover = false;
-        self.task_board.task_board_bulk_executor_popover = false;
-        self.task_board.task_board_bulk_model_popover = false;
-        self.task_board.task_board_model_popover = false;
         self.task_board.task_board_worktree_maintenance_in_flight = false;
         self.task_board.task_board_worktree_snapshot_loading = false;
         self.task_board.task_board_worktree_slot_recycle_in_flight = false;

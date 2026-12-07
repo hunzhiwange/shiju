@@ -1,14 +1,11 @@
 use std::time::Duration;
 
 use crate::app::components::system_settings_common::{
-    primary_action_btn_style, rounded_action_btn_style, settings_toggle,
+    primary_action_btn_style, settings_toggle,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
-use desktop_assets::assets::Icon;
-use desktop_task_board::creation::Event as CreationEvent;
-use desktop_ui_controls::system_settings_common::settings_icon_tile_style;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, widget::Tree};
 use iced::keyboard::{self, Key, key::Named};
 use iced::theme::palette;
@@ -18,11 +15,6 @@ use iced::{
     Alignment, Border, Color, Element, Event, Font, Length, Point, Rectangle, Renderer, Shadow,
     Size, Theme, Vector, mouse, window,
 };
-
-use super::super::super::detail::property_rows as ui;
-
-#[path = "create_border_beam.rs"]
-mod border_beam;
 
 pub(super) fn can_submit(app: &App) -> bool {
     let board = &app.task_board;
@@ -64,59 +56,12 @@ pub(super) fn view(app: &App, i18n: I18n, width: f32, can_submit: bool) -> Eleme
         "创建任务"
     });
     let submit = submit_button(submit_label, can_submit);
-    let expanded = create.execution_settings_open;
-    let execution = execution_button(i18n, expanded, enabled);
-    let options = row![execution, continued].spacing(12).align_y(Alignment::Center).wrap();
     let actions: Element<'_, Message> = if width >= 580.0 {
-        row![options, submit].spacing(12).align_y(Alignment::Center).into()
+        row![continued, submit].spacing(12).align_y(Alignment::Center).into()
     } else {
-        column![options, submit].spacing(8).align_x(Alignment::End).into()
+        column![continued, submit].spacing(8).align_x(Alignment::End).into()
     };
-
-    let settings = (expanded && enabled).then(|| {
-        container(super::super::create_execution_controls(app))
-            .padding([8, 10])
-            .width(Length::Fill)
-            .style(settings_icon_tile_style)
-    });
-    column![]
-        .extend(settings.map(Into::into))
-        .push(container(actions).align_right(Length::Fill))
-        .spacing(8)
-        .into()
-}
-
-fn execution_button(i18n: I18n, expanded: bool, enabled: bool) -> Element<'static, Message> {
-    let content = row![
-        ui::mark(Icon::Sliders),
-        text(i18n.__("智能体执行设置")).size(12),
-        ui::mark(if expanded { Icon::ChevronDown } else { Icon::ChevronRight }),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
-    let toggle =
-        button(content)
-            .padding([7, 9])
-            .style(move |theme, status| {
-                let mut style = rounded_action_btn_style(theme, status);
-                let accent = theme.palette().primary;
-                style.border.radius = border_beam::BUTTON_RADIUS.into();
-                if status != button::Status::Disabled {
-                    let tint = match status {
-                        button::Status::Pressed => 0.18,
-                        button::Status::Hovered => 0.12,
-                        _ if expanded => 0.11,
-                        _ => 0.055,
-                    };
-                    style.background = Some(accent.scale_alpha(tint).into());
-                    style.border.color = accent.scale_alpha(if expanded { 0.35 } else { 0.14 });
-                }
-                style
-            })
-            .on_press_maybe(enabled.then_some(
-                TaskBoardMessage::Creation(CreationEvent::ToggleExecutionSettings).into(),
-            ));
-    stack![toggle, border_beam::view(enabled)].into()
+    container(actions).align_right(Length::Fill).into()
 }
 
 fn submit_button(label: &str, enabled: bool) -> Element<'_, Message> {

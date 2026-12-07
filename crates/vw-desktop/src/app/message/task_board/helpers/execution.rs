@@ -169,7 +169,12 @@ pub(crate) async fn create_task_via_agent_scheduler(
     mut task: Task,
     workflow_id: String,
 ) -> Result<Task, String> {
-    let request = agent_scheduler_new_task_request(&task, &workflow_id);
+    let details = vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto {
+        task_type: Some(task.task_type),
+        title_color: task.title_color,
+        ..Default::default()
+    };
+    let request = agent_scheduler_new_board_task_request(&task, &workflow_id, &details);
     let scope = resolve_task_board_scheduler_scope(&project_path).await?;
     let client = crate::app::config::gateway_client()?;
     let created = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
@@ -205,7 +210,13 @@ pub(crate) fn send_agent_scheduler_command(
     iced::Task::perform(
         async move {
             let task_id = task.id.clone();
-            let create_request = agent_scheduler_create_task_request(&task, &workflow_id);
+            let details = vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto {
+                task_type: Some(task.task_type),
+                title_color: task.title_color,
+                ..Default::default()
+            };
+            let mut create_request = agent_scheduler_new_board_task_request(&task, &workflow_id, &details);
+            create_request.generate_task_id = false;
             let scope = resolve_task_board_scheduler_scope(&project_path).await?;
             let client = crate::app::config::gateway_client()?;
             let create_response =

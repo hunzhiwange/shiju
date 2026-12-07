@@ -89,7 +89,6 @@ fn detail_entry_selects_basic_and_preserves_log_entry() {
     let opened = update_local(
         local_state(&mut app),
         TaskBoardMessage::ViewTaskLogs { project_path: "/work".into(), task_id: "task-1".into() },
-        "main",
     );
     assert!(matches!(opened, Ok(LocalEffect::OpenDetail(task)) if task.id == "task-1"));
     assert_eq!(app.task_board_detail_tab, TaskBoardDetailTab::Logs);
@@ -99,14 +98,13 @@ fn detail_entry_selects_basic_and_preserves_log_entry() {
     let opened = update_local(
         local_state(&mut app),
         TaskBoardMessage::OpenTaskDetail { project_path: "/work".into(), task_id: "task-1".into() },
-        "main",
     );
     assert!(matches!(opened, Ok(LocalEffect::OpenDetail(task)) if task.status == TaskStatus::Running));
     assert_eq!(app.task_board_detail_tab, TaskBoardDetailTab::Basic);
 
     app.task_board_draft.prompt = "unsaved edit".into();
     for tab in [TaskBoardDetailTab::Logs, TaskBoardDetailTab::Basic] {
-        let _ = update_local(local_state(&mut app), TaskBoardMessage::SelectDetailTab(tab), "main");
+        let _ = update_local(local_state(&mut app), TaskBoardMessage::SelectDetailTab(tab));
         assert_eq!(app.task_board_detail_tab, tab);
         assert_eq!(app.task_board_draft.prompt, "unsaved edit");
     }

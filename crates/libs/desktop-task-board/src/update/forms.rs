@@ -1,15 +1,12 @@
 //! 创建、复制及编辑任务的表单转换。
 use desktop_task_model::{Task, TaskDraft, TaskStatus};
-use crate::draft::{normalize_task_model, set_task_executor_selection, set_draft_executor_selection};
-use desktop_task_model::{TaskImportRecord, normalize_task_acp_agent_input};
+use crate::draft::{normalize_task_model, set_task_executor_selection};
+use desktop_task_model::TaskImportRecord;
 
 pub fn duplicate_task(source_task: Task, initial_status: TaskStatus) -> Task {
     let mut copied_task = Task::new(source_task.priority);
     copied_task.task_type = source_task.task_type;
     copied_task.assignee = source_task.assignee;
-    copied_task.model = source_task.model;
-    copied_task.acp_agent = source_task.acp_agent;
-    copied_task.reasoning_effort = source_task.reasoning_effort;
     copied_task.description = source_task.description;
     copied_task.title_color = source_task.title_color;
     copied_task.prompt = source_task.prompt;
@@ -18,15 +15,7 @@ pub fn duplicate_task(source_task: Task, initial_status: TaskStatus) -> Task {
     copied_task
 }
 
-pub fn resplit_legacy_task(source: Task, queued_status: TaskStatus) -> Task {
-    let agent = source.agent.clone();
-    let mut task = duplicate_task(source, queued_status);
-    task.agent = agent;
-    task.auto_promote_delay_ms = None;
-    task
-}
-
-pub fn task_from_draft(draft: &TaskDraft, initial_status: TaskStatus, main_agent_key: &str) -> Option<Task> {
+pub fn task_from_draft(draft: &TaskDraft, initial_status: TaskStatus) -> Option<Task> {
     let title = draft.description.trim();
     let prompt = if draft.prompt.trim().is_empty() { title } else { draft.prompt.as_str() };
     if prompt.is_empty() {
@@ -36,16 +25,10 @@ pub fn task_from_draft(draft: &TaskDraft, initial_status: TaskStatus, main_agent
     let auto_promote_delay_seconds: u64 =
         draft.auto_promote_delay_seconds.parse().unwrap_or(0);
     let auto_promote_delay_ms = auto_promote_delay_seconds.saturating_mul(1000);
-    let model = normalize_task_model(&draft.model);
 
     let mut task = Task::new(priority);
     task.task_type = draft.task_type;
     task.status = initial_status;
-    task.model = model;
-    task.agent =
-        draft.agent.clone().or_else(|| Some(main_agent_key.to_string()));
-    set_task_executor_selection(&mut task, draft.acp_agent.clone());
-    task.reasoning_effort = draft.reasoning_effort;
     task.description = title.to_owned();
     task.prompt = prompt.to_owned();
     task.auto_promote_delay_ms =
@@ -53,61 +36,29 @@ pub fn task_from_draft(draft: &TaskDraft, initial_status: TaskStatus, main_agent
     Some(task)
 }
 
-pub fn apply_task_draft(task: &mut Task, draft: &TaskDraft, main_agent_key: &str, now_ms: u64) {
+pub fn apply_task_draft(task: &mut Task, draft: &TaskDraft, now_ms: u64) {
     task.priority = draft.priority.parse().unwrap_or(task.priority);
-    task.model = normalize_task_model(&draft.model);
-    task.agent =
-        draft.agent.clone().or_else(|| Some(main_agent_key.to_string()));
-    set_task_executor_selection(task, draft.acp_agent.clone());
-    task.reasoning_effort = draft.reasoning_effort;
     task.prompt = draft.prompt.clone();
     task.updated_at_ms = now_ms;
 }
 
-fn tasks_from_import(imported: Vec<TaskImportRecord>, default_priority: u32, draft: &TaskDraft, initial_status: TaskStatus, main_agent_key: &str) -> Vec<Task> {
+fn tasks_from_import(imported: Vec<TaskImportRecord>, default_priority: u32, draft: &TaskDraft, initial_status: TaskStatus) -> Vec<Task> {
     let mut tasks_to_create = Vec::new();
             for record in imported {
                 let mut task = Task::new(record.priority.unwrap_or(default_priority));
                 task.task_type = draft.task_type;
                 task.status = initial_status;
                 task.prompt = record.prompt;
-                task.model = record.model.unwrap_or_else(|| draft.model.clone());
-                task.agent = record
-                    .agent
-                    .or_else(|| draft.agent.clone())
-                    .or_else(|| Some(main_agent_key.to_string()));
-                set_task_executor_selection(
-                    &mut task,
-                    record
-                        .acp_agent
-                        .as_deref()
-                        .and_then(normalize_task_acp_agent_input)
-                        .or_else(|| draft.acp_agent.clone()),
-                );
-                task.reasoning_effort =
-                    record.reasoning_effort.or(draft.reasoning_effort);
                 tasks_to_create.push(task);
             }
 
     tasks_to_create
 }
 
-pub fn draft_from_task(draft: &mut TaskDraft, task: &Task, main_agent_key: &str) {
+pub fn draft_from_task(draft: &mut TaskDraft, task: &Task) {
     draft.task_type = task.task_type;
     draft.priority =
         task.priority.to_string();
-    draft.model =
-        task.model.clone();
-    draft.reasoning_effort =
-        task.reasoning_effort;
-    draft.agent = task
-        .agent
-        .clone()
-        .or_else(|| Some(main_agent_key.to_string()));
-    set_draft_executor_selection(
-        draft,
-        task.acp_agent.clone(),
-    );
     draft.prompt =
         task.prompt.clone();
 }
@@ -153,8 +104,8 @@ pub fn task_from_input(
     Some(task)
 }
 
-pub fn tasks_from_import_content(content: &str, default_priority: u32, draft: &TaskDraft, initial_status: TaskStatus, main_agent_key: &str) -> Result<Vec<Task>, String> {
+pub fn tasks_from_import_content(content: &str, default_priority: u32, draft: &TaskDraft, initial_status: TaskStatus) -> Result<Vec<Task>, String> {
     if content.trim().is_empty() { return Ok(Vec::new()); }
     let imported = desktop_task_model::parse_task_import_content(content)?;
-    Ok(tasks_from_import(imported, default_priority, draft, initial_status, main_agent_key))
+    Ok(tasks_from_import(imported, default_priority, draft, initial_status))
 }

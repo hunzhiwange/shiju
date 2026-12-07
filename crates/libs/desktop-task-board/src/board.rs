@@ -7,7 +7,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 
-use desktop_assets::assets::{self, Icon};
+use desktop_assets::assets::Icon;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::system_settings_common::{
@@ -22,8 +22,7 @@ use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskRel
 
 
 use super::common::{
-    auto_icon, button_style_danger, button_style_primary, button_style_secondary,
-    button_style_success, provider_logo_handle,
+    button_style_danger, button_style_primary, button_style_secondary, button_style_success,
 };
 /// Borrowed board data and the still separately owned selector/menu views.
 pub struct BoardView<'a, M> {
@@ -38,8 +37,6 @@ pub struct BoardView<'a, M> {
     pub task_board_selected_tasks: &'a std::collections::HashSet<String>,
     pub task_board_bulk_active_status: Option<TaskStatus>,
     pub task_board_bulk_priority_input: &'a String,
-    pub task_board_bulk_acp_agent: &'a Option<String>,
-    pub task_board_bulk_reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub task_board_dragging: &'a Option<(String, TaskStatus)>,
     pub cursor_position: iced::Point,
     pub task_board_context_menu: &'a Option<(String, f32, f32)>,
@@ -126,10 +123,6 @@ pub fn task_status_marker<'a, M: 'a>(status: TaskStatus) -> Element<'a, M> {
 }
 #[derive(Clone)]
 pub struct BoardSlots<'a, M> {
-    pub model: std::rc::Rc<dyn Fn() -> Element<'a, M> + 'a>,
-    pub agent: std::rc::Rc<dyn Fn() -> Element<'a, M> + 'a>,
-    pub executor: std::rc::Rc<dyn Fn() -> Element<'a, M> + 'a>,
-    pub reasoning_effort: std::rc::Rc<dyn Fn() -> Option<Element<'a, M>> + 'a>,
     pub bulk_catalog: std::rc::Rc<dyn Fn(TaskStatus) -> Element<'a, M> + 'a>,
     pub list_bulk_toolbar: std::rc::Rc<dyn Fn(&[&'a Task]) -> Element<'a, M> + 'a>,
     pub list_cell_editor: Option<std::rc::Rc<ListCellEditor<'a, M>>>,
@@ -471,99 +464,11 @@ fn legacy_status_header<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         .spacing(6)
         .align_y(Alignment::Center);
 
-        let model_actions = column![
-            (app.slots.model)(),
-            row![
-                button(text(desktop_i18n::I18n::new(app.desktop_locale).__("应用")).size(10))
-                    .padding([5, 8])
-                    .style(button_style_success)
-                    .on_press(M::from(TaskBoardMessage::BulkSetModelInStatus(status))),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center)
-        ]
-        .spacing(6);
-
-        let agent_actions = column![
-            (app.slots.agent)(),
-            row![
-                button(text(desktop_i18n::I18n::new(app.desktop_locale).__("应用")).size(10))
-                    .padding([5, 8])
-                    .style(button_style_success)
-                    .on_press(M::from(TaskBoardMessage::BulkSetAgentInStatus(status))),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center)
-        ]
-        .spacing(6);
-
-        let executor_rows = column![
-            (app.slots.executor)(),
-            row![
-                button(text(desktop_i18n::I18n::new(app.desktop_locale).__("应用")).size(10))
-                    .padding([5, 8])
-                    .style(button_style_success)
-                    .on_press(M::from(TaskBoardMessage::BulkSetExecutorInStatus {
-                        status,
-                        executor: (*app.task_board_bulk_acp_agent).clone(),
-                    })),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center)
-        ]
-        .spacing(6)
-        .width(Length::Fill);
-
-        let reasoning_effort_rows = (app.slots.reasoning_effort)().map(|selector| {
-            column![
-                selector,
-                row![
-                    button(
-                        text(desktop_i18n::I18n::new(app.desktop_locale).__("应用")).size(10)
-                    )
-                    .padding([5, 8])
-                    .style(button_style_success)
-                    .on_press(M::from(
-                        TaskBoardMessage::BulkSetReasoningEffortInStatus {
-                            status,
-                            reasoning_effort: app.task_board_bulk_reasoning_effort,
-                        }
-                    )),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-            ]
-            .spacing(6)
-            .width(Length::Fill)
-        });
         header = header
             .push(Space::new().height(8.0))
             .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("批量优先级")).size(10))
             .push(Space::new().height(4.0))
             .push(priority_actions)
-            .push(Space::new().height(6.0))
-            .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("批量模型")).size(10))
-            .push(Space::new().height(4.0))
-            .push(model_actions)
-            .push(Space::new().height(6.0))
-            .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("批量代理")).size(10))
-            .push(Space::new().height(4.0))
-            .push(agent_actions)
-            .push(Space::new().height(6.0))
-            .push(
-                text(
-                    desktop_i18n::I18n::new(app.desktop_locale)
-                        .__("批量 ACP 智能体")
-                        .to_owned(),
-                )
-                .size(10),
-            )
-            .push(Space::new().height(4.0))
-            .push(executor_rows)
-            .push(Space::new().height(6.0))
-            .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("批量推理强度")).size(10))
-            .push(Space::new().height(4.0))
-            .extend(reasoning_effort_rows.map(Into::into))
             .push(Space::new().height(6.0));
 
         if status == TaskStatus::PrSubmitted {
@@ -1093,38 +998,6 @@ fn task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         .spacing(5)
         .width(Length::Fill);
 
-    let auto_model = task.model == "auto";
-    let model_icon_svg = if task.model == desktop_task_model::TASK_MODEL_ACP_NATIVE {
-        svg::Svg::<iced::Theme>::new(assets::get_icon(Icon::Hexagon))
-            .width(14)
-            .height(14)
-            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
-    } else if auto_model {
-        svg::Svg::<iced::Theme>::new(auto_icon())
-            .width(Length::Fixed(14.0))
-            .height(Length::Fixed(14.0))
-            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
-    } else {
-        let provider_id = if task.model.contains('/') {
-            task.model.split('/').next().unwrap_or("agent").to_string()
-        } else {
-            "agent".to_string()
-        };
-        svg::Svg::<iced::Theme>::new(provider_logo_handle(&provider_id))
-            .width(Length::Fixed(14.0))
-            .height(Length::Fixed(14.0))
-            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
-    };
-
-    let model_row = row![
-        model_icon_svg,
-        text(crate::model_selector::model_display_label(i18n, &task.model)).size(10).style(|theme: &Theme| iced::widget::text::Style {
-            color: Some(theme.extended_palette().background.base.text)
-        }),
-    ]
-    .spacing(4)
-    .align_y(Alignment::Center);
-
     let mut content_col = column![
         header_row,
         Space::new().height(4.0),
@@ -1141,7 +1014,6 @@ fn task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
                 .style(settings_muted_text_style),
         );
     }
-    content_col = content_col.push(Space::new().height(6.0)).push(model_row);
     if show(KanbanCardField::Assignee) && !task.assignee.trim().is_empty() {
         content_col =
             content_col.push(card_field_value(Icon::Person, task.assignee.trim().to_owned()));

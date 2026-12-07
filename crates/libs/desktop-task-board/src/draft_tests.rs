@@ -8,32 +8,7 @@ fn test_module_is_wired() {
 }
 
 #[test]
-fn create_task_draft_normalizes_saved_preferences_and_preserves_defaults() {
-    let draft = super::create_task_draft_with_preferences(
-        "  gpt-5  ".to_string(),
-        Some("  claude  ".to_string()),
-    );
-
-    assert_eq!(draft.model, "gpt-5");
-    assert_eq!(draft.acp_agent.as_deref(), Some("claude"));
-    assert_eq!(draft.priority, "999");
-    assert!(draft.prompt.is_empty());
-
-    let default_draft =
-        super::create_task_draft_with_preferences("   ".to_string(), Some(" default ".to_string()));
-    assert_eq!(default_draft.model, desktop_task_model::TASK_MODEL_AUTO);
-    assert_eq!(default_draft.acp_agent, None);
-}
-
-#[test]
 fn executor_selection_helpers_trim_custom_values_and_clear_default_aliases() {
-    let mut draft = desktop_task_model::TaskDraft::default();
-    super::set_draft_executor_selection(&mut draft, Some(" custom-agent ".to_string()));
-    assert_eq!(draft.acp_agent.as_deref(), Some("custom-agent"));
-
-    super::set_draft_executor_selection(&mut draft, Some(" ACP 网关 ".to_string()));
-    assert_eq!(draft.acp_agent, None);
-
     let mut task = desktop_task_model::Task::new(10);
     super::set_task_executor_selection(&mut task, Some(" opencode ".to_string()));
     assert_eq!(task.acp_agent.as_deref(), Some("opencode"));
@@ -64,14 +39,13 @@ fn parse_priority_accepts_positive_values_and_rejects_invalid_boundaries() {
 fn import_demo_content_returns_each_supported_format_and_rejects_unknown_names() {
     let json = super::import_demo_content("JSON 示例").expect("JSON demo should exist");
     assert!(json.starts_with('['));
-    assert!(json.contains("\"reasoning_effort\": \"high\""));
+    assert!(json.contains("\"priority\": 900"));
 
     let csv = super::import_demo_content("CSV 示例").expect("CSV demo should exist");
-    assert!(csv.contains(",auto,claude,max,follow_system"));
+    assert!(csv.starts_with("priority,prompt\n900,"));
 
     let tsv = super::import_demo_content("TSV 示例").expect("TSV demo should exist");
-    assert!(tsv.starts_with("priority\tprompt\tmodel\tacp_agent\treasoning_effort\n"));
-    assert!(tsv.contains("\tauto\topencode\thigh\tfollow_system"));
+    assert!(tsv.starts_with("priority\tprompt\n900\t"));
 
     assert_eq!(super::import_demo_content("YAML 示例"), None);
 }

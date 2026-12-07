@@ -11,10 +11,9 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskResolution, TASK_RESOLUTION_METADATA_KEY, TASK_RESOLVED_AT_METADATA_KEY, TASK_RESOLVED_METADATA_KEY,
     AgentSchedulerTaskBoardDetailUpdate, AgentSchedulerTaskDetailChange, AgentSchedulerTaskType, TASK_TYPE_METADATA_KEY,
     AgentSchedulerTaskTitleColorChange, TASK_TITLE_COLOR_METADATA_KEY,
-    AgentSchedulerTaskExecutionAgentDto,
 };
 use vw_api_transport::common::TimestampMs;
-use vw_api_task::{TaskPoolStatus, TaskPoolWorkflowSnapshotDto};
+use vw_api_task::{TaskPoolStatus, TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStepHandoffDto};
 
 use crate::domain::TaskId;
 use crate::events::AgentEventKind;
@@ -31,8 +30,63 @@ use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 pub mod detail;
 
 const DEFAULT_IMPORT_MODEL: &str = "auto";
-pub const WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY: &str = "task_board.execution_agent_override";
+pub const WORKFLOW_STEP_EXECUTION_KEY: &str = "task_board.step_execution";
+const LEGACY_EXECUTION_OVERRIDE_KEY: &str = "task_board.execution_agent_override";
+const STEP_ENTRY_REVISION_KEY: &str = "task_board.entry_revision";
+const STEP_INSTRUCTIONS_KEY: &str = "task_board.step_instructions";
+pub(crate) const EXECUTION_ROUTING_KEYS: [&str; 4] = ["agent", "acp_agent", "model", "reasoning_effort"];
 const WORKFLOW_MOVED_BY_RUN_KEY: &str = "task_board.workflow_moved_by_run";
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WorkflowStepExecution {
+    pub entry_revision: u64,
+    pub status_key: String,
+    pub handoff: TaskPoolWorkflowStepHandoffDto,
+}
+
+/// The execution settings belong to the recorded entry, even after the project handoff is edited.
+pub fn workflow_step_execution(task: &StoredAgentTask) -> Result<Option<WorkflowStepExecution>> {
+    let Some(value) = task.metadata.get(WORKFLOW_STEP_EXECUTION_KEY) else {
+        return Ok(None);
+    };
+    let execution: WorkflowStepExecution = serde_json::from_value(value.clone())
+        .context("invalid workflow step execution snapshot")?;
+    anyhow::ensure!(
+        task.metadata[STEP_ENTRY_REVISION_KEY].as_u64() == Some(execution.entry_revision)
+            && task_board_status_key(task) == execution.status_key
+            && matches!(execution.handoff, TaskPoolWorkflowStepHandoffDto::Agent { .. }),
+        "workflow step execution snapshot does not match the current entry",
+    );
+    Ok(Some(execution))
+}
+
+pub fn has_workflow_entry(task: &StoredAgentTask) -> bool {
+    task.kind == AgentTaskKind::Finite
+        && (task.metadata.get(STEP_ENTRY_REVISION_KEY).is_some()
+            || task.metadata.get("task_board.workflow_id").is_some()
+            || task.metadata.get("task_board.legacy_updated_at_ms").is_some())
+}
+
+/// Strip internal fields before accepting scoped task metadata or projecting it back to callers.
+pub fn clear_workflow_step_metadata(metadata: &mut Map<String, Value>) {
+    for key in [
+        WORKFLOW_STEP_EXECUTION_KEY,
+        LEGACY_EXECUTION_OVERRIDE_KEY,
+        STEP_ENTRY_REVISION_KEY,
+        STEP_INSTRUCTIONS_KEY,
+        "task_board.active_run_id",
+        WORKFLOW_MOVED_BY_RUN_KEY,
+        "task_board.status_role",
+    ] {
+        metadata.remove(key);
+    }
+}
+
+pub fn clear_task_execution_routing(metadata: &mut Map<String, Value>) {
+    for key in EXECUTION_ROUTING_KEYS {
+        metadata.remove(key);
+    }
+}
 
 /// A run that handed off its own step can finish the reply while holding its workspace claim.
 pub(crate) fn task_was_moved_by_run(task: &StoredAgentTask, run_id: &crate::domain::RunId) -> bool {
@@ -354,17 +408,31 @@ impl<'a> AgentTaskBoardService<'a> {
         let snapshot = self.store.load_task(context, task_id)?.context("task not found")?;
         let source = task_board_status_key(&snapshot);
         let bridge = crate::lifecycle_bridge::LifecycleBridge::new(&workflow);
-        let vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { return_status_key, .. } = &bridge.step(&source)?.handoff else {
+        let entry = workflow_step_execution(&snapshot)?;
+        let handoff = match &entry {
+            Some(entry) => &entry.handoff,
+            None => &bridge.step(&source)?.handoff,
+        };
+        let TaskPoolWorkflowStepHandoffDto::Agent { return_status_key, completion_status_key, .. } = handoff else {
             bail!("current step has no agent handoff");
         };
-        let target = if return_to_previous { return_status_key.as_deref() }
-            else { workflow.completion_status_key(&source) }.context("step has no configured target for this action")?.to_owned();
+        let target = if return_to_previous {
+            return_status_key.as_deref()
+        } else if entry.is_some() {
+            completion_status_key.as_deref()
+        } else {
+            workflow.completion_status_key(&source)
+        }.context("step has no configured target for this action")?.to_owned();
         validate(&bridge.step(&target)?.handoff)?;
         let outcome = self.store.edit_task_board_task(context, task_id, Default::default(), |current| {
             anyhow::ensure!(current.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
                 && current.status == AgentTaskStatus::Running
                 && !metadata_bool(&current.metadata, "task_board.deleted"), "run no longer owns this workflow step");
-            anyhow::ensure!(task_board_status_key(current) == source, "workflow step changed before action");
+            anyhow::ensure!(
+                task_board_status_key(current) == source
+                    && current.metadata.get(STEP_ENTRY_REVISION_KEY) == snapshot.metadata.get(STEP_ENTRY_REVISION_KEY),
+                "workflow step changed before action",
+            );
             let mut metadata = object_metadata(current.metadata.clone())?;
             let status = apply_workflow_status(&workflow, &target, &mut metadata)?;
             metadata.insert(WORKFLOW_MOVED_BY_RUN_KEY.into(), json!({
@@ -415,8 +483,14 @@ impl<'a> AgentTaskBoardService<'a> {
         anyhow::ensure!(patch.module_ids.is_none() || patch.module_changes.is_empty(), "provide module_ids or module_changes");
         let outcome = self.store.edit_task_board_task(project_path, task_id, property_changes, |current| {
             let from_status_key = task_board_status_key(current);
+            anyhow::ensure!(
+                patch.agent.is_none() && patch.acp_agent.is_none()
+                    && (current.kind != AgentTaskKind::Finite
+                        || (patch.model.is_none() && patch.reasoning_effort.is_none())),
+                "use workflow step handoff to change execution routing",
+            );
             if workflow.is_some() && (patch.status.clone().is_some_and(|s| task_status_from_dto(s) != current.status)
-                || patch.workflow_id.is_some() || patch.status_category.is_some() || patch.agent.is_some() || patch.acp_agent.is_some()) {
+                || patch.workflow_id.is_some() || patch.status_category.is_some()) {
                 bail!("use workflow step handoff to change execution routing or runtime state");
             }
             if patch.task_type.is_some() || patch.resolution.is_some() || patch.resolved.is_some() {
@@ -933,33 +1007,32 @@ pub fn apply_workflow_status(
     key: &str,
     metadata: &mut Map<String, Value>,
 ) -> Result<AgentTaskStatus> {
-    use vw_api_task::TaskPoolWorkflowStepHandoffDto;
     let bridge = crate::lifecycle_bridge::LifecycleBridge::new(workflow);
     let projection = bridge.resolve_status(key)?;
+    let mut handoff = bridge.step(key)?.handoff.clone();
+    let revision = metadata.get(STEP_ENTRY_REVISION_KEY).and_then(Value::as_u64).unwrap_or(0)
+        .checked_add(1).context("step revision exhausted")?;
+    clear_workflow_step_metadata(metadata);
+    clear_task_execution_routing(metadata);
     metadata.extend(bridge.projection_metadata(key)?);
-    metadata.remove("task_board.status_role");
-    let revision = metadata.get("task_board.entry_revision").and_then(Value::as_u64).unwrap_or(0);
-    metadata.insert("task_board.entry_revision".into(), json!(revision.checked_add(1).context("step revision exhausted")?));
-    metadata.remove("task_board.active_run_id");
-    metadata.remove(WORKFLOW_MOVED_BY_RUN_KEY);
-    metadata.remove("task_board.step_instructions");
-    match &bridge.step(key)?.handoff {
+    metadata.insert(STEP_ENTRY_REVISION_KEY.into(), json!(revision));
+
+    match &mut handoff {
         TaskPoolWorkflowStepHandoffDto::KeepAssignee => {},
         TaskPoolWorkflowStepHandoffDto::Member { member_id } => {
             metadata.insert("assignee".into(), json!(member_id));
         },
-        TaskPoolWorkflowStepHandoffDto::Agent { agent_id, instructions, .. } => {
-            let selection = metadata.remove(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY)
-                .map(serde_json::from_value::<AgentSchedulerTaskExecutionAgentDto>)
-                .transpose().context("invalid workflow execution agent selection")?;
-            let agent = selection.as_ref().map_or(agent_id.as_str(), |choice| choice.agent.as_str());
-            metadata.insert("assignee".into(), json!(agent));
-            metadata.insert("agent".into(), json!(agent));
-            metadata.remove("acp_agent");
-            if let Some(backend) = selection.and_then(|choice| choice.acp_agent) {
-                metadata.insert("acp_agent".into(), json!(backend));
-            }
-            metadata.insert("task_board.step_instructions".into(), json!(instructions));
+        TaskPoolWorkflowStepHandoffDto::Agent { agent_id, instructions, completion_status_key, .. } => {
+            metadata.insert("assignee".into(), json!(agent_id));
+            metadata.insert("agent".into(), json!(agent_id));
+            metadata.insert(detail::REPLY_PROFILE_KEY.into(), json!(agent_id));
+            metadata.insert(STEP_INSTRUCTIONS_KEY.into(), json!(instructions));
+            *completion_status_key = workflow.completion_status_key(key).map(str::to_owned);
+            metadata.insert(WORKFLOW_STEP_EXECUTION_KEY.into(), serde_json::to_value(WorkflowStepExecution {
+                entry_revision: revision,
+                status_key: key.to_owned(),
+                handoff,
+            })?);
         },
     }
     Ok(projection.runtime_status)
@@ -1001,7 +1074,7 @@ pub(super) fn apply_metadata_patch(
         };
         for (key, value) in merge {
             detail::validate_metadata_key(&key)?;
-            if key.starts_with("task_board.") || matches!(key.as_str(), "agent" | "acp_agent" | "assignee") {
+            if key.starts_with("task_board.") || (EXECUTION_ROUTING_KEYS.contains(&key.as_str()) || key == "assignee") {
                 bail!("workflow execution metadata requires a dedicated command");
             }
             if key == TASK_LABEL_IDS_METADATA_KEY {
@@ -1015,7 +1088,7 @@ pub(super) fn apply_metadata_patch(
     }
     for key in patch.metadata_remove_keys {
         detail::validate_metadata_key(&key)?;
-        if key.starts_with("task_board.") || matches!(key.as_str(), "agent" | "acp_agent" | "assignee") {
+        if key.starts_with("task_board.") || (EXECUTION_ROUTING_KEYS.contains(&key.as_str()) || key == "assignee") {
             bail!("workflow execution metadata requires a dedicated command");
         }
         if key == TASK_LABEL_IDS_METADATA_KEY {
@@ -1105,21 +1178,12 @@ pub(super) fn new_task_from_legacy_import(
     let mut metadata = object_metadata(legacy.metadata)?;
     metadata.remove(detail::COLLABORATION_KEY);
     metadata.remove(detail::CREATOR_KEY);
-    metadata.remove(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY);
+    metadata.remove(detail::REPLY_PROFILE_KEY);
+    clear_workflow_step_metadata(&mut metadata);
+    clear_task_execution_routing(&mut metadata);
     metadata.remove(TASK_RESOLVED_AT_METADATA_KEY);
     metadata.insert("priority".to_string(), json!(legacy.priority));
     metadata.insert("order_no".to_string(), json!(legacy.order_no));
-    metadata.insert(
-        "model".to_string(),
-        json!(non_empty_str(&legacy.model).unwrap_or(DEFAULT_IMPORT_MODEL)),
-    );
-    if let Some(agent) = legacy.agent {
-        set_metadata_string(&mut metadata, "agent", Some(agent))?;
-    }
-    if let Some(acp_agent) = legacy.acp_agent {
-        set_metadata_string(&mut metadata, "acp_agent", Some(acp_agent))?;
-    }
-    set_reasoning_effort(&mut metadata, legacy.reasoning_effort)?;
     if let Some(workflow_id) =
         legacy.workflow_id.or_else(|| workflow.map(|workflow| workflow.id.clone()))
     {
@@ -1133,9 +1197,8 @@ pub(super) fn new_task_from_legacy_import(
     if !legacy.prompt.trim().is_empty() {
         metadata.insert("prompt".to_string(), json!(legacy.prompt));
     }
-    if let Some(updated_at_ms) = legacy.updated_at_ms {
-        metadata.insert("task_board.legacy_updated_at_ms".to_string(), json!(updated_at_ms.0));
-    }
+    let legacy_updated_at = legacy.updated_at_ms.unwrap_or(legacy.created_at_ms);
+    metadata.insert("task_board.legacy_updated_at_ms".into(), json!(legacy_updated_at.0));
     let status = legacy
         .status
         .map(task_status_from_dto)

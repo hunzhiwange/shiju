@@ -360,9 +360,6 @@ async fn ui_refresh_34_preserves_values_and_disabled_states() {
     app.desktop_locale = DesktopLocale::English;
     app.task_board_create_modal_open = true;
     app.task_board_draft.priority = "42".into();
-    app.task_board_draft.model = "fixture/example-model".into();
-    app.task_board_draft.acp_agent = Some("example-executor".into());
-    app.acp_agents = vec!["example-executor".into(), "another-executor".into()];
     let prompt = "示例提示・測試文字・fixture";
     app.task_board_draft.prompt = prompt.into();
     app.task_board_prompt_editor = iced::widget::text_editor::Content::with_text(prompt);
@@ -458,8 +455,6 @@ async fn ui_refresh_34_preserves_values_and_disabled_states() {
     ));
     app.update(messages.into_iter().next().unwrap());
     assert_eq!(app.task_board_draft.priority, "42");
-    assert_eq!(app.task_board_draft.model, "fixture/example-model");
-    assert_eq!(app.task_board_draft.acp_agent.as_deref(), Some("example-executor"));
     assert_eq!(app.task_board_draft.prompt, prompt);
     assert_eq!(app.task_board_prompt_editor.text().trim_end(), prompt);
     assert_eq!(app.task_board_import_editor.text().trim_end(), import);

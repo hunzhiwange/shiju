@@ -3,16 +3,9 @@ use crate::message::TaskBoardMessage;
 use desktop_task_model::{Task, TaskStatus};
 pub struct BulkState<'a> {
     pub task_board_bulk_active_status: &'a mut Option<TaskStatus>,
-    pub task_board_bulk_acp_agent: &'a mut Option<String>,
-    pub task_board_bulk_agent: &'a mut String,
-    pub task_board_bulk_model_input: &'a mut String,
     pub task_board_bulk_priority_input: &'a mut String,
-    pub task_board_bulk_reasoning_effort: &'a mut Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub task_board_context_menu: &'a mut Option<(String, f32, f32)>,
     pub task_board_draft: &'a mut desktop_task_model::TaskDraft,
-    pub task_board_editing_task_id: &'a mut Option<String>,
-    pub task_board_last_acp_agent: &'a mut Option<String>,
-    pub task_board_last_model: &'a mut String,
     pub task_board_manual_merge_queue: &'a mut Vec<String>,
     pub task_board_selected_tasks: &'a mut std::collections::HashSet<String>,
     pub task_board_tasks: &'a mut Vec<Task>,
@@ -28,10 +21,7 @@ pub enum BulkEffect {
 pub fn update_bulk(
     mut state: BulkState<'_>,
     message: TaskBoardMessage,
-    model_options: &[Option<vw_api_chat_identity::ReasoningEffortDto>],
-    main_agent_key: &str,
-) -> Result<(BulkEffect, Vec<String>), TaskBoardMessage> {
-    let mut sync_logs = Vec::new();
+) -> Result<BulkEffect, TaskBoardMessage> {
     let effect = match message {
         TaskBoardMessage::ToggleBulkSelectionMode(status) => {
             *state.task_board_context_menu = None;
@@ -39,7 +29,7 @@ pub fn update_bulk(
             state.deactivate();
             if !active {
                 *state.task_board_bulk_active_status = Some(status);
-                state.reset_inputs(main_agent_key);
+                state.reset_inputs();
             }
             BulkEffect::None
         }
@@ -51,7 +41,7 @@ pub fn update_bulk(
                 status,
             );
             if tasks.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
+                return Ok(BulkEffect::None);
             }
 
             let priority = crate::draft::parse_priority_or_default(
@@ -67,117 +57,6 @@ pub fn update_bulk(
 
             BulkEffect::Persist(tasks, "批量设置优先级")
         }
-        TaskBoardMessage::BulkSetModelInStatus(status) => {
-            (*state.task_board_context_menu) = None;
-            let mut tasks = crate::bulk::selected_tasks_for_status(
-                state.task_board_tasks,
-                state.task_board_selected_tasks,
-                status,
-            );
-            if tasks.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
-            }
-
-            let model =
-                crate::bulk::normalized_bulk_model_input(&(*state.task_board_bulk_model_input));
-            if model == desktop_task_model::TASK_MODEL_ACP_NATIVE {
-                tasks.retain(|task| task.acp_agent.is_some());
-                if tasks.is_empty() {
-                    return Ok((BulkEffect::None, sync_logs));
-                }
-            }
-            (*state.task_board_bulk_model_input) = model.clone();
-            (*state.task_board_bulk_reasoning_effort) =
-                crate::update::model::validated_reasoning_effort(
-                    (*state.task_board_bulk_acp_agent).as_deref(),
-                    *state.task_board_bulk_reasoning_effort,
-                    model_options,
-                );
-            (*state.task_board_last_model) = model.clone();
-
-            crate::update::rules::set_bulk_model(&mut tasks, &model);
-
-            let task_ids = tasks.iter().map(|task| task.id.clone()).collect::<Vec<_>>();
-            crate::bulk::clear_selected_task_ids(state.task_board_selected_tasks, &task_ids);
-
-            BulkEffect::Persist(tasks, "批量设置模型")
-        }
-        TaskBoardMessage::BulkSetAgentInStatus(status) => {
-            (*state.task_board_context_menu) = None;
-            let mut tasks = crate::bulk::selected_tasks_for_status(
-                state.task_board_tasks,
-                state.task_board_selected_tasks,
-                status,
-            );
-            if tasks.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
-            }
-
-            let agent = crate::update::rules::normalized_bulk_agent(
-                &(*state.task_board_bulk_agent),
-                main_agent_key,
-            );
-            (*state.task_board_bulk_agent) = agent.clone();
-
-            crate::update::rules::set_bulk_agent(&mut tasks, &agent, main_agent_key);
-
-            let task_ids = tasks.iter().map(|task| task.id.clone()).collect::<Vec<_>>();
-            crate::bulk::clear_selected_task_ids(state.task_board_selected_tasks, &task_ids);
-
-            BulkEffect::Persist(tasks, "批量设置代理")
-        }
-        TaskBoardMessage::BulkSetExecutorInStatus { status, executor } => {
-            (*state.task_board_context_menu) = None;
-            let mut tasks = crate::bulk::selected_tasks_for_status(
-                state.task_board_tasks,
-                state.task_board_selected_tasks,
-                status,
-            );
-            if tasks.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
-            }
-
-            (*state.task_board_bulk_acp_agent) = executor.clone();
-            (*state.task_board_last_acp_agent) = executor.clone();
-
-            crate::update::rules::set_bulk_executor(&mut tasks, executor.clone());
-
-            let task_ids = tasks.iter().map(|task| task.id.clone()).collect::<Vec<_>>();
-            crate::bulk::clear_selected_task_ids(state.task_board_selected_tasks, &task_ids);
-
-            BulkEffect::Persist(tasks, "批量设置 ACP 智能体")
-        }
-        TaskBoardMessage::BulkSetReasoningEffortInStatus { status, reasoning_effort } => {
-            (*state.task_board_context_menu) = None;
-            let task_ids = crate::bulk::selected_task_ids_for_status(
-                state.task_board_tasks,
-                state.task_board_selected_tasks,
-                status,
-            );
-            if task_ids.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
-            }
-
-            (*state.task_board_bulk_reasoning_effort) = reasoning_effort;
-            let tasks = crate::update::rules::set_bulk_reasoning_effort(
-                &mut (*state.task_board_tasks),
-                &task_ids,
-                reasoning_effort,
-            );
-
-            for task_id in &task_ids {
-                sync_logs.push(task_id.clone());
-            }
-            if (*state.task_board_editing_task_id)
-                .as_ref()
-                .is_some_and(|editing_task_id| task_ids.contains(editing_task_id))
-            {
-                state.task_board_draft.reasoning_effort = reasoning_effort;
-            }
-            crate::bulk::clear_selected_task_ids(state.task_board_selected_tasks, &task_ids);
-
-            BulkEffect::Persist(tasks, "批量设置推理强度")
-        }
         TaskBoardMessage::BulkArchiveTasksInStatus(status) => {
             (*state.task_board_context_menu) = None;
             let task_ids = crate::bulk::selected_task_ids_for_status(
@@ -186,7 +65,7 @@ pub fn update_bulk(
                 status,
             );
             if task_ids.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
+                return Ok(BulkEffect::None);
             }
             crate::bulk::clear_selected_task_ids(state.task_board_selected_tasks, &task_ids);
             BulkEffect::Archive(task_ids)
@@ -199,7 +78,7 @@ pub fn update_bulk(
                 status,
             );
             if task_ids.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
+                return Ok(BulkEffect::None);
             }
             crate::bulk::clear_selected_task_ids(state.task_board_selected_tasks, &task_ids);
             BulkEffect::Delete(task_ids)
@@ -207,7 +86,7 @@ pub fn update_bulk(
         TaskBoardMessage::BulkMoveTasksInStatus { from_status, to_status } => {
             (*state.task_board_context_menu) = None;
             if from_status == to_status {
-                return Ok((BulkEffect::None, sync_logs));
+                return Ok(BulkEffect::None);
             }
             let task_ids = crate::bulk::selected_task_ids_for_status(
                 state.task_board_tasks,
@@ -215,7 +94,7 @@ pub fn update_bulk(
                 from_status,
             );
             if task_ids.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
+                return Ok(BulkEffect::None);
             }
             crate::bulk::clear_selected_task_ids(state.task_board_selected_tasks, &task_ids);
             BulkEffect::Move(task_ids, to_status)
@@ -223,7 +102,7 @@ pub fn update_bulk(
         TaskBoardMessage::BulkMergeTasksInStatus(status) => {
             (*state.task_board_context_menu) = None;
             if status != TaskStatus::PrSubmitted {
-                return Ok((BulkEffect::None, sync_logs));
+                return Ok(BulkEffect::None);
             }
             let mut tasks = crate::bulk::selected_tasks_for_status(
                 state.task_board_tasks,
@@ -231,7 +110,7 @@ pub fn update_bulk(
                 status,
             );
             if tasks.is_empty() {
-                return Ok((BulkEffect::None, sync_logs));
+                return Ok(BulkEffect::None);
             }
             let task_ids = crate::update::rules::prepare_manual_merge_queue(&mut tasks);
             (*state.task_board_manual_merge_queue) = task_ids.clone();
@@ -241,20 +120,14 @@ pub fn update_bulk(
         }
         other => return Err(other),
     };
-    Ok((effect, sync_logs))
+    Ok(effect)
 }
 
 impl BulkState<'_> {
-    pub fn reset_inputs(&mut self, main_agent_key: &str) {
+    pub fn reset_inputs(&mut self) {
         *self.task_board_bulk_priority_input =
             crate::draft::parse_priority_or_default(&self.task_board_draft.priority, 999)
                 .to_string();
-        *self.task_board_bulk_model_input =
-            crate::bulk::normalized_bulk_model_input(self.task_board_last_model);
-        *self.task_board_bulk_agent =
-            self.task_board_draft.agent.clone().unwrap_or_else(|| main_agent_key.to_string());
-        *self.task_board_bulk_acp_agent = self.task_board_last_acp_agent.clone();
-        *self.task_board_bulk_reasoning_effort = self.task_board_draft.reasoning_effort;
     }
     pub fn deactivate(&mut self) {
         if let Some(status) = self.task_board_bulk_active_status.take() {

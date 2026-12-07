@@ -1119,9 +1119,19 @@ pub(super) fn preserve_runtime_step(current: &Value, metadata: &mut Value) -> Re
     if !metadata.is_object() { *metadata = json!({}); }
     for key in ["task_board.status_key", "task_board.workflow_id", "task_board.status_category",
         "task_board.entry_revision", "task_board.active_run_id", "task_board.step_instructions",
-        crate::task_board::WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY, "agent", "acp_agent"] {
+        "task_board.workflow_moved_by_run", crate::task_board::WORKFLOW_STEP_EXECUTION_KEY,
+        crate::task_board::detail::REPLY_PROFILE_KEY, "agent", "acp_agent"] {
         if let Some(value) = current.get(key) { metadata[key] = value.clone(); }
         else if let Some(map) = metadata.as_object_mut() { map.remove(key); }
+    }
+    if current.get("task_board.entry_revision").is_some() {
+        for key in ["model", "reasoning_effort"] {
+            if let Some(value) = current.get(key) {
+                metadata[key] = value.clone();
+            } else if let Some(map) = metadata.as_object_mut() {
+                map.remove(key);
+            }
+        }
     }
     Ok(())
 }

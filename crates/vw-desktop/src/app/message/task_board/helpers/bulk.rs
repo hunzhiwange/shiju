@@ -403,16 +403,9 @@ pub(crate) fn bulk_state(
 ) -> desktop_task_board::update::bulk::BulkState<'_> {
     desktop_task_board::update::bulk::BulkState {
         task_board_bulk_active_status: &mut app.task_board.task_board_bulk_active_status,
-        task_board_bulk_acp_agent: &mut app.task_board.task_board_bulk_acp_agent,
-        task_board_bulk_agent: &mut app.task_board.task_board_bulk_agent,
-        task_board_bulk_model_input: &mut app.task_board.task_board_bulk_model_input,
         task_board_bulk_priority_input: &mut app.task_board.task_board_bulk_priority_input,
-        task_board_bulk_reasoning_effort: &mut app.task_board.task_board_bulk_reasoning_effort,
         task_board_context_menu: &mut app.task_board.task_board_context_menu,
         task_board_draft: &mut app.task_board.task_board_draft,
-        task_board_editing_task_id: &mut app.task_board.task_board_editing_task_id,
-        task_board_last_acp_agent: &mut app.task_board.task_board_last_acp_agent,
-        task_board_last_model: &mut app.task_board.task_board_last_model,
         task_board_manual_merge_queue: &mut app.task_board.task_board_manual_merge_queue,
         task_board_selected_tasks: &mut app.task_board.task_board_selected_tasks,
         task_board_tasks: &mut app.task_board.task_board_tasks,

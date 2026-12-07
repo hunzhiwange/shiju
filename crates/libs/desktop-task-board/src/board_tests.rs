@@ -262,9 +262,9 @@ async fn expanded_swimlane_cards_extend_the_scrollable_content() {
         task("second", TaskStatus::Pool, 100),
         task("third", TaskStatus::Pool, 100),
     ];
-    let board = BoardView { foreign_project_path: Some("/project"), ..app.view() };
     let collapsed = Default::default();
     let viewed_at_ms = Default::default();
+    let board = BoardView { foreign_project_path: Some("/project"), ..app.view() };
     let display = super::DisplayView {
         mode: TaskBoardViewMode::Swimlane,
         options: WorkDisplay {
@@ -304,9 +304,6 @@ fn status_column_builds_empty_and_selected_bulk_modes() {
     app.task_board_selected_tasks.insert(selected.id.clone());
     app.task_board_tasks = vec![selected];
     app.task_board_bulk_priority_input = "42".to_string();
-    app.task_board_bulk_model_input = "openai/gpt-4.1".to_string();
-    app.task_board_bulk_agent = "agent-specialist".to_string();
-    app.task_board_bulk_acp_agent = Some("codex".to_string());
 
     keep_element(super::build_status_column(&app.view(), TaskStatus::Pending, 1_000));
 }
@@ -532,15 +529,11 @@ struct App {
     task_board_selected_tasks: std::collections::HashSet<String>,
     task_board_bulk_active_status: Option<TaskStatus>,
     task_board_bulk_priority_input: String,
-    task_board_bulk_acp_agent: Option<String>,
-    task_board_bulk_reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     task_board_dragging: Option<(String, TaskStatus)>,
     cursor_position: iced::Point,
     task_board_context_menu: Option<(String, f32, f32)>,
     task_board_column_has_vertical_scrollbar: std::collections::HashMap<TaskStatus, bool>,
     desktop_locale: config_ui::DesktopLocale,
-    task_board_bulk_model_input: String,
-    task_board_bulk_agent: String,
 }
 impl App {
     fn view(&self) -> BoardView<'_, Message> {
@@ -556,8 +549,6 @@ impl App {
             task_board_selected_tasks: &self.task_board_selected_tasks,
             task_board_bulk_active_status: self.task_board_bulk_active_status,
             task_board_bulk_priority_input: &self.task_board_bulk_priority_input,
-            task_board_bulk_acp_agent: &self.task_board_bulk_acp_agent,
-            task_board_bulk_reasoning_effort: self.task_board_bulk_reasoning_effort,
             task_board_dragging: &self.task_board_dragging,
             cursor_position: self.cursor_position,
             task_board_context_menu: &self.task_board_context_menu,
@@ -565,10 +556,6 @@ impl App {
                 .task_board_column_has_vertical_scrollbar,
             desktop_locale: self.desktop_locale,
             slots: BoardSlots {
-                model: Rc::new(|| iced::widget::Space::new().into()),
-                agent: Rc::new(|| iced::widget::Space::new().into()),
-                executor: Rc::new(|| iced::widget::Space::new().into()),
-                reasoning_effort: Rc::new(|| None),
                 bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
                 list_bulk_toolbar: Rc::new(|_| iced::widget::Space::new().into()),
                 list_cell_editor: None,

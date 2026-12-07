@@ -75,7 +75,6 @@ pub struct State {
     pub highest_child_phase: HashMap<String, u16>,
     pub creating_subtask: bool,
     pub comment_source: Option<CommentSource>,
-    pub execution_settings_open: bool,
     pub child_ids: Vec<String>,
     pub start_date: Option<String>,
     pub due_date: Option<String>,
@@ -122,7 +121,6 @@ impl State {
 
 #[derive(Debug, Clone)]
 pub enum Event {
-    ToggleExecutionSettings,
     ToggleCommentSource,
     EditField(Option<Field>),
     Input(String),

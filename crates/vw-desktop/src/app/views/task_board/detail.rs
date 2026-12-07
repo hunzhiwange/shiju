@@ -555,7 +555,6 @@ fn property_grid<'a>(
         Workflow,
         Phase(&'a str, Option<u16>),
         Priority,
-        Model,
         Date(Field, Option<&'a str>),
         Flag(TaskFlag),
         Labels,
@@ -599,7 +598,6 @@ fn property_grid<'a>(
             (i18n.__("项目"), PropertyRow::Project),
             (i18n.__("工作流"), PropertyRow::Workflow),
             (i18n.__("优先级"), PropertyRow::Priority),
-            (i18n.__("模型"), PropertyRow::Model),
             (
                 i18n.__("开始日期"),
                 PropertyRow::Date(
@@ -700,17 +698,6 @@ fn property_grid<'a>(
                         PropertyRow::Priority => {
                             property_rows::priority(app, i18n, priority, editable, &selected)
                         }
-                        PropertyRow::Model => readonly(selectable_value(
-                            &selected,
-                            mark(Icon::Robot),
-                            desktop_task_board::model_selector::model_display_label(
-                                i18n,
-                                &task.model,
-                            )
-                            .to_owned(),
-                            false,
-                        ))
-                        .into(),
                         PropertyRow::Date(field, date) => property_rows::date(
                             app,
                             i18n,

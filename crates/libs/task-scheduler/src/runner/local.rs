@@ -7,6 +7,7 @@ use std::process::Output;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use vw_api_chat_identity::ReasoningEffortDto;
+use vw_api_task::{TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStepHandoffDto};
 use vw_api_transport::{TenantScope, common::TimestampMs};
 
 use crate::domain::{RunId, TaskId};
@@ -187,7 +188,9 @@ where
 
         let workflow = load_dispatch_workflow(self.store, project_path)?;
         let bridge = LifecycleBridge::new(&workflow);
-        bridge.execution_status_key(&dispatch_status_key(&task))?;
+        if crate::task_board::workflow_step_execution(&task)?.is_none() {
+            bridge.execution_status_key(&dispatch_status_key(&task))?;
+        }
         let projection = Map::new();
 
         // Do not consume a run or its lease while the physical directory is busy.
@@ -380,13 +383,39 @@ where
         run_id: &RunId,
         request: &LocalAgentRunnerRequest,
     ) -> Result<StoredAgentRun> {
-        let acp_agent = execution_acp_agent(task);
-        let reasoning_effort =
-            reasoning_effort_from_metadata(&task.metadata)?;
+        let workflow = match load_dispatch_workflow(self.store, project_path) {
+            Ok(workflow) => workflow,
+            Err(error) => {
+                return self.fail_running_task(
+                    project_path,
+                    task,
+                    run_id,
+                    request,
+                    None,
+                    error.to_string(),
+                );
+            }
+        };
+        let entry = crate::task_board::workflow_step_execution(task)?;
+        let step = entry.as_ref().map(|entry| &entry.handoff).or_else(|| {
+            crate::task_board::has_workflow_entry(task)
+                .then(|| LifecycleBridge::new(&workflow).step(&dispatch_status_key(task)).ok())
+                .flatten()
+                .map(|step| &step.handoff)
+        });
+        let (agent, acp_agent, model, reasoning_effort) = match step {
+            Some(TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. }) =>
+                (Some(agent_id.clone()), None, None, None),
+            _ => {
+                let acp_agent = execution_acp_agent(task);
+                let agent = execution_agent(task, acp_agent.as_deref());
+                (agent, acp_agent, execution_model(task), reasoning_effort_from_metadata(&task.metadata)?)
+            }
+        };
         let scope = project_path.storage_scope()?;
         let tenant = scope.project_scope().tenant_scope();
         let workspace_request = LocalAgentWorkspaceRequest {
-            agent: execution_agent(task, acp_agent.as_deref()).or_else(|| acp_agent.clone()),
+            agent: agent.clone().or_else(|| acp_agent.clone()),
             tenant: tenant.clone(),
             project_path: project_path.storage_project_path().to_path_buf(),
             task_id: task.id.clone(),
@@ -430,9 +459,9 @@ where
                 run_id: run_id.clone(),
                 scheduler_context: crate::domain::AgentSchedulerContext::new(project_path.storage_scope()?, project_path.storage_project_path())?,
                 title: task.title.clone(),
-                prompt: execution_prompt(task),
-                model: execution_model(task),
-                agent: execution_agent(task, acp_agent.as_deref()),
+                prompt: execution_prompt(task, &workflow),
+                model,
+                agent,
                 acp_agent,
                 reasoning_effort,
                 workspace: workspace.clone(),
@@ -869,10 +898,45 @@ fn task_prompt(task: &StoredAgentTask) -> &str {
 }
 
 
-pub fn execution_prompt(task: &StoredAgentTask) -> String {
-    let prompt = task_prompt(task);
-    let instructions = execution_metadata_string(task, "task_board.step_instructions").unwrap_or_default();
-    format!("{prompt}\n\n{instructions}\n\nUse move_workflow_step only when this step should complete or return. Finishing execution alone retains the current step.\n\n{FINAL_REPLY_INSTRUCTION}")
+pub fn execution_prompt(task: &StoredAgentTask, workflow: &TaskPoolWorkflowSnapshotDto) -> String {
+    let mut prompt = task_prompt(task).to_owned();
+    let status_key = crate::task_board::task_board_status_key(task);
+    let entry = crate::task_board::workflow_step_execution(task).ok().flatten();
+    let configured_handoff = LifecycleBridge::new(workflow).step(&status_key)
+        .ok().map(|step| &step.handoff);
+    let handoff = entry.as_ref().map(|entry| &entry.handoff).or(configured_handoff);
+    let instructions = match handoff {
+        Some(TaskPoolWorkflowStepHandoffDto::Agent { instructions, .. })
+            if crate::task_board::has_workflow_entry(task) => Some(instructions.clone()),
+        _ => execution_metadata_string(task, "task_board.step_instructions"),
+    };
+    if let Some(instructions) = instructions.as_deref().filter(|value| !value.trim().is_empty()) {
+        prompt.push_str("\n\n");
+        prompt.push_str(instructions);
+    }
+    if let Some(TaskPoolWorkflowStepHandoffDto::Agent { completion_status_key, return_status_key, .. }) = handoff
+    {
+        prompt.push_str("\n\n【调度器阶段流转】\n");
+        if completion_status_key.is_some()
+            || (entry.is_none() && workflow.completion_status_key(&status_key).is_some())
+        {
+            prompt.push_str(
+                "满足本阶段的交付和验收条件后，在最终回复前调用 `move_workflow_step`，参数为 `{\"action\":\"complete\"}`。\n",
+            );
+        }
+        if return_status_key.is_some() {
+            prompt.push_str(
+                "发现需要上一环节返工或补充输入、当前阶段无法解决时，在最终回复前调用 `move_workflow_step`，参数为 `{\"action\":\"return\"}`，并在回复中说明退回原因。\n",
+            );
+        }
+        prompt.push_str(
+            "工作流配置决定流转目标。工具调用成功后结束本阶段。没有适用动作时说明原因。动作失败时如实报告工具结果。",
+        );
+    }
+
+    prompt.push_str("\n\n");
+    prompt.push_str(FINAL_REPLY_INSTRUCTION);
+    prompt
 }
 
 pub fn execution_model(task: &StoredAgentTask) -> Option<String> {

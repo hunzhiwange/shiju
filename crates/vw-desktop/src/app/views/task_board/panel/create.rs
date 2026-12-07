@@ -166,9 +166,7 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     .height(height);
     let picker_open = create.editor.is_some()
         || board.form_prompt.toolbar_menu.is_some()
-        || board.form_prompt.context_menu.menu.open
-        || (create.execution_settings_open
-            && (board.task_board_model_popover || board.task_board_executor_popover));
+        || board.form_prompt.context_menu.menu.open;
     footer::with_submit_shortcut(card.into(), !picker_open, can_submit)
 }
 

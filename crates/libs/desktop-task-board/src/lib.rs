@@ -4,9 +4,7 @@ pub mod execution_sessions;
 pub mod pet_state;
 pub mod pet_view;
 pub mod task_pet;
-pub mod model_selector;
 pub mod bulk;
-pub mod selector_styles;
 pub mod helpers;
 pub mod message;
 pub mod update;
@@ -29,8 +27,6 @@ pub mod pet_interaction;
 #[cfg(test)]
 mod desktop_split_02_tests;
 
-#[cfg(test)]
-mod desktop_split_20_tests;
 
 #[cfg(test)]
 mod desktop_split_30_tests;

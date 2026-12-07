@@ -2,7 +2,6 @@
 //!
 //! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
 
-use std::fmt;
 
 use iced::widget::{
     Space, button, checkbox, column, container, row, scrollable, text, text_input,
@@ -17,40 +16,23 @@ use desktop_ui_controls::system_settings_common::{
 };
 use desktop_i18n::I18n;
 use crate::message::TaskBoardMessage;
-use desktop_settings_agents::state::MAIN_AGENT_KEY;
 use crate::message::TaskBoardDetailTab;
 use desktop_task_model::Task;
 use self::PanelMessage as Message;
-use config_agent::is_retired_builtin_agent_key;
 
 use super::common::button_style_success;
 
-pub mod executor_selector;
 pub mod logs_modal;
-pub mod reasoning_selector;
 pub mod styles;
 mod task_logs;
 mod forms;
 use forms::*;
-pub use forms::build_bulk_agent_selector;
 use styles::{editor_style, input_label, input_style, panel_container_style};
 use task_logs::build_task_logs;
 
 const TASK_PANEL_SCROLLBAR_WIDTH: f32 = 4.0;
 const TASK_PANEL_SCROLLBAR_GUTTER: f32 = 12.0;
 pub const CREATE_TITLE_INPUT_ID: &str = "task-board-create-title";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct TaskBoardAgentOption {
-    key: String,
-    label: String,
-}
-
-impl fmt::Display for TaskBoardAgentOption {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.label)
-    }
-}
 
 fn task_status_tag_colors(status: desktop_task_model::TaskStatus) -> (Color, Color) {
     match status {
@@ -145,20 +127,19 @@ fn section_block_with_map<'a, M: Clone + 'a>(
         .into()
 }
 
-pub fn build_task_panel<'a>(app: PanelView<'a>, is_edit_mode: bool, slots: PanelSlots<'a>) -> Element<'a, Message> {
-    build_task_panel_with_content(app, is_edit_mode, slots, |message| message, None, None)
+pub fn build_task_panel(app: PanelView<'_>, is_edit_mode: bool) -> Element<'_, Message> {
+    build_task_panel_with_content(app, is_edit_mode, |message| message, None, None)
 }
 
 fn build_task_panel_with_content<'a, M: Clone + 'a>(
     app: PanelView<'a>,
     is_edit_mode: bool,
-    slots: PanelSlots<'a>,
     map: impl Fn(Message) -> M + Copy + 'a,
     detail: Option<Element<'a, M>>,
     prompt: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
     if !is_edit_mode {
-        return build_create_modal(app, slots, map, prompt);
+        return build_create_modal(app, map, prompt);
     }
 
     let current_task = app.task_board_viewing_logs.as_ref();
@@ -217,31 +198,16 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
             .spacing(6)
             .width(Length::FillPortion(1))
         };
-        let priority_field = control("优先级", build_priority_field(app, true));
-        let model_field = control("模型", slots.model.expect("visible model selector"));
-        let agent_field = control("代理", build_agent_field(app));
-        let executor_field = control("执行器", slots.executor.expect("visible executor selector"));
-        let reasoning_effort_field = slots.reasoning.map(|field| control("推理强度", field));
+        let priority_field: Element<'_, Message> = control("优先级", build_priority_field(app, true)).into();
         let prompt_field = match prompt {
             Some(editor) => label_prompt_field(i18n.__("大模型提示词"), editor),
             None => build_prompt_field(app).map(map),
         };
-        let selectors: Element<'a, Message> = column![
-            settings_divider(),
-            row![agent_field, executor_field]
-                .extend(reasoning_effort_field.map(Into::into))
-                .spacing(12)
-                .align_y(Alignment::End),
-            row![model_field, priority_field].spacing(12).align_y(Alignment::End),
-        ]
-        .spacing(14)
-        .into();
-
         main_col = main_col.push(section_block_with_map(
             app,
             "任务配置",
-            "编辑提示词、模型、代理、执行器和优先级。",
-            column![prompt_field, selectors.map(map)].spacing(14),
+            "编辑任务需求",
+            column![prompt_field, priority_field.map(map)].spacing(14),
             map,
         ));
 
@@ -287,7 +253,6 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
 
 fn build_create_modal<'a, M: Clone + 'a>(
     app: PanelView<'a>,
-    slots: PanelSlots<'a>,
     map: impl Fn(Message) -> M + Copy + 'a,
     prompt: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
@@ -318,7 +283,7 @@ fn build_create_modal<'a, M: Clone + 'a>(
             column![
                 header.map(map),
                 settings_divider(),
-                build_create_form(app, slots, map, prompt),
+                build_create_form(app, map, prompt),
                 settings_divider(),
                 build_create_footer(app).map(map),
             ]
@@ -604,14 +569,14 @@ fn build_merge_lock_row<'a>(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod test_support;
 
 #[derive(Clone, Copy)]
 pub struct PanelView<'a> {
     pub app_theme: &'a iced::Theme,
     pub desktop_locale: config_ui::DesktopLocale,
-    pub agents_settings: &'a desktop_settings_agents::agents_state::AgentsSettingsState,
     pub project_path: &'a Option<String>,
-    pub task_board_bulk_agent: &'a String,
     pub task_board_detail_tab: crate::message::TaskBoardDetailTab,
     pub task_board_draft: &'a desktop_task_model::TaskDraft,
     pub task_board_viewing_logs: &'a Option<desktop_task_model::Task>,
@@ -632,7 +597,7 @@ pub struct PanelView<'a> {
     pub task_board_logs_context_menu_open: bool,
 }
 #[derive(Debug, Clone)]
-pub enum PanelMessage { TaskBoard(crate::message::TaskBoardMessage), Model(crate::model_selector::SelectorMessage), None, Copy(String), Append(String), OpenUrl(String), Selection { session_id: String, message_idx: usize, text_idx: usize, text: Option<String> } }
+pub enum PanelMessage { TaskBoard(crate::message::TaskBoardMessage), None, Copy(String), Append(String), OpenUrl(String), Selection { session_id: String, message_idx: usize, text_idx: usize, text: Option<String> } }
 impl desktop_chat_view::message_view::markdown_selection::SelectionMessage for PanelMessage {
  fn none() -> Self { Self::None }
  fn copy(s: String) -> Self { Self::Copy(s) }
@@ -645,57 +610,12 @@ impl desktop_chat_view::message_view::markdown_selection::SelectionMessage for P
 fn settings_hover_help_label<'a>(i18n: I18n, theme: &Theme, title: &'a str, label: iced::widget::Text<'a>, description: impl Into<std::borrow::Cow<'a, str>>) -> iced::widget::Row<'a, Message> {
  desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, desktop_chat_view::message_view::markdown_selection::selectable_titled_text(title, description, Some(theme.palette().text), i18n))
 }
-pub struct PanelSlots<'a> {
- pub model: Option<iced::Element<'a, PanelMessage>>,
- pub executor: Option<iced::Element<'a, PanelMessage>>,
- pub reasoning: Option<iced::Element<'a, PanelMessage>>,
-}
-
-#[cfg(test)]
-mod test_support;
-
-/// Assemble the domain-owned selectors with the task panel. The host supplies only
-/// catalogue projections and reasoning choices shared with chat.
-pub fn build_with_controls<'a>(
+pub fn build_with_content<'a, M: Clone + 'a>(
     input: PanelView<'a>,
     edit: bool,
-    model: crate::model_selector::SelectorView<'a>,
-    executor: executor_selector::ExecutorView<'a>,
-    reasoning: impl FnOnce() -> Option<Element<'a, TaskBoardMessage>>,
-) -> Element<'a, PanelMessage> {
-    build_with_controls_and_content(
-        input, edit, model, executor, reasoning, |message| message, None, None,
-    )
-}
-
-pub fn build_with_controls_and_content<'a, M: Clone + 'a>(
-    input: PanelView<'a>,
-    edit: bool,
-    model: crate::model_selector::SelectorView<'a>,
-    executor: executor_selector::ExecutorView<'a>,
-    reasoning: impl FnOnce() -> Option<Element<'a, TaskBoardMessage>>,
     map: impl Fn(PanelMessage) -> M + Copy + 'a,
     detail: Option<Element<'a, M>>,
     prompt: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let controls = if edit {
-        input.task_board_detail_tab != TaskBoardDetailTab::Logs
-    } else {
-        !input.task_board_is_import_mode
-    };
-    let slots = PanelSlots {
-        model: controls.then(|| {
-            crate::model_selector::build_model_selector(model, edit).map(PanelMessage::Model)
-        }),
-        executor: controls.then(|| {
-            if edit {
-                executor_selector::build_edit_executor_selector(executor)
-            } else {
-                executor_selector::build_draft_agent_selector(executor, &input.agents_settings.entries)
-            }
-            .map(PanelMessage::TaskBoard)
-        }),
-        reasoning: controls.then(reasoning).flatten().map(|view| view.map(PanelMessage::TaskBoard)),
-    };
-    build_task_panel_with_content(input, edit, slots, map, detail, prompt)
+    build_task_panel_with_content(input, edit, map, detail, prompt)
 }

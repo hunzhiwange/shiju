@@ -571,7 +571,10 @@ fn local_runner_helpers_cover_metadata_truncation_time_and_git_output_edges() ->
     });
     store.create_task(&project_path, task)?;
     let stored = store.load_task(&project_path, &task_id)?.expect("stored task");
-    assert!(execution_prompt(&stored).starts_with("Fallback title\n\n"));
+    assert!(
+        execution_prompt(&stored, &crate::lifecycle_bridge_tests::workflow())
+            .starts_with("Fallback title\n\n")
+    );
     assert_eq!(execution_model(&stored), None);
     assert_eq!(execution_acp_agent(&stored), None);
     assert_eq!(execution_agent(&stored, Some("codex")), None);

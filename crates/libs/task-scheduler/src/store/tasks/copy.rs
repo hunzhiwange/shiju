@@ -8,7 +8,6 @@ use vw_api_agent_scheduler::{
     TASK_MODULE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY,
     TASK_TITLE_COLOR_METADATA_KEY, TASK_TYPE_METADATA_KEY,
 };
-use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_task::TaskPoolWorkflowSnapshotDto;
 use vw_api_transport::TimestampMs;
 
@@ -179,9 +178,6 @@ pub(in crate::store) fn prepare_copies(
             "prompt",
             "priority",
             "assignee",
-            "model",
-            "agent",
-            "acp_agent",
             TASK_TITLE_COLOR_METADATA_KEY,
             TASK_TYPE_METADATA_KEY,
             TASK_LABEL_IDS_METADATA_KEY,
@@ -193,11 +189,6 @@ pub(in crate::store) fn prepare_copies(
             if let Some(value) = source.metadata.get(key) {
                 metadata.insert(key.to_owned(), value.clone());
             }
-        }
-        if let Some(value) = source.metadata.get("reasoning_effort")
-            && serde_json::from_value::<ReasoningEffortDto>(value.clone()).is_ok()
-        {
-            metadata.insert("reasoning_effort".to_owned(), value.clone());
         }
         metadata.insert(CREATOR_KEY.to_owned(), json!(creator));
         let collaboration = copy_collaboration(&source.metadata, root.then_some(&source.id))?;

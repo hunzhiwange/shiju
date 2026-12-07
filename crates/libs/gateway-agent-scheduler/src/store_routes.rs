@@ -29,27 +29,27 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let _dispatch_guard = dispatch_lock.lock().await;
         let generate_task_id = request.generate_task_id;
         let mut task = new_task_from_request(request)?;
-        if task.metadata.get(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY).is_some() {
-            return Err(ApiError::bad_request("use create details to select a workflow execution agent"));
-        }
-        let mut details = task.metadata.as_object_mut()
+        let details = task.metadata.as_object_mut()
             .and_then(|metadata| metadata.remove(TASK_BOARD_CREATE_DETAILS_METADATA_KEY))
-            .map(serde_json::from_value::<AgentSchedulerTaskBoardCreateDetailsDto>)
+            .map(|mut value| {
+                if let Some(details) = value.as_object_mut() {
+                    details.remove("execution_agent");
+                }
+                serde_json::from_value::<AgentSchedulerTaskBoardCreateDetailsDto>(value)
+            })
             .transpose()
             .map_err(|error| ApiError::bad_request(format!("invalid task board create details: {error}")))?;
         let task_id = task.id.clone();
         let existed =
             self.store.load_task_for_creation(&context, &task_id, generate_task_id)
                 .map_err(map_scheduler_error)?.is_some();
-        let mut execution_agent = details.as_mut().and_then(|details| details.execution_agent.take());
-        if execution_agent.is_some() && task.kind != AgentTaskKind::Finite {
-            return Err(ApiError::bad_request("workflow execution agent requires a finite task"));
-        }
         if !existed {
             if task.metadata.is_null() {
                 task.metadata = json!({});
             }
             if let Some(metadata) = task.metadata.as_object_mut() {
+                task_scheduler::task_board::clear_workflow_step_metadata(metadata);
+                metadata.remove(task_scheduler::task_board::detail::REPLY_PROFILE_KEY);
                 metadata.insert(
                     task_scheduler::task_board::detail::CREATOR_KEY.to_owned(),
                     json!(context.scope().project_scope().user_id().as_ref()),
@@ -59,18 +59,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         if !existed && task.kind == AgentTaskKind::Finite {
             let workflow = load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
             let key = string_field(&task.metadata, "task_board.status_key").unwrap_or_else(|| workflow.initial_status_key.clone());
-            if let Some(selection) = execution_agent.as_mut()
-                && selection.agent == "main"
-                && let Some(backend) = &selection.acp_agent
-            {
-                selection.agent = format!("acp-{backend}");
-            }
-            self.validate_step_handoff(&context, &key, &workflow, execution_agent.as_ref()).await?;
+            self.validate_step_handoff(&context, &key, &workflow).await?;
             let metadata = task.metadata.as_object_mut().ok_or_else(|| ApiError::bad_request("task metadata must be an object"))?;
-            metadata.remove("task_board.active_run_id");
-            if let Some(selection) = execution_agent {
-                metadata.insert(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY.into(), json!(selection));
-            }
             task.status = task_scheduler::task_board::apply_workflow_status(&workflow, &key, metadata).map_err(map_bad_request)?;
             task_scheduler::scheduler::one_shot::validate_new(&task).map_err(map_bad_request)?;
         }
@@ -344,7 +334,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .ok_or_else(|| ApiError::not_found("project workflow step not found"))?;
         step.handoff = request.handoff;
         workflow.validate_for_schedule().map_err(ApiError::bad_request)?;
-        self.validate_step_handoff(&context, &request.status_key, &workflow, None).await?;
+        self.validate_step_handoff(&context, &request.status_key, &workflow).await?;
         let conflict = self.store.replace_task_board_workflow_handoff(
             &context, request.expected_workflow.as_ref(), &workflow,
         ).map_err(map_scheduler_error)?;
@@ -728,7 +718,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let lock = self.project_dispatch_lock(&context);
         let _guard = lock.lock().await;
         let workflow = load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
-        self.validate_step_handoff(&context, &workflow.initial_status_key, &workflow, None).await?;
+        self.validate_step_handoff(&context, &workflow.initial_status_key, &workflow).await?;
         let (tasks, created) = self.store
             .copy_task_tree(&context, &id, request_id, &workflow, current_timestamp_ms())
             .map_err(|error| {
@@ -794,7 +784,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             if matches!(&step.handoff, vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { .. }) {
                 Some((key, workflow))
             } else {
-                self.validate_step_handoff(&context, key, &workflow, None).await?;
+                self.validate_step_handoff(&context, key, &workflow).await?;
                 None
             }
         } else {

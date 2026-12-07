@@ -108,15 +108,11 @@ pub fn agent_scheduler_create_task_request(
     workflow_id: &str,
 ) -> vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
     let workflow = task_workflow_for_agent_scheduler(workflow_id);
-    create_task_request_with_workflow(task, workflow_id, workflow.as_ref())
-}
-
-pub fn agent_scheduler_new_task_request(
-    task: &Task,
-    workflow_id: &str,
-) -> vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
-    let mut request = agent_scheduler_create_task_request(task, workflow_id);
-    request.generate_task_id = true;
+    let mut request = create_task_request_with_workflow(task, workflow_id, workflow.as_ref());
+    request.metadata["model"] = serde_json::json!(task.model);
+    request.metadata["agent"] = serde_json::json!(task.agent);
+    request.metadata["acp_agent"] = serde_json::json!(task.acp_agent);
+    request.metadata["reasoning_effort"] = serde_json::json!(task.reasoning_effort);
     request
 }
 
@@ -125,11 +121,9 @@ pub fn agent_scheduler_new_board_task_request(
     workflow_id: &str,
     details: &vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto,
 ) -> vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
-    let mut request = agent_scheduler_new_task_request(task, workflow_id);
-    let execution_agent = details.execution_agent.as_ref();
-    request.metadata["agent"] = serde_json::json!(execution_agent.map(|choice| &choice.agent));
-    request.metadata["acp_agent"] =
-        serde_json::json!(execution_agent.and_then(|choice| choice.acp_agent.as_ref()));
+    let workflow = task_workflow_for_agent_scheduler(workflow_id);
+    let mut request = create_task_request_with_workflow(task, workflow_id, workflow.as_ref());
+    request.generate_task_id = true;
     request.metadata[vw_api_agent_scheduler::TASK_BOARD_CREATE_DETAILS_METADATA_KEY] =
         serde_json::json!(details);
     request
@@ -154,10 +148,6 @@ fn create_task_request_with_workflow(
         "priority": task.priority,
         "assignee": task.assignee,
         "order_no": task.order,
-        "model": task.model,
-        "agent": task.agent,
-        "acp_agent": task.acp_agent,
-        "reasoning_effort": task.reasoning_effort,
         "prompt": task.prompt,
         "last_error": task.last_error,
         "pause_reason": task.pause_reason,

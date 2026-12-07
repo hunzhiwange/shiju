@@ -12,75 +12,19 @@ use vw_api_agent_scheduler::AgentSchedulerMoveTaskPayloadDto;
 use vw_api_transport::common::TimestampMs;
 
 #[test]
-fn workflow_first_agent_step_consumes_explicit_selection() -> Result<()> {
-    use crate::task_board::{WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY, apply_workflow_status};
-    use vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto;
-    use vw_api_task::TaskPoolWorkflowStepHandoffDto;
-
-    let mut workflow = crate::lifecycle_bridge_tests::workflow();
-    let agent_step = workflow
-        .steps
-        .iter_mut()
-        .find(|step| step.status_key == "agent")
-        .unwrap();
-    let TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } = &mut agent_step.handoff else {
-        panic!("agent fixture must configure an agent handoff");
-    };
-    *agent_id = "workflow-reviewer".into();
-
-    for (agent, backend, selection) in [
-        ("main", None, json!({"agent": "main"})),
-        (
-            "acp-codex",
-            Some("codex"),
-            json!({"agent": "acp-codex", "acp_agent": "codex"}),
-        ),
-    ] {
-        let mut metadata = serde_json::Map::new();
-        metadata.insert(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY.into(), selection);
-        assert_eq!(
-            apply_workflow_status(&workflow, "human", &mut metadata)?,
-            AgentTaskStatus::Draft,
-        );
-        assert!(metadata.contains_key(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY));
-
-        assert_eq!(
-            apply_workflow_status(&workflow, "agent", &mut metadata)?,
-            AgentTaskStatus::Queued,
-        );
-        assert_eq!(metadata["agent"], agent);
-        assert_eq!(
-            metadata.get("acp_agent").and_then(serde_json::Value::as_str),
-            backend,
-        );
-        assert_eq!(metadata["task_board.step_instructions"], "Review the evidence");
-        assert!(!metadata.contains_key(WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY));
-
-        apply_workflow_status(&workflow, "human", &mut metadata)?;
-        apply_workflow_status(&workflow, "agent", &mut metadata)?;
-        assert_eq!(metadata["agent"], "workflow-reviewer");
-        assert!(!metadata.contains_key("acp_agent"));
-    }
-
-    let dir = tempfile::tempdir()?;
-    let (store, id) = setup(dir.path())?;
-    let before = store.load_task(dir.path(), &id)?.unwrap().metadata;
-    let patch = AgentSchedulerTaskMetadataPatchDto {
-        metadata_merge: Some(json!({
-            (WORKFLOW_EXECUTION_AGENT_OVERRIDE_KEY): { "agent": "acp-codex", "acp_agent": "codex" },
-        })),
-        ..Default::default()
-    };
-    let result = AgentTaskBoardService::new(&store)
-        .update_metadata(dir.path(), &id, patch, None, TimestampMs(200));
-    let Err(error) = result else {
-        panic!("metadata patch must reject workflow execution agent overrides");
-    };
-    assert_eq!(
-        error.to_string(),
-        "workflow execution metadata requires a dedicated command",
-    );
-    assert_eq!(store.load_task(dir.path(), &id)?.unwrap().metadata, before);
+fn workflow_first_agent_step_ignores_legacy_selection() -> Result<()> {
+    use crate::task_board::{WORKFLOW_STEP_EXECUTION_KEY, apply_workflow_status};
+    let workflow = crate::lifecycle_bridge_tests::workflow();
+    let mut metadata = serde_json::Map::new();
+    metadata.insert("task_board.execution_agent_override".into(), json!({"agent": "custom"}));
+    metadata.insert("model".into(), json!("legacy-model"));
+    apply_workflow_status(&workflow, "agent", &mut metadata)?;
+    assert_eq!(metadata[WORKFLOW_STEP_EXECUTION_KEY]["entry_revision"], 1);
+    assert!(!metadata.contains_key("model"));
+    assert!(!metadata.contains_key("task_board.execution_agent_override"));
+    apply_workflow_status(&workflow, "human", &mut metadata)?;
+    assert!(!metadata.contains_key(WORKFLOW_STEP_EXECUTION_KEY));
+    assert!(!metadata.contains_key("agent"));
     Ok(())
 }
 

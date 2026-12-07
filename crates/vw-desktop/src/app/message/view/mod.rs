@@ -1312,9 +1312,6 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
         || board.detail.subtasks.menu == Some(desktop_task_board::detail::subtasks::Menu::Delete)
         || board.task_board_context_menu.is_some()
         || board.bulk_catalog_open.is_some()
-        || board.task_board_executor_popover
-        || board.task_board_bulk_executor_popover
-        || board.task_board_bulk_model_popover
         || app.navigation_panels.show_system_settings
         || app.navigation_panels.show_about_modal
         || app.navigation_panels.active_menu.is_some()

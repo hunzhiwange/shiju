@@ -14,14 +14,9 @@ pub struct LocalState<'a> {
     pub logs_auto_scroll: &'a mut bool,
     pub editing_task_id: &'a mut Option<String>,
     pub detail_tab: &'a mut TaskBoardDetailTab,
-    pub last_model: &'a mut String,
     pub create_modal_open: &'a mut bool,
     pub tasks: &'a mut Vec<desktop_task_model::Task>,
-    pub bulk_acp_agent: &'a mut Option<String>,
-    pub bulk_agent: &'a mut String,
-    pub bulk_executor_popover: &'a mut bool,
     pub bulk_priority_input: &'a mut String,
-    pub bulk_reasoning_effort: &'a mut Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub column_has_vertical_scrollbar: &'a mut HashMap<desktop_task_model::TaskStatus, bool>,
     pub context_menu: &'a mut Option<(String, f32, f32)>,
     pub create_submit_success: &'a mut bool,
@@ -30,12 +25,10 @@ pub struct LocalState<'a> {
     pub drag_pending: &'a mut Option<(String, desktop_task_model::TaskStatus, iced::Point)>,
     pub dragging: &'a mut Option<(String, desktop_task_model::TaskStatus)>,
     pub edit_submit_success: &'a mut bool,
-    pub executor_popover: &'a mut bool,
     pub filter_priority: &'a mut Option<(u32, u32)>,
     pub filter_status: &'a mut Option<desktop_task_model::TaskStatus>,
     pub import_editor: &'a mut text_editor::Content,
     pub is_import_mode: &'a mut bool,
-    pub last_acp_agent: &'a mut Option<String>,
     pub logs_context_menu_open: &'a mut bool,
     pub logs_context_menu_pos: &'a mut Option<(f32, f32)>,
     pub prompt_editor: &'a mut text_editor::Content,
@@ -70,7 +63,6 @@ pub enum LocalEffect {
 pub fn update_local(
     mut state: LocalState<'_>,
     message: TaskBoardMessage,
-    main_agent_key: &str,
 ) -> Result<LocalEffect, TaskBoardMessage> {
     match message {
         TaskBoardMessage::OpenTaskInSession { task_id } => {
@@ -90,7 +82,6 @@ pub fn update_local(
                 &mut state,
                 task_id,
                 TaskBoardDetailTab::Basic,
-                main_agent_key,
             ));
         }
         TaskBoardMessage::ViewTaskLogs { project_path, task_id } => {
@@ -109,7 +100,6 @@ pub fn update_local(
                 &mut state,
                 task_id,
                 TaskBoardDetailTab::Logs,
-                main_agent_key,
             ));
         }
         TaskBoardMessage::SelectDetailTab(tab) => {
@@ -147,7 +137,6 @@ pub fn update_local(
                 state.settings.default_priority,
                 state.draft,
                 crate::draft::initial_task_status_for_workflow_id(&state.settings.workflow_id),
-                main_agent_key,
             )));
         }
 
@@ -192,7 +181,6 @@ pub fn update_local(
                     crate::update::forms::apply_task_draft(
                         task,
                         state.draft,
-                        main_agent_key,
                         runtime_time::now_ms(),
                     );
                     return Ok(LocalEffect::Persist(task.clone()));
@@ -202,7 +190,6 @@ pub fn update_local(
             if let Some(task) = crate::update::forms::task_from_draft(
                 state.draft,
                 crate::draft::initial_task_status_for_workflow_id(&state.settings.workflow_id),
-                main_agent_key,
             ) {
                 return Ok(LocalEffect::Create(task));
             }
@@ -250,7 +237,6 @@ pub fn update_local(
                 &mut state,
                 task_id,
                 TaskBoardDetailTab::Basic,
-                main_agent_key,
             ));
         }
         TaskBoardMessage::CloseTaskLogs => return Ok(close_detail(&mut state)),
@@ -279,7 +265,6 @@ pub fn update_local(
                     &mut state,
                     task_id,
                     TaskBoardDetailTab::Basic,
-                    main_agent_key,
                 ));
             }
         }
@@ -326,9 +311,6 @@ pub fn update_local(
         TaskBoardMessage::UpdateDraftAssignee(v) => {
             state.draft.assignee = v;
         }
-        TaskBoardMessage::UpdateDraftReasoningEffort(reasoning_effort) => {
-            state.draft.reasoning_effort = reasoning_effort;
-        }
         TaskBoardMessage::UpdateDraftDescription(v) => {
             state.draft.description = v;
         }
@@ -340,12 +322,6 @@ pub fn update_local(
         }
         TaskBoardMessage::UpdateEditingTaskPriority(priority) => {
             state.draft.priority = priority;
-        }
-        TaskBoardMessage::UpdateEditingTaskAgent(agent) => {
-            state.draft.agent = agent.or_else(|| Some(main_agent_key.to_string()));
-        }
-        TaskBoardMessage::UpdateEditingTaskReasoningEffort(reasoning_effort) => {
-            state.draft.reasoning_effort = reasoning_effort;
         }
         TaskBoardMessage::UpdateEditingTaskPrompt(prompt) => {
             state.draft.prompt = prompt;
@@ -368,15 +344,6 @@ pub fn update_local(
             (*state.logs_context_menu_open) = true;
             (*state.logs_context_menu_pos) = Some((x, y));
         }
-        TaskBoardMessage::ToggleExecutorPopover => {
-            (*state.executor_popover) = !(*state.executor_popover);
-            if *state.executor_popover {
-                (*state.bulk_executor_popover) = false;
-            }
-        }
-        TaskBoardMessage::CloseExecutorPopover => {
-            *state.executor_popover = false;
-        }
         TaskBoardMessage::ToggleTaskSelection { task_id, selected } => {
             if selected {
                 (*state.selected_tasks).insert(task_id);
@@ -386,27 +353,6 @@ pub fn update_local(
         }
         TaskBoardMessage::UpdateBulkPriorityInput(value) => {
             (*state.bulk_priority_input) = value;
-        }
-        TaskBoardMessage::BulkAgentSelected(agent) => {
-            (*state.bulk_agent) =
-                if agent.trim().is_empty() { main_agent_key.to_string() } else { agent };
-        }
-        TaskBoardMessage::UpdateBulkReasoningEffort(reasoning_effort) => {
-            (*state.bulk_reasoning_effort) = reasoning_effort;
-        }
-        TaskBoardMessage::ToggleBulkExecutorPopover => {
-            (*state.bulk_executor_popover) = !(*state.bulk_executor_popover);
-            if *state.bulk_executor_popover {
-                (*state.executor_popover) = false;
-            }
-        }
-        TaskBoardMessage::BulkExecutorSelected(executor) => {
-            (*state.bulk_acp_agent) = executor.clone();
-            (*state.last_acp_agent) = executor;
-            (*state.bulk_executor_popover) = false;
-        }
-        TaskBoardMessage::CloseBulkExecutorPopover => {
-            (*state.bulk_executor_popover) = false;
         }
         TaskBoardMessage::CloseSettingsModal => {
             (*state.settings_modal_open) = false;
@@ -419,14 +365,6 @@ pub fn update_local(
         }
         TaskBoardMessage::ToggleImportMode(enabled) => {
             (*state.is_import_mode) = enabled;
-            *state.executor_popover = false;
-            if enabled && state.draft.agent.is_none() {
-                state.draft.agent = Some(main_agent_key.to_owned());
-                state.draft.model.clone_from(state.last_model);
-                crate::draft::set_draft_executor_selection(state.draft, state.last_acp_agent.clone());
-            } else if !enabled {
-                crate::draft::inherit_workflow_execution_agent(state.draft);
-            }
         }
         TaskBoardMessage::ImportEditorAction(action) => {
             (*state.import_editor).perform(action);
@@ -450,29 +388,6 @@ pub fn update_local(
             (*state.settings_modal_open) = true;
             (*state.settings_modal_tab) = TaskBoardSettingsModalTab::default();
         }
-        TaskBoardMessage::UpdateEditingTaskExecutor(executor) => {
-            crate::draft::set_draft_executor_selection(state.draft, executor);
-            if state.draft.acp_agent.is_some() {
-                state.draft.agent = Some(main_agent_key.to_owned());
-            }
-            (*state.executor_popover) = false;
-        }
-        TaskBoardMessage::SelectDraftAgent { agent, acp_agent } => {
-            if state.draft.agent.as_deref() != Some(agent.as_str())
-                || state.draft.acp_agent != acp_agent
-            {
-                state.draft.reasoning_effort = None;
-            }
-            state.draft.agent = Some(agent);
-            crate::draft::set_draft_executor_selection(state.draft, acp_agent);
-            (*state.last_acp_agent) = state.draft.acp_agent.clone();
-            (*state.last_model).clone_from(&state.draft.model);
-            (*state.executor_popover) = false;
-        }
-        TaskBoardMessage::InheritDraftAgent => {
-            crate::draft::inherit_workflow_execution_agent(state.draft);
-            *state.executor_popover = false;
-        }
         TaskBoardMessage::CreateTaskCancelled => {
             (*state.create_modal_open) = false;
             (*state.create_submit_success) = false;
@@ -482,9 +397,6 @@ pub fn update_local(
             (*state.create_modal_open) = true;
             (*state.create_submit_success) = false;
             reset_draft(&mut state);
-            if !*state.is_import_mode {
-                crate::draft::inherit_workflow_execution_agent(state.draft);
-            }
         }
         other => return Err(other),
     }
@@ -495,7 +407,6 @@ fn open_detail(
     state: &mut LocalState<'_>,
     task_id: String,
     tab: TaskBoardDetailTab,
-    main_agent_key: &str,
 ) -> LocalEffect {
     let Some(task) = state.tasks.iter().find(|task| task.id == task_id).cloned() else {
         return LocalEffect::None;
@@ -506,7 +417,7 @@ fn open_detail(
     *state.detail_tab = tab;
     *state.edit_submit_success = false;
     *state.context_menu = None;
-    crate::update::forms::draft_from_task(state.draft, &task, main_agent_key);
+    crate::update::forms::draft_from_task(state.draft, &task);
     *state.prompt_editor = text_editor::Content::with_text(&state.draft.prompt);
     LocalEffect::OpenDetail(task)
 }
@@ -520,12 +431,9 @@ fn close_detail(state: &mut LocalState<'_>) -> LocalEffect {
 }
 
 fn reset_draft(state: &mut LocalState<'_>) {
-    *state.executor_popover = false;
     crate::draft::reset_create_draft(
         state.draft,
         state.prompt_editor,
-        state.last_model.clone(),
-        state.last_acp_agent.clone(),
     );
 }
 

@@ -127,6 +127,7 @@ pub struct AgentSchedulerTaskMetadataPatchDto {
     pub priority: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order_no: Option<i64>,
+    /// Only applicable to independent scheduler tasks. Workflow steps own task-pool routing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

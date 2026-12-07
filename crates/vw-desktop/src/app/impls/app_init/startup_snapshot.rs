@@ -97,17 +97,6 @@ impl App {
                 self.external_navigation.open_external_app = selection;
             }
         }
-        if (agents_loaded || preferences_loaded)
-            && self.navigation_tabs.project_path.is_none()
-            && self.session_state.active_session_id.is_none()
-            && !self.task_board.task_board_create_modal_open
-            && !self.task_board.show_task_board
-        {
-            self.task_board.task_board_last_acp_agent.clone_from(&self.session_state.acp_agent);
-            if !self.task_board.task_board_bulk_executor_popover {
-                self.task_board.task_board_bulk_acp_agent.clone_from(&self.session_state.acp_agent);
-            }
-        }
         tasks.push(crate::app::workbench_projects::ensure_project_catalog(self));
         Task::batch(tasks)
     }

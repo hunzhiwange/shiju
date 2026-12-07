@@ -3919,6 +3919,7 @@
   "自动刷新、执行唤醒与任务池回推参数": "自動重新整理、執行喚醒與任務池回推參數",
   "控制创建完成后的默认收尾动作。": "設定建立完成後的預設收尾動作。",
   "保存成功后的面板处理策略。": "儲存成功後的面板處理策略。",
+  "支持包含 priority 和 prompt 的 JSON 数组，或包含这两列的 CSV/TSV。": "支援包含 priority 和 prompt 的 JSON 陣列，或包含這兩欄的 CSV/TSV。",
   "支持 JSON 数组（priority, prompt, model, acp_agent, reasoning_effort）\n或 CSV/TSV（首行需包含 priority, prompt，建议同时包含 model, acp_agent, reasoning_effort）": "支援 JSON 陣列（priority, prompt, model, acp_agent, reasoning_effort）或 CSV/TSV，首列須包含 priority 和 prompt。",
   "代码审核通过，进入合并阶段": "程式碼審查通過，進入合併階段",
   "合并完成": "合併完成",

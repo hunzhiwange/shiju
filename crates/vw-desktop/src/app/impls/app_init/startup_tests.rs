@@ -242,7 +242,6 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
         let _ = app.update(message);
         assert_eq!(app.session_state.model, "remote-model");
         assert_eq!(app.session_state.acp_agent.as_deref(), Some("codex"));
-        assert_eq!(app.task_board.task_board_last_acp_agent.as_deref(), Some("codex"));
         assert_eq!(app.session_state.acp_history_mode, AcpHistoryReplayMode::Recent);
         assert_eq!(app.session_state.acp_recent_count, 9);
         let runtime_state = app.current_session_runtime();

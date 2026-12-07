@@ -6,34 +6,23 @@ fn task(id: &str, status: TaskStatus) -> Task {
     task
 }
 #[test]
-fn reset_bulk_operation_inputs_copies_draft_and_recent_choices() {
+fn reset_bulk_operation_inputs_copies_draft_priority() {
     let mut app = super::Fixture::default();
     app.task_board_draft.priority = " 17 ".to_string();
-    app.task_board_draft.agent = Some("specialist".to_string());
-    app.task_board_last_model = "  provider/model  ".to_string();
-    app.task_board_last_acp_agent = Some("codex".to_string());
 
     super::reset_bulk_operation_inputs(&mut app);
 
     assert_eq!(app.task_board_bulk_priority_input, "17");
-    assert_eq!(app.task_board_bulk_model_input, "provider/model");
-    assert_eq!(app.task_board_bulk_agent, "specialist");
-    assert_eq!(app.task_board_bulk_acp_agent.as_deref(), Some("codex"));
-    assert_eq!(app.task_board_bulk_reasoning_effort, app.task_board_draft.reasoning_effort);
 }
 
 #[test]
-fn reset_bulk_operation_inputs_uses_priority_model_and_agent_defaults() {
+fn reset_bulk_operation_inputs_uses_default_priority() {
     let mut app = super::Fixture::default();
     app.task_board_draft.priority = "0".to_string();
-    app.task_board_draft.agent = None;
-    app.task_board_last_model = "   ".to_string();
 
     super::reset_bulk_operation_inputs(&mut app);
 
     assert_eq!(app.task_board_bulk_priority_input, "999");
-    assert_eq!(app.task_board_bulk_model_input, desktop_task_model::TASK_MODEL_AUTO);
-    assert_eq!(app.task_board_bulk_agent, desktop_task_model::TASK_AGENT_MAIN);
 }
 
 #[test]

@@ -15,11 +15,13 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
     AgentSchedulerTaskIssueLink, AgentSchedulerTaskReactionDto,
     AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS, TASK_REACTION_GROUPS,
+    TASK_REPLY_PROFILE_PREFIX,
 };
 
 mod issue_links;
 mod time_tracking;
 
+pub const REPLY_PROFILE_KEY: &str = "task_board.reply_profile";
 pub const COLLABORATION_KEY: &str = "task_board.collaboration";
 pub const CREATOR_KEY: &str = "task_board.created_by";
 pub const PARENT_TASK_KEY: &str = "task_board.parent_task_id";
@@ -522,7 +524,11 @@ fn project_detail(
             .map(str::to_owned),
         child_task_ids,
         subtask_phase: subtask_phase(&task.metadata),
-        reply_agent: crate::runner::local::execution_acp_agent(task),
+        reply_agent: crate::runner::local::execution_metadata_string(task, REPLY_PROFILE_KEY)
+            .map(|profile| format!("{TASK_REPLY_PROFILE_PREFIX}{profile}"))
+            .or_else(|| crate::runner::local::execution_acp_agent(task))
+            .or_else(|| crate::runner::local::execution_agent(task, None)
+                .map(|agent| format!("{TASK_REPLY_PROFILE_PREFIX}{agent}"))),
         reply_session: Default::default(),
         reply_active_turn_id: None,
     })

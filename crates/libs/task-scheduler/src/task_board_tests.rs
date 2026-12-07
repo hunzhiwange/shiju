@@ -113,8 +113,8 @@ fn task_reasoning_effort_roundtrips_metadata() -> Result<()> {
         updated_at_ms: None,
     };
     let imported = new_task_from_legacy_import(legacy, None)?;
-    assert_eq!(imported.metadata["reasoning_effort"], "high");
-    assert_eq!(reasoning_effort_from_metadata(&imported.metadata)?, Some(ReasoningEffortDto::High));
+    assert!(imported.metadata.get("reasoning_effort").is_none());
+    assert_eq!(reasoning_effort_from_metadata(&imported.metadata)?, None);
 
     let Value::Object(mut metadata) = imported.metadata else {
         panic!("task metadata must be an object");
@@ -199,7 +199,7 @@ fn legacy_import_applies_defaults_and_explicit_status() -> Result<()> {
     let imported = new_task_from_legacy_import(legacy, None)?;
 
     assert_eq!(imported.status, AgentTaskStatus::Paused);
-    assert_eq!(imported.metadata["model"], "auto");
+    assert!(imported.metadata.get("model").is_none());
     assert_eq!(imported.metadata["priority"], 3);
     assert_eq!(imported.metadata["order_no"], 4);
     assert_eq!(imported.metadata["custom"], true);

@@ -354,8 +354,6 @@ fn task_draft_defaults_match_task_creation_defaults() {
     let draft = super::TaskDraft::default();
     assert_eq!(draft.priority, "999");
     assert_eq!(draft.assignee, "VibeWindow");
-    assert_eq!(draft.model, super::TASK_MODEL_AUTO);
-    assert_eq!(draft.agent.as_deref(), Some(super::TASK_AGENT_MAIN));
     assert_eq!(draft.auto_promote_delay_seconds, "0");
 }
 

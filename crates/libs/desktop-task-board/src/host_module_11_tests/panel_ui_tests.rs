@@ -1,4 +1,3 @@
-//! Standalone reasoning, executor and model selector rendering moved to desktop-task-board::desktop_split_20_tests.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::panel_fixture::{PanelFixture, build_task_panel};
@@ -218,9 +217,6 @@ async fn ui_refresh_35_layout_and_interaction() {
     };
     app.task_board_viewing_logs = Some(task);
     app.task_board_draft.priority = "42".into();
-    app.task_board_draft.acp_agent = Some("codex".into());
-    app.acp_agents = (0..16).map(|index| format!("fixture-{index}")).collect();
-    app.task_board_draft.model = format!("fixture/{}", "很长的模型標籤".repeat(8));
     app.task_board_logs_editor = iced::widget::text_editor::Content::with_text(
         &"任务日志 / 任務記錄 / Task log\n/fixture/工作區/日志.txt\n".repeat(80),
     );
@@ -276,36 +272,7 @@ async fn ui_refresh_35_layout_and_interaction() {
                 click(&mut ui, &mut renderer, tabs.center()).as_slice(),
                 [Message::TaskBoard(TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Logs))]
             ));
-            if locale == DesktopLocale::English && mode == "dark" {
-                let cache = ui.into_cache();
-                app.task_board_executor_popover = true;
-                let mut ui = UserInterface::build(
-                    build_task_panel(&app, true),
-                    Size::new(width as f32, 640.0),
-                    cache,
-                    &mut renderer,
-                );
-                capture(
-                    &mut ui,
-                    &mut renderer,
-                    &theme,
-                    size,
-                    "detail-executor",
-                    mouse::Cursor::Unavailable,
-                );
-                let (menu, _) =
-                    labels(&mut ui, &renderer).scroll("task_board_executor_selector_scroll");
-                assert!(menu.height > 0.0 && menu.y >= viewport.y);
-                assert!(menu.y + menu.height <= viewport.y + viewport.height);
-                assert!(wheel(&mut ui, &mut renderer, menu.center(), -120.0).is_empty());
-                let after_wheel = labels(&mut ui, &renderer);
-                assert!(after_wheel.scroll("task_board_executor_selector_scroll").1.y > 0.0);
-                assert_eq!(after_wheel.scrolls[0].2, offset);
-                drop(ui);
-                app.task_board_executor_popover = false;
-            } else {
-                drop(ui);
-            }
+            drop(ui);
             app.task_board_detail_tab = TaskBoardDetailTab::Logs;
             let mut ui = scene(build_task_panel(&app, true), &mut renderer, size);
             capture(

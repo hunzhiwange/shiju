@@ -167,10 +167,6 @@ pub struct State {
     pub task_board_create_modal_open: bool,
     /// 任务看板草稿
     pub task_board_draft: desktop_task_model::models::TaskDraft,
-    /// 任务看板上次使用的模型
-    pub task_board_last_model: String,
-    /// 任务看板上次使用的 ACP 智能体
-    pub task_board_last_acp_agent: Option<String>,
     /// 任务看板批量选中的任务 ID 集合
     pub task_board_selected_tasks: HashSet<String>,
     /// 当前启用批量操作的任务状态列
@@ -188,14 +184,6 @@ pub struct State {
     pub list_bulk_property_draft: Option<Option<vw_api_agent_scheduler::AgentSchedulerTaskPropertyValue>>,
     /// 任务看板批量设置优先级输入
     pub task_board_bulk_priority_input: String,
-    /// 任务看板批量设置模型输入
-    pub task_board_bulk_model_input: String,
-    /// 任务看板批量设置代理
-    pub task_board_bulk_agent: String,
-    /// 任务看板批量设置 ACP 智能体
-    pub task_board_bulk_acp_agent: Option<String>,
-    /// 任务看板批量设置推理强度
-    pub task_board_bulk_reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     /// 任务看板手动批量合并队列
     pub task_board_manual_merge_queue: Vec<String>,
     /// 任务看板选中的任务 ID
@@ -245,12 +233,6 @@ pub struct State {
     pub task_board_timeout_scan_cursor: usize,
     /// 任务看板调度扫描游标
     pub task_board_schedule_scan_cursor: usize,
-    /// 任务看板执行器弹出框是否打开
-    pub task_board_executor_popover: bool,
-    /// 任务看板批量执行器弹出框是否打开
-    pub task_board_bulk_executor_popover: bool,
-    /// 任务看板批量模型弹出框是否打开
-    pub task_board_bulk_model_popover: bool,
     /// 任务看板 worktree 维护是否进行中
     pub task_board_worktree_maintenance_in_flight: bool,
     /// 任务看板 worktree 快照是否正在加载
@@ -288,8 +270,6 @@ pub struct State {
     pub task_board_logs_scroll_remainder: f32,
     /// 任务看板日志编辑器视口高度
     pub task_board_logs_viewport_height: f32,
-    /// 任务看板模型选择弹出框是否打开
-    pub task_board_model_popover: bool,
     /// 任务看板创建后是否清除提示词
     pub task_board_clear_prompt_after_create: bool,
     /// 任务看板创建后是否关闭对话框
@@ -315,7 +295,7 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(cfg: &serde_json::Value, acp_agent: Option<String>, init_ms: u64) -> Self {
+    pub fn new(cfg: &serde_json::Value, init_ms: u64) -> Self {
         Self {
             // ========== 任务板基础状态 ==========
             work_prefs_project: None,
@@ -436,8 +416,6 @@ impl State {
             // ========== 任务草稿和执行 ==========
             task_board_draft: desktop_task_model::models::TaskDraft::default(),
             create: crate::creation::State::default(),
-            task_board_last_model: "auto".to_string(),
-            task_board_last_acp_agent: acp_agent.clone(),
             task_board_selected_tasks: std::collections::HashSet::new(),
             task_board_bulk_active_status: None,
             bulk_catalog_open: None,
@@ -452,10 +430,6 @@ impl State {
             list_bulk_property_text: iced::widget::text_editor::Content::new(),
             list_bulk_property_draft: None,
             task_board_bulk_priority_input: "999".to_string(),
-            task_board_bulk_model_input: "auto".to_string(),
-            task_board_bulk_agent: desktop_task_model::models::TASK_AGENT_MAIN.to_string(),
-            task_board_bulk_acp_agent: acp_agent.clone(),
-            task_board_bulk_reasoning_effort: None,
             task_board_manual_merge_queue: Vec::new(),
             task_board_selected_task: None,
             task_board_viewing_logs: None,
@@ -495,9 +469,6 @@ impl State {
             task_board_schedule_scan_cursor: 0,
 
             // ========== 任务板UI状态 ==========
-            task_board_executor_popover: false,
-            task_board_bulk_executor_popover: false,
-            task_board_bulk_model_popover: false,
             task_board_worktree_maintenance_in_flight: false,
             task_board_worktree_snapshot_loading: false,
             task_board_worktree_slot_recycle_in_flight: false,
@@ -519,7 +490,6 @@ impl State {
             task_board_logs_scroll_top_line: 0.0,
             task_board_logs_scroll_remainder: 0.0,
             task_board_logs_viewport_height: 0.0,
-            task_board_model_popover: false,
 
             // ========== 任务板行为配置 ==========
             task_board_clear_prompt_after_create: cfg
@@ -811,7 +781,5 @@ impl State {
         self.task_board_dragging = None;
         self.task_board_drag_pending = None;
         self.task_board_context_menu = None;
-        self.task_board_bulk_model_popover = false;
-        self.task_board_bulk_executor_popover = false;
     }
 }

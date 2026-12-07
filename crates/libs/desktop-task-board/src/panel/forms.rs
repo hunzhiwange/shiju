@@ -27,81 +27,6 @@ pub(super) fn build_priority_field<'a>(app: PanelView<'a>, is_edit_mode: bool) -
 
 
 
-pub(super) fn build_agent_field(app: PanelView<'_>) -> iced::Element<'_, Message> {
-    let selected_key =
-        app.task_board_draft.agent.clone().unwrap_or_else(|| MAIN_AGENT_KEY.to_string());
-    let options = build_agent_options(app, &selected_key);
-
-    let selected = options
-        .iter()
-        .find(|option| option.key == selected_key)
-        .cloned()
-        .or_else(|| options.iter().find(|option| option.key == MAIN_AGENT_KEY).cloned());
-
-    settings_select(options, selected, |option| {
-        Message::TaskBoard(TaskBoardMessage::UpdateEditingTaskAgent(Some(option.key)))
-    })
-    .placeholder(I18n::new(app.desktop_locale).__("选择代理"))
-    .width(Length::Fill)
-    .into()
-}
-
-pub fn build_bulk_agent_selector(app: PanelView<'_>) -> iced::Element<'_, Message> {
-    let selected_key = if app.task_board_bulk_agent.trim().is_empty() {
-        MAIN_AGENT_KEY.to_string()
-    } else {
-        app.task_board_bulk_agent.trim().to_string()
-    };
-    let options = build_agent_options(app, &selected_key);
-    let selected = options
-        .iter()
-        .find(|option| option.key == selected_key)
-        .cloned()
-        .or_else(|| options.iter().find(|option| option.key == MAIN_AGENT_KEY).cloned());
-
-    settings_select(options, selected, |option| {
-        Message::TaskBoard(TaskBoardMessage::BulkAgentSelected(option.key))
-    })
-    .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("选择代理"))
-    .width(Length::Fill)
-    .into()
-}
-
-pub(super) fn build_agent_options(app: PanelView<'_>, selected_key: &str) -> Vec<TaskBoardAgentOption> {
-    let mut options = Vec::new();
-
-    for entry in &app.agents_settings.entries {
-        if is_retired_builtin_agent_key(&entry.key) {
-            continue;
-        }
-        if !crate::agent_activity::agent_available(
-            &entry.key,
-            &app.agents_settings.entries,
-        ) && selected_key != entry.key
-        {
-            continue;
-        }
-
-        options.push(TaskBoardAgentOption {
-            key: entry.key.clone(),
-            label: if entry.key == MAIN_AGENT_KEY {
-                desktop_i18n::I18n::new(app.desktop_locale).__("主智能体").to_owned()
-            } else {
-                entry.label.clone()
-            },
-        });
-    }
-
-    if !options.iter().any(|option| option.key == MAIN_AGENT_KEY) {
-        options.insert(
-            0,
-            TaskBoardAgentOption { key: MAIN_AGENT_KEY.to_string(), label: desktop_i18n::I18n::new(app.desktop_locale).__("主智能体").to_owned() },
-        );
-    }
-
-    options
-}
-
 pub(super) fn build_prompt_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Message> {
     let prompt_editor = repeatable_text_editor(app.task_board_prompt_editor)
         .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("输入大模型提示词..."))
@@ -123,7 +48,6 @@ pub(super) fn label_prompt_field<'a, M: 'a>(
 
 pub(super) fn build_create_form<'a, M: Clone + 'a>(
     app: PanelView<'a>,
-    slots: PanelSlots<'a>,
     map: impl Fn(Message) -> M + Copy + 'a,
     prompt: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
@@ -165,14 +89,7 @@ pub(super) fn build_create_form<'a, M: Clone + 'a>(
     ]
     .spacing(6)
     .align_y(Alignment::Center);
-    let toolbar: Element<'a, Message> = composer_toolbar(
-        row![slots.executor.expect("visible agent selector")]
-            .extend(slots.reasoning)
-            .push(slots.model.expect("visible model selector"))
-            .push(priority),
-    )
-    .wrap()
-    .into();
+    let toolbar: Element<'a, Message> = composer_toolbar(row![priority]).into();
     column![body, toolbar.map(map)].spacing(6).height(Length::Fill).into()
 }
 
@@ -259,7 +176,7 @@ pub(super) fn build_import_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Me
     )
     .padding(iced::Padding { top: 8.0, ..iced::Padding::ZERO });
 
-    let help_text = text(desktop_i18n::I18n::new(app.desktop_locale).__("支持 JSON 数组（priority, prompt, model, acp_agent, reasoning_effort）\n或 CSV/TSV（首行需包含 priority, prompt，建议同时包含 model, acp_agent, reasoning_effort）"))
+    let help_text = text(desktop_i18n::I18n::new(app.desktop_locale).__("支持包含 priority 和 prompt 的 JSON 数组，或包含这两列的 CSV/TSV。"))
     .size(12)
     .style(|theme: &Theme| iced::widget::text::Style {
         color: Some(theme.extended_palette().background.base.text.scale_alpha(0.8)),

@@ -12,7 +12,7 @@ fn legacy_task_board_switches_are_ignored_after_capability_cutover() {
         "auto_promote_delay_seconds": 30
     });
 
-    let settings = crate::state::State::new(&cfg, None, 0).task_board_settings;
+    let settings = crate::state::State::new(&cfg, 0).task_board_settings;
     let encoded = serde_json::to_value(&settings).expect("settings should serialize");
     for key in
         ["auto_execute", "auto_promote_pool_tasks", "code_review_enabled"]
@@ -34,7 +34,7 @@ fn legacy_task_board_switches_are_ignored_after_capability_cutover() {
 }
 
 #[test]
-fn task_board_initial_state_preserves_configured_agent_timers_and_draft_defaults() {
+fn task_board_initial_state_preserves_timers_and_draft_defaults() {
     let state = crate::state::State::new(
         &serde_json::json!({
             "task_board_worktree_pixel_office": true,
@@ -42,11 +42,8 @@ fn task_board_initial_state_preserves_configured_agent_timers_and_draft_defaults
             "task_board_close_after_create": false,
             "task_board_close_after_edit": false
         }),
-        Some("agent-a".into()),
         100,
     );
-    assert_eq!(state.task_board_last_acp_agent.as_deref(), Some("agent-a"));
-    assert_eq!(state.task_board_bulk_acp_agent.as_deref(), Some("agent-a"));
     assert_eq!(state.task_board_next_refresh_at_ms, 60_100);
     assert_eq!(state.task_board_next_scheduler_tick_at_ms, 1_100);
     assert_eq!(state.task_board_next_auto_promote_tick_at_ms, 30_100);

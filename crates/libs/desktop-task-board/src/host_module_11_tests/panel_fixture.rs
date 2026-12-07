@@ -3,9 +3,7 @@ use desktop_task_model::{Task, TaskStatus};
 pub(super) struct PanelFixture {
     pub(super) app_theme: iced::Theme,
     pub(super) desktop_locale: config_ui::DesktopLocale,
-    pub(super) agents_settings: desktop_settings_agents::agents_state::AgentsSettingsState,
     pub(super) project_path: Option<String>,
-    pub(super) task_board_bulk_agent: String,
     pub(super) task_board_detail_tab: crate::message::TaskBoardDetailTab,
     pub(super) task_board_draft: desktop_task_model::TaskDraft,
     pub(super) task_board_settings: desktop_task_model::TaskBoardSettings,
@@ -26,18 +24,12 @@ pub(super) struct PanelFixture {
     pub(super) task_board_edit_submit_success: bool,
     pub(super) task_board_is_import_mode: bool,
     pub(super) task_board_logs_context_menu_open: bool,
-    pub(super) acp_agents: Vec<String>,
-    pub(super) task_board_executor_popover: bool,
-    pub(super) task_board_bulk_executor_popover: bool,
-    pub(super) task_board_bulk_acp_agent: Option<String>,
     pub(super) task_board_worktree_pixel_office: bool,
-    pub(super) model_settings: desktop_settings_providers::state::ModelSettingsState,
     pub(super) task_board_tasks: Vec<Task>,
     task_parent_ids: std::collections::HashMap<String, String>,
     pub(super) task_board_selected_tasks: std::collections::HashSet<String>,
     pub(super) task_board_bulk_active_status: Option<TaskStatus>,
     pub(super) task_board_bulk_priority_input: String,
-    pub(super) task_board_bulk_reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub(super) task_board_dragging: Option<(String, TaskStatus)>,
     pub(super) cursor_position: iced::Point,
     pub(super) task_board_context_menu: Option<(String, f32, f32)>,
@@ -58,7 +50,6 @@ impl Default for PanelFixture {
             task_board_selected_tasks: Default::default(),
             task_board_bulk_active_status: Default::default(),
             task_board_bulk_priority_input: Default::default(),
-            task_board_bulk_reasoning_effort: Default::default(),
             task_board_dragging: Default::default(),
             cursor_position: iced::Point::ORIGIN,
             task_board_context_menu: Default::default(),
@@ -71,9 +62,7 @@ impl Default for PanelFixture {
             task_board_settings_modal_tab: Default::default(),
             app_theme: iced::Theme::Dark,
             desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
-            agents_settings: Default::default(),
             project_path: Default::default(),
-            task_board_bulk_agent: Default::default(),
             task_board_detail_tab: Default::default(),
             task_board_draft: Default::default(),
             task_board_settings: Default::default(),
@@ -93,12 +82,7 @@ impl Default for PanelFixture {
             task_board_edit_submit_success: Default::default(),
             task_board_is_import_mode: Default::default(),
             task_board_logs_context_menu_open: Default::default(),
-            acp_agents: Default::default(),
-            task_board_executor_popover: Default::default(),
-            task_board_bulk_executor_popover: Default::default(),
-            task_board_bulk_acp_agent: Default::default(),
             task_board_worktree_pixel_office: Default::default(),
-            model_settings: Default::default(),
         }
     }
 }
@@ -107,9 +91,7 @@ impl PanelFixture {
         crate::panel::PanelView {
             app_theme: &self.app_theme,
             desktop_locale: self.desktop_locale,
-            agents_settings: &self.agents_settings,
             project_path: &self.project_path,
-            task_board_bulk_agent: &self.task_board_bulk_agent,
             task_board_detail_tab: self.task_board_detail_tab,
             task_board_draft: &self.task_board_draft,
             task_board_viewing_logs: &self.task_board_viewing_logs,
@@ -130,35 +112,13 @@ impl PanelFixture {
             task_board_logs_context_menu_open: self.task_board_logs_context_menu_open,
         }
     }
-    fn executor(&self) -> crate::panel::executor_selector::ExecutorView<'_> {
-        crate::panel::executor_selector::ExecutorView {
-            task_board_draft: &self.task_board_draft,
-            task_board_bulk_acp_agent: &self.task_board_bulk_acp_agent,
-            task_board_executor_popover: self.task_board_executor_popover,
-            task_board_bulk_executor_popover: self.task_board_bulk_executor_popover,
-            desktop_locale: self.desktop_locale,
-            acp_agents: &self.acp_agents,
-        }
-    }
+
 }
 pub(super) fn build_task_panel(
     app: &PanelFixture,
     edit: bool,
 ) -> iced::Element<'_, crate::panel::PanelMessage> {
-    crate::panel::build_with_controls(
-        app.input(),
-        edit,
-        crate::model_selector::SelectorView {
-            draft_model: &app.task_board_draft.model, draft_acp_agent: None, bulk_has_acp_tasks: false,
-            bulk_model: "auto",
-            task_board_model_popover: false,
-            task_board_bulk_model_popover: false,
-            desktop_locale: app.desktop_locale,
-            model_settings: &app.model_settings,
-        },
-        app.executor(),
-        || None,
-    )
+    crate::panel::build_task_panel(app.input(), edit)
 }
 
 pub(super) fn page(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
@@ -244,33 +204,12 @@ fn board(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
         task_board_selected_tasks: &app.task_board_selected_tasks,
         task_board_bulk_active_status: app.task_board_bulk_active_status,
         task_board_bulk_priority_input: &app.task_board_bulk_priority_input,
-        task_board_bulk_acp_agent: &app.task_board_bulk_acp_agent,
-        task_board_bulk_reasoning_effort: app.task_board_bulk_reasoning_effort,
         task_board_dragging: &app.task_board_dragging,
         cursor_position: app.cursor_position,
         task_board_context_menu: &app.task_board_context_menu,
         task_board_column_has_vertical_scrollbar: &app.task_board_column_has_vertical_scrollbar,
         desktop_locale: app.desktop_locale,
         slots: crate::board::BoardSlots {
-            model: Rc::new(|| {
-                crate::model_selector::build_bulk_model_selector(
-                    crate::model_selector::SelectorView {
-                        draft_model: &app.task_board_draft.model, draft_acp_agent: None, bulk_has_acp_tasks: false,
-                        bulk_model: "auto",
-                        task_board_model_popover: false,
-                        task_board_bulk_model_popover: false,
-                        desktop_locale: app.desktop_locale,
-                        model_settings: &app.model_settings,
-                    },
-                )
-                .map(M::Model)
-            }),
-            agent: Rc::new(|| crate::panel::build_bulk_agent_selector(app.input())),
-            executor: Rc::new(|| {
-                crate::panel::executor_selector::build_bulk_executor_selector(app.executor())
-                    .map(M::TaskBoard)
-            }),
-            reasoning_effort: Rc::new(|| None),
             bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
             list_bulk_toolbar: Rc::new(|_| iced::widget::Space::new().into()),
             list_cell_editor: None,
@@ -305,14 +244,9 @@ impl PanelFixture {
                 logs_auto_scroll: &mut Default::default(),
                 editing_task_id: &mut Default::default(),
                 detail_tab: &mut self.task_board_detail_tab,
-                last_model: &mut Default::default(),
                 create_modal_open: &mut self.task_board_create_modal_open,
                 tasks: &mut self.task_board_tasks,
-                bulk_acp_agent: &mut self.task_board_bulk_acp_agent,
-                bulk_agent: &mut self.task_board_bulk_agent,
-                bulk_executor_popover: &mut self.task_board_bulk_executor_popover,
                 bulk_priority_input: &mut self.task_board_bulk_priority_input,
-                bulk_reasoning_effort: &mut self.task_board_bulk_reasoning_effort,
                 column_has_vertical_scrollbar: &mut self.task_board_column_has_vertical_scrollbar,
                 context_menu: &mut self.task_board_context_menu,
                 create_submit_success: &mut self.task_board_create_submit_success,
@@ -321,12 +255,10 @@ impl PanelFixture {
                 drag_pending: &mut Default::default(),
                 dragging: &mut self.task_board_dragging,
                 edit_submit_success: &mut self.task_board_edit_submit_success,
-                executor_popover: &mut self.task_board_executor_popover,
                 filter_priority: &mut Default::default(),
                 filter_status: &mut Default::default(),
                 import_editor: &mut self.task_board_import_editor,
                 is_import_mode: &mut self.task_board_is_import_mode,
-                last_acp_agent: &mut Default::default(),
                 logs_context_menu_open: &mut self.task_board_logs_context_menu_open,
                 logs_context_menu_pos: &mut self.task_board_logs_context_menu_pos,
                 prompt_editor: &mut self.task_board_prompt_editor,
@@ -338,7 +270,6 @@ impl PanelFixture {
                 sort_by_priority: &mut Default::default(),
             },
             message,
-            "main",
         );
     }
 }

@@ -3923,6 +3923,7 @@
   "自动刷新、执行唤醒与任务池回推参数": "Automatic refresh, execution wakeup, and task pool requeue parameters",
   "控制创建完成后的默认收尾动作。": "Choose the default actions after task creation.",
   "保存成功后的面板处理策略。": "Choose panel behavior after saving.",
+  "支持包含 priority 和 prompt 的 JSON 数组，或包含这两列的 CSV/TSV。": "Use a JSON array with priority and prompt, or a CSV/TSV file with those columns.",
   "支持 JSON 数组（priority, prompt, model, acp_agent, reasoning_effort）\n或 CSV/TSV（首行需包含 priority, prompt，建议同时包含 model, acp_agent, reasoning_effort）": "Supports JSON arrays (priority, prompt, model, acp_agent, reasoning_effort) or CSV/TSV. The header must include priority and prompt.",
   "代码审核通过，进入合并阶段": "Code review passed; entering merge stage",
   "合并完成": "Merge complete",

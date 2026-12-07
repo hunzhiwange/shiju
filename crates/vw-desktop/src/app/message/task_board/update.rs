@@ -2,7 +2,7 @@
 
 use crate::app::message::ViewMessage;
 use crate::app::{App, AppTab, Message, Screen};
-use crate::app::state::{MAIN_AGENT_KEY, TaskBoardDetailTab};
+use crate::app::state::TaskBoardDetailTab;
 use desktop_task_board as taskboard;
 use taskboard::detail::{Field, PROPERTY_INPUT_ID, PropertySubmission};
 use taskboard::work_views::{BuiltinWorkView, TaskBoardViewMode, WorkProjectTab, WorkProjectView};
@@ -718,14 +718,6 @@ fn update_with_parent(
         }
         message => message,
     };
-    if matches!(
-        &message,
-        TaskBoardMessage::CreateTask
-            | TaskBoardMessage::CreateTaskCancelled
-            | TaskBoardMessage::ToggleImportMode(_)
-    ) {
-        app.task_board.task_board_model_popover = false;
-    }
     if matches!(&message, TaskBoardMessage::CreateTask) {
         if app.task_board.task_board_create_modal_open {
             return iced::Task::none();
@@ -1109,41 +1101,6 @@ fn update_with_parent(
         }
         _ => {}
     }
-    let model_options = taskboard::update::model::reasoning_model_for_message(&message)
-        .map(|model| {
-            crate::app::components::input_panel::reasoning_selector::model_reasoning_effort_options(
-                app, &model,
-            )
-        })
-        .unwrap_or_default();
-    let message = match taskboard::update::model::update_model(
-        taskboard::update::model::ModelState {
-            bulk_acp_agent: &mut app.task_board.task_board_bulk_acp_agent,
-            bulk_model_input: &mut app.task_board.task_board_bulk_model_input,
-            bulk_model_popover: &mut app.task_board.task_board_bulk_model_popover,
-            bulk_reasoning_effort: &mut app.task_board.task_board_bulk_reasoning_effort,
-            draft: &mut app.task_board.task_board_draft,
-            last_model: &mut app.task_board.task_board_last_model,
-            model_popover: &mut app.task_board.task_board_model_popover,
-        },
-        message,
-        &model_options,
-        !app.model_settings.loading && app.model_settings.providers.is_empty(),
-    ) {
-        Ok(effect) => {
-            if effect.clear_hover {
-                app.model_popover_hover = None;
-            }
-            if effect.refresh_models {
-                return iced::Task::done(Message::Settings(
-                    crate::app::message::SettingsMessage::ModelsRefresh,
-                ));
-            }
-            return iced::Task::none();
-        }
-        Err(message) => message,
-    };
-
     let message = match taskboard::update::logs::update_logs(
         taskboard::helpers::logs::TaskLogsState {
             task_board_logs_editor: &mut app.task_board.task_board_logs_editor,
@@ -1194,17 +1151,12 @@ fn update_with_parent(
             close_after_create: &mut app.task_board.task_board_close_after_create,
             close_after_edit: &mut app.task_board.task_board_close_after_edit,
             settings: &app.task_board.task_board_settings,
-            last_model: &mut app.task_board.task_board_last_model,
             create_modal_open: &mut app.task_board.task_board_create_modal_open,
             tasks: &mut app.task_board.task_board_tasks,
             logs_auto_scroll: &mut app.task_board.task_board_logs_auto_scroll,
             editing_task_id: &mut app.task_board.task_board_editing_task_id,
             detail_tab: &mut app.task_board.task_board_detail_tab,
-            bulk_acp_agent: &mut app.task_board.task_board_bulk_acp_agent,
-            bulk_agent: &mut app.task_board.task_board_bulk_agent,
-            bulk_executor_popover: &mut app.task_board.task_board_bulk_executor_popover,
             bulk_priority_input: &mut app.task_board.task_board_bulk_priority_input,
-            bulk_reasoning_effort: &mut app.task_board.task_board_bulk_reasoning_effort,
             column_has_vertical_scrollbar: &mut app.task_board.task_board_column_has_vertical_scrollbar,
             context_menu: &mut app.task_board.task_board_context_menu,
             create_submit_success: &mut app.task_board.task_board_create_submit_success,
@@ -1213,12 +1165,10 @@ fn update_with_parent(
             drag_pending: &mut app.task_board.task_board_drag_pending,
             dragging: &mut app.task_board.task_board_dragging,
             edit_submit_success: &mut app.task_board.task_board_edit_submit_success,
-            executor_popover: &mut app.task_board.task_board_executor_popover,
             filter_priority: &mut app.task_board.task_board_filter_priority,
             filter_status: &mut app.task_board.task_board_filter_status,
             import_editor: &mut app.task_board.task_board_import_editor,
             is_import_mode: &mut app.task_board.task_board_is_import_mode,
-            last_acp_agent: &mut app.task_board.task_board_last_acp_agent,
             logs_context_menu_open: &mut app.task_board.task_board_logs_context_menu_open,
             logs_context_menu_pos: &mut app.task_board.task_board_logs_context_menu_pos,
             prompt_editor: &mut app.task_board.task_board_prompt_editor,
@@ -1230,7 +1180,6 @@ fn update_with_parent(
             sort_by_priority: &mut app.task_board.task_board_sort_by_priority,
         },
         message,
-        MAIN_AGENT_KEY,
     ) {
         Ok(effect) => {
             let task = apply_local_effect(app, effect, presentation);
@@ -1264,22 +1213,9 @@ fn update_with_parent(
         Err(message) => message,
     };
 
-    let bulk_model_options =
-        crate::app::components::input_panel::reasoning_selector::model_reasoning_effort_options(
-            app,
-            &taskboard::bulk::normalized_bulk_model_input(&app.task_board.task_board_bulk_model_input),
-        );
-    let message = match taskboard::update::bulk::update_bulk(
-        bulk_state(app),
-        message,
-        &bulk_model_options,
-        MAIN_AGENT_KEY,
-    ) {
+    let message = match taskboard::update::bulk::update_bulk(bulk_state(app), message) {
         Err(message) => message,
-        Ok((effect, sync_logs)) => {
-            for id in sync_logs {
-                sync_viewing_logs(app, &id);
-            }
+        Ok(effect) => {
             use taskboard::update::bulk::BulkEffect;
             if matches!(&effect, BulkEffect::None) {
                 return iced::Task::none();

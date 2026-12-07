@@ -73,7 +73,7 @@ mod help_rollout {
                     "查看运行状态、日志和执行参数。",
                     "detail",
                 ),
-                ("任务配置", "编辑提示词、模型、代理、执行器和优先级。", "edit-config"),
+                ("任务配置", "编辑任务需求", "edit-config"),
                 ("编辑行为", "保存成功后的面板处理策略。", "edit-options"),
             ] {
                 check_help(&mut ui, &mut renderer, &app, size, title, description, artifact);

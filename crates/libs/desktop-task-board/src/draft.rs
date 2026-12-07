@@ -5,45 +5,12 @@ use desktop_task_model::TaskExecutorBackend;
 
 const DEFAULT_TASK_EXECUTOR_LABEL: &str = "未使用 ACP";
 
-pub fn create_task_draft_with_preferences(
-    model: String,
-    acp_agent: Option<String>,
-) -> TaskDraft {
-    let mut draft = TaskDraft {
-        model: normalize_task_model(&model),
-        ..Default::default()
-    };
-    set_draft_executor_selection(&mut draft, acp_agent);
-    draft
-}
-
 pub fn normalize_task_model(model: &str) -> String {
     normalize_task_model_input(model)
 }
 
 pub fn normalize_task_acp_agent(value: Option<&str>) -> Option<String> {
     value.and_then(normalize_task_acp_agent_input)
-}
-
-pub fn set_draft_executor_selection(draft: &mut TaskDraft, value: Option<String>) {
-    draft.acp_agent = normalize_task_acp_agent(value.as_deref());
-    if draft.acp_agent.is_none() && draft.model == desktop_task_model::TASK_MODEL_ACP_NATIVE {
-        draft.model = desktop_task_model::TASK_MODEL_AUTO.to_owned();
-    }
-}
-
-pub fn inherit_workflow_execution_agent(draft: &mut TaskDraft) {
-    draft.agent = None;
-    draft.reasoning_effort = None;
-    draft.model = desktop_task_model::TASK_MODEL_AUTO.to_owned();
-    set_draft_executor_selection(draft, None);
-}
-
-pub fn create_execution_agent(draft: &TaskDraft) -> Option<vw_api_agent_scheduler::AgentSchedulerTaskExecutionAgentDto> {
-    Some(vw_api_agent_scheduler::AgentSchedulerTaskExecutionAgentDto {
-        agent: draft.agent.clone()?,
-        acp_agent: normalize_task_acp_agent(draft.acp_agent.as_deref()),
-    })
 }
 
 pub fn set_task_executor_selection(task: &mut Task, value: Option<String>) {
@@ -74,27 +41,15 @@ pub fn import_demo_content(template: &str) -> Option<&'static str> {
     match template {
         "JSON 示例" => Some(
             r#"[
-  {
-    "priority": 900,
-    "prompt": "定位登录接口 500 错误的根因，并给出修复方案",
-	    "model": "auto",
-	        "acp_agent": "opencode",
-	        "reasoning_effort": "high"
-  },
-  {
-    "priority": 700,
-    "prompt": "为登录接口补充单元测试和错误码断言",
-	    "model": "auto",
-	        "acp_agent": "claude",
-	        "reasoning_effort": "max"
-  }
+  {"priority": 900, "prompt": "定位登录接口 500 错误的根因，并给出修复方案"},
+  {"priority": 700, "prompt": "为登录接口补充单元测试和错误码断言"}
 ]"#,
         ),
         "CSV 示例" => Some(
-            "priority,prompt,model,acp_agent,reasoning_effort\n900,定位登录接口 500 错误的根因，并给出修复方案,auto,opencode,high\n700,为登录接口补充单元测试和错误码断言,auto,claude,max",
+            "priority,prompt\n900,定位登录接口 500 错误的根因，并给出修复方案\n700,为登录接口补充单元测试和错误码断言",
         ),
         "TSV 示例" => Some(
-            "priority\tprompt\tmodel\tacp_agent\treasoning_effort\n900\t定位登录接口 500 错误的根因，并给出修复方案\tauto\topencode\thigh\n700\t为登录接口补充单元测试和错误码断言\tauto\tclaude\tmax",
+            "priority\tprompt\n900\t定位登录接口 500 错误的根因，并给出修复方案\n700\t为登录接口补充单元测试和错误码断言",
         ),
         _ => None,
     }
@@ -108,9 +63,7 @@ mod draft_tests;
 pub fn reset_create_draft(
     draft: &mut TaskDraft,
     prompt_editor: &mut iced::widget::text_editor::Content,
-    model: String,
-    acp_agent: Option<String>,
 ) {
-    *draft = create_task_draft_with_preferences(model, acp_agent);
+    *draft = TaskDraft::default();
     *prompt_editor = iced::widget::text_editor::Content::with_text(&draft.prompt);
 }

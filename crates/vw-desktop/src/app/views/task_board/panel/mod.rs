@@ -1,20 +1,12 @@
 use crate::app::{App, Message};
 mod create;
-mod executor_selector;
 mod logs_modal;
-mod model_selector;
-mod reasoning_selector;
 mod styles;
-pub(crate) use executor_selector::build_bulk_executor_selector;
-pub(crate) use model_selector::build_bulk_model_selector;
-pub(crate) use reasoning_selector::build_bulk_reasoning_effort_selector;
 fn input(app: &App) -> desktop_task_board::panel::PanelView<'_> {
  desktop_task_board::panel::PanelView {
  app_theme: &app.appearance.app_theme,
  desktop_locale: app.general_settings.desktop_locale,
- agents_settings: &app.agents_settings,
  project_path: &app.navigation_tabs.project_path,
- task_board_bulk_agent: &app.task_board.task_board_bulk_agent,
  task_board_detail_tab: app.task_board.task_board_detail_tab,
  task_board_draft: &app.task_board.task_board_draft,
  task_board_viewing_logs: &app.task_board.task_board_viewing_logs,
@@ -36,7 +28,7 @@ fn input(app: &App) -> desktop_task_board::panel::PanelView<'_> {
  }
 }
 fn map(message: desktop_task_board::panel::PanelMessage) -> Message {
- match message { desktop_task_board::panel::PanelMessage::TaskBoard(m) => Message::TaskBoard(m), desktop_task_board::panel::PanelMessage::Model(m) => model_selector::map(m),
+ match message { desktop_task_board::panel::PanelMessage::TaskBoard(m) => Message::TaskBoard(m),
  desktop_task_board::panel::PanelMessage::None => Message::None,
  desktop_task_board::panel::PanelMessage::Copy(s) => Message::CopyCode(s),
  desktop_task_board::panel::PanelMessage::Append(s) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::Append(s)),
@@ -49,27 +41,6 @@ pub(super) fn build_create_panel(app: &App) -> iced::Element<'_, Message> {
     } else {
         create::view(app)
     }
-}
-
-fn create_execution_controls(app: &App) -> iced::Element<'_, Message> {
-    use iced::widget::row;
-
-    let executor = desktop_task_board::panel::executor_selector::build_create_agent_selector(
-        executor_selector::input(app),
-        &app.agents_settings.entries,
-    )
-    .map(Message::TaskBoard);
-    if app.task_board.task_board_draft.agent.is_none() {
-        return executor;
-    }
-    let model = desktop_task_board::model_selector::build_model_selector(model_selector::view(app), false)
-        .map(model_selector::map);
-    row![executor, model]
-        .extend(reasoning_selector::domain_build(app, false, false).map(|selector| selector.map(Message::TaskBoard)))
-        .spacing(6)
-        .align_y(iced::Alignment::Center)
-        .wrap()
-        .into()
 }
 
 #[cfg(test)]
@@ -129,9 +100,8 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
         let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
         super::detail::prompt::form_editor(app, edit, 150.0, i18n.__("使用 Markdown 编写任务需求"))
     });
-    desktop_task_board::panel::build_with_controls_and_content(
-        input(app), edit, model_selector::view(app), executor_selector::input(app),
-        || reasoning_selector::domain_build(app, edit, false),
+    desktop_task_board::panel::build_with_content(
+        input(app), edit,
         move |message| match message {
             desktop_task_board::panel::PanelMessage::TaskBoard(TaskBoardMessage::CloseTaskLogs)
                 if over_detail => TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Basic).into(),
@@ -249,7 +219,6 @@ fn task_catalog<'a>(
     ].spacing(4).into()
 }
 
-pub(crate) fn build_bulk_agent_selector(app: &App) -> iced::Element<'_, Message> { desktop_task_board::panel::build_bulk_agent_selector(input(app)).map(map) }
 
 #[cfg(test)]
 mod tests;

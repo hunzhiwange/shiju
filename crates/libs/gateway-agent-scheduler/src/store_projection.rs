@@ -282,10 +282,15 @@ pub(super) fn task_board_task_to_dto(
         status: Some(task_status_to_dto(status)),
         priority: u32_field(metadata, "priority").unwrap_or_default(),
         order_no: i64_field(metadata, "order_no").unwrap_or_default(),
-        model: string_field(metadata, "model").unwrap_or_default(),
-        agent: string_field(metadata, "agent"),
-        acp_agent: string_field(metadata, "acp_agent"),
-        reasoning_effort: reasoning_effort_field(metadata)?,
+        model: String::new(),
+        agent: task_scheduler::task_board::workflow_step_execution(&task)
+            .map_err(map_scheduler_error)?
+            .and_then(|entry| match entry.handoff {
+                vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => Some(agent_id),
+                _ => None,
+            }),
+        acp_agent: None,
+        reasoning_effort: None,
         prompt: metadata
             .get("prompt")
             .and_then(Value::as_str)
@@ -621,9 +626,19 @@ pub(super) fn task_graph_task_to_dto(
 pub(super) fn task_to_dto(
     mut task: StoredAgentTask,
 ) -> AgentTaskDto {
+    let workflow_entry = task_scheduler::task_board::has_workflow_entry(&task);
     if let Some(metadata) = task.metadata.as_object_mut() {
         metadata.remove(task_scheduler::task_board::detail::COLLABORATION_KEY);
         metadata.remove(task_scheduler::task_board::detail::CREATOR_KEY);
+        metadata.remove(task_scheduler::task_board::detail::REPLY_PROFILE_KEY);
+        let revision = metadata.get("task_board.entry_revision").cloned();
+        task_scheduler::task_board::clear_workflow_step_metadata(metadata);
+        if let Some(revision) = revision {
+            metadata.insert("task_board.entry_revision".into(), revision);
+        }
+        if workflow_entry {
+            task_scheduler::task_board::clear_task_execution_routing(metadata);
+        }
     }
     AgentTaskDto {
         id: task.id.as_str().to_string(),

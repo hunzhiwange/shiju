@@ -1,7 +1,5 @@
 //! 任务详情面板组合测试，覆盖选中任务、空状态和各折叠区块。
-//! fixture 串联执行器、模型、日志控件，验证消息路由和布局。
 use super::*;
-use desktop_settings_agents::state::DelegateAgentSettingsEntry;
 use desktop_task_model::TaskStatus;
 use desktop_task_executor::executor::state::WorktreePoolSnapshot;
 use super::test_support::Fixture as App;
@@ -37,14 +35,6 @@ fn module_is_wired_and_scrollbar_contract_is_narrow() {
     assert!(module_path!().ends_with("panel::tests"));
     assert_eq!(TASK_PANEL_SCROLLBAR_WIDTH, 4.0);
     assert!(TASK_PANEL_SCROLLBAR_GUTTER >= TASK_PANEL_SCROLLBAR_WIDTH);
-}
-
-#[test]
-fn agent_option_displays_its_user_facing_label() {
-    let option =
-        TaskBoardAgentOption { key: "reviewer".to_string(), label: "Reviewer".to_string() };
-
-    assert_eq!(option.to_string(), "Reviewer");
 }
 
 #[test]
@@ -101,58 +91,6 @@ fn segmented_button_style_distinguishes_theme_selection_and_interaction() {
         assert!(hovered.background.is_some());
         assert!(pressed.background.is_some());
     }
-}
-
-#[test]
-fn agent_options_filter_disabled_entries_but_preserve_selection_and_main_fallback() {
-    let mut app = test_app();
-    app.agents_settings.entries.clear();
-
-    let mut enabled = DelegateAgentSettingsEntry::from_config("enabled", None);
-    enabled.label = "Enabled agent".to_string();
-    enabled.enabled = true;
-    let mut disabled = DelegateAgentSettingsEntry::from_config("disabled", None);
-    disabled.label = "Disabled agent".to_string();
-    disabled.enabled = false;
-    app.agents_settings.entries = vec![enabled, disabled];
-
-    let default_options = build_agent_options(app.view(), MAIN_AGENT_KEY);
-    assert_eq!(default_options[0].key, MAIN_AGENT_KEY);
-    assert!(default_options.iter().any(|option| option.key == "enabled"));
-    assert!(!default_options.iter().any(|option| option.key == "disabled"));
-
-    let selected_options = build_agent_options(app.view(), "disabled");
-    assert!(
-        selected_options
-            .iter()
-            .any(|option| { option.key == "disabled" && option.label == "Disabled agent" })
-    );
-}
-
-#[test]
-fn agent_options_exclude_retired_builtin_agents() {
-    let mut app = test_app();
-    app.agents_settings.entries = vec![
-        DelegateAgentSettingsEntry::from_config(MAIN_AGENT_KEY, None),
-        DelegateAgentSettingsEntry::from_config("build", None),
-    ];
-
-    let options = build_agent_options(app.view(), "build");
-
-    assert!(options.iter().any(|option| option.key == MAIN_AGENT_KEY));
-    assert!(!options.iter().any(|option| option.key == "build"));
-}
-
-#[test]
-fn agent_options_insert_main_when_agent_registry_is_empty() {
-    let mut app = test_app();
-    app.agents_settings.entries.clear();
-
-    let options = build_agent_options(app.view(), "missing-agent");
-
-    assert_eq!(options.len(), 1);
-    assert_eq!(options[0].key, MAIN_AGENT_KEY);
-    assert_eq!(options[0].label, "Main");
 }
 
 #[test]
@@ -265,13 +203,11 @@ fn contextual_rows_build_failure_pause_worktree_and_merge_lock_variants() {
 }
 
 #[test]
-fn field_and_action_builders_cover_draft_edit_and_bulk_message_paths() {
+fn field_and_action_builders_cover_draft_and_edit_message_paths() {
     let mut app = test_app();
 
     keep_element(build_priority_field(app.view(), false));
     keep_element(build_priority_field(app.view(), true));
-    keep_element(build_agent_field(app.view()));
-    keep_element(build_bulk_agent_selector(app.view()));
     keep_element(build_action_buttons(app.view(), false));
     keep_element(build_action_buttons(app.view(), true));
 
@@ -376,18 +312,5 @@ fn import_field_builds_with_examples_and_editor() {
 
 
 fn test_panel(app: &App, edit: bool) -> Element<'_, Message> {
- let selector = crate::model_selector::SelectorView { draft_model: &app.task_board_draft.model, draft_acp_agent: None, bulk_has_acp_tasks: false, bulk_model: "", task_board_model_popover: false, task_board_bulk_model_popover: false, desktop_locale: app.desktop_locale, model_settings: &app.model_settings };
- let executor = executor_selector::ExecutorView { task_board_draft: &app.task_board_draft, task_board_bulk_acp_agent: &None, task_board_executor_popover: false, task_board_bulk_executor_popover: false, desktop_locale: app.desktop_locale, acp_agents: &[] };
- build_with_controls(app.view(), edit, selector, executor, || {
-     reasoning_selector::build_reasoning_effort_selector(
-         reasoning_selector::ReasoningView {
-             draft: &app.task_board_draft,
-             bulk_agent: None,
-             bulk_effort: None,
-             model_options: &[None],
-             desktop_locale: app.desktop_locale,
-         },
-         edit,
-     )
- })
+    build_task_panel(app.view(), edit)
 }

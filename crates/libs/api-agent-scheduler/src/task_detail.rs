@@ -30,21 +30,11 @@ pub struct AgentSchedulerTaskBoardCreateDetailsDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtask_phase: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub execution_agent: Option<AgentSchedulerTaskExecutionAgentDto>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub source_comment_id: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub child_task_ids: Vec<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub properties: AgentSchedulerTaskPropertyChanges,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentSchedulerTaskExecutionAgentDto {
-    pub agent: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub acp_agent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -333,6 +323,9 @@ pub struct AgentSchedulerTaskCommentDto {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<AgentSchedulerTaskReactionDto>,
 }
+
+/// Direct ACP targets retain their existing backend IDs. Profile targets carry a profile name.
+pub const TASK_REPLY_PROFILE_PREFIX: &str = "profile:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

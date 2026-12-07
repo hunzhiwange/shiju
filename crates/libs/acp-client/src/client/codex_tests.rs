@@ -102,6 +102,13 @@ async fn task_creation_draft_codex_requires_verified_read_only_control() {
         ).await.unwrap_err();
         assert!(error.to_string().contains("Cannot confirm read-only access"));
         assert!(agent.calls().is_empty());
+
+        fixture.client.agent_name = "claude".into();
+        fixture.client
+            .sync_codex_access(&fixture.runtime.as_ref().unwrap().conn, "session")
+            .await
+            .unwrap();
+        assert!(agent.calls().is_empty());
     }).await;
 }
 

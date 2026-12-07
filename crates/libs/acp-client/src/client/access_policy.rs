@@ -324,7 +324,8 @@ impl AcpClient {
         let capabilities = {
             let mut state = self.actor_state.lock();
             if !state.codex_runtime_verified {
-                if self.desktop_workspace.is_some()
+                if self.agent_name == "codex"
+                    && self.desktop_workspace.is_some()
                     && !self.full_access
                     && self.non_interactive_permissions
                         == Some(acp_types::NonInteractivePermissionPolicy::Deny)

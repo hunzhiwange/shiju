@@ -71,12 +71,12 @@ impl TestAgent {
 
 fn reasoning_options(id: &str, current: &str, levels: &[&str]) -> Vec<acp::SessionConfigOption> {
     let mut option = acp::SessionConfigOption::select(
-        id,
+        id.to_owned(),
         "Thought Level",
         current.to_owned(),
         levels
             .iter()
-            .map(|&level| acp::SessionConfigSelectOption::new(level, level))
+            .map(|&level| acp::SessionConfigSelectOption::new(level.to_owned(), level.to_owned()))
             .collect::<Vec<_>>(),
     );
     option.category = Some(acp::SessionConfigOptionCategory::ThoughtLevel);

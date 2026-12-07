@@ -21,6 +21,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerBulkCommandResponse,
     AgentSchedulerCreateTaskRequest,
     AgentSchedulerCreateTaskResponse,
+    AgentSchedulerTaskCreationTreeRequest, AgentSchedulerTaskCreationTreeResponse,
     AgentSchedulerLegacyImportRequest,
     AgentSchedulerLegacyImportResponse,
     AgentSchedulerReplaceTaskGraphRequest,
@@ -86,6 +87,14 @@ pub trait AgentSchedulerGateway: Send + Sync {
         request: AgentSchedulerCreateTaskRequest,
     ) -> Result<AgentSchedulerCreateTaskResponse, ApiError> {
         self.create_task(request).await
+    }
+
+    async fn create_task_tree_scoped(
+        &self,
+        _context: AgentSchedulerContext,
+        _request: AgentSchedulerTaskCreationTreeRequest,
+    ) -> Result<AgentSchedulerTaskCreationTreeResponse, ApiError> {
+        Err(ApiError::internal("agent scheduler task tree gateway is not configured"))
     }
 
     async fn list_tasks(

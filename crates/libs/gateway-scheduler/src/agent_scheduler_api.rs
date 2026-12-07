@@ -53,6 +53,17 @@ impl GatewaySchedulerClient {
         self.transport.post_json(&path, &[], request).await
     }
 
+    /// Confirm an edited tree in the authorized project.
+    pub async fn agent_scheduler_create_task_tree(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        request: &vw_api_agent_scheduler::AgentSchedulerTaskCreationTreeRequest,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskCreationTreeResponse, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!("{}/tree", agent_scheduler_tasks_path(scope));
+        self.transport.post_json(&path, &[], request).await
+    }
+
     /// 发送 Agent Scheduler 桌面任务板命令。
     pub async fn agent_scheduler_command(
         &self,

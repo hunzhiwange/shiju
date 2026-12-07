@@ -29,3 +29,37 @@ pub struct AgentSchedulerTaskCreationDraft {
     #[serde(default)]
     pub children: Vec<Self>,
 }
+
+/// Confirm an edited draft in the project named in both the route and the request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSchedulerTaskCreationTreeRequest {
+    pub project_id: vw_api_transport::ProjectId,
+    pub request_id: String,
+    pub draft: AgentSchedulerTaskCreationDraft,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_no: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub label_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub module_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_version_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_ids: Vec<String>,
+    #[serde(default)]
+    pub details: crate::AgentSchedulerTaskBoardCreateDetailsDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskCreationTreeResponse {
+    pub root_task_id: String,
+    /// Server-numbered tasks in depth-first input order, beginning with the root.
+    pub tasks: Vec<crate::AgentTaskDto>,
+}

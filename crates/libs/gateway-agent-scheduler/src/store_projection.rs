@@ -87,25 +87,7 @@ pub(super) fn append_task_created_event(
     store
         .append_event(
             context,
-            AppendAgentEventRequest {
-                task_id: Some(task.id.clone()),
-                run_id: None,
-                worker_id: task.assigned_to.clone(),
-                team_id: task.team_id.clone(),
-                kind: AgentEventKind::TaskCreated,
-                from_status: None,
-                to_status: Some(task.status),
-                from_status_key: None,
-                to_status_key: None,
-                message: format!("created agent scheduler task {}", task.id.as_str()),
-                payload: json!({
-                    "task_id": task.id.as_str(),
-                    "title": task.title,
-                    "kind": task_kind_to_dto(task.kind),
-                    "status": task_status_to_dto(task.status),
-                }),
-                created_at_ms: task.created_at_ms,
-            },
+            task_scheduler::store::tasks::task_created_event(task),
         )
         .map_err(map_scheduler_error)?;
     Ok(())

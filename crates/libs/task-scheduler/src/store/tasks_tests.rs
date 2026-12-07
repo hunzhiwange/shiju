@@ -2357,3 +2357,78 @@ fn subtask_phases_gate_both_claim_paths_until_lower_runs_finish() -> Result<()> 
         Ok(())
     })
 }
+
+#[test]
+fn task_creation_tree_is_atomic_and_replays_across_store_backends() -> Result<()> {
+    use crate::store::tasks::{TaskTreeCreateConflict, TaskTreeCreateNode};
+    use vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto;
+
+    for_each_task_store_provider(|store, context| {
+        let request_id = uuid::Uuid::new_v4();
+        let existing = store.create_task(context, finite_task("existing-parent")?)?;
+        let nodes = |bad_child| -> Result<Vec<_>> {
+            Ok(vec![
+                TaskTreeCreateNode {
+                    task: finite_task("root")?,
+                    parent_index: None,
+                    details: AgentSchedulerTaskBoardCreateDetailsDto {
+                        parent_task_id: Some(existing.id.as_str().to_owned()),
+                        ..Default::default()
+                    },
+                },
+                TaskTreeCreateNode {
+                    task: finite_task("child")?,
+                    parent_index: Some(0),
+                    details: AgentSchedulerTaskBoardCreateDetailsDto {
+                        subtask_phase: Some(2),
+                        ..Default::default()
+                    },
+                },
+                TaskTreeCreateNode {
+                    task: finite_task("grandchild")?,
+                    parent_index: Some(1),
+                    details: AgentSchedulerTaskBoardCreateDetailsDto {
+                        subtask_phase: Some(if bad_child { 0 } else { 1 }),
+                        ..Default::default()
+                    },
+                },
+            ])
+        };
+        let all = || store.list_tasks(context, AgentTaskFilter::default());
+        let before = all()?;
+        let logs_before = store.list_task_logs(context, &existing.id)?;
+        let events_before = store.list_events_after(context, None, 100)?.len();
+        assert!(store.create_task_tree(context, request_id, b"invalid", nodes(true)?).is_err());
+        assert_eq!(all()?, before);
+        assert_eq!(store.list_task_logs(context, &existing.id)?, logs_before);
+        assert_eq!(store.list_events_after(context, None, 100)?.len(), events_before);
+
+        let (tasks, created) =
+            store.create_task_tree(context, request_id, b"valid", nodes(false)?)?;
+        assert!(created);
+        for (task, parent, phase) in [
+            (&tasks[0], &existing.id, None),
+            (&tasks[1], &tasks[0].id, Some(2)),
+            (&tasks[2], &tasks[1].id, Some(1)),
+        ] {
+            let task = store.load_task(context, &task.id)?.expect("persisted tree node");
+            assert_eq!(task.metadata["task_board.parent_task_id"], parent.as_str());
+            assert_eq!(task.metadata["task_board.subtask_phase"].as_u64(), phase);
+        }
+        assert_eq!(
+            tasks.iter().map(|task| task.id.as_str()).collect::<Vec<_>>(),
+            ["ISSUE-1", "ISSUE-2", "ISSUE-3"],
+        );
+        assert_eq!(store.list_task_logs(context, &existing.id)?.len(), logs_before.len() + 1);
+        let (replay, created) =
+            store.create_task_tree(context, request_id, b"valid", nodes(false)?)?;
+        assert!(!created);
+        assert_eq!(replay, tasks);
+        let conflict =
+            store.create_task_tree(context, request_id, b"different", nodes(false)?).unwrap_err();
+        assert!(conflict.is::<TaskTreeCreateConflict>());
+        assert_eq!(all()?.len(), 4);
+        assert_eq!(store.list_events_after(context, None, 100)?.len(), events_before + 3);
+        Ok(())
+    })
+}

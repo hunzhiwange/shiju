@@ -36,9 +36,11 @@ use super::{
 };
 
 pub(super) mod create_details;
+pub(super) mod create_tree;
 pub(super) mod copy;
 pub(super) mod field_changes;
 pub use create_details::TaskBoardCreateInputError;
+pub use create_tree::{TaskTreeCreateConflict, TaskTreeCreateNode, task_created_event};
 pub(crate) use create_details::set_parent;
 use create_details::{prepare_creation, prepare_relations};
 
@@ -258,33 +260,6 @@ impl AgentSchedulerStore {
         generate_task_id: bool,
     ) -> Result<(StoredAgentTask, bool)> {
         validate_new_task(&task)?;
-        if task.metadata.get(crate::task_board::detail::COLLABORATION_KEY).is_some() {
-            bail!("use the task detail API to change collaboration data");
-        }
-        if task.metadata.get(TASK_RESOLUTION_METADATA_KEY).is_some()
-            || task.metadata.get(TASK_RESOLVED_METADATA_KEY).is_some()
-            || task.metadata.get(TASK_RESOLVED_AT_METADATA_KEY).is_some()
-        {
-            bail!("use task board create details to set the resolution");
-        }
-        if task.metadata.get(TASK_PROPERTY_VALUES_METADATA_KEY).is_some() {
-            bail!("use property_changes to set task properties");
-        }
-        if task.metadata.get(crate::task_board::detail::SUBTASK_PHASE_KEY).is_some() {
-            bail!("use task board create details to set a subtask phase");
-        }
-        if task.metadata.get(crate::task_board::detail::PARENT_TASK_KEY).is_some() {
-            bail!("use task board create details to set task relationships");
-        }
-        if task.metadata.get(crate::task_board::detail::DUPLICATE_OF_TASK_KEY).is_some() {
-            bail!("use the task detail API to mark duplicates");
-        }
-        if task.metadata.get(crate::task_board::detail::COMMENT_SOURCE_KEY).is_some() {
-            bail!("use the task board create details to set a comment source");
-        }
-        if task.metadata.get(crate::task_board::detail::REACTIONS_KEY).is_some() {
-            bail!("use the task detail API to set reactions");
-        }
         if let Some(store) = postgres_provider(self, context)? {
             return store.create_task(context, task, details, generate_task_id);
         }
@@ -303,22 +278,7 @@ impl AgentSchedulerStore {
         } else if let Some(stored) = load_task_with_conn(&tx, context, &task.id)? {
             return Ok((stored, false));
         }
-        let source = details.as_ref().and_then(|details| details.source_comment_id.clone());
-        let (parent, children) =
-            prepare_creation(&mut task, details, |key| load_meta(&tx, &scope, key))?;
-        let children = prepare_relations(&mut task, parent, children, source, |id| {
-            load_task_with_conn(&tx, context, id)
-        })?;
-        insert_task_with_conn(&tx, &scope, &task)?;
-        for (before, child) in children {
-            write_related_task_metadata(&tx, &scope, &child)?;
-            write_task_field_changes(&tx, &scope, &before, &child)?;
-        }
-        let stored = load_task_with_conn(&tx, context, &task.id)?
-            .with_context(|| format!("task disappeared after create: {}", task.id.as_str()))?;
-        write_parent_task_logs(&tx, &scope, subtask_relation_logs(
-            &scope, &stored.id, None, parent_task_id(&stored.metadata), stored.created_at_ms,
-        )?)?;
+        let stored = insert_new_task(&tx, &scope, task, details)?;
         tx.commit()?;
 
         Ok((stored, true))
@@ -1292,7 +1252,59 @@ fn validate_new_task(task: &NewAgentTask) -> Result<()> {
     ensure_non_empty(&task.title, "task title")?;
     ensure_non_empty(&task.spec_uri, "task spec uri")?;
     ensure_non_empty(&task.meta_uri, "task meta uri")?;
+    if task.metadata.get(crate::task_board::detail::COLLABORATION_KEY).is_some() {
+        bail!("use the task detail API to change collaboration data");
+    }
+    if task.metadata.get(TASK_RESOLUTION_METADATA_KEY).is_some()
+        || task.metadata.get(TASK_RESOLVED_METADATA_KEY).is_some()
+        || task.metadata.get(TASK_RESOLVED_AT_METADATA_KEY).is_some()
+    {
+        bail!("use task board create details to set the resolution");
+    }
+    if task.metadata.get(TASK_PROPERTY_VALUES_METADATA_KEY).is_some() {
+        bail!("use property_changes to set task properties");
+    }
+    if task.metadata.get(crate::task_board::detail::SUBTASK_PHASE_KEY).is_some() {
+        bail!("use task board create details to set a subtask phase");
+    }
+    if task.metadata.get(crate::task_board::detail::PARENT_TASK_KEY).is_some() {
+        bail!("use task board create details to set task relationships");
+    }
+    if task.metadata.get(crate::task_board::detail::DUPLICATE_OF_TASK_KEY).is_some() {
+        bail!("use the task detail API to mark duplicates");
+    }
+    if task.metadata.get(crate::task_board::detail::COMMENT_SOURCE_KEY).is_some() {
+        bail!("use the task board create details to set a comment source");
+    }
+    if task.metadata.get(crate::task_board::detail::REACTIONS_KEY).is_some() {
+        bail!("use the task detail API to set reactions");
+    }
     Ok(())
+}
+
+fn insert_new_task(
+    conn: &Connection,
+    scope: &AgentSchedulerScope,
+    mut task: NewAgentTask,
+    details: Option<AgentSchedulerTaskBoardCreateDetailsDto>,
+) -> Result<StoredAgentTask> {
+    let source = details.as_ref().and_then(|details| details.source_comment_id.clone());
+    let (parent, children) =
+        prepare_creation(&mut task, details, |key| load_meta(conn, scope, key))?;
+    let children = prepare_relations(&mut task, parent, children, source, |id| {
+        load_task_in_scope(conn, scope, id)
+    })?;
+    insert_task_with_conn(conn, scope, &task)?;
+    for (before, child) in children {
+        write_related_task_metadata(conn, scope, &child)?;
+        write_task_field_changes(conn, scope, &before, &child)?;
+    }
+    let stored = load_task_in_scope(conn, scope, &task.id)?
+        .with_context(|| format!("task disappeared after create: {}", task.id.as_str()))?;
+    write_parent_task_logs(conn, scope, subtask_relation_logs(
+        scope, &stored.id, None, parent_task_id(&stored.metadata), stored.created_at_ms,
+    )?)?;
+    Ok(stored)
 }
 
 fn insert_task_with_conn(

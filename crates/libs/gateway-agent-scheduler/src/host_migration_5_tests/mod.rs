@@ -336,3 +336,6 @@ mod workflow_handoff;
 
 #[path = "../task_creation_draft_tests.rs"]
 mod task_creation_draft_tests;
+
+#[path = "../task_creation_tree_tests.rs"]
+mod task_creation_tree_tests;

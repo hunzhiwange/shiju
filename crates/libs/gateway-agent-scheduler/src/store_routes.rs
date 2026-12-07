@@ -2,8 +2,9 @@
 use super::*;
 use std::collections::BTreeSet;
 use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
-use task_scheduler::store::tasks::TaskBoardCreateInputError;
+use task_scheduler::store::tasks::{TaskBoardCreateInputError, TaskTreeCreateConflict, TaskTreeCreateNode};
 use vw_api_agent_scheduler::{
+    AgentSchedulerTaskCreationTreeRequest, AgentSchedulerTaskCreationTreeResponse,
     AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse, AgentSchedulerUpdateWorkflowHandoffRequest,
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse, AgentSchedulerSubtaskChange,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
@@ -11,6 +12,26 @@ use vw_api_agent_scheduler::{
     AgentSchedulerWorkLogsResponse, MAX_TASK_ATTACHMENT_BYTES,
     MAX_TASK_ATTACHMENTS, TASK_BOARD_CREATE_DETAILS_METADATA_KEY, valid_task_attachment_name,
 };
+fn map_task_tree_error(error: anyhow::Error) -> ApiError {
+    if error.is::<TaskTreeCreateConflict>() {
+        ApiError::conflict(error.to_string())
+    } else if error.is::<TaskBoardCreateInputError>() {
+        map_bad_request(error)
+    } else {
+        map_scheduler_error(error)
+    }
+}
+
+fn task_tree_response(
+    tasks: Vec<StoredAgentTask>,
+) -> Result<AgentSchedulerTaskCreationTreeResponse, ApiError> {
+    let root = tasks.first().ok_or_else(|| ApiError::internal("task tree is empty"))?;
+    Ok(AgentSchedulerTaskCreationTreeResponse {
+        root_task_id: root.id.as_str().to_owned(),
+        tasks: tasks.into_iter().map(task_to_dto).collect(),
+    })
+}
+
 #[async_trait]
 impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentSchedulerGateway<H> {
     async fn create_task(
@@ -83,6 +104,128 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             task_id: stored.id.as_str().to_string(),
             task: task_to_dto(stored),
         })
+    }
+
+    async fn create_task_tree_scoped(
+        &self,
+        context: AgentSchedulerContext,
+        mut request: AgentSchedulerTaskCreationTreeRequest,
+    ) -> Result<AgentSchedulerTaskCreationTreeResponse, ApiError> {
+        if context.scope().project_scope().project_id() != &request.project_id {
+            return Err(ApiError::bad_request("task tree project does not match the route"));
+        }
+        let request_id = uuid::Uuid::parse_str(&request.request_id)
+            .map_err(|_| ApiError::bad_request("task tree request ID must be a UUID"))?;
+        request.request_id = request_id.to_string();
+        let request_content =
+            serde_json::to_vec(&request).map_err(|error| map_scheduler_error(error.into()))?;
+        let dispatch_lock = self.project_dispatch_lock(&context);
+        let _dispatch_guard = dispatch_lock.lock().await;
+        if let Some(tasks) = self
+            .store
+            .replay_task_tree(&context, request_id, &request_content)
+            .map_err(map_task_tree_error)?
+        {
+            return task_tree_response(tasks);
+        }
+
+        crate::task_creation_draft::validate_edited_tree(&mut request.draft)?;
+        let workflow =
+            load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
+        let status_key =
+            request.status_key.as_deref().map(str::trim).unwrap_or(&workflow.initial_status_key);
+        self.validate_step_handoff(&context, status_key, &workflow).await?;
+        if !request.draft.children.is_empty() && status_key != workflow.initial_status_key {
+            self.validate_step_handoff(&context, &workflow.initial_status_key, &workflow).await?;
+        }
+
+        let creator = context.scope().project_scope().user_id().as_ref();
+        let mut root_metadata = serde_json::Map::new();
+        if let Some(assignee) = &request.assignee {
+            let assignee = task_scheduler::task_board::detail::validate_assignee(assignee)
+                .map_err(map_bad_request)?;
+            root_metadata.insert("assignee".into(), json!(assignee));
+        }
+        if let Some(priority) = request.priority {
+            root_metadata.insert("priority".into(), json!(priority));
+        }
+        if let Some(order_no) = request.order_no {
+            root_metadata.insert("order_no".into(), json!(order_no));
+        }
+        for (key, ids) in [
+            (vw_api_agent_scheduler::TASK_LABEL_IDS_METADATA_KEY, request.label_ids),
+            (vw_api_agent_scheduler::TASK_MODULE_IDS_METADATA_KEY, request.module_ids),
+            (
+                vw_api_agent_scheduler::TASK_AFFECTED_VERSION_IDS_METADATA_KEY,
+                request.affected_version_ids,
+            ),
+            (vw_api_agent_scheduler::TASK_RELEASE_IDS_METADATA_KEY, request.release_ids),
+        ] {
+            if !ids.is_empty() {
+                root_metadata.insert(key.into(), json!(ids));
+            }
+        }
+        let task_id = TaskId::new(request.request_id).map_err(map_bad_request)?;
+        let spec_uri = format!("task-board/{request_id}/spec.md");
+        let meta_uri = format!("task-board/{request_id}/meta.json");
+        let now = current_timestamp_ms();
+        let mut nodes = Vec::new();
+        let mut pending = vec![(None, request.draft, request.details, root_metadata, status_key)];
+        while let Some((parent_index, draft, details, mut metadata, key)) = pending.pop() {
+            metadata.insert("prompt".into(), json!(draft.description));
+            metadata.insert(task_scheduler::task_board::detail::CREATOR_KEY.into(), json!(creator));
+            let status =
+                task_scheduler::task_board::apply_workflow_status(&workflow, key, &mut metadata)
+                    .map_err(map_bad_request)?;
+            let index = nodes.len();
+            let task = NewAgentTask {
+                id: task_id.clone(),
+                title: draft.title,
+                kind: AgentTaskKind::Finite,
+                status,
+                spec_uri: spec_uri.clone(),
+                meta_uri: meta_uri.clone(),
+                assigned_to: None,
+                team_id: None,
+                room_id: None,
+                project_room_id: None,
+                delegated_to_team: None,
+                schedule: None,
+                timezone: None,
+                next_scheduled_at: None,
+                last_executed_at: None,
+                dag: Vec::new(),
+                metadata: Value::Object(metadata),
+                created_at_ms: now,
+            };
+            pending.extend(draft.children.into_iter().rev().map(|child| {
+                let details = AgentSchedulerTaskBoardCreateDetailsDto {
+                    subtask_phase: child.subtask_phase,
+                    ..Default::default()
+                };
+                (
+                    Some(index),
+                    child,
+                    details,
+                    serde_json::Map::new(),
+                    workflow.initial_status_key.as_str(),
+                )
+            }));
+            nodes.push(TaskTreeCreateNode { task, parent_index, details });
+        }
+
+        let (tasks, created) = self
+            .store
+            .create_task_tree(&context, request_id, &request_content, nodes)
+            .map_err(map_task_tree_error)?;
+        if created
+            && tasks
+                .iter()
+                .any(|task| task.status == AgentTaskStatus::Queued && !task_is_archived(task))
+        {
+            self.wake_after_handoff(&context)?;
+        }
+        task_tree_response(tasks)
     }
 
     async fn list_tasks(

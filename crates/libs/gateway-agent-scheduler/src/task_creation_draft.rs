@@ -141,15 +141,20 @@ fn parse_output(
     if !allow_children && !draft.children.is_empty() {
         return Err(invalid_output());
     }
-    validate_node(&mut draft, 1, &mut 0)?;
+    validate_node(&mut draft, 1, &mut 0).map_err(|()| invalid_output())?;
     Ok(draft)
+}
+
+pub(crate) fn validate_edited_tree(draft: &mut AgentSchedulerTaskCreationDraft) -> Result<(), ApiError> {
+    validate_node(draft, 1, &mut 0)
+        .map_err(|()| ApiError::bad_request("invalid task tree title, description, phase or size"))
 }
 
 fn validate_node(
     node: &mut AgentSchedulerTaskCreationDraft,
     depth: usize,
     count: &mut usize,
-) -> Result<(), ApiError> {
+) -> Result<(), ()> {
     *count += 1;
     let title = node.title.trim();
     let description = node.description.trim();
@@ -163,7 +168,7 @@ fn validate_node(
         || description.contains('\0')
         || node.subtask_phase.is_some_and(|phase| depth == 1 || phase == 0)
     {
-        return Err(invalid_output());
+        return Err(());
     }
 
     node.title = title.to_owned();

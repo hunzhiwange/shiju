@@ -17,7 +17,7 @@ fn api_route_coverage_classifies_every_documented_gateway_route() {
 
     // The four authorized application diagnostic routes are macOS-only.
     let platform_route_count = if cfg!(target_os = "macos") { 4 } else { 0 };
-    assert_eq!(routes.len(), 260 + platform_route_count, "Gateway route baseline changed");
+    assert_eq!(routes.len(), 263 + platform_route_count, "Gateway route baseline changed");
     assert!(missing.is_empty(), "unclassified Gateway routes:\n{}", missing.join("\n"));
 
     let mut keys = HashSet::new();
@@ -55,5 +55,5 @@ fn api_route_coverage_classifies_every_documented_gateway_route() {
             }
         }
     }
-    assert_eq!((command_count, alias_count, excluded_count), (236, 3, 21 + platform_route_count));
+    assert_eq!((command_count, alias_count, excluded_count), (239, 3, 21 + platform_route_count));
 }

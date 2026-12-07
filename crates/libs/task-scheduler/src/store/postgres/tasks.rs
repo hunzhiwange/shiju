@@ -26,6 +26,7 @@ use crate::store::tasks::copy::{
     load_copied_tasks, prepare_copies,
 };
 use crate::store::tasks::create_details::{prepare_creation, prepare_relations};
+use crate::store::tasks::create_tree::{TaskTreeCreateNode, TaskTreeReceiptKey, persist_tree, task_created_event};
 use crate::store::tasks::{
     AgentTaskBoardEdit, AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, AgentTaskFilter,
     NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY,
@@ -69,26 +70,47 @@ impl PostgresAgentSchedulerStore {
             } else if let Some(stored) = load_task_with_client(&mut transaction, &scope, &task.id)? {
                 return Ok((stored, false));
             }
-            let source = details.as_ref().and_then(|details| details.source_comment_id.clone());
-            let (parent, children) =
-                prepare_creation(&mut task, details, |key| load_meta(&mut transaction, &scope, key))?;
-            let children = prepare_relations(&mut task, parent, children, source, |id| {
-                load_task_for_update(&mut transaction, &scope, id)
-            })?;
-            insert_task_with_client(&mut transaction, &scope, &task)?;
-            for (before, child) in children {
-                write_related_task_metadata(&mut transaction, &scope, &child)?;
-                write_task_field_changes(&mut transaction, &scope, &before, &child)?;
-            }
-            let stored =
-                load_task_with_client(&mut transaction, &scope, &task.id)?.with_context(|| {
-                    format!("PostgreSQL task disappeared after create: {}", task.id.as_str())
-                })?;
-            write_parent_task_logs(&mut transaction, &scope, subtask_relation_logs(
-                &scope, &stored.id, None, parent_task_id(&stored.metadata), stored.created_at_ms,
-            )?)?;
+            let stored = insert_new_task(&mut transaction, &scope, task, details)?;
             transaction.commit().context("commit PostgreSQL agent task create")?;
             Ok((stored, true))
+        })
+    }
+
+    pub(in crate::store) fn replay_task_tree(
+        &self,
+        scope: &AgentSchedulerScope,
+        receipt: &TaskTreeReceiptKey,
+    ) -> Result<Option<Vec<StoredAgentTask>>> {
+        agent_database::run_sync_database(|| {
+            let mut connection = self.database.connect_postgres()?;
+            let receipt_value = load_meta(&mut *connection, scope, &receipt.key)?;
+            receipt.replay(receipt_value, |id| load_task_with_client(&mut *connection, scope, id))
+        })
+    }
+
+    pub(in crate::store) fn create_task_tree(
+        &self,
+        scope: &AgentSchedulerScope,
+        receipt: &TaskTreeReceiptKey,
+        nodes: Vec<TaskTreeCreateNode>,
+    ) -> Result<(Vec<StoredAgentTask>, bool)> {
+        agent_database::run_sync_database(|| {
+            let mut connection = self.database.connect_postgres()?;
+            let mut tx = connection.transaction()?;
+            super::lock_project_for_task_update(&mut tx, scope)?;
+            let receipt_value = load_meta(&mut tx, scope, &receipt.key)?;
+            if let Some(tasks) = receipt.replay(receipt_value, |id| load_task_with_client(&mut tx, scope, id))? {
+                return Ok((tasks, false));
+            }
+            let tasks = persist_tree(nodes, |mut task, details| {
+                assign_task_number(&mut task, next_task_number(&mut tx, scope.project_scope())?);
+                let stored = insert_new_task(&mut tx, scope, task, Some(details))?;
+                super::events::insert_event_with_client(&mut tx, scope, task_created_event(&stored))?;
+                Ok(stored)
+            })?;
+            upsert_meta(&mut tx, scope, &receipt.key, &receipt.encode(&tasks)?)?;
+            tx.commit()?;
+            Ok((tasks, true))
         })
     }
 
@@ -760,6 +782,33 @@ fn write_task_field_changes(
     };
     super::logs::insert_task_log_with_client(client, scope, &log, None, Some(&changes))?;
     Ok(true)
+}
+
+fn insert_new_task(
+    client: &mut impl GenericClient,
+    scope: &AgentSchedulerScope,
+    mut task: NewAgentTask,
+    details: Option<AgentSchedulerTaskBoardCreateDetailsDto>,
+) -> Result<StoredAgentTask> {
+    let source = details.as_ref().and_then(|details| details.source_comment_id.clone());
+    let (parent, children) =
+        prepare_creation(&mut task, details, |key| load_meta(client, scope, key))?;
+    let children = prepare_relations(&mut task, parent, children, source, |id| {
+        load_task_for_update(client, scope, id)
+    })?;
+    insert_task_with_client(client, scope, &task)?;
+    for (before, child) in children {
+        write_related_task_metadata(client, scope, &child)?;
+        write_task_field_changes(client, scope, &before, &child)?;
+    }
+    let stored =
+        load_task_with_client(client, scope, &task.id)?.with_context(|| {
+            format!("PostgreSQL task disappeared after create: {}", task.id.as_str())
+        })?;
+    write_parent_task_logs(client, scope, subtask_relation_logs(
+        scope, &stored.id, None, parent_task_id(&stored.metadata), stored.created_at_ms,
+    )?)?;
+    Ok(stored)
 }
 
 fn write_parent_task_logs(

@@ -21,6 +21,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerBulkCommandResponse,
     AgentSchedulerCreateTaskRequest,
     AgentSchedulerCreateTaskResponse,
+    AgentSchedulerTaskCreationTreeRequest, AgentSchedulerTaskCreationTreeResponse,
     AgentSchedulerLegacyImportRequest,
     AgentSchedulerLegacyImportResponse,
     AgentSchedulerReplaceTaskGraphRequest,
@@ -114,6 +115,10 @@ where
         .route(
             "/agent-scheduler/projects/{project_id}/tasks/draft",
             post(agent_scheduler_project_create_task_draft).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/tasks/tree",
+            post(agent_scheduler_project_create_task_tree).layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
             "/agent-scheduler/projects/{project_id}/progress",
@@ -427,6 +432,16 @@ async fn agent_scheduler_project_create_task_draft(
     crate::task_creation_draft::generate(runtime.as_ref(), context, body)
         .await
         .map(Json)
+}
+
+async fn agent_scheduler_project_create_task_tree(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Json(body): Json<AgentSchedulerTaskCreationTreeRequest>,
+) -> Result<Json<AgentSchedulerTaskCreationTreeResponse>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.create_task_tree_scoped(context, body).await.map(Json)
 }
 
 pub async fn agent_scheduler_project_create_task(

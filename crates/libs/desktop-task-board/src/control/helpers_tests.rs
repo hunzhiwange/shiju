@@ -83,10 +83,6 @@ fn task_status_tag_colors_cover_builtin_and_custom_statuses() {
             iced::Color::from_rgb8(219, 234, 254),
         ),
         (
-            iced::Color::from_rgb8(79, 70, 229),
-            iced::Color::from_rgb8(224, 231, 255),
-        ),
-        (
             desktop_task_model::TaskStatus::Running,
             iced::Color::from_rgb8(147, 51, 234),
             iced::Color::from_rgb8(243, 232, 255),

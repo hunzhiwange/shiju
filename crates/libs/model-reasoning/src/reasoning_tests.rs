@@ -60,3 +60,22 @@ fn reasoning_budget_metadata_accepts_provider_auto_sentinel() {
     .unwrap();
     assert_eq!(option, ReasoningOption::BudgetTokens { min: Some(-1), max: Some(32768) });
 }
+
+#[test]
+fn gemini_only_exposes_declared_generate_content_levels() {
+    let options = [ReasoningOption::Effort {
+        values: ["none", "minimal", "high", "xhigh", "max"].map(str::to_owned).into(),
+    }];
+    assert_eq!(
+        reasoning_levels("fixture", "google", "google", "", Some(&options)),
+        ["minimal", "high", "xhigh"],
+    );
+    assert_eq!(gemini_thinking_level("xhigh"), Some("XHIGH"));
+    assert!(reasoning_levels(
+        "gemini-2.5-pro",
+        "google",
+        "google",
+        "",
+        Some(&[ReasoningOption::BudgetTokens { min: Some(128), max: Some(32_768) }]),
+    ).is_empty());
+}

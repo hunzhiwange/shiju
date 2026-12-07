@@ -24,6 +24,18 @@ pub enum ReasoningOption {
     Unknown,
 }
 
+/// Exact GenerateContent enum values for a catalog-declared effort.
+pub fn gemini_thinking_level(effort: &str) -> Option<&'static str> {
+    match effort {
+        "minimal" => Some("MINIMAL"),
+        "low" => Some("LOW"),
+        "medium" => Some("MEDIUM"),
+        "high" => Some("HIGH"),
+        "xhigh" => Some("XHIGH"),
+        _ => None,
+    }
+}
+
 /// Provider metadata takes precedence over inference from a model name.
 pub fn reasoning_levels(
     model: &str,
@@ -32,7 +44,7 @@ pub fn reasoning_levels(
     url: &str,
     declared: Option<&[ReasoningOption]>,
 ) -> Vec<String> {
-    if !matches!(adapter, "openai" | "openai-compatible" | "openai-responses" | "anthropic") {
+    if !matches!(adapter, "openai" | "openai-compatible" | "openai-responses" | "anthropic" | "google") {
         return Vec::new();
     }
     if let Some(declared) = declared {
@@ -40,11 +52,15 @@ pub fn reasoning_levels(
         for option in declared {
             if let ReasoningOption::Effort { values } = option {
                 for value in values {
-                    if matches!(
-                        value.as_str(),
-                        "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
-                    ) && !levels.contains(value)
-                    {
+                    let supported = if adapter == "google" {
+                        gemini_thinking_level(value).is_some()
+                    } else {
+                        matches!(
+                            value.as_str(),
+                            "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+                        )
+                    };
+                    if supported && !levels.contains(value) {
                         levels.push(value.clone());
                     }
                 }

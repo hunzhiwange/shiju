@@ -218,7 +218,7 @@ pub(super) fn responses(chat: &Value) -> Result<Value> {
 pub(super) fn gemini(chat: &Value) -> Result<Value> {
     let mut out = json!({"contents":[],"generationConfig":{}});
     let mut system = Vec::new();
-    let mut contents = Vec::new();
+    let mut contents: Vec<Value> = Vec::new();
     let mut names = BTreeMap::new();
     for m in chat["messages"].as_array().ok_or(INVALID)? {
         let role = string(m, "role")?;
@@ -233,6 +233,15 @@ pub(super) fn gemini(chat: &Value) -> Result<Value> {
             let name = names.remove(id).ok_or(INVALID)?;
             // Tool output is an opaque text value. Do not parse/reinterpret its JSON.
             parts.push(json!({"functionResponse":{"id":id,"name":name,"response":{"output":t}}}));
+            if let Some(previous) = contents.last_mut()
+                && previous["role"] == "user"
+                && let Some(previous_parts) = previous["parts"].as_array_mut()
+                && !previous_parts.is_empty()
+                && previous_parts.iter().all(|part| part.get("functionResponse").is_some())
+            {
+                previous_parts.append(&mut parts);
+                continue;
+            }
         } else {
             if !t.is_empty() {
                 parts.push(json!({"text":t}));

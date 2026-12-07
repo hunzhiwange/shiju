@@ -194,14 +194,19 @@ fn supported_authentication(authentication: &ProtocolAuthentication) -> bool {
 }
 
 pub fn relay_conversions(_codex: bool) -> [ConversionSupport<'static>; 12] {
-    relay_conversions_for_request(false)
+    relay_conversions_for_request(false, false)
 }
 
-pub(super) fn relay_conversions_for_request(claude_messages: bool) -> [ConversionSupport<'static>; 12] {
+pub(super) fn relay_conversions_for_request(
+    claude_messages: bool,
+    ordinary_gemini_chat: bool,
+) -> [ConversionSupport<'static>; 12] {
     use ModelProtocol as P;
     use RouteCapability as C;
     const BASIC: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput];
     const GEMINI_CHAT: &[C] = &[C::Text, C::Tools, C::Streaming, C::StructuredOutput];
+    const CHAT_GEMINI_THINKING: &[C] =
+        &[C::Text, C::Tools, C::Streaming, C::StructuredOutput, C::Thinking];
     const MESSAGES_RESPONSES: &[C] = &[
         C::Text,
         C::Tools,
@@ -233,7 +238,11 @@ pub(super) fn relay_conversions_for_request(claude_messages: bool) -> [Conversio
             capabilities: if claude_messages { MESSAGES_RESPONSES } else { BASIC },
         },
         ConversionSupport { source: P::Gemini, target: P::Responses, capabilities: BASIC },
-        ConversionSupport { source: P::Chat, target: P::Gemini, capabilities: BASIC },
+        ConversionSupport {
+            source: P::Chat,
+            target: P::Gemini,
+            capabilities: if ordinary_gemini_chat { CHAT_GEMINI_THINKING } else { BASIC },
+        },
         ConversionSupport { source: P::Messages, target: P::Gemini, capabilities: BASIC },
         ConversionSupport { source: P::Responses, target: P::Gemini, capabilities: BASIC },
     ]

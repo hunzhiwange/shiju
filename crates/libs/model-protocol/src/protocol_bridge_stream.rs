@@ -45,6 +45,12 @@ impl ResponsesTool {
 
 type CommitReplay = Box<dyn FnOnce(&Value) -> Result<(), StatusCode> + Send>;
 
+enum Replay {
+    Responses(InlineChatHistory),
+    Auggie(CommitReplay),
+    Gemini(super::gemini_shadow::Context),
+}
+
 pub struct Decoder {
     target: P,
     id: String,
@@ -61,6 +67,7 @@ pub struct Decoder {
     reasoning_items: BTreeMap<u64, (String, Option<Value>)>,
     inline_chat_history: Option<InlineChatHistory>,
     commit_auggie: Option<CommitReplay>,
+    gemini_shadow: Option<super::gemini_shadow::Context>,
     text: String,
     started: bool,
 }
@@ -82,6 +89,7 @@ impl Decoder {
             reasoning_items: BTreeMap::new(),
             inline_chat_history: None,
             commit_auggie: None,
+            gemini_shadow: None,
             text: String::new(),
             started: false,
         }
@@ -353,9 +361,19 @@ impl Decoder {
                 if self.native.is_null() {
                     self.native = json!({"candidates":[{"index":0,"content":{"role":"model","parts":[]}}],"modelVersion":v["modelVersion"]});
                 }
-                for field in ["usageMetadata", "responseId", "modelVersion"] {
+                for field in ["responseId", "modelVersion"] {
                     if let Some(value) = v.get(field) {
                         self.native[field] = value.clone();
+                    }
+                }
+                if let Some(usage) = v.get("usageMetadata") {
+                    if self.gemini_shadow.is_some() {
+                        self.native.as_object_mut().ok_or(BAD)?
+                            .entry("usageMetadata").or_insert_with(|| json!({}))
+                            .as_object_mut().ok_or(BAD)?
+                            .extend(usage.as_object().ok_or(BAD)?.clone());
+                    } else {
+                        self.native["usageMetadata"] = usage.clone();
                     }
                 }
                 if let Some(candidates) = v.get("candidates") {
@@ -363,12 +381,17 @@ impl Decoder {
                     for c in candidates {
                         if let Some(parts) = c["content"].get("parts") {
                             for part in parts.as_array().ok_or(BAD)? {
-                                if part["thought"] == true
-                                    || part.get("thoughtSignature").is_some_and(|v| !v.is_null())
+                                let thought = part
+                                    .get("thought")
+                                    .map(|value| value.as_bool().ok_or(BAD))
+                                    .transpose()?
+                                    .unwrap_or(false);
+                                if self.gemini_shadow.is_none()
+                                    && (thought || part.get("thoughtSignature").is_some_and(|v| !v.is_null()))
                                 {
                                     return Err(BAD);
                                 }
-                                if let Some(t) = part.get("text") {
+                                if !thought && let Some(t) = part.get("text") {
                                     text.push_str(t.as_str().ok_or(BAD)?);
                                 }
                                 self.native["candidates"][0]["content"]["parts"]
@@ -406,7 +429,10 @@ impl Decoder {
         } else {
             &self.native
         };
-        let chat = super::protocol_bridge::response(self.target, native)?;
+        let chat = match &self.gemini_shadow {
+            Some(shadow) => gemini_chat_result(native, &self.model, shadow)?,
+            None => super::protocol_bridge::response(self.target, native)?,
+        };
         let message = &chat["choices"][0]["message"];
         if message["content"].as_str() != Some(self.text.as_str()) {
             return Err(BAD);
@@ -459,7 +485,38 @@ pub async fn response_with_history(
     cancel: CancellationToken,
     history: Option<InlineChatHistory>,
 ) -> Result<reqwest::Response, StatusCode> {
-    response_with_replay(response, target, model, streaming, cancel, history, None).await
+    response_with_replay(response, target, model, streaming, cancel, history.map(Replay::Responses)).await
+}
+
+/// Only the session relay owns the credentials and receipts for this conversion.
+pub async fn gemini_chat_response(
+    response: reqwest::Response,
+    model: String,
+    streaming: bool,
+    cancel: CancellationToken,
+    shadow: super::gemini_shadow::Context,
+) -> Result<reqwest::Response, StatusCode> {
+    response_with_replay(response, P::Gemini, model, streaming, cancel, Some(Replay::Gemini(shadow))).await
+}
+
+fn gemini_chat_result(
+    native: &Value,
+    model: &str,
+    shadow: &super::gemini_shadow::Context,
+) -> Result<Value, StatusCode> {
+    let mut native = native.clone();
+    if native.get("modelVersion").is_none_or(Value::is_null) {
+        native.as_object_mut().ok_or(BAD)?.insert("modelVersion".into(), model.into());
+    }
+    if let Some(parts) = native.pointer_mut("/candidates/0/content/parts").and_then(Value::as_array_mut) {
+        // Output token usage includes these parts even when the visible response omits them.
+        parts.retain(|part| part["thought"] != true || part.get("functionCall").is_some());
+    }
+    if let Some(usage) = native.get_mut("usageMetadata").and_then(Value::as_object_mut) {
+        usage.entry("candidatesTokenCount").or_insert_with(|| 0.into());
+    }
+    shadow.capture(&mut native)?;
+    super::protocol_bridge::response(P::Gemini, &native)
 }
 
 /// Commit trusted Auggie replay state only after verified upstream EOF.
@@ -475,8 +532,7 @@ pub async fn auggie_subscription_response(
         model,
         true,
         cancel,
-        None,
-        Some(Box::new(commit)),
+        Some(Replay::Auggie(Box::new(commit))),
     )
     .await
 }
@@ -487,10 +543,11 @@ async fn response_with_replay(
     model: String,
     streaming: bool,
     cancel: CancellationToken,
-    history: Option<InlineChatHistory>,
-    commit_auggie: Option<CommitReplay>,
+    replay: Option<Replay>,
 ) -> Result<reqwest::Response, StatusCode> {
-    if (history.is_some() || commit_auggie.is_some()) && (target != P::Responses || !streaming) {
+    if matches!(&replay, Some(Replay::Responses(_) | Replay::Auggie(_)))
+        && (target != P::Responses || !streaming)
+    {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     if !streaming {
@@ -506,7 +563,10 @@ async fn response_with_replay(
             bytes.extend_from_slice(&chunk);
         }
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| BAD)?;
-        let chat = super::protocol_bridge::response(target, &value)?;
+        let chat = match replay {
+            Some(Replay::Gemini(shadow)) => gemini_chat_result(&value, &model, &shadow)?,
+            _ => super::protocol_bridge::response(target, &value)?,
+        };
         let result = axum::http::Response::builder()
             .header(header::CONTENT_TYPE, "application/json")
             .body(chat.to_string())
@@ -515,8 +575,12 @@ async fn response_with_replay(
     }
     require_event_stream(&response)?;
     let mut decoder = Decoder::new(target, model);
-    decoder.inline_chat_history = history;
-    decoder.commit_auggie = commit_auggie;
+    match replay {
+        Some(Replay::Responses(history)) => decoder.inline_chat_history = Some(history),
+        Some(Replay::Auggie(commit)) => decoder.commit_auggie = Some(commit),
+        Some(Replay::Gemini(shadow)) => decoder.gemini_shadow = Some(shadow),
+        None => {}
+    }
     let stream = futures_util::stream::unfold(
         (response.bytes_stream(), decoder, cancel, false),
         |(mut stream, mut decoder, cancel, done)| async move {

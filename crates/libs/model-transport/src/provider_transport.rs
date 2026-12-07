@@ -576,8 +576,14 @@ impl ProviderTransport {
                 || ((named_tool_chat || hermes_chat || iflow_chat || qwen_chat || junie_chat)
                     && chatgpt_plan),
         );
-        let conversions =
-            crate::routing_selection::relay_conversions_for_request(claude_messages || managed_messages_token_sharing);
+        let ordinary_gemini_chat = source == P::Chat
+            && identity.session.ends_with(":ordinary")
+            && model.api.adapter == "google"
+            && matches!(&credential, CredentialSource::Bound(_));
+        let conversions = crate::routing_selection::relay_conversions_for_request(
+            claude_messages || managed_messages_token_sharing,
+            ordinary_gemini_chat,
+        );
         let route = crate::routing_selection::select(
             model,
             source,
@@ -593,6 +599,22 @@ impl ProviderTransport {
         let native_gemini = source == P::Gemini && !route.conversion_required;
         let native_responses = source == P::Responses && !route.conversion_required;
         let native = source == P::Messages && !route.conversion_required;
+        let gemini_shadow = if ordinary_gemini_chat && route.target == P::Gemini {
+            use std::sync::{Arc, LazyLock};
+            use model_protocol::gemini_shadow::{Context, Store};
+            static STORE: LazyLock<Arc<Store>> = LazyLock::new(Arc::default);
+            let connection = model.connection().ok_or(StatusCode::FORBIDDEN)?;
+            Some(Context {
+                store: Arc::clone(&STORE),
+                scope: model_relay_state::ReferenceScope(identity.clone()),
+                session: serde_json::json!([
+                    connection.id, connection.revision, route.endpoint.url,
+                ]).to_string(),
+                cancelled: cancel.clone(),
+            })
+        } else {
+            None
+        };
         let mut url = reqwest::Url::parse(&route.endpoint.url)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
         let vertex = match &credential {
@@ -1131,7 +1153,23 @@ impl ProviderTransport {
                 }
                 body["max_tokens"] = model.limit.output.into();
             }
+            let thinking_level = if gemini_shadow.is_some() {
+                body.as_object_mut()
+                    .ok_or(StatusCode::BAD_REQUEST)?
+                    .remove("reasoning_effort")
+                    .map(|effort| model_protocol::gemini::chat_thinking_level(model, &effort))
+                    .transpose()?
+            } else {
+                None
+            };
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
+            if let Some(shadow) = &gemini_shadow {
+                shadow.replay_chat(&mut body)?;
+                if let Some(level) = thinking_level {
+                    body["generationConfig"]["thinkingConfig"] =
+                        serde_json::json!({"thinkingLevel": level});
+                }
+            }
         }
         if inline_chat_subscription || auggie_subscription {
             // Chat validation already checked the limit against the bound model.
@@ -1390,6 +1428,11 @@ impl ProviderTransport {
             model_protocol::protocol_bridge_stream::responses_json_from_stream(
                 response, identity.model.clone(), cancel.clone(), inline_chat_history,
             ).await?
+        } else if let Some(shadow) = gemini_shadow {
+            model_protocol::protocol_bridge_stream::gemini_chat_response(
+                response, identity.model.clone(), streaming, cancel.clone(), shadow,
+            )
+            .await?
         } else if route.conversion_required && route.target != P::Chat {
             model_protocol::protocol_bridge_stream::response_with_history(
                 response,

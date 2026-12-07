@@ -150,9 +150,12 @@ pub(crate) async fn start_connection_relay(
         sdk_model,
         listener,
     );
-    // The Anthropic SDK validates effort against Claude model IDs. The Kimi
-    // account catalog and gateway transport validate this field for Kimi IDs.
-    Ok(if kimi_messages { relay.with_forwarded_reasoning_effort() } else { relay })
+    // The bound relay maps the catalog's effort to the upstream wire format.
+    Ok(if kimi_messages || protocol == ModelProtocol::Gemini {
+        relay.with_forwarded_reasoning_effort()
+    } else {
+        relay
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -5,6 +5,26 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 const UNSUPPORTED: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 
+pub fn chat_thinking_level(
+    model: &model_types::Model,
+    effort: &Value,
+) -> Result<&'static str, StatusCode> {
+    let effort = effort.as_str().ok_or(UNSUPPORTED)?;
+    let level = model_reasoning::gemini_thinking_level(effort).ok_or(UNSUPPORTED)?;
+    if !model.capabilities.reasoning
+        || !model_reasoning::reasoning_levels(
+            &model.api.id,
+            &model.api.adapter,
+            &model.provider_id,
+            &model.api.url,
+            model.capabilities.reasoning_options.as_deref(),
+        ).iter().any(|declared| declared == effort)
+    {
+        return Err(UNSUPPORTED);
+    }
+    Ok(level)
+}
+
 /// Only an explicit integer zero with no requested thoughts means disabled.
 /// Unknown fields, automatic budgets and signatures retain their native boundary.
 pub fn thinking_disabled(body: &Value) -> bool {

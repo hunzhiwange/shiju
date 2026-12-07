@@ -127,6 +127,93 @@ async fn upstream() -> (
     (address, requests, server)
 }
 
+#[tokio::test]
+async fn ordinary_bound_gemini_maps_effort_and_replays_signed_tool_results() {
+    let (capture, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new().fallback(post(
+        move |OriginalUri(uri): OriginalUri, headers: HeaderMap, body: Bytes| {
+            let capture = capture.clone();
+            async move {
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let is_continuation = body["contents"].as_array().unwrap().len() > 1;
+                capture.send((uri, headers, body)).unwrap();
+                let parts = if is_continuation {
+                    json!([{"text": "done"}])
+                } else {
+                    json!([
+                        {"text":"thought summary","thought":true},
+                        {"functionCall":{"id":"native-call","name":"lookup","args":{"key":4}},
+                            "thoughtSignature":"opaque-fixture"},
+                    ])
+                };
+                let frame = json!({
+                    "modelVersion":"subscription-model",
+                    "candidates":[{"index":0,"content":{"role":"model","parts":parts},"finishReason":"STOP"}],
+                    "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"thoughtsTokenCount":5},
+                });
+                ([("content-type", "text/event-stream")], format!("data: {frame}\n\n"))
+            }
+        },
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let _server = tokio_util::task::AbortOnDropHandle::new(server);
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.api.url = format!("http://{address}/v1beta");
+    model.api.adapter = "google".into();
+    model.api.protocols = None;
+    model.capabilities.reasoning = true;
+    model.capabilities.reasoning_options = Some(vec![model_types::ReasoningOption::Effort {
+        values: vec!["high".into()],
+    }]);
+    let mut binding = subscription_binding();
+    binding.relay.session = "gemini-chat-test:ordinary".into();
+    let credential = BoundCredential::api_key("fixture-key".into()).unwrap();
+    let execute = async |body: &Value| {
+        // Ordinary relays are reopened between model calls.
+        ProviderTransport::new().unwrap().execute_bound(
+            &binding, &model, &credential, "/v1/chat/completions",
+            body.to_string().as_bytes(), CancellationToken::new(),
+        ).await
+    };
+
+    let user = json!({"role":"user","content":"look up key 4"});
+    let mut body = json!({"model":"selected","stream":true,"messages":[user.clone()],"reasoning_effort":"low"});
+    assert_eq!(execute(&body).await.unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(requests.try_recv().is_err());
+
+    body["reasoning_effort"] = "high".into();
+    let response = execute(&body).await.unwrap();
+    let wire = to_bytes(response.into_body(), 16_384).await.unwrap();
+    let wire = std::str::from_utf8(&wire).unwrap();
+    assert!(!wire.contains("opaque-fixture") && !wire.contains("thought summary"));
+    let frame = wire.lines().filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|frame| frame["choices"][0]["finish_reason"] == "tool_calls").unwrap();
+    assert_eq!(frame["usage"]["completion_tokens"], 7);
+    assert_eq!(frame["usage"]["completion_tokens_details"]["reasoning_tokens"], 5);
+    let mut call = frame["choices"][0]["delta"]["tool_calls"][0].clone();
+    call.as_object_mut().unwrap().remove("index");
+    let (uri, headers, sent) = requests.try_recv().unwrap();
+    assert!(uri.path().ends_with(":streamGenerateContent"));
+    assert_eq!(headers["x-goog-api-key"], "fixture-key");
+    assert_eq!(sent["generationConfig"]["thinkingConfig"], json!({"thinkingLevel":"HIGH"}));
+    assert!(sent.get("reasoning_effort").is_none());
+    let id = call["id"].clone();
+    body["messages"] = json!([
+        user, {"role":"assistant","tool_calls":[call]},
+        {"role":"tool","tool_call_id":id,"content":"42"},
+    ]);
+    let response = execute(&body).await.unwrap();
+    let wire = to_bytes(response.into_body(), 16_384).await.unwrap();
+    assert!(std::str::from_utf8(&wire).unwrap().contains("done"));
+    let (_, _, sent) = requests.try_recv().unwrap();
+    assert_eq!(sent["contents"][1]["parts"][0]["thoughtSignature"], "opaque-fixture");
+    assert_eq!(sent["contents"][1]["parts"][0]["functionCall"]["id"], "native-call");
+    assert_eq!(sent["contents"][2]["parts"][0]["functionResponse"]["id"], "native-call");
+}
+
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn model_connection_stepfun_plan_transport_pins_bearer_and_returns_upstream_status() {

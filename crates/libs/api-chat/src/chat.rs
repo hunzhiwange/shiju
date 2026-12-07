@@ -10,6 +10,9 @@ use vw_api_question::QuestionDto;
 /// Session IDs owned by individual scheduler executions.
 pub const SCHEDULER_EXECUTION_SESSION_PREFIX: &str = "agent-scheduler-";
 
+/// Server-owned execution options passed from the task scheduler to the session runner.
+pub const SCHEDULER_HANDOFF_OPTION: &str = "_vw_scheduler_handoff";
+
 /// 消息角色。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

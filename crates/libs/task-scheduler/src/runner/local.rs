@@ -7,6 +7,7 @@ use std::process::Output;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use vw_api_chat_identity::ReasoningEffortDto;
+use vw_api_task_lifecycle::step_workflow::StepAgentExecutionOptions;
 use vw_api_task::{TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStepHandoffDto};
 use vw_api_transport::{TenantScope, common::TimestampMs};
 
@@ -75,6 +76,7 @@ pub struct LocalAgentExecutionRequest {
     pub agent: Option<String>,
     pub acp_agent: Option<String>,
     pub reasoning_effort: Option<ReasoningEffortDto>,
+    pub workflow_execution: Option<StepAgentExecutionOptions>,
     pub workspace: LocalAgentWorkspace,
 }
 
@@ -403,13 +405,15 @@ where
                 .flatten()
                 .map(|step| &step.handoff)
         });
-        let (agent, acp_agent, model, reasoning_effort) = match step {
-            Some(TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. }) =>
-                (Some(agent_id.clone()), None, None, None),
+        let (agent, acp_agent, model, reasoning_effort, workflow_execution) = match step {
+            Some(TaskPoolWorkflowStepHandoffDto::Agent { agent_id, execution, .. }) => {
+                let options = execution.clone().unwrap_or_default();
+                (Some(agent_id.clone()), None, options.model.clone(), options.reasoning_effort, Some(options))
+            }
             _ => {
                 let acp_agent = execution_acp_agent(task);
                 let agent = execution_agent(task, acp_agent.as_deref());
-                (agent, acp_agent, execution_model(task), reasoning_effort_from_metadata(&task.metadata)?)
+                (agent, acp_agent, execution_model(task), reasoning_effort_from_metadata(&task.metadata)?, None)
             }
         };
         let scope = project_path.storage_scope()?;
@@ -464,6 +468,7 @@ where
                 agent,
                 acp_agent,
                 reasoning_effort,
+                workflow_execution,
                 workspace: workspace.clone(),
             })
         }))

@@ -914,3 +914,87 @@ fn task_pool_schedule_runner_success_keeps_configured_agent_step() -> Result<()>
     assert_eq!(task.metadata["task_board.status_key"], "agent");
     Ok(())
 }
+
+#[test]
+fn handoff_llm_request_uses_recorded_step_model_and_instructions() -> Result<()> {
+    use crate::runner::gateway_request::gateway_local_agent_stream_request;
+    use vw_api_task::TaskPoolWorkflowStepHandoffDto;
+
+    let directory = tempfile::tempdir()?;
+    let path = directory.path();
+    let store = AgentSchedulerStore::new();
+    let task_id = TaskId::new("handoff-recorded-model")?;
+    let mut workflow = crate::lifecycle_bridge_tests::workflow();
+    let step = workflow.steps.iter_mut().find(|step| step.status_key == "agent").unwrap();
+    let TaskPoolWorkflowStepHandoffDto::Agent { instructions, execution, .. } = &mut step.handoff
+    else {
+        panic!("expected agent step")
+    };
+    *instructions = "Execute the recorded instructions.".into();
+    *execution = Some(serde_json::from_value(json!({
+        "model": "connection/vendor/model",
+        "reasoning_effort": "high",
+        "tool_ids": []
+    }))?);
+    let mut metadata = serde_json::Map::new();
+    let status = crate::task_board::apply_workflow_status(&workflow, "agent", &mut metadata)?;
+    let mut task = finite_task(&task_id)?;
+    task.metadata = metadata.into();
+    task.status = status;
+    store.initialize_project(path)?;
+    store.save_task_board_workflow(path, &workflow)?;
+    store.create_task(path, task)?;
+
+    let step = workflow.steps.iter_mut().find(|step| step.status_key == "agent").unwrap();
+    let TaskPoolWorkflowStepHandoffDto::Agent { execution, .. } = &mut step.handoff else {
+        panic!("expected agent step")
+    };
+    execution.as_mut().unwrap().model = Some("connection/new-model".into());
+    store.save_task_board_workflow(path, &workflow)?;
+
+    let executor = RecordingExecutor::succeeding("finished");
+    let runner = LocalAgentRunner::new(&store, &executor);
+    runner
+        .run_once(
+            path,
+            LocalAgentRunnerRequest { task_id: task_id.clone(), now_ms: TimestampMs(1000) },
+        )?
+        .expect("recorded handoff runs");
+    let board = crate::task_board::AgentTaskBoardService::new(&store);
+    for (step, now) in [("human", 1500), ("agent", 1600)] {
+        board
+            .move_task(
+                path,
+                &task_id,
+                vw_api_agent_scheduler::AgentSchedulerMoveTaskPayloadDto {
+                    from_status_key: None,
+                    to_status_key: step.into(),
+                    to_status: None,
+                    order_no: None,
+                },
+                None,
+                TimestampMs(now),
+            )?
+            .expect("task changes step");
+    }
+    runner
+        .run_once(path, LocalAgentRunnerRequest { task_id, now_ms: TimestampMs(2000) })?
+        .expect("re-entered handoff runs");
+
+    let requests = executor.requests.lock().unwrap();
+    let updated = gateway_local_agent_stream_request(&requests[1]);
+    assert_eq!(updated.model.as_deref(), Some("connection/new-model"));
+    let body = gateway_local_agent_stream_request(&requests[0]);
+    assert_ne!(updated.session_id, body.session_id);
+    assert_eq!(body.model.as_deref(), Some("connection/vendor/model"));
+    assert_eq!(body.reasoning_effort, Some(vw_api_chat_identity::ReasoningEffortDto::High));
+    assert_eq!(
+        body.messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .matches("Execute the recorded instructions.")
+            .count(),
+        1
+    );
+    Ok(())
+}

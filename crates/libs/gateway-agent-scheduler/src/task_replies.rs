@@ -409,6 +409,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             acp_agent: Some(turn.agent.clone()),
             reasoning_effort: reasoning_effort_field(&task.metadata)
                 .map_err(|error| anyhow::anyhow!("{error}"))?,
+            workflow_execution: None,
             workspace: LocalAgentWorkspace { slot_id: None, path: cwd.clone(), branch: None },
         };
         let mut body = gateway_local_agent_stream_request(&request);

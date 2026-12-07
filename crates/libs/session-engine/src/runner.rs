@@ -127,6 +127,32 @@ pub fn run<H: RunnerHost>(
             }
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let workflow_handoff = tool_context::context::current_tool_use_context::<H::CtxHost>()
+        .filter(|context| context.run_worktree_owner().is_some() && context.session() == req.session.as_str())
+        .and_then(|_| req.options.get(vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION).cloned());
+    #[cfg(target_arch = "wasm32")]
+    let workflow_handoff: Option<Value> = None;
+    let workflow_skills = workflow_handoff.as_ref()
+        .filter(|handoff| handoff.get("skill_ids").is_some())
+        .map(|handoff| option_string_values(handoff, "skill_ids"));
+    if let Some(skills) = &workflow_skills {
+        if req.options["delegate_skill_policy"] == "strict" {
+            let key = if req.options.get("delegate_allowed_skills").is_some() {
+                "delegate_allowed_skills"
+            } else {
+                "delegate_default_allowed_skills"
+            };
+            let allowed = option_string_values(&req.options, key);
+            if skills.iter().any(|id| !allowed.iter().any(|allowed| allowed.eq_ignore_ascii_case(id))) {
+                on_event(StreamEvent::Error("workflow skill selection is outside the agent scope".into()));
+                return;
+            }
+        }
+        req.options["delegate_skill_policy"] = json!("strict");
+        req.options["delegate_allowed_skills"] = json!(skills);
+        req.options["delegate_default_allowed_skills"] = json!(skills);
+    }
     let model_selected_by_auto = !is_acp && is_auto_model_request(req.model.as_deref());
     let (provider_retries, provider_backoff_ms) = request_provider_retry_policy::<H>(&req);
     let mut initial_budget =
@@ -236,7 +262,7 @@ pub fn run<H: RunnerHost>(
         }
     }
 
-    if !employee && should_handle_docs_request_locally(&req.query) {
+    if !employee && workflow_handoff.is_none() && should_handle_docs_request_locally(&req.query) {
         handle_docs_request::<H>(&mut session, &ctx, &mut on_event);
         return;
     }
@@ -251,7 +277,9 @@ pub fn run<H: RunnerHost>(
         selected_model.step_event_model(),
         req.root.as_deref(),
     );
-    let user_referenced_skills = if ctx.tool_use_context().is_delegated() {
+    let user_referenced_skills = if workflow_handoff.is_some() {
+        workflow_skills.iter().flatten().cloned().collect()
+    } else if ctx.tool_use_context().is_delegated() {
         Default::default()
     } else {
         tool_services::skill::explicitly_referenced_skill_names(
@@ -272,8 +300,16 @@ pub fn run<H: RunnerHost>(
             Some(ctx.tool_use_context().as_ref()),
         );
     }
+    if let Some(selected) = &workflow_skills
+        && selected.iter().any(|id| {
+            !session_protocol.skills.iter().any(|skill| skill.invocation_name().eq_ignore_ascii_case(id))
+        })
+    {
+        on_event(StreamEvent::Error("workflow skill selection is unavailable in this scope".into()));
+        return;
+    }
     #[cfg(not(target_arch = "wasm32"))]
-    if !employee && H::run_bound_command(&req, &ctx, &mut on_event) {
+    if !employee && workflow_handoff.is_none() && H::run_bound_command(&req, &ctx, &mut on_event) {
         return;
     }
     let explicit_preloads = tool_services::skill::explicit_preload_names(
@@ -339,8 +375,34 @@ pub fn run<H: RunnerHost>(
         .filter(|spec| can_delegate || spec.id != "AgentTool")
         .filter(|spec| ctx.tool_use_context().delegated_tool_is_allowed(&spec.id))
         .collect::<Vec<_>>();
-    let mut allowed_tools =
-        allowed_tool_ids_for_request_from_specs(&available_tool_specs, &req.options);
+    let resolve_tools = |specs: &[tool_types::ToolSpec], options: &Value, context: &ToolUseContext<H::CtxHost>| {
+        match workflow_handoff.as_ref().filter(|_| !is_acp) {
+            Some(handoff) => crate::helpers::workflow_allowed_tool_ids(specs, options, handoff, |spec| {
+                context.native_permission_action(&spec.id, &spec.aliases, "*")
+                    != permission_runtime::next::Action::Deny
+            }),
+            None => Ok(allowed_tool_ids_for_request_from_specs(specs, options)),
+        }
+    };
+    let mut allowed_tools = match resolve_tools(&available_tool_specs, &req.options, &ctx.tool_use_context()) {
+        Ok(tools) => tools,
+        Err(error) => {
+            on_event(StreamEvent::Error(error.into()));
+            return;
+        }
+    };
+    let mut workflow_context = Vec::new();
+    if let Some(handoff) = &workflow_handoff {
+        if let Some(selected) = workflow_skills.as_ref().filter(|ids| !ids.is_empty()) {
+            workflow_context.push(format!("技能：{}", selected.join(", ")));
+        }
+        for (key, label) in [("tool_ids", "工具"), ("mcp_tool_ids", "MCP 工具")] {
+            let ids = option_string_values(handoff, key);
+            if !ids.is_empty() {
+                workflow_context.push(format!("{label}：{}", ids.join(", ")));
+            }
+        }
+    }
     let mut discovery = std::sync::Arc::new(H::new_discovery(
         available_tool_specs.into_iter().filter(|spec| allowed_tools.contains(&spec.id)).collect(),
     ));
@@ -380,8 +442,14 @@ pub fn run<H: RunnerHost>(
         );
     }
     session_protocol.hidden_prefetch = prefetch_start..session.messages.len();
-    if employee {
-        crate::runner_ingest::push_user_dedup(&mut session, req.query.clone());
+    if employee || workflow_handoff.is_some() {
+        let mut query = req.query.clone();
+        if !workflow_context.is_empty() {
+            query.push_str("\n\n<session_control_selection>\n");
+            query.push_str(&workflow_context.join("\n"));
+            query.push_str("\n</session_control_selection>");
+        }
+        crate::runner_ingest::push_user_dedup(&mut session, query);
     } else {
         crate::runner_ingest::ingest_user_query::<H>(
             &mut session,
@@ -507,7 +575,13 @@ pub fn run<H: RunnerHost>(
                     .filter(|spec| can_delegate || spec.id != "AgentTool")
                     .filter(|spec| ctx.tool_use_context().delegated_tool_is_allowed(&spec.id))
                     .collect::<Vec<_>>();
-                allowed_tools = allowed_tool_ids_for_request_from_specs(&specs, &req.options);
+                allowed_tools = match resolve_tools(&specs, &req.options, &ctx.tool_use_context()) {
+                    Ok(tools) => tools,
+                    Err(error) => {
+                        on_event(StreamEvent::Error(error.into()));
+                        return;
+                    }
+                };
                 discovery = std::sync::Arc::new(H::rebase_discovery(
                     &discovery,
                     specs.into_iter().filter(|spec| allowed_tools.contains(&spec.id)).collect(),

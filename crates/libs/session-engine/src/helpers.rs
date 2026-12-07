@@ -84,6 +84,52 @@ pub fn allowed_tool_ids_for_request_from_specs(
     allowed
 }
 
+/// Narrow each selected category independently, using only capabilities in the scoped catalog.
+pub(crate) fn workflow_allowed_tool_ids(
+    specs: &[tools::ToolSpec],
+    options: &Value,
+    handoff: &Value,
+    permitted: impl Fn(&tools::ToolSpec) -> bool,
+) -> Result<HashSet<String>, &'static str> {
+    let mut allowed = allowed_tool_ids_for_request_from_specs(specs, options);
+    for (key, source) in [("tool_ids", ToolSource::Builtin), ("mcp_tool_ids", ToolSource::Mcp)] {
+        let Some(requested) = handoff.get(key).and_then(Value::as_array) else { continue };
+        let mut selected = HashSet::new();
+        for id in requested {
+            let spec = specs.iter().find(|spec| {
+                spec.source == source
+                    && (spec.exposure.is_direct() || spec.exposure.is_deferred())
+                    && id.as_str().is_some_and(|id| spec.id == id || spec.aliases.iter().any(|alias| alias == id))
+                    && allowed.contains(&spec.id)
+                    && permitted(spec)
+            }).ok_or("workflow tool or MCP selection is unavailable in this scope")?;
+            selected.insert(spec.id.clone());
+            selected.extend(spec.aliases.iter().cloned());
+            if spec.exposure.is_deferred() && allowed.contains(TOOL_SEARCH_ID) {
+                selected.insert(TOOL_SEARCH_ID.into());
+            }
+        }
+        for spec in specs.iter().filter(|spec| spec.source == source) {
+            if spec.id == "move_workflow_step" || selected.contains(&spec.id) {
+                continue;
+            }
+            allowed.remove(&spec.id);
+            for alias in &spec.aliases {
+                allowed.remove(alias);
+            }
+        }
+    }
+    if specs.iter().any(|spec| spec.id == "move_workflow_step" && !permitted(spec)) {
+        allowed.remove("move_workflow_step");
+    }
+    if specs.iter().any(|spec| spec.exposure.is_deferred() && allowed.contains(&spec.id))
+        && specs.iter().any(|spec| spec.id == TOOL_SEARCH_ID && permitted(spec))
+    {
+        allowed.insert(TOOL_SEARCH_ID.into());
+    }
+    Ok(allowed)
+}
+
 /// 构建用于日志输出的响应预览。
 pub fn response_preview(text: &str) -> String {
     agent_util::truncate_with_ellipsis(

@@ -3,7 +3,7 @@ use anyhow::Result;
 use serde_json::{Map, Value, json};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE;
-use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_EXECUTION_SESSION_PREFIX};
+use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_EXECUTION_SESSION_PREFIX, SCHEDULER_HANDOFF_OPTION};
 use vw_api_transport::common::TimestampMs;
 use crate::domain::{RunId, TaskId};
 use crate::runner::local::LocalAgentExecutionRequest;
@@ -102,8 +102,15 @@ pub fn gateway_local_agent_stream_request(
 ) -> GatewayChatStreamRequest {
     let native_model = request.model.as_deref() == Some(TASK_MODEL_ACP_NATIVE);
     let cli_local = native_model && request.acp_agent.is_some();
-    let agent = if cli_local { None } else { request.agent.as_deref() };
+    let agent = if cli_local && request.workflow_execution.is_none() {
+        None
+    } else {
+        request.agent.as_deref()
+    };
     let mut options = gateway_local_agent_options(request.workspace.path.clone());
+    if let Some(handoff) = &request.workflow_execution {
+        options.insert(SCHEDULER_HANDOFF_OPTION.into(), json!(handoff));
+    }
     if let Some(agent) = agent {
         options.insert("agent".to_string(), json!(agent));
     }
@@ -118,11 +125,9 @@ pub fn gateway_local_agent_stream_request(
     }
 
     GatewayChatStreamRequest {
-        acp_model_source: if cli_local {
-            AcpModelSource::CliLocal
-        } else {
-            AcpModelSource::SessionModel
-        },
+        acp_model_source: request.workflow_execution.as_ref()
+            .and_then(|handoff| handoff.acp_model_source)
+            .unwrap_or(if cli_local { AcpModelSource::CliLocal } else { AcpModelSource::SessionModel }),
         session_id: Some(gateway_execution_session_id(&request.task_id, &request.run_id).into()),
         messages: vec![json!({ "role": "user", "content": request.prompt.clone() })],
         system: None,

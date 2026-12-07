@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION;
 use vw_api_chat::chat::{GatewayChatStreamRequest, INHERIT_MCP_TOOLS, SCHEDULER_EXECUTION_SESSION_PREFIX};
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_transport::id::TenantScope;
@@ -1286,6 +1287,14 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         );
     }
     let session = body.session_id.as_ref().map(|id| id.0.as_str()).unwrap_or_default();
+    let handoff = body.options.as_ref().and_then(|options| options.get(SCHEDULER_HANDOFF_OPTION));
+    if handoff.is_some()
+        && (background_full_access != Some(false)
+            || !session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX)
+            || !H::scheduler_owns_session(session))
+    {
+        return Err(ApiError::bad_request("scheduler handoff options are server-owned"));
+    }
     let (binding, config) = H::prepare_binding(
         session,
         body.agent.as_deref(),
@@ -1307,6 +1316,44 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.clone()),
     };
     let employee = acp_backend.as_deref() == Some("employee-acp");
+    if let Some(handoff) = handoff {
+        if employee {
+            return Err(ApiError::bad_request("employee ACP does not support workflow scheduling"));
+        }
+        let explicit_source = handoff.get("acp_model_source").is_some();
+        if acp_backend.is_none() && explicit_source {
+            return Err(ApiError::bad_request("ACP model source requires an ACP workflow agent"));
+        }
+        if let Some(backend) = &acp_backend {
+            if ["tool_ids", "skill_ids", "mcp_tool_ids"]
+                .iter()
+                .any(|key| handoff.get(key).is_some())
+            {
+                return Err(ApiError::bad_request(
+                    "this ACP scheduler path does not support an explicit tool, skill or MCP selection",
+                ));
+            }
+            let requested = if explicit_source {
+                Some(body.acp_model_source)
+            } else if body.model.is_some() || binding.force_model_selection
+                || matches!(binding.defaults.model, config_agent_profile::AgentDefault::Fixed(_))
+            {
+                Some(AcpModelSource::SessionModel)
+            } else {
+                None
+            };
+            if requested == Some(AcpModelSource::CliLocal)
+                && (body.model.is_some() || binding.force_model_selection)
+            {
+                return Err(ApiError::bad_request(
+                    "CLI-local model source conflicts with a ShiJu model binding",
+                ));
+            }
+            body.acp_model_source = H::scheduler_acp_source(backend, requested)
+                .map_err(ApiError::bad_request)?;
+        }
+    }
+    let workflow_acp = handoff.is_some() && acp_backend.is_some();
     if employee {
         body.acp_model_source = AcpModelSource::CliLocal;
     } else if acp_backend.is_some() && binding.force_model_selection {
@@ -1346,6 +1393,22 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         .ok_or_else(|| ApiError::bad_request("options must be an object"))?;
     values.insert("full_access".into(), Value::Bool(full_access));
     values.insert("acp_model_source".into(), serde_json::json!(body.acp_model_source));
+    if workflow_acp {
+        for (key, value) in [
+            ("acp_force_new_session", serde_json::json!(true)),
+            ("acp_close_client_after_request", serde_json::json!(true)),
+            ("acp_history_strategy", serde_json::json!("discard")),
+            ("acp_history_recent_count", serde_json::json!(1)),
+            ("acp_permission_mode", serde_json::json!("approve-reads")),
+            ("acp_non_interactive_permissions", serde_json::json!("deny")),
+        ] {
+            values.insert(key.into(), value);
+        }
+        if let Some(effort) = body.reasoning_effort {
+            // Explicit scheduler effort must be confirmed by the active ACP model.
+            values.insert("acp_session_config".into(), serde_json::json!({"reasoning_effort": effort}));
+        }
+    }
     if background_acp_access.is_some() {
         values
             .entry("acp_non_interactive_permissions")
@@ -1366,7 +1429,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         model,
     )
     .await?;
-    if employee {
+    if employee || (workflow_acp && body.acp_model_source == AcpModelSource::CliLocal) {
         overrides.model = None;
     }
     overrides.acp_backend = acp_backend;

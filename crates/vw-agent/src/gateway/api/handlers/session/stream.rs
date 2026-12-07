@@ -47,6 +47,36 @@ impl StreamHost for Host {
             (),
         )
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn scheduler_owns_session(session: &str) -> bool {
+        crate::tools::current_tool_use_context().is_some_and(|context| {
+            context.session() == session
+                && context.tenant_scope() == crate::session::ui_store::current_tenant_scope()
+                && context.run_worktree_owner().is_some()
+        })
+    }
+    fn scheduler_acp_source(
+        backend: &str,
+        source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
+    ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, &'static str> {
+        use vw_api_acp_model::acp_model_source::{
+            AcpModelSourceCapability, AcpModelSourceRejectionReason,
+        };
+        let mut options = vw_api_acp_model::acp_session::AcpSessionOptions::default();
+        crate::session::llm::annotate_acp_model_source(&mut options, backend);
+        let source = source.unwrap_or(options.acp_model_source);
+        for capability in options.model_source_capabilities {
+            match capability {
+                AcpModelSourceCapability::Supported { source: supported } if source == supported => {
+                    return Ok(source);
+                }
+                AcpModelSourceCapability::Unsupported { source: unsupported, reason }
+                    if source == unsupported => return Err(reason.message()),
+                _ => {}
+            }
+        }
+        Err(AcpModelSourceRejectionReason::UnsupportedCli.message())
+    }
     async fn authenticated_tool_context(
         tenant: &TenantScope,
         session: Option<&str>,

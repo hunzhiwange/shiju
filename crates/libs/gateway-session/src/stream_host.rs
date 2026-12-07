@@ -37,6 +37,15 @@ pub trait StreamHost: crate::message_host::MessageHost {
     type ToolContext: Send + 'static;
     type Approval: Send + 'static;
     fn tool_context() -> Self::ToolContext;
+    fn scheduler_owns_session(_session: &str) -> bool {
+        false
+    }
+    fn scheduler_acp_source(
+        _backend: &str,
+        source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
+    ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, &'static str> {
+        Ok(source.unwrap_or_default())
+    }
     fn authenticated_tool_context(
         _tenant: &TenantScope,
         _session: Option<&str>,

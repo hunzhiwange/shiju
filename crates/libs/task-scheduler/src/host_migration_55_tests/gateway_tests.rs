@@ -284,7 +284,6 @@ async fn gateway_worktree_pool_inner_helpers_map_successful_pool_responses() -> 
     let dir = tempfile::tempdir()?;
     let mut request = workspace_request("task-worktree")?;
     request.project_path = dir.path().to_path_buf();
-    request.scheduler_context = { use crate::store::AgentSchedulerStorageContext; crate::domain::AgentSchedulerContext::new(request.project_path.storage_scope()?, request.project_path.clone())? };
     let release = release_request("task-worktree")?;
     let recycle = recycle_request("task-worktree", "needs clean checkout")?;
     let project = project_info(dir.path().to_str().unwrap());
@@ -426,7 +425,6 @@ async fn task_pool_workspace_non_git_uses_registered_directory() -> Result<()> {
     let pool = FakeWorktreePool::default();
     let mut request = workspace_request("directory-only")?;
     request.project_path = dir.path().to_path_buf();
-    request.scheduler_context = { use crate::store::AgentSchedulerStorageContext; crate::domain::AgentSchedulerContext::new(request.project_path.storage_scope()?, request.project_path.clone())? };
     let workspace =
         lease_gateway_local_agent_workspace_for_project(request, &project, &pool).await?;
     assert_eq!(Path::new(&workspace.path), dir.path().canonicalize()?);
@@ -444,7 +442,6 @@ async fn task_pool_workspace_rejects_missing_or_foreign_directory() -> Result<()
     for path in [dir.path().join("missing"), foreign.path().to_path_buf()] {
         let mut request = workspace_request("invalid-directory")?;
         request.project_path = path;
-    request.scheduler_context = { use crate::store::AgentSchedulerStorageContext; crate::domain::AgentSchedulerContext::new(request.project_path.storage_scope()?, request.project_path.clone())? };
         assert!(
             lease_gateway_local_agent_workspace_for_project(request, &project, &pool)
                 .await
@@ -491,6 +488,7 @@ fn execution_request(
         agent: agent.map(str::to_string),
         acp_agent: acp_agent.map(str::to_string),
         reasoning_effort: None,
+        workflow_execution: None,
         workspace: LocalAgentWorkspace {
             slot_id: Some("slot-1".to_string()),
             path: "/repo/.vw/worktrees/slot-1".to_string(),

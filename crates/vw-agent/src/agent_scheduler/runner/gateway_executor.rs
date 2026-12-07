@@ -60,15 +60,24 @@ impl GatewayChatStreamClient for RealGatewayChatStreamClient {
     ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
         Box::pin(async move {
             let mut observe_payload = observe_payload;
+            let sanitize = agent_util::credentials::scrub_credentials;
             crate::app::agent::gateway::api::handlers::session::stream::collect_scheduler_gateway_chat_stream(
                 workspace_path,
                 body,
                 cancellation,
-                move |payload| observe_payload(payload),
+                move |payload| {
+                    if let Some(error) = payload.get("error").and_then(serde_json::Value::as_str) {
+                        let mut safe = payload.clone();
+                        safe["error"] = serde_json::Value::String(sanitize(error));
+                        observe_payload(&safe);
+                    } else {
+                        observe_payload(payload);
+                    }
+                },
             )
             .await
             .map_err(|error| {
-                let message = error.to_string();
+                let message = sanitize(&error.to_string());
                 if message.contains("execution shutdown unconfirmed") {
                     anyhow!(crate::agent_scheduler::runner::local::ExecutionShutdownUnconfirmed(message))
                 } else { anyhow!(message) }

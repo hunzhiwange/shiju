@@ -21,12 +21,14 @@ const LEGACY_MODEL_INPUT_LIMIT: u64 = 28_672;
 /// 按“有效配置值 -> 基线值 -> 集中默认值”解析模型限制。
 ///
 /// `Some(0)` 的 output 保留为“不适用”，其它位置的零值都回退到默认值。
+/// 公布了总窗口但没有独立输入上限时，先给输出预留空间。
 pub fn resolve_model_limit(
     context: Option<u64>,
     input: Option<u64>,
     output: Option<u64>,
 ) -> ModelLimit {
-    let context = context.filter(|value| *value > 0).unwrap_or(DEFAULT_MODEL_CONTEXT_LIMIT);
+    let known_context = context.filter(|value| *value > 0);
+    let context = known_context.unwrap_or(DEFAULT_MODEL_CONTEXT_LIMIT);
     let output = output.unwrap_or(DEFAULT_MODEL_OUTPUT_LIMIT);
     let input = input
         .filter(|value| *value > 0)
@@ -37,7 +39,11 @@ pub fn resolve_model_limit(
                 value
             }
         })
-        .unwrap_or(DEFAULT_MODEL_INPUT_LIMIT);
+        .unwrap_or_else(|| {
+            known_context.map_or(DEFAULT_MODEL_INPUT_LIMIT, |context| {
+                DEFAULT_MODEL_INPUT_LIMIT.min(input_window_from_context(context, output))
+            })
+        });
 
     ModelLimit { context, input: Some(input), output }
 }
@@ -60,17 +66,17 @@ pub fn resolve_model_limit_with_base(
             resolved_context.is_some_and(|value| value > base_limit.context)
                 && input == base_limit.input
         });
-    let resolved_input = input.filter(|_| !inherited_input).or_else(|| {
-        if !context_is_explicit {
-            return base.and_then(|limit| limit.input);
-        }
-
-        let context = resolved_context.unwrap_or(DEFAULT_MODEL_CONTEXT_LIMIT);
-        let output = resolved_output.unwrap_or(DEFAULT_MODEL_OUTPUT_LIMIT);
-        Some(DEFAULT_MODEL_INPUT_LIMIT.min(context.saturating_sub(output)))
-    });
+    let base_input = if context_is_explicit { None } else { base.and_then(|limit| limit.input) };
+    let resolved_input = input.filter(|_| !inherited_input).or(base_input);
 
     resolve_model_limit(resolved_context, resolved_input, resolved_output)
+}
+
+/// Infer an input ceiling when the catalog publishes only the total and maximum output.
+pub fn input_window_from_context(context: u64, max_output: u64) -> u64 {
+    let available = context.saturating_sub(max_output);
+    // Some catalogs advertise an output ceiling as large as the whole window.
+    if available > 0 { available } else { context }
 }
 
 /// 计算当前请求可使用的输入窗口。

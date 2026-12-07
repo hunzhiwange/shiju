@@ -456,8 +456,16 @@ pub(crate) fn project_connections(
                 if let Some(context) = entry.context_limit {
                     model.limit.context = context;
                 }
-                if let Some(input) = entry.input_limit {
+                if let Some(input) = entry.input_limit.filter(|input| *input > 0) {
                     model.limit.input = Some(input.min(model.limit.context));
+                } else if entry.context_limit.is_some() || entry.output_limit.is_some() {
+                    let available = model_state::input_window_from_context(
+                        model.limit.context,
+                        model.limit.output,
+                    );
+                    model.limit.input = Some(model.limit.input
+                        .filter(|input| *input > 0)
+                        .map_or(available, |input| input.min(available)));
                 }
                 if let Some(options) = &entry.reasoning_options {
                     model.capabilities.reasoning_options = Some(options.clone());

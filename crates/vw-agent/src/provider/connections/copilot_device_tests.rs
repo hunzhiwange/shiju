@@ -167,6 +167,12 @@ pub async fn model_connection_copilot_device_gateway_routes_enterprise_models_an
 
             let responses = get_model_for_connection(PROVIDER, "fixture-responses", &first_connection.connection_id)
                 .await.unwrap();
+            assert_eq!(responses.limit.context, 32_768);
+            assert_eq!(responses.limit.input, Some(28_672));
+            assert_eq!(
+                settings[PROVIDER].models["fixture-responses"].limit.input,
+                responses.limit.input,
+            );
             assert_native_stream(
                 &transport, &binding, &responses, "/v1/responses",
                 json!({"model":"fixture-responses","input":"find a record","stream":true}),
@@ -210,9 +216,17 @@ pub async fn model_connection_copilot_device_gateway_routes_enterprise_models_an
             assert!(String::from_utf8_lossy(&wire).contains("call_fixture"));
 
             let public = approved(&gateway, poll(&gateway, &public).await.unwrap()).await;
-            settings_provider_list(false).await.unwrap();
+            let (settings, _) = settings_provider_list(false).await.unwrap();
             let selected = get_model_for_connection(PROVIDER, "fixture-public", &public.connection_id)
                 .await.unwrap();
+            let expected_efforts = Some(vec![model_types::ReasoningOption::Effort {
+                values: vec!["medium".into(), "high".into()],
+            }]);
+            assert_eq!(selected.capabilities.reasoning_options, expected_efforts);
+            assert_eq!(
+                settings[PROVIDER].models["fixture-public"].capabilities.reasoning_options,
+                expected_efforts,
+            );
             assert_eq!(reqwest::Url::parse(&selected.api.url).unwrap().host_str(), Some(PUBLIC_MODEL_HOST));
             assert!(matches!(relay::credential(&new_binding, agent_project::instance::directory()).await, Err(StatusCode::CONFLICT)));
             assert_native_stream(
@@ -441,15 +455,21 @@ async fn upstream_response(request: hyper::Request<hyper::body::Incoming>) -> Re
         }
         "/models" if host == PUBLIC_MODEL_HOST => {
             assert_eq!(request.headers()["authorization"], format!("Bearer {PUBLIC_SESSION}"));
-            json!({"data":[fixture_model("fixture-public", "/chat/completions", true)]})
+            let mut public = fixture_model("fixture-public", "/chat/completions", true);
+            public["capabilities"]["supports"]["reasoning_effort"] =
+                json!(["medium", "high", "unrecognized-effort"]);
+            json!({"data":[public]})
         }
         "/models" => {
             assert!(host.starts_with("copilot-api."));
             assert_eq!(request.headers()["authorization"], format!("Bearer {token}"));
             let mut rows = vec![fixture_model("fixture-messages", "/v1/messages", true)];
             if authority == INSTANCE_ONE {
+                let mut responses = fixture_model("fixture-responses", "/responses", true);
+                responses["capabilities"]["limits"] =
+                    json!({"max_context_window_tokens":32768,"max_output_tokens":4096});
                 rows.extend([
-                    fixture_model("fixture-responses", "/responses", true),
+                    responses,
                     fixture_model("fixture-chat", "/chat/completions", true),
                     fixture_model("fixture-no-tools", "/chat/completions", false),
                     fixture_model("fixture-unknown-protocol", "/unknown", true),

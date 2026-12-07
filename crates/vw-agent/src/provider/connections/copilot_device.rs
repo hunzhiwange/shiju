@@ -561,7 +561,7 @@ fn project_models(
     models: Models,
 ) -> super::super::model_catalog::AuthorizedModels {
     use super::super::model_catalog::{AuthorizedModels, ConnectionModel};
-    use model_types::ApiInfo;
+    use model_types::{ApiInfo, ReasoningOption};
 
     let checked_at = chrono::Utc::now().date_naive().to_string();
     let mut overrides = BTreeMap::new();
@@ -620,19 +620,33 @@ fn project_models(
                 ),
             },
         );
+        let efforts = supports
+            .reasoning_effort
+            .filter(|values| !values.is_empty())
+            .map(|mut values| {
+                values.retain(|value| {
+                    matches!(
+                        value.as_str(),
+                        "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+                    )
+                });
+                values
+            });
+        let max_prompt = limits.max_prompt_tokens.filter(|n| *n > 0);
+        let max_output = limits.max_output_tokens.filter(|n| *n > 0);
         let entry = ConnectionModel {
             endpoint,
             tools: supports.tool_calls == Some(true),
             vision: supports.vision == Some(true),
             reasoning: supports.adaptive_thinking == Some(true)
-                || supports.reasoning_effort.is_some_and(|efforts| !efforts.is_empty()),
-            reasoning_options: None,
+                || efforts.as_ref().is_some_and(|values| !values.is_empty()),
+            reasoning_options: efforts.map(|values| vec![ReasoningOption::Effort { values }]),
             context_limit: limits
                 .max_context_window_tokens
-                .or_else(|| limits.max_prompt_tokens?.checked_add(limits.max_output_tokens?))
-                .filter(|n| *n > 0),
-            input_limit: limits.max_prompt_tokens.filter(|n| *n > 0),
-            output_limit: limits.max_output_tokens.filter(|n| *n > 0),
+                .filter(|n| *n > 0)
+                .or_else(|| max_prompt?.checked_add(max_output?)),
+            input_limit: max_prompt,
+            output_limit: max_output,
         };
         if overrides.insert(model.id.clone(), entry).is_some() {
             duplicates.insert(model.id);

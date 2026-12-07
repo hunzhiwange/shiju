@@ -90,6 +90,24 @@ fn model_limit_resolution_uses_defaults_only_for_missing_or_zero_values() {
 }
 
 #[test]
+fn catalog_input_fallback_respects_the_published_context_and_output() {
+    let provider = raw_provider();
+    let mut raw = raw_model("published-context");
+    for (context, output, expected_input) in [
+        (128_000, 16_384, 111_616),
+        (32_768, 8_192, 24_576),
+        (1_000_000, 32_768, DEFAULT_MODEL_INPUT_LIMIT),
+        (65_536, 65_536, 65_536),
+        (1_000, 2_000, 1_000),
+    ] {
+        raw.limit = models::ModelLimit { context, input: None, output };
+        let model = from_models_dev_model(&provider, &raw);
+        assert_eq!(model.limit.input, Some(expected_input));
+        assert_eq!(effective_input_window(&model.limit), expected_input);
+    }
+}
+
+#[test]
 fn legacy_large_context_input_limit_uses_new_default() {
     let resolved = resolve_model_limit(Some(200_000), Some(28_672), Some(4_096));
 

@@ -40,6 +40,25 @@ pub fn append_gateway_stream_payload_task_log(
 
 pub fn gateway_stream_payload_log_messages(payload: &Value) -> Vec<String> {
     match payload.get("type").and_then(Value::as_str) {
+        Some("task_plan.event") => {
+            let Some(event) = payload.get("event") else { return Vec::new() };
+            let Some(kind) = event["type"].as_str() else { return Vec::new() };
+            let session = event["session_id"].as_str().unwrap_or_default();
+            let subtask = event["subtask_id"].as_str().unwrap_or_default();
+            let batch = event["batch"].as_u64().map(|value| value.to_string()).unwrap_or_default();
+            let outcome = match event["success"].as_bool() {
+                Some(true) => "succeeded",
+                Some(false) => "failed",
+                None => event["status"].as_str().unwrap_or_default(),
+            };
+            let fields = [batch.as_str(), subtask, session, outcome]
+                .into_iter()
+                .filter(|value| !value.is_empty())
+                .map(|value| truncate_log_text(value, GATEWAY_STREAM_FIELD_LOG_LIMIT))
+                .collect::<Vec<_>>()
+                .join(" ");
+            vec![format!("task plan {kind} {fields}").trim_end().to_owned()]
+        }
         Some("chat.step_start") => vec![gateway_stream_step_message(
             payload,
             "started",

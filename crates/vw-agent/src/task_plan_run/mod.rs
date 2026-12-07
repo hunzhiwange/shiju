@@ -9,6 +9,10 @@ mod model;
 mod prompts;
 mod runner;
 mod schedule;
+#[cfg(not(target_arch = "wasm32"))]
+mod scheduled;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use scheduled::collect_scheduled_plan;
 mod session_bind;
 
 pub(crate) use control::global_plan_run_control_registry;

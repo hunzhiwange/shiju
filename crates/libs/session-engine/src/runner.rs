@@ -375,14 +375,19 @@ pub fn run<H: RunnerHost>(
         .filter(|spec| can_delegate || spec.id != "AgentTool")
         .filter(|spec| ctx.tool_use_context().delegated_tool_is_allowed(&spec.id))
         .collect::<Vec<_>>();
-    let resolve_tools = |specs: &[tool_types::ToolSpec], options: &Value, context: &ToolUseContext<H::CtxHost>| {
-        match workflow_handoff.as_ref().filter(|_| !is_acp) {
+    let resolve_tools = |specs: &[tool_types::ToolSpec], options: &Value, context: &ToolUseContext<H::CtxHost>| -> Result<_, &'static str> {
+        let mut allowed = match workflow_handoff.as_ref().filter(|_| !is_acp) {
             Some(handoff) => crate::helpers::workflow_allowed_tool_ids(specs, options, handoff, |spec| {
                 context.native_permission_action(&spec.id, &spec.aliases, "*")
                     != permission_runtime::next::Action::Deny
-            }),
-            None => Ok(allowed_tool_ids_for_request_from_specs(specs, options)),
+            })?,
+            None => allowed_tool_ids_for_request_from_specs(specs, options),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if context.run_worktree_owner().is_some_and(|owner| !owner.can_move_workflow_step(context.session())) {
+            allowed.remove("move_workflow_step");
         }
+        Ok(allowed)
     };
     let mut allowed_tools = match resolve_tools(&available_tool_specs, &req.options, &ctx.tool_use_context()) {
         Ok(tools) => tools,

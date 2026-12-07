@@ -87,6 +87,17 @@ pub trait GatewayChatStreamClient: std::fmt::Debug + Send + Sync {
     ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
         self.collect_with_observer(workspace_path, body, cancellation, observe_payload)
     }
+
+    fn collect_plan_turn_scoped<'a>(
+        &'a self,
+        tenant: TenantScope,
+        workspace_path: String,
+        body: GatewayChatStreamRequest,
+        cancellation: tokio_util::sync::CancellationToken,
+        observe_payload: GatewayPayloadObserver<'a>,
+    ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
+        self.collect_scoped(tenant, workspace_path, body, cancellation, observe_payload)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -298,6 +309,7 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
     request: LocalAgentExecutionRequest,
     chat_stream: Arc<dyn GatewayChatStreamClient>,
 ) -> Result<String> {
+    let workflow_enabled = request.workflow_execution.as_ref().is_some_and(|handoff| handoff.workflow_enabled);
     let workspace_path = request.workspace.path.clone();
     let project_path = request.scheduler_context.clone();
     let task_id = request.task_id.clone();
@@ -334,57 +346,62 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
         },
     );
     let worktree_owner = tool_context.run_worktree_owner().expect("run owner").clone();
-    let stream_log_store = store.clone();
-    let store_for_cancel = store.clone();
-    let cancel_project = project_path.clone();
-    let cancel_task = task_id.clone();
-    let cancel_run = run_id.clone();
+    let stream_store = store.clone();
     let collected = run_gateway_future(
         "create agent scheduler gateway local executor runtime",
         async move {
             let cancellation = tokio_util::sync::CancellationToken::new();
-            let mut collection = Box::pin(tool_context::context::scope_tool_use_context(
-                tool_context,
+            let observe_payload: GatewayPayloadObserver<'_> = Box::new(|payload| {
+                if let Err(error) = append_gateway_stream_payload_task_log(
+                    &stream_store,
+                    &project_path,
+                    &task_id,
+                    &run_id,
+                    current_timestamp_ms(),
+                    payload,
+                ) {
+                    tracing::warn!(
+                        error = %error,
+                        task_id = task_id.as_str(),
+                        run_id = run_id.as_str(),
+                        "failed to append agent scheduler gateway stream log"
+                    );
+                }
+            });
+            let collect = if workflow_enabled {
+                H::collect_plan(
+                    chat_stream.as_ref(), tenant, workspace_path, body,
+                    cancellation.clone(), observe_payload,
+                )
+            } else {
                 chat_stream.collect_scoped(
-                    tenant,
-                    workspace_path,
-                    body,
-                    cancellation.clone(),
-                    Box::new(move |payload| {
-                        if let Err(error) = append_gateway_stream_payload_task_log(
-                            &stream_log_store,
-                            &project_path,
-                            &task_id,
-                            &run_id,
-                            current_timestamp_ms(),
-                            payload,
-                        ) {
-                            tracing::warn!(
-                                error = %error,
-                                task_id = task_id.as_str(),
-                                run_id = run_id.as_str(),
-                                "failed to append agent scheduler gateway stream log"
-                            );
-                        }
-                    }),
-                ),
+                    tenant, workspace_path, body, cancellation.clone(), observe_payload,
+                )
+            };
+            let mut collection = Box::pin(tool_context::context::scope_tool_use_context(
+                tool_context, collect,
             ));
             let mut poll = tokio::time::interval(std::time::Duration::from_millis(50));
             loop {
                 tokio::select! {
-                    result = &mut collection => break result,
+                    biased;
                     _ = poll.tick() => {
                         // Read failure is fail-closed: stop execution but keep waiting for shutdown.
-                        let running = store_for_cancel.load_task(&cancel_project, &cancel_task)
+                        let running = stream_store.load_task(&project_path, &task_id)
                             .ok().flatten().is_some_and(|task| {
                                 (task.status == crate::state_machine::AgentTaskStatus::Running
-                                    && task.metadata["task_board.active_run_id"].as_str() == Some(cancel_run.as_str()))
-                                    || crate::task_board::task_was_moved_by_run(&task, &cancel_run)
+                                    && task.metadata["task_board.active_run_id"].as_str() == Some(run_id.as_str()))
+                                    || crate::task_board::task_was_moved_by_run(&task, &run_id)
                             })
-                            && store_for_cancel.load_run(&cancel_project, &cancel_run)
-                                .ok().flatten().is_some_and(|run| run.status == crate::domain::AgentRunStatus::Running);
+                            && stream_store.load_run(&project_path, &run_id)
+                                .ok().flatten().is_some_and(|run| {
+                                    run.status == crate::domain::AgentRunStatus::Running
+                                        && (!workflow_enabled || run.lease_expires_at_ms
+                                            .is_none_or(|expires| expires > current_timestamp_ms()))
+                                });
                         if !running { cancellation.cancel(); }
                     }
+                    result = &mut collection => break result,
                 }
             }
         },
@@ -441,6 +458,16 @@ pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
     fn execution_agent_matches(tenant: &TenantScope, name: &str, backend: Option<&str>) -> impl Future<Output = bool> + Send;
     fn worktree_pool() -> &'static task_worktree_pool::TaskWorktreePoolService;
     fn chat_stream() -> Arc<dyn GatewayChatStreamClient>;
+    fn collect_plan<'a>(
+        _chat: &'a dyn GatewayChatStreamClient,
+        _tenant: TenantScope,
+        _workspace_path: String,
+        _body: GatewayChatStreamRequest,
+        _cancellation: tokio_util::sync::CancellationToken,
+        _observe_payload: GatewayPayloadObserver<'a>,
+    ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
+        Box::pin(async { bail!("scheduler host does not support plan execution") })
+    }
     fn tool_context(session_id: String, workspace_path: String,
         owner: super::worktree_owner::SchedulerWorktreeOwner)
         -> Arc<tool_context::context::ToolUseContext<Self::ContextHost>>;

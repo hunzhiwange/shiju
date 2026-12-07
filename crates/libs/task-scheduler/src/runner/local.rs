@@ -456,6 +456,7 @@ where
             })?;
             return Err(error);
         }
+        let workflow_enabled = workflow_execution.as_ref().is_some_and(|handoff| handoff.workflow_enabled);
         let execution = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.executor.execute(LocalAgentExecutionRequest {
                 project_path: project_path.storage_project_path().to_path_buf(),
@@ -485,6 +486,39 @@ where
             .load_run(project_path, run_id)?
             .context("execution run disappeared during shutdown")?;
         let latest_run = self.store.load_latest_run_for_task(project_path, &task.id)?;
+        let mut execution = execution;
+        if workflow_enabled {
+            let has_step = current_task.as_ref().is_some_and(|task| {
+                (task.status == AgentTaskStatus::Running
+                    && task.metadata["task_board.active_run_id"].as_str() == Some(run_id.as_str()))
+                    || crate::task_board::task_was_moved_by_run(task, run_id)
+            });
+            let stopped_at = TimestampMs(chrono::Utc::now().timestamp_millis().max(0));
+            let expired = current_run.lease_expires_at_ms.is_some_and(|expires| expires <= stopped_at);
+            let superseded = latest_run.as_ref().is_none_or(|run| run.id != *run_id);
+            if !has_step || superseded || current_run.status != crate::domain::AgentRunStatus::Running {
+                self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
+                    tenant: tenant.clone(),
+                    project_path: project_path.storage_project_path().to_path_buf(),
+                    task_id: task.id.clone(),
+                    run_id: run_id.clone(),
+                    workspace,
+                })?;
+                if current_run.status != crate::domain::AgentRunStatus::Running {
+                    return Ok(current_run);
+                }
+                return self.store.finish_run(
+                    project_path,
+                    run_id,
+                    AgentRunFinishStatus::Cancelled,
+                    stopped_at,
+                    Some("workflow execution stopped after losing its run or lease".into()),
+                )?.context("stopped workflow run disappeared");
+            }
+            if expired && execution.is_ok() {
+                execution = Err(anyhow::anyhow!("workflow execution lease expired"));
+            }
+        }
         if current_task.as_ref().is_some_and(|task| {
             task.status == AgentTaskStatus::Cancelled
                 && task.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
@@ -518,7 +552,18 @@ where
                 &workspace,
                 output.raw_output,
             ) {
-                Ok(run) => Ok(run),
+                Ok(run) => {
+                    if workflow_enabled {
+                        self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
+                            tenant: tenant.clone(),
+                            project_path: project_path.storage_project_path().to_path_buf(),
+                            task_id: task.id.clone(),
+                            run_id: run_id.clone(),
+                            workspace,
+                        })?;
+                    }
+                    Ok(run)
+                }
                 Err(error) => self.fail_running_task(
                     project_path,
                     task,
@@ -919,28 +964,36 @@ pub fn execution_prompt(task: &StoredAgentTask, workflow: &TaskPoolWorkflowSnaps
         prompt.push_str("\n\n");
         prompt.push_str(instructions);
     }
+    let plan_enabled = matches!(handoff,
+        Some(TaskPoolWorkflowStepHandoffDto::Agent { execution: Some(options), .. }) if options.workflow_enabled);
     if let Some(TaskPoolWorkflowStepHandoffDto::Agent { completion_status_key, return_status_key, .. }) = handoff
     {
         prompt.push_str("\n\n【调度器阶段流转】\n");
         if completion_status_key.is_some()
             || (entry.is_none() && workflow.completion_status_key(&status_key).is_some())
         {
-            prompt.push_str(
-                "满足本阶段的交付和验收条件后，在最终回复前调用 `move_workflow_step`，参数为 `{\"action\":\"complete\"}`。\n",
-            );
+            prompt.push_str(if plan_enabled {
+                "本阶段已配置完成动作，仅由调度收尾会话执行。\n"
+            } else {
+                "满足本阶段的交付和验收条件后，在最终回复前调用 `move_workflow_step`，参数为 `{\"action\":\"complete\"}`。\n"
+            });
         }
         if return_status_key.is_some() {
-            prompt.push_str(
-                "发现需要上一环节返工或补充输入、当前阶段无法解决时，在最终回复前调用 `move_workflow_step`，参数为 `{\"action\":\"return\"}`，并在回复中说明退回原因。\n",
-            );
+            prompt.push_str(if plan_enabled {
+                "本阶段已配置退回动作，仅由调度收尾会话执行。\n"
+            } else {
+                "发现需要上一环节返工或补充输入、当前阶段无法解决时，在最终回复前调用 `move_workflow_step`，参数为 `{\"action\":\"return\"}`，并在回复中说明退回原因。\n"
+            });
         }
         prompt.push_str(
             "工作流配置决定流转目标。工具调用成功后结束本阶段。没有适用动作时说明原因。动作失败时如实报告工具结果。",
         );
     }
 
-    prompt.push_str("\n\n");
-    prompt.push_str(FINAL_REPLY_INSTRUCTION);
+    if !plan_enabled {
+        prompt.push_str("\n\n");
+        prompt.push_str(FINAL_REPLY_INSTRUCTION);
+    }
     prompt
 }
 

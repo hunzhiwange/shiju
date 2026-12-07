@@ -413,9 +413,13 @@ impl<'a> AgentTaskBoardService<'a> {
             Some(entry) => &entry.handoff,
             None => &bridge.step(&source)?.handoff,
         };
-        let TaskPoolWorkflowStepHandoffDto::Agent { return_status_key, completion_status_key, .. } = handoff else {
+        let TaskPoolWorkflowStepHandoffDto::Agent { return_status_key, completion_status_key, execution, .. } = handoff else {
             bail!("current step has no agent handoff");
         };
+        if execution.as_ref().is_some_and(|handoff| handoff.workflow_enabled) {
+            anyhow::ensure!(run.lease_expires_at_ms.is_none_or(|expires| now < expires),
+                "workflow run lease expired");
+        }
         let target = if return_to_previous {
             return_status_key.as_deref()
         } else if entry.is_some() {

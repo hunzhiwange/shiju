@@ -2329,15 +2329,39 @@ pub async fn collect_scheduler_gateway_chat_stream<H: StreamHost>(
     cancellation: tokio_util::sync::CancellationToken,
     observe_payload: impl FnMut(&Value),
 ) -> Result<GatewayChatStreamCollected, ApiError> {
+    collect_scheduler_turn::<H>(dir, body, cancellation, false, observe_payload).await
+}
+
+/// Plan turns leave their descendants under the plan's cancellation and wait boundary.
+pub async fn collect_scheduler_plan_turn<H: StreamHost>(
+    dir: String,
+    body: GatewayChatStreamRequest,
+    cancellation: tokio_util::sync::CancellationToken,
+    observe_payload: impl FnMut(&Value),
+) -> Result<GatewayChatStreamCollected, ApiError> {
+    collect_scheduler_turn::<H>(dir, body, cancellation, true, observe_payload).await
+}
+
+async fn collect_scheduler_turn<H: StreamHost>(
+    dir: String,
+    body: GatewayChatStreamRequest,
+    cancellation: tokio_util::sync::CancellationToken,
+    plan_turn: bool,
+    observe_payload: impl FnMut(&Value),
+) -> Result<GatewayChatStreamCollected, ApiError> {
     let tenant = H::current_tenant_scope();
-    let _cancel_on_drop = cancellation.clone().drop_guard();
+    let cancel_on_drop = cancellation.clone().drop_guard();
     let rx = H::with_tenant_instance(tenant.clone(), dir.clone(), move || {
         Box::pin(async move {
             start_gateway_chat_stream::<H>(tenant, dir, body, Some(false), Some(cancellation)).await
         })
     })
     .await?;
-    collect_scheduler_gateway_chat_stream_payloads(rx, observe_payload).await
+    let result = collect_scheduler_gateway_chat_stream_payloads(rx, observe_payload).await;
+    if plan_turn && result.is_ok() {
+        cancel_on_drop.disarm();
+    }
+    result
 }
 
 pub async fn collect_scheduler_gateway_chat_stream_payloads(

@@ -1354,3 +1354,88 @@ fn acp_background_approval_plan_directory_stays_in_workspace() {
     );
     assert!(!home.path().join("task-task2").exists());
 }
+
+#[tokio::test]
+async fn handoff_plan_run_cancel_waits_for_planning_shutdown() {
+    struct StopAwareRunner {
+        entered: Arc<tokio::sync::Notify>,
+        stopped: Arc<std::sync::atomic::AtomicBool>,
+        descendant_stopped: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    #[async_trait]
+    impl SessionRunner for StopAwareRunner {
+        async fn run_session(
+            &self,
+            _: SessionRunRequest,
+            _: Option<tokio::sync::mpsc::Sender<String>>,
+        ) -> Result<String, String> {
+            self.entered.notify_one();
+            std::future::pending().await
+        }
+
+        async fn run_session_with_cancellation(
+            &self,
+            request: SessionRunRequest,
+            _: Option<tokio::sync::mpsc::Sender<String>>,
+            token: tokio_util::sync::CancellationToken,
+        ) -> Result<String, String> {
+            let coordinator = global_child_agent_coordinator();
+            let child = coordinator.start_scoped_child(
+                &request.session_id,
+                "handoff-stop-descendant",
+                "main",
+                "fixture child",
+                coordinator.team_capacity(&request.session_id).acquire_owned().await.unwrap(),
+            ).unwrap();
+            child.finish(None, None).unwrap();
+            let descendant_stopped = self.descendant_stopped.clone();
+            tokio::spawn(async move {
+                child.cancellation_token().cancelled().await;
+                tokio::task::yield_now().await;
+                descendant_stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+                drop(child);
+            });
+            self.entered.notify_one();
+            token.cancelled().await;
+            tokio::task::yield_now().await;
+            self.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err("cancelled".into())
+        }
+    }
+
+    crate::test_host::install();
+    let root = tempfile::tempdir().unwrap();
+    let request = TaskPlanRunRequest {
+        root: root.path().display().to_string(),
+        query: "prepare a plan".into(),
+        agent: None,
+        model: None,
+        acp_agent: Some("test-backend".into()),
+        parent_session_id: None,
+    };
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let runner = StopAwareRunner {
+        entered: Arc::new(tokio::sync::Notify::new()),
+        stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        descendant_stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let mut events = Vec::new();
+    let (result, ()) = tokio::join!(
+        crate::runner::run_scheduled_task_plan(
+            "handoff-stop",
+            &request,
+            &runner,
+            cancellation.clone(),
+            |event| { events.push(event); true },
+        ),
+        async {
+            runner.entered.notified().await;
+            cancellation.cancel();
+        },
+    );
+    result.unwrap();
+    assert!(runner.stopped.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(runner.descendant_stopped.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(matches!(events.last(), Some(TaskPlanRunStreamEventDto::Cancelled { .. })));
+}

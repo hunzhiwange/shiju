@@ -30,6 +30,8 @@ const SUBTASK_RETRY_MAX_ATTEMPTS: usize = 3;
 
 /// plan-run 本身不为后台后代设置业务超时；用长等待兜底协调器的有限超时接口。
 const DESCENDANT_WAIT_TIMEOUT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+const DESCENDANT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
+pub const DESCENDANT_SHUTDOWN_UNCONFIRMED: &str = "plan descendant shutdown unconfirmed";
 
 /// 单次会话启动参数（规划或子任务）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,13 +92,18 @@ pub fn prepare_plan_directory(
         return Ok(path);
     }
 
+    prepare_workspace_plan_directory(root, task_id)
+}
+
+fn prepare_workspace_plan_directory(root: &str, task_id: &str) -> anyhow::Result<PathBuf> {
+    use anyhow::ensure;
     let workspace = Path::new(root).canonicalize()?;
     let plans = workspace.join("shiju-plans");
     std::fs::create_dir_all(&plans)?;
-    ensure!(plans.canonicalize()? == plans, "ACP 计划目录不能使用符号链接");
+    ensure!(plans.canonicalize()? == plans, "工作区计划目录不能使用符号链接");
     let path = plans.join(plan_dir_name(task_id));
     std::fs::create_dir_all(&path)?;
-    ensure!(path.canonicalize()? == path, "ACP 计划目录不能使用符号链接");
+    ensure!(path.canonicalize()? == path, "工作区计划目录不能使用符号链接");
     Ok(path)
 }
 
@@ -125,6 +132,33 @@ where
     }
 }
 
+/// Scheduled turns may write plan files only inside their registered worktree.
+pub async fn run_scheduled_task_plan<R, F>(
+    task_id: &str,
+    request: &TaskPlanRunRequest,
+    runner: &R,
+    cancellation: CancellationToken,
+    mut on_event: F,
+) -> Result<(), String>
+where
+    R: SessionRunner + ?Sized,
+    F: FnMut(TaskPlanRunStreamEventDto) -> bool,
+{
+    let result = run_plan(
+        task_id, request, runner, &agent_paths::paths().home, &cancellation, true, &mut on_event,
+    ).await;
+    if cancellation.is_cancelled() && !result.as_ref().is_err_and(|error|
+        error.starts_with(DESCENDANT_SHUTDOWN_UNCONFIRMED))
+    {
+        let _ = on_event(TaskPlanRunStreamEventDto::Cancelled {
+            task_id: task_id.to_string(),
+            session_id: None,
+        });
+        return Ok(());
+    }
+    result
+}
+
 /// 规划 → 读 `tasks.json` → 按批次执行子会话，并通过回调推送事件。
 ///
 /// 回调返回 `false` 时提前停止。子任务失败时先在原子任务会话内进行有限重试；
@@ -148,12 +182,31 @@ pub async fn run_task_plan_in_home<R, F>(
     request: &TaskPlanRunRequest,
     runner: &R,
     home: &Path,
+    on_event: F,
+) -> Result<(), String>
+where
+    R: SessionRunner + ?Sized,
+    F: FnMut(TaskPlanRunStreamEventDto) -> bool,
+{
+    run_plan(task_id, request, runner, home, &CancellationToken::new(), false, on_event).await
+}
+
+async fn run_plan<R, F>(
+    task_id: &str,
+    request: &TaskPlanRunRequest,
+    runner: &R,
+    home: &Path,
+    cancellation: &CancellationToken,
+    scheduled: bool,
     mut on_event: F,
 ) -> Result<(), String>
 where
     R: SessionRunner + ?Sized,
     F: FnMut(TaskPlanRunStreamEventDto) -> bool,
 {
+    if cancellation.is_cancelled() {
+        return Ok(());
+    }
     let root = request.root.trim();
     if root.is_empty() {
         let message = "task-plan-run 需要非空 root".to_string();
@@ -172,7 +225,12 @@ where
         return Err(message);
     }
 
-    let plan_abs = match prepare_plan_directory(root, home, task_id, request.acp_agent.as_deref()) {
+    let plan_dir = if scheduled {
+        prepare_workspace_plan_directory(root, task_id)
+    } else {
+        prepare_plan_directory(root, home, task_id, request.acp_agent.as_deref())
+    };
+    let plan_abs = match plan_dir {
         Ok(plan_abs) => plan_abs,
         Err(error) => {
             let message = format!("无法创建计划目录: {error}");
@@ -219,7 +277,8 @@ where
     let planning_prompt = build_goal_planning_prompt_for_dir(task_id, &request.query, &plan_abs);
     let (planning_delta_tx, mut planning_delta_rx) = tokio::sync::mpsc::channel(64);
     let planning_started_ms = crate::host::host().now_ms();
-    let planning_run = runner.run_session(
+    let planning_cancellation = cancellation.child_token();
+    let planning_run = runner.run_session_with_cancellation(
         SessionRunRequest {
             session_id: planning_session.clone(),
             query: planning_prompt.clone(),
@@ -229,6 +288,7 @@ where
             acp_agent: request.acp_agent.clone(),
         },
         Some(planning_delta_tx),
+        planning_cancellation.clone(),
     );
     tokio::pin!(planning_run);
     let planning_result = loop {
@@ -266,13 +326,16 @@ where
         }
     };
     let Some(planning_descendants) =
-        wait_for_session_descendants(task_id, &planning_session, |event| {
+        wait_for_session_descendants(task_id, &planning_session, &planning_cancellation, scheduled, |event| {
             std::future::ready(emit(&mut on_event, event))
         })
         .await?
     else {
         return Ok(());
     };
+    if cancellation.is_cancelled() {
+        return Ok(());
+    }
     let planning_output = match planning_result.and_then(require_stage_response) {
         Ok(mut output) => {
             append_descendant_evidence(&mut output, &planning_descendants);
@@ -289,7 +352,7 @@ where
         }
     };
 
-    let restrict_files = selected_acp_agent(request.acp_agent.as_deref()).is_some();
+    let restrict_files = scheduled || selected_acp_agent(request.acp_agent.as_deref()).is_some();
     let tasks_json_path = plan_abs.join("tasks.json");
     let plan = check_plan_file(&plan_abs, &tasks_json_path, restrict_files)
         .and_then(|()| load_tasks_json(&tasks_json_path));
@@ -403,7 +466,7 @@ where
                 task_file_display: path_display(&task_file_abs),
                 session_title: task.title.clone(),
                 session_request: SessionRunRequest {
-                    session_id: subtask_session_id(task_id, &task.id),
+                    session_id: plan_subtask_session_id(task_id, &task.id, index, scheduled),
                     query: prompt,
                     root: root.to_string(),
                     model: request.model.clone(),
@@ -418,12 +481,23 @@ where
         let mut running = FuturesUnordered::new();
         let mut stage_success = true;
         let mut stage_evidence = Vec::with_capacity(subtask_ids.len());
+        let mut stopping = false;
+        let mut batch_error = None;
+        let batch_cancellation = cancellation.child_token();
         while launches.peek().is_some() || !running.is_empty() {
+            if batch_cancellation.is_cancelled() && !stopping {
+                stopping = true;
+                launches.by_ref().for_each(drop);
+            }
+            if stopping && running.is_empty() {
+                break;
+            }
             // 等待许可的同时继续处理已启动的任务，以便它们完成并归还许可。
             let can_launch =
                 running.len() < MAX_CONCURRENT_SUBTASKS_PER_BATCH && launches.peek().is_some();
             let ((index, task, task_file_display, result), execution) = tokio::select! {
                 biased;
+                _ = batch_cancellation.cancelled(), if !stopping => continue,
                 permit = team_capacity.clone().acquire_owned(), if can_launch => {
                     let launch = launches.next().expect("pending workflow subtask");
                     let session_id = &launch.session_request.session_id;
@@ -444,21 +518,24 @@ where
                         .unwrap_or("main");
                     let title = launch.task.title.trim();
                     let tracked_task = if title.is_empty() { session_id.as_str() } else { title };
-                    let execution = permit
-                        .map_err(anyhow::Error::from)
-                        .and_then(|permit| {
-                            coordinator.start_scoped_child(
-                                &planning_session, session_id, agent, tracked_task, permit,
-                            )
-                        })
-                        .map_err(|error| {
+                    let started = permit.map_err(anyhow::Error::from).and_then(|permit| {
+                        coordinator.start_scoped_child(
+                            &planning_session, session_id, agent, tracked_task, permit,
+                        )
+                    });
+                    let execution = match started {
+                        Ok(execution) => execution,
+                        Err(error) => {
                             let message = format!("启动工作流子智能体失败: {error}");
                             let _ = on_event(TaskPlanRunStreamEventDto::Error {
                                 task_id: Some(task_id.to_string()),
                                 message: message.clone(),
                             });
-                            message
-                        })?;
+                            batch_error = Some(message);
+                            batch_cancellation.cancel();
+                            continue;
+                        }
+                    };
                     if !emit(
                         &mut on_event,
                         TaskPlanRunStreamEventDto::SubtaskStarted {
@@ -473,10 +550,24 @@ where
                         return Ok(());
                     }
                     let stage_event_tx = stage_event_tx.clone();
+                    let turn_cancellation = batch_cancellation.child_token();
                     running.push(async move {
-                        let result = run_prepared_launch_with_retry(
-                            task_id, runner, launch, stage_event_tx, &execution,
-                        ).await;
+                        let result = {
+                            let execution_cancel = execution.cancellation_token();
+                            let runnable = run_prepared_launch_with_retry(
+                                task_id, runner, launch, stage_event_tx, &execution,
+                                turn_cancellation.clone(), scheduled,
+                            );
+                            tokio::pin!(runnable);
+                            tokio::select! {
+                                biased;
+                                _ = execution_cancel.cancelled() => {
+                                    turn_cancellation.cancel();
+                                    runnable.await
+                                },
+                                result = &mut runnable => result,
+                            }
+                        };
                         (result, execution)
                     });
                     continue;
@@ -498,6 +589,12 @@ where
                 }
             };
 
+            if let Err(error) = &result
+                && error.starts_with(DESCENDANT_SHUTDOWN_UNCONFIRMED)
+            {
+                batch_error = Some(error.clone());
+                batch_cancellation.cancel();
+            }
             let (output, error) = match result {
                 Ok(output) => {
                     let error = match inspect_goal_task_file(&plan_abs, &task, restrict_files) {
@@ -516,7 +613,7 @@ where
             ));
             let success = error.is_none();
             stage_success &= success;
-            let session_id = subtask_session_id(task_id, &task.id);
+            let session_id = plan_subtask_session_id(task_id, &task.id, index, scheduled);
             if let Err(error) = execution.finish(None, error.as_deref()) {
                 tracing::warn!(%session_id, %error, "更新工作流子智能体终态失败");
             }
@@ -538,6 +635,12 @@ where
             }
         }
 
+        if let Some(error) = batch_error {
+            return Err(error);
+        }
+        if cancellation.is_cancelled() {
+            return Ok(());
+        }
         stage_evidence.sort_unstable_by_key(|(index, _)| *index);
         for (_, evidence) in stage_evidence {
             if !combined_output.is_empty() {
@@ -569,6 +672,9 @@ where
         &plan_markdown,
         &document.tasks,
         combined_output,
+        cancellation,
+        restrict_files,
+        scheduled,
     )
     .await
 }
@@ -584,6 +690,9 @@ async fn run_goal_completion_loop<R, F>(
     plan_markdown: &str,
     tasks: &[PlanTaskEntry],
     mut execution_evidence: String,
+    cancellation: &CancellationToken,
+    restrict_files: bool,
+    scheduled: bool,
 ) -> Result<(), String>
 where
     R: SessionRunner + ?Sized,
@@ -592,9 +701,8 @@ where
     let root = request.root.trim();
     let parent_session_id =
         request.parent_session_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
-    let restrict_files = selected_acp_agent(request.acp_agent.as_deref()).is_some();
     let mut turn = 1_u32;
-    loop {
+    while !cancellation.is_cancelled() {
         let task_files_state = match inspect_goal_task_files(plan_abs, tasks, restrict_files) {
             Ok(state) => state,
             Err(message) => {
@@ -678,8 +786,9 @@ where
             &task_files_state,
             &execution_evidence,
         );
+        let continuation_cancellation = cancellation.child_token();
         let continuation_result = runner
-            .run_session(
+            .run_session_with_cancellation(
                 SessionRunRequest {
                     session_id: continuation_session_id.clone(),
                     query: continuation_prompt.clone(),
@@ -689,10 +798,11 @@ where
                     acp_agent: request.acp_agent.clone(),
                 },
                 None,
+                continuation_cancellation.clone(),
             )
             .await;
         let Some(continuation_descendants) =
-            wait_for_session_descendants(task_id, &continuation_session_id, |event| {
+            wait_for_session_descendants(task_id, &continuation_session_id, &continuation_cancellation, scheduled, |event| {
                 std::future::ready(emit(on_event, event))
             })
             .await?
@@ -700,6 +810,9 @@ where
             return Ok(());
         };
 
+        if cancellation.is_cancelled() {
+            return Ok(());
+        }
         match continuation_result.and_then(require_stage_response) {
             Ok(mut output) => {
                 append_descendant_evidence(&mut output, &continuation_descendants);
@@ -722,6 +835,14 @@ where
             }
             Err(mut error) => {
                 append_descendant_evidence(&mut error, &continuation_descendants);
+                if scheduled {
+                    let message = format!("目标续轮失败: {error}");
+                    let _ = on_event(TaskPlanRunStreamEventDto::Error {
+                        task_id: Some(task_id.to_string()),
+                        message: message.clone(),
+                    });
+                    return Err(message);
+                }
                 if !execution_evidence.is_empty() {
                     execution_evidence.push_str("\n\n");
                 }
@@ -729,6 +850,7 @@ where
             }
         }
     }
+    Ok(())
 }
 
 fn require_stage_response(output: String) -> Result<String, String> {
@@ -738,9 +860,11 @@ fn require_stage_response(output: String) -> Result<String, String> {
     Ok(output)
 }
 
-async fn wait_for_session_descendants<F, Fut>(
+pub async fn wait_for_session_descendants<F, Fut>(
     task_id: &str,
     session_id: &str,
+    cancellation: &CancellationToken,
+    close_runtimes: bool,
     on_waiting: F,
 ) -> Result<Option<Vec<ChildAgentTaskSnapshot>>, String>
 where
@@ -750,7 +874,7 @@ where
     let coordinator = global_child_agent_coordinator();
     let initial = coordinator
         .descendant_snapshots(session_id, &[])
-        .map_err(|error| format!("读取会话 {session_id} 的 AgentTool 后代失败: {error}"))?;
+        .map_err(|error| format!("{DESCENDANT_SHUTDOWN_UNCONFIRMED}: {session_id}: {error}"))?;
     let active_descendant_session_ids = initial
         .iter()
         .filter(|task| !task.state.is_terminal())
@@ -768,12 +892,23 @@ where
         return Ok(None);
     }
 
-    let outcome = coordinator
-        .wait_for_descendants(session_id, &[], DESCENDANT_WAIT_TIMEOUT)
-        .await
-        .map_err(|error| format!("等待会话 {session_id} 的 AgentTool 后代失败: {error}"))?;
+    let waiting = coordinator.wait_for_descendants(session_id, &[], DESCENDANT_WAIT_TIMEOUT);
+    tokio::pin!(waiting);
+    let outcome = tokio::select! {
+        outcome = &mut waiting => outcome,
+        _ = cancellation.cancelled() => {
+            tokio::time::timeout(DESCENDANT_SHUTDOWN_TIMEOUT, waiting).await.map_err(|_| {
+                format!("{DESCENDANT_SHUTDOWN_UNCONFIRMED}: {session_id}: timed out after cancellation")
+            })?
+        }
+    }.map_err(|error| format!("{DESCENDANT_SHUTDOWN_UNCONFIRMED}: {session_id}: {error}"))?;
     if outcome.timed_out {
-        return Err(format!("等待会话 {session_id} 的 AgentTool 后代终态超时"));
+        return Err(format!("{DESCENDANT_SHUTDOWN_UNCONFIRMED}: {session_id}: timed out"));
+    }
+    if close_runtimes
+        && !coordinator.close_descendant_runtimes(session_id, DESCENDANT_SHUTDOWN_TIMEOUT).await
+    {
+        return Err(format!("{DESCENDANT_SHUTDOWN_UNCONFIRMED}: {session_id}: worker still running"));
     }
     Ok(Some(outcome.tasks))
 }
@@ -831,6 +966,8 @@ async fn run_prepared_launch_with_retry<R>(
     launch: PreparedLaunch,
     stage_event_tx: tokio::sync::mpsc::Sender<TaskPlanRunStreamEventDto>,
     execution: &ScopedChildExecution,
+    cancellation: CancellationToken,
+    scheduled: bool,
 ) -> (usize, PlanTaskEntry, String, Result<String, String>)
 where
     R: SessionRunner + ?Sized,
@@ -839,15 +976,15 @@ where
     let query = launch.session_request.query.clone();
     let root = launch.session_request.root.clone();
     let title = launch.session_title.clone();
-    let cancellation = execution.cancellation_token();
     let mut retry_attempt = 0usize;
 
     loop {
         let (delta_tx, mut delta_rx) = tokio::sync::mpsc::channel(64);
+        let turn_cancellation = cancellation.child_token();
         let session_run = runner.run_session_with_cancellation(
             launch.session_request.clone(),
             Some(delta_tx),
-            cancellation.clone(),
+            turn_cancellation.clone(),
         );
         tokio::pin!(session_run);
         let result = loop {
@@ -880,14 +1017,10 @@ where
         };
         // 工作流槽位仍归此任务。暂让出执行许可，供同一团队的后代使用。
         execution.pause();
-        let descendants = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => Err("子任务会话已取消".to_string()),
-            outcome = wait_for_session_descendants(task_id, &session_id, |event| {
-                let stage_event_tx = stage_event_tx.clone();
-                async move { stage_event_tx.send(event).await.is_ok() }
-            }) => outcome,
-        };
+        let descendants = wait_for_session_descendants(task_id, &session_id, &turn_cancellation, scheduled, |event| {
+            let stage_event_tx = stage_event_tx.clone();
+            async move { stage_event_tx.send(event).await.is_ok() }
+        }).await;
         let descendants = match descendants {
             Ok(Some(descendants)) => descendants,
             Ok(None) => Vec::new(),
@@ -895,6 +1028,9 @@ where
                 return (launch.index, launch.task, launch.task_file_display, Err(error));
             }
         };
+        if cancellation.is_cancelled() {
+            return (launch.index, launch.task, launch.task_file_display, Err("子任务会话已取消".into()));
+        }
         let result = result
             .and_then(require_stage_response)
             .map(|mut output| {
@@ -943,7 +1079,13 @@ where
                         delta: retry_notice,
                     })
                     .await;
-                if let Err(error) = execution.resume().await {
+                let resume = tokio::select! {
+                    _ = cancellation.cancelled() => {
+                        return (launch.index, launch.task, launch.task_file_display, Err("子任务会话已取消".into()));
+                    }
+                    result = execution.resume() => result,
+                };
+                if let Err(error) = resume {
                     return (
                         launch.index,
                         launch.task,
@@ -1012,6 +1154,14 @@ fn planning_session_id(task_id: &str) -> String {
 
 fn subtask_session_id(task_id: &str, subtask_id: &str) -> String {
     format!("{}-{}", sanitize_session_part(task_id), sanitize_session_part(subtask_id))
+}
+
+fn plan_subtask_session_id(task_id: &str, subtask_id: &str, index: usize, scheduled: bool) -> String {
+    if scheduled {
+        format!("{}-subtask-{index}", sanitize_session_part(task_id))
+    } else {
+        subtask_session_id(task_id, subtask_id)
+    }
 }
 
 fn truncate_for_error(value: &str, max_chars: usize) -> String {

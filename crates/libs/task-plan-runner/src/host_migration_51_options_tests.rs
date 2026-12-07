@@ -58,3 +58,22 @@ fn gateway_session_options_respects_confirmed_acp_full_access() {
     assert_eq!(options["acp_permission_mode"], "approve-all");
     assert_eq!(options["acp_non_interactive_permissions"], "deny");
 }
+
+#[test]
+fn handoff_plan_run_modes_keep_scheduler_permission_options() {
+    let mut options = serde_json::json!({
+        "full_access": false,
+        "agent": "reviewer",
+        "acp_non_interactive_permissions": "deny",
+        "tool_ids": ["file_read"],
+    }).as_object().unwrap().clone();
+
+    crate::enable_plan_modes(&mut options);
+
+    assert_eq!(options["goal_mode"], true);
+    assert_eq!(options["workflow_mode"], true);
+    assert_eq!(options["full_access"], false);
+    assert_eq!(options["agent"], "reviewer");
+    assert_eq!(options["acp_non_interactive_permissions"], "deny");
+    assert_eq!(options["tool_ids"], serde_json::json!(["file_read"]));
+}

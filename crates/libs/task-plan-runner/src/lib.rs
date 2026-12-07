@@ -36,4 +36,4 @@ mod host_split_6_tests;
 mod host_migration_51_tests;
 
 mod session_options;
-pub use session_options::gateway_session_options;
+pub use session_options::{enable_plan_modes, gateway_session_options};

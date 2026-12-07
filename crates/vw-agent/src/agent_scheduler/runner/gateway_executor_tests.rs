@@ -281,8 +281,17 @@ fn handoff_llm_request_preserves_named_cli_profile() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> Result<()> {
+    exercise_native_handoff_capability_validation(false).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn handoff_plan_run_gateway_reuses_handoff_capability_validation() -> Result<()> {
+    exercise_native_handoff_capability_validation(true).await
+}
+
+async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Result<()> {
     use crate::gateway::api::handlers::session::stream::{
-        Host, collect_scheduler_gateway_chat_stream,
+        Host,
     };
     use gateway_session::stream_runtime_acceptance_host::RuntimeAcceptanceHost;
 
@@ -334,7 +343,14 @@ async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> 
         (3, json!({"skill_ids":["removed-skill"]}), Some("skill selection")),
         (4, json!({"tool_ids":["file_write"]}), Some("selection is unavailable")),
         (5, json!({}), Some("未找到模型")),
+        (6, json!({"workflow_enabled":true,"tool_ids":["file_read","skill"],
+                  "skill_ids":["review"],"mcp_tool_ids":[selected]}), None),
+        (7, json!({"workflow_enabled":true,"tool_ids":["file_write"]}), Some("selection is unavailable")),
     ] {
+        if (index >= 6) != plan_turn {
+            continue;
+        }
+        let with_selection = matches!(index, 0 | 6);
         let mut request = execution_request(Some("main"), None)?;
         request.run_id = RunId::new(format!("handoff-run-{index}"))?;
         request.project_path = path.clone();
@@ -344,7 +360,10 @@ async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> 
         );
         request.prompt = "Work instructions occur once; do not use @{tool:unavailable}.".into();
         request.workflow_execution = Some(serde_json::from_value(selection)?);
-        let body = gateway_local_agent_stream_request(&request);
+        let mut body = gateway_local_agent_stream_request(&request);
+        if plan_turn {
+            task_plan_runner::enable_plan_modes(body.options.as_mut().unwrap().as_object_mut().unwrap());
+        }
         let session = body.session_id.as_ref().unwrap().0.clone();
         let owner = task_scheduler::runner::worktree_owner::SchedulerWorktreeOwner {
             store: AgentSchedulerStore::new(),
@@ -355,9 +374,13 @@ async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> 
             claims: Default::default(),
             agent_exists: |_, _| Ok(true),
         };
+        let mut owner = crate::tools::RunWorktreeOwner::new(owner);
+        if plan_turn {
+            owner = owner.without_step_actions();
+        }
         let context = Arc::new(
             crate::tools::ToolUseContext::new(&session, Some(directory.clone()))
-                .with_run_worktree_owner(crate::tools::RunWorktreeOwner::new(owner)),
+                .with_run_worktree_owner(owner),
         );
         if error.is_none() {
             Host::enqueue(vec![
@@ -370,18 +393,19 @@ async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> 
         }
         let result = crate::tools::scope_tool_use_context(
             context,
-            collect_scheduler_gateway_chat_stream(
+            collect_gateway_turn(
                 directory.clone(),
                 body,
                 tokio_util::sync::CancellationToken::new(),
-                |_| {},
+                plan_turn,
+                Box::new(|_| {}),
             ),
         )
         .await;
         let captured = Host::captured(&session);
         if let Some(error) = error {
-            let actual = result.expect_err("invalid selection must fail");
-            assert!(actual.message.contains(error), "{}", actual.message);
+            let actual = result.expect_err("invalid selection must fail").to_string();
+            assert!(actual.contains(error), "{actual}");
             assert!(captured.is_empty());
             continue;
         }
@@ -391,11 +415,11 @@ async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> 
         assert_eq!(captured.model.as_deref(), Some("model-recovery/original"));
         let messages = serde_json::to_string(&captured.messages)?;
         assert_eq!(messages.matches("Work instructions occur once").count(), 1);
-        assert_eq!(messages.matches("CAPTURED_REVIEW_SKILL").count(), usize::from(index == 0));
-        assert!(captured.tool_specs.iter().any(|tool| tool.id == "move_workflow_step"));
-        assert_eq!(captured.tool_specs.iter().any(|tool| tool.id == "file_read"), index == 0);
+        assert_eq!(messages.matches("CAPTURED_REVIEW_SKILL").count(), usize::from(with_selection));
+        assert_eq!(captured.tool_specs.iter().any(|tool| tool.id == "move_workflow_step"), !plan_turn);
+        assert_eq!(captured.tool_specs.iter().any(|tool| tool.id == "file_read"), with_selection);
         let mcp = captured.tool_specs.iter().find(|tool| tool.id == "tool_search");
-        assert_eq!(mcp.is_some(), index == 0);
+        assert_eq!(mcp.is_some(), with_selection);
         if let Some(mcp) = mcp {
             assert!(
                 mcp.description.contains("selected")
@@ -408,6 +432,15 @@ async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> 
 
 #[tokio::test]
 async fn handoff_llm_request_acp_uses_bound_route_and_noninteractive_permissions() -> Result<()> {
+    exercise_acp_handoff_routing(false).await
+}
+
+#[tokio::test]
+async fn handoff_plan_run_preserves_acp_routing_and_approval() -> Result<()> {
+    exercise_acp_handoff_routing(true).await
+}
+
+async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
     use crate::gateway::api::handlers::session::stream::Host;
     use gateway_session::message_host::MessageHost;
     use gateway_session::stream_runtime_acceptance_host::RuntimeAcceptanceHost;
@@ -429,13 +462,19 @@ async fn handoff_llm_request_acp_uses_bound_route_and_noninteractive_permissions
                 (1, AcpModelSource::SessionModel, Some("model-recovery/original")),
             ] {
                 let mut request = execution_request(Some("handoff-codex"), None).unwrap();
-                request.run_id = RunId::new(format!("handoff-acp-{index}")).unwrap();
+                request.run_id = RunId::new(format!("handoff-acp-{workflow_enabled}-{index}")).unwrap();
                 request.workspace.path.clone_from(&directory);
                 request.model = model.map(str::to_owned);
                 request.reasoning_effort = Some(vw_api_chat_identity::ReasoningEffortDto::High);
                 request.workflow_execution =
-                    Some(serde_json::from_value(json!({"acp_model_source":source})).unwrap());
+                    Some(serde_json::from_value(json!({
+                        "acp_model_source": source,
+                        "workflow_enabled": workflow_enabled,
+                    })).unwrap());
                 let mut body = gateway_local_agent_stream_request(&request);
+                if workflow_enabled {
+                    task_plan_runner::enable_plan_modes(body.options.as_mut().unwrap().as_object_mut().unwrap());
+                }
                 let session = body.session_id.as_ref().unwrap().0.clone();
                 let denied =
                     gateway_session::stream::prepare_gateway_agent_request::<Host>(&mut body, None)
@@ -506,4 +545,287 @@ async fn handoff_llm_request_acp_uses_bound_route_and_noninteractive_permissions
     })
     .await;
     result.map_err(|error| anyhow::anyhow!("{}", error.message))
+}
+
+#[tokio::test]
+async fn handoff_plan_run_selects_gateway_path_and_finishes_the_owned_step() -> Result<()> {
+    use std::sync::Mutex;
+    use task_scheduler::{
+        domain::AgentRunStatus,
+        state_machine::AgentTaskStatus,
+        store::AgentSchedulerStorageContext,
+        task_board::{apply_workflow_status, task_board_status_key},
+    };
+    use tool_types::Tool;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Scenario {
+        Chat,
+        Complete,
+        Return,
+        Failure,
+        Cancel,
+        ManualTakeover,
+    }
+
+    #[derive(Debug)]
+    struct Script {
+        scenario: Scenario,
+        calls: Mutex<Vec<GatewayChatStreamRequest>>,
+        store: AgentSchedulerStore,
+        context: task_scheduler::domain::AgentSchedulerContext,
+        task_id: TaskId,
+    }
+
+    impl GatewayChatStreamClient for Script {
+        fn collect_with_observer<'a>(
+            &'a self,
+            workspace: String,
+            body: GatewayChatStreamRequest,
+            cancel: tokio_util::sync::CancellationToken,
+            mut observe: GatewayPayloadObserver<'a>,
+        ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
+            Box::pin(async move {
+                let call = {
+                    let mut calls = self.calls.lock().unwrap();
+                    calls.push(body.clone());
+                    calls.len()
+                };
+                let context = crate::tools::current_tool_use_context().unwrap();
+                let owner = context.run_worktree_owner().unwrap();
+                let move_step = tool_services::workflow_step::MoveWorkflowStepTool::<
+                    crate::tools::context::AgentContextHost,
+                >::new();
+                let root = Path::new(&workspace);
+                let session = body.session_id.as_ref().unwrap().as_ref();
+                let prompt = body.messages[0]["content"].as_str().unwrap();
+                let plan_id = session.strip_suffix("-plan").unwrap_or(session);
+                let directory =
+                    root.join("shiju-plans").join(task_plan_runner::plan_dir_name(plan_id));
+
+                match (self.scenario, call) {
+                    (Scenario::Chat, 1) => {
+                        assert!(prompt.contains("work instructions"));
+                        assert!(!prompt.contains("【阶段收尾】"));
+                    }
+                    (Scenario::Failure, 1) => anyhow::bail!("planning stream failed"),
+                    (Scenario::Cancel, 2) | (Scenario::ManualTakeover, 4) => {
+                        let target = if self.scenario == Scenario::Cancel {
+                            AgentTaskStatus::Cancelled
+                        } else {
+                            AgentTaskStatus::Paused
+                        };
+                        let task = self.store.load_task(&self.context, &self.task_id)?.unwrap();
+                        self.store.transition_task_status_with_metadata(
+                            &self.context,
+                            &self.task_id,
+                            target,
+                            task.metadata,
+                            TimestampMs(chrono::Utc::now().timestamp_millis()),
+                        )?;
+                        tokio::time::timeout(std::time::Duration::from_secs(3), cancel.cancelled())
+                            .await?;
+                        assert!(move_step.call(json!({"action":"complete"})).await.is_err());
+                        observe(&json!({"type": "chat.step_finish", "step_index": 91}));
+                        anyhow::bail!("stream acknowledged stop");
+                    }
+                    (_, 1) => {
+                        assert!(session.ends_with("-plan"));
+                        assert!(prompt.contains("work instructions"));
+                        assert!(move_step.call(json!({"action":"complete"})).await.is_err());
+                        std::fs::write(
+                            directory.join("tasks.json"),
+                            serde_json::to_vec(&json!({
+                                "plan_dir": directory,
+                                "tasks":[{"id":"1","title":"Check change","file":"1-check.md",
+                                          "batch":1,"depends_on_batches":[],"status":"未开始"}],
+                            }))?,
+                        )?;
+                        std::fs::write(directory.join("plan.md"), "# Plan")?;
+                        std::fs::write(directory.join("prompt.md"), "# Prompt")?;
+                        std::fs::write(directory.join("1-check.md"), "状态：未开始\n")?;
+                    }
+                    (_, 2) => {
+                        assert!(move_step.call(json!({"action":"complete"})).await.is_err());
+                    }
+                    (_, 3) => {
+                        assert!(!owner.can_move_workflow_step(session));
+                        let plan =
+                            std::fs::read_dir(root.join("shiju-plans"))?.next().unwrap()?.path();
+                        let status = if self.scenario == Scenario::Return {
+                            "状态：已阻塞\n阻塞原因：缺少输入\n"
+                        } else {
+                            "状态：已完成\n完成条件：完成检查\n验证命令：check\n验证结果：退出码：0\n"
+                        };
+                        std::fs::write(plan.join("1-check.md"), status)?;
+                    }
+                    (_, 4) => {
+                        assert!(prompt.contains("【阶段收尾】"));
+                        assert!(owner.move_workflow_step("different-session", false).is_err());
+                        let returning = self.scenario == Scenario::Return;
+                        if returning {
+                            assert!(move_step.call(json!({"action":"complete"})).await.is_err());
+                        }
+                        let action =
+                            json!({"action": if returning { "return" } else { "complete" }});
+                        let moved = move_step.call(action.clone()).await?;
+                        assert_eq!(
+                            moved.data["status_key"],
+                            if returning { "previous" } else { "done" }
+                        );
+                        assert!(move_step.call(action).await.is_err());
+                    }
+                    _ => anyhow::bail!("unexpected call {call}"),
+                }
+
+                Ok(GatewayChatStreamCollected {
+                    output: if call == 4 { "final reply" } else { "scripted response" }.into(),
+                    message_id: None,
+                    parent_message_id: None,
+                })
+            })
+        }
+    }
+
+    struct FixtureExecutor(GatewayLocalAgentExecutor);
+
+    impl LocalAgentExecutor for FixtureExecutor {
+        fn lease_workspace(
+            &self,
+            request: LocalAgentWorkspaceRequest,
+        ) -> Result<LocalAgentWorkspace> {
+            Ok(LocalAgentWorkspace {
+                path: request.project_path.display().to_string(),
+                slot_id: None,
+                branch: None,
+            })
+        }
+
+        fn execute(
+            &self,
+            request: LocalAgentExecutionRequest,
+        ) -> Result<LocalAgentExecutionOutput> {
+            self.0.execute(request)
+        }
+    }
+
+    let _env = crate::test_support::global_async_env_lock().lock().await;
+    for scenario in [
+        Scenario::Chat,
+        Scenario::Complete,
+        Scenario::Return,
+        Scenario::Failure,
+        Scenario::Cancel,
+        Scenario::ManualTakeover,
+    ] {
+        let directory = tempfile::tempdir()?;
+        let workspace = directory.path().canonicalize()?;
+        let store = AgentSchedulerStore::new();
+        let scope = task_scheduler::domain::AgentSchedulerContext::new(
+            workspace.as_path().storage_scope()?,
+            workspace.clone(),
+        )?;
+        let task = TaskId::new("handoff-plan-task")?;
+        let execution = json!({"workflow_enabled":scenario != Scenario::Chat,
+            "model":"fixture/model","reasoning_effort":"high","tool_ids":["file_read","file_write"],
+            "skill_ids":["review"],"mcp_tool_ids":["mcp_review"]});
+        let workflow = serde_json::from_value(json!({
+            "id":"handoff-plan", "label":"Handoff plan", "initial_status_key":"previous",
+            "statuses":[{"key":"previous","label":"Previous","category":"unstarted"},
+                {"key":"agent","label":"Agent","category":"started"},
+                {"key":"done","label":"Done","category":"done"}],
+            "steps":[{"status_key":"previous","handoff":{"kind":"keep_assignee"}},
+                {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main",
+                    "instructions":"work instructions","completion_status_key":"done",
+                    "return_status_key":"previous","execution":execution}},
+                {"status_key":"done","handoff":{"kind":"keep_assignee"}}]
+        }))?;
+        let now = chrono::Utc::now().timestamp_millis();
+        store.initialize_project(&scope)?;
+        store.save_task_board_workflow(&scope, &workflow)?;
+        let mut new_task = finite_task(&task)?;
+        let mut metadata = serde_json::Map::new();
+        new_task.status = apply_workflow_status(&workflow, "agent", &mut metadata)?;
+        new_task.metadata = json!(metadata);
+        store.create_task(&scope, new_task)?;
+
+        let script = Arc::new(Script {
+            scenario,
+            calls: Mutex::default(),
+            store: store.clone(),
+            context: scope.clone(),
+            task_id: task.clone(),
+        });
+        let gateway =
+            GatewayLocalAgentExecutor::new_with_chat_stream(store.clone(), script.clone());
+        let executor = FixtureExecutor(gateway);
+        let runner = LocalAgentRunner::new(&store, &executor);
+        let outcome = runner
+            .run_once(
+                &scope,
+                LocalAgentRunnerRequest { task_id: task.clone(), now_ms: TimestampMs(now) },
+            )?
+            .expect("run workflow step");
+        let artifact = store
+            .list_task_artifacts(&scope, &task)?
+            .into_iter()
+            .find(|artifact| artifact.kind == "execution_result");
+        let calls = script.calls.lock().unwrap();
+        let logs = store.list_task_logs(&scope, &task)?;
+        if scenario == Scenario::Chat {
+            assert_eq!(calls.len(), 1);
+            assert_eq!(outcome.run.status, AgentRunStatus::Succeeded);
+            assert_eq!(artifact.unwrap().payload["output"], "scripted response");
+            assert!(!logs.iter().any(|log| log.message.contains("task plan")));
+            continue;
+        }
+
+        match scenario {
+            Scenario::Failure => {
+                assert_eq!(outcome.run.status, AgentRunStatus::Failed);
+                assert!(outcome.run.error_message.unwrap().contains("planning stream failed"));
+            }
+            Scenario::Cancel | Scenario::ManualTakeover => {
+                assert_eq!(outcome.run.status, AgentRunStatus::Cancelled);
+                assert_eq!(calls.len(), if scenario == Scenario::Cancel { 2 } else { 4 });
+                assert!(artifact.is_none());
+                let expected = if scenario == Scenario::Cancel {
+                    AgentTaskStatus::Cancelled
+                } else {
+                    AgentTaskStatus::Paused
+                };
+                assert_eq!(store.load_task(&scope, &task)?.unwrap().status, expected);
+                let shutdown =
+                    logs.iter().position(|log| log.message.contains("step 91 finished")).unwrap();
+                let cancelled = logs
+                    .iter()
+                    .position(|log| log.message.contains("task plan cancelled"))
+                    .unwrap();
+                assert!(shutdown < cancelled);
+            }
+            _ => {
+                assert_eq!(outcome.run.status, AgentRunStatus::Succeeded);
+                assert_eq!(artifact.unwrap().payload["output"], "final reply");
+                assert_eq!(calls.len(), 4);
+                assert_eq!(
+                    task_board_status_key(&store.load_task(&scope, &task)?.unwrap()),
+                    if scenario == Scenario::Return { "previous" } else { "done" }
+                );
+                for (index, body) in calls.iter().enumerate() {
+                    assert_eq!(body.agent.as_deref(), Some("main"));
+                    assert_eq!(body.model.as_deref(), Some("fixture/model"));
+                    assert_eq!(serde_json::to_value(body.reasoning_effort)?, "high");
+                    let options = body.options.as_ref().unwrap();
+                    assert_eq!(options["workflow_mode"].as_bool().unwrap_or(false), index < 3);
+                    let handoff = &options[vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION];
+                    assert_eq!(handoff["tool_ids"], json!(["file_read", "file_write"]));
+                    assert_eq!(handoff["skill_ids"], json!(["review"]));
+                    assert_eq!(handoff["mcp_tool_ids"], json!(["mcp_review"]));
+                }
+                assert!(logs.iter().any(|log| log.message.contains("task plan subtask_finished")));
+                assert!(logs.iter().any(|log| log.message.contains("task plan goal_turn_started")));
+            }
+        }
+    }
+    Ok(())
 }

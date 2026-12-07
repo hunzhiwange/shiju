@@ -55,7 +55,7 @@ impl<H: tool_context::host::ContextHost> Tool for MoveWorkflowStepTool<H> {
             let owner = context
                 .run_worktree_owner()
                 .ok_or_else(|| anyhow::anyhow!("workflow action requires a scheduler run"))?;
-            let data = owner.move_workflow_step(matches!(args.action, Action::Return))?;
+            let data = owner.move_workflow_step(context.session(), matches!(args.action, Action::Return))?;
             Ok(ToolCallResult {
                 data: data.clone(),
                 model_result: data.clone(),

@@ -39,7 +39,14 @@ struct CoordinatorState {
     version: u64,
     mailboxes: HashMap<String, Mailbox>,
     teams: HashMap<String, TeamCapacity>,
-    execution: HashMap<String, Arc<Mutex<Option<OwnedSemaphorePermit>>>>,
+    execution: HashMap<String, TrackedExecution>,
+}
+
+#[derive(Debug)]
+struct TrackedExecution {
+    permit: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
+    ancestors: Vec<String>,
+    cancellation: CancellationToken,
 }
 
 #[derive(Debug)]
@@ -221,15 +228,42 @@ impl ChildAgentCoordinator {
         permit: OwnedSemaphorePermit,
     ) -> Arc<Mutex<Option<OwnedSemaphorePermit>>> {
         let permit = Arc::new(Mutex::new(Some(permit)));
-        self.lock_state().execution.insert(child.to_string(), permit.clone());
+        let mut state = self.lock_state();
+        let mut ancestors = Vec::new();
+        let mut current = child;
+        while let Some(entry) = state.tasks.get(current) {
+            let parent = &entry.snapshot.parent_session_id;
+            if ancestors.contains(parent) || parent == child {
+                break;
+            }
+            ancestors.push(parent.clone());
+            if let Some(execution) = state.execution.get(parent) {
+                for ancestor in &execution.ancestors {
+                    if ancestor == child || ancestors.contains(ancestor) {
+                        break;
+                    }
+                    ancestors.push(ancestor.clone());
+                }
+                break;
+            }
+            current = parent;
+        }
+        let cancellation = state.tasks.get(child)
+            .map(|entry| entry.cancellation.clone())
+            .unwrap_or_default();
+        state.execution.insert(child.into(), TrackedExecution {
+            permit: permit.clone(),
+            ancestors,
+            cancellation,
+        });
         permit
     }
 
     /// 等待后代期间让出许可，避免满额团队中的父子互相等待。
     pub fn pause_execution(&self, session: &str) -> bool {
         let state = self.lock_state();
-        if let Some(permit) = state.execution.get(session) {
-            return permit.lock().unwrap_or_else(|e| e.into_inner()).take().is_some();
+        if let Some(execution) = state.execution.get(session) {
+            return execution.permit.lock().unwrap_or_else(|e| e.into_inner()).take().is_some();
         }
         false
     }
@@ -237,9 +271,10 @@ impl ChildAgentCoordinator {
     pub async fn resume_execution(&self, session: &str) -> Result<()> {
         let (slot, cancellation) = {
             let state = self.lock_state();
-            let Some(slot) = state.execution.get(session) else {
+            let Some(execution) = state.execution.get(session) else {
                 return Ok(());
             };
+            let slot = &execution.permit;
             let cancellation = state.tasks.get(session).map(|entry| entry.cancellation.clone());
             if cancellation.as_ref().is_some_and(CancellationToken::is_cancelled) {
                 bail!("child agent execution cancelled");
@@ -265,7 +300,7 @@ impl ChildAgentCoordinator {
         {
             bail!("child agent execution cancelled");
         }
-        if state.execution.get(session).is_some_and(|current| Arc::ptr_eq(current, &slot)) {
+        if state.execution.get(session).is_some_and(|current| Arc::ptr_eq(&current.permit, &slot)) {
             let mut slot = slot.lock().unwrap_or_else(|error| error.into_inner());
             if slot.is_none() {
                 *slot = Some(permit);
@@ -275,7 +310,36 @@ impl ChildAgentCoordinator {
     }
 
     pub fn finish_execution(&self, session: &str) {
-        self.lock_state().execution.remove(session);
+        let version = {
+            let mut state = self.lock_state();
+            if state.execution.remove(session).is_none() {
+                return;
+            }
+            state.version = state.version.saturating_add(1);
+            state.version
+        };
+        self.publish_change(version);
+    }
+
+    /// Stop live workers in this subtree, including completed sessions that can accept follow-ups.
+    /// Their worker guards remove the execution records only after the runtime has stopped.
+    pub async fn close_descendant_runtimes(&self, parent: &str, timeout: Duration) -> bool {
+        let mut changed = self.inner.changed.subscribe();
+        tokio::time::timeout(timeout, async {
+            loop {
+                let live = self.lock_state().execution.values()
+                    .filter(|execution| execution.ancestors.iter().any(|ancestor| ancestor == parent))
+                    .map(|execution| execution.cancellation.clone())
+                    .collect::<Vec<_>>();
+                if live.is_empty() {
+                    return;
+                }
+                for cancellation in live {
+                    cancellation.cancel();
+                }
+                let _ = changed.changed().await;
+            }
+        }).await.is_ok()
     }
 
     pub fn register(

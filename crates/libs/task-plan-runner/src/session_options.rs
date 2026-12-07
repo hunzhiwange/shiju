@@ -11,8 +11,7 @@ pub fn gateway_session_options(
     let mut options = Map::new();
     options.insert("full_access".to_string(), json!(acp_agent.is_none() || acp_full_access));
     options.insert("cwd".to_string(), json!(request.root.as_str()));
-    options.insert("goal_mode".to_string(), json!(true));
-    options.insert("workflow_mode".to_string(), json!(true));
+    enable_plan_modes(&mut options);
 
     if let Some(agent) = request.agent.as_ref().filter(|value| !value.trim().is_empty()) {
         options.insert("agent".to_string(), json!(agent));
@@ -38,4 +37,10 @@ pub fn gateway_session_options(
 
 fn selected_acp_agent(agent: Option<&str>) -> Option<&str> {
     agent.map(str::trim).filter(|agent| !agent.is_empty())
+}
+
+/// Apply only orchestration flags when the host owns routing and permissions.
+pub fn enable_plan_modes(options: &mut Map<String, Value>) {
+    options.insert("goal_mode".into(), json!(true));
+    options.insert("workflow_mode".into(), json!(true));
 }

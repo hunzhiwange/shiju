@@ -424,7 +424,7 @@ fn bottom_bar_places_optional_prefix_utility_and_action_controls() {
 
 #[test]
 fn bottom_bar_keeps_minimal_non_task_utility_and_attachment_clusters() {
-    let normal = bottom_bar(
+    let normal = bottom_bar::<Message>(
         None,
         None,
         None,

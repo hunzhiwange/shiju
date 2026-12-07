@@ -62,6 +62,7 @@ pub struct State {
     pub detail: crate::detail::State,
     pub execution_sessions: crate::execution_sessions::State,
     pub create: crate::creation::State,
+    pub composer_modes: crate::composer_mode::ComposerModes,
     pub detail_sidebar: crate::detail::SidebarPreferences,
     pub work_detail_inline: bool,
     pub work_detail_automatic: bool,
@@ -301,6 +302,7 @@ impl State {
             work_prefs_project: None,
             execution_sessions: Default::default(),
             detail: Default::default(),
+            composer_modes: crate::composer_mode::ComposerModes::from_preferences(cfg),
             detail_sidebar: Default::default(),
             work_detail_inline: false,
             work_detail_automatic: false,
@@ -512,6 +514,7 @@ impl State {
 
 impl State {
     pub fn apply_preferences(&mut self, cfg: &serde_json::Value) {
+        self.composer_modes.apply_preferences(cfg);
         if let Some(preferences) = cfg.get(crate::detail::SIDEBAR_PREFS_KEY) {
             self.detail_sidebar = serde_json::from_value(preferences.clone()).unwrap_or_default();
         }

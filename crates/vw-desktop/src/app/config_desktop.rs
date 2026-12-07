@@ -5,6 +5,7 @@ use super::gateway::{
     gateway_client_endpoint,
 };
 use crate::app::{App, Message};
+use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode};
 use iced::Task;
 use serde_json::{Map, Value};
 pub use desktop_config::config_desktop::{PatchTarget, DesktopPreferencesPersistence, PreferencesScope, preferences_scope, ChatModelPreferences, ProjectPreferencesScope};
@@ -53,6 +54,22 @@ impl App {
         )
     }
 
+    pub(crate) fn save_task_composer_mode(
+        &mut self,
+        entry: ComposerEntry,
+        mode: ComposerMode,
+    ) -> Task<Message> {
+        let endpoint = gateway_client_endpoint();
+        self.task_board.composer_modes.select_scope(preferences_scope(&endpoint));
+        if !self.task_board.composer_modes.set(entry, mode) {
+            return Task::none();
+        }
+        let fields = Map::from_iter([(entry.key().to_owned(), mode.as_str().into())]);
+        self.desktop_preferences_persistence
+            .enqueue(endpoint, fields)
+            .map(super::desktop::preferences_message)
+    }
+
     pub(crate) fn save_desktop_preference(&mut self, key: &str, value: Value) -> Task<Message> {
         self.save_desktop_preferences(Map::from_iter([(key.to_owned(), value)]))
     }
@@ -90,6 +107,17 @@ impl App {
     }
 }
 
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_scoped_desktop_preferences(
+    endpoint: gateway_endpoint::GatewayEndpoint,
+) -> Task<Message> {
+    let scope = preferences_scope(&endpoint);
+    Task::perform(
+        async move { desktop_config::ConfigAccess::new(endpoint, None).load_app_config_async().await },
+        move |result| Message::ScopedBootstrapAppConfig(scope.clone(), result),
+    )
+}
 
 pub async fn load_app_config_async() -> Result<serde_json::Value, String> {
     config_access().load_app_config_async().await

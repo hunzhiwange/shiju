@@ -59,3 +59,15 @@ fn task_board_initial_state_preserves_timers_and_draft_defaults() {
     assert!(!state.task_board_sort_ascending);
     assert!(state.task_board_logs_auto_scroll);
 }
+
+#[test]
+fn task_composer_mode_restores_independent_preferences_on_startup() {
+    use crate::composer_mode::{ComposerEntry, ComposerMode};
+
+    let state = crate::state::State::new(
+        &serde_json::json!({"task_board_create_composer_mode": "advanced"}),
+        0,
+    );
+    assert_eq!(state.composer_modes.get(ComposerEntry::Create), ComposerMode::Advanced);
+    assert_eq!(state.composer_modes.get(ComposerEntry::Reply), ComposerMode::Simple);
+}

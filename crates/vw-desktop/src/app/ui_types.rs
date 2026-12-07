@@ -33,6 +33,8 @@ pub enum Message {
     StartupAgentConfigLoaded(Result<Box<config_aggregate::Config>, String>),
     StartupBrowserConfigLoaded(Result<config_tools::BrowserConfig, String>),
     BootstrapAppConfig(Result<serde_json::Value, String>),
+    #[cfg(target_arch = "wasm32")]
+    ScopedBootstrapAppConfig(crate::app::config::PreferencesScope, Result<serde_json::Value, String>),
     BootstrapSystemSettings(Result<config_ui::AppSystemSettingsConfig, String>),
     BootstrapBrowserConfig(Result<config_tools::BrowserConfig, String>),
     BootstrapAcpAgentsLoaded(Result<Vec<String>, String>),

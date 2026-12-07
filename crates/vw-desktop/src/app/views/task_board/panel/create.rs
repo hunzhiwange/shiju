@@ -12,6 +12,7 @@ use crate::app::{App, Message};
 use chrono::NaiveDate;
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
+use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode};
 use desktop_task_board::creation::{CommentSource, Event, Field, INPUT_ID};
 use desktop_task_board::panel::CREATE_TITLE_INPUT_ID;
 use desktop_task_board::task_type;
@@ -122,21 +123,31 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
             "描述（可选）"
         }),
     );
-    let color_action = title_color::control(
-        i18n,
-        (create.editor == Some(Field::TitleColor)).then_some(create.input.as_str()),
-        !create.submitting,
-        event(Event::EditField(Some(Field::TitleColor))),
-        event(Event::EditField(None)),
-        |value| event(Event::Input(value)),
-        |color| event(Event::SetTitleColor(color)),
-    );
-    let fields = column![super::create_ai::controls(app, i18n)].spacing(12).width(Length::Fill);
+    let mode = board.composer_modes.get(ComposerEntry::Create);
+    let advanced = mode == ComposerMode::Advanced;
+    let color_open = create.editor == Some(Field::TitleColor);
+    let color_action = (advanced || color_open || create.title_color.is_some()).then(|| {
+        title_color::control(
+            i18n,
+            color_open.then_some(create.input.as_str()),
+            !create.submitting,
+            event(Event::EditField(Some(Field::TitleColor))),
+            event(Event::EditField(None)),
+            |value| event(Event::Input(value)),
+            |color| event(Event::SetTitleColor(color)),
+        )
+    });
+    let fields = column![super::create_ai::controls(app, i18n, advanced)]
+        .spacing(12)
+        .width(Length::Fill);
+    let toolbar = toolbar(app, i18n, advanced);
     let fields = if let Some(preview) = create.ai.as_ref().and_then(|ai| ai.preview.as_ref()) {
-        fields.push(super::create_ai::preview(i18n, preview, !create.submitting, color_action))
+        fields
+            .push(toolbar)
+            .push(super::create_ai::preview(i18n, preview, !create.submitting, color_action))
     } else {
-        let title_row = row![title, color_action].spacing(8).align_y(Alignment::Center);
-        fields.push(title_row).push(description)
+        let title_row = row![title].extend(color_action).spacing(8).align_y(Alignment::Center);
+        fields.push(title_row).push(toolbar).push(description)
     };
     let editor = scrollable(container(fields).padding([0, 7]).width(Length::Fill))
         .direction(scrollable::Direction::Vertical(
@@ -162,10 +173,9 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
                     .width(Length::Fill)
                     .into()
             }))
-            .push(container(toolbar(app, i18n)).padding([0, 7]).width(Length::Fill))
             .push(settings_divider())
             .push(
-                container(footer::view(app, i18n, width, can_submit))
+                container(footer::view(app, i18n, width, mode, can_submit))
                     .padding([0, 7])
                     .width(Length::Fill),
             )
@@ -244,7 +254,7 @@ fn comment_source(i18n: I18n, source: &CommentSource, enabled: bool) -> Element<
     container(context).style(settings_panel_style).into()
 }
 
-fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
+fn toolbar(app: &App, i18n: I18n, advanced: bool) -> Element<'_, Message> {
     let board = &app.task_board;
     let create = &board.create;
     let project = create.project_path.as_deref();
@@ -358,7 +368,12 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         catalog_summary(i18n.__("添加标签"), Icon::Diamond, &create.labels, board.task_board_draft.label_ids.as_deref()),
         260.0, scoped_ready, || catalog_picker(app, i18n, Field::Labels),
     );
-    let versions = TaskVersionField::ALL.into_iter().map(|field| picker(
+    // A preference can arrive while a detail picker is open.
+    let show = |field, configured| advanced || configured || create.editor == Some(field);
+    let versions = TaskVersionField::ALL.into_iter().filter(|field| {
+        show(Field::Versions(*field), board.task_board_draft.version_ids(*field)
+            .is_some_and(|ids| !ids.is_empty()))
+    }).map(|field| picker(
         app, Field::Versions(field),
         catalog_summary(
             i18n.__(field.add_label()), Icon::Box,
@@ -387,10 +402,27 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         || project_picker(app, i18n),
     );
 
-    let mut fields = row![kind_control, status_control, priority, people, resolution, archive, labels]
+    let draft = &board.task_board_draft;
+    let default = desktop_task_model::models::TaskDraft::default();
+    let mut fields = row![project]
+        .extend(show(Field::TaskType, kind != default.task_type).then_some(kind_control))
+        .extend(show(Field::Status, create.status.is_some()).then_some(status_control))
+        .extend(show(Field::Priority, draft.priority != default.priority).then_some(priority))
+        .extend(
+            show(
+                Field::Assignee,
+                fixed_assignee.is_some()
+                    || !draft_assignee.is_empty() && draft_assignee != &default.assignee,
+            )
+            .then_some(people),
+        )
+        .extend((advanced || create.resolution != Default::default()).then(|| resolution.into()))
+        .extend((advanced || create.archived).then(|| archive.into()))
+        .extend(show(Field::Labels, draft.label_ids.as_ref().is_some_and(|ids| !ids.is_empty()))
+            .then_some(labels))
         .extend(versions)
-        .push(modules)
-        .push(project)
+        .extend(show(Field::Modules, draft.module_ids.as_ref().is_some_and(|ids| !ids.is_empty()))
+            .then_some(modules))
         .spacing(6)
         .align_y(Alignment::Center);
     for (field, value) in
@@ -504,7 +536,8 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         });
     }
 
-    fields.push(more(app, i18n)).wrap().into()
+    let more_open = matches!(create.editor, Some(Field::More | Field::Properties));
+    fields.extend((advanced || more_open).then(|| more(app, i18n))).wrap().into()
 }
 
 fn status_picker<'a>(

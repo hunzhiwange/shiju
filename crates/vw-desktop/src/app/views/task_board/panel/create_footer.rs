@@ -6,12 +6,13 @@ use crate::app::components::system_settings_common::{
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
+use desktop_task_board::composer_mode::{ComposerMode, mode_switch};
 use desktop_task_board::creation::{AiEvent, Event as CreationEvent, State};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, widget::Tree};
 use iced::keyboard::{self, Key, key::Named};
 use iced::theme::palette;
 use iced::time::Instant;
-use iced::widget::{button, canvas, column, container, row, stack, text};
+use iced::widget::{Space, button, canvas, column, container, row, stack, text};
 use iced::{
     Alignment, Border, Color, Element, Event, Font, Length, Point, Rectangle, Renderer, Shadow,
     Size, Theme, Vector, mouse, window,
@@ -58,7 +59,13 @@ pub(super) fn submit_message(create: &State) -> Message {
     action.into()
 }
 
-pub(super) fn view(app: &App, i18n: I18n, width: f32, can_submit: bool) -> Element<'_, Message> {
+pub(super) fn view(
+    app: &App,
+    i18n: I18n,
+    width: f32,
+    mode: ComposerMode,
+    can_submit: bool,
+) -> Element<'_, Message> {
     let board = &app.task_board;
     let create = &board.create;
     let enabled = !create.submitting;
@@ -96,7 +103,17 @@ pub(super) fn view(app: &App, i18n: I18n, width: f32, can_submit: bool) -> Eleme
     } else {
         column![continued, submit].spacing(8).align_x(Alignment::End).into()
     };
-    container(actions).align_right(Length::Fill).into()
+    let modes = mode_switch(i18n, mode, enabled, |mode| {
+        TaskBoardMessage::Creation(CreationEvent::SetComposerMode(mode)).into()
+    });
+    if width < 310.0 {
+        column![modes, actions].spacing(8).align_x(Alignment::End).width(Length::Fill).into()
+    } else {
+        row![modes, Space::new().width(Length::Fill), actions]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
+    }
 }
 
 fn submit_button(label: &str, action: Option<Message>) -> Element<'_, Message> {

@@ -689,3 +689,40 @@ async fn acp_diagnostic_ignores_stale_results_gateway_cancels_and_cleans_up() {
     assert_eq!(probe.await.unwrap().unwrap().0, "cancelled");
     assert!(!acp_probes().lock().unwrap().contains_key(&id));
 }
+
+#[test]
+fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
+    use vw_api_transport::id::UserId;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = GatewaySettingsStore::new(GlobalDatabase::for_home(home.path()).unwrap()).unwrap();
+    let first = TenantScope::default().with_user_id(UserId::new("first").unwrap());
+    let second = TenantScope::default().with_user_id(UserId::new("second").unwrap());
+    let create = "task_board_create_composer_mode";
+    let reply = "task_board_reply_composer_mode";
+
+    let Json(_) = preferences_patch_in_store(
+        &store,
+        &first,
+        Json(json!({"theme": "dark", (create): "advanced"})),
+    )
+    .unwrap();
+    let Json(_) = preferences_patch_in_store(&store, &second, Json(json!({(reply): "advanced"}))).unwrap();
+    let Json(_) = preferences_patch_in_store(
+        &store,
+        &first,
+        Json(json!({
+            (create): "simple",
+            (COMPOSER_MODES_BY_USER): {"second": {(reply): "simple"}},
+        })),
+    )
+    .unwrap();
+
+    let Json(first_value) = preferences_get_from_store(&store, &first).unwrap();
+    let Json(second_value) = preferences_get_from_store(&store, &second).unwrap();
+    assert_eq!(first_value, json!({"theme": "dark", (create): "simple"}));
+    assert_eq!(second_value, json!({"theme": "dark", (reply): "advanced"}));
+    let Json(_) = preferences_patch_in_store(&store, &first, Json(json!({(create): null}))).unwrap();
+    assert_eq!(preferences_get_from_store(&store, &first).unwrap().0, json!({"theme": "dark"}));
+    assert_eq!(preferences_get_from_store(&store, &second).unwrap().0, second_value);
+}

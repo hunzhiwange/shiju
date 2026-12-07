@@ -1,6 +1,8 @@
 //! Cross-domain startup assembly; domain states own their local transformations.
 use crate::app::state::RuntimePlatform;
 use crate::app::App;
+use crate::app::config::{gateway_client_endpoint, preferences_scope};
+use desktop_task_board::composer_mode::ComposerEntry;
 
 impl App {
     pub(in crate::app) fn apply_external_apps_state(
@@ -34,7 +36,18 @@ impl App {
     }
 
     pub(in crate::app) fn apply_bootstrap_app_config(&mut self, mut cfg: serde_json::Value) {
+        let scope = preferences_scope(&gateway_client_endpoint());
+        self.task_board.composer_modes.select_scope(scope.clone());
         self.retain_unedited_desktop_preferences(&mut cfg);
+        if !cfg.is_object() {
+            cfg = serde_json::json!({});
+        }
+        for entry in ComposerEntry::ALL {
+            if self.desktop_preferences_persistence.desktop_preference_edited(&scope, entry.key()) {
+                // A late GET may predate the local selection, including a selection of Simple.
+                cfg[entry.key()] = self.task_board.composer_modes.get(entry).as_str().into();
+            }
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cli_workbench.restore_sidebar_preference(&cfg);

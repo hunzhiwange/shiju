@@ -301,6 +301,13 @@ impl App {
                     super::app_init::dispatch::Update::Return(task) => return task,
                 }
             }
+            #[cfg(target_arch = "wasm32")]
+            Message::ScopedBootstrapAppConfig(scope, result) => {
+                if scope != crate::app::config::preferences_scope(&crate::app::config::gateway_client_endpoint()) {
+                    return Task::none();
+                }
+                return self.update(Message::BootstrapAppConfig(result));
+            }
             message @ (Message::StartupAppConfigLoaded(_)
             | Message::BootstrapAppConfig(_)
             | Message::StartupSystemSettingsLoaded(_)

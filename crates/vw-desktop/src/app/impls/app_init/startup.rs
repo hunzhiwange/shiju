@@ -20,7 +20,7 @@ pub(super) fn build_startup_task(app: &mut App) -> Task<Message> {
         Task::batch(vec![
             crate::app::message::account::load_repository(),
             Task::done(Message::GatewayHealthTick),
-            Task::perform(crate::app::config::load_app_config_async(), Message::BootstrapAppConfig),
+            crate::app::config::load_scoped_desktop_preferences(crate::app::config::gateway_client_endpoint()),
             crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
             Task::perform(
                 crate::app::config::load_system_settings_config_async(),

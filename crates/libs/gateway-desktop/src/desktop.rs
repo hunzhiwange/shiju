@@ -9,7 +9,7 @@ use axum::Router;
 use axum::extract::{Extension, Path, Query};
 use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::path::{Path as FsPath, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -24,6 +24,9 @@ use vw_api_transport::id::TenantScope;
 
 const TOOL_CONTENT_TYPES: &[&str] = &["json", "sql", "html"];
 const DESKTOP_PREFERENCES_NAMESPACE: &str = "desktop.preferences";
+const COMPOSER_MODES_BY_USER: &str = "task_board_composer_modes_by_user";
+const COMPOSER_MODE_KEYS: [&str; 2] =
+    ["task_board_create_composer_mode", "task_board_reply_composer_mode"];
 const DESKTOP_PROJECT_PREFERENCES_NAMESPACE: &str = "desktop.project_preferences";
 const DEFAULT_CONFIG_KEY: &str = "default";
 const SERVICE_COMMAND_DELAY_ENV: &str = "VIBEWINDOW_INTERNAL_SERVICE_COMMAND_DELAY_MS";
@@ -63,7 +66,6 @@ where
             "/desktop/acp-diagnostic/{id}",
             post(acp_diagnostic_request).delete(acp_diagnostic_cancel),
         )
-        .route("/desktop/preferences", get(preferences_get).patch(preferences_patch))
         .route("/desktop/tool-content/{tool_type}", get(tool_content_get).put(tool_content_put))
         .route("/desktop/skills", get(super::desktop_skills::catalog_get))
         .route("/desktop/skills/detail", get(super::desktop_skills::detail_get))
@@ -189,6 +191,11 @@ fn detach_command(command: &mut Command) {
 #[cfg(not(unix))]
 fn detach_command(_command: &mut Command) {}
 
+/// Mount behind the gateway's authenticated user middleware.
+pub fn preferences_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    Router::new().route("/desktop/preferences", get(preferences_get).patch(preferences_patch))
+}
+
 async fn preferences_get(
     Extension(tenant): Extension<TenantScope>,
 ) -> Result<Json<Value>, ApiError> {
@@ -207,15 +214,12 @@ fn preferences_get_from_store(
     store: &GatewaySettingsStore,
     tenant: &TenantScope,
 ) -> Result<Json<Value>, ApiError> {
-    let value = match store
+    let raw = store
         .get(tenant, DESKTOP_PREFERENCES_NAMESPACE, DEFAULT_CONFIG_KEY)
-        .map_err(|error| ApiError::internal(error.to_string()))?
-    {
-        Some(payload) => serde_json::from_str(&payload)
-            .map_err(|error| ApiError::internal(format!("invalid desktop preferences: {error}")))?,
-        None => Value::Null,
-    };
-    Ok(Json(value))
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    let value = decode_preferences(raw.as_deref())
+        .map_err(|error| ApiError::internal(format!("invalid desktop preferences: {error}")))?;
+    Ok(Json(preferences_for_user(value, tenant)))
 }
 
 fn preferences_patch_in_store(
@@ -223,14 +227,62 @@ fn preferences_patch_in_store(
     tenant: &TenantScope,
     Json(patch): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let Json(mut current) = preferences_get_from_store(store, tenant)?;
-    merge_preferences_patch(&mut current, &patch);
-    let payload =
-        serde_json::to_string(&current).map_err(|error| ApiError::internal(error.to_string()))?;
     store
-        .upsert(tenant, DESKTOP_PREFERENCES_NAMESPACE, DEFAULT_CONFIG_KEY, &payload)
-        .map_err(|error| ApiError::internal(error.to_string()))?;
-    Ok(Json(current))
+        .update_with_preimages(
+            tenant,
+            DESKTOP_PREFERENCES_NAMESPACE,
+            DEFAULT_CONFIG_KEY,
+            &[],
+            |raw| {
+                let mut current = decode_preferences(raw)?;
+                if let Some(fields) = patch.as_object() {
+                    let (personal, mut shared): (Map<String, Value>, Map<String, Value>) = fields
+                        .iter()
+                        .filter(|(key, _)| key.as_str() != COMPOSER_MODES_BY_USER)
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .partition(|(key, _)| COMPOSER_MODE_KEYS.contains(&key.as_str()));
+                    // Merge the shared and account fields in a single settings transaction.
+                    if !personal.is_empty() {
+                        let mut users = current
+                            .get(COMPOSER_MODES_BY_USER)
+                            .and_then(Value::as_object)
+                            .cloned()
+                            .unwrap_or_default();
+                        let user = tenant.user_id().as_ref();
+                        let mut modes = users.remove(user).unwrap_or(Value::Null);
+                        merge_preferences_patch(&mut modes, &Value::Object(personal));
+                        if modes.as_object().is_some_and(|modes| !modes.is_empty()) {
+                            users.insert(user.to_owned(), modes);
+                        }
+                        shared.insert(COMPOSER_MODES_BY_USER.into(), Value::Object(users));
+                    }
+                    merge_preferences_patch(&mut current, &Value::Object(shared));
+                } else {
+                    merge_preferences_patch(&mut current, &patch);
+                }
+                let payload = serde_json::to_string(&current)?;
+                Ok((Json(preferences_for_user(current, tenant)), Some(payload)))
+            },
+        )
+        .map_err(|error| ApiError::internal(error.to_string()))
+}
+
+fn decode_preferences(payload: Option<&str>) -> serde_json::Result<Value> {
+    payload.map(serde_json::from_str).transpose().map(|value| value.unwrap_or(Value::Null))
+}
+
+fn preferences_for_user(mut value: Value, tenant: &TenantScope) -> Value {
+    if let Some(fields) = value.as_object_mut() {
+        let users = fields.remove(COMPOSER_MODES_BY_USER);
+        let personal = users.as_ref().and_then(|users| users.get(tenant.user_id().as_ref()));
+        for key in COMPOSER_MODE_KEYS {
+            fields.remove(key);
+            if let Some(mode) = personal.and_then(|modes| modes.get(key)) {
+                fields.insert(key.into(), mode.clone());
+            }
+        }
+    }
+    value
 }
 
 fn desktop_settings_store() -> Result<GatewaySettingsStore, ApiError> {

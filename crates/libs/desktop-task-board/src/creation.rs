@@ -127,6 +127,7 @@ impl State {
 #[derive(Debug, Clone)]
 pub enum Event {
     Ai(AiEvent),
+    SetComposerMode(crate::composer_mode::ComposerMode),
     ToggleCommentSource,
     EditField(Option<Field>),
     Input(String),

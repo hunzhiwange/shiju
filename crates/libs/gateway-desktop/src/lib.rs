@@ -5,4 +5,4 @@ mod desktop_acp_install;
 mod desktop_browser_install;
 mod desktop_mcp_install;
 pub mod desktop_skills;
-pub use desktop::router;
+pub use desktop::{preferences_router, router};

@@ -10,6 +10,7 @@ use crate::app::message::{TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message, Screen};
 use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
 use desktop_settings_shell::SystemTab;
+use desktop_task_board::composer_mode::ComposerEntry;
 use desktop_task_board::creation::{Event, Field, INPUT_ID, ScheduleDraft};
 use desktop_task_board::update::{forms, projection};
 use desktop_task_board::{draft, helpers};
@@ -136,6 +137,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         _ if state.submitting || board.task_board_is_import_mode => return Task::none(),
+        Event::SetComposerMode(mode) => {
+            return app.save_task_composer_mode(ComposerEntry::Create, mode);
+        }
         Event::ToggleCommentSource => {
             if let Some(source) = &mut state.comment_source {
                 source.expanded = !source.expanded;

@@ -41,13 +41,17 @@ impl Default for SidebarFixture {
 }
 impl SidebarFixture {
     fn model(&self) -> WorkSidebarModel {
+        self.model_with_drafts(&[])
+    }
+
+    fn model_with_drafts(&self, drafts: &[(&str, Info)]) -> WorkSidebarModel {
         work_sidebar::model(&ModelInput {
             recent_projects: &self.recent_projects,
             recent_projects_edits: &self.recent_projects_edits,
             project_path: &self.project_path,
             project_sessions: &self.project_sessions,
             pinned: &HashSet::new(),
-            drafts: &[],
+            drafts,
             activity: &|_| {
                 (
                     false,
@@ -89,6 +93,80 @@ fn child_session(id: &str, parent_id: &str, title: &str, directory: &str, update
     let mut session = session(id, title, directory, updated);
     session.parent_id = Some(parent_id.to_string());
     session
+}
+
+#[test]
+fn work_sidebar_counts_cached_session_once_before_pagination() {
+    let project = "/workspace/project";
+    let alias = "/workspace/alias";
+    let mut app = SidebarFixture {
+        recent_projects: vec![alias.into(), project.into()],
+        project_path: Some(alias.into()),
+        work_expanded_spaces: [alias.into(), project.into()].into(),
+        work_sidebar_visible_tasks: 2,
+        ..Default::default()
+    };
+    app.project_sessions.insert(
+        alias.into(),
+        vec![session("continued", "Conversation", project, 20)],
+    );
+    app.project_sessions.insert(
+        project.into(),
+        vec![
+            session("continued", "Conversation", project, 25),
+            session("continued", "", project, 30),
+            session("another", "Conversation", project, 10),
+        ],
+    );
+
+    let model = app.model();
+    assert_eq!(model.task_total, 2);
+    assert_eq!(
+        model.tasks.iter().map(|task| task.id.as_str()).collect::<Vec<_>>(),
+        ["continued", "another"]
+    );
+    assert_eq!(model.tasks[0].details.updated, 30);
+    assert_eq!(model.tasks[0].details.title(), "Conversation");
+    assert_eq!(model.spaces[0].session_total, 0);
+    assert_eq!(model.spaces[1].session_total, 2);
+    assert!(matches!(
+        &model.tasks[0].message,
+        sidebar_events::Message::Project(
+            sidebar_events::ProjectMessage::OpenProjectSessionPressed(directory, id)
+        ) if directory == project && id == "continued"
+    ));
+
+    app.work_sidebar_filter_scope = WorkSidebarFilterScope::CurrentProject;
+    let model = app.model();
+    assert_eq!(model.task_total, 1);
+    assert_eq!(model.tasks[0].id, "continued");
+    assert_eq!(model.spaces[0].session_total, 1);
+}
+
+#[test]
+fn work_sidebar_prefers_published_session_over_draft_in_another_path() {
+    let project = "/workspace/project";
+    let alias = "/workspace/alias";
+    let mut app = SidebarFixture {
+        recent_projects: vec![alias.into(), project.into()],
+        ..Default::default()
+    };
+    app.project_sessions.insert(
+        project.into(),
+        vec![session("continued", "Published title", project, 10)],
+    );
+    let mut draft = session("continued", "Draft title", project, 20);
+    draft.project_id.clear();
+    draft.mark_first_response_pending();
+    let mut new_draft = session("new", "Another draft", alias, 30);
+    new_draft.project_id.clear();
+    new_draft.mark_first_response_pending();
+
+    let model = app.model_with_drafts(&[(alias, draft), (alias, new_draft)]);
+    assert_eq!(model.task_total, 2);
+    assert_eq!(model.tasks[0].id, "new");
+    assert_eq!(model.tasks[1].id, "continued");
+    assert_eq!(model.tasks[1].details.title(), "Published title");
 }
 
 #[test]

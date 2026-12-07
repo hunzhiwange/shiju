@@ -3,14 +3,22 @@ use std::collections::{HashMap, HashSet};
 use session_info::Info;
 
 fn preserve_published_sessions(existing: &[Info], incoming: &mut [Info]) {
-    for pending in incoming.iter_mut().filter(|info| info.is_first_response_pending()) {
-        if let Some(published) = existing.iter().find(|info| {
-            info.id == pending.id
-                && info.project_id == pending.project_id
-                && info.source_slug() == pending.source_slug()
-                && !info.is_first_response_pending()
-        }) {
-            *pending = published.clone();
+    let published: HashMap<_, _> = existing
+        .iter()
+        .filter(|info| !info.is_first_response_pending())
+        .map(|info| ((info.project_id.as_str(), info.id.as_str(), info.source_slug()), info))
+        .collect();
+    for session in incoming.iter_mut() {
+        if let Some(previous) = published.get(&(
+            session.project_id.as_str(),
+            session.id.as_str(),
+            session.source_slug(),
+        )) {
+            if session.is_first_response_pending() {
+                *session = (*previous).clone();
+            } else if session.title.trim().is_empty() {
+                session.title.clone_from(&previous.title);
+            }
         }
     }
 }
@@ -171,7 +179,11 @@ pub fn update_lists(lists: &mut SessionLists<'_>, current_project: &Option<Strin
         ListEvent::Bootstrap { project_path, result, previews, archived } => {
             if let Some(path) = project_path.as_ref() { lists.loading.remove(path); }
             if &project_path != current_project { return vec![]; }
-            *lists.previews = previews;
+            // Keep the first known preview. Older sessions return their latest message,
+            // which can be an error notice after a failed turn.
+            for (id, preview) in previews {
+                lists.previews.entry(id).or_insert(preview);
+            }
             *lists.archived = archived;
             match result {
                 Ok(mut sessions) => {

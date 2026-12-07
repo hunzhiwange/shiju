@@ -52,6 +52,20 @@ fn merge_project_sessions_replaces_existing_summary() {
 }
 
 #[test]
+fn merge_project_sessions_keeps_published_title_when_refresh_returns_a_blank_title() {
+    let existing = session_info("session", 0, 0);
+    let mut incoming = session_info("session", 7, 3);
+    incoming.title.clear();
+    incoming.time.updated = 20;
+
+    let merged = super::merge_project_sessions(Some(vec![existing]), vec![incoming]);
+
+    assert_eq!(merged[0].title, "session");
+    assert_eq!(merged[0].time.updated, 20);
+    assert_eq!(merged[0].summary.as_ref().unwrap().additions, 7);
+}
+
+#[test]
 fn merge_project_sessions_keeps_incoming_order_and_unique_existing_sessions() {
     let incoming =
         (0..2_000).map(|index| session_info(&format!("incoming-{index}"), 0, 0)).collect();
@@ -165,6 +179,7 @@ fn session_bootstrap_loaded_sets_previews_archived_and_sessions() {
     let project_path = "/tmp/project".to_string();
     state.project_path = Some(project_path.clone());
     state.project_sessions_loading.insert(project_path.clone());
+    state.session_previews.insert("other-space".into(), "existing title".into());
     let sessions = vec![session_info("s1", 1, 1)];
     let mut previews = std::collections::HashMap::new();
     previews.insert("s1".to_string(), "preview text".to_string());
@@ -180,11 +195,23 @@ fn session_bootstrap_loaded_sets_previews_archived_and_sessions() {
         },
     );
 
-    assert_eq!(state.session_previews, previews);
+    assert_eq!(state.session_previews["s1"], "preview text");
+    assert_eq!(state.session_previews["other-space"], "existing title");
     assert_eq!(state.archived_session_ids, archived);
     assert_eq!(state.sessions[0].id, "s1");
     assert_eq!(state.project_sessions[&project_path][0].id, "s1");
     assert!(!state.project_sessions_loading.contains(&project_path));
+
+    let _ = update(
+        &mut state,
+        super::ListEvent::Bootstrap {
+            project_path: Some(project_path),
+            result: Ok(vec![session_info("s1", 1, 1)]),
+            previews: [("s1".into(), "request failed".into())].into(),
+            archived: Default::default(),
+        },
+    );
+    assert_eq!(state.session_previews["s1"], "preview text");
 }
 #[test]
 fn stale_session_bootstrap_result_is_ignored() {

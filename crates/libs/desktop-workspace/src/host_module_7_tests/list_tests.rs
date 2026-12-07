@@ -77,10 +77,7 @@ fn sessions_loaded_updates_list_or_pushes_notification() {
 #[test]
 fn session_bootstrap_loaded_keeps_metadata_and_reports_session_error() {
     let mut app = app();
-    let previews = std::collections::HashMap::from([(
-        "failed-session".to_string(),
-        "cached preview".to_string(),
-    )]);
+    app.session_previews.insert("failed-session".into(), "cached preview".into());
     let archived = std::collections::HashSet::from(["archived-session".to_string()]);
 
     let _ = apply(
@@ -88,12 +85,12 @@ fn session_bootstrap_loaded_keeps_metadata_and_reports_session_error() {
         ListEvent::Bootstrap {
             project_path: None,
             result: Err("gateway unavailable".to_string()),
-            previews: previews.clone(),
+            previews: HashMap::new(),
             archived: archived.clone(),
         },
     );
 
-    assert_eq!(app.session_previews, previews);
+    assert_eq!(app.session_previews["failed-session"], "cached preview");
     assert_eq!(app.archived_session_ids, archived);
     assert!(app.sessions.is_empty());
     assert!(app.notifications.iter().any(|item| item.message.contains("gateway unavailable")));

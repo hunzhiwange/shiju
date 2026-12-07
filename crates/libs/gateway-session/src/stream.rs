@@ -3120,9 +3120,9 @@ pub fn commit_stream_session_trajectory(
     }
 
     info.time.updated = info.time.updated.max(session.updated_ms);
-    session.title.clone_from(&info.title);
-    session_store::ui_store::save_agent_session_scoped_for_tenant(tenant, &info, scope)
+    let info = session_store::ui_store::update_agent_session(tenant, info, false)?
         .ok_or_else(|| anyhow::anyhow!("failed to update stream session metadata"))?;
+    session.title = info.title;
     if claims.is_empty() {
         session_store::ui_store::save_session_ui_scoped_for_tenant(tenant, &session, scope, true)?;
     } else {

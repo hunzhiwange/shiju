@@ -37,6 +37,7 @@ pub fn initialize_draft<R>(
     project_path: String,
     history_len: usize,
 ) {
+    runtime.draft_request_failed = false;
     runtime.fork_execution_started = None;
     runtime.fork_request_submitted = false;
     runtime.fork_agent_selected = false;

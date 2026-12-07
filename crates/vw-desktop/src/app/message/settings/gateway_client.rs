@@ -45,6 +45,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.task_board.composer_modes.select_scope(new_scope);
     }
     let preferences = if connection_changed || user_changed {
+        app.session_state.session_previews.clear();
         app.subagents.clear();
         app.task_board.work_sidebar_projects.clear();
         app.task_board.work_sidebar_opening_task = None;

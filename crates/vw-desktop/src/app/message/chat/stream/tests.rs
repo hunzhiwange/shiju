@@ -428,6 +428,44 @@ fn desktop_first_response_late_success_publishes_to_the_original_project_once() 
 }
 
 #[test]
+fn failed_first_response_keeps_its_title_and_can_reopen_the_same_draft() {
+    use crate::app::message::project::{self, ProjectMessage};
+
+    let (mut app, _) = crate::app::App::new();
+    let path = "/project";
+    let directory = "/project/worktree";
+    let id = "failed-draft";
+    app.navigation_tabs.project_path = Some("/other".into());
+    let runtime = app.get_session_runtime_mut(id);
+    runtime.open_draft(path.into(), directory.into());
+    runtime.request_lifecycle.active_agent_request = Some(agent_request(7, id));
+    runtime.request_lifecycle.is_requesting = true;
+    app.store_session_chat_snapshot(
+        id.into(),
+        crate::app::session::shared_chat_messages(vec![
+            chat_message(ChatRole::User, "原始标题\n\n[IMAGE:/tmp/attachment.png]"),
+            chat_message(ChatRole::Assistant, "部分回复"),
+        ]),
+        vec![None, None],
+    );
+
+    let _ = super::update(&mut app, super::ChatMessage::AgentStreamError(7, "request failed".into()));
+
+    let runtime = app.get_session_runtime(id);
+    assert!(!runtime.request_lifecycle.is_requesting);
+    assert!(runtime.has_reopenable_draft());
+    assert_eq!(app.cached_first_user_title(id).as_deref(), Some("原始标题"));
+
+    app.prune_inactive_session_chat_cache();
+    let _ = project::update(
+        &mut app,
+        ProjectMessage::OpenProjectSessionPressed(directory.into(), id.into()),
+    );
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some(id));
+    assert_eq!(app.chat_view.chat[1].content, "部分回复");
+}
+
+#[test]
 fn completed_draft_can_reopen_and_reconcile_publication_after_gateway_read_fails() {
     use crate::app::message::project::{self, ProjectMessage};
 
@@ -452,7 +490,7 @@ fn completed_draft_can_reopen_and_reconcile_publication_after_gateway_read_fails
         ]),
         vec![None, None],
     );
-    let mut info = session_info(id, "First turn", directory);
+    let mut info = session_info(id, "", directory);
     info.mark_first_response_pending();
     app.workspace_state.project_sessions.insert(path.into(), vec![info.clone()]);
 
@@ -482,6 +520,7 @@ fn completed_draft_can_reopen_and_reconcile_publication_after_gateway_read_fails
     });
     assert!(app.get_session_runtime(id).draft.is_none());
     assert!(app.workspace_state.project_sessions[path][0].is_user_navigable());
+    assert_eq!(app.session_state.session_previews[id], "question");
 }
 
 #[test]

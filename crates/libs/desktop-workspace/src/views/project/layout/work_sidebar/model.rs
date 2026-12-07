@@ -189,42 +189,83 @@ fn session_matches_status_filter(app: &ModelInput<'_>, session_id: &str) -> bool
 }
 
 pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
+    use std::collections::HashMap;
+
     let pinned = app.pinned;
-    let mut drafts_by_project = std::collections::HashMap::<_, Vec<_>>::new();
+    let mut drafts_by_project = HashMap::<_, Vec<_>>::new();
     for (path, draft) in app.drafts.iter().map(|(path, info)| (*path, info)) {
         drafts_by_project.entry(path).or_default().push(draft);
     }
-    // Share the filtered projection between the task and space tabs. Building
-    // both independently repeats all parent lookups and runtime filters.
-    let mut sessions_by_project = std::collections::HashMap::new();
-    let mut task_sessions = Vec::new();
+    // A project refresh and local draft can expose the same session under different paths.
+    let priority = |(path, session): SessionRef<'_>| {
+        (
+            session.is_user_navigable(),
+            session.time.updated,
+            app.project_path.as_deref() == Some(path),
+            session.directory == path,
+        )
+    };
+    let mut sessions_by_id = HashMap::new();
+    let mut duplicate_titles = HashMap::<_, &session_info::Info>::new();
     for path in app.recent_projects.iter().filter(|path| project_matches_filter(app, path)) {
-        let mut sessions = collect_top_level_sessions(
+        let sessions = collect_top_level_sessions(
             app.project_sessions
                 .get(path)
                 .into_iter()
                 .flatten()
                 .map(|session| (path.as_str(), session)),
         );
-        for draft in drafts_by_project.get(path.as_str()).into_iter().flatten() {
-            if !sessions.iter().any(|(_, session)| session.id == draft.id) {
-                sessions.push((path, draft));
-            }
+        let drafts = drafts_by_project
+            .get(path.as_str())
+            .into_iter()
+            .flatten()
+            .map(|&draft| (path.as_str(), draft));
+        for candidate @ (_, session) in sessions.into_iter().chain(drafts) {
+            sessions_by_id
+                .entry(session.id.as_str())
+                .and_modify(|existing| {
+                    let (_, duplicate) = if priority(candidate) > priority(*existing) {
+                        std::mem::replace(existing, candidate)
+                    } else {
+                        candidate
+                    };
+                    if duplicate.is_user_navigable() && !duplicate.title.trim().is_empty() {
+                        let key = (duplicate.project_id.as_str(), duplicate.id.as_str());
+                        let titled = duplicate_titles.entry(key).or_insert(duplicate);
+                        if duplicate.time.updated > titled.time.updated {
+                            *titled = duplicate;
+                        }
+                    }
+                })
+                .or_insert(candidate);
         }
-        sessions.retain(|(_, session)| {
-            session_matches_status_filter(app, &session.id)
-                && session_matches_time_filter(app, session.time.updated)
-        });
-        task_sessions.extend(sessions.iter().copied());
-        sessions_by_project.insert(path.as_str(), sessions);
     }
+    let mut sessions_by_project = HashMap::<_, Vec<_>>::new();
+    let mut task_sessions = Vec::new();
+    for entry @ (path, session) in sessions_by_id.into_values() {
+        if session_matches_status_filter(app, &session.id)
+            && session_matches_time_filter(app, session.time.updated)
+        {
+            task_sessions.push(entry);
+            sessions_by_project.entry(path).or_default().push(entry);
+        }
+    }
+    let row_details = |session: &session_info::Info, label: String| {
+        let mut details = SessionRowDetails::new(session, label);
+        if details.title.trim().is_empty()
+            && let Some(titled) = duplicate_titles.get(&(session.project_id.as_str(), session.id.as_str()))
+        {
+            details.title.clone_from(&titled.title);
+        }
+        details
+    };
     let task_total = task_sessions.len();
     sort_and_truncate_sessions(&mut task_sessions, app.work_sidebar_visible_tasks, pinned);
     let tasks = task_sessions
         .into_iter()
         .map(|(path, session)| WorkTaskItem {
             id: session.id.clone(),
-            details: SessionRowDetails::new(session, project_label(app.recent_projects, app.recent_projects_edits, path)),
+            details: row_details(session, project_label(app.recent_projects, app.recent_projects_edits, path)),
             status: (app.activity)(&session.id).2,
             message: Message::Project(ProjectMessage::OpenProjectSessionPressed(
                 session.directory.clone(),
@@ -261,7 +302,7 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
                     .into_iter()
                     .map(|(_, session)| WorkTaskItem {
                         id: session.id.clone(),
-                        details: SessionRowDetails::new(session, label.clone()),
+                        details: row_details(session, label.clone()),
                         status: (app.activity)(&session.id).2,
                         message: Message::Project(ProjectMessage::OpenProjectSessionPressed(
                             session.directory.clone(),

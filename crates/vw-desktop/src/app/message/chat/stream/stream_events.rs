@@ -1305,7 +1305,9 @@ pub(super) fn settle_agent_stream_error(
     let is_active_session = app.session_state.active_session_id.as_ref() == Some(&session_id);
     let completed_ms = now_ms();
 
-    let terminal = domain::begin_terminal(app.get_session_runtime_mut(&session_id));
+    let runtime = app.get_session_runtime_mut(&session_id);
+    runtime.draft_request_failed = runtime.draft.is_some();
+    let terminal = domain::begin_terminal(runtime);
     if is_active_session {
         app.popover_visibility.send_mode = false;
     }

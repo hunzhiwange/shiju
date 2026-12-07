@@ -33,7 +33,7 @@ fn session_info(id: &str) -> session_info::Info {
 }
 
 #[test]
-fn reload_sessions_for_project_clears_current_session_state_before_loading() {
+fn reload_sessions_for_project_preserves_preview_while_resetting_active_chat() {
     let (mut app, _startup_task) = crate::app::App::new();
     app.session_state.session_previews.insert("session-1".to_string(), "preview".to_string());
     app.session_state.archived_session_ids.insert("session-1".to_string());
@@ -47,7 +47,7 @@ fn reload_sessions_for_project_clears_current_session_state_before_loading() {
 
     let _reload_task = app.reload_sessions_for_project(None);
 
-    assert!(app.session_state.session_previews.is_empty());
+    assert_eq!(app.session_state.session_previews["session-1"], "preview");
     assert!(app.session_state.archived_session_ids.is_empty());
     assert!(app.session_state.sessions.is_empty());
     assert_eq!(app.session_state.active_session_id, None);

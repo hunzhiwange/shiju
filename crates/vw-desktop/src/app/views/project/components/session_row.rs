@@ -20,17 +20,13 @@ pub(in crate::app::views::project) fn running_draft_sessions(
         if id == crate::app::session::EMPTY_SESSION_ID || !runtime.has_reopenable_draft() {
             return None;
         }
+        let title = app.cached_first_user_title(id);
         let info = domain::running_draft_session(
             id, &draft.directory,
-            runtime.request_lifecycle.active_agent_request.as_ref()
-                .map(|request| request.query.as_str())
-                .or(runtime.agent_label.as_deref())
-                .or_else(|| {
-                    app.session_state.session_chat_cache.get(id)?
-                        .iter()
-                        .find(|message| message.role == crate::app::models::ChatRole::User)
-                        .map(|message| message.content.as_str())
-                }),
+            title.as_deref()
+                .or_else(|| runtime.request_lifecycle.active_agent_request.as_ref()
+                    .map(|request| request.query.as_str()))
+                .or(runtime.agent_label.as_deref()),
             runtime.request_lifecycle.request_started_ms, app.general_settings.desktop_locale,
         );
         Some((draft.project_path.as_str(), info))

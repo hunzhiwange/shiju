@@ -257,6 +257,20 @@ impl App {
         self.session_state.session_chat_cache.get(session_id).cloned()
     }
 
+    pub(crate) fn cached_first_user_title(&self, session_id: &str) -> Option<String> {
+        let messages = self.session_state.session_chat_cache.get(session_id)?;
+        messages
+            .iter()
+            .filter(|message| message.role == crate::app::models::ChatRole::User)
+            .find_map(|message| {
+                let (text, _) = desktop_chat_input::input_panel::attachment::parse_attachment_markers(
+                    &message.content,
+                );
+                let line = session_text::initial_title_from_content(&text)?;
+                Some(desktop_workspace::views::project::utils::truncate_display_width(line, 120))
+            })
+    }
+
     pub(crate) fn cached_chat_message_ids(&self, session_id: &str) -> Option<Vec<Option<String>>> {
         self.session_state.session_chat_message_id_cache.get(session_id).cloned()
     }

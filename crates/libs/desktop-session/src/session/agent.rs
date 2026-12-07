@@ -58,6 +58,8 @@ pub struct SessionRuntimeState<RenderState> {
     pub request_lifecycle: crate::message::chat::request::RequestLifecycle,
     pub draft: Option<SessionDraft>,
     pub draft_publication_pending: bool,
+    /// Keep a submitted draft available after the request ends with an error.
+    pub draft_request_failed: bool,
     pub employee_target: Option<EmployeeTarget>,
     /// Product display name, independent of the immutable employee identifier.
     pub employee_display_name: Option<String>,
@@ -166,6 +168,7 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             request_lifecycle: Default::default(),
             draft: None,
             draft_publication_pending: false,
+            draft_request_failed: false,
             employee_target: None,
             employee_display_name: None,
             employee_portrait: None,
@@ -261,6 +264,7 @@ impl<R> SessionRuntimeState<R> {
         self.draft.is_some()
             && (self.request_lifecycle.is_requesting
                 || self.is_employee_chat()
+                || self.draft_request_failed
                 || self.draft_publication_pending)
     }
 
@@ -294,6 +298,7 @@ impl<R> SessionRuntimeState<R> {
     pub fn open_draft(&mut self, project_path: String, directory: String) {
         self.clear_employee_chat();
         self.draft_publication_pending = false;
+        self.draft_request_failed = false;
         self.input_editor = text_editor::Content::new();
         self.fork_execution_started = None;
         self.fork_request_submitted = false;

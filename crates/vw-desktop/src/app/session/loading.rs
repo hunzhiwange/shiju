@@ -59,7 +59,6 @@ impl App {
         &mut self,
         path: Option<String>,
     ) -> iced::Task<crate::app::Message> {
-        self.session_state.session_previews.clear();
         self.session_state.archived_session_ids.clear();
         self.session_state.sessions.clear();
         self.session_state.input_popovers.close_recommendation_menus();
@@ -136,9 +135,9 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let scope = desktop_session::session_gateway::gateway_current_session_scope(crate::app::config::gateway_client_endpoint());
-            self.session_state.session_previews = build_session_previews(
+            self.session_state.session_previews.extend(build_session_previews(
                 desktop_session::session_gateway::gateway_load_sessions_scoped(crate::app::config::gateway_client_endpoint(), scope.as_deref()),
-            );
+            ));
             iced::Task::none()
         }
     }

@@ -326,11 +326,11 @@ impl App {
             Message::SessionPreviewsLoaded(result) => {
                 match result {
                     Ok(previews) => {
-                        self.session_state.session_previews =
-                            crate::app::session::build_session_previews(previews);
+                        self.session_state.session_previews.extend(
+                            crate::app::session::build_session_previews(previews),
+                        );
                     }
                     Err(error) => {
-                        self.session_state.session_previews.clear();
                         self.push_notification(format!(
                             "Failed to load session previews: {}",
                             error

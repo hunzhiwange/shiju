@@ -166,6 +166,7 @@ pub(super) fn publish(
     };
     let runtime = app.get_session_runtime_mut(session_id);
     runtime.draft_publication_pending = false;
+    runtime.draft_request_failed = false;
     runtime.employee_target = None;
     insert_publication(app.workspace_state.project_sessions.entry(draft.project_path.clone()).or_default(), &info);
     if app.navigation_tabs.project_path.as_deref() == Some(draft.project_path.as_str()) {
@@ -173,6 +174,12 @@ pub(super) fn publish(
     }
     app.session_state.session_previews
         .extend(crate::app::session::build_session_previews(preview.into_iter().collect()));
+    if info.title.trim().is_empty()
+        && !app.session_state.session_previews.contains_key(session_id)
+        && let Some(title) = app.cached_first_user_title(session_id)
+    {
+        app.session_state.session_previews.insert(session_id.to_owned(), title);
+    }
     apply_published_title(app, &info);
 
     if !info.title.trim().is_empty() {

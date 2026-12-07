@@ -45,6 +45,32 @@ impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for Scheduler
             }
         }
     }
+    async fn resolve_task_reply_execution(
+        context: &task_scheduler::domain::AgentSchedulerContext,
+        agent: &str,
+        options: vw_api_agent_scheduler::AgentSchedulerTaskReplyOptions,
+    ) -> anyhow::Result<task_scheduler::task_board::detail::TaskReplyExecution> {
+        use crate::gateway::api::handlers::session::stream::Host;
+        use gateway_session::message_host::MessageHost;
+
+        let scope = context.scope().project_scope().clone();
+        let cwd = context.project_path().to_str()
+            .ok_or_else(|| anyhow!("invalid project directory"))?.to_owned();
+        let agent = agent.to_owned();
+        Host::with_tenant_instance(scope.tenant_scope().clone(), cwd.clone(), move || {
+            Box::pin(async move {
+                if crate::project::instance::project().is_none_or(|project| {
+                    project.id != scope.project_id().as_ref()
+                }) {
+                    return Err(gateway_types::ApiError::not_found("project not found"));
+                }
+                resolve_reply_options(&cwd, &agent, options).await.map_err(|_| {
+                    gateway_types::ApiError::bad_request("agent or reply execution selection is unavailable")
+                })
+            })
+        }).await.map_err(|_| anyhow!("agent or reply execution selection is unavailable"))
+    }
+
     fn worktree_pool() -> &'static task_scheduler::runner::gateway_executor::TaskWorktreePoolService
     {
         gateway_task::task_pool::task_worktree_pool_service()
@@ -172,6 +198,16 @@ async fn collect_gateway_turn(
             observe,
         )
         .await
+    } else if let Some(session) = body.session_id.as_ref().filter(|id| {
+        id.as_ref().starts_with(vw_api_chat::chat::TASK_REPLY_SESSION_PREFIX)
+    }) {
+        let context = crate::tools::ToolUseContext::new(
+            session.as_ref().to_owned(), Some(workspace_path.clone()),
+        ).as_task_reply();
+        tool_context::context::scope_tool_use_context(
+            Arc::new(context),
+            collect_scheduler_gateway_chat_stream(workspace_path, body, cancellation, observe),
+        ).await
     } else {
         collect_scheduler_gateway_chat_stream(workspace_path, body, cancellation, observe).await
     };
@@ -183,6 +219,90 @@ async fn collect_gateway_turn(
             anyhow!(message)
         }
     })
+}
+
+async fn resolve_reply_options(
+    cwd: &str,
+    agent: &str,
+    mut options: vw_api_agent_scheduler::AgentSchedulerTaskReplyOptions,
+) -> anyhow::Result<task_scheduler::task_board::detail::TaskReplyExecution> {
+    use crate::gateway::api::handlers::session::stream::Host;
+    use gateway_session::stream_host::StreamHost;
+    use task_scheduler::task_board::detail::TaskReplyExecution;
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+    use vw_api_agent_scheduler::TASK_REPLY_PROFILE_PREFIX;
+
+    let direct_backend = agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX).is_none();
+    let selected = agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX)
+        .map(str::to_owned).unwrap_or_else(|| format!("acp-{agent}"));
+    let (binding, config) = Host::prepare_binding(
+        "", Some(&selected), options.model.as_deref(), std::path::Path::new(cwd),
+        session_engine::admission::EmployeeAdmission::Unverified,
+    ).await?;
+    let backend = match &binding.runtime {
+        config_agent::AgentRuntime::Native => {
+            anyhow::ensure!(
+                !direct_backend && options.acp_model_source != Some(AcpModelSource::CliLocal),
+                "invalid native reply target or model source"
+            );
+            options.acp_model_source = None;
+            None
+        }
+        config_agent::AgentRuntime::Acp { backend } => {
+            anyhow::ensure!(!direct_backend || agent == backend, "ACP backend has changed");
+            anyhow::ensure!(
+                options.tool_ids.is_none() && options.skill_ids.is_none() && options.mcp_tool_ids.is_none(),
+                "explicit resources are unavailable for ACP task replies"
+            );
+            let requested = options.acp_model_source.or_else(|| {
+                (options.model.is_some() || binding.force_model_selection
+                    || matches!(binding.defaults.model, config_agent::AgentDefault::Fixed(_)))
+                    .then_some(AcpModelSource::SessionModel)
+            });
+            let source = Host::scheduler_acp_source(backend, requested).map_err(anyhow::Error::msg)?;
+            anyhow::ensure!(
+                source != AcpModelSource::CliLocal || (options.model.is_none() && !binding.force_model_selection),
+                "CLI-local reply conflicts with the selected model"
+            );
+            options.acp_model_source = Some(source);
+            Some(backend.clone())
+        }
+    };
+    if options.acp_model_source != Some(AcpModelSource::CliLocal) {
+        let model = match (options.model.take(), &binding.defaults.model) {
+            (Some(model), _) => model,
+            (None, config_agent::AgentDefault::Fixed(model)) => format!("{}/{}", model.provider, model.model),
+            (None, config_agent::AgentDefault::Inherit) => {
+                let model = crate::provider::provider::default_model().await.map_err(anyhow::Error::msg)?;
+                format!("{}/{}", model.provider_id, model.model_id)
+            }
+        };
+        let parsed = crate::provider::provider::parse_model(&model);
+        let entry = crate::provider::provider::get_model(&parsed.provider_id, &parsed.model_id).await?;
+        if let Some(effort) = options.reasoning_effort {
+            let effort = serde_json::to_value(effort)?;
+            anyhow::ensure!(
+                entry.capabilities.reasoning && model_reasoning::reasoning_levels(
+                    &entry.api.id, &entry.api.adapter, &entry.provider_id, &entry.api.url,
+                    entry.capabilities.reasoning_options.as_deref(),
+                ).iter().any(|level| effort.as_str() == Some(level.as_str())),
+                "reasoning level is unavailable for this reply model"
+            );
+        }
+        options.model = Some(model);
+    }
+    if let Some(skills) = &options.skill_ids {
+        use session_engine::admission_host::AdmissionHost;
+        let available = crate::session::agent_binding::AdmissionHost::skills(
+            std::path::Path::new(cwd), &config,
+        );
+        anyhow::ensure!(skills.iter().all(|id| {
+            available.iter().any(|(key, enabled)| *enabled && key.eq_ignore_ascii_case(id))
+                && (binding.skill_policy != config_agent::DelegateCapabilityPolicy::Strict
+                    || binding.allowed_skills.iter().any(|key| key.eq_ignore_ascii_case(id)))
+        }), "skill selection is outside the reply agent scope");
+    }
+    Ok(TaskReplyExecution { backend, options })
 }
 
 #[cfg(test)]

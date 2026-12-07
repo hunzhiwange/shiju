@@ -45,6 +45,7 @@ pub struct ToolUseContext<H: ContextHost> {
     #[cfg(not(target_arch = "wasm32"))]
     run_worktree_owner: Option<crate::run_worktree::RunWorktreeOwner>,
     session: String,
+    task_reply: bool,
     session_skills: H::SessionSkillSources,
     tenant_scope: vw_api_transport::TenantScope,
     #[cfg(not(target_arch = "wasm32"))]
@@ -98,6 +99,7 @@ impl<H: ContextHost> Clone for ToolUseContext<H> {
             #[cfg(not(target_arch = "wasm32"))]
             run_worktree_owner: self.run_worktree_owner.clone(),
             session: self.session.clone(),
+            task_reply: self.task_reply,
             session_skills: self.session_skills.clone(),
             tenant_scope: self.tenant_scope.clone(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -212,6 +214,7 @@ impl<H: ContextHost> ToolUseContext<H> {
             #[cfg(not(target_arch = "wasm32"))]
             run_worktree_owner: None,
             session: session.into(),
+            task_reply: false,
             tenant_scope: H::current_tenant_scope(),
             #[cfg(not(target_arch = "wasm32"))]
             media_authority: None,
@@ -291,6 +294,7 @@ impl<H: ContextHost> ToolUseContext<H> {
             // The child can outlive the parent turn and admits its own plugin selection.
             self.plugin_snapshot = None;
             self.media_model_selection = None;
+            self.task_reply = false;
             #[cfg(not(target_arch = "wasm32"))]
             {
                 self.media_authority = None;
@@ -314,6 +318,7 @@ impl<H: ContextHost> ToolUseContext<H> {
             self.delegated_skill_rules = parent.delegated_skill_rules.clone();
             self.native_mcp_selection = parent.native_mcp_selection.clone();
             self.native_permissions = parent.native_permissions.clone();
+            self.task_reply = parent.task_reply;
             #[cfg(not(target_arch = "wasm32"))]
             {
                 self.run_worktree_owner = parent.run_worktree_owner.clone();
@@ -641,6 +646,15 @@ impl<H: ContextHost> ToolUseContext<H> {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn run_worktree_owner(&self) -> Option<&crate::run_worktree::RunWorktreeOwner> {
         self.run_worktree_owner.as_ref()
+    }
+
+    pub fn as_task_reply(mut self) -> Self {
+        self.task_reply = true;
+        self
+    }
+
+    pub fn is_task_reply(&self) -> bool {
+        self.task_reply
     }
 
     /// 返回当前绑定的 worktree 状态。

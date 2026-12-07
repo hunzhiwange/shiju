@@ -290,6 +290,11 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
             "/v1/agent-scheduler/projects/{project_id}/tasks/tree",
             "confirm a project task tree",
         ),
+        client_route(
+            "GET",
+            "/v1/agent-scheduler/projects/{project_id}/tasks/{task_id}/reply-target",
+            "read a project task reply target",
+        ),
         client_route("GET", "/v1/agent-scheduler/projects/{project_id}/tasks", "scheduler tasks"),
         client_route(
             "POST",

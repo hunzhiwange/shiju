@@ -71,7 +71,7 @@ async fn scheduler_project_route_wrappers_resolve_context_before_gateway_calls()
 }
 
 #[tokio::test]
-async fn restricted_project_is_hidden_from_scheduler_list_detail_and_attachments() {
+async fn task_reply_turn_options_route_hides_restricted_project() {
     use vw_api_transport::{ProjectScope, UserId};
 
     let directory = tempfile::tempdir().expect("project directory");
@@ -95,6 +95,7 @@ async fn restricted_project_is_hidden_from_scheduler_list_detail_and_attachments
     let outsider = router.clone().layer(Extension(tenant.clone()));
     for path in [
         format!("/agent-scheduler/projects/{project_id}/tasks/task-a/detail"),
+        format!("/agent-scheduler/projects/{project_id}/tasks/task-a/reply-target"),
         format!("/agent-scheduler/projects/{project_id}/tasks/task-a/attachments/attachment-a"),
     ] {
         let response = outsider.clone().oneshot(
@@ -120,6 +121,21 @@ struct MinimalGateway;
 
 #[async_trait::async_trait]
 impl AgentSchedulerGateway for MinimalGateway {
+    async fn reply_target(
+        &self,
+        context: task_scheduler_core::domain::AgentSchedulerContext,
+        task_id: String,
+        agent: Option<String>,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget, ApiError> {
+        assert!(context.project_path().is_dir());
+        assert_eq!(task_id, "task-a");
+        assert_eq!(agent.as_deref(), Some("profile:main"));
+        Ok(vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget {
+            agent, session: vw_api_agent_scheduler::AgentSchedulerTaskReplySession::Idle,
+            active_turn_id: None,
+        })
+    }
+
     async fn create_task(
         &self,
         request: AgentSchedulerCreateTaskRequest,
@@ -209,4 +225,20 @@ pub(super) fn scheduler_project_id(project_path: &std::path::Path) -> String {
     })
     .expect("register scheduler test project");
     project_id
+}
+
+#[tokio::test]
+async fn task_reply_turn_options_route_resolves_project_before_dispatch() {
+    let directory = tempfile::tempdir().unwrap();
+    let project_id = scheduler_project_id(directory.path());
+    let app = router_with_gateway::<()>(Arc::new(MinimalGateway))
+        .layer(Extension(project::default_tenant_scope()));
+    let response = app.oneshot(Request::builder()
+        .uri(format!("/agent-scheduler/projects/{project_id}/tasks/task-a/reply-target?agent=profile%3Amain"))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(), json!({
+        "agent": "profile:main", "session": "idle",
+    }));
 }

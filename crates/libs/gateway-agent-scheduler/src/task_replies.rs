@@ -7,14 +7,24 @@ use task_scheduler::runner::local::{
     ExecutionShutdownUnconfirmed, LocalAgentExecutionRequest, LocalAgentWorkspace,
     execution_metadata_string,
 };
+use task_scheduler::task_board::detail::{
+    PendingTaskReply, TaskReplyExecution, task_reply_executions, task_reply_responses,
+};
 use tokio_util::sync::CancellationToken;
+use vw_api_task_lifecycle::step_workflow::StepAgentExecutionOptions;
 use vw_api_agent_scheduler::{
     AgentSchedulerScope, AgentSchedulerTaskAgentTurnDto as Turn,
-    AgentSchedulerTaskAgentTurnStatus as Status, AgentSchedulerTaskDetailChange as Change,
-    AgentSchedulerTaskDetailDto as Detail, AgentSchedulerTaskReplyMode as Mode,
-    AgentSchedulerTaskReplyExecutionDto as Execution, AgentSchedulerTaskReplySession as Session,
-    AgentSchedulerTaskReplyStepDto as Step,
+    AgentSchedulerTaskAgentTurnStatus as Status, AgentSchedulerTaskCommentDto as Comment,
+    AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskDetailDto as Detail,
+    AgentSchedulerTaskReplyExecutionDto as Execution, AgentSchedulerTaskReplyMode as Mode,
+    AgentSchedulerTaskReplySession as Session, AgentSchedulerTaskReplyStepDto as Step,
+    AgentSchedulerTaskReplyOptions, AgentSchedulerTaskReplyTarget, TASK_REPLY_PROFILE_PREFIX,
 };
+use vw_api_chat::chat::TASK_REPLY_SESSION_PREFIX;
+
+#[cfg(test)]
+#[path = "task_replies_tests.rs"]
+mod tests;
 
 type ReplyKey = (AgentSchedulerScope, TaskId, String);
 
@@ -82,12 +92,43 @@ impl ReplyQueues {
 }
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
+    pub(super) async fn resolve_reply_target(
+        &self,
+        context: &AgentSchedulerContext,
+        task_id: &TaskId,
+        agent: Option<String>,
+    ) -> Result<AgentSchedulerTaskReplyTarget, ApiError> {
+        let service = AgentTaskBoardService::new(&self.store);
+        let mut detail = service.task_detail(context, task_id)
+            .map_err(map_scheduler_error)?
+            .ok_or_else(|| ApiError::not_found("task not found"))?;
+        detail.reply_agent = agent.or(detail.reply_agent);
+        if let Some(agent) = detail.reply_agent.as_deref() {
+            validate_target_id(agent)?;
+            let task = self.store.load_task(context, task_id)
+                .map_err(map_scheduler_error)?
+                .ok_or_else(|| ApiError::not_found("task not found"))?;
+            if is_archived(&task)
+                || H::resolve_task_reply_execution(context, agent, Default::default()).await.is_err()
+            {
+                detail.reply_session = Session::Unavailable;
+            } else {
+                self.reply_queues.project(context, task_id, &mut detail);
+            }
+        }
+        Ok(AgentSchedulerTaskReplyTarget {
+            agent: detail.reply_agent,
+            session: detail.reply_session,
+            active_turn_id: detail.reply_active_turn_id,
+        })
+    }
+
     // The caller holds the project lock across validation, persistence and queue admission.
-    pub(super) fn save_detail_change(
+    pub(super) async fn save_detail_change(
         &self,
         context: AgentSchedulerContext,
         task_id: TaskId,
-        change: Change,
+        mut change: Change,
     ) -> Result<Detail, ApiError> {
         let author = context.scope().project_scope().user_id().as_ref();
         let service = AgentTaskBoardService::new(&self.store);
@@ -102,7 +143,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 .iter()
                 .find(|comment| comment.id == *id && comment.author == author)
                 .and_then(|comment| comment.agent_turn.as_ref())
-                .ok_or_else(|| ApiError::not_found("ACP reply not found"))?;
+                .ok_or_else(|| ApiError::not_found("agent reply not found"))?;
             let key = (context.scope().clone(), task_id.clone(), turn.agent.clone());
             let queues = self.reply_queues.0.lock().unwrap_or_else(|error| error.into_inner());
             if let Some((_, cancel)) = queues
@@ -130,63 +171,73 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                         .is_some_and(|turn| matches!(turn.status, Status::Queued | Status::Running))
             }) {
                 return Err(ApiError::bad_request(
-                    "wait for the ACP reply before changing this comment",
+                    "wait for the agent reply before changing this comment",
                 ));
             }
         }
         let mut turn = None;
         let mut dispatch = None;
-        if let Change::Comment { id, delivery: Some(delivery), .. } = &change {
+        if let Change::Comment { id, delivery: Some(delivery), .. } = &mut change {
+            if let Some(options) = &mut delivery.execution {
+                normalize_options(options)?;
+            }
             let detail = service
                 .task_detail(&context, &task_id)
                 .map_err(map_scheduler_error)?
                 .ok_or_else(|| ApiError::not_found("task not found"))?;
             if !detail.collaboration.comments.iter().any(|comment| comment.id == *id) {
-                let agent = detail
-                    .reply_agent
-                    .filter(|agent| agent == &delivery.agent)
-                    .ok_or_else(|| ApiError::bad_request("the task's ACP agent has changed"))?;
+                let agent = match (delivery.agent.as_str(), delivery.execution.is_some()) {
+                    ("", _) => detail.reply_agent.clone()
+                        .ok_or_else(|| ApiError::bad_request("the task has no default reply agent"))?,
+                    (agent, true) => agent.to_owned(),
+                    (agent, false) if detail.reply_agent.as_deref() == Some(agent) => agent.to_owned(),
+                    _ => return Err(ApiError::bad_request("the task's reply agent has changed")),
+                };
+                validate_target_id(&agent)?;
+                let task = self.store.load_task(&context, &task_id)
+                    .map_err(map_scheduler_error)?
+                    .ok_or_else(|| ApiError::not_found("task not found"))?;
+                if is_archived(&task) {
+                    return Err(ApiError::bad_request("task has been archived"));
+                }
+                let options = delivery.execution.clone().unwrap_or_default();
+                let execution = H::resolve_task_reply_execution(&context, &agent, options)
+                    .await
+                    .map_err(|_| ApiError::bad_request("agent or reply execution selection is unavailable"))?;
+                let executions = task_reply_executions(&task).map_err(map_scheduler_error)?;
                 let key = (context.scope().clone(), task_id.clone(), agent.clone());
                 let queues = self.reply_queues.0.lock().unwrap_or_else(|error| error.into_inner());
                 let queue = queues.get(&key);
-                if delivery.mode == Mode::Restart
-                    && !queue
-                        .and_then(|queue| queue.active.as_ref())
-                        .is_some_and(|(id, _)| delivery.active_turn_id.as_ref() == Some(id))
+                let active_id = queue.and_then(|queue| queue.active.as_ref()).map(|(id, _)| id);
+                if (delivery.mode == Mode::Restart && active_id.is_none())
+                    || ((delivery.mode == Mode::Restart || delivery.active_turn_id.is_some())
+                        && delivery.active_turn_id.as_ref() != active_id)
                 {
-                    return Err(ApiError::bad_request("the active ACP reply has changed"));
+                    return Err(ApiError::bad_request("the active agent reply has changed"));
                 }
                 if let Some(queue) = queue {
                     if queue.shutdown_unconfirmed {
                         return Err(ApiError::bad_request(
-                            "ACP session shutdown could not be confirmed",
+                            "agent session shutdown could not be confirmed",
                         ));
                     }
                     if delivery.mode == Mode::Start {
-                        return Err(ApiError::bad_request("an ACP reply is already running"));
+                        return Err(ApiError::bad_request("an agent reply is already running"));
                     }
                     if queue.waiting.len() >= 16 {
-                        return Err(ApiError::bad_request("the ACP reply queue is full"));
+                        return Err(ApiError::bad_request("the agent reply queue is full"));
                     }
                 }
-                let session_id = detail
-                    .collaboration
-                    .comments
-                    .iter()
-                    .rev()
-                    .filter(|comment| comment.author == author)
-                    .filter_map(|comment| comment.agent_turn.as_ref())
-                    .find(|turn| turn.agent == agent)
-                    .map_or_else(
-                        || format!("task-reply-{}", uuid::Uuid::new_v4().simple()),
-                        |turn| turn.session_id.clone(),
-                    );
-                turn = Some(Turn {
-                    agent,
-                    session_id,
-                    status: Status::Queued,
-                    response: String::new(),
-                    execution: None,
+                let session_id = reply_session_id(&detail, author, &agent, &execution, &executions);
+                turn = Some(PendingTaskReply {
+                    turn: Turn {
+                        agent,
+                        session_id,
+                        status: Status::Queued,
+                        response: String::new(),
+                        execution: None,
+                    },
+                    execution,
                 });
                 dispatch = Some((key, id.clone(), delivery.mode));
             }
@@ -352,18 +403,15 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             .agent_turn
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("task reply turn not found"))?;
-        anyhow::ensure!(
-            detail.reply_agent.as_deref() == Some(turn.agent.as_str())
-                && !task
-                    .metadata
-                    .get("task_board.archived")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            "task ACP reply is no longer available"
-        );
-        if cancel.is_cancelled() {
-            anyhow::bail!("task ACP reply was stopped");
-        }
+        anyhow::ensure!(!is_archived(&task), "task agent reply is no longer available");
+        anyhow::ensure!(!cancel.is_cancelled(), "task agent reply was stopped");
+        let execution = task_reply_executions(&task)?
+            .remove(comment_id)
+            .ok_or_else(|| anyhow::anyhow!("task reply execution snapshot is missing"))?;
+        let current = H::resolve_task_reply_execution(context, &turn.agent, execution.options.clone()).await?;
+        anyhow::ensure!(current == execution, "task reply execution target has changed");
+        let tenant = context.scope().project_scope().tenant_scope().clone();
+        let profile = turn.agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX);
         let cwd = context
             .project_path()
             .to_str()
@@ -397,6 +445,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             prompt.push('\n');
             prompt.push_str(link);
         }
+        prompt.push_str("\n\nProvide the result in your final answer. It will be posted in this task discussion.");
         let request = LocalAgentExecutionRequest {
             project_path: context.project_path().into(),
             scheduler_context: context.clone(),
@@ -404,23 +453,122 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             run_id: RunId::new(comment_id)?,
             title: task.title.clone(),
             prompt,
-            model: execution_metadata_string(&task, "model"),
-            agent: None,
-            acp_agent: Some(turn.agent.clone()),
-            reasoning_effort: reasoning_effort_field(&task.metadata)
-                .map_err(|error| anyhow::anyhow!("{error}"))?,
-            workflow_execution: None,
+            model: execution.options.model.clone(),
+            agent: profile.map(str::to_owned),
+            acp_agent: execution.backend.clone(),
+            reasoning_effort: execution.options.reasoning_effort,
+            workflow_execution: Some(StepAgentExecutionOptions {
+                workflow_enabled: false,
+                acp_model_source: execution.options.acp_model_source,
+                model: execution.options.model,
+                reasoning_effort: execution.options.reasoning_effort,
+                tool_ids: execution.options.tool_ids,
+                skill_ids: execution.options.skill_ids,
+                mcp_tool_ids: execution.options.mcp_tool_ids,
+            }),
             workspace: LocalAgentWorkspace { slot_id: None, path: cwd.clone(), branch: None },
         };
         let mut body = gateway_local_agent_stream_request(&request);
         body.session_id = Some(turn.session_id.clone().into());
+        let history = previous_replies(&detail, comment, turn, &task_reply_responses(&task));
+        if !history.is_empty() {
+            drop(body.messages.splice(..0, history));
+        }
         if let Some(options) = body.options.as_mut().and_then(Value::as_object_mut) {
             options.remove("acp_force_new_session");
+            options.insert("full_access".into(), json!(false));
         }
-        let tenant = context.scope().project_scope().tenant_scope().clone();
         let result = H::chat_stream()
             .collect_scoped(tenant, cwd, body, cancel.clone(), observe_payload)
             .await?;
         Ok(result.output)
     }
+}
+
+fn previous_replies(
+    detail: &Detail,
+    comment: &Comment,
+    turn: &Turn,
+    responses: &HashMap<&str, &str>,
+) -> Vec<Value> {
+    let comments = &detail.collaboration.comments;
+    let end = comments.iter().position(|prior| prior.id == comment.id).unwrap_or(comments.len());
+    let mut replies: Vec<_> = comments[..end]
+        .iter().rev().filter_map(|prior| {
+            let prior_turn = prior.agent_turn.as_ref()?;
+            if prior.deleted || prior.author != comment.author
+                || (prior_turn.session_id != turn.session_id
+                    && (prior_turn.agent != turn.agent || prior.reply_to != comment.reply_to))
+            {
+                return None;
+            }
+            let response = responses.get(prior.id.as_str()).copied()
+                .unwrap_or(&prior_turn.response);
+            (!response.is_empty()).then_some((prior.body.as_str(), response))
+        }).take(3).collect();
+    replies.reverse();
+    replies.into_iter().flat_map(|(prompt, response)| [
+        json!({"role": "user", "content": prompt}),
+        json!({"role": "assistant", "content": response.chars().take(4_000).collect::<String>()}),
+    ]).collect()
+}
+
+fn is_archived(task: &StoredAgentTask) -> bool {
+    task.metadata["task_board.archived"].as_bool() == Some(true)
+}
+
+fn validate_target_id(agent: &str) -> Result<(), ApiError> {
+    let id = agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX).unwrap_or(agent);
+    if id.is_empty() || id.len() > 256 || !id.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+    }) {
+        return Err(ApiError::bad_request("invalid reply agent ID"));
+    }
+    Ok(())
+}
+
+fn normalize_options(options: &mut AgentSchedulerTaskReplyOptions) -> Result<(), ApiError> {
+    if options.model.as_ref().is_some_and(|model| {
+        model.len() > 1024 || !model.contains('/')
+            || model.split('/').any(|part| part.is_empty() || part.trim() != part)
+            || model.chars().any(char::is_control)
+    }) {
+        return Err(ApiError::bad_request("invalid reply model reference"));
+    }
+    for ids in [&mut options.tool_ids, &mut options.skill_ids, &mut options.mcp_tool_ids]
+        .into_iter().flatten()
+    {
+        if ids.len() > 256 || ids.iter().any(|id| {
+            id.is_empty() || id.len() > 256 || id.trim() != id || id.chars().any(char::is_control)
+        }) {
+            return Err(ApiError::bad_request("invalid reply resource selection"));
+        }
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    Ok(())
+}
+
+fn reply_session_id(
+    detail: &Detail,
+    author: &str,
+    agent: &str,
+    execution: &TaskReplyExecution,
+    executions: &BTreeMap<String, TaskReplyExecution>,
+) -> String {
+    detail.collaboration.comments.iter().rev()
+        .filter(|comment| !comment.deleted && comment.author == author)
+        .filter_map(|comment| comment.agent_turn.as_ref().map(|turn| (comment, turn)))
+        .find(|(_, turn)| turn.agent == agent)
+        .filter(|(comment, _)| executions.get(&comment.id).is_some_and(|bound| {
+            // CLI-local model selection is owned by the external host and has no pinned ID.
+            execution.options.model.is_some()
+                && bound.backend == execution.backend
+                && bound.options.acp_model_source == execution.options.acp_model_source
+                && bound.options.model == execution.options.model
+        }))
+        .map_or_else(
+            || format!("{TASK_REPLY_SESSION_PREFIX}{}", uuid::Uuid::new_v4().simple()),
+            |(_, turn)| turn.session_id.clone(),
+        )
 }

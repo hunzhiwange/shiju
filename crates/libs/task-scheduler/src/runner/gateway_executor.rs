@@ -12,6 +12,7 @@ use vw_api_chat::chat::GatewayChatStreamRequest;
 use vw_api_transport::{TenantScope, common::TimestampMs};
 use vw_api_task::{TaskPoolWorktreeRecycleResponse, TaskPoolWorktreeReleaseResponse};
 
+use crate::domain::AgentSchedulerContext;
 use crate::runner::local::{
     LocalAgentExecutionOutput, LocalAgentExecutionRequest, LocalAgentExecutor, LocalAgentWorkspace,
     LocalAgentWorkspaceRecycleRequest, LocalAgentWorkspaceReleaseRequest,
@@ -457,6 +458,13 @@ pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
     fn agent_exists(tenant: &TenantScope, name: &str) -> impl Future<Output = bool> + Send;
     fn execution_agent_matches(tenant: &TenantScope, name: &str, backend: Option<&str>) -> impl Future<Output = bool> + Send;
     fn worktree_pool() -> &'static task_worktree_pool::TaskWorktreePoolService;
+    fn resolve_task_reply_execution(
+        _context: &AgentSchedulerContext,
+        _agent: &str,
+        _options: vw_api_agent_scheduler::AgentSchedulerTaskReplyOptions,
+    ) -> impl Future<Output = Result<crate::task_board::detail::TaskReplyExecution>> + Send {
+        async { bail!("task reply target is unavailable") }
+    }
     fn chat_stream() -> Arc<dyn GatewayChatStreamClient>;
     fn collect_plan<'a>(
         _chat: &'a dyn GatewayChatStreamClient,

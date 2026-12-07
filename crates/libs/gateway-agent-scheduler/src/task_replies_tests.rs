@@ -1,0 +1,367 @@
+use super::*;
+use crate::{AgentSchedulerGateway, host_migration_5_tests::host::TestHost};
+use session_port::chat_stream::GatewayChatStreamCollected;
+use task_scheduler::runner::gateway_executor::{
+    GatewayChatStreamClient, GatewayFuture, TaskWorktreePoolService,
+};
+use tokio::sync::{mpsc, oneshot};
+use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_HANDOFF_OPTION};
+use vw_api_chat_identity::ReasoningEffortDto;
+use vw_api_transport::{ProjectScope, TenantScope, UserId};
+
+#[test]
+fn task_reply_turn_options_followup_keeps_discussion_when_model_changes() {
+    let turn = |id: &str, author: &str, session: &str, text: &str| -> Comment {
+        serde_json::from_value(json!({
+            "id": id, "author": author, "body": text, "created_at_ms": 1,
+            "agent_turn": {"agent": "profile:main", "session_id": session, "status": "completed"},
+        }))
+        .unwrap()
+    };
+    let detail: Detail = serde_json::from_value(json!({
+        "created_at_ms": 1,
+        "updated_at_ms": 2,
+        "collaboration": {"comments": [
+            turn("earlier", "viewer", "current", "Analyze this"),
+            turn("other-session", "viewer", "old", "Old topic"),
+            turn("other-user", "colleague", "current", "Their question"),
+        ]},
+    }))
+    .unwrap();
+    let latest = turn("latest", "viewer", "current", "Continue analyzing");
+
+    assert_eq!(
+        previous_replies(
+            &detail,
+            &latest,
+            latest.agent_turn.as_ref().unwrap(),
+            &HashMap::from([
+                ("earlier", "First finding"),
+                ("other-session", "Old finding"),
+                ("other-user", "Their finding"),
+            ]),
+        ),
+        vec![
+            json!({"role": "user", "content": "Analyze this"}),
+            json!({"role": "assistant", "content": "First finding"}),
+            json!({"role": "user", "content": "Old topic"}),
+            json!({"role": "assistant", "content": "Old finding"}),
+        ],
+    );
+}
+
+type RequestReceiver = mpsc::UnboundedReceiver<CapturedReply>;
+
+struct CapturedReply {
+    body: GatewayChatStreamRequest,
+    cancellation: CancellationToken,
+    finish: oneshot::Sender<&'static str>,
+}
+
+static REPLY_CAPTURE: std::sync::LazyLock<
+    Mutex<HashMap<String, mpsc::UnboundedSender<CapturedReply>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+#[derive(Clone, Debug)]
+struct ReplyHost;
+
+impl GatewayExecutorHost for ReplyHost {
+    type ContextHost = TestHost;
+
+    async fn agent_exists(_: &TenantScope, _: &str) -> bool {
+        unreachable!()
+    }
+
+    async fn execution_agent_matches(_: &TenantScope, _: &str, _: Option<&str>) -> bool {
+        unreachable!()
+    }
+
+    async fn resolve_task_reply_execution(
+        _: &AgentSchedulerContext,
+        agent: &str,
+        mut options: AgentSchedulerTaskReplyOptions,
+    ) -> Result<TaskReplyExecution> {
+        let backend = match agent {
+            "profile:main" | "profile:review" => {
+                anyhow::ensure!(options.acp_model_source.is_none(), "native reply model source");
+                None
+            }
+            "codex" => {
+                options.acp_model_source.get_or_insert(AcpModelSource::CliLocal);
+                Some("codex".into())
+            }
+            _ => anyhow::bail!("unknown agent"),
+        };
+        if options.acp_model_source != Some(AcpModelSource::CliLocal) {
+            options.model.get_or_insert_with(|| "connection/default".into());
+        }
+        Ok(TaskReplyExecution { backend, options })
+    }
+
+    fn chat_stream() -> Arc<dyn GatewayChatStreamClient> {
+        Arc::new(ReplyStream)
+    }
+
+    fn worktree_pool() -> &'static TaskWorktreePoolService {
+        unreachable!()
+    }
+
+    fn tool_context(
+        _: String,
+        _: String,
+        _: task_scheduler::runner::worktree_owner::SchedulerWorktreeOwner,
+    ) -> Arc<tool_context::context::ToolUseContext<TestHost>> {
+        unreachable!()
+    }
+}
+
+#[derive(Debug)]
+struct ReplyStream;
+
+impl GatewayChatStreamClient for ReplyStream {
+    fn collect_with_observer<'a>(
+        &'a self,
+        cwd: String,
+        body: GatewayChatStreamRequest,
+        cancellation: CancellationToken,
+        _: GatewayPayloadObserver<'a>,
+    ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
+        Box::pin(async move {
+            let (finish, finished) = oneshot::channel();
+            let sender = REPLY_CAPTURE.lock().unwrap().get(&cwd).unwrap().clone();
+            sender
+                .send(CapturedReply { body, cancellation: cancellation.clone(), finish })
+                .map_err(|_| anyhow::anyhow!("fixture dropped"))?;
+            let output = tokio::select! {
+                _ = cancellation.cancelled() => anyhow::bail!("cancelled"),
+                result = finished => result?,
+            };
+            Ok(GatewayChatStreamCollected {
+                output: output.into(),
+                message_id: None,
+                parent_message_id: None,
+            })
+        })
+    }
+}
+
+async fn next_reply(receiver: &mut RequestReceiver) -> CapturedReply {
+    tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv())
+        .await
+        .expect("reply dispatch timeout")
+        .expect("capture channel")
+}
+
+fn comment(id: &str, parent: Option<&str>, delivery: Option<Value>) -> Change {
+    serde_json::from_value(json!({
+        "op": "comment", "id": id, "reply_to": parent, "body": format!("Discussion {id}"),
+        "delivery": delivery,
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let context = owned_scheduler_context(directory.path())?;
+    let cwd = context.project_path().to_str().unwrap().to_owned();
+    let project = context.scope().project_scope();
+    let other = AgentSchedulerContext::new(
+        AgentSchedulerScope::new(ProjectScope::new(
+            project.tenant_scope().clone().with_user_id(UserId::new("other-reply-user")?),
+            project.project_id().clone(),
+        )?),
+        directory.path(),
+    )?;
+    let gateway = StoreBackedAgentSchedulerGateway::<ReplyHost>::default();
+    gateway.store.initialize_project(&context)?;
+    let template = NewAgentTask {
+        id: TaskId::new("reply-options")?,
+        title: "Conversation about implementation".into(),
+        kind: AgentTaskKind::Finite,
+        status: AgentTaskStatus::Draft,
+        spec_uri: "spec.md".into(),
+        meta_uri: "meta.json".into(),
+        assigned_to: None,
+        team_id: None,
+        room_id: None,
+        project_room_id: None,
+        delegated_to_team: None,
+        schedule: None,
+        timezone: None,
+        next_scheduled_at: None,
+        last_executed_at: None,
+        dag: vec![],
+        metadata: json!({"model": "old/task-model", "task_board.reply_profile": "main"}),
+        created_at_ms: TimestampMs(1),
+    };
+    let task = gateway.store.create_task(&context, template.clone())?;
+    let task_without_default = gateway.store.create_task(
+        &context,
+        NewAgentTask {
+            id: TaskId::new("reply-options-without-default")?,
+            metadata: json!({}),
+            ..template
+        },
+    )?;
+    let id = task.id.as_str().to_owned();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    REPLY_CAPTURE.lock().unwrap().insert(cwd.clone(), sender);
+    let save = |change| gateway.change_task_detail(context.clone(), id.clone(), change);
+
+    let target = gateway.reply_target(context.clone(), id.clone(), None).await?;
+    assert_eq!(target.agent.as_deref(), Some("profile:main"));
+    assert_eq!(target.session, Session::Missing);
+    assert_eq!(
+        gateway.reply_target(context.clone(), id.clone(), Some("unknown".into())).await?.session,
+        Session::Unavailable,
+    );
+    assert!(
+        save(comment("root", None, None)).await?.collaboration.comments[0].agent_turn.is_none()
+    );
+    assert!(receiver.try_recv().is_err());
+
+    save(comment("first", Some("root"), Some(json!({"mode": "start"})))).await?;
+    let first = next_reply(&mut receiver).await;
+    assert_eq!(first.body.model.as_deref(), Some("connection/default"));
+    let first_session = first.body.session_id.clone();
+    let target =
+        gateway.reply_target(context.clone(), id.clone(), Some("profile:main".into())).await?;
+    assert_eq!(target.session, Session::Busy);
+    assert_eq!(target.active_turn_id.as_deref(), Some("first"));
+    assert_eq!(
+        gateway.reply_target(other.clone(), id.clone(), None).await?.session,
+        Session::Missing
+    );
+    assert!(
+        gateway
+            .change_task_detail(other, id.clone(), Change::StopReply { id: "first".into() })
+            .await
+            .is_err()
+    );
+    assert!(!first.cancellation.is_cancelled());
+
+    let queued = comment(
+        "queued",
+        Some("root"),
+        Some(json!({
+            "agent": "profile:main", "mode": "queue", "active_turn_id": "first",
+            "execution": {"model": "connection/other", "reasoning_effort": "high",
+                "tool_ids": ["Read", "Read"], "skill_ids": ["project-skill"], "mcp_tool_ids": []},
+        })),
+    );
+    let queued_detail = save(queued.clone()).await?;
+    let queued_turn = queued_detail
+        .collaboration
+        .comments
+        .iter()
+        .find(|c| c.id == "queued")
+        .unwrap()
+        .agent_turn
+        .as_ref()
+        .unwrap();
+    assert_eq!(queued_turn.status, Status::Queued);
+    assert_ne!(Some(queued_turn.session_id.as_str()), first_session.as_ref().map(|id| id.as_ref()));
+    save(queued.clone()).await?;
+    assert!(save(comment("queued", Some("root"), Some(json!({
+        "agent": "profile:main", "mode": "queue", "execution": {"model": "connection/different"},
+    })))).await.is_err());
+    assert!(receiver.try_recv().is_err());
+
+    assert!(
+        save(comment(
+            "stale",
+            Some("root"),
+            Some(json!({
+                "agent": "profile:main", "mode": "restart", "active_turn_id": "someone-else",
+            }))
+        ))
+        .await
+        .is_err()
+    );
+    assert!(!first.cancellation.is_cancelled());
+
+    first.finish.send("First result").unwrap();
+    let second = next_reply(&mut receiver).await;
+    assert_eq!(second.body.model.as_deref(), Some("connection/other"));
+    assert_eq!(second.body.reasoning_effort, Some(ReasoningEffortDto::High));
+    let second_options = second.body.options.as_ref().unwrap();
+    assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["tool_ids"], json!(["Read"]));
+    assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["skill_ids"], json!(["project-skill"]));
+    assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["mcp_tool_ids"], json!([]));
+    assert!(second.body.messages.iter().any(|message| message["content"] == "First result"));
+    assert!(
+        second.body.messages.last().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .contains("Discussion root")
+    );
+
+    let restart = comment(
+        "restart",
+        Some("root"),
+        Some(json!({
+            "agent": "profile:main", "mode": "restart", "active_turn_id": "queued",
+            "execution": {"model": "connection/other"},
+        })),
+    );
+    save(restart.clone()).await?;
+    let restarted = next_reply(&mut receiver).await;
+    assert!(second.cancellation.is_cancelled());
+    assert_eq!(restarted.body.session_id, second.body.session_id);
+    save(restart).await?;
+    assert!(receiver.try_recv().is_err());
+    save(Change::StopReply { id: "queued".into() }).await?;
+    assert!(!restarted.cancellation.is_cancelled());
+    save(Change::StopReply { id: "restart".into() }).await?;
+    assert!(restarted.cancellation.is_cancelled());
+
+    let mut previous_acp_session = None;
+    for (comment_id, source, model) in [
+        ("cli", AcpModelSource::CliLocal, None),
+        ("managed", AcpModelSource::SessionModel, Some("connection/acp")),
+    ] {
+        save(comment(comment_id, None, Some(json!({
+            "agent": "codex", "mode": "queue", "execution": {"acp_model_source": source, "model": model},
+        })))).await?;
+        let acp = next_reply(&mut receiver).await;
+        assert_eq!(acp.body.agent.as_deref(), Some("acp-codex"));
+        assert_eq!(acp.body.acp_model_source, source);
+        assert_eq!(acp.body.model.as_deref(), model);
+        assert_ne!(acp.body.session_id, previous_acp_session);
+        previous_acp_session = acp.body.session_id;
+        assert_eq!(acp.body.options.as_ref().unwrap()["full_access"], false);
+        acp.finish.send("ACP response").unwrap();
+    }
+
+    let restarted_gateway = StoreBackedAgentSchedulerGateway::<ReplyHost> {
+        store: gateway.store.clone(),
+        ..Default::default()
+    };
+    restarted_gateway.change_task_detail(context.clone(), id.clone(), queued).await?;
+    assert!(receiver.try_recv().is_err());
+    let no_default_id = task_without_default.id.as_str().to_owned();
+    assert!(
+        gateway.reply_target(context.clone(), no_default_id.clone(), None).await?.agent.is_none()
+    );
+    gateway
+        .change_task_detail(
+            context,
+            no_default_id,
+            comment(
+                "review",
+                None,
+                Some(json!({
+                    "agent": "profile:review", "mode": "start", "execution": {},
+                })),
+            ),
+        )
+        .await?;
+    let selected = next_reply(&mut receiver).await;
+    assert_eq!(selected.body.agent.as_deref(), Some("review"));
+    selected.finish.send("Review result").unwrap();
+
+    REPLY_CAPTURE.lock().unwrap().remove(&cwd);
+    Ok(())
+}

@@ -300,6 +300,15 @@ pub trait AgentSchedulerGateway: Send + Sync {
         Err(ApiError::internal("agent scheduler task detail gateway is not configured"))
     }
 
+    async fn reply_target(
+        &self,
+        _context: AgentSchedulerContext,
+        _task_id: String,
+        _agent: Option<String>,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget, ApiError> {
+        Err(ApiError::internal("agent scheduler reply target gateway is not configured"))
+    }
+
     async fn change_task_detail(
         &self,
         _context: AgentSchedulerContext,

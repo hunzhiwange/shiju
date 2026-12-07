@@ -381,3 +381,25 @@ async fn agent_scheduler_client_uses_task_board_contract_paths() {
     );
     server.join();
 }
+
+#[tokio::test]
+async fn task_reply_turn_options_sdk_scopes_and_encodes_target() {
+    let agent = "profile:review+notes";
+    let server = test_support::server(vec![(200, json!({
+        "agent": agent, "session": "busy", "active_turn_id": "turn-1",
+    }))]);
+    let scope = scheduler_scope("project/a");
+    let foreign = AgentSchedulerScopeDto::new(ProjectScope::new(
+        TenantScope::new("foreign", "tenant").unwrap(), ProjectId::from("project/a"),
+    ).unwrap());
+    assert!(server.client().agent_scheduler_reply_target(&foreign, "task/a", None).await.is_err());
+    let target = server.client().agent_scheduler_reply_target(&scope, "task/a", Some(agent))
+        .await.unwrap();
+    assert_eq!(target.agent.as_deref(), Some(agent));
+    assert_eq!(target.session, vw_api_agent_scheduler::AgentSchedulerTaskReplySession::Busy);
+    assert_eq!(target.active_turn_id.as_deref(), Some("turn-1"));
+    let request = server.take_request();
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, "/v1/agent-scheduler/projects/project%2Fa/tasks/task%2Fa/reply-target?agent=profile%3Areview%2Bnotes");
+    server.join();
+}

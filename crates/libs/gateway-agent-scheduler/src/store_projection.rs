@@ -894,21 +894,6 @@ pub fn string_field(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).and_then(non_empty_str).map(str::to_string)
 }
 
-pub(super) fn reasoning_effort_field(value: &Value) -> Result<Option<ReasoningEffortDto>, ApiError> {
-    value
-        .get("reasoning_effort")
-        .cloned()
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            serde_json::from_value(value).map_err(|error| {
-                ApiError::bad_request(format!(
-                    "invalid task metadata field reasoning_effort: {error}"
-                ))
-            })
-        })
-        .transpose()
-}
-
 pub(super) fn string_value(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).and_then(non_empty_str).map(str::to_string)
 }

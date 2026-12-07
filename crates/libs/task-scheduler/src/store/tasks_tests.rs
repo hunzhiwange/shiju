@@ -2079,12 +2079,13 @@ fn editing_and_deleting_comments_enforces_ownership_and_preserves_replies() -> R
 }
 
 #[test]
-fn task_agent_reply_status_changes_are_logged_without_the_response() -> Result<()> {
+fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<()> {
     use vw_api_agent_scheduler::{
         AgentSchedulerTaskAgentTurnDto, AgentSchedulerTaskAgentTurnStatus as Status,
         AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
-        AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode,
+        AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode, AgentSchedulerTaskReplyOptions,
     };
+    use crate::task_board::detail::{PendingTaskReply, TaskReplyExecution, task_reply_executions};
 
     for_each_task_store_provider(|store, context| {
         let task = store.create_task(context, finite_task("task-reply-activity")?)?;
@@ -2092,11 +2093,15 @@ fn task_agent_reply_status_changes_are_logged_without_the_response() -> Result<(
         let author = context.scope().project_scope().user_id().as_ref();
         let agent = "acp-test";
         let comment_id = "comment-with-reply";
-        service.change_task_detail(
-            context,
-            &task.id,
-            author,
-            Change::Comment {
+        let options = AgentSchedulerTaskReplyOptions {
+            model: Some("test-connection/test/model".into()),
+            tool_ids: Some(vec![]),
+            skill_ids: Some(vec!["project-skill".into()]),
+            mcp_tool_ids: Some(vec!["mcp_project_resource".into()]),
+            ..Default::default()
+        };
+        let pending = TaskReplyExecution { backend: None, options: options.clone() };
+        let change = Change::Comment {
                 id: comment_id.into(),
                 reply_to: None,
                 body: "Private note".into(),
@@ -2106,17 +2111,32 @@ fn task_agent_reply_status_changes_are_logged_without_the_response() -> Result<(
                     agent: agent.into(),
                     mode: AgentSchedulerTaskReplyMode::Start,
                     active_turn_id: None,
+                    execution: Some(options),
                 }),
-            },
-            Some(AgentSchedulerTaskAgentTurnDto {
-                agent: agent.into(),
-                session_id: "test-session".into(),
-                status: Status::Queued,
-                response: String::new(),
-                execution: None,
+        };
+        service.change_task_detail(
+            context, &task.id, author, change.clone(),
+            Some(PendingTaskReply {
+                turn: AgentSchedulerTaskAgentTurnDto {
+                    agent: agent.into(),
+                    session_id: "test-session".into(),
+                    status: Status::Queued,
+                    response: String::new(),
+                    execution: None,
+                },
+                execution: pending.clone(),
             }),
             TimestampMs(10),
         )?;
+        let replay = service.change_task_detail(
+            context, &task.id, author, change, None, TimestampMs(11),
+        )?.expect("task detail");
+        assert!(!replay.1);
+        let loaded = store.load_task(context, &task.id)?.expect("reloaded task");
+        assert_eq!(task_reply_executions(&loaded)?.get(comment_id), Some(&pending));
+        assert!(loaded.metadata.get("model").is_none());
+        assert!(!serde_json::to_string(&replay.0)?.contains("test-connection"));
+        assert!(!serde_json::to_string(&replay.0)?.contains("reply_executions"));
 
         for (status, now) in [(Status::Running, 11), (Status::Completed, 12), (Status::Completed, 13)] {
             service.update_reply_turn(

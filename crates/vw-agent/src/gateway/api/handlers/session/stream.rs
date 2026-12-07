@@ -52,7 +52,7 @@ impl StreamHost for Host {
         crate::tools::current_tool_use_context().is_some_and(|context| {
             context.session() == session
                 && context.tenant_scope() == crate::session::ui_store::current_tenant_scope()
-                && context.run_worktree_owner().is_some()
+                && (context.run_worktree_owner().is_some() || context.is_task_reply())
         })
     }
     fn scheduler_acp_source(

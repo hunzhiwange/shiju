@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
-use vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION;
+use vw_api_chat::chat::{SCHEDULER_HANDOFF_OPTION, TASK_REPLY_SESSION_PREFIX};
 use vw_api_chat::chat::{GatewayChatStreamRequest, INHERIT_MCP_TOOLS, SCHEDULER_EXECUTION_SESSION_PREFIX};
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_transport::id::TenantScope;
@@ -1288,9 +1288,10 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     }
     let session = body.session_id.as_ref().map(|id| id.0.as_str()).unwrap_or_default();
     let handoff = body.options.as_ref().and_then(|options| options.get(SCHEDULER_HANDOFF_OPTION));
+    let task_reply = session.starts_with(TASK_REPLY_SESSION_PREFIX);
     if handoff.is_some()
         && (background_full_access != Some(false)
-            || !session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX)
+            || !(session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX) || task_reply)
             || !H::scheduler_owns_session(session))
     {
         return Err(ApiError::bad_request("scheduler handoff options are server-owned"));
@@ -1395,7 +1396,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     values.insert("acp_model_source".into(), serde_json::json!(body.acp_model_source));
     if workflow_acp {
         for (key, value) in [
-            ("acp_force_new_session", serde_json::json!(true)),
+            ("acp_force_new_session", serde_json::json!(!task_reply)),
             ("acp_close_client_after_request", serde_json::json!(true)),
             ("acp_history_strategy", serde_json::json!("discard")),
             ("acp_history_recent_count", serde_json::json!(1)),

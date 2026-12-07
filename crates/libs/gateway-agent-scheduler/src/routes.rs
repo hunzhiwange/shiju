@@ -138,6 +138,10 @@ where
             patch(agent_scheduler_project_update_task_metadata),
         )
         .route(
+            "/agent-scheduler/projects/{project_id}/tasks/{task_id}/reply-target",
+            axum::routing::get(agent_scheduler_project_reply_target),
+        )
+        .route(
             "/agent-scheduler/projects/{project_id}/tasks/{task_id}/detail",
             axum::routing::get(agent_scheduler_project_task_detail)
                 .patch(agent_scheduler_project_change_task_detail),
@@ -502,6 +506,16 @@ async fn agent_scheduler_project_task_detail(
 ) -> Result<Json<AgentSchedulerTaskDetailDto>, ApiError> {
     let context = resolve_project_context(tenant, &project_id).await?;
     gateway.task_detail(context, task_id).await.map(Json)
+}
+
+async fn agent_scheduler_project_reply_target(
+    AxumPath((project_id, task_id)): AxumPath<(String, String)>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Query(query): Query<vw_api_agent_scheduler::AgentSchedulerTaskReplyTargetQuery>,
+) -> Result<Json<vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.reply_target(context, task_id, query.agent).await.map(Json)
 }
 
 async fn agent_scheduler_project_change_task_detail(

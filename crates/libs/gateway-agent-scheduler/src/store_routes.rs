@@ -826,6 +826,18 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         Ok(detail)
     }
 
+    async fn reply_target(
+        &self,
+        context: AgentSchedulerContext,
+        task_id: String,
+        agent: Option<String>,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget, ApiError> {
+        let id = TaskId::new(task_id).map_err(map_bad_request)?;
+        let lock = self.project_dispatch_lock(&context);
+        let _guard = lock.lock().await;
+        self.resolve_reply_target(&context, &id, agent).await
+    }
+
     async fn change_task_detail(
         &self,
         context: AgentSchedulerContext,
@@ -842,7 +854,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 .is_some_and(|task| task_scheduler::task_board::detail::subtask_phase(&task.metadata).is_some()),
             _ => false,
         };
-        let detail = self.save_detail_change(context.clone(), id, change)?;
+        let detail = self.save_detail_change(context.clone(), id, change).await?;
         if phase_changed {
             self.wake_after_handoff(&context)?;
         }

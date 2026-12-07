@@ -296,6 +296,18 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&agent_scheduler_task_detail_path(scope, task_id), &[]).await
     }
 
+    pub async fn agent_scheduler_reply_target(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        task_id: &str,
+        agent: Option<&str>,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!("{}/{}/reply-target", agent_scheduler_tasks_path(scope), encode_path_segment(task_id));
+        let query = agent.map(|agent| ("agent".into(), agent.to_owned()));
+        self.transport.get_json(&path, query.as_slice()).await
+    }
+
     pub async fn agent_scheduler_change_task_detail(
         &self,
         scope: &AgentSchedulerScopeDto,

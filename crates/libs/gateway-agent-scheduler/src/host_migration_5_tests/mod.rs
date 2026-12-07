@@ -47,7 +47,7 @@ use crate::*;
 use self::host::TestHost;
 type StoreBackedAgentSchedulerGateway = crate::store_gateway::StoreBackedAgentSchedulerGateway<TestHost>;
 fn router_with_gateway<S: Clone + Send + Sync + 'static>(gateway: std::sync::Arc<dyn AgentSchedulerGateway>) -> axum::Router<S> { crate::router_with_gateway(gateway).layer(axum::middleware::from_fn(test_default_tenant_scope)) }
-mod host;
+pub(crate) mod host;
 
 async fn agent_scheduler_create_task(
     Json(body): Json<AgentSchedulerCreateTaskRequest>,

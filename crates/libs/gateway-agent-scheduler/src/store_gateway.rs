@@ -19,7 +19,6 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskPropertyOption,
     TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
 };
-use vw_api_chat_identity::ReasoningEffortDto;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use vw_api_agent_scheduler::{
     AgentEventDto, AgentEventKindDto, AgentOutboxMessageDto,

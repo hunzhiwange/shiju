@@ -1398,6 +1398,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                     agent,
                     mode,
                     active_turn_id: draft.restart_turn_id.clone(),
+                    execution: None,
                 });
             let change = Change::Comment {
                 id,

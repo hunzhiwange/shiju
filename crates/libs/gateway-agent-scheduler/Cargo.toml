@@ -22,6 +22,7 @@ vw-api-acp-model = { path = "../api-acp-model" }
 vw-api-chat = { path = "../api-chat" }
 vw-api-chat-identity = { path = "../api-chat-identity" }
 vw-api-task = { path = "../api-task" }
+vw-api-task-lifecycle = { path = "../api-task-lifecycle" }
 tokio = { version = "1", features = ["sync", "rt", "time"] }
 tokio-util = "0.7"
 runtime-time = { path = "../runtime-time" }
@@ -51,4 +52,3 @@ session-port = { path = "../session-port" }
 task-scheduler = { path = "../task-scheduler", features = ["test-support"] }
 
 task-lifecycle = { path = "../task-lifecycle" }
-vw-api-task-lifecycle = { path = "../api-task-lifecycle" }

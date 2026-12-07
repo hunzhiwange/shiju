@@ -337,10 +337,44 @@ pub enum AgentSchedulerTaskReplyMode {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskReplyDelivery {
+    #[serde(default)]
     pub agent: String,
     pub mode: AgentSchedulerTaskReplyMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<AgentSchedulerTaskReplyOptions>,
+}
+
+/// Omitted fields inherit the selected agent's defaults. Empty resource lists are explicit.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentSchedulerTaskReplyOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp_tool_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskReplyTarget {
+    pub agent: Option<String>,
+    pub session: AgentSchedulerTaskReplySession,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_turn_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AgentSchedulerTaskReplyTargetQuery {
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -5,7 +5,7 @@ use tool_context::{context::ToolUseContext, host::ContextHost, PermissionDecisio
 use tool_types::{Tool, ToolResult};
 
 #[derive(Debug, Clone)]
-pub(super) struct TestHost;
+pub(crate) struct TestHost;
 tokio::task_local! { static CONTEXT: Arc<ToolUseContext<TestHost>>; }
 
 #[allow(unused_variables)]

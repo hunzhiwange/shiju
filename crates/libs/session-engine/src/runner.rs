@@ -129,7 +129,10 @@ pub fn run<H: RunnerHost>(
     }
     #[cfg(not(target_arch = "wasm32"))]
     let workflow_handoff = tool_context::context::current_tool_use_context::<H::CtxHost>()
-        .filter(|context| context.run_worktree_owner().is_some() && context.session() == req.session.as_str())
+        .filter(|context| {
+            (context.run_worktree_owner().is_some() || context.is_task_reply())
+                && context.session() == req.session.as_str()
+        })
         .and_then(|_| req.options.get(vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION).cloned());
     #[cfg(target_arch = "wasm32")]
     let workflow_handoff: Option<Value> = None;
@@ -384,7 +387,9 @@ pub fn run<H: RunnerHost>(
             None => allowed_tool_ids_for_request_from_specs(specs, options),
         };
         #[cfg(not(target_arch = "wasm32"))]
-        if context.run_worktree_owner().is_some_and(|owner| !owner.can_move_workflow_step(context.session())) {
+        if context.is_task_reply()
+            || context.run_worktree_owner().is_some_and(|owner| !owner.can_move_workflow_step(context.session()))
+        {
             allowed.remove("move_workflow_step");
         }
         Ok(allowed)

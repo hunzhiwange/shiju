@@ -14,7 +14,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerScope, AgentSchedulerTaskDetailActivity as Activity,
     AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
     AgentSchedulerTaskIssueLink, AgentSchedulerTaskReactionDto,
-    AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS, TASK_REACTION_GROUPS,
+    AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskReplyOptions, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS, TASK_REACTION_GROUPS,
     TASK_REPLY_PROFILE_PREFIX,
 };
 
@@ -39,6 +39,53 @@ struct StoredCollaboration {
     // Reacting identities stay in storage. The detail API projects counts for the viewer.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     comment_reactions: BTreeMap<String, ReactionActors>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    reply_executions: BTreeMap<String, TaskReplyExecution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct TaskReplyExecution {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
+    pub options: AgentSchedulerTaskReplyOptions,
+}
+
+impl TaskReplyExecution {
+    fn matches_selection(&self, requested: &AgentSchedulerTaskReplyOptions) -> bool {
+        use vw_api_acp_model::acp_model_source::AcpModelSource;
+        let source = self.options.acp_model_source.unwrap_or(AcpModelSource::SessionModel);
+        requested.acp_model_source.is_none_or(|selected| selected == source)
+            && requested.model.as_ref().is_none_or(|model| self.options.model.as_ref() == Some(model))
+            && requested.reasoning_effort.is_none_or(|level| self.options.reasoning_effort == Some(level))
+            && requested.tool_ids.as_ref().is_none_or(|ids| self.options.tool_ids.as_ref() == Some(ids))
+            && requested.skill_ids.as_ref().is_none_or(|ids| self.options.skill_ids.as_ref() == Some(ids))
+            && requested.mcp_tool_ids.as_ref().is_none_or(|ids| self.options.mcp_tool_ids.as_ref() == Some(ids))
+    }
+}
+
+pub struct PendingTaskReply {
+    pub turn: AgentSchedulerTaskAgentTurnDto,
+    pub execution: TaskReplyExecution,
+}
+
+pub fn task_reply_executions(task: &StoredAgentTask) -> Result<BTreeMap<String, TaskReplyExecution>> {
+    Ok(read_collaboration(task.metadata.get(COLLABORATION_KEY))?.reply_executions)
+}
+
+/// New result comments refer to their request by stable ID. Older turns keep the
+/// response on the turn itself.
+pub fn task_reply_responses(task: &StoredAgentTask) -> std::collections::HashMap<&str, &str> {
+    task.metadata[COLLABORATION_KEY]["comments"].as_array().into_iter().flatten()
+        .filter_map(|comment| {
+            if comment["deleted"].as_bool() == Some(true) {
+                return None;
+            }
+            Some((
+                comment["agent_comment"]["trigger_comment_id"].as_str()?,
+                comment["body"].as_str()?,
+            ))
+        })
+        .collect()
 }
 
 pub(super) fn validate_metadata_key(key: &str) -> Result<()> {
@@ -221,7 +268,7 @@ impl AgentTaskBoardService<'_> {
         id: &TaskId,
         author: &str,
         mut change: AgentSchedulerTaskDetailChange,
-        agent_turn: Option<AgentSchedulerTaskAgentTurnDto>,
+        agent_turn: Option<PendingTaskReply>,
         now: TimestampMs,
     ) -> Result<Option<(AgentSchedulerTaskDetailDto, bool)>> {
         if let AgentSchedulerTaskDetailChange::DeleteAttachment { id: attachment } = &change {
@@ -384,7 +431,24 @@ impl AgentTaskBoardService<'_> {
         let child_task_ids = self.store.list_child_task_ids(context, &task.id)?;
         let scope = context.storage_scope()?;
         let attachments = self.store.list_task_attachments(context, &task.id)?;
-        project_detail(task, child_task_ids, attachments, scope.project_scope().user_id().as_ref())
+        use vw_api_task::TaskPoolWorkflowStepHandoffDto;
+
+        let step = match crate::task_board::workflow_step_execution(task)? {
+            Some(entry) => Some(entry.handoff),
+            None if crate::task_board::has_workflow_entry(task) => {
+                let workflow = crate::engine::dispatch::load_dispatch_workflow(self.store, context)?;
+                crate::lifecycle_bridge::LifecycleBridge::new(&workflow)
+                    .step(&crate::engine::dispatch::dispatch_status_key(task))
+                    .ok()
+                    .map(|step| step.handoff.clone())
+            }
+            None => None,
+        };
+        let step_agent = match step {
+            Some(TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. }) => Some(agent_id),
+            _ => None,
+        };
+        project_detail(task, child_task_ids, attachments, scope.project_scope().user_id().as_ref(), step_agent)
     }
 
     pub fn update_reply_turn(
@@ -479,8 +543,9 @@ fn project_detail(
     child_task_ids: Vec<String>,
     attachments: Vec<AgentSchedulerTaskAttachmentDto>,
     viewer: &str,
+    step_agent: Option<String>,
 ) -> Result<AgentSchedulerTaskDetailDto> {
-    let StoredCollaboration { detail: mut collaboration, mut comment_reactions } =
+    let StoredCollaboration { detail: mut collaboration, mut comment_reactions, .. } =
         read_collaboration(task.metadata.get(COLLABORATION_KEY))?;
     for log in &mut collaboration.time_tracking.work_logs {
         log.can_manage = log.author == viewer;
@@ -524,7 +589,8 @@ fn project_detail(
             .map(str::to_owned),
         child_task_ids,
         subtask_phase: subtask_phase(&task.metadata),
-        reply_agent: crate::runner::local::execution_metadata_string(task, REPLY_PROFILE_KEY)
+        reply_agent: step_agent
+            .or_else(|| crate::runner::local::execution_metadata_string(task, REPLY_PROFILE_KEY))
             .map(|profile| format!("{TASK_REPLY_PROFILE_PREFIX}{profile}"))
             .or_else(|| crate::runner::local::execution_acp_agent(task))
             .or_else(|| crate::runner::local::execution_agent(task, None)
@@ -667,7 +733,7 @@ pub(super) fn apply_change(
     metadata: &mut serde_json::Map<String, Value>,
     author: &str,
     change: AgentSchedulerTaskDetailChange,
-    agent_turn: Option<AgentSchedulerTaskAgentTurnDto>,
+    agent_turn: Option<PendingTaskReply>,
     now: TimestampMs,
     task_id: &TaskId,
     load_task: &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
@@ -744,6 +810,7 @@ pub(super) fn apply_change(
             comment.agent_turn = None;
             comment.edited_at_ms = None;
             stored.comment_reactions.remove(&id);
+            stored.reply_executions.remove(&id);
             activity = Some(Activity::CommentDeleted);
         }
         AgentSchedulerTaskDetailChange::SetThreadResolved { id, resolved } => {
@@ -827,8 +894,17 @@ pub(super) fn apply_change(
                         && existing.reply_to == reply_to
                         && existing.attachments == attachments
                         && existing.file_ids == file_ids
-                        && existing.agent_turn.as_ref().map(|turn| &turn.agent)
-                            == delivery.as_ref().map(|delivery| &delivery.agent),
+                        && match (&existing.agent_turn, &delivery) {
+                            (None, None) => true,
+                            (Some(turn), Some(delivery)) => {
+                                (delivery.agent.is_empty() || delivery.agent == turn.agent)
+                                    && delivery.execution.as_ref().is_none_or(|options| {
+                                        stored.reply_executions.get(&id)
+                                            .is_some_and(|execution| execution.matches_selection(options))
+                                    })
+                            }
+                            _ => false,
+                        },
                     "comment ID already exists"
                 );
                 return Ok(None);
@@ -850,6 +926,10 @@ pub(super) fn apply_change(
             }
             ensure!(detail.comments.len() < 1000, "task comment limit reached");
             activity = Some(Activity::CommentPosted { comment_id: id.clone(), reply: reply_to.is_some() });
+            let agent_turn = agent_turn.map(|pending| {
+                stored.reply_executions.insert(id.clone(), pending.execution);
+                pending.turn
+            });
             detail.comments.push(AgentSchedulerTaskCommentDto {
                 id,
                 reply_to,

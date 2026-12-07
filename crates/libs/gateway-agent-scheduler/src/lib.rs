@@ -9,7 +9,11 @@ pub use types::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod gateway;
 #[cfg(not(target_arch = "wasm32"))]
-pub use gateway::AgentSchedulerGateway;
+pub use gateway::{AgentSchedulerGateway, TaskCreationDraftAgent, TaskCreationDraftRuntime};
+#[cfg(not(target_arch = "wasm32"))]
+mod task_creation_draft;
+#[cfg(not(target_arch = "wasm32"))]
+pub use task_creation_draft::MAX_TASK_CREATION_DRAFT_OUTPUT_BYTES;
 #[cfg(not(target_arch = "wasm32"))]
 mod routes;
 #[cfg(not(target_arch = "wasm32"))]

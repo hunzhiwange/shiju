@@ -56,7 +56,8 @@ use axum::{Json, Router};
 use futures_util::{StreamExt, stream};
 use vw_api_transport::id::{ProjectId, ProjectScope, TenantScope};
 use agent_project as project;
-use crate::AgentSchedulerGateway;
+use crate::{AgentSchedulerGateway, TaskCreationDraftRuntime};
+use vw_api_agent_scheduler::{AgentSchedulerTaskCreationDraft, AgentSchedulerTaskCreationDraftRequest};
 
 type SharedAgentSchedulerGateway = Arc<dyn AgentSchedulerGateway>;
 
@@ -109,6 +110,10 @@ where
             "/agent-scheduler/projects/{project_id}/tasks",
             axum::routing::get(agent_scheduler_project_tasks)
                 .post(agent_scheduler_project_create_task),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/tasks/draft",
+            post(agent_scheduler_project_create_task_draft).layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
             "/agent-scheduler/projects/{project_id}/progress",
@@ -408,6 +413,20 @@ async fn agent_scheduler_work_tasks(
         .collect()
         .await;
     Ok(Json(snapshots))
+}
+
+async fn agent_scheduler_project_create_task_draft(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    runtime: Option<Extension<Arc<dyn TaskCreationDraftRuntime>>>,
+    Json(body): Json<AgentSchedulerTaskCreationDraftRequest>,
+) -> Result<Json<AgentSchedulerTaskCreationDraft>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    let Extension(runtime) =
+        runtime.ok_or_else(|| ApiError::internal("task draft runtime is unavailable"))?;
+    crate::task_creation_draft::generate(runtime.as_ref(), context, body)
+        .await
+        .map(Json)
 }
 
 pub async fn agent_scheduler_project_create_task(

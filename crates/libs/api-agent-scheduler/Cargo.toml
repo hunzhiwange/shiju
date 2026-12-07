@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+vw-api-acp-model = { path = "../api-acp-model" }
 vw-api-transport = { path = "../api-transport" }
 vw-api-task = { path = "../api-task" }
 vw-api-chat-identity = { path = "../api-chat-identity" }

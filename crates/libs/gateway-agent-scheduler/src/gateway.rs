@@ -46,6 +46,33 @@ use vw_api_agent_scheduler::{
 };
 use crate::types::*;
 
+/// The host supplies the project agent catalog, packaged skill and chat runtime.
+#[async_trait]
+pub trait TaskCreationDraftRuntime: Send + Sync {
+    async fn agent(
+        &self,
+        context: &AgentSchedulerContext,
+        agent_id: &str,
+    ) -> Result<TaskCreationDraftAgent, ApiError>;
+
+    fn bundled_plan_skill(&self) -> Result<&'static str, ApiError>;
+
+    async fn complete(
+        &self,
+        context: AgentSchedulerContext,
+        request: vw_api_chat::chat::GatewayChatStreamRequest,
+        cancellation: tokio_util::sync::CancellationToken,
+    ) -> Result<String, ApiError>;
+}
+
+pub enum TaskCreationDraftAgent {
+    Native,
+    Acp {
+        capabilities: Vec<vw_api_acp_model::acp_model_source::AcpModelSourceCapability>,
+        force_model_selection: bool,
+    },
+}
+
 #[async_trait]
 pub trait AgentSchedulerGateway: Send + Sync {
     async fn create_task(

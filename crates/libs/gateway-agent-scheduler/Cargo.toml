@@ -18,6 +18,8 @@ vw-api-transport = { path = "../api-transport" }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow = "1"
 task-scheduler = { path = "../task-scheduler" }
+vw-api-acp-model = { path = "../api-acp-model" }
+vw-api-chat = { path = "../api-chat" }
 vw-api-chat-identity = { path = "../api-chat-identity" }
 vw-api-task = { path = "../api-task" }
 tokio = { version = "1", features = ["sync", "rt", "time"] }
@@ -45,7 +47,6 @@ shell-command = { path = "../shell-command" }
 tool-context = { path = "../tool-context" }
 tool-types = { path = "../tool-types" }
 permission-types = { path = "../permission-types" }
-vw-api-chat = { path = "../api-chat" }
 session-port = { path = "../session-port" }
 task-scheduler = { path = "../task-scheduler", features = ["test-support"] }
 

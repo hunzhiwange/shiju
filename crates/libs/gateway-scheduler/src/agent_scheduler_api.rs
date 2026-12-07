@@ -42,6 +42,17 @@ impl GatewaySchedulerClient {
             .await
     }
 
+    /// Generate an editable task preview in the authorized project.
+    pub async fn agent_scheduler_create_task_draft(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        request: &vw_api_agent_scheduler::AgentSchedulerTaskCreationDraftRequest,
+    ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!("{}/draft", agent_scheduler_tasks_path(scope));
+        self.transport.post_json(&path, &[], request).await
+    }
+
     /// 发送 Agent Scheduler 桌面任务板命令。
     pub async fn agent_scheduler_command(
         &self,

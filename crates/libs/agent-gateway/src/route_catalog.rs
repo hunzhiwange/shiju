@@ -280,6 +280,11 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
             "update scheduler task property directory",
         ),
         client_route("GET", "/v1/agent-scheduler/tasks", "work tasks across projects"),
+        client_route(
+            "POST",
+            "/v1/agent-scheduler/projects/{project_id}/tasks/draft",
+            "generate a project task draft",
+        ),
         client_route("GET", "/v1/agent-scheduler/projects/{project_id}/tasks", "scheduler tasks"),
         client_route(
             "POST",

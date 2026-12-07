@@ -112,6 +112,15 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
             return Err(acp_option_error("ACP cannot enforce selective host permission denials"));
         }
     }
+    if options.get("goal_evaluation").and_then(Value::as_bool) == Some(true)
+        && options.get("disable_tools").and_then(Value::as_bool) == Some(true)
+    {
+        parsed.full_access = false;
+        parsed.mcp_servers.clear();
+        parsed.skill_mounts.clear();
+        parsed.skill_view = None;
+        return Ok(messages.clone());
+    }
     if parsed.permission_mode == Some(PermissionMode::DenyAll) && !effective.skills.is_empty() {
         return Err(acp_option_error("default skill is denied by permission policy"));
     }

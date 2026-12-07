@@ -333,3 +333,6 @@ impl AgentSchedulerGateway for FakeAgentSchedulerGateway {
 mod cases;
 
 mod workflow_handoff;
+
+#[path = "../task_creation_draft_tests.rs"]
+mod task_creation_draft_tests;

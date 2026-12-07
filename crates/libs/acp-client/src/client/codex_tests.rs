@@ -85,6 +85,27 @@ fn prepare_codex(fixture: &mut RuntimeFixture) {
 }
 
 #[tokio::test]
+async fn task_creation_draft_codex_requires_verified_read_only_control() {
+    let agent = TestAgent::default();
+    with_fixture(agent.clone(), async |fixture| {
+        prepare_codex(fixture);
+        fixture.client.desktop_workspace = Some(Path::new("/tmp/vw-acp-session-control").into());
+        fixture.client.permission_mode = PermissionMode::ApproveReads;
+        fixture.client.non_interactive_permissions = Some(acp_types::NonInteractivePermissionPolicy::Deny);
+        {
+            let mut state = fixture.client.actor_state.lock();
+            state.codex_runtime_verified = false;
+            state.session_capabilities.as_mut().unwrap().config_options = Some(options("read-only"));
+        }
+        let error = fixture.client.sync_codex_access(
+            &fixture.runtime.as_ref().unwrap().conn, "session",
+        ).await.unwrap_err();
+        assert!(error.to_string().contains("Cannot confirm read-only access"));
+        assert!(agent.calls().is_empty());
+    }).await;
+}
+
+#[tokio::test]
 async fn acp_full_access_codex_new_load_resume_reapply_current_grant_and_preserve_model() {
     let agent = TestAgent::default();
     agent.state.lock().codex_controls = true;

@@ -8440,6 +8440,7 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+ "vw-api-acp-model",
  "vw-api-agent-scheduler",
  "vw-api-chat",
  "vw-api-chat-identity",
@@ -20677,6 +20678,7 @@ version = "0.7.10"
 dependencies = [
  "serde",
  "serde_json",
+ "vw-api-acp-model",
  "vw-api-chat-identity",
  "vw-api-task",
  "vw-api-transport",

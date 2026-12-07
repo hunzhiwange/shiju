@@ -250,6 +250,24 @@ pub async fn do_stream_request_acp<H: Host>(
         .ok_or_else(|| to_api_error("ACP source generation exhausted"))?;
     let identity = super::lifecycle::session_identity(&H::tenant(), session_id, &cwd_text);
     let mut normalized_acp_cfg = normalize_acp_agent_config(&acp_agent_name, &acp_cfg);
+    if acp_agent_name == "codex"
+        && merged_options.get("goal_evaluation").and_then(Value::as_bool) == Some(true)
+        && merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true)
+    {
+        acp_agent_registry::verify_reviewed_agent_executable("codex", &normalized_acp_cfg.command)
+            .map_err(to_api_error)?;
+        if !normalized_acp_cfg.args.is_empty()
+            || (source == AcpModelSource::CliLocal
+                && ["CODEX_PATH", "NODE_OPTIONS", "NODE_PATH"].into_iter().any(|key| {
+                    normalized_acp_cfg.env.get(key).map_or_else(
+                        || std::env::var_os(key).is_some_and(|value| !value.is_empty()),
+                        |value| !value.is_empty(),
+                    )
+                }))
+        {
+            return Err(acp_option_error("read-only Codex evaluation requires the reviewed ACP entry"));
+        }
+    }
     #[cfg(target_os = "linux")]
     if acp_agent_name == "auggie" && source == AcpModelSource::SessionModel {
         normalized_acp_cfg = super::model_source::drivers::auggie::managed_entry(&normalized_acp_cfg)

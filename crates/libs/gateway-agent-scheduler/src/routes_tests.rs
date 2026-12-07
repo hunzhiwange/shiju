@@ -191,7 +191,7 @@ fn create_task_request(task_id: &str) -> AgentSchedulerCreateTaskRequest {
     }
 }
 
-fn scheduler_project_id(project_path: &std::path::Path) -> String {
+pub(super) fn scheduler_project_id(project_path: &std::path::Path) -> String {
     use std::hash::{DefaultHasher, Hash, Hasher};
 
     let mut hasher = DefaultHasher::new();

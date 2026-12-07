@@ -6876,6 +6876,8 @@
   "查看权限状态，调整模型来源和会话选项": "View permissions and adjust the model source and session options",
   "客户端模型": "Client model",
   "智能体原生模型": "Agent native model",
+  "识矩模型": "ShiJu model",
+  "选择模型": "Choose model",
   "此 CLI 尚无经过验证的客户端模型入口": "This CLI has no verified client model support",
   "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体": "This ACP model source is unavailable on the gateway platform. Check the ACP installation or choose another agent.",
   "此 ACP 不支持所选连接的模型协议，请更换模型或连接": "This ACP agent does not support the selected connection's model protocol. Choose another model or connection.",

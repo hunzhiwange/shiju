@@ -27,7 +27,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::UsageStepToggled(step_index) => domain::Message::UsageStepToggled(step_index),
         ViewMessage::UsageStepRawLoaded(session_id, step_index, result) => domain::Message::UsageStepRawLoaded(session_id, step_index, result),
         ViewMessage::UsageStepRawOpen(step_index) => domain::Message::UsageStepRawOpen(step_index),
-        ViewMessage::UsageModelInfoLoaded(info) => domain::Message::UsageModelInfoLoaded(info),
         ViewMessage::UsageTurnStepToggled(_turn_id, step_index) => domain::Message::UsageTurnStepToggled(_turn_id, step_index),
         ViewMessage::UsageTurnStepRawLoaded(session_id, turn_id, step_index, result) => domain::Message::UsageTurnStepRawLoaded(session_id, turn_id, step_index, result),
         ViewMessage::UsageTurnStepRawOpen(turn_id, step_index) => domain::Message::UsageTurnStepRawOpen(turn_id, step_index),

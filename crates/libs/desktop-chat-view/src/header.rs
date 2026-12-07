@@ -308,6 +308,10 @@ pub fn chat_header_view<'a>(app: &HeaderInput<'_>) -> Element<'a, HeaderAction> 
     }
     let fullscreen_controls = fullscreen_controls.push(fullscreen_button);
 
+    let usage_percent = (input_limit > 0).then_some(usage_percent);
+    let [input_label, context_label, usage_label] = crate::header_usage::context_usage_labels(
+        I18n::new(app.desktop_locale), input_tokens, input_limit, context_limit, usage_percent,
+    );
     let usage_ring = canvas(UsageRing { percent: usage_percent })
         .width(Length::Fixed(20.0))
         .height(Length::Fixed(20.0));
@@ -320,25 +324,13 @@ pub fn chat_header_view<'a>(app: &HeaderInput<'_>) -> Element<'a, HeaderAction> 
 
     let usage_tooltip_content = container(
         column![
-            text(
-                I18n::new(app.desktop_locale)
-                    .format("输入窗口: %d / %u", &[input_tokens.into(), input_limit.into()])
-                    .expect("valid usage template")
-            )
+            text(input_label)
             .size(12)
             .style(|_theme: &Theme| iced::widget::text::Style { color: Some(Color::WHITE) }),
-            text(
-                I18n::new(app.desktop_locale)
-                    .format("上下文上限: %d", &[context_limit.into()])
-                    .expect("valid usage template")
-            )
+            text(context_label)
             .size(12)
             .style(|_theme: &Theme| iced::widget::text::Style { color: Some(Color::WHITE) }),
-            text(
-                I18n::new(app.desktop_locale)
-                    .format("使用率: %.1f%%", &[usage_percent.into()])
-                    .expect("valid usage template")
-            )
+            text(usage_label)
             .size(12)
             .style(|_theme: &Theme| {
                 iced::widget::text::Style { color: Some(Color::from_rgb8(255, 225, 80)) }

@@ -170,14 +170,14 @@ fn usage_details_apply_model_pricing_without_session_steps() {
 
 #[test]
 fn usage_ring_is_copyable_and_preserves_percent_input() {
-    let low = UsageRing { percent: -10.0 };
-    let mid = UsageRing { percent: 75.0 };
-    let high = UsageRing { percent: 150.0 };
+    let low = UsageRing { percent: Some(-10.0) };
+    let mid = UsageRing { percent: Some(75.0) };
+    let high = UsageRing { percent: Some(150.0) };
 
-    assert_eq!(low.percent, -10.0);
-    assert_eq!(mid.percent, 75.0);
-    assert_eq!(high.percent, 150.0);
-    assert_eq!(format!("{mid:?}"), "UsageRing { percent: 75.0 }");
+    assert_eq!(low.percent, Some(-10.0));
+    assert_eq!(mid.percent, Some(75.0));
+    assert_eq!(high.percent, Some(150.0));
+    assert_eq!(format!("{mid:?}"), "UsageRing { percent: Some(75.0) }");
 }
 
 #[tokio::test]
@@ -187,7 +187,7 @@ async fn usage_ring_draws_empty_bounds_and_all_percent_color_ranges() {
             .await
             .expect("tiny-skia headless renderer should be available");
 
-    let empty = <UsageRing as iced::widget::canvas::Program<()>>::draw(&UsageRing { percent: 50.0 }, &(),
+    let empty = <UsageRing as iced::widget::canvas::Program<()>>::draw(&UsageRing { percent: Some(50.0) }, &(),
         &renderer,
         &Theme::Dark,
         Rectangle::with_size(Size::new(0.0, 24.0)),
@@ -195,7 +195,7 @@ async fn usage_ring_draws_empty_bounds_and_all_percent_color_ranges() {
     );
     assert_eq!(empty.len(), 1);
 
-    for percent in [-10.0, 0.0, 50.0, 70.0, 89.9, 90.0, 120.0] {
+    for percent in [None, Some(-10.0), Some(0.0), Some(50.0), Some(70.0), Some(89.9), Some(90.0), Some(120.0)] {
         let geometries = <UsageRing as iced::widget::canvas::Program<()>>::draw(&UsageRing { percent }, &(),
             &renderer,
             &Theme::Light,
@@ -203,7 +203,7 @@ async fn usage_ring_draws_empty_bounds_and_all_percent_color_ranges() {
             iced::mouse::Cursor::Unavailable,
         );
 
-        assert_eq!(geometries.len(), 1, "percent {percent} should draw one geometry");
+        assert_eq!(geometries.len(), 1, "percent {percent:?} should draw one geometry");
     }
 }
 

@@ -1,11 +1,30 @@
-use std::f32::consts::{FRAC_PI_2, TAU};
+use desktop_i18n::I18n;
 use iced::widget::canvas::path::Arc;
 use iced::widget::canvas::{Frame, Geometry, Path as CanvasPath, Program, Stroke};
 use iced::{Color, Radians, Theme};
+use std::f32::consts::{FRAC_PI_2, TAU};
 #[derive(Debug, Clone, Copy)]
 pub struct UsageRing {
-    /// 使用率百分比（0.0 - 100.0）
-    pub percent: f32,
+    /// 未知输入窗口时不显示百分比。
+    pub percent: Option<f32>,
+}
+
+pub fn context_usage_labels(
+    i18n: I18n,
+    input_tokens: i64,
+    input_limit: u64,
+    context_limit: i64,
+    percent: Option<f32>,
+) -> [String; 3] {
+    let input = if input_limit > 0 { input_limit.to_string() } else { "—".to_owned() };
+    let context = if context_limit > 0 { context_limit.to_string() } else { "—".to_owned() };
+    let usage = percent.map_or_else(|| "—".to_owned(), |value| format!("{value:.1}%"));
+    [
+        i18n.format("输入窗口: %d / %s", &[input_tokens.into(), input.into()])
+            .expect("valid input usage template"),
+        i18n.format("上下文上限: %s", &[context.into()]).expect("valid context limit template"),
+        i18n.format("使用率: %s", &[usage.into()]).expect("valid usage rate template"),
+    ]
 }
 
 impl<Message> Program<Message> for UsageRing {
@@ -47,11 +66,11 @@ impl<Message> Program<Message> for UsageRing {
         let stroke_width = 2.4;
 
         // 绘制百分比文本
-        let percent_val = self.percent.clamp(0.0, 100.0);
+        let percent_val = self.percent.map(|value| value.clamp(0.0, 100.0));
         let text_color = theme.extended_palette().secondary.base.text;
-        let content = format!("{:.0}", percent_val);
+        let content = percent_val.map_or_else(|| "—".to_owned(), |value| format!("{value:.0}"));
         // 估算文本宽度以居中显示
-        let estimated_width = content.len() as f32 * 8.0 * 0.6;
+        let estimated_width = content.chars().count() as f32 * 8.0 * 0.6;
         let estimated_height = 8.0;
         let offset = iced::Vector::new(estimated_width / 2.0, estimated_height / 1.6);
 
@@ -72,7 +91,7 @@ impl<Message> Program<Message> for UsageRing {
         );
 
         // 根据使用率确定进度颜色
-        let percent = percent_val / 100.0;
+        let percent = percent_val.unwrap_or(0.0) / 100.0;
         let progress_color = if percent < 0.7 {
             // 0% - 70%: 绿色 - 正常状态
             Color::from_rgb8(0x2E, 0xC2, 0x7E)

@@ -20,8 +20,8 @@ pub struct Model {
 
 /// 新步骤的默认零值表示尚未收到用量；沿用本会话最近的有效统计。
 /// 按时间顺序查找，允许压缩后的实际用量下降。
-pub fn latest_reported_usage(steps: &[ChatSessionStep]) -> Option<&TokenUsage> {
-    steps.iter().rev().find(|step| step.usage.input_tokens > 0).map(|step| &step.usage)
+pub fn latest_reported_step(steps: &[ChatSessionStep]) -> Option<&ChatSessionStep> {
+    steps.iter().rev().find(|step| step.usage.input_tokens > 0)
 }
 
 /// 计算当前上下文使用率百分比
@@ -45,9 +45,8 @@ pub fn latest_reported_usage(steps: &[ChatSessionStep]) -> Option<&TokenUsage> {
 pub fn get_usage_rate_percent(input: Input<'_>) -> f32 {
     // 尝试从活跃会话获取最近有效步骤的输入 token 数
     if let Some(info) = &input.model {
-        let last_step_input_tokens = latest_reported_usage(input.steps)
-            .map(|usage| usage.input_tokens)
-            .unwrap_or(0);
+        let last_step_input_tokens =
+            latest_reported_step(input.steps).map_or(0, |step| step.usage.input_tokens);
         // 防止除以零
         if info.input_limit == 0 {
             return 0.0;
@@ -81,9 +80,8 @@ pub fn get_usage_rate_percent(input: Input<'_>) -> f32 {
 /// `estimated_cost = (total_tokens / 1,000,000) * ((input_price + output_price) / 2)`
 pub fn get_usage_details(input: Input<'_>) -> (i64, i64, f64, i64) {
     // 获取活跃会话最近有效步骤的输入 token 数
-    let last_step_input_tokens = latest_reported_usage(input.steps)
-        .map(|usage| usage.input_tokens)
-        .unwrap_or(0);
+    let last_step_input_tokens =
+        latest_reported_step(input.steps).map_or(0, |step| step.usage.input_tokens);
 
     // 获取模型的上下文限制
     let context_limit = input.model.as_ref().map(|i| i.context_limit as i64).unwrap_or(0);

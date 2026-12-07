@@ -153,16 +153,11 @@ pub fn build_usage_view(app: &ViewInput<'_>, usage_data: &UsageData) -> Element<
     let usage_rate = app
         .usage_model_info
         .as_ref()
-        .map(|info| {
-            if info.input_limit == 0 {
-                "0.0%".to_string()
-            } else {
-                format!(
-                    "{:.1}%",
-                    (usage_data.last_step_input_tokens as f64) * 100.0 / (info.input_limit as f64)
-                )
-            }
-        })
+        .filter(|info| info.input_limit > 0)
+        .map(|info| format!(
+            "{:.1}%",
+            (usage_data.last_step_input_tokens as f64) * 100.0 / (info.input_limit as f64)
+        ))
         .unwrap_or_else(|| desktop_i18n::I18n::new(app.desktop_locale).__("暂无").to_string());
 
     // 构建成本价格字符串：显示每百万 token 的成本

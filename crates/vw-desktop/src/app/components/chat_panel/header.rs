@@ -1,6 +1,7 @@
 //! 桌面标题栏装配与局部操作映射。
 use crate::app::state::{ChatPanelMode, WorkspaceMode};
 use crate::app::{App, Message, message};
+use desktop_chat_input::input_panel::usage;
 use desktop_chat_view::header::{self as view, HeaderAction, HeaderInput};
 use iced::Element;
 pub(super) fn show_half_fullscreen_control(_mode: WorkspaceMode) -> bool {
@@ -13,6 +14,7 @@ fn input(app: &App) -> HeaderInput<'_> {
         app.appearance.active_theme_skin.as_ref(),
         &app.appearance.app_theme,
     );
+    let usage_input = crate::app::components::input_panel::usage::input(app);
     HeaderInput {
         active_session_id: app.session_state.active_session_id.clone(),
         sessions: &app.session_state.sessions,
@@ -25,19 +27,10 @@ fn input(app: &App) -> HeaderInput<'_> {
         show_session_actions_popover: app.popover_visibility.session_actions,
         status_animation_frame: app.status_animation_frame,
         title: super::utils::get_session_title(app),
-        usage_percent: crate::app::components::input_panel::usage::get_usage_rate_percent(app),
-        usage_details: crate::app::components::input_panel::usage::get_usage_details(app),
-        input_limit: app
-            .usage_panel
-            .usage_model_info
-            .as_ref()
-            .map(|info| info.input_limit)
-            .unwrap_or(0),
-        limit_is_default: app
-            .usage_panel
-            .usage_model_info
-            .as_ref()
-            .is_some_and(|info| info.limit_is_default),
+        usage_percent: usage::get_usage_rate_percent(usage_input),
+        usage_details: usage::get_usage_details(usage_input),
+        input_limit: usage_input.model.map_or(0, |info| info.input_limit),
+        limit_is_default: usage_input.model.is_some_and(|info| info.limit_is_default),
         runtime: (
             runtime.is_some_and(|r| r.request_lifecycle.is_requesting),
             runtime.map(|r| r.request_lifecycle.queue.len()).unwrap_or(0),

@@ -3,6 +3,7 @@
 use iced::Element;
 
 use crate::app::{App, Message};
+use desktop_usage::view_types::UsageModelInfo;
 
 pub mod center;
 mod data;
@@ -25,11 +26,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
     }
 }
 
-fn view_input(app: &App) -> desktop_usage::view_types::ViewInput<'_> {
+fn view_input<'a>(
+    app: &'a App,
+    usage_model_info: Option<&'a UsageModelInfo>,
+) -> desktop_usage::view_types::ViewInput<'a> {
     let runtime = app.current_session_runtime();
     desktop_usage::view_types::ViewInput {
         desktop_locale: app.general_settings.desktop_locale, usage: &app.chat_view.usage,
-        usage_model_info: app.usage_panel.usage_model_info.as_ref(),
+        usage_model_info,
         auto_model: runtime.auto_model, model: runtime.model,
         active_session_id: app.session_state.active_session_id.as_ref(),
         session_menu_id: app.workspace_state.session_menu_id.as_ref(), session_menu_anchor: app.workspace_state.session_menu_anchor,

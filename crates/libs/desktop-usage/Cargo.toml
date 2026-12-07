@@ -8,7 +8,6 @@ doctest = false
 [dependencies]
 config-runtime-paths = { path = "../config-runtime-paths" }
 desktop-provider-apps = { path = "../desktop-provider-apps" }
-provider-resolution = { path = "../provider-resolution" }
 model-types = { path = "../model-types" }
 model-state = { path = "../model-state" }
 

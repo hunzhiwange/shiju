@@ -1,11 +1,10 @@
 //! Session usage expansion, raw payload requests and modal state.
 use std::collections::{HashMap, HashSet};
-use crate::view_types::{UsageModelInfo, UsageStepRawModal};
+use crate::view_types::UsageStepRawModal;
 pub type Key = (String, String, u32);
 pub type PayloadResult = Result<Option<serde_json::Value>, String>;
 #[derive(Debug, Clone)]
 pub enum Message {
-    UsageModelInfoLoaded(Option<UsageModelInfo>),
     UsageStepToggled(u32), UsageTurnStepToggled(String, u32),
     UsageStepRawLoaded(String, u32, PayloadResult),
     UsageTurnStepRawLoaded(String, String, u32, PayloadResult),
@@ -13,7 +12,6 @@ pub enum Message {
 }
 #[derive(Default)]
 pub struct State {
-    pub usage_model_info: Option<UsageModelInfo>,
     pub usage_step_expanded: HashSet<u32>,
     pub usage_step_raw_payloads: HashMap<Key, PayloadResult>,
     pub usage_step_raw_loading: HashSet<Key>,
@@ -50,10 +48,6 @@ pub fn update(app: &mut State, active_session_id: Option<&str>, steps: &[session
         message => message,
     };
     match message {
-        Message::UsageModelInfoLoaded(info) => {
-            app.usage_model_info = info;
-            None
-        }
         Message::UsageTurnStepToggled(_turn_id, step_index) => {
             if app.usage_step_expanded.contains(&step_index) {
                 app.usage_step_expanded.remove(&step_index);

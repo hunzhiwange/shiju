@@ -19,6 +19,7 @@ use super::surface_styles::{
 use super::usage::{
     UsageRing, get_usage_details, get_usage_rate_percent,
 };
+use desktop_chat_view::header_usage::context_usage_labels;
 use desktop_i18n::I18n;
 #[derive(Debug, Clone)]
 pub enum Message { OpenUsage }
@@ -50,9 +51,11 @@ pub enum Message { OpenUsage }
 /// 6. 使用 `tooltip` 组件包装按钮和提示内容
 pub fn usage_button(input: super::usage::Input<'_>, i18n: I18n) -> Element<'static, Message> {
     // 获取当前使用率百分比和详细统计信息
-    let usage_percent = get_usage_rate_percent(input);
     let (input_tokens, context_limit, estimated_cost, total_tokens) = get_usage_details(input);
     let input_limit = input.model.as_ref().map(|info| info.input_limit).unwrap_or(0);
+    let usage_percent = (input_limit > 0).then(|| get_usage_rate_percent(input));
+    let [input_label, context_label, usage_label] =
+        context_usage_labels(i18n, input_tokens, input_limit, context_limit, usage_percent);
 
     // 创建圆环画布，用于可视化使用率
     let usage_ring = canvas(UsageRing { percent: usage_percent })
@@ -63,36 +66,14 @@ pub fn usage_button(input: super::usage::Input<'_>, i18n: I18n) -> Element<'stat
     let usage_tip = container(
         column![
             // 输入使用情况：输入 token 数 / 当前请求输入窗口
-            text(
-                desktop_i18n::__!(
-                    i18n,
-                    "输入窗口: %d / %u",
-                    input_tokens,
-                    input_limit
-                )
-                .expect("valid input usage template")
-            )
+            text(input_label)
             .size(12)
             .style(|_theme: &Theme| iced::widget::text::Style { color: Some(Color::WHITE) }),
-            text(
-                desktop_i18n::__!(
-                    i18n,
-                    "上下文上限: %d",
-                    context_limit
-                )
-                .expect("valid input usage template")
-            )
+            text(context_label)
             .size(12)
             .style(|_theme: &Theme| iced::widget::text::Style { color: Some(Color::WHITE) }),
             // 使用率百分比，使用黄色高亮显示
-            text(
-                desktop_i18n::__!(
-                    i18n,
-                    "使用率: %.1f%%",
-                    usage_percent
-                )
-                .expect("valid input usage template")
-            )
+            text(usage_label)
             .size(12)
             .style(|_theme: &Theme| {
                 iced::widget::text::Style { color: Some(Color::from_rgb8(255, 225, 80)) }

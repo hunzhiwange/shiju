@@ -1,69 +1,21 @@
 use crate::panel::{Message, State, turn_id_for_step, update};
-use crate::view_types::UsageModelInfo;
 use session_ui_types::{ChatSessionStep, TokenUsage};
 
 fn raw_key(session_id: &str, step_index: u32) -> (String, String, u32) {
     (session_id.to_string(), format!("legacy-step-{step_index}"), step_index)
 }
 
-fn model_info(model_id: &str) -> UsageModelInfo {
-    UsageModelInfo {
-        provider_id: "provider-id".to_string(),
-        provider_name: "Provider".to_string(),
-        model_id: model_id.to_string(),
-        model_name: "Model".to_string(),
-        context_limit: 128_000,
-        input_limit: 112_000,
-        output_limit: 16_000,
-        limit_is_default: false,
-        cost_input_per_million: 1.25,
-        cost_output_per_million: 5.0,
-        cost_cache_read_per_million: 0.125,
-        cost_cache_write_per_million: 1.5,
-    }
-}
-
 #[test]
-fn usage_model_info_loaded_replaces_existing_info() {
-    let mut state = State::default();
-    let session: Option<String> = None;
-    let steps = Vec::new();
-    let raw = std::collections::HashMap::new();
-    state.usage_model_info = Some(model_info("old-model"));
-
-    let _task = update(
-        &mut state,
-        session.as_deref(),
-        &steps,
-        &raw,
-        Message::UsageModelInfoLoaded(Some(model_info("new-model"))),
-    );
-
-    let info = state.usage_model_info.as_ref().expect("model info should be stored");
-    assert_eq!(info.provider_id, "provider-id");
-    assert_eq!(info.provider_name, "Provider");
-    assert_eq!(info.model_id, "new-model");
-    assert_eq!(info.model_name, "Model");
+fn subscription_usage_projects_the_catalog_input_window_without_price_data() {
+    let detail = serde_json::json!({
+        "limit": {"context": 128_000, "input": 123_000, "output": 16_000},
+    });
+    let info = crate::model_info::from_catalog("openai", "OpenAI", "fixture", "Model", &detail)
+        .expect("the model limit is independent of price data");
     assert_eq!(info.context_limit, 128_000);
+    assert_eq!(info.input_limit, 123_000);
     assert_eq!(info.output_limit, 16_000);
-    assert_eq!(info.cost_input_per_million, 1.25);
-    assert_eq!(info.cost_output_per_million, 5.0);
-    assert_eq!(info.cost_cache_read_per_million, 0.125);
-    assert_eq!(info.cost_cache_write_per_million, 1.5);
-}
-
-#[test]
-fn usage_model_info_loaded_none_clears_existing_info() {
-    let mut state = State::default();
-    let session: Option<String> = None;
-    let steps = Vec::new();
-    let raw = std::collections::HashMap::new();
-    state.usage_model_info = Some(model_info("old-model"));
-
-    let _task =
-        update(&mut state, session.as_deref(), &steps, &raw, Message::UsageModelInfoLoaded(None));
-
-    assert!(state.usage_model_info.is_none());
+    assert_eq!(info.cost_input_per_million, 0.0);
 }
 
 #[test]

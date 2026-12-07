@@ -3,7 +3,7 @@
 use crate::app::{
     App, Message,
     state::{
-        ChatSendBehavior, ExternalOpenApp, ModelPopoverHover, TopBarGatewayTab, UsageModelInfo,
+        ChatSendBehavior, ExternalOpenApp, ModelPopoverHover, TopBarGatewayTab,
         WorkResourceMode, WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime,
         WorkSidebarTab, WorkspaceMode,
     },
@@ -575,7 +575,6 @@ pub enum ViewMessage {
     ///
     /// # 参数
     /// - 加载的模型信息，None 表示加载失败或无数据
-    UsageModelInfoLoaded(Option<UsageModelInfo>),
     /// 使用量步骤展开/折叠切换
     ///
     /// # 参数
@@ -1210,7 +1209,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::OpenWebUrlWithTitle(_, _)
         | ViewMessage::OpenWebUrlWithTitleAndSize(_, _, _, _)
         | ViewMessage::OpenUrlExternal(_)
-        | ViewMessage::UsageModelInfoLoaded(_)
         | ViewMessage::UsageStepToggled(_)
         | ViewMessage::UsageTurnStepToggled(_, _)
         | ViewMessage::UsageStepRawLoaded(_, _, _)

@@ -61,15 +61,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         Some(domain::Effect::OpenUsage) => {
             app.usage_center.close();
-            app.usage_panel.usage_model_info = None;
             app.usage_panel.usage_step_raw_payloads.clear();
             app.usage_panel.usage_step_raw_loading.clear();
             app.usage_panel.usage_step_raw_modal = None;
-            let runtime = app.current_session_runtime();
-            let model = if runtime.auto_model { None } else { Some(runtime.model) };
-            Task::perform(desktop_usage::model_info::load(model), |info| {
-                Message::View(ViewMessage::UsageModelInfoLoaded(info))
-            })
+            Task::none()
         }
         Some(domain::Effect::OpenKnowledge) => {
             crate::app::message::knowledge_tool::ensure_loaded(app)

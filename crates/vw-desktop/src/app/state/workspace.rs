@@ -11,11 +11,6 @@ pub use desktop_workspace::interaction::FileTreeClipboardMode;
 
 
 
-/// 使用量步骤原始 LLM 载荷弹窗状态
-///
-/// 在步骤展开后点击“查看原始记录”时展示完整可复制内容。
-pub use desktop_usage::view_types::UsageModelInfo;
-
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
 mod workspace_tests;

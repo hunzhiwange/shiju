@@ -7208,7 +7208,6 @@ dependencies = [
  "iced_runtime",
  "model-state",
  "model-types",
- "provider-resolution",
  "rust_decimal",
  "serde_json",
  "session-info",

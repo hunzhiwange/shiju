@@ -616,8 +616,18 @@ impl App {
         } else {
             Task::none()
         };
+        let model_catalog = if matches!(
+            self.navigation_tabs.screen,
+            Screen::Home | Screen::Project | Screen::Usage
+        ) && self.model_settings.catalog_directory
+            != message::settings::model_catalog_directory(self)
+        {
+            message::settings::models_refresh_task(self)
+        } else {
+            Task::none()
+        };
         let companion = self.refresh_task_pet_window();
-        let task = Task::batch([task, cron_history, leave, usage_activity, companion]);
+        let task = Task::batch([task, cron_history, leave, usage_activity, model_catalog, companion]);
         if refresh_pins { Task::batch([task, self.refresh_session_pins_task()]) } else { task }
     }
 }

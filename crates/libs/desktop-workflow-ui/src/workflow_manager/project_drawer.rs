@@ -1,3 +1,4 @@
+use super::handoff_composer::{self, HandoffComposer};
 use super::view::{HandoffKind, handoff_destination, handoff_identity};
 use super::*;
 use desktop_assets::assets::Icon;
@@ -5,9 +6,8 @@ use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::{
     icons::{icon_btn_svg_style, icon_svg},
     settings_close_button, settings_divider, settings_panel_style,
-    settings_text_editor,
 };
-use iced::widget::{column, svg, text_editor};
+use iced::widget::{column, svg};
 
 #[derive(Debug, Clone)]
 pub enum ProjectWorkflowDrawerEvent {
@@ -17,25 +17,24 @@ pub enum ProjectWorkflowDrawerEvent {
     Reload,
     EditStep(Option<String>),
     ChangeHandoff(StepHandoff),
-    EditInstructions(text_editor::Action),
     TogglePreview,
     SaveHandoff,
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct ProjectWorkflowDrawer {
-    path: String,
+    pub(super) path: String,
     identities: Vec<HandoffIdentity>,
     identity_error: bool,
-    step: Option<StepEditor>,
+    pub(super) step: Option<StepEditor>,
 }
 
 #[derive(Debug, Clone)]
-struct StepEditor {
+pub(super) struct StepEditor {
     key: String,
     original: StepHandoff,
-    handoff: StepHandoff,
-    instructions: text_editor::Content,
+    pub(super) handoff: StepHandoff,
+    pub(super) composer: Option<HandoffComposer>,
     preview_open: bool,
 }
 
@@ -101,33 +100,15 @@ impl WorkflowManagerState {
                     }
                     let handoff =
                         workflow.steps.iter().find(|step| step.status_key == key)?.handoff.clone();
-                    Some(StepEditor {
-                        key,
-                        original: handoff.clone(),
-                        instructions: text_editor::Content::with_text(instructions(&handoff)),
-                        handoff,
-                        preview_open: false,
-                    })
+                    Some(StepEditor::new(key, handoff))
                 });
             }
             ChangeHandoff(handoff) => {
                 if let Some(step) = &mut drawer.step {
                     if HandoffKind::from(&step.handoff) != HandoffKind::from(&handoff) {
-                        step.instructions = text_editor::Content::with_text(instructions(&handoff));
                         step.preview_open = false;
                     }
-                    step.handoff = handoff;
-                }
-            }
-            EditInstructions(action) => {
-                if let Some(step) = &mut drawer.step
-                    && let StepHandoff::Agent { instructions, .. } = &mut step.handoff
-                {
-                    let editing = action.is_edit();
-                    step.instructions.perform(action);
-                    if editing {
-                        *instructions = step.instructions.text();
-                    }
+                    handoff_composer::set_handoff(&mut step.handoff, &mut step.composer, handoff);
                 }
             }
             TogglePreview => {
@@ -166,6 +147,16 @@ impl WorkflowManagerState {
 }
 
 impl StepEditor {
+    fn new(key: String, handoff: StepHandoff) -> Self {
+        Self {
+            key,
+            original: handoff.clone(),
+            composer: HandoffComposer::new(&handoff),
+            handoff,
+            preview_open: false,
+        }
+    }
+
     fn can_save(&self) -> bool {
         self.handoff != self.original
             && match &self.handoff {
@@ -180,13 +171,6 @@ impl StepEditor {
 
 fn event(event: ProjectWorkflowDrawerEvent) -> Message {
     Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(event))
-}
-
-fn instructions(handoff: &StepHandoff) -> &str {
-    match handoff {
-        StepHandoff::Agent { instructions, .. } => instructions,
-        _ => "",
-    }
 }
 
 fn handoff_editable(status: &OwnedStatusDefinition) -> bool {
@@ -445,13 +429,12 @@ fn step_form<'a>(
             &editor.handoff,
             change,
         );
-        let instructions_field = settings_text_editor(&editor.instructions)
-            .height(88)
-            .placeholder(i18n.__("这一步要做什么？"))
-            .on_action(|action| event(EditInstructions(action)));
+        let target = HandoffTarget::Project;
         fields = fields
-            .push(text(i18n.__("这一步要做什么")).size(13))
-            .push(instructions_field)
+            .push(handoff_composer::view(i18n, target, &editor.handoff, editor.composer.as_ref())
+                .map(move |action| Message::WorkflowManager(
+                    WorkflowManagerMessage::HandoffComposer { target, action },
+                )))
             .push(muted(i18n.__("智能体会收到这段说明和任务提示。")))
             .push(column![text(i18n.__("完成后进入")).size(13), completion].spacing(4))
             .push(column![text(i18n.__("打回时退回到")).size(13), send_back].spacing(4))

@@ -207,7 +207,7 @@ fn step_handoffs_survive_save_and_reopen() {
 }
 
 #[tokio::test]
-async fn step_form_shows_handoff_fields_in_all_locales_and_themes() {
+async fn handoff_composer_step_form_shows_fields_in_all_locales_and_themes() {
     {
         let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
         for font in desktop_assets::fonts::load_all() {
@@ -238,7 +238,7 @@ async fn step_form_shows_handoff_fields_in_all_locales_and_themes() {
             ] {
                 let mut draft = WorkflowDraft::empty();
                 let mut status = WorkflowDraftStatus::new("work", "Work", StatusRole::Custom);
-                status.handoff = handoff.clone();
+                status.set_handoff(handoff.clone());
                 draft.statuses.push(status);
                 let mut scene =
                     EditorScene::new(build_draft_editor(i18n, &draft), &mut renderer, 760);
@@ -250,6 +250,10 @@ async fn step_form_shows_handoff_fields_in_all_locales_and_themes() {
                     scene.text_bounds(&renderer, i18n.__("工作说明")).is_some(),
                     matches!(handoff, StepHandoff::Agent { .. })
                 );
+                assert_eq!(
+                    scene.text_bounds(&renderer, i18n.__("启用工作流")).is_some(),
+                    matches!(handoff, StepHandoff::Agent { .. })
+                );
                 assert!(!scene.capture(&mut renderer, &theme).is_empty());
             }
         }
@@ -257,12 +261,12 @@ async fn step_form_shows_handoff_fields_in_all_locales_and_themes() {
 }
 
 #[tokio::test]
-async fn step_form_keyboard_edits_handoff_identity_targets_and_name() {
+async fn handoff_composer_step_form_keyboard_edits_identity_targets_and_name() {
     let mut renderer = Renderer::new(Font::DEFAULT, 14.0.into(), Some("tiny-skia")).await.unwrap();
     let i18n = I18n::new(DesktopLocale::English);
     let mut draft = WorkflowDraft::empty();
     let mut status = WorkflowDraftStatus::new("work", "", StatusRole::Custom);
-    status.handoff = HandoffKind::Agent.empty();
+    status.set_handoff(HandoffKind::Agent.empty());
     draft.statuses = vec![status, WorkflowDraftStatus::new("done", "Done", StatusRole::Done)];
     draft.identities =
         vec![HandoffIdentity { id: "worker".into(), label: "Worker".into(), is_agent: true }];
@@ -384,4 +388,492 @@ fn step_library_keeps_four_categories_and_unused_statuses() {
     let reopened = WorkflowDraft::from_workflow(workflow);
     assert_eq!(reopened.statuses.len(), 4);
     assert!(!reopened.statuses[3].in_workflow);
+}
+
+#[tokio::test]
+async fn project_handoff_modal_shows_shared_controls() {
+    use desktop_task_model::workflow::{default_task_workflow, task_workflow_snapshot_for_gateway};
+
+    let mut registry = TaskWorkflowRegistry::new();
+    let mut state = WorkflowManagerState::from_registry(&registry);
+    let preset = registry.workflow_by_id(default_task_workflow().id).unwrap();
+    let mut snapshot = task_workflow_snapshot_for_gateway(&preset);
+    let key = preset.initial_status_key.as_str();
+    snapshot
+        .steps
+        .iter_mut()
+        .find(|step| step.status_key == key)
+        .unwrap()
+        .handoff = StepHandoff::Agent {
+        agent_id: "worker".into(),
+        instructions: "Review this task".into(),
+        completion_status_key: None,
+        return_status_key: None,
+        execution: None,
+    };
+    let path = "/project";
+    let generation = state.begin_project_workflow_load(path).unwrap();
+    assert!(state.finish_project_workflow(path, generation, Ok(Some(snapshot)), false));
+    state.open_project_drawer(path.into());
+    update(
+        &mut state,
+        &mut registry,
+        WorkflowManagerMessage::ProjectDrawer(super::ProjectWorkflowDrawerEvent::EditStep(Some(
+            key.into(),
+        ))),
+    );
+
+    use super::{HandoffComposerAction as Action, HandoffTarget};
+    use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_with_escape;
+    use iced::widget::{Space, button};
+
+    let scope = directory_scope();
+    let request = state
+        .begin_handoff_directories(&scope, Some(path))
+        .pop()
+        .unwrap();
+    assert!(state.finish_handoff_directory(
+        &scope,
+        Some(path),
+        &request,
+        Ok(handoff_directory_fixture())
+    ));
+    let mut renderer = Renderer::new(Font::DEFAULT, 14.0.into(), Some("tiny-skia"))
+        .await
+        .unwrap();
+    let i18n = I18n::new(DesktopLocale::English);
+    fn modal<'a>(
+        state: &'a WorkflowManagerState,
+        i18n: I18n,
+        path: &'a str,
+    ) -> Element<'a, Message> {
+        let card = super::super::project_drawer(state, i18n, path);
+        settings_modal_overlay_with_escape(
+            button(Space::new())
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill)
+                .on_press(Message::CopyCode("underlying form".into()))
+                .into(),
+            Message::None,
+            card,
+        )
+    }
+    {
+        let mut scene = EditorScene::new(modal(&state, i18n, path), &mut renderer, 420);
+        assert!(
+            scene
+                .text_bounds(&renderer, i18n.__("启用工作流"))
+                .is_some()
+        );
+        assert!(!scene.capture(&mut renderer, &Theme::Light).is_empty());
+        let trigger = scene
+            .text_bounds(&renderer, i18n.__("添加引用"))
+            .unwrap()
+            .center();
+        let open = scene.click(&mut renderer, trigger, mouse::Button::Left);
+        assert!(matches!(
+            open.as_slice(),
+            [Message::WorkflowManager(
+                WorkflowManagerMessage::HandoffComposer {
+                    target: HandoffTarget::Project,
+                    action: Action::OpenContext,
+                }
+            )]
+        ), "picker trigger {trigger:?} produced {open:?}");
+    }
+    let _ = state.update_handoff_composer(HandoffTarget::Project, Action::OpenContext, i18n);
+    let mut scene = EditorScene::new(modal(&state, i18n, path), &mut renderer, 420);
+    assert!(!scene.capture(&mut renderer, &Theme::Light).is_empty());
+    assert!(matches!(
+        scene
+            .key(&mut renderer, Key::Named(Named::Escape), None)
+            .as_slice(),
+        [Message::WorkflowManager(
+            WorkflowManagerMessage::HandoffComposer {
+                target: HandoffTarget::Project,
+                action: Action::CloseContext,
+            }
+        )]
+    ));
+}
+
+fn handoff_directory_fixture() -> super::HandoffDirectory {
+    use super::{HandoffDirectory, HandoffModelAgent, HandoffReference, ReferenceKind};
+    use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
+
+    HandoffDirectory {
+        references: [
+            (ReferenceKind::Tool, "read", "Read"),
+            (ReferenceKind::Tool, "write", "Write"),
+            (ReferenceKind::Skill, "review", "Review"),
+            (ReferenceKind::Mcp, "mcp-review-search", "Search reviews"),
+        ]
+        .into_iter()
+        .map(|(kind, id, label)| HandoffReference {
+            kind,
+            id: id.into(),
+            label: label.into(),
+            description: String::new(),
+        })
+        .collect(),
+        unavailable: Vec::new(),
+        models: Some(vec![ProviderModelsSummary {
+            id: "cloud".into(),
+            name: "Cloud".into(),
+            models: vec![ModelSummary {
+                id: "team/reasoning".into(),
+                name: "Reasoning model".into(),
+                enabled: true,
+                toolcall: true,
+                attachment: false,
+                context_limit: 8192,
+                detail: serde_json::json!({
+                    "api": { "id": "o3", "adapter": "openai-compatible" },
+                    "capabilities": {
+                        "reasoning": true,
+                        "reasoning_options": [{"type": "effort", "values": ["low", "high"]}]
+                    }
+                }),
+            }],
+        }]),
+        agent: HandoffModelAgent::Native {
+            default_model: None,
+        },
+    }
+}
+
+fn directory_scope() -> super::HandoffDirectoryScope {
+    super::HandoffDirectoryScope {
+        gateway: "http://gateway.example".into(),
+        tenant: vw_api_transport::TenantScope::new("platform", "company").unwrap(),
+        user: "reviewer".into(),
+    }
+}
+
+fn worker_handoff(agent_id: &str, instructions: &str) -> StepHandoff {
+    StepHandoff::Agent {
+        agent_id: agent_id.into(),
+        instructions: instructions.into(),
+        completion_status_key: None,
+        return_status_key: None,
+        execution: None,
+    }
+}
+
+#[tokio::test]
+async fn handoff_composer_inserts_removes_and_reopens_saved_draft() {
+    use super::WorkflowManagerMessage::*;
+    use super::{
+        HandoffComposerAction as Action, HandoffTarget, ReferenceKind, WorkflowManagerEffect,
+    };
+    use desktop_chat_input::input_panel::execution_model_picker::Action as Model;
+    use iced::widget::text_editor::{Action as EditAction, Edit, Motion};
+
+    let mut registry = TaskWorkflowRegistry::new();
+    let mut state = WorkflowManagerState::from_registry(&registry);
+    update(&mut state, &mut registry, StartNew);
+    update(
+        &mut state,
+        &mut registry,
+        DraftIdChanged("review_flow".into()),
+    );
+    update(
+        &mut state,
+        &mut registry,
+        DraftLabelChanged("Review flow".into()),
+    );
+    update(
+        &mut state,
+        &mut registry,
+        AddDraftStatus(WorkflowDraftStatus::new(
+            "review",
+            "Review",
+            StatusRole::Custom,
+        )),
+    );
+    update(
+        &mut state,
+        &mut registry,
+        AddDraftStatus(WorkflowDraftStatus::new("done", "Done", StatusRole::Done)),
+    );
+    update(
+        &mut state,
+        &mut registry,
+        DraftStatusHandoffChanged {
+            index: 0,
+            handoff: worker_handoff("worker", "Review task"),
+        },
+    );
+    let target = HandoffTarget::Draft(0);
+    let scope = directory_scope();
+    let request = state.begin_handoff_directories(&scope, None).pop().unwrap();
+    assert!(state.finish_handoff_directory(
+        &scope,
+        None,
+        &request,
+        Ok(handoff_directory_fixture())
+    ));
+    let i18n = I18n::new(DesktopLocale::English);
+    let mut renderer = Renderer::new(Font::DEFAULT, 14.0.into(), Some("tiny-skia"))
+        .await
+        .unwrap();
+    let open = {
+        let draft = state.draft.as_ref().unwrap();
+        let mut scene = EditorScene::new(
+            build_status_row(i18n, 0, &draft.statuses[0], draft),
+            &mut renderer,
+            420,
+        );
+        let trigger = scene
+            .text_bounds(&renderer, i18n.__("添加引用"))
+            .unwrap()
+            .center();
+        scene.click(&mut renderer, trigger, mouse::Button::Left)
+    };
+    let [
+        Message::WorkflowManager(HandoffComposer {
+            action: Action::OpenContext,
+            ..
+        }),
+    ] = open.as_slice()
+    else {
+        panic!("expected reference picker open, got {open:?}")
+    };
+    let _ = state.update_handoff_composer(target, Action::OpenContext, i18n);
+    for key in [Named::ArrowDown, Named::Enter, Named::Escape] {
+        let messages = {
+            let draft = state.draft.as_ref().unwrap();
+            let mut scene = EditorScene::new(
+                build_status_row(i18n, 0, &draft.statuses[0], draft),
+                &mut renderer,
+                420,
+            );
+            assert!(!scene.capture(&mut renderer, &Theme::Dark).is_empty());
+            scene.key(&mut renderer, Key::Named(key), None)
+        };
+        let [Message::WorkflowManager(HandoffComposer { action, .. })] = messages.as_slice() else {
+            panic!("expected one picker action for {key:?}, got {messages:?}")
+        };
+        let _ = state.update_handoff_composer(target, action.clone(), i18n);
+    }
+
+    let handoff = &state.draft.as_ref().unwrap().statuses[0].handoff;
+    let StepHandoff::Agent {
+        instructions,
+        execution: Some(options),
+        ..
+    } = handoff
+    else {
+        panic!("missing selection: {handoff:?}")
+    };
+    assert_eq!(options.tool_ids.as_deref(), Some(&["write".to_owned()][..]));
+    assert!(instructions.contains("[[tool:write]]"));
+
+    for action in [
+        Action::Edit(EditAction::Move(Motion::DocumentEnd)),
+        Action::Edit(EditAction::Edit(Edit::Backspace)),
+        Action::Toggle(ReferenceKind::Skill, "review".into()),
+        Action::Toggle(ReferenceKind::Mcp, "mcp-review-search".into()),
+        Action::Toggle(ReferenceKind::Mcp, "mcp-review-search".into()),
+        Action::Workflow(true),
+        Action::Model(Model::Model {
+            provider_id: "cloud".into(),
+            model: "team/reasoning".into(),
+        }),
+        Action::Model(Model::Reasoning(Some(
+            vw_api_chat_identity::ReasoningEffortDto::High,
+        ))),
+    ] {
+        let _ = state.update_handoff_composer(target, action, i18n);
+    }
+    update(&mut state, &mut registry, SaveDraft);
+    let Some(WorkflowManagerEffect::SaveLifecycle { body, .. }) = state.take_pending_effect()
+    else {
+        panic!("expected workflow save: {:?}", state.feedback())
+    };
+    let saved = body.workflow.steps[0].handoff.clone();
+    let StepHandoff::Agent {
+        instructions,
+        execution: Some(options),
+        ..
+    } = &saved
+    else {
+        panic!("expected saved options")
+    };
+    assert!(instructions.starts_with("Review task"));
+    assert!(instructions.contains("[[skill:review]]"));
+    assert!(!instructions.contains("[[mcp:mcp-review-search]]"));
+    assert_eq!(options.tool_ids, Some(Vec::new()));
+    assert_eq!(options.skill_ids, Some(vec!["review".into()]));
+    assert_eq!(options.mcp_tool_ids, Some(Vec::new()));
+    assert!(options.workflow_enabled);
+    assert_eq!(options.model.as_deref(), Some("cloud/team/reasoning"));
+    assert_eq!(
+        options.reasoning_effort,
+        Some(vw_api_chat_identity::ReasoningEffortDto::High)
+    );
+
+    let owned = owned_workflow_from_draft(state.draft.as_ref().unwrap()).unwrap();
+    let dto = lifecycle_workflow_dto_from_owned_workflow(owned);
+    super::apply_lifecycle_workflow_cache(&mut state, vec![dto], Some("review_flow".into()))
+        .unwrap();
+    update(&mut state, &mut registry, CancelDraft);
+    let mut registry = super::registry_from_runtime();
+    update(&mut state, &mut registry, StartEditSelected);
+    assert_eq!(state.draft.as_ref().unwrap().statuses[0].handoff, saved);
+    let request = state.begin_handoff_directories(&scope, None).pop().unwrap();
+    let mut directory = handoff_directory_fixture();
+    directory
+        .references
+        .retain(|reference| reference.kind != ReferenceKind::Skill);
+    assert!(state.finish_handoff_directory(&scope, None, &request, Ok(directory)));
+    let remove = {
+        let draft = state.draft.as_ref().unwrap();
+        let mut scene = EditorScene::new(
+            build_status_row(i18n, 0, &draft.statuses[0], draft),
+            &mut renderer,
+            420,
+        );
+        let label = format!("{} · {} · review ×", i18n.__("技能"), i18n.__("不可用"));
+        let chip = scene.text_bounds(&renderer, &label).unwrap().center();
+        scene.click(&mut renderer, chip, mouse::Button::Left)
+    };
+    let [Message::WorkflowManager(HandoffComposer { action, .. })] = remove.as_slice() else {
+        panic!("expected removable reference, got {remove:?}")
+    };
+    let _ = state.update_handoff_composer(target, action.clone(), i18n);
+    let _ = state.update_handoff_composer(target, Action::ResetModel, i18n);
+    let StepHandoff::Agent {
+        instructions,
+        execution: Some(options),
+        ..
+    } = &state.draft.as_ref().unwrap().statuses[0].handoff
+    else {
+        panic!("expected edited handoff options")
+    };
+    assert!(options.model.is_none() && options.reasoning_effort.is_none());
+    assert!(options.workflow_enabled);
+    assert_eq!(options.skill_ids, Some(Vec::new()));
+    assert!(!instructions.contains("[[skill:review]]"));
+    let _ = state.update_handoff_composer(target, Action::Workflow(false), i18n);
+    update(&mut state, &mut registry, CancelDraft);
+    update(&mut state, &mut registry, StartEditSelected);
+    assert_eq!(state.draft.as_ref().unwrap().statuses[0].handoff, saved);
+}
+
+#[test]
+fn project_handoff_modal_reopens_config_and_rejects_stale_directory() {
+    use super::{HandoffComposerAction as Action, HandoffTarget, ReferenceKind};
+    use super::{ProjectWorkflowDrawerEvent::ChangeHandoff, WorkflowManagerMessage::ProjectDrawer};
+    use desktop_task_model::workflow::{default_task_workflow, task_workflow_snapshot_for_gateway};
+    use iced::widget::text_editor::{Action as EditAction, Edit, Motion};
+    use std::sync::Arc;
+
+    let mut registry = TaskWorkflowRegistry::new();
+    let mut state = WorkflowManagerState::from_registry(&registry);
+    let preset = registry.workflow_by_id(default_task_workflow().id).unwrap();
+    let mut snapshot = task_workflow_snapshot_for_gateway(&preset);
+    let key = preset.initial_status_key.as_str();
+    snapshot
+        .steps
+        .iter_mut()
+        .find(|step| step.status_key == key)
+        .unwrap()
+        .handoff = worker_handoff("worker", "Review task");
+    let scope = directory_scope();
+    let path = "/project";
+    let generation = state.begin_project_workflow_load(path).unwrap();
+    assert!(state.finish_project_workflow(path, generation, Ok(Some(snapshot.clone())), false));
+    state.open_project_drawer(path.into());
+    update(
+        &mut state,
+        &mut registry,
+        WorkflowManagerMessage::ProjectDrawer(super::ProjectWorkflowDrawerEvent::EditStep(Some(
+            key.into(),
+        ))),
+    );
+    let first = state
+        .begin_handoff_directories(&scope, Some(path))
+        .pop()
+        .unwrap();
+    assert!(!state.finish_handoff_directory(
+        &scope,
+        Some("/other"),
+        &first,
+        Ok(handoff_directory_fixture()),
+    ));
+    let mut other_scope = scope.clone();
+    other_scope.tenant = vw_api_transport::TenantScope::new("platform", "other").unwrap();
+    assert!(!state.finish_handoff_directory(
+        &other_scope,
+        Some(path),
+        &first,
+        Ok(handoff_directory_fixture()),
+    ));
+    update(
+        &mut state,
+        &mut registry,
+        ProjectDrawer(ChangeHandoff(worker_handoff("other-worker", "Review task"))),
+    );
+    let second = state
+        .begin_handoff_directories(&scope, Some(path))
+        .pop()
+        .unwrap();
+    assert!(!state.finish_handoff_directory(
+        &scope,
+        Some(path),
+        &first,
+        Ok(handoff_directory_fixture())
+    ));
+    assert!(state.finish_handoff_directory(
+        &scope,
+        Some(path),
+        &second,
+        Ok(handoff_directory_fixture())
+    ));
+
+    let i18n = I18n::new(DesktopLocale::English);
+    for action in [
+        Action::Edit(EditAction::Move(Motion::DocumentEnd)),
+        Action::Edit(EditAction::Edit(Edit::Paste(Arc::new(
+            "\nSubmit a report".into(),
+        )))),
+        Action::Toggle(ReferenceKind::Mcp, "mcp-review-search".into()),
+        Action::Workflow(true),
+    ] {
+        let _ = state.update_handoff_composer(HandoffTarget::Project, action, i18n);
+    }
+    let save = state.begin_project_handoff_edit(path).unwrap();
+    assert_eq!(save.status_key, key);
+    assert_eq!(save.expected_workflow, Some(snapshot.clone()));
+    snapshot
+        .steps
+        .iter_mut()
+        .find(|step| step.status_key == key)
+        .unwrap()
+        .handoff = save.handoff.clone();
+    assert!(state.finish_project_workflow(path, save.generation, Ok(Some(snapshot)), true));
+    state.open_project_drawer(path.into());
+    update(
+        &mut state,
+        &mut registry,
+        WorkflowManagerMessage::ProjectDrawer(super::ProjectWorkflowDrawerEvent::EditStep(Some(
+            key.into(),
+        ))),
+    );
+    let reopened = state
+        .project_drawer
+        .as_ref()
+        .unwrap()
+        .step
+        .as_ref()
+        .unwrap();
+    assert_eq!(reopened.handoff, save.handoff);
+    assert!(!state.finish_handoff_directory(
+        &scope,
+        Some(path),
+        &second,
+        Ok(handoff_directory_fixture())
+    ));
+    assert!(state.begin_project_handoff_edit(path).is_none());
 }

@@ -1,3 +1,4 @@
+use super::handoff_composer;
 use super::status_catalog::{StatusCatalogRow, status_catalog};
 use super::*;
 use desktop_assets::assets::Icon;
@@ -944,29 +945,18 @@ fn build_status_row<'a>(
             }
             StepHandoff::Agent {
                 agent_id,
-                instructions,
                 completion_status_key,
                 return_status_key,
                 ..
             } => {
                 fields = fields.push(identity_picker(i18n, index, status, draft, agent_id, true));
-                let handoff = status.handoff.clone();
-                fields = fields.push(input_row(
-                    text(i18n.__("工作说明")).size(13),
-                    settings_text_input(i18n.__("说明本步骤需要完成的工作"), instructions)
-                        .on_input(move |value| {
-                            let mut handoff = handoff.clone();
-                            if let StepHandoff::Agent { instructions, .. } = &mut handoff {
-                                *instructions = value;
-                            }
-                            Message::WorkflowManager(
-                                WorkflowManagerMessage::DraftStatusHandoffChanged {
-                                    index,
-                                    handoff,
-                                },
-                            )
-                        }),
-                ));
+                let target = HandoffTarget::Draft(index);
+                fields = fields.push(
+                    handoff_composer::view(i18n, target, &status.handoff, status.composer.as_ref())
+                        .map(move |action| Message::WorkflowManager(
+                            WorkflowManagerMessage::HandoffComposer { target, action },
+                        )),
+                );
                 for (is_return, label, selected) in [
                     (false, "完成后进入", completion_status_key),
                     (true, "退回时进入", return_status_key),

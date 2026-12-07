@@ -11,6 +11,10 @@ doctest = false
 anyhow = "1"
 desktop-workflow-canvas = { path = "../desktop-workflow-canvas" }
 desktop-task-model = { path = "../desktop-task-model" }
+desktop-chat-input = { path = "../desktop-chat-input" }
+desktop-chat-tools = { path = "../desktop-chat-tools" }
+desktop-settings-providers = { path = "../desktop-settings-providers" }
+vw-api-acp-model = { path = "../api-acp-model" }
 desktop-chat-view = { path = "../desktop-chat-view" }
 vw-api-task-lifecycle = { path = "../api-task-lifecycle" }
 gateway-task-lifecycle = { path = "../gateway-task-lifecycle" }
@@ -35,6 +39,7 @@ image = "0.25.9"
 open = { version = "5", features = ["shellexecute-on-windows"] }
 
 [dev-dependencies]
+vw-api-chat-identity = { path = "../api-chat-identity" }
 urlencoding = "2"
 config-ui = { path = "../config-ui" }
 iced_runtime = "0.14"

@@ -1,4 +1,5 @@
 //! Desktop lifecycle manager wiring.
+mod handoff_directory;
 use crate::app::{App, Message, Screen};
 use crate::app::components::system_settings::task_settings::project_path;
 use crate::app::message::task_board::{
@@ -191,6 +192,35 @@ fn save_project_handoff(app: &mut App) -> Task<Message> {
 
 /// 更新应用中的工作流状态、刷新运行时缓存并派发网关副作用。
 pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Message> {
+    match message {
+        WorkflowManagerMessage::HandoffCapabilitiesLoaded { request, result } => {
+            handoff_directory::loaded(app, request, result);
+            Task::none()
+        }
+        WorkflowManagerMessage::HandoffComposer { target, action } => {
+            use domain::{HandoffComposerAction, HandoffTarget};
+
+            if target == HandoffTarget::Project && handoff_directory::project_path(app).is_none() {
+                return Task::none();
+            }
+            let retry = matches!(action, HandoffComposerAction::RefreshDirectory);
+            let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+            let scope_task = if retry { Task::none() } else { handoff_directory::refresh(app) };
+            let editor_task = app.workflow_manager.update_handoff_composer(target, action, i18n);
+            if retry {
+                handoff_directory::refresh(app)
+            } else {
+                Task::batch([scope_task, editor_task.map(map_message)])
+            }
+        }
+        message => {
+            let task = update_workflow(app, message);
+            Task::batch([task, handoff_directory::refresh(app)])
+        }
+    }
+}
+
+fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Message> {
     use ProjectWorkflowDrawerEvent::*;
     use crate::app::message::ViewMessage;
 

@@ -1,0 +1,208 @@
+use super::{App, Message, Task, WorkflowManagerMessage, active_drawer_path, domain};
+use config_agent::{DelegateAgentConfig, DelegateCapabilityPolicy};
+use config_agent_profile::{AgentDefault, AgentRuntime};
+use domain::{
+    HandoffDirectory, HandoffDirectoryRequest, HandoffDirectoryScope, HandoffModelAgent,
+    HandoffReference, ReferenceKind,
+};
+use gateway_config::GatewayConfigClient;
+use gateway_desktop_settings::GatewayDesktopSettingsClient;
+use gateway_interaction::{GatewayInteractionClient, SessionMcpToolsQuery};
+use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+use vw_gateway_client::GatewayClient;
+
+#[derive(serde::Deserialize)]
+struct AgentProfile {
+    key: String,
+    #[serde(flatten)]
+    definition: DelegateAgentConfig,
+}
+
+pub(super) fn project_path(app: &App) -> Option<String> {
+    use crate::app::Screen;
+    use crate::app::components::system_settings::task_settings;
+    use desktop_settings_shell::SystemTab;
+
+    let preview_visible = if app.navigation_panels.show_system_settings {
+        task_settings::active_tab(app) == Some(SystemTab::TaskWorkflow)
+    } else {
+        app.navigation_tabs.screen == Screen::WorkflowManager
+    };
+    active_drawer_path(app)
+        .or_else(|| {
+            app.workflow_manager
+                .handoff_editor_project()
+                .filter(|path| preview_visible && task_settings::project_path(app) == Some(*path))
+        })
+        .map(str::to_owned)
+}
+
+fn scope(endpoint: &gateway_endpoint::GatewayEndpoint) -> HandoffDirectoryScope {
+    HandoffDirectoryScope {
+        gateway: endpoint.base_url(),
+        tenant: endpoint.tenant_scope().clone(),
+        user: endpoint.user_id().to_string(),
+    }
+}
+
+pub(super) fn refresh(app: &mut App) -> Task<Message> {
+    let project = project_path(app);
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let requests =
+        app.workflow_manager.begin_handoff_directories(&scope(&endpoint), project.as_deref());
+    if requests.is_empty() {
+        return Task::none();
+    }
+    let client = GatewayClient::new(endpoint);
+    Task::batch(requests.into_iter().map(|request| {
+        let query = request.clone();
+        let client = client.clone();
+        Task::perform(async move { load(client?, &query).await }, move |result| {
+            Message::WorkflowManager(WorkflowManagerMessage::HandoffCapabilitiesLoaded {
+                request: request.clone(),
+                result,
+            })
+        })
+    }))
+}
+
+pub(super) fn loaded(
+    app: &mut App,
+    request: HandoffDirectoryRequest,
+    result: Result<HandoffDirectory, String>,
+) {
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let project = project_path(app);
+    app.workflow_manager.finish_handoff_directory(
+        &scope(&endpoint),
+        project.as_deref(),
+        &request,
+        result,
+    );
+}
+
+async fn load(
+    client: GatewayClient,
+    request: &HandoffDirectoryRequest,
+) -> Result<HandoffDirectory, String> {
+    let project = request.project.as_deref();
+    let transport = client.transport();
+    let config = GatewayConfigClient::new(transport.clone());
+    let interaction = GatewayInteractionClient::new(transport.clone());
+    let skills_client = GatewayDesktopSettingsClient::new(transport.clone());
+    let load_profiles = async {
+        if project.is_some() {
+            config.agent_profiles(project, true).await
+        } else {
+            config.global_agent_profiles().await
+        }
+    };
+    let (profiles, providers, tools, skills) = tokio::join!(
+        load_profiles,
+        client.provider_list(project),
+        interaction.tools_list(),
+        skills_client.desktop_skills_get(project)
+    );
+    let profiles: Vec<AgentProfile> =
+        serde_json::from_value(profiles?).map_err(|error| error.to_string())?;
+    let agent = profiles
+        .into_iter()
+        .find(|profile| profile.key == request.agent && profile.definition.enabled)
+        .ok_or_else(|| "Agent is unavailable".to_owned())?
+        .definition;
+    let native = matches!(agent.runtime, AgentRuntime::Native);
+    let mut references = Vec::new();
+    let mut unavailable = Vec::new();
+
+    match tools {
+        Ok(tools) if native => references.extend(tools.into_iter().filter_map(|id| {
+            let available = !config_tools::is_mcp_dynamic_tool_id(&id)
+                && (agent.allowed_tools.contains(&id)
+                    || request.agent == config_agent::SHIJU_BUTLER_AGENT_KEY
+                        && agent.allowed_tools.is_empty());
+            available.then(|| HandoffReference {
+                kind: ReferenceKind::Tool,
+                label: id.clone(),
+                id,
+                description: String::new(),
+            })
+        })),
+        Ok(_) => {}
+        Err(_) if native => unavailable.push(ReferenceKind::Tool),
+        Err(_) => {}
+    }
+    match skills {
+        Ok(skills) => references.extend(skills.into_iter().filter_map(|skill| {
+            let allowed = agent.skill_policy == DelegateCapabilityPolicy::Unrestricted
+                || agent.allowed_skills.contains(&skill.id)
+                || matches!(&agent.defaults.skills, AgentDefault::Fixed(ids) if ids.contains(&skill.id));
+            let in_scope = project.is_some() || matches!(skill.source.as_str(), "global" | "bundled");
+            (skill.installed && skill.enabled && allowed && in_scope).then(|| HandoffReference {
+                kind: ReferenceKind::Skill,
+                id: skill.id,
+                label: skill.title,
+                description: skill.description,
+            })
+        })),
+        Err(_) => unavailable.push(ReferenceKind::Skill),
+    }
+    if native && project.is_some() {
+        match interaction
+            .session_mcp_tools(&SessionMcpToolsQuery {
+                directory: request.project.clone(),
+                session_id: None,
+                agent: request.agent.clone(),
+            })
+            .await
+        {
+            Ok(tools) => references.extend(tools.into_iter().map(|tool| HandoffReference {
+                kind: ReferenceKind::Mcp,
+                id: tool.id,
+                label: tool.display_name,
+                description: tool.description,
+            })),
+            Err(_) => unavailable.push(ReferenceKind::Mcp),
+        }
+    } else if native {
+        unavailable.push(ReferenceKind::Mcp);
+    }
+    references.sort_by(|a, b| (a.kind, &a.id).cmp(&(b.kind, &b.id)));
+    references.dedup_by(|a, b| a.kind == b.kind && a.id == b.id);
+
+    let model_agent = match agent.runtime {
+        AgentRuntime::Native => HandoffModelAgent::Native {
+            default_model: match agent.defaults.model {
+                AgentDefault::Fixed(model) => Some(format!("{}/{}", model.provider, model.model)),
+                AgentDefault::Inherit if agent.has_complete_model_binding() => {
+                    Some(format!("{}/{}", agent.provider, agent.model))
+                }
+                AgentDefault::Inherit => None,
+            },
+        },
+        AgentRuntime::Acp { backend } => {
+            let sources =
+                client.acp_model_source_capabilities(&backend).await.ok().map(|options| {
+                    options
+                        .model_source_capabilities
+                        .into_iter()
+                        .filter(|capability| {
+                            !agent.force_model_selection
+                                || !matches!(
+                                    capability,
+                                    AcpModelSourceCapability::Supported {
+                                        source: AcpModelSource::CliLocal
+                                    }
+                                )
+                        })
+                        .collect()
+                });
+            HandoffModelAgent::Acp { backend, sources }
+        }
+    };
+    let models = providers.ok().map(|providers| {
+        desktop_settings_providers::models::summarize_models(
+            providers.all.into_iter().map(|provider| (provider.id.clone(), provider)).collect(),
+        )
+    });
+    Ok(HandoffDirectory { references, unavailable, models, agent: model_agent })
+}

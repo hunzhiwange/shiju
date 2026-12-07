@@ -124,6 +124,11 @@ pub enum WorkflowManagerMessage {
         agents: Vec<HandoffIdentity>,
         result: Result<Option<HandoffIdentity>, String>,
     },
+    HandoffComposer { target: HandoffTarget, action: HandoffComposerAction },
+    HandoffCapabilitiesLoaded {
+        request: HandoffDirectoryRequest,
+        result: std::result::Result<HandoffDirectory, String>,
+    },
     ToggleDraftStatusEnabled(usize),
 }
 
@@ -161,6 +166,7 @@ pub struct WorkflowManagerState {
     project_generation: u64,
     show_project_workflow: bool,
     project_drawer: Option<ProjectWorkflowDrawer>,
+    handoff_directory_generation: u64,
 }
 
 pub type ProjectWorkflowResult = std::result::Result<Option<TaskPoolWorkflowSnapshotDto>, String>;
@@ -221,6 +227,7 @@ impl WorkflowManagerState {
             project_generation: 0,
             show_project_workflow: true,
             project_drawer: None,
+            handoff_directory_generation: 0,
         }
     }
 
@@ -410,7 +417,7 @@ impl fmt::Display for HandoffIdentity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 struct WorkflowDraft {
     original_id: Option<String>,
     id: String,
@@ -445,7 +452,7 @@ impl WorkflowDraft {
                 workflow.statuses.iter().find(|status| status.key == step.status_key)
             {
                 let mut status = WorkflowDraftStatus::from_definition(definition.clone());
-                status.handoff = step.handoff.clone();
+                status.set_handoff(step.handoff.clone());
                 statuses.push(status);
             }
         }
@@ -470,7 +477,7 @@ impl WorkflowDraft {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 /// 编辑器中的状态分类及步骤交接草稿。
 pub struct WorkflowDraftStatus {
     key: String,
@@ -478,6 +485,7 @@ pub struct WorkflowDraftStatus {
     role: StatusRole,
     enabled: bool,
     handoff: StepHandoff,
+    composer: Option<handoff_composer::HandoffComposer>,
     in_workflow: bool,
 }
 
@@ -490,8 +498,13 @@ impl WorkflowDraftStatus {
             role,
             enabled: true,
             handoff: StepHandoff::KeepAssignee,
+            composer: None,
             in_workflow: true,
         }
+    }
+
+    fn set_handoff(&mut self, handoff: StepHandoff) {
+        handoff_composer::set_handoff(&mut self.handoff, &mut self.composer, handoff);
     }
 
     fn blank() -> Self {
@@ -510,6 +523,7 @@ impl WorkflowDraftStatus {
             },
             enabled: definition.enabled,
             handoff: StepHandoff::KeepAssignee,
+            composer: None,
             in_workflow: true,
         }
     }
@@ -858,12 +872,17 @@ pub fn update(
             }
             false
         }
+        WorkflowManagerMessage::HandoffComposer { target, action } => {
+            let _ = state.update_handoff_composer(target, action, desktop_i18n::I18n::new(Default::default()));
+            false
+        }
+        WorkflowManagerMessage::HandoffCapabilitiesLoaded { .. } => false,
         WorkflowManagerMessage::DraftStatusHandoffChanged { index, handoff } => {
             if let Some(status) =
                 state.draft.as_mut().and_then(|draft| draft.statuses.get_mut(index))
             {
                 if !matches!(status.role, StatusRole::Done | StatusRole::Archived) {
-                    status.handoff = handoff;
+                    status.set_handoff(handoff);
                 }
             }
             false
@@ -880,7 +899,7 @@ pub fn update(
             {
                 status.role = role;
                 if matches!(role, StatusRole::Done | StatusRole::Archived) {
-                    status.handoff = StepHandoff::KeepAssignee;
+                    status.set_handoff(StepHandoff::KeepAssignee);
                 }
             }
             false
@@ -1415,6 +1434,12 @@ fn settings_hover_help_label<'a, 'theme>(
 
 mod view;
 pub use view::{view, view_content, with_dialog};
+
+mod handoff_composer;
+pub use handoff_composer::{
+    HandoffComposerAction, HandoffDirectory, HandoffDirectoryRequest, HandoffDirectoryScope,
+    HandoffModelAgent, HandoffReference, HandoffTarget, ReferenceKind,
+};
 
 mod project_drawer;
 use project_drawer::ProjectWorkflowDrawer;

@@ -51,7 +51,7 @@ fn model_catalog_reloads_the_current_project_after_a_stale_response() {
         ),
     );
 
-    assert!(task.is_some());
+    assert!(iced_runtime::task::into_stream(task).is_some());
     assert!(app.model_settings.providers.is_empty());
     assert_eq!(app.model_settings.catalog_directory.as_deref(), Some("/current-project"));
 }

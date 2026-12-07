@@ -694,10 +694,11 @@ fn task_composer_mode_rapid_toggles_save_last_choice_and_reopen() {
     }))));
     let change =
         |mode| Message::TaskBoard(TaskBoardMessage::Creation(Event::SetComposerMode(mode)));
+    assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Create), ComposerMode::Advanced);
     let save = app.update(change(ComposerMode::Simple));
     for mode in [ComposerMode::Advanced, ComposerMode::Simple, ComposerMode::Advanced] {
         let queued = app.update(change(mode));
-        assert!(iced_runtime::task::into_stream(queued).is_none());
+        assert_eq!(queued.units(), 0, "queued edits wait for the first PATCH");
         assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Create), mode);
     }
 

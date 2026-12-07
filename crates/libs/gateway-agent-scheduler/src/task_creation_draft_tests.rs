@@ -395,3 +395,137 @@ async fn task_creation_draft_dropped_http_request_cancels_model_without_writes()
         .expect("HTTP drop cancels the model");
     fixture.assert_empty_pool();
 }
+
+#[tokio::test]
+async fn task_board_handoff_e2e_drafts_and_confirms_the_desktop_plan_contract() {
+    let contract: serde_json::Value = serde_json::from_str(include_str!(
+        "../../api-agent-scheduler/tests/fixtures/task_board_handoff.json"
+    ))
+    .unwrap();
+    let fixture = Fixture::new(Model::new(contract["preview"].to_string())).await;
+    let response = fixture.submit(contract["request"].clone()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut preview = body(response).await;
+    assert_eq!(preview, contract["preview"]);
+    assert!(
+        fixture.model.calls.lock().unwrap()[0].1.messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains(PLAN_SKILL)
+    );
+    fixture.assert_empty_pool();
+
+    fixture
+        .gateway
+        .store
+        .edit_task_labels(&fixture.context, |labels| {
+            labels.push(vw_api_agent_scheduler::AgentSchedulerTaskLabelDto {
+                id: contract["label_id"].as_str().unwrap().into(),
+                name: "Plan".into(),
+                color: "#112233".into(),
+                description: String::new(),
+                archived: false,
+            });
+            Ok(())
+        })
+        .unwrap();
+
+    let task_base = format!("/v1/agent-scheduler/projects/{}/tasks", fixture.project_id);
+    let send = |method: axum::http::Method, path: String, payload: serde_json::Value| {
+        fixture.app(agent_project::default_tenant_scope()).oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("content-type", "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+    };
+    let parent_id = "plan-source-task";
+    let parent = super::cases::create_task_request(parent_id);
+    let response =
+        send(axum::http::Method::POST, task_base.clone(), serde_json::to_value(parent).unwrap())
+            .await
+            .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    for (id, reply_to, comment) in [
+        ("discussion", None, "What coverage is missing?"),
+        ("source-reply", Some("discussion"), "Add coverage for workflow changes."),
+    ] {
+        let response = send(
+            axum::http::Method::PATCH,
+            format!("{task_base}/{parent_id}/detail"),
+            json!({"op": "comment", "id": id, "reply_to": reply_to, "body": comment}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    preview["title"] = contract["edited_title"].clone();
+    let confirmation = json!({
+        "project_id": fixture.project_id,
+        "request_id": uuid::Uuid::new_v4(),
+        "draft": preview,
+        "label_ids": [contract["label_id"]],
+        "details": {"parent_task_id": parent_id, "source_comment_id": "source-reply"},
+    });
+    let confirm =
+        || send(axum::http::Method::POST, format!("{task_base}/tree"), confirmation.clone());
+    let response = confirm().await.unwrap();
+    let status = response.status();
+    let created = body(response).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let response = confirm().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body(response).await, created);
+
+    let tasks = created["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 3);
+    assert_eq!(tasks[0]["title"], contract["edited_title"]);
+    assert_eq!(created["root_task_id"], tasks[0]["id"]);
+    assert_eq!(tasks[0]["metadata"]["task_board.parent_task_id"], parent_id);
+    assert_eq!(
+        tasks[0]["metadata"]["task_board.comment_source"],
+        json!({"task_id": parent_id, "comment_id": "source-reply"}),
+    );
+    assert!(
+        tasks[0]["metadata"]["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Add coverage for workflow changes.")
+    );
+    for (index, phase) in [(1, 1), (2, 2)] {
+        assert_eq!(tasks[index]["metadata"]["task_board.parent_task_id"], tasks[index - 1]["id"],);
+        assert_eq!(tasks[index]["metadata"]["task_board.subtask_phase"], phase);
+    }
+    let mut parent = parent_id;
+    for (index, task) in tasks.iter().enumerate() {
+        let id = task["id"].as_str().unwrap();
+        let response = send(
+            axum::http::Method::GET,
+            format!("{task_base}/{id}/detail"),
+            serde_json::Value::Null,
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let detail = body(response).await;
+        assert_eq!(detail["parent_task_id"], parent);
+        if index > 0 {
+            assert_eq!(detail["subtask_phase"], index);
+        }
+        if let Some(child) = tasks.get(index + 1) {
+            assert_eq!(detail["child_task_ids"], json!([child["id"]]));
+        }
+        parent = id;
+    }
+    let stored =
+        fixture.gateway.store.list_tasks(&fixture.context, AgentTaskFilter::default()).unwrap();
+    assert_eq!(stored.len(), 4);
+    for task in stored {
+        for key in ["agent_id", "model", "model_source", "reasoning_effort", "use_plan_skill"] {
+            assert!(task.metadata.get(key).is_none());
+        }
+    }
+}

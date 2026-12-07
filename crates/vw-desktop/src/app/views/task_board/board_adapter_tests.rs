@@ -799,7 +799,7 @@ pub(in crate::app::views::task_board) fn ai_create_fixture(app: &mut App, acp: b
 }
 
 #[test]
-fn task_board_ai_create_switches_while_preserving_the_manual_form() {
+fn task_board_handoff_e2e_task_board_ai_create_switches_while_preserving_the_manual_form() {
     use desktop_task_board::creation::{AiEvent, Event};
 
     let (mut app, _) = App::new();
@@ -818,7 +818,7 @@ fn task_board_ai_create_switches_while_preserving_the_manual_form() {
 }
 
 #[test]
-fn task_board_ai_create_draft_sources_and_cancel_ignore_late_responses() {
+fn task_board_handoff_e2e_task_board_ai_create_draft_sources_and_cancel_ignore_late_responses() {
     use desktop_chat_input::input_panel::execution_model_picker::Action;
     use desktop_task_board::creation::{AiEvent, Event};
     use vw_api_acp_model::acp_model_source::AcpModelSource;
@@ -878,7 +878,7 @@ fn task_board_ai_create_draft_sources_and_cancel_ignore_late_responses() {
 }
 
 #[test]
-fn task_board_ai_create_confirms_edited_single_and_nested_drafts_with_retry() {
+fn task_board_handoff_e2e_task_board_ai_create_confirms_edited_single_and_nested_drafts_with_retry() {
     use desktop_task_board::creation::{AiEvent, Event};
     use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft as Draft;
 
@@ -971,7 +971,7 @@ fn task_board_ai_create_confirms_edited_single_and_nested_drafts_with_retry() {
 }
 
 #[test]
-fn task_board_ai_create_project_switch_reloads_and_drops_the_old_preview() {
+fn task_board_handoff_e2e_task_board_ai_create_project_switch_reloads_and_drops_the_old_preview() {
     use desktop_task_board::creation::{AiEvent, Event};
     use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft;
 
@@ -1011,7 +1011,7 @@ fn task_board_ai_create_project_switch_reloads_and_drops_the_old_preview() {
 }
 
 #[test]
-fn task_reply_composer_opens_plan_preview_from_a_reply() {
+fn task_board_handoff_e2e_task_reply_composer_opens_plan_preview_from_a_reply() {
     use desktop_task_board::creation::{AiAgent, AiDirectory, AiEvent, Event as CreateEvent};
     use desktop_task_board::detail::Event;
     use serde_json::json;

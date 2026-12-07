@@ -1,0 +1,49 @@
+{
+  "request": {
+    "text": "Draft me\n\nInclude tests",
+    "agent_id": "main",
+    "model_source": "session_model",
+    "use_plan_skill": true
+  },
+  "preview": {
+    "title": "Draft",
+    "description": "Generated work",
+    "children": [
+      {
+        "title": "Child",
+        "description": "Child work",
+        "subtask_phase": 1,
+        "children": [
+          {
+            "title": "Grandchild",
+            "description": "Verify the work",
+            "subtask_phase": 2,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "edited_title": "Edited plan",
+  "label_id": "fixture-label",
+  "handoff": {
+    "kind": "agent",
+    "agent_id": "main",
+    "instructions": "Review the changes and report findings.",
+    "execution": {
+      "workflow_enabled": true,
+      "acp_model_source": "session_model",
+      "model": "fixture/model",
+      "reasoning_effort": "high",
+      "tool_ids": [
+        "file_read"
+      ],
+      "skill_ids": [
+        "review"
+      ],
+      "mcp_tool_ids": [
+        "mcp_review"
+      ]
+    }
+  }
+}

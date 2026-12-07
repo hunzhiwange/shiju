@@ -123,7 +123,7 @@ async fn started(
 }
 
 #[tokio::test]
-async fn task_board_execution_ownership_keeps_snapshot_until_reentry() -> Result<()> {
+async fn task_board_handoff_e2e_task_board_execution_ownership_keeps_snapshot_until_reentry() -> Result<()> {
     use task_scheduler::task_board::{WORKFLOW_STEP_EXECUTION_KEY, workflow_step_execution};
     use vw_api_agent_scheduler::{AgentSchedulerBulkCommandRequest, AgentSchedulerCopyTaskRequest, TASK_BOARD_CREATE_DETAILS_METADATA_KEY, TASK_REPLY_PROFILE_PREFIX};
 
@@ -171,6 +171,8 @@ async fn task_board_execution_ownership_keeps_snapshot_until_reentry() -> Result
     let first = started(&mut rx).await?;
     assert_eq!(first.agent.as_deref(), Some("worker"));
     assert!(first.acp_agent.is_none());
+    assert_eq!(first.model.as_deref(), Some("conn/v1"));
+    assert_eq!(serde_json::to_value(first.reasoning_effort)?, "high");
     assert!(first.prompt.contains("Run the task"));
     let before = gateway.store.load_task(&context, &first.task_id)?.unwrap();
     let entry = workflow_step_execution(&before)?.unwrap();
@@ -261,6 +263,7 @@ async fn task_board_execution_ownership_keeps_snapshot_until_reentry() -> Result
     move_step(&gateway, &context, "agent").await?;
     let later = started(&mut rx).await?;
     assert_eq!(later.agent.as_deref(), Some("agent-a"));
+    assert_eq!(later.model.as_deref(), Some("conn/v2"));
     assert!(later.prompt.contains("Check the result"));
     let newer = gateway.store.load_task(&context, &first.task_id)?.unwrap();
     assert_eq!(newer.metadata[WORKFLOW_STEP_EXECUTION_KEY]["handoff"]["execution"]["model"], "conn/v2");
@@ -580,9 +583,20 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
 }
 
 #[tokio::test]
-async fn project_handoff_edit_persists_one_step_and_rejects_stale_snapshot() -> Result<()> {
+async fn task_board_handoff_e2e_project_handoff_edit_persists_one_step_and_rejects_stale_snapshot()
+-> Result<()> {
+    use axum::{
+        Extension, Router,
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+    use vw_api_agent_scheduler::AgentSchedulerTaskBoardWorkflowResponse;
+
     let directory = tempfile::tempdir()?;
-    let context = owned_scheduler_context(directory.path())?;
+    let project_id = crate::routes_tests::scheduler_project_id(directory.path());
+    let tenant = agent_project::default_tenant_scope();
+    let context = crate::resolve_project_context(tenant.clone(), &project_id).await?;
     let store = AgentSchedulerStore::new();
     let (started, _) = tokio::sync::mpsc::unbounded_channel();
     let (_, actions) = mpsc::channel();
@@ -592,43 +606,61 @@ async fn project_handoff_edit_persists_one_step_and_rejects_stale_snapshot() -> 
         actions: Mutex::new(actions),
     });
     gateway.store = store;
+    let gateway = Arc::new(gateway);
+    let router: Router = crate::router_with_gateway(gateway.clone()).layer(Extension(tenant));
+    let uri = format!("/agent-scheduler/projects/{project_id}/workflow");
+    let patch = |request: &AgentSchedulerUpdateWorkflowHandoffRequest| {
+        router.clone().oneshot(
+            Request::patch(&uri)
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(request).unwrap()))
+                .unwrap(),
+        )
+    };
 
     let default = task_scheduler::lifecycle_bridge::builtin_task_workflow_snapshot();
+    let contract: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../api-agent-scheduler/tests/fixtures/task_board_handoff.json"
+    ))?;
     let request = AgentSchedulerUpdateWorkflowHandoffRequest {
         status_key: "running".into(),
-        handoff: TaskPoolWorkflowStepHandoffDto::Member {
-            member_id: context.scope().project_scope().user_id().as_ref().to_owned(),
-        },
+        handoff: serde_json::from_value(contract["handoff"].clone())?,
         expected_workflow: None,
     };
-    let saved = gateway.update_task_board_workflow_handoff(
-        "project".into(), context.clone(), request.clone(),
-    ).await?.workflow.unwrap();
+    let response = patch(&request).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let saved: AgentSchedulerTaskBoardWorkflowResponse =
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 256 * 1024).await?)?;
+    assert_eq!(saved.project_id.as_ref(), project_id);
     let mut expected = default.clone();
     expected.steps.iter_mut().find(|step| step.status_key == "running").unwrap().handoff =
         request.handoff.clone();
-    assert_eq!(saved, expected);
+    assert_eq!(saved.workflow, Some(expected.clone()));
 
     let stale = AgentSchedulerUpdateWorkflowHandoffRequest {
         handoff: TaskPoolWorkflowStepHandoffDto::KeepAssignee,
         ..request
     };
-    assert!(gateway.update_task_board_workflow_handoff(
-        "project".into(), context.clone(), stale,
-    ).await.is_err());
+    assert_eq!(patch(&stale).await?.status(), StatusCode::CONFLICT);
+    let response = router.oneshot(Request::get(&uri).body(Body::empty())?).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let reloaded: AgentSchedulerTaskBoardWorkflowResponse =
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 256 * 1024).await?)?;
+    assert_eq!(reloaded.workflow.as_ref(), Some(&expected));
     assert_eq!(gateway.store.load_task_board_workflow(&context)?, Some(expected));
 
     let preset = task_lifecycle::store::workflow_by_id(
         agent_database::GlobalDatabase::new(gateway.store.database_path())?,
         context.scope().project_scope().tenant_scope().clone(),
         default.id.clone(),
-    ).await?;
+    )
+    .await?;
     assert_eq!(TaskPoolWorkflowSnapshotDto::from(preset), default);
     Ok(())
 }
 
 #[tokio::test]
-async fn workflow_handoff_saved_workflow_runs_returns_reenters_and_completes() -> Result<()> {
+async fn task_board_handoff_e2e_workflow_handoff_saved_workflow_runs_returns_reenters_and_completes() -> Result<()> {
     for terminal_category in ["done", "closed"] {
         let directory = tempfile::tempdir()?;
         let context = owned_scheduler_context(directory.path())?;
@@ -751,7 +783,7 @@ async fn workflow_handoff_saved_workflow_runs_returns_reenters_and_completes() -
 }
 
 #[tokio::test]
-async fn workflow_handoff_manual_takeover_rejects_old_run_and_isolates_scopes() -> Result<()> {
+async fn task_board_handoff_e2e_workflow_handoff_manual_takeover_rejects_old_run_and_isolates_scopes() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let context = owned_scheduler_context(directory.path())?;
     let store = AgentSchedulerStore::new();

@@ -265,7 +265,7 @@ async fn task_pool_worktree_failed_run_preserves_changes() -> Result<()> {
 }
 
 #[test]
-fn handoff_llm_request_preserves_named_cli_profile() -> Result<()> {
+fn task_board_handoff_e2e_handoff_llm_request_preserves_named_cli_profile() -> Result<()> {
     use vw_api_acp_model::acp_model_source::AcpModelSource;
     let mut request = execution_request(Some("reviewer"), Some("codex"))?;
     request.model = None;
@@ -280,12 +280,12 @@ fn handoff_llm_request_preserves_named_cli_profile() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn handoff_llm_request_native_validates_capabilities_before_model_io() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_llm_request_native_validates_capabilities_before_model_io() -> Result<()> {
     exercise_native_handoff_capability_validation(false).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn handoff_plan_run_gateway_reuses_handoff_capability_validation() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_plan_run_gateway_reuses_handoff_capability_validation() -> Result<()> {
     exercise_native_handoff_capability_validation(true).await
 }
 
@@ -431,12 +431,12 @@ async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Resul
 }
 
 #[tokio::test]
-async fn handoff_llm_request_acp_uses_bound_route_and_noninteractive_permissions() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_llm_request_acp_uses_bound_route_and_noninteractive_permissions() -> Result<()> {
     exercise_acp_handoff_routing(false).await
 }
 
 #[tokio::test]
-async fn handoff_plan_run_preserves_acp_routing_and_approval() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_plan_run_preserves_acp_routing_and_approval() -> Result<()> {
     exercise_acp_handoff_routing(true).await
 }
 
@@ -548,7 +548,7 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
 }
 
 #[tokio::test]
-async fn handoff_plan_run_selects_gateway_path_and_finishes_the_owned_step() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_plan_run_selects_gateway_path_and_finishes_the_owned_step() -> Result<()> {
     use std::sync::Mutex;
     use task_scheduler::{
         domain::AgentRunStatus,
@@ -605,7 +605,7 @@ async fn handoff_plan_run_selects_gateway_path_and_finishes_the_owned_step() -> 
 
                 match (self.scenario, call) {
                     (Scenario::Chat, 1) => {
-                        assert!(prompt.contains("work instructions"));
+                        assert_eq!(prompt.matches("work instructions").count(), 1);
                         assert!(!prompt.contains("【阶段收尾】"));
                     }
                     (Scenario::Failure, 1) => anyhow::bail!("planning stream failed"),
@@ -631,7 +631,7 @@ async fn handoff_plan_run_selects_gateway_path_and_finishes_the_owned_step() -> 
                     }
                     (_, 1) => {
                         assert!(session.ends_with("-plan"));
-                        assert!(prompt.contains("work instructions"));
+                        assert_eq!(prompt.matches("work instructions").count(), 1);
                         assert!(move_step.call(json!({"action":"complete"})).await.is_err());
                         std::fs::write(
                             directory.join("tasks.json"),

@@ -5,6 +5,14 @@ fn test_module_is_wired() {
     assert!(module.ends_with("execution_tests"));
 }
 
+fn task_board_handoff_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../libs/api-agent-scheduler/tests/fixtures/task_board_handoff.json"
+    )))
+    .unwrap()
+}
+
 static RECORDING_GATEWAY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
@@ -60,7 +68,7 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn task_board_ai_create_posts_drafts_and_confirms_business_fields_only() {
+async fn task_board_handoff_e2e_posts_drafts_and_confirms_business_fields_only() {
     use super::TaskBoardMessage;
     use crate::app::{App, Message};
     use desktop_task_board::creation::{AiAgent, AiDirectory, AiEvent, AiState, Event};
@@ -90,11 +98,11 @@ async fn task_board_ai_create_posts_drafts_and_confirms_business_fields_only() {
     app.task_board.create.settings = Some(Default::default());
     app.task_board.task_board_draft.description = "Manual creation".into();
     app.task_board.task_board_draft.assignee = "fixture-member".into();
-    let manual = complete(super::update(&mut app, TaskBoardMessage::CreateTaskSubmitted)).await;
+    let manual = complete(super::super::update(&mut app, TaskBoardMessage::CreateTaskSubmitted)).await;
     assert!(matches!(manual, TaskBoardMessage::Creation(Event::Submitted { result: Ok(_), .. })));
-    let _ = super::update(&mut app, manual);
+    let _ = super::super::update(&mut app, manual);
 
-    let agent = AiAgent { id: "fixture-agent".into(), label: "Fixture agent".into() };
+    let agent = AiAgent { id: "main".into(), label: "Fixture agent".into() };
     let ai_message = |event| TaskBoardMessage::Creation(Event::Ai(event));
     for plan in [false, true] {
         app.task_board.create.candidates_loading = false;
@@ -113,33 +121,33 @@ async fn task_board_ai_create_posts_drafts_and_confirms_business_fields_only() {
             }),
             ..Default::default()
         });
-        let generated = complete(super::update(&mut app, ai_message(AiEvent::Generate))).await;
+        let generated = complete(super::super::update(&mut app, ai_message(AiEvent::Generate))).await;
         assert!(matches!(
             generated,
             TaskBoardMessage::Creation(Event::Ai(AiEvent::DraftGenerated { result: Ok(_), .. }))
         ));
-        let _ = super::update(&mut app, generated);
+        let _ = super::super::update(&mut app, generated);
         let edited = if plan { "Edited plan" } else { "Edited task" };
-        let _ = super::update(&mut app, ai_message(AiEvent::EditTitle(Vec::new(), edited.into())));
-        let confirmation = complete(super::update(&mut app, ai_message(AiEvent::Confirm))).await;
+        let _ = super::super::update(&mut app, ai_message(AiEvent::EditTitle(Vec::new(), edited.into())));
+        let confirmation = complete(super::super::update(&mut app, ai_message(AiEvent::Confirm))).await;
         if plan {
             assert!(matches!(
                 confirmation,
                 TaskBoardMessage::Creation(Event::Submitted { result: Err(_), .. })
             ));
-            let _ = super::update(&mut app, confirmation);
-            let retried = complete(super::update(&mut app, ai_message(AiEvent::Confirm))).await;
+            let _ = super::super::update(&mut app, confirmation);
+            let retried = complete(super::super::update(&mut app, ai_message(AiEvent::Confirm))).await;
             assert!(matches!(
                 retried,
                 TaskBoardMessage::Creation(Event::Submitted { result: Ok(_), .. })
             ));
-            let _ = super::update(&mut app, retried);
+            let _ = super::super::update(&mut app, retried);
         } else {
             assert!(matches!(
                 confirmation,
                 TaskBoardMessage::Creation(Event::Submitted { result: Ok(_), .. })
             ));
-            let _ = super::update(&mut app, confirmation);
+            let _ = super::super::update(&mut app, confirmation);
         }
     }
 
@@ -147,15 +155,11 @@ async fn task_board_ai_create_posts_drafts_and_confirms_business_fields_only() {
     let drafts: Vec<_> =
         requests.iter().filter(|(path, _)| path.ends_with("/tasks/draft")).collect();
     assert_eq!(drafts.len(), 2);
-    for ((_, body), plan) in drafts.into_iter().zip([false, true]) {
-        assert_eq!(
-            body,
-            &json!({
-                "text": "Draft me\n\nInclude tests",
-                "agent_id": "fixture-agent", "model_source": "session_model", "use_plan_skill": plan,
-            })
-        );
-    }
+    let fixture = task_board_handoff_fixture();
+    let mut plain_request = fixture["request"].clone();
+    plain_request["use_plan_skill"] = json!(false);
+    assert_eq!(drafts[0].1, plain_request);
+    assert_eq!(drafts[1].1, fixture["request"]);
     let singles: Vec<_> = requests.iter().filter(|(path, _)| path.ends_with("/tasks")).collect();
     assert_eq!(singles.len(), 2);
     assert_eq!(singles[0].1["title"], "Manual creation");
@@ -166,15 +170,123 @@ async fn task_board_ai_create_posts_drafts_and_confirms_business_fields_only() {
     assert_eq!(trees[0], trees[1]);
     let tree = &trees[0].1;
     assert_eq!(tree["project_id"], "project-test");
-    assert_eq!(tree["draft"]["title"], "Edited plan");
-    assert_eq!(tree["draft"]["children"][0]["subtask_phase"], 1);
-    assert_eq!(tree["label_ids"], json!(["fixture-label"]));
+    let mut edited = fixture["preview"].clone();
+    edited["title"] = fixture["edited_title"].clone();
+    assert_eq!(tree["draft"], edited);
+    assert_eq!(tree["label_ids"], json!([fixture["label_id"]]));
     for body in [&singles[1].1, tree] {
         for key in ["agent_id", "model_source", "model", "reasoning_effort", "use_plan_skill"] {
             assert!(body.get(key).is_none());
             assert!(body["metadata"].get(key).is_none());
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_board_handoff_e2e_saves_and_reopens_project_step() {
+    use crate::app::{App, Message, Screen, views::workflow_manager};
+    use desktop_task_model::workflow::{default_task_workflow, task_workflow_snapshot_for_gateway};
+    use desktop_workflow_ui::workflow_manager::{
+        HandoffComposerAction, HandoffTarget, ProjectWorkflowDrawerEvent as Drawer,
+        WorkflowManagerMessage as Event,
+    };
+    use iced_runtime::futures::futures::StreamExt;
+    use serde_json::json;
+
+    async fn save(app: &mut App) {
+        let command = workflow_manager::update_app(app, Event::ProjectDrawer(Drawer::SaveHandoff));
+        let mut stream = iced_runtime::task::into_stream(command).expect("workflow save command");
+        let applied = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while let Some(action) = stream.next().await {
+                if let iced_runtime::Action::Output(Message::WorkflowManager(
+                    event @ Event::ProjectWorkflowApplied { .. },
+                )) = action
+                {
+                    return event;
+                }
+            }
+            panic!("expected workflow save response");
+        })
+        .await
+        .expect("workflow save timeout");
+        assert!(matches!(&applied, Event::ProjectWorkflowApplied { result: Ok(Some(_)), .. }));
+        let _ = workflow_manager::update_app(app, applied);
+    }
+
+    let _guard = RECORDING_GATEWAY.lock().await;
+    let gateway = DesktopRecordingGateway::start();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().display().to_string();
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::WorkflowManager;
+    app.navigation_tabs.project_path = Some(path.clone());
+    let snapshot = task_workflow_snapshot_for_gateway(&default_task_workflow().into());
+    let generation = app.workflow_manager.begin_project_workflow_load(&path).unwrap();
+    let _ = workflow_manager::update_app(
+        &mut app,
+        Event::ProjectWorkflowLoaded {
+            path: path.clone(),
+            generation,
+            result: Ok(Some(snapshot.clone())),
+        },
+    );
+    let open = |app: &mut App| {
+        let _ = workflow_manager::update_app(
+            app,
+            Event::ProjectDrawer(Drawer::OpenStageModal {
+                path: path.clone(),
+                status_key: "running".into(),
+            }),
+        );
+        assert_eq!(app.workflow_manager.project_handoff_modal_path(), Some(path.as_str()));
+    };
+    let contract = task_board_handoff_fixture();
+    let handoff = serde_json::from_value(contract["handoff"].clone()).unwrap();
+    open(&mut app);
+    let _ = workflow_manager::update_app(
+        &mut app,
+        Event::ProjectDrawer(Drawer::ChangeHandoff(handoff)),
+    );
+    save(&mut app).await;
+    assert!(app.workflow_manager.project_handoff_modal_path().is_none());
+
+    let toggle = |app: &mut App| {
+        let _ = workflow_manager::update_app(
+            app,
+            Event::HandoffComposer {
+                target: HandoffTarget::Project,
+                action: HandoffComposerAction::Workflow(false),
+            },
+        );
+    };
+    open(&mut app);
+    toggle(&mut app);
+    let _ = workflow_manager::update_app(&mut app, Event::ProjectDrawer(Drawer::Close));
+    open(&mut app);
+    assert!(
+        app.workflow_manager.begin_project_handoff_edit(&path).is_none(),
+        "cancelled handoff edit must not be saved on reopening",
+    );
+    toggle(&mut app);
+    save(&mut app).await;
+
+    let requests = gateway.finish();
+    let saves: Vec<_> = requests.iter().filter(|(path, _)| path.ends_with("/workflow")).collect();
+    assert_eq!(saves.len(), 2);
+    assert_eq!(
+        saves[0].1,
+        json!({"status_key": "running", "expected_workflow": snapshot, "handoff": contract["handoff"]}),
+    );
+    let mut edited = contract["handoff"].clone();
+    edited["execution"].as_object_mut().unwrap().remove("workflow_enabled");
+    assert_eq!(saves[1].1["handoff"], edited);
+    let running = saves[1].1["expected_workflow"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["status_key"] == "running")
+        .unwrap();
+    assert_eq!(running["handoff"], contract["handoff"]);
 }
 
 struct DesktopRecordingGateway {
@@ -255,12 +367,11 @@ impl DesktopRecordingGateway {
                     headers.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_string();
                 let mut status = "200 OK";
                 let response = if path.ends_with("/tasks/draft") {
-                    let children = if body["use_plan_skill"] == true {
-                        json!([{"title":"Child","description":"Child work","subtask_phase":1}])
-                    } else {
-                        json!([])
-                    };
-                    json!({"title":"Draft","description":"Generated work","children":children})
+                    let mut preview = task_board_handoff_fixture()["preview"].clone();
+                    if body["use_plan_skill"] != true {
+                        preview["children"] = json!([]);
+                    }
+                    preview
                 } else if path.ends_with("/tasks/tree") {
                     if requests.iter().any(|(previous, _)| previous == &path) {
                         json!({"root_task_id":"desktop-task","tasks":[{"id":"desktop-task","title":body["draft"]["title"],"kind":"finite","status":"queued","created_at_ms":1,"updated_at_ms":1}]})
@@ -268,6 +379,16 @@ impl DesktopRecordingGateway {
                         status = "400 Bad Request";
                         json!({"message":"Fixture confirmation error"})
                     }
+                } else if path.ends_with("/workflow") && body.get("handoff").is_some() {
+                    let mut workflow = body["expected_workflow"].clone();
+                    let step = workflow["steps"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|step| step["status_key"] == body["status_key"])
+                        .unwrap();
+                    step["handoff"] = body["handoff"].clone();
+                    json!({"project_id": "project-test", "workflow": workflow})
                 } else if path.contains("projects/resolve") {
                     json!({"project": {"id":"project-test", "name":"test", "directory":body["directory"], "display_path":"test", "status":"ready", "created_at_ms":1,"updated_at_ms":1,"git":{"is_repo":false,"has_uncommitted_changes":false}}})
 

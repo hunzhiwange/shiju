@@ -115,7 +115,7 @@ fn base_layout_clamps_sidebar_overlay_width_inputs() {
     app.navigation_panels.show_settings = false;
     app.workspace_state.hovered_recent_project = Some("/tmp/vibe-window-hovered".to_string());
 
-    let element = super::build_base_layout(&app, 40.0, 80.0, 1.25, 0.0, 1.0, 0.0, 0.0);
+    let element = super::build_base_layout(&app, 40.0, 80.0, 1.25, 0.0, 1.0, 0.0);
 
     std::hint::black_box(element);
 }

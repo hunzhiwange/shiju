@@ -9,6 +9,7 @@
 
 mod acp_options;
 mod archived_delete;
+mod mcp_tools;
 mod message_ops;
 mod raw_commit;
 mod session_ops;
@@ -53,6 +54,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/chat/stream/{request_id}/stop", post(chat_stream_stop))
         .route("/session", get(ui_session_list).post(ui_session_create))
         .route("/session/status", get(ui_session_status))
+        .route("/session/mcp-tools", get(mcp_tools::list))
         .route("/session/{session_id}/acp-options", get(acp_options::get).put(acp_options::set))
         .route(
             "/session/{session_id}/acp-model-source",

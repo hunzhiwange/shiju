@@ -247,6 +247,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::ModelInputChanged(_)
             | ChatMessage::SessionToolBucketToggled(_)
             | ChatMessage::SessionToolSelectorTabSelected(_)
+            | ChatMessage::SessionMcpToolsLoaded(_, _)
             | ChatMessage::OpenSessionToolSelectorTab(_)
             | ChatMessage::SessionToolSelectorSearchChanged(_)
             | ChatMessage::SessionToolSelectorSkillDirectoryScopeChanged(_)

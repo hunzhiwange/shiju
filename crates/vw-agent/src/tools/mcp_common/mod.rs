@@ -218,8 +218,12 @@ pub(crate) async fn open_server_peer(
     timeout: Duration,
     closed: tokio_util::sync::CancellationToken,
     form_owner: Option<crate::plugins::mcp_elicitation::FormOwner>,
+    supports_elicitation: bool,
 ) -> anyhow::Result<RunningMcpPeer> {
-    mcp_client::open_server_peer(std::sync::Arc::new(AgentMcpHost), server, timeout, closed, form_owner).await
+    mcp_client::open_server_peer(
+        std::sync::Arc::new(AgentMcpHost { supports_elicitation }),
+        server, timeout, closed, form_owner,
+    ).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -235,7 +239,7 @@ pub(crate) async fn open_connection_check_peer(
     cleanup: Option<ConnectionCheckCleanup>,
 ) -> anyhow::Result<RunningMcpPeer> {
     mcp_client::open_connection_check_peer(
-        std::sync::Arc::new(AgentMcpHost),
+        std::sync::Arc::new(AgentMcpHost { supports_elicitation: false }),
         server,
         timeout,
         http_io,
@@ -245,8 +249,11 @@ pub(crate) async fn open_connection_check_peer(
     .await
 }
 
-struct AgentMcpHost;
+struct AgentMcpHost {
+    supports_elicitation: bool,
+}
 impl mcp_client::client::ClientHost for AgentMcpHost {
+    fn supports_elicitation(&self) -> bool { self.supports_elicitation }
     fn runtime_stdio_cwd(&self, server: &McpServerStdio) -> anyhow::Result<Option<std::path::PathBuf>> {
         runtime_stdio_cwd(server)
     }

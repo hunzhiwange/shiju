@@ -304,7 +304,8 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
         serde_json::to_vec(&serde_json::json!({
             "mcpServers":[
                 {"name":"selected", "command":"python3", "args":[script]},
-                {"name":"unselected", "command":"python3", "args":[script]}
+                {"name":"unselected", "command":"python3", "args":[script]},
+                {"name":"offline", "command":workspace.path().join("missing-mcp-server")}
             ]
         }))
         .unwrap(),
@@ -320,7 +321,7 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
     runtime.block_on(H::update_config(serde_json::json!({
         "agents": {
             "main": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["file_read"],"defaults":{"mcp":{"mode":"fixed","value":["selected"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]},
-            "reviewer": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["skill","file_read"],"defaults":{"mcp":{"mode":"fixed","value":[]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]}
+            "reviewer": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["skill","file_read"],"defaults":{"mcp":{"mode":"fixed","value":["selected","offline"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]}
         }
     }))).unwrap();
     for name in ["researcher", "coder", "explore"] {
@@ -332,7 +333,14 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
             }, "system_prompt":"NATIVE_DEFAULT_RULE", "skill_policy":"strict", "allowed_skills":["review"]}}
         }))).unwrap();
     }
-    for name in ["main", "reviewer", "researcher", "coder", "explore"] {
+    for (name, allowed_tools, expects_mcp_search) in [
+        ("main", Some(vec!["file_read".into(), vw_api_chat::INHERIT_MCP_TOOLS.into()]), true),
+        ("reviewer", None, true),
+        ("reviewer", Some(vec!["file_read".into()]), false),
+        ("researcher", None, false),
+        ("coder", Some(vec!["skill".into(), "file_read".into(), "AgentTool".into()]), false),
+        ("explore", None, false),
+    ] {
         let session_id = format!("ses_defaults_{}", uuid::Uuid::new_v4());
         H::enqueue(vec![
             llm_runtime::StreamEvent::Delta("ready".into()),
@@ -348,11 +356,7 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
             ],
             model: None,
             agent: Some(name.into()),
-            allowed_tools: if name == "main" {
-                Some(vec!["file_read".into(), vw_api_chat::INHERIT_MCP_TOOLS.into()])
-            } else {
-                Some(vec!["skill".into(), "file_read".into(), "AgentTool".into()])
-            },
+            allowed_tools,
             options: Some(serde_json::json!({"full_access":false})),
             ..Default::default()
         };
@@ -383,14 +387,15 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
         assert!(captured[0].system.iter().any(|body| body.contains("NATIVE_DEFAULT_RULE")));
         assert_eq!(captured[0].model.as_deref(), Some("model-recovery/original"));
         let discovery = captured[0].tool_specs.iter().find(|spec| spec.id == "tool_search");
-        if name == "main" {
+        if expects_mcp_search {
             let discovery = discovery.expect("selected MCP must reach the first model request");
             assert!(discovery.description.contains("selected"));
             assert!(!discovery.description.contains("unselected"));
-            assert!(!captured[0].tool_specs.iter().any(|spec| spec.id.starts_with("mcp__")));
+            assert!(!discovery.description.contains("offline"));
         } else {
-            assert!(discovery.is_none(), "fixed empty MCP list must isolate worker sessions");
+            assert!(discovery.is_none(), "the request did not authorize MCP discovery");
         }
+        assert!(!captured[0].tool_specs.iter().any(|spec| spec.id.starts_with("mcp__")));
 
         let bodies = captured[0]
             .messages

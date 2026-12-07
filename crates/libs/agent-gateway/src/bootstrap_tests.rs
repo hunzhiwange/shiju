@@ -171,13 +171,14 @@ fn gateway_route_summary_lists_tenant_policy_and_client_api_entries() {
 fn gateway_route_summary_lists_all_documented_routes() {
     let routes = documented_gateway_routes();
     let diagnostics_routes = if cfg!(target_os = "macos") { 4 } else { 0 };
-    assert_eq!(routes.len(), 264 + diagnostics_routes);
+    assert_eq!(routes.len(), 265 + diagnostics_routes);
     for (method, path) in [
         ("POST", "/v1/agent-scheduler/projects/{project_id}/tasks/draft"),
         ("POST", "/v1/agent-scheduler/projects/{project_id}/tasks/tree"),
         ("GET", "/v1/agent-scheduler/projects/{project_id}/tasks/{task_id}/reply-target"),
         ("POST", "/v1/agent-scheduler/projects/{project_id}/tasks/{task_id}/copy"),
         ("POST", "/v1/files/create"),
+        ("GET", "/v1/session/mcp-tools"),
         ("POST", "/v1/session/{session_id}/dynamic-tools/hosts"),
         ("PUT", "/v1/session/{session_id}/dynamic-tools"),
         ("GET", "/v1/session/{session_id}/dynamic-tools/calls"),

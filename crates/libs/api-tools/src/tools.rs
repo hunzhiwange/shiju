@@ -205,6 +205,21 @@ pub struct ListToolSpecsResponse {
     pub items: Vec<ToolSpecDto>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionMcpToolsQuery {
+    pub directory: Option<String>,
+    pub session_id: Option<String>,
+    pub agent: String,
+}
+
+/// Display metadata from the session's MCP discovery catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionMcpTool {
+    pub id: String,
+    pub display_name: String,
+    pub description: String,
+}
+
 /// 工具使用 DTO。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolUseDto {

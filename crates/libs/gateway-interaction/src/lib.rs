@@ -12,6 +12,7 @@ impl GatewayInteractionClient {
 }
 
 mod tools_api;
+pub use vw_api_tools::{SessionMcpTool, SessionMcpToolsQuery};
 mod question_api;
 mod permission_api;
 mod control_api;

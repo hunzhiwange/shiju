@@ -15,6 +15,7 @@ use crate::app::state::{MAIN_AGENT_KEY, QuickMessageGitCommitAction, SessionTool
 use crate::app::{App, Message, QueueItem, message, models};
 use iced::Task;
 use ordered_id as id;
+use std::sync::Arc;
 use std::time::Duration;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 
@@ -1069,6 +1070,29 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 let runtime = app.current_session_runtime_mut();
                 runtime.tool_selector.select_tab(tab);
             }
+            if tab == SessionToolSelectorTab::Tools {
+                let runtime = app.current_session_runtime();
+                let Some(scope) = app.session_mcp_tools_query(&runtime) else {
+                    return Task::none();
+                };
+                let cached = runtime.session_mcp_tools
+                    .filter(|(previous, _)| previous.as_ref() == &scope)
+                    .map(|(_, tools)| tools)
+                    .unwrap_or_default();
+                let scope = Arc::new(scope);
+                app.current_session_runtime_mut().session_mcp_tools = Some((scope.clone(), cached));
+                let request = scope.clone();
+                return Task::perform(
+                    async move {
+                        gateway_interaction::GatewayInteractionClient::new(
+                            crate::app::gateway_client()?.transport().clone(),
+                        )
+                        .session_mcp_tools(&request)
+                        .await
+                    },
+                    move |result| Message::Chat(ChatMessage::SessionMcpToolsLoaded(scope.clone(), result)),
+                );
+            }
             if tab == SessionToolSelectorTab::Agent {
                 let status = Task::perform(
                     async {
@@ -1099,6 +1123,29 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             } else {
                 Task::none()
             }
+        }
+        ChatMessage::SessionMcpToolsLoaded(scope, result) => {
+            if app.session_mcp_tools_query(&app.current_session_runtime()).as_ref() != Some(scope.as_ref()) {
+                return Task::none();
+            }
+            let runtime = app.current_session_runtime_mut();
+            let Some((_, tools)) = runtime.session_mcp_tools.as_mut()
+                .filter(|(current, _)| Arc::ptr_eq(current, &scope))
+            else {
+                return Task::none();
+            };
+            match result {
+                Ok(items) => *tools = items.into(),
+                Err(error) => {
+                    *tools = Arc::default();
+                    return app.show_localized_toast(
+                        crate::app::state::ToastKind::Error,
+                        "加载工具列表失败：%s",
+                        vec![error.into()],
+                    );
+                }
+            }
+            Task::none()
         }
         ChatMessage::OpenSessionToolSelectorTab(tab) => {
             use desktop_chat_input::popovers::{Popover, close, toggle};

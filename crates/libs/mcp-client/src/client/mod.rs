@@ -24,6 +24,7 @@ pub use wire_stdio::ProbeChild;
 
 /// Host actions used by an existing connection; identity and cancellation stay explicit.
 pub trait ClientHost: Send + Sync {
+    fn supports_elicitation(&self) -> bool { true }
     fn runtime_stdio_cwd(&self, server: &McpServerStdio) -> anyhow::Result<Option<std::path::PathBuf>>;
     fn http_headers<'a>(&'a self, server: &'a agent_client_protocol::McpServerHttp, owner: Option<&'a crate::FormOwner>)
         -> std::pin::Pin<Box<dyn Future<Output = anyhow::Result<Option<HeaderMap>>> + Send + 'a>>;
@@ -323,12 +324,12 @@ async fn open_server_peer_inner(
 ) -> anyhow::Result<RunningMcpPeer> {
     let connection_check = check_http_io.is_some();
     let mut peer_client = NoopClient::with_cancellation(closed, timeout);
-    if form_owner.is_some() {
+    if form_owner.is_some() && host.supports_elicitation() {
         peer_client.info.capabilities.elicitation =
             Some(rmcp::model::ElicitationCapability { schema_validation: Some(true) });
+        peer_client.form_owner = form_owner.clone();
     }
     peer_client.host = Some(host.clone());
-    peer_client.form_owner = form_owner;
     peer_client.form_server = server_name(&server).to_owned();
     let responses = peer_client.raw_responses.clone();
     let server = &server;
@@ -394,7 +395,7 @@ async fn open_server_peer_inner(
             .with_context(|| format!("failed to initialize MCP peer '{}'", server.name))?
         }
         McpServer::Http(server) => {
-            let scoped_headers = host.http_headers(server, peer_client.form_owner.as_ref()).await?;
+            let scoped_headers = host.http_headers(server, form_owner.as_ref()).await?;
             let client = if connection_check {
                 connection_check_http_client(&server.headers, timeout)
             } else if let Some(headers) = scoped_headers {

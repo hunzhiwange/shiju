@@ -17,6 +17,7 @@ use desktop_session::message::chat::input::{
     },
 };
 use desktop_ui_controls::overlays::AboveOverlay;
+use gateway_interaction::{GatewayInteractionClient, SessionMcpTool, SessionMcpToolsQuery};
 use iced::widget::{Id, Space, column, container, operation, text_editor};
 use iced::{Element, Task};
 
@@ -100,6 +101,73 @@ fn configured_tools<'a>(app: &'a App, detail: &Detail) -> &'a [String] {
         .unwrap_or_default()
 }
 
+fn mcp_tools_query(app: &App, detail: &Detail) -> Option<SessionMcpToolsQuery> {
+    let summary = detail.summary.value.as_ref()?;
+    Some(SessionMcpToolsQuery {
+        directory: super::composer_root(app).map(str::to_owned),
+        session_id: Some(detail.id.clone()),
+        agent: summary.agent.as_deref().unwrap_or(crate::app::state::MAIN_AGENT_KEY).into(),
+    })
+}
+
+fn mcp_tools<'a>(app: &App, detail: &'a Detail) -> &'a [SessionMcpTool] {
+    detail.mcp_tools.value.as_ref()
+        .filter(|(scope, _)| mcp_tools_query(app, detail).as_ref() == Some(scope))
+        .map_or(&[], |(_, tools)| tools.as_slice())
+}
+
+fn refresh_mcp_tools(app: &mut App) -> Task<Message> {
+    let Some(scope) = super::visible_detail(app).and_then(|detail| mcp_tools_query(app, detail))
+    else {
+        return Task::none();
+    };
+    let request = app.subagents.next_request();
+    let Some(detail) = super::visible_detail_mut(app) else { return Task::none() };
+    detail.mcp_tools.pending = Some(request);
+    let client = crate::app::gateway_client();
+    Task::perform(
+        async move {
+            let result = match client {
+                Ok(client) => GatewayInteractionClient::new(client.transport().clone())
+                    .session_mcp_tools(&scope)
+                    .await,
+                Err(error) => Err(error),
+            };
+            (scope, result)
+        },
+        move |(scope, result)| message(Event::McpToolsLoaded(request, scope, result)),
+    )
+}
+
+pub(super) fn mcp_tools_loaded(
+    app: &mut App,
+    request: u64,
+    scope: SessionMcpToolsQuery,
+    result: Result<Vec<SessionMcpTool>, String>,
+) -> Task<Message> {
+    let current = super::visible_detail(app).is_some_and(|detail| {
+        detail.mcp_tools.pending == Some(request)
+            && mcp_tools_query(app, detail).as_ref() == Some(&scope)
+    });
+    if !current {
+        return Task::none();
+    }
+    let Some(detail) = super::visible_detail_mut(app) else { return Task::none() };
+    match result {
+        Ok(tools) => detail.mcp_tools.finish(request, Some((scope, tools))),
+        Err(error) => {
+            detail.mcp_tools.finish(request, None);
+            detail.mcp_tools.value = None;
+            return app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "加载工具列表失败：%s",
+                vec![error.into()],
+            );
+        }
+    }
+    Task::none()
+}
+
 pub(super) fn toolbar(
     app: &App,
     i18n: I18n,
@@ -107,6 +175,7 @@ pub(super) fn toolbar(
     state: &State,
 ) -> Element<'static, Message> {
     let tools = configured_tools(app, detail);
+    let show_tools = !tools.is_empty() || detail.summary.value.is_some();
     let add = state.menu == Some(Menu::Add);
     let close = event(detail.scroll.clone(), Action::Menu(None));
     let trigger = shared::attachment_trigger(
@@ -123,7 +192,7 @@ pub(super) fn toolbar(
             i18n,
             state.section,
             false,
-            !tools.is_empty(),
+            show_tools,
             |section| event(detail.scroll.clone(), Action::Section(section)),
             |section| section_view(app, i18n, detail, state, section, tools),
             None,
@@ -137,7 +206,7 @@ pub(super) fn toolbar(
         (Menu::Tools, FileMenuSection::Tools, ComposerIcon::Tools, "工具"),
         (Menu::Skills, FileMenuSection::Skills, ComposerIcon::Skill, "技能"),
     ] {
-        if menu == Menu::Tools && tools.is_empty() {
+        if menu == Menu::Tools && !show_tools {
             continue;
         }
         let opened = state.menu == Some(menu);
@@ -195,18 +264,25 @@ fn section_view(
     };
     let experts_only =
         experts.then(|| crate::app::components::chat_panel::tool_selector::expert_skills(app));
+    let mcp = mcp_tools(app, detail);
     let input = SelectorInput {
         i18n,
-        show_tools: !tools.is_empty(),
+        show_tools: !tools.is_empty() || tab == SessionToolSelectorTab::Tools,
         active_tab: tab,
         tool_selector: &state.selector,
-        base_tools: tools.to_vec(),
+        base_tools: tools
+            .iter()
+            .filter(|id| !config_tools::is_mcp_dynamic_tool_id(id))
+            .cloned()
+            .chain(mcp.iter().map(|tool| tool.id.clone()))
+            .collect(),
+        mcp_tools: mcp,
         selected_agent_key: "",
         main_agent_key: crate::app::state::MAIN_AGENT_KEY,
         agents: &[],
         skills: experts_only.as_deref().unwrap_or(&app.skills_settings.catalog),
         skills_loading: app.skills_settings.loading,
-        inventory_empty: tools.is_empty(),
+        inventory_empty: detail.mcp_tools.value.is_none() && !detail.mcp_tools.failed,
         started: true,
         acp_installed: &app.acp_settings.installed,
         acp_icons: &app.acp_settings.icons,
@@ -361,11 +437,17 @@ fn slash_sections(app: &App, detail: &Detail, state: &State) -> Vec<SlashPalette
             .collect(),
         tools: configured_tools(app, detail)
             .iter()
+            .filter(|id| !config_tools::is_mcp_dynamic_tool_id(id))
             .map(|tool| SlashPaletteCandidate {
                 id: tool.clone(),
                 label: crate::app::state::tool_display_name(tool),
                 description: None,
             })
+            .chain(mcp_tools(app, detail).iter().map(|tool| SlashPaletteCandidate {
+                id: tool.id.clone(),
+                label: tool.display_name.clone(),
+                description: Some(tool.description.clone()),
+            }))
             .collect(),
         ..Default::default()
     };
@@ -507,11 +589,17 @@ pub(super) fn update(app: &mut App, child: &str, id: Id, action: Action) -> Task
             state.selector.set_query(String::new());
             state.suggestions.clear_files();
             state.suggestions.clear_slash();
+            if menu == Some(Menu::Tools) {
+                return refresh_mcp_tools(app);
+            }
         }
         Action::Section(section) => {
             if state.section != section {
                 state.section = section;
                 state.selector.set_query(String::new());
+                if section == Some(FileMenuSection::Tools) {
+                    return refresh_mcp_tools(app);
+                }
             }
         }
         Action::PickFiles => {

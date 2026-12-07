@@ -164,6 +164,53 @@ fn finished_subagent() -> GatewaySubagentSummary {
     }
 }
 
+fn echo_mcp_tool() -> SessionMcpTool {
+    SessionMcpTool {
+        id: "mcp__selected__echo".into(),
+        display_name: "selected: Echo Tool".into(),
+        description: "Echo a message".into(),
+    }
+}
+
+#[test]
+fn subagent_tool_search_ignores_an_earlier_catalog_response() {
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.session_state.active_session_id = Some("parent".into());
+    let _ = update(&mut app, Event::Open("child".into()));
+
+    let detail = app.subagents.selected.as_mut().unwrap();
+    let mut summary = finished_subagent();
+    summary.agent = Some("reviewer".into());
+    summary.can_followup = true;
+    detail.summary.value = Some(summary);
+    let editor = detail.scroll.clone();
+    let open_tools = Event::Composer(
+        editor,
+        composer::Action::Context(composer_context::Action::Menu(Some(
+            composer_context::Menu::Tools,
+        ))),
+    );
+    let _ = update(&mut app, open_tools.clone());
+    let first = visible_detail(&app).unwrap().mcp_tools.pending.unwrap();
+    let _ = update(&mut app, open_tools);
+    let latest = visible_detail(&app).unwrap().mcp_tools.pending.unwrap();
+
+    let scope = SessionMcpToolsQuery {
+        directory: Some("/project".into()),
+        session_id: Some("child".into()),
+        agent: "reviewer".into(),
+    };
+    let _ = update(&mut app, Event::McpToolsLoaded(first, scope.clone(), Ok(Vec::new())));
+    assert_eq!(visible_detail(&app).unwrap().mcp_tools.pending, Some(latest));
+
+    let catalog = vec![echo_mcp_tool()];
+    let _ = update(&mut app, Event::McpToolsLoaded(latest, scope.clone(), Ok(catalog.clone())));
+    assert_eq!(visible_detail(&app).unwrap().mcp_tools.value, Some((scope, catalog)));
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("parent"));
+}
+
 #[test]
 fn workflow_child_uses_live_output_until_stored_history_arrives() {
     let (mut app, _) = App::new();

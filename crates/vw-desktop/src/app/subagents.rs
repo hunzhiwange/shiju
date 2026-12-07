@@ -3,6 +3,7 @@
 use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 
 use desktop_workspace::views::project::layout::subagents::{Action, Entry, Status};
+use gateway_interaction::{SessionMcpTool, SessionMcpToolsQuery};
 use iced::Task;
 #[cfg(test)]
 use session_ui_types::ChatMessage;
@@ -37,6 +38,7 @@ pub enum Event {
     DetailLoaded(u64, Option<GatewaySubagentSummary>),
     HistoryLoaded(u64, Option<Arc<Transcript>>),
     ExecutionHistoryLoaded(u64, Option<Arc<Transcript>>, Option<String>),
+    McpToolsLoaded(u64, SessionMcpToolsQuery, Result<Vec<SessionMcpTool>, String>),
     Transcript(iced::widget::Id, history::Action),
     Composer(iced::widget::Id, composer::Action),
     ComposerFinished(u64, String, bool, ReplySource),
@@ -62,6 +64,7 @@ impl fmt::Debug for Event {
             Self::DetailLoaded(..) => "DetailLoaded",
             Self::HistoryLoaded(..) => "HistoryLoaded",
             Self::ExecutionHistoryLoaded(..) => "ExecutionHistoryLoaded",
+            Self::McpToolsLoaded(..) => "McpToolsLoaded",
             Self::Transcript(..) => "Transcript",
             Self::Composer(..) => "Composer",
             Self::ComposerFinished(..) => "ComposerFinished",
@@ -126,6 +129,7 @@ struct Detail {
     id: String,
     summary: Load<GatewaySubagentSummary>,
     history: Load<Arc<Transcript>>,
+    mcp_tools: Load<(SessionMcpToolsQuery, Vec<SessionMcpTool>)>,
     projection: Option<Transcript>,
     plan_run_projection: Option<(SharedChatMessages, bool, Transcript)>,
     live: live::State,
@@ -142,6 +146,7 @@ impl Detail {
             id,
             summary: Load::default(),
             history: Load::default(),
+            mcp_tools: Load::default(),
             projection: None,
             plan_run_projection: None,
             live: live::State::default(),
@@ -511,6 +516,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::ExecutionHistoryLoaded(request, history, agent) => {
             execution::history_loaded(app, request, history, agent)
+        }
+        Event::McpToolsLoaded(request, scope, result) => {
+            composer_context::mcp_tools_loaded(app, request, scope, result)
         }
         Event::DetailLoaded(request, data)
             if app.subagents.is_current(app)

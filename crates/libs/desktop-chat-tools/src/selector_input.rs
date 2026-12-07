@@ -6,6 +6,7 @@ pub struct SelectorInput<'a> {
  pub active_tab: SessionToolSelectorTab,
  pub tool_selector: &'a SessionToolSelectorState,
  pub base_tools: Vec<String>,
+ pub mcp_tools: &'a [gateway_interaction::SessionMcpTool],
  pub selected_agent_key: &'a str,
  pub main_agent_key: &'a str,
  pub agents: &'a [desktop_settings_agents::state::DelegateAgentSettingsEntry],

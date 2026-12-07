@@ -79,6 +79,7 @@ pub fn session_tool_selector_popover(app: &SelectorFixture) -> iced::Element<'_,
         } else {
             Vec::new()
         },
+        mcp_tools: &[],
         selected_agent_key: runtime.agent.as_deref().unwrap_or("main"),
         main_agent_key: "main",
         agents: &app.agents_settings.entries,

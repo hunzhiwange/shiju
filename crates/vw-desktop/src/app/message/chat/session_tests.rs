@@ -383,6 +383,40 @@ fn session_agent_selection_switches_selectable_tools_to_selected_agent_range() {
 }
 
 #[test]
+fn session_mcp_inventory_ignores_global_and_obsolete_results() {
+    use gateway_interaction::SessionMcpTool;
+    use std::sync::Arc;
+
+    let (mut app, _task) = crate::app::App::new();
+    app.agents_settings.registered_tools = Some(vec!["mcp__global__run".into()]);
+    let scope = Arc::new(app.session_mcp_tools_query(&app.current_session_runtime()).unwrap());
+    let obsolete_request = Arc::new(scope.as_ref().clone());
+    app.current_session_runtime_mut().session_mcp_tools = Some((scope.clone(), Arc::default()));
+    let tool = SessionMcpTool {
+        id: "mcp__selected__run".into(),
+        display_name: "selected: Run".into(),
+        description: "Run the fixture".into(),
+    };
+
+    let _ = super::update(&mut app, super::ChatMessage::SessionMcpToolsLoaded(
+        obsolete_request,
+        Ok(vec![tool.clone()]),
+    ));
+    assert!(app.session_mcp_tools(&app.current_session_runtime()).is_empty());
+
+    let _ = super::update(&mut app, super::ChatMessage::SessionMcpToolsLoaded(
+        scope,
+        Ok(vec![tool]),
+    ));
+    assert_eq!(
+        app.session_tool_inventory(&app.current_session_runtime()).base_tools,
+        ["mcp__selected__run"],
+    );
+    app.current_session_runtime_mut().agent = Some("reviewer".into());
+    assert!(app.session_mcp_tools(&app.current_session_runtime()).is_empty());
+}
+
+#[test]
 fn open_session_tool_selector_tab_selects_and_toggles_popover() {
     use crate::app::state::SessionToolSelectorTab;
 

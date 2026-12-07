@@ -39,6 +39,7 @@ pub(super) fn classify_route(route: &GatewayRouteEntry) -> Option<RouteCoverage>
         ("POST", "/v1/mcp/apps/call") => {
             Some("session-bound MCP App tool calls have no CLI command")
         }
+        ("GET", "/v1/session/mcp-tools") => Some("desktop session tool picker catalog"),
         ("POST", "/v1/agent/{key}/copy") => Some("agent profile copy has no CLI command"),
         ("POST", "/v1/agent-scheduler/projects/{project_id}/tasks/{task_id}/copy") => {
             Some("task board copy has no CLI command")

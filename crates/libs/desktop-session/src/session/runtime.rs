@@ -288,9 +288,17 @@ pub fn request_tools<R>(
     settings: &AgentsSettingsState,
     runtime: &SessionRuntimeState<R>,
 ) -> Option<Vec<String>> {
+    request_tools_from_inventory(settings, runtime, &tool_inventory(settings, runtime))
+}
+
+pub fn request_tools_from_inventory<R>(
+    settings: &AgentsSettingsState,
+    runtime: &SessionRuntimeState<R>,
+    inventory: &SessionToolInventory,
+) -> Option<Vec<String>> {
     let mut allowed_tools = allowed_tools_for_request(
         &runtime.tool_selector,
-        &tool_inventory(settings, runtime),
+        inventory,
         settings.registered_tools.as_ref().unwrap_or(&settings.available_tools),
     );
     let agent = runtime.agent.as_deref().unwrap_or(MAIN_AGENT_KEY);

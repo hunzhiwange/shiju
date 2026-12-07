@@ -375,6 +375,7 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("GET", "/v1/session", "sessions"),
         client_route("POST", "/v1/session", "create session"),
         client_route("GET", "/v1/session/status", "session status"),
+        client_route("GET", "/v1/session/mcp-tools", "session MCP tool catalog"),
         client_route(
             "POST",
             "/v1/session/{session_id}/dynamic-tools/hosts",

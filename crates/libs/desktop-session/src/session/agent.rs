@@ -104,6 +104,10 @@ pub struct SessionRuntimeState<RenderState> {
     pub restore_model_from_history: bool,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub tool_selector: SessionToolSelectorState,
+    pub session_mcp_tools: Option<(
+        std::sync::Arc<gateway_interaction::SessionMcpToolsQuery>,
+        std::sync::Arc<[gateway_interaction::SessionMcpTool]>,
+    )>,
     /// 是否启用任务模式
     pub task_mode_enabled: bool,
     /// 是否将本轮聊天包装为临时工作流执行
@@ -196,6 +200,7 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             restore_model_from_history: false,
             reasoning_effort: None,
             tool_selector: SessionToolSelectorState::default(),
+            session_mcp_tools: None,
             task_mode_enabled: false,
             workflow_mode_enabled: false,
             goal_mode_enabled: true,

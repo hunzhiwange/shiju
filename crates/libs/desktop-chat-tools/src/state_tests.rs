@@ -244,9 +244,10 @@ fn labels_and_descriptions_cover_all_groups() {
         .map(|group| (group.label(), group.description()))
         .collect::<Vec<_>>();
 
-    assert_eq!(labels.len(), 8);
+    assert_eq!(labels.len(), 9);
     assert!(labels.contains(&("文件", "读取、写入和修改工作区文件。")));
     assert!(labels.contains(&("其他", "当前未归类的工具。")));
+    assert_eq!(tool_group("mcp__server__run"), SessionToolGroup::Mcp);
 }
 
 #[test]

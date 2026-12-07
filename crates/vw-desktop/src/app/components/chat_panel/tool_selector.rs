@@ -85,6 +85,7 @@ pub(crate) fn session_tool_selector_picker(
         } else {
             Vec::new()
         },
+        mcp_tools: app.session_mcp_tools(&runtime),
         selected_agent_key: runtime.agent.as_deref().unwrap_or(crate::app::state::MAIN_AGENT_KEY),
         main_agent_key: crate::app::state::MAIN_AGENT_KEY,
         agents: &app.agents_settings.entries,

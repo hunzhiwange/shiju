@@ -9,8 +9,15 @@ use tokio_util::sync::CancellationToken;
 use vw_api_transport::TenantScope;
 use crate::tools::Tool;
 
-pub(crate) fn host() -> Arc<dyn ConnectionHost> { Arc::new(PluginConnectionHost) }
-struct PluginConnectionHost;
+pub(crate) fn host() -> Arc<dyn ConnectionHost> {
+    Arc::new(PluginConnectionHost { supports_elicitation: true })
+}
+pub(crate) fn catalog_host() -> Arc<dyn ConnectionHost> {
+    Arc::new(PluginConnectionHost { supports_elicitation: false })
+}
+struct PluginConnectionHost {
+    supports_elicitation: bool,
+}
 impl ConnectionHost for PluginConnectionHost {
     fn request_abort(&self) -> Result<Option<CancellationToken>> {
         let context = crate::tools::current_tool_use_context();
@@ -38,7 +45,9 @@ impl ConnectionHost for PluginConnectionHost {
         crate::agent_apps::mcp::revocation::runtime_selection_is_current(server, tenant)
     }
     fn open_peer(&self, server: McpServer, startup: Duration, closed: CancellationToken, owner: Option<FormOwner>) -> HostFuture<'_, RunningMcpPeer> {
-        Box::pin(crate::tools::mcp_common::open_server_peer(server, startup, closed, owner))
+        Box::pin(crate::tools::mcp_common::open_server_peer(
+            server, startup, closed, owner, self.supports_elicitation,
+        ))
     }
     fn discover<'a>(&'a self, server: McpServer, management: acp_config::McpServerManagement,
         existing_ids: &'a [&'a str], pool: Arc<McpSessionConnections>) -> HostFuture<'a, Vec<Arc<dyn Tool>>> {

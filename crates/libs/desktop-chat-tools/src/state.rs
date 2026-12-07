@@ -33,12 +33,13 @@ pub enum SessionToolGroup {
     Collaboration,
     Memory,
     Integration,
+    Mcp,
     Other,
 }
 
 impl SessionToolGroup {
     /// ALL 使用的固定配置值。
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Files,
         Self::Search,
         Self::Execute,
@@ -46,6 +47,7 @@ impl SessionToolGroup {
         Self::Collaboration,
         Self::Memory,
         Self::Integration,
+        Self::Mcp,
         Self::Other,
     ];
 
@@ -62,6 +64,7 @@ impl SessionToolGroup {
             Self::Collaboration => "协作",
             Self::Memory => "记忆",
             Self::Integration => "系统",
+            Self::Mcp => "MCP",
             Self::Other => "其他",
         }
     }
@@ -79,6 +82,7 @@ impl SessionToolGroup {
             Self::Collaboration => "委托代理、提问、计划和任务协作。",
             Self::Memory => "读写长期记忆与上下文记录。",
             Self::Integration => "系统配置、状态和集成能力。",
+            Self::Mcp => "",
             Self::Other => "当前未归类的工具。",
         }
     }
@@ -700,6 +704,7 @@ pub fn tool_group(tool_id: &str) -> SessionToolGroup {
         | "exit_worktree" => SessionToolGroup::Collaboration,
         "memory_recall" | "memory_store" | "memory_forget" => SessionToolGroup::Memory,
         "batch" => SessionToolGroup::Integration,
+        id if id.starts_with("mcp__") => SessionToolGroup::Mcp,
         _ => SessionToolGroup::Other,
     }
 }

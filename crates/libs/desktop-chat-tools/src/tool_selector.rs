@@ -295,6 +295,8 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
     };
     manual_tools.sort();
     manual_tools.dedup();
+    let mcp_tools = runtime.mcp_tools.iter().map(|tool| (tool.id.as_str(), tool))
+        .collect::<std::collections::HashMap<_, _>>();
     let query = runtime.tool_selector.query().to_string();
 
     let selected_agent_key = runtime.selected_agent_key;
@@ -308,6 +310,9 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
     let filtered_manual_tools = manual_tools
         .iter()
         .filter(|tool_id| {
+            if let Some(tool) = mcp_tools.get(tool_id.as_str()) {
+                return matches_query(&query, &[&tool.id, &tool.display_name, &tool.description]);
+            }
             let display_name = tool_display_name(tool_id);
             matches_query(
                 &query,
@@ -464,7 +469,7 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
         }
         SessionToolSelectorTab::Tools => {
             if filtered_manual_tools.is_empty() {
-                let empty_message = if manual_tools.is_empty() {
+                let empty_message = if manual_tools.is_empty() && runtime.inventory_empty {
                     i18n.__("等待网关返回可用工具列表。")
                 } else {
                     i18n.__("没有匹配的工具。")
@@ -499,8 +504,11 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
                         .filter(|tool_id| tool_group(tool_id) == group)
                         .cloned()
                         .collect::<Vec<_>>();
-                    let group_title =
-                        format!("{} {}", i18n.__(group.label()), i18n.__(group.description()));
+                    let group_title = if group == SessionToolGroup::Mcp {
+                        group.label().to_owned()
+                    } else {
+                        format!("{} {}", i18n.__(group.label()), i18n.__(group.description()))
+                    };
                     let header = row![
                         button(
                             row![
@@ -549,10 +557,9 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
                         let mut rows = column![].spacing(4);
                         for tool_id in group_tools {
                             let selected = runtime.tool_selector.is_manual_tool_selected(&tool_id);
-                            let tool_label = format!(
-                                "{} · {}",
-                                i18n.__(&tool_id),
-                                tool_id
+                            let tool_label = mcp_tools.get(tool_id.as_str()).map_or_else(
+                                || format!("{} · {}", i18n.__(&tool_id), tool_id),
+                                |tool| tool.display_name.clone(),
                             );
                             let check: Element<'_, Message> = if selected {
                                 icon_svg(Icon::Check)

@@ -1020,6 +1020,17 @@ pub fn resolve_delegate_policy(
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned);
 
+    let has_fixed_mcp = defaults
+        .as_ref()
+        .is_some_and(|defaults| defaults.mcp_fixed && !defaults.effective.mcp.is_empty());
+    let default_tools = |mut configured: Vec<String>| {
+        // Resolve the marker against the live catalog after the fixed server filter.
+        if has_fixed_mcp && configured.iter().all(|tool| !tool.starts_with("mcp__")) {
+            configured.push(INHERIT_MCP_TOOLS.to_string());
+        }
+        configured
+    };
+
     // 交互式主代理使用请求工具选择及会话的实时目录。
     if config_agent::can_delegate_from_agent(&agent_name) {
         let allowed_tools = if agent_name == config_agent::SHIJU_BUTLER_AGENT_KEY
@@ -1035,7 +1046,7 @@ pub fn resolve_delegate_policy(
                     });
                     requested
                 }
-                None => configured,
+                None => default_tools(configured),
             })
         } else {
             explicit_allowed_tools
@@ -1053,8 +1064,9 @@ pub fn resolve_delegate_policy(
         });
     }
 
-    let mut registered_tools = explicit_allowed_tools
-        .unwrap_or_else(|| normalize_tool_ids(config.allowed_tools).unwrap_or_default());
+    let mut registered_tools = explicit_allowed_tools.unwrap_or_else(|| {
+        default_tools(normalize_tool_ids(config.allowed_tools).unwrap_or_default())
+    });
     registered_tools.retain(|tool| {
         !matches!(tool.trim().to_ascii_lowercase().as_str(), "agenttool" | "agent_tool" | "agent")
     });

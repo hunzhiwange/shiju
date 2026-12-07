@@ -182,6 +182,11 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     /// 切换会话工具弹窗标签
     SessionToolSelectorTabSelected(desktop_chat_tools::state::SessionToolSelectorTab),
 
+    SessionMcpToolsLoaded(
+        std::sync::Arc<gateway_interaction::SessionMcpToolsQuery>,
+        Result<Vec<gateway_interaction::SessionMcpTool>, String>,
+    ),
+
     /// 从底部栏打开会话工具弹窗并选中指定 TAB；同一 TAB 再点则关闭。
     OpenSessionToolSelectorTab(desktop_chat_tools::state::SessionToolSelectorTab),
 

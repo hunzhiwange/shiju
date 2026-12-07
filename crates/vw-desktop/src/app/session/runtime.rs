@@ -4,6 +4,7 @@ use super::{App, EMPTY_SESSION_ID};
 use crate::app::state::{SessionRuntimeState, SessionToolInventory};
 use config_agent_profile::{AgentDefault, AgentRuntime};
 use desktop_settings_agents::state::{AgentsSettingsState, MAIN_AGENT_KEY};
+use gateway_interaction::{SessionMcpTool, SessionMcpToolsQuery};
 
 fn sync_draft_agent_runtime(
     runtime: &mut SessionRuntimeState,
@@ -236,14 +237,48 @@ impl App {
         &self,
         runtime: &SessionRuntimeState,
     ) -> SessionToolInventory {
-        desktop_session::session::runtime::tool_inventory(&self.agents_settings, runtime)
+        let mut inventory = desktop_session::session::runtime::tool_inventory(&self.agents_settings, runtime);
+        inventory.base_tools.retain(|id| !config_tools::is_mcp_dynamic_tool_id(id));
+        inventory.base_tools.extend(self.session_mcp_tools(runtime).iter().map(|tool| tool.id.clone()));
+        inventory
+    }
+
+    pub(crate) fn session_mcp_tools_query(
+        &self,
+        runtime: &SessionRuntimeState,
+    ) -> Option<SessionMcpToolsQuery> {
+        if runtime.acp_agent.is_some() {
+            return None;
+        }
+        let session_id = self.session_state.active_session_id.clone();
+        let directory = session_id.as_deref().and_then(|id| self.known_session_directory(id))
+            .or_else(|| runtime.draft.as_ref().map(|draft| draft.directory.clone()))
+            .or_else(|| self.navigation_tabs.project_path.clone());
+        Some(SessionMcpToolsQuery {
+            directory,
+            session_id,
+            agent: runtime.agent.as_deref().unwrap_or(MAIN_AGENT_KEY).into(),
+        })
+    }
+
+    pub(crate) fn session_mcp_tools<'a>(
+        &self,
+        runtime: &'a SessionRuntimeState,
+    ) -> &'a [SessionMcpTool] {
+        runtime.session_mcp_tools.as_ref()
+            .filter(|(scope, _)| self.session_mcp_tools_query(runtime).as_ref() == Some(scope.as_ref()))
+            .map_or(&[], |(_, tools)| tools.as_ref())
     }
 
     pub(crate) fn session_allowed_tools_for_request(
         &self,
         runtime: &SessionRuntimeState,
     ) -> Option<Vec<String>> {
-        desktop_session::session::runtime::request_tools(&self.agents_settings, runtime)
+        use desktop_session::session::runtime::{request_tools, request_tools_from_inventory};
+        if self.session_mcp_tools(runtime).is_empty() {
+            return request_tools(&self.agents_settings, runtime);
+        }
+        request_tools_from_inventory(&self.agents_settings, runtime, &self.session_tool_inventory(runtime))
     }
 
     pub(crate) fn mark_active_session_viewed(&mut self) {

@@ -324,13 +324,24 @@ const CODER_TOOLS: &[&str] = &[
     "file_edit",
     "apply_patch",
     "bash",
+    "bash_wait",
+    "bash_cancel",
     "ls",
     "glob",
     "grep",
     "computer_control",
 ];
 const MAIN_TOOLS: &[&str] = config_tools::DEFAULT_ENABLED_TOOL_IDS;
-const DOCUMENT_TOOLS: &[&str] = &["file_read", "ls", "glob", "skill", "bash", "computer_control"];
+const DOCUMENT_TOOLS: &[&str] = &[
+    "file_read",
+    "ls",
+    "glob",
+    "skill",
+    "bash",
+    "bash_wait",
+    "bash_cancel",
+    "computer_control",
+];
 const PPT_SKILLS: &[&str] = &["officecli", "officecli-pptx"];
 const EXCEL_SKILLS: &[&str] = &["officecli", "officecli-xlsx"];
 const TASK_PLAN_TOOLS: &[&str] = &[
@@ -342,6 +353,8 @@ const TASK_PLAN_TOOLS: &[&str] = &[
     "grep",
     "skill",
     "bash",
+    "bash_wait",
+    "bash_cancel",
     "computer_control",
 ];
 
@@ -369,6 +382,8 @@ const CODER_PERMISSION: &str = r#"{
     "file_edit": "allow",
     "apply_patch": "allow",
     "bash": "allow",
+    "bash_wait": "allow",
+    "bash_cancel": "allow",
     "ls": "allow",
     "glob": "allow",
     "grep": "allow"
@@ -382,6 +397,8 @@ const MAIN_PERMISSION: &str = r#"{
     "file_edit": "allow",
     "apply_patch": "allow",
     "bash": "allow",
+    "bash_wait": "allow",
+    "bash_cancel": "allow",
     "ls": "allow",
     "glob": "allow",
     "grep": "allow"
@@ -392,7 +409,9 @@ const DOCUMENT_PERMISSION: &str = r#"{
     "ls": "allow",
     "glob": "allow",
     "skill": "allow",
-    "bash": "ask"
+    "bash": "ask",
+    "bash_wait": "allow",
+    "bash_cancel": "allow"
 }"#;
 
 const TASK_PLAN_PERMISSION: &str = r#"{
@@ -404,7 +423,9 @@ const TASK_PLAN_PERMISSION: &str = r#"{
     "glob": "allow",
     "grep": "allow",
     "skill": "allow",
-    "bash": "ask"
+    "bash": "ask",
+    "bash_wait": "allow",
+    "bash_cancel": "allow"
 }"#;
 
 pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
@@ -707,7 +728,11 @@ pub fn merged_agent_configs(
             builtin.enabled = value.enabled;
             builtin.allow_as_subagent &= value.allow_as_subagent;
             if spec.allow_as_subagent && !value.allowed_tools.is_empty() {
-                builtin.allowed_tools.retain(|tool| value.allowed_tools.contains(tool));
+                let bash_selected = value.allowed_tools.iter().any(|tool| tool == "bash");
+                builtin.allowed_tools.retain(|tool| {
+                    value.allowed_tools.contains(tool)
+                        || (bash_selected && matches!(tool.as_str(), "bash_wait" | "bash_cancel"))
+                });
             }
             if spec.kind == BuiltinAgentKind::Butler {
                 builtin.allowed_tools.clone_from(&value.allowed_tools);

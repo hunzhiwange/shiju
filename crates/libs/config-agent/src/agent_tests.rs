@@ -210,6 +210,23 @@ fn builtin_agent_configs_apply_role_specific_permissions() {
     assert_eq!(main.permission["file_write"], "allow");
     assert_eq!(main.permission["skill"], "ask");
 
+    for key in super::builtin_agent_keys() {
+        let config = super::builtin_agent_config(key).expect("builtin preset");
+        let bash_selected = config.allowed_tools.iter().any(|tool| tool == "bash");
+        for follow_up in ["bash_wait", "bash_cancel"] {
+            assert_eq!(
+                config.allowed_tools.iter().any(|tool| tool == follow_up),
+                bash_selected,
+                "{key}: {follow_up}"
+            );
+            assert_eq!(
+                config.permission[follow_up].as_str(),
+                bash_selected.then_some("allow"),
+                "{key}: {follow_up}"
+            );
+        }
+    }
+
     let explore = super::builtin_agent_config("explore").expect("explore preset");
     assert_eq!(explore.mode, "subagent");
     assert_eq!(explore.permission["*"], "deny");
@@ -261,6 +278,7 @@ fn merged_agent_configs_fill_builtin_metadata_and_preserve_custom_entries() {
         super::AgentDefinitionConfig {
             provider: "openrouter".into(),
             model: "coder-model".into(),
+            allowed_tools: vec!["file_read".into(), "bash".into()],
             ..Default::default()
         },
     );
@@ -280,6 +298,7 @@ fn merged_agent_configs_fill_builtin_metadata_and_preserve_custom_entries() {
     assert!(coder.description.is_some());
     assert!(coder.builtin);
     assert_eq!(coder.model, "coder-model");
+    assert_eq!(coder.allowed_tools, ["file_read", "bash", "bash_wait", "bash_cancel"]);
 
     let custom = merged.get("custom").expect("custom agent");
     assert_eq!(custom.label.as_deref(), Some("Custom"));

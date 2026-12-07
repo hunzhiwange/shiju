@@ -309,6 +309,91 @@ async fn handoff_composer_step_form_keyboard_edits_identity_targets_and_name() {
 }
 
 #[test]
+fn project_preview_stays_selected_after_canceling_or_saving_preset_stage() {
+    use super::{WorkflowManagerEffect, WorkflowManagerMessage::*};
+    use desktop_task_model::workflow::{default_task_workflow, lifecycle_dto_from_task_workflow};
+
+    let mut registry = TaskWorkflowRegistry::new();
+    let mut state = WorkflowManagerState::from_registry(&registry);
+    let workflow_id = default_task_workflow().id;
+    let workflow = registry.workflow_by_id(workflow_id).unwrap();
+    let preset_id = state.workflow_ids().into_iter().find(|id| id.as_str() != workflow_id).unwrap();
+    update(&mut state, &mut registry, SelectWorkflow(preset_id.clone()));
+    let project_path = "/project";
+    let generation = state.begin_project_workflow_load(project_path).unwrap();
+    assert!(state.finish_project_workflow(project_path, generation, Ok(None), false));
+
+    let edit = EditCatalogStatus {
+        workflow_id: workflow_id.to_string(),
+        status_key: workflow.initial_status_key,
+        from_project_preview: true,
+    };
+    update(&mut state, &mut registry, edit.clone());
+    assert!(state.draft.is_some());
+    update(&mut state, &mut registry, CancelDraft);
+    assert!(state.draft.is_none());
+    assert!(state.show_project_workflow);
+    assert_eq!(state.selected_workflow_id(), Some(preset_id.as_str()));
+
+    update(&mut state, &mut registry, edit);
+    update(&mut state, &mut registry, SaveDraft);
+    let Some(WorkflowManagerEffect::SaveLifecycle { select_workflow_id, body, .. }) =
+        state.take_pending_effect()
+    else {
+        panic!("expected a preset save");
+    };
+    assert_eq!(body.workflow.id, workflow_id);
+    let workflows = registry
+        .all_workflows()
+        .into_iter()
+        .map(|workflow| lifecycle_dto_from_task_workflow(workflow, true))
+        .collect();
+    update(
+        &mut state,
+        &mut registry,
+        LifecycleWorkflowSaved { select_workflow_id, result: Ok(workflows) },
+    );
+    assert!(state.draft.is_none());
+    assert!(state.show_project_workflow);
+    assert_eq!(state.selected_workflow_id(), Some(preset_id.as_str()));
+}
+
+#[test]
+fn project_handoff_modal_edits_only_the_open_stage_for_its_project() {
+    use super::ProjectWorkflowDrawerEvent::ChangeHandoff;
+    use desktop_task_model::workflow::{default_task_workflow, task_workflow_snapshot_for_gateway};
+
+    let mut registry = TaskWorkflowRegistry::new();
+    let mut state = WorkflowManagerState::from_registry(&registry);
+    let preset = registry.workflow_by_id(default_task_workflow().id).unwrap();
+    let mut snapshot = task_workflow_snapshot_for_gateway(&preset);
+    let key = preset.initial_status_key.as_str();
+    let path = "/project";
+    let generation = state.begin_project_workflow_load(path).unwrap();
+    assert!(state.finish_project_workflow(path, generation, Ok(Some(snapshot.clone())), false));
+    assert!(!state.open_project_handoff_modal("/other".into(), key));
+    assert!(state.open_project_handoff_modal(path.into(), key));
+    assert_eq!(state.project_handoff_modal_path(), Some(path));
+    assert!(state.project_drawer_path().is_none());
+
+    let handoff = StepHandoff::Member { member_id: "member".into() };
+    update(
+        &mut state,
+        &mut registry,
+        WorkflowManagerMessage::ProjectDrawer(ChangeHandoff(handoff.clone())),
+    );
+    assert!(state.take_pending_effect().is_none());
+    let edit = state.begin_project_handoff_edit(path).unwrap();
+    assert_eq!(edit.status_key, key);
+    assert_eq!(edit.handoff, handoff);
+    assert_eq!(edit.expected_workflow.as_ref(), Some(&snapshot));
+    snapshot.steps.iter_mut().find(|step| step.status_key == key).unwrap().handoff = handoff;
+    assert!(state.finish_project_workflow(path, edit.generation, Ok(Some(snapshot)), true));
+    assert!(state.project_handoff_modal_path().is_none());
+    assert!(state.show_project_workflow);
+}
+
+#[test]
 fn step_updates_keep_references_and_terminal_handoffs_consistent() {
     let mut registry = TaskWorkflowRegistry::new();
     let mut state = WorkflowManagerState::from_registry(&registry);
@@ -348,24 +433,29 @@ fn step_updates_keep_references_and_terminal_handoffs_consistent() {
 }
 
 #[tokio::test]
-async fn step_member_picker_uses_only_supplied_login_identity() {
+async fn step_member_picker_uses_the_supplied_gateway_identity() {
+    use vw_api_transport::DEFAULT_USER_ID;
+
     let mut renderer = Renderer::new(Font::DEFAULT, 14.0.into(), Some("tiny-skia")).await.unwrap();
     let i18n = I18n::new(DesktopLocale::English);
     let mut draft = WorkflowDraft::empty();
     let mut status = WorkflowDraftStatus::new("triage", "Triage", StatusRole::Backlog);
     status.handoff = StepHandoff::Member { member_id: "unavailable".into() };
     draft.statuses.push(status);
-    draft.identities = vec![
+    let mut state = WorkflowManagerState::from_registry(&TaskWorkflowRegistry::new());
+    state.draft = Some(draft);
+    state.set_handoff_identities(vec![
         HandoffIdentity { id: "worker".into(), label: "Worker".into(), is_agent: true },
-        HandoffIdentity { id: "signed_in".into(), label: "Signed in user".into(), is_agent: false },
-    ];
+        HandoffIdentity { id: DEFAULT_USER_ID.into(), label: "Local user".into(), is_agent: false },
+    ]);
+    let draft = state.draft.as_ref().unwrap();
     let mut scene =
-        EditorScene::new(build_status_row(i18n, 0, &draft.statuses[0], &draft), &mut renderer, 456);
+        EditorScene::new(build_status_row(i18n, 0, &draft.statuses[0], draft), &mut renderer, 456);
     let member = scene.bounds(&[0, 4, 1]);
     scene.open_menu(&mut renderer, &Theme::Dark, member, "member");
     assert!(scene.key(&mut renderer, Key::Named(Named::End), None).is_empty());
     assert!(matches!(scene.key(&mut renderer, Key::Named(Named::Enter), None).as_slice(),
-        [Message::WorkflowManager(WorkflowManagerMessage::DraftStatusHandoffChanged { index: 0, handoff: StepHandoff::Member { member_id } })] if member_id == "signed_in"));
+        [Message::WorkflowManager(WorkflowManagerMessage::DraftStatusHandoffChanged { index: 0, handoff: StepHandoff::Member { member_id } })] if member_id == DEFAULT_USER_ID));
 }
 
 #[test]

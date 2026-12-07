@@ -17,7 +17,7 @@ use vw_api_agent_scheduler::{
     TASK_TITLE_COLOR_METADATA_KEY, TASK_TYPE_METADATA_KEY,
 };
 use vw_api_transport::common::TimestampMs;
-use vw_api_task::{TaskPoolWorkflowSnapshotDto};
+use vw_api_task::{TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStepHandoffDto};
 
 use crate::domain::{AssigneeId, TaskId, TeamId};
 use crate::lifecycle_bridge::{
@@ -157,18 +157,17 @@ impl AgentSchedulerStore {
         expected: Option<&TaskPoolWorkflowSnapshotDto>,
         workflow: &TaskPoolWorkflowSnapshotDto,
     ) -> Result<Option<String>> {
-        self.replace_task_board_workflow_checked(context, expected, workflow, None)
+        self.replace_task_board_workflow_checked(context, expected, workflow, WorkflowChange::Preset)
     }
 
-    /// Check the effective default handoffs when editing a project that has no saved snapshot.
+    /// Save an entry rule without applying it to tasks that are already in the step.
     pub fn replace_task_board_workflow_handoff(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         expected: Option<&TaskPoolWorkflowSnapshotDto>,
         workflow: &TaskPoolWorkflowSnapshotDto,
     ) -> Result<Option<String>> {
-        let default = expected.is_none().then(crate::lifecycle_bridge::builtin_task_workflow_snapshot);
-        self.replace_task_board_workflow_checked(context, expected, workflow, default.as_ref())
+        self.replace_task_board_workflow_checked(context, expected, workflow, WorkflowChange::Handoff)
     }
 
     fn replace_task_board_workflow_checked(
@@ -176,11 +175,11 @@ impl AgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         expected: Option<&TaskPoolWorkflowSnapshotDto>,
         workflow: &TaskPoolWorkflowSnapshotDto,
-        default: Option<&TaskPoolWorkflowSnapshotDto>,
+        change: WorkflowChange,
     ) -> Result<Option<String>> {
         let workflow = normalize_workflow_transitions(workflow.clone());
         if let Some(store) = postgres_provider(self, context)? {
-            return store.replace_task_board_workflow(context, expected, &workflow, default);
+            return store.replace_task_board_workflow(context, expected, &workflow, change);
         }
         let scope = context.storage_scope()?;
         let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
@@ -203,8 +202,22 @@ impl AgentSchedulerStore {
             let rows = statement.query_map(params![platform_id, company_id, project_id], map_task_row)?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        if let Some(conflict) = workflow_task_conflicts(&tasks, current.as_ref().or(default), &workflow) {
-            return Ok(Some(conflict));
+        let drafts = match workflow_task_updates(&tasks, current.as_ref(), &workflow, change) {
+            Ok(drafts) => drafts,
+            Err(conflict) => return Ok(Some(conflict)),
+        };
+        for (task_id, metadata) in drafts {
+            tx.execute(
+                "UPDATE scheduler_tasks SET status = 'draft', metadata_json = ?1
+                 WHERE platform_id = ?2 AND company_id = ?3 AND project_id = ?4 AND id = ?5",
+                params![
+                    serde_json::to_string(&metadata)?,
+                    platform_id,
+                    company_id,
+                    project_id,
+                    task_id.as_str(),
+                ],
+            )?;
         }
 
         upsert_workflow_with_conn(&tx, &scope, &workflow)?;
@@ -1210,14 +1223,26 @@ pub(super) fn workflow_changed(
     (current != expected).then(|| "项目工作流已被修改，请刷新后再保存".to_string())
 }
 
-pub(super) fn workflow_task_conflicts(
-    tasks: &[StoredAgentTask],
+#[derive(Clone, Copy)]
+pub(super) enum WorkflowChange {
+    Preset,
+    Handoff,
+}
+
+pub(super) fn workflow_task_updates<'a>(
+    tasks: &'a [StoredAgentTask],
     current_workflow: Option<&TaskPoolWorkflowSnapshotDto>,
     workflow: &TaskPoolWorkflowSnapshotDto,
-) -> Option<String> {
+    change: WorkflowChange,
+) -> std::result::Result<Vec<(&'a TaskId, Map<String, Value>)>, String> {
+    let preset = matches!(change, WorkflowChange::Preset);
+    let default = (!preset && current_workflow.is_none())
+        .then(crate::lifecycle_bridge::builtin_task_workflow_snapshot);
+    let current = current_workflow.or(default.as_ref()).map(LifecycleBridge::new);
     let bridge = LifecycleBridge::new(workflow);
     let mut incompatible = BTreeMap::new();
     let mut executing = BTreeMap::new();
+    let mut drafts = Vec::new();
     for task in tasks {
         if bool_metadata_field(&task.metadata, "task_board.deleted")
             || bool_metadata_field(&task.metadata, "task_board.archived")
@@ -1225,13 +1250,38 @@ pub(super) fn workflow_task_conflicts(
             continue;
         }
         let key = crate::task_board::task_board_status_key(task);
-        if agent_scheduler_control_status(task.status) || task.status == AgentTaskStatus::Running {
+        let old_handoff = current
+            .as_ref()
+            .and_then(|bridge| bridge.step(&key).ok())
+            .map(|step| &step.handoff);
+        let new_handoff = bridge.step(&key).ok().map(|step| &step.handoff);
+        let handoff_changed = current.is_some() && old_handoff != new_handoff;
+        if !preset && !handoff_changed {
+            continue;
+        }
+        let active = agent_scheduler_control_status(task.status)
+            || task.status == AgentTaskStatus::Running;
+        let queued = task.status == AgentTaskStatus::Queued;
+        if active
+            || (!preset && queued
+                && matches!(old_handoff, Some(TaskPoolWorkflowStepHandoffDto::Agent { .. })))
+        {
             *executing.entry(key).or_insert(0) += 1;
-        } else if bridge.status(&key).is_err() || current_workflow.is_some_and(|old| {
-            old.steps.iter().find(|step| step.status_key == key).map(|step| &step.handoff)
-                != workflow.steps.iter().find(|step| step.status_key == key).map(|step| &step.handoff)
-        }) {
+        } else if bridge.status(&key).is_err() || (preset && handoff_changed) {
             *incompatible.entry(key).or_insert(0) += 1;
+        } else if !preset && queued
+            && task.kind == AgentTaskKind::Finite
+            && matches!(new_handoff, Some(TaskPoolWorkflowStepHandoffDto::Agent { .. }))
+        {
+            // Old non-agent stages can contain legacy queued tasks. Keep their board stage
+            // while preventing the new entry rule from making them eligible to dispatch.
+            if task.metadata.is_object() || task.metadata.is_null() {
+                let mut metadata = task.metadata.as_object().cloned().unwrap_or_default();
+                metadata.insert("task_board.status_key".into(), json!(key));
+                drafts.push((&task.id, metadata));
+            } else {
+                *incompatible.entry(key).or_insert(0) += 1;
+            }
         }
     }
     let describe = |counts: BTreeMap<String, usize>| {
@@ -1245,7 +1295,11 @@ pub(super) fn workflow_task_conflicts(
     if !executing.is_empty() {
         conflicts.push(format!("正在执行的任务状态：{}", describe(executing)));
     }
-    (!conflicts.is_empty()).then(|| conflicts.join("。"))
+    if conflicts.is_empty() {
+        Ok(drafts)
+    } else {
+        Err(conflicts.join("。"))
+    }
 }
 
 fn validate_new_task(task: &NewAgentTask) -> Result<()> {

@@ -3,6 +3,7 @@ use super::view::{HandoffKind, handoff_destination, handoff_identity};
 use super::*;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
+use desktop_ui_controls::icons::default_acp_icon;
 use desktop_ui_controls::system_settings_common::{
     icons::{icon_btn_svg_style, icon_svg},
     settings_close_button, settings_divider, settings_panel_style,
@@ -12,6 +13,7 @@ use iced::widget::{column, svg};
 #[derive(Debug, Clone)]
 pub enum ProjectWorkflowDrawerEvent {
     Open(String),
+    OpenStageModal { path: String, status_key: String },
     Close,
     Manage,
     Reload,
@@ -24,8 +26,8 @@ pub enum ProjectWorkflowDrawerEvent {
 #[derive(Debug, Clone)]
 pub(super) struct ProjectWorkflowDrawer {
     pub(super) path: String,
+    is_modal: bool,
     identities: Vec<HandoffIdentity>,
-    identity_error: bool,
     pub(super) step: Option<StepEditor>,
 }
 
@@ -50,10 +52,29 @@ impl WorkflowManagerState {
         self.dismiss_dialogs();
         self.project_drawer = Some(ProjectWorkflowDrawer {
             path,
+            is_modal: false,
             identities: Vec::new(),
-            identity_error: false,
             step: None,
         });
+    }
+
+    pub fn open_project_handoff_modal(&mut self, path: String, status_key: &str) -> bool {
+        let Some(step) = self
+            .project_workflow(Some(&path))
+            .filter(|project| !project.busy)
+            .and_then(|project| project.definition.as_ref())
+            .and_then(|workflow| StepEditor::from_workflow(workflow, status_key))
+        else {
+            return false;
+        };
+        self.dismiss_dialogs();
+        self.project_drawer = Some(ProjectWorkflowDrawer {
+            path,
+            is_modal: true,
+            identities: Vec::new(),
+            step: Some(step),
+        });
+        true
     }
 
     pub fn close_project_drawer(&mut self) {
@@ -63,20 +84,25 @@ impl WorkflowManagerState {
     }
 
     pub fn project_drawer_path(&self) -> Option<&str> {
-        self.project_drawer.as_ref().map(|drawer| drawer.path.as_str())
+        self.project_drawer
+            .as_ref()
+            .filter(|drawer| !drawer.is_modal)
+            .map(|drawer| drawer.path.as_str())
     }
 
-    pub(super) fn set_project_drawer_identities(
-        &mut self,
-        agents: &[HandoffIdentity],
-        member: &Result<Option<HandoffIdentity>, String>,
-    ) {
+    pub fn project_handoff_modal_path(&self) -> Option<&str> {
+        self.project_drawer
+            .as_ref()
+            .filter(|drawer| drawer.is_modal)
+            .map(|drawer| drawer.path.as_str())
+    }
+
+    pub fn set_handoff_identities(&mut self, identities: Vec<HandoffIdentity>) {
         if let Some(drawer) = &mut self.project_drawer {
-            drawer.identities = agents.to_vec();
-            drawer.identity_error = member.is_err();
-            if let Ok(Some(member)) = member {
-                drawer.identities.push(member.clone());
-            }
+            drawer.identities.clone_from(&identities);
+        }
+        if let Some(draft) = &mut self.draft {
+            draft.identities = identities;
         }
     }
 
@@ -93,14 +119,7 @@ impl WorkflowManagerState {
         match event {
             EditStep(key) => {
                 drawer.step = key.and_then(|key| {
-                    let workflow = project.definition.as_ref()?;
-                    let status = workflow.statuses.iter().find(|status| status.key == key)?;
-                    if !handoff_editable(status) {
-                        return None;
-                    }
-                    let handoff =
-                        workflow.steps.iter().find(|step| step.status_key == key)?.handoff.clone();
-                    Some(StepEditor::new(key, handoff))
+                    StepEditor::from_workflow(project.definition.as_ref()?, &key)
                 });
             }
             ChangeHandoff(handoff) => {
@@ -138,7 +157,9 @@ impl WorkflowManagerState {
     }
 
     pub(super) fn finish_project_drawer_save(&mut self, path: &str) {
-        if let Some(drawer) = &mut self.project_drawer
+        if self.project_handoff_modal_path() == Some(path) {
+            self.project_drawer = None;
+        } else if let Some(drawer) = &mut self.project_drawer
             && drawer.path == path
         {
             drawer.step = None;
@@ -147,6 +168,15 @@ impl WorkflowManagerState {
 }
 
 impl StepEditor {
+    fn from_workflow(workflow: &TaskWorkflow, key: &str) -> Option<Self> {
+        let status = workflow.statuses.iter().find(|status| status.key == key)?;
+        if !handoff_editable(status) {
+            return None;
+        }
+        let handoff = workflow.steps.iter().find(|step| step.status_key == key)?.handoff.clone();
+        Some(Self::new(key.to_owned(), handoff))
+    }
+
     fn new(key: String, handoff: StepHandoff) -> Self {
         Self {
             key,
@@ -173,7 +203,7 @@ fn event(event: ProjectWorkflowDrawerEvent) -> Message {
     Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(event))
 }
 
-fn handoff_editable(status: &OwnedStatusDefinition) -> bool {
+pub(super) fn handoff_editable(status: &OwnedStatusDefinition) -> bool {
     status.enabled && !matches!(status.role, StatusRole::Done | StatusRole::Archived)
 }
 
@@ -245,7 +275,12 @@ pub fn project_drawer<'a>(
             body =
                 body.push(step_row(i18n, drawer, status, &step.handoff, busy, editing.is_some()));
             if let Some(editor) = editing {
-                body = body.push(step_form(i18n, drawer, workflow, status, editor, busy));
+                let fields = step_fields(i18n, drawer, workflow, status, editor)
+                    .push(settings_divider())
+                    .push(step_actions(i18n, editor, busy, EditStep(None)));
+                body = body.push(
+                    container(fields).width(Length::Fill).padding(10).style(settings_panel_style),
+                );
             }
         }
     }
@@ -262,6 +297,44 @@ pub fn project_drawer<'a>(
         .width(Length::Fill)
         .style(settings_panel_style)
         .into()
+}
+
+pub(super) fn project_handoff_modal(
+    state: &WorkflowManagerState,
+    i18n: I18n,
+) -> Option<Element<'_, Message>> {
+    use desktop_ui_controls::system_settings_common::panels::{
+        settings_error_banner, settings_modal_header, settings_modal_layout,
+    };
+
+    let drawer = state.project_drawer.as_ref().filter(|drawer| drawer.is_modal)?;
+    let project = state.project_workflow(Some(&drawer.path))?;
+    let workflow = project.definition.as_ref()?;
+    let editor = drawer.step.as_ref()?;
+    let status = workflow.statuses.iter().find(|status| status.key == editor.key)?;
+    let title = column![
+        text(i18n.__("编辑项目交接")).size(18),
+        text(i18n.__(&status.label)).size(15).wrapping(text::Wrapping::WordOrGlyph),
+        muted(i18n.__("交接设置仅应用于当前项目。")),
+    ]
+    .spacing(4);
+    let header = settings_modal_header(
+        title,
+        settings_close_button(event(ProjectWorkflowDrawerEvent::Close)),
+    );
+    let mut body = step_fields(i18n, drawer, workflow, status, editor);
+    if let Some(error) = &project.error {
+        body = body.push(settings_error_banner(error.as_str()));
+    }
+    let actions = step_actions(i18n, editor, project.busy, ProjectWorkflowDrawerEvent::Close);
+    Some(
+        settings_modal_layout(header, body, Some(actions.into()))
+            .width(Length::Fill)
+            .max_width(620)
+            .height(Length::Fill)
+            .max_height(650)
+            .into(),
+    )
 }
 
 fn step_row<'a>(
@@ -282,10 +355,11 @@ fn step_row<'a>(
         match handoff {
             StepHandoff::KeepAssignee => (i18n.__("负责人不变"), None),
             StepHandoff::Member { member_id } => {
-                (identity_label(drawer, member_id, false), Some(Icon::Person))
+                let icon = icon_svg(Icon::Person, 13.0).into();
+                (identity_label(drawer, member_id, false), Some(icon))
             }
             StepHandoff::Agent { agent_id, .. } => {
-                (identity_label(drawer, agent_id, true), Some(Icon::Robot))
+                (identity_label(drawer, agent_id, true), Some(default_acp_icon(13.0)))
             }
         }
     };
@@ -313,7 +387,7 @@ fn step_row<'a>(
         };
         svg::Style { color: Some(color) }
     });
-    let trailing = row(icon.map(|icon| icon_svg(icon, 13.0).into()))
+    let trailing = row(icon)
         .push(muted(label))
         .extend(editable.then(|| {
             icon_svg(if editing { Icon::ChevronDown } else { Icon::ChevronRight }, 13.0)
@@ -346,14 +420,13 @@ fn step_row<'a>(
     }
 }
 
-fn step_form<'a>(
+fn step_fields<'a>(
     i18n: I18n,
     drawer: &'a ProjectWorkflowDrawer,
     workflow: &TaskWorkflow,
     status: &OwnedStatusDefinition,
     editor: &'a StepEditor,
-    busy: bool,
-) -> Element<'a, Message> {
+) -> iced::widget::Column<'a, Message> {
     use ProjectWorkflowDrawerEvent::*;
     let change = |handoff| event(ChangeHandoff(handoff));
     let current = HandoffKind::from(&editor.handoff);
@@ -381,9 +454,6 @@ fn step_form<'a>(
                     false,
                     change,
                 ));
-                if drawer.identity_error {
-                    choice = choice.push(muted(i18n.__("无法读取当前识矩登录用户，请刷新重试")));
-                }
             }
             if let StepHandoff::Agent { agent_id, .. } = &editor.handoff {
                 choice = choice.push(handoff_identity(
@@ -455,17 +525,25 @@ fn step_form<'a>(
             );
         }
     }
-    fields = fields.push(settings_divider()).push(
-        row![
-            action(i18n.__("取消"), (!busy).then_some(EditStep(None))),
-            button(text(i18n.__(if busy { "保存中…" } else { "保存" })).size(13))
-                .padding([6, 10])
-                .style(primary_action_btn_style)
-                .on_press_maybe((!busy && editor.can_save()).then(|| event(SaveHandoff))),
-        ]
-        .spacing(7),
-    );
-    container(fields).width(Length::Fill).padding(10).style(settings_panel_style).into()
+    fields
+}
+
+fn step_actions(
+    i18n: I18n,
+    editor: &StepEditor,
+    busy: bool,
+    cancel: ProjectWorkflowDrawerEvent,
+) -> iced::widget::Row<'static, Message> {
+    use ProjectWorkflowDrawerEvent::SaveHandoff;
+
+    row![
+        action(i18n.__("取消"), (!busy).then_some(cancel)),
+        button(text(i18n.__(if busy { "保存中…" } else { "保存" })).size(13))
+            .padding([6, 10])
+            .style(primary_action_btn_style)
+            .on_press_maybe((!busy && editor.can_save()).then(|| event(SaveHandoff))),
+    ]
+    .spacing(7)
 }
 
 fn identity_label<'a>(drawer: &'a ProjectWorkflowDrawer, id: &'a str, is_agent: bool) -> &'a str {

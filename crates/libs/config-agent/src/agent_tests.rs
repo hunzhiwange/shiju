@@ -388,6 +388,8 @@ fn merged_builtin_overrides_preserve_editable_metadata_and_builtin_identity() {
     assert_eq!(native.label.as_deref(), Some("识矩原生"));
     assert!(native.builtin && native.enabled);
     assert_eq!(native.runtime, super::AgentRuntime::Native);
+    assert_eq!(native.permission["*"], "deny");
+    assert_eq!(native.permission["move_workflow_step"], "allow");
 
     let coder = merged.get("coder").expect("unconfigured coder");
     let default_coder = super::builtin_agent_config("coder").expect("coder preset");
@@ -530,6 +532,7 @@ fn configured_builtin_override_cannot_broaden_role_safety_boundary() {
     assert_eq!(main.max_depth, 0);
     assert!(!main.hidden);
     assert_eq!(main.permission["*"], "deny");
+    assert_eq!(main.permission["move_workflow_step"], "allow");
     assert_eq!(main.max_iterations, 777);
     assert_eq!(main.provider, "openrouter");
     assert_eq!(main.model, "main-model");
@@ -539,6 +542,7 @@ fn configured_builtin_override_cannot_broaden_role_safety_boundary() {
     assert!(reviewer.allow_as_subagent);
     assert_eq!(reviewer.max_depth, 1);
     assert_eq!(reviewer.permission["*"], "deny");
+    assert!(reviewer.permission.get("move_workflow_step").is_none());
     assert_eq!(reviewer.max_iterations, 888);
     assert_eq!(reviewer.allowed_tools, vec!["file_read"]);
     assert_eq!(reviewer.provider, "openrouter");

@@ -391,6 +391,7 @@ const CODER_PERMISSION: &str = r#"{
 const MAIN_PERMISSION: &str = r#"{
     "*": "deny",
     "AgentTool": "allow",
+    "move_workflow_step": "allow",
     "skill": "ask",
     "file_read": "allow",
     "file_write": "allow",

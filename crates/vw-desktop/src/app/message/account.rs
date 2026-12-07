@@ -87,7 +87,6 @@ pub(crate) fn update(app: &mut App, message: AccountMessage) -> Task<Message> {
         .map(|account| (account.id().to_owned(), account.skill_hub_credential()))
     {
         crate::app::shiju_apps::preview::close(app);
-        app.workflow_manager.clear_handoff_identities();
         tasks.push(crate::app::digital_employees::chat::invalidate_chats(app, previous_account.map(|(_, credential)| credential)));
         tasks.push(crate::app::digital_employees::account_changed(app));
     }

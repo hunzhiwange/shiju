@@ -1,4 +1,5 @@
 use super::handoff_composer;
+use super::project_drawer::{handoff_editable, project_handoff_modal};
 use super::status_catalog::{StatusCatalogRow, status_catalog};
 use super::*;
 use desktop_assets::assets::Icon;
@@ -7,7 +8,7 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_PAGE_TITLE_SIZE, settings_group_header, settings_section_content,
     help::localized_selectable_settings_help_modal,
     icons::icon_btn,
-    panels::{settings_inactive_view, with_settings_modal_escape},
+    panels::{settings_inactive_view, settings_modal_overlay_with_escape, with_settings_modal_escape},
 };
 use iced::widget::column;
 
@@ -113,7 +114,7 @@ pub fn view_content<'a>(
 }
 
 pub fn with_dialog<'a, M: SelectionMessage + 'static>(
-    state: &WorkflowManagerState,
+    state: &'a WorkflowManagerState,
     i18n: desktop_i18n::I18n,
     copied_help: Option<u64>,
     page: Element<'a, M>,
@@ -149,6 +150,11 @@ pub fn with_dialog<'a, M: SelectionMessage + 'static>(
             close.clone(),
         );
         with_settings_modal_escape(modal, close)
+    } else if let Some(card) = project_handoff_modal(state, i18n) {
+        let close = map(Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
+            ProjectWorkflowDrawerEvent::Close,
+        )));
+        settings_modal_overlay_with_escape(page, close, card.map(map))
     } else {
         page
     }
@@ -421,6 +427,7 @@ fn build_catalog_status_row<'a>(
         name = name.on_press(Message::WorkflowManager(WorkflowManagerMessage::EditCatalogStatus {
             workflow_id: entry.workflow_id.to_string(),
             status_key: status.key.clone(),
+            from_project_preview: false,
         }));
     }
     let mut title = row![name].spacing(8).align_y(Alignment::Center);
@@ -623,7 +630,7 @@ fn build_editor<'a>(
                 workflow,
                 entry,
                 editable,
-                show_project,
+                project.filter(|_| show_project),
             ));
         }
     }
@@ -656,10 +663,10 @@ fn workflow_action(
         .into()
 }
 
-fn workflow_action_button(
-    label: &'static str,
+fn workflow_action_button<'a>(
+    label: &'a str,
     style: fn(&Theme, button::Status) -> button::Style,
-) -> button::Button<'static, Message> {
+) -> button::Button<'a, Message> {
     button(text(label).size(13))
         .padding([8, 12])
         .style(style)
@@ -670,18 +677,34 @@ fn build_workflow_status_view<'a>(
     workflow: &TaskWorkflow,
     entry: StatusCatalogRow<'a>,
     editable: bool,
-    show_project: bool,
+    project: Option<&ProjectWorkflow>,
 ) -> Element<'a, Message> {
     let status = entry.status;
     let mut header = row![text(status.label.as_str()).size(15), Space::new().width(Length::Fill)]
         .spacing(6)
         .align_y(Alignment::Center);
+    if let Some(project) = project
+        && handoff_editable(status)
+    {
+        header = header.push(
+            workflow_action_button(i18n.__("编辑项目交接"), rounded_action_btn_style)
+                .on_press_maybe((!project.busy).then(|| {
+                    Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
+                        ProjectWorkflowDrawerEvent::OpenStageModal {
+                            path: project.path.clone(),
+                            status_key: status.key.clone(),
+                        },
+                    ))
+                })),
+        );
+    }
     if editable {
         header = header.push(workflow_action(
-            i18n.__(if show_project { "编辑预设阶段" } else { "编辑阶段" }),
+            i18n.__(if project.is_some() { "编辑预设阶段" } else { "编辑阶段" }),
             WorkflowManagerMessage::EditCatalogStatus {
                 workflow_id: workflow.id.clone(),
                 status_key: status.key.clone(),
+                from_project_preview: project.is_some(),
             },
             rounded_action_btn_style,
         ));
@@ -824,9 +847,6 @@ fn build_draft_editor(i18n: desktop_i18n::I18n, draft: &WorkflowDraft) -> Elemen
         .size(12)
         .style(settings_muted_text_style),
     );
-    if let Some(error) = &draft.identity_error {
-        form = form.push(text(i18n.__(error)).size(12).style(settings_muted_text_style));
-    }
     form = form
         .push(
             row![text(i18n.__("步骤")).size(15), Space::new().width(Length::Fill), status_action,]
@@ -1062,7 +1082,7 @@ pub(super) fn handoff_identity<'a>(
         }
         on_change(handoff)
     })
-    .placeholder(i18n.__(if is_agent { "请选择智能体" } else { "请选择当前登录成员" }))
+    .placeholder(i18n.__(if is_agent { "请选择智能体" } else { "请选择成员" }))
     .width(Length::Fill)
     .into()
 }

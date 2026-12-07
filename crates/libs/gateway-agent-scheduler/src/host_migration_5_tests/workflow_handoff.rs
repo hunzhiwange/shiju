@@ -60,7 +60,7 @@ fn owner(
         store: store.clone(),
         project_path: request.project_path.clone(),
         context: request.scheduler_context.clone(),
-        agent_exists: |_, agent| Ok(agent == "main"),
+        agent_exists: |_, agent| Ok(matches!(agent, "main" | "worker" | "agent-a")),
         task_id: request.task_id.clone(),
         run_id: request.run_id.clone(),
         claims: Arc::new(Mutex::new(Vec::new())),
@@ -349,6 +349,7 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     const OTHER_PARENT: &str = "other-parent";
     const FIRST: &str = "phase-first";
     const PEER: &str = "phase-peer";
+    const MIDDLE: &str = "phase-middle";
     const LATER: &str = "phase-later";
     const INDEPENDENT: &str = "independent";
 
@@ -421,6 +422,7 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     assert!(!first.prompt.contains("Review the task"));
     for (id, parent, phase, status) in [
         (PEER, PARENT, 1, "build"),
+        (MIDDLE, PARENT, 2, "build"),
         (LATER, PARENT, 3, "human"),
         (INDEPENDENT, OTHER_PARENT, 3, "build"),
     ] {
@@ -468,6 +470,9 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
         })
     );
     assert!(later.run_id.is_none());
+    assert_eq!(entry(&blocked, MIDDLE).read_model.subtask_phase, Some(2));
+    assert_eq!(entry(&blocked, MIDDLE).read_model.dispatch_blocker, later.read_model.dispatch_blocker);
+    assert!(entry(&blocked, MIDDLE).run_id.is_none());
 
     first_request.metadata["task_board.status_key"] = json!("done");
     first_request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY]["execution_agent"] =
@@ -521,6 +526,9 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     let review = started(&mut rx).await?;
     assert_eq!(review.task_id.as_str(), FIRST);
     assert_eq!(review.agent.as_deref(), Some("agent-a"));
+    assert!(review.prompt.contains("Review the task"));
+    assert!(!review.prompt.contains("Build the task"));
+    assert!(review.prompt.contains(r#"{"action":"return"}"#));
     assert_ne!(review.run_id, first.run_id);
     assert!(owner(&gateway.store, &first).move_workflow_step(false).is_err());
     actions.send(StepAction::Return)?;
@@ -550,9 +558,63 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     let batch = move_children(&[FIRST, PEER], "done").await?;
     assert_eq!(batch.updated, [FIRST, PEER]);
     assert!(batch.failed.is_empty());
+
+    let middle = started(&mut rx).await?;
+    assert_eq!(middle.task_id.as_str(), MIDDLE);
+    assert_eq!(middle.agent.as_deref(), Some("worker"));
+    assert!(middle.prompt.contains("Build the task"));
+    assert!(middle.prompt.contains(r#"{"action":"complete"}"#));
+    let phase_two_blocker = Some(AgentSchedulerDispatchBlockerDto::SubtaskPhase {
+        phase: 2,
+        task_ids: vec![MIDDLE.into()],
+    });
+    assert_eq!(entry(&snapshot().await?, LATER).read_model.dispatch_blocker, phase_two_blocker);
+
+    actions.send(StepAction::Fail)?;
+    let failed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let board = snapshot().await?;
+            if entry(&board, MIDDLE).status == Some(AgentTaskStatusDto::Failed) {
+                return Ok::<_, anyhow::Error>(board);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await??;
+    assert_eq!(entry(&failed, MIDDLE).status_key, "build");
+    assert_eq!(entry(&failed, LATER).read_model.dispatch_blocker, phase_two_blocker);
+    assert!(entry(&failed, LATER).run_id.is_none());
+
+    gateway.command(
+        project_id.to_string(),
+        context.clone(),
+        AgentSchedulerCommandRequest {
+            task_id: MIDDLE.into(),
+            command: AgentSchedulerCommandKindDto::Retry,
+            max_concurrent: None,
+            reason: None,
+            payload: Default::default(),
+        },
+    ).await?;
+    let retry = started(&mut rx).await?;
+    assert_eq!(retry.task_id.as_str(), MIDDLE);
+    assert_ne!(retry.run_id, middle.run_id);
+    assert!(retry.prompt.contains("Build the task"));
+    actions.send(StepAction::Complete)?;
+    finished(&gateway, &context, &retry.run_id).await?;
+
+    let middle_review = started(&mut rx).await?;
+    assert_eq!(middle_review.task_id.as_str(), MIDDLE);
+    assert_eq!(middle_review.agent.as_deref(), Some("agent-a"));
+    assert!(middle_review.prompt.contains("Review the task"));
+    assert!(!middle_review.prompt.contains("Build the task"));
+    assert_eq!(entry(&snapshot().await?, LATER).read_model.dispatch_blocker, phase_two_blocker);
+    actions.send(StepAction::Complete)?;
+    finished(&gateway, &context, &middle_review.run_id).await?;
+
     let launched = started(&mut rx).await?;
     assert_eq!(launched.task_id.as_str(), LATER);
     assert_eq!(launched.agent.as_deref(), Some("worker"));
+    assert_eq!(entry(&snapshot().await?, MIDDLE).status_key, "done");
     actions.send(StepAction::Finish)?;
     finished(&gateway, &context, &launched.run_id).await?;
 
@@ -680,9 +742,11 @@ async fn task_board_handoff_e2e_workflow_handoff_saved_workflow_runs_returns_ree
             "id":format!("handoff-flow-{}", uuid::Uuid::new_v4()), "label":"Handoff", "initial_status_key":"human", "built_in":false,
             "statuses":[{"key":"human","label":"Human","category":"unstarted"},
                 {"key":"agent","label":"Agent","category":"started"},
+                {"key":"manual-review","label":"Manual review","category":"started"},
                 {"key":"done","label":"Done","category":terminal_category}],
             "steps":[{"status_key":"human","handoff":{"kind":"member","member_id":login_user}},
                 {"status_key":"agent","handoff":{"kind":"agent","agent_id":"main","instructions":"Inspect evidence", "return_status_key":"human", "completion_status_key":"done"}},
+                {"status_key":"manual-review","handoff":{"kind":"keep_assignee"}},
                 {"status_key":"done","handoff":{"kind":"keep_assignee"}}]
         }))?;
         let saved = task_lifecycle::store::create_workflow(
@@ -714,6 +778,8 @@ async fn task_board_handoff_e2e_workflow_handoff_saved_workflow_runs_returns_ree
         let first = started(&mut rx).await?;
         assert_eq!(first.agent.as_deref(), Some("main"));
         assert!(first.prompt.contains("Inspect evidence"));
+        assert!(first.prompt.contains(r#"{"action":"complete"}"#));
+        assert!(first.prompt.contains(r#"{"action":"return"}"#));
         // Sorting/repeated moves must not create another entry or consume ownership.
         move_step(&gateway, &context, "agent").await?;
         let before = gateway.store.load_task(&context, &first.task_id)?.unwrap();

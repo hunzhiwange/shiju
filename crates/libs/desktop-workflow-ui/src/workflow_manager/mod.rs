@@ -43,7 +43,7 @@ pub enum WorkflowManagerMessage {
         notify_error: bool,
     },
     LifecycleWorkflowSaved {
-        workflow_id: String,
+        select_workflow_id: Option<String>,
         result: LifecycleWorkflowListResult,
     },
     LifecycleWorkflowDeleted {
@@ -85,6 +85,7 @@ pub enum WorkflowManagerMessage {
     EditCatalogStatus {
         workflow_id: String,
         status_key: String,
+        from_project_preview: bool,
     },
     ShowAllDraftStatuses,
     StartNew,
@@ -119,11 +120,6 @@ pub enum WorkflowManagerMessage {
         handoff: StepHandoff,
     },
     DraftInitialStatusChanged(String),
-    HandoffDirectoryLoaded {
-        account_id: String,
-        agents: Vec<HandoffIdentity>,
-        result: Result<Option<HandoffIdentity>, String>,
-    },
     HandoffComposer { target: HandoffTarget, action: HandoffComposerAction },
     HandoffCapabilitiesLoaded {
         request: HandoffDirectoryRequest,
@@ -285,16 +281,12 @@ impl WorkflowManagerState {
         self.show_status_role_help
     }
 
-    pub fn clear_handoff_identities(&mut self) {
-        if let Some(draft) = &mut self.draft {
-            draft.identities.clear();
-            draft.identity_error = Some("请刷新以读取当前登录用户".into());
-        }
-    }
-
     pub fn dismiss_dialogs(&mut self) {
         self.pending_confirmation = None;
         self.show_status_role_help = false;
+        if self.project_handoff_modal_path().is_some() {
+            self.project_drawer = None;
+        }
     }
 
     pub fn active_tab(&self) -> WorkflowManagerTab {
@@ -420,6 +412,7 @@ impl fmt::Display for HandoffIdentity {
 #[derive(Debug, Clone)]
 struct WorkflowDraft {
     original_id: Option<String>,
+    from_project_preview: bool,
     id: String,
     label: String,
     statuses: Vec<WorkflowDraftStatus>,
@@ -427,13 +420,13 @@ struct WorkflowDraft {
     show_advanced: bool,
     initial_status_key: String,
     identities: Vec<HandoffIdentity>,
-    identity_error: Option<String>,
 }
 
 impl WorkflowDraft {
     fn empty() -> Self {
         Self {
             original_id: None,
+            from_project_preview: false,
             id: String::new(),
             label: String::new(),
             statuses: Vec::new(),
@@ -441,7 +434,6 @@ impl WorkflowDraft {
             show_advanced: false,
             initial_status_key: String::new(),
             identities: Vec::new(),
-            identity_error: None,
         }
     }
 
@@ -465,6 +457,7 @@ impl WorkflowDraft {
         }
         Self {
             original_id: Some(workflow.id.clone()),
+            from_project_preview: false,
             id: workflow.id,
             label: workflow.label,
             statuses,
@@ -472,7 +465,6 @@ impl WorkflowDraft {
             show_advanced: false,
             initial_status_key: workflow.initial_status_key,
             identities: Vec::new(),
-            identity_error: None,
         }
     }
 }
@@ -585,7 +577,7 @@ pub enum WorkflowManagerEffect {
         notify_error: bool,
     },
     SaveLifecycle {
-        workflow_id: String,
+        select_workflow_id: Option<String>,
         original_id: Option<String>,
         body: TaskLifecycleWorkflowUpsertBody,
     },
@@ -615,8 +607,8 @@ pub fn update(
             apply_lifecycle_workflows_loaded(state, result, notify_error);
             false
         }
-        WorkflowManagerMessage::LifecycleWorkflowSaved { workflow_id, result } => {
-            apply_lifecycle_workflow_saved(state, workflow_id, result);
+        WorkflowManagerMessage::LifecycleWorkflowSaved { select_workflow_id, result } => {
+            apply_lifecycle_workflow_saved(state, select_workflow_id, result);
             false
         }
         WorkflowManagerMessage::LifecycleWorkflowDeleted { workflow_id, result } => {
@@ -700,7 +692,11 @@ pub fn update(
             state.show_catalog_advanced = !state.show_catalog_advanced;
             false
         }
-        WorkflowManagerMessage::EditCatalogStatus { workflow_id, status_key } => {
+        WorkflowManagerMessage::EditCatalogStatus {
+            workflow_id,
+            status_key,
+            from_project_preview,
+        } => {
             if state.draft.is_none()
                 && let Some(item) =
                     state.workflows.iter().find(|item| item.definition.id == workflow_id)
@@ -709,8 +705,11 @@ pub fn update(
             {
                 let mut draft = WorkflowDraft::from_workflow(item.definition.clone());
                 draft.focused_status = Some(index);
-                state.selected_workflow_id = Some(workflow_id);
-                state.show_project_workflow = false;
+                draft.from_project_preview = from_project_preview;
+                if !from_project_preview {
+                    state.selected_workflow_id = Some(workflow_id);
+                    state.show_project_workflow = false;
+                }
                 state.active_tab = WorkflowManagerTab::LifecycleDefinition;
                 state.show_status_role_help = false;
                 state.draft = Some(draft);
@@ -853,22 +852,6 @@ pub fn update(
         WorkflowManagerMessage::DraftInitialStatusChanged(key) => {
             if let Some(draft) = &mut state.draft {
                 draft.initial_status_key = key;
-            }
-            false
-        }
-        WorkflowManagerMessage::HandoffDirectoryLoaded { agents, result, .. } => {
-            state.set_project_drawer_identities(&agents, &result);
-            if let Some(draft) = &mut state.draft {
-                draft.identities = agents;
-                match result {
-                    Ok(member) => {
-                        draft.identities.extend(member);
-                        draft.identity_error = None;
-                    }
-                    Err(_) => {
-                        draft.identity_error = Some("无法读取当前识矩登录用户，请刷新重试".into());
-                    }
-                }
             }
             false
         }
@@ -1107,7 +1090,7 @@ fn save_draft(state: &mut WorkflowManagerState, registry: &mut TaskWorkflowRegis
             state.lifecycles_loading = true;
             state.feedback = None;
             state.pending_effect = Some(WorkflowManagerEffect::SaveLifecycle {
-                workflow_id: command.workflow_id,
+                select_workflow_id: (!draft.from_project_preview).then_some(command.workflow_id),
                 original_id: command.original_id,
                 body: command.body,
             });
@@ -1264,15 +1247,18 @@ fn apply_lifecycle_workflows_loaded(
 
 fn apply_lifecycle_workflow_saved(
     state: &mut WorkflowManagerState,
-    workflow_id: String,
+    select_workflow_id: Option<String>,
     result: LifecycleWorkflowListResult,
 ) {
     match result {
         Ok(workflows) => {
-            match apply_lifecycle_workflow_cache(state, workflows, Some(workflow_id)) {
+            let select_saved_workflow = select_workflow_id.is_some();
+            match apply_lifecycle_workflow_cache(state, workflows, select_workflow_id) {
                 Ok(()) => {
                     state.draft = None;
-                    state.show_project_workflow = false;
+                    if select_saved_workflow {
+                        state.show_project_workflow = false;
+                    }
                     state.feedback = Some(WorkflowManagerFeedback::localized(
                         WorkflowManagerFeedbackKind::Success,
                         desktop_i18n::workflow::Feedback::new("工作流已保存", vec![]),

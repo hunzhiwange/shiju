@@ -29,11 +29,11 @@ use crate::store::tasks::create_details::{prepare_creation, prepare_relations};
 use crate::store::tasks::create_tree::{TaskTreeCreateNode, TaskTreeReceiptKey, persist_tree, task_created_event};
 use crate::store::tasks::{
     AgentTaskBoardEdit, AgentTaskBoardPropertyUpdate, AgentTaskBoardUpdate, AgentTaskFilter,
-    NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY,
+    NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY, WorkflowChange,
     apply_task_property_changes, bool_metadata_field, ensure_non_empty, parse_dag_value,
     parse_directory, parse_saved_workflow, preserve_task_board_fields, serialize_dag,
     assign_task_number, task_board_sort_key, task_creation_key, task_kind_key, workflow_changed,
-    workflow_task_conflicts,
+    workflow_task_updates,
 };
 use crate::task_board::detail::parent_task_id;
 
@@ -604,7 +604,7 @@ impl PostgresAgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         expected: Option<&TaskPoolWorkflowSnapshotDto>,
         workflow: &TaskPoolWorkflowSnapshotDto,
-        default: Option<&TaskPoolWorkflowSnapshotDto>,
+        change: WorkflowChange,
     ) -> Result<Option<String>> {
         let scope = context.storage_scope()?;
         let project = scope.project_scope();
@@ -635,8 +635,22 @@ impl PostgresAgentSchedulerStore {
                    AND status NOT IN ('cancelled', 'archived') ORDER BY id FOR UPDATE"),
                 project_params,
             )?.iter().map(map_task_row).collect::<Result<Vec<_>>>()?;
-            if let Some(conflict) = workflow_task_conflicts(&tasks, current.as_ref().or(default), workflow) {
-                return Ok(Some(conflict));
+            let drafts = match workflow_task_updates(&tasks, current.as_ref(), workflow, change) {
+                Ok(drafts) => drafts,
+                Err(conflict) => return Ok(Some(conflict)),
+            };
+            for (task_id, metadata) in drafts {
+                tx.execute(
+                    "UPDATE scheduler_tasks SET status = 'draft', metadata_json = $1
+                     WHERE platform_id = $2 AND company_id = $3 AND project_id = $4 AND id = $5",
+                    &[
+                        &serde_json::to_string(&metadata)?,
+                        &platform_id,
+                        &company_id,
+                        &project_id,
+                        &task_id.as_str(),
+                    ],
+                )?;
             }
 
             let workflow_json = serde_json::to_string(workflow)?;

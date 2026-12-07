@@ -1645,6 +1645,73 @@ fn scheduler_store_fixture(
 }
 
 #[test]
+fn workflow_handoff_edit_applies_on_entry_without_dispatching_existing_tasks() -> Result<()> {
+    use vw_api_agent_scheduler::AgentSchedulerMoveTaskPayloadDto;
+    use vw_api_task::TaskPoolWorkflowStepHandoffDto;
+
+    for_each_task_store_provider(|store, context| {
+        let original = crate::lifecycle_bridge::builtin_task_workflow_snapshot();
+        let mut workflow = original.clone();
+        let pending = workflow.steps.iter_mut().find(|step| step.status_key == "pending").unwrap();
+        pending.handoff = TaskPoolWorkflowStepHandoffDto::Agent {
+            agent_id: "main".into(),
+            instructions: "Check the task".into(),
+            completion_status_key: Some("running".into()),
+            return_status_key: None,
+            execution: None,
+        };
+
+        let mut current = finite_task("pending-current")?;
+        current.status = AgentTaskStatus::Draft;
+        current.metadata = json!({"task_board.status_key": "pending", "assignee": "current-owner"});
+        let current = store.create_task(context, current)?;
+        let mut legacy = finite_task("pending-legacy")?;
+        legacy.status = AgentTaskStatus::Queued;
+        legacy.metadata = json!({"assignee": "legacy-owner"});
+        let legacy = store.create_task(context, legacy)?;
+        let mut unrelated = finite_task("unrelated-running")?;
+        unrelated.status = AgentTaskStatus::Running;
+        unrelated.metadata = json!({"task_board.status_key": "running"});
+        store.create_task(context, unrelated)?;
+
+        assert!(store.replace_task_board_workflow_handoff(context, None, &workflow)?.is_none());
+        assert_eq!(store.load_task_board_workflow(context)?, Some(workflow.clone()));
+
+        let current_after = store.load_task(context, &current.id)?.unwrap();
+        assert_eq!(current_after.metadata, current.metadata);
+        assert_eq!(current_after.status, AgentTaskStatus::Draft);
+        let legacy_after = store.load_task(context, &legacy.id)?.unwrap();
+        assert_eq!(legacy_after.status, AgentTaskStatus::Draft);
+        assert_eq!(legacy_after.metadata["task_board.status_key"], "pending");
+        assert_eq!(legacy_after.metadata["assignee"], "legacy-owner");
+        assert_eq!(legacy_after.assigned_to, legacy.assigned_to);
+        assert_eq!(legacy_after.updated_at_ms, legacy.updated_at_ms);
+        assert!(crate::engine::dispatch::ready_queued_finite_task(store, context, None)?.is_none());
+
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let move_to = |from: &str, to: &str, timestamp| {
+            service.move_task(context, &legacy.id, AgentSchedulerMoveTaskPayloadDto {
+                from_status_key: Some(from.into()),
+                to_status_key: to.into(),
+                to_status: None,
+                order_no: None,
+            }, None, TimestampMs(timestamp))
+        };
+        move_to("pending", "pool", 10)?.unwrap();
+        move_to("pool", "pending", 11)?.unwrap();
+        let reentered = store.load_task(context, &legacy.id)?.unwrap();
+        assert_eq!(reentered.status, AgentTaskStatus::Queued);
+        assert_eq!(reentered.metadata["assignee"], "main");
+        assert_eq!(reentered.metadata["task_board.step_instructions"], "Check the task");
+        assert!(store
+            .replace_task_board_workflow_handoff(context, Some(&workflow), &original)?
+            .is_some_and(|conflict| conflict.contains("pending")));
+        assert_eq!(store.load_task_board_workflow(context)?, Some(workflow));
+        Ok(())
+    })
+}
+
+#[test]
 fn workflow_handoff_same_step_and_stale_run_match_across_storage_backends() -> Result<()> {
     for_each_task_store_provider(|store, context| {
         store.save_task_board_workflow(context, &crate::lifecycle_bridge_tests::workflow())?;

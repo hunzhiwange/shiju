@@ -23,30 +23,25 @@ fn map_message(message: domain::Message) -> Message {
         domain::Message::None => Message::None,
     }
 }
-fn load_handoff_identities(app: &mut App) -> Task<Message> {
-    app.workflow_manager.clear_handoff_identities();
-    let agents = app.agents_settings.entries.iter().filter(|entry| entry.enabled)
-        .map(|entry| domain::HandoffIdentity { id: entry.key.clone(), label: entry.label.clone(), is_agent: true })
-        .collect::<Vec<_>>();
-    let Some(account) = app.account.active_account() else {
-        return Task::done(Message::WorkflowManager(WorkflowManagerMessage::HandoffDirectoryLoaded {
-            account_id: String::new(), agents, result: Ok(None),
-        }));
+fn refresh_handoff_identities(app: &mut App) {
+    // Use the same user ID that authenticates task-board requests.
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let id = endpoint.user_id().as_ref();
+    let label = if id == vw_api_transport::DEFAULT_USER_ID {
+        desktop_i18n::I18n::new(app.general_settings.desktop_locale).__("本地用户")
+    } else {
+        id
     };
-    let account_id = account.id().to_string();
-    let credential = account.skill_hub_credential().gateway_credential();
-    Task::perform(async move {
-        let credential = credential.map_err(|error| error.to_string())?;
-        let client = crate::app::config::gateway_client()?;
-        let user = gateway_shiju_account::GatewayShijuAccountClient::new(client.transport().clone())
-            .shiju_account_me(&credential).await?;
-        if user.status != "enabled" || user.user_id.trim().is_empty() {
-            return Err("当前识矩账号不可用，请重新登录".into());
-        }
-        Ok(Some(domain::HandoffIdentity { id: user.user_id, label: user.name, is_agent: false }))
-    }, move |result| Message::WorkflowManager(WorkflowManagerMessage::HandoffDirectoryLoaded {
-        account_id: account_id.clone(), agents: agents.clone(), result,
-    }))
+    let member = domain::HandoffIdentity { id: id.to_owned(), label: label.to_owned(), is_agent: false };
+    let identities = app.agents_settings.entries.iter().filter(|entry| entry.enabled)
+        .map(|entry| domain::HandoffIdentity {
+            id: entry.key.clone(),
+            label: entry.label.clone(),
+            is_agent: true,
+        })
+        .chain(std::iter::once(member))
+        .collect();
+    app.workflow_manager.set_handoff_identities(identities);
 }
 
 pub(crate) fn preload(app: &mut App) -> Task<Message> {
@@ -75,7 +70,7 @@ pub(crate) fn settings_content(app: &App) -> Element<'_, Message> {
     ).map(map_message)
 }
 
-pub(crate) fn settings_overlay<'a>(app: &App, base: Element<'a, Message>) -> Element<'a, Message> {
+pub(crate) fn settings_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     domain::with_dialog(
         &app.workflow_manager,
         desktop_i18n::I18n::new(app.general_settings.desktop_locale),
@@ -111,6 +106,18 @@ pub(crate) fn active_drawer_path(app: &App) -> Option<&str> {
 
 fn workflow_project_path(app: &App) -> Option<&str> {
     active_drawer_path(app).or_else(|| project_path(app))
+}
+
+fn workflow_preview_project_path(app: &App) -> Option<&str> {
+    use crate::app::components::system_settings::task_settings;
+    use desktop_settings_shell::SystemTab;
+
+    let preview_visible = if app.navigation_panels.show_system_settings {
+        task_settings::active_tab(app) == Some(SystemTab::TaskWorkflow)
+    } else {
+        app.navigation_tabs.screen == Screen::WorkflowManager
+    };
+    preview_visible.then(|| project_path(app)).flatten()
 }
 
 /// 读取与项目编辑器、看板共用的调度工作流快照。
@@ -158,7 +165,12 @@ fn load_project_workflow_task(app: &mut App) -> Task<Message> {
 }
 
 fn save_project_handoff(app: &mut App) -> Task<Message> {
-    let Some(path) = active_drawer_path(app).map(str::to_owned) else {
+    let path = active_drawer_path(app).or_else(|| {
+        app.workflow_manager
+            .project_handoff_modal_path()
+            .filter(|path| workflow_preview_project_path(app) == Some(*path))
+    });
+    let Some(path) = path.map(str::to_owned) else {
         return Task::none();
     };
     let Some(edit) = app.workflow_manager.begin_project_handoff_edit(&path) else {
@@ -236,6 +248,14 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
             app.workflow_manager.open_project_drawer(path);
             WorkflowManagerMessage::RefreshLifecycles
         }
+        WorkflowManagerMessage::ProjectDrawer(OpenStageModal { path, status_key }) => {
+            if workflow_preview_project_path(app) == Some(path.as_str())
+                && app.workflow_manager.open_project_handoff_modal(path, &status_key)
+            {
+                refresh_handoff_identities(app);
+            }
+            return Task::none();
+        }
         WorkflowManagerMessage::ProjectDrawer(Close) => {
             app.workflow_manager.close_project_drawer();
             return Task::none();
@@ -257,11 +277,6 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
         WorkflowManagerMessage::ProjectDrawer(SaveHandoff) => return save_project_handoff(app),
         message => message,
     };
-    if let WorkflowManagerMessage::HandoffDirectoryLoaded { account_id, .. } = &message {
-        if app.account.active_account().map_or("", |account| account.id()) != account_id {
-            return Task::none();
-        }
-    }
     let refresh_identities = matches!(&message,
         WorkflowManagerMessage::StartNew | WorkflowManagerMessage::StartEditSelected |
         WorkflowManagerMessage::CopyWorkflow(_) | WorkflowManagerMessage::EditCatalogStatus { .. } |
@@ -328,11 +343,12 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
     };
     let mut registry = domain::registry_from_runtime();
     let _changed = update(&mut app.workflow_manager, &mut registry, message);
-    let identity_task = if refresh_identities { load_handoff_identities(app) } else { Task::none() };
+    if refresh_identities {
+        refresh_handoff_identities(app);
+    }
     if let Some(effect) = app.workflow_manager.take_pending_effect() {
         return Task::batch([
             project_task,
-            identity_task,
             domain::workflow_manager_effect_task(effect, client()).map(map_message),
         ]);
     }
@@ -358,5 +374,5 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
     } else {
         Task::none()
     };
-    Task::batch([project_task, identity_task, feedback_task])
+    Task::batch([project_task, feedback_task])
 }

@@ -29,7 +29,7 @@ use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 
 const DEFAULT_LOCAL_RUN_LEASE_DURATION_MS: i64 = 30 * 60 * 1_000;
 const FINAL_REPLY_INSTRUCTION: &str =
-    "任务执行完毕后，请输出一句简短最终回复，明确说明已完成；不要在完成后继续等待用户输入。";
+    "本次执行结束后，请简短说明交付结果和阶段动作的实际结果，并结束本轮。";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// 启动本地运行所需的任务标识、执行时刻和租约时长。

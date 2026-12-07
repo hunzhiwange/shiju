@@ -16,11 +16,10 @@ pub fn workflow_manager_effect_task(effect: WorkflowManagerEffect, client: Clien
         WorkflowManagerEffect::LoadLifecycles { notify_error } => {
             load_lifecycle_workflows_task(notify_error, client)
         }
-        WorkflowManagerEffect::SaveLifecycle { workflow_id, original_id, body } => {
-            let message_workflow_id = workflow_id.clone();
+        WorkflowManagerEffect::SaveLifecycle { select_workflow_id, original_id, body } => {
             Task::perform(save_lifecycle_workflow_via_gateway(client, original_id, body), move |result| {
                 Message::WorkflowManager(WorkflowManagerMessage::LifecycleWorkflowSaved {
-                    workflow_id: message_workflow_id.clone(),
+                    select_workflow_id: select_workflow_id.clone(),
                     result,
                 })
             })

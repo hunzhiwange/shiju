@@ -1,17 +1,18 @@
 //! 构建识矩技能详情、版本选择与安装操作界面。
 
 const SCROLLBAR_WIDTH: u32 = 4;
-use super::styles;
-use desktop_assets::assets::{self, Icon};
+use super::workspace::Message;
+use super::{ViewInput, skill_content, styles};
 use crate::message::skill_hub::SkillHubMessage;
+use desktop_assets::assets::{self, Icon};
 use desktop_skill_hub::skill_hub::{
     InstalledSkill, LoadState, PublicDetailMode, SkillDetail, SkillDetailState, SkillVersion,
     SkillVersionAction, SkillVersionDirection,
 };
-use super::{ViewInput, Message};
+use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::svg::{self, Svg};
-use iced::widget::{Space, button, column, container, markdown, row, scrollable, text};
+use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Font, Length, Theme};
 use std::cmp::Ordering;
 
@@ -241,72 +242,78 @@ fn readme_mode_button(
         .into()
 }
 
-fn readme_panel<'a>(app: &ViewInput<'a>, state: &'a SkillDetailState) -> Element<'a, Message> {
+fn readme_panel<'a>(
+    app: &ViewInput<'a>,
+    state: &'a SkillDetailState,
+    last_copied_code_hash: Option<u64>,
+) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let body: Element<'a, Message> = match &state.readme {
         LoadState::Loaded(content) if content.trim().is_empty() => {
-            text(desktop_i18n::I18n::new(app.desktop_locale).__("当前版本暂无 README。"))
-                .size(13)
-                .style(styles::muted_text_style)
-                .into()
+            text(i18n.__("当前版本暂无 README。")).size(13).style(styles::muted_text_style).into()
         }
-        LoadState::Loaded(content) if state.readme_mode == PublicDetailMode::Markdown => {
-            text(content).size(13).font(Font::default()).width(Length::Fill).into()
-        }
-        LoadState::Loaded(_) => {
-            let mut markdown_style = markdown::Style::from(app.app_theme);
-            markdown_style.inline_code_font = Font::default();
-            markdown_style.code_block_font = Font::default();
-            let settings = markdown::Settings::with_text_size(14, markdown_style);
-            markdown::view(state.readme_items.iter(), settings).map(|_| Message::None)
-        }
+        LoadState::Loaded(content) => skill_content::view(
+            content,
+            &state.readme_items,
+            state.readme_mode,
+            app.app_theme,
+            i18n,
+        ),
         LoadState::Error(error) => text(
-            desktop_i18n::I18n::new(app.desktop_locale)
-                .format(
-                    "README 加载失败：%s",
-                    &[error.render(desktop_i18n::I18n::new(app.desktop_locale)).into()],
-                )
+            i18n.format("README 加载失败：%s", &[error.render(i18n).into()])
                 .expect("valid display template"),
         )
         .size(13)
         .style(styles::muted_text_style)
         .into(),
-        LoadState::NeedsLogin => {
-            text(desktop_i18n::I18n::new(app.desktop_locale).__("登录识矩账户后查看 README"))
-                .size(13)
-                .style(styles::muted_text_style)
-                .into()
-        }
+        LoadState::NeedsLogin => text(i18n.__("登录识矩账户后查看 README"))
+            .size(13)
+            .style(styles::muted_text_style)
+            .into(),
         LoadState::Idle | LoadState::Loading { .. } => {
-            text(desktop_i18n::I18n::new(app.desktop_locale).__("README 正在加载…"))
-                .size(13)
-                .style(styles::muted_text_style)
-                .into()
+            text(i18n.__("README 正在加载…")).size(13).style(styles::muted_text_style).into()
         }
     };
 
+    let header = row![
+        text("README")
+            .size(18)
+            .font(Font { weight: iced::font::Weight::Semibold, ..Font::default() })
+            .width(Length::Fill),
+        readme_mode_button(
+            i18n,
+            "可视化",
+            PublicDetailMode::Visual,
+            state.readme_mode == PublicDetailMode::Visual,
+        ),
+        readme_mode_button(
+            i18n,
+            "Markdown",
+            PublicDetailMode::Markdown,
+            state.readme_mode == PublicDetailMode::Markdown,
+        ),
+    ];
+    let header = if let LoadState::Loaded(content) = &state.readme
+        && !content.trim().is_empty()
+    {
+        let copied = last_copied_code_hash == Some(super::hash_copy_text(content));
+        let label = if copied { i18n.__("已复制") } else { i18n.__("复制全部") };
+        header.push(
+            button(text(label).size(12))
+                .padding([7, 12])
+                .style(|theme, status| {
+                    let mut style = rounded_action_btn_style(theme, status);
+                    style.border.radius = 10.0.into();
+                    style
+                })
+                .on_press_with(move || Message::CopyCode(content.clone())),
+        )
+    } else {
+        header
+    };
     container(
         column![
-            row![
-                text("README")
-                    .size(18)
-                    .font(Font { weight: iced::font::Weight::Semibold, ..Font::default() })
-                    .width(Length::Fill),
-                readme_mode_button(
-                    i18n,
-                    desktop_i18n::I18n::new(app.desktop_locale).__("可视化"),
-                    PublicDetailMode::Visual,
-                    state.readme_mode == PublicDetailMode::Visual,
-                ),
-                readme_mode_button(
-                    i18n,
-                    "Markdown",
-                    PublicDetailMode::Markdown,
-                    state.readme_mode == PublicDetailMode::Markdown,
-                ),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center),
+            header.spacing(6).align_y(Alignment::Center),
             container(body).padding(18).width(Length::Fill),
         ]
         .spacing(12),
@@ -612,7 +619,7 @@ fn loaded_view<'a>(
             .width(Length::Fill)
             .style(styles::divider_style),
         information,
-        readme_panel(app, state),
+        readme_panel(app, state, last_copied_code_hash),
         preparation,
         versions_content,
     ]

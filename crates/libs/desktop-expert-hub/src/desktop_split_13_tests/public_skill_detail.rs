@@ -10,7 +10,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, layout, mouse, renderer, widget::Tree};
 use iced::{Color, Font, Pixels, Rectangle, Size, Theme};
 
-use crate::views::Message;
+use crate::views::workspace::Message;
 use desktop_skill_hub::skill_hub::ExpertHubState;
 use desktop_skill_hub::skill_hub::{
     ExpertHubSection, LoadState, PublicDetailMode, PublicDetailState, PublicDetailTarget,

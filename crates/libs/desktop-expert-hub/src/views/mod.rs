@@ -2,6 +2,7 @@
 pub mod connectors;
 pub mod detail;
 pub mod experts;
+mod skill_content;
 pub mod styles;
 use desktop_skill_hub::skill_hub::ExpertHubState;
 #[derive(Debug, Clone)]

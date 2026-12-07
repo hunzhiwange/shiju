@@ -8,6 +8,7 @@ doctest = false
 [dependencies]
 desktop-chat-input = { path = "../desktop-chat-input" }
 desktop-chat-view = { path = "../desktop-chat-view" }
+desktop-editor = { path = "../desktop-editor" }
 chrono = "0.4"
 
 desktop-app-launch = { path = "../desktop-app-launch" }

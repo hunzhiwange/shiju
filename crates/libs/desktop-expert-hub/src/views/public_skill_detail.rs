@@ -2,7 +2,7 @@
 
 use gateway_skill_market::{SkillMarketSkillDetailDto, SkillMarketSkillSetDetailDto};
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Space, button, column, container, markdown, row, scrollable, text};
+use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Font, Length};
 
 
@@ -11,7 +11,8 @@ use super::install_guide::{
     target_root_label,
 };
 const SCROLLBAR_WIDTH: u32 = 4;
-use super::styles;
+use super::workspace::Message;
+use super::{skill_content, styles};
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_field_label, settings_modal_card, settings_modal_header, settings_modal_overlay,
@@ -22,7 +23,6 @@ use desktop_skill_hub::skill_hub::{
     LoadState, PublicDetailMode, PublicDetailState, PublicDetailTarget, PublicInstallState,
     PublicSkillMarketState, SkillInstallScope, SkillInstallTarget,
 };
-use super::Message;
 /// 详情使用的领域状态及宿主项目、会话选择结果。
 pub struct DetailInput<'a> {
     pub expert_hub: &'a desktop_skill_hub::skill_hub::ExpertHubState,
@@ -552,26 +552,6 @@ fn suite_information(
     .into()
 }
 
-fn raw_markdown(content: &str) -> Element<'_, Message> {
-    container(text(content).size(13).font(Font::default()).width(Length::Fill))
-        .padding(18)
-        .width(Length::Fill)
-        .style(styles::inset_panel_style)
-        .into()
-}
-
-fn rendered_markdown<'a>(app: &DetailInput<'_>, detail: &'a PublicDetailState) -> Element<'a, Message> {
-    let mut markdown_style = markdown::Style::from(app.app_theme);
-    markdown_style.inline_code_font = Font::default();
-    markdown_style.code_block_font = Font::default();
-    let settings = markdown::Settings::with_text_size(14, markdown_style);
-    container(markdown::view(detail.markdown_items.iter(), settings).map(|_| Message::None))
-        .padding(18)
-        .width(Length::Fill)
-        .style(styles::inset_panel_style)
-        .into()
-}
-
 fn content_text(detail: &PublicDetailState) -> Option<&str> {
     match (&detail.target, &detail.skill_file, &detail.suite_detail) {
         (PublicDetailTarget::Skill(_), LoadState::Loaded(file), _) => Some(file.content.as_str()),
@@ -585,9 +565,18 @@ fn content_text(detail: &PublicDetailState) -> Option<&str> {
 fn content_panel<'a>(app: &DetailInput<'a>, detail: &'a PublicDetailState) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let body = match content_text(detail) {
-        Some(content) if detail.mode == PublicDetailMode::Markdown => raw_markdown(content),
-        Some(_) => rendered_markdown(app, detail),
-        None => status_panel(desktop_i18n::I18n::new(app.desktop_locale).__("内容正在加载…")),
+        Some(content) => container(skill_content::view(
+            content,
+            &detail.markdown_items,
+            detail.mode,
+            app.app_theme,
+            i18n,
+        ))
+        .padding(18)
+        .width(Length::Fill)
+        .style(styles::inset_panel_style)
+        .into(),
+        None => status_panel(i18n.__("内容正在加载…")),
     };
     column![
         row![

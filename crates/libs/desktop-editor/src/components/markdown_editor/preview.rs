@@ -71,7 +71,7 @@ pub fn preview<'a>(
     settings: impl Into<markdown::Settings>,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
 ) -> Element<'a, markdown::Uri> {
-    preview_content(document, settings, image_handle, None)
+    preview_content(&document.items, document.markers.as_ref(), settings, image_handle, None)
 }
 
 pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
@@ -83,26 +83,42 @@ pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
 ) -> Element<'a, Message> {
     let selection = Selection::default();
+    let body = preview_content(
+        &document.items,
+        document.markers.as_ref(),
+        settings,
+        image_handle,
+        Some(selection.clone()),
+    )
+    .map(on_link);
+    read_only_area(body, selection, source, i18n, None)
+}
+
+/// 为宿主已解析的 Markdown 添加只读选区，使用原文作为整段复制的内容。
+pub fn selectable_markdown<'a, Message: SelectionMessage + 'a>(
+    items: &'a [markdown::Item],
+    source: &'a str,
+    settings: impl Into<markdown::Settings>,
+    i18n: I18n,
+    on_link: impl Fn(markdown::Uri) -> Message + 'a,
+) -> Element<'a, Message> {
+    let selection = Selection::default();
     let body =
-        preview_content(document, settings, image_handle, Some(selection.clone())).map(on_link);
+        preview_content(items, None, settings, |_| None, Some(selection.clone())).map(on_link);
     read_only_area(body, selection, source, i18n, None)
 }
 
 fn preview_content<'a>(
-    document: &'a PreviewDocument,
+    items: &'a [markdown::Item],
+    markers: Option<&'a InlineMarkers>,
     settings: impl Into<markdown::Settings>,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
     selection: Option<Selection>,
 ) -> Element<'a, markdown::Uri> {
     markdown::view_with(
-        &document.items,
+        items,
         preview_settings(settings),
-        &PreviewViewer {
-            markers: document.markers.as_ref(),
-            image_handle,
-            selection,
-            next_section: Cell::new(0),
-        },
+        &PreviewViewer { markers, image_handle, selection, next_section: Cell::new(0) },
     )
 }
 

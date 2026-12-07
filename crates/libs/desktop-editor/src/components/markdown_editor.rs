@@ -27,7 +27,9 @@ pub use formatting::MarkdownFormat;
 
 mod preview;
 
-pub use preview::{PreviewDocument, parse_preview, preview, selectable_preview};
+pub use preview::{
+    PreviewDocument, parse_preview, preview, selectable_markdown, selectable_preview,
+};
 
 /// Markdown 查看模式
 ///

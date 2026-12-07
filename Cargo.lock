@@ -6153,6 +6153,7 @@ dependencies = [
  "desktop-assets",
  "desktop-chat-input",
  "desktop-chat-view",
+ "desktop-editor",
  "desktop-i18n",
  "desktop-skill-hub",
  "desktop-ui-controls",

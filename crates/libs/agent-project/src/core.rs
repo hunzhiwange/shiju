@@ -1,8 +1,7 @@
 //! 项目元数据的发现、持久化与更新入口。
 //!
-//! 本模块把目录映射为稳定的项目 `Info`：优先用 git2 识别 Git 仓库根与初始提交，
-//! 在非仓库目录时退回本地路径哈希。它同时维护 sandbox 列表、初始化时间、
-//! 用户可编辑的项目名称/图标/命令，并通过事件总线通知调用方。
+//! 本模块按本机目录登记项目，并用 git2 识别 Git 主工作树与关联工作树。
+//! 它维护 sandbox 列表、初始化时间和可编辑的名称、图标与命令，并发布变更事件。
 //!
 //! 本路径使用 git2，不启动系统 Git。仍依赖 Git CLI 的范围外能力：
 //! `/v1/git/command`、普通 worktree fetch/submodule、skill clone/pull、snapshot 等。
@@ -40,16 +39,15 @@ where
     agent_database::run_isolated(operation).await.map_err(Error::from)?
 }
 
-fn local_project_id_from_path(path: &Path) -> String {
+fn project_id_from_directory(path: &Path) -> String {
     let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let normalized = canonical.to_string_lossy().replace('\\', "/");
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    // 非 Git 目录没有天然仓库 ID，用路径的稳定哈希避免把绝对路径直接暴露成 ID。
-    for b in normalized.as_bytes() {
+    for b in canonical.as_os_str().as_encoded_bytes() {
         hash ^= *b as u64;
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("local-{hash:016x}")
+    // 使用独立前缀，避免与旧版从 Git 缓存读到并重新绑定过的 ID 重合。
+    format!("directory-{hash:016x}")
 }
 
 #[cfg(test)]
@@ -86,8 +84,9 @@ pub(crate) fn ensure_builtin_workspace_project(
     let directory = config_runtime_paths::builtin_workspace_project_dir(home);
     std::fs::create_dir_all(&directory)?;
     let tenant = TenantScope::default();
-    let id = registered_workspace_project(store, &tenant, &directory)?
-        .map_or_else(|| local_project_id_from_path(&directory), |project| project.id);
+    let directory_id = project_id_from_directory(&directory);
+    let id = registered_project_for_directory(store, &tenant, &directory_id, &directory, None)?
+        .map_or(directory_id, |project| project.id);
     let scope = ProjectScope::new(tenant.clone(), ProjectId::from(id.as_str()))?;
     let name = config_runtime_paths::BUILTIN_WORKSPACE_PROJECT_NAME;
     if store.get(&scope)?.is_none() {
@@ -112,7 +111,7 @@ pub(crate) fn ensure_builtin_workspace_project(
     let existing = store
         .get(&scope)?
         .ok_or_else(|| anyhow::anyhow!("workspace project disappeared"))?;
-    if Path::new(&existing.worktree) != directory.as_path() {
+    if !same_project_directory(&existing.worktree, &directory) {
         return Err(anyhow::anyhow!("workspace project id conflicts with a registered project").into());
     }
     if existing.name.as_deref() != Some(name) {
@@ -122,32 +121,44 @@ pub(crate) fn ensure_builtin_workspace_project(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn registered_workspace_project(
+fn registered_project_for_directory(
     store: &crate::store::ProjectStore,
     tenant: &TenantScope,
+    directory_id: &str,
     directory: &Path,
+    legacy_submodule_parent: Option<&Path>,
 ) -> Result<Option<Info>, Error> {
-    let id = local_project_id_from_path(directory);
-    let scope = ProjectScope::new(tenant.clone(), ProjectId::from(id))?;
-    if let Some(info) = store.get(&scope)?
-        && Path::new(&info.worktree) == directory
-    {
+    let matches_root = |info: &Info| same_project_directory(&info.worktree, directory);
+    let matches_legacy_submodule = |info: &Info| {
+        // 旧版可能把子模块 Git 元数据目录的上一级登记为主工作树。
+        info.vcs == Some(Vcs::Git)
+            && legacy_submodule_parent
+                .is_some_and(|path| same_project_directory(&info.worktree, path))
+            && info.sandboxes.iter().any(|path| same_project_directory(path, directory))
+    };
+    let scope = ProjectScope::new(tenant.clone(), ProjectId::from(directory_id))?;
+    if let Some(info) = store.get(&scope)? {
+        if !matches_root(&info) && !matches_legacy_submodule(&info) {
+            return Err(anyhow::anyhow!("project id conflicts with a registered directory").into());
+        }
         return Ok(Some(info));
     }
 
-    // Older installs may have registered this directory using its Git repository ID.
-    Ok(store.list(tenant)?.into_iter().find(|info| Path::new(&info.worktree) == directory))
+    // 已登记项目沿用原 ID，以保留任务、会话和访问设置。
+    let mut projects = store.list(tenant)?;
+    let index = projects
+        .iter()
+        .position(matches_root)
+        .or_else(|| projects.iter().position(matches_legacy_submodule));
+    Ok(index.map(|index| projects.swap_remove(index)))
 }
 
-fn read_cached_id(git_entry: &Path) -> Option<String> {
-    std::fs::read_to_string(git_entry.join("vibewindow"))
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
-
-fn write_cached_id(git_entry: &Path, id: &str) {
-    let _ = std::fs::write(git_entry.join("vibewindow"), id);
+fn same_project_directory(registered: &str, directory: &Path) -> bool {
+    let registered = Path::new(registered);
+    registered == directory
+        || std::fs::canonicalize(directory).is_ok_and(|resolved| {
+            std::fs::canonicalize(registered).is_ok_and(|registered| registered == resolved)
+        })
 }
 
 fn fake_vcs() -> Option<Vcs> {
@@ -202,7 +213,7 @@ pub async fn from_directory(
 #[cfg(not(target_arch = "wasm32"))]
 /// 从目录发现或创建项目信息。
 ///
-/// 函数会识别所在 Git 仓库、复用 `.git/vibewindow` 缓存的项目 ID，更新项目
+/// 函数会识别所在 Git 仓库、复用同一目录的已登记项目 ID，更新项目
 /// worktree/sandbox 元数据，并在需要时触发图标发现。
 ///
 /// # 返回值
@@ -236,66 +247,46 @@ async fn discover_directory(
     enforce_access: bool,
 ) -> Result<(Info, String), Error> {
     let directory = directory.as_ref().to_path_buf();
-    let local_project_id = local_project_id_from_path(&directory);
     let builtin_workspace = is_builtin_workspace_project(&directory);
     LOGGER.debug(
         "from_directory",
         Some(extra([("directory", Value::String(directory.to_string_lossy().to_string()))])),
     );
 
-    let discovery_tenant = tenant.clone();
-    let (id, sandbox, worktree, vcs) = tokio::task::spawn_blocking(move || {
-        let mut id = local_project_id;
-        let mut sandbox = directory.clone();
-        let mut worktree = directory.clone();
-        let mut vcs = fake_vcs();
-        if builtin_workspace {
-            let store = super::runtime_store()?;
-            if let Some(project) = registered_workspace_project(&store, &discovery_tenant, &directory)? {
-                id = project.id;
-            }
-        }
-
-        if let Some(discovered) = git_repository::discover(&directory)
-            .filter(|repo| !builtin_workspace || repo.common_root == directory)
-        {
-            sandbox = discovered.workdir.clone();
-            worktree = discovered.common_root.clone();
-
-            let cached = read_cached_id(&discovered.common_dir);
-            let cached_non_global =
-                cached.as_deref().filter(|c| *c != "global").map(str::to_string);
-
-            if builtin_workspace {
-                if cached_non_global.as_deref() != Some(id.as_str()) {
-                    write_cached_id(&discovered.common_dir, &id);
+    let (sandbox, worktree, vcs, legacy_submodule_parent) =
+        tokio::task::spawn_blocking(move || {
+            match git_repository::discover(&directory)
+                .filter(|repo| !builtin_workspace || repo.common_root == directory)
+            {
+                Some(repo) => {
+                    let legacy_submodule_parent = repo
+                        .common_dir
+                        .parent()
+                        .filter(|path| *path != repo.common_root.as_path())
+                        .map(Path::to_path_buf);
+                    (repo.workdir, repo.common_root, Some(Vcs::Git), legacy_submodule_parent)
                 }
-            } else if let Some(cached) = cached_non_global {
-                id = cached;
-            } else if let Some(root) = discovered.root_commit_ids.first() {
-                // 多根历史的仓库按字典序取稳定首项，避免项目 ID 随遍历顺序漂移。
-                id = root.clone();
-                write_cached_id(&discovered.common_dir, &id);
-            } else {
-                // 空仓库保留 Git 身份，并用路径 ID 写入 common git dir 缓存，
-                // 避免首个提交后项目 ID 漂移。
-                id = local_project_id_from_path(&discovered.common_root);
-                write_cached_id(&discovered.common_dir, &id);
+                None => (directory.clone(), directory, fake_vcs(), None),
             }
-            vcs = Some(Vcs::Git);
-        }
-        Ok::<_, Error>((id, sandbox, worktree, vcs))
-    })
-    .await
-    .map_err(Error::Join)??;
+        })
+        .await
+        .map_err(Error::Join)?;
 
     let tenant = tenant.clone();
     let (mut result, scope, sandbox_s, changed) = run_storage_operation(move || {
         let worktree_s = worktree.to_string_lossy().to_string();
         let sandbox_s = sandbox.to_string_lossy().to_string();
         let store = super::runtime_store()?;
+        let directory_id = project_id_from_directory(&worktree);
+        let existing = registered_project_for_directory(
+            &store,
+            &tenant,
+            &directory_id,
+            &worktree,
+            legacy_submodule_parent.as_deref(),
+        )?;
+        let id = existing.as_ref().map_or(directory_id, |project| project.id.clone());
         let scope = ProjectScope::new(tenant.clone(), ProjectId::from(id.as_str()))?;
-        let existing = store.get(&scope)?;
         if enforce_access && !store.project_access(&scope)?.is_none_or(|access| access.allows(scope.user_id())) {
             return Err(anyhow::anyhow!("project not found").into());
         }
@@ -324,11 +315,7 @@ async fn discover_directory(
         // 清理已不存在的目录及旧记录中被误登记为 sandbox 的主工作树。
         result.sandboxes.retain(|p| p != &worktree_s && Path::new(p).is_dir());
         // 同一个目录可能通过符号链接或不同的路径拼写打开。保留已登记的项目根目录。
-        if result.worktree != worktree_s
-            && !std::fs::canonicalize(&worktree).is_ok_and(|resolved| {
-                std::fs::canonicalize(&result.worktree).is_ok_and(|registered| registered == resolved)
-            })
-        {
+        if !same_project_directory(&result.worktree, &worktree) {
             result.worktree = worktree_s;
         }
         result.vcs = vcs;
@@ -346,8 +333,8 @@ async fn discover_directory(
                 };
                 if let Err(error) = created {
                     if let Some(registered) = store.get(&scope)?
-                        && registered.worktree == result.worktree
-                        && (sandbox_s == registered.worktree || registered.sandboxes.contains(&sandbox_s))
+                        && same_project_directory(&registered.worktree, &worktree)
+                        && (worktree == sandbox || registered.sandboxes.contains(&sandbox_s))
                     {
                         if enforce_access && !store.project_access(&scope)?.is_none_or(|access| access.allows(scope.user_id())) {
                             return Err(anyhow::anyhow!("project not found").into());

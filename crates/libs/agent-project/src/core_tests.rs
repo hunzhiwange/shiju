@@ -64,9 +64,9 @@ fn add_linked_worktree(repo: &Repository, name: &str, path: &Path) {
 }
 
 #[test]
-fn local_project_id_is_deterministic_for_path() {
+fn project_id_is_deterministic_for_path() {
     let path = Path::new("/tmp/vibe-window-project");
-    assert_eq!(local_project_id_from_path(path), local_project_id_from_path(path));
+    assert_eq!(project_id_from_directory(path), project_id_from_directory(path));
 }
 
 #[test]
@@ -115,25 +115,21 @@ fn project_discovery_changed_detects_discovery_field_changes() {
 }
 
 #[test]
-fn local_project_id_changes_for_different_paths() {
+fn project_id_changes_for_different_paths() {
     let first = Path::new("/tmp/vibe-window-project-a");
     let second = Path::new("/tmp/vibe-window-project-b");
 
-    assert_ne!(local_project_id_from_path(first), local_project_id_from_path(second));
-    assert!(local_project_id_from_path(first).starts_with("local-"));
+    assert_ne!(project_id_from_directory(first), project_id_from_directory(second));
 }
 
 #[test]
-fn local_project_id_canonicalizes_existing_path_aliases() {
+fn project_id_canonicalizes_existing_path_aliases() {
     let temp = TempDir::new().expect("tempdir should create");
     let project = temp.path().join("project");
     let nested = project.join("nested");
     std::fs::create_dir_all(&nested).expect("nested directory should create");
 
-    assert_eq!(
-        local_project_id_from_path(&project),
-        local_project_id_from_path(&nested.join(".."))
-    );
+    assert_eq!(project_id_from_directory(&project), project_id_from_directory(&nested.join("..")));
 }
 
 #[test]
@@ -157,37 +153,6 @@ fn find_git_entry_returns_none_without_marker_in_ancestors() {
     std::fs::create_dir_all(&nested).expect("nested directory should create");
 
     assert!(find_git_entry(&nested).is_none());
-}
-
-#[test]
-fn read_cached_id_trims_content_and_rejects_blank_values() {
-    let temp = TempDir::new().expect("tempdir should create");
-    let git_entry = temp.path().join(".git");
-    std::fs::create_dir(&git_entry).expect("git directory should create");
-
-    std::fs::write(git_entry.join("vibewindow"), " \n\t").expect("blank cache should write");
-    assert!(read_cached_id(&git_entry).is_none());
-
-    std::fs::write(git_entry.join("vibewindow"), "  project-trimmed\n")
-        .expect("cache should write");
-    assert_eq!(read_cached_id(&git_entry), Some("project-trimmed".to_string()));
-}
-
-#[test]
-fn git_entry_and_cached_id_helpers_handle_git_marker() {
-    let temp = TempDir::new().expect("tempdir should create");
-    let root = temp.path().join("repo");
-    let nested = root.join("src").join("bin");
-    std::fs::create_dir_all(root.join(".git")).expect("git dir should create");
-    std::fs::create_dir_all(&nested).expect("nested dir should create");
-
-    let (found_root, git_entry) = find_git_entry(&nested).expect("git entry should be found");
-    assert_eq!(found_root, root);
-    assert_eq!(git_entry, found_root.join(".git"));
-
-    assert!(read_cached_id(&git_entry).is_none());
-    write_cached_id(&git_entry, "project-123");
-    assert_eq!(read_cached_id(&git_entry), Some("project-123".to_string()));
 }
 
 #[test]
@@ -457,21 +422,10 @@ async fn git2_project_discovery_works_without_git_executable() {
     let linked_path = linked_root.path().join("linked-wt");
     std::fs::create_dir_all(&primary_path).expect("primary dir");
 
-    let committed_repo = repo_with_initial_commit(committed.path());
-    let root_oid =
-        committed_repo.head().expect("head").peel_to_commit().expect("commit").id().to_string();
-    drop(committed_repo);
-
+    repo_with_initial_commit(committed.path());
     Repository::init(empty.path()).expect("empty repo");
 
     let primary = repo_with_initial_commit(&primary_path);
-    let primary_root = primary
-        .head()
-        .expect("primary head")
-        .peel_to_commit()
-        .expect("primary commit")
-        .id()
-        .to_string();
     add_linked_worktree(&primary, "linked-discovery", &linked_path);
     drop(primary);
 
@@ -481,7 +435,7 @@ async fn git2_project_discovery_works_without_git_executable() {
     let (committed_info, _) =
         from_directory(&tenant, committed.path()).await.expect("committed discover");
     assert_eq!(committed_info.vcs, Some(Vcs::Git));
-    assert_eq!(committed_info.id, root_oid);
+    assert_eq!(committed_info.id, project_id_from_directory(committed.path()));
 
     let (empty_first, _) = from_directory(&tenant, empty.path()).await.expect("empty discover");
     assert_eq!(empty_first.vcs, Some(Vcs::Git));
@@ -490,14 +444,79 @@ async fn git2_project_discovery_works_without_git_executable() {
     assert_eq!(empty_second.vcs, Some(Vcs::Git));
     assert_eq!(empty_second.id, empty_first.id);
 
-    let (linked_info, _) =
+    let (linked_info, linked_sandbox) =
         from_directory(&tenant, &linked_path).await.expect("linked worktree discover");
+    let (primary_info, _) = from_directory(&tenant, &primary_path).await.expect("primary discover");
     assert_eq!(linked_info.vcs, Some(Vcs::Git));
-    assert_eq!(linked_info.id, primary_root);
+    assert_eq!(linked_info.id, primary_info.id);
+    assert_eq!(linked_info.worktree, primary_path.canonicalize().unwrap().to_str().unwrap());
+    assert_eq!(linked_info.sandboxes, vec![linked_sandbox]);
 
     let _ = crate::remove_local_test_project(&committed_info.id);
     let _ = crate::remove_local_test_project(&empty_first.id);
     let _ = crate::remove_local_test_project(&linked_info.id);
+}
+
+#[tokio::test]
+async fn independent_clones_ignore_copied_project_id_and_preserve_registered_project() {
+    let temp = TempDir::new().expect("tempdir");
+    let source = temp.path().join("source");
+    let first = temp.path().join("first");
+    let second = temp.path().join("second");
+    let source_repo = repo_with_initial_commit(&source);
+    let legacy_id = source_repo.head().unwrap().target().unwrap().to_string();
+    for checkout in [&first, &second] {
+        let repo =
+            Repository::clone(source.to_str().unwrap(), checkout).expect("clone from source");
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), legacy_id);
+        std::fs::write(repo.path().join("vibewindow"), &legacy_id).expect("old cached ID");
+    }
+
+    let first = first.canonicalize().expect("canonical first checkout");
+    let second = second.canonicalize().expect("canonical second checkout");
+    let mut registered = stored_project(&legacy_id, &first);
+    registered.vcs = Some(Vcs::Git);
+    registered.name = Some("Registered checkout".to_string());
+    crate::store_local_test_project(&registered).expect("store legacy project");
+    let tenant = crate::default_tenant_scope();
+
+    let (copy, _) =
+        from_directory_with_work_properties(&tenant, &second, None).await.expect("open copy first");
+    let (original, _) =
+        from_directory_with_work_properties(&tenant, &first, None).await.expect("open original");
+    let (reopened, _) =
+        from_directory_with_work_properties(&tenant, &second, None).await.expect("reopen copy");
+    assert_ne!(copy.id, legacy_id);
+    assert_eq!(copy.worktree, second.to_str().unwrap());
+    assert_eq!(copy.name, None);
+    assert_eq!(original.id, legacy_id);
+    assert_eq!(original.worktree, first.to_str().unwrap());
+    assert_eq!(original.name, registered.name);
+    assert_eq!(reopened.id, copy.id);
+    assert_eq!(reopened.worktree, copy.worktree);
+
+    crate::remove_local_test_project(&copy.id).expect("remove copy");
+    crate::remove_local_test_project(&original.id).expect("remove original");
+}
+
+#[tokio::test]
+async fn plain_project_copies_have_separate_ids_and_reopen_by_directory() {
+    let temp = TempDir::new().expect("tempdir");
+    let first = temp.path().join("first");
+    let second = temp.path().join("second");
+    for directory in [&first, &second] {
+        std::fs::create_dir(directory).expect("create directory");
+        std::fs::write(directory.join("README.md"), "same content").expect("write content");
+    }
+    let tenant = crate::default_tenant_scope();
+    let (first, _) = from_directory(&tenant, &first).await.expect("open first directory");
+    let (copy, _) = from_directory(&tenant, &second).await.expect("open second directory");
+    let (reopened, _) = from_directory(&tenant, second.join(".")).await.expect("reopen copy");
+    assert_ne!(first.id, copy.id);
+    assert_eq!(reopened.id, copy.id);
+
+    crate::remove_local_test_project(&first.id).expect("remove first");
+    crate::remove_local_test_project(&copy.id).expect("remove copy");
 }
 
 #[test]

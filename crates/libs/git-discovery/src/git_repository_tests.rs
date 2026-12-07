@@ -35,12 +35,11 @@ fn discover_returns_none_outside_git_repository() {
 }
 
 #[test]
-fn discover_reads_empty_repository_without_root_commits() {
+fn discover_reads_empty_repository() {
     let temp = TempDir::new().expect("tempdir");
     Repository::init(temp.path()).expect("repo init");
 
     let discovered = discover(temp.path()).expect("empty repo should discover");
-    assert!(discovered.root_commit_ids.is_empty());
     assert_eq!(
         discovered.workdir,
         std::fs::canonicalize(temp.path()).expect("workdir canonicalize")
@@ -50,14 +49,14 @@ fn discover_reads_empty_repository_without_root_commits() {
 }
 
 #[test]
-fn discover_reads_committed_repository_root_id() {
+fn discover_reads_committed_repository_root() {
     let temp = TempDir::new().expect("tempdir");
     let repo = Repository::init(temp.path()).expect("repo init");
     std::fs::write(temp.path().join("README.md"), "demo\n").expect("readme");
-    let oid = commit_tree(&repo, "initial");
+    commit_tree(&repo, "initial");
 
     let discovered = discover(temp.path()).expect("committed repo should discover");
-    assert_eq!(discovered.root_commit_ids, vec![oid.to_string()]);
+    assert_eq!(discovered.common_root, temp.path().canonicalize().expect("root canonicalize"));
 }
 
 #[test]
@@ -68,12 +67,11 @@ fn discover_resolves_linked_worktree_to_common_root() {
     std::fs::create_dir_all(&primary).expect("primary dir");
     let repo = Repository::init(&primary).expect("repo init");
     std::fs::write(primary.join("README.md"), "demo\n").expect("readme");
-    let oid = commit_tree(&repo, "initial");
+    commit_tree(&repo, "initial");
     let opts = git2::WorktreeAddOptions::new();
     repo.worktree("linked-discovery", &linked, Some(&opts)).expect("linked worktree");
 
     let discovered = discover(&linked).expect("linked worktree should discover");
-    assert_eq!(discovered.root_commit_ids, vec![oid.to_string()]);
     assert_eq!(discovered.workdir, std::fs::canonicalize(&linked).expect("linked canonicalize"));
     assert_eq!(
         discovered.common_root,

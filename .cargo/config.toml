@@ -36,3 +36,5 @@ dev-desktop = "run --target-dir target/relax-dev-launcher --manifest-path tools/
 dev-gateway = "run --target-dir target/relax-dev-launcher --manifest-path tools/relax-dev/Cargo.toml -- gateway"
 dev-getway = "run --target-dir target/relax-dev-launcher --manifest-path tools/relax-dev/Cargo.toml -- gateway"
 dev-test = "run --target-dir target/relax-dev-launcher --manifest-path tools/relax-dev/Cargo.toml -- test"
+dev-cargo-gateway = "run --target-dir target/dev-cargo-gateway -p vw-cli --bin shiju -- gateway"
+dev-cargo-desktop = "run --target-dir target/dev-cargo-desktop -p vw-desktop --bin shi-ju"

@@ -71,6 +71,13 @@ impl App {
         true
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn has_linked_terminal_project(&self) -> bool {
+        self.terminal_project_override.as_deref().is_some_and(|directory| {
+            self.workbench_projects.linked_directory() == Some(directory)
+        })
+    }
+
     /// 切换项目对应的终端状态
     ///
     /// 实现项目级终端隔离：每个项目维护独立的终端会话。
@@ -88,7 +95,7 @@ impl App {
     ///
     /// # 行为说明
     ///
-    /// - 进入聊天页时，终端恢复当前聊天项目的状态
+    /// - 进入聊天页时，终端沿用已联动的项目，或恢复当前聊天项目的状态
     /// - 离开项目页时，停靠面板保留当前终端项目
     /// - 保存旧终端时会保留当前可见性、Shell、主题、字体等设置
     /// - 新项目若已有缓存状态则直接恢复；否则创建以该项目目录为工作目录的新终端
@@ -98,6 +105,11 @@ impl App {
         previous_project_path: Option<String>,
         new_project_path: Option<String>,
     ) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.has_linked_terminal_project() {
+            return false;
+        }
+
         #[cfg(not(target_arch = "wasm32"))]
         if new_project_path.is_none() {
             if self.terminal_project_override.is_none() {

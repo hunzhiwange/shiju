@@ -305,7 +305,8 @@ fn resume_project_from_sidebar(app: &mut App, project_path: &str) -> iced::Task<
 
 fn restore_chat_terminal(app: &mut App, project_path: &str) -> iced::Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
-    if app.navigation_tabs.project_path.as_deref() == Some(project_path)
+    if !app.has_linked_terminal_project()
+        && app.navigation_tabs.project_path.as_deref() == Some(project_path)
         && app.select_terminal_project(project_path.to_owned())
     {
         return crate::app::message::terminal::reap_retired_task(app);

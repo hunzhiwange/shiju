@@ -72,10 +72,13 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
                     vec![],
                 );
             }
-            if !app.select_terminal_project(path.clone()) {
-                return Task::none();
+            if let Some(rejection) = crate::app::workbench_projects::project_switch_rejection(app, path) {
+                return rejection;
             }
-            return crate::app::project_switcher::show_project_terminal_panel(app);
+            return Task::batch([
+                crate::app::workbench_projects::link_project(app, path),
+                crate::app::project_switcher::show_project_terminal_panel(app),
+            ]);
         }
         _ => {}
     }

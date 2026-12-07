@@ -20,8 +20,8 @@ mod update;
 mod view;
 pub(in crate::app) mod workspace;
 
-pub(crate) use update::{Action, Event};
-pub(crate) use update::load_agent_profiles;
+pub(super) use update::select_directory;
+pub(crate) use update::{Action, Event, load_agent_profiles};
 pub(crate) use view::{
     terminal_gateway_tabs, terminal_gateway_view, terminal_launch_menu, terminal_overlay, view,
 };
@@ -905,6 +905,10 @@ pub(super) fn remove_project(app: &mut App, directory: &str) {
         state.checkpoint_layout();
         state.projects.retain(|_, project| project.directory != directory);
         state.close_stale_agent_menu();
+        if state.preferred_directory.as_deref() == Some(directory) {
+            state.preferred_directory = None;
+            state.require_preferred_project = false;
+        }
         if state.selected.as_ref().is_some_and(|id| !state.projects.contains_key(id)) {
             state.selected = None;
             state.default_shell_pending = false;

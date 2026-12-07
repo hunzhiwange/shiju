@@ -201,6 +201,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
 
 fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Message> {
     use crate::app::Screen;
+    use crate::app::workbench_projects;
 
     let navigation_target = match surface {
         Surface::Workbench => Some((Screen::CliWorkbench, TAB_ID, "我的工作台")),
@@ -216,6 +217,12 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         (None, Event::Response(id, ..)) => *id,
         (None, _) => return Task::none(),
     };
+    if !embedded
+        && let Event::OpenProject(directory) = &event
+        && let Some(rejection) = workbench_projects::project_switch_rejection(app, directory)
+    {
+        return rejection;
+    }
     if let Some((screen, tab_id, title)) = navigation_target
         && matches!(&event, Event::Open { .. } | Event::OpenProject(_))
     {
@@ -284,6 +291,9 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         _ => None,
     };
     if let Some((backend, native_app, directory)) = open {
+        let linked = app.workbench_projects.linked_directory().map(str::to_owned);
+        let explicit = directory.clone();
+        let directory = directory.or(linked);
         bind_scope(state);
         state.backend = backend;
         state.native_app = native_app;
@@ -308,7 +318,12 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         state.agents_epoch += 1;
         state.agents_loading = false;
         state.error = None;
-        return reload_projects(state, id);
+        let reload = reload_projects(state, id);
+        return if let Some(directory) = explicit {
+            Task::batch([reload, workbench_projects::link_project(app, &directory)])
+        } else {
+            reload
+        };
     }
 
     if terminal_tick {
@@ -334,6 +349,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     {
         return Task::none();
     }
+    let window_action = matches!(&event, Event::Window(..));
     match event {
         Event::Tick if visible => {
             // Never apply an in-flight response from the previous gateway or account.
@@ -343,7 +359,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 return reload_projects(state, id);
             }
             state.checkpoint_layout();
-            refresh_sessions(state, id)
+            Task::batch([refresh_sessions(state, id), start_default_shell(state, id, visible)])
         }
         Event::Window(_, _) if !visible => Task::none(),
         Event::Window(source, _) if source != id => Task::none(),
@@ -406,6 +422,34 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                         | Action::SessionsLoaded(..)
                         | Action::LegacySessionsLoaded(..)
                 );
+            let directory = if !embedded && window_action {
+                let project = match &action {
+                    Action::SelectProject(project) => state.projects.get(project),
+                    Action::SelectSession(key) if state.selected.as_ref() != Some(&key.project) => {
+                        state.projects.get(&key.project)
+                            .filter(|project| project.tabs.contains_key(&key.session))
+                    }
+                    Action::ShowDraft(key, request)
+                        if state.selected.as_ref() != Some(&key.project)
+                            && draft_text(state, key, request).is_some() =>
+                    {
+                        state.projects.get(&key.project)
+                    }
+                    _ => None,
+                };
+                project.map(|project| project.directory.clone())
+            } else {
+                None
+            };
+            if let Some(directory) = directory {
+                if let Some(rejection) = workbench_projects::project_switch_rejection(app, &directory)
+                {
+                    return rejection;
+                }
+                let task = update_window(&mut app.cli_workbench, id, action, visible);
+                app.cli_workbench.close_stale_agent_menu();
+                return Task::batch([task, workbench_projects::link_project(app, &directory)]);
+            }
             let task = update_window(state, id, action, visible);
             state.close_stale_agent_menu();
             if sync_group {
@@ -431,6 +475,37 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         }
         _ => Task::none(),
     }
+}
+
+pub(in crate::app) fn select_directory(app: &mut App, directory: &str) -> Task<Message> {
+    let Some(id) = app.main_window_id else { return Task::none() };
+    let state = &mut app.cli_workbench;
+    bind_scope(state);
+    if state.preferred_directory.as_deref() == Some(directory)
+        || state.selected_project().is_some_and(|(_, project)| project.directory == directory)
+    {
+        return Task::none();
+    }
+
+    let project = state.projects.iter().find(|(_, project)| project.directory == directory)
+        .map(|(id, _)| id.clone());
+    let visible = app.navigation_tabs.screen == crate::app::Screen::CliWorkbench;
+    if !state.discovering
+        && let Some(project) = project.as_ref()
+    {
+        return update_window(state, id, Action::SelectProject(project.clone()), visible);
+    }
+
+    state.selected = project;
+    state.preferred_directory = Some(directory.to_owned());
+    state.require_preferred_project = true;
+    state.default_shell_pending = true;
+    state.dialog = None;
+    state.agent_menu = None;
+    state.agents.clear();
+    state.agents_epoch += 1;
+    state.agents_loading = false;
+    reload_projects(state, id)
 }
 
 pub(super) fn current_scope(state: &Workbench) -> bool {
@@ -1251,6 +1326,8 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             if draft_text(state, &key, &request).is_some() && state.locate(&key) {
                 state.dialog = Some(Dialog::ReadDraft(key, request));
                 if changed {
+                    state.preferred_directory = None;
+                    state.require_preferred_project = false;
                     return load_agents(state, id);
                 }
             }

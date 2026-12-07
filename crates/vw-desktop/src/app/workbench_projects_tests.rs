@@ -5,6 +5,75 @@ use crate::app::message::ViewMessage;
 use crate::app::state::NativeStartupState;
 
 #[test]
+fn project_selection_follows_the_latest_choice_from_each_surface() {
+    use crate::app::cli_workbench::{Action, Event as CliEvent};
+    use crate::app::git_workbench::{Event as GitEvent, TAB_ID};
+    use crate::app::message::TerminalMessage;
+    use vw_api_types::cli_workbench::CliWorkbenchProjects;
+
+    let (_lock, home, _guard) = temp_home();
+    set_gateway_port(1);
+    let first = tempfile::tempdir_in(home.path()).unwrap();
+    let second = tempfile::tempdir_in(home.path()).unwrap();
+    let first = first.path().to_str().unwrap();
+    let second = second.path().to_str().unwrap();
+    let catalog = [("first", first), ("second", second)].map(|(id, directory)| CliWorkbenchProject {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        directory: directory.to_owned(),
+        sessions: Vec::new(),
+    });
+
+    let (mut app, _) = App::new();
+    let window = iced::window::Id::unique();
+    app.register_window_ids(window, None);
+    let _ = app.open_project(first.to_owned());
+    let chat_tab = app.navigation_tabs.active_tab_id.clone().unwrap();
+    apply_catalog(&mut app, catalog.to_vec());
+    app.terminal.set_visible(false);
+    let _ = app.update(Message::GitWorkbench(GitEvent::Open));
+    let _ = app.update(Message::CliWorkbench(CliEvent::Open { backend: None, native_app: None }));
+    let cli_snapshot = CliWorkbenchProjects {
+        preferred_project: None,
+        terminal_available: false,
+        projects: catalog.to_vec(),
+    };
+    let _ = app.update(Message::CliWorkbench(CliEvent::Response(
+        window, 1, Action::ProjectsLoaded(1, 1, Ok((cli_snapshot, false))),
+    )));
+
+    let _ = app.update(Message::CliWorkbench(CliEvent::Window(
+        window, Action::SelectProject("second".into()),
+    )));
+    assert_eq!(app.navigation_tabs.screen, Screen::CliWorkbench);
+    assert_eq!(app.terminal_project_path(), Some(second));
+    assert!(!app.terminal.is_visible);
+
+    let _ = app.update(Message::GitWorkbench(GitEvent::ProjectsReady(
+        1, Ok(catalog.into_iter().map(Into::into).collect()),
+    )));
+    assert_eq!(app.git_workbench.project_directory(), Some(second));
+
+    let _ = app.update(Message::View(ViewMessage::TabSelected(TAB_ID.into())));
+    let _ = app.update(Message::GitWorkbench(GitEvent::SelectProject("first".into())));
+    assert_eq!(app.navigation_tabs.screen, Screen::GitWorkbench);
+    assert_eq!(app.cli_workbench.switcher_project_directory(), Some(first));
+    assert_eq!(app.terminal_project_path(), Some(first));
+
+    app.terminal.set_visible(true);
+    let _ = app.update(Message::Terminal(TerminalMessage::SelectProject(second.to_owned())));
+    assert_eq!(app.navigation_tabs.screen, Screen::GitWorkbench);
+    assert_eq!(app.git_workbench.project_directory(), Some(second));
+    assert_eq!(app.cli_workbench.switcher_project_directory(), Some(second));
+    assert_eq!(app.terminal_project_path(), Some(second));
+    assert!(app.terminal.is_visible);
+
+    let _ = app.update(Message::View(ViewMessage::TabSelected(chat_tab)));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(first));
+    assert_eq!(app.terminal_project_path(), Some(second));
+}
+
+#[test]
 fn startup_restores_last_project_without_terminal_tabs() {
     let (_lock, home, _guard) = temp_home();
     set_gateway_port(41047);

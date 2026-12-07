@@ -85,6 +85,16 @@ fn source_directory(app: &App) -> Option<&str> {
     .filter(|directory| !directory.is_empty())
 }
 
+fn destination_directory(app: &App, target: Destination) -> Option<&str> {
+    match target {
+        Destination::WorkbenchFromDock => app.terminal_project_path(),
+        Destination::Git | Destination::Workbench => {
+            app.workbench_projects.linked_directory().or_else(|| source_directory(app))
+        }
+        _ => source_directory(app),
+    }
+}
+
 pub(super) fn close_if_hidden(app: &mut App) {
     if let Some(screen) = app.workbench_projects.switcher_screen
         && (screen != app.navigation_tabs.screen || !available(app))
@@ -110,11 +120,7 @@ pub(super) fn navigate(app: &mut App, source: Screen, target: Destination) -> ic
     if !available(app) {
         return iced::Task::none();
     }
-    let directory = match target {
-        Destination::WorkbenchFromDock => app.terminal_project_path(),
-        _ => source_directory(app),
-    }
-    .map(str::to_owned);
+    let directory = destination_directory(app, target).map(str::to_owned);
     match (target, directory) {
         (Destination::Git, Some(directory)) => super::git_workbench::open_project(app, directory),
         (Destination::Workbench | Destination::WorkbenchFromDock, Some(directory))
@@ -170,7 +176,7 @@ pub(super) fn terminal_entry_message(app: &App) -> Message {
     ))
 }
 
-fn terminal_directory_available(app: &App, directory: &str) -> bool {
+pub(super) fn terminal_directory_available(app: &App, directory: &str) -> bool {
     let path = Path::new(directory);
     path.is_absolute() && path.is_dir()
         && !app.workbench_projects.active_removed().is_some_and(|removed| removed.contains(directory))
@@ -180,11 +186,13 @@ fn open_current_project_terminal(app: &mut App) -> iced::Task<Message> {
     if !super::config::gateway_client_endpoint().is_loopback() {
         return app.show_localized_toast(ToastKind::Error, "远端终端只能通过网关 PTY 打开", vec![]);
     }
-    let directory = if let Some(directory) = app.navigation_tabs.project_path.clone() {
-        if !terminal_directory_available(app, &directory) {
+    let directory = if let Some(directory) = app.workbench_projects.linked_directory()
+        .or(app.navigation_tabs.project_path.as_deref())
+    {
+        if !terminal_directory_available(app, directory) {
             return app.show_localized_toast(ToastKind::Error, "项目目录不存在或不可访问", vec![]);
         }
-        directory
+        directory.to_owned()
     } else if let Some(directory) = app
         .terminal_project_path()
         .into_iter()
@@ -257,7 +265,6 @@ pub(super) fn with_switcher<'a>(app: &App, base: Element<'a, Message>) -> Elemen
 fn switcher(app: &App) -> Element<'static, Message> {
     let screen = app.navigation_tabs.screen;
     let expanded = app.workbench_projects.switcher_screen == Some(screen);
-    let has_project = source_directory(app).is_some();
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let open = Message::WorkbenchProjects(Event::SwitcherExpanded(screen, true));
     let close = Message::WorkbenchProjects(Event::SwitcherExpanded(screen, false));
@@ -285,7 +292,8 @@ fn switcher(app: &App) -> Element<'static, Message> {
     .into_iter()
     .filter(|_| expanded)
     {
-        let enabled = has_project || matches!(target, Destination::ProjectTerminal);
+        let enabled = matches!(target, Destination::ProjectTerminal)
+            || destination_directory(app, target).is_some();
         let active = match target {
             Destination::ProjectTerminal => project_terminal_active(app),
             _ => Some(screen) == target.screen(),

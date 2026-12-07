@@ -6,6 +6,7 @@ use crate::app::{App, Message, Screen};
 use desktop_git_ui::state::State as GitState;
 use iced::Task;
 use iced::widget::pane_grid;
+use vw_api_types::cli_workbench::CliWorkbenchProject;
 use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 
 mod files;
@@ -56,6 +57,12 @@ pub(crate) struct Project {
     directory: String,
 }
 
+impl From<CliWorkbenchProject> for Project {
+    fn from(project: CliWorkbenchProject) -> Self {
+        Self { id: project.id, name: project.name, directory: project.directory }
+    }
+}
+
 pub(crate) struct Workbench {
     endpoint: Option<GatewayEndpoint>,
     projects: Vec<Project>,
@@ -64,7 +71,6 @@ pub(crate) struct Workbench {
     projects_dirty: bool,
     projects_error: Option<String>,
     selected: Option<String>,
-    pending_directory: Option<String>,
     layout: pane_grid::State<bool>,
     show_editor: bool,
     files: files::State,
@@ -91,7 +97,6 @@ impl Default for Workbench {
             projects_dirty: false,
             projects_error: None,
             selected: None,
-            pending_directory: None,
             layout,
             show_editor: false,
             files: Default::default(),
@@ -245,12 +250,21 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::RefreshProjects => load_projects(app),
         Event::ProjectsReady(request, result) => apply_projects(app, request, result),
         Event::SelectProject(id) => {
-            let state = &mut app.git_workbench;
-            if state.busy() || !state.projects.iter().any(|project| project.id == id) {
+            let state = &app.git_workbench;
+            if !state.endpoint.as_ref().is_some_and(|endpoint| {
+                same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint())
+            }) {
                 return Task::none();
             }
-            state.pending_directory = None;
-            select_project(state, id)
+            let Some(project) = state.projects.iter().find(|project| project.id == id) else {
+                return Task::none();
+            };
+            let directory = project.directory.clone();
+            if let Some(rejection) = super::workbench_projects::project_switch_rejection(app, &directory)
+            {
+                return rejection;
+            }
+            super::workbench_projects::link_project(app, &directory)
         }
         Event::SelectInlineProject(path) => select_inline_project(app, path),
         Event::Resize(event) => {
@@ -350,17 +364,24 @@ fn open_tab(app: &mut App) {
 }
 
 pub(super) fn open_project(app: &mut App, directory: String) -> Task<Message> {
-    let state = &app.git_workbench;
-    let same_project = state.switcher_project_directory() == Some(directory.as_str());
-    if !same_project && state.busy() {
-        return app.show_localized_toast(
-            crate::app::state::ToastKind::Error,
-            "Git 工作台有正在进行的操作",
-            vec![],
-        );
+    if let Some(rejection) = super::workbench_projects::project_switch_rejection(app, &directory) {
+        return rejection;
     }
     open_tab(app);
-    if same_project {
+    super::workbench_projects::link_project(app, &directory)
+}
+
+pub(super) fn project_switch_blocked(app: &App, directory: &str) -> bool {
+    let state = &app.git_workbench;
+    state.busy()
+        && state.endpoint.as_ref().is_some_and(|endpoint| {
+            same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint())
+        })
+        && state.project_directory() != Some(directory)
+}
+
+pub(super) fn select_directory(app: &mut App, directory: &str) -> Task<Message> {
+    if app.git_workbench.switcher_project_directory() == Some(directory) {
         return activate(app);
     }
     let state = &mut app.git_workbench;
@@ -370,21 +391,26 @@ pub(super) fn open_project(app: &mut App, directory: String) -> Task<Message> {
         && let Some(project) = state.projects.iter().find(|project| project.directory == directory)
     {
         let id = project.id.clone();
-        state.pending_directory = None;
         return select_project(state, id);
     }
-    let previous_directory = state.project_directory().map(str::to_owned);
-    state.selected = None;
-    state.reset_project(previous_directory);
-    let task = load_projects(app);
-    app.git_workbench.pending_directory = Some(directory);
-    task
+    if state.selected.is_some() {
+        let previous_directory = state.project_directory().map(str::to_owned);
+        state.selected = None;
+        state.reset_project(previous_directory);
+    }
+    load_projects(app)
 }
 
 pub(crate) fn activate(app: &mut App) -> Task<Message> {
-    if app.git_workbench.projects_dirty || app.git_workbench.endpoint.as_ref().is_none_or(|endpoint| {
-        !same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint())
-    }) {
+    let state = &app.git_workbench;
+    let awaiting_linked_project = app.workbench_projects.linked_directory()
+        .is_some_and(|directory| state.project_directory() != Some(directory));
+    if state.projects_dirty
+        || awaiting_linked_project
+        || state.endpoint.as_ref().is_none_or(|endpoint| {
+            !same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint())
+        })
+    {
         load_projects(app)
     } else {
         Task::none()
@@ -420,7 +446,6 @@ fn load_projects(app: &mut App) -> Task<Message> {
     let endpoint = crate::app::config::gateway_client_endpoint();
     if state.endpoint.as_ref().is_none_or(|previous| !same_endpoint(previous, &endpoint)) {
         state.selected = None;
-        state.pending_directory = None;
         state.projects.clear();
         state.projects_loading = false;
         state.switching_branch = false;
@@ -439,11 +464,7 @@ fn load_projects(app: &mut App) -> Task<Message> {
     Task::perform(
         async move {
             let client = GatewayClient::new(endpoint)?;
-            Ok(client.cli_workbench_project_catalog().await?.into_iter().map(|project| Project {
-                id: project.id,
-                name: project.name,
-                directory: project.directory,
-            }).collect())
+            Ok(client.cli_workbench_project_catalog().await?.into_iter().map(Project::from).collect())
         },
         move |result| message(Event::ProjectsReady(request, result)),
     )
@@ -478,17 +499,28 @@ fn apply_projects(app: &mut App, request: u64, result: Result<Vec<Project>, Stri
     }
     let previous_dir = state.project_directory().map(str::to_owned);
     state.projects = projects;
-    if let Some(directory) = &state.pending_directory {
-        if let Some(project) = state.projects.iter().find(|project| &project.directory == directory) {
-            let id = project.id.clone();
-            state.pending_directory = None;
-            return select_project(state, id);
+    if let Some(directory) = app.workbench_projects.linked_directory() {
+        if let Some(project) = state.projects.iter().find(|project| project.directory == directory) {
+            if state.selected.as_ref() != Some(&project.id)
+                || previous_dir.as_deref() != Some(directory)
+            {
+                state.selected = Some(project.id.clone());
+                state.reset_project(previous_dir);
+            }
+            return refresh_checkout(state);
         }
-        return app.show_localized_toast(
-            crate::app::state::ToastKind::Error,
-            "目标项目不在工作台项目列表中",
-            vec![],
-        );
+        if state.selected.take().is_some() {
+            state.reset_project(previous_dir);
+        }
+        return if app.navigation_tabs.screen == Screen::GitWorkbench {
+            app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "目标项目不在工作台项目列表中",
+                vec![],
+            )
+        } else {
+            Task::none()
+        };
     }
     if state.project().is_some() {
         if previous_dir.as_deref() != state.project_directory() {

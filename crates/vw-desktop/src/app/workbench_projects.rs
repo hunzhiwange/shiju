@@ -120,6 +120,7 @@ pub(crate) struct State {
     search: Option<Search>,
     workspace_picker: Option<(WorkspaceMode, String)>,
     pub(super) switcher_screen: Option<Screen>,
+    linked_directory: Option<String>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
     pub(crate) catalog_loading: bool,
     catalog_request: u64,
@@ -170,6 +171,7 @@ impl State {
             self.search = None;
             self.workspace_picker = None;
             self.switcher_screen = None;
+            self.linked_directory = None;
             self.catalog = None;
             self.catalog_loading = false;
             self.catalog_request = self.catalog_request.wrapping_add(1);
@@ -202,6 +204,12 @@ impl State {
 
     pub(crate) fn catalog(&self) -> Option<&BTreeMap<String, CliWorkbenchProject>> {
         self.catalog.as_ref()
+    }
+
+    pub(super) fn linked_directory(&self) -> Option<&str> {
+        self.linked_directory.as_deref().filter(|_| {
+            self.active_scope == scope_key(&crate::app::config::gateway_client_endpoint())
+        })
     }
 
     fn save(&mut self, removed: RemovedProjects) -> std::io::Result<()> {
@@ -262,6 +270,51 @@ pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
         app.workspace_state.recent_project_delete_confirm_idx = None;
         app.workspace_state.recent_project_remove_confirm_path = None;
     }
+}
+
+pub(super) fn project_switch_rejection(app: &mut App, directory: &str) -> Option<Task<Message>> {
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    if app.workbench_projects.removed(&endpoint).is_some_and(|paths| paths.contains(directory)) {
+        return Some(Task::none());
+    }
+    super::git_workbench::project_switch_blocked(app, directory).then(|| {
+        app.show_localized_toast(ToastKind::Error, "Git 工作台有正在进行的操作", vec![])
+    })
+}
+
+pub(super) fn link_project(app: &mut App, directory: &str) -> Task<Message> {
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    bind_endpoint(app, &endpoint);
+    app.workbench_projects.linked_directory = Some(directory.to_owned());
+    let terminal = if endpoint.is_loopback()
+        && super::project_switcher::terminal_directory_available(app, directory)
+    {
+        let visible = app.terminal.is_visible;
+        let fullscreen = app.terminal.is_fullscreen;
+        let focused = app.focus_area == super::FocusArea::Terminal;
+        let changed = app.select_terminal_project(directory.to_owned());
+        app.terminal_project_override = Some(directory.to_owned());
+        if changed {
+            app.terminal.set_visible(visible);
+            app.terminal.set_fullscreen(visible && fullscreen);
+            if visible {
+                app.terminal.ensure_default_terminal(Some(PathBuf::from(directory)));
+            }
+        }
+        let focus = if changed && visible && focused {
+            super::message::terminal::event::focus_active_terminal(app)
+        } else {
+            Task::none()
+        };
+        Task::batch([focus, super::message::terminal::reap_retired_task(app)])
+    } else {
+        Task::none()
+    };
+    Task::batch([
+        super::git_workbench::select_directory(app, directory),
+        super::cli_workbench::select_directory(app, directory),
+        terminal,
+    ])
 }
 
 pub(super) fn workspace_picker_target(app: &App) -> Option<&str> {
@@ -892,6 +945,9 @@ pub(crate) fn hide_project(app: &mut App, path: &str) -> std::io::Result<()> {
     app.workbench_projects.save(removed)?;
     if let Some(projects) = &mut app.workbench_projects.catalog {
         projects.remove(path);
+    }
+    if app.workbench_projects.linked_directory.as_deref() == Some(path) {
+        app.workbench_projects.linked_directory = None;
     }
     app.task_board.work_project_snapshots.retain(|project| project.directory != path);
     super::cli_workbench::remove_project(app, path);

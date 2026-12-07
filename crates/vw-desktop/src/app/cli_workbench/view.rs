@@ -84,12 +84,12 @@ pub(crate) fn terminal_launch_menu(
         .terminal_ssh_project(app.terminal_project_path(), group)
         .filter(|(_, project)| !project.disconnected && !state.starting);
     let Some((window, (id, project))) = app.main_window_id.zip(gateway) else {
-        return launch_menu(i18n, [LaunchChoice::shell(i18n)], false, move |_| new_shell());
+        return launch_menu(i18n, [LaunchChoice::shell(i18n)], false, 0.0, move |_| new_shell());
     };
     let ui = View::new(app, window, Surface::Terminal);
     let project_id = id.to_owned();
     let gateway_pane = project.panes.focused;
-    launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
+    launch_menu(i18n, launch_choices(state, i18n), false, 0.0, move |choice| match choice.target {
         CliWorkbenchTarget::Shell => new_shell(),
         target => ui.msg(Action::Start(project_id.clone(), group, target, gateway_pane)),
     })
@@ -703,12 +703,13 @@ fn launch_menu<'a>(
     i18n: I18n,
     choices: impl IntoIterator<Item = LaunchChoice>,
     disabled: bool,
+    background_inset: f32,
     on_selected: impl Fn(LaunchChoice) -> Message + 'a,
 ) -> Element<'a, Message> {
     let launch = settings_select(choices, None, on_selected)
         .menu_icon(Icon::Plus, 220.0)
-        .width(TAB_TOOLBAR_BUTTON_WIDTH - 2.0 * TOOLBAR_BUTTON_INSET)
-        .height(TAB_HEIGHT - 2.0 * TOOLBAR_BUTTON_INSET)
+        .width(TAB_TOOLBAR_BUTTON_WIDTH - 2.0 * background_inset)
+        .height(TAB_HEIGHT - 2.0 * background_inset)
         .disabled(disabled);
     let launch = container(launch).center_x(TAB_TOOLBAR_BUTTON_WIDTH).center_y(TAB_HEIGHT);
     toolbar_tooltip(launch.into(), i18n.__("新建会话"))
@@ -755,6 +756,7 @@ fn workspace<'a>(
                 ui.i18n,
                 choices.iter().cloned(),
                 ui.surface != Surface::Terminal && !can_start,
+                TOOLBAR_BUTTON_INSET,
                 move |choice| match choice.target {
                     CliWorkbenchTarget::Shell if ui.surface == Surface::Terminal => {
                         ui.msg(Action::NewLocalShell)

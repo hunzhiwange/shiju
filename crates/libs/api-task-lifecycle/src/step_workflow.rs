@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_chat_identity::ReasoningEffortDto;
 
 #[cfg(test)]
 #[path = "step_workflow_tests.rs"]
@@ -49,7 +51,54 @@ pub enum WorkflowStepHandoff {
         completion_status_key: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         return_status_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        execution: Option<StepAgentExecutionOptions>,
     },
+}
+
+/// 步骤级执行覆盖。省略的选择由网关沿用默认行为。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepAgentExecutionOptions {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub workflow_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<AcpModelSource>,
+    /// 完整的连接/模型引用，保留模型 ID 内的路径段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<ReasoningEffortDto>,
+    /// 能力列表省略时继承，显式空列表清空对应的自选能力。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_tool_ids: Option<Vec<String>>,
+}
+
+impl StepAgentExecutionOptions {
+    fn validate(&self) -> Result<(), &'static str> {
+        if let Some(model) = self.model.as_deref() {
+            if self.acp_model_source == Some(AcpModelSource::CliLocal) {
+                return Err("cli_local cannot specify a ShiJu model");
+            }
+            if !model.contains('/') || !model.split('/').all(is_valid_id) {
+                return Err("model must be a complete connection/model reference");
+            }
+        }
+        for (field, ids) in [
+            ("tool_ids contains an invalid ID", &self.tool_ids),
+            ("skill_ids contains an invalid ID", &self.skill_ids),
+            ("mcp_tool_ids contains an invalid ID", &self.mcp_tool_ids),
+        ] {
+            if ids.as_ref().is_some_and(|ids| ids.iter().any(|id| !is_valid_id(id))) {
+                return Err(field);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// 工作流中的一个有序步骤。
@@ -115,21 +164,27 @@ impl StepWorkflow {
             match &step.handoff {
                 WorkflowStepHandoff::KeepAssignee => {}
                 WorkflowStepHandoff::Member { member_id } => {
-                    if !is_valid_assignee_id(member_id) {
+                    if !is_valid_id(member_id) {
                         return Err(format!("workflow status {key} requires a member"));
                     }
                 }
                 WorkflowStepHandoff::Agent {
                     agent_id,
-                    completion_status_key: _,
                     return_status_key,
                     instructions,
+                    execution,
+                    ..
                 } => {
-                    if !is_valid_assignee_id(agent_id) {
+                    if !is_valid_id(agent_id) {
                         return Err(format!("workflow status {key} requires an agent"));
                     }
                     if instructions.trim().is_empty() {
                         return Err(format!("workflow status {key} requires instructions"));
+                    }
+                    if let Some(execution) = execution {
+                        execution.validate().map_err(|error| {
+                            format!("workflow status {key} has invalid execution: {error}")
+                        })?;
                     }
                     let completion = self.completion_status_key(key).ok_or_else(|| {
                         format!("workflow status {key} requires a completion target")
@@ -183,7 +238,7 @@ fn is_valid_key(key: &str) -> bool {
 }
 
 // Identity existence and project membership are checked by the gateway. IDs remain opaque.
-fn is_valid_assignee_id(id: &str) -> bool {
+fn is_valid_id(id: &str) -> bool {
     !id.is_empty() && id.trim() == id && !id.chars().any(char::is_control)
 }
 
@@ -192,4 +247,8 @@ fn default_true() -> bool {
 }
 fn is_true(value: &bool) -> bool {
     *value
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }

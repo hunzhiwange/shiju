@@ -34,6 +34,7 @@ fn lifecycle_workflow_dto() -> TaskLifecycleWorkflowDto {
                     instructions: "Resolve the request".into(),
                     completion_status_key: None,
                     return_status_key: Some("triage".into()),
+                    execution: None,
                 },
             },
             TaskLifecycleStepDto {

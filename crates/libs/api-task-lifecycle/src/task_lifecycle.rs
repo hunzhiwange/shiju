@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::step_workflow::StepWorkflow;
 pub use crate::step_workflow::{
-    WorkflowStatus as TaskLifecycleStatusDto,
+    StepAgentExecutionOptions, WorkflowStatus as TaskLifecycleStatusDto,
     WorkflowStatusCategory as TaskLifecycleStatusCategoryDto, WorkflowStep as TaskLifecycleStepDto,
     WorkflowStepHandoff as TaskLifecycleStepHandoffDto,
 };

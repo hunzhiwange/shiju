@@ -40,6 +40,7 @@ fn workflow() -> TaskLifecycleWorkflowDto {
                     instructions: "Review the draft".into(),
                     completion_status_key: None,
                     return_status_key: Some("draft".into()),
+                    execution: None,
                 },
             },
             TaskLifecycleStepDto {
@@ -80,4 +81,29 @@ fn task_lifecycle_workflow_rejects_legacy_configuration_without_conversion() {
     let mut payload = serde_json::to_value(workflow()).unwrap();
     payload.as_object_mut().unwrap().remove("steps");
     assert!(serde_json::from_value::<TaskLifecycleWorkflowDto>(payload).is_err());
+}
+
+#[test]
+fn handoff_execution_contract_roundtrip() {
+    let instructions = "Review the draft.\nSummarize the changes.";
+    for execution in [
+        json!({
+            "workflow_enabled": true,
+            "model": "provider/org/model",
+            "reasoning_effort": "high",
+            "tool_ids": ["read_file"],
+            "skill_ids": [],
+            "mcp_tool_ids": ["docs/read"],
+        }),
+        json!({"acp_model_source": "session_model", "model": "provider/org/model"}),
+        json!({"acp_model_source": "cli_local", "tool_ids": []}),
+    ] {
+        let mut request = json!({"workflow": workflow()});
+        request["workflow"]["steps"][1]["handoff"]["instructions"] = json!(instructions);
+        request["workflow"]["steps"][1]["handoff"]["execution"] = execution;
+        let decoded: TaskLifecycleWorkflowUpsertBody =
+            serde_json::from_value(request.clone()).unwrap();
+        decoded.workflow.validate().unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), request);
+    }
 }

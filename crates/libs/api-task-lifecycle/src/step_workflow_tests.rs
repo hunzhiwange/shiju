@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 fn content_workflow() -> (StepWorkflow, Vec<WorkflowStatus>) {
     let statuses = [
@@ -27,6 +28,7 @@ fn content_workflow() -> (StepWorkflow, Vec<WorkflowStatus>) {
                     instructions: "Review the draft".into(),
                     completion_status_key: None,
                     return_status_key: Some("draft".into()),
+                    execution: None,
                 },
             },
             WorkflowStep {
@@ -72,4 +74,55 @@ fn workflow_steps_require_the_new_configuration_shape() {
         "statuses": [{"key": "draft", "label": "Draft", "role": "backlog"}],
     });
     assert!(serde_json::from_value::<StepWorkflow>(legacy_workflow).is_err());
+}
+
+#[test]
+fn handoff_execution_contract_defaults() {
+    let (workflow, statuses) = content_workflow();
+    let legacy = serde_json::to_value(&workflow).unwrap();
+    let decoded: StepWorkflow = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(decoded, workflow);
+    assert!(matches!(decoded.steps[1].handoff, WorkflowStepHandoff::Agent { execution: None, .. }));
+    decoded.validate(&statuses).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), legacy);
+
+    let mut with_defaults = legacy;
+    with_defaults["steps"][1]["handoff"]["execution"] = json!({});
+    let decoded: StepWorkflow = serde_json::from_value(with_defaults.clone()).unwrap();
+    assert!(matches!(&decoded.steps[1].handoff, WorkflowStepHandoff::Agent {
+        execution: Some(execution),
+        ..
+    } if execution == &StepAgentExecutionOptions::default()));
+    decoded.validate(&statuses).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), with_defaults);
+}
+
+#[test]
+fn handoff_execution_contract_rejects_invalid_options() {
+    let (workflow, statuses) = content_workflow();
+    let mut payload = serde_json::to_value(workflow).unwrap();
+    for (execution, error) in [
+        (json!({"model": "bare-model"}), "complete connection/model"),
+        (json!({"model": "provider//model"}), "complete connection/model"),
+        (
+            json!({"acp_model_source": "cli_local", "model": "provider/model"}),
+            "cli_local cannot specify",
+        ),
+        (json!({"tool_ids": [""]}), "tool_ids"),
+        (json!({"skill_ids": [" invalid"]}), "skill_ids"),
+        (json!({"mcp_tool_ids": ["tool\nname"]}), "mcp_tool_ids"),
+    ] {
+        payload["steps"][1]["handoff"]["execution"] = execution;
+        let decoded: StepWorkflow = serde_json::from_value(payload.clone()).unwrap();
+        assert!(decoded.validate(&statuses).unwrap_err().contains(error));
+    }
+
+    for execution in [json!({"unknown": true}), json!({"tool_ids": ""})] {
+        payload["steps"][1]["handoff"]["execution"] = execution;
+        assert!(serde_json::from_value::<StepWorkflow>(payload.clone()).is_err());
+    }
+    payload["steps"][0]["handoff"] =
+        json!({"kind": "member", "member_id": "alice", "execution": {}});
+    payload["steps"][1]["handoff"]["execution"] = json!({});
+    assert!(serde_json::from_value::<StepWorkflow>(payload).is_err());
 }

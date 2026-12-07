@@ -21019,6 +21019,8 @@ version = "0.7.10"
 dependencies = [
  "serde",
  "serde_json",
+ "vw-api-acp-model",
+ "vw-api-chat-identity",
 ]
 
 [[package]]

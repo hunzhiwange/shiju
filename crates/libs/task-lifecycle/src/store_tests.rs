@@ -496,6 +496,7 @@ fn custom_workflow(id: &str, label: &str) -> TaskLifecycleWorkflowDto {
                     instructions: "Resolve the request".into(),
                     completion_status_key: None,
                     return_status_key: Some("queued".into()),
+                    execution: None,
                 },
             },
             TaskLifecycleStepDto {
@@ -534,6 +535,7 @@ async fn assert_step_configuration_storage(database: GlobalDatabase) {
             instructions: "Resolve it".into(),
             completion_status_key: Some("missing".into()),
             return_status_key: None,
+            execution: None,
         },
     ] {
         let mut invalid = workflow.clone();

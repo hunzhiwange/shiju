@@ -40,6 +40,7 @@ pub(crate) fn workflow() -> TaskPoolWorkflowSnapshotDto {
                     instructions: "Review the evidence".into(),
                     completion_status_key: Some("done".into()),
                     return_status_key: Some("human".into()),
+                    execution: None,
                 },
             },
             TaskPoolWorkflowStepDto {

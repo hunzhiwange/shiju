@@ -179,6 +179,7 @@ fn step_handoffs_survive_save_and_reopen() {
         instructions: "Review the change".into(),
         completion_status_key: Some("done".into()),
         return_status_key: Some("triage".into()),
+        execution: None,
     };
     let saved = owned_workflow_from_draft(&draft).expect("valid step workflow");
     let dto = lifecycle_workflow_dto_from_owned_workflow(saved.clone());
@@ -232,6 +233,7 @@ async fn step_form_shows_handoff_fields_in_all_locales_and_themes() {
                     instructions: "Review".into(),
                     completion_status_key: None,
                     return_status_key: None,
+                    execution: None,
                 },
             ] {
                 let mut draft = WorkflowDraft::empty();
@@ -317,6 +319,7 @@ fn step_updates_keep_references_and_terminal_handoffs_consistent() {
         instructions: "Review".into(),
         completion_status_key: Some("triage".into()),
         return_status_key: Some("triage".into()),
+        execution: None,
     };
     state.draft = Some(draft);
     update(

@@ -947,6 +947,7 @@ fn build_status_row<'a>(
                 instructions,
                 completion_status_key,
                 return_status_key,
+                ..
             } => {
                 fields = fields.push(identity_picker(i18n, index, status, draft, agent_id, true));
                 let handoff = status.handoff.clone();
@@ -1099,6 +1100,7 @@ impl HandoffKind {
                 instructions: String::new(),
                 completion_status_key: None,
                 return_status_key: None,
+                execution: None,
             },
         }
     }

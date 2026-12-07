@@ -34,6 +34,7 @@ fn custom_workflow(id: &str) -> TaskLifecycleWorkflowDto {
                     instructions: "Resolve the request".into(),
                     completion_status_key: None,
                     return_status_key: Some("queued".into()),
+                    execution: None,
                 },
             },
             TaskLifecycleStepDto {

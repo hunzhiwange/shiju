@@ -1112,8 +1112,13 @@ fn workflow_steps(statuses: &[TaskPoolWorkflowStatusDto]) -> Vec<vw_api_task::Ta
         let handoff = if status.category.is_terminal() || status.key == "pool" || target.is_none() {
             vw_api_task::TaskPoolWorkflowStepHandoffDto::KeepAssignee
         } else {
-            vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { agent_id: "main".into(), instructions: "Execute this step".into(),
-                completion_status_key: target.map(|other| other.key.clone()), return_status_key: None }
+            vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent {
+                agent_id: "main".into(),
+                instructions: "Execute this step".into(),
+                completion_status_key: target.map(|other| other.key.clone()),
+                return_status_key: None,
+                execution: None,
+            }
         };
         vw_api_task::TaskPoolWorkflowStepDto { status_key: status.key.clone(), handoff }
     }).collect()

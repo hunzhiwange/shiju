@@ -6,13 +6,30 @@ use crate::app::Message;
 use crate::app::i18n::I18n;
 use desktop_assets::assets::Icon;
 use desktop_task_board::detail::{Event, State};
+use desktop_ui_controls::agent_icons;
 use desktop_ui_controls::icons::acp_agent_icon;
 use desktop_ui_controls::system_settings_common::settings_icon_tile_style;
 use iced::widget::{button, column, container, row, svg};
 use iced::{Alignment, Element, Font, Length};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskAgentTurnDto as Turn, AgentSchedulerTaskAgentTurnStatus as Status,
+    TASK_REPLY_PROFILE_PREFIX,
 };
+
+pub(super) fn agent_label(i18n: I18n, agent: &str) -> String {
+    match agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX) {
+        Some("main") => i18n.__("默认智能体").to_owned(),
+        Some(profile) => profile.to_owned(),
+        None => desktop_task_board::draft::task_acp_agent_label(Some(agent)),
+    }
+}
+
+pub(super) fn agent_icon(agent: &str, size: f32) -> Element<'static, Message> {
+    match agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX) {
+        Some(profile) => agent_icons::glyph(agent_icons::native_default(profile), size),
+        None => acp_agent_icon(agent, size),
+    }
+}
 
 pub(super) fn view<'a>(
     i18n: I18n,

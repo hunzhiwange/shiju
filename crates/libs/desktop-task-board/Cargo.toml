@@ -10,6 +10,7 @@ doctest = false
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 desktop-chat-input = { path = "../desktop-chat-input" }
+desktop-chat-tools = { path = "../desktop-chat-tools" }
 desktop-editor = { path = "../desktop-editor" }
 desktop-task-model = { path = "../desktop-task-model" }
 desktop-ui-controls = { path = "../desktop-ui-controls" }

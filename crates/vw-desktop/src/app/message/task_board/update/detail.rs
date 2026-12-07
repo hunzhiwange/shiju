@@ -11,7 +11,7 @@ use crate::app::{App, Message};
 use desktop_task_board::board::{full_task_title, numbered_title};
 use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::{
-    COMMENT_EDIT_INPUT_ID, CommentEditDraft, CommentEditorMenuAction, CommentTarget, Event, Field,
+    COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentEditDraft, CommentEditorMenuAction, CommentTarget, Event, Field,
     Operation, PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptContextMenuEvent, PromptDraft,
     PromptToolbarMenu, PropertySubmission,
     REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
@@ -30,7 +30,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as IssueLink,
     AgentSchedulerTaskMetadataPatchDto, AgentSchedulerTaskMetadataUpdateRequest,
     AgentSchedulerTaskPropertyKind as PropertyKind, AgentSchedulerTaskPropertyValue as PropertyValue,
-    AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode, AgentSchedulerTaskTitleColorChange,
+    AgentSchedulerTaskReplyMode, AgentSchedulerTaskTitleColorChange,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -41,6 +41,8 @@ mod issue_links;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "detail/prompt_images.rs"]
 mod prompt_images;
+#[path = "detail/reply.rs"]
+mod reply;
 #[path = "detail/subtasks.rs"]
 mod subtasks;
 #[path = "detail/time_tracking.rs"]
@@ -61,6 +63,8 @@ pub(super) fn open(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
+    let refresh_sessions = matches!(&event, Event::Loaded { request, result: Ok(_) }
+        if app.task_board.detail.request.is_some_and(|(pending, _)| pending == *request));
     let refresh_images = matches!(
         &event,
         Event::Loaded { result: Ok(_), .. }
@@ -68,11 +72,11 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             | Event::PreviewPrompt(true)
     );
     let updated = update_event(app, event);
-    if refresh_images {
-        Task::batch([updated, refresh_prompt_images(app)])
-    } else {
-        updated
-    }
+    Task::batch([
+        updated,
+        if refresh_images { refresh_prompt_images(app) } else { Task::none() },
+        if refresh_sessions { reply::refresh_selected_sessions(app) } else { Task::none() },
+    ])
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -86,6 +90,8 @@ pub(super) fn refresh_prompt_images(_app: &mut App) -> Task<Message> {
 }
 
 fn update_event(app: &mut App, event: Event) -> Task<Message> {
+    use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode};
+
     let event = match event {
         Event::TaskCopied { project_path, request, result } => {
             return finish_copy(app, project_path, request, result);
@@ -599,12 +605,14 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             };
             return request(app, Operation::DeleteComment, Some(Change::DeleteComment { id }));
         }
-        Event::CreateSubtaskFromComment(id)
+        Event::CreateSubtaskFromComment(ref id) | Event::CreatePlanFromComment(ref id)
             if !state.write_pending()
                 && !task.archived
                 && !task.deleted
                 && !app.task_board.task_board_create_modal_open =>
         {
+            let use_plan = matches!(event, Event::CreatePlanFromComment(_));
+            let id = id.clone();
             let Some(comment) = state.comment(&id).filter(|comment| !comment.deleted) else {
                 return Task::none();
             };
@@ -633,6 +641,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 super::DetailPresentation::Page,
             );
             if app.task_board.task_board_create_modal_open {
+                if use_plan {
+                    return Task::batch([open, super::creation::start_reply_plan(app, source)]);
+                }
                 app.task_board.create.comment_source = Some(source);
             }
             return open;
@@ -1128,8 +1139,13 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 != data.reply_agent.as_ref()
             {
                 for draft in state.comment_drafts.values_mut() {
-                    draft.reply_mode = None;
-                    draft.restart_turn_id = None;
+                    if draft.reply.agent.is_none()
+                        && draft.delivery == CommentDelivery::Automatic
+                        && draft.reply.options() == Default::default()
+                    {
+                        draft.delivery = CommentDelivery::CommentOnly;
+                        draft.comment_id = None;
+                    }
                 }
                 state.reply_menu_target = None;
             }
@@ -1252,8 +1268,12 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.thread_menu = None;
             state.comment_editor_menu = None;
             let editor_id = target.editor_id();
-            state.comment_drafts.entry(target).or_default();
-            return iced::widget::operation::focus(editor_id);
+            state.comment_drafts.entry(target.clone()).or_default();
+            let focus = iced::widget::operation::focus(editor_id);
+            if app.task_board.composer_modes.get(ComposerEntry::Reply) == ComposerMode::Advanced {
+                return Task::batch([focus, reply::ensure_directory(app, target)]);
+            }
+            return focus;
         }
         Event::CollapseComment(target) if state.can_collapse_comment(&target) => {
             state.comment_drafts.remove(&target);
@@ -1345,35 +1365,54 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 draft.comment_id = None;
             }
         }
+        Event::SetReplyComposerMode(mode) if !task.archived && !task.deleted => {
+            state.close_reply_popups();
+            let save = app.save_task_composer_mode(ComposerEntry::Reply, mode);
+            if mode == ComposerMode::Advanced {
+                return Task::batch([save, reply::refresh_advanced(app)]);
+            }
+            return save;
+        }
+        Event::ReplyOptions(target, action) if !task.archived && !task.deleted => {
+            return reply::update(app, target, action);
+        }
         Event::ToggleReplyMenu(target)
             if !task.archived
                 && !task.deleted
                 && state.posting_comment.as_ref() != Some(&target)
                 && state.comment_target_exists(&target)
-                && state.comment_drafts.contains_key(&target)
-                && state.data.as_ref().is_some_and(|detail| detail.reply_agent.is_some()) =>
+                && state.comment_drafts.contains_key(&target) =>
         {
             state.comment_editor_menu = None;
-            state.reply_menu_target =
-                (state.reply_menu_target.as_ref() != Some(&target)).then_some(target);
+            let open = state.reply_menu_target.as_ref() != Some(&target);
+            state.close_reply_popups();
+            if open {
+                state.reply_menu_target = Some(target.clone());
+                return reply::refresh_selected_session(app, target);
+            }
         }
         Event::CloseReplyMenu => state.reply_menu_target = None,
         Event::SelectReplyMode(target, mode)
-            if state.reply_menu_target.as_ref() == Some(&target)
-                && mode.is_none_or(|mode| state.reply_mode_allowed(mode)) =>
+            if state.reply_menu_target.as_ref() == Some(&target) =>
         {
+            let Some(draft) = state.comment_drafts.get(&target) else { return Task::none() };
+            if mode.is_some_and(|mode| !state.reply_mode_allowed(draft, mode)) {
+                return Task::none();
+            }
+            let delivery = match mode {
+                None => CommentDelivery::CommentOnly,
+                Some(AgentSchedulerTaskReplyMode::Restart) => {
+                    let Some(id) = state.reply_session(draft).1 else { return Task::none() };
+                    CommentDelivery::Restart(id.to_owned())
+                }
+                Some(_) => CommentDelivery::Agent,
+            };
             state.reply_menu_target = None;
-            let restart_turn_id = state
-                .data
-                .as_ref()
-                .filter(|_| mode == Some(AgentSchedulerTaskReplyMode::Restart))
-                .and_then(|detail| detail.reply_active_turn_id.clone());
             if let Some(draft) = state.comment_drafts.get_mut(&target)
-                && (draft.reply_mode != mode || draft.restart_turn_id != restart_turn_id)
+                && draft.delivery != delivery
             {
                 draft.comment_id = None;
-                draft.reply_mode = mode;
-                draft.restart_turn_id = restart_turn_id;
+                draft.delivery = delivery;
             }
         }
         Event::PostComment(target)
@@ -1382,6 +1421,19 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 && state.comment_target_exists(&target)
                 && state.comment_drafts.get(&target).is_some_and(|draft| state.can_post(draft)) =>
         {
+            let draft = &state.comment_drafts[&target];
+            let delivery = state.comment_delivery(draft);
+            if delivery.as_ref().is_some_and(|delivery| delivery.execution.is_some())
+                && draft.reply.scope.as_ref() != Some(&desktop_config::config_desktop::preferences_scope(
+                    &crate::app::config::gateway_client_endpoint(),
+                ))
+            {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "回复的智能体、模型或引用不可用，请检查高级选项。",
+                    vec![],
+                );
+            }
             let Some(draft) = state.comment_drafts.get_mut(&target) else { return Task::none() };
             let id = match &draft.comment_id {
                 Some(id) => id.clone(),
@@ -1391,15 +1443,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 },
             };
             draft.comment_id = Some(id.clone());
-            let delivery = draft
-                .reply_mode
-                .zip(state.data.as_ref().and_then(|detail| detail.reply_agent.clone()))
-                .map(|(mode, agent)| AgentSchedulerTaskReplyDelivery {
-                    agent,
-                    mode,
-                    active_turn_id: draft.restart_turn_id.clone(),
-                    execution: None,
-                });
             let change = Change::Comment {
                 id,
                 reply_to: match &target {

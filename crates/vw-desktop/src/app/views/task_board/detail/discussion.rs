@@ -12,12 +12,12 @@ use crate::app::components::system_settings_common::{
 use crate::app::i18n::I18n;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
+use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode, mode_switch};
 use desktop_task_board::detail::{
     AttachmentLocation, COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft,
     CommentEditorMenuAction, CommentTarget, Event, ReactionTarget, State, can_manage_comment,
 };
 use desktop_task_model::Task;
-use desktop_ui_controls::icons::acp_agent_icon;
 use desktop_ui_controls::overlays::{AboveOverlay, BelowOverlay, PointBelowOverlay};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::panels::{
@@ -47,6 +47,9 @@ const COMMENT_AVATAR_SIZE: u16 = 26;
 #[path = "comment_execution.rs"]
 mod comment_execution;
 
+#[path = "reply_options.rs"]
+mod reply_options;
+
 #[cfg(test)]
 #[path = "discussion_tests.rs"]
 mod tests;
@@ -63,6 +66,9 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
         .style(discussion_surface);
     let dismiss_on_outside = state.can_collapse_comment(&target)
         && state.reply_menu_target.as_ref() != Some(&target)
+        && state.comment_drafts.get(&target).is_none_or(|draft| {
+            !draft.reply.references_open && !draft.reply.model.open
+        })
         && comment_editor_menu_position(state, &target).is_none();
 
     // The empty overlay observes outside presses while the clicked control still receives them.
@@ -108,7 +114,8 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
             .into();
     };
 
-    let can_post = state.can_post(draft);
+    let mode = board.composer_modes.get(ComposerEntry::Reply);
+    let can_post = state.can_post(draft) && !draft.reply.model.open && !draft.reply.references_open;
     let can_collapse = state.can_collapse_comment(&target);
     let menu_position = comment_editor_menu_position(state, &target);
     let submit = event(Event::PostComment(target.clone()));
@@ -175,6 +182,10 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     if !state.reply_selection_current(draft) {
         content = content.push(muted(i18n.__("会话状态已变化，请重新选择发送方式。")));
     }
+    if !state.reply_settings_valid(draft) && draft.reply.request.is_none() {
+        content = content.push(muted(i18n.__("回复的智能体、模型或引用不可用，请检查高级选项。"))
+            .wrapping(text::Wrapping::WordOrGlyph));
+    }
     if !draft.file_ids.is_empty() {
         content = content.push(
             row(attachments::for_ids(state, &draft.file_ids).map(|file| {
@@ -197,6 +208,15 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
         );
     }
     content = content.extend(upload);
+    if mode == ComposerMode::Advanced {
+        content = content.push(reply_options::view(
+            i18n, &target, draft, state.reply_agent(draft), pending,
+        ));
+    }
+    content = content.extend(reply_options::summary(i18n, draft));
+    let mode_control = mode_switch(i18n, mode, !pending, |mode| {
+        event(Event::SetReplyComposerMode(mode))
+    });
     let delivery = reply_menu(i18n, state, &target, draft);
     let send_label = i18n.__(if pending {
         "正在发送…"
@@ -229,7 +249,7 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
         toolbar = toolbar.push(icon_button(Icon::X, i18n.__("收起"), Some(collapse)));
     }
     toolbar = toolbar.push(attach).push(with_tooltip(send, send_label));
-    layout.push(content.push(toolbar)).into()
+    layout.push(content.push(toolbar).push(mode_control)).into()
 }
 
 fn comment_editor_menu_position(state: &State, target: &CommentTarget) -> Option<iced::Point> {
@@ -242,29 +262,42 @@ fn reply_menu<'a>(
     target: &CommentTarget,
     draft: &CommentDraft,
 ) -> Element<'a, Message> {
-    let Some((agent, session)) = state.data.as_ref().and_then(|detail| {
-        detail.reply_agent.as_deref().map(|agent| (agent, detail.reply_session))
-    }) else {
-        return Space::new().into();
-    };
-    let name = desktop_task_board::draft::task_acp_agent_label(Some(agent));
+    let agent = state.reply_agent(draft);
+    let name = agent.map(|agent| {
+        draft
+            .reply
+            .directory
+            .as_ref()
+            .filter(|_| draft.reply.loaded_agent.as_deref() == Some(agent))
+            .and_then(|directory| directory.execution.as_ref())
+            .map_or_else(
+                || comment_execution::agent_label(i18n, agent),
+                |agent| agent.selected.label.clone(),
+            )
+    });
+    let (session, _) = state.reply_session(draft);
     let status = match session {
         Session::Missing => "尚未启动会话",
         Session::Idle => "会话空闲",
         Session::Busy => "运行中",
-        Session::Unavailable => "ACP 会话不可用",
+        Session::Unavailable => "回复会话不可用",
     };
-    let action = mode_label(draft.reply_mode, session);
+    let selected = state.reply_mode(draft);
+    let current = state.reply_selection_current(draft);
+    let action =
+        i18n.__(if current { mode_label(selected, session) } else { "回复会话不可用" });
+    let mut label = row![].spacing(6).align_y(Alignment::Center);
+    let caption = match (agent, name.as_deref()) {
+        (Some(agent), Some(name)) if selected.is_some() || !current => {
+            label = label.push(comment_execution::agent_icon(agent, 14.0));
+            format!("{name} · {action}")
+        }
+        _ => action.to_owned(),
+    };
     let trigger = button(
-        row![
-            acp_agent_icon(agent, 14.0),
-            text(format!("{name} · {}", i18n.__(action)))
-                .size(12)
-                .wrapping(text::Wrapping::WordOrGlyph),
-            icon(Icon::ChevronDown),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
+        label
+            .push(text(caption).size(12).wrapping(text::Wrapping::WordOrGlyph))
+            .push(icon(Icon::ChevronDown)),
     )
     .padding([6, 8])
     .style(rounded_action_btn_style)
@@ -272,22 +305,28 @@ fn reply_menu<'a>(
         (state.posting_comment.as_ref() != Some(target))
             .then(|| event(Event::ToggleReplyMenu(target.clone()))),
     );
-    let mut options = column![
-        container(
-            row![acp_agent_icon(agent, 18.0), heading(name, 13), muted(i18n.__(status)),]
+    let mut options = column![].spacing(4);
+    if let (Some(agent), Some(name)) = (agent, name) {
+        options = options.push(
+            container(
+                row![
+                    comment_execution::agent_icon(agent, 18.0),
+                    heading(name, 13),
+                    muted(i18n.__(status)),
+                ]
                 .spacing(8)
-                .align_y(Alignment::Center)
-        )
-        .padding([7, 9])
-    ]
-    .spacing(4);
+                .align_y(Alignment::Center),
+            )
+            .padding([7, 9]),
+        );
+    }
     for mode in [Mode::Start, Mode::Queue, Mode::Restart]
         .into_iter()
-        .filter(|mode| state.reply_mode_allowed(*mode))
+        .filter(|mode| state.reply_mode_allowed(draft, *mode))
     {
         let description = match (mode, session) {
-            (Mode::Start, Session::Idle) => "将回复发送到已有的 ACP 会话。",
-            (Mode::Start, _) => "用这条回复开启 ACP 会话。",
+            (Mode::Start, Session::Idle) => "在已有会话中继续，结果会回复到讨论。",
+            (Mode::Start, _) => "立即启动智能体，结果会回复到讨论。",
             (Mode::Queue, _) => "当前轮结束后，发送这条回复。",
             (Mode::Restart, _) => "停止当前轮，再发送这条回复。",
         };
@@ -297,16 +336,22 @@ fn reply_menu<'a>(
             Some(mode),
             session,
             description,
-            draft.reply_mode == Some(mode),
+            selected == Some(mode),
         ));
     }
-    let menu = container(options.push(settings_divider()).push(mode_option(
+    if draft.reply.loading_session() {
+        options = options.push(muted(i18n.__("加载中…")));
+    }
+    if agent.is_some() {
+        options = options.push(settings_divider());
+    }
+    let menu = container(options.push(mode_option(
         i18n,
         target,
         None,
         session,
         "回复仅保存在任务讨论中。",
-        draft.reply_mode.is_none(),
+        current && selected.is_none(),
     )))
     .width(300)
     .padding(6)
@@ -721,6 +766,10 @@ fn thread_menu(
         Icon::Plus,
         i18n.__("从这条评论创建子任务"),
         event(Event::CreateSubtaskFromComment(comment.id.clone())),
+    )).push(thread_action(
+        Icon::Plus,
+        i18n.__("从回复生成计划"),
+        event(Event::CreatePlanFromComment(comment.id.clone())),
     ));
     if owned {
         actions = actions.push(settings_divider()).push(thread_action(

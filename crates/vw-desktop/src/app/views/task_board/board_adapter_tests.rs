@@ -1009,3 +1009,117 @@ fn task_board_ai_create_project_switch_reloads_and_drops_the_old_preview() {
     assert_eq!(ai.directory.as_ref().unwrap().selected.id, "fixture-agent");
     assert_eq!(app.task_board.task_board_draft.description, "Original title");
 }
+
+#[test]
+fn task_reply_composer_opens_plan_preview_from_a_reply() {
+    use desktop_task_board::creation::{AiAgent, AiDirectory, AiEvent, Event as CreateEvent};
+    use desktop_task_board::detail::Event;
+    use serde_json::json;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskBoardStatusResponse, AgentSchedulerTaskCreationDraft as Draft,
+        TASK_BOARD_CREATE_DETAILS_METADATA_KEY,
+    };
+
+    let (mut app, _) = App::new();
+    let task = Task {
+        prompt: "Original task context".into(),
+        description: "Parent task".into(),
+        ..Task::new(20)
+    };
+    let id = task.id.clone();
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    app.navigation_tabs.project_path = Some("/project-a".into());
+    app.task_board.task_board_settings = Default::default();
+    app.task_board.detail.project = "/project-a".into();
+    app.task_board.detail.task_id = id.clone();
+    app.task_board.task_board_viewing_logs = Some(task.clone());
+    app.task_board.task_board_tasks.push(task);
+    app.task_board.detail.data = Some(serde_json::from_value(json!({
+        "created_at_ms": 1, "updated_at_ms": 1,
+        "collaboration": {"comments": [{
+            "id": "thread", "author": "owner", "body": "Discussion", "created_at_ms": 1
+        }, {
+            "id": "reply", "reply_to": "thread", "author": "author", "body": "Add coverage", "created_at_ms": 2
+        }]}
+    })).unwrap());
+
+    dispatch(&mut app, TaskBoardMessage::Detail(Event::CreatePlanFromComment("reply".into())));
+    let state = &app.task_board.create;
+    assert!(app.task_board.task_board_create_modal_open);
+    assert_eq!(state.project_path.as_deref(), Some("/project-a"));
+    assert_eq!(state.parent_id.as_deref(), Some(id.as_str()));
+    assert_eq!(state.comment_source.as_ref().unwrap().comment_id, "reply");
+    let ai = state.ai.as_ref().unwrap();
+    assert!(ai.use_plan_skill);
+    assert!(ai.generation.is_none());
+    assert!(app.task_board.detail.posting_comment.is_none());
+    let generation = ai.directory_request.unwrap();
+    let project_request = state.project_request;
+    let selected = AiAgent { id: "fixture".into(), label: "Fixture".into() };
+    let send =
+        |app: &mut App, event| dispatch(app, TaskBoardMessage::Creation(CreateEvent::Ai(event)));
+    send(
+        &mut app,
+        AiEvent::DirectoryLoaded {
+            generation,
+            result: Ok(AiDirectory {
+                agents: vec![selected.clone()],
+                selected,
+                default_model: None,
+                acp_backend: None,
+                acp_sources: None,
+                models: Some(vec![]),
+            }),
+        },
+    );
+    dispatch(
+        &mut app,
+        TaskBoardMessage::Creation(CreateEvent::ProjectLoaded {
+            generation: project_request,
+            result: Ok(Box::new(AgentSchedulerTaskBoardStatusResponse {
+                project_id: "test-project".into(),
+                read_model: Default::default(),
+                tasks: Vec::new(),
+            })),
+        }),
+    );
+    let board = &app.task_board;
+    let request = board
+        .create
+        .ai
+        .as_ref()
+        .unwrap()
+        .draft_request(&board.task_board_draft.description, &board.task_board_draft.prompt)
+        .unwrap();
+    assert!(request.text.contains("Add coverage"));
+    assert!(request.text.contains("Original task context"));
+    assert!(request.use_plan_skill);
+
+    send(&mut app, AiEvent::Generate);
+    let generation = app.task_board.create.ai.as_ref().unwrap().generation.as_ref().unwrap().0;
+    send(&mut app, AiEvent::CancelDraft);
+    assert!(app.task_board.create.ai.as_ref().unwrap().generation.is_none());
+    let make = |title: &str, children| Draft {
+        title: title.into(),
+        description: "Work".into(),
+        subtask_phase: None,
+        children,
+    };
+    let response = make("Plan", vec![make("Child", vec![make("Grandchild", vec![])])]);
+    send(&mut app, AiEvent::DraftGenerated { generation, result: Ok(response.clone()) });
+    assert!(app.task_board.create.ai.as_ref().unwrap().preview.is_none());
+    send(&mut app, AiEvent::Generate);
+    let generation = app.task_board.create.ai.as_ref().unwrap().generation.as_ref().unwrap().0;
+    send(&mut app, AiEvent::DraftGenerated { generation, result: Ok(response) });
+    send(&mut app, AiEvent::EditTitle(vec![0, 0], "Edited grandchild".into()));
+    send(&mut app, AiEvent::Confirm);
+    let state = &app.task_board.create;
+    let submitted = state.retry_request.as_ref().unwrap();
+    let details = &submitted.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY];
+    assert_eq!(details["parent_task_id"], id);
+    assert_eq!(details["source_comment_id"], "reply");
+    assert_eq!(
+        state.retry_tree_draft.as_ref().unwrap().children[0].children[0].title,
+        "Edited grandchild"
+    );
+}

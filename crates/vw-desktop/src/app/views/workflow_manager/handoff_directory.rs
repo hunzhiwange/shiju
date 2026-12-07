@@ -12,10 +12,10 @@ use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapabilit
 use vw_gateway_client::GatewayClient;
 
 #[derive(serde::Deserialize)]
-struct AgentProfile {
-    key: String,
+pub(crate) struct AgentProfile {
+    pub(crate) key: String,
     #[serde(flatten)]
-    definition: DelegateAgentConfig,
+    pub(crate) definition: DelegateAgentConfig,
 }
 
 pub(super) fn project_path(app: &App) -> Option<String> {
@@ -41,7 +41,7 @@ fn scope(endpoint: &gateway_endpoint::GatewayEndpoint) -> HandoffDirectoryScope 
     HandoffDirectoryScope {
         gateway: endpoint.base_url(),
         tenant: endpoint.tenant_scope().clone(),
-        user: endpoint.user_id().to_string(),
+        user: endpoint.user_id().as_ref().to_owned(),
     }
 }
 
@@ -86,30 +86,39 @@ async fn load(
     request: &HandoffDirectoryRequest,
 ) -> Result<HandoffDirectory, String> {
     let project = request.project.as_deref();
+    let agent = load_agent_profiles(&client, project).await?
+        .into_iter()
+        .find(|profile| profile.key == request.agent && profile.definition.enabled)
+        .ok_or_else(|| "Agent is unavailable".to_owned())?;
+    Ok(load_agent_directory(&client, project, &agent).await)
+}
+
+pub(crate) async fn load_agent_profiles(
+    client: &GatewayClient,
+    project: Option<&str>,
+) -> Result<Vec<AgentProfile>, String> {
+    let config = GatewayConfigClient::new(client.transport().clone());
+    let profiles = match project {
+        Some(_) => config.agent_profiles(project, true).await?,
+        None => config.global_agent_profiles().await?,
+    };
+    serde_json::from_value(profiles).map_err(|error| error.to_string())
+}
+
+pub(crate) async fn load_agent_directory(
+    client: &GatewayClient,
+    project: Option<&str>,
+    profile: &AgentProfile,
+) -> HandoffDirectory {
     let transport = client.transport();
-    let config = GatewayConfigClient::new(transport.clone());
     let interaction = GatewayInteractionClient::new(transport.clone());
     let skills_client = GatewayDesktopSettingsClient::new(transport.clone());
-    let load_profiles = async {
-        if project.is_some() {
-            config.agent_profiles(project, true).await
-        } else {
-            config.global_agent_profiles().await
-        }
-    };
-    let (profiles, providers, tools, skills) = tokio::join!(
-        load_profiles,
+    let (providers, tools, skills) = tokio::join!(
         client.provider_list(project),
         interaction.tools_list(),
         skills_client.desktop_skills_get(project)
     );
-    let profiles: Vec<AgentProfile> =
-        serde_json::from_value(profiles?).map_err(|error| error.to_string())?;
-    let agent = profiles
-        .into_iter()
-        .find(|profile| profile.key == request.agent && profile.definition.enabled)
-        .ok_or_else(|| "Agent is unavailable".to_owned())?
-        .definition;
+    let agent = &profile.definition;
     let native = matches!(agent.runtime, AgentRuntime::Native);
     let mut references = Vec::new();
     let mut unavailable = Vec::new();
@@ -118,7 +127,7 @@ async fn load(
         Ok(tools) if native => references.extend(tools.into_iter().filter_map(|id| {
             let available = !config_tools::is_mcp_dynamic_tool_id(&id)
                 && (agent.allowed_tools.contains(&id)
-                    || request.agent == config_agent::SHIJU_BUTLER_AGENT_KEY
+                    || profile.key == config_agent::SHIJU_BUTLER_AGENT_KEY
                         && agent.allowed_tools.is_empty());
             available.then(|| HandoffReference {
                 kind: ReferenceKind::Tool,
@@ -149,9 +158,9 @@ async fn load(
     if native && project.is_some() {
         match interaction
             .session_mcp_tools(&SessionMcpToolsQuery {
-                directory: request.project.clone(),
+                directory: project.map(str::to_owned),
                 session_id: None,
-                agent: request.agent.clone(),
+                agent: profile.key.clone(),
             })
             .await
         {
@@ -169,9 +178,9 @@ async fn load(
     references.sort_by(|a, b| (a.kind, &a.id).cmp(&(b.kind, &b.id)));
     references.dedup_by(|a, b| a.kind == b.kind && a.id == b.id);
 
-    let model_agent = match agent.runtime {
+    let model_agent = match &agent.runtime {
         AgentRuntime::Native => HandoffModelAgent::Native {
-            default_model: match agent.defaults.model {
+            default_model: match &agent.defaults.model {
                 AgentDefault::Fixed(model) => Some(format!("{}/{}", model.provider, model.model)),
                 AgentDefault::Inherit if agent.has_complete_model_binding() => {
                     Some(format!("{}/{}", agent.provider, agent.model))
@@ -181,7 +190,7 @@ async fn load(
         },
         AgentRuntime::Acp { backend } => {
             let sources =
-                client.acp_model_source_capabilities(&backend).await.ok().map(|options| {
+                client.acp_model_source_capabilities(backend).await.ok().map(|options| {
                     options
                         .model_source_capabilities
                         .into_iter()
@@ -196,7 +205,7 @@ async fn load(
                         })
                         .collect()
                 });
-            HandoffModelAgent::Acp { backend, sources }
+            HandoffModelAgent::Acp { backend: backend.clone(), sources }
         }
     };
     let models = providers.ok().map(|providers| {
@@ -204,5 +213,5 @@ async fn load(
             providers.all.into_iter().map(|provider| (provider.id.clone(), provider)).collect(),
         )
     });
-    Ok(HandoffDirectory { references, unavailable, models, agent: model_agent })
+    HandoffDirectory { references, unavailable, models, agent: model_agent }
 }

@@ -29,6 +29,34 @@ fn message(event: Event) -> Message {
     TaskBoardMessage::Creation(event).into()
 }
 
+pub(super) fn start_reply_plan(
+    app: &mut App,
+    source: desktop_task_board::creation::CommentSource,
+) -> Task<Message> {
+    use desktop_task_board::creation::AiEvent;
+
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    let text = format!(
+        "{}\n\n{}\n\n{}\n{}\n\n{}\n{}",
+        i18n.__("从回复生成计划"),
+        source.body,
+        source.parent_title,
+        source.parent_description,
+        source.links.join("\n"),
+        source.file_names.join("\n"),
+    );
+    // Leave room for the user to add instructions within the gateway's 32 KiB input limit.
+    let text = text[..text.floor_char_boundary(28 * 1024)].trim();
+    let board = &mut app.task_board;
+    board.task_board_draft.prompt = text.to_owned();
+    board.task_board_prompt_editor = text_editor::Content::with_text(text);
+    board.create.comment_source = Some(source);
+
+    let load = ai::update(app, AiEvent::UseAgent(true));
+    let select = ai::update(app, AiEvent::UsePlanSkill(true));
+    Task::batch([load, select])
+}
+
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     let board = &mut app.task_board;
     if !board.task_board_create_modal_open {

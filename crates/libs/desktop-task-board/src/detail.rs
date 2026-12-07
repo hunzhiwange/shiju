@@ -5,11 +5,14 @@ use desktop_ui_controls::text_editor_context_menu::TextEditorContextMenuState;
 use iced::widget::{Id, text_editor};
 use vw_api_agent_scheduler::{
     AgentSchedulerCopyTaskResponse, AgentSchedulerTaskAgentTurnStatus, AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCommentDto,
-    AgentSchedulerTaskDetailDto, AgentSchedulerTaskReplyMode, AgentSchedulerTaskReplySession,
+    AgentSchedulerTaskDetailDto, AgentSchedulerTaskReplyMode,
 };
 
 #[path = "detail/issue_links.rs"]
 pub mod issue_links;
+
+#[path = "detail/reply.rs"]
+pub mod reply;
 
 #[path = "detail/subtasks.rs"]
 pub mod subtasks;
@@ -249,6 +252,7 @@ pub enum Event {
     CancelDeleteComment,
     ConfirmDeleteComment,
     CreateSubtaskFromComment(String),
+    CreatePlanFromComment(String),
     ToggleThread(String),
     SetThreadResolved { id: String, resolved: bool },
     ToggleReplyExecution(String),
@@ -314,6 +318,8 @@ pub enum Event {
     ToggleReplyMenu(CommentTarget),
     CloseReplyMenu,
     SelectReplyMode(CommentTarget, Option<AgentSchedulerTaskReplyMode>),
+    SetReplyComposerMode(crate::composer_mode::ComposerMode),
+    ReplyOptions(CommentTarget, reply::Action),
     EditField(Option<Field>),
     EditProperty(String),
     CreateLabel,
@@ -478,9 +484,18 @@ pub struct CommentDraft {
     pub body: text_editor::Content,
     pub comment_id: Option<String>,
     pub file_ids: Vec<String>,
-    pub reply_mode: Option<AgentSchedulerTaskReplyMode>,
-    pub restart_turn_id: Option<String>,
+    pub delivery: CommentDelivery,
+    pub reply: reply::ReplyDraft,
     pub pending_paste: Option<u64>,
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub enum CommentDelivery {
+    #[default]
+    Automatic,
+    CommentOnly,
+    Agent,
+    Restart(String),
 }
 
 pub struct CommentEditDraft {
@@ -624,22 +639,6 @@ impl State {
         self.time_tracking_editor.is_some() || self.deleting_work_log.is_some()
     }
 
-    pub fn reply_mode_allowed(&self, mode: AgentSchedulerTaskReplyMode) -> bool {
-        let Some(detail) = self.data.as_ref().filter(|detail| detail.reply_agent.is_some()) else {
-            return false;
-        };
-        match mode {
-            AgentSchedulerTaskReplyMode::Start => matches!(
-                detail.reply_session,
-                AgentSchedulerTaskReplySession::Missing | AgentSchedulerTaskReplySession::Idle
-            ),
-            AgentSchedulerTaskReplyMode::Queue => {
-                detail.reply_session == AgentSchedulerTaskReplySession::Busy
-            }
-            AgentSchedulerTaskReplyMode::Restart => detail.reply_active_turn_id.is_some(),
-        }
-    }
-
     pub fn has_active_replies(&self) -> bool {
         self.data.as_ref().is_some_and(|detail| {
             detail.collaboration.comments.iter().any(|comment| {
@@ -689,13 +688,7 @@ impl State {
             && (!body.trim().is_empty() || !draft.file_ids.is_empty())
             && body.trim().chars().count() <= 4000
             && self.reply_selection_current(draft)
-    }
-
-    pub fn reply_selection_current(&self, draft: &CommentDraft) -> bool {
-        draft.reply_mode.is_none_or(|mode| self.reply_mode_allowed(mode))
-            && (draft.reply_mode != Some(AgentSchedulerTaskReplyMode::Restart)
-                || self.data.as_ref().and_then(|detail| detail.reply_active_turn_id.as_ref())
-                    == draft.restart_turn_id.as_ref())
+            && self.reply_settings_valid(draft)
     }
 
     pub fn write_pending(&self) -> bool {

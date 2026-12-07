@@ -1,5 +1,5 @@
 //! Desktop lifecycle manager wiring.
-mod handoff_directory;
+pub(crate) mod handoff_directory;
 use crate::app::{App, Message, Screen};
 use crate::app::components::system_settings::task_settings::project_path;
 use crate::app::message::task_board::{

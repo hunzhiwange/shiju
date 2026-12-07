@@ -7014,6 +7014,7 @@ dependencies = [
  "config-ui",
  "desktop-assets",
  "desktop-chat-input",
+ "desktop-chat-tools",
  "desktop-chat-view",
  "desktop-editor",
  "desktop-i18n",

@@ -29,7 +29,8 @@ mod help_rollout {
             let mut ui =
                 scene(super::super::build_create_panel(&app), &mut renderer, Size::new(width, 720));
             let bounds = geometry(&mut ui, &renderer);
-            let toggle = locate(&bounds.labels, i18n.__("切换到智能体"));
+            locate(&bounds.labels, i18n.__("手动创建"));
+            let toggle = locate(&bounds.labels, i18n.__("智能体起草"));
             assert!(!bounds.labels.iter().any(|(label, _)| label == i18n.__("生成草稿")));
             assert!(matches!(
                 click(&mut ui, &mut renderer, toggle.center()).as_slice(),
@@ -45,7 +46,10 @@ mod help_rollout {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn task_board_ai_create_model_layer_places_reasoning_first() {
         use desktop_chat_input::input_panel::execution_model_picker::Action;
-        use desktop_task_board::creation::{AiEvent, Event};
+        use desktop_task_board::{
+            composer_mode::{ComposerEntry, ComposerMode},
+            creation::{AiEvent, Event},
+        };
         let Some(mut app) = isolated_fixture(
             module_path!(),
             "task_board_ai_create_model_layer_places_reasoning_first",
@@ -53,6 +57,7 @@ mod help_rollout {
             return;
         };
         super::super::super::board::board_adapter_tests::ai_create_fixture(&mut app, true);
+        app.task_board.composer_modes.set(ComposerEntry::Create, ComposerMode::Advanced);
         let i18n = I18n::new(app.general_settings.desktop_locale);
         let mut renderer = renderer().await;
         let size = Size::new(640, 760);

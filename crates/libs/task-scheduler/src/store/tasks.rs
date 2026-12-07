@@ -474,7 +474,7 @@ impl AgentSchedulerStore {
                 }
             }
             Ok(AgentTaskBoardUpdate { title: None, status: owned.then_some(status).flatten(),
-                metadata, updated_at_ms: if owned { now } else { current.updated_at_ms } })
+                metadata, updated_at_ms: if owned { now.max(current.updated_at_ms) } else { current.updated_at_ms } })
         })?;
         Ok(outcome.is_some_and(|edit| {
             let current = edit.before;

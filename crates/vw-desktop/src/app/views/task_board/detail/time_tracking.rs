@@ -1,5 +1,5 @@
 use super::{
-    TextBlock, TextRow, discussion, display_author, event, field, heading, icon, muted, muted_icon,
+    TextBlock, TextRow, activity_author, discussion, event, field, heading, icon, muted, muted_icon,
     quiet_action,
 };
 use crate::app::i18n::I18n;
@@ -12,7 +12,7 @@ use desktop_settings_cron::system_settings_cron::date_time::{
 use desktop_settings_cron::system_settings_cron::{CalendarSelection, calendar_month};
 use desktop_task_board::detail::time_tracking::{
     Draft, Editor, Event, FIRST_INPUT_ID, Input, LogDraft, Overlay, RemainingMode, TrackingDraft,
-    duration, time_input,
+    duration, time_input, work_log_description, work_log_type_label,
 };
 use desktop_task_board::detail::{Event as DetailEvent, State};
 use desktop_task_model::Task;
@@ -30,7 +30,7 @@ use desktop_ui_controls::system_settings_common::{
     settings_text_editor, settings_text_input,
 };
 use iced::widget::{
-    Column, Space, Svg, TextInput, button, column, container, progress_bar, responsive, row,
+    Column, Space, Svg, TextInput, button, column, container, hover, progress_bar, responsive, row,
     scrollable, svg, text,
 };
 use iced::{Alignment, Background, Element, Length, Theme};
@@ -39,6 +39,8 @@ use vw_api_agent_scheduler::{
 };
 
 const ACTION_SIZE: u32 = 26;
+const LOG_ACTION_GAP: u32 = 3;
+const LOG_ENTRY_PADDING: [u16; 2] = [10, 12];
 
 pub(super) fn section<'a>(i18n: I18n, state: &State, editable: bool) -> Element<'a, Message> {
     let available = editable && state.data.is_some();
@@ -55,7 +57,7 @@ pub(super) fn section<'a>(i18n: I18n, state: &State, editable: bool) -> Element<
     let start = time_input(tracking.started_at_ms);
     let end = time_input(tracking.ended_at_ms);
     let display_time = |value: String| if value.is_empty() { "—".into() } else { value };
-    let spent = tracking.spent_seconds();
+    let spent = tracking.work_logs.iter().map(WorkLog::spent_seconds).sum::<u64>();
     let estimate = tracking.estimate_seconds();
     let remaining = tracking.remaining_seconds();
     let scale = spent
@@ -120,44 +122,35 @@ pub(super) fn add_button(i18n: I18n, enabled: bool) -> Element<'static, Message>
 }
 
 pub(super) fn entry<'a>(
+    app: &'a App,
     i18n: I18n,
     log: &'a WorkLog,
     task: &Task,
-    state: &State,
     selection: &TextBlock,
 ) -> Element<'a, Message> {
-    let author = display_author(i18n, &log.author);
+    let author = if log.agent_run_id.is_some() {
+        log.author.as_str()
+    } else {
+        activity_author(app, i18n, &log.author)
+    };
+    let state = &app.task_board.detail;
     let date = time_input(Some(log.created_at_ms));
     let selected = selection.row();
-    let mut metadata = row![
+    let metadata = row![
         selected.heading(author, 13.0, Length::Shrink),
-        selected.muted(i18n.__("添加了工作日志"), 12.0, Length::Shrink),
+        selected.muted(work_log_type_label(i18n, log), 12.0, Length::Shrink),
         selected.muted(date, 12.0, Length::Shrink),
     ]
     .spacing(7)
     .align_y(Alignment::Center)
     .extend(log.edited_at_ms.map(|_| selected.muted(i18n.__("已编辑"), 12.0, Length::Shrink)))
     .width(Length::Fill);
-    if log.can_manage && !task.deleted {
-        let enabled = !state.write_pending();
-        let mut actions = row![].spacing(3);
-        if !task.archived {
-            actions = actions.push(action(
-                edit_icon(),
-                i18n.__("编辑工作日志"),
-                enabled,
-                Event::EditLog(log.id.clone()),
-            ));
-        }
-        let trash = icon_svg(Icon::Trash, 12.0)
-            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().danger) });
-        metadata = metadata.push(actions.push(action(
-            trash,
-            i18n.__("删除工作日志"),
-            enabled,
-            Event::RequestDelete(log.id.clone()),
-        )));
-    }
+    let can_manage = log.can_manage && !task.deleted;
+    let action_width = if task.archived { ACTION_SIZE } else { 2 * ACTION_SIZE + LOG_ACTION_GAP };
+    let header = row![discussion::avatar_with_size(author, 24), metadata.wrap()]
+        .extend(can_manage.then(|| Space::new().width(action_width).height(ACTION_SIZE).into()))
+        .spacing(8)
+        .align_y(Alignment::Center);
     let selected = selection.row();
     let mut work = column![
         row![
@@ -170,28 +163,45 @@ pub(super) fn entry<'a>(
         .wrap()
     ]
     .spacing(6);
-    if !log.description.is_empty() {
+    let description = work_log_description(i18n, log);
+    if !description.is_empty() {
         work = work.push(selection.row().formatted(
-            log.description.as_str(),
+            description,
             13.0,
             Length::Shrink,
             iced::Font::DEFAULT,
             1.45.into(),
         ));
     }
-    container(
-        column![
-            row![discussion::avatar_with_size(author, 24), metadata.wrap()]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            container(work).padding(iced::Padding::ZERO.left(32)),
-        ]
-        .spacing(7),
+    let card = container(
+        column![header, container(work).padding(iced::Padding::ZERO.left(32))].spacing(7),
     )
-    .padding([10, 12])
+    .padding(LOG_ENTRY_PADDING)
     .width(Length::Fill)
-    .style(super::surface)
-    .into()
+    .style(super::surface);
+    if !can_manage {
+        return card.into();
+    }
+
+    let enabled = !state.write_pending();
+    let mut actions = row![].spacing(LOG_ACTION_GAP);
+    if !task.archived {
+        actions = actions.push(action(
+            edit_icon(),
+            i18n.__("编辑工作日志"),
+            enabled,
+            Event::EditLog(log.id.clone()),
+        ));
+    }
+    let trash = icon_svg(Icon::Trash, 12.0)
+        .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().danger) });
+    let actions = actions.push(action(
+        trash,
+        i18n.__("删除工作日志"),
+        enabled,
+        Event::RequestDelete(log.id.clone()),
+    ));
+    hover(card, container(actions).align_right(Length::Fill).padding(LOG_ENTRY_PADDING))
 }
 
 pub(super) fn modal<'a>(

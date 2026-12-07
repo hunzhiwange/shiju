@@ -1,4 +1,5 @@
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Timelike};
+use desktop_i18n::I18n;
 use desktop_settings_cron::system_settings_cron::date_time::{DateTimePicker, PickerEvent};
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
@@ -312,6 +313,18 @@ pub fn duration(seconds: u64) -> String {
         .map(|(count, unit)| format!("{count}{unit}"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+pub fn work_log_type_label(i18n: I18n, log: &WorkLog) -> &'static str {
+    if log.agent_run_id.is_some() { "AI" } else { i18n.__("人工") }
+}
+
+pub fn work_log_description<'a>(i18n: I18n, log: &'a WorkLog) -> &'a str {
+    if log.description.is_empty() && log.reply_comment_id.is_some() {
+        i18n.__("评论 LLM 对话")
+    } else {
+        log.description.as_str()
+    }
 }
 
 fn optional_seconds(input: &str) -> Result<Option<u64>, &'static str> {

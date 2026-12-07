@@ -29,6 +29,7 @@ pub const COMMENT_EDIT_INPUT_ID: &str = "task-detail-comment-edit";
 pub const REACTION_SEARCH_ID: &str = "task-detail-reaction-search";
 pub const REACTION_SCROLL_ID: &str = "task-detail-reaction-scroll";
 pub const SIDEBAR_PREFS_KEY: &str = "task_detail_sidebar";
+pub const ACTIVITY_NEWEST_FIRST_PREF_KEY: &str = "task_detail_activity_newest_first";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -255,7 +256,7 @@ pub enum Event {
     CreatePlanFromComment(String),
     ToggleThread(String),
     SetThreadResolved { id: String, resolved: bool },
-    ToggleReplyExecution(String),
+    OpenReplyExecution(String),
     PickAttachment(Option<CommentTarget>),
     AttachmentUploadProgress {
         request: u64,
@@ -314,7 +315,6 @@ pub enum Event {
     CommentEditorMenu(CommentTarget, CommentEditorMenuAction),
     PasteCommentText(CommentTarget, u64, String),
     PostComment(CommentTarget),
-    StopReply(String),
     ToggleReplyMenu(CommentTarget),
     CloseReplyMenu,
     SelectReplyMode(CommentTarget, Option<AgentSchedulerTaskReplyMode>),
@@ -380,7 +380,6 @@ pub enum Event {
     ToggleDetails,
     SelectActivityTab(ActivityTab),
     SetActivityNewestFirst(bool),
-    ToggleRun(String),
     Loaded { request: u64, result: Result<AgentSchedulerTaskDetailDto, String> },
 }
 
@@ -402,7 +401,6 @@ pub enum Operation {
     Load,
     PollReplies,
     PostComment,
-    StopReply,
     SaveField,
     SaveTaskType,
     SaveTaskStatus,
@@ -614,7 +612,6 @@ pub struct State {
     pub deleting_comment: Option<String>,
     pub collapsed_comment_threads: HashSet<String>,
     pub expanded_resolved_threads: HashSet<String>,
-    pub expanded_reply_executions: HashSet<String>,
     pub toolbar: Option<ToolbarPage>,
     pub toolbar_anchor: ToolbarAnchor,
     pub reaction_picker: Option<ReactionPicker>,
@@ -629,9 +626,7 @@ pub struct State {
     pub quick_actions_collapsed: bool,
     pub details_collapsed: bool,
     pub activity_tab: ActivityTab,
-    pub activity_newest_first: Option<bool>,
     pub phase_picker_open: bool,
-    pub expanded_run: Option<String>,
 }
 
 impl State {

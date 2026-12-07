@@ -7,12 +7,16 @@ use super::{
 };
 use crate::app::components::markdown_editor;
 use crate::app::message::TaskBoardMessage;
+use crate::app::state::TaskBoardDetailTab;
+use crate::app::subagents::execution;
 use crate::app::{App, Message};
 use desktop_task_board::board::{full_task_title, numbered_title};
 use desktop_task_board::detail::subtasks::archived_child_of;
+use desktop_task_board::detail::ACTIVITY_NEWEST_FIRST_PREF_KEY;
 use desktop_task_board::detail::{
-    COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentEditDraft, CommentEditorMenuAction, CommentTarget, Event, Field,
-    Operation, PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptContextMenuEvent, PromptDraft,
+    COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentEditDraft, CommentEditorMenuAction,
+    CommentTarget, Event, Field, Operation, PROMPT_EDITOR_ID, PROPERTY_INPUT_ID,
+    PromptContextMenuEvent, PromptDraft,
     PromptToolbarMenu, PropertySubmission,
     REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
     State, TITLE_INPUT_ID, TitleCopy, ToolbarAnchor, ToolbarPage, can_manage_comment,
@@ -49,6 +53,7 @@ mod subtasks;
 mod time_tracking;
 
 pub(super) fn open(app: &mut App) -> Task<Message> {
+    execution::close(app);
     app.task_board.detail = State::default();
     let (Some(project), Some(task)) = (
         app.navigation_tabs.project_path.as_ref(),
@@ -63,7 +68,7 @@ pub(super) fn open(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
-    let refresh_sessions = matches!(&event, Event::Loaded { request, result: Ok(_) }
+    let refresh_comment = matches!(&event, Event::Loaded { request, result: Ok(_) }
         if app.task_board.detail.request.is_some_and(|(pending, _)| pending == *request));
     let refresh_images = matches!(
         &event,
@@ -75,7 +80,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     Task::batch([
         updated,
         if refresh_images { refresh_prompt_images(app) } else { Task::none() },
-        if refresh_sessions { reply::refresh_selected_sessions(app) } else { Task::none() },
+        if refresh_comment { execution::refresh_comment(app) } else { Task::none() },
+        if refresh_comment { reply::refresh_selected_sessions(app) } else { Task::none() },
     ])
 }
 
@@ -679,16 +685,13 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 Some(Change::SetThreadResolved { id, resolved }),
             );
         }
-        Event::ToggleReplyExecution(id)
+        Event::OpenReplyExecution(id)
             if state
                 .comment(&id)
-                .and_then(|comment| comment.agent_turn.as_ref())
-                .and_then(|turn| turn.execution.as_ref())
-                .is_some_and(|execution| !execution.steps.is_empty()) =>
+                .is_some_and(|comment| !comment.deleted && comment.agent_turn.is_some()) =>
         {
-            if !state.expanded_reply_executions.remove(&id) {
-                state.expanded_reply_executions.insert(id);
-            }
+            let show = super::update(app, TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Logs));
+            return Task::batch([show, execution::open_comment(app, id)]);
         }
         #[cfg(not(target_arch = "wasm32"))]
         Event::PickAttachment(target)
@@ -1167,7 +1170,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             let reply_status = |comment: &vw_api_agent_scheduler::AgentSchedulerTaskCommentDto| {
                 comment.agent_turn.as_ref().map(|turn| turn.status)
             };
-            let reply_progressed = matches!(operation, Operation::PollReplies | Operation::StopReply)
+            let reply_progressed = operation == Operation::PollReplies
                 && state.data.as_ref().is_some_and(|previous| {
                     previous.collaboration.comments.iter().map(reply_status)
                         .ne(data.collaboration.comments.iter().map(reply_status))
@@ -1458,9 +1461,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.comment_editor_menu = None;
             state.posting_comment = Some(target);
             return request(app, Operation::PostComment, Some(change));
-        }
-        Event::StopReply(id) if !state.write_pending() => {
-            return request(app, Operation::StopReply, Some(Change::StopReply { id }));
         }
         Event::EditField(None) if state.title_color_input.is_some() && !state.write_pending() => {
             return dismiss_title_color(state);
@@ -2023,10 +2023,8 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::SetActivityNewestFirst(newest_first) => {
-            state.activity_newest_first = Some(newest_first);
-        }
-        Event::ToggleRun(id) => {
-            state.expanded_run = (state.expanded_run.as_ref() != Some(&id)).then_some(id);
+            app.task_board.detail_activity_newest_first = newest_first;
+            return app.save_desktop_preference(ACTIVITY_NEWEST_FIRST_PREF_KEY, newest_first.into());
         }
         _ => {}
     }

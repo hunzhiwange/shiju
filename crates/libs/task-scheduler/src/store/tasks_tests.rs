@@ -1452,7 +1452,7 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
             expected_revision: Some(1), description: "实现并验证任务".into(), ..log.clone()
         } })?;
         service.archive_task(context, &task, None, end)?.unwrap();
-        let entries = store.list_work_logs(context, start, end)?;
+        let entries = store.list_work_logs(context, start, end, false)?;
         assert_eq!(entries.len(), 1);
         assert!(entries[0].archived);
         assert!(save(Change::SaveWorkLog {
@@ -1474,7 +1474,7 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
             save(Change::DeleteWorkLog { id: "work-1".into(), expected_revision: 2 })?;
         }
         assert!(service.task_detail(context, &task)?.unwrap().collaboration.time_tracking.work_logs.is_empty());
-        assert!(store.list_work_logs(context, start, end)?.is_empty());
+        assert!(store.list_work_logs(context, start, end, false)?.is_empty());
         let activities = store.list_task_logs(context, &task)?.into_iter()
             .filter_map(|log| log.field_changes.and_then(|details| details.activity))
             .collect::<Vec<_>>();
@@ -1483,6 +1483,80 @@ fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
             Activity::WorkLogEdited,
             Activity::WorkLogDeleted,
         ]);
+        Ok(())
+    })
+}
+
+#[test]
+fn task_work_log_records_each_agent_run_once_without_changing_human_totals() -> Result<()> {
+    use crate::task_board::AgentTaskBoardService;
+    use session_port::chat_stream::SchedulerLlmTiming;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
+        AgentSchedulerTaskRemainingAdjustment as Adjustment, AgentSchedulerTaskWorkLogChange as LogChange,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let task = TaskId::new("agent-work-log-task")?;
+        let run_id = RunId::new("agent-work-log-run")?;
+        let start = TimestampMs(1_700_000_000_000);
+        let end = TimestampMs(start.0 + 120_000);
+        let mut initial = finite_task(task.as_str())?;
+        initial.status = AgentTaskStatus::Assigned;
+        store.create_task(context, initial)?;
+        store.claim_task_run(context, ClaimTaskRunRequest {
+            run_id: run_id.clone(),
+            task_id: task.clone(),
+            lease_acquired_at_ms: start,
+            lease_expires_at_ms: Some(end),
+        })?.expect("claim agent execution");
+
+        let service = AgentTaskBoardService::new(store);
+        let viewer = context.scope().project_scope().user_id().as_ref();
+        // The source controls accounting even if an agent key matches a user ID.
+        let timing = SchedulerLlmTiming { agent: viewer.into(), started_at_ms: start, elapsed_ms: 62_345 };
+        let save = |change| service.change_task_detail(context, &task, viewer, change, None, end);
+        save(Change::SetTimeTracking {
+            expected_revision: 0,
+            started_at_ms: None,
+            ended_at_ms: None,
+            estimate_minutes: Some(10),
+            estimate_second_remainder: 0,
+            remaining_minutes_override: None,
+            remaining_second_remainder: 0,
+        })?;
+        save(Change::SaveWorkLog { log: LogChange {
+            id: "human-work".into(), expected_revision: None, started_at_ms: start,
+            spent_minutes: 1, spent_second_remainder: 5, description: String::new(),
+            remaining: Adjustment::Auto,
+        }})?;
+        service.record_run_work_log(context, &task, &run_id, &timing, end)?;
+        service.record_run_work_log(context, &task, &run_id, &timing, end)?;
+
+        let tracking = service.task_detail(context, &task)?.unwrap().collaboration.time_tracking;
+        assert_eq!(tracking.revision, 3);
+        assert_eq!(tracking.spent_seconds(), 65);
+        assert_eq!(tracking.remaining_seconds(), Some(535));
+        let [_, ai] = tracking.work_logs.as_slice() else { panic!("expected one AI work log") };
+        assert_eq!(ai.agent_run_id.as_deref(), Some(run_id.as_str()));
+        assert_eq!(ai.author, viewer);
+        assert_eq!(ai.started_at_ms, start);
+        assert_eq!(ai.spent_seconds(), 63);
+        assert!(!ai.can_manage);
+        assert!(save(Change::DeleteWorkLog { id: ai.id.clone(), expected_revision: 1 }).is_err());
+        let personal = store.list_work_logs(context, start, end, false)?;
+        assert_eq!(personal.len(), 1);
+        assert_eq!(personal[0].log.id, "human-work");
+        let displayed = store.list_work_logs(context, start, end, true)?;
+        assert_eq!(displayed.len(), 2);
+        assert!(displayed.iter().any(|entry| entry.log.id == ai.id));
+        let logs = store.list_task_logs(context, &task)?;
+        assert_eq!(logs.iter().filter(|log| {
+            log.run_id.as_ref() == Some(&run_id)
+                && log.field_changes.as_ref().is_some_and(|field| {
+                    matches!(&field.activity, Some(Activity::WorkLogAdded { work_log_id }) if *work_log_id == ai.id)
+                })
+        }).count(), 1);
         Ok(())
     })
 }
@@ -2150,7 +2224,8 @@ fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<(
     use vw_api_agent_scheduler::{
         AgentSchedulerTaskAgentTurnDto, AgentSchedulerTaskAgentTurnStatus as Status,
         AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
-        AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode, AgentSchedulerTaskReplyOptions,
+        AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskReplyMode,
+        AgentSchedulerTaskReplyOptions,
     };
     use crate::task_board::detail::{PendingTaskReply, TaskReplyExecution, task_reply_executions};
 
@@ -2205,15 +2280,46 @@ fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<(
         assert!(!serde_json::to_string(&replay.0)?.contains("test-connection"));
         assert!(!serde_json::to_string(&replay.0)?.contains("reply_executions"));
 
-        for (status, now) in [(Status::Running, 11), (Status::Completed, 12), (Status::Completed, 13)] {
+        let execution = AgentSchedulerTaskReplyExecutionDto {
+            duration_ms: 62_500,
+            started_at_ms: Some(TimestampMs(10_000)),
+            steps: Vec::new(),
+        };
+        for (status, now, execution) in [
+            (Status::Running, 10_000, None),
+            (Status::Completed, 72_500, Some(execution.clone())),
+            (Status::Completed, 72_501, Some(execution)),
+        ] {
             service.update_reply_turn(
-                context, &task.id, comment_id, status, "Private response".into(), None, TimestampMs(now),
+                context, &task.id, comment_id, status, "Private response".into(), execution, TimestampMs(now),
             )?;
         }
+        let detail = service.task_detail(context, &task.id)?.expect("task detail");
+        let [source, result] = detail.collaboration.comments.as_slice() else {
+            panic!("the completed turn should publish exactly one result comment");
+        };
+        assert_eq!(source.agent_turn.as_ref().unwrap().status, Status::Completed);
+        assert!(source.agent_turn.as_ref().unwrap().response.is_empty());
+        assert_eq!(result.reply_to.as_deref(), Some(comment_id));
+        let attribution = result.agent_comment.as_ref().expect("assistant attribution");
+        assert_eq!(attribution.trigger_comment_id, comment_id);
+        assert_eq!(attribution.agent, agent);
+        assert_eq!(result.body, "Private response");
+        assert!(!result.can_manage);
+        let work_logs = &detail.collaboration.time_tracking.work_logs;
+        let [work_log] = work_logs.as_slice() else {
+            panic!("a completed reply should record exactly one work log");
+        };
+        assert_eq!(work_log.reply_comment_id.as_deref(), Some(comment_id));
+        assert_eq!(work_log.author, author);
+        assert_eq!(work_log.started_at_ms, TimestampMs(10_000));
+        assert_eq!(work_log.spent_seconds(), 63);
+        let entries = store.list_work_logs(context, TimestampMs(10_000), TimestampMs(10_001), false)?;
+        assert!(entries.iter().any(|entry| entry.task_id == task.id.as_str() && entry.log.id == work_log.id));
         let logs = store.list_task_logs(context, &task.id)?;
         assert_eq!(logs.len(), 3);
         for (log, status, now) in
-            [(&logs[1], Status::Running, 11), (&logs[2], Status::Completed, 12)]
+            [(&logs[1], Status::Running, 10_000), (&logs[2], Status::Completed, 72_500)]
         {
             let entry = log.field_changes.as_ref().unwrap();
             assert_eq!(entry.author, agent);

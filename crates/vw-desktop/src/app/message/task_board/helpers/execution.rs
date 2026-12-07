@@ -85,10 +85,7 @@ pub(crate) fn sync_agent_scheduler_logs_for_project_path(
     let requested_task_id = task_id.clone();
     let result_project_path = project_path.clone();
     iced::Task::perform(
-        async move {
-            let project_id = resolve_task_board_project_id(&project_path).await?;
-            load_agent_scheduler_logs(project_id, task_id).await
-        },
+        load_agent_scheduler_logs_for_project_path(project_path, task_id),
         move |result| {
             crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerLogsLoaded {
                 project_path: result_project_path.clone(),
@@ -98,6 +95,14 @@ pub(crate) fn sync_agent_scheduler_logs_for_project_path(
             })
         },
     )
+}
+
+pub(crate) async fn load_agent_scheduler_logs_for_project_path(
+    project_path: String,
+    task_id: String,
+) -> Result<Vec<vw_api_agent_scheduler::AgentSchedulerTaskLogsResponse>, String> {
+    let project_id = resolve_task_board_project_id(&project_path).await?;
+    load_agent_scheduler_logs(project_id, task_id).await
 }
 
 pub(crate) fn sync_agent_scheduler_logs(

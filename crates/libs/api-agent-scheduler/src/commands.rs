@@ -1089,6 +1089,18 @@ pub struct AgentSchedulerTaskExecutionDto {
     pub stage: String,
     pub started_at_ms: TimestampMs,
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<AgentSchedulerTaskExecutionStepDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskExecutionStepDto {
+    pub index: u32,
+    pub completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
 }
 
 /// Agent Scheduler 桌面任务板产物。

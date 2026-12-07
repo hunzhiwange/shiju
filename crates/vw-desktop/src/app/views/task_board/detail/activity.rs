@@ -1,16 +1,14 @@
 use super::super::style::navigation_button;
 use super::{
-    TextBlock, discussion, display_author, event, heading, icon, muted, property_rows,
-    quiet_action, subscription, time_tracking,
+    TextBlock, activity_author, activity_author_avatar, discussion, event, execution_sessions,
+    heading, icon, muted, property_rows, quiet_action, subscription, time_tracking,
 };
 use crate::app::i18n::I18n;
-use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use chrono::{DateTime, Local, NaiveDate};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::task_status_marker;
 use desktop_task_board::detail::{ActivityTab, Event};
-use desktop_task_board::helpers::execution::truncate_for_ui;
 use desktop_task_board::helpers::log_changes;
 use desktop_task_model::{Task, TaskLogEntry, TaskStatus, TaskWorkflow};
 use desktop_ui_controls::system_settings_common::{settings_divider, settings_error_banner};
@@ -74,7 +72,7 @@ pub(super) fn view<'a>(
     let state = &app.task_board.detail;
     let tab = state.activity_tab;
     let activity_feed = tab == ActivityTab::Activity;
-    let newest_first = state.activity_newest_first.unwrap_or(activity_feed);
+    let newest_first = app.task_board.detail_activity_newest_first;
     let detail = state.data.as_ref();
     let editable = !task.archived && !task.deleted && !state.write_pending() && detail.is_some();
     let comments =
@@ -89,7 +87,6 @@ pub(super) fn view<'a>(
             detail.and_then(|detail| detail.created_by.as_deref()).or(task.created_by.as_deref());
         entries.push(Entry::Created { at, author });
 
-        let recent_logs_start = task.logs.len().saturating_sub(30);
         entries.extend(task.logs.iter().enumerate().filter_map(|(index, log)| {
             let activity = log.field_changes.as_ref().and_then(|change| change.details.activity.as_ref());
             if tab != ActivityTab::Changes && match activity {
@@ -103,12 +100,8 @@ pub(super) fn view<'a>(
             } {
                 return None;
             }
-            let recent_activity = tab != ActivityTab::Changes && index >= recent_logs_start;
-            (recent_activity
-                || log.title_change.is_some()
-                || log.field_changes.is_some()
-                || status_change(log).is_some())
-            .then_some(Entry::Log { index, log })
+            (log.title_change.is_some() || log.field_changes.is_some() || status_change(log).is_some())
+                .then_some(Entry::Log { index, log })
         }));
     }
     if matches!(tab, ActivityTab::All | ActivityTab::Activity)
@@ -175,15 +168,23 @@ pub(super) fn view<'a>(
                 (EntryKey::Created, creation_row(app, i18n, &selection, author, timestamp))
             }
             Entry::Log { index, log } => {
-                (EntryKey::Log(index), log_row(i18n, &selection, workflow, log))
+                (EntryKey::Log(index), log_row(app, i18n, &selection, workflow, log))
             }
             Entry::Execution(run) => (
                 EntryKey::Execution(entry_id_key(&run.run_id)),
-                execution_link(i18n, &task.id, &run.run_id, timestamp),
+                execution_sessions::run_card(
+                    app,
+                    i18n,
+                    run,
+                    desktop_task_board::execution_sessions::Event::OpenFromHistory {
+                        task_id: task.id.clone(),
+                        run_id: run.run_id.clone(),
+                    },
+                ),
             ),
             Entry::Note(comment) if activity_feed => (
                 EntryKey::Note(entry_id_key(&comment.id)),
-                discussion::activity_entry(i18n, state, comment, &selection),
+                discussion::activity_entry(app, i18n, comment, &selection),
             ),
             Entry::Note(comment) => (
                 EntryKey::Thread(entry_id_key(&comment.id)),
@@ -198,7 +199,7 @@ pub(super) fn view<'a>(
             ),
             Entry::WorkLog(log) => (
                 EntryKey::WorkLog(entry_id_key(&log.id)),
-                time_tracking::entry(i18n, log, task, state, &selection),
+                time_tracking::entry(app, i18n, log, task, &selection),
             ),
         };
         key.hash(&mut order);
@@ -240,31 +241,6 @@ pub(super) fn view<'a>(
         .spacing(10)
         .width(Length::Fill)
         .into()
-}
-
-fn execution_link(
-    i18n: I18n,
-    task_id: &str,
-    run_id: &str,
-    timestamp: u64,
-) -> Element<'static, Message> {
-    let open = TaskBoardMessage::ExecutionSessions(
-        desktop_task_board::execution_sessions::Event::OpenFromHistory {
-            task_id: task_id.to_owned(),
-            run_id: run_id.to_owned(),
-        },
-    );
-    row![
-        button(
-            row![icon(Icon::Link), text(i18n.__("查看本次执行日志")).size(13)]
-                .spacing(7).align_y(Alignment::Center)
-        )
-        .padding([5, 7])
-        .style(quiet_action)
-        .on_press(open.into()),
-        iced::widget::Space::new().width(Length::Fill),
-        muted(time_label(i18n, timestamp)),
-    ].spacing(7).padding([0, 7]).align_y(Alignment::Center).into()
 }
 
 fn tab_bar(i18n: I18n, selected: ActivityTab, newest_first: bool) -> Element<'static, Message> {
@@ -337,8 +313,8 @@ fn creation_row(
 ) -> Element<'static, Message> {
     let (lead, message) = match author.filter(|author| !author.trim().is_empty()) {
         Some(author) => (
-            property_rows::assignee_avatar(app, i18n, author),
-            i18n.format("%s 创建了任务", &[display_author(i18n, author).to_owned().into()])
+            activity_author_avatar(app, i18n, author),
+            i18n.format("%s 创建了任务", &[activity_author(app, i18n, author).into()])
                 .expect("valid task creation message"),
         ),
         None => (icon(Icon::Clock).into(), i18n.__("任务创建").to_owned()),
@@ -347,13 +323,14 @@ fn creation_row(
 }
 
 fn log_row(
+    app: &App,
     i18n: I18n,
     selection: &TextBlock,
     workflow: Option<&TaskWorkflow>,
     log: &TaskLogEntry,
 ) -> Element<'static, Message> {
     if let Some(changes) = &log.field_changes {
-        let author = display_author(i18n, &changes.details.author);
+        let author = activity_author(app, i18n, &changes.details.author);
         let summary = log_changes::summary(i18n, &changes.details);
         return event_row(
             i18n,
@@ -370,11 +347,6 @@ fn log_row(
         (label(from), label(to))
     });
     let message = desktop_task_model::i18n::log_message_with_transition(i18n, log, transition);
-    let message = if log.title_change.is_none() && change.is_none() {
-        truncate_for_ui(&message, 1000)
-    } else {
-        message
-    };
     let lead = log
         .status_to
         .filter(|to| log.status_from != Some(*to))

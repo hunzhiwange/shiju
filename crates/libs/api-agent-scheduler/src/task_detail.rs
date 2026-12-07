@@ -155,7 +155,10 @@ impl AgentSchedulerTaskTimeTracking {
     }
 
     pub fn spent_seconds(&self) -> u64 {
-        self.work_logs.iter().map(AgentSchedulerTaskWorkLog::spent_seconds).sum()
+        self.work_logs.iter()
+            .filter(|log| log.agent_run_id.is_none())
+            .map(AgentSchedulerTaskWorkLog::spent_seconds)
+            .sum()
     }
 
     pub fn estimate_seconds(&self) -> Option<u64> {
@@ -180,6 +183,10 @@ pub struct AgentSchedulerTaskWorkLog {
     pub id: String,
     pub revision: u32,
     pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_comment_id: Option<String>,
     pub started_at_ms: TimestampMs,
     pub spent_minutes: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -206,6 +213,9 @@ pub struct AgentSchedulerWorkLogsQuery {
     pub summary_start_ms: TimestampMs,
     pub summary_end_ms: TimestampMs,
     pub summary_split_ms: Option<TimestampMs>,
+    /// Include project AI entries in the list and its display totals.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_ai: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,6 +314,8 @@ pub struct AgentSchedulerTaskCommentDto {
     pub id: String,
     pub reply_to: Option<String>,
     pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_comment: Option<AgentSchedulerTaskAgentCommentDto>,
     pub body: String,
     pub created_at_ms: TimestampMs,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -322,6 +334,12 @@ pub struct AgentSchedulerTaskCommentDto {
     pub can_manage: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<AgentSchedulerTaskReactionDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskAgentCommentDto {
+    pub agent: String,
+    pub trigger_comment_id: String,
 }
 
 /// Direct ACP targets retain their existing backend IDs. Profile targets carry a profile name.
@@ -401,6 +419,8 @@ pub struct AgentSchedulerTaskAgentTurnDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskReplyExecutionDto {
     pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at_ms: Option<TimestampMs>,
     pub steps: Vec<AgentSchedulerTaskReplyStepDto>,
 }
 

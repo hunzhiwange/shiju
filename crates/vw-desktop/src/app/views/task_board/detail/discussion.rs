@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+
 use super::super::style::quiet_action;
 use super::{
-    TextBlock, activity::time_label, attachments, display_author, event, heading, icon, muted,
+    TextBlock, activity::time_label, activity_author, attachments, event, heading, icon, muted,
     property_rows, reactions,
 };
 use crate::app::components::system_settings_common::{
@@ -45,7 +47,7 @@ const AVATAR_GAP: f32 = SETTINGS_CONTROL_PADDING[1];
 const COMMENT_AVATAR_SIZE: u16 = 26;
 
 #[path = "comment_execution.rs"]
-mod comment_execution;
+pub(super) mod comment_execution;
 
 #[path = "reply_options.rs"]
 mod reply_options;
@@ -96,7 +98,7 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     let mut layout = row![].spacing(AVATAR_GAP).width(Length::Fill);
     if inline {
         let viewer = board.work_viewer_id.as_deref().unwrap_or(vw_api_transport::id::DEFAULT_USER_ID);
-        layout = layout.push(container(avatar(display_author(i18n, viewer))).padding([3, 0]));
+        layout = layout.push(container(avatar(activity_author(app, i18n, viewer))).padding([3, 0]));
     }
     let Some(draft) = draft else {
         let open = button(muted(placeholder).size(SETTINGS_CONTROL_TEXT_SIZE).width(Length::Fill))
@@ -408,12 +410,12 @@ fn mode_option(
 }
 
 pub(super) fn activity_entry<'a>(
+    app: &'a App,
     i18n: I18n,
-    state: &'a State,
     comment: &'a Comment,
     selection: &TextBlock,
 ) -> Element<'a, Message> {
-    container(comment_entry(i18n, state, comment, false, CARD_INSET, false, selection))
+    container(comment_entry(app, i18n, comment, false, CARD_INSET, false, selection))
         .width(Length::Fill)
         .style(discussion_surface)
         .into()
@@ -434,21 +436,20 @@ pub(super) fn thread<'a>(
     // Iced's keyed timeline diffs entry roots without checking their widget tags.
     let mut thread = column![].width(Length::Fill);
     if resolved {
-        thread = thread.push(resolved_summary(i18n, comment, replies, expanded, selection));
+        thread = thread.push(resolved_summary(app, i18n, comment, replies, expanded, selection));
         if !expanded {
             return container(thread).width(Length::Fill).style(discussion_surface).into();
         }
         thread = thread.push(settings_divider());
     } else if state.collapsed_comment_threads.contains(&comment.id) {
-        thread = thread.push(collapsed_summary(i18n, state, comment, selection));
+        thread = thread.push(collapsed_summary(app, i18n, comment, selection));
         return container(thread).width(Length::Fill).style(discussion_surface).into();
     }
-    thread =
-        thread.push(comment_entry(i18n, state, comment, editable, CARD_INSET, true, selection));
+    thread = thread.push(comment_entry(app, i18n, comment, editable, CARD_INSET, true, selection));
     for &reply in replies {
         thread = thread.push(settings_divider()).push(comment_entry(
+            app,
             i18n,
-            state,
             reply,
             editable,
             CARD_INSET + 12.0,
@@ -466,13 +467,13 @@ pub(super) fn thread<'a>(
 }
 
 fn collapsed_summary(
+    app: &App,
     i18n: I18n,
-    state: &State,
     root: &Comment,
     selection: &TextBlock,
 ) -> Element<'static, Message> {
-    let author =
-        if root.deleted { i18n.__("评论已删除") } else { display_author(i18n, &root.author) };
+    let author = comment_author(app, i18n, root);
+    let state = &app.task_board.detail;
     let timestamp = u64::try_from(root.created_at_ms.0).unwrap_or_default();
     let preview = root.body.trim();
     let preview = if preview.is_empty() {
@@ -489,7 +490,7 @@ fn collapsed_summary(
     let selected = selection.row();
     let name = container(
         selected.single_line(
-            SingleLineLabel::new(author.to_owned(), 13.0)
+            SingleLineLabel::new(author.to_string(), 13.0)
                 .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
                 .shrink(),
         ),
@@ -509,7 +510,7 @@ fn collapsed_summary(
     with_tooltip(
         button(
             row![
-                comment_avatar(author, root.deleted),
+                comment_avatar_for(root, &author),
                 row![name, time, preview].spacing(8).align_y(Alignment::Center).width(Length::Fill),
                 container(icon(Icon::ChevronRight)).center_x(30).center_y(30).style(
                     |theme: &Theme| {
@@ -536,6 +537,7 @@ fn collapsed_summary(
 }
 
 fn resolved_summary(
+    app: &App,
     i18n: I18n,
     root: &Comment,
     replies: &[&Comment],
@@ -547,13 +549,13 @@ fn resolved_summary(
     for comment in
         std::iter::once(root).chain(replies.iter().copied()).filter(|comment| !comment.deleted)
     {
-        let author = display_author(i18n, &comment.author).to_owned();
+        let author = comment_author(app, i18n, comment).into_owned();
         if !authors.contains(&author) {
             authors.push(author);
         }
         count += 1;
         if let Some(turn) = comment.agent_turn.as_ref().filter(|turn| !turn.response.is_empty()) {
-            let agent = desktop_task_board::draft::task_acp_agent_label(Some(&turn.agent));
+            let agent = comment_execution::agent_label(i18n, &turn.agent);
             if !authors.contains(&agent) {
                 authors.push(agent);
             }
@@ -591,22 +593,20 @@ fn resolved_summary(
 }
 
 fn comment_entry<'a>(
+    app: &'a App,
     i18n: I18n,
-    state: &'a State,
     comment: &'a Comment,
     editable: bool,
     inset: f32,
     in_thread: bool,
     selection: &TextBlock,
 ) -> Element<'a, Message> {
-    let author = if comment.deleted {
-        i18n.__("评论已删除")
-    } else {
-        display_author(i18n, &comment.author)
-    };
+    let state = &app.task_board.detail;
+    let author = comment_author(app, i18n, comment);
     let timestamp = u64::try_from(comment.created_at_ms.0).unwrap_or_default();
     let is_root = comment.reply_to.is_none();
     let selected = selection.row();
+    let avatar = comment_avatar_for(comment, &author);
     let author_label = selected.heading(author, 13.0, Length::Shrink);
     let action = (!comment.deleted && (is_root || !in_thread)).then(|| {
         selected.muted(
@@ -629,7 +629,7 @@ fn comment_entry<'a>(
     let editable = editable && !comment.deleted;
     let target = ReactionTarget::Comment(comment.id.clone());
     let enabled = editable && !state.write_pending();
-    let mut header = row![comment_avatar(author, comment.deleted), metadata]
+    let mut header = row![avatar, metadata]
         .spacing(AVATAR_GAP)
         .align_y(Alignment::Center);
     let collapsible = in_thread && is_root && comment.resolved_at_ms.is_none();
@@ -702,12 +702,27 @@ fn comment_entry<'a>(
 
     column![
         entry,
-        settings_divider(),
-        container(comment_execution::view(i18n, state, &comment.id, turn, selection))
-            .padding([11.0, inset]),
+        comment_execution::view(app, i18n, &comment.id, turn),
     ]
     .width(Length::Fill)
     .into()
+}
+
+fn comment_author<'a>(app: &'a App, i18n: I18n, comment: &'a Comment) -> Cow<'a, str> {
+    if comment.deleted {
+        Cow::Borrowed(i18n.__("评论已删除"))
+    } else if let Some(result) = &comment.agent_comment {
+        Cow::Owned(comment_execution::agent_label(i18n, &result.agent))
+    } else {
+        Cow::Borrowed(activity_author(app, i18n, &comment.author))
+    }
+}
+
+fn comment_avatar_for(comment: &Comment, name: &str) -> Element<'static, Message> {
+    match comment.agent_comment.as_ref().filter(|_| !comment.deleted) {
+        Some(result) => comment_execution::agent_avatar(&result.agent),
+        None => comment_avatar(name, comment.deleted),
+    }
 }
 
 fn thread_menu(

@@ -1,10 +1,13 @@
 //! Task log entries address persisted sessions without a parent chat.
 use std::sync::Arc;
 
+use desktop_task_board::detail::ActivityTab;
 use desktop_task_board::execution_sessions::{Event as LogEvent, is_active};
 use desktop_workspace::views::project::layout::subagents::Action;
 use iced::{Element, Task};
-use vw_api_agent_scheduler::AgentSchedulerTaskExecutionDto;
+use vw_api_agent_scheduler::{
+    AgentSchedulerTaskAgentTurnStatus as CommentStatus, AgentSchedulerTaskExecutionDto,
+};
 use vw_api_session::session::GatewaySessionMessagePageQuery;
 use vw_gateway_client::{
     GatewayChatStreamEvent, GatewayChatStreamRequest, GatewayClient, GatewaySubagentStatus,
@@ -18,7 +21,30 @@ use crate::app::{App, Message, Screen};
 
 pub(super) struct Selection {
     pub(super) detail: Detail,
-    run_id: String,
+    source: Source,
+    scope: (String, String, u64),
+}
+
+enum Source {
+    Task(String),
+    Comment(String),
+}
+
+pub(super) struct Run<'a> {
+    pub(super) session_id: &'a str,
+    pub(super) directory: Option<&'a str>,
+    title: &'a str,
+    model: Option<&'a str>,
+    started_at_ms: Option<u64>,
+    status: GatewaySubagentStatus,
+    initializing: bool,
+}
+
+impl Run<'_> {
+    pub(super) fn is_active(&self) -> bool {
+        self.initializing
+            || matches!(self.status, GatewaySubagentStatus::Queued | GatewaySubagentStatus::Running)
+    }
 }
 
 pub(crate) fn log_scope_matches(app: &App) -> bool {
@@ -33,31 +59,49 @@ pub(crate) fn log_scope_matches(app: &App) -> bool {
     })
 }
 
-pub(super) fn current_run(app: &App) -> Option<&AgentSchedulerTaskExecutionDto> {
+pub(crate) fn active_runs_visible(app: &App) -> bool {
+    let board = &app.task_board;
+    app.navigation_tabs.screen == Screen::TaskBoard
+        && !app.navigation_panels.show_system_settings
+        && !board.task_board_create_modal_open
+        && !board.task_board_settings_modal_open
+        && !board.task_board_worktree_pixel_office
+        && (board.task_board_detail_tab == TaskBoardDetailTab::Logs
+            || matches!(board.detail.activity_tab, ActivityTab::All | ActivityTab::Activity))
+        && log_scope_matches(app)
+        && board.execution_sessions.runs.iter().any(is_active)
+}
+
+pub(super) fn current_run(app: &App) -> Option<Run<'_>> {
     if app.navigation_tabs.screen != Screen::TaskBoard
         || app.task_board.task_board_detail_tab != TaskBoardDetailTab::Logs
-        || !log_scope_matches(app)
     {
         return None;
     }
     let selection = app.subagents.execution.as_ref()?;
-    app.task_board
-        .execution_sessions
-        .runs
-        .iter()
-        .find(|run| run.run_id == selection.run_id && run.session_id == selection.detail.id)
+    let (project, task, account) = &selection.scope;
+    if app.navigation_tabs.project_path.as_ref() != Some(project)
+        || app.task_board.task_board_viewing_logs.as_ref()?.id != *task
+        || app.session_state.gateway_user_generation != *account
+    {
+        return None;
+    }
+    run(app, &selection.source).filter(|run| run.session_id == selection.detail.id)
 }
 
 pub(super) fn is_execution_detail(app: &App, detail: &Detail) -> bool {
     current_run(app).is_some_and(|run| run.session_id == detail.id)
 }
 
+pub(crate) fn is_open(app: &App) -> bool {
+    current_run(app).is_some()
+}
+
 pub(crate) fn chat_link(app: &App) -> Option<Message> {
     let run = current_run(app)?;
-    let directory = run.directory.as_ref().filter(|directory| !directory.trim().is_empty())?;
     Some(Message::Project(ProjectMessage::OpenProjectSessionPressed(
-        directory.clone(),
-        run.session_id.clone(),
+        run.directory?.to_owned(),
+        run.session_id.to_owned(),
     )))
 }
 
@@ -65,61 +109,130 @@ pub(crate) fn close(app: &mut App) {
     app.subagents.execution = None;
 }
 
-pub(crate) fn selected_run_id(app: &App) -> Option<&str> {
-    app.subagents.execution.as_ref().map(|execution| execution.run_id.as_str())
+pub(crate) fn selected_task_run_id(app: &App) -> Option<&str> {
+    match &app.subagents.execution.as_ref()?.source {
+        Source::Task(id) => Some(id),
+        Source::Comment(_) => None,
+    }
 }
 
 pub(crate) fn open(app: &mut App, id: &str) -> Task<Message> {
-    if app.task_board.task_board_detail_tab != TaskBoardDetailTab::Logs || !log_scope_matches(app) {
+    open_source(app, Source::Task(id.to_owned()))
+}
+
+pub(crate) fn open_comment(app: &mut App, id: String) -> Task<Message> {
+    open_source(app, Source::Comment(id))
+}
+
+fn open_source(app: &mut App, source: Source) -> Task<Message> {
+    if app.navigation_tabs.screen != Screen::TaskBoard
+        || app.task_board.task_board_detail_tab != TaskBoardDetailTab::Logs
+    {
         return Task::none();
     }
-    let Some(run) = app.task_board.execution_sessions.runs.iter().find(|run| run.run_id == id)
-    else {
+    let (Some(project), Some(task), Some(run)) = (
+        &app.navigation_tabs.project_path,
+        &app.task_board.task_board_viewing_logs,
+        run(app, &source),
+    ) else {
         return Task::none();
     };
-    let mut detail = Detail::new(run.session_id.clone());
-    let started_at_ms = u64::try_from(run.started_at_ms.0).ok();
-    let title = app
-        .task_board
-        .task_board_viewing_logs
-        .as_ref()
-        .map(|task| task.description.clone())
-        .unwrap_or_default();
+    let scope = (project.clone(), task.id.clone(), app.session_state.gateway_user_generation);
+    let mut detail = Detail::new(run.session_id.to_owned());
     detail.summary.value = Some(GatewaySubagentSummary {
-        session_id: run.session_id.clone(),
+        session_id: detail.id.clone(),
         plan_run: false,
-        title,
+        title: run.title.to_owned(),
         agent: None,
         task: None,
-        status: status(run),
-        initializing: false,
-        created_at_ms: started_at_ms.unwrap_or_default(),
-        updated_at_ms: started_at_ms.unwrap_or_default(),
-        started_at_ms,
+        status: run.status,
+        initializing: run.initializing,
+        created_at_ms: run.started_at_ms.unwrap_or_default(),
+        updated_at_ms: run.started_at_ms.unwrap_or_default(),
+        started_at_ms: run.started_at_ms,
         finished_at_ms: None,
         turn: None,
         can_followup: false,
         can_interrupt: false,
     });
     app.subagents.composers.entry(detail.id.clone()).or_default();
-    app.subagents.execution = Some(Selection { run_id: id.to_owned(), detail });
+    app.subagents.execution = Some(Selection { detail, source, scope });
     refresh(app)
 }
 
+fn run<'a>(app: &'a App, source: &Source) -> Option<Run<'a>> {
+    let board = &app.task_board;
+    let task = board.task_board_viewing_logs.as_ref()?;
+    match source {
+        Source::Task(id) => {
+            if !log_scope_matches(app) {
+                return None;
+            }
+            let run = board.execution_sessions.runs.iter().find(|run| run.run_id == *id)?;
+            Some(Run {
+                session_id: &run.session_id,
+                directory: run.directory.as_deref().filter(|directory| !directory.trim().is_empty()),
+                title: &task.description,
+                model: run.model.as_deref(),
+                started_at_ms: u64::try_from(run.started_at_ms.0).ok(),
+                status: status(run),
+                initializing: run.stage == "planning",
+            })
+        }
+        Source::Comment(id) => {
+            let detail = &board.detail;
+            if detail.task_id != task.id
+                || app.navigation_tabs.project_path.as_deref() != Some(detail.project.as_str())
+            {
+                return None;
+            }
+            let comment = detail.comment(id).filter(|comment| !comment.deleted)?;
+            let turn = comment.agent_turn.as_ref()?;
+            let status = match turn.status {
+                CommentStatus::Queued => GatewaySubagentStatus::Queued,
+                CommentStatus::Running => GatewaySubagentStatus::Running,
+                CommentStatus::Completed => GatewaySubagentStatus::Succeeded,
+                CommentStatus::Stopped => GatewaySubagentStatus::Cancelled,
+                CommentStatus::Failed => GatewaySubagentStatus::Failed,
+            };
+            let started_at_ms = turn.execution.as_ref().and_then(|execution| execution.started_at_ms);
+            Some(Run {
+                session_id: &turn.session_id,
+                directory: Some(&detail.project),
+                title: if comment.body.trim().is_empty() {
+                    &task.description
+                } else {
+                    comment.body.trim()
+                },
+                model: None,
+                started_at_ms: started_at_ms.and_then(|time| u64::try_from(time.0).ok()),
+                status,
+                initializing: false,
+            })
+        }
+    }
+}
+
 pub(crate) fn refresh(app: &mut App) -> Task<Message> {
-    let Some(run) = current_run(app).cloned() else { return Task::none() };
+    let Some(run) = current_run(app) else { return Task::none() };
+    let active = run.is_active();
+    let status = run.status;
+    let initializing = run.initializing;
+    let session_id = run.session_id.to_owned();
+    let directory = run.directory.map(str::to_owned);
     let request = app.subagents.next_request();
     let Some(selection) = &mut app.subagents.execution else { return Task::none() };
-    if selection.detail.history.pending.is_some() {
-        return Task::none();
-    }
     if let Some(summary) = &mut selection.detail.summary.value {
-        summary.status = status(&run);
-        if is_active(&run) {
+        if !active && super::projected_status(summary).is_active() {
+            selection.detail.history.pending = None;
+        }
+        summary.status = status;
+        summary.initializing = initializing;
+        if active {
             summary.can_followup = false;
         }
     }
-    if run.directory.is_none() {
+    if selection.detail.history.pending.is_some() || directory.is_none() {
         return Task::none();
     }
     selection.detail.history.pending = Some(request);
@@ -128,16 +241,15 @@ pub(crate) fn refresh(app: &mut App) -> Task<Message> {
         async move {
             let Ok(client) = client else { return (None, None) };
             let client = gateway_session::GatewaySessionClient::new(client.transport().clone());
-            let mut query =
-                GatewaySessionMessagePageQuery { directory: run.directory, ..Default::default() };
+            let mut query = GatewaySessionMessagePageQuery { directory, ..Default::default() };
             let agent = client
-                .session_ui_summary(&run.session_id, query.directory.as_deref())
+                .session_ui_summary(&session_id, query.directory.as_deref())
                 .await
                 .ok()
                 .and_then(|summary| summary.agent_binding.map(|binding| binding.agent));
             let mut records = Vec::new();
             loop {
-                let Ok(mut page) = client.session_message_page(&run.session_id, &query).await
+                let Ok(mut page) = client.session_message_page(&session_id, &query).await
                 else {
                     return (None, agent);
                 };
@@ -156,6 +268,27 @@ pub(crate) fn refresh(app: &mut App) -> Task<Message> {
     )
 }
 
+pub(crate) fn refresh_initial_history(app: &mut App) -> Task<Message> {
+    if selected_task_run_id(app).is_some()
+        && current_run(app).is_some_and(|run| run.is_active())
+        && app.subagents.execution.as_ref().is_some_and(|selection| {
+            selection.detail.displayed_history().is_none_or(Transcript::is_empty)
+        })
+    {
+        return refresh(app);
+    }
+    Task::none()
+}
+
+pub(crate) fn refresh_comment(app: &mut App) -> Task<Message> {
+    if app.subagents.execution.as_ref().is_some_and(|selection| {
+        matches!(&selection.source, Source::Comment(_))
+    }) {
+        return refresh(app);
+    }
+    Task::none()
+}
+
 pub(super) fn history_loaded(
     app: &mut App,
     request: u64,
@@ -163,7 +296,7 @@ pub(super) fn history_loaded(
     agent: Option<String>,
 ) -> Task<Message> {
     let Some(run) = current_run(app) else { return Task::none() };
-    let active = is_active(run);
+    let active = run.is_active();
     let detail = &mut app.subagents.execution.as_mut().expect("current execution").detail;
     if detail.history.pending != Some(request) {
         return Task::none();
@@ -195,12 +328,12 @@ pub(super) fn after_reply(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn send_reply(
-    run: AgentSchedulerTaskExecutionDto,
+    session: String,
+    directory: Option<String>,
     request: u64,
     prompt: String,
 ) -> Task<Message> {
     let client = crate::app::gateway_client();
-    let session = run.session_id;
     let body = GatewayChatStreamRequest {
         session_id: Some(session.clone().into()),
         messages: vec![serde_json::json!({"role": "user", "content": prompt})],
@@ -212,7 +345,7 @@ pub(super) fn send_reply(
             if let Ok(client) = client {
                 let result = GatewayClient::stream_chat(
                     client.endpoint(),
-                    run.directory.as_deref(),
+                    directory.as_deref(),
                     &body,
                     |event| {
                         match event {
@@ -243,7 +376,7 @@ pub(crate) fn view(app: &App) -> Option<Element<'_, Message>> {
         app,
         detail,
         entry,
-        run.model.as_deref(),
+        run.model,
         None,
         |action| match action {
             Action::Back => TaskBoardMessage::ExecutionSessions(LogEvent::Back).into(),
@@ -254,7 +387,6 @@ pub(crate) fn view(app: &App) -> Option<Element<'_, Message>> {
 
 fn status(run: &AgentSchedulerTaskExecutionDto) -> GatewaySubagentStatus {
     match run.stage.as_str() {
-        "planning" => GatewaySubagentStatus::Queued,
         "running" => GatewaySubagentStatus::Running,
         "succeeded" => GatewaySubagentStatus::Succeeded,
         "failed" => GatewaySubagentStatus::Failed,

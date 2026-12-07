@@ -19,7 +19,9 @@ use crate::runner::local::{
     LocalAgentWorkspaceRequest,
 };
 use crate::store::AgentSchedulerStore;
-use session_port::chat_stream::GatewayChatStreamCollected;
+use session_port::chat_stream::{
+    GatewayChatStreamCollected, SCHEDULER_LLM_TIMING_FIELD, SchedulerLlmTiming,
+};
 use agent_project as project;
 pub use task_worktree_pool::TaskWorktreePoolService;
 
@@ -348,70 +350,96 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
     );
     let worktree_owner = tool_context.run_worktree_owner().expect("run owner").clone();
     let stream_store = store.clone();
-    let collected = run_gateway_future(
+    let (collected, timing) = run_gateway_future(
         "create agent scheduler gateway local executor runtime",
         async move {
             let cancellation = tokio_util::sync::CancellationToken::new();
-            let observe_payload: GatewayPayloadObserver<'_> = Box::new(|payload| {
-                if let Err(error) = append_gateway_stream_payload_task_log(
-                    &stream_store,
-                    &project_path,
-                    &task_id,
-                    &run_id,
-                    current_timestamp_ms(),
-                    payload,
-                ) {
-                    tracing::warn!(
-                        error = %error,
-                        task_id = task_id.as_str(),
-                        run_id = run_id.as_str(),
-                        "failed to append agent scheduler gateway stream log"
-                    );
-                }
-            });
-            let collect = if workflow_enabled {
-                H::collect_plan(
-                    chat_stream.as_ref(), tenant, workspace_path, body,
-                    cancellation.clone(), observe_payload,
-                )
-            } else {
-                chat_stream.collect_scoped(
-                    tenant, workspace_path, body, cancellation.clone(), observe_payload,
-                )
-            };
-            let mut collection = Box::pin(tool_context::context::scope_tool_use_context(
-                tool_context, collect,
-            ));
-            let mut poll = tokio::time::interval(std::time::Duration::from_millis(50));
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = poll.tick() => {
-                        // Read failure is fail-closed: stop execution but keep waiting for shutdown.
-                        let running = stream_store.load_task(&project_path, &task_id)
-                            .ok().flatten().is_some_and(|task| {
-                                (task.status == crate::state_machine::AgentTaskStatus::Running
-                                    && task.metadata["task_board.active_run_id"].as_str() == Some(run_id.as_str()))
-                                    || crate::task_board::task_was_moved_by_run(&task, &run_id)
-                            })
-                            && stream_store.load_run(&project_path, &run_id)
-                                .ok().flatten().is_some_and(|run| {
-                                    run.status == crate::domain::AgentRunStatus::Running
-                                        && (!workflow_enabled || run.lease_expires_at_ms
-                                            .is_none_or(|expires| expires > current_timestamp_ms()))
-                                });
-                        if !running { cancellation.cancel(); }
+            let mut timing = None;
+            let result = {
+                let observe_payload: GatewayPayloadObserver<'_> = Box::new(|payload| {
+                            if let Some(value) = payload.get(SCHEDULER_LLM_TIMING_FIELD) {
+                                match serde_json::from_value::<SchedulerLlmTiming>(value.clone()) {
+                                    Ok(value) => timing = Some(value),
+                                    Err(error) => tracing::warn!(%error, "invalid scheduler LLM timing"),
+                                }
+                            }
+                            if let Err(error) = append_gateway_stream_payload_task_log(
+                                &stream_store,
+                                &project_path,
+                                &task_id,
+                                &run_id,
+                                current_timestamp_ms(),
+                                payload,
+                            ) {
+                                tracing::warn!(
+                                    error = %error,
+                                    task_id = task_id.as_str(),
+                                    run_id = run_id.as_str(),
+                                    "failed to append agent scheduler gateway stream log"
+                                );
+                            }
+                });
+                let collect = if workflow_enabled {
+                    H::collect_plan(
+                        chat_stream.as_ref(), tenant, workspace_path, body,
+                        cancellation.clone(), observe_payload,
+                    )
+                } else {
+                    chat_stream.collect_scoped(
+                        tenant, workspace_path, body, cancellation.clone(), observe_payload,
+                    )
+                };
+                let mut collection = Box::pin(tool_context::context::scope_tool_use_context(
+                    tool_context, collect,
+                ));
+                let mut poll = tokio::time::interval(std::time::Duration::from_millis(50));
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = poll.tick() => {
+                            // Read failure is fail-closed: stop execution but keep waiting for shutdown.
+                            let running = stream_store.load_task(&project_path, &task_id)
+                                .ok().flatten().is_some_and(|task| {
+                                    (task.status == crate::state_machine::AgentTaskStatus::Running
+                                        && task.metadata["task_board.active_run_id"].as_str() == Some(run_id.as_str()))
+                                        || crate::task_board::task_was_moved_by_run(&task, &run_id)
+                                })
+                                && stream_store.load_run(&project_path, &run_id)
+                                    .ok().flatten().is_some_and(|run| {
+                                        run.status == crate::domain::AgentRunStatus::Running
+                                            && (!workflow_enabled || run.lease_expires_at_ms
+                                                .is_none_or(|expires| expires > current_timestamp_ms()))
+                                    });
+                            if !running { cancellation.cancel(); }
+                        }
+                        result = &mut collection => break result,
                     }
-                    result = &mut collection => break result,
                 }
-            }
+            };
+            Ok((result, timing))
         },
-    );
+    )
+    .unwrap_or_else(|error| (Err(error), None));
     if !collected.as_ref().err().is_some_and(|error| {
         error
             .downcast_ref::<crate::runner::local::ExecutionShutdownUnconfirmed>()
             .is_some()
     }) {
+        if let Some(timing) = timing
+            && let Err(error) = crate::task_board::AgentTaskBoardService::new(store)
+                .record_run_work_log(
+                    &request.scheduler_context,
+                    &request.task_id,
+                    &request.run_id,
+                    &timing,
+                    current_timestamp_ms(),
+                )
+        {
+            tracing::error!(
+                %error, task_id = request.task_id.as_str(), run_id = request.run_id.as_str(),
+                "failed to save scheduler AI work log"
+            );
+        }
         worktree_owner.release_directories()?;
     } else {
         worktree_owner.retain_unconfirmed()?;

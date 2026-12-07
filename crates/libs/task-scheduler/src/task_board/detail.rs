@@ -9,13 +9,14 @@ use vw_api_transport::ProjectScope;
 use crate::store::{logs::task_detail_activity_log, tasks::AgentTaskBoardPropertyUpdate};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use vw_api_agent_scheduler::{
-    AgentSchedulerSubtaskChange, AgentSchedulerTaskAgentTurnDto, AgentSchedulerTaskAgentTurnStatus,
+    AgentSchedulerSubtaskChange, AgentSchedulerTaskAgentCommentDto, AgentSchedulerTaskAgentTurnDto,
+    AgentSchedulerTaskAgentTurnStatus,
     AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCollaborationDto, AgentSchedulerTaskCommentDto,
     AgentSchedulerScope, AgentSchedulerTaskDetailActivity as Activity,
     AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
     AgentSchedulerTaskIssueLink, AgentSchedulerTaskReactionDto,
-    AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskReplyOptions, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS, TASK_REACTION_GROUPS,
-    TASK_REPLY_PROFILE_PREFIX,
+    AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskReplyOptions, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS,
+    TASK_REACTION_GROUPS, TASK_REPLY_PROFILE_PREFIX,
 };
 
 mod issue_links;
@@ -30,6 +31,7 @@ pub(crate) const DUPLICATE_OF_TASK_KEY: &str = "task_board.duplicate_of_task_id"
 pub(crate) const REACTIONS_KEY: &str = "task_board.reactions";
 pub(crate) const COMMENT_SOURCE_KEY: &str = "task_board.comment_source";
 const MAX_REACTIONS: usize = 1000;
+const MAX_COMMENTS: usize = 1000;
 type ReactionActors = BTreeMap<String, BTreeSet<String>>;
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]
@@ -451,6 +453,56 @@ impl AgentTaskBoardService<'_> {
         project_detail(task, child_task_ids, attachments, scope.project_scope().user_id().as_ref(), step_agent)
     }
 
+    pub(crate) fn record_run_work_log(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        id: &TaskId,
+        run_id: &crate::domain::RunId,
+        timing: &session_port::chat_stream::SchedulerLlmTiming,
+        now: TimestampMs,
+    ) -> Result<()> {
+        ensure!(
+            self.store.load_run(context, run_id)?.is_some_and(|run| &run.task_id == id),
+            "AI work log run does not belong to the task"
+        );
+        self.store.edit_task_board_task_with_property_update(
+            context,
+            id,
+            AgentTaskBoardPropertyUpdate::Set(Default::default()),
+            None,
+            |task, _| {
+                let mut update = AgentTaskBoardUpdate {
+                    title: None,
+                    status: None,
+                    metadata: task.metadata.clone(),
+                    updated_at_ms: task.updated_at_ms,
+                };
+                if deleted(task) {
+                    return Ok((update, None));
+                }
+                let mut metadata = object_metadata(update.metadata)?;
+                let mut stored = read_collaboration(metadata.get(COLLABORATION_KEY))?;
+                let log_id = time_tracking::record_run_work_log(
+                    &mut stored.detail.time_tracking, run_id, timing, now,
+                )?;
+                let activity = if let Some(work_log_id) = log_id {
+                    metadata.insert(COLLABORATION_KEY.to_owned(), serde_json::to_value(stored)?);
+                    update.updated_at_ms = now.max(task.updated_at_ms);
+                    let mut activity = task_detail_activity_log(
+                        &timing.agent, task.id.clone(), now, Activity::WorkLogAdded { work_log_id },
+                    );
+                    activity.0.run_id = Some(run_id.clone());
+                    Some(activity)
+                } else {
+                    None
+                };
+                update.metadata = Value::Object(metadata);
+                Ok((update, activity))
+            },
+        )?;
+        Ok(())
+    }
+
     pub fn update_reply_turn(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -469,24 +521,78 @@ impl AgentTaskBoardService<'_> {
             |task, _| {
                 let mut metadata = object_metadata(task.metadata.clone())?;
                 let mut detail = read_collaboration(metadata.get(COLLABORATION_KEY))?;
-                let turn = detail
+                let comment = detail
                     .detail
                     .comments
                     .iter_mut()
                     .find(|comment| comment.id == comment_id)
-                    .and_then(|comment| comment.agent_turn.as_mut())
-                    .context("task reply turn not found")?;
-                let activity = (turn.status != status).then(|| {
+                    .context("task reply comment not found")?;
+                let turn = comment.agent_turn.as_mut().context("task reply turn not found")?;
+                let was_active = matches!(
+                    turn.status,
+                    AgentSchedulerTaskAgentTurnStatus::Queued
+                        | AgentSchedulerTaskAgentTurnStatus::Running
+                );
+                let activity = (was_active && turn.status != status).then(|| {
                     task_detail_activity_log(
-                        &turn.agent,
+                        turn.agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX).unwrap_or(&turn.agent),
                         task.id.clone(),
                         now,
                         Activity::ReplyStatusChanged { status },
                     )
                 });
-                turn.status = status;
-                turn.response = response;
-                turn.execution = execution;
+                let publishes_result = turn.status == AgentSchedulerTaskAgentTurnStatus::Running
+                    && status == AgentSchedulerTaskAgentTurnStatus::Completed
+                    && !response.trim().is_empty();
+                if turn.status == AgentSchedulerTaskAgentTurnStatus::Running
+                    && let Some(execution) = &execution
+                    && let Some(started_at_ms) = execution.started_at_ms
+                    && match status {
+                        AgentSchedulerTaskAgentTurnStatus::Completed => true,
+                        AgentSchedulerTaskAgentTurnStatus::Stopped
+                        | AgentSchedulerTaskAgentTurnStatus::Failed => !execution.steps.is_empty(),
+                        _ => false,
+                    }
+                {
+                    time_tracking::record_reply_work_log(
+                        &mut detail.detail.time_tracking,
+                        &comment.author,
+                        comment_id,
+                        started_at_ms,
+                        execution.duration_ms,
+                        now,
+                    )?;
+                }
+                if was_active {
+                    turn.status = status;
+                    turn.execution = execution;
+                }
+                if publishes_result {
+                    let agent = turn.agent.clone();
+                    let reply_to = comment.reply_to.clone().unwrap_or_else(|| comment.id.clone());
+                    turn.response.clear();
+                    detail.detail.comments.push(AgentSchedulerTaskCommentDto {
+                        id: format!("agent-reply-{}", uuid::Uuid::new_v4().simple()),
+                        reply_to: Some(reply_to),
+                        author: agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX)
+                            .unwrap_or(&agent)
+                            .to_owned(),
+                        agent_comment: Some(AgentSchedulerTaskAgentCommentDto {
+                            agent,
+                            trigger_comment_id: comment_id.to_owned(),
+                        }),
+                        body: response,
+                        created_at_ms: now,
+                        attachments: Vec::new(),
+                        file_ids: Vec::new(),
+                        agent_turn: None,
+                        resolved_at_ms: None,
+                        edited_at_ms: None,
+                        deleted: false,
+                        can_manage: false,
+                        reactions: Vec::new(),
+                    });
+                }
                 metadata.insert(COLLABORATION_KEY.to_owned(), serde_json::to_value(detail)?);
                 Ok((
                     AgentTaskBoardUpdate {
@@ -548,11 +654,11 @@ fn project_detail(
     let StoredCollaboration { detail: mut collaboration, mut comment_reactions, .. } =
         read_collaboration(task.metadata.get(COLLABORATION_KEY))?;
     for log in &mut collaboration.time_tracking.work_logs {
-        log.can_manage = log.author == viewer;
+        log.can_manage = log.agent_run_id.is_none() && log.author == viewer;
     }
     let available: HashSet<_> = attachments.iter().map(|file| file.id.as_str()).collect();
     for comment in &mut collaboration.comments {
-        comment.can_manage = !comment.deleted && comment.author == viewer;
+        comment.can_manage = !comment.deleted && comment.agent_comment.is_none() && comment.author == viewer;
         if comment.deleted {
             comment.author.clear();
         }
@@ -781,7 +887,10 @@ pub(super) fn apply_change(
                 .iter_mut()
                 .find(|comment| comment.id == id && !comment.deleted)
                 .context("comment not found")?;
-            ensure!(comment.author == author, "only the author can edit this comment");
+            ensure!(
+                comment.agent_comment.is_none() && comment.author == author,
+                "only the author can edit this comment"
+            );
             let body = body.trim();
             if comment.body == body {
                 return Ok(None);
@@ -799,7 +908,10 @@ pub(super) fn apply_change(
             let Some(comment) = detail.comments.iter_mut().find(|comment| comment.id == id) else {
                 return Ok(None);
             };
-            ensure!(comment.author == author, "only the author can delete this comment");
+            ensure!(
+                comment.agent_comment.is_none() && comment.author == author,
+                "only the author can delete this comment"
+            );
             if comment.deleted {
                 return Ok(None);
             }
@@ -889,7 +1001,7 @@ pub(super) fn apply_change(
             validate_comment_body(body, !attachments.is_empty() || !file_ids.is_empty())?;
             if let Some(existing) = detail.comments.iter().find(|comment| comment.id == id) {
                 ensure!(
-                    !existing.deleted && existing.author == author
+                    !existing.deleted && existing.agent_comment.is_none() && existing.author == author
                         && existing.body == body
                         && existing.reply_to == reply_to
                         && existing.attachments == attachments
@@ -924,7 +1036,22 @@ pub(super) fn apply_change(
                 );
                 ensure!(parent.resolved_at_ms.is_none(), "comment thread has been resolved");
             }
-            ensure!(detail.comments.len() < 1000, "task comment limit reached");
+            // A queued or running turn reserves space for its result comment.
+            let pending_results = detail.comments.iter()
+                .filter(|comment| {
+                    comment.agent_turn.as_ref().is_some_and(|turn| {
+                        matches!(
+                            turn.status,
+                            AgentSchedulerTaskAgentTurnStatus::Queued
+                                | AgentSchedulerTaskAgentTurnStatus::Running
+                        )
+                    })
+                })
+                .count();
+            ensure!(
+                detail.comments.len() + pending_results + 1 + usize::from(agent_turn.is_some()) <= MAX_COMMENTS,
+                "task comment limit reached"
+            );
             activity = Some(Activity::CommentPosted { comment_id: id.clone(), reply: reply_to.is_some() });
             let agent_turn = agent_turn.map(|pending| {
                 stored.reply_executions.insert(id.clone(), pending.execution);
@@ -934,6 +1061,7 @@ pub(super) fn apply_change(
                 id,
                 reply_to,
                 author: author.to_owned(),
+                agent_comment: None,
                 body: body.to_owned(),
                 created_at_ms: now,
                 attachments,

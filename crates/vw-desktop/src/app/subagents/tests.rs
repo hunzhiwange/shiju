@@ -269,9 +269,11 @@ fn task_execution_uses_the_shared_composer_without_switching_the_parent_chat() {
     let state = &mut app.task_board.execution_sessions;
     state.scope = Some(("/project".into(), "ISSUE-5".into(), app.session_state.gateway_user_generation));
     let session = "agent-scheduler-ISSUE-5-run";
+    let directory = "/execution-worktree";
     state.runs.push(AgentSchedulerTaskExecutionDto {
-        run_id: "run".into(), session_id: session.into(), directory: Some("/project".into()),
+        run_id: "run".into(), session_id: session.into(), directory: Some(directory.into()),
         stage: "succeeded".into(), started_at_ms: TimestampMs(10), model: None,
+        duration_ms: None, steps: Vec::new(),
     });
 
     let _ = crate::app::message::task_board::update(
@@ -290,6 +292,22 @@ fn task_execution_uses_the_shared_composer_without_switching_the_parent_chat() {
         think_timing: Vec::new(), processing_timing: None,
     }]));
     let _ = update(&mut app, Event::ExecutionHistoryLoaded(request, Some(history), Some("main".into())));
+    for action in [
+        composer_context::Action::Menu(Some(composer_context::Menu::Add)),
+        composer_context::Action::Section(Some(desktop_chat_input::popovers::FileMenuSection::Tools)),
+    ] {
+        let _ = update(&mut app, Event::Composer(editor.clone(), composer::Action::Context(action)));
+    }
+    let request = visible_detail(&app).unwrap().mcp_tools.pending.unwrap();
+    let scope = SessionMcpToolsQuery {
+        directory: Some(directory.into()),
+        session_id: Some(session.into()),
+        agent: "main".into(),
+    };
+    let catalog = vec![echo_mcp_tool()];
+    let _ = update(&mut app, Event::McpToolsLoaded(request, scope.clone(), Ok(catalog.clone())));
+    assert_eq!(visible_detail(&app).unwrap().mcp_tools.value, Some((scope, catalog)));
+
     #[cfg(not(target_arch = "wasm32"))]
     let dictation = dictation_target(&app, session).expect("task dictation target");
     #[cfg(not(target_arch = "wasm32"))]

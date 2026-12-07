@@ -2018,7 +2018,7 @@ fn update_with_parent(
                     return iced::Task::none();
                 }
             };
-            let history = execution_sessions::sync(app, &project_path, &mut responses);
+            let history = execution_sessions::sync(app, &project_path, generation, &mut responses);
             let _updated_tasks = apply_agent_scheduler_logs(app, responses);
             history
         }
@@ -2191,6 +2191,7 @@ fn apply_local_effect(
         },
         LocalEffect::None => iced::Task::none(),
         LocalEffect::CloseDetail => {
+            crate::app::subagents::execution::close(app);
             app.task_board.work_detail_inline = false;
             app.task_board.work_detail_automatic = false;
             app.task_board.detail = Default::default();

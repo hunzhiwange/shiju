@@ -5,7 +5,7 @@ use crate::app::{App, Message};
 use chrono::{Datelike, Days, Local, NaiveDate, Weekday};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
-use desktop_task_board::detail::time_tracking::duration;
+use desktop_task_board::detail::time_tracking::{duration, work_log_description, work_log_type_label};
 use desktop_task_board::task_type;
 use desktop_task_board::work_log::{Entry, Event, State};
 use desktop_task_model::Task;
@@ -353,8 +353,9 @@ fn log_card(i18n: I18n, entry: &Entry, enabled: bool) -> Element<'_, Message> {
     ]
     .spacing(4)
     .width(Length::Fill);
-    if !entry.log.description.is_empty() {
-        card = card.push(SingleLineLabel::new(entry.log.description.clone(), 11.0));
+    let description = work_log_description(i18n, &entry.log);
+    if !description.is_empty() {
+        card = card.push(SingleLineLabel::new(description.to_owned(), 11.0));
     }
     let amount = container(text(duration(entry.log.spent_seconds())).size(11).font(semibold()))
         .padding([2, 5])
@@ -363,7 +364,14 @@ fn log_card(i18n: I18n, entry: &Entry, enabled: bool) -> Element<'_, Message> {
             border: iced::border::rounded(4),
             ..Default::default()
         });
-    card = card.push(container(amount).align_right(Length::Fill));
+    card = card.push(
+        row![
+            text(work_log_type_label(i18n, &entry.log)).size(10).style(settings_muted_text_style),
+            container(amount).align_right(Length::Fill),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center),
+    );
     let card: Element<'_, Message> = if can_delete && !entry.archived {
         button(card)
             .width(Length::Fill)

@@ -354,6 +354,7 @@ impl WeekRange {
                     Some(month) => Some(local_day_start(month)?),
                     None => None,
                 },
+                include_ai: true,
             },
             first_month,
             second_month,

@@ -16,7 +16,7 @@ use desktop_task_board::board::{
     full_task_title, numbered_title, task_status_marker, task_title, task_title_color,
 };
 use desktop_task_board::detail::subtasks::editable;
-use desktop_task_board::detail::{ActivityTab, Event, Field, SidebarSection, State, TITLE_INPUT_ID};
+use desktop_task_board::detail::{Event, Field, SidebarSection, State, TITLE_INPUT_ID};
 use desktop_task_board::task_type;
 use desktop_task_board::work_views::TaskFlag;
 use desktop_task_model::{Task, TaskStatus, TaskVersionField, TaskWorkflow};
@@ -516,6 +516,37 @@ pub(super) fn display_author<'a>(i18n: I18n, id: &'a str) -> &'a str {
     if id == vw_api_transport::id::DEFAULT_USER_ID { i18n.__("本地用户") } else { id }
 }
 
+pub(super) fn activity_author<'a>(app: &'a App, i18n: I18n, id: &'a str) -> &'a str {
+    if id == vw_api_transport::id::DEFAULT_USER_ID
+        && let Some(profile) = app.account.active_account().and_then(|account| account.profile())
+    {
+        let settings = &app.gateway_client_settings;
+        if settings.servers.iter().any(|server| {
+            server.id == settings.selected_server_id
+                && server.user_id == id
+                && crate::app::config::is_native_loopback_gateway(
+                    &gateway_endpoint::GatewayEndpoint::new(&server.host, server.port),
+                )
+        }) {
+            // The gateway stores the local principal. The desktop account supplies its display name.
+            return profile.name();
+        }
+    }
+    display_author(i18n, id)
+}
+
+pub(super) fn activity_author_avatar(
+    app: &App,
+    i18n: I18n,
+    id: &str,
+) -> Element<'static, Message> {
+    if id == vw_api_transport::id::DEFAULT_USER_ID {
+        discussion::avatar_with_size(activity_author(app, i18n, id), 20)
+    } else {
+        property_rows::assignee_avatar(app, i18n, id)
+    }
+}
+
 fn field<'a>(
     selected: &TextRow,
     label: impl Into<String>,
@@ -818,16 +849,7 @@ fn sidebar_body<'a>(
         i18n.__("查看日志"),
         TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Logs),
     );
-    let mut execution = column![
-        heading(i18n.__("执行日志"), 14),
-        logs,
-        action(
-            Icon::ChevronRight,
-            i18n.__("查看执行过程"),
-            TaskBoardMessage::Detail(Event::SelectActivityTab(ActivityTab::Activity))
-        ),
-    ]
-    .spacing(6);
+    let mut execution = column![heading(i18n.__("执行日志"), 14), logs].spacing(6);
     let execution_selection = TextBlock::default();
     if let Some(duration_ms) = task.display_execution_duration_ms(runtime_time::now_ms()) {
         let duration = display_format::format_duration((duration_ms / 1000) as i64);
@@ -854,7 +876,7 @@ fn sidebar_body<'a>(
             .push(field(
                 &details_selection.row(),
                 i18n.__("创建者"),
-                detail.created_by.as_deref().map_or("—", |id| display_author(i18n, id)),
+                detail.created_by.as_deref().map_or("—", |id| activity_author(app, i18n, id)),
             ))
             .push(field(
                 &details_selection.row(),

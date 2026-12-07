@@ -93,11 +93,11 @@ fn activity_summary(i18n: I18n, activity: &Activity) -> String {
         Activity::WorkLogDeleted => ("删除了工作日志", None),
         Activity::ReplyStatusChanged { status } => {
             let label = match status {
-                ReplyStatus::Queued => "ACP 回复已排队",
-                ReplyStatus::Running => "ACP 开始回复",
-                ReplyStatus::Completed => "ACP 回复已完成",
-                ReplyStatus::Stopped => "ACP 回复已停止",
-                ReplyStatus::Failed => "ACP 回复失败",
+                ReplyStatus::Queued => "智能体回复已排队",
+                ReplyStatus::Running => "智能体开始回复",
+                ReplyStatus::Completed => "智能体回复已完成",
+                ReplyStatus::Stopped => "智能体回复已停止",
+                ReplyStatus::Failed => "智能体回复失败",
             };
             (label, None)
         }

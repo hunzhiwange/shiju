@@ -1396,7 +1396,7 @@ async fn task_board_rename_exposes_title_change_and_hides_legacy_metadata_receip
 async fn task_logs_report_one_conversation_per_run_without_legacy_fragments() -> anyhow::Result<()> {
     use task_scheduler::store::{
         artifacts::RecordTaskArtifactRequest, logs::AppendAgentTaskLogRequest,
-        runs::ClaimTaskRunRequest,
+        runs::{AgentRunFinishStatus, ClaimTaskRunRequest},
     };
 
     let project = tempfile::tempdir()?;
@@ -1411,48 +1411,72 @@ async fn task_logs_report_one_conversation_per_run_without_legacy_fragments() ->
         task_id: task_id.clone(), run_id: run_id.clone(),
         lease_acquired_at_ms: TimestampMs(100), lease_expires_at_ms: Some(TimestampMs(200)),
     })?.is_some());
-    let path = project.path().to_string_lossy().into_owned();
-    store.record_task_artifact(project.path(), RecordTaskArtifactRequest {
-        task_id: task_id.clone(), run_id: Some(run_id.clone()), kind: "execution_workspace".into(),
-        name: "execution workspace".into(), path: Some(path.clone()), payload: json!({}),
-        created_at_ms: TimestampMs(100),
-    })?;
-    for message in [
-        "gateway stream step 1 started model=fixture/model",
-        "gateway stream output: <think>legacy fragment",
-        "gateway stream output: second fragment",
-        "gateway stream completed",
-        "local execution workspace recorded",
-    ] {
-        store.append_task_log(project.path(), AppendAgentTaskLogRequest {
-            task_id: task_id.clone(), run_id: Some(run_id.clone()), timestamp_ms: TimestampMs(101),
-            from_status: None, to_status: None, from_status_key: None, to_status_key: None,
-            message: message.into(),
-        })?;
-    }
+    assert!(store.heartbeat_run(project.path(), &run_id, TimestampMs(101), TimestampMs(200))?.is_some());
+    let project_id = scheduler_project_id(project.path());
+    let logs_uri = format!("/agent-scheduler/projects/{project_id}/tasks/{}/logs", task_id.as_str());
+    let app = router_with_gateway::<()>(Arc::new(gateway)).with_state(());
     store.append_task_log(project.path(), AppendAgentTaskLogRequest {
         task_id: task_id.clone(), run_id: Some(run_id.clone()), timestamp_ms: TimestampMs(101),
         from_status: Some(AgentTaskStatus::Assigned), to_status: Some(AgentTaskStatus::Dispatched),
         from_status_key: None, to_status_key: None, message: "local dispatch prepared".into(),
     })?;
+    let starting = get_json(app.clone(), &logs_uri).await;
+    assert_eq!(starting["executions"][0]["stage"], "planning");
+    assert!(starting["logs"].as_array().unwrap().is_empty());
+
+    let path = project.path().to_string_lossy().into_owned();
+    store.record_task_artifact(project.path(), RecordTaskArtifactRequest {
+        task_id: task_id.clone(), run_id: Some(run_id.clone()), kind: "execution_workspace".into(),
+        name: "execution workspace".into(), path: Some(path.clone()), payload: json!({}),
+        created_at_ms: TimestampMs(101),
+    })?;
+    for (at, message) in [
+        (101, "local execution workspace recorded"),
+        (102, "gateway stream step 1 started model=fixture/model"),
+        (103, "gateway stream output: <think>legacy fragment"),
+        (104, "gateway stream output: second fragment"),
+        (1_302, "gateway stream step 1 finished finish_reason=stop"),
+        (1_350, "gateway stream completed"),
+    ] {
+        store.append_task_log(project.path(), AppendAgentTaskLogRequest {
+            task_id: task_id.clone(), run_id: Some(run_id.clone()), timestamp_ms: TimestampMs(at),
+            from_status: None, to_status: None, from_status_key: None, to_status_key: None,
+            message: message.into(),
+        })?;
+    }
     store.append_task_log(project.path(), AppendAgentTaskLogRequest {
         task_id: task_id.clone(), run_id: None, timestamp_ms: TimestampMs(102),
         from_status: None, to_status: None, from_status_key: Some("pending".into()),
         to_status_key: Some("running".into()), message: "workflow step moved".into(),
     })?;
-    let project_id = scheduler_project_id(project.path());
-    let app = router_with_gateway::<()>(Arc::new(gateway)).with_state(());
-    let response = get_json(app, &format!("/agent-scheduler/projects/{project_id}/tasks/{}/logs", task_id.as_str())).await;
+    store.append_task_log(project.path(), AppendAgentTaskLogRequest {
+        task_id: task_id.clone(), run_id: Some(run_id.clone()), timestamp_ms: TimestampMs(103),
+        from_status: Some(AgentTaskStatus::Running), to_status: Some(AgentTaskStatus::Queued),
+        from_status_key: Some("running".into()), to_status_key: Some("review".into()),
+        message: "workflow step moved by run".into(),
+    })?;
+    let response = get_json(app.clone(), &logs_uri).await;
     assert_eq!(response["executions"].as_array().unwrap().len(), 1);
+    assert_eq!(response["executions"][0]["stage"], "running");
     assert_eq!(response["executions"][0]["session_id"], "agent-scheduler-conversation-local-run-conversation-test");
     assert_eq!(response["executions"][0]["directory"], path);
     assert_eq!(response["executions"][0]["model"], "fixture/model");
     assert_eq!(response["executions"][0]["run_id"], run_id.as_str());
+    assert_eq!(response["executions"][0]["steps"], json!([
+        {"index": 1, "completed": true, "duration_ms": 1_200},
+    ]));
     let logs = response["logs"].as_array().unwrap();
-    assert_eq!(logs.len(), 1);
+    assert_eq!(logs.len(), 2);
     assert_eq!(logs[0]["from_status_key"], "pending");
     assert_eq!(logs[0]["to_status_key"], "running");
+    assert_eq!(logs[1]["from_status_key"], "running");
+    assert_eq!(logs[1]["to_status_key"], "review");
     assert!(!response.to_string().contains("fragment"));
+
+    store.finish_run(project.path(), &run_id, AgentRunFinishStatus::Succeeded, TimestampMs(105), None)?;
+    let finished = get_json(app, &logs_uri).await;
+    assert_eq!(finished["executions"][0]["stage"], "succeeded");
+    assert_eq!(finished["executions"][0]["duration_ms"], 1_250);
     Ok(())
 }
 

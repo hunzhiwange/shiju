@@ -284,6 +284,9 @@ impl GatewaySchedulerClient {
         if let Some(split) = range.summary_split_ms {
             query.push(("summary_split_ms".to_owned(), split.0.to_string()));
         }
+        if range.include_ai {
+            query.push(("include_ai".to_owned(), true.to_string()));
+        }
         self.transport.get_json(&path, &query).await
     }
 

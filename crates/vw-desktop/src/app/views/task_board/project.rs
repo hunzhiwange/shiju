@@ -1,4 +1,4 @@
-use super::detail::{activity, display_author, property_rows};
+use super::detail::{activity, activity_author, activity_author_avatar, property_rows};
 use super::style::{PANEL_INSET, SCROLL_INSET, muted_icon, navigation_button, quiet_action};
 use crate::app::components::system_settings_common::{
     icon_svg, rounded_action_btn_style, settings_divider, settings_muted_text_style,
@@ -672,8 +672,8 @@ fn activity_list<'a>(app: &'a App, i18n: I18n, path: &str, compact: bool) -> Col
             ActivityKind::Created { author } => {
                 match author.as_deref().filter(|author| !author.trim().is_empty()) {
                     Some(author) => (
-                        property_rows::assignee_avatar(app, i18n, author),
-                        i18n.format("%s 创建了任务", &[display_author(i18n, author).into()])
+                        activity_author_avatar(app, i18n, author),
+                        i18n.format("%s 创建了任务", &[activity_author(app, i18n, author).into()])
                             .expect("valid task creation message"),
                         task.map(|task| task.status),
                     ),

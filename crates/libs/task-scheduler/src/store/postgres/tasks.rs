@@ -286,6 +286,7 @@ impl PostgresAgentSchedulerStore {
         context: &AgentSchedulerContext,
         start: TimestampMs,
         end: TimestampMs,
+        include_ai: bool,
     ) -> Result<Vec<AgentSchedulerWorkLogEntry>> {
         agent_database::run_sync_database(|| {
             let project = context.scope().project_scope();
@@ -308,7 +309,8 @@ impl PostgresAgentSchedulerStore {
                  ) AS work_time
                  WHERE task.platform_id = $1 AND task.company_id = $2 AND task.project_id = $3
                    AND task.metadata_json::jsonb -> 'task_board.deleted' IS DISTINCT FROM 'true'::jsonb
-                   AND log.value ->> 'author' = $4
+                   AND ((log.value ->> 'author' = $4 AND log.value ->> 'agent_run_id' IS NULL)
+                        OR ($7 AND log.value ->> 'agent_run_id' IS NOT NULL))
                    AND work_time.started_at_ms >= $5::bigint
                    AND work_time.started_at_ms < $6::bigint",
                 &[
@@ -318,6 +320,7 @@ impl PostgresAgentSchedulerStore {
                     &project.user_id().as_ref(),
                     &start.0,
                     &end.0,
+                    &include_ai,
                 ],
             )?;
             rows.into_iter()

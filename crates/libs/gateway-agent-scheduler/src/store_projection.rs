@@ -819,6 +819,57 @@ pub fn workspace_context_from_value(value: &Value) -> Option<AgentSchedulerWorks
     Some(AgentSchedulerWorkspaceContextDto { slot_id, path, branch })
 }
 
+#[derive(Default)]
+pub(super) struct ExecutionTrace {
+    pub model: Option<String>,
+    pub finished_at: Option<TimestampMs>,
+    steps: std::collections::BTreeMap<u32, (Option<TimestampMs>, Option<TimestampMs>)>,
+}
+
+impl ExecutionTrace {
+    pub(super) fn record(&mut self, log: &StoredAgentTaskLog) {
+        let message = log.message.as_str();
+        if message == "gateway stream completed" || message.starts_with("gateway stream error: ") {
+            self.finished_at = Some(log.timestamp_ms);
+        }
+        let Some((index, action)) = message
+            .strip_prefix("gateway stream step ")
+            .and_then(|step| step.split_once(' '))
+        else {
+            return;
+        };
+        if let Some(model) = action.strip_prefix("started model=") {
+            self.model.get_or_insert_with(|| model.to_owned());
+        }
+        let Ok(index) = index.parse() else { return };
+        match action.split_whitespace().next() {
+            Some("started") => {
+                self.steps.entry(index).or_default().0.get_or_insert(log.timestamp_ms);
+            }
+            Some("finished") => self.steps.entry(index).or_default().1 = Some(log.timestamp_ms),
+            _ => {}
+        }
+    }
+
+    pub(super) fn into_steps(self) -> Vec<vw_api_agent_scheduler::AgentSchedulerTaskExecutionStepDto> {
+        self.steps
+            .into_iter()
+            .map(|(index, (start, finish))| vw_api_agent_scheduler::AgentSchedulerTaskExecutionStepDto {
+                index,
+                completed: finish.is_some(),
+                duration_ms: start.zip(finish).and_then(|(start, end)| elapsed_ms(start, end)),
+            })
+            .collect()
+    }
+}
+
+pub(super) fn elapsed_ms(start: TimestampMs, end: TimestampMs) -> Option<u64> {
+    if start.0 <= 0 {
+        return None;
+    }
+    u64::try_from(end.0.checked_sub(start.0)?).ok()
+}
+
 pub(super) fn run_stage_from_run_status(status: AgentRunStatus) -> Option<&'static str> {
     match status {
         AgentRunStatus::Pending => Some("planning"),

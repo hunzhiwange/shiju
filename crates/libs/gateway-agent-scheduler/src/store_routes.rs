@@ -785,7 +785,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
 
         let logs = self
             .store
-            .list_work_logs(&context, query.summary_start_ms, query.summary_end_ms)
+            .list_work_logs(&context, query.summary_start_ms, query.summary_end_ms, query.include_ai)
             .map_err(map_scheduler_error)?;
         let mut response = AgentSchedulerWorkLogsResponse::default();
         for mut entry in logs {
@@ -798,8 +798,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 response.summary_seconds = response.summary_seconds.saturating_add(seconds);
             }
             if started_at >= query.start_ms && started_at < query.end_ms {
-                // The store only returns logs authored by the current user.
-                entry.log.can_manage = true;
+                entry.log.can_manage = entry.log.agent_run_id.is_none();
                 response.entries.push(entry);
             }
         }
@@ -1113,19 +1112,16 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .store
             .list_task_logs(&project_path, &task_id)
             .map_err(map_scheduler_error)?;
-        let mut run_models = std::collections::HashMap::new();
+        let mut run_traces = HashMap::<_, ExecutionTrace>::new();
         for log in &stored_logs {
             if let Some(run_id) = &log.run_id
                 && run_id.as_str().starts_with("local-run-")
             {
-                let model = run_models.entry(run_id.clone()).or_insert(None);
-                if model.is_none() && log.message.starts_with("gateway stream step ") {
-                    *model = log.message.split_once(" started model=").map(|(_, value)| value.to_owned());
-                }
+                run_traces.entry(run_id.clone()).or_default().record(log);
             }
         }
         let mut directories = std::collections::HashMap::new();
-        if !run_models.is_empty() {
+        if !run_traces.is_empty() {
             for artifact in self.store.list_task_artifacts_by_kind(&project_path, &task_id, Some("execution_workspace"))
                 .map_err(map_scheduler_error)?
             {
@@ -1134,26 +1130,50 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 }
             }
         }
-        let mut executions = Vec::with_capacity(run_models.len());
-        for (run_id, model) in run_models {
+        let mut executions = Vec::with_capacity(run_traces.len());
+        for (run_id, mut trace) in run_traces {
             let Some(run) = self.store.load_run(&project_path, &run_id).map_err(map_scheduler_error)? else {
                 continue;
+            };
+            let directory = directories.remove(&run_id);
+            let stage = match run.status {
+                AgentRunStatus::Leased => "planning",
+                AgentRunStatus::Running if directory.is_none() => "planning",
+                status => run_stage_from_run_status(status).unwrap_or_default(),
+            };
+            let started_at_ms = run.started_at_ms.or(run.lease_acquired_at_ms).unwrap_or(TimestampMs(0));
+            // Local success/failure receipts use logical timestamps. Stream terminal events are timed on arrival.
+            let finished_at = match run.status {
+                AgentRunStatus::Succeeded | AgentRunStatus::Failed => trace.finished_at,
+                _ => run.finished_at_ms,
             };
             executions.push(AgentSchedulerTaskExecutionDto {
                 run_id: run_id.as_str().to_owned(),
                 session_id: task_scheduler::runner::gateway_request::gateway_execution_session_id(&task_id, &run_id),
-                directory: directories.remove(&run_id),
-                stage: run_stage_from_run_status(run.status).unwrap_or_default().to_owned(),
-                started_at_ms: run.started_at_ms.or(run.lease_acquired_at_ms).unwrap_or(TimestampMs(0)),
-                model,
+                directory,
+                stage: stage.to_owned(),
+                started_at_ms,
+                model: trace.model.take(),
+                duration_ms: finished_at.and_then(|end| elapsed_ms(started_at_ms, end)),
+                steps: trace.into_steps(),
             });
         }
         executions.sort_by(|a, b| b.started_at_ms.0.cmp(&a.started_at_ms.0).then_with(|| b.run_id.cmp(&a.run_id)));
         let mut previous_change = None;
         let logs = stored_logs
             .into_iter()
-            // A local run is already represented by its conversation in `executions`.
-            .filter(|log| !log.run_id.as_ref().is_some_and(|run| run.as_str().starts_with("local-run-")))
+            // Local run records belong to their execution session unless the task itself changed.
+            .filter(|log| {
+                !log.run_id.as_ref().is_some_and(|run| run.as_str().starts_with("local-run-"))
+                    || log.title_change.is_some()
+                    || log.field_changes.is_some()
+                    || matches!(
+                        (log.from_status_key.as_deref(), log.to_status_key.as_deref()),
+                        (Some(from), Some(to)) if from != to
+                            && (log.from_status.map(AgentTaskStatus::as_str) != Some(from)
+                                || log.to_status.map(AgentTaskStatus::as_str) != Some(to))
+                    )
+            })
             .filter(|log| !(log.run_id.is_some() && log.message.starts_with("gateway stream output: ")))
             .filter(|log| {
                 let follows_change = log

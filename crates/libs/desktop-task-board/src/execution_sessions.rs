@@ -1,4 +1,4 @@
-use vw_api_agent_scheduler::AgentSchedulerTaskExecutionDto;
+use vw_api_agent_scheduler::{AgentSchedulerTaskExecutionDto, AgentSchedulerTaskLogsResponse};
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -6,12 +6,16 @@ pub enum Event {
     OpenFromHistory { task_id: String, run_id: String },
     Back,
     Refresh,
+    Poll,
+    PollLoaded { generation: u64, result: Result<Vec<AgentSchedulerTaskLogsResponse>, String> },
 }
 
 #[derive(Default)]
 pub struct State {
     pub scope: Option<(String, String, u64)>,
     pub runs: Vec<AgentSchedulerTaskExecutionDto>,
+    pub generation: u64,
+    pub pending_poll: Option<u64>,
 }
 
 pub fn is_active(run: &AgentSchedulerTaskExecutionDto) -> bool {

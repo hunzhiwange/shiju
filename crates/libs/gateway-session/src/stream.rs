@@ -17,8 +17,11 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
-use vw_api_chat::chat::{SCHEDULER_HANDOFF_OPTION, TASK_REPLY_SESSION_PREFIX};
-use vw_api_chat::chat::{GatewayChatStreamRequest, INHERIT_MCP_TOOLS, SCHEDULER_EXECUTION_SESSION_PREFIX};
+use vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION;
+use vw_api_chat::chat::{
+    GatewayChatStreamRequest, INHERIT_MCP_TOOLS, SCHEDULER_EXECUTION_SESSION_PREFIX,
+    TASK_REPLY_SESSION_PREFIX,
+};
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_transport::id::TenantScope;
 
@@ -1376,8 +1379,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     let model = if employee {
         None
     } else {
-        let inherit_source = background_full_access.is_none()
-            && session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX);
+        let inherit_source = is_scheduler_followup(session, background_full_access);
         let (model, source) = session_model::<H>(body, &binding, session, inherit_source).await?;
         body.acp_model_source = source;
         model
@@ -1395,9 +1397,13 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         match background_acp_access {
             // The automation grant is for this turn only. Never persist it as a chat preference.
             Some(granted) => granted,
-            None => H::resolve_full_access(session, explicit_full_access, binding.defaults.full_access)
-                .await
-                .map_err(|error| ApiError::bad_request(error.to_string()))?,
+            None => {
+                let initial_access = binding.defaults.full_access
+                    && !session.starts_with(TASK_REPLY_SESSION_PREFIX);
+                H::resolve_full_access(session, explicit_full_access, initial_access)
+                    .await
+                    .map_err(|error| ApiError::bad_request(error.to_string()))?
+            }
         }
     };
     let mut options = body.options.take().unwrap_or_else(|| serde_json::json!({}));
@@ -1448,6 +1454,12 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     overrides.acp_backend = acp_backend;
     overrides.employee_target = employee_target;
     Ok(overrides)
+}
+
+fn is_scheduler_followup(session: &str, background_full_access: Option<bool>) -> bool {
+    background_full_access.is_none()
+        && (session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX)
+            || session.starts_with(TASK_REPLY_SESSION_PREFIX))
 }
 
 async fn session_model<H: StreamHost>(
@@ -1711,7 +1723,9 @@ async fn start_chat_producer<H: StreamHost>(
     // Snapshot before reserve_stream_agent_session or any current-turn append.
     // Follow-ups to scheduler executions and supported ACP turns use the tenant's
     // stored transcript and accept only the new user message from the caller.
-    let scheduler_followup = background_full_access.is_none()
+    let scheduler_followup = is_scheduler_followup(&stream_session_id, background_full_access);
+    // An ACP prompt can include tools and waits inside the external agent.
+    let count_scheduler_llm_time = !preserve_structured_prompt && background_full_access.is_some()
         && stream_session_id.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX);
     let use_persisted_history = persisted_acp_history || scheduler_followup;
     let fork_history = if use_persisted_history && fork_history.is_none() {
@@ -1822,6 +1836,7 @@ async fn start_chat_producer<H: StreamHost>(
                 stream_message_ids.as_ref().map(|ids| ids.assistant_id.clone()).unwrap_or_default(),
             );
             let mut llm_timer = runtime_time::ActiveTimer::default();
+            let mut llm_started_at_ms = None;
             let approval_reply_target = if stream_session_id.trim().is_empty() {
                 "desktop".to_string()
             } else {
@@ -1918,7 +1933,8 @@ async fn start_chat_producer<H: StreamHost>(
                 trajectory_recorder.record(&ev);
                 let timer_now = web_time::Instant::now();
                 match &ev {
-                    session_engine::processor_events::StreamEvent::StepStart { .. } => {
+                    session_engine::processor_events::StreamEvent::StepStart { created_ms, .. } => {
+                        llm_started_at_ms.get_or_insert(*created_ms);
                         llm_timer.start_at(timer_now);
                     }
                     session_engine::processor_events::StreamEvent::StepFinish { .. } => {
@@ -1977,7 +1993,7 @@ async fn start_chat_producer<H: StreamHost>(
                         ),
                     }
                 }
-                let payload = match ev {
+                let mut payload = match ev {
                     session_engine::processor_events::StreamEvent::Done(usage) => {
                         let processing_completed_ms = H::now_ms();
                         let employee_cancelled = employee && assistant_finish_reason.as_deref() == Some("cancelled");
@@ -2212,6 +2228,16 @@ async fn start_chat_producer<H: StreamHost>(
                         None => continue,
                     },
                 };
+                if terminal && count_scheduler_llm_time
+                    && let Some(start) = llm_started_at_ms.and_then(|ms| i64::try_from(ms).ok())
+                {
+                    use session_port::chat_stream::{SCHEDULER_LLM_TIMING_FIELD, SchedulerLlmTiming};
+                    payload[SCHEDULER_LLM_TIMING_FIELD] = serde_json::json!(SchedulerLlmTiming {
+                        agent: message_agent.clone(),
+                        started_at_ms: vw_api_transport::TimestampMs(start),
+                        elapsed_ms: llm_timer.elapsed_ms_at(timer_now),
+                    });
+                }
                 let mut sink =
                     sink_for_run.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(summary) = summary_update {

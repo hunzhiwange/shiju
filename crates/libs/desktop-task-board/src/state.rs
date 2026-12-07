@@ -64,6 +64,7 @@ pub struct State {
     pub create: crate::creation::State,
     pub composer_modes: crate::composer_mode::ComposerModes,
     pub detail_sidebar: crate::detail::SidebarPreferences,
+    pub detail_activity_newest_first: bool,
     pub work_detail_inline: bool,
     pub work_detail_automatic: bool,
     pub work_detailed_layout: pane_grid::State<WorkDetailedPane>,
@@ -304,6 +305,7 @@ impl State {
             detail: Default::default(),
             composer_modes: crate::composer_mode::ComposerModes::from_preferences(cfg),
             detail_sidebar: Default::default(),
+            detail_activity_newest_first: false,
             work_detail_inline: false,
             work_detail_automatic: false,
             work_detailed_layout: pane_grid::State::with_configuration(
@@ -524,6 +526,7 @@ impl State {
             self.subtask_display = preferences;
         }
         for (key, setting) in [
+            (crate::detail::ACTIVITY_NEWEST_FIRST_PREF_KEY, &mut self.detail_activity_newest_first),
             ("task_board_worktree_pixel_office", &mut self.task_board_worktree_pixel_office),
             (
                 "task_board_clear_prompt_after_create",

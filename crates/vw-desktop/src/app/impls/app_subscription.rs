@@ -107,6 +107,19 @@ fn needs_activity_animation_tick(app: &App, startup_transition_active: bool) -> 
     if crate::app::views::usage::center::is_visible(app) && app.usage_center.scan.is_syncing() {
         return true;
     }
+    if crate::app::subagents::execution::active_runs_visible(app) {
+        return true;
+    }
+    if app.navigation_tabs.screen == Screen::TaskBoard
+        && app.task_board.task_board_viewing_logs.is_some()
+        && app.task_board.detail.has_active_replies()
+        && matches!(app.task_board.detail.activity_tab,
+            desktop_task_board::detail::ActivityTab::All
+                | desktop_task_board::detail::ActivityTab::Notes
+                | desktop_task_board::detail::ActivityTab::Activity)
+    {
+        return true;
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     if app.main_window_id.is_some()
@@ -559,6 +572,14 @@ impl App {
             activity_animation_tick,
             task_pet_motion,
             task_board_ui_tick,
+            if crate::app::subagents::execution::active_runs_visible(self) {
+                iced::time::every(std::time::Duration::from_secs(3)).map(|_| {
+                    use desktop_task_board::execution_sessions::Event;
+                    message::TaskBoardMessage::ExecutionSessions(Event::Poll).into()
+                })
+            } else {
+                Subscription::none()
+            },
             #[cfg(not(target_arch = "wasm32"))]
             if self.agent_apps_auth.login.as_ref().is_some_and(|login| {
                 matches!(login.phase, crate::app::state::agent_apps_auth::LoginPhase::Pending(_))

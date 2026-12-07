@@ -362,7 +362,7 @@ pub(crate) fn is_streaming(app: &App) -> bool {
 
 fn composer_root(app: &App) -> Option<&str> {
     if let Some(run) = execution::current_run(app) {
-        return run.directory.as_deref();
+        return run.directory;
     }
     let scope = app.subagents.scope.as_ref()?;
     scope.directory.as_deref().or(scope.project.as_deref())
@@ -710,12 +710,14 @@ fn handle_composer(app: &mut App, id: iced::widget::Id, action: composer::Action
         }
         _ => return Task::none(),
     };
+    let execution = execution::current_run(app)
+        .map(|run| (run.session_id.to_owned(), run.directory.map(str::to_owned)));
     let request = app.subagents.next_request();
     app.subagents.composers.get_mut(&child).expect("selected subagent composer").pending =
         Some((request, operation.kind()));
-    if let Some(run) = execution::current_run(app).cloned() {
+    if let Some((session, directory)) = execution {
         let Request::Followup(prompt) = operation else { return Task::none() };
-        return execution::send_reply(run, request, prompt);
+        return execution::send_reply(session, directory, request, prompt);
     }
     let scope = app.subagents.scope.as_ref().expect("bound subagent scope");
     let (parent, directory) = (scope.parent.clone(), scope.directory.clone());

@@ -2,10 +2,41 @@ use anyhow::{Context, Result, ensure};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskRemainingAdjustment as Adjustment,
     AgentSchedulerTaskTimeTracking as Tracking, AgentSchedulerTaskWorkLog as WorkLog,
-    AgentSchedulerTaskWorkLogChange as LogChange, duration_seconds,
+    AgentSchedulerTaskWorkLogChange as LogChange, duration_seconds, split_duration_seconds,
     split_optional_duration_seconds,
 };
 use vw_api_transport::TimestampMs;
+
+pub(super) fn record_run_work_log(
+    tracking: &mut Tracking,
+    run_id: &crate::domain::RunId,
+    timing: &session_port::chat_stream::SchedulerLlmTiming,
+    now: TimestampMs,
+) -> Result<Option<String>> {
+    if tracking.work_logs.iter().any(|log| log.agent_run_id.as_deref() == Some(run_id.as_str())) {
+        return Ok(None);
+    }
+    validate_timestamp(timing.started_at_ms)?;
+    let (spent_minutes, spent_second_remainder) =
+        split_duration_seconds(timing.elapsed_ms.div_ceil(1_000).max(1));
+    let id = format!("agent-run-work-{}", uuid::Uuid::new_v4().simple());
+    tracking.revision = next_revision(tracking.revision)?;
+    tracking.work_logs.push(WorkLog {
+        id: id.clone(),
+        revision: 1,
+        author: timing.agent.clone(),
+        agent_run_id: Some(run_id.as_str().to_owned()),
+        reply_comment_id: None,
+        started_at_ms: timing.started_at_ms,
+        spent_minutes,
+        spent_second_remainder,
+        description: String::new(),
+        created_at_ms: now,
+        edited_at_ms: None,
+        can_manage: false,
+    });
+    Ok(Some(id))
+}
 
 pub(super) fn configure(
     tracking: &mut Tracking,
@@ -41,6 +72,39 @@ pub(super) fn save_log(
     change: LogChange,
     now: TimestampMs,
 ) -> Result<bool> {
+    save_log_with_source(tracking, author, change, None, now)
+}
+
+pub(super) fn record_reply_work_log(
+    tracking: &mut Tracking,
+    author: &str,
+    comment_id: &str,
+    started_at_ms: TimestampMs,
+    duration_ms: u64,
+    now: TimestampMs,
+) -> Result<()> {
+    let (spent_minutes, spent_second_remainder) =
+        split_duration_seconds(duration_ms.div_ceil(1_000).max(1));
+    let change = LogChange {
+        id: format!("reply-work-{}", uuid::Uuid::new_v4().simple()),
+        expected_revision: None,
+        started_at_ms,
+        spent_minutes,
+        spent_second_remainder,
+        description: String::new(),
+        remaining: Adjustment::Auto,
+    };
+    save_log_with_source(tracking, author, change, Some(comment_id), now)?;
+    Ok(())
+}
+
+fn save_log_with_source(
+    tracking: &mut Tracking,
+    author: &str,
+    change: LogChange,
+    reply_comment_id: Option<&str>,
+    now: TimestampMs,
+) -> Result<bool> {
     validate_log_id(&change.id)?;
     validate_timestamp(change.started_at_ms)?;
     let spent = checked_seconds(change.spent_minutes, change.spent_second_remainder)?;
@@ -52,6 +116,7 @@ pub(super) fn save_log(
     let (previous_spent, revision, created_at_ms, edited_at_ms) = match existing {
         Some(index) => {
             let log = &tracking.work_logs[index];
+            ensure!(log.agent_run_id.is_none(), "AI work logs cannot be edited manually");
             ensure!(log.author == author, "only the author can edit this work log");
             if change.expected_revision.is_none() {
                 ensure!(
@@ -70,7 +135,9 @@ pub(super) fn save_log(
         }
         None => {
             ensure!(change.expected_revision.is_none(), "work log not found on this task");
-            ensure!(tracking.work_logs.len() < 1000, "task work log limit reached");
+            // Reply logs are bounded by the number of comment turns.
+            ensure!(reply_comment_id.is_some() || tracking.work_logs.iter()
+                .filter(|log| log.agent_run_id.is_none()).count() < 1000, "task work log limit reached");
             (0, 1, now, None)
         }
     };
@@ -107,6 +174,10 @@ pub(super) fn save_log(
         id: change.id,
         revision,
         author: author.to_owned(),
+        agent_run_id: None,
+        reply_comment_id: existing
+            .and_then(|index| tracking.work_logs[index].reply_comment_id.clone())
+            .or_else(|| reply_comment_id.map(str::to_owned)),
         started_at_ms: change.started_at_ms,
         spent_minutes: change.spent_minutes,
         spent_second_remainder: change.spent_second_remainder,
@@ -138,6 +209,7 @@ pub(super) fn delete_log(
         return Ok(false);
     };
     let log = &tracking.work_logs[index];
+    ensure!(log.agent_run_id.is_none(), "AI work logs cannot be deleted manually");
     ensure!(log.author == author, "only the author can delete this work log");
     ensure!(
         log.revision == expected_revision,

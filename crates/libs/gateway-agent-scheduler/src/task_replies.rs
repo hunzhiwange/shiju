@@ -297,6 +297,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 current_timestamp_ms(),
             ) {
                 Ok(()) => {
+                    let started_at_ms = current_timestamp_ms();
                     let started = Instant::now();
                     let result = self
                         .collect_task_reply(
@@ -305,7 +306,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                             &comment_id,
                             &cancel,
                             Box::new(|payload| {
-                                let Some(index) = payload.get("step_index")
+                                let Some(index) = payload
+                                    .get("step_index")
                                     .and_then(Value::as_u64)
                                     .and_then(|index| u32::try_from(index).ok())
                                 else {
@@ -326,7 +328,9 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                         )
                         .await;
                     let execution = Execution {
-                        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        duration_ms: u64::try_from(started.elapsed().as_millis())
+                            .unwrap_or(u64::MAX),
+                        started_at_ms: Some(started_at_ms),
                         steps: steps
                             .into_iter()
                             .map(|(index, (start, finish))| Step {
@@ -346,21 +350,29 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 .as_ref()
                 .err()
                 .is_some_and(|error| error.is::<ExecutionShutdownUnconfirmed>());
+            let _guard = lock.lock().await;
             let (status, response) = match result {
                 _ if unconfirmed => (Status::Failed, String::new()),
                 _ if cancel.is_cancelled() => (Status::Stopped, String::new()),
-                Ok(output) => (Status::Completed, output.chars().take(16_000).collect()),
+                Ok(output) if !output.trim().is_empty() => {
+                    (Status::Completed, output.trim().chars().take(16_000).collect())
+                }
+                Ok(_) => (Status::Failed, String::new()),
                 Err(_) => (Status::Failed, String::new()),
             };
-            let _guard = lock.lock().await;
             if service
                 .update_reply_turn(
-                    &context, task_id, &comment_id, status, response, execution,
+                    &context,
+                    task_id,
+                    &comment_id,
+                    status,
+                    response,
+                    execution,
                     current_timestamp_ms(),
                 )
                 .is_err()
             {
-                tracing::warn!("could not persist the result of a task ACP reply");
+                tracing::warn!("could not persist the result of a task agent reply");
             }
             let mut queues = self.reply_queues.0.lock().unwrap_or_else(|error| error.into_inner());
             if let Some(queue) = queues.get_mut(&key) {

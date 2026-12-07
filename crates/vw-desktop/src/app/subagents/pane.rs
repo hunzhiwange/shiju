@@ -1,10 +1,11 @@
 use desktop_i18n::I18n;
+use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style, settings_muted_text_style,
 };
 use desktop_workspace::views::project::layout::{chat::conversation_layout, subagents as shared};
-use iced::widget::{button, column, container, text};
-use iced::{Alignment, Element, Length};
+use iced::widget::{button, column, container, row, svg, text};
+use iced::{Alignment, Element, Length, Theme};
 
 use super::{Detail, Event, action_message, composer, entry, history, message, roster};
 use crate::app::components::input_panel::agent_sessions::cached_running_agent_sessions;
@@ -112,10 +113,24 @@ fn notice<'a>(label: &'a str, retry: Option<Event>, i18n: I18n) -> Element<'a, M
 }
 
 fn transcript_view<'a>(app: &'a App, detail: &'a Detail, i18n: I18n) -> Element<'a, Message> {
-    let execution = super::execution::is_execution_detail(app, detail);
+    let run = super::execution::current_run(app).filter(|run| run.session_id == detail.id);
+    let execution = run.is_some();
     let unavailable = i18n.__(if execution { "无法读取对话" } else { "无法读取子会话" });
     let transcript = match detail.displayed_history() {
         Some(transcript) if !transcript.is_empty() => transcript,
+        _ if run.is_some_and(|run| run.is_active()) => {
+            let spinner =
+                activity_spinner(app.status_animation_frame, 15.0).style(|theme: &Theme, _| {
+                    svg::Style { color: Some(theme.extended_palette().primary.strong.color) }
+                });
+            let waiting = row![
+                spinner,
+                text(i18n.__("等待执行日志…")).size(13).style(settings_muted_text_style),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            return container(waiting).center_x(Length::Fill).center_y(Length::Fill).into();
+        }
         _ if detail.history.pending.is_some() => return notice(i18n.__("加载中…"), None, i18n),
         _ if detail.history.failed => {
             return notice(unavailable, Some(Event::Refresh), i18n);

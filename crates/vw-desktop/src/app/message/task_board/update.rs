@@ -626,7 +626,7 @@ fn update_with_parent(
             return sidebar_projects::open_task(app, project_path, task_id);
         }
         TaskBoardMessage::CreateTaskSubmitted if !app.task_board.task_board_is_import_mode => {
-            return creation::submit(app);
+            return creation::submit(app, false);
         }
         TaskBoardMessage::UpdateImportTaskType(task_type) => {
             if app.task_board.task_board_create_modal_open && app.task_board.task_board_is_import_mode {
@@ -637,7 +637,23 @@ fn update_with_parent(
         TaskBoardMessage::CreateTaskCancelled if app.task_board.create.submitting => {
             return iced::Task::none();
         }
-        TaskBoardMessage::ToggleImportMode(true) if app.task_board.create.creating_subtask => {
+        TaskBoardMessage::ToggleImportMode(true) if app.task_board.create.creating_subtask
+            || app.task_board.create.submitting =>
+        {
+            return iced::Task::none();
+        }
+        message @ TaskBoardMessage::ToggleImportMode(true) => {
+            app.task_board.create.ai = None;
+            app.task_board.create.error = None;
+            message
+        }
+        TaskBoardMessage::UpdateDraftDescription(_)
+            if app.task_board.task_board_create_modal_open
+                && (app.task_board.create.submitting
+                    || app.task_board.create.ai.as_ref().is_some_and(|ai| {
+                        ai.model.open || ai.generation.is_some() || ai.preview.is_some()
+                    })) =>
+        {
             return iced::Task::none();
         }
         TaskBoardMessage::AdvancedWorkFilter(action) => {
@@ -730,6 +746,8 @@ fn update_with_parent(
     }
     if matches!(&message, TaskBoardMessage::CreateTaskCancelled) {
         app.task_board.create = Default::default();
+    } else if matches!(&message, TaskBoardMessage::CloseTaskPanel) {
+        app.task_board.create.ai = None;
     }
     if matches!(
         &message,

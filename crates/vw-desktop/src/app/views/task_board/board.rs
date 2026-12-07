@@ -264,7 +264,7 @@ fn build_kanban_board(app: &App) -> iced::Element<'_, Message> {
 
 #[cfg(test)]
 #[path = "board_adapter_tests.rs"]
-mod board_adapter_tests;
+pub(super) mod board_adapter_tests;
 
 fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Element<'_, Message> {
     use crate::app::components::system_settings_common::*;

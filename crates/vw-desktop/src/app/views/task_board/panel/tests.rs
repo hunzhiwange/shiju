@@ -13,6 +13,166 @@ mod help_rollout {
     use iced::keyboard::Key;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn task_board_ai_create_starts_in_manual_mode() {
+        let Some(mut app) =
+            isolated_fixture(module_path!(), "task_board_ai_create_starts_in_manual_mode")
+        else {
+            return;
+        };
+        app.navigation_tabs.screen = crate::app::Screen::TaskBoard;
+        app.task_board.task_board_create_modal_open = true;
+        let mut renderer = renderer().await;
+        for (locale, theme, width) in LAYOUTS {
+            app.general_settings.desktop_locale = locale;
+            app.appearance.app_theme = theme;
+            let i18n = I18n::new(locale);
+            let mut ui =
+                scene(super::super::build_create_panel(&app), &mut renderer, Size::new(width, 720));
+            let bounds = geometry(&mut ui, &renderer);
+            let toggle = locate(&bounds.labels, i18n.__("切换到智能体"));
+            assert!(!bounds.labels.iter().any(|(label, _)| label == i18n.__("生成草稿")));
+            assert!(matches!(
+                click(&mut ui, &mut renderer, toggle.center()).as_slice(),
+                [Message::TaskBoard(TaskBoardMessage::Creation(
+                    desktop_task_board::creation::Event::Ai(
+                        desktop_task_board::creation::AiEvent::UseAgent(true)
+                    )
+                ))]
+            ));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn task_board_ai_create_model_layer_places_reasoning_first() {
+        use desktop_chat_input::input_panel::execution_model_picker::Action;
+        use desktop_task_board::creation::{AiEvent, Event};
+        let Some(mut app) = isolated_fixture(
+            module_path!(),
+            "task_board_ai_create_model_layer_places_reasoning_first",
+        ) else {
+            return;
+        };
+        super::super::super::board::board_adapter_tests::ai_create_fixture(&mut app, true);
+        let i18n = I18n::new(app.general_settings.desktop_locale);
+        let mut renderer = renderer().await;
+        let size = Size::new(640, 760);
+        let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
+        let bounds = geometry(&mut ui, &renderer);
+        let skill = locate(&bounds.labels, i18n.__("使用 @create task plans"));
+        assert!(matches!(
+            click(&mut ui, &mut renderer, skill.center()).as_slice(),
+            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(
+                true
+            ))))]
+        ));
+        let trigger = locate(&bounds.labels, i18n.__("智能体原生模型"));
+        let messages = click(&mut ui, &mut renderer, trigger.center());
+        drop(ui);
+        let [
+            Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Open)))),
+        ] = messages.as_slice()
+        else {
+            panic!("model trigger did not open");
+        };
+        let _ = crate::app::message::task_board::update(
+            &mut app,
+            TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Open))),
+        );
+        let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
+        let bounds = geometry(&mut ui, &renderer);
+        let reasoning = locate(&bounds.labels, i18n.__("推理强度"));
+        let sources = locate(&bounds.labels, i18n.__("模型来源"));
+        assert!(reasoning.y < sources.y);
+        use iced::keyboard::{self, key::Named};
+        let enter = Key::Named(Named::Enter);
+        let messages = send(
+            &mut ui,
+            &mut renderer,
+            sources.center(),
+            &[iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: enter.clone(),
+                modified_key: enter,
+                physical_key: keyboard::key::Physical::Unidentified(
+                    keyboard::key::NativeCode::Unidentified,
+                ),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::COMMAND,
+                text: None,
+                repeat: false,
+            })],
+        );
+        assert!(!messages.iter().any(|message| matches!(
+            message,
+            Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(
+                AiEvent::Generate | AiEvent::Confirm
+            )))
+        )));
+        assert!(matches!(
+            key(&mut ui, &mut renderer, Key::Named(Named::Escape), None).as_slice(),
+            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(
+                Action::Close
+            ))))]
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn task_board_ai_create_renders_nested_preview_and_confirm() {
+        use desktop_task_board::creation::{AiEvent, Event};
+        use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft as Draft;
+
+        fn node(title: &str, phase: Option<u16>, children: Vec<Draft>) -> Draft {
+            Draft {
+                title: title.into(),
+                description: "Draft instructions".into(),
+                subtask_phase: phase,
+                children,
+            }
+        }
+
+        let Some(mut app) = isolated_fixture(
+            module_path!(),
+            "task_board_ai_create_renders_nested_preview_and_confirm",
+        ) else {
+            return;
+        };
+        super::super::super::board::board_adapter_tests::ai_create_fixture(&mut app, false);
+        let send = |app: &mut crate::app::App, event| {
+            let _ = crate::app::message::task_board::update(
+                app,
+                TaskBoardMessage::Creation(Event::Ai(event)),
+            );
+        };
+        send(&mut app, AiEvent::UsePlanSkill(true));
+        send(&mut app, AiEvent::Generate);
+        let generation = app.task_board.create.ai.as_ref().unwrap().generation.as_ref().unwrap().0;
+        send(
+            &mut app,
+            AiEvent::DraftGenerated {
+                generation,
+                result: Ok(node(
+                    "Root",
+                    None,
+                    vec![node("Child", Some(1), vec![node("Grandchild", Some(2), vec![])])],
+                )),
+            },
+        );
+        let i18n = I18n::new(app.general_settings.desktop_locale);
+        let mut renderer = renderer().await;
+        let mut ui =
+            scene(super::super::build_create_panel(&app), &mut renderer, Size::new(420, 820));
+        let bounds = geometry(&mut ui, &renderer);
+        locate(&bounds.labels, i18n.__("主任务"));
+        let child = locate(&bounds.inputs, "Child");
+        let grandchild = locate(&bounds.inputs, "Grandchild");
+        assert!(grandchild.x > child.x && grandchild.y > child.y);
+        let confirm = locate(&bounds.labels, i18n.__("确认创建"));
+        assert!(matches!(
+            click(&mut ui, &mut renderer, confirm.center()).as_slice(),
+            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Confirm)))]
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn help_rollout_24_task_forms_preserve_actions() {
         let Some(mut app) =
             isolated_fixture(module_path!(), "help_rollout_24_task_forms_preserve_actions")

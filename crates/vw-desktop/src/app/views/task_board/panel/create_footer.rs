@@ -6,6 +6,7 @@ use crate::app::components::system_settings_common::{
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
+use desktop_task_board::creation::{AiEvent, Event as CreationEvent, State};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, widget::Tree};
 use iced::keyboard::{self, Key, key::Named};
 use iced::theme::palette;
@@ -19,16 +20,42 @@ use iced::{
 pub(super) fn can_submit(app: &App) -> bool {
     let board = &app.task_board;
     let create = &board.create;
-    !create.submitting
-        && create.project_path.is_some()
-        && !board.task_board_draft.description.trim().is_empty()
-        && !create.candidates_loading
-        && create.candidates_error.is_none()
-        && create.label_request.is_none()
-        && create.schedule.as_ref().is_none_or(|schedule| {
-            schedule.date.is_some()
-                && chrono::NaiveTime::parse_from_str(schedule.time.trim(), "%H:%M").is_ok()
-        })
+    if create.submitting
+        || create.project_path.is_none()
+        || create.candidates_loading
+        || create.candidates_error.is_some()
+        || create.label_request.is_some()
+        || create.module_request.is_some()
+    {
+        return false;
+    }
+    let schedule_valid = create.schedule.as_ref().is_none_or(|schedule| {
+        schedule.date.is_some()
+            && chrono::NaiveTime::parse_from_str(schedule.time.trim(), "%H:%M").is_ok()
+    });
+    match &create.ai {
+        Some(ai) => match &ai.preview {
+            Some(preview) => preview.can_confirm() && schedule_valid
+                && (create.schedule.is_none() || preview.children.is_empty()),
+            None => ai.can_generate(
+                &board.task_board_draft.description,
+                &board.task_board_draft.prompt,
+            ),
+        },
+        None => !board.task_board_draft.description.trim().is_empty() && schedule_valid,
+    }
+}
+
+pub(super) fn submit_message(create: &State) -> Message {
+    let action = match &create.ai {
+        None => TaskBoardMessage::CreateTaskSubmitted,
+        Some(ai) => TaskBoardMessage::Creation(CreationEvent::Ai(if ai.preview.is_some() {
+            AiEvent::Confirm
+        } else {
+            AiEvent::Generate
+        })),
+    };
+    action.into()
 }
 
 pub(super) fn view(app: &App, i18n: I18n, width: f32, can_submit: bool) -> Element<'_, Message> {
@@ -48,6 +75,14 @@ pub(super) fn view(app: &App, i18n: I18n, width: f32, can_submit: bool) -> Eleme
         "保存中"
     } else if board.task_board_create_submit_success {
         "保存成功"
+    } else if let Some(ai) = &create.ai {
+        if ai.generation.is_some() {
+            "正在生成草稿…"
+        } else if ai.preview.is_some() {
+            "确认创建"
+        } else {
+            "生成草稿"
+        }
     } else if create.schedule.is_some() {
         "创建定时任务"
     } else if create.creating_subtask {
@@ -55,7 +90,7 @@ pub(super) fn view(app: &App, i18n: I18n, width: f32, can_submit: bool) -> Eleme
     } else {
         "创建任务"
     });
-    let submit = submit_button(submit_label, can_submit);
+    let submit = submit_button(submit_label, can_submit.then(|| submit_message(create)));
     let actions: Element<'_, Message> = if width >= 580.0 {
         row![continued, submit].spacing(12).align_y(Alignment::Center).into()
     } else {
@@ -64,7 +99,8 @@ pub(super) fn view(app: &App, i18n: I18n, width: f32, can_submit: bool) -> Eleme
     container(actions).align_right(Length::Fill).into()
 }
 
-fn submit_button(label: &str, enabled: bool) -> Element<'_, Message> {
+fn submit_button(label: &str, action: Option<Message>) -> Element<'_, Message> {
+    let enabled = action.is_some();
     let shortcut = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
     let keycap = container(
         row![text(shortcut).size(11), text("↵").size(12)].spacing(4).align_y(Alignment::Center),
@@ -83,7 +119,7 @@ fn submit_button(label: &str, enabled: bool) -> Element<'_, Message> {
     let submit = button(row![label, keycap].spacing(10).align_y(Alignment::Center))
         .padding([7, 10])
         .style(submit_style)
-        .on_press_maybe(enabled.then_some(TaskBoardMessage::CreateTaskSubmitted.into()));
+        .on_press_maybe(action);
     stack![submit, sweep(enabled)].into()
 }
 
@@ -113,14 +149,14 @@ fn submit_style(theme: &Theme, status: button::Status) -> button::Style {
 pub(super) fn with_submit_shortcut<'a>(
     card: Element<'a, Message>,
     listen: bool,
-    enabled: bool,
+    action: Option<Message>,
 ) -> Element<'a, Message> {
-    stack![card, Element::new(SubmitShortcut { listen, enabled })].into()
+    stack![card, Element::new(SubmitShortcut { listen, action })].into()
 }
 
 struct SubmitShortcut {
     listen: bool,
-    enabled: bool,
+    action: Option<Message>,
 }
 
 impl Widget<Message, Theme, Renderer> for SubmitShortcut {
@@ -165,8 +201,8 @@ impl Widget<Message, Theme, Renderer> for SubmitShortcut {
             && *modifiers == keyboard::Modifiers::COMMAND
         {
             shell.capture_event();
-            if self.enabled && !repeat {
-                shell.publish(TaskBoardMessage::CreateTaskSubmitted.into());
+            if !repeat && let Some(action) = &self.action {
+                shell.publish(action.clone());
             }
         }
     }

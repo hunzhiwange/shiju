@@ -17,7 +17,12 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
     let board = &mut app.task_board;
     let creating = board.task_board_create_modal_open;
     if creating {
-        if board.create.submitting || board.task_board_is_import_mode {
+        if board.create.submitting
+            || board.task_board_is_import_mode
+            || board.create.ai.as_ref().is_some_and(|ai| {
+                ai.model.open || ai.generation.is_some() || ai.preview.is_some()
+            })
+        {
             return Task::none();
         }
     } else if board.detail.write_pending()

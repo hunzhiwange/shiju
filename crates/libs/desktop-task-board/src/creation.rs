@@ -12,6 +12,9 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskPropertyValue,
 };
 
+mod ai;
+pub use ai::{AiAgent, AiDirectory, AiEvent, AiPreview, AiState, MODEL_PICKER_ID, PREVIEW_TITLE_ID};
+
 pub const INPUT_ID: &str = "task-create-property";
 
 pub fn subtask_phase_choices(current: Option<u16>, highest_sibling: u16) -> impl Iterator<Item = u16> {
@@ -95,6 +98,8 @@ pub struct State {
     pub submit_request: u64,
     pub label_request: Option<u64>,
     pub module_request: Option<u64>,
+    pub ai: Option<AiState>,
+    pub retry_tree_draft: Option<vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft>,
     pub retry_request: Option<AgentSchedulerCreateTaskRequest>,
 }
 
@@ -121,6 +126,7 @@ impl State {
 
 #[derive(Debug, Clone)]
 pub enum Event {
+    Ai(AiEvent),
     ToggleCommentSource,
     EditField(Option<Field>),
     Input(String),

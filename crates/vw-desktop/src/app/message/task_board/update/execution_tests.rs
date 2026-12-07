@@ -59,6 +59,124 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
     assert!(requests.iter().all(|(path, _)| !path.contains("/git/")));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_board_ai_create_posts_drafts_and_confirms_business_fields_only() {
+    use super::TaskBoardMessage;
+    use crate::app::{App, Message};
+    use desktop_task_board::creation::{AiAgent, AiDirectory, AiEvent, AiState, Event};
+    use iced_runtime::futures::futures::StreamExt;
+    use serde_json::json;
+
+    async fn complete(task: iced::Task<Message>) -> TaskBoardMessage {
+        let mut stream = iced_runtime::task::into_stream(task).unwrap();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next())
+            .await
+            .expect("gateway response timeout");
+        match result {
+            Some(iced_runtime::Action::Output(Message::TaskBoard(message))) => message,
+            _ => panic!("expected task board response"),
+        }
+    }
+
+    let _guard = RECORDING_GATEWAY.lock().await;
+    let gateway = DesktopRecordingGateway::start();
+    let (mut app, _) = App::new();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().display().to_string();
+    app.navigation_tabs.project_path = Some(path.clone());
+    app.task_board.task_board_create_modal_open = true;
+    app.task_board.task_board_close_after_create = false;
+    app.task_board.create.project_path = Some(path);
+    app.task_board.create.settings = Some(Default::default());
+    app.task_board.task_board_draft.description = "Manual creation".into();
+    app.task_board.task_board_draft.assignee = "fixture-member".into();
+    let manual = complete(super::update(&mut app, TaskBoardMessage::CreateTaskSubmitted)).await;
+    assert!(matches!(manual, TaskBoardMessage::Creation(Event::Submitted { result: Ok(_), .. })));
+    let _ = super::update(&mut app, manual);
+
+    let agent = AiAgent { id: "fixture-agent".into(), label: "Fixture agent".into() };
+    let ai_message = |event| TaskBoardMessage::Creation(Event::Ai(event));
+    for plan in [false, true] {
+        app.task_board.create.candidates_loading = false;
+        app.task_board.task_board_draft.description = "Draft me".into();
+        app.task_board.task_board_draft.prompt = "Include tests".into();
+        app.task_board.task_board_draft.label_ids = Some(vec!["fixture-label".into()]);
+        app.task_board.create.ai = Some(AiState {
+            use_plan_skill: plan,
+            directory: Some(AiDirectory {
+                agents: vec![agent.clone()],
+                selected: agent.clone(),
+                default_model: None,
+                acp_backend: None,
+                acp_sources: None,
+                models: Some(Vec::new()),
+            }),
+            ..Default::default()
+        });
+        let generated = complete(super::update(&mut app, ai_message(AiEvent::Generate))).await;
+        assert!(matches!(
+            generated,
+            TaskBoardMessage::Creation(Event::Ai(AiEvent::DraftGenerated { result: Ok(_), .. }))
+        ));
+        let _ = super::update(&mut app, generated);
+        let edited = if plan { "Edited plan" } else { "Edited task" };
+        let _ = super::update(&mut app, ai_message(AiEvent::EditTitle(Vec::new(), edited.into())));
+        let confirmation = complete(super::update(&mut app, ai_message(AiEvent::Confirm))).await;
+        if plan {
+            assert!(matches!(
+                confirmation,
+                TaskBoardMessage::Creation(Event::Submitted { result: Err(_), .. })
+            ));
+            let _ = super::update(&mut app, confirmation);
+            let retried = complete(super::update(&mut app, ai_message(AiEvent::Confirm))).await;
+            assert!(matches!(
+                retried,
+                TaskBoardMessage::Creation(Event::Submitted { result: Ok(_), .. })
+            ));
+            let _ = super::update(&mut app, retried);
+        } else {
+            assert!(matches!(
+                confirmation,
+                TaskBoardMessage::Creation(Event::Submitted { result: Ok(_), .. })
+            ));
+            let _ = super::update(&mut app, confirmation);
+        }
+    }
+
+    let requests = gateway.finish();
+    let drafts: Vec<_> =
+        requests.iter().filter(|(path, _)| path.ends_with("/tasks/draft")).collect();
+    assert_eq!(drafts.len(), 2);
+    for ((_, body), plan) in drafts.into_iter().zip([false, true]) {
+        assert_eq!(
+            body,
+            &json!({
+                "text": "Draft me\n\nInclude tests",
+                "agent_id": "fixture-agent", "model_source": "session_model", "use_plan_skill": plan,
+            })
+        );
+    }
+    let singles: Vec<_> = requests.iter().filter(|(path, _)| path.ends_with("/tasks")).collect();
+    assert_eq!(singles.len(), 2);
+    assert_eq!(singles[0].1["title"], "Manual creation");
+    assert_eq!(singles[1].1["title"], "Edited task");
+    assert_eq!(singles[1].1["metadata"]["prompt"], "Generated work");
+    let trees: Vec<_> = requests.iter().filter(|(path, _)| path.ends_with("/tasks/tree")).collect();
+    assert_eq!(trees.len(), 2);
+    assert_eq!(trees[0], trees[1]);
+    let tree = &trees[0].1;
+    assert_eq!(tree["project_id"], "project-test");
+    assert_eq!(tree["draft"]["title"], "Edited plan");
+    assert_eq!(tree["draft"]["children"][0]["subtask_phase"], 1);
+    assert_eq!(tree["label_ids"], json!(["fixture-label"]));
+    for body in [&singles[1].1, tree] {
+        for key in ["agent_id", "model_source", "model", "reasoning_effort", "use_plan_skill"] {
+            assert!(body.get(key).is_none());
+            assert!(body["metadata"].get(key).is_none());
+        }
+    }
+}
+
 struct DesktopRecordingGateway {
     _directory: tempfile::TempDir,
     previous: Option<std::ffi::OsString>,
@@ -98,7 +216,7 @@ impl DesktopRecordingGateway {
         let handle = std::thread::spawn(move || {
             use serde_json::json;
             use std::io::{Read, Write};
-            let mut requests = Vec::new();
+            let mut requests: Vec<(String, serde_json::Value)> = Vec::new();
             while !done.load(std::sync::atomic::Ordering::SeqCst) {
                 let Ok((mut stream, _)) = listener.accept() else {
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -135,7 +253,22 @@ impl DesktopRecordingGateway {
                 };
                 let path =
                     headers.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_string();
-                let response = if path.contains("projects/resolve") {
+                let mut status = "200 OK";
+                let response = if path.ends_with("/tasks/draft") {
+                    let children = if body["use_plan_skill"] == true {
+                        json!([{"title":"Child","description":"Child work","subtask_phase":1}])
+                    } else {
+                        json!([])
+                    };
+                    json!({"title":"Draft","description":"Generated work","children":children})
+                } else if path.ends_with("/tasks/tree") {
+                    if requests.iter().any(|(previous, _)| previous == &path) {
+                        json!({"root_task_id":"desktop-task","tasks":[{"id":"desktop-task","title":body["draft"]["title"],"kind":"finite","status":"queued","created_at_ms":1,"updated_at_ms":1}]})
+                    } else {
+                        status = "400 Bad Request";
+                        json!({"message":"Fixture confirmation error"})
+                    }
+                } else if path.contains("projects/resolve") {
                     json!({"project": {"id":"project-test", "name":"test", "directory":body["directory"], "display_path":"test", "status":"ready", "created_at_ms":1,"updated_at_ms":1,"git":{"is_repo":false,"has_uncommitted_changes":false}}})
 
                 } else if body.get("desired_capacity").is_some() {
@@ -149,7 +282,7 @@ impl DesktopRecordingGateway {
                 };
                 requests.push((path, body));
                 let response = response.to_string();
-                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
             }
             requests
         });

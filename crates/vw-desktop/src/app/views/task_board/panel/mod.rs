@@ -1,5 +1,6 @@
 use crate::app::{App, Message};
 mod create;
+mod create_ai;
 mod logs_modal;
 mod styles;
 fn input(app: &App) -> desktop_task_board::panel::PanelView<'_> {

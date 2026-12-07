@@ -748,3 +748,264 @@ fn task_pool_reuses_its_main_tab_and_restores_its_project() {
     assert_ne!(app.navigation_tabs.screen, Screen::TaskBoard);
     assert!(!app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id));
 }
+
+pub(in crate::app::views::task_board) fn ai_create_fixture(app: &mut App, acp: bool) {
+    use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
+    use desktop_task_board::creation::{AiAgent, AiDirectory, AiEvent, Event};
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+
+    app.task_board.task_board_create_modal_open = true;
+    app.task_board.create.project_path = Some("/project-a".into());
+    app.task_board.create.settings = Some(Default::default());
+    app.task_board.task_board_close_after_create = false;
+    app.task_board.task_board_clear_prompt_after_create = true;
+    app.task_board.task_board_draft.description = "Original title".into();
+    app.task_board.task_board_draft.prompt = "Original description".into();
+    dispatch(app, TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(true))));
+    let generation = app.task_board.create.ai.as_ref().unwrap().directory_request.unwrap();
+    let agent = AiAgent { id: "fixture-agent".into(), label: "Fixture agent".into() };
+    let directory = AiDirectory {
+        agents: vec![agent.clone()],
+        selected: agent,
+        default_model: (!acp).then(|| "fixture/model".into()),
+        acp_backend: acp.then(|| "codex".into()),
+        acp_sources: acp.then(|| {
+            vec![
+                AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal },
+                AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel },
+            ]
+        }),
+        models: Some(vec![ProviderModelsSummary {
+            id: "fixture".into(),
+            name: "Fixture provider".into(),
+            models: vec![ModelSummary {
+                id: "model".into(),
+                name: "Fixture model".into(),
+                enabled: true,
+                toolcall: true,
+                attachment: false,
+                context_limit: 1024,
+                detail: serde_json::json!({}),
+            }],
+        }]),
+    };
+    dispatch(
+        app,
+        TaskBoardMessage::Creation(Event::Ai(AiEvent::DirectoryLoaded {
+            generation,
+            result: Ok(directory),
+        })),
+    );
+}
+
+#[test]
+fn task_board_ai_create_switches_while_preserving_the_manual_form() {
+    use desktop_task_board::creation::{AiEvent, Event};
+
+    let (mut app, _) = App::new();
+    ai_create_fixture(&mut app, false);
+    dispatch(&mut app, TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(true))));
+    dispatch(&mut app, TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(false))));
+    assert!(app.task_board.create.ai.is_none());
+    assert_eq!(app.task_board.create.project_path.as_deref(), Some("/project-a"));
+    assert_eq!(app.task_board.task_board_draft.description, "Original title");
+    assert_eq!(app.task_board.task_board_draft.prompt, "Original description");
+    assert!(!app.task_board.task_board_close_after_create);
+    dispatch(&mut app, TaskBoardMessage::CreateTaskSubmitted);
+    let request = app.task_board.create.retry_request.as_ref().unwrap();
+    assert_eq!(request.title, "Original title");
+    assert_eq!(request.metadata["prompt"], "Original description");
+}
+
+#[test]
+fn task_board_ai_create_draft_sources_and_cancel_ignore_late_responses() {
+    use desktop_chat_input::input_panel::execution_model_picker::Action;
+    use desktop_task_board::creation::{AiEvent, Event};
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+    use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft;
+
+    let (mut app, _) = App::new();
+    ai_create_fixture(&mut app, true);
+    let send = |app: &mut App, value| dispatch(app, TaskBoardMessage::Creation(Event::Ai(value)));
+    let request = |app: &App| {
+        let board = &app.task_board;
+        board
+            .create
+            .ai
+            .as_ref()
+            .unwrap()
+            .draft_request(&board.task_board_draft.description, &board.task_board_draft.prompt)
+    };
+    let native = request(&app).unwrap();
+    assert_eq!(native.model_source, AcpModelSource::CliLocal);
+    assert_eq!(native.model, None);
+    assert_eq!(native.text, "Original title\n\nOriginal description");
+
+    send(&mut app, AiEvent::Model(Action::Source(AcpModelSource::SessionModel)));
+    assert!(request(&app).is_none());
+    send(
+        &mut app,
+        AiEvent::Model(Action::Model { provider_id: "fixture".into(), model: "model".into() }),
+    );
+    send(&mut app, AiEvent::UsePlanSkill(true));
+    let shiju = request(&app).unwrap();
+    assert_eq!(shiju.model_source, AcpModelSource::SessionModel);
+    assert_eq!(shiju.model.as_deref(), Some("fixture/model"));
+    assert!(shiju.use_plan_skill);
+
+    send(&mut app, AiEvent::Generate);
+    let generation = app.task_board.create.ai.as_ref().unwrap().generation.as_ref().unwrap().0;
+    let cancellation =
+        app.task_board.create.ai.as_ref().unwrap().generation.as_ref().unwrap().1.clone();
+    send(&mut app, AiEvent::CancelDraft);
+    assert!(app.task_board.create.ai.as_ref().unwrap().generation.is_none());
+    assert!(cancellation.is_aborted());
+    send(&mut app, AiEvent::Generate);
+    send(
+        &mut app,
+        AiEvent::DraftGenerated {
+            generation,
+            result: Ok(AgentSchedulerTaskCreationDraft {
+                title: "Late".into(),
+                description: "Obsolete".into(),
+                subtask_phase: None,
+                children: Vec::new(),
+            }),
+        },
+    );
+    assert!(app.task_board.create.ai.as_ref().unwrap().preview.is_none());
+    drop(cancellation);
+}
+
+#[test]
+fn task_board_ai_create_confirms_edited_single_and_nested_drafts_with_retry() {
+    use desktop_task_board::creation::{AiEvent, Event};
+    use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft as Draft;
+
+    for nested in [false, true] {
+        let (mut app, _) = App::new();
+        ai_create_fixture(&mut app, false);
+        let send =
+            |app: &mut App, value| dispatch(app, TaskBoardMessage::Creation(Event::Ai(value)));
+        send(&mut app, AiEvent::UsePlanSkill(nested));
+        send(&mut app, AiEvent::Generate);
+        assert!(app.task_board.create.retry_request.is_none());
+        let generation = app.task_board.create.ai.as_ref().unwrap().generation.as_ref().unwrap().0;
+        let draft = Draft {
+            title: "Root draft".into(),
+            description: "Generated instructions".into(),
+            subtask_phase: None,
+            children: if nested {
+                vec![Draft {
+                    title: "Child".into(),
+                    description: "Child instructions".into(),
+                    subtask_phase: Some(1),
+                    children: vec![Draft {
+                        title: "Grandchild".into(),
+                        description: "Grandchild instructions".into(),
+                        subtask_phase: Some(2),
+                        children: Vec::new(),
+                    }],
+                }]
+            } else {
+                Vec::new()
+            },
+        };
+        send(&mut app, AiEvent::DraftGenerated { generation, result: Ok(draft) });
+        send(&mut app, AiEvent::Generate);
+        assert!(!app.task_board.create.submitting);
+        send(&mut app, AiEvent::EditTitle(Vec::new(), "Edited root".into()));
+        use iced::widget::text_editor::{Action, Edit};
+        send(&mut app, AiEvent::EditDescription(Vec::new(), Action::SelectAll));
+        send(
+            &mut app,
+            AiEvent::EditDescription(
+                Vec::new(),
+                Action::Edit(Edit::Paste(std::sync::Arc::new("Edited instructions".into()))),
+            ),
+        );
+        if nested {
+            send(&mut app, AiEvent::EditTitle(vec![0, 0], "Edited grandchild".into()));
+        }
+        send(&mut app, AiEvent::Confirm);
+        let first = app.task_board.create.retry_request.clone().unwrap();
+        assert_eq!(first.title, "Edited root");
+        assert_eq!(first.metadata["prompt"], "Edited instructions");
+        let wire = serde_json::to_value(&first).unwrap();
+        for field in ["agent_id", "model_source", "model", "reasoning_effort", "use_plan_skill"] {
+            assert!(wire.get(field).is_none());
+            assert!(wire["metadata"].get(field).is_none());
+        }
+        if nested {
+            let tree = app.task_board.create.retry_tree_draft.as_ref().unwrap();
+            let grandchild = &tree.children[0].children[0];
+            assert_eq!(grandchild.title, "Edited grandchild");
+            assert_eq!(grandchild.subtask_phase, Some(2));
+        } else {
+            assert!(app.task_board.create.retry_tree_draft.is_none());
+        }
+
+        let generation = app.task_board.create.submit_request;
+        dispatch(
+            &mut app,
+            TaskBoardMessage::Creation(Event::Submitted {
+                generation,
+                result: Err("Fixture gateway error".into()),
+            }),
+        );
+        assert!(app.task_board.create.ai.as_ref().unwrap().preview.is_some());
+        send(&mut app, AiEvent::Confirm);
+        assert_eq!(app.task_board.create.retry_request.as_ref(), Some(&first));
+        let generation = app.task_board.create.submit_request;
+        dispatch(
+            &mut app,
+            TaskBoardMessage::Creation(Event::Submitted {
+                generation,
+                result: Ok(Box::new(Task { id: "new-root".into(), ..Default::default() })),
+            }),
+        );
+        assert!(app.task_board.task_board_create_modal_open);
+        assert!(app.task_board.create.ai.as_ref().unwrap().preview.is_none());
+        assert!(app.task_board.task_board_draft.description.is_empty());
+    }
+}
+
+#[test]
+fn task_board_ai_create_project_switch_reloads_and_drops_the_old_preview() {
+    use desktop_task_board::creation::{AiEvent, Event};
+    use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft;
+
+    let (mut app, _) = App::new();
+    ai_create_fixture(&mut app, true);
+    let send = |app: &mut App, value| dispatch(app, TaskBoardMessage::Creation(Event::Ai(value)));
+    send(&mut app, AiEvent::UsePlanSkill(true));
+    send(&mut app, AiEvent::Generate);
+    let old = app.task_board.create.ai.as_ref().unwrap();
+    let directory = old.directory.as_ref().unwrap().clone();
+    let generation = old.generation.as_ref().unwrap().0;
+    app.navigation_tabs.project_path = Some("/project-b".into());
+    dispatch(&mut app, TaskBoardMessage::Creation(Event::PickProject("/project-b".into())));
+    // The original request can report success while the new directory is loading.
+    send(
+        &mut app,
+        AiEvent::DraftGenerated {
+            generation,
+            result: Ok(AgentSchedulerTaskCreationDraft {
+                title: "Old project".into(),
+                description: "Discard this".into(),
+                subtask_phase: None,
+                children: vec![],
+            }),
+        },
+    );
+    let ai = app.task_board.create.ai.as_ref().unwrap();
+    assert!(ai.preview.is_none());
+    assert!(ai.use_plan_skill);
+    assert!(ai.directory.is_none());
+    assert_eq!(ai.selected_agent.as_deref(), Some("fixture-agent"));
+    let new_generation = ai.directory_request.unwrap();
+    send(&mut app, AiEvent::DirectoryLoaded { generation: new_generation, result: Ok(directory) });
+    let ai = app.task_board.create.ai.as_ref().unwrap();
+    assert_eq!(ai.directory.as_ref().unwrap().selected.id, "fixture-agent");
+    assert_eq!(app.task_board.task_board_draft.description, "Original title");
+}

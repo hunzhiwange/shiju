@@ -94,6 +94,7 @@ pub(in crate::app::views::task_board) fn form_editor<'a>(
         current.is_some_and(|task| !task.archived && !task.deleted) && !board.detail.write_pending()
     } else {
         !board.create.submitting
+            && board.create.ai.as_ref().is_none_or(|ai| !ai.model.open && ai.generation.is_none())
     };
     editor_field(
         I18n::new(app.general_settings.desktop_locale),

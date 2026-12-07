@@ -88,6 +88,8 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
         actions.push(settings_close_button(TaskBoardMessage::CreateTaskCancelled.into())),
     );
 
+    let source_enabled = !create.submitting
+        && create.ai.as_ref().is_none_or(|ai| ai.generation.is_none() && !ai.model.open);
     let draft = &board.task_board_draft;
     let title_color =
         create.title_color.map(|[red, green, blue]| iced::Color::from_rgb8(red, green, blue));
@@ -107,7 +109,7 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
             style
         })
         .on_input_maybe(
-            (!create.submitting)
+            source_enabled
                 .then_some(|title| TaskBoardMessage::UpdateDraftDescription(title).into()),
         );
     let description = prompt::form_editor(
@@ -129,18 +131,27 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
         |value| event(Event::Input(value)),
         |color| event(Event::SetTitleColor(color)),
     );
-    let title_row = row![title, color_action].spacing(8).align_y(Alignment::Center);
-    let fields = column![title_row, description].spacing(12).width(Length::Fill);
+    let fields = column![super::create_ai::controls(app, i18n)].spacing(12).width(Length::Fill);
+    let fields = if let Some(preview) = create.ai.as_ref().and_then(|ai| ai.preview.as_ref()) {
+        fields.push(super::create_ai::preview(i18n, preview, !create.submitting, color_action))
+    } else {
+        let title_row = row![title, color_action].spacing(8).align_y(Alignment::Center);
+        fields.push(title_row).push(description)
+    };
     let editor = scrollable(container(fields).padding([0, 7]).width(Length::Fill))
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new().width(4).scroller_width(4),
         ))
         .height(Length::Fill);
+    let tree_with_schedule = create.schedule.is_some()
+        && create.ai.as_ref().and_then(|ai| ai.preview.as_ref())
+            .is_some_and(|preview| !preview.children.is_empty());
     let error = create
         .error
-        .as_ref()
-        .or(create.candidates_error.as_ref())
-        .map(|error| container(settings_error_banner(error.clone())).padding([0, 7]).into());
+        .as_deref()
+        .or(create.candidates_error.as_deref())
+        .or_else(|| tree_with_schedule.then(|| i18n.__("请关闭定时设置后创建任务树")))
+        .map(|error| container(settings_error_banner(error.to_owned())).padding([0, 7]).into());
     let can_submit = footer::can_submit(app);
     let card = settings_modal_card(
         column![container(header).padding([0, 7]).width(Length::Fill), editor,]
@@ -164,10 +175,13 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     .padding(Padding { top: 15.0, right: 15.0, bottom: 14.0, left: 15.0 })
     .width(width)
     .height(height);
-    let picker_open = create.editor.is_some()
+    let picker_open = create.ai.as_ref().is_some_and(|ai| ai.model.open)
+        || create.editor.is_some()
         || board.form_prompt.toolbar_menu.is_some()
         || board.form_prompt.context_menu.menu.open;
-    footer::with_submit_shortcut(card.into(), !picker_open, can_submit)
+    footer::with_submit_shortcut(
+        card.into(), !picker_open, can_submit.then(|| footer::submit_message(create)),
+    )
 }
 
 fn comment_source(i18n: I18n, source: &CommentSource, enabled: bool) -> Element<'_, Message> {

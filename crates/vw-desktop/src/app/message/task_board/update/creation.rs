@@ -1,3 +1,6 @@
+#[path = "creation_ai.rs"]
+mod ai;
+
 use super::{
     next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
     sync_task_board_gateway_snapshot,
@@ -15,6 +18,7 @@ use iced::Task;
 use iced::widget::{operation, text_editor};
 use vw_api_agent_scheduler::{
     AgentSchedulerCreateTaskRequest, AgentSchedulerTaskBoardCreateDetailsDto,
+    AgentSchedulerTaskCreationTreeRequest,
     AgentSchedulerTaskLabelMutation, AgentSchedulerTaskModuleMutation, AgentSchedulerTaskPropertyKind as Kind,
     AgentSchedulerTaskPropertyValue as Value,
     TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY,
@@ -28,6 +32,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     let board = &mut app.task_board;
     if !board.task_board_create_modal_open {
         return Task::none();
+    }
+    if let Event::Ai(event) = event {
+        return ai::update(app, event);
     }
     let state = &mut board.create;
     match event {
@@ -432,12 +439,25 @@ fn pick_project(app: &mut App, path: String) -> Task<Message> {
     state.module_request = None;
     state.error = None;
     state.retry_request = None;
+    state.retry_tree_draft = None;
+    if let Some(ai) = &mut state.ai {
+        ai.generation = None;
+        ai.preview = None;
+    }
     board.task_board_draft.label_ids = None;
     board.task_board_draft.affected_version_ids = None;
     board.task_board_draft.release_ids = None;
     board.task_board_draft.module_ids = None;
     board.task_board_draft.property_changes.clear();
-    load_project(app, path)
+    let load = load_project(app, path);
+    if app.task_board.create.ai.is_some() {
+        return Task::batch([
+            load,
+            ai::reload_directory(app, None),
+            operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID),
+        ]);
+    }
+    load
 }
 
 fn load_project(app: &mut App, path: String) -> Task<Message> {
@@ -523,11 +543,12 @@ fn manage_catalog(app: &mut App, tab: SystemTab) -> Task<Message> {
     crate::app::message::view::update(app, ViewMessage::OpenSystemSettingsTab(tab))
 }
 
-pub(super) fn submit(app: &mut App) -> Task<Message> {
+pub(super) fn submit(app: &mut App, confirm_ai: bool) -> Task<Message> {
     let board = &mut app.task_board;
     let state = &mut board.create;
     if !board.task_board_create_modal_open
         || state.submitting
+        || state.ai.is_some() != confirm_ai
         || state.candidates_loading
         || state.label_request.is_some()
         || state.module_request.is_some()
@@ -540,8 +561,29 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         state.error = Some(i18n.__("请选择项目后创建任务").to_owned());
         return Task::none();
     };
-    if board.task_board_draft.description.trim().is_empty() {
-        return operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID);
+    let preview = if let Some(ai) = &state.ai {
+        let Some(preview) = &ai.preview else {
+            return Task::none();
+        };
+        if !preview.can_confirm() {
+            return operation::focus(desktop_task_board::creation::PREVIEW_TITLE_ID);
+        }
+        Some(preview.edited())
+    } else {
+        if board.task_board_draft.description.trim().is_empty() {
+            return operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID);
+        }
+        None
+    };
+    let mut form = board.task_board_draft.clone();
+    if let Some(preview) = &preview {
+        form.description.clone_from(&preview.title);
+        form.prompt.clone_from(&preview.description);
+    }
+    let tree = preview.filter(|preview| !preview.children.is_empty());
+    if tree.is_some() && state.schedule.is_some() {
+        state.error = Some(i18n.__("请关闭定时设置后创建任务树").to_owned());
+        return Task::none();
     }
     let Some(workflow) = settings.workflow() else {
         state.error = Some(i18n.__("无法加载项目工作流").to_owned());
@@ -578,7 +620,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         scheduled_at = Some(scheduled.to_rfc3339());
     }
     let Some(mut task) =
-        forms::task_from_draft(&board.task_board_draft, status.status)
+        forms::task_from_draft(&form, status.status)
     else {
         return Task::none();
     };
@@ -616,12 +658,15 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         request.metadata[TASK_MODULE_IDS_METADATA_KEY] = serde_json::json!(ids);
     }
     request.next_scheduled_at = scheduled_at;
-    let request = retry_request(request, state.retry_request.as_ref());
+    let previous = state.retry_request.as_ref().filter(|_| state.retry_tree_draft == tree);
+    let request = retry_request(request, previous);
     if schedule_in_past && state.retry_request.as_ref() != Some(&request) {
         state.error = Some(i18n.__("请输入有效的未来日期和时间").to_owned());
         return Task::none();
     }
     state.retry_request = Some(request.clone());
+    state.retry_tree_draft.clone_from(&tree);
+    let status_key = status.key.clone();
     let generation = next_agent_scheduler_status_generation();
     state.submit_request = generation;
     state.submitting = true;
@@ -629,16 +674,38 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
     state.editor = None;
     board.form_prompt.toolbar_menu = None;
     board.form_prompt.context_menu = Default::default();
+    let invalid_response = i18n.__("任务树响应缺少主任务").to_owned();
     Task::perform(
         async move {
             let scope = resolve_task_board_scheduler_scope(&path).await?;
             let client = crate::app::config::gateway_client()?;
-            let created = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
-                .agent_scheduler_create_task(&scope, &request)
-                .await?;
-            task.id = created.task_id;
-            task.description = created.task.title;
-            task.scheduled_at = created.task.next_scheduled_at;
+            let client = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone());
+            let (id, created) = if let Some(draft) = tree {
+                let request = AgentSchedulerTaskCreationTreeRequest {
+                    project_id: scope.project_scope().project_id().clone(),
+                    request_id: request.task_id,
+                    draft,
+                    status_key: Some(status_key),
+                    assignee: Some(task.assignee.clone()).filter(|value| !value.is_empty()),
+                    priority: Some(task.priority),
+                    order_no: Some(task.order.into()),
+                    label_ids: form.label_ids.unwrap_or_default(),
+                    module_ids: form.module_ids.unwrap_or_default(),
+                    affected_version_ids: form.affected_version_ids.unwrap_or_default(),
+                    release_ids: form.release_ids.unwrap_or_default(),
+                    details: details.clone(),
+                };
+                let created = client.agent_scheduler_create_task_tree(&scope, &request).await?;
+                let root = created.tasks.into_iter().find(|task| task.id == created.root_task_id)
+                    .ok_or(invalid_response)?;
+                (created.root_task_id, root)
+            } else {
+                let created = client.agent_scheduler_create_task(&scope, &request).await?;
+                (created.task_id, created.task)
+            };
+            task.id = id;
+            task.description = created.title;
+            task.scheduled_at = created.next_scheduled_at;
             task.archived = details.archived;
             task.resolved = details.resolved;
             task.resolution = details.resolution;
@@ -703,6 +770,10 @@ fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
     board.create.child_ids.clear();
     board.create.schedule = None;
     board.create.retry_request = None;
+    board.create.retry_tree_draft = None;
+    if let Some(ai) = board.create.ai.as_mut() {
+        ai.preview = None;
+    }
     let reload = load_project(app, project.clone());
     let feedback =
         app.show_localized_toast(crate::app::state::ToastKind::Success, "任务已创建", vec![]);
@@ -713,6 +784,7 @@ fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
         Task::none()
     };
     let refresh = if current {
+        app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
         sync_task_board_gateway_snapshot(project)
     } else {
         super::sidebar_projects::refresh(app, project)

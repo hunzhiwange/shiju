@@ -7036,6 +7036,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "vw-api-acp-model",
  "vw-api-agent-scheduler",
  "vw-api-chat-identity",
  "vw-api-project",

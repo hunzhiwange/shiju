@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use super::super::style::quiet_action;
+use super::super::{comment_scroll, style::quiet_action};
 use super::{
     TextBlock, activity::time_label, activity_author, attachments, event, heading, icon, muted,
     property_rows, reactions,
@@ -16,10 +16,11 @@ use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::{
     attachment::composer_add_button,
-    composer::{Composer, ComposerEditor, Toolbar, composer_surface, focusable_trigger},
+    composer::{Composer, ComposerAppearance, ComposerEditor, Toolbar, focusable_trigger},
     send_controls::composer_action_button,
     surface_styles::{
-        BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE, popover_style, round_icon_button_style,
+        BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE, composer_context_style, popover_style,
+        round_icon_button_style,
         selector_pill_button_style,
     },
 };
@@ -54,7 +55,7 @@ use vw_api_agent_scheduler::{
 const CARD_INSET: f32 = 16.0;
 const AVATAR_GAP: f32 = SETTINGS_CONTROL_PADDING[1];
 const COMMENT_AVATAR_SIZE: u16 = 26;
-const COMMENT_COMPOSER_RADIUS: f32 = 18.0;
+const COMMENT_COMPOSER_RADIUS: f32 = 10.0;
 
 #[path = "comment_execution.rs"]
 pub(super) mod comment_execution;
@@ -72,9 +73,7 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
         return Space::new().into();
     }
     let target = CommentTarget::Task;
-    let card = container(composer_body(app, i18n, target.clone()))
-        .padding([10.0, CARD_INSET])
-        .width(Length::Fill);
+    let card = composer_body(app, i18n, target.clone());
     let dismiss_on_outside = state.can_collapse_comment(&target)
         && state.reply_menu_target.as_ref() != Some(&target)
         && state.comment_drafts.get(&target).is_none_or(|draft| {
@@ -99,10 +98,8 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     let placeholder = i18n.__(if inline { "回复…" } else { "添加备注…" });
     let draft = state.comment_drafts.get(&target);
     let pending = state.posting_comment.as_ref() == Some(&target);
-    let mut appearance = composer_appearance(app);
+    let mut appearance = ComposerAppearance::default();
     appearance.chrome.radius_px = Some(COMMENT_COMPOSER_RADIUS);
-    // The chat wallpaper has rectangular bounds. Use the theme surface in discussion cards.
-    appearance.background = None;
     let can_attach = !cfg!(target_arch = "wasm32")
         && !state.write_pending()
         && state.comment_target_exists(&target);
@@ -148,9 +145,11 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
             .push(row![open, attach].spacing(8).align_y(Alignment::Center))
             .spacing(6)
             .padding([7, 10]);
-        return layout
-            .push(composer_surface(preview, None, appearance.hovered, appearance.chrome, None))
-            .into();
+        return if inline {
+            layout.push(preview).into()
+        } else {
+            layout.push(comment_surface(preview.into(), None)).into()
+        };
     };
 
     let can_post = state.can_post(draft)
@@ -289,7 +288,33 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
             reply_options::context_card(i18n, &target, draft, agent, &composer.appearance.chrome);
     }
     composer.attachment_strip = has_attachments.then(|| files.extend(upload).into());
-    layout.push(composer.view()).into()
+    layout
+        .push(composer.view_with_surface(|body, context, appearance| {
+            let context = context.map(|controls| {
+                container(controls)
+                    .width(Length::Fill)
+                    .style(move |theme| composer_context_style(theme, &appearance.chrome))
+                    .into()
+            });
+            comment_surface(body, context)
+        }))
+        .into()
+}
+
+fn comment_surface<'a>(
+    body: Element<'a, Message>,
+    context: Option<Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    container(column![body].extend(context)).width(Length::Fill).padding(1).style(|theme| {
+        container::Style {
+            border: Border {
+                color: theme.palette().text.scale_alpha(0.24),
+                width: 1.0,
+                radius: COMMENT_COMPOSER_RADIUS.into(),
+            },
+            ..Default::default()
+        }
+    })
 }
 
 fn comment_editor_menu_position(state: &State, target: &CommentTarget) -> Option<iced::Point> {
@@ -742,6 +767,7 @@ fn comment_entry<'a>(
         ]
         .spacing(8),
     )
+    .id(comment_scroll::row_id(&comment.id))
     .padding([11.0, inset])
     .width(Length::Fill);
     let Some(turn) = comment.agent_turn.as_ref() else { return entry.into() };

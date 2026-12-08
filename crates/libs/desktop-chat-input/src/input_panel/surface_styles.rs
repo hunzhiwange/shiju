@@ -176,7 +176,7 @@ pub(super) fn composer_body_style(
     }
 }
 
-pub(super) fn composer_context_style(
+pub fn composer_context_style(
     theme: &Theme,
     chrome: &ChromeStyleOverrides,
 ) -> container::Style {

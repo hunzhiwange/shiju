@@ -9,15 +9,15 @@ use crate::app::components::markdown_editor;
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::TaskBoardDetailTab;
 use crate::app::subagents::execution;
+use crate::app::views::task_board::comment_scroll;
 use crate::app::{App, Message};
 use desktop_task_board::board::{full_task_title, numbered_title};
 use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::ACTIVITY_NEWEST_FIRST_PREF_KEY;
 use desktop_task_board::detail::{
-    COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentDraft, CommentEditDraft, CommentEditorMenuAction,
-    CommentTarget, Event, Field, Operation, PROMPT_EDITOR_ID, PROPERTY_INPUT_ID,
-    PromptContextMenuEvent, PromptDraft,
-    PromptToolbarMenu, PropertySubmission,
+    ActivityTab, COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentDraft, CommentEditDraft,
+    CommentEditorMenuAction, CommentTarget, Event, Field, Operation, PROMPT_EDITOR_ID,
+    PROPERTY_INPUT_ID, PromptContextMenuEvent, PromptDraft, PromptToolbarMenu, PropertySubmission,
     REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
     State, TITLE_INPUT_ID, TitleCopy, ToolbarAnchor, ToolbarPage, can_manage_comment,
 };
@@ -1203,9 +1203,28 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             {
                 state.subtasks.hovered_row = None;
             }
-            if let Some(target) = submitted_target {
-                state.comment_drafts.remove(&target);
-            }
+            let reveal_comment = submitted_target
+                .and_then(|target| {
+                    let comment_id = state.comment_drafts.remove(&target)?.comment_id?;
+                    if !comment_available(&comment_id) {
+                        return None;
+                    }
+                    if matches!(state.activity_tab, ActivityTab::Changes | ActivityTab::WorkLog) {
+                        state.activity_tab = ActivityTab::Notes;
+                    }
+                    if let CommentTarget::Reply(parent) = &target {
+                        state.collapsed_comment_threads.remove(parent);
+                        if data.collaboration.comments.iter().any(|comment| {
+                            &comment.id == parent && comment.resolved_at_ms.is_some()
+                        }) {
+                            state.expanded_resolved_threads.insert(parent.clone());
+                        }
+                    }
+                    let prefer_bottom = target == CommentTarget::Task
+                        && !app.task_board.detail_activity_newest_first;
+                    Some(comment_scroll::reveal(&comment_id, prefer_bottom))
+                })
+                .unwrap_or_else(Task::none);
             let has_file = |id: &String| data.attachments.iter().any(|file| &file.id == id);
             if state.attachment_menu.as_ref().is_some_and(|target| !has_file(&target.id)) {
                 state.attachment_menu = None;
@@ -1336,7 +1355,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 Operation::SaveTimeTracking => "时间追踪已保存",
                 Operation::SaveWorkLog => "工作日志已保存",
                 Operation::DeleteWorkLog => "工时记录已删除",
-                _ => return Task::batch([poll, logs]),
+                _ => return Task::batch([poll, logs, reveal_comment]),
             };
             return Task::batch([
                 poll,

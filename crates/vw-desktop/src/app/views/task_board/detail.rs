@@ -30,7 +30,7 @@ use desktop_ui_controls::system_settings_common::{
 use desktop_ui_controls::text_input_blur::on_blur;
 use iced::widget::{
     Column, Space, Svg, Text, button, column, container, keyed_column, mouse_area, responsive, row,
-    scrollable, span, table, text, text_input, tooltip,
+    scrollable, span, stack, table, text, text_input, tooltip,
 };
 use iced::{Alignment, Border, Element, Font, Length, Padding, Pixels, Theme};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -188,10 +188,11 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
         .style(super::style::sidebar_surface);
 
     let content = || task_content(app, task, i18n, wide, workflow.as_ref());
+    let content_inset = if wide { CONTENT_INSET } else { PANEL_INSET - SCROLL_INSET };
     let composer = || {
         container(content_lane(
             discussion::composer(app, i18n, task),
-            Padding { top: 8.0, bottom: 16.0, left: CONTENT_INSET, right: CONTENT_INSET },
+            Padding { top: 8.0, bottom: 16.0, left: content_inset, right: content_inset },
         ))
         .padding([0.0, SCROLL_INSET])
         .width(Length::Fill)
@@ -204,7 +205,7 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
     };
     let wide_content = || {
         column![
-            scroll(content_lane(content(), [28.0, CONTENT_INSET])),
+            scroll(content_lane(content(), [28.0, content_inset])).id(super::comment_scroll::ID),
             composer(),
         ]
         .width(Length::Fill)
@@ -217,9 +218,12 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
             content =
                 content.push(column![settings_divider(), properties_header, sidebar].spacing(14));
         }
-        column![scroll(content_lane(content, [20.0, PANEL_INSET - SCROLL_INSET])), composer()]
-            .height(Length::Fill)
-            .into()
+        column![
+            scroll(content_lane(content, [20.0, content_inset])).id(super::comment_scroll::ID),
+            composer(),
+        ]
+        .height(Length::Fill)
+        .into()
     } else if show_properties {
         let max_width = viewport_width - DETAIL_MIN_WIDTH - DIVIDER_HIT_WIDTH;
         let width = app

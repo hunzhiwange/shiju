@@ -151,6 +151,26 @@ impl<'a, Message: 'a> Composer<'a, Message> {
         self,
         decorate_body: impl FnOnce(Element<'a, Message>) -> Element<'a, Message>,
     ) -> Container<'a, Message> {
+        self.view_with_surface(|body, context, appearance| {
+            composer_surface(
+                decorate_body(body),
+                context,
+                appearance.hovered,
+                appearance.chrome,
+                appearance.background,
+            )
+        })
+    }
+
+    /// Reuse the composer layout with a surface provided by the embedding view.
+    pub fn view_with_surface(
+        self,
+        surface: impl FnOnce(
+            Element<'a, Message>,
+            Option<Element<'a, Message>>,
+            ComposerAppearance<'a>,
+        ) -> Container<'a, Message>,
+    ) -> Container<'a, Message> {
         let context = (!self.context.is_empty()).then(|| {
             let controls = container(
                 row(self.context).spacing(10).align_y(Alignment::Center).wrap().vertical_spacing(4),
@@ -179,13 +199,7 @@ impl<'a, Message: 'a> Composer<'a, Message> {
             todo_panel: self.todo_panel,
             queue_panel: self.queue_panel,
         });
-        composer_surface(
-            decorate_body(body),
-            context,
-            self.appearance.hovered,
-            self.appearance.chrome,
-            self.appearance.background,
-        )
+        surface(body, context, self.appearance)
     }
 }
 

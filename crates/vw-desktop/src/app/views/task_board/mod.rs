@@ -5,6 +5,7 @@ use iced::Length;
 use iced::widget::{Space, responsive, row};
 mod board;
 mod color_menu;
+pub(in crate::app) mod comment_scroll;
 mod common;
 mod control;
 mod detail;

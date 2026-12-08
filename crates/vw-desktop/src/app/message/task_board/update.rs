@@ -523,10 +523,14 @@ fn update_with_parent(
 ) -> iced::Task<Message> {
     let message = match message {
         TaskBoardMessage::HoverTaskTableRow { task_id, hovered } => {
+            use taskboard::work_views::TaskBoardViewMode;
             let board = &mut app.task_board;
             if hovered {
                 if app.navigation_tabs.screen == Screen::TaskBoard
-                    && board.work_display_mode() == taskboard::work_views::TaskBoardViewMode::Table
+                    && matches!(
+                        board.work_display_mode(),
+                        TaskBoardViewMode::List | TaskBoardViewMode::Table
+                    )
                 {
                     board.task_table_hovered_row = Some(task_id);
                 }

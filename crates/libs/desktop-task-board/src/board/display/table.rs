@@ -1,7 +1,7 @@
 use super::{
     BoardView, DisplayView, columns_with_archived, empty, group_button, list_bulk, scrollbar,
     status_field, status_heading, strong, task_flag_badge, task_label_badge, task_priority_badge,
-    task_row_button, task_row_title, task_row_with_menu, updated_at,
+    task_row_button, task_row_title, task_row_with_menu, track_row_hover, updated_at,
 };
 use super::super::task_property_value_label;
 use crate::bulk::ListBulkPicker;
@@ -19,7 +19,7 @@ use desktop_ui_controls::system_settings_common::{
     theme::is_dark_theme,
 };
 use iced::widget::{
-    Space, button, column, container, mouse_area, row, scrollable, svg, text, tooltip,
+    Space, button, column, container, row, scrollable, svg, text, tooltip,
 };
 use iced::{Alignment, Border, Color, Element, Length, Theme};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -455,16 +455,7 @@ fn task_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         ..Default::default()
     });
     if selectable {
-        mouse_area(row)
-            .on_enter(M::from(TaskBoardMessage::HoverTaskTableRow {
-                task_id: task.id.clone(),
-                hovered: true,
-            }))
-            .on_exit(M::from(TaskBoardMessage::HoverTaskTableRow {
-                task_id: task.id.clone(),
-                hovered: false,
-            }))
-            .into()
+        track_row_hover(task, row.into())
     } else {
         row.into()
     }

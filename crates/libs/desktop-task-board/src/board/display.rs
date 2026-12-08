@@ -17,9 +17,9 @@ use desktop_i18n::I18n;
 use desktop_task_model::{Task, TaskStatus, TaskWorkflow};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
-    icon_svg, settings_muted_text_style, settings_segment_button_style,
+    icon_svg, icons::icon_btn_svg_style, settings_muted_text_style, settings_segment_button_style,
 };
-use iced::widget::{button, column, container, responsive, row, scrollable, text};
+use iced::widget::{button, column, container, mouse_area, responsive, row, scrollable, text};
 use iced::{Alignment, Border, Element, Font, Length, Theme};
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -486,13 +486,33 @@ fn selectable_list_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     );
     let detail = list_row(app, display, task, i18n);
     let detail = task_row_with_menu(app, task, detail);
-    container(row![selection, detail].align_y(Alignment::Center).width(Length::Fill))
+    let row = container(row![selection, detail].align_y(Alignment::Center).width(Length::Fill))
         .width(Length::Fill)
         .style(move |theme: &Theme| container::Style {
             background: selected.then(|| theme.palette().primary.scale_alpha(0.11).into()),
             border: iced::border::rounded(6),
             ..Default::default()
-        })
+        });
+    if selectable && list_bulk::cell_editor(app).is_some() {
+        track_row_hover(task, row.into())
+    } else {
+        row.into()
+    }
+}
+
+fn track_row_hover<'a, M: Clone + From<TaskBoardMessage> + 'a>(
+    task: &Task,
+    row: Element<'a, M>,
+) -> Element<'a, M> {
+    mouse_area(row)
+        .on_enter(M::from(TaskBoardMessage::HoverTaskTableRow {
+            task_id: task.id.clone(),
+            hovered: true,
+        }))
+        .on_exit(M::from(TaskBoardMessage::HoverTaskTableRow {
+            task_id: task.id.clone(),
+            hovered: false,
+        }))
         .into()
 }
 
@@ -558,6 +578,9 @@ fn list_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
 ) -> Element<'a, M> {
     let fields = &display.options.card_fields;
     let editor = list_bulk::cell_editor(app).cloned();
+    let show_rename = (!display.list_bulk_pending
+        && display.table_hovered_row == Some(task.id.as_str()))
+        || display.table_renaming_row == Some(task.id.as_str());
     let open = app.task_open_message(task);
     let status = super::task_status_label(app, task.status);
     let priority = fields.contains(&KanbanCardField::Priority).then_some(task.priority);
@@ -601,16 +624,20 @@ fn list_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         } else {
             task_type::badge(i18n, task.task_type)
         };
-        let rename = editor.as_ref().filter(|_| ListBulkPicker::Title.can_edit_cell(task)).map(
-            |editor| {
-                editor(
-                    task,
-                    ListBulkPicker::Title,
-                    icon_svg(Icon::Pencil, 14.0).into(),
-                    Length::Shrink,
-                )
-            },
-        );
+        let rename = editor
+            .as_ref()
+            .filter(|_| ListBulkPicker::Title.can_edit_cell(task))
+            .map(|editor| {
+                let trigger = show_rename.then(|| {
+                    editor(
+                        task,
+                        ListBulkPicker::Title,
+                        icon_svg(Icon::Pencil, 14.0).style(icon_btn_svg_style).into(),
+                        Length::Shrink,
+                    )
+                });
+                container(row![].extend(trigger)).center_x(24).center_y(28).into()
+            });
         let headline = row![
             task_row_id(task, if compact { 66 } else { 82 }),
             field(ListBulkPicker::TaskType, kind),

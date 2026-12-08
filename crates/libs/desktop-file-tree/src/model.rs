@@ -20,6 +20,32 @@ impl FileTreeNode {
     pub fn has_entries(&self) -> bool {
         !self.files.is_empty() || !self.children.is_empty()
     }
+
+    pub(crate) fn filtered(&self, query: &str) -> Self {
+        let files = self
+            .files
+            .iter()
+            .filter(|path| matches_file_filter(path, query))
+            .cloned()
+            .collect();
+        let children = self
+            .children
+            .iter()
+            .filter_map(|(name, child)| {
+                let child = child.filtered(query);
+                child.has_entries().then(|| (name.clone(), child))
+            })
+            .collect();
+        Self { files, children }
+    }
+}
+
+pub(crate) fn normalize_file_filter(query: &str) -> String {
+    query.trim().replace('\\', "/").to_lowercase()
+}
+
+pub(crate) fn matches_file_filter(path: &str, query: &str) -> bool {
+    query.is_empty() || path.replace('\\', "/").to_lowercase().contains(query)
 }
 
 /// 处理 subtree 对应的局部职责。

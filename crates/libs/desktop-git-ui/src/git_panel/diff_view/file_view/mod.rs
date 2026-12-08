@@ -58,7 +58,8 @@ mod start_end_tests;
 use desktop_assets::assets::Icon;
 use crate::DiffTheme;
 use super::DiffMessage as Message;
-use crate::git_panel::ui::small_plain_icon_button;
+use crate::git_panel::panel_layout::is_dark_theme;
+use crate::git_panel::ui::{secondary_action_button_style, small_plain_icon_button};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileLineSelectionState {
@@ -397,11 +398,10 @@ pub fn view_file(
             .width(Length::FillPortion(1))
             .padding(0)
             .on_press_maybe(show_text_diff.then(|| Message::ToggleExpandFile(file.to_owned())))
-            .style(|_theme: &iced::Theme, _status| iced::widget::button::Style {
-                background: None,
-                border: Border::default(),
-                text_color: Color::TRANSPARENT,
-                ..Default::default()
+            .style(|theme, status| {
+                let mut style = secondary_action_button_style(theme, status);
+                style.border.radius = 6.0.into();
+                style
             });
 
         let mut content = row![];
@@ -442,41 +442,24 @@ pub fn view_file(
             .width(Length::Fill)
             .align_y(iced::Alignment::Center);
 
-        // 根据文件状态设置头部的背景色和边框色
         let header = container(content).width(Length::Fill).padding([4, 10]).style(move |theme| {
             let ext = theme.extended_palette();
-            let is_dark = theme.palette().background.r
-                + theme.palette().background.g
-                + theme.palette().background.b
-                < 1.5;
-            let neutral_bg = if is_dark {
-                ext.background.weak.color.scale_alpha(0.20)
+            let is_dark = is_dark_theme(theme);
+            let row_tint = match status {
+                FileStatus::Deleted => ext.danger.base.color,
+                FileStatus::Added | FileStatus::Untracked => ext.success.base.color,
+                FileStatus::Modified | FileStatus::Renamed => ext.primary.base.color,
+                FileStatus::Unknown => ext.background.strong.color,
+            };
+            let opacity = if expanded && show_text_diff {
+                if is_dark { 0.18 } else { 0.10 }
             } else {
-                ext.background.base.color.scale_alpha(0.98)
+                if is_dark { 0.07 } else { 0.035 }
             };
-            let neutral_border =
-                ext.background.strong.color.scale_alpha(if is_dark { 0.28 } else { 0.18 });
-            let (bg, border_color) = match status {
-                FileStatus::Deleted => (
-                    ext.danger.base.color.scale_alpha(if is_dark { 0.08 } else { 0.05 }),
-                    neutral_border,
-                ),
-                FileStatus::Added | FileStatus::Untracked => (
-                    ext.success.base.color.scale_alpha(if is_dark { 0.08 } else { 0.05 }),
-                    neutral_border,
-                ),
-                FileStatus::Modified | FileStatus::Renamed => (
-                    ext.primary.base.color.scale_alpha(if is_dark { 0.07 } else { 0.04 }),
-                    neutral_border,
-                ),
-                _ => (neutral_bg, neutral_border),
-            };
-            iced::widget::container::Style {
-                text_color: None,
-                background: Some(Background::Color(bg)),
-                border: Border { width: 1.0, color: border_color, radius: 10.0.into() },
-                shadow: iced::Shadow::default(),
-                snap: false,
+            container::Style {
+                background: Some(row_tint.scale_alpha(opacity).into()),
+                border: Border { radius: 8.0.into(), ..Default::default() },
+                ..Default::default()
             }
         });
 

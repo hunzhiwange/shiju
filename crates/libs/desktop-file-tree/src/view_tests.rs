@@ -50,6 +50,7 @@ impl ViewState {
             file_manager_changes_refreshing: self.file_manager_changes_refreshing,
             file_manager_file_tree_refreshing: self.file_manager_file_tree_refreshing,
             file_manager_show_changes: self.file_manager_show_changes,
+            file_filter: "",
             file_index: &self.file_index,
             desktop_locale: self.desktop_locale,
             app_theme: &iced::Theme::Light,

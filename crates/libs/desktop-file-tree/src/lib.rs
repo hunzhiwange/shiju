@@ -28,6 +28,7 @@ pub struct FileTreeView<'a> {
     pub file_manager_changes_refreshing: bool,
     pub file_manager_file_tree_refreshing: bool,
     pub file_manager_show_changes: bool,
+    pub file_filter: &'a str,
     pub file_index: &'a [String],
     pub file_tree_model: Option<&'a model::FileTreeNode>,
     pub desktop_locale: config_ui::DesktopLocale,
@@ -83,6 +84,9 @@ impl FileTreeView<'_> {
                 &fallback
             }
         };
+        if !self.file_manager_show_changes && !self.file_filter.trim().is_empty() {
+            return selection::filtered_visible_paths(tree, root, self.file_filter);
+        }
         selection::visible_paths(
             tree,
             root,

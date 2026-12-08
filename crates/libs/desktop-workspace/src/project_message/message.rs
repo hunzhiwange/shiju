@@ -112,6 +112,7 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     ToggleTreeDir(String),
     OpenFilePressed,
     FileManagerShowChanges(bool),
+    FileManagerFilterChanged(String),
     FileManagerRefreshChanges,
     FileManagerRefreshFileTree,
     FileManagerRefreshAnimationTick,

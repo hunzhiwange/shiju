@@ -90,38 +90,22 @@ fn tree_file_style_preserves_selection_and_interaction_precedence() {
 }
 
 #[test]
-fn changes_styles_use_hover_color_for_interaction_and_selection() {
-    let theme = Theme::Dark;
-    let expected = Some(primary_with_alpha(&theme, 0.10));
+fn changes_row_hover_changes_only_the_text_color() {
+    for theme in [Theme::Light, Theme::Dark] {
+        for selected in [false, true] {
+            let active = changes_row_button_style(&theme, button::Status::Active, selected);
+            let hovered = changes_row_button_style(&theme, button::Status::Hovered, selected);
+            let expected_background = selected.then(|| primary_with_alpha(&theme, 0.10));
 
-    assert_eq!(
-        background_color(changes_directory_button_style(&theme, button::Status::Active)),
-        None
-    );
-    assert_eq!(
-        background_color(changes_directory_button_style(&theme, button::Status::Hovered)),
-        expected
-    );
-    assert_eq!(
-        background_color(changes_directory_button_style(&theme, button::Status::Pressed)),
-        expected
-    );
-    assert_eq!(
-        background_color(changes_file_button_style(&theme, button::Status::Active, false)),
-        None
-    );
-    assert_eq!(
-        background_color(changes_file_button_style(&theme, button::Status::Active, true)),
-        expected
-    );
-    assert_eq!(
-        background_color(changes_file_button_style(&theme, button::Status::Hovered, false)),
-        expected
-    );
-    assert_eq!(
-        background_color(changes_file_button_style(&theme, button::Status::Disabled, true)),
-        expected
-    );
+            assert_eq!(active.text_color, theme.palette().text);
+            assert_ne!(hovered.text_color, active.text_color);
+            assert_eq!(background_color(active), expected_background);
+            assert_eq!(background_color(hovered), expected_background);
+        }
+
+        let pressed = changes_row_button_style(&theme, button::Status::Pressed, false);
+        assert_eq!(background_color(pressed), Some(primary_with_alpha(&theme, 0.10)));
+    }
 }
 
 #[test]

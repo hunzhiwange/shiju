@@ -47,7 +47,7 @@ fn input(app: &App) -> domain::Input<'_> {
 pub fn project_sessions_panel(app: &App, path: Option<String>) -> iced::Element<'_, Message> {
     #[cfg(not(target_arch = "wasm32"))]
     if path.is_some()
-        && path.as_deref() == crate::app::workbench_projects::workspace_picker_target(app)
+        && path.as_deref() == crate::app::workbench_projects::workspace_picker_target(app, false)
     {
         return domain::project_sessions_panel_with_header(
             &input(app),

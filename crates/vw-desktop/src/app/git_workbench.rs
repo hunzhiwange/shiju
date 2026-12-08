@@ -19,7 +19,7 @@ pub(crate) use files::{
     clipboard_shortcut, focus_context_changed, preview_diff_file, preview_snapshot, save_active,
     visible_editor, window_unfocused,
 };
-pub(crate) use view::{inline_project_picker, view, with_overlays};
+pub(crate) use view::{view, with_overlays};
 
 pub(crate) const TAB_ID: &str = "git_workbench";
 
@@ -29,7 +29,6 @@ pub(crate) enum Event {
     RefreshProjects,
     ProjectsReady(u64, Result<Vec<Project>, String>),
     SelectProject(String),
-    SelectInlineProject(String),
     Resize(pane_grid::ResizeEvent),
     RefreshCheckout,
     RepositoryReady(u64, Option<String>),
@@ -224,7 +223,7 @@ impl Workbench {
     }
 }
 
-fn git_busy(git: &GitState) -> bool {
+pub(super) fn git_busy(git: &GitState) -> bool {
     git.git_commit_in_progress || git.git_repository.remote_busy
 }
 
@@ -266,7 +265,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             super::workbench_projects::link_project(app, &directory)
         }
-        Event::SelectInlineProject(path) => select_inline_project(app, path),
         Event::Resize(event) => {
             app.git_workbench.layout.resize(event.split, event.ratio.clamp(0.08, 0.44));
             Task::none()
@@ -553,7 +551,7 @@ fn select_project(state: &mut Workbench, id: String) -> Task<Message> {
     refresh_checkout(state)
 }
 
-fn select_inline_project(app: &mut App, path: String) -> Task<Message> {
+pub(super) fn select_inline_project(app: &mut App, path: String) -> Task<Message> {
     if app.navigation_tabs.screen != Screen::Project
         || git_busy(&app.git)
         || app.navigation_tabs.project_path.as_deref() == Some(&path)

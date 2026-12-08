@@ -451,6 +451,7 @@ impl App {
         self.session_state.session_view_cache.navigation_generation += 1;
         let (previous_project_path, project_changed) = self.navigation_tabs.begin_project(&path);
         if project_changed {
+            self.file_manager.file_filter.clear();
             self.navigation_mode.work_current_project_menu = None;
             self.workspace_state.project_is_git_repo = false;
             self.reset_task_board_project_state();

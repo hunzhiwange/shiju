@@ -185,6 +185,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             app.toggle_file_tree_dir_expanded(dir);
             Some(app.save_desktop_preference("file_tree_expanded", json!(app.workspace_state.file_tree_expanded)))
         }
+        ProjectMessage::FileManagerFilterChanged(value) => {
+            app.file_manager.file_filter = value;
+            Some(iced::Task::none())
+        }
         ProjectMessage::FileManagerShowChanges(b) => {
             app.file_manager.select_changes(b);
             app.project_find.active_find_results_tab_id = None;

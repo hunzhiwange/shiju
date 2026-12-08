@@ -91,17 +91,33 @@ pub fn visible_paths(
     expanded: &HashSet<String>,
     root_collapsed: bool,
 ) -> Vec<String> {
+    collect_visible_paths(tree, root, Some(expanded), root_collapsed)
+}
+
+pub fn filtered_visible_paths(tree: &FileTreeNode, root: &str, query: &str) -> Vec<String> {
+    let query = super::model::normalize_file_filter(query);
+    collect_visible_paths(&tree.filtered(&query), root, None, false)
+}
+
+fn collect_visible_paths(
+    tree: &FileTreeNode,
+    root: &str,
+    expanded: Option<&HashSet<String>>,
+    root_collapsed: bool,
+) -> Vec<String> {
     fn visit(
         tree: &FileTreeNode,
         root: &str,
         prefix: &str,
-        expanded: &HashSet<String>,
+        expanded: Option<&HashSet<String>>,
         paths: &mut Vec<String>,
     ) {
         for (name, child) in &tree.children {
             let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
             paths.push(std::path::Path::new(root).join(&relative).to_string_lossy().into_owned());
-            if expanded.contains(&relative) { visit(child, root, &relative, expanded, paths); }
+            if expanded.is_none_or(|expanded| expanded.contains(&relative)) {
+                visit(child, root, &relative, expanded, paths);
+            }
         }
         paths.extend(tree.files.iter().map(|path| std::path::Path::new(root).join(path).to_string_lossy().into_owned()));
     }

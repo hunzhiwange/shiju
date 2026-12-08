@@ -22,13 +22,14 @@ pub(super) fn settings_hover_help_label<'a>(
     );
     shared::settings_hover_help_label(label, column![summary, details].spacing(8).into())
 }
-pub fn with_settings_help_modal<'a>(
+pub fn with_settings_help_modal<'a, E: Clone + 'static>(
     app: &ViewContext<'_>,
-    base: Element<'a, Message>,
+    base: Element<'a, E>,
     title: &str,
     help_text: impl Into<String>,
     close_message: Message,
-) -> Element<'a, Message> {
+    map: fn(Message) -> E,
+) -> Element<'a, E> {
     let help_text = help_text.into();
     let i18n = I18n::new(app.desktop_locale);
     let help_text = i18n.__(&help_text).to_owned();
@@ -41,7 +42,7 @@ pub fn with_settings_help_modal<'a>(
         help_text,
         icon,
         tip,
-        copy,
-        close_message,
+        map(copy),
+        map(close_message),
     )
 }

@@ -15,17 +15,18 @@ fn input<'a>(app: &ViewContext<'a>) -> domain::Input<'a> {
         code_mode: app.code_mode,
     }
 }
-pub(super) fn view<'a>(
+pub(super) fn view<'a, E: Clone + 'static>(
     app: &ViewContext<'a>,
     selection: Option<(FileLineSelectionState, Vec<String>)>,
-    project_picker: Option<iced::Element<'a, Message>>,
-) -> iced::Element<'a, Message> {
+    project_picker: Option<iced::Element<'a, E>>,
+    map: fn(Message) -> E,
+) -> iced::Element<'a, E> {
     domain::view(
         &input(app),
         selection,
         project_picker.map(|picker| picker.map(crate::git_panel::messages::UiMessage::External)),
     )
-    .map(super::view_messages::map)
+    .map(move |message| super::view_messages::map_into(message, map))
 }
 
 pub(super) fn workbench_actions(

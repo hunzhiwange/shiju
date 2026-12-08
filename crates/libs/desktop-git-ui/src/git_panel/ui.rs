@@ -86,6 +86,18 @@ pub fn small_plain_icon_button_style(
         ..Default::default()
     }
 }
+
+pub fn secondary_action_button_style(theme: &iced::Theme, status: button::Status) -> button::Style {
+    use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
+
+    let mut style = rounded_action_btn_style(theme, status);
+    style.border.width = 0.0;
+    if matches!(status, button::Status::Active | button::Status::Disabled) {
+        style.background = None;
+    }
+    style
+}
+
 pub fn small_plain_icon_button<Message: Clone + 'static>(
     icon: Option<Icon>,
     // tip 保存该结构在渲染、解析或测试断言中需要直接访问的数据。

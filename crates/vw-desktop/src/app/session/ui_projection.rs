@@ -20,9 +20,7 @@ fn preserves_projection(message: &Message) -> bool {
         Message::Chat(event) if crate::app::message::chat::input::is_composer_event(event) => true,
         // These handlers update local UI/transport state, not session metadata.
         #[cfg(not(target_arch = "wasm32"))]
-        Message::GitWorkbench(event) => {
-            !matches!(event, crate::app::git_workbench::Event::SelectInlineProject(_))
-        }
+        Message::GitWorkbench(_) => true,
         #[cfg(not(target_arch = "wasm32"))]
         Message::Terminal(crate::app::message::TerminalMessage::PtyEvent(..)) => true,
         #[cfg(not(target_arch = "wasm32"))]

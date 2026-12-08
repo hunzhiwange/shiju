@@ -1,16 +1,21 @@
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
-use iced::widget::{Scrollable, Space, button, column, container, row, scrollable, text};
-use iced::{Background, Color, Element, Length, Theme};
+use iced::widget::{Scrollable, Space, button, column, container, hover, row, scrollable, stack, text};
+use iced::{Background, Color, Element, Length, Padding, Theme};
 
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::status_animation::spinner_frame;
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use desktop_ui_controls::system_settings_common::{
+    SETTINGS_CONTROL_PADDING, icon_btn, settings_text_input,
+};
 use crate::{FileTreeView, Message, message};
 use desktop_assets::assets::Icon;
 use crate::{icons, tree_list, find_results};
 use crate::widgets::RightClickArea;
 
 const FILE_MANAGER_MODE_ICON_SIZE: f32 = 12.0;
+const FILE_MANAGER_REFRESH_BUTTON_SIZE: f32 = 24.0;
 pub(crate) const FILE_MANAGER_SEARCH_ICON_SIZE: f32 = 14.0;
 const FILE_MANAGER_SEARCH_BUTTON_SIZE: f32 = 28.0;
 pub(crate) const FILE_MANAGER_SEARCH_TAB_WIDTH: f32 = 36.0;
@@ -152,8 +157,8 @@ pub fn view_file_manager_with_changes<'a>(
     let refresh_button = |message: Message, refreshing: bool| {
         button(
             container(refresh_content(refreshing))
-                .width(Length::Fixed(24.0))
-                .height(Length::Fixed(24.0))
+                .width(Length::Fixed(FILE_MANAGER_REFRESH_BUTTON_SIZE))
+                .height(Length::Fixed(FILE_MANAGER_REFRESH_BUTTON_SIZE))
                 .align_x(iced::alignment::Horizontal::Center)
                 .align_y(iced::alignment::Vertical::Center),
         )
@@ -175,10 +180,12 @@ pub fn view_file_manager_with_changes<'a>(
                 .style(button::text)
                 .padding([6, 2])
                 .width(Length::Fill),
-            container(text(hint).size(12)).padding([5, 8]),
+            text(hint).size(12),
             TooltipPosition::Bottom,
         )
         .gap(6)
+        .padding(7)
+        .style(tooltip_dark_style)
     };
 
     let changes_count = changes.len();
@@ -222,21 +229,40 @@ pub fn view_file_manager_with_changes<'a>(
     .style(button::text);
     let search_btn = Tooltip::new(
         search_btn,
-        container(text(i18n.__("搜索")).size(12)).padding([5, 8]),
+        text(i18n.__("搜索")).size(12),
         TooltipPosition::Bottom,
     )
-    .gap(6);
+    .gap(6)
+    .padding(7)
+    .style(tooltip_dark_style);
+
+    let mode_segment = |mode: Element<'a, Message>, refresh: Element<'a, Message>, active| {
+        let base = container(
+            row![mode, Space::new().width(Length::Fixed(FILE_MANAGER_REFRESH_BUTTON_SIZE))]
+                .align_y(iced::Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([0, 4])
+        .style(segment_style(active));
+        let refresh = container(refresh)
+            .align_right(Length::Fill)
+            .center_y(Length::Fill)
+            .padding([0, 4]);
+        hover(base, refresh)
+    };
 
     // 组装单层模式栏，避免文件和搜索再形成第二层标签页。
     let header = row![
-        container(row![changes_btn, changes_refresh_btn].align_y(iced::Alignment::Center))
-            .width(Length::Fill)
-            .padding([0, 4])
-            .style(segment_style(app.file_manager_show_changes && !searching)),
-        container(row![files_btn, files_refresh_btn].align_y(iced::Alignment::Center))
-            .width(Length::Fill)
-            .padding([0, 4])
-            .style(segment_style(!app.file_manager_show_changes && !searching)),
+        mode_segment(
+            changes_btn.into(),
+            changes_refresh_btn.into(),
+            app.file_manager_show_changes && !searching,
+        ),
+        mode_segment(
+            files_btn.into(),
+            files_refresh_btn.into(),
+            !app.file_manager_show_changes && !searching,
+        ),
         container(search_btn)
             .width(Length::Fixed(FILE_MANAGER_SEARCH_TAB_WIDTH))
             .height(Length::Fixed(FILE_MANAGER_MODE_BAR_HEIGHT))
@@ -284,13 +310,31 @@ pub fn view_file_manager_with_changes<'a>(
 
     // 组装完整的文件管理器界面
     // 布局顺序：模式栏 -> 搜索结果标签页 -> 内容区域
-    let base: Element<'_, Message> = column![header, results_tabs, content]
+    let filter = (!searching).then(|| file_filter_input(app));
+    let base: Element<'_, Message> = column![header, filter, results_tabs, content]
         .spacing(2)
         .width(Length::Fill)
         .height(Length::Fill)
         .into();
 
     base
+}
+
+fn file_filter_input(app: FileTreeView<'_>) -> Element<'_, Message> {
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let changed = |value| Message::Project(message::ProjectMessage::FileManagerFilterChanged(value));
+    let input = settings_text_input(i18n.__("筛选文件..."), app.file_filter)
+        .width(Length::Fill)
+        .padding(Padding::from(SETTINGS_CONTROL_PADDING).left(30.0))
+        .on_input(changed);
+    let icon = container(icons::themed_icon_svg(Icon::Search).width(14).height(14))
+        .padding(Padding::ZERO.left(10.0))
+        .center_y(Length::Fill);
+    let mut controls = row![stack![input, icon]].align_y(iced::Alignment::Center).spacing(4);
+    if !app.file_filter.is_empty() {
+        controls = controls.push(icon_btn(Icon::X, i18n.__("清空"), Some(changed(String::new()))));
+    }
+    container(controls).width(Length::Fill).padding([2, 7]).into()
 }
 
 fn file_manager_search_message(app: FileTreeView<'_>) -> message::ProjectMessage {

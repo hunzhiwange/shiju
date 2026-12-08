@@ -68,6 +68,7 @@ pub(crate) enum Event {
     RefreshTaskSettings,
     RefreshWorkspace,
     WorkspacePickerChanged(bool),
+    InlineProjectPickerChanged(bool),
     WorkspaceProjectSelected(String),
     ResizeTerminalSidebar(ResizeEvent),
     ResizeTaskSettingsSidebar(ResizeEvent),
@@ -124,7 +125,7 @@ pub(crate) struct State {
     pub(crate) new_project: Option<NewWorkProject>,
     new_project_generation: u64,
     search: Option<Search>,
-    workspace_picker: Option<(WorkspaceMode, String)>,
+    workspace_picker: Option<(WorkspaceMode, String, bool)>,
     pub(super) switcher_screen: Option<Screen>,
     linked_directory: Option<String>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
@@ -323,7 +324,7 @@ pub(super) fn link_project(app: &mut App, directory: &str) -> Task<Message> {
     ])
 }
 
-pub(super) fn workspace_picker_target(app: &App) -> Option<&str> {
+pub(super) fn workspace_picker_target(app: &App, inline: bool) -> Option<&str> {
     let path = app.navigation_tabs.project_path.as_deref()?;
     if app.navigation_tabs.screen != Screen::Project
         || app.mobile_layout.mode() == LayoutMode::Mobile
@@ -335,6 +336,15 @@ pub(super) fn workspace_picker_target(app: &App) -> Option<&str> {
         || !super::project_switcher::surface_idle(app)
     {
         return None;
+    }
+    if inline {
+        return (super::views::project::work_resources::preview_visible(app)
+            && app.file_manager.file_manager_show_changes
+            && app.navigation_tabs.active_preview_path.is_none()
+            && !super::git_workbench::git_busy(&app.git)
+            && !app.git.show_git_filter_help_modal
+            && !app.git.show_git_copy_modal)
+            .then_some(path);
     }
     match app.navigation_mode.workspace_mode {
         WorkspaceMode::Work
@@ -354,10 +364,18 @@ pub(super) fn workspace_picker_target(app: &App) -> Option<&str> {
 }
 
 pub(super) fn workspace_picker_open(app: &App) -> bool {
-    app.workbench_projects.workspace_picker.as_ref().is_some_and(|(mode, path)| {
-        *mode == app.navigation_mode.workspace_mode
-            && workspace_picker_target(app) == Some(path.as_str())
-    })
+    active_workspace_picker(app).is_some()
+}
+
+pub(super) fn workspace_picker_open_at(app: &App, inline: bool) -> bool {
+    active_workspace_picker(app) == Some(inline)
+}
+
+fn active_workspace_picker(app: &App) -> Option<bool> {
+    let (mode, path, inline) = app.workbench_projects.workspace_picker.as_ref()?;
+    (*mode == app.navigation_mode.workspace_mode
+        && workspace_picker_target(app, *inline) == Some(path.as_str()))
+        .then_some(*inline)
 }
 
 fn close_workspace_picker(app: &mut App) {
@@ -649,27 +667,37 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::batch([refresh, settings]);
         }
         Event::RefreshWorkspace if workspace_picker_open(app) => return refresh_catalog(app, true),
-        Event::WorkspacePickerChanged(false) => close_workspace_picker(app),
-        Event::WorkspacePickerChanged(true) => {
-            let endpoint = crate::app::config::gateway_client_endpoint();
-            bind_endpoint(app, &endpoint);
-            if let Some(path) = workspace_picker_target(app).map(str::to_owned) {
-                app.navigation_mode.work_current_project_menu = None;
-                app.workspace_state.project_tools_menu_path = None;
-                app.workbench_projects.workspace_picker =
-                    Some((app.navigation_mode.workspace_mode, path));
-                return Task::batch([
-                    ensure_project_catalog(app),
-                    super::project_order::ensure_loaded(app, endpoint),
-                ]);
+        event @ (Event::WorkspacePickerChanged(open) | Event::InlineProjectPickerChanged(open)) => {
+            let inline = matches!(event, Event::InlineProjectPickerChanged(_));
+            if !open {
+                if workspace_picker_open_at(app, inline) {
+                    close_workspace_picker(app);
+                }
+            } else {
+                let endpoint = crate::app::config::gateway_client_endpoint();
+                bind_endpoint(app, &endpoint);
+                if let Some(path) = workspace_picker_target(app, inline).map(str::to_owned) {
+                    close_workspace_picker(app);
+                    app.navigation_mode.work_current_project_menu = None;
+                    app.workspace_state.project_tools_menu_path = None;
+                    app.workbench_projects.workspace_picker =
+                        Some((app.navigation_mode.workspace_mode, path, inline));
+                    return Task::batch([
+                        ensure_project_catalog(app),
+                        super::project_order::ensure_loaded(app, endpoint),
+                    ]);
+                }
             }
         }
-        Event::WorkspaceProjectSelected(path)
-            if workspace_picker_open(app) && app.workspace_state.recent_projects.contains(&path) =>
-        {
-            close_workspace_picker(app);
-            if app.navigation_tabs.project_path.as_deref() != Some(path.as_str()) {
-                return project::update(app, ProjectMessage::OpenRecentPressed(path));
+        Event::WorkspaceProjectSelected(path) if app.workspace_state.recent_projects.contains(&path) => {
+            if let Some(inline) = active_workspace_picker(app) {
+                close_workspace_picker(app);
+                if inline {
+                    return super::git_workbench::select_inline_project(app, path);
+                }
+                if app.navigation_tabs.project_path.as_deref() != Some(path.as_str()) {
+                    return project::update(app, ProjectMessage::OpenRecentPressed(path));
+                }
             }
         }
         Event::ResizeTerminalSidebar(event) if event.ratio.is_finite() => {

@@ -78,6 +78,7 @@ pub(super) struct State {
     pub(super) changes_refresh_pending: bool,
     pub(super) diff_refresh_pending: bool,
     pub(super) show_all_files: bool,
+    pub(super) file_filter: String,
     loaded: HashSet<String>,
     loading: HashSet<String>,
     listing_generation: u64,
@@ -203,6 +204,13 @@ pub(super) const PREVIEW_SCROLL_ID: &str = "git-workbench-preview";
 
 impl State {
     pub(super) fn visible_paths(&self, root: &str) -> Vec<String> {
+        if self.show_all_files && !self.file_filter.trim().is_empty() {
+            return desktop_file_tree::selection::filtered_visible_paths(
+                &self.tree,
+                root,
+                &self.file_filter,
+            );
+        }
         desktop_file_tree::selection::visible_paths(
             &self.tree,
             root,
@@ -549,6 +557,10 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
         return Task::none();
     }
     match event {
+        ProjectMessage::FileManagerFilterChanged(value) => {
+            state.files.file_filter = value;
+            Task::none()
+        }
         ProjectMessage::FileManagerShowChanges(changes) => {
             if changes {
                 show_git_changes(state);

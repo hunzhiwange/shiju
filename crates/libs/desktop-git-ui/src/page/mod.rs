@@ -215,37 +215,39 @@ fn view_input<'a>(app: &ViewContext<'a>) -> domain::ViewInput<'a> {
     }
 }
 pub fn view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
-    view_layout(app, None, false).1
+    view_layout(app, None, false, std::convert::identity).1
 }
 
-pub fn view_with_project_picker<'a>(
+pub fn view_with_project_picker<'a, E: Clone + 'static>(
     app: &ViewContext<'a>,
-    picker: Element<'a, Message>,
-) -> Element<'a, Message> {
-    view_layout(app, Some(picker), false).1
+    picker: Element<'a, E>,
+    map: fn(Message) -> E,
+) -> Element<'a, E> {
+    view_layout(app, Some(picker), false, map).1
 }
 
 /// Returns the workbench action buttons and the repository content for separate placement.
 pub fn workbench_view<'a>(
     app: &ViewContext<'a>,
 ) -> (Option<Element<'a, Message>>, Element<'a, Message>) {
-    view_layout(app, None, true)
+    view_layout(app, None, true, std::convert::identity)
 }
 
-fn view_layout<'a>(
+fn view_layout<'a, E: Clone + 'static>(
     app: &ViewContext<'a>,
-    project_picker: Option<Element<'a, Message>>,
+    project_picker: Option<Element<'a, E>>,
     workbench: bool,
-) -> (Option<Element<'a, Message>>, Element<'a, Message>) {
+    map: fn(Message) -> E,
+) -> (Option<Element<'a, E>>, Element<'a, E>) {
     if app.git.git_repository.history && git_repo_path_for_app(app).is_some() {
         let body = column![
-            (!workbench).then(|| header::view(app, None, project_picker)),
-            repository::toolbar(app),
-            repository::view(app),
+            (!workbench).then(|| header::view(app, None, project_picker, map)),
+            repository::toolbar(app).map(map),
+            repository::view(app).map(map),
         ]
         .spacing(10)
         .height(Length::Fill);
-        return (None, with_git_overlays(app, body.into()));
+        return (None, with_git_overlays(app, body.into(), map));
     }
     use domain::ViewMessage as Local;
     let input = view_input(app);
@@ -265,6 +267,7 @@ fn view_layout<'a>(
             app.git.git_custom_diff_after_editor.text(),
             None,
         )
+        .map(map)
         .map(Local::External)
     });
     let chat_diff = app.git.chat_text_diff.as_ref().map(|d| {
@@ -276,13 +279,14 @@ fn view_layout<'a>(
             d.after.clone(),
             Some(Message::Git(message::GitMessage::CloseChatTextDiff)),
         )
+        .map(map)
         .map(Local::External)
     });
     let selection = projection
         .selection
         .map(|state| (state, projection.diff_files.iter().map(|meta| meta.path.clone()).collect()));
     let (actions, header) = if workbench {
-        let actions = header::workbench_actions(app, selection);
+        let actions = header::workbench_actions(app, selection).map(map);
         let actions = if app.git.show_git_filter_help_modal || app.git.show_git_copy_modal {
             desktop_ui_controls::system_settings_common::settings_inactive_view(actions)
         } else {
@@ -290,7 +294,7 @@ fn view_layout<'a>(
         };
         (Some(actions), None)
     } else {
-        (None, Some(header::view(app, selection, project_picker).map(Local::External)))
+        (None, Some(header::view(app, selection, project_picker, map).map(Local::External)))
     };
     let slots = domain::ViewSlots {
         header,
@@ -303,43 +307,48 @@ fn view_layout<'a>(
                 projection.modified_count,
                 projection.deleted_count,
             )
+            .map(map)
             .map(Local::External)
         }),
-        toolbar: repository::toolbar(app).map(Local::External),
+        toolbar: repository::toolbar(app).map(map).map(Local::External),
         commit_panel: app
             .git
             .show_git_diff_summary
-            .then(|| left_panel::view(app).map(Local::External)),
+            .then(|| left_panel::view(app).map(map).map(Local::External)),
         custom_diff,
         chat_diff,
         drag_scroll_active: workbench && app.git.git_diff_dragging,
     };
-    let base = domain::view(&input, projection, slots).map(|event| match event {
-        Local::External(event) => event,
-        Local::Diff(event) => diff_view::map_diff_message(event),
-        Local::CloseCustomDiffModal => Message::Git(message::GitMessage::CloseCustomDiffModal),
-        Local::CustomDiffAfterEditorAction(value) => {
-            Message::Git(message::GitMessage::CustomDiffAfterEditorAction(value))
-        }
-        Local::CustomDiffBeforeEditorAction(value) => {
-            Message::Git(message::GitMessage::CustomDiffBeforeEditorAction(value))
-        }
-        Local::CustomDiffSwap => Message::Git(message::GitMessage::CustomDiffSwap),
-        Local::CustomDiffTitleChanged(value) => {
-            Message::Git(message::GitMessage::CustomDiffTitleChanged(value))
-        }
-        Local::DiffDragSelectEnd => Message::Git(message::GitMessage::DiffDragSelectEnd),
-        Local::DiffScrollChanged { offset_y, viewport_h } => {
-            Message::Git(message::GitMessage::DiffScrollChanged { offset_y, viewport_h })
-        }
+    let base = domain::view(&input, projection, slots).map(move |event| {
+        let message = match event {
+            Local::External(event) => return event,
+            Local::Diff(event) => diff_view::map_diff_message(event),
+            Local::CloseCustomDiffModal => Message::Git(message::GitMessage::CloseCustomDiffModal),
+            Local::CustomDiffAfterEditorAction(value) => {
+                Message::Git(message::GitMessage::CustomDiffAfterEditorAction(value))
+            }
+            Local::CustomDiffBeforeEditorAction(value) => {
+                Message::Git(message::GitMessage::CustomDiffBeforeEditorAction(value))
+            }
+            Local::CustomDiffSwap => Message::Git(message::GitMessage::CustomDiffSwap),
+            Local::CustomDiffTitleChanged(value) => {
+                Message::Git(message::GitMessage::CustomDiffTitleChanged(value))
+            }
+            Local::DiffDragSelectEnd => Message::Git(message::GitMessage::DiffDragSelectEnd),
+            Local::DiffScrollChanged { offset_y, viewport_h } => {
+                Message::Git(message::GitMessage::DiffScrollChanged { offset_y, viewport_h })
+            }
+        };
+        map(message)
     });
-    (actions, with_git_overlays(app, base))
+    (actions, with_git_overlays(app, base, map))
 }
 
-fn with_git_overlays<'a>(
+fn with_git_overlays<'a, E: Clone + 'static>(
     app: &ViewContext<'a>,
-    base_content: Element<'a, Message>,
-) -> Element<'a, Message> {
+    base_content: Element<'a, E>,
+    map: fn(Message) -> E,
+) -> Element<'a, E> {
     let mut base = base_content;
 
     if app.git.show_git_filter_help_modal {
@@ -349,6 +358,7 @@ fn with_git_overlays<'a>(
             desktop_i18n::I18n::new(app.desktop_locale).__(filter_options::FILTER_HELP_TITLE),
             filter_options::FILTER_HELP_TEXT,
             Message::Git(message::GitMessage::FilterHelpClose),
+            map,
         );
     }
 
@@ -357,8 +367,8 @@ fn with_git_overlays<'a>(
     }
     use crate::git_panel::copy_modal::{self, CopyMessage as Local};
     let editor = app.git.git_copy_modal_use_color.then(|| {
-        app.git.git_copy_modal_code_editor.view().map(|event| {
-            Local::External(Message::Git(message::GitMessage::CopyModalCodeEditorEvent(event)))
+        app.git.git_copy_modal_code_editor.view().map(move |event| {
+            Local::External(map(Message::Git(message::GitMessage::CopyModalCodeEditorEvent(event))))
         })
     });
     copy_modal::copy_overlay(
@@ -368,19 +378,22 @@ fn with_git_overlays<'a>(
         editor,
         base.map(Local::External),
     )
-    .map(|event| match event {
-        Local::External(event) => event,
-        Local::ToggleCopyModalColored(value) => {
-            Message::Git(message::GitMessage::ToggleCopyModalColored(value))
-        }
-        Local::InsertCopyModalToChatCurrent => {
-            Message::Git(message::GitMessage::InsertCopyModalToChatCurrent)
-        }
-        Local::CopyModalCopyCurrent => Message::Git(message::GitMessage::CopyModalCopyCurrent),
-        Local::CloseCopyModal => Message::Git(message::GitMessage::CloseCopyModal),
-        Local::CopyModalEditorAction(action) => {
-            Message::Git(message::GitMessage::CopyModalEditorAction(action))
-        }
+    .map(move |event| {
+        let message = match event {
+            Local::External(event) => return event,
+            Local::ToggleCopyModalColored(value) => {
+                Message::Git(message::GitMessage::ToggleCopyModalColored(value))
+            }
+            Local::InsertCopyModalToChatCurrent => {
+                Message::Git(message::GitMessage::InsertCopyModalToChatCurrent)
+            }
+            Local::CopyModalCopyCurrent => Message::Git(message::GitMessage::CopyModalCopyCurrent),
+            Local::CloseCopyModal => Message::Git(message::GitMessage::CloseCopyModal),
+            Local::CopyModalEditorAction(action) => {
+                Message::Git(message::GitMessage::CopyModalEditorAction(action))
+            }
+        };
+        map(message)
     })
 }
 
@@ -388,7 +401,6 @@ mod help;
 #[derive(Debug, Clone)]
 pub enum Message {
     Git(crate::message_git::messages::GitMessage),
-    SelectProject(String),
     None,
     OpenTerminal,
     ToggleSummary,

@@ -180,26 +180,51 @@ pub(crate) fn workspace_project_title<'a>(
     title: String,
     path: &str,
 ) -> Element<'a, Message> {
-    if workbench_projects::workspace_picker_target(app) != Some(path) {
+    workspace_project_picker(app, title, path, false)
+}
+
+pub(crate) fn workspace_project_picker<'a>(
+    app: &'a App,
+    title: String,
+    path: &str,
+    inline: bool,
+) -> Element<'a, Message> {
+    if workbench_projects::workspace_picker_target(app, inline) != Some(path) {
         return title_tooltip(project_title_label(title.clone()), title, tooltip::Position::Right);
     }
 
     let list = ProjectList::WorkspacePicker;
-    let open = workbench_projects::workspace_picker_open(app);
-    let change = |open| Message::WorkbenchProjects(Event::WorkspacePickerChanged(open));
+    let open = workbench_projects::workspace_picker_open_at(app, inline);
+    let change = |open| {
+        Message::WorkbenchProjects(if inline {
+            Event::InlineProjectPickerChanged(open)
+        } else {
+            Event::WorkspacePickerChanged(open)
+        })
+    };
     let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
+    let label = if inline {
+        Element::from(SingleLineLabel::new(title.clone(), 13.0))
+    } else {
+        project_title_label(title.clone()).into()
+    };
     let anchor = button(
         row![
-            project_title_label(title.clone()),
+            label,
             icon_svg(icon, 11.0).style(icon_btn_svg_style),
         ]
         .spacing(5)
+        .height(if inline { Length::Fill } else { Length::Shrink })
         .align_y(Alignment::Center),
     )
     .on_press(change(!open))
     .padding([0, 8])
-    .width(Length::Fill)
-    .style(icon_btn_style);
+    .width(if inline { Length::Fixed(115.0) } else { Length::Fill });
+    let anchor = if inline {
+        anchor.height(26.0).style(desktop_git_ui::git_panel::header::worktree_button_style)
+    } else {
+        anchor.style(icon_btn_style)
+    };
     if !open {
         return title_tooltip(anchor, title, tooltip::Position::Right);
     }

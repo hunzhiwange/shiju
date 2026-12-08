@@ -2,7 +2,11 @@ use crate::git_panel::messages::UiMessage;
 use crate::message_git::messages as message;
 use crate::page::Message;
 pub(super) fn map(value: UiMessage<Message>) -> Message {
-    match value {
+    map_into(value, std::convert::identity)
+}
+
+pub(super) fn map_into<E>(value: UiMessage<E>, map: impl Fn(Message) -> E) -> E {
+    let message = match value {
         UiMessage::CommitDescriptionEditorAction(value) => {
             Message::Git(message::GitMessage::CommitDescriptionEditorAction(value))
         }
@@ -49,6 +53,7 @@ pub(super) fn map(value: UiMessage<Message>) -> Message {
         UiMessage::ToggleHalfFullscreen => Message::Git(message::GitMessage::ToggleHalfFullscreen),
         UiMessage::OpenTerminal => Message::OpenTerminal,
         UiMessage::ToggleSummary => Message::ToggleSummary,
-        UiMessage::External(value) => value,
-    }
+        UiMessage::External(value) => return value,
+    };
+    map(message)
 }

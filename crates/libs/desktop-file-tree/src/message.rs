@@ -50,6 +50,7 @@ FileTreeSelected { project_path: String, path: String, directory: bool, modifier
 OpenChangedFile(String),
 ToggleTreeDir(String),
 FileManagerShowChanges(bool),
+FileManagerFilterChanged(String),
 FileManagerRefreshChanges,
 FileManagerRefreshFileTree,
 

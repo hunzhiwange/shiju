@@ -23,7 +23,7 @@ use desktop_ui_controls::tooltip::project_tooltip;
 use super::{row_layout, tree_gutter};
 use crate::icons::{file_icon_for, static_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
-use crate::model::FileTreeNode;
+use crate::model::{FileTreeNode, matches_file_filter, normalize_file_filter};
 use crate::widgets::RightClickArea;
 use crate::{FileTreeView, Message, ProjectMessage, message};
 
@@ -116,32 +116,19 @@ pub(super) fn tree_file_button_style(
     button_style(theme, background)
 }
 
-pub(super) fn changes_directory_button_style(
-    theme: &Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    let background = match status {
-        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
-            Some(primary_background(theme, 0.10))
-        }
-        _ => None,
-    };
-    button_style(theme, background)
-}
-
-pub(super) fn changes_file_button_style(
+pub(super) fn changes_row_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
     selected: bool,
 ) -> iced::widget::button::Style {
-    let background = match status {
-        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
-            Some(primary_background(theme, 0.10))
-        }
-        _ if selected => Some(primary_background(theme, 0.10)),
-        _ => None,
-    };
-    button_style(theme, background)
+    let background = (selected || status == button::Status::Pressed)
+        .then(|| primary_background(theme, 0.10));
+    let mut style = button_style(theme, background);
+    if status == button::Status::Hovered {
+        let palette = theme.palette();
+        style.text_color = iced::theme::palette::readable(palette.background, palette.primary);
+    }
+    style
 }
 
 /// 目录落点使用主题主色，明暗主题均保持文本对比度。
@@ -238,6 +225,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         prefix: String,
         depth: usize,
         project_root: &'a str,
+        filtering: bool,
     ) -> Element<'a, Message> {
         let mut col = column![].spacing(0).width(Length::Fill);
         if let Some(draft) = app.file_tree_create.filter(|draft| draft.root == project_root) {
@@ -257,12 +245,12 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             let full =
                 if prefix.is_empty() { name.clone() } else { format!("{}/{}", prefix, name) };
             // 检查当前目录是否处于展开状态
-            let expanded = app.file_tree_expanded_set.contains(&full);
+            let expanded = filtering || app.file_tree_expanded_set.contains(&full);
             let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
                 col = col.push(super::inline_rename::view(app, depth, true, expanded));
                 if expanded {
-                    col = col.push(render_dir(app, child_node, full, depth + 1, project_root));
+                    col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering));
                 }
                 continue;
             }
@@ -350,7 +338,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             col = col.push(item);
             // 如果目录已展开，递归渲染子目录内容
             if expanded {
-                col = col.push(render_dir(app, child_node, full, depth + 1, project_root));
+                col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering));
             }
         }
 
@@ -444,7 +432,9 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     let Some(root) = app.project_path.as_deref().filter(|root| !root.is_empty()) else {
         return empty().into();
     };
-    let collapsed = app.collapsed_project_roots.contains(root);
+    let query = normalize_file_filter(app.file_filter);
+    let filtering = !query.is_empty();
+    let collapsed = !filtering && app.collapsed_project_roots.contains(root);
     let mut list = column![project_directory_row(app, root, collapsed)].width(Length::Fill);
     if collapsed {
         return list.into();
@@ -457,11 +447,20 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             &fallback
         }
     };
+    let filtered;
+    let tree = if filtering {
+        filtered = tree.filtered(&query);
+        &filtered
+    } else {
+        tree
+    };
 
     let creating_at_root =
         app.file_tree_create.is_some_and(|draft| draft.root == root && draft.parent == root);
     if tree.has_entries() || creating_at_root {
-        list = list.push(render_dir(app, tree, String::new(), 1, root));
+        list = list.push(render_dir(app, tree, String::new(), 1, root, filtering));
+    } else if filtering {
+        list = list.push(no_matching_files(app));
     } else {
         list = list.push(tree_gutter::view(
             1,
@@ -632,6 +631,7 @@ pub(crate) fn build_changes_list_for<'a>(
         prefix: String,
         depth: usize,
         project_root: &'a str,
+        filtering: bool,
     ) -> Element<'a, Message> {
         let mut col = column![].spacing(0).width(Length::Fill);
 
@@ -642,12 +642,12 @@ pub(crate) fn build_changes_list_for<'a>(
             // 变更列表使用 "chg:" 前缀作为展开状态的键
             let key = format!("chg:{}", full);
             // 检查当前目录是否处于展开状态
-            let expanded = app.file_tree_expanded_set.contains(&key);
+            let expanded = filtering || app.file_tree_expanded_set.contains(&key);
             let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
                 col = col.push(super::inline_rename::view(app, depth, true, expanded));
                 if expanded {
-                    col = col.push(render_dir(app, child, full, depth + 1, project_root));
+                    col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering));
                 }
                 continue;
             }
@@ -659,8 +659,10 @@ pub(crate) fn build_changes_list_for<'a>(
             // 构建可点击的目录按钮，点击时切换展开/折叠状态
             let header_btn = button(container(header_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
-                .on_press(Message::Project(message::ProjectMessage::ToggleTreeDir(key.clone())))
-                .style(changes_directory_button_style)
+                .on_press_maybe((!filtering).then_some(Message::Project(
+                    message::ProjectMessage::ToggleTreeDir(key),
+                )))
+                .style(|theme, status| changes_row_button_style(theme, status, false))
                 .width(Length::Fill);
 
             // 构建目录的绝对路径
@@ -701,7 +703,7 @@ pub(crate) fn build_changes_list_for<'a>(
             col = col.push(item);
             // 如果目录已展开，递归渲染子目录内容
             if expanded {
-                col = col.push(render_dir(app, child, full, depth + 1, project_root));
+                col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering));
             }
         }
 
@@ -734,7 +736,7 @@ pub(crate) fn build_changes_list_for<'a>(
             let btn = button(container(content_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
                 .on_press(Message::Project(message::ProjectMessage::OpenChangedFile(rel_for_open)))
-                .style(move |theme, status| changes_file_button_style(theme, status, selected))
+                .style(move |theme, status| changes_row_button_style(theme, status, selected))
                 .width(Length::Fill);
 
             let abs_for_click = abs.clone();
@@ -776,10 +778,21 @@ pub(crate) fn build_changes_list_for<'a>(
     // 初始化目录树根节点
     let mut tree = DirNode::default();
     // 将所有变更文件路径插入目录树
-    for f in files {
+    let query = normalize_file_filter(app.file_filter);
+    for f in files.iter().filter(|path| matches_file_filter(path, &query)) {
         insert_path(&mut tree, f);
     }
 
+    if !query.is_empty() && tree.children.is_empty() && tree.files.is_empty() {
+        return no_matching_files(app);
+    }
+
     // 渲染变更文件树
-    render_dir(app, tree, String::new(), 0, root)
+    render_dir(app, tree, String::new(), 0, root, !query.is_empty())
+}
+
+fn no_matching_files(app: FileTreeView<'_>) -> Element<'_, Message> {
+    container(text(I18n::new(app.desktop_locale).__("没有匹配的文件")).size(13))
+        .padding(10)
+        .into()
 }

@@ -5,9 +5,10 @@ use super::repository_ops::{RemoteAction, remote_action_label};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::{
-    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_muted_text_style,
+    icon_svg, primary_action_btn_style, settings_muted_text_style,
 };
 use super::messages::UiMessage as Message;
+use super::ui::secondary_action_button_style;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Space, button, column, container, responsive, row, scrollable, svg, text, tooltip};
 use iced::{Alignment, Border, Color, Element, Font, Length, font};
@@ -87,11 +88,7 @@ fn action<External: Clone + 'static>(
         if primary && enabled {
             primary_action_btn_style(theme, status)
         } else {
-            let mut style = rounded_action_btn_style(theme, status);
-            if !enabled {
-                style.text_color = style.text_color.scale_alpha(0.45);
-            }
-            style
+            secondary_action_button_style(theme, status)
         }
     })
     .on_press_maybe(enabled.then_some(message))
@@ -223,7 +220,7 @@ fn selected_style(selected: bool) -> impl Fn(&iced::Theme, button::Status) -> bu
             };
             primary_action_btn_style(theme, status)
         } else {
-            rounded_action_btn_style(theme, status)
+            secondary_action_button_style(theme, status)
         };
         style.border.radius = 7.0.into();
         style

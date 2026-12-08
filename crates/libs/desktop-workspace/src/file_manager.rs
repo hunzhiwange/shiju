@@ -2,6 +2,7 @@
 #[derive(Debug, Default)]
 pub struct FileManagerState {
     pub file_manager_show_changes: bool,
+    pub file_filter: String,
     pub file_manager_refresh_frame: usize,
     pub file_manager_changes_refreshing: bool,
     pub file_manager_file_tree_refreshing: bool,

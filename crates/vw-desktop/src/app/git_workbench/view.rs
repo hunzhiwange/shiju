@@ -13,6 +13,7 @@ use desktop_editor::components::preview_panel::view::{
     markdown_content::{MarkdownContent, render_preview},
 };
 use desktop_git_ui::git_panel::types::GitWorktreeOption;
+use desktop_git_ui::git_panel::ui::secondary_action_button_style;
 use desktop_git_ui::page;
 use desktop_i18n::I18n;
 use desktop_navigation::view_layout::drag::HorizontalPane;
@@ -31,9 +32,9 @@ use iced::widget::{
     Space, button, column, container, mouse_area, pane_grid, responsive, row, scrollable, text,
     tooltip,
 };
-use iced::{Alignment, Element, Length, Theme};
+use iced::{Alignment, Element, Length, Padding, Theme};
 
-const WORKSPACE_PADDING: u16 = 10;
+const WORKSPACE_PADDING: Padding = Padding { top: 10.0, right: 4.0, bottom: 10.0, left: 4.0 };
 const FILE_DIVIDER_HIT_WIDTH: f32 = 13.0;
 const DEFAULT_FILE_MANAGER_WIDTH: f32 = 270.0;
 
@@ -171,8 +172,10 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
             .height(Length::Fill)
             .into()
         } else {
-            let available_width =
-                size.width - 2.0 * f32::from(WORKSPACE_PADDING) - FILE_DIVIDER_HIT_WIDTH;
+            let available_width = size.width
+                - WORKSPACE_PADDING.left
+                - WORKSPACE_PADDING.right
+                - FILE_DIVIDER_HIT_WIDTH;
             let min_width = 180.0;
             let max_width = (available_width - 240.0).min(600.0);
             let width = app
@@ -291,6 +294,7 @@ fn file_manager(app: &App) -> Element<'_, Message> {
         file_manager_changes_refreshing: files.changes_refreshing,
         file_manager_file_tree_refreshing: files.files_refreshing,
         file_manager_show_changes: !files.show_all_files,
+        file_filter: &files.file_filter,
         file_index: &[],
         file_tree_model: Some(&files.tree),
         desktop_locale: app.general_settings.desktop_locale,
@@ -451,7 +455,7 @@ fn map_git(state: &Workbench, event: page::Message) -> Message {
         page::Message::OpenUrl(value) => {
             Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value))
         }
-        page::Message::OpenTerminal | page::Message::None | page::Message::SelectProject(_) => {
+        page::Message::OpenTerminal | page::Message::None => {
             Message::None
         }
     }
@@ -511,35 +515,10 @@ pub(crate) fn with_overlays<'a>(app: &'a App, root: Element<'a, Message>) -> Ele
     )
 }
 
-pub(crate) fn inline_project_picker(app: &App) -> Option<Element<'static, page::Message>> {
-    let current = app.navigation_tabs.project_path.clone()?;
-    let paths = &app.workspace_state.recent_projects;
-    if !paths.iter().any(|path| path != &current) {
-        return None;
-    }
-    let label = |path: &str| {
-        desktop_workspace::basic::display_name_for_path(
-            &app.workspace_state.recent_projects_meta,
-            path,
-        )
-    };
-    let mut options = paths.clone();
-    if !options.contains(&current) {
-        options.insert(0, current.clone());
-    }
-    Some(
-        settings_select(options, Some(current.clone()), page::Message::SelectProject)
-            .trigger_label(label(&current))
-            .disabled(git_busy(&app.git))
-            .width(115)
-            .height(26.0)
-            .menu_min_width(420.0)
-            .format_option_tooltips(|path| format!("{}\n{path}", label(path)))
-            .into(),
-    )
-}
-
-fn panel<'a>(content: impl Into<Element<'a, Message>>, padding: u16) -> Element<'a, Message> {
+fn panel<'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: impl Into<Padding>,
+) -> Element<'a, Message> {
     container(content)
         .padding(padding)
         .width(Length::Fill)
@@ -571,7 +550,7 @@ fn action<'a>(icon: Icon, label: &'static str, event: Option<Event>) -> Element<
     tooltip(
         button(icon_svg(icon, 14.0))
             .padding([6, 7])
-            .style(rounded_action_btn_style)
+            .style(secondary_action_button_style)
             .on_press_maybe(event.map(message)),
         container(text(label).size(12)).padding(6).style(container::bordered_box),
         tooltip::Position::Bottom,

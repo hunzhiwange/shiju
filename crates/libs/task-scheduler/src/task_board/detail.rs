@@ -80,22 +80,6 @@ pub fn task_reply_executions(task: &StoredAgentTask) -> Result<BTreeMap<String, 
     Ok(read_collaboration(task.metadata.get(COLLABORATION_KEY))?.reply_executions)
 }
 
-/// New result comments refer to their request by stable ID. Older turns keep the
-/// response on the turn itself.
-pub fn task_reply_responses(task: &StoredAgentTask) -> std::collections::HashMap<&str, &str> {
-    task.metadata[COLLABORATION_KEY]["comments"].as_array().into_iter().flatten()
-        .filter_map(|comment| {
-            if comment["deleted"].as_bool() == Some(true) {
-                return None;
-            }
-            Some((
-                comment["agent_comment"]["trigger_comment_id"].as_str()?,
-                comment["body"].as_str()?,
-            ))
-        })
-        .collect()
-}
-
 pub(super) fn validate_metadata_key(key: &str) -> Result<()> {
     ensure!(
         !matches!(

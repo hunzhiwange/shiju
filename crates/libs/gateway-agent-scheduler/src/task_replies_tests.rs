@@ -4,52 +4,12 @@ use session_port::chat_stream::GatewayChatStreamCollected;
 use task_scheduler::runner::gateway_executor::{
     GatewayChatStreamClient, GatewayFuture, TaskWorktreePoolService,
 };
+use task_scheduler::task_board::detail::TaskReplyExecution;
 use tokio::sync::{mpsc, oneshot};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_HANDOFF_OPTION};
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_transport::{ProjectScope, TenantScope, UserId};
-
-#[test]
-fn task_reply_turn_options_followup_keeps_discussion_when_model_changes() {
-    let turn = |id: &str, author: &str, session: &str, text: &str| -> Comment {
-        serde_json::from_value(json!({
-            "id": id, "author": author, "body": text, "created_at_ms": 1,
-            "agent_turn": {"agent": "profile:main", "session_id": session, "status": "completed"},
-        }))
-        .unwrap()
-    };
-    let detail: Detail = serde_json::from_value(json!({
-        "created_at_ms": 1,
-        "updated_at_ms": 2,
-        "collaboration": {"comments": [
-            turn("earlier", "viewer", "current", "Analyze this"),
-            turn("other-session", "viewer", "old", "Old topic"),
-            turn("other-user", "colleague", "current", "Their question"),
-        ]},
-    }))
-    .unwrap();
-    let latest = turn("latest", "viewer", "current", "Continue analyzing");
-
-    assert_eq!(
-        previous_replies(
-            &detail,
-            &latest,
-            latest.agent_turn.as_ref().unwrap(),
-            &HashMap::from([
-                ("earlier", "First finding"),
-                ("other-session", "Old finding"),
-                ("other-user", "Their finding"),
-            ]),
-        ),
-        vec![
-            json!({"role": "user", "content": "Analyze this"}),
-            json!({"role": "assistant", "content": "First finding"}),
-            json!({"role": "user", "content": "Old topic"}),
-            json!({"role": "assistant", "content": "Old finding"}),
-        ],
-    );
-}
 
 type RequestReceiver = mpsc::UnboundedReceiver<CapturedReply>;
 
@@ -103,6 +63,7 @@ impl GatewayExecutorHost for ReplyHost {
                 options.acp_model_source.get_or_insert(AcpModelSource::CliLocal);
                 Some("codex".into())
             }
+            "profile:acp-claude" => Some("claude".into()),
             _ => anyhow::bail!("unknown agent"),
         };
         if options.acp_model_source != Some(AcpModelSource::CliLocal) {
@@ -321,9 +282,11 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
     assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["tool_ids"], json!(["Read"]));
     assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["skill_ids"], json!(["project-skill"]));
     assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["mcp_tool_ids"], json!([]));
-    assert!(second.body.messages.iter().any(|message| message["content"] == "First result"));
+    assert_eq!(second.body.messages.len(), 1);
     let prompt = second.body.messages.last().unwrap()["content"].as_str().unwrap();
     assert!(prompt.contains("Discussion root"));
+    assert!(prompt.contains("Discussion queued"));
+    assert!(!prompt.contains("First result"));
     assert!(prompt.contains("Write only the user-facing result"));
 
     let restart = comment(
@@ -338,7 +301,7 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
     let restarted = next_reply(&mut receiver).await;
     assert!(restarted.local_authorized);
     assert!(second.cancellation.is_cancelled());
-    assert_eq!(restarted.body.session_id, second.body.session_id);
+    assert_ne!(restarted.body.session_id, second.body.session_id);
     let detail = save(restart).await?;
     for (id, status) in [("first", Status::Completed), ("queued", Status::Stopped)] {
         let turn = detail
@@ -357,22 +320,30 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
     assert!(restarted.cancellation.is_cancelled());
 
     let mut previous_acp_session = None;
-    for (comment_id, source, model) in [
-        ("cli", AcpModelSource::CliLocal, None),
-        ("managed", AcpModelSource::SessionModel, Some("connection/acp")),
+    let managed = AcpModelSource::SessionModel;
+    for (comment_id, agent, source, model) in [
+        ("cli", "acp-codex", AcpModelSource::CliLocal, None),
+        ("managed", "acp-codex", managed, Some("connection/acp")),
+        ("claude-first", "acp-claude", managed, Some("connection/acp")),
+        ("claude-second", "acp-claude", managed, Some("connection/acp")),
     ] {
         let request = comment(comment_id, None, Some(json!({
-            "agent": "profile:acp-codex", "mode": "queue", "execution": {"acp_model_source": source, "model": model},
+            "agent": format!("profile:{agent}"), "mode": "queue",
+            "execution": {"acp_model_source": source, "model": model},
         })));
         let local_authorized = source == AcpModelSource::SessionModel;
         LOCAL_AUTHORIZED.scope(local_authorized, save(request)).await?;
         let acp = next_reply(&mut receiver).await;
         assert_eq!(acp.local_authorized, local_authorized);
-        assert_eq!(acp.body.agent.as_deref(), Some("acp-codex"));
+        assert_eq!(acp.body.agent.as_deref(), Some(agent));
         assert_eq!(acp.body.acp_model_source, source);
         assert_eq!(acp.body.model.as_deref(), model);
         assert_ne!(acp.body.session_id, previous_acp_session);
         previous_acp_session = acp.body.session_id;
+        assert_eq!(acp.body.messages.len(), 1);
+        let prompt = acp.body.messages[0]["content"].as_str().unwrap();
+        assert!(prompt.contains(&format!("Discussion {comment_id}")));
+        assert!(!prompt.contains("ACP response"));
         assert_eq!(acp.body.options.as_ref().unwrap()["full_access"], false);
         acp.finish.send("ACP response").unwrap();
     }

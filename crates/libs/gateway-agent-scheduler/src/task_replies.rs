@@ -8,20 +8,18 @@ use task_scheduler::runner::local::{
     ExecutionShutdownUnconfirmed, LocalAgentExecutionRequest, LocalAgentWorkspace,
     execution_metadata_string,
 };
-use task_scheduler::task_board::detail::{
-    PendingTaskReply, TaskReplyExecution, TaskReplyTrace, task_reply_executions, task_reply_responses,
-};
+use task_scheduler::task_board::detail::{PendingTaskReply, TaskReplyTrace, task_reply_executions};
 use tokio_util::sync::CancellationToken;
-use vw_api_task_lifecycle::step_workflow::StepAgentExecutionOptions;
 use vw_api_agent_scheduler::{
     AgentSchedulerScope, AgentSchedulerTaskAgentTurnDto as Turn,
-    AgentSchedulerTaskAgentTurnStatus as Status, AgentSchedulerTaskCommentDto as Comment,
-    AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskDetailDto as Detail,
-    AgentSchedulerTaskReplyExecutionDto as Execution, AgentSchedulerTaskReplyMode as Mode,
+    AgentSchedulerTaskAgentTurnStatus as Status, AgentSchedulerTaskDetailChange as Change,
+    AgentSchedulerTaskDetailDto as Detail, AgentSchedulerTaskReplyExecutionDto as Execution,
+    AgentSchedulerTaskReplyMode as Mode, AgentSchedulerTaskReplyOptions,
     AgentSchedulerTaskReplySession as Session, AgentSchedulerTaskReplyStepDto as Step,
-    AgentSchedulerTaskReplyOptions, AgentSchedulerTaskReplyTarget, TASK_REPLY_PROFILE_PREFIX,
+    AgentSchedulerTaskReplyTarget, TASK_REPLY_PROFILE_PREFIX,
 };
 use vw_api_chat::chat::TASK_REPLY_SESSION_PREFIX;
+use vw_api_task_lifecycle::step_workflow::StepAgentExecutionOptions;
 
 #[cfg(test)]
 #[path = "task_replies_tests.rs"]
@@ -55,7 +53,6 @@ impl ReplyQueues {
     ) {
         let queues = self.0.lock().unwrap_or_else(|error| error.into_inner());
         let scope = context.scope().project_scope();
-        let author = scope.user_id().as_ref();
         for comment in &mut detail.collaboration.comments {
             let Some(turn) = comment.agent_turn.as_mut() else { continue };
             if !matches!(turn.status, Status::Queued | Status::Running) {
@@ -84,14 +81,6 @@ impl ReplyQueues {
                 } else if let Some(queue) = queues.get(&key) {
                     detail.reply_active_turn_id = queue.active.as_ref().map(|(id, _)| id.clone());
                     Session::Busy
-                } else if detail.collaboration.comments.iter().any(|comment| {
-                    comment.author == author
-                        && comment.agent_turn.as_ref().is_some_and(|turn| {
-                            turn.agent == *agent
-                                && matches!(turn.status, Status::Completed | Status::Stopped)
-                        })
-                }) {
-                    Session::Idle
                 } else {
                     Session::Missing
                 };
@@ -212,7 +201,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 let execution = H::resolve_task_reply_execution(&context, &agent, options)
                     .await
                     .map_err(|_| ApiError::bad_request("agent or reply execution selection is unavailable"))?;
-                let executions = task_reply_executions(&task).map_err(map_scheduler_error)?;
                 let key = (context.scope().clone(), task_id.clone(), agent.clone());
                 let queues = self.reply_queues.0.lock().unwrap_or_else(|error| error.into_inner());
                 let queue = queues.get(&key);
@@ -236,7 +224,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                         return Err(ApiError::bad_request("the agent reply queue is full"));
                     }
                 }
-                let session_id = reply_session_id(&detail, author, &agent, &execution, &executions);
+                let session_id =
+                    format!("{TASK_REPLY_SESSION_PREFIX}{}", uuid::Uuid::new_v4().simple());
                 turn = Some(PendingTaskReply {
                     turn: Turn {
                         agent,
@@ -530,10 +519,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         };
         let mut body = gateway_local_agent_stream_request(&request);
         body.session_id = Some(turn.session_id.clone().into());
-        let history = previous_replies(&detail, comment, turn, &task_reply_responses(&task));
-        if !history.is_empty() {
-            drop(body.messages.splice(..0, history));
-        }
         if let Some(options) = body.options.as_mut().and_then(Value::as_object_mut) {
             options.remove("acp_force_new_session");
             options.insert("full_access".into(), json!(false));
@@ -544,34 +529,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             .await?;
         Ok(result.output)
     }
-}
-
-fn previous_replies(
-    detail: &Detail,
-    comment: &Comment,
-    turn: &Turn,
-    responses: &HashMap<&str, &str>,
-) -> Vec<Value> {
-    let comments = &detail.collaboration.comments;
-    let end = comments.iter().position(|prior| prior.id == comment.id).unwrap_or(comments.len());
-    let mut replies: Vec<_> = comments[..end]
-        .iter().rev().filter_map(|prior| {
-            let prior_turn = prior.agent_turn.as_ref()?;
-            if prior.deleted || prior.author != comment.author
-                || (prior_turn.session_id != turn.session_id
-                    && (prior_turn.agent != turn.agent || prior.reply_to != comment.reply_to))
-            {
-                return None;
-            }
-            let response = responses.get(prior.id.as_str()).copied()
-                .unwrap_or(&prior_turn.response);
-            (!response.is_empty()).then_some((prior.body.as_str(), response))
-        }).take(3).collect();
-    replies.reverse();
-    replies.into_iter().flat_map(|(prompt, response)| [
-        json!({"role": "user", "content": prompt}),
-        json!({"role": "assistant", "content": response.chars().take(4_000).collect::<String>()}),
-    ]).collect()
 }
 
 fn is_archived(task: &StoredAgentTask) -> bool {
@@ -608,28 +565,4 @@ fn normalize_options(options: &mut AgentSchedulerTaskReplyOptions) -> Result<(),
         ids.dedup();
     }
     Ok(())
-}
-
-fn reply_session_id(
-    detail: &Detail,
-    author: &str,
-    agent: &str,
-    execution: &TaskReplyExecution,
-    executions: &BTreeMap<String, TaskReplyExecution>,
-) -> String {
-    detail.collaboration.comments.iter().rev()
-        .filter(|comment| !comment.deleted && comment.author == author)
-        .filter_map(|comment| comment.agent_turn.as_ref().map(|turn| (comment, turn)))
-        .find(|(_, turn)| turn.agent == agent)
-        .filter(|(comment, _)| executions.get(&comment.id).is_some_and(|bound| {
-            // CLI-local model selection is owned by the external host and has no pinned ID.
-            execution.options.model.is_some()
-                && bound.backend == execution.backend
-                && bound.options.acp_model_source == execution.options.acp_model_source
-                && bound.options.model == execution.options.model
-        }))
-        .map_or_else(
-            || format!("{TASK_REPLY_SESSION_PREFIX}{}", uuid::Uuid::new_v4().simple()),
-            |(_, turn)| turn.session_id.clone(),
-        )
 }

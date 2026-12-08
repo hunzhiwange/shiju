@@ -1055,7 +1055,9 @@ pub(super) fn with_field_modal<'a>(
     app: &'a App,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_with_escape;
+    use desktop_ui_controls::system_settings_common::panels::{
+        settings_inactive_view, settings_modal_overlay_with_escape,
+    };
     let state = &app.task_board.detail;
     let Some(task) = app.task_board.task_board_viewing_logs.as_ref() else {
         return base;
@@ -1087,8 +1089,11 @@ pub(super) fn with_field_modal<'a>(
         );
     }
     if let Some(editor) = &state.time_tracking_editor {
-        return time_tracking::modal(app, i18n, task, editor, base);
+        return stack![settings_inactive_view(base), time_tracking::modal(app, i18n, task, editor)]
+            .into();
     }
+    // Keep the detail page in the same stack slot when the time tracking modal opens.
+    let base = stack![base].into();
     if let Some(draft) = &state.prompt_draft
         && state.editor.is_none()
         && !task.archived

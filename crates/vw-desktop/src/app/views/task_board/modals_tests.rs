@@ -89,6 +89,80 @@ async fn task_board_modal_form_controls_render_and_apply_settings() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn time_tracking_dialogs_preserve_detail_scroll() {
+    use super::super::detail::with_field_modal;
+    use desktop_task_board::detail::time_tracking::Editor;
+    use iced::advanced::widget::{Operation, operation};
+    use iced::widget::{Id, Space, scrollable};
+    use iced::{Rectangle, Size, Vector};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    const SIDEBAR: &str = "test-task-properties";
+
+    #[derive(Default)]
+    struct ScrollOffset(Option<f32>);
+
+    impl Operation for ScrollOffset {
+        fn traverse(&mut self, children: &mut dyn FnMut(&mut dyn Operation)) {
+            children(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _: Rectangle,
+            _: Rectangle,
+            translation: Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&Id::new(SIDEBAR)) {
+                self.0 = Some(translation.y);
+            }
+        }
+    }
+
+    fn view(app: &App) -> Element<'_, Message> {
+        let sidebar = scrollable(Space::new().height(900))
+            .id(SIDEBAR)
+            .width(Length::Fill)
+            .height(Length::Fill);
+        with_field_modal(app, sidebar.into())
+    }
+
+    let mut app = test_app();
+    let task = Task::new(1);
+    app.navigation_panels.show_system_settings = false;
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.task_board.detail.project = "/project".into();
+    app.task_board.detail.task_id.clone_from(&task.id);
+    app.task_board.task_board_viewing_logs = Some(task);
+    let mut renderer = help_rollout::renderer().await;
+    let size = Size::new(800.0, 600.0);
+    for editor in [Editor::tracking(&Default::default()), Editor::new_log("log".into())] {
+        let mut ui = UserInterface::build(view(&app), size, Cache::new(), &mut renderer);
+        let mut scroll = operation::scrollable::scroll_to(
+            Id::new(SIDEBAR),
+            operation::scrollable::AbsoluteOffset { x: None, y: Some(160.0) },
+        );
+        ui.operate(&renderer, &mut scroll);
+        let cache = ui.into_cache();
+
+        app.task_board.detail.time_tracking_editor = Some(editor);
+        let mut ui = UserInterface::build(view(&app), size, cache, &mut renderer);
+        let mut offset = ScrollOffset::default();
+        ui.operate(&renderer, &mut offset);
+        assert_eq!(offset.0, None);
+        let cache = ui.into_cache();
+
+        app.task_board.detail.time_tracking_editor = None;
+        let mut ui = UserInterface::build(view(&app), size, cache, &mut renderer);
+        ui.operate(&renderer, &mut offset);
+        assert_eq!(offset.0, Some(160.0));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app::views::task_board) mod help_rollout {
     use super::*;
     use crate::app::i18n::I18n;

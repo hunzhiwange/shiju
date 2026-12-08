@@ -25,9 +25,9 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, icon_svg, primary_action_btn_style, rounded_action_btn_style,
     settings_close_button, settings_error_banner, settings_field_label,
     settings_flexible_row_with_label, settings_modal_card_style, settings_modal_header,
-    settings_modal_layout, settings_modal_overlay_with_escape,
+    settings_modal_layout, settings_modal_overlay,
     settings_modal_overlay_with_escape_and_backdrop_dismiss, settings_tab_button,
-    settings_text_editor, settings_text_input,
+    settings_text_editor, settings_text_input, with_settings_modal_escape,
 };
 use iced::widget::{
     Column, Space, Svg, TextInput, button, column, container, hover, progress_bar, responsive, row,
@@ -209,7 +209,6 @@ pub(super) fn modal<'a>(
     i18n: I18n,
     task: &Task,
     editor: &'a Editor,
-    base: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let state = &app.task_board.detail;
     let pending = state.write_pending();
@@ -269,7 +268,8 @@ pub(super) fn modal<'a>(
         .width(Length::Fill)
         .max_width(600)
         .height(height);
-    let base = settings_modal_overlay_with_escape(base, close, card);
+    let modal =
+        with_settings_modal_escape(settings_modal_overlay(None, close.clone(), card), close);
     match &editor.overlay {
         Some(Overlay::DatePicker(field, picker)) => {
             let label = match (&editor.draft, field) {
@@ -277,9 +277,9 @@ pub(super) fn modal<'a>(
                 (_, Input::End) => "结束时间",
                 _ => "开始时间",
             };
-            date_picker(i18n, i18n.__(label), picker, base)
+            date_picker(i18n, i18n.__(label), picker, modal)
         }
-        None => base,
+        None => modal,
     }
 }
 

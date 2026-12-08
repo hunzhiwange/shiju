@@ -116,7 +116,9 @@ pub(in crate::app::message) fn visible_editor(app: &App) -> Option<&PreviewTab> 
         _ => false,
     };
     let path = app.navigation_tabs.active_preview_path.as_deref()?;
-    visible.then(|| app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == path)).flatten()
+    visible.then(|| app.navigation_tabs.preview_tabs.iter().find(|tab| {
+        tab.path == path && tab.editor.markdown_preview().is_none()
+    })).flatten()
 }
 
 pub(crate) fn focused_context(app: &App) -> Option<EditorFocus> {

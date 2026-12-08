@@ -7,6 +7,9 @@ use super::{Workbench, message, update_git};
 use crate::app::message::{GitMessage, PreviewMessage};
 use crate::app::{App, Message, PreviewAutoSaveMode, Screen};
 use desktop_editor::components::editor::Editor;
+use desktop_editor::components::markdown_editor::{
+    PreviewDocument, is_markdown_extension, parse_preview,
+};
 use desktop_editor::components::preview_panel::view::{
     Message as EditorTool, options::EditorPopover,
 };
@@ -97,7 +100,55 @@ pub(super) struct Preview {
 
 pub(super) enum PreviewContent {
     Editor(Document),
-    ReadOnly { text: String, truncated: bool },
+    ReadOnly {
+        text: String,
+        truncated: bool,
+        markdown: bool,
+        markdown_preview: Option<PreviewDocument>,
+    },
+}
+
+impl PreviewContent {
+    fn read_only(path: &str, text: String, truncated: bool) -> Self {
+        let markdown = Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(is_markdown_extension);
+        Self::ReadOnly { text, truncated, markdown, markdown_preview: None }
+    }
+
+    pub(super) fn markdown_preview_mode(&self) -> Option<bool> {
+        match self {
+            Self::Editor(document) => document
+                .editor
+                .supports_markdown_preview()
+                .then(|| document.editor.markdown_preview().is_some()),
+            Self::ReadOnly { markdown, markdown_preview, .. } => {
+                markdown.then(|| markdown_preview.is_some())
+            }
+        }
+    }
+
+    pub(super) fn markdown_preview(&self) -> Option<(&str, &PreviewDocument)> {
+        match self {
+            Self::Editor(document) => document.editor.markdown_preview(),
+            Self::ReadOnly { text, markdown_preview, .. } => {
+                markdown_preview.as_ref().map(|document| (text.as_str(), document))
+            }
+        }
+    }
+
+    fn toggle_markdown_preview(&mut self) {
+        match self {
+            Self::Editor(document) => document.editor.toggle_markdown_preview(),
+            Self::ReadOnly { text, markdown: true, markdown_preview, .. } => {
+                if markdown_preview.take().is_none() {
+                    *markdown_preview = Some(parse_preview(text));
+                }
+            }
+            Self::ReadOnly { .. } => {}
+        }
+    }
 }
 
 pub(super) struct Document {
@@ -902,7 +953,7 @@ fn finish_open(
     };
     tab.content = Some(result.map(|(text, truncated)| {
         if truncated {
-            return PreviewContent::ReadOnly { text, truncated };
+            return PreviewContent::read_only(&tab.title, text, truncated);
         }
         let syntax = Path::new(&tab.title)
             .extension()
@@ -940,6 +991,7 @@ fn goto_location(tab: &mut Preview, epoch: u64) -> Task<Message> {
     let Some(document) = tab.document() else {
         return Task::none();
     };
+    document.editor.close_markdown_preview();
     document
         .editor
         .inner
@@ -963,6 +1015,9 @@ fn editor_update(app: &mut App, id: u64, event: iced_code_editor::Message) -> Ta
     else {
         return Task::none();
     };
+    if document.editor.markdown_preview().is_some() {
+        return Task::none();
+    }
     let may_edit = desktop_editor::preview::selection::editor_message_may_change_content(&event);
     let mode = app.preview_state.preview_auto_save_mode;
     let before =
@@ -1009,11 +1064,28 @@ fn editor_tool(app: &mut App, id: u64, action: EditorTool) -> Task<Message> {
         return open_in_standalone(app);
     }
     let files = &mut state.files;
+    if matches!(action, EditorTool::ToggleMarkdownPreview) {
+        files.editor_popover = None;
+        files.preview_menu = None;
+        if let Some(Ok(content)) = files
+            .previews
+            .iter_mut()
+            .find(|tab| tab.id == id)
+            .and_then(|tab| tab.content.as_mut())
+        {
+            content.toggle_markdown_preview();
+        }
+        return Task::none();
+    }
     let document = files.previews.iter_mut().find(|tab| tab.id == id).and_then(Preview::document);
     if let EditorTool::TogglePopover(kind) = action {
+        let has_editor = document.is_some();
+        if let Some(document) = document {
+            document.editor.close_markdown_preview();
+        }
         desktop_editor::message::editor::toggle_popover(
             &mut files.editor_popover,
-            document.is_some(),
+            has_editor,
             kind,
         );
         return editor_update(app, id, CodeEvent::CloseCommandPalette);
@@ -1030,8 +1102,14 @@ fn editor_tool(app: &mut App, id: u64, action: EditorTool) -> Task<Message> {
             let _ = document.editor.inner.update(&CodeEvent::CanvasFocusGained);
             event
         }
-        EditorTool::OpenSearch => CodeEvent::OpenSearch,
-        EditorTool::OpenReplace => CodeEvent::OpenSearchReplace,
+        EditorTool::OpenSearch => {
+            document.editor.close_markdown_preview();
+            CodeEvent::OpenSearch
+        }
+        EditorTool::OpenReplace => {
+            document.editor.close_markdown_preview();
+            CodeEvent::OpenSearchReplace
+        }
         EditorTool::SetOption(option, enabled) => {
             option.set(&mut document.editor.inner, enabled);
             return Task::none();
@@ -1041,7 +1119,10 @@ fn editor_tool(app: &mut App, id: u64, action: EditorTool) -> Task<Message> {
             return Task::none();
         }
         EditorTool::ToggleSettings => return editor::update(app, EditorMessage::ToggleSettings),
-        EditorTool::ClosePopover | EditorTool::TogglePopover(_) | EditorTool::OpenStandalone => {
+        EditorTool::ClosePopover
+        | EditorTool::TogglePopover(_)
+        | EditorTool::ToggleMarkdownPreview
+        | EditorTool::OpenStandalone => {
             return Task::none();
         }
     };
@@ -1127,7 +1208,9 @@ pub(crate) fn visible_editor(app: &App) -> Option<u64> {
     {
         return None;
     }
-    state.files.active_preview().filter(|tab| tab.editor().is_some()).map(|tab| tab.id)
+    state.files.active_preview().filter(|tab| {
+        tab.editor().is_some_and(|document| document.editor.markdown_preview().is_none())
+    }).map(|tab| tab.id)
 }
 
 pub(crate) fn focus_context_changed(app: &mut App, previous: Option<u64>) -> Task<Message> {
@@ -1346,6 +1429,7 @@ pub(crate) fn preview_diff_file(app: &mut App, path: String) -> Task<Message> {
 pub(crate) fn preview_snapshot(
     app: &mut App,
     key: String,
+    path: String,
     title: String,
     content: String,
 ) -> Task<Message> {
@@ -1362,7 +1446,7 @@ pub(crate) fn preview_snapshot(
     state.files.previews.push(Preview {
         id,
         title,
-        content: Some(Ok(PreviewContent::ReadOnly { text: content, truncated })),
+        content: Some(Ok(PreviewContent::read_only(&path, content, truncated))),
         location: None,
         source,
         request: id,

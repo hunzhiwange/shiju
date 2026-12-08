@@ -3,6 +3,7 @@
 //! 本模块负责预览内容、菜单、面包屑、LSP 标识或浮层宿主的局部构建。
 
 use super::ContentMessage as Message;
+use super::markdown_content::MarkdownContent;
 /// 重新导出 use iced::widget::image::{Handle as ImageHandle, Image}，让上层模块通过稳定路径访问。
 use iced::widget::image::{Handle as ImageHandle, Image};
 /// 重新导出 use iced::widget::mouse_area，让上层模块通过稳定路径访问。
@@ -16,7 +17,13 @@ use iced::widget::{container, scrollable, text};
 use iced::{Element, Length};
 
 /// 构建 content base 对应的 Iced 界面片段或中间数据。
-pub fn build_content_base<'a, External: Clone + 'static>(tab: Option<ContentTab<'a>>, active_path: bool, i18n: desktop_i18n::I18n, empty: Element<'a, Message<External>>, #[cfg(not(target_arch = "wasm32"))] overlay: Element<'a, Message<External>>) -> Element<'a, Message<External>> {
+pub fn build_content_base<'a, External: Clone + 'static>(
+    tab: Option<ContentTab<'a, External>>,
+    active_path: bool,
+    i18n: desktop_i18n::I18n,
+    empty: Element<'a, Message<External>>,
+    #[cfg(not(target_arch = "wasm32"))] overlay: Element<'a, Message<External>>,
+) -> Element<'a, Message<External>> {
     if active_path {
         if let Some(tab) = tab {
             let ext = std::path::Path::new(tab.path)
@@ -49,9 +56,18 @@ pub fn build_content_base<'a, External: Clone + 'static>(tab: Option<ContentTab<
                     .height(Length::Fill)
                     .into();
                 }
-                let editor_view = tab
-                    .editor
-                    .content_view(|e| Message::EditorEvent(e));
+                if let Some(preview) = tab.markdown_preview {
+                    let preview = preview.map(Message::External);
+                    let preview = if tab.truncated {
+                        iced::widget::column![text(i18n.__("文件较大，预览已截断。")), preview]
+                            .into()
+                    } else {
+                        preview
+                    };
+                    return MarkdownContent::previewing(preview);
+                }
+
+                let editor_view = tab.editor.content_view(Message::EditorEvent);
 
                 let editor_view: Element<'_, Message<External>> = if tab.truncated {
                     iced::widget::column![
@@ -66,17 +82,18 @@ pub fn build_content_base<'a, External: Clone + 'static>(tab: Option<ContentTab<
                     editor_view
                 };
                 #[cfg(not(target_arch = "wasm32"))]
-                {
+                let editor_view = {
                     let editor_stack = iced::widget::stack![editor_view, overlay];
-                    let editor_stack = mouse_area(editor_stack)
+                    mouse_area(editor_stack)
                         .on_enter(Message::MouseEntered)
-                        .on_exit(Message::MouseExited);
-                    container(editor_stack).width(Length::Fill).height(Length::Fill).into()
-                }
-
-                #[cfg(target_arch = "wasm32")]
-                {
-                    container(editor_view).width(Length::Fill).height(Length::Fill).into()
+                        .on_exit(Message::MouseExited)
+                };
+                let editor_view =
+                    container(editor_view).width(Length::Fill).height(Length::Fill).into();
+                if tab.editor.supports_markdown_preview() {
+                    MarkdownContent::editing(editor_view)
+                } else {
+                    editor_view
                 }
             }
         } else {
@@ -88,10 +105,11 @@ pub fn build_content_base<'a, External: Clone + 'static>(tab: Option<ContentTab<
     } else { empty }
 }
 
-pub struct ContentTab<'a> {
+pub struct ContentTab<'a, External> {
     pub path: &'a str,
     pub editor: &'a crate::components::editor::Editor,
     pub scroll_id: iced::widget::Id,
     pub truncated: bool,
     pub message: Option<String>,
+    pub markdown_preview: Option<Element<'a, External>>,
 }

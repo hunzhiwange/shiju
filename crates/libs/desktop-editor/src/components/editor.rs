@@ -30,6 +30,8 @@
 use iced::{Element, Task};
 use iced_code_editor::{CodeEditor, ContextMenuEntry, i18n, theme};
 
+use super::markdown_editor::{PreviewDocument, is_markdown_extension, parse_preview};
+
 mod focus_view;
 
 pub const APP_CONTEXT_MENU_INSERT_SELECTION: &str = "app.insert_selection";
@@ -55,6 +57,7 @@ pub struct Editor {
     lsp_attached: bool,
 
     preview_context_menu_configured: bool,
+    markdown_preview: Option<(String, PreviewDocument)>,
 }
 
 impl Editor {
@@ -84,6 +87,7 @@ impl Editor {
             #[cfg(not(target_arch = "wasm32"))]
             lsp_attached: false,
             preview_context_menu_configured: false,
+            markdown_preview: None,
         }
     }
 
@@ -101,6 +105,27 @@ impl Editor {
     /// ```
     pub fn content(&self) -> String {
         self.inner.content()
+    }
+
+    pub fn supports_markdown_preview(&self) -> bool {
+        is_markdown_extension(self.inner.syntax())
+    }
+
+    pub fn markdown_preview(&self) -> Option<(&str, &PreviewDocument)> {
+        self.markdown_preview.as_ref().map(|(source, document)| (source.as_str(), document))
+    }
+
+    pub fn toggle_markdown_preview(&mut self) {
+        if self.markdown_preview.take().is_none() && self.supports_markdown_preview() {
+            let source = self.content();
+            let document = parse_preview(&source);
+            self.markdown_preview = Some((source, document));
+            self.inner.lose_focus();
+        }
+    }
+
+    pub fn close_markdown_preview(&mut self) {
+        self.markdown_preview = None;
     }
 
     /// 设置编辑器字体

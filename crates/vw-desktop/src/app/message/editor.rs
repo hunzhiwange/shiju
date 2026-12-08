@@ -36,7 +36,10 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
         EditorMessage::Cut => edit_active_preview(app, iced_code_editor::Message::Cut),
         EditorMessage::Delete => edit_active_preview(app, iced_code_editor::Message::DeleteSelection),
         EditorMessage::Paste => {
-            let Some(tab_id) = active_preview(app).map(|tab| tab.scroll_id.clone()) else {
+            let Some(tab_id) = active_preview(app)
+                .filter(|tab| tab.editor.markdown_preview().is_none())
+                .map(|tab| tab.scroll_id.clone())
+            else {
                 return Task::none();
             };
             iced::clipboard::read().and_then(move |content| {
@@ -104,7 +107,10 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
         EditorMessage::TogglePopover(kind) => {
             let editor = app.navigation_tabs.preview_tabs.iter_mut()
                 .find(|tab| Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref())
-                .map(|tab| &mut tab.editor);
+                .map(|tab| {
+                    tab.editor.close_markdown_preview();
+                    &mut tab.editor
+                });
             desktop_editor::message::editor::open_popover(
                 editor, &mut app.preview_state.editor_popover, &mut app.preview_state.show_preview_context_menu,
                 &mut app.preview_state.preview_nav_popup, &mut app.preview_state.show_preview_settings,
@@ -198,7 +204,13 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
         message => {
             let editor = app.navigation_tabs.preview_tabs.iter_mut()
                 .find(|tab| Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref())
-                .map(|tab| &mut tab.editor);
+                .map(|tab| {
+                    if matches!(message, EditorMessage::OpenSearch | EditorMessage::OpenReplace) {
+                        tab.editor.close_markdown_preview();
+                    }
+                    &mut tab.editor
+                })
+                .filter(|editor| editor.markdown_preview().is_none());
             desktop_editor::message::editor::update(
                 editor, &mut app.preview_state.editor_popover, &mut app.preview_state.show_preview_settings, message,
             ).map(|event| match event {

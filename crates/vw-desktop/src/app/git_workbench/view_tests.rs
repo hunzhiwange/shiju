@@ -65,7 +65,7 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     let size = Size::new(550.0, 420.0);
     let theme = Theme::Light;
     let mut render = |app: &App| {
-        let mut view = file_preview(i18n, &app.git_workbench);
+        let mut view = file_preview(i18n, &app.git_workbench, &theme);
         tree.diff(view.as_widget());
         let node = view.as_widget_mut().layout(
             &mut tree,
@@ -172,8 +172,24 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     render(&app);
     dispatch(&mut app, files::Event::Opened(second, Err("Stale request".into())));
     assert!(app.git_workbench.files.active_preview().unwrap().content.is_none());
-    dispatch(&mut app, files::Event::Opened(second + 1, Ok(("说明\n".into(), false))));
+    dispatch(&mut app, files::Event::Opened(second + 1, Ok(("# 说明\n".into(), false))));
     assert!(matches!(app.git_workbench.files.active_preview().unwrap().content, Some(Ok(_))));
+    render(&app);
+    dispatch(&mut app, files::Event::EditorTool(second, Tool::ToggleMarkdownPreview));
+    dispatch(
+        &mut app,
+        files::Event::Editor(second, iced_code_editor::Message::Paste("ignored".into())),
+    );
+    let editor = &app.git_workbench.files.active_preview().unwrap().editor().unwrap().editor;
+    let (source, document) = editor.markdown_preview().unwrap();
+    assert_eq!(source, "# 说明\n");
+    assert!(!document.is_empty());
+    assert_eq!(editor.content(), source);
+    render(&app);
+    dispatch(&mut app, files::Event::EditorTool(second, Tool::OpenReplace));
+    let editor = &app.git_workbench.files.active_preview().unwrap().editor().unwrap().editor;
+    assert!(editor.markdown_preview().is_none());
+    assert!(editor.inner.is_dialog_open());
     render(&app);
     dispatch(&mut app, files::Event::ClosePreview(second));
     assert_eq!(app.git_workbench.files.active_preview().unwrap().id, first);
@@ -182,5 +198,23 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     assert_eq!(app.git_workbench.files.closing_preview_id, Some(first));
     dispatch(&mut app, files::Event::ConfirmClosePreview(true));
     assert!(app.git_workbench.files.active_preview().is_none());
+    render(&app);
+
+    let _ = files::preview_snapshot(
+        &mut app,
+        "snapshot-key".into(),
+        "README.MARKDOWN".into(),
+        "README.MARKDOWN @ revision".into(),
+        "# 历史版本".into(),
+    );
+    let snapshot = app.git_workbench.files.active_preview().unwrap();
+    assert!(snapshot.editor().is_none());
+    let snapshot_id = snapshot.id;
+    render(&app);
+    dispatch(&mut app, files::Event::EditorTool(snapshot_id, Tool::ToggleMarkdownPreview));
+    let snapshot = app.git_workbench.files.active_preview().unwrap();
+    let content = snapshot.content.as_ref().unwrap().as_ref().unwrap();
+    assert!(content.markdown_preview().is_some());
+    assert!(snapshot.editor().is_none());
     render(&app);
 }

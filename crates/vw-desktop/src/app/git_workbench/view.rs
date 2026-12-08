@@ -8,7 +8,10 @@ use crate::app::message::{ViewMessage, git::GitMessage};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
-use desktop_editor::components::preview_panel::view::{editor_popovers, header_tabs};
+use desktop_editor::components::preview_panel::view::{
+    editor_popovers, header_tabs,
+    markdown_content::{MarkdownContent, render_preview},
+};
 use desktop_git_ui::git_panel::types::GitWorktreeOption;
 use desktop_git_ui::page;
 use desktop_i18n::I18n;
@@ -143,7 +146,7 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
         let (git_actions, workspace) = if state.switching_branch {
             (None, centered(i18n.__("正在切换分支…")))
         } else if state.show_editor {
-            (None, file_preview(i18n, state))
+            (None, file_preview(i18n, state, &app.effective_editor_theme()))
         } else if state.repo.is_some() {
             let (actions, body) = page::workbench_view(&git_input(app));
             (
@@ -311,7 +314,7 @@ fn file_manager(app: &App) -> Element<'_, Message> {
     })
 }
 
-fn file_preview<'a>(i18n: I18n, state: &'a Workbench) -> Element<'a, Message> {
+fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<'a, Message> {
     let active = state.files.active_preview();
     let tabs = state.files.previews.iter().map(|tab| header_tabs::FileTab {
         key: tab.id,
@@ -366,13 +369,15 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench) -> Element<'a, Message> {
         return panel(column![tabs, centered(i18n.__("未选择文件"))].spacing(8), 9);
     };
     let editor = file.editor().map(|document| &document.editor.inner);
-    let open_standalone =
-        state.local() && file.path().is_some() && matches!(&file.content, Some(Ok(_)));
+    let loaded = file.content.as_ref().and_then(|result| result.as_ref().ok());
+    let markdown_mode = loaded.and_then(files::PreviewContent::markdown_preview_mode);
+    let open_standalone = state.local() && file.path().is_some() && loaded.is_some();
     let tools = editor_popovers::tools(
         editor,
         editor.is_none(),
         i18n,
         state.files.editor_popover,
+        markdown_mode,
         open_standalone,
     )
     .map(move |action| state.file_message(files::Event::EditorTool(file.id, action)));
@@ -387,20 +392,34 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench) -> Element<'a, Message> {
     ]
     .spacing(7)
     .align_y(Alignment::Center);
-    let body = match &file.content {
-        Some(Ok(files::PreviewContent::Editor(document))) => {
-            let id = file.id;
-            let epoch = state.epoch;
-            document.editor.content_view(move |event| {
-                message(Event::Files(epoch, files::Event::Editor(id, event)))
+    let body = if let Some((source, document)) =
+        loaded.and_then(files::PreviewContent::markdown_preview)
+    {
+        MarkdownContent::previewing(
+            render_preview(source, document, i18n, theme, |url| {
+                Message::View(ViewMessage::OpenUrlExternal(url))
             })
-        }
-        Some(Ok(files::PreviewContent::ReadOnly { text: content, .. })) => {
-            let font = if content.is_ascii() { iced::Font::MONOSPACE } else { iced::Font::DEFAULT };
-            vertical(text(content.as_str()).size(13).font(font).wrapping(Wrapping::Glyph))
-        }
-        Some(Err(error)) => centered(error),
-        None => centered(i18n.__("加载中")),
+            .id(files::PREVIEW_SCROLL_ID)
+            .into(),
+        )
+    } else {
+        let source = match &file.content {
+            Some(Ok(files::PreviewContent::Editor(document))) => {
+                let id = file.id;
+                let epoch = state.epoch;
+                document.editor.content_view(move |event| {
+                    message(Event::Files(epoch, files::Event::Editor(id, event)))
+                })
+            }
+            Some(Ok(files::PreviewContent::ReadOnly { text: content, .. })) => {
+                let font =
+                    if content.is_ascii() { iced::Font::MONOSPACE } else { iced::Font::DEFAULT };
+                vertical(text(content.as_str()).size(13).font(font).wrapping(Wrapping::Glyph))
+            }
+            Some(Err(error)) => centered(error),
+            None => centered(i18n.__("加载中")),
+        };
+        if markdown_mode.is_some() { MarkdownContent::editing(source) } else { source }
     };
     // 普通 Column 会检查子控件类型，避免加载提示与滚动区共用状态。
     panel(column![tabs, title, body].spacing(8), 9)

@@ -14,6 +14,7 @@ pub fn tools<'a>(
     read_only: bool,
     i18n: desktop_i18n::I18n,
     popover: Option<EditorPopover>,
+    markdown_preview: Option<bool>,
     open_standalone: bool,
 ) -> Element<'a, Message> {
     let mut tools = row![].spacing(4).align_y(iced::Alignment::Center);
@@ -31,6 +32,15 @@ pub fn tools<'a>(
             .style(overlay_icon_button_style)
             .on_press(Message::OpenReplace);
         tools = tools.push(preview_control_tooltip(replace.into(), i18n.__("替换")));
+    }
+    if let Some(previewing) = markdown_preview {
+        let label = if previewing { "返回编辑模式" } else { "Markdown 预览" };
+        let icon = if previewing { Icon::PencilSquare } else { Icon::Markdown };
+        let toggle = button(small_icon_svg(icon))
+            .padding(4)
+            .style(overlay_icon_button_style)
+            .on_press(Message::ToggleMarkdownPreview);
+        tools = tools.push(preview_control_tooltip(toggle.into(), i18n.__(label)));
     }
     for (kind, label) in [
         (EditorPopover::Actions, "操作"),

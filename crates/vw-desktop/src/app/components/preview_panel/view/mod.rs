@@ -110,6 +110,9 @@ fn map_editor_view_message(action: desktop_editor::components::preview_panel::vi
         Action::ClosePopover => EditorMessage::ClosePopover,
         Action::OpenSearch => EditorMessage::OpenSearch,
         Action::OpenReplace => EditorMessage::OpenReplace,
+        Action::ToggleMarkdownPreview => {
+            return Message::Preview(message::PreviewMessage::ToggleMarkdownPreview);
+        }
         Action::TogglePopover(kind) => EditorMessage::TogglePopover(kind),
         Action::OpenStandalone => return Message::Preview(message::PreviewMessage::OpenStandalone),
     };

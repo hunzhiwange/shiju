@@ -30,6 +30,7 @@ fn content_tree(app: &Fixture) -> Tree {
             scroll_id: iced::widget::Id::unique(),
             truncated: false,
             message: None,
+            markdown_preview: None,
         });
     let empty: iced::Element<'_, ContentMessage<()>> = iced::widget::text("empty").into();
     let element = build_content_base(

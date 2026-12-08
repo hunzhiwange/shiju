@@ -13,6 +13,7 @@ pub enum Message {
     ClosePopover,
     OpenSearch,
     OpenReplace,
+    ToggleMarkdownPreview,
     TogglePopover(options::EditorPopover),
     OpenStandalone,
 }
@@ -30,6 +31,7 @@ pub enum MenuMessage {
     InsertSelected, InsertSelectionPositions, Navigate { full_path: String, is_dir: bool },
 }
 pub mod content;
+pub mod markdown_content;
 #[derive(Debug, Clone)]
 pub enum ContentMessage<External> {
     External(External), EditorEvent(iced_code_editor::Message),

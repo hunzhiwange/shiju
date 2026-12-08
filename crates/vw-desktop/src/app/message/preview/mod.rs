@@ -29,6 +29,7 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
             Task::none()
         }
         PreviewMessage::OpenStandalone => tab::open_active_in_standalone(app),
+        PreviewMessage::ToggleMarkdownPreview => editor::toggle_markdown_preview(app),
         PreviewMessage::TabMenuFileAction { path, action } => tab::file_action(app, &path, action),
         #[cfg(not(target_arch = "wasm32"))]
         PreviewMessage::SaveFile

@@ -3,7 +3,44 @@ use super::PreviewMessage;
 use crate::app::{App, FocusArea, Message};
 use iced::Task;
 use desktop_editor::preview::editor::{self as domain, Effect};
+
+pub(super) fn toggle_markdown_preview(app: &mut App) -> Task<Message> {
+    let Some(path) = app.navigation_tabs.active_preview_path.as_deref() else {
+        return Task::none();
+    };
+    if app.preview_state.preview_messages.contains_key(path) {
+        return Task::none();
+    }
+    let Some(tab) = app.navigation_tabs.preview_tabs.iter_mut().find(|tab| tab.path == path) else {
+        return Task::none();
+    };
+    if tab.editor.supports_markdown_preview() {
+        tab.editor.toggle_markdown_preview();
+        if app.focus_area == FocusArea::Preview && tab.editor.markdown_preview().is_some() {
+            app.focus_area = FocusArea::None;
+        }
+        app.preview_state.editor_popover = None;
+        super::dismiss_preview_popup_menus(app);
+    }
+    Task::none()
+}
+
 pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
+ if let PreviewMessage::EditorEvent(event) = &message
+   && let Some(tab) = app.navigation_tabs.preview_tabs.iter_mut().find(|tab| {
+      Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref()
+         && tab.editor.markdown_preview().is_some()
+   })
+ {
+   if matches!(
+      event,
+      iced_code_editor::Message::GotoPosition(..) | iced_code_editor::Message::OpenGotoLine
+   ) {
+      tab.editor.close_markdown_preview();
+   } else {
+      return Task::none();
+   }
+ }
  if matches!(&message, PreviewMessage::EditorEvent(iced_code_editor::Message::Paste(text)) if text.is_empty()) {
    return super::super::editor::update(app, super::super::editor::EditorMessage::Paste);
  }

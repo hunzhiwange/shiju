@@ -31,6 +31,10 @@ pub use preview::{
     PreviewDocument, parse_preview, preview, selectable_markdown, selectable_preview,
 };
 
+pub fn is_markdown_extension(extension: &str) -> bool {
+    extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown")
+}
+
 /// Markdown 查看模式
 ///
 /// 定义了编辑器内容的三种展示方式：

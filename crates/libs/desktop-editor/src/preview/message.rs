@@ -24,6 +24,7 @@ pub enum PreviewMessage {
     Open(String),
     /// 在独立编辑器中打开当前项目文件。
     OpenStandalone,
+    ToggleMarkdownPreview,
 
     /// 在同一编辑器中打开只读快照，不读取或写入工作区文件。
     OpenSnapshot {

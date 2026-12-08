@@ -432,9 +432,14 @@ fn job_card<'a>(
         .padding([12, 15])
         .width(Length::Fill)
         .style(move |theme| {
+            let background = theme.extended_palette().background;
+            let active = hovered || menu_open;
+            let shade = if selected || active { background.strong } else { background.weak };
             let mut style = surface(theme, selected);
-            if !selected && (hovered || menu_open) {
-                style.background = Some(theme.extended_palette().background.strong.color.into());
+            style.background = Some(
+                iced::theme::palette::mix(background.base.color, shade.color, 0.4).into(),
+            );
+            if !selected && active {
                 style.border.color = theme.palette().text.scale_alpha(0.29);
             }
             style

@@ -142,6 +142,8 @@ impl App {
             return false;
         }
 
+        self.terminal.set_resource_tab_visible(false);
+
         // 保存当前终端的运行时配置，用于创建占位符或新建终端
         let terminal_shell = self.terminal.shell;
         let terminal_theme = self.terminal.theme;

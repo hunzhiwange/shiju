@@ -2,6 +2,7 @@
 pub use desktop_web_runtime::webview_runtime::*;
 
 use crate::app::{App, Message};
+use crate::app::message::view::panel::work_browser;
 use iced::{Task, window};
 
 // Iced overlays must explicitly hide the separately positioned native WebView.
@@ -16,6 +17,7 @@ pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool
             || app.workspace_state.project_tools_menu_path.is_some()
             || app.workspace_state.session_menu_id.is_some());
     crate::app::digital_employees::is_fullscreen(app)
+        || crate::app::resource_tabs::menu_open(app)
         || app.chat_image_preview.is_open()
         || app.navigation_panels.show_system_settings
         || app.navigation_panels.show_about_modal
@@ -54,7 +56,7 @@ pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool
 pub(crate) fn check_main_window(app: &App) -> Task<Message> {
     let Some(id) = app.main_window_id else { return Task::none() };
     if app.work_browser.window_focused
-        || !(app.work_browser_controller.is_visible()
+        || !(work_browser::any_visible(app)
             || crate::app::shiju_apps::preview::is_visible(app))
     {
         return Task::none();
@@ -75,8 +77,5 @@ pub(crate) fn check_main_window(app: &App) -> Task<Message> {
 
 pub(crate) fn hide_embedded_webviews(app: &mut App) -> Task<Message> {
     let preview = crate::app::shiju_apps::preview::hide(app);
-    match app.work_browser_controller.hide() {
-        Ok(()) => preview,
-        Err(error) => Task::batch([preview, app.show_error_toast(error)]),
-    }
+    Task::batch([preview, work_browser::hide_all(app)])
 }

@@ -87,9 +87,13 @@ impl App {
             tab_bar = iced::widget::themer(Some(navigation_theme), tab_bar).into();
         }
 
+        let resource_tab = crate::app::message::view::panel::tabs::active_work_resource_tab(self);
         let content: Element<'_, Message> = match self.navigation_tabs.screen {
             Screen::Home => views::home::view(self),
-            Screen::Project => views::project::view(self),
+            Screen::Project => match resource_tab {
+                Some(id) => crate::app::resource_tabs::view(self, id),
+                None => views::project::view(self),
+            },
             Screen::Preview => components::preview_panel::view(self),
             Screen::Apps => views::apps::view(self),
             #[cfg(not(target_arch = "wasm32"))]
@@ -163,7 +167,9 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let workbench_active = workbench_active
             || (self.navigation_tabs.screen == Screen::ShijuApps && self.shiju_app_preview.is_some());
-        let desktop_tab_active = workbench_active || self.navigation_tabs.screen == Screen::TaskBoard;
+        let desktop_tab_active = workbench_active
+            || self.navigation_tabs.screen == Screen::TaskBoard
+            || resource_tab.is_some();
         let mobile_shell = !desktop_tab_active
             && self.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;
         let main_view: Element<'_, Message> = if mobile_shell {

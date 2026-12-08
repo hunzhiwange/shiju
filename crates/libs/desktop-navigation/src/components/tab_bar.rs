@@ -4,8 +4,9 @@ use desktop_assets::assets::{self, Icon};
 use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 
-use crate::panel::tabs::{TabCloseScope, is_closable_main_tab};
+use crate::panel::tabs::{TabCloseScope, is_closable_main_tab, parse_work_resource_tab_id};
 use super::top_bar::types::AppTab;
+use super::top_bar::widgets;
 use crate::ui_types::Screen;
 use super::top_bar::Message;
 
@@ -24,7 +25,7 @@ pub struct State<'a> {
 
 use iced::widget::canvas::{Frame, Geometry, Path, Program, Stroke};
 use iced::widget::svg::Svg;
-use iced::widget::{MouseArea, Space, button, canvas, container, stack, text};
+use iced::widget::{MouseArea, Space, button, canvas, column, container, stack, text};
 use iced::{Element, Length, Point, Rectangle, Renderer, Theme};
 
 /// 标签栏的默认高度（像素）
@@ -147,19 +148,26 @@ pub fn view(app: &State<'_>) -> Element<'static, Message> {
         .style(move |theme: &Theme| tab_bar_style(theme, screen));
     if let Some((id, position)) = app.context_menu
         && is_closable_main_tab(id)
-        && app.open_tabs.iter().any(|tab| tab.id == *id)
+        && let Some(tab) = app.open_tabs.iter().find(|tab| tab.id == *id)
     {
-        let menu = preview_tab_menu(
-            desktop_i18n::I18n::new(app.desktop_locale),
-            [
-                Message::TabClosed(id.clone()),
-                Message::CloseTabs(id.clone(), TabCloseScope::Left),
-                Message::CloseTabs(id.clone(), TabCloseScope::Right),
-                Message::CloseTabs(id.clone(), TabCloseScope::All),
-            ],
-            None,
-            false,
-        );
+        let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+        let menu = if let Some(resource_id) = parse_work_resource_tab_id(id)
+            && tab.project_path.is_some()
+        {
+            resource_tab_menu(i18n, id, resource_id)
+        } else {
+            preview_tab_menu(
+                i18n,
+                [
+                    Message::TabClosed(id.clone()),
+                    Message::CloseTabs(id.clone(), TabCloseScope::Left),
+                    Message::CloseTabs(id.clone(), TabCloseScope::Right),
+                    Message::CloseTabs(id.clone(), TabCloseScope::All),
+                ],
+                None,
+                false,
+            )
+        };
         PointBelowOverlay::new(bar, menu)
             .show(true)
             .global_anchor(*position)
@@ -170,6 +178,31 @@ pub fn view(app: &State<'_>) -> Element<'static, Message> {
     } else {
         bar.into()
     }
+}
+
+fn resource_tab_menu(
+    i18n: desktop_i18n::I18n,
+    id: &str,
+    resource_id: u64,
+) -> Element<'static, Message> {
+    let action = |label: &str, message| {
+        button(text(i18n.__(label).to_owned()).size(13))
+            .on_press(message)
+            .width(Length::Fill)
+            .padding([5, 8])
+            .style(|theme, status| widgets::menu_item_button_style(theme, status, true))
+    };
+    container(
+        column![
+            action("移回工作区面板", Message::MoveResourceTabToPanel(resource_id)),
+            action("关闭", Message::TabClosed(id.to_owned())),
+        ]
+        .spacing(2)
+        .width(192),
+    )
+    .padding(4)
+    .style(widgets::menu_container_style)
+    .into()
 }
 
 /// 在关闭区域右上角绘制红色三角形和白色叉号。

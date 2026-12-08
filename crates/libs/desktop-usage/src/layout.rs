@@ -446,7 +446,11 @@ pub fn build_usage_view(app: &ViewInput<'_>, usage_data: &UsageData) -> Element<
     .max_width(920);
 
     // 返回可滚动的容器
-    scrollable(container(root).padding([18, 18]).width(Length::Fill)).into()
+    scrollable(container(root).padding([6, 7]).width(Length::Fill))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
+        .into()
 }
 
 #[cfg(test)]

@@ -29,13 +29,14 @@ use crate::app::{App, Message};
 
 pub(super) fn view<'a>(
     app: &'a App,
+    resource_tab: bool,
     local_panes: impl Fn() -> Element<'a, Message>,
 ) -> Element<'a, Message> {
     let choose_project = app.terminal_project_path().is_none();
     let terminal = || {
         let mut terminal = column![].width(Length::Fill).height(Length::Fill);
         if !choose_project {
-            terminal = terminal.push(group_bar(app)).push(settings_divider());
+            terminal = terminal.push(group_bar(app, resource_tab)).push(settings_divider());
         }
         if let Some(gateway) = cli_workbench::terminal_gateway_view(app) {
             return terminal.push(gateway);
@@ -50,7 +51,7 @@ pub(super) fn view<'a>(
                 .style(settings_divider_style),
         )
     };
-    let content = if app.terminal_projects_collapsed && !choose_project {
+    let content = if resource_tab || (app.terminal_projects_collapsed && !choose_project) {
         terminal().into()
     } else {
         let grid = pane_grid::PaneGrid::new(&app.terminal_projects_layout, |_, main, _| {
@@ -78,7 +79,7 @@ pub(super) fn view<'a>(
     content
 }
 
-fn group_bar(app: &App) -> Element<'_, Message> {
+fn group_bar(app: &App, resource_tab: bool) -> Element<'_, Message> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let (icon, label) = if app.terminal_projects_collapsed {
         (Icon::LayoutSidebarReverse, i18n.__("展开侧边栏"))
@@ -122,15 +123,16 @@ fn group_bar(app: &App) -> Element<'_, Message> {
     let groups = scrollable(groups)
         .direction(scrollable::Direction::Horizontal(scrollbar()))
         .width(Length::Fill);
-    let controls = row![
-        icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects)),
-        icon_button(Icon::Grid1x2, i18n.__("我的工作台"), open_workbench),
-        icon_button(
+    let controls = row![]
+        .extend((!resource_tab).then(|| {
+            icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects))
+        }))
+        .push(icon_button(Icon::Grid1x2, i18n.__("我的工作台"), open_workbench))
+        .push(icon_button(
             Icon::Globe,
             i18n.__("SSH 连接"),
             Surface::Terminal.message(Event::OpenSsh),
-        ),
-    ];
+        ));
     let strip = container(
         controls
             .push(groups)

@@ -122,6 +122,7 @@ pub fn map_global_event(
             }
 
             if modifiers.command()
+                && !modifiers.shift()
                 && matches!(key, iced::keyboard::Key::Character(ref c) if c.eq_ignore_ascii_case("f"))
             {
                 return Some(if modifiers.alt() {

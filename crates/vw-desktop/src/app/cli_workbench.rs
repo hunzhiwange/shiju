@@ -115,13 +115,14 @@ impl Surface {
 }
 
 pub(crate) fn terminal_panel_visible(app: &App) -> bool {
-    app.terminal.is_visible
-        && (app.navigation_tabs.screen != super::Screen::Project
-            || app.navigation_panels.show_system_settings
-            || app.mobile_layout.mode() == super::state::LayoutMode::Mobile
-            || app.terminal.is_fullscreen
-            || app.navigation_mode.workspace_mode == super::state::WorkspaceMode::Work
-            || !(app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen))
+    app.terminal.is_resource_tab_visible()
+        || (super::terminal::dock_visible(app)
+            && (app.navigation_tabs.screen != super::Screen::Project
+                || app.navigation_panels.show_system_settings
+                || app.mobile_layout.mode() == super::state::LayoutMode::Mobile
+                || app.terminal.is_fullscreen
+                || app.navigation_mode.workspace_mode == super::state::WorkspaceMode::Work
+                || !(app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen)))
 }
 
 #[derive(Default)]

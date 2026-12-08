@@ -1,18 +1,19 @@
 //! 处理视图面板的外部打开、弹出层与使用量展示交互。
 
 mod apps;
+pub(crate) use apps::reset_usage_page;
 mod external;
 mod popovers;
 mod settings;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use settings::shutdown;
-mod tabs;
+pub(crate) mod tabs;
 mod update_notifications;
 mod usage;
 mod web;
 pub(crate) mod work_browser;
 mod work_sidebar;
-mod work_workspace;
+pub(crate) mod work_workspace;
 mod workspace_mode;
 
 use super::ViewMessage;
@@ -41,6 +42,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkResourceFullscreenToggled
         | ViewMessage::WorkResourceHalfFullscreenToggled
         | ViewMessage::WorkSpaceToggled(_) => work_workspace::update(app, message),
+        ViewMessage::ResourceTab(event) => crate::app::resource_tabs::update(app, event),
 
         ViewMessage::WorkSidebarToggled
         | ViewMessage::WorkProjectHome
@@ -67,7 +69,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkBrowserReload
         | ViewMessage::WorkBrowserClose
         | ViewMessage::WorkBrowserRuntimeTick
-        | ViewMessage::WorkBrowserViewportChanged(_) => work_browser::update(app, message),
+        | ViewMessage::WorkBrowserViewportChanged(_)
+        | ViewMessage::DynamicWorkBrowser(..) => work_browser::update(app, message),
 
         ViewMessage::ToggleSettingsPanel
         | ViewMessage::ProjectFileNewSession
@@ -137,6 +140,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::TabSelected(_)
         | ViewMessage::TabClosed(_)
         | ViewMessage::CloseTabs(..)
+        | ViewMessage::MoveResourceTabToPanel(_)
         | ViewMessage::TabContextMenu(_)
         | ViewMessage::TabHovered(_)
         | ViewMessage::HomeAppsBarScrollChanged(_)
@@ -212,9 +216,4 @@ mod tests;
 
 pub(crate) fn sync_work_browser(app: &mut App) -> Task<Message> {
     work_browser::sync_lifecycle(app)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn work_browser_surface_visible(app: &App) -> bool {
-    work_browser::surface_visible(app)
 }

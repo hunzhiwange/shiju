@@ -562,6 +562,7 @@ pub fn view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
 pub fn panes_view_with_launch<'a, M: Clone + 'a>(
     app: ViewInput<'a>,
     chat_actions: bool,
+    show_dock_controls: bool,
     on_message: impl Fn(Message) -> M + Clone + 'a,
     launch: impl Fn(iced::widget::pane_grid::Pane) -> Element<'a, M> + 'a,
 ) -> Element<'a, M> {
@@ -569,14 +570,14 @@ pub fn panes_view_with_launch<'a, M: Clone + 'a>(
         return container(column![]).into();
     }
 
-    panes_surface(pane_grid::view(app, chat_actions, on_message, launch))
+    panes_surface(pane_grid::view(app, chat_actions, show_dock_controls, on_message, launch))
 }
 
 pub fn panes_view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let i18n = I18n::new(app.desktop_locale);
-        panes_view_with_launch(app, true, |message| message, move |pane| {
+        panes_view_with_launch(app, true, true, |message| message, move |pane| {
             toolbar_tooltip(
                 toolbar_icon_button(
                     Icon::Plus,

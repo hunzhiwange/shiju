@@ -27,7 +27,7 @@ pub fn build_work_layout(
         crate::app::components::chat_panel::tool_dialog_overlay(app).unwrap_or_else(|| {
             iced::widget::Space::new().width(iced::Length::Fill).height(iced::Length::Fill).into()
         }),
-        if app.terminal.is_visible { Some(super::bottom::bottom_panel(app)) } else { None },
+        crate::app::terminal::dock_visible(app).then(|| super::bottom::bottom_panel(app)),
         Message::View(ViewMessage::WorkSplitDragStarted),
         Message::View(ViewMessage::WorkSidebarDragStarted),
         radius,

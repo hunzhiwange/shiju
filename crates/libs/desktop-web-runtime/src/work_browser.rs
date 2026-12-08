@@ -7,6 +7,9 @@ use iced::{Background, Border, Element, Length, Theme};
 
 
 use desktop_assets::assets::{self, Icon};
+use desktop_ui_controls::system_settings_common::{
+    SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_text_input_style,
+};
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use crate::state::WorkBrowserState;
 
@@ -42,34 +45,16 @@ pub fn toolbar_style(theme: &Theme) -> container::Style {
 
 fn control_style(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
-    let background = matches!(status, button::Status::Hovered | button::Status::Pressed)
-        .then_some(palette.background.strong.color.scale_alpha(0.62));
+    let background = match status {
+        button::Status::Hovered => Some(palette.background.strong.color.scale_alpha(0.28)),
+        button::Status::Pressed => Some(palette.background.strong.color.scale_alpha(0.46)),
+        _ => None,
+    };
     button::Style {
         background: background.map(Background::Color),
         text_color: palette.background.base.text,
         border: Border { radius: 6.0.into(), ..Default::default() },
         ..Default::default()
-    }
-}
-
-fn address_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
-    let palette = theme.extended_palette();
-    let focused = matches!(status, text_input::Status::Focused { .. });
-    text_input::Style {
-        background: Background::Color(palette.background.weak.color.scale_alpha(0.72)),
-        border: Border {
-            width: 1.0,
-            color: if focused {
-                theme.palette().primary.scale_alpha(0.82)
-            } else {
-                palette.background.strong.color.scale_alpha(0.72)
-            },
-            radius: 12.0.into(),
-        },
-        icon: theme.palette().text.scale_alpha(0.68),
-        placeholder: theme.palette().text.scale_alpha(0.42),
-        value: theme.palette().text,
-        selection: theme.palette().primary.scale_alpha(0.28),
     }
 }
 
@@ -117,13 +102,68 @@ pub fn external_browser_message(_address: &str) -> Option<Message> {
     None
 }
 
+/// New tabs accept explicit HTTP(S) URLs or unqualified web addresses, never search text.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn normalize_tab_address(address: &str) -> Option<String> {
+    let address = address.trim().trim_matches(['`', '"', '\'']).trim();
+    if address.contains('\\') || address.starts_with(['/', '.', '~', '?', '#']) {
+        return None;
+    }
+    let explicit_scheme = address.split_once("://")
+        .is_some_and(|(scheme, _)| !scheme.contains(['/', '?', '#']));
+    let target = if explicit_scheme { address.to_owned() } else { format!("https://{address}") };
+    let target = normalize_navigation_url(&target).ok()?;
+    let url = reqwest::Url::parse(&target).ok()?;
+    let host = url.host_str()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    if !explicit_scheme {
+        let authority = address.split(['/', '?', '#']).next()?;
+        let raw_host = authority.split(':').next()?;
+        let ipv4 = host.parse::<std::net::Ipv4Addr>().is_ok();
+        if ipv4 && raw_host.parse::<std::net::Ipv4Addr>().is_err() {
+            return None;
+        }
+        let local = host.eq_ignore_ascii_case("localhost") || host.starts_with('[') || ipv4;
+        if local {
+            return reqwest::Url::parse(&format!("http://{address}")).ok().map(String::from);
+        } else if !host.trim_end_matches('.').contains('.') {
+            return None;
+        }
+    }
+    Some(url.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn normalize_tab_address(_address: &str) -> Option<String> {
+    None
+}
+
 pub fn view<'a>(
     state: &'a WorkBrowserState,
     locale: config_ui::DesktopLocale,
     viewport: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    browser_view(state, locale, viewport, true)
+}
+
+pub fn tab_view<'a>(
+    state: &'a WorkBrowserState,
+    locale: config_ui::DesktopLocale,
+    viewport: Element<'a, Message>,
+) -> Element<'a, Message> {
+    browser_view(state, locale, viewport, false)
+}
+
+fn browser_view<'a>(
+    state: &'a WorkBrowserState,
+    locale: config_ui::DesktopLocale,
+    viewport: Element<'a, Message>,
+    show_close: bool,
+) -> Element<'a, Message> {
     let browser_active = !state.closed;
-    let toolbar = container(
+    let controls =
         row![
             toolbar_icon_button(
                 Icon::ArrowLeft,
@@ -141,9 +181,9 @@ pub fn view<'a>(
             )
             .on_input(Message::WorkBrowserAddressChanged)
             .on_submit(Message::WorkBrowserNavigate)
-            .padding([5, 10])
-            .size(12)
-            .style(address_style),
+            .padding(SETTINGS_CONTROL_PADDING)
+            .size(SETTINGS_CONTROL_TEXT_SIZE)
+            .style(settings_text_input_style),
             toolbar_icon_button(
                 Icon::ArrowClockwise,
                 desktop_i18n::I18n::new(locale).__("刷新"),
@@ -154,18 +194,19 @@ pub fn view<'a>(
                 desktop_i18n::I18n::new(locale).__("在外部浏览器中打开"),
                 external_browser_message(&state.address)
             ),
-            toolbar_icon_button(
-                Icon::X,
-                desktop_i18n::I18n::new(locale).__("关闭当前浏览"),
-                browser_active.then_some(Message::WorkBrowserClose)
-            ),
         ]
         .spacing(5)
-        .align_y(iced::Alignment::Center),
-    )
-    .width(Length::Fill)
-    .padding([4, 6])
-    .style(toolbar_style);
+        .align_y(iced::Alignment::Center);
+    let controls = if show_close {
+        controls.push(toolbar_icon_button(
+            Icon::X,
+            desktop_i18n::I18n::new(locale).__("关闭当前浏览"),
+            browser_active.then_some(Message::WorkBrowserClose),
+        ))
+    } else {
+        controls
+    };
+    let toolbar = controls.width(Length::Fill);
 
     let surface: Element<'_, Message> = if let Some(error) = state.error.as_deref() {
         let notice = container(
@@ -191,7 +232,11 @@ pub fn view<'a>(
         viewport
     };
 
-    column![toolbar, surface].spacing(8).width(Length::Fill).height(Length::Fill).into()
+    column![toolbar, surface]
+        .spacing(BROWSER_TOOLBAR_CONTENT_GAP)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 #[derive(Debug, Clone)]
@@ -252,7 +297,11 @@ pub fn update(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] 
         Message::WorkBrowserForward => control(state, #[cfg(not(target_arch = "wasm32"))] controller, placement, BrowserAction::Forward),
         Message::WorkBrowserReload => control(state, #[cfg(not(target_arch = "wasm32"))] controller, placement, BrowserAction::Reload),
         Message::WorkBrowserClose => close_current(state, #[cfg(not(target_arch = "wasm32"))] controller, placement),
-        Message::WorkBrowserRuntimeTick => poll_runtime_events(state, #[cfg(not(target_arch = "wasm32"))] controller, placement),
+        Message::WorkBrowserRuntimeTick => {
+            #[cfg(not(target_arch = "wasm32"))]
+            poll_runtime_events(state, controller);
+            None
+        }
         Message::WorkBrowserViewportChanged(bounds) => {
             state.code_viewport = Some(bounds);
             sync_lifecycle(state, #[cfg(not(target_arch = "wasm32"))] controller, placement)
@@ -262,16 +311,20 @@ pub fn update(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn poll_runtime_events(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] controller: &mut crate::webview_runtime::WorkBrowserController, _placement: &Placement) -> Option<String> {
-    if let Some(address) = controller.take_latest_navigation_url() {
-        state.address = address;
+pub fn poll_runtime_events(
+    state: &mut WorkBrowserState,
+    controller: &mut crate::webview_runtime::WorkBrowserController,
+) {
+    let page = controller.take_page_update();
+    if let Some(address) = page.address {
+        if state.navigation_url.as_ref().is_none_or(|loaded| loaded == &state.address) {
+            state.address.clone_from(&address);
+        }
+        state.navigation_url = Some(address);
     }
-    None
-}
-
-#[cfg(target_arch = "wasm32")]
-fn poll_runtime_events(_state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] controller: &mut crate::webview_runtime::WorkBrowserController, _placement: &Placement) -> Option<String> {
-    None
+    if let Some(title) = page.title {
+        state.title = (!title.is_empty()).then_some(title);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -298,14 +351,14 @@ fn navigate(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] co
         Ok(target) => target,
         Err(error) => return finish_runtime_result(state, Err(error)),
     };
-    state.address.clone_from(&target);
-    state.closed = false;
-    if !placement.work_mode && state.code_viewport.is_none() {
-        state.error = None;
-        return None;
+    if state.navigation_url.as_deref() != Some(target.as_str()) {
+        state.title = None;
     }
+    state.address.clone_from(&target);
+    state.navigation_url = Some(target.clone());
+    state.closed = false;
     let result = sync_lifecycle_result(state, #[cfg(not(target_arch = "wasm32"))] controller, placement).and_then(|started| {
-        if started { Ok(()) } else { controller.navigate(&target) }
+        if !started && controller.has_running_child() { controller.navigate(&target) } else { Ok(()) }
     });
     finish_runtime_result(state, result)
 }
@@ -334,6 +387,8 @@ fn control(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] con
 fn close_current(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] controller: &mut crate::webview_runtime::WorkBrowserController, _placement: &Placement) -> Option<String> {
     let result = controller.close();
     state.address.clear();
+    state.title = None;
+    state.navigation_url = None;
     state.error = None;
     state.closed = true;
 
@@ -343,6 +398,8 @@ fn close_current(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32")
 #[cfg(target_arch = "wasm32")]
 fn close_current(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] controller: &mut crate::webview_runtime::WorkBrowserController, _placement: &Placement) -> Option<String> {
     state.address.clear();
+    state.title = None;
+    state.navigation_url = None;
     state.error = None;
     state.closed = true;
     None
@@ -358,15 +415,15 @@ pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch
         return Ok(false);
     }
 
-    let bounds = if placement.work_mode {
-        work_browser_bounds(placement.layout())
-    } else if let Some(viewport) = state.code_viewport {
+    let bounds = if let Some(viewport) = state.code_viewport {
         (viewport.width >= 1.0 && viewport.height >= 1.0).then(|| crate::webview_runtime::WebviewBounds {
             x: (placement.window_position.0 + viewport.x).round() as i32,
             y: (placement.window_position.1 + viewport.y).round() as i32,
             width: viewport.width.round() as u32,
             height: viewport.height.round() as u32,
         })
+    } else if placement.work_mode {
+        work_browser_bounds(placement.layout())
     } else {
         controller.hide()?;
         return Ok(false);
@@ -375,8 +432,8 @@ pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch
         controller.hide()?;
         return Err("当前窗口尺寸不足以停靠内置浏览器".into());
     };
-    let target = normalize_navigation_url(&state.address)?;
-    let started = controller.ensure_started(&target, bounds)?;
+    let target = state.navigation_url.as_deref().unwrap_or(&state.address);
+    let started = controller.ensure_started(target, bounds)?;
     controller.sync_bounds(bounds)?;
     controller.set_always_on_top(state.window_focused)?;
     controller.set_visible(true)?;

@@ -19,6 +19,7 @@ const DRAG_THRESHOLD: f32 = 5.0;
 pub(super) fn view<'a, M: Clone + 'a>(
     app: ViewInput<'a>,
     chat_actions: bool,
+    show_dock_controls: bool,
     on_message: impl Fn(Message) -> M + Clone + 'a,
     launch: impl Fn(Pane) -> Element<'a, M> + 'a,
 ) -> Element<'a, M> {
@@ -48,7 +49,7 @@ pub(super) fn view<'a, M: Clone + 'a>(
             if state.active_id.is_some() {
                 controls = controls.push(split_menu::split_button(app, pane).map(on_message.clone()));
             }
-            if top_right {
+            if top_right && show_dock_controls {
                 controls = controls
                     .push(
                         toolbar_tooltip(

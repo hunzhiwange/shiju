@@ -471,7 +471,7 @@ impl App {
         };
 
         #[cfg(not(target_arch = "wasm32"))]
-        let work_browser_runtime_tick = if message::view::panel::work_browser::is_selected(self)
+        let work_browser_runtime_tick = if message::view::panel::work_browser::needs_runtime_tick(self)
         {
             iced::time::every(std::time::Duration::from_millis(100))
                 .map(|_| Message::View(message::ViewMessage::WorkBrowserRuntimeTick))

@@ -249,6 +249,7 @@ pub enum ViewMessage {
     WorkspaceModeSelected(WorkspaceMode),
     /// 选择工作模式右侧资源区的呈现模式
     WorkResourceModeSelected(WorkResourceMode),
+    ResourceTab(crate::app::resource_tabs::Event),
     Subagents(crate::app::subagents::Event),
     /// 隐藏或展示工作模式右侧工作空间模块
     /// 收起或展开工作模式左栏
@@ -318,6 +319,7 @@ pub enum ViewMessage {
     /// 接收停靠 WebView 回传的最新导航地址
     WorkBrowserRuntimeTick,
     WorkBrowserViewportChanged(iced::Rectangle),
+    DynamicWorkBrowser(u64, desktop_web_runtime::work_browser::Message),
     /// 切换发送模式弹窗
     ToggleSendModePopover,
     /// 切换文件选择弹窗
@@ -445,6 +447,7 @@ pub enum ViewMessage {
     /// - 标签页标识
     TabClosed(String),
     CloseTabs(String, desktop_navigation::panel::tabs::TabCloseScope),
+    MoveResourceTabToPanel(u64),
     TabContextMenu(Option<(String, iced::Point)>),
     /// 菜单项悬停
     ///
@@ -647,7 +650,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::OpenSystemSettingsTarget(_)
         | ViewMessage::OpenSystemSettingsModelDetail(_, _)
         | ViewMessage::GoHome | ViewMessage::TabSelected(_) | ViewMessage::TabClosed(_)
-        | ViewMessage::CloseTabs(..)) {
+        | ViewMessage::CloseTabs(..) | ViewMessage::MoveResourceTabToPanel(_)) {
         app.usage_center.close();
         app.apps_catalog.external_sessions.cancel_reader();
         app.navigation_tabs.home_recent_project_menu = None;
@@ -689,6 +692,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         &message,
         ViewMessage::WorkspaceModeSelected(_)
             | ViewMessage::WorkResourceModeSelected(_)
+            | ViewMessage::ResourceTab(crate::app::resource_tabs::Event::Promote(_))
             | ViewMessage::Subagents(crate::app::subagents::Event::Open(_) | crate::app::subagents::Event::OpenRoster)
             | ViewMessage::ToggleWorkspacePanel
             | ViewMessage::WorkSidebarToggled
@@ -709,6 +713,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             | ViewMessage::TabSelected(_)
             | ViewMessage::TabClosed(_)
             | ViewMessage::CloseTabs(..)
+            | ViewMessage::MoveResourceTabToPanel(_)
+            | ViewMessage::OpenUsage
             | ViewMessage::WindowResized(_, _, _)
             | ViewMessage::WindowMoved(_, _, _)
             | ViewMessage::WindowFocused(_)
@@ -1153,6 +1159,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::GoHome
         | ViewMessage::AutoMaxToggled(_)
         | ViewMessage::WorkResourceModeSelected(_)
+        | ViewMessage::ResourceTab(_)
         | ViewMessage::WorkSidebarToggled
         | ViewMessage::WorkProjectHome
         | ViewMessage::WorkSidebarFilterToggled
@@ -1182,6 +1189,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkBrowserClose
         | ViewMessage::WorkBrowserRuntimeTick
         | ViewMessage::WorkBrowserViewportChanged(_)
+        | ViewMessage::DynamicWorkBrowser(..)
         | ViewMessage::SelectChatSendBehavior(_) => panel::update(app, message),
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::OpenFileEditor => panel::update(app, message),
@@ -1195,6 +1203,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::TabSelected(_)
         | ViewMessage::TabClosed(_)
         | ViewMessage::CloseTabs(..)
+        | ViewMessage::MoveResourceTabToPanel(_)
         | ViewMessage::TabContextMenu(_)
         | ViewMessage::MenuHovered(_)
         | ViewMessage::TabHovered(_)
@@ -1382,6 +1391,11 @@ fn handle_global_key(
         {
             return crate::apps::workflow::update(app, workflow_message);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(message) = crate::app::resource_tabs::shortcut(app, &key, modifiers) {
+        return Task::done(message);
     }
 
     if let Some(message) = global_command_message(&key, modifiers) {

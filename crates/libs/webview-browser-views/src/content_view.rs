@@ -30,6 +30,7 @@ pub fn build_content_view(
     #[cfg(all(unix, not(target_os = "macos")))]
     let gtk_container = window.default_vbox();
     let loads_after_build = initial_url.is_none();
+    let report_title = !independent_mode && !loads_after_build;
     let mut builder = {
         let page_load_proxy = proxy.clone();
         let navigation_proxy = proxy.clone();
@@ -43,6 +44,10 @@ pub fn build_content_view(
             .with_on_page_load_handler(move |event, url| {
                 let finished = matches!(event, wry::PageLoadEvent::Finished);
                 let content_loaded = loads_after_build && finished && is_safe_navigation_url(&url);
+                if report_title && !finished {
+                    let _ = page_load_proxy
+                        .send_event(UserEvent::DocumentTitleChanged(String::new()));
+                }
                 let _ = page_load_proxy.send_event(UserEvent::NavigationChanged(url));
                 if finished {
                     let _ = page_load_proxy
@@ -60,6 +65,13 @@ pub fn build_content_view(
                 }
             })
     };
+
+    if report_title {
+        let title_proxy = proxy.clone();
+        builder = builder.with_document_title_changed_handler(move |title| {
+            let _ = title_proxy.send_event(UserEvent::DocumentTitleChanged(title));
+        });
+    }
 
     if let Some(initial_url) = initial_url {
         builder = builder.with_url(initial_url);

@@ -17,12 +17,21 @@ use iced::{
 mod workspace;
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
+    surface(app, false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn resource_view(app: &App) -> iced::Element<'_, Message> {
+    surface(app, true)
+}
+
+fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
     use desktop_terminal::terminal_panel;
 
     let input = desktop_terminal::ViewInput {
         tabs: &app.terminal.tabs,
         active_id: app.terminal.active_id,
-        is_visible: app.terminal.is_visible,
+        is_visible: resource_tab || app.terminal.is_visible,
         height: app.terminal.height,
         tab_context_menu_id: app.terminal.tab_context_menu_id,
         tab_context_menu_pos: app.terminal.tab_context_menu_pos,
@@ -39,10 +48,14 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
     if input.is_visible {
         let chat_actions = app.navigation_tabs.screen == crate::app::Screen::Project
             && !app.navigation_panels.show_system_settings;
-        let content = workspace::view(app, move || {
-            terminal_panel::panes_view_with_launch(input, chat_actions, map_message, move |pane| {
-                crate::app::cli_workbench::terminal_launch_menu(app, pane)
-            })
+        let content = workspace::view(app, resource_tab, move || {
+            terminal_panel::panes_view_with_launch(
+                input,
+                chat_actions,
+                !resource_tab,
+                map_message,
+                move |pane| crate::app::cli_workbench::terminal_launch_menu(app, pane),
+            )
         });
         return terminal_panel::with_rename_overlay(input, content, map_message);
     }

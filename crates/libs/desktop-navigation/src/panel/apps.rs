@@ -2,7 +2,6 @@
 use crate::{components::top_bar::types::AppTab, ui_types::Screen};
 pub enum Message {
     OpenApps,
-    OpenUsage,
     OpenKnowledge,
     OpenWorkflowTool,
     OpenThirdPartyAgents,
@@ -10,7 +9,6 @@ pub enum Message {
     AppsSearchChanged(String),
 }
 pub enum Effect {
-    OpenUsage,
     OpenKnowledge,
     OpenWorkflowTool,
     OpenThirdPartyAgents,
@@ -42,30 +40,6 @@ pub fn update(
             (*app.active_tab_id) = Some(id);
             (*app.screen) = Screen::Apps;
             None
-        }
-        Message::OpenUsage => {
-            let id = "usage".to_string();
-            let insert_at =
-                if (*app.open_tabs).first().map(|t| t.id.as_str()) == Some("home") { 1 } else { 0 };
-            if let Some(pos) = (*app.open_tabs).iter().position(|t| t.id == id) {
-                let tab = (*app.open_tabs).remove(pos);
-                let i = insert_at.min((*app.open_tabs).len());
-                (*app.open_tabs).insert(i, tab);
-            } else {
-                let i = insert_at.min((*app.open_tabs).len());
-                (*app.open_tabs).insert(
-                    i,
-                    AppTab {
-                        id: id.clone(),
-                        title: "用量".to_string(),
-                        screen: Screen::Usage,
-                        project_path: None,
-                    },
-                );
-            }
-            (*app.active_tab_id) = Some(id);
-            (*app.screen) = Screen::Usage;
-            Some(Effect::OpenUsage)
         }
         Message::OpenKnowledge => {
             let id = "knowledge".to_string();

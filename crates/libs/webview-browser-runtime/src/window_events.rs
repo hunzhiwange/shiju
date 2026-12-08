@@ -178,6 +178,12 @@ impl BrowserEvents {
                 #[cfg(target_os = "macos")]
                 webview_native_menu::set_current_url(current_url);
             }
+            Event::UserEvent(UserEvent::DocumentTitleChanged(title))
+                if *embedded_mode && !*read_only_address && !*browser_cleared
+                    && webview.url().is_ok_and(|url| is_safe_navigation_url(&url)) =>
+            {
+                crate::control_pipe::emit_document_title(&title);
+            }
             Event::UserEvent(UserEvent::ToolbarReady) => {
                 if let Some(toolbar) = toolbar_webview.as_ref()
                     && let Ok(script) = toolbar_address_script(current_url)

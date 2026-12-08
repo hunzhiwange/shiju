@@ -1,8 +1,68 @@
 use super::ViewMessage;
 use crate::app::message::{ProjectMessage, task_board};
-use crate::app::{App, FocusArea, Message, Screen};
+use crate::app::{App, AppTab, FocusArea, Message, Screen, resource_tabs};
 use desktop_navigation::panel::tabs as domain;
 use iced::Task;
+
+pub(crate) fn work_resource_tab_id(id: u64) -> String {
+    format!("{}{id}", domain::WORK_RESOURCE_TAB_PREFIX)
+}
+
+pub(crate) fn active_work_resource_tab(app: &App) -> Option<u64> {
+    if app.navigation_tabs.screen != Screen::Project {
+        return None;
+    }
+    let id = app.navigation_tabs.active_tab_id.as_deref()?;
+    let resource_id = domain::parse_work_resource_tab_id(id)?;
+    app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id).then_some(resource_id)
+}
+
+pub(crate) fn show_work_resource_tab(app: &mut App, id: u64, title: String) -> Task<Message> {
+    let id = work_resource_tab_id(id);
+    if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id) {
+        app.navigation_tabs.open_tabs.push(AppTab {
+            id: id.clone(),
+            title,
+            screen: Screen::Project,
+            project_path: app.navigation_tabs.project_path.clone(),
+        });
+    }
+    app.navigation_panels.show_system_settings = false;
+    update(app, ViewMessage::TabSelected(id))
+}
+
+fn move_resource_tab_to_panel(app: &mut App, resource_id: u64) -> Task<Message> {
+    let id = work_resource_tab_id(resource_id);
+    app.navigation_panels.tab_context_menu = None;
+    if !resource_tabs::can_demote(app, resource_id) {
+        return Task::none();
+    }
+    let Some(index) = app.navigation_tabs.open_tabs.iter().position(|tab| tab.id == id) else {
+        return Task::none();
+    };
+    let Some(project) = app.navigation_tabs.open_tabs[index].project_path.clone() else {
+        return Task::none();
+    };
+    app.navigation_tabs.open_tabs.remove(index);
+    if app.navigation_tabs.hovered_tab_id.as_deref() == Some(id.as_str()) {
+        app.navigation_tabs.hovered_tab_id = None;
+    }
+    let (project_id, title) = desktop_workspace::projects::project_tab(&project);
+    if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == project_id) {
+        app.navigation_tabs.open_tabs.insert(
+            index,
+            AppTab {
+                id: project_id.clone(),
+                title,
+                screen: Screen::Project,
+                project_path: Some(project),
+            },
+        );
+    }
+    let select = update(app, ViewMessage::TabSelected(project_id));
+    Task::batch([select, resource_tabs::demote(app, resource_id)])
+}
+
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let local = match message {
         ViewMessage::GoHome => domain::Message::GoHome,
@@ -12,12 +72,22 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::TabSelected(id) => domain::Message::TabSelected(id),
         ViewMessage::TabClosed(id) => domain::Message::TabClosed(id),
         ViewMessage::CloseTabs(id, scope) => domain::Message::CloseTabs(id, scope),
+        ViewMessage::MoveResourceTabToPanel(id) => return move_resource_tab_to_panel(app, id),
         ViewMessage::TabContextMenu(menu) => domain::Message::TabContextMenu(menu),
         ViewMessage::TabHovered(id) => domain::Message::TabHovered(id),
         _ => return Task::none(),
     };
     let closing_tabs =
         matches!(&local, domain::Message::TabClosed(_) | domain::Message::CloseTabs(..));
+    let resource_ids: Vec<_> = if closing_tabs {
+        app.navigation_tabs
+            .open_tabs
+            .iter()
+            .filter_map(|tab| domain::parse_work_resource_tab_id(&tab.id))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let closes_task_board_directly =
         matches!(&local, domain::Message::TabClosed(id) if id == task_board::TAB_ID);
     let closes_tabs_in_bulk = matches!(&local, domain::Message::CloseTabs(..));
@@ -33,6 +103,15 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         &mut app.navigation_panels,
         local,
     );
+    for resource_id in resource_ids {
+        if !app.navigation_tabs
+            .open_tabs
+            .iter()
+            .any(|tab| domain::parse_work_resource_tab_id(&tab.id) == Some(resource_id))
+        {
+            resource_tabs::remove(app, resource_id);
+        }
+    }
     let selects_tab =
         selects_tab || (closing_tabs && app.navigation_tabs.active_tab_id != previous_tab);
     let closes_task_board = closes_task_board_directly

@@ -71,6 +71,8 @@ impl Subpage {
 
     pub(super) fn current(app: &App, screen: Screen) -> Self {
         match screen {
+            Screen::Project
+                if view::panel::tabs::active_work_resource_tab(app).is_some() => Self::Main,
             Screen::Project => {
                 app.navigation_tabs.project_path.as_ref().map_or(Self::Main, |project| {
                     Self::Chat(ChatPage {

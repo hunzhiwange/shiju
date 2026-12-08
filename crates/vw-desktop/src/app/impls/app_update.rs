@@ -158,9 +158,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let board_was_fullscreen = digital_employees::is_fullscreen(self);
         #[cfg(not(target_arch = "wasm32"))]
-        let work_browser_surface_was_visible = (!self.work_browser.closed
-            || self.work_browser_controller.is_visible())
-            && message::view::panel::work_browser_surface_visible(self);
+        let browser_surface = message::view::panel::work_browser::visible_surface(self);
         #[cfg(not(target_arch = "wasm32"))]
         let check_webview_window = matches!(
             &message,
@@ -173,7 +171,20 @@ impl App {
         };
         #[cfg(not(target_arch = "wasm32"))]
         let workbench_editor = crate::app::git_workbench::visible_editor(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        let terminal_location = (
+            self.navigation_mode.workspace_mode,
+            message::view::panel::tabs::active_work_resource_tab(self),
+        );
         let task = self.dispatch(message);
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = {
+            let relocated = terminal_location != (
+                self.navigation_mode.workspace_mode,
+                message::view::panel::tabs::active_work_resource_tab(self),
+            );
+            Task::batch([task, crate::app::terminal::sync_resource_tab(self, relocated)])
+        };
         #[cfg(not(target_arch = "wasm32"))]
         crate::app::workbench_projects::close_hidden_pickers(self);
         #[cfg(not(target_arch = "wasm32"))]
@@ -200,9 +211,7 @@ impl App {
         };
         #[cfg(not(target_arch = "wasm32"))]
         let task = if !self.shutdown_requested
-            && (!self.work_browser.closed || self.work_browser_controller.is_visible())
-            && work_browser_surface_was_visible
-                != message::view::panel::work_browser_surface_visible(self)
+            && browser_surface != message::view::panel::work_browser::visible_surface(self)
         {
             Task::batch([task, message::view::panel::sync_work_browser(self)])
         } else {

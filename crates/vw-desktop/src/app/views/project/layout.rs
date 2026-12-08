@@ -116,7 +116,10 @@ pub fn build_base_layout(
             .unwrap_or_else(|| Space::new().width(Length::Fill).height(Length::Fill).into()),
         hover_panel,
         Message::Project(crate::app::message::ProjectMessage::RecentOverlayClosed),
-        if app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen || !app.terminal.is_visible {
+        if app.chat_interaction.chat_panel_fullscreen
+            || app.git.git_diff_fullscreen
+            || !crate::app::terminal::dock_visible(app)
+        {
             None
         } else {
             Some(bottom_panel(app))

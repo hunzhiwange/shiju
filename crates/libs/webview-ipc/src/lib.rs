@@ -49,6 +49,13 @@ pub fn navigation_event_line(url: &str) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub fn title_event_line(title: &str) -> Option<String> {
+    let title: String = title.trim().chars().filter(|ch| !ch.is_control()).take(512).collect();
+    let encoded = serde_json::to_string(&title).ok()?;
+    Some(format!("title {encoded}"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn parse_navigation_ipc_message(message: &str) -> Option<String> {
     let value = serde_json::from_str::<serde_json::Value>(message).ok()?;
     if value.get("type").and_then(serde_json::Value::as_str) != Some("navigation") {

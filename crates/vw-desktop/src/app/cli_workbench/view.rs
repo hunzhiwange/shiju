@@ -102,7 +102,8 @@ pub(crate) fn terminal_gateway_view(app: &App) -> Option<Element<'_, Message>> {
     }
     let (id, project) = state.selected_project()?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
-    Some(workspace(ui, state, id, project, None, Some(app.terminal.is_fullscreen)))
+    let dock_fullscreen = (!app.terminal.is_resource_tab_visible()).then_some(app.terminal.is_fullscreen);
+    Some(workspace(ui, state, id, project, None, dock_fullscreen))
 }
 
 pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {

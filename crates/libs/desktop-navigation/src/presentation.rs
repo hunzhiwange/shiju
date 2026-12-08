@@ -10,6 +10,8 @@ pub enum WorkResourceMode {
     WorkspaceFiles,
     /// 展示内置浏览器承载面。
     Browser,
+    /// 展示当前项目打开的资源标签。
+    Dynamic(u64),
 }
 
 pub use desktop_workspace::views::project::layout::work_sidebar::presentation::{

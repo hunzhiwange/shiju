@@ -44,7 +44,7 @@ fn close_tabs(
         terminal.apply_app_theme(theme);
     }
     if terminal.tabs.is_empty() {
-        if !terminal.is_standalone() {
+        if !terminal.is_standalone() && !terminal.is_resource_tab_visible() {
             terminal.set_visible(false);
         }
         if *focused {

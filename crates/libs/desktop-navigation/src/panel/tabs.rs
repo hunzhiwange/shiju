@@ -8,6 +8,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 pub const EDITOR_TAB_ID: &str = "editor";
+pub const WORK_RESOURCE_TAB_PREFIX: &str = "work-resource:";
+
+pub fn parse_work_resource_tab_id(id: &str) -> Option<u64> {
+    id.strip_prefix(WORK_RESOURCE_TAB_PREFIX)?.parse().ok()
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum TabCloseScope {

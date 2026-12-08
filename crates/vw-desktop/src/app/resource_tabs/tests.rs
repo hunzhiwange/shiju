@@ -1,0 +1,82 @@
+use super::{Event, Kind, active, active_promoted, find, insert, open_usage, panel_owns, update};
+use crate::app::message::ViewMessage;
+use crate::app::message::view::panel::tabs;
+use crate::app::state::{LayoutPreference, WorkResourceMode, WorkspaceMode};
+use crate::app::{App, Screen};
+
+fn project() -> App {
+    let mut app = App::new().0;
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/workspace/one".into());
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.mobile_layout.select(LayoutPreference::Desktop);
+    app
+}
+
+#[test]
+fn usage_reuses_one_closable_tab_and_restores_the_fixed_selection() {
+    let mut app = project();
+    app.navigation_workspace.work_resource_mode = WorkResourceMode::Browser;
+    let _ = open_usage(&mut app);
+    let id = active(&app).expect("usage panel selection");
+    let _ = open_usage(&mut app);
+    assert_eq!(active(&app), Some(id));
+    assert!(matches!(find(&app, id).map(|tab| &tab.kind), Some(Kind::Usage)));
+    let _ = update(&mut app, Event::Close(id));
+    assert!(find(&app, id).is_none());
+    assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Browser);
+}
+
+#[test]
+fn panel_bulk_close_leaves_promoted_and_other_projects_tabs_alone() {
+    use desktop_navigation::panel::tabs::TabCloseScope;
+
+    let mut app = project();
+    app.navigation_workspace.work_resource_mode = WorkResourceMode::Overview;
+    app.navigation_tabs.project_path = Some("/workspace/two".into());
+    let other = insert(&mut app, Kind::New(String::new()));
+    app.navigation_tabs.project_path = Some("/workspace/one".into());
+    let left = insert(&mut app, Kind::New(String::new()));
+    let promoted = insert(&mut app, Kind::New(String::new()));
+    super::find_mut(&mut app, promoted).unwrap().promoted = true;
+    let anchor = insert(&mut app, Kind::New(String::new()));
+    let right = insert(&mut app, Kind::New(String::new()));
+    let _ = update(&mut app, Event::Select(right));
+
+    let _ = update(&mut app, Event::CloseTabs(anchor, TabCloseScope::Left));
+    assert!(find(&app, left).is_none());
+    assert_eq!(active(&app), Some(right));
+
+    let _ = update(&mut app, Event::CloseTabs(anchor, TabCloseScope::Right));
+    assert!(find(&app, right).is_none());
+    assert_eq!(active(&app), Some(anchor));
+
+    let _ = update(&mut app, Event::CloseTabs(anchor, TabCloseScope::All));
+    assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Overview);
+    assert!(find(&app, anchor).is_none());
+    assert!(find(&app, promoted).is_some());
+    assert!(find(&app, other).is_some());
+}
+
+#[test]
+fn promoted_tab_moves_between_surfaces_without_losing_content() {
+    let mut app = project();
+    let id = insert(&mut app, Kind::New("https://example.com".into()));
+    let _ = update(&mut app, Event::Select(id));
+    assert_eq!(active(&app), Some(id));
+
+    let _ = update(&mut app, Event::Promote(id));
+    assert_eq!(active_promoted(&app), Some(id));
+    assert!(!panel_owns(&app, id));
+
+    let _ = tabs::update(&mut app, ViewMessage::MoveResourceTabToPanel(id));
+    assert_eq!(active_promoted(&app), None);
+    assert_eq!(active(&app), Some(id));
+    assert!(matches!(
+        find(&app, id).map(|tab| &tab.kind),
+        Some(Kind::New(address)) if address == "https://example.com"
+    ));
+
+    app.navigation_tabs.project_path = Some("/workspace/two".into());
+    assert!(!panel_owns(&app, id));
+}

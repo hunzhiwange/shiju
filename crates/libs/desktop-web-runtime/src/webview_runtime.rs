@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 const WEBVIEW_HELPER_NAME: &str = if cfg!(windows) { "vw-webview.exe" } else { "vw-webview" };
 const NAVIGATION_EVENT_PREFIX: &str = "navigation ";
+const TITLE_EVENT_PREFIX: &str = "title ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WebviewBounds {
@@ -55,9 +56,16 @@ pub struct WorkBrowserLaunch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkBrowserEvent {
     NavigationChanged(String),
+    DocumentTitleChanged(String),
     Focused(bool),
     #[cfg(target_os = "macos")]
     FocusRequested,
+}
+
+#[derive(Default)]
+pub(crate) struct WorkBrowserPageUpdate {
+    pub address: Option<String>,
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -257,15 +265,20 @@ impl WorkBrowserController {
     }
 
     pub fn take_latest_navigation_url(&mut self) -> Option<String> {
-        let process = self.process.as_mut()?;
-        let mut latest = None;
+        self.take_page_update().address
+    }
+
+    pub(crate) fn take_page_update(&mut self) -> WorkBrowserPageUpdate {
+        let mut latest = WorkBrowserPageUpdate::default();
+        let Some(process) = self.process.as_mut() else { return latest };
         for event in process.take_events() {
             match event {
                 WorkBrowserEvent::NavigationChanged(url) => {
                     if let Ok(url) = normalize_navigation_url(&url) {
-                        latest = Some(url);
+                        latest.address = Some(url);
                     }
                 }
+                WorkBrowserEvent::DocumentTitleChanged(title) => latest.title = Some(title),
                 WorkBrowserEvent::Focused(focused) => self.focus.set_helper_focused(focused),
                 #[cfg(target_os = "macos")]
                 WorkBrowserEvent::FocusRequested => {
@@ -594,6 +607,9 @@ fn parse_webview_event(line: &str) -> Option<WorkBrowserEvent> {
     }
     if let Some(focused) = line.strip_prefix("embedded-webview-focus ") {
         return focused.parse().ok().map(WorkBrowserEvent::Focused);
+    }
+    if let Some(payload) = line.strip_prefix(TITLE_EVENT_PREFIX) {
+        return serde_json::from_str(payload).ok().map(WorkBrowserEvent::DocumentTitleChanged);
     }
     let payload = line.strip_prefix(NAVIGATION_EVENT_PREFIX)?;
     let url = serde_json::from_str::<String>(payload).ok()?;

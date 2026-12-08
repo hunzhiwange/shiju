@@ -193,6 +193,7 @@ pub struct TerminalState<S> {
     pub is_visible: bool,
     pub is_fullscreen: bool,
     standalone: bool,
+    resource_tab_visible: bool,
     pub tabs: Vec<TerminalTab>,
     #[cfg(not(target_arch = "wasm32"))]
     pub panes: panes::TerminalPanes,
@@ -278,6 +279,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             is_visible: is_visible && !cfg!(target_arch = "wasm32"),
             is_fullscreen: false,
             standalone: false,
+            resource_tab_visible: false,
             tabs: vec![],
             #[cfg(not(target_arch = "wasm32"))]
             panes: panes::TerminalPanes::default(),
@@ -418,7 +420,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             self.panes.split_menu = None;
         }
         self.active_id = Some(id);
-        if !self.is_standalone() {
+        if !self.is_standalone() && !self.is_resource_tab_visible() {
             self.is_visible = true;
             if self.height < 160.0 {
                 self.height = 200.0;
@@ -433,11 +435,23 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn is_displayed(&self) -> bool {
-        self.is_visible || self.is_standalone()
+        self.is_visible || self.is_standalone() || self.is_resource_tab_visible()
     }
 
     pub fn is_standalone(&self) -> bool {
         self.standalone
+    }
+
+    pub fn is_resource_tab_visible(&self) -> bool {
+        self.resource_tab_visible
+    }
+
+    pub fn set_resource_tab_visible(&mut self, visible: bool) {
+        if self.resource_tab_visible == visible {
+            return;
+        }
+        self.resource_tab_visible = visible;
+        self.reset_view_interaction();
     }
 
     pub fn set_standalone(&mut self, standalone: bool) {
@@ -446,6 +460,10 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             return;
         }
         self.standalone = standalone;
+        self.reset_view_interaction();
+    }
+
+    fn reset_view_interaction(&mut self) {
         self.finish_pointer_resize();
         self.tab_context_menu_id = None;
         self.tab_context_menu_pos = None;

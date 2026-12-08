@@ -46,6 +46,7 @@ mod page_history;
 pub mod preview;
 pub mod projects;
 pub mod provider;
+pub(crate) mod resource_tabs;
 pub mod session;
 pub mod session_gateway;
 #[cfg(not(target_arch = "wasm32"))]

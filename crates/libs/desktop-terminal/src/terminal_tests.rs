@@ -284,6 +284,25 @@ fn ensure_default_terminal_creates_first_tab_once() {
 
 #[cfg(all(unix, not(target_arch = "wasm32")))]
 #[test]
+fn resource_tab_shares_the_terminal_without_opening_the_dock() {
+    let project = tempfile::tempdir().expect("project directory");
+    let mut state = TerminalState::default();
+    assert!(state.ensure_default_terminal(Some(project.path().to_path_buf())));
+    let widget = state.tabs[0].term.widget_id().clone();
+
+    state.set_resource_tab_visible(true);
+    assert!(state.is_displayed());
+    assert!(state.select_terminal(1));
+    assert!(!state.is_visible);
+
+    state.set_resource_tab_visible(false);
+    assert!(!state.is_displayed());
+    assert_eq!(state.tabs.len(), 1);
+    assert_eq!(state.tabs[0].term.widget_id(), &widget);
+}
+
+#[cfg(all(unix, not(target_arch = "wasm32")))]
+#[test]
 fn new_visible_terminal_state_lazily_spawns_default_tab() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let state = TerminalState::new(

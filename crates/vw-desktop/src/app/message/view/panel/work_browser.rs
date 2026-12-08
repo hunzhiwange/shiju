@@ -1,9 +1,27 @@
 use super::ViewMessage;
+use crate::app::resource_tabs;
 use crate::app::state::{LayoutMode, WorkResourceMode, WorkspaceMode};
 use crate::app::views::project::work_resources;
 use crate::app::{App, Message, Screen};
 use desktop_web_runtime::work_browser as domain;
 use iced::{Element, Length, Task, widget::Space};
+
+pub(crate) use domain::normalize_tab_address;
+
+#[derive(Debug, Default)]
+pub(crate) struct DynamicBrowser {
+    pub(crate) state: desktop_web_runtime::state::WorkBrowserState,
+    #[cfg(not(target_arch = "wasm32"))]
+    controller: crate::app::webview_runtime::WorkBrowserController,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for DynamicBrowser {
+    fn drop(&mut self) {
+        let _ = self.controller.close();
+    }
+}
+
 fn map(message: domain::Message) -> Message {
     Message::View(match message {
         domain::Message::WorkBrowserAddressChanged(address) => {
@@ -28,6 +46,16 @@ pub(crate) fn is_selected(app: &App) -> bool {
 }
 
 fn placement(app: &App) -> domain::Placement {
+    placement_for(app, is_selected(app), false)
+}
+
+fn dynamic_placement(app: &App, id: u64) -> domain::Placement {
+    let promoted = resource_tabs::active_promoted(app) == Some(id);
+    let selected = resource_tabs::active_browser_tab_id(app) == Some(id);
+    domain::Placement { work_mode: false, ..placement_for(app, selected, promoted) }
+}
+
+fn placement_for(app: &App, browser_resource: bool, promoted: bool) -> domain::Placement {
     let work_mode = app.navigation_mode.workspace_mode == WorkspaceMode::Work;
     let workspace = &app.navigation_workspace;
     #[cfg(not(target_arch = "wasm32"))]
@@ -43,9 +71,9 @@ fn placement(app: &App) -> domain::Placement {
     #[cfg(target_arch = "wasm32")]
     let obscured = false;
     domain::Placement {
-        project_screen: app.navigation_tabs.screen == Screen::Project,
+        project_screen: promoted || app.navigation_tabs.screen == Screen::Project,
         work_mode,
-        browser_resource: is_selected(app),
+        browser_resource,
         resources_visible: !obscured,
         system_settings_open: app.navigation_panels.show_system_settings,
         chat_fullscreen: false,
@@ -55,8 +83,10 @@ fn placement(app: &App) -> domain::Placement {
         sidebar_collapsed: app.navigation_sidebar.work_sidebar_collapsed,
         sidebar_width: app.layout_drag.work_sidebar_width,
         sidebar_rail_width: crate::app::state::WORK_SIDEBAR_RAIL_WIDTH,
-        terminal_visible: app.terminal.is_visible,
-        terminal_fullscreen: app.terminal.is_fullscreen,
+        terminal_visible: crate::app::terminal::dock_visible(app),
+        terminal_fullscreen: !promoted
+            && crate::app::terminal::dock_visible(app)
+            && app.terminal.is_fullscreen,
         terminal_height: app.terminal.height,
         split_ratio: workspace.work_split_ratio,
         resource_fullscreen: workspace.work_resource_fullscreen,
@@ -67,22 +97,61 @@ fn placement(app: &App) -> domain::Placement {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn surface_visible(app: &App) -> bool {
-    placement(app).surface_visible()
+#[derive(PartialEq, Eq)]
+pub(crate) enum BrowserSurface {
+    Fixed,
+    Dynamic(u64),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn visible_surface(app: &App) -> Option<BrowserSurface> {
+    if let Some(id) = resource_tabs::active_browser_tab_id(app) {
+        return dynamic_placement(app, id).surface_visible().then_some(BrowserSurface::Dynamic(id));
+    }
+    if app.work_browser.closed && !app.work_browser_controller.is_visible() {
+        return None;
+    }
+    placement(app).surface_visible().then_some(BrowserSurface::Fixed)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn needs_runtime_tick(app: &App) -> bool {
+    !app.work_browser.closed || resource_tabs::browser_ids(app).next().is_some()
 }
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
-    let viewport = Space::new().width(Length::Fill).height(Length::Fill).into();
-    #[cfg(not(target_arch = "wasm32"))]
-    let viewport = if app.navigation_mode.workspace_mode == WorkspaceMode::Code {
-        iced::widget::canvas(Viewport(app.work_browser.code_viewport))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    } else {
-        viewport
+    domain::view(
+        &app.work_browser,
+        app.general_settings.desktop_locale,
+        viewport(&app.work_browser),
+    )
+    .map(map)
+}
+
+pub(crate) fn view_dynamic(app: &App, id: u64) -> Element<'_, Message> {
+    let Some(browser) = resource_tabs::dynamic_browser(app, id) else {
+        return Space::new().width(Length::Fill).height(Length::Fill).into();
     };
-    domain::view(&app.work_browser, app.general_settings.desktop_locale, viewport).map(map)
+    domain::tab_view(&browser.state, app.general_settings.desktop_locale, viewport(&browser.state))
+        .map(move |message| match message {
+            domain::Message::OpenUrlExternal(url) => {
+                Message::View(ViewMessage::OpenUrlExternal(url))
+            }
+            _ => Message::View(ViewMessage::DynamicWorkBrowser(id, message)),
+        })
+}
+
+fn viewport(state: &desktop_web_runtime::state::WorkBrowserState) -> Element<'_, domain::Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return iced::widget::canvas(Viewport(state.code_viewport))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = state;
+        Space::new().width(Length::Fill).height(Length::Fill).into()
+    }
 }
 
 // The native window follows the Iced slot, including wrapped headers and sidebar resizing.
@@ -128,6 +197,12 @@ fn finish(app: &mut App, error: Option<String>) -> Task<Message> {
 }
 pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let message = match message {
+        ViewMessage::DynamicWorkBrowser(id, message) => return update_dynamic(app, id, message),
+        #[cfg(not(target_arch = "wasm32"))]
+        ViewMessage::WorkBrowserRuntimeTick => {
+            poll_runtimes(app);
+            return Task::none();
+        }
         ViewMessage::WorkBrowserAddressChanged(address) => {
             domain::Message::WorkBrowserAddressChanged(address)
         }
@@ -136,10 +211,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkBrowserForward => domain::Message::WorkBrowserForward,
         ViewMessage::WorkBrowserReload => domain::Message::WorkBrowserReload,
         ViewMessage::WorkBrowserClose => domain::Message::WorkBrowserClose,
-        ViewMessage::WorkBrowserRuntimeTick => domain::Message::WorkBrowserRuntimeTick,
-        ViewMessage::WorkBrowserViewportChanged(bounds)
-            if app.navigation_mode.workspace_mode == WorkspaceMode::Code && is_selected(app) =>
-        {
+        ViewMessage::WorkBrowserViewportChanged(bounds) if is_selected(app) => {
             domain::Message::WorkBrowserViewportChanged(bounds)
         }
         ViewMessage::OpenUrlExternal(url) => domain::Message::OpenUrlExternal(url),
@@ -160,9 +232,74 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     );
     finish(app, error)
 }
+
+pub(crate) fn open_dynamic(app: &mut App, id: u64, address: String) -> Task<Message> {
+    let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) else { return Task::none() };
+    browser.state.address = address;
+    let open = update_dynamic(app, id, domain::Message::WorkBrowserNavigate);
+    Task::batch([open, sync_lifecycle(app)])
+}
+
+fn update_dynamic(app: &mut App, id: u64, message: domain::Message) -> Task<Message> {
+    if resource_tabs::active_browser_tab_id(app) != Some(id) {
+        return Task::none();
+    }
+    let placement = dynamic_placement(app, id);
+    let window_focused = app.work_browser.window_focused;
+    #[cfg(not(target_arch = "wasm32"))]
+    let locale = app.general_settings.desktop_locale;
+    let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) else { return Task::none() };
+    if matches!(message, domain::Message::WorkBrowserNavigate) {
+        let Some(address) = normalize_tab_address(&browser.state.address) else {
+            return app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "请输入有效的网址",
+                Vec::new(),
+            );
+        };
+        browser.state.address = address;
+    }
+    browser.state.window_focused = window_focused;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(error) = browser.controller.set_locale(locale) {
+        return finish(app, Some(error));
+    }
+    let error = domain::update(
+        &mut browser.state,
+        #[cfg(not(target_arch = "wasm32"))]
+        &mut browser.controller,
+        &placement,
+        message,
+    );
+    finish(app, error)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn poll_runtimes(app: &mut App) {
+    domain::poll_runtime_events(&mut app.work_browser, &mut app.work_browser_controller);
+    for id in resource_tabs::browser_ids(app).collect::<Vec<_>>() {
+        if let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) {
+            domain::poll_runtime_events(&mut browser.state, &mut browser.controller);
+        }
+    }
+}
+
 pub(super) fn sync_lifecycle(app: &mut App) -> Task<Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let active = resource_tabs::active_browser_tab_id(app);
+        let hidden = hide_dynamic_browsers(app, active);
+        let fixed = sync_fixed(app);
+        let dynamic = active.map_or_else(Task::none, |id| sync_dynamic(app, id));
+        Task::batch([hidden, fixed, dynamic])
+    }
+    #[cfg(target_arch = "wasm32")]
+    sync_fixed(app)
+}
+
+fn sync_fixed(app: &mut App) -> Task<Message> {
     let placement = placement(app);
-    if placement.work_mode || !placement.browser_resource {
+    if !placement.browser_resource {
         app.work_browser.code_viewport = None;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -179,6 +316,65 @@ pub(super) fn sync_lifecycle(app: &mut App) -> Task<Message> {
         &placement,
     );
     finish(app, error)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sync_dynamic(app: &mut App, id: u64) -> Task<Message> {
+    let placement = dynamic_placement(app, id);
+    let window_focused = app.work_browser.window_focused;
+    let locale = app.general_settings.desktop_locale;
+    let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) else { return Task::none() };
+    browser.state.window_focused = window_focused;
+    if placement.surface_visible()
+        && let Err(error) = browser.controller.set_locale(locale)
+    {
+        return finish(app, Some(error));
+    }
+    let error = domain::sync_lifecycle(&mut browser.state, &mut browser.controller, &placement);
+    finish(app, error)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn any_visible(app: &App) -> bool {
+    app.work_browser_controller.is_visible()
+        || resource_tabs::browser_ids(app).any(|id| {
+            resource_tabs::dynamic_browser(app, id).is_some_and(|tab| tab.controller.is_visible())
+        })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn hide_dynamic_browsers(app: &mut App, active: Option<u64>) -> Task<Message> {
+    let mut tasks = Vec::new();
+    for id in resource_tabs::browser_ids(app).filter(|id| Some(*id) != active).collect::<Vec<_>>() {
+        if let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) {
+            browser.state.code_viewport = None;
+            let error = browser.controller.hide().err();
+            if error.is_some() {
+                tasks.push(finish(app, error));
+            }
+        }
+    }
+    Task::batch(tasks)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn hide_all(app: &mut App) -> Task<Message> {
+    let dynamic = hide_dynamic_browsers(app, None);
+    app.work_browser.code_viewport = None;
+    let error = app.work_browser_controller.hide().err();
+    Task::batch([dynamic, finish(app, error)])
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn shutdown(app: &mut App) {
+    app.work_browser_controller.shutdown();
+    app.work_browser.code_viewport = None;
+    for id in resource_tabs::browser_ids(app).collect::<Vec<_>>() {
+        if let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) {
+            browser.controller.shutdown();
+            browser.state.code_viewport = None;
+        }
+    }
 }
 #[cfg(all(test, not(target_arch = "wasm32")))]
 fn sync_lifecycle_result(app: &mut App) -> Result<bool, String> {

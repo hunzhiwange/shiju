@@ -2,7 +2,7 @@ use std::io::{self, BufRead};
 use std::thread;
 use tao::event_loop::EventLoopProxy;
 use webview_core::events::UserEvent;
-use webview_ipc::{navigation_event_line, parse_stdin_event};
+use webview_ipc::{navigation_event_line, parse_stdin_event, title_event_line};
 
 pub(crate) fn spawn(proxy: &EventLoopProxy<UserEvent>, parent_owned: bool) {
     let stdin_proxy = proxy.clone();
@@ -20,11 +20,20 @@ pub(crate) fn spawn(proxy: &EventLoopProxy<UserEvent>, parent_owned: bool) {
 }
 
 pub(crate) fn emit_navigation_url(url: &str) {
+    if let Some(line) = navigation_event_line(url) {
+        emit(&line);
+    }
+}
+
+pub(crate) fn emit_document_title(title: &str) {
+    if let Some(line) = title_event_line(title) {
+        emit(&line);
+    }
+}
+
+fn emit(line: &str) {
     use std::io::Write;
 
-    let Some(line) = navigation_event_line(url) else {
-        return;
-    };
     let stdout = std::io::stdout();
     let mut output = stdout.lock();
     let _ = writeln!(output, "{line}");

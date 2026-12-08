@@ -1,0 +1,425 @@
+//! Project resource tabs and their placement in the panel or the main tab bar.
+
+use crate::app::message::ViewMessage;
+use crate::app::message::view::panel::{self, tabs, work_browser};
+use crate::app::state::{LayoutMode, WorkResourceMode, WorkspaceMode};
+use crate::app::views::project::work_resources;
+use crate::app::{App, Message, Screen};
+use desktop_navigation::panel::tabs::TabCloseScope;
+use iced::{Element, Point, Task};
+
+mod ui;
+pub(crate) use ui::strip;
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    New,
+    Select(u64),
+    Close(u64),
+    CloseTabs(u64, TabCloseScope),
+    AddressChanged(u64, String),
+    OpenAddress(u64),
+    OpenTerminal(u64),
+    OpenUsage(u64),
+    ContextMenu(u64, Point),
+    More,
+    DismissMenu,
+    Promote(u64),
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    next_id: u64,
+    tabs: Vec<Tab>,
+    menu: Option<Menu>,
+    last_work_mode: WorkResourceMode,
+    last_code_mode: WorkResourceMode,
+}
+
+struct Tab {
+    id: u64,
+    project: Option<String>,
+    promoted: bool,
+    kind: Kind,
+}
+
+enum Kind {
+    New(String),
+    Browser(Box<work_browser::DynamicBrowser>),
+    Terminal,
+    Usage,
+}
+
+#[derive(Clone, Copy)]
+enum Menu {
+    Tab(u64, Point),
+    More,
+}
+
+pub(crate) fn message(event: Event) -> Message {
+    Message::View(ViewMessage::ResourceTab(event))
+}
+
+fn find(app: &App, id: u64) -> Option<&Tab> {
+    app.resource_tabs.tabs.iter().find(|tab| tab.id == id)
+}
+
+fn find_mut(app: &mut App, id: u64) -> Option<&mut Tab> {
+    app.resource_tabs.tabs.iter_mut().find(|tab| tab.id == id)
+}
+
+fn panel_tabs(app: &App) -> impl DoubleEndedIterator<Item = &Tab> {
+    app.resource_tabs
+        .tabs
+        .iter()
+        .filter(|tab| !tab.promoted && tab.project == app.navigation_tabs.project_path)
+}
+
+pub(crate) fn has_panel_tabs(app: &App) -> bool {
+    panel_tabs(app).next().is_some()
+}
+
+fn panel_available(app: &App) -> bool {
+    app.navigation_tabs.screen == Screen::Project
+        && app.mobile_layout.mode() == LayoutMode::Desktop
+        && !app.navigation_panels.show_system_settings
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn shortcut(
+    app: &App,
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
+    use iced::keyboard::{Key, Modifiers};
+
+    let Key::Character(key) = key else { return None };
+    if !panel_available(app) || active_promoted(app).is_some() {
+        return None;
+    }
+    let command = modifiers == Modifiers::COMMAND;
+    let command_shift = modifiers == (Modifiers::COMMAND | Modifiers::SHIFT);
+    let action = if command && key.eq_ignore_ascii_case("t") {
+        message(Event::New)
+    } else if command_shift && key.eq_ignore_ascii_case("b") {
+        Message::View(ViewMessage::ToggleWorkspacePanel)
+    } else if command_shift && key.eq_ignore_ascii_case("f")
+        && work_resources::panel_visible(app, app.navigation_mode.workspace_mode)
+    {
+        Message::View(ViewMessage::WorkResourceFullscreenToggled)
+    } else {
+        return None;
+    };
+
+    (!crate::app::webview_runtime::overlay_obscures_webview(app, true)).then_some(action)
+}
+
+pub(crate) fn panel_owns(app: &App, id: u64) -> bool {
+    find(app, id)
+        .is_some_and(|tab| !tab.promoted && tab.project == app.navigation_tabs.project_path)
+}
+
+pub(crate) fn last_fixed_mode(app: &App, mode: WorkspaceMode) -> WorkResourceMode {
+    match mode {
+        WorkspaceMode::Work => app.resource_tabs.last_work_mode,
+        WorkspaceMode::Code => app.resource_tabs.last_code_mode,
+    }
+}
+
+pub(crate) fn active_promoted(app: &App) -> Option<u64> {
+    tabs::active_work_resource_tab(app).filter(|&id| find(app, id).is_some_and(|tab| tab.promoted))
+}
+
+fn active(app: &App) -> Option<u64> {
+    if let Some(id) = active_promoted(app) {
+        return Some(id);
+    }
+    let WorkResourceMode::Dynamic(id) =
+        work_resources::selected_mode(app, app.navigation_mode.workspace_mode)
+    else {
+        return None;
+    };
+    (panel_available(app) && work_resources::tab_visible(app, WorkResourceMode::Dynamic(id)))
+        .then_some(id)
+}
+
+pub(crate) fn terminal_visible(app: &App) -> bool {
+    !app.navigation_panels.show_system_settings
+        && active(app)
+            .and_then(|id| find(app, id))
+            .is_some_and(|tab| matches!(tab.kind, Kind::Terminal))
+}
+
+pub(crate) fn active_browser_tab_id(app: &App) -> Option<u64> {
+    active(app).filter(|&id| dynamic_browser(app, id).is_some())
+}
+
+pub(crate) fn dynamic_browser(app: &App, id: u64) -> Option<&work_browser::DynamicBrowser> {
+    match &find(app, id)?.kind {
+        Kind::Browser(browser) => Some(browser),
+        _ => None,
+    }
+}
+
+pub(crate) fn dynamic_browser_mut(
+    app: &mut App,
+    id: u64,
+) -> Option<&mut work_browser::DynamicBrowser> {
+    match &mut find_mut(app, id)?.kind {
+        Kind::Browser(browser) => Some(browser),
+        _ => None,
+    }
+}
+
+pub(crate) fn browser_ids(app: &App) -> impl Iterator<Item = u64> + '_ {
+    app.resource_tabs
+        .tabs
+        .iter()
+        .filter_map(|tab| matches!(tab.kind, Kind::Browser(_)).then_some(tab.id))
+}
+
+pub(crate) fn menu_open(app: &App) -> bool {
+    (panel_available(app)
+        && active_promoted(app).is_none()
+        && work_resources::panel_visible(app, app.navigation_mode.workspace_mode)
+        && app.resource_tabs.menu.is_some())
+        || app.navigation_panels.tab_context_menu.is_some()
+        || app.navigation_panels.active_menu
+            == Some(crate::app::message::view::MenuType::TabOverflow)
+}
+
+pub(crate) fn title(app: &App, id: u64) -> String {
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    match find(app, id).map(|tab| &tab.kind) {
+        Some(Kind::Browser(browser)) => {
+            return browser
+                .state
+                .title
+                .clone()
+                .or_else(|| browser.state.page_host())
+                .unwrap_or_else(|| i18n.__("浏览器").to_owned());
+        }
+        Some(Kind::Terminal) => i18n.__("终端"),
+        Some(Kind::Usage) => i18n.__("用量"),
+        _ => i18n.__("新建标签页"),
+    }
+    .to_owned()
+}
+
+pub(crate) fn view(app: &App, id: u64) -> Element<'_, Message> {
+    match find(app, id).map(|tab| &tab.kind) {
+        Some(Kind::New(address)) => ui::new_tab(app, id, address),
+        Some(Kind::Browser(_)) => work_browser::view_dynamic(app, id),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(Kind::Terminal) => crate::app::components::terminal_panel::resource_view(app),
+        Some(Kind::Usage) => crate::app::views::usage::view(app),
+        _ => iced::widget::Space::new().into(),
+    }
+}
+
+fn insert(app: &mut App, kind: Kind) -> u64 {
+    app.resource_tabs.next_id += 1;
+    let id = app.resource_tabs.next_id;
+    app.resource_tabs.tabs.push(Tab {
+        id,
+        project: app.navigation_tabs.project_path.clone(),
+        promoted: false,
+        kind,
+    });
+    id
+}
+
+fn select_panel(app: &mut App, id: u64) -> Task<Message> {
+    let mode = app.navigation_mode.workspace_mode;
+    let selected = work_resources::selected_mode(app, mode);
+    if !matches!(selected, WorkResourceMode::Dynamic(_)) {
+        match mode {
+            WorkspaceMode::Work => app.resource_tabs.last_work_mode = selected,
+            WorkspaceMode::Code => app.resource_tabs.last_code_mode = selected,
+        }
+    }
+    panel::work_workspace::update(
+        app,
+        ViewMessage::WorkResourceModeSelected(WorkResourceMode::Dynamic(id)),
+    )
+}
+
+fn select(app: &mut App, id: u64) -> Task<Message> {
+    if find(app, id).is_some_and(|tab| tab.promoted) {
+        tabs::update(app, ViewMessage::TabSelected(tabs::work_resource_tab_id(id)))
+    } else {
+        select_panel(app, id)
+    }
+}
+
+fn promote(app: &mut App, id: u64) -> Task<Message> {
+    let title = title(app, id);
+    if let Some(browser) = dynamic_browser_mut(app, id) {
+        browser.state.code_viewport = None;
+    }
+    let Some(tab) = find_mut(app, id) else { return Task::none() };
+    tab.promoted = true;
+    tabs::show_work_resource_tab(app, id, title)
+}
+
+pub(crate) fn can_demote(app: &App, id: u64) -> bool {
+    app.mobile_layout.mode() == LayoutMode::Desktop
+        && find(app, id).is_some_and(|tab| tab.project.is_some())
+}
+
+pub(crate) fn demote(app: &mut App, id: u64) -> Task<Message> {
+    if let Some(browser) = dynamic_browser_mut(app, id) {
+        browser.state.code_viewport = None;
+    }
+    let Some(tab) = find_mut(app, id) else { return Task::none() };
+    tab.promoted = false;
+    if panel_available(app) && panel_owns(app, id) { select_panel(app, id) } else { Task::none() }
+}
+
+pub(crate) fn remove(app: &mut App, id: u64) {
+    let Some(index) = app.resource_tabs.tabs.iter().position(|tab| tab.id == id) else { return };
+    let removed = app.resource_tabs.tabs.remove(index);
+    let replacement = app.resource_tabs.tabs[index..]
+        .iter()
+        .chain(app.resource_tabs.tabs[..index].iter().rev())
+        .find(|tab| !tab.promoted && tab.project == removed.project)
+        .map(|tab| WorkResourceMode::Dynamic(tab.id));
+    if app.navigation_workspace.work_resource_mode == WorkResourceMode::Dynamic(id) {
+        app.navigation_workspace.work_resource_mode =
+            replacement.unwrap_or(app.resource_tabs.last_work_mode);
+    }
+    if app.navigation_workspace.code_resource_mode == WorkResourceMode::Dynamic(id) {
+        app.navigation_workspace.code_resource_mode =
+            replacement.unwrap_or(app.resource_tabs.last_code_mode);
+    }
+}
+
+pub(crate) fn open_usage(app: &mut App) -> Task<Message> {
+    panel::reset_usage_page(app);
+    let existing = app
+        .resource_tabs
+        .tabs
+        .iter()
+        .find(|tab| {
+            tab.project == app.navigation_tabs.project_path && matches!(tab.kind, Kind::Usage)
+        })
+        .map(|tab| tab.id);
+    let id = existing.unwrap_or_else(|| insert(app, Kind::Usage));
+    if (active_promoted(app).is_some_and(|active| active != id) || !panel_available(app))
+        && !find(app, id).is_some_and(|tab| tab.promoted)
+    {
+        return promote(app, id);
+    }
+    select(app, id)
+}
+
+fn open_in_new(app: &mut App, id: u64, kind: Kind) -> Task<Message> {
+    let Some(tab) = find(app, id).filter(|tab| matches!(tab.kind, Kind::New(_))) else {
+        return Task::none();
+    };
+    let existing = app.resource_tabs.tabs.iter().find(|other| {
+        other.project == tab.project
+            && std::mem::discriminant(&other.kind) == std::mem::discriminant(&kind)
+    });
+    match existing {
+        Some(existing) if tab.promoted => {
+            let existing_id = existing.id;
+            let select = if existing.promoted {
+                select(app, existing_id)
+            } else {
+                promote(app, existing_id)
+            };
+            let close = tabs::update(app, ViewMessage::TabClosed(tabs::work_resource_tab_id(id)));
+            Task::batch([select, close])
+        }
+        Some(existing) => {
+            let existing = existing.id;
+            remove(app, id);
+            select(app, existing)
+        }
+        None => {
+            if let Some(tab) = find_mut(app, id) {
+                tab.kind = kind;
+            }
+            Task::none()
+        }
+    }
+}
+
+pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
+    let previous_menu = app.resource_tabs.menu.take();
+    match event {
+        Event::New
+            if cfg!(not(target_arch = "wasm32"))
+                && panel_available(app)
+                && active_promoted(app).is_none() =>
+        {
+            let id = insert(app, Kind::New(String::new()));
+            Task::batch([select_panel(app, id), ui::focus_address(id)])
+        }
+        Event::Select(id) if panel_owns(app, id) => select_panel(app, id),
+        Event::Close(id) if panel_owns(app, id) => {
+            remove(app, id);
+            Task::none()
+        }
+        Event::CloseTabs(id, scope) if panel_owns(app, id) => {
+            let ids: Vec<_> = panel_tabs(app).map(|tab| tab.id).collect();
+            if let Some(index) = ids.iter().position(|&candidate| candidate == id) {
+                let range = match scope {
+                    TabCloseScope::Left => 0..index,
+                    TabCloseScope::Right => index + 1..ids.len(),
+                    TabCloseScope::All => 0..ids.len(),
+                };
+                for &id in &ids[range] {
+                    remove(app, id);
+                }
+            }
+            Task::none()
+        }
+        Event::ContextMenu(id, anchor) if panel_owns(app, id) => {
+            app.resource_tabs.menu = Some(Menu::Tab(id, anchor));
+            Task::none()
+        }
+        Event::More if !matches!(previous_menu, Some(Menu::More)) => {
+            app.resource_tabs.menu = Some(Menu::More);
+            Task::none()
+        }
+        Event::Promote(id) if panel_owns(app, id) => promote(app, id),
+        Event::AddressChanged(id, value) if active(app) == Some(id) => {
+            if let Some(Tab { kind: Kind::New(address), .. }) = find_mut(app, id) {
+                *address = value;
+            }
+            Task::none()
+        }
+        Event::OpenAddress(id) if active(app) == Some(id) => {
+            let Some(Tab { kind: Kind::New(address), .. }) = find_mut(app, id) else {
+                return Task::none();
+            };
+            let Some(url) = work_browser::normalize_tab_address(address) else {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "请输入有效的网址",
+                    Vec::new(),
+                );
+            };
+            if let Some(tab) = find_mut(app, id) {
+                tab.kind = Kind::Browser(Box::default());
+            }
+            work_browser::open_dynamic(app, id, url)
+        }
+        Event::OpenTerminal(id)
+            if cfg!(not(target_arch = "wasm32"))
+                && active(app) == Some(id)
+                && app.navigation_tabs.project_path.is_some() =>
+        {
+            open_in_new(app, id, Kind::Terminal)
+        }
+        Event::OpenUsage(id) if active(app) == Some(id) => {
+            panel::reset_usage_page(app);
+            open_in_new(app, id, Kind::Usage)
+        }
+        _ => Task::none(),
+    }
+}

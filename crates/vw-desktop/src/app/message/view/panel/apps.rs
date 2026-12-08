@@ -16,7 +16,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             preview::tab::ensure_standalone_tab(app);
             return super::tabs::update(app, ViewMessage::TabSelected(EDITOR_TAB_ID.to_owned()));
         }
-        ViewMessage::OpenUsage => domain::Message::OpenUsage,
+        ViewMessage::OpenUsage => {
+            return crate::app::resource_tabs::open_usage(app);
+        }
         ViewMessage::OpenKnowledge => domain::Message::OpenKnowledge,
         ViewMessage::OpenWorkflowTool => domain::Message::OpenWorkflowTool,
         ViewMessage::OpenThirdPartyAgents => domain::Message::OpenThirdPartyAgents,
@@ -64,13 +66,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 ),
             ])
         }
-        Some(domain::Effect::OpenUsage) => {
-            app.usage_center.close();
-            app.usage_panel.usage_step_raw_payloads.clear();
-            app.usage_panel.usage_step_raw_loading.clear();
-            app.usage_panel.usage_step_raw_modal = None;
-            Task::none()
-        }
         Some(domain::Effect::OpenKnowledge) => {
             crate::app::message::knowledge_tool::ensure_loaded(app)
         }
@@ -79,4 +74,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Message::Project(crate::app::message::project::ProjectMessage::OpenRecentPressed(path))
         }),
     }
+}
+
+pub(crate) fn reset_usage_page(app: &mut App) {
+    app.usage_center.close();
+    app.usage_panel.usage_step_raw_payloads.clear();
+    app.usage_panel.usage_step_raw_loading.clear();
+    app.usage_panel.usage_step_raw_modal = None;
 }

@@ -1,6 +1,6 @@
 use crate::app::components::{file_tree, preview_panel};
 use crate::app::state::{WorkResourceMode, WorkspaceMode};
-use crate::app::{App, Message, message::ViewMessage, subagents};
+use crate::app::{App, Message, message::ViewMessage, resource_tabs, subagents};
 use desktop_navigation::view_layout::drag::HorizontalPane;
 use desktop_workspace::views::project::layout::work_resources as resources;
 use iced::{Element, Length, widget::container};
@@ -8,9 +8,15 @@ use iced::{Element, Length, widget::container};
 pub(super) use resources::ResourceBodyKind;
 
 pub(crate) fn selected_mode(app: &App, mode: WorkspaceMode) -> WorkResourceMode {
-    match mode {
+    let selected = match mode {
         WorkspaceMode::Work => app.navigation_workspace.work_resource_mode,
         WorkspaceMode::Code => app.navigation_workspace.code_resource_mode,
+    };
+    match selected {
+        WorkResourceMode::Dynamic(id) if !resource_tabs::panel_owns(app, id) => {
+            resource_tabs::last_fixed_mode(app, mode)
+        }
+        _ => selected,
     }
 }
 
@@ -42,7 +48,8 @@ fn code_preview_enabled(app: &App) -> bool {
 
 pub(crate) fn tab_visible(app: &App, tab: WorkResourceMode) -> bool {
     let mode = app.navigation_mode.workspace_mode;
-    selected_mode(app, mode) == tab
+    resource_tabs::active_promoted(app).is_none()
+        && selected_mode(app, mode) == tab
         && panel_visible(app, mode)
         && (mode == WorkspaceMode::Work || !app.chat_interaction.chat_panel_half_fullscreen)
 }
@@ -64,6 +71,7 @@ pub(super) fn body_kind(mode: WorkResourceMode, has_subagents: bool) -> Resource
         #[cfg(not(target_arch = "wasm32"))]
         WorkResourceMode::Browser => ResourceBodyKind::Browser,
         WorkResourceMode::WorkspaceFiles => ResourceBodyKind::WorkspaceFiles,
+        WorkResourceMode::Dynamic(id) => ResourceBodyKind::Dynamic(id),
     }
 }
 
@@ -102,10 +110,8 @@ fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Messa
                 ResourceBodyKind::Subagents => WorkResourceMode::Subagents,
                 ResourceBodyKind::WorkspaceFiles => WorkResourceMode::WorkspaceFiles,
                 ResourceBodyKind::Browser => WorkResourceMode::Browser,
+                ResourceBodyKind::Dynamic(id) => WorkResourceMode::Dynamic(id),
             })
-        }
-        resources::ResourceEvent::SplitRatioChanged(ratio) => {
-            ViewMessage::WorkSplitRatioChanged(ratio)
         }
         resources::ResourceEvent::FileManagerDragStarted { width, min_width, max_width } => {
             ViewMessage::HorizontalPaneDragStarted {
@@ -122,6 +128,7 @@ fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Messa
             ViewMessage::WorkResourceHalfFullscreenToggled
         }
         resources::ResourceEvent::FullscreenToggled => ViewMessage::WorkResourceFullscreenToggled,
+        resources::ResourceEvent::PanelToggled => ViewMessage::ToggleWorkspacePanel,
     })
 }
 
@@ -166,17 +173,15 @@ pub(super) fn view(app: &App, mode: WorkspaceMode, file_only: bool) -> Element<'
         if file_only { WorkResourceMode::WorkspaceFiles } else { selected_mode(app, mode) };
     let has_subagents = subagents::has_panel(app, selected_mode == WorkResourceMode::Subagents);
     let kind = body_kind(selected_mode, has_subagents);
-    let (fullscreen, half_fullscreen, ratio, event): (_, _, _, fn(_) -> _) = match mode {
+    let (fullscreen, half_fullscreen, event): (_, _, fn(_) -> _) = match mode {
         WorkspaceMode::Work => (
             app.navigation_workspace.work_resource_fullscreen,
             app.navigation_workspace.work_resource_half_fullscreen,
-            app.navigation_workspace.work_split_ratio,
             |message| event(message, WorkspaceMode::Work),
         ),
         WorkspaceMode::Code => (
             app.git.git_diff_fullscreen && !file_only,
             app.git.git_diff_half_fullscreen && !file_only,
-            app.layout_drag.split_ratio,
             |message| event(message, WorkspaceMode::Code),
         ),
     };
@@ -187,16 +192,30 @@ pub(super) fn view(app: &App, mode: WorkspaceMode, file_only: bool) -> Element<'
         ResourceBodyKind::Subagents => subagents::view(app, false),
         ResourceBodyKind::WorkspaceFiles => workspace_files(app, mode, file_only, event),
         ResourceBodyKind::Browser => crate::app::message::view::panel::work_browser::view(app),
+        ResourceBodyKind::Dynamic(id) => resource_tabs::view(app, id),
     };
+    let dynamic_id = match kind {
+        ResourceBodyKind::Dynamic(id) => Some(id),
+        _ => None,
+    };
+    let has_panel_tabs = resource_tabs::has_panel_tabs(app);
     resources::view(
         kind,
         fullscreen,
         half_fullscreen,
-        ratio,
         app.general_settings.desktop_locale,
         body,
         has_subagents.then(|| subagents::message(subagents::Event::Refresh)),
-        cfg!(not(target_arch = "wasm32")),
+        resources::ResourceTabs {
+            show_browser: cfg!(not(target_arch = "wasm32")),
+            browser_title: app.work_browser.title.as_deref(),
+            additional: if !file_only && (cfg!(not(target_arch = "wasm32")) || has_panel_tabs) {
+                Some(Box::new(move || resource_tabs::strip(app, dynamic_id)))
+            } else {
+                None
+            },
+            has_open_tabs: has_panel_tabs,
+        },
         event,
     )
 }

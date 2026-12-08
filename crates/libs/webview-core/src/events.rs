@@ -21,6 +21,7 @@ pub enum UserEvent {
     #[cfg(not(coverage))]
     ConfirmExternal,
     NavigationChanged(String),
+    DocumentTitleChanged(String),
     ContentLoaded,
     #[cfg(target_os = "macos")]
     FrontmostApplicationChanged,

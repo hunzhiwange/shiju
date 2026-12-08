@@ -14,7 +14,7 @@ fn reveal_code_resources(app: &mut App) {
     app.chat_interaction.chat_panel_half_fullscreen = false;
 }
 
-pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
+pub(crate) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let mode = app.navigation_mode.workspace_mode;
     if matches!(message, ViewMessage::ToggleWorkspacePanel) {
         let visible = work_resources::panel_visible(app, mode);
@@ -88,6 +88,10 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         _ => return Task::none(),
     };
     let refresh_subagents = matches!(message, domain::Message::WorkResourceModeSelected(_));
+    if matches!(message, domain::Message::WorkResourceModeSelected(WorkResourceMode::Dynamic(_))) {
+        app.navigation_workspace.work_chat_fullscreen = false;
+        app.navigation_workspace.work_chat_half_fullscreen = false;
+    }
     domain::update(&mut app.navigation_workspace, message);
     if refresh_subagents { crate::app::subagents::refresh_visible(app) } else { Task::none() }
 }

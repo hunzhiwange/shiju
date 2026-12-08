@@ -5,9 +5,10 @@ use std::path::Path;
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, mouse_area, responsive, row, text};
-use iced::{Background, Border, Element, Length, Theme};
+use iced::{Background, Border, Color, Element, Length, Theme};
 
 use desktop_assets::assets::{self, Icon};
+use desktop_ui_controls::system_settings_common::settings_divider_style;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 
 use super::super::badge_styles::content_panel_style;
@@ -21,6 +22,7 @@ pub enum ResourceBodyKind {
     Subagents,
     WorkspaceFiles,
     Browser,
+    Dynamic(u64),
 }
 
 pub struct OverviewModel {
@@ -48,10 +50,10 @@ pub fn overview_model(project_path: Option<&str>, session_title: String, cached_
 #[derive(Clone, Copy)]
 pub enum ResourceEvent {
     ModeSelected(ResourceBodyKind),
-    SplitRatioChanged(f32),
     FileManagerDragStarted { width: f32, min_width: f32, max_width: f32 },
     HalfFullscreenToggled,
     FullscreenToggled,
+    PanelToggled,
 }
 fn panel_style(theme: &Theme) -> container::Style {
     container::Style {
@@ -77,18 +79,20 @@ fn selector_style(active: bool) -> impl Fn(&Theme, button::Status) -> button::St
     move |theme, status| {
         let palette = theme.extended_palette();
         let background = if active {
-            Some(palette.primary.weak.color.scale_alpha(0.48))
-        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-            Some(palette.background.strong.color.scale_alpha(0.58))
+            Some(palette.background.strong.color.scale_alpha(0.52))
+        } else if status == button::Status::Pressed {
+            Some(palette.background.strong.color.scale_alpha(0.46))
+        } else if status == button::Status::Hovered {
+            Some(palette.background.strong.color.scale_alpha(0.28))
         } else {
             None
         };
         button::Style {
             background: background.map(Background::Color),
             text_color: if active {
-                palette.primary.strong.color
+                theme.palette().text
             } else {
-                palette.background.base.text
+                theme.palette().text.scale_alpha(0.78)
             },
             border: Border { radius: 8.0.into(), ..Default::default() },
             ..Default::default()
@@ -97,7 +101,7 @@ fn selector_style(active: bool) -> impl Fn(&Theme, button::Status) -> button::St
 }
 
 fn selector_button<Message: Clone + 'static>(
-    label: &'static str,
+    label: impl Into<String>,
     mode: ResourceBodyKind,
     active: ResourceBodyKind,
     event: fn(ResourceEvent) -> Message,
@@ -106,20 +110,47 @@ fn selector_button<Message: Clone + 'static>(
     if mode == ResourceBodyKind::Subagents {
         content = content.push(resource_header_icon(Icon::Robot));
     }
-    button(content.push(text(label).size(12)))
+    button(content.push(text(label.into()).size(12)))
         .on_press(event(ResourceEvent::ModeSelected(mode)))
-        .padding([6, 9])
+        .padding([6, 8])
         .style(selector_style(mode == active))
         .into()
 }
 
-fn resource_header_icons(fullscreen: bool) -> [Icon; 4] {
+fn resource_header_icons(fullscreen: bool) -> [Icon; 3] {
     [
-        Icon::ArrowLeft,
-        Icon::ArrowRight,
-        Icon::LayoutTextWindow,
         if fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
+        Icon::LayoutTextWindow,
+        Icon::LayoutSidebarReverse,
     ]
+}
+
+pub const NEW_TAB_SHORTCUT: &str = if cfg!(target_os = "macos") { "⌘T" } else { "Ctrl+T" };
+const FULLSCREEN_SHORTCUT: &str =
+    if cfg!(target_os = "macos") { "⇧⌘F" } else { "Ctrl+Shift+F" };
+const TOGGLE_PANEL_SHORTCUT: &str =
+    if cfg!(target_os = "macos") { "⇧⌘B" } else { "Ctrl+Shift+B" };
+
+pub fn resource_tooltip<'a, Message: Clone + 'a>(
+    control: impl Into<Element<'a, Message>>,
+    label: &'static str,
+    shortcut: Option<&'static str>,
+) -> Element<'a, Message> {
+    let badge = shortcut.map(|keys| {
+        container(text(keys).size(11)).padding([2, 5]).style(|_| container::Style {
+            background: Some(Color::WHITE.scale_alpha(0.19).into()),
+            border: Border { radius: 4.0.into(), ..Border::default() },
+            ..Default::default()
+        })
+    });
+    let content = row![text(label).size(12), badge].spacing(7).align_y(iced::Alignment::Center);
+    Tooltip::new(
+        control,
+        container(content).padding([5, 8]).style(tooltip_dark_style),
+        TooltipPosition::Bottom,
+    )
+    .gap(5)
+    .into()
 }
 
 fn resource_header_icon(icon: Icon) -> svg::Svg<'static> {
@@ -134,6 +165,8 @@ fn resource_header_icon(icon: Icon) -> svg::Svg<'static> {
 fn resource_header_icon_button<Message: Clone + 'static>(
     icon: Icon,
     label: &'static str,
+    shortcut: Option<&'static str>,
+    active: bool,
     message: Message,
 ) -> Element<'static, Message> {
     let control = button(resource_header_icon(icon))
@@ -141,15 +174,13 @@ fn resource_header_icon_button<Message: Clone + 'static>(
         .width(Length::Fixed(28.0))
         .height(Length::Fixed(28.0))
         .padding(7)
-        .style(selector_style(false));
+        .style(move |theme, status| {
+            let mut style = selector_style(active)(theme, status);
+            style.border.radius = 14.0.into();
+            style
+        });
 
-    Tooltip::new(
-        control,
-        container(text(label).size(12)).padding([6, 8]).style(tooltip_dark_style),
-        TooltipPosition::Top,
-    )
-    .gap(6)
-    .into()
+    resource_tooltip(control, label, shortcut)
 }
 
 fn overview_card<'a, Message: 'a>(label: &'static str, value: impl Into<String>) -> Element<'a, Message> {
@@ -225,16 +256,17 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
         let file_manager = container(files)
             .width(Length::Fixed(width))
             .height(Length::Fill)
-            .style(content_panel_style)
             .padding(6)
             .clip(true);
-        let divider = mouse_area(HResizeHandle)
+        let line =
+            container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
+        let divider = mouse_area(container(line).center_x(Length::Fixed(HResizeHandle::HIT_WIDTH)))
+            .interaction(iced::mouse::Interaction::ResizingHorizontally)
             .on_press(event(ResourceEvent::FileManagerDragStarted { width, min_width, max_width }));
         let preview = container(preview)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(content_panel_style)
-            .padding(6)
+            .padding([2, 0])
             .clip(true);
 
         row![preview, divider, file_manager].width(Length::Fill).height(Length::Fill).into()
@@ -242,18 +274,86 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
     .into()
 }
 
+pub struct ResourceTabs<'a, Message> {
+    pub show_browser: bool,
+    pub browser_title: Option<&'a str>,
+    pub additional: Option<Box<dyn Fn() -> Element<'a, Message> + 'a>>,
+    pub has_open_tabs: bool,
+}
+
+fn abbreviated_page_title(title: &str) -> String {
+    let mut chars = title.chars();
+    let mut label: String = chars.by_ref().take(5).collect();
+    if chars.next().is_some() {
+        label.push('…');
+    }
+    label
+}
+
 pub fn view<'a, Message: Clone + 'static>(
     resource_mode: ResourceBodyKind,
     fullscreen: bool,
     half_fullscreen: bool,
-    split_ratio: f32,
     locale: config_ui::DesktopLocale,
     body: Element<'a, Message>,
     subagent_refresh: Option<Message>,
-    show_browser: bool,
+    tabs: ResourceTabs<'a, Message>,
     event: fn(ResourceEvent) -> Message,
 ) -> Element<'a, Message> {
-    let [expand_left_icon, contract_right_icon, half_fullscreen_icon, fullscreen_icon] =
+    let showing_subagents = resource_mode == ResourceBodyKind::Subagents;
+    let selector = responsive(move |size| {
+        header(
+            resource_mode,
+            fullscreen,
+            half_fullscreen,
+            locale,
+            subagent_refresh.clone(),
+            &tabs,
+            event,
+            size.width >= 560.0,
+        )
+    })
+    .height(Length::Shrink);
+    let mut panel = column![container(selector).width(Length::Fill).padding([7, 8])];
+    if showing_subagents {
+        panel = panel.push(subagents::separator());
+    }
+
+    let body_padding: [u16; 2] = if resource_mode == ResourceBodyKind::WorkspaceFiles {
+        [3, 8]
+    } else {
+        [8, 10]
+    };
+    container(
+        panel
+            .push(
+                container(body)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding(body_padding)
+                    .clip(true),
+            )
+            .spacing(2)
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .style(panel_style)
+    .into()
+}
+
+fn header<'a, Message: Clone + 'static>(
+    resource_mode: ResourceBodyKind,
+    fullscreen: bool,
+    half_fullscreen: bool,
+    locale: config_ui::DesktopLocale,
+    subagent_refresh: Option<Message>,
+    tabs: &ResourceTabs<'a, Message>,
+    event: fn(ResourceEvent) -> Message,
+    wide: bool,
+) -> Element<'a, Message> {
+    let [fullscreen_icon, half_fullscreen_icon, collapse_icon] =
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
     let mut modes = row![
@@ -273,47 +373,51 @@ pub fn view<'a, Message: Clone + 'static>(
             event,
         ));
     }
-    if show_browser {
-        modes = modes.push(selector_button(
-            i18n.__("浏览器"),
+    if tabs.show_browser {
+        let title = tabs.browser_title.filter(|title| !title.trim().is_empty());
+        let browser = selector_button(
+            title.map_or_else(|| i18n.__("浏览器").to_owned(), abbreviated_page_title),
             ResourceBodyKind::Browser,
             resource_mode,
             event,
-        ));
+        );
+        modes = if let Some(title) = title {
+            modes.push(
+                Tooltip::new(
+                    browser,
+                    container(text(title.to_owned()).size(12))
+                        .padding([6, 8])
+                        .style(tooltip_dark_style),
+                    TooltipPosition::Top,
+                )
+                .gap(6),
+            )
+        } else {
+            modes.push(browser)
+        };
     }
-    let modes = modes
-        .spacing(4)
-        .width(Length::Fill)
-        .wrap()
-        .vertical_spacing(4);
+    let modes = modes.spacing(4).align_y(iced::Alignment::Center);
     let mut controls = row![
         resource_header_icon_button(
-            expand_left_icon,
-            desktop_i18n::I18n::new(locale).__("向左扩展"),
-            event(ResourceEvent::SplitRatioChanged(split_ratio - 0.05)),
-        ),
-        resource_header_icon_button(
-            contract_right_icon,
-            desktop_i18n::I18n::new(locale).__("向右收起"),
-            event(ResourceEvent::SplitRatioChanged(split_ratio + 0.05)),
+            fullscreen_icon,
+            if fullscreen { i18n.__("退出全屏") } else { i18n.__("全屏") },
+            Some(FULLSCREEN_SHORTCUT),
+            fullscreen,
+            event(ResourceEvent::FullscreenToggled),
         ),
         resource_header_icon_button(
             half_fullscreen_icon,
-            if half_fullscreen {
-                desktop_i18n::I18n::new(locale).__("退出半屏")
-            } else {
-                desktop_i18n::I18n::new(locale).__("半屏")
-            },
+            if half_fullscreen { i18n.__("退出半屏") } else { i18n.__("半屏") },
+            None,
+            half_fullscreen,
             event(ResourceEvent::HalfFullscreenToggled),
         ),
         resource_header_icon_button(
-            fullscreen_icon,
-            if fullscreen {
-                desktop_i18n::I18n::new(locale).__("退出全屏")
-            } else {
-                desktop_i18n::I18n::new(locale).__("全屏")
-            },
-            event(ResourceEvent::FullscreenToggled),
+            collapse_icon,
+            i18n.__("隐藏资源面板"),
+            Some(TOGGLE_PANEL_SHORTCUT),
+            false,
+            event(ResourceEvent::PanelToggled),
         ),
     ]
     .spacing(4)
@@ -322,26 +426,31 @@ pub fn view<'a, Message: Clone + 'static>(
     if showing_subagents {
         controls = controls.push(subagents::refresh_button(i18n, subagent_refresh));
     }
-    let selector = row![modes, controls]
-        .spacing(4)
-        .align_y(iced::Alignment::Center)
-        .width(Length::Fill);
-    let mut panel = column![container(selector).width(Length::Fill).padding([7, 8])];
-    if showing_subagents {
-        panel = panel.push(subagents::separator());
-    }
-
-    container(
-        panel
-            .push(container(body).width(Length::Fill).height(Length::Fill).padding([8, 10]).clip(true))
-            .spacing(2)
+    let additional = tabs.additional.as_ref().map(|tabs| tabs());
+    match (tabs.has_open_tabs, wide, additional) {
+        (true, true, Some(additional)) => row![modes, additional, controls]
+            .spacing(4)
+            .align_y(iced::Alignment::Center)
             .width(Length::Fill)
-            .height(Length::Fill),
-    )
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .style(panel_style)
-    .into()
+            .into(),
+        (true, false, Some(additional)) => {
+            let modes = modes.width(Length::Fill).wrap().vertical_spacing(4);
+            let tabs = row![additional, controls]
+                .spacing(4)
+                .align_y(iced::Alignment::Center)
+                .width(Length::Fill);
+            column![modes, tabs].spacing(4).width(Length::Fill).into()
+        }
+        (_, _, additional) => row![
+            modes.width(Length::Fill).wrap().vertical_spacing(4),
+            additional,
+            controls,
+        ]
+            .spacing(4)
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill)
+            .into(),
+    }
 }
 
 #[cfg(test)]

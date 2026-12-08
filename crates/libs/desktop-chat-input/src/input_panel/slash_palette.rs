@@ -100,7 +100,6 @@ pub fn slash_palette_overlay(i18n: desktop_i18n::I18n, sections: &[SlashPaletteS
 
                 let i18n = i18n;
                 let built_in = match (entry.kind, entry.id.as_str()) {
-                    (SlashPaletteKind::Model, "auto") => Some(("自动模型", "自动选择模型")),
                     (SlashPaletteKind::Acp, "") => Some(("默认智能体", "清除 ACP 选择")),
                     _ => None,
                 };

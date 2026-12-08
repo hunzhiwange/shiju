@@ -32,16 +32,16 @@ fn apply_project_chat_preferences_preserves_active_session_and_updates_draft() {
     runtime.acp_agent = Some("session-agent".into());
     app.sync_active_session_preferences();
 
-    app.apply_project_chat_preferences("gpt-test".to_string(), true, Some("codex".to_string()));
+    app.apply_project_chat_preferences("gpt-test".to_string(), Some("codex".to_string()));
 
     assert_eq!(app.session_state.model, "gpt-test");
-    assert!(app.session_state.auto_model);
+
     assert_eq!(app.session_state.acp_agent.as_deref(), Some("session-agent"));
     assert_eq!(app.current_session_runtime().model, "session-model");
 
     let runtime = app.session_state.session_runtime_states.get("__empty__").expect("empty runtime state");
     assert_eq!(runtime.model, "gpt-test");
-    assert!(runtime.auto_model);
+
     assert_eq!(runtime.acp_agent.as_deref(), Some("codex"));
 }
 
@@ -76,7 +76,6 @@ fn bootstrap_app_config_updates_known_fields_and_clamps_file_manager_width() {
 
     let _ = app.update(Message::BootstrapAppConfig(Ok(json!({
         "model": "gpt-next",
-        "auto_model": true,
         "acp_agent": "codex",
         "show_settings": true,
         "workspace_mode": "work",
@@ -88,7 +87,7 @@ fn bootstrap_app_config_updates_known_fields_and_clamps_file_manager_width() {
     }))));
 
     assert_eq!(app.session_state.model, "gpt-next");
-    assert!(app.session_state.auto_model);
+
     assert_eq!(app.session_state.acp_agent.as_deref(), Some("codex"));
     assert!(app.navigation_panels.show_settings);
     assert_eq!(app.navigation_mode.workspace_mode, crate::app::state::WorkspaceMode::Work);
@@ -130,14 +129,13 @@ fn startup_app_config_loaded_uses_same_bootstrap_path() {
 
     let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
         "model": "startup-model",
-        "auto_model": true,
         "work_sidebar_collapsed": true,
         "file_manager_width": 200.0,
         "open_external_app": "zed"
     }))));
 
     assert_eq!(app.session_state.model, "startup-model");
-    assert!(app.session_state.auto_model);
+
     assert!(app.navigation_sidebar.work_sidebar_collapsed);
     assert_eq!(app.layout_drag.file_manager_width, 200.0);
     assert_eq!(app.layout_drag.file_manager_start_width, 200.0);
@@ -148,13 +146,11 @@ fn startup_app_config_loaded_uses_same_bootstrap_path() {
 fn bootstrap_app_config_preserves_invalid_values_and_clamps_minimum_width() {
     let mut app = test_app();
     app.session_state.model = "existing-model".to_string();
-    app.session_state.auto_model = true;
     app.session_state.acp_agent = Some("existing-agent".to_string());
     app.external_navigation.open_external_app = ExternalOpenApp::VSCode;
 
     let _ = app.update(Message::BootstrapAppConfig(Ok(json!({
         "model": 7,
-        "auto_model": "yes",
         "acp_agent": null,
         "auto_max_mode": true,
         "show_settings": true,
@@ -167,7 +163,7 @@ fn bootstrap_app_config_preserves_invalid_values_and_clamps_minimum_width() {
     }))));
 
     assert_eq!(app.session_state.model, "existing-model");
-    assert!(app.session_state.auto_model);
+
     assert_eq!(app.session_state.acp_agent.as_deref(), Some("existing-agent"));
     assert!(app.navigation_panels.auto_max_mode);
     assert!(app.navigation_panels.show_settings);
@@ -661,7 +657,7 @@ fn native_startup_rejects_an_old_snapshot_after_switching_tenants_and_back() {
             external_apps: None,
         };
         let _ = app.update(Message::StartupGatewaySnapshotLoaded(1, Box::new(stale)));
-        assert_eq!(app.session_state.model, "auto");
+        assert!(app.session_state.model.is_empty());
         assert!(into_stream(app.startup_configuration.load(crate::app::config::gateway_client_endpoint()).map(|(generation, snapshot)| Message::StartupGatewaySnapshotLoaded(generation, snapshot))).is_some());
         crate::app::config::update_gateway_client_config(|config| *config = original).unwrap();
     });
@@ -676,7 +672,7 @@ fn startup_model_backfills_an_open_project_until_the_project_has_its_own_choice(
     assert_eq!(app.session_state.model, "restored");
 
     app.invalidate_project_chat_preferences_read();
-    app.apply_project_chat_preferences("local".into(), true, None);
+    app.apply_project_chat_preferences("local".into(), None);
     let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({"model": "older"}))));
     assert_eq!(app.session_state.model, "local");
 }
@@ -685,11 +681,10 @@ fn startup_model_backfills_an_open_project_until_the_project_has_its_own_choice(
 fn startup_chat_defaults_preserve_an_unsubmitted_home_selection() {
     let mut app = test_app();
     app.invalidate_project_chat_preferences_read();
-    app.apply_project_chat_preferences("local".into(), false, Some("local-agent".into()));
+    app.apply_project_chat_preferences("local".into(), Some("local-agent".into()));
 
     let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
         "model": "remote",
-        "auto_model": true,
         "acp_agent": "remote-agent",
     }))));
 

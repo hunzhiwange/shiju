@@ -6,7 +6,7 @@ use crate::memory_loader::MemoryLoader;
 use crate::prompt::SystemPromptBuilder;
 use agent_approval::ApprovalManager;
 use agent_config::runtime::{
-    AutonomyConfig, MultimodalConfig, QueryClassificationConfig,
+    AutonomyConfig, MultimodalConfig,
     SkillsPromptInjectionMode,
 };
 use agent_memory::NoneMemory;
@@ -17,7 +17,6 @@ use agent_skills::types::Skill;
 use tool_types::{Tool, ToolResult};
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use config_agent::AgentDefinitionConfig;
@@ -155,7 +154,7 @@ pub fn build_fills_defaults_when_optional_fields_are_absent<H: crate::agent::Age
     assert_eq!(agent.config.max_iterations, 50_000);
     assert_eq!(agent.config.max_history_messages, 1_000);
     assert!(!agent.config.parallel_tools);
-    assert_eq!(agent.model_name, "anthropic/claude-sonnet-4-20250514");
+    assert_eq!(agent.model_name, "");
     assert_eq!(agent.temperature, 0.7);
     assert_eq!(agent.workspace_dir, PathBuf::from("."));
     assert!(agent.security.is_none());
@@ -164,9 +163,6 @@ pub fn build_fills_defaults_when_optional_fields_are_absent<H: crate::agent::Age
     assert!(!agent.auto_save);
     assert!(agent.history.is_empty());
     assert!(agent.skills.is_empty());
-    assert!(!agent.classification_config.enabled);
-    assert!(agent.available_hints.is_empty());
-    assert!(agent.route_model_by_hint.is_empty());
     assert_eq!(agent.multimodal_config.max_images, 100);
     assert_eq!(agent.multimodal_config.max_image_size_mb, 5);
     assert!(agent.multimodal_config.allow_remote_fetch);
@@ -187,8 +183,6 @@ pub fn build_collects_tool_specs_in_tool_order<H: crate::agent::AgentHost>() {
 }
 
 pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
-    let mut routes = HashMap::new();
-    routes.insert("fast".to_string(), "test-model-fast".to_string());
 
     let skill = Skill {
         name: "test-skill".into(),
@@ -201,7 +195,6 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
         location: None,
         ..Skill::default()
     };
-    let classification_config = QueryClassificationConfig { enabled: true, rules: Vec::new() };
     let config =
         AgentDefinitionConfig { max_history_messages: 7, ..AgentDefinitionConfig::default() };
     let multimodal_config = MultimodalConfig {
@@ -223,9 +216,6 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
         .skills(vec![skill])
         .skills_prompt_mode(SkillsPromptInjectionMode::Compact)
         .auto_save(true)
-        .classification_config(classification_config)
-        .available_hints(vec!["fast".into()])
-        .route_model_by_hint(routes)
         .multimodal_config(multimodal_config)
         .timezone(runtime_time::zones::NEW_YORK)
         .build()
@@ -241,9 +231,6 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
     assert_eq!(agent.skills[0].name, "test-skill");
     assert_eq!(agent.skills_prompt_mode, SkillsPromptInjectionMode::Compact);
     assert!(agent.auto_save);
-    assert!(agent.classification_config.enabled);
-    assert_eq!(agent.available_hints, vec!["fast"]);
-    assert_eq!(agent.route_model_by_hint.get("fast").map(String::as_str), Some("test-model-fast"));
     assert_eq!(agent.multimodal_config.max_images, 2);
     assert_eq!(agent.multimodal_config.max_image_size_mb, 3);
     assert!(agent.multimodal_config.allow_remote_fetch);

@@ -32,24 +32,10 @@ pub struct SkillChoice {
     pub description: String,
 }
 
-pub struct ModelGroup {
-    pub id: String,
-    pub label: String,
-    pub models: Vec<ModelChoice>,
-}
-
-pub struct ModelChoice {
-    pub id: String,
-    pub label: String,
-    pub capabilities: desktop_ui_controls::tooltip::ModelCapabilities,
-}
-
 pub struct AgentChoice {
     pub id: String,
     pub label: String,
-    pub model: String,
-    pub default_model: Option<String>,
-    pub backend: Option<String>,
+    pub presentation: desktop_chat_tools::tool_selector::AgentPresentation,
     pub installed: Option<bool>,
     pub requires_employee_target: bool,
 }
@@ -74,8 +60,6 @@ pub struct ViewData<'a> {
     pub recent_project_labels: &'a [String],
     pub workspace_project_style: Option<WorkspaceProjectStyle<'a, Message>>,
     pub agents: Vec<AgentChoice>,
-    pub models: Vec<ModelGroup>,
-    pub model_providers: &'a [desktop_settings_providers::state::ProviderModelsSummary],
     pub skills: Vec<SkillChoice>,
     pub wecom_notifications: Vec<WeComNotification>,
     pub scheduler_error: Option<&'a str>,
@@ -133,6 +117,7 @@ fn grid_columns(width: f32, minimum_card_width: f32) -> usize {
 
 pub(crate) const EDITOR_SCROLL_ID: &str = "cron-editor-content";
 pub(crate) const EDITOR_PICKER_SCROLL_ID: &str = "cron-editor-picker-list";
+pub(crate) const EDITOR_REFERENCE_SEARCH_ID: &str = "cron-editor-reference-search";
 const RUN_HISTORY_PREVIEW_LINES: usize = 3;
 
 fn editor_select<'a, M: Clone + 'a, T: Clone + PartialEq + ToString + 'static>(

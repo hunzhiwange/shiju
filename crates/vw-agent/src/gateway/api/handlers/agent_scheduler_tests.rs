@@ -55,6 +55,41 @@ async fn task_copy_requires_a_gateway_credential_for_the_requested_user() {
 }
 
 #[tokio::test]
+async fn native_task_draft_collects_model_output_without_a_session() {
+    use crate::session::{
+        llm::{StreamEvent, recovery_test_support::RecoveryConfig},
+        processor,
+    };
+    use serde_json::json;
+
+    let _env = crate::test_support::global_async_env_lock().lock().await;
+    let _fixture = RecoveryConfig::new("https://example.test/v1", None).await;
+    let _streams = processor::test_llm_stream_guard_async().await;
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = workspace.path().to_str().unwrap().to_owned();
+    let tenant = crate::session::ui_store::current_tenant_scope();
+    let draft = json!({"title":"Write a story","description":"Draft a short story.","children":[]});
+    processor::enqueue_test_llm_stream(vec![
+        StreamEvent::Delta(draft.to_string()),
+        StreamEvent::Done { usage: Default::default(), finish_reason: Some("stop".into()) },
+    ]);
+    let request = GatewayChatStreamRequest {
+        agent: Some("main".into()),
+        model: Some("model-recovery/original".into()),
+        messages: vec![json!({"role":"user","content":"Draft a task for writing a short story."})],
+        allowed_tools: Some(vec![]),
+        options: Some(json!({"goal_evaluation":true,"disable_tools":true,"full_access":false})),
+        ..Default::default()
+    };
+    let output = stream::Host::with_tenant_instance(tenant.clone(), directory.clone(), move || {
+        Box::pin(collect_task_draft(tenant, directory, request, CancellationToken::new()))
+    })
+    .await
+    .unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&output).unwrap(), draft);
+}
+
+#[tokio::test]
 async fn task_pool_capacity_gateway_runtime_projects_logical_station() {
     let temp = tempfile::tempdir().expect("temp project root");
     let project_path = temp.path().join("project-agent-scheduler-local-worktree");

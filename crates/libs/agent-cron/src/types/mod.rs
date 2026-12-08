@@ -16,6 +16,7 @@
 //! - 提供合理的默认值，减少配置复杂度
 //! - 类型安全，避免字符串硬编码
 
+use vw_api_acp_model::acp_model_source::AcpModelSource;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use vw_api_chat::chat::ReasoningEffortDto;
@@ -368,6 +369,10 @@ pub struct CronJob {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<ReasoningEffortDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<AcpModelSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_ids: Option<Vec<String>>,
     /// 可选的委托代理标识，用于套用代理的 provider/model/温度配置。
     pub agent: Option<String>,
     /// 可选的 ACP 智能体标识；为空时使用普通 Agent 执行链路。
@@ -499,6 +504,10 @@ pub struct CronJobPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<Option<AcpModelSource>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
+    pub tool_ids: Option<Option<Vec<String>>>,
     /// 新的会话目标
     pub session_target: Option<SessionTarget>,
     /// 新的执行后删除标志

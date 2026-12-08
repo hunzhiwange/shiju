@@ -6,7 +6,6 @@ pub(super) fn admit_context(
     config: &Config,
     native_defaults: Option<session_engine::capability_policy::NativeAgentDefaults>,
     selected_model: &ResolvedRequestModel,
-    model_selected_by_auto: bool,
     skill_workspace: &Path,
     sink: &mut impl FnMut(StreamEvent) -> bool,
 ) -> Option<(
@@ -24,7 +23,7 @@ pub(super) fn admit_context(
             }
         };
     let tool_use_context = session_engine::runner_admission::request_context::<AgentRunnerHost>(
-        req, native_defaults, selected_model, model_selected_by_auto,
+        req, native_defaults, selected_model,
         plugin_turn.data.clone(), plugin_turn.data.hooks.clone(), sink,
     )?;
     plugin_turn.own_async_hooks(tool_use_context.async_hooks.clone());

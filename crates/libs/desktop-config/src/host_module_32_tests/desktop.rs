@@ -174,19 +174,19 @@ fn project_puts_keep_the_original_gateway_and_drain_after_a_failed_save() {
         (200, "{}")
     });
     let first_endpoint = endpoint(first_gateway.port);
-    let initial = ("auto".into(), true, None);
+    let initial = ("auto".into(), None);
 
     let first = state.save_chat_model_preferences(
         first_endpoint.clone(),
         Some("/repo/a".into()),
         initial.clone(),
-        ("first".into(), false, None),
+        ("first".into(), None),
     );
     let next = state.save_chat_model_preferences(
         first_endpoint,
         Some("/repo/a".into()),
         initial.clone(),
-        ("last".into(), false, None),
+        ("last".into(), None),
     );
     let idle = state.wait_for_idle().unwrap();
     assert!(!*idle.borrow());
@@ -195,7 +195,7 @@ fn project_puts_keep_the_original_gateway_and_drain_after_a_failed_save() {
         endpoint(second_gateway.port),
         None,
         initial,
-        ("other".into(), false, None),
+        ("other".into(), None),
     );
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         assert!(collect_preference_messages(next).await.is_empty());
@@ -236,7 +236,7 @@ fn project_puts_keep_the_original_gateway_and_drain_after_a_failed_save() {
         assert_eq!(request.path, "/v1/desktop/project-preferences?project_path=%2Frepo%2Fa");
         assert_eq!(
             serde_json::from_str::<Value>(&request.body).unwrap(),
-            json!({"model":model,"auto_model":false,"acp_agent":null})
+            json!({"model":model,"acp_agent":null})
         );
     }
     assert_eq!(second_gateway.take_requests().len(), 1);

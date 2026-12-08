@@ -34,7 +34,7 @@ fn view_input<'a>(
     desktop_usage::view_types::ViewInput {
         desktop_locale: app.general_settings.desktop_locale, usage: &app.chat_view.usage,
         usage_model_info,
-        auto_model: runtime.auto_model, model: runtime.model,
+        model: app.chat_model_for_send(&runtime).unwrap_or_default(),
         active_session_id: app.session_state.active_session_id.as_ref(),
         session_menu_id: app.workspace_state.session_menu_id.as_ref(), session_menu_anchor: app.workspace_state.session_menu_anchor,
         usage_step_expanded: &app.usage_panel.usage_step_expanded,

@@ -29,7 +29,6 @@ use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 
 pub mod detail;
 
-const DEFAULT_IMPORT_MODEL: &str = "auto";
 pub const WORKFLOW_STEP_EXECUTION_KEY: &str = "task_board.step_execution";
 const LEGACY_EXECUTION_OVERRIDE_KEY: &str = "task_board.execution_agent_override";
 const STEP_ENTRY_REVISION_KEY: &str = "task_board.entry_revision";
@@ -252,7 +251,7 @@ fn stored_native_task(
         id: stored.id.as_str().to_string(),
         priority: metadata_u32(fields, "priority"),
         assignee: metadata_string_or(fields, "assignee", "agent"),
-        model: metadata_string_or(fields, "model", DEFAULT_IMPORT_MODEL),
+        model: metadata_string_or(fields, "model", ""),
         executor: metadata_string(fields, "executor_id")
             .or_else(|| metadata_string(fields, "acp_agent"))
             .and_then(task_types::TaskExecutorBackend::from_id)

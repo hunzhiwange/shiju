@@ -1,4 +1,5 @@
 //! 真实网关I/O与工具上下文组合，执行编排归task-scheduler。
+use crate::provider::connections::chatgpt;
 #[cfg(test)]
 use crate::agent_scheduler::runner::local::*;
 #[cfg(test)]
@@ -7,6 +8,7 @@ use anyhow::anyhow;
 #[cfg(test)]
 use anyhow::bail;
 use session_port::chat_stream::GatewayChatStreamCollected;
+use std::future::Future;
 use std::sync::Arc;
 #[cfg(test)]
 use task_scheduler::runner::gateway_executor::run_gateway_future;
@@ -21,6 +23,19 @@ use vw_api_transport::TenantScope;
 pub(crate) struct SchedulerGatewayHost;
 impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for SchedulerGatewayHost {
     type ContextHost = crate::tools::context::AgentContextHost;
+
+    fn scope_execution<F: Future + Send>(future: F) -> impl Future<Output = F::Output> + Send {
+        chatgpt::with_local(chatgpt::local(), future)
+    }
+
+    fn scope_blocking_execution<F, T>(action: F) -> impl FnOnce() -> T + Send
+    where
+        F: FnOnce() -> T + Send,
+    {
+        let local = chatgpt::local();
+        move || chatgpt::with_local_sync(local, action)
+    }
+
     async fn agent_exists(tenant: &TenantScope, name: &str) -> bool {
         crate::session::ui_store::with_tenant_scope(tenant.clone(), crate::agent::get(name))
             .await
@@ -45,6 +60,24 @@ impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for Scheduler
             }
         }
     }
+
+    async fn load_execution_agent_identities(
+        context: &task_scheduler::domain::AgentSchedulerContext,
+        session_ids: Vec<String>,
+    ) -> anyhow::Result<Vec<Option<vw_api_chat_identity::SessionAgentIdentity>>> {
+        let home = crate::global::paths().home.clone();
+        let scope = context.scope().project_scope().clone();
+        agent_database::run_isolated(move || {
+            session_engine::binding_store::load_scoped_agent_identities(
+                &home,
+                scope.tenant_scope(),
+                scope.project_id().as_ref(),
+                session_ids.iter().map(String::as_str),
+            )
+        })
+        .await?
+    }
+
     async fn resolve_task_reply_execution(
         context: &task_scheduler::domain::AgentSchedulerContext,
         agent: &str,

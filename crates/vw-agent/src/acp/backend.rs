@@ -97,7 +97,7 @@ async fn start_prompt_core(
         tools,
         config.reliability,
     );
-    request.model = Some(model);
+    request.model = (!model.is_empty()).then_some(model);
     request.session_skills = skills;
     let runtime = crate::session::ui_store::with_tenant_scope(scope.tenant().clone(), async move {
         starter(request)

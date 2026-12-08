@@ -340,6 +340,8 @@ pub struct AgentSchedulerTaskCommentDto {
 pub struct AgentSchedulerTaskAgentCommentDto {
     pub agent: String,
     pub trigger_comment_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_binding: Option<vw_api_chat_identity::SessionAgentIdentity>,
 }
 
 /// Direct ACP targets retain their existing backend IDs. Profile targets carry a profile name.
@@ -410,6 +412,9 @@ pub struct AgentSchedulerTaskAgentTurnDto {
     pub agent: String,
     pub session_id: String,
     pub status: AgentSchedulerTaskAgentTurnStatus,
+    /// Display identity of the reply session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_binding: Option<vw_api_chat_identity::SessionAgentIdentity>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub response: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -421,6 +426,9 @@ pub struct AgentSchedulerTaskReplyExecutionDto {
     pub duration_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at_ms: Option<TimestampMs>,
+    /// Model reported by the reply execution, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub steps: Vec<AgentSchedulerTaskReplyStepDto>,
 }
 

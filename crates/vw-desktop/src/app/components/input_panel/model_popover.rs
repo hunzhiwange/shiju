@@ -16,17 +16,47 @@ use crate::app::message::chat::media_jobs;
 use desktop_chat_input::input_panel::media_shortcuts::{self, MediaModelCatalog, MediaModelPicker};
 fn emit(action: shared::Action) -> Message {
     match action {
-        shared::Action::ToggleModelPopover => Message::View(message::ViewMessage::ToggleModelPopover),
-        shared::Action::ModelQueryChanged(value) => Message::Settings(message::SettingsMessage::ModelQueryChanged(value)),
-        shared::Action::ToggleInputModelProvider(value) => Message::View(message::ViewMessage::ToggleInputModelProvider(value)),
-        shared::Action::ModelSelected(value) => Message::Chat(message::ChatMessage::ModelSelected(value)),
-        shared::Action::OpenSystemSettingsModelDetail(provider, model) => Message::View(message::ViewMessage::OpenSystemSettingsModelDetail(provider, model)),
-        shared::Action::AutoModelToggled(value) => Message::Chat(message::ChatMessage::AutoModelToggled(value)),
-        shared::Action::ManageModels => Message::View(message::ViewMessage::OpenSystemSettingsTab(crate::app::components::system_settings::SystemTab::Models)),
-        shared::Action::ConnectProvider => Message::View(message::ViewMessage::OpenSystemSettingsTab(crate::app::components::system_settings::SystemTab::Providers)),
+        shared::Action::ToggleModelPopover => {
+            Message::View(message::ViewMessage::ToggleModelPopover)
+        }
+        shared::Action::ModelQueryChanged(value) => {
+            Message::Settings(message::SettingsMessage::ModelQueryChanged(value))
+        }
+        shared::Action::ToggleInputModelProvider(value) => {
+            Message::View(message::ViewMessage::ToggleInputModelProvider(value))
+        }
+        shared::Action::ModelSelected(value) => {
+            Message::Chat(message::ChatMessage::ModelSelected(value))
+        }
+        shared::Action::OpenSystemSettingsModelDetail(provider, model) => Message::View(
+            model_settings_action(shared::ModelSettingsAction::Detail(provider, model)),
+        ),
+        shared::Action::ManageModels => Message::View(
+            model_settings_action(shared::ModelSettingsAction::ManageModels),
+        ),
+        shared::Action::ConnectProvider => Message::View(
+            model_settings_action(shared::ModelSettingsAction::ConnectProvider),
+        ),
     }
 }
-pub fn model_toggle_button(app: &App, auto_model: bool, model: &str, expanded: bool) -> Element<'static, Message> {
+
+pub(crate) fn model_settings_action(action: shared::ModelSettingsAction) -> message::ViewMessage {
+    use crate::app::components::system_settings::SystemTab;
+    use message::ViewMessage;
+
+    match action {
+        shared::ModelSettingsAction::Detail(provider, model) => {
+            ViewMessage::OpenSystemSettingsModelDetail(provider, model)
+        }
+        shared::ModelSettingsAction::ManageModels => {
+            ViewMessage::OpenSystemSettingsTab(SystemTab::Models)
+        }
+        shared::ModelSettingsAction::ConnectProvider => {
+            ViewMessage::OpenSystemSettingsTab(SystemTab::Providers)
+        }
+    }
+}
+pub fn model_toggle_button(app: &App, model: &str, expanded: bool) -> Element<'static, Message> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let runtime = app.current_session_runtime_ref();
     if runtime.is_some_and(|runtime| runtime.is_employee_chat()) {
@@ -67,7 +97,6 @@ pub fn model_toggle_button(app: &App, auto_model: bool, model: &str, expanded: b
         );
     }
     let forced = app.forced_draft_model();
-    let (auto_model, model) = forced.as_deref().map_or((auto_model, model), |model| (false, model));
     let acp = runtime.filter(|runtime| runtime.acp_agent.is_some());
     let cli_local = forced.is_none()
         && acp.is_some_and(|runtime| runtime.acp_model_source == AcpModelSource::CliLocal);
@@ -85,14 +114,13 @@ pub fn model_toggle_button(app: &App, auto_model: bool, model: &str, expanded: b
         i18n,
         &app.model_settings.providers,
         cli_local,
-        auto_model,
         model,
         expanded,
         reasoning_label,
         emit,
     )
 }
-pub fn model_popover_content<'a>(app: &'a App, auto_model: bool, model: &str) -> Element<'a, Message> {
+pub fn model_popover_content<'a>(app: &'a App, model: &str) -> Element<'a, Message> {
     let runtime = app.current_session_runtime();
     if runtime.is_employee_chat() {
         return iced::widget::text(crate::app::i18n::I18n::new(app.general_settings.desktop_locale).__("智能体原生模型")).size(13).into();
@@ -150,9 +178,8 @@ pub fn model_popover_content<'a>(app: &'a App, auto_model: bool, model: &str) ->
     }
     shared::model_popover_content(
         input,
-        auto_model,
         model,
-        super::acp_options::source_controls(app),
+        super::acp_options::source_switch(app, &runtime),
         reasoning,
         emit,
     )

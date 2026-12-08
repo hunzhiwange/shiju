@@ -326,6 +326,7 @@ pub fn parse_acp_options<S>(
         skill_mounts: Vec::new(),
         skill_view: None,
         mcp_servers: Vec::new(),
+        workflow_mcp: None,
         permission_mode,
         full_access,
         non_interactive_permissions,

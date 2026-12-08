@@ -15,6 +15,7 @@ pub struct State {
     pub scope: Option<(String, String, u64)>,
     pub runs: Vec<AgentSchedulerTaskExecutionDto>,
     pub generation: u64,
+    pub log_cursor: Option<i64>,
     pub pending_poll: Option<u64>,
 }
 

@@ -51,7 +51,6 @@ pub struct ViewInput<'a> {
     pub desktop_locale: config_ui::DesktopLocale,
     pub usage: &'a session_ui_types::TokenUsage,
     pub usage_model_info: Option<&'a UsageModelInfo>,
-    pub auto_model: bool,
     pub model: String,
     pub active_session_id: Option<&'a String>,
     pub session_menu_id: Option<&'a String>,

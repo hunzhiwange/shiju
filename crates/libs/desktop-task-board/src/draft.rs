@@ -16,7 +16,7 @@ pub fn normalize_task_acp_agent(value: Option<&str>) -> Option<String> {
 pub fn set_task_executor_selection(task: &mut Task, value: Option<String>) {
     task.acp_agent = normalize_task_acp_agent(value.as_deref());
     if task.acp_agent.is_none() && task.model == desktop_task_model::TASK_MODEL_ACP_NATIVE {
-        task.model = desktop_task_model::TASK_MODEL_AUTO.to_owned();
+        task.model.clear();
     }
 }
 

@@ -39,9 +39,10 @@ pub fn update(state: &mut crate::state::ModelSettingsState, message: ModelMessag
             ModelEffect::Refresh
         }
         ModelMessage::ModelsRefreshed(res) => match res {
-            Ok(providers) => {
+            Ok(catalog) => {
                 state.loading = false;
-                state.providers = providers;
+                state.providers = catalog.providers;
+                state.default_model = catalog.default_model;
                 state.detail_modal = None;
                 ModelEffect::None
             }
@@ -97,8 +98,9 @@ pub fn update(state: &mut crate::state::ModelSettingsState, message: ModelMessag
         ModelMessage::ProviderModelsResetCompleted(changes, result) => {
             state.saving = false;
             match result {
-                Ok(providers) => {
-                    state.providers = providers;
+                Ok(catalog) => {
+                    state.providers = catalog.providers;
+                state.default_model = catalog.default_model;
                 }
                 Err(error) => {
                     for change in &changes {
@@ -157,37 +159,21 @@ pub fn update(state: &mut crate::state::ModelSettingsState, message: ModelMessag
     }
 }
 
-/// Prepare optimistic model persistence and report whether selection must return to automatic mode.
-/// The host owns persistence of the session selection preference.
-fn prepare_status_save(
-    state: &mut crate::state::ModelSettingsState,
-    changes: &[ModelStatusChange],
-    automatic: bool,
-    selected: &str,
-) -> Option<bool> {
-    if !crate::models::can_begin_status_save(state, changes) {
-        return None;
-    }
-    let select_automatic =
-        !automatic && crate::models::changes_disable_selected_model(selected, changes);
-    crate::models::begin_status_save(state, changes);
-    Some(select_automatic)
-}
-
 /// Apply a save effect through the existing gateway boundary.
 pub fn persist_status_effect(
     state: &mut crate::state::ModelSettingsState,
     effect: ModelEffect,
     endpoint: gateway_endpoint::GatewayEndpoint,
-    automatic: bool,
-    selected: &str,
-) -> Option<(bool, iced::Task<ModelMessage>)> {
+) -> Option<iced::Task<ModelMessage>> {
     let (changes, reset) = match effect {
         ModelEffect::Save(changes) => (changes, None),
         ModelEffect::Reset(provider, changes) => (changes, Some(provider)),
         _ => return None,
     };
-    let select_automatic = prepare_status_save(state, &changes, automatic, selected)?;
+    if !crate::models::can_begin_status_save(state, &changes) {
+        return None;
+    }
+    crate::models::begin_status_save(state, &changes);
     let task = match reset {
         Some(provider) => iced::Task::perform(
             crate::model_tasks::reset_statuses(
@@ -204,5 +190,5 @@ pub fn persist_status_effect(
             })
         }
     };
-    Some((select_automatic, task))
+    Some(task)
 }

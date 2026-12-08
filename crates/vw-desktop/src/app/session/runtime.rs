@@ -37,7 +37,6 @@ fn sync_draft_agent_runtime(
         && let AgentDefault::Fixed(model) = &entry.defaults.model
     {
         runtime.model = format!("{}/{}", model.provider, model.model);
-        runtime.auto_model = false;
     }
 }
 
@@ -49,7 +48,6 @@ impl App {
     ) -> desktop_session::session::runtime::RuntimeDefaults {
         desktop_session::session::runtime::RuntimeDefaults {
             model: self.session_state.model.clone(),
-            auto_model: self.session_state.auto_model,
             reasoning_effort: self.session_state.session_reasoning_efforts.get(session_id).copied().flatten(),
             acp_history_mode: self.session_state.acp_history_mode,
             acp_recent_count: self.session_state.acp_recent_count,
@@ -176,12 +174,50 @@ impl App {
                 let mut runtime = self.get_session_runtime(EMPTY_SESSION_ID);
                 if let Some(model) = self.forced_draft_model() {
                     runtime.model = model;
-                    runtime.auto_model = false;
                     runtime.acp_model_source = Default::default();
                 }
                 runtime
             }
         }
+    }
+
+    pub(crate) fn chat_model_for_send(&self, runtime: &SessionRuntimeState) -> Option<String> {
+        if let Some(model) = self.forced_draft_model() {
+            return Some(model);
+        }
+        if runtime.is_employee_chat()
+            || (runtime.acp_agent.is_some()
+                && runtime.acp_model_source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
+        {
+            return None;
+        }
+        if !runtime.model.trim().is_empty() {
+            return Some(runtime.model.clone());
+        }
+        let key = runtime.agent.as_deref().unwrap_or(MAIN_AGENT_KEY);
+        if let Some(entry) = self.agents_settings.entries.iter().find(|entry| entry.key == key)
+            && let AgentDefault::Fixed(model) = &entry.defaults.model
+        {
+            return Some(format!("{}/{}", model.provider, model.model));
+        }
+        self.chat_default_model().map(str::to_owned)
+    }
+
+    pub(crate) fn task_model_for_send<'a>(&'a self, model: &'a str) -> Option<&'a str> {
+        if model_types::uses_default_model(Some(model)) {
+            self.chat_default_model()
+        } else {
+            Some(model)
+        }
+    }
+
+    pub(crate) fn chat_default_model(&self) -> Option<&str> {
+        if self.model_settings.loading
+            || self.model_settings.catalog_directory != crate::app::message::settings::model_catalog_directory(self)
+        {
+            return None;
+        }
+        self.model_settings.default_model.as_deref()
     }
 
     pub(crate) fn forced_draft_model(&self) -> Option<String> {

@@ -8,9 +8,7 @@ use iced::advanced::{
 use iced::keyboard::{self, Key, key::Named};
 use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Task, Theme, Vector};
 
-use super::Action;
-
-type KeyAction = dyn Fn(Named) -> Option<Action>;
+type KeyAction<'a, Message> = dyn Fn(Named) -> Option<Message> + 'a;
 
 pub(super) fn id(picker: &str, target: &str) -> widget::Id {
     widget::Id::from(format!("{picker}:execution-model:{target}"))
@@ -41,26 +39,26 @@ impl Focusable for State {
     }
 }
 
-pub(super) struct Focus {
-    content: Element<'static, Action>,
-    target: Option<(widget::Id, Box<KeyAction>)>,
+pub(super) struct Focus<'a, Message> {
+    content: Element<'a, Message>,
+    target: Option<(widget::Id, Box<KeyAction<'a, Message>>)>,
 }
 
-impl Focus {
+impl<'a, Message: 'a> Focus<'a, Message> {
     pub(super) fn target(
-        content: Element<'static, Action>,
+        content: Element<'a, Message>,
         id: widget::Id,
-        on_key: impl Fn(Named) -> Option<Action> + 'static,
-    ) -> Element<'static, Action> {
+        on_key: impl Fn(Named) -> Option<Message> + 'a,
+    ) -> Element<'a, Message> {
         Element::new(Self { content, target: Some((id, Box::new(on_key))) })
     }
 
-    pub(super) fn scope(content: Element<'static, Action>) -> Element<'static, Action> {
+    pub(super) fn scope(content: Element<'a, Message>) -> Element<'a, Message> {
         Element::new(Self { content, target: None })
     }
 }
 
-impl Widget<Action, Theme, iced::Renderer> for Focus {
+impl<Message> Widget<Message, Theme, iced::Renderer> for Focus<'_, Message> {
     fn tag(&self) -> widget::tree::Tag {
         widget::tree::Tag::of::<State>()
     }
@@ -120,7 +118,7 @@ impl Widget<Action, Theme, iced::Renderer> for Focus {
         cursor: mouse::Cursor,
         renderer: &iced::Renderer,
         clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Action>,
+        shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
         if let Event::Keyboard(keyboard::Event::KeyPressed {
@@ -235,7 +233,7 @@ impl Widget<Action, Theme, iced::Renderer> for Focus {
         renderer: &iced::Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<iced::advanced::overlay::Element<'a, Action, Theme, iced::Renderer>> {
+    ) -> Option<iced::advanced::overlay::Element<'a, Message, Theme, iced::Renderer>> {
         self.content.as_widget_mut().overlay(
             &mut tree.children[0],
             layout,

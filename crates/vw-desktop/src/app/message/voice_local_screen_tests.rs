@@ -20,7 +20,6 @@ fn image_app() -> App {
     use crate::app::state::{ModelSummary, ProviderModelsSummary};
     let mut app = super::tests::app();
     let runtime = app.current_session_runtime_mut();
-    runtime.auto_model = false;
     runtime.model = "fixture/vision".into();
     runtime.full_access_enabled = false;
     app.model_settings.providers = vec![ProviderModelsSummary {
@@ -152,7 +151,7 @@ fn voice_task_17_local_changed_model_busy_draft_invalid_png_and_old_call_send_no
         let mut app = image_app();
         let (ticket, owner, mut png) = frame(&mut app);
         match action {
-            0 => app.current_session_runtime_mut().auto_model = true,
+            0 => app.current_session_runtime_mut().model.clear(),
             1 => app.current_session_runtime_mut().model = "fixture/text-only".into(),
             2 => app.voice.local_conversation.as_mut().unwrap().stage = Stage::Recognizing,
             3 => {

@@ -5,21 +5,31 @@ use super::{
     TextBlock, activity::time_label, activity_author, attachments, event, heading, icon, muted,
     property_rows, reactions,
 };
+use crate::app::components::input_panel::composer_appearance;
 use crate::app::components::system_settings_common::{
-    danger_action_btn_style, icon_svg, primary_action_btn_style, rounded_action_btn_style,
-    settings_close_button, settings_divider, settings_modal_card,
-    settings_modal_header, settings_muted_text_style, settings_text_editor,
-    settings_text_editor_style,
+    danger_action_btn_style, icon_svg, rounded_action_btn_style, settings_close_button,
+    settings_divider, settings_modal_card, settings_modal_header, settings_muted_text_style,
+    settings_text_editor,
 };
 use crate::app::i18n::I18n;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode, mode_switch};
+use desktop_chat_input::input_panel::{
+    attachment::composer_add_button,
+    composer::{Composer, ComposerEditor, Toolbar, composer_surface, focusable_trigger},
+    send_controls::composer_action_button,
+    surface_styles::{
+        BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE, popover_style, round_icon_button_style,
+        selector_pill_button_style,
+    },
+};
 use desktop_task_board::detail::{
     AttachmentLocation, COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft,
     CommentEditorMenuAction, CommentTarget, Event, ReactionTarget, State, can_manage_comment,
 };
+use desktop_task_board::detail::reply::picker_id;
 use desktop_task_model::Task;
+use desktop_ui_controls::composer_icons::ComposerIcon;
 use desktop_ui_controls::overlays::{AboveOverlay, BelowOverlay, PointBelowOverlay};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::panels::{
@@ -31,10 +41,9 @@ use desktop_ui_controls::system_settings_common::{
 use desktop_ui_controls::text_editor_context_menu::{
     TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
 };
-use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor_binding;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{
-    Space, button, column, container, row, scrollable, svg, text, text_editor, tooltip,
+    Id, Space, button, column, container, row, scrollable, svg, text, text_editor, tooltip,
 };
 use iced::{Alignment, Border, Color, Element, Font, Length, Shadow, Theme, Vector};
 use vw_api_agent_scheduler::{
@@ -45,6 +54,7 @@ use vw_api_agent_scheduler::{
 const CARD_INSET: f32 = 16.0;
 const AVATAR_GAP: f32 = SETTINGS_CONTROL_PADDING[1];
 const COMMENT_AVATAR_SIZE: u16 = 26;
+const COMMENT_COMPOSER_RADIUS: f32 = 18.0;
 
 #[path = "comment_execution.rs"]
 pub(super) mod comment_execution;
@@ -63,13 +73,14 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
     }
     let target = CommentTarget::Task;
     let card = container(composer_body(app, i18n, target.clone()))
-        .padding([8.0, CARD_INSET])
-        .width(Length::Fill)
-        .style(discussion_surface);
+        .padding([10.0, CARD_INSET])
+        .width(Length::Fill);
     let dismiss_on_outside = state.can_collapse_comment(&target)
         && state.reply_menu_target.as_ref() != Some(&target)
         && state.comment_drafts.get(&target).is_none_or(|draft| {
-            !draft.reply.references_open && !draft.reply.model.open
+            draft.reply.reference_picker.is_none()
+                && !draft.reply.model.open
+                && !draft.reply.agent_picker.open
         })
         && comment_editor_menu_position(state, &target).is_none();
 
@@ -85,39 +96,67 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     let board = &app.task_board;
     let state = &board.detail;
     let inline = matches!(&target, CommentTarget::Reply(_));
-    let text_inset = 8.0;
     let placeholder = i18n.__(if inline { "回复…" } else { "添加备注…" });
     let draft = state.comment_drafts.get(&target);
     let pending = state.posting_comment.as_ref() == Some(&target);
-    let attach = attachments::trigger(
-        i18n,
-        !state.write_pending() && state.comment_target_exists(&target),
-        Some(target.clone()),
-    );
+    let mut appearance = composer_appearance(app);
+    appearance.chrome.radius_px = Some(COMMENT_COMPOSER_RADIUS);
+    // The chat wallpaper has rectangular bounds. Use the theme surface in discussion cards.
+    appearance.background = None;
+    let can_attach = !cfg!(target_arch = "wasm32")
+        && !state.write_pending()
+        && state.comment_target_exists(&target);
+    let pick_attachment = can_attach.then(|| event(Event::PickAttachment(Some(target.clone()))));
+    let attach = if draft.is_some() {
+        icon_button(Icon::Paperclip, i18n.__("添加附件"), pick_attachment.clone())
+    } else {
+        with_tooltip(
+            composer_add_button(false, round_icon_button_style, Message::None)
+                .on_press_maybe(pick_attachment.clone()),
+            i18n.__("添加附件"),
+        )
+    };
+    let attach = if let Some(action) = &pick_attachment {
+        focusable_trigger(
+            attach,
+            Id::from(format!("{}-attachment", picker_id(&target))),
+            action.clone(),
+        )
+    } else {
+        attach
+    };
     let upload = attachments::progress(state, i18n, Some(&target));
     let mut layout = row![].spacing(AVATAR_GAP).width(Length::Fill);
     if inline {
         let viewer = board.work_viewer_id.as_deref().unwrap_or(vw_api_transport::id::DEFAULT_USER_ID);
-        layout = layout.push(container(avatar(activity_author(app, i18n, viewer))).padding([3, 0]));
+        layout = layout.push(container(avatar(activity_author(app, i18n, viewer))).padding([7, 0]));
     }
     let Some(draft) = draft else {
-        let open = button(muted(placeholder).size(SETTINGS_CONTROL_TEXT_SIZE).width(Length::Fill))
-            .padding(iced::Padding::from([6.0, 0.0]).left(text_inset))
+        let label = container(muted(placeholder).size(SETTINGS_CONTROL_TEXT_SIZE))
             .width(Length::Fill)
-            .style(quiet_action)
+            .center_y(BOTTOM_BAR_ICON_BUTTON_SIZE);
+        let open = button(label)
+            .padding([0, 12])
+            .width(Length::Fill)
+            .style(|theme, status| {
+                let mut style = quiet_action(theme, status);
+                style.border.radius = 10.0.into();
+                style
+            })
             .on_press_maybe(state.data.is_some().then(|| event(Event::ExpandComment(target))));
+        let preview = column(upload)
+            .push(row![open, attach].spacing(8).align_y(Alignment::Center))
+            .spacing(6)
+            .padding([7, 10]);
         return layout
-            .push(
-                column![row![open, attach].spacing(6).align_y(Alignment::Center)]
-                    .extend(upload)
-                    .spacing(6)
-                    .width(Length::Fill),
-            )
+            .push(composer_surface(preview, None, appearance.hovered, appearance.chrome, None))
             .into();
     };
 
-    let mode = board.composer_modes.get(ComposerEntry::Reply);
-    let can_post = state.can_post(draft) && !draft.reply.model.open && !draft.reply.references_open;
+    let can_post = state.can_post(draft)
+        && !draft.reply.model.open
+        && !draft.reply.agent_picker.open
+        && draft.reply.reference_picker.is_none();
     let can_collapse = state.can_collapse_comment(&target);
     let menu_position = comment_editor_menu_position(state, &target);
     let submit = event(Event::PostComment(target.clone()));
@@ -127,30 +166,25 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     let close_menu =
         event(Event::CommentEditorMenu(target.clone(), CommentEditorMenuAction::Close));
     let keyboard_close_menu = close_menu.clone();
-    let mut input = settings_text_editor(&draft.body)
+    let field = ComposerEditor::new(&draft.body);
+    let mut input = field
+        .field(settings_text_editor(&draft.body), &appearance, pending)
         .id(target.editor_id())
         .placeholder(placeholder)
-        .min_height(32)
-        .max_height(140)
-        .padding(iced::Padding::from([SETTINGS_CONTROL_PADDING[0], 0.0]).left(text_inset))
-        .line_height(1.4)
-        .style(composer_editor)
-        .key_binding(repeatable_text_editor_binding(&draft.body, move |press| {
-            match press.key.as_ref() {
-                Key::Named(Named::Enter) if press.modifiers.command() => {
-                    can_post.then(|| text_editor::Binding::Custom(keyboard_submit.clone()))
-                }
-                Key::Named(Named::Escape) if menu_position.is_some() => {
-                    Some(text_editor::Binding::Custom(keyboard_close_menu.clone()))
-                }
-                Key::Named(Named::Escape) if can_collapse => {
-                    Some(text_editor::Binding::Custom(keyboard_collapse.clone()))
-                }
-                _ => text_editor::Binding::from_key_press(press),
+        .key_binding(field.key_binding(move |press| match press.key.as_ref() {
+            Key::Named(Named::Enter) if press.modifiers.command() => {
+                can_post.then(|| text_editor::Binding::Custom(keyboard_submit.clone()))
             }
+            Key::Named(Named::Escape) if menu_position.is_some() => {
+                Some(text_editor::Binding::Custom(keyboard_close_menu.clone()))
+            }
+            Key::Named(Named::Escape) if can_collapse => {
+                Some(text_editor::Binding::Custom(keyboard_collapse.clone()))
+            }
+            _ => text_editor::Binding::from_key_press(press),
         }));
     let input: Element<'_, Message> = if pending {
-        input.into()
+        field.view(input.into())
     } else {
         let edit_target = target.clone();
         input =
@@ -159,7 +193,7 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
         let menu_action = |action| event(Event::CommentEditorMenu(target.clone(), action));
         wrap_with_context_menu(
             i18n,
-            input,
+            field.view(input.into()),
             TextEditorContextMenuState {
                 open: menu_position.is_some(),
                 position: menu_position.map(|point| (point.x, point.y)),
@@ -177,19 +211,33 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
         )
     };
 
-    let mut content = column![input].spacing(6).width(Length::Fill);
+    let agent = state.reply_agent(draft);
+    let mut options = reply_options::controls(
+        app,
+        i18n,
+        &target,
+        draft,
+        agent,
+        pending,
+        pick_attachment,
+    );
     if draft.body.text().trim().chars().count() > 4000 {
-        content = content.push(muted(i18n.__("回复最多 4,000 字符。")));
+        options.context.push(muted(i18n.__("回复最多 4,000 字符。")).into());
     }
     if !state.reply_selection_current(draft) {
-        content = content.push(muted(i18n.__("会话状态已变化，请重新选择发送方式。")));
+        options.context.push(muted(i18n.__("会话状态已变化，请重新选择发送方式。")).into());
     }
     if !state.reply_settings_valid(draft) && draft.reply.request.is_none() {
-        content = content.push(muted(i18n.__("回复的智能体、模型或引用不可用，请检查高级选项。"))
-            .wrapping(text::Wrapping::WordOrGlyph));
+        options.context.push(
+            muted(i18n.__("回复的智能体、模型或引用不可用。"))
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .into(),
+        );
     }
+    let has_attachments = !draft.file_ids.is_empty() || upload.is_some();
+    let mut files = column![].spacing(6);
     if !draft.file_ids.is_empty() {
-        content = content.push(
+        files = files.push(
             row(attachments::for_ids(state, &draft.file_ids).map(|file| {
                 row![
                     attachments::chip(i18n, state, file, AttachmentLocation::Draft(target.clone()), true),
@@ -209,16 +257,6 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
             .wrap(),
         );
     }
-    content = content.extend(upload);
-    if mode == ComposerMode::Advanced {
-        content = content.push(reply_options::view(
-            i18n, &target, draft, state.reply_agent(draft), pending,
-        ));
-    }
-    content = content.extend(reply_options::summary(i18n, draft));
-    let mode_control = mode_switch(i18n, mode, !pending, |mode| {
-        event(Event::SetReplyComposerMode(mode))
-    });
     let delivery = reply_menu(i18n, state, &target, draft);
     let send_label = i18n.__(if pending {
         "正在发送…"
@@ -227,31 +265,31 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     } else {
         "发送备注"
     });
-    let send = button(icon_svg(Icon::ArrowUp, 16.0).style(move |theme, _| {
-        svg::Style {
-            color: Some(
-                primary_action_btn_style(
-                    theme,
-                    if can_post { button::Status::Active } else { button::Status::Disabled },
-                )
-                .text_color,
-            ),
-        }
-    }))
-    .padding(8)
-    .style(|theme, status| {
-        let mut style = primary_action_btn_style(theme, status);
-        style.border = style.border.rounded(16);
-        style
-    })
-    .on_press_maybe(can_post.then_some(submit));
-    let mut toolbar =
-        row![container(delivery).width(Length::Fill)].spacing(6).align_y(Alignment::Center);
-    if can_collapse {
-        toolbar = toolbar.push(icon_button(Icon::X, i18n.__("收起"), Some(collapse)));
+    let send = composer_action_button(
+        ComposerIcon::Send.svg(BOTTOM_BAR_ICON_SIZE),
+        send_label,
+        can_post.then_some(submit),
+    );
+    let collapse = can_collapse.then(|| icon_button(Icon::X, i18n.__("收起"), Some(collapse)));
+    let model = options.model.map(|model| container(model).max_width(132).into());
+    let skills_and_attachment =
+        row(options.skills).push(attach).spacing(5).align_y(Alignment::Center);
+    let mut composer = Composer::new(input, appearance);
+    composer.toolbar = Toolbar::desktop(
+        options.add,
+        options.tools.into_iter().chain([skills_and_attachment.into()]).chain(collapse),
+        model.into_iter().chain([send]),
+    );
+    composer.context = std::iter::once(delivery)
+        .chain(options.context)
+        .chain(reply_options::summary(i18n, draft))
+        .collect();
+    if !pending {
+        composer.context_card =
+            reply_options::context_card(i18n, &target, draft, agent, &composer.appearance.chrome);
     }
-    toolbar = toolbar.push(attach).push(with_tooltip(send, send_label));
-    layout.push(content.push(toolbar).push(mode_control)).into()
+    composer.attachment_strip = has_attachments.then(|| files.extend(upload).into());
+    layout.push(composer.view()).into()
 }
 
 fn comment_editor_menu_position(state: &State, target: &CommentTarget) -> Option<iced::Point> {
@@ -296,13 +334,17 @@ fn reply_menu<'a>(
         }
         _ => action.to_owned(),
     };
+    let open = state.reply_menu_target.as_ref() == Some(target);
     let trigger = button(
-        label
-            .push(text(caption).size(12).wrapping(text::Wrapping::WordOrGlyph))
-            .push(icon(Icon::ChevronDown)),
+        container(
+            label
+                .push(container(SingleLineLabel::new(caption, 12.0).shrink()).max_width(180))
+                .push(icon(if open { Icon::ChevronUp } else { Icon::ChevronDown })),
+        )
+        .center_y(BOTTOM_BAR_ICON_BUTTON_SIZE),
     )
-    .padding([6, 8])
-    .style(rounded_action_btn_style)
+    .padding([0, 9])
+    .style(move |theme, status| selector_pill_button_style(theme, status, open))
     .on_press_maybe(
         (state.posting_comment.as_ref() != Some(target))
             .then(|| event(Event::ToggleReplyMenu(target.clone()))),
@@ -357,10 +399,10 @@ fn reply_menu<'a>(
     )))
     .width(300)
     .padding(6)
-    .style(menu_surface);
+    .style(popover_style);
     let menu = with_settings_modal_escape(menu.into(), event(Event::CloseReplyMenu));
     AboveOverlay::new(trigger, menu)
-        .show(state.reply_menu_target.as_ref() == Some(target))
+        .show(open)
         .flip_if_clipped()
         .gap(6.0)
         .on_close(event(Event::CloseReplyMenu))
@@ -461,7 +503,7 @@ pub(super) fn thread<'a>(
         let target = CommentTarget::Reply(comment.id.clone());
         thread = thread
             .push(container(settings_divider()).padding([0.0, CARD_INSET]))
-            .push(container(composer_body(app, i18n, target)).padding([6.0, CARD_INSET]));
+            .push(container(composer_body(app, i18n, target)).padding([8.0, CARD_INSET]));
     }
     container(thread).width(Length::Fill).style(discussion_surface).into()
 }
@@ -510,7 +552,7 @@ fn collapsed_summary(
     with_tooltip(
         button(
             row![
-                comment_avatar_for(root, &author),
+                comment_avatar_for(app, root, &author),
                 row![name, time, preview].spacing(8).align_y(Alignment::Center).width(Length::Fill),
                 container(icon(Icon::ChevronRight)).center_x(30).center_y(30).style(
                     |theme: &Theme| {
@@ -555,7 +597,11 @@ fn resolved_summary(
         }
         count += 1;
         if let Some(turn) = comment.agent_turn.as_ref().filter(|turn| !turn.response.is_empty()) {
-            let agent = comment_execution::agent_label(i18n, &turn.agent);
+            let agent = comment_execution::reply_agent_title(
+                i18n,
+                &turn.agent,
+                turn.agent_binding.as_ref(),
+            );
             if !authors.contains(&agent) {
                 authors.push(agent);
             }
@@ -606,7 +652,7 @@ fn comment_entry<'a>(
     let timestamp = u64::try_from(comment.created_at_ms.0).unwrap_or_default();
     let is_root = comment.reply_to.is_none();
     let selected = selection.row();
-    let avatar = comment_avatar_for(comment, &author);
+    let avatar = comment_avatar_for(app, comment, &author);
     let author_label = selected.heading(author, 13.0, Length::Shrink);
     let action = (!comment.deleted && (is_root || !in_thread)).then(|| {
         selected.muted(
@@ -659,7 +705,7 @@ fn comment_entry<'a>(
     if let Some(draft) =
         state.comment_edit.as_ref().filter(|draft| draft.id == comment.id && editable)
     {
-        content = content.push(edit_comment(i18n, state, draft, comment));
+        content = content.push(edit_comment(app, i18n, state, draft, comment));
     } else if !comment.body.is_empty() {
         content = content.push(selection.row().formatted(
             comment.body.as_str(),
@@ -702,7 +748,7 @@ fn comment_entry<'a>(
 
     column![
         entry,
-        comment_execution::view(app, i18n, &comment.id, turn),
+        comment_execution::view(app, i18n, &comment.id, turn, false),
     ]
     .width(Length::Fill)
     .into()
@@ -712,15 +758,21 @@ fn comment_author<'a>(app: &'a App, i18n: I18n, comment: &'a Comment) -> Cow<'a,
     if comment.deleted {
         Cow::Borrowed(i18n.__("评论已删除"))
     } else if let Some(result) = &comment.agent_comment {
-        Cow::Owned(comment_execution::agent_label(i18n, &result.agent))
+        Cow::Owned(comment_execution::reply_agent_title(
+            i18n,
+            &result.agent,
+            result.agent_binding.as_ref(),
+        ))
     } else {
         Cow::Borrowed(activity_author(app, i18n, &comment.author))
     }
 }
 
-fn comment_avatar_for(comment: &Comment, name: &str) -> Element<'static, Message> {
+fn comment_avatar_for(app: &App, comment: &Comment, name: &str) -> Element<'static, Message> {
     match comment.agent_comment.as_ref().filter(|_| !comment.deleted) {
-        Some(result) => comment_execution::agent_avatar(&result.agent),
+        Some(result) => {
+            comment_execution::agent_avatar(app, &result.agent, result.agent_binding.as_ref())
+        }
         None => comment_avatar(name, comment.deleted),
     }
 }
@@ -834,6 +886,7 @@ fn thread_action(glyph: Icon, label: &'static str, message: Message) -> Element<
 }
 
 fn edit_comment<'a>(
+    app: &'a App,
     i18n: I18n,
     state: &State,
     draft: &'a CommentEditDraft,
@@ -841,15 +894,15 @@ fn edit_comment<'a>(
 ) -> Element<'a, Message> {
     let enabled = !state.write_pending() && can_manage_comment(comment);
     let can_save = enabled && draft.can_save(comment);
-    let input = settings_text_editor(&draft.editor)
+    let appearance = composer_appearance(app);
+    let field = ComposerEditor::new(&draft.editor);
+    let input = field
+        .field(settings_text_editor(&draft.editor), &appearance, !enabled)
         .id(COMMENT_EDIT_INPUT_ID)
-        .placeholder(i18n.__("编辑评论"))
-        .min_height(58)
-        .max_height(168)
-        .line_height(1.5);
+        .placeholder(i18n.__("编辑评论"));
     let input = if enabled {
         input.on_action(|action| event(Event::CommentEditAction(action))).key_binding(
-            repeatable_text_editor_binding(&draft.editor, move |press| match press.key.as_ref() {
+            field.key_binding(move |press| match press.key.as_ref() {
                 Key::Named(Named::Escape) => {
                     Some(text_editor::Binding::Custom(event(Event::CancelCommentEdit)))
                 }
@@ -862,32 +915,26 @@ fn edit_comment<'a>(
     } else {
         input
     };
-    let mut content = column![input].spacing(8);
-    if draft.original_body != comment.body {
-        content = content.push(muted(i18n.__("评论已更新，请取消后重新编辑。")));
+    let notice = if draft.original_body != comment.body {
+        Some(i18n.__("评论已更新，请取消后重新编辑。"))
     } else if draft.editor.text().trim().chars().count() > 4000 {
-        content = content.push(muted(i18n.__("回复最多 4,000 字符。")));
-    }
-    content
-        .push(
-            container(
-                row![
-                    button(text(i18n.__("取消")).size(13))
-                        .padding([6, 10])
-                        .style(rounded_action_btn_style)
-                        .on_press_maybe(
-                            (!state.write_pending()).then(|| event(Event::CancelCommentEdit))
-                        ),
-                    button(text(i18n.__("保存")).size(13))
-                        .padding([6, 10])
-                        .style(primary_action_btn_style)
-                        .on_press_maybe(can_save.then(|| event(Event::SaveCommentEdit))),
-                ]
-                .spacing(7),
-            )
-            .align_right(Length::Fill),
-        )
-        .into()
+        Some(i18n.__("回复最多 4,000 字符。"))
+    } else {
+        None
+    };
+    let cancel = button(text(i18n.__("取消")).size(13))
+        .padding([6, 10])
+        .style(rounded_action_btn_style)
+        .on_press_maybe((!state.write_pending()).then(|| event(Event::CancelCommentEdit)));
+    let save = composer_action_button(
+        icon_svg(Icon::Check, BOTTOM_BAR_ICON_SIZE),
+        i18n.__("保存"),
+        can_save.then(|| event(Event::SaveCommentEdit)),
+    );
+    let mut composer = Composer::new(field.view(input.into()), appearance);
+    composer.toolbar = Toolbar::desktop(None, [], [cancel.into(), save]);
+    composer.context.extend(notice.map(|notice| muted(notice).into()));
+    composer.view().into()
 }
 
 pub(super) fn delete_modal<'a>(
@@ -1010,14 +1057,6 @@ pub(super) fn with_tooltip_at<'a>(
     tooltip(control, content, position).gap(5).padding(0).into()
 }
 
-fn composer_editor(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
-    let mut style = settings_text_editor_style(theme, status);
-    style.background = Color::TRANSPARENT.into();
-    style.border = Border::default();
-    style.placeholder = theme.palette().text.scale_alpha(0.64);
-    style
-}
-
 fn discussion_surface(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
     container::Style {
@@ -1031,23 +1070,6 @@ fn discussion_surface(theme: &Theme) -> container::Style {
             color: Color::BLACK.scale_alpha(0.06),
             offset: Vector::new(0.0, 1.0),
             blur_radius: 3.0,
-        },
-        ..Default::default()
-    }
-}
-
-fn menu_surface(theme: &Theme) -> container::Style {
-    container::Style {
-        background: Some(theme.extended_palette().background.base.color.into()),
-        border: Border {
-            color: theme.palette().text.scale_alpha(0.2),
-            width: 1.0,
-            radius: 10.0.into(),
-        },
-        shadow: Shadow {
-            color: Color::BLACK.scale_alpha(0.22),
-            offset: Vector::new(0.0, 4.0),
-            blur_radius: 14.0,
         },
         ..Default::default()
     }

@@ -37,15 +37,16 @@ pub async fn model_selection_reaches_runtime_and_preserves_other_sessions<P: Mod
     let fixture_ids =
         ids(&models).into_iter().filter(|id| id.starts_with("fixture/")).collect::<Vec<_>>();
     assert_eq!(fixture_ids, ["fixture/first", "fixture/second"]);
-    assert_eq!(ids(&models)[0], "auto");
-    assert_eq!(models.current_model_id.0.as_ref(), "auto");
+    assert!(!ids(&models).contains(&"auto"));
+    let default_model = models.current_model_id.0.to_string();
+    assert!(ids(&models).contains(&default_model.as_str()));
     backend.set_session_model(&first.id, "fixture/second").await.unwrap();
-    for invalid in ["", "second", "fixture/disabled", "fixture/missing"] {
+    for invalid in ["", "auto", "second", "fixture/disabled", "fixture/missing"] {
         assert!(backend.set_session_model(&first.id, invalid).await.is_err());
     }
     assert_eq!(
         backend.session_models(&second.id).await.unwrap().unwrap().current_model_id.0.as_ref(),
-        "auto"
+        default_model
     );
     backend.load_session(&first.id, root.path().into()).await.unwrap();
     let mut turn = P::prompt_selected(&backend, &first.id).await;
@@ -60,10 +61,10 @@ pub async fn model_selection_reaches_runtime_and_preserves_other_sessions<P: Mod
         reconnected.session_models(&first.id).await.unwrap().unwrap().current_model_id.0.as_ref(),
         "fixture/second"
     );
-    backend.set_session_model(&first.id, "auto").await.unwrap();
+    backend.set_session_model(&first.id, &default_model).await.unwrap();
     assert_eq!(
         backend.session_models(&first.id).await.unwrap().unwrap().current_model_id.0.as_ref(),
-        "auto"
+        default_model
     );
     let other =
         VibeWindowBackend::<P::Host>::new(TenantScope::new("acp-model-platform", "other-company").unwrap());

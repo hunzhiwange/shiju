@@ -43,7 +43,7 @@ pub fn configure(
     );
     let model = profile.model_alias.clone();
     anyhow::ensure!(
-        profile.model_supports_tool_call && !model.is_empty() && model != "auto",
+        profile.model_supports_tool_call && !model.is_empty(),
         "Cortex Code requires a selected tool-capable model"
     );
     let launch = profile.write_config(

@@ -121,6 +121,34 @@ fn open_butler_chat(app: &mut App, path: String, project_id: Option<String>) -> 
 
 pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
     use desktop_settings_cron::state::{CronEditorPicker, CronEditorPickerAction, CronEditorTab};
+    use desktop_chat_input::input_panel::execution_model_picker::Action as ModelAction;
+
+    if let SettingsMessage::CronEditorPickerChanged {
+        editing, action: CronEditorPickerAction::Model(ModelAction::Settings(settings)),
+    } = &event
+    {
+        let state = &app.cron_settings;
+        let active = if *editing {
+            state.editing_job_id.is_some().then_some(&state.edit_draft)
+        } else {
+            (state.show_add_modal && state.editing_job_id.is_none()).then_some(&state.add_draft)
+        };
+        if active.is_some_and(|draft| !draft.submitting
+            && draft.editor_tab == CronEditorTab::Basic
+            && draft.editor_picker == Some(CronEditorPicker::Model))
+        {
+            let close = update_editor(app, SettingsMessage::CronEditorPickerChanged {
+                editing: *editing, action: CronEditorPickerAction::Model(ModelAction::Close),
+            });
+            app.cron_settings.execution_catalog = None;
+            if let Some(pending) = app.cron_settings.skill_catalog_request.take() {
+                pending.abort();
+            }
+            let settings = crate::app::components::input_panel::model_settings_action(settings.clone());
+            return Task::batch([close, crate::app::message::view::update(app, settings)]);
+        }
+        return Task::none();
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     if let SettingsMessage::CronEditorPickerChanged {
@@ -185,12 +213,17 @@ pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
             ),
         };
     }
-    if let SettingsMessage::CronSkillCatalogLoaded { revision, result } = event {
+    if let SettingsMessage::CronComposerCatalogLoaded {
+        revision, gateway_user_generation, catalog,
+    } = event
+    {
         let state = &mut app.cron_settings;
         if state.skill_catalog_revision == revision && state.skill_catalog_request.take().is_some()
+            && gateway_user_generation == app.session_state.gateway_user_generation
         {
-            state.skill_catalog_failed = result.is_err();
-            state.skill_catalog = result.unwrap_or_default();
+            state.skill_catalog_failed = catalog.skills.is_err();
+            state.skill_catalog = catalog.skills.unwrap_or_default();
+            state.execution_catalog = Some(catalog.execution);
         }
         return Task::none();
     }
@@ -238,6 +271,8 @@ pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
         SettingsMessage::CronTabSelected(CronSettingsTab::Add)
             | SettingsMessage::CronJobEditStarted(_)
             | SettingsMessage::CronTemplateSelected(_)
+            | SettingsMessage::CronAddJobTypeChanged(desktop_settings_cron::state::CronAddJobType::Agent)
+            | SettingsMessage::CronJobEditJobTypeChanged(desktop_settings_cron::state::CronAddJobType::Agent)
     );
     let workspace_changed = match &event {
         SettingsMessage::CronEditorPickerChanged {
@@ -271,6 +306,17 @@ pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
             | SettingsMessage::CronJobEditDeliveryWeComSelected(true)
             | SettingsMessage::CronAddDeliveryWeComSelected(true)
     );
+    let agent_before = composer_draft(&app.cron_settings).map(|draft| draft.agent_id().into_owned());
+    let retry_catalog = app.cron_settings.skill_catalog_request.is_none()
+        && app.cron_settings.execution_catalog.as_ref().is_none_or(|catalog| {
+            catalog.as_ref().map_or(true, |value| value.models.is_none()
+                || (value.acp_backend.is_some() && value.acp_sources.is_none()))
+        })
+        && matches!(event, SettingsMessage::CronEditorPickerChanged {
+            action: CronEditorPickerAction::Model(ModelAction::Open)
+                | CronEditorPickerAction::Open(CronEditorPicker::Tools | CronEditorPicker::References(_)),
+            ..
+        });
     let task = update_editor(app, event);
     let state = &mut app.cron_settings;
     if check_wecom_binding {
@@ -297,30 +343,39 @@ pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
     {
         pending.abort();
     }
-    if opened || workspace_changed {
-        Task::batch([task, refresh_skill_catalog(app, workspace_changed)])
+    let agent_after = composer_draft(state).map(|draft| draft.agent_id());
+    let agent_changed = agent_after.as_deref() != agent_before.as_deref();
+    if opened || workspace_changed || agent_changed || retry_catalog {
+        Task::batch([task, refresh_composer_catalog(app, workspace_changed)])
     } else {
         task
     }
 }
 
-fn refresh_skill_catalog(app: &mut App, debounce: bool) -> Task<Message> {
-    let state = &mut app.cron_settings;
-    let draft = if state.editing_job_id.is_some() {
-        &state.edit_draft
-    } else if state.show_add_modal {
-        &state.add_draft
+fn composer_draft(state: &desktop_settings_cron::state::CronSettingsState) -> Option<&desktop_settings_cron::state::CronJobDraft> {
+    if state.editing_job_id.is_some() {
+        Some(&state.edit_draft)
     } else {
-        return Task::none();
-    };
-    if draft.submitting {
+        state.show_add_modal.then_some(&state.add_draft)
+    }
+}
+
+fn refresh_composer_catalog(app: &mut App, debounce: bool) -> Task<Message> {
+    use desktop_settings_cron::state::{CronAddJobType, CronComposerCatalog};
+    let gateway_user_generation = app.session_state.gateway_user_generation;
+    let state = &mut app.cron_settings;
+    let Some(draft) = composer_draft(state) else { return Task::none() };
+    if draft.submitting || draft.job_type != CronAddJobType::Agent {
         return Task::none();
     }
     let project = draft.project_path.trim().to_owned();
+    let agent = draft.agent_id().into_owned();
+    let endpoint = crate::app::config::gateway_client_endpoint();
     if let Some(pending) = state.skill_catalog_request.take() {
         pending.abort();
     }
     state.skill_catalog.clear();
+    state.execution_catalog = None;
     state.skill_catalog_failed = false;
     state.skill_catalog_revision += 1;
     let revision = state.skill_catalog_revision;
@@ -329,23 +384,55 @@ fn refresh_skill_catalog(app: &mut App, debounce: bool) -> Task<Message> {
             if debounce {
                 crate::app::message::sleep(std::time::Duration::from_millis(250)).await;
             }
-            let items = desktop_session::session_gateway::gateway_skills_async(
-                crate::app::config::gateway_client_endpoint(),
-                (!project.is_empty()).then_some(project.as_str()),
-            )
-            .await?;
-            Ok(desktop_settings_skills::update::catalog::map_catalog_items(items)
+            let project = (!project.is_empty()).then_some(project.as_str());
+            let (execution, skills) = iced::futures::join!(
+                load_execution_catalog(endpoint.clone(), project, &agent),
+                desktop_session::session_gateway::gateway_skills_async(endpoint, project),
+            );
+            let skills = skills.map(|items| desktop_settings_skills::update::catalog::map_catalog_items(items)
                 .iter()
                 .filter_map(crate::app::components::system_settings_cron::skill_choice)
-                .collect())
+                .collect());
+            CronComposerCatalog { execution, skills }
         },
-        move |result| {
-            Message::Settings(SettingsMessage::CronSkillCatalogLoaded { revision, result })
+        move |catalog| {
+            Message::Settings(SettingsMessage::CronComposerCatalogLoaded {
+                revision, gateway_user_generation, catalog,
+            })
         },
     )
     .abortable();
     state.skill_catalog_request = Some(handle);
     task
+}
+
+async fn load_execution_catalog(
+    endpoint: gateway_endpoint::GatewayEndpoint,
+    project: Option<&str>,
+    agent: &str,
+) -> Result<desktop_settings_cron::state::CronExecutionCatalog, String> {
+    use crate::app::views::workflow_manager::handoff_directory;
+    use desktop_settings_cron::state::CronExecutionCatalog;
+    use desktop_workflow_ui::workflow_manager::{HandoffModelAgent, ReferenceKind};
+    let client = vw_gateway_client::GatewayClient::new(endpoint)?;
+    let profile = handoff_directory::load_agent_profiles(&client, project).await?
+        .into_iter()
+        .find(|profile| profile.key == agent && profile.definition.enabled)
+        .ok_or_else(|| "Agent is unavailable".to_owned())?;
+    let directory = handoff_directory::load_agent_directory(&client, project, &profile).await;
+    let (default_model, acp_backend, acp_sources, tools) = match directory.agent {
+        HandoffModelAgent::Native { default_model } => (
+            default_model, None, None,
+            (!directory.unavailable.contains(&ReferenceKind::Tool)).then(|| {
+                directory.references.into_iter()
+                    .filter(|reference| reference.kind == ReferenceKind::Tool)
+                    .map(|reference| reference.id)
+                    .collect()
+            }),
+        ),
+        HandoffModelAgent::Acp { backend, sources } => (None, Some(backend), sources, None),
+    };
+    Ok(CronExecutionCatalog { models: directory.models, default_model, acp_backend, acp_sources, tools })
 }
 
 fn update_editor(app: &mut App, event: SettingsMessage) -> Task<Message> {

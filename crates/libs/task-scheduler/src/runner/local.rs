@@ -998,7 +998,7 @@ pub fn execution_prompt(task: &StoredAgentTask, workflow: &TaskPoolWorkflowSnaps
 }
 
 pub fn execution_model(task: &StoredAgentTask) -> Option<String> {
-    execution_metadata_string(task, "model").filter(|model| !model.eq_ignore_ascii_case("auto"))
+    execution_metadata_string(task, "model")
 }
 
 pub fn execution_agent(task: &StoredAgentTask, acp_agent: Option<&str>) -> Option<String> {

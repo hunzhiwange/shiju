@@ -785,7 +785,13 @@ pub(in crate::app::views::task_board) fn ai_create_fixture(app: &mut App, acp: b
                 toolcall: true,
                 attachment: false,
                 context_limit: 1024,
-                detail: serde_json::json!({}),
+                detail: serde_json::json!({
+                    "api": {"id": "o3", "adapter": "openai-compatible"},
+                    "capabilities": {
+                        "reasoning": acp,
+                        "reasoning_options": [{"type": "effort", "values": ["low", "high"]}]
+                    }
+                }),
             }],
         }]),
     };
@@ -793,7 +799,7 @@ pub(in crate::app::views::task_board) fn ai_create_fixture(app: &mut App, acp: b
         app,
         TaskBoardMessage::Creation(Event::Ai(AiEvent::DirectoryLoaded {
             generation,
-            result: Ok(directory),
+            result: Ok((directory, Default::default())),
         })),
     );
 }
@@ -818,7 +824,7 @@ fn task_board_handoff_e2e_task_board_ai_create_switches_while_preserving_the_man
 }
 
 #[test]
-fn task_board_handoff_e2e_task_board_ai_create_draft_sources_and_cancel_ignore_late_responses() {
+fn task_board_handoff_e2e_task_board_ai_create_uses_client_model_and_ignores_late_responses() {
     use desktop_chat_input::input_panel::execution_model_picker::Action;
     use desktop_task_board::creation::{AiEvent, Event};
     use vw_api_acp_model::acp_model_source::AcpModelSource;
@@ -836,12 +842,6 @@ fn task_board_handoff_e2e_task_board_ai_create_draft_sources_and_cancel_ignore_l
             .unwrap()
             .draft_request(&board.task_board_draft.description, &board.task_board_draft.prompt)
     };
-    let native = request(&app).unwrap();
-    assert_eq!(native.model_source, AcpModelSource::CliLocal);
-    assert_eq!(native.model, None);
-    assert_eq!(native.text, "Original title\n\nOriginal description");
-
-    send(&mut app, AiEvent::Model(Action::Source(AcpModelSource::SessionModel)));
     assert!(request(&app).is_none());
     send(
         &mut app,
@@ -851,6 +851,7 @@ fn task_board_handoff_e2e_task_board_ai_create_draft_sources_and_cancel_ignore_l
     let shiju = request(&app).unwrap();
     assert_eq!(shiju.model_source, AcpModelSource::SessionModel);
     assert_eq!(shiju.model.as_deref(), Some("fixture/model"));
+    assert_eq!(shiju.text, "Original title\n\nOriginal description");
     assert!(shiju.use_plan_skill);
 
     send(&mut app, AiEvent::Generate);
@@ -972,12 +973,17 @@ fn task_board_handoff_e2e_task_board_ai_create_confirms_edited_single_and_nested
 
 #[test]
 fn task_board_handoff_e2e_task_board_ai_create_project_switch_reloads_and_drops_the_old_preview() {
+    use desktop_chat_input::input_panel::execution_model_picker::Action;
     use desktop_task_board::creation::{AiEvent, Event};
     use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft;
 
     let (mut app, _) = App::new();
     ai_create_fixture(&mut app, true);
     let send = |app: &mut App, value| dispatch(app, TaskBoardMessage::Creation(Event::Ai(value)));
+    send(
+        &mut app,
+        AiEvent::Model(Action::Model { provider_id: "fixture".into(), model: "model".into() }),
+    );
     send(&mut app, AiEvent::UsePlanSkill(true));
     send(&mut app, AiEvent::Generate);
     let old = app.task_board.create.ai.as_ref().unwrap();
@@ -1004,7 +1010,10 @@ fn task_board_handoff_e2e_task_board_ai_create_project_switch_reloads_and_drops_
     assert!(ai.directory.is_none());
     assert_eq!(ai.selected_agent.as_deref(), Some("fixture-agent"));
     let new_generation = ai.directory_request.unwrap();
-    send(&mut app, AiEvent::DirectoryLoaded { generation: new_generation, result: Ok(directory) });
+    send(
+        &mut app,
+        AiEvent::DirectoryLoaded { generation: new_generation, result: Ok((directory, Default::default())) },
+    );
     let ai = app.task_board.create.ai.as_ref().unwrap();
     assert_eq!(ai.directory.as_ref().unwrap().selected.id, "fixture-agent");
     assert_eq!(app.task_board.task_board_draft.description, "Original title");
@@ -1062,14 +1071,17 @@ fn task_board_handoff_e2e_task_reply_composer_opens_plan_preview_from_a_reply() 
         &mut app,
         AiEvent::DirectoryLoaded {
             generation,
-            result: Ok(AiDirectory {
-                agents: vec![selected.clone()],
-                selected,
-                default_model: None,
-                acp_backend: None,
-                acp_sources: None,
-                models: Some(vec![]),
-            }),
+            result: Ok((
+                AiDirectory {
+                    agents: vec![selected.clone()],
+                    selected,
+                    default_model: None,
+                    acp_backend: None,
+                    acp_sources: None,
+                    models: Some(vec![]),
+                },
+                Default::default(),
+            )),
         },
     );
     dispatch(

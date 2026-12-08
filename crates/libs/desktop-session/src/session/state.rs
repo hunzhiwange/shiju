@@ -10,8 +10,6 @@ pub struct State<R, S> {
     pub input_editor: text_editor::Content,
     /// 当前选择的模型标识符
     pub model: String,
-    /// 是否自动选择模型
-    pub auto_model: bool,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub acp_agent: Option<String>,
     pub acp_history_mode: AcpHistoryReplayMode,
@@ -101,10 +99,8 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
         let cfg_model = cfg
             .get("model")
             .and_then(|v: &serde_json::Value| v.as_str())
-            .unwrap_or("auto")
+            .unwrap_or_default()
             .to_string();
-        let cfg_auto_model =
-            cfg.get("auto_model").and_then(|v: &serde_json::Value| v.as_bool()).unwrap_or(true);
         let cfg_acp_history_mode = crate::message::chat::request::AcpHistoryReplayMode::from_str(
             cfg.get("acp_history_strategy")
                 .and_then(|v: &serde_json::Value| v.as_str())
@@ -125,7 +121,6 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
             input_text: String::new(),
             input_editor: iced::widget::text_editor::Content::new(),
             model: cfg_model.clone(),
-            auto_model: cfg_auto_model,
             reasoning_effort: None,
             acp_agent,
             acp_history_mode: cfg_acp_history_mode,
@@ -161,7 +156,6 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
                 "__empty__".to_string(),
                 super::agent::SessionRuntimeState::<R>::with_defaults(
                     cfg_model.clone(),
-                    cfg_auto_model,
                 ),
             )]),
             session_reasoning_efforts:
@@ -238,11 +232,9 @@ impl<R, S> State<R, S> {
     pub fn apply_project_defaults(
         &mut self,
         model: String,
-        auto_model: bool,
         acp_agent: Option<String>,
     ) {
         self.model = model;
-        self.auto_model = auto_model;
         if self.active_session_id.is_none() {
             self.acp_agent = acp_agent;
         }

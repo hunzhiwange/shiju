@@ -50,7 +50,7 @@ fn test_module_is_wired() {
 }
 
 #[test]
-fn build_usage_view_constructs_with_default_auto_model_runtime() {
+fn build_usage_view_constructs_with_default_model_runtime() {
     let (mut app, _task) = App::new();
     app.active_session_id = Some("session-usage".to_string());
 
@@ -67,7 +67,6 @@ fn build_usage_view_constructs_with_default_auto_model_runtime() {
 #[test]
 fn build_usage_view_constructs_with_manual_runtime_and_missing_session() {
     let (mut app, _task) = App::new();
-    app.auto_model = false;
     app.model = "manual-model".to_string();
 
     let usage = usage_data_with_session(None);

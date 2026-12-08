@@ -198,6 +198,11 @@ impl std::fmt::Display for ModelNotFoundError {
 
 impl std::error::Error for ModelNotFoundError {}
 
+/// A missing model inherits the default.
+pub fn uses_default_model(model: Option<&str>) -> bool {
+    model.map(str::trim).is_none_or(|model| model.is_empty())
+}
+
 /// 将 `provider/model` 字符串拆分为结构化引用。
 pub fn parse_model(s: &str) -> ParsedModelRef {
     let mut iter = s.split('/');

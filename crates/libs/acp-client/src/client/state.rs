@@ -107,6 +107,7 @@ pub(super) struct AcpClientActorState {
     pub(super) lifecycle: AgentLifecycleSnapshot,
     pub(super) session_capabilities: Option<crate::SessionCapabilities>,
     pub(super) agent_version: Option<String>,
+    pub(super) mcp_http: bool,
     pub(super) qwen_runtime_verified: bool,
     pub(super) qwen_confirmed_session: Option<String>,
     pub(super) claude_runtime_verified: bool,

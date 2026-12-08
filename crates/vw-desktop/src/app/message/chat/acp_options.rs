@@ -196,6 +196,7 @@ pub(super) fn select_source(
     let directory = super::stream::session_directory_for_save(app, &session_id);
     let project_path = app.navigation_tabs.project_path.clone();
     let request_id = next_source_request_id();
+    let default_model = app.chat_default_model().map(str::to_owned);
     let runtime = app.get_session_runtime_mut(&session_id);
     if runtime.is_employee_chat() {
         return app.show_localized_toast(crate::app::state::ToastKind::Warning, "识矩数字员工仅使用智能体原生模型", vec![]);
@@ -203,8 +204,13 @@ pub(super) fn select_source(
     let Some(agent) = runtime.acp_agent.clone() else {
         return Task::none();
     };
-    let model = model
-        .unwrap_or_else(|| if runtime.auto_model { "auto".into() } else { runtime.model.clone() });
+    let model = model.unwrap_or_else(|| {
+        if runtime.model.is_empty() {
+            default_model.unwrap_or_default()
+        } else {
+            runtime.model.clone()
+        }
+    });
     let update = match runtime.acp_options_state.begin_source(
         request_id,
         agent,

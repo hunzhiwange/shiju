@@ -55,7 +55,6 @@ fn composer_usage_tracks_the_selected_model_and_last_automatic_step() {
     app.chat_view.active_session_view_state.steps =
         vec![step("openai/gpt-6.2-sol", 80_000), step("openai/gpt-6.2-astra", 0)];
     let runtime = app.current_session_runtime_mut();
-    runtime.auto_model = false;
     runtime.model = "openai/gpt-6.2-sol".into();
 
     assert_eq!(model_info(&app).unwrap().context_limit, 116_000);
@@ -74,7 +73,7 @@ fn composer_usage_tracks_the_selected_model_and_last_automatic_step() {
     );
     assert_eq!(domain::get_usage_rate_percent(input(&app)), 40.0);
 
-    app.current_session_runtime_mut().auto_model = true;
+    app.current_session_runtime_mut().model.clear();
     assert_eq!(domain::get_usage_rate_percent(input(&app)), 80.0);
 
     app.model_settings.catalog_directory = Some("other-project".into());

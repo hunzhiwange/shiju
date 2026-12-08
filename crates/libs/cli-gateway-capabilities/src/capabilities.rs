@@ -34,13 +34,16 @@ pub(crate) async fn load_session_capabilities(
     );
     match providers.provider_list(directory.as_deref()).await {
         Ok(response) => {
-            let mut provider_defaults = response.default.into_iter().collect::<Vec<_>>();
-            provider_defaults.sort_by(|(left, _), (right, _)| left.cmp(right));
+            let effective_default = response.default_model;
             let connected = response.connected.into_iter().collect::<HashSet<_>>();
             let mut models = Vec::new();
             let mut supports_reasoning = false;
             for provider in response.all {
-                if !connected.contains(provider.id.as_str()) {
+                if !connected.contains(provider.id.as_str())
+                    && !effective_default.as_deref().is_some_and(|model| {
+                        model.split_once('/').is_some_and(|(provider_id, _)| provider_id == provider.id)
+                    })
+                {
                     continue;
                 }
                 let mut provider_models = provider.models.into_values().collect::<Vec<_>>();
@@ -55,14 +58,7 @@ pub(crate) async fn load_session_capabilities(
             models.sort();
             models.dedup();
             matrix.models = models;
-            default_model = provider_defaults.into_iter().find_map(|(provider, model)| {
-                let qualified = if model.starts_with(&format!("{provider}/")) {
-                    model
-                } else {
-                    format!("{provider}/{model}")
-                };
-                matrix.models.iter().any(|candidate| candidate == &qualified).then_some(qualified)
-            });
+            default_model = effective_default;
             matrix.supports_thinking = supports_reasoning;
             if matrix.models.is_empty() {
                 warnings.push("Gateway 未返回已连接 provider 的可选模型".to_string());
@@ -73,9 +69,6 @@ pub(crate) async fn load_session_capabilities(
 
     match gateway_config::GatewayConfigClient::new(runtime.client().transport().clone()).config_get(directory.as_deref()).await {
         Ok(config) => {
-            default_model = configured_default_model(&config)
-                .filter(|model| matrix.models.iter().any(|candidate| candidate == model))
-                .or(default_model);
             matrix.delegate_agents = configured_delegate_agents(&config);
             matrix.acp_backend_by_agent = matrix
                 .delegate_agents
@@ -120,16 +113,6 @@ pub fn load_session_capabilities_blocking(
             warnings: vec![format!("加载 Gateway 会话能力失败：{error}")],
         },
     }
-}
-
-fn configured_default_model(config: &Value) -> Option<String> {
-    config
-        .get("default_model")
-        .or_else(|| config.get("model"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
 }
 
 fn configured_delegate_agents(config: &Value) -> Vec<DelegateAgentOption> {

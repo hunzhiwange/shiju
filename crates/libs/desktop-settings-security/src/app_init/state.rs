@@ -32,6 +32,7 @@ impl AutonomyListKind {
 #[derive(Debug, Clone, Default)]
 pub struct AutonomyListEditorState {
     drafts: [String; 6],
+    errors: [Option<&'static str>; 6],
     pending_remove: Option<(AutonomyListKind, usize)>,
     pub suggestions_open: Option<AutonomyListKind>,
 }
@@ -43,6 +44,15 @@ impl AutonomyListEditorState {
 
     pub fn set_draft(&mut self, kind: AutonomyListKind, value: String) {
         self.drafts[kind.index()] = value;
+        self.set_error(kind, None);
+    }
+
+    pub fn error(&self, kind: AutonomyListKind) -> Option<&'static str> {
+        self.errors[kind.index()]
+    }
+
+    pub fn set_error(&mut self, kind: AutonomyListKind, error: Option<&'static str>) {
+        self.errors[kind.index()] = error;
     }
 
     pub fn request_remove(&mut self, kind: AutonomyListKind, index: usize) {
@@ -99,7 +109,6 @@ pub struct AutonomySettingsState {
     pub show_help_modal: bool,
     /// 保存错误信息
     pub save_error: Option<String>,
-    pub save_error_translation: Option<desktop_i18n::format::Message>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,7 +141,6 @@ impl AutonomySettingsState {
             list_editor: AutonomyListEditorState::default(),
             show_help_modal: false,
             save_error: None,
-            save_error_translation: None,
         }
     }
 

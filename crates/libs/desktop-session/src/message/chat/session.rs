@@ -276,7 +276,7 @@ pub fn set_session_compacting<'a>(
 
 pub fn normalize_model(model: &str) -> String {
     let model = model.trim();
-    if model.is_empty() { "auto".to_string() } else { model.to_string() }
+    model.to_string()
 }
 
 pub fn normalize_message_model(model: Option<&str>) -> Option<String> {

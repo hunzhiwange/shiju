@@ -28,22 +28,31 @@ pub(super) fn sync(
             execution::close(app);
         }
         app.task_board.execution_sessions.scope = Some(scope);
+        app.task_board.execution_sessions.log_cursor = None;
         app.task_board.execution_sessions.pending_poll = None;
     }
-    app.task_board.execution_sessions.generation = generation;
+    let state = &mut app.task_board.execution_sessions;
+    state.generation = generation;
+    let cursor = state.log_cursor;
+    state.log_cursor = cursor.into_iter().chain(response.logs.iter().map(|log| log.seq_no)).max();
     let reload = execution::selected_task_run_id(app).is_some_and(|id| {
         let old = app.task_board.execution_sessions.runs.iter().find(|run| run.run_id == id);
         let new = response.executions.iter().find(|run| run.run_id == id);
         old != new
     });
     app.task_board.execution_sessions.runs = std::mem::take(&mut response.executions);
-    if execution::selected_task_run_id(app).is_some_and(|id| {
+    let activity = super::detail_update::sync_activity(app, project, &response.logs, cursor);
+    let run = if execution::selected_task_run_id(app).is_some_and(|id| {
         !app.task_board.execution_sessions.runs.iter().any(|run| run.run_id == id)
     }) {
         execution::close(app);
-        return Task::none();
-    }
-    if reload { execution::refresh(app) } else { Task::none() }
+        Task::none()
+    } else if reload {
+        execution::refresh(app)
+    } else {
+        Task::none()
+    };
+    Task::batch([activity, run])
 }
 
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {

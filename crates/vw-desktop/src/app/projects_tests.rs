@@ -90,7 +90,7 @@ fn open_project_does_not_wait_for_chat_preferences() {
                 release.lock().unwrap().recv_timeout(Duration::from_secs(2)).is_err(),
                 Ordering::SeqCst,
             );
-            (200, r#"{"model":"project-model","auto_model":false}"#)
+            (200, r#"{"model":"project-model"}"#)
         },
     );
     set_gateway_port(server.port);
@@ -145,9 +145,9 @@ fn project_preferences_ignore_an_earlier_visit_and_keep_the_draft() {
         3,
         |request| request.path.starts_with("/v1/desktop/project-preferences?"),
         move |_| match visits.fetch_add(1, Ordering::SeqCst) {
-            0 => (200, r#"{"model":"first-a","auto_model":false}"#),
-            1 => (200, r#"{"model":"project-b","auto_model":false}"#),
-            _ => (200, r#"{"model":"latest-a","auto_model":false}"#),
+            0 => (200, r#"{"model":"first-a"}"#),
+            1 => (200, r#"{"model":"project-b"}"#),
+            _ => (200, r#"{"model":"latest-a"}"#),
         },
     );
     set_gateway_port(server.port);
@@ -189,12 +189,12 @@ fn late_project_read_preserves_a_manual_model_selection() {
         |request| request.path.starts_with("/v1/desktop/"),
         move |request| match request.method.as_str() {
             "GET" if request.path.ends_with("%2Fa") => {
-                (200, r#"{"model":"project-a","auto_model":false,"acp_agent":"coder"}"#)
+                (200, r#"{"model":"project-a","acp_agent":"coder"}"#)
             }
             "GET" if request.path.ends_with("%2Fb") => {
                 get_started.lock().unwrap().take().unwrap().send(()).unwrap();
                 allow_response.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
-                (200, r#"{"model":"project-b","auto_model":true}"#)
+                (200, r#"{"model":"project-b"}"#)
             }
             "PUT" | "PATCH" => (200, "{}"),
             _ => panic!("unexpected desktop request {request:?}"),
@@ -220,7 +220,7 @@ fn late_project_read_preserves_a_manual_model_selection() {
         release_get.send(()).unwrap();
         let _ = app.update(load.await);
         assert_eq!(app.current_session_runtime().model, "local-model");
-        assert!(!app.current_session_runtime().auto_model);
+
         tokio::time::timeout(Duration::from_secs(5), collect_task_messages(saves)).await.unwrap()
     });
     assert_eq!(messages.len(), 2);
@@ -234,7 +234,7 @@ fn late_project_read_preserves_a_manual_model_selection() {
     assert!(project.path.ends_with("%2Fb"));
     for request in [global, project] {
         let patch: Value = serde_json::from_str(&request.body).unwrap();
-        assert_eq!(patch, json!({"model":"local-model","auto_model":false,"acp_agent":null}));
+        assert_eq!(patch, json!({"model":"local-model","acp_agent":null}));
     }
     assert!(app.desktop_preferences_persistence.wait_for_idle().is_none());
 }

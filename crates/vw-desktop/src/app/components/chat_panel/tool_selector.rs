@@ -3,9 +3,7 @@ use desktop_chat_tools::{
     selector_input::{Message as LocalMessage, SelectorInput},
     state::SessionToolSelectorTab,
 };
-use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
-use iced::widget::{button, column, container, text};
-use iced::{Element, Length, alignment::Horizontal};
+use iced::Element;
 
 fn map_message(local: LocalMessage) -> Message {
     use message::{ChatMessage, ViewMessage};
@@ -48,22 +46,12 @@ pub(crate) fn session_tool_selector_popover(
         SessionToolSelectorTab::Skills => "搜索技能",
     };
     let picker = session_tool_selector_picker(app, tab, i18n.__(placeholder), false);
-    let content = if tab == SessionToolSelectorTab::Agent {
-        let configure = button(text(i18n.__("配置智能体")).size(11))
-            .padding([4, 8])
-            .style(rounded_action_btn_style)
-            .on_press(map_message(LocalMessage::OpenAgentSettings));
-        column![container(configure).align_x(Horizontal::Right).width(Length::Fill), picker]
-            .spacing(8)
-            .into()
+    use desktop_chat_tools::tool_selector::{agent_picker_panel, picker_panel};
+    if tab == SessionToolSelectorTab::Agent {
+        agent_picker_panel(i18n, picker, map_message(LocalMessage::OpenAgentSettings))
     } else {
-        picker
-    };
-    container(content)
-        .padding(8)
-        .width(Length::Fixed(326.0))
-        .style(crate::app::components::input_panel::styles::popover_style)
-        .into()
+        picker_panel(None, picker)
+    }
 }
 
 pub(crate) fn session_tool_selector_picker(

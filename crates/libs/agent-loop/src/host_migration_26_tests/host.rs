@@ -90,7 +90,7 @@ impl crate::agent::AgentHost for DomainHost {
 
     fn from_config(config: &Config) -> anyhow::Result<crate::agent::Agent<Self>> { panic!("domain assertion reached host service") }
 
-    async fn models() -> anyhow::Result<Vec<model_types::Model>> { panic!("domain assertion reached host service") }
+    async fn default_model() -> anyhow::Result<String> { Ok("fixture/default".into()) }
 
 async fn run_tool_call_loop_with_skills(
     provider: &dyn Provider,

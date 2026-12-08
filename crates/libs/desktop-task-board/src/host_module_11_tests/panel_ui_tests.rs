@@ -201,6 +201,54 @@ fn wheel(ui: &mut Ui<'_>, renderer: &mut Renderer, point: Point, y: f32) -> Vec<
     )
 }
 
+#[tokio::test]
+async fn execution_log_drawer_preserves_body_scroll() {
+    use crate::page::{PageBuilders, PageView, assemble};
+    use iced::Length;
+    use iced::widget::{Space, scrollable};
+
+    const BODY: &str = "task-detail-body";
+    let page = |viewing_logs| {
+        assemble(
+            PageView {
+                task_board_worktree_pixel_office: false,
+                kanban: true,
+                viewing_logs,
+                task_board_settings_modal_open: false,
+            },
+            PageBuilders {
+                navigation: None,
+                header: Box::new(|| Space::new().into()),
+                board: Box::new(|| {
+                    scrollable(Space::new().height(1400))
+                        .id(BODY)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into()
+                }),
+                drag: Box::new(|| Space::new().into()),
+                detail: Box::new(|| Space::new().width(240).height(Length::Fill).into()),
+                settings: Box::new(|| Space::new().into()),
+                context_closed: Message::None,
+                close_logs: Message::TaskBoard(TaskBoardMessage::CloseTaskLogs),
+                close_settings: Message::None,
+            },
+        )
+    };
+    let mut renderer = renderer().await;
+    let size = Size::new(960.0, 640.0);
+    let mut ui = UserInterface::build(page(false), size, Cache::new(), &mut renderer);
+    let (bounds, start) = labels(&mut ui, &renderer).scroll(BODY);
+    assert!(wheel(&mut ui, &mut renderer, bounds.center(), -160.0).is_empty());
+    let (_, scrolled) = labels(&mut ui, &renderer).scroll(BODY);
+    assert!(scrolled.y > start.y);
+
+    let mut ui = UserInterface::build(page(true), size, ui.into_cache(), &mut renderer);
+    assert!(wheel(&mut ui, &mut renderer, bounds.center(), -160.0).is_empty());
+    let mut ui = UserInterface::build(page(false), size, ui.into_cache(), &mut renderer);
+    assert_eq!(labels(&mut ui, &renderer).scroll(BODY).1, scrolled);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ui_refresh_35_layout_and_interaction() {
     if !isolated("ui_refresh_35_layout_and_interaction") {

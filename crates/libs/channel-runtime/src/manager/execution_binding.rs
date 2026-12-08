@@ -99,7 +99,7 @@ pub async fn execution_options(
         .then(|| channel_model_request_model(&route.provider, &route.model));
     let binding = host.prepare_binding(session, execution.agent.as_deref().unwrap_or("main"), model.as_deref(), &snapshot.directory).await.context("通道智能体绑定不可用；更换智能体后请使用 /new 新建会话")?;
     if let AgentDefault::Fixed(model) = &binding.defaults.model
-        && route.model != "auto"
+        && !route.model.trim().is_empty()
         && route.provider != "acp"
     {
         anyhow::ensure!(

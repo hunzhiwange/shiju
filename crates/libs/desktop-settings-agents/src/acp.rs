@@ -1,4 +1,4 @@
-pub(crate) use acp_agent_registry::agent_registry::built_in_agent_display_name;
+pub use acp_agent_registry::agent_registry::built_in_agent_display_name;
 pub use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_PROFILE};
 use config_aggregate::AcpAgentConfig;
 use config_ui::DesktopLocale;

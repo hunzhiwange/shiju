@@ -189,6 +189,8 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
     let delete_after_run = options.delete_after_run.unwrap_or(matches!(schedule, Schedule::At { .. }));
     let job_type = options.job_type.unwrap_or_default();
     let reasoning_effort = options.reasoning_effort.flatten().filter(|_| job_type == JobType::Agent);
+    let acp_model_source = options.acp_model_source.flatten().filter(|_| job_type == JobType::Agent);
+    let tool_ids = options.tool_ids.flatten().filter(|_| job_type == JobType::Agent);
     let job_type: &str = job_type.into();
     let id = Uuid::new_v4().to_string();
 
@@ -198,9 +200,9 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
             "INSERT INTO cron_jobs (
                 id, expression, command, schedule, job_type, prompt, name, session_target, model,
                 enabled, delivery, delete_after_run, created_at, next_run, agent, acp_agent,
-                project_path, wake, fallbacks, full_access, starts_at, ends_at, reasoning_effort
+                project_path, wake, fallbacks, full_access, starts_at, ends_at, reasoning_effort, acp_model_source, tool_ids
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                       ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
+                       ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             params![
                 id,
                 schedule_cron_expression(&schedule).unwrap_or_default(),
@@ -225,6 +227,8 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
                 starts_at.map(|at| at.to_rfc3339()),
                 ends_at.map(|at| at.to_rfc3339()),
                 reasoning_effort.map(|value| serde_json::to_string(&value)).transpose()?,
+                acp_model_source.map(|value| serde_json::to_string(&value)).transpose()?,
+                tool_ids.map(|value| serde_json::to_string(&value)).transpose()?,
             ],
         )
         .context("Failed to insert cron job")?;
@@ -249,7 +253,7 @@ pub fn list_jobs(config: &Config) -> Result<Vec<CronJob>> {
             "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                     enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
                     agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
-                    reasoning_effort
+                    reasoning_effort, acp_model_source, tool_ids
              FROM cron_jobs ORDER BY next_run ASC",
         )?;
 
@@ -281,7 +285,7 @@ fn read_job(conn: &Connection, job_id: &str) -> Result<CronJob> {
         "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                 enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
                 agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
-                reasoning_effort
+                reasoning_effort, acp_model_source, tool_ids
          FROM cron_jobs WHERE id = ?1",
     )?;
 
@@ -331,7 +335,7 @@ pub fn due_jobs(config: &Config, now: DateTime<Utc>) -> Result<Vec<CronJob>> {
             "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                     enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
                     agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
-                    reasoning_effort
+                    reasoning_effort, acp_model_source, tool_ids
              FROM cron_jobs WHERE enabled = 1 ORDER BY next_run ASC",
         )?;
         let rows = stmt.query_map([], map_cron_job_row)?;
@@ -429,6 +433,10 @@ fn update_job_record(
         .reasoning_effort
         .unwrap_or(job.reasoning_effort)
         .filter(|_| job.job_type == JobType::Agent);
+    job.acp_model_source = patch.acp_model_source.unwrap_or(job.acp_model_source)
+        .filter(|_| job.job_type == JobType::Agent);
+    job.tool_ids = patch.tool_ids.unwrap_or(job.tool_ids)
+        .filter(|_| job.job_type == JobType::Agent);
     if let Some(target) = patch.session_target {
         job.session_target = target;
     }
@@ -467,8 +475,8 @@ fn update_job_record(
              session_target = ?7, model = ?8, enabled = ?9, delivery = COALESCE(?10, delivery), delete_after_run = ?11,
              agent = ?12, acp_agent = ?13, project_path = ?14, wake = ?15, fallbacks = ?16,
              full_access = ?17, next_run = ?18, starts_at = ?19, ends_at = ?20,
-             reasoning_effort = ?21
-         WHERE id = ?22",
+             reasoning_effort = ?21, acp_model_source = ?22, tool_ids = ?23
+         WHERE id = ?24",
         params![
             job.expression,
             job.command,
@@ -491,6 +499,8 @@ fn update_job_record(
             job.starts_at.map(|at| at.to_rfc3339()),
             job.ends_at.map(|at| at.to_rfc3339()),
             job.reasoning_effort.map(|value| serde_json::to_string(&value)).transpose()?,
+            job.acp_model_source.map(|value| serde_json::to_string(&value)).transpose()?,
+            job.tool_ids.map(|value| serde_json::to_string(&value)).transpose()?,
             job.id,
         ],
     )
@@ -813,6 +823,12 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJob> {
             .map(|raw| serde_json::from_str(&raw))
             .transpose()
             .map_err(|err| sql_conversion_error(err.into()))?,
+        acp_model_source: row.get::<_, Option<String>>(26)?
+            .map(|raw| serde_json::from_str(&raw)).transpose()
+            .map_err(|err| sql_conversion_error(err.into()))?,
+        tool_ids: row.get::<_, Option<String>>(27)?
+            .map(|raw| serde_json::from_str(&raw)).transpose()
+            .map_err(|err| sql_conversion_error(err.into()))?,
         agent: row.get(17)?,
         acp_agent: row.get(18)?,
         project_path: row.get(19)?,
@@ -983,7 +999,9 @@ pub fn with_connection<T>(
             full_access      INTEGER NOT NULL DEFAULT 0,
             starts_at        TEXT,
             ends_at          TEXT,
-            reasoning_effort TEXT
+            reasoning_effort TEXT,
+            acp_model_source TEXT,
+            tool_ids         TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_cron_jobs_next_run ON cron_jobs(next_run);
 
@@ -1021,6 +1039,8 @@ pub fn with_connection<T>(
     add_column_if_missing(&conn, "starts_at", "TEXT")?;
     add_column_if_missing(&conn, "ends_at", "TEXT")?;
     add_column_if_missing(&conn, "reasoning_effort", "TEXT")?;
+    add_column_if_missing(&conn, "acp_model_source", "TEXT")?;
+    add_column_if_missing(&conn, "tool_ids", "TEXT")?;
     migrate_retired_task_pool(&conn)?;
 
     f(&conn)

@@ -33,8 +33,6 @@ fn data(app: &Fixture) -> domain::ViewData<'_> {
         recent_project_labels: &[],
         workspace_project_style: None,
         agents: Vec::new(),
-        model_providers: &[],
-        models: Vec::new(),
         skills: Vec::new(),
         wecom_notifications: Vec::new(),
         scheduler_error: None,

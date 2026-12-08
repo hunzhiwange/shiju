@@ -38,12 +38,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     app.startup_configuration.select_endpoint(&endpoint);
     let user_changed = old_endpoint.user_id() != endpoint.user_id();
     let connection_changed = !same_connection(&old_endpoint, &endpoint);
-    let old_scope = crate::app::config::preferences_scope(&old_endpoint);
-    let new_scope = crate::app::config::preferences_scope(&endpoint);
-    if old_scope != new_scope {
-        app.task_board.composer_modes.select_scope(old_scope);
-        app.task_board.composer_modes.select_scope(new_scope);
-    }
     let preferences = if connection_changed || user_changed {
         app.session_state.session_previews.clear();
         app.subagents.clear();
@@ -71,7 +65,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             worktrees,
             task_board,
             app.reload_project_chat_preferences(true),
-            #[cfg(target_arch = "wasm32")]
             crate::app::config::load_scoped_desktop_preferences(endpoint.clone()),
             crate::app::project_order::ensure_loaded(app, endpoint.clone()),
             #[cfg(not(target_arch = "wasm32"))]

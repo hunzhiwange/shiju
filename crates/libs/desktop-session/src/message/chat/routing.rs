@@ -231,7 +231,6 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::GenerateGitCommitMessage { .. }
             | ChatMessage::CancelPressed
             | ChatMessage::AcpModelSourceSelected(_)
-            | ChatMessage::AutoModelToggled(_)
             | ChatMessage::ReasoningEffortSelected(_)
             | ChatMessage::AgentInstallationStatusesLoaded(_)
             | ChatMessage::AgentRecommendedPromptSelected(_)

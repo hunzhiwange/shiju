@@ -2,16 +2,11 @@
 //! 同时覆盖提示引导型与原生工具型供应商，确认历史裁剪和显式模型优先级。
 
 use crate::agent::core::Agent;
-use agent_config::runtime::{ClassificationRule, ModelRouteConfig, QueryClassificationConfig};
 use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
-use model_types as provider;
 use model_types::{ChatMessage, Provider};
 use tool_types::{Tool, ToolResult};
 use model_types::ProviderCapabilities;
-use model_selection::{
-    AutoModelSelectionRequest, ModelCandidate, ModelReference, select_auto_model,
-};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -92,57 +87,6 @@ fn build_agent_with_provider_and_tools<H: crate::agent::AgentHost>(
         .observer(Arc::new(NoopObserver))
         .build()
         .expect("core test agent should build")
-}
-
-fn selectable_model(provider_id: &str, id: &str) -> provider::Model {
-    provider::Model {
-        id: id.to_string(),
-        provider_id: provider_id.to_string(),
-        api: provider::ApiInfo {
-            protocols: None,
-            id: id.to_string(),
-            url: String::new(),
-            adapter: "openai-compatible".to_string(),
-        },
-        name: id.to_string(),
-        family: None,
-        capabilities: provider::Capabilities {
-            native_tool_search: false,
-            catalog_execution: None,
-            temperature: true,
-            reasoning: false,
-            reasoning_options: None,
-            attachment: false,
-            toolcall: true,
-            input: provider::CapabilityIO {
-                text: true,
-                audio: false,
-                image: false,
-                video: false,
-                pdf: false,
-            },
-            output: provider::CapabilityIO {
-                text: true,
-                audio: false,
-                image: false,
-                video: false,
-                pdf: false,
-            },
-            interleaved: provider::InterleavedCapability::Bool(false),
-        },
-        cost: provider::ModelCost {
-            input: 1.0,
-            output: 1.0,
-            cache: provider::ModelCostCache { read: 1.0, write: 1.0 },
-            experimental_over_200k: None,
-        },
-        limit: provider::ModelLimit { context: 32_000, input: None, output: 4096 },
-        status: "active".to_string(),
-        options: HashMap::new(),
-        headers: HashMap::new(),
-        release_date: "2026-01-01".to_string(),
-        variants: HashMap::new(),
-    }
 }
 
 pub fn builder_returns_empty_builder_that_fails_without_required_parts<H: crate::agent::AgentHost>() {
@@ -253,100 +197,6 @@ pub fn build_system_prompt_omits_tool_protocol_for_native_provider<H: crate::age
 
     assert!(!prompt.contains("Tool Use Protocol"));
     assert!(!prompt.contains("<tool>"));
-}
-
-pub async fn classify_model_preserves_explicit_model_over_classification_rules<H: crate::agent::AgentHost>() {
-    let mut agent = build_agent::<H>();
-    agent.model_name = "provider/explicit".to_string();
-    agent.classification_config = QueryClassificationConfig {
-        enabled: true,
-        rules: vec![ClassificationRule {
-            hint: "fast".to_string(),
-            keywords: vec!["quick".to_string()],
-            patterns: Vec::new(),
-            min_length: None,
-            max_length: None,
-            priority: 10,
-        }],
-    };
-    agent.available_hints = vec!["fast".to_string()];
-
-    assert_eq!(
-        agent.classify_model("quick summary").await.expect("explicit model should resolve"),
-        "provider/explicit"
-    );
-}
-
-pub async fn classify_model_preserves_explicit_model_when_no_rule_matches<H: crate::agent::AgentHost>() {
-    let mut agent = build_agent::<H>();
-    agent.model_name = "base-model".to_string();
-    agent.classification_config = QueryClassificationConfig {
-        enabled: true,
-        rules: vec![ClassificationRule {
-            hint: "fast".to_string(),
-            keywords: vec!["quick".to_string()],
-            patterns: Vec::new(),
-            min_length: None,
-            max_length: None,
-            priority: 10,
-        }],
-    };
-
-    assert_eq!(
-        agent.classify_model("slow summary").await.expect("explicit model should resolve"),
-        "base-model"
-    );
-}
-
-pub fn legacy_and_processor_auto_selection_are_consistent<H: crate::agent::AgentHost>() {
-    let mut agent = build_agent::<H>();
-    agent.classification_config = QueryClassificationConfig {
-        enabled: true,
-        rules: vec![ClassificationRule {
-            hint: "fast".to_string(),
-            keywords: vec!["quick".to_string()],
-            patterns: Vec::new(),
-            min_length: None,
-            max_length: None,
-            priority: 1,
-        }],
-    };
-    agent.available_hints = vec!["fast".to_string()];
-    agent.route_model_by_hint = HashMap::from([("fast".to_string(), "provider/fast".to_string())]);
-    agent.model_name = "auto".to_string();
-    let models = [selectable_model("provider", "fast")];
-    let candidates = models
-        .iter()
-        .map(|model| ModelCandidate { provider_id: &model.provider_id, model })
-        .collect::<Vec<_>>();
-
-    let processor = select_auto_model(
-        &AutoModelSelectionRequest {
-            message: "quick summary",
-            required_context: 0,
-            needs_tools: true,
-            needs_image_input: false,
-            needs_attachments: false,
-            soft_preference: None,
-            query_classification: agent.classification_config.clone(),
-            model_routes: vec![ModelRouteConfig {
-                hint: "fast".to_string(),
-                provider: "provider".to_string(),
-                model: "fast".to_string(),
-                max_tokens: None,
-                api_key: None,
-            }],
-        },
-        &candidates,
-    )
-    .expect("processor selection should succeed");
-
-    let legacy = agent
-        .classify_model_with_candidates("quick summary", &candidates)
-        .expect("legacy selection should succeed");
-
-    assert_eq!(legacy, processor.model);
-    assert_eq!(legacy, ModelReference::new("provider", "fast"));
 }
 
 pub fn from_config_builds_agent_with_none_memory_and_supported_provider<H: crate::agent::AgentHost>() {

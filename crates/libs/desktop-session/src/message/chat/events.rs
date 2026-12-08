@@ -114,10 +114,6 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     /// 用户点击取消按钮时触发，用于中断正在进行的 Agent 响应
     CancelPressed,
 
-    /// 自动模型选择开关切换
-    ///
-    /// 启用/禁用自动选择最佳模型的功能
-    AutoModelToggled(bool),
     AcpModelSourceSelected(vw_api_acp_model::acp_model_source::AcpModelSource),
     AcpModelSourceSaved {
         session_id: String,

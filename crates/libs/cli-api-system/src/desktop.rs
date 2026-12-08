@@ -223,7 +223,6 @@ pub async fn run(
                 .desktop_project_preferences_put(
                     path,
                     &body.model,
-                    body.auto_model,
                     body.acp_agent.as_deref(),
                 )
                 .await
@@ -241,8 +240,6 @@ struct ContentInput {
 #[derive(Deserialize)]
 struct ProjectPreferencesInput {
     model: String,
-    #[serde(default)]
-    auto_model: bool,
     #[serde(default)]
     acp_agent: Option<String>,
 }

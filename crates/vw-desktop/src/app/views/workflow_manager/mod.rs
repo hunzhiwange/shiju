@@ -1,5 +1,6 @@
 //! Desktop lifecycle manager wiring.
 pub(crate) mod handoff_directory;
+use crate::app::components::input_panel::composer_appearance;
 use crate::app::{App, Message, Screen};
 use crate::app::components::system_settings::task_settings::project_path;
 use crate::app::message::task_board::{
@@ -32,12 +33,25 @@ fn refresh_handoff_identities(app: &mut App) {
     } else {
         id
     };
-    let member = domain::HandoffIdentity { id: id.to_owned(), label: label.to_owned(), is_agent: false };
+    let member = domain::HandoffIdentity {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        is_agent: false,
+        presentation: Default::default(),
+    };
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let identities = app.agents_settings.entries.iter().filter(|entry| entry.enabled)
         .map(|entry| domain::HandoffIdentity {
             id: entry.key.clone(),
             label: entry.label.clone(),
             is_agent: true,
+            presentation: desktop_chat_tools::tool_selector::agent_presentation(
+                i18n,
+                entry,
+                true,
+                &app.acp_settings.installed,
+                &app.acp_settings.icons,
+            ),
         })
         .chain(std::iter::once(member))
         .collect();
@@ -58,6 +72,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         &app.appearance.app_theme,
         project_path(app),
         app.clipboard_state.last_copied_code_hash,
+        composer_appearance(app),
     ).map(map_message)
 }
 
@@ -67,6 +82,7 @@ pub(crate) fn settings_content(app: &App) -> Element<'_, Message> {
         desktop_i18n::I18n::new(app.general_settings.desktop_locale),
         &app.appearance.app_theme,
         project_path(app),
+        &composer_appearance(app),
     ).map(map_message)
 }
 
@@ -77,6 +93,7 @@ pub(crate) fn settings_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> 
         app.clipboard_state.last_copied_code_hash,
         base,
         map_message,
+        &composer_appearance(app),
     )
 }
 
@@ -86,11 +103,16 @@ pub(crate) fn with_project_drawer<'a>(app: &'a App, base: Element<'a, Message>) 
 
     let Some(path) = active_drawer_path(app) else { return base };
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-    let body = container(domain::project_drawer(&app.workflow_manager, i18n, path).map(map_message))
-        .width(Length::Fill)
-        .max_width(440)
-        .into();
-    let close = Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(ProjectWorkflowDrawerEvent::Close));
+    let body = container(
+        domain::project_drawer(&app.workflow_manager, i18n, path, &composer_appearance(app))
+            .map(map_message),
+    )
+    .width(Length::Fill)
+    .max_width(620)
+    .into();
+    let close = Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
+        ProjectWorkflowDrawerEvent::Close,
+    ));
     let drawer = settings_right_drawer_overlay(base, Some((close, body)));
     settings_overlay(app, drawer)
 }
@@ -205,22 +227,51 @@ fn save_project_handoff(app: &mut App) -> Task<Message> {
 /// 更新应用中的工作流状态、刷新运行时缓存并派发网关副作用。
 pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Message> {
     match message {
+        WorkflowManagerMessage::ConfigureHandoffAgent(target) => {
+            let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+            let _ = app.workflow_manager.update_handoff_composer(
+                target,
+                domain::HandoffComposerAction::CloseContext,
+                i18n,
+            );
+            crate::app::message::view::update(
+                app,
+                crate::app::message::ViewMessage::OpenAgentManagement(None),
+            )
+        }
         WorkflowManagerMessage::HandoffCapabilitiesLoaded { request, result } => {
             handoff_directory::loaded(app, request, result);
             Task::none()
         }
         WorkflowManagerMessage::HandoffComposer { target, action } => {
+            use crate::app::components::input_panel::model_settings_action;
+            use desktop_chat_input::input_panel::execution_model_picker::Action as ModelAction;
             use domain::{HandoffComposerAction, HandoffTarget};
 
             if target == HandoffTarget::Project && handoff_directory::project_path(app).is_none() {
                 return Task::none();
             }
-            let retry = matches!(action, HandoffComposerAction::RefreshDirectory);
             let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-            let scope_task = if retry { Task::none() } else { handoff_directory::refresh(app) };
+            let action = match action {
+                HandoffComposerAction::Model(ModelAction::Settings(settings)) => {
+                    let _ = app.workflow_manager.update_handoff_composer(
+                        target,
+                        HandoffComposerAction::Model(ModelAction::Close),
+                        i18n,
+                    );
+                    return crate::app::message::view::update(app, model_settings_action(settings));
+                }
+                action => action,
+            };
+            let refresh_after = matches!(
+                action,
+                HandoffComposerAction::RefreshDirectory | HandoffComposerAction::SelectAgent(_)
+            );
+            let scope_task =
+                if refresh_after { Task::none() } else { handoff_directory::refresh(app) };
             let editor_task = app.workflow_manager.update_handoff_composer(target, action, i18n);
-            if retry {
-                handoff_directory::refresh(app)
+            if refresh_after {
+                Task::batch([handoff_directory::refresh(app), editor_task.map(map_message)])
             } else {
                 Task::batch([scope_task, editor_task.map(map_message)])
             }

@@ -5,7 +5,11 @@ use super::gateway::{
     gateway_client_endpoint,
 };
 use crate::app::{App, Message};
-use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode};
+use desktop_task_board::detail::reply::ReplyModelPreference;
+use gateway_desktop_settings::{
+    TASK_DETAIL_COMMENT_ONLY_PREF_KEY, TASK_DETAIL_REPLY_AGENT_PREF_KEY,
+    TASK_DETAIL_REPLY_MODEL_PREF_KEY,
+};
 use iced::Task;
 use serde_json::{Map, Value};
 pub use desktop_config::config_desktop::{PatchTarget, DesktopPreferencesPersistence, PreferencesScope, preferences_scope, ChatModelPreferences, ProjectPreferencesScope};
@@ -54,24 +58,62 @@ impl App {
         )
     }
 
-    pub(crate) fn save_task_composer_mode(
-        &mut self,
-        entry: ComposerEntry,
-        mode: ComposerMode,
-    ) -> Task<Message> {
-        let endpoint = gateway_client_endpoint();
-        self.task_board.composer_modes.select_scope(preferences_scope(&endpoint));
-        if !self.task_board.composer_modes.set(entry, mode) {
-            return Task::none();
-        }
-        let fields = Map::from_iter([(entry.key().to_owned(), mode.as_str().into())]);
-        self.desktop_preferences_persistence
-            .enqueue(endpoint, fields)
-            .map(super::desktop::preferences_message)
-    }
-
     pub(crate) fn save_desktop_preference(&mut self, key: &str, value: Value) -> Task<Message> {
         self.save_desktop_preferences(Map::from_iter([(key.to_owned(), value)]))
+    }
+
+    pub(crate) fn remember_task_comment_delivery(&mut self, comment_only: bool) -> Task<Message> {
+        let scope = preferences_scope(&gateway_client_endpoint());
+        self.task_board.detail_reply_preferences.entry(scope).or_default().comment_only =
+            comment_only;
+        self.save_desktop_preference(TASK_DETAIL_COMMENT_ONLY_PREF_KEY, comment_only.into())
+    }
+
+    pub(crate) fn remember_task_comment_agent(&mut self, agent: Option<String>) -> Task<Message> {
+        let scope = preferences_scope(&gateway_client_endpoint());
+        let value = serde_json::json!(agent);
+        self.task_board.detail_reply_preferences.entry(scope).or_default().agent = agent;
+        self.save_desktop_preference(TASK_DETAIL_REPLY_AGENT_PREF_KEY, value)
+    }
+
+    pub(crate) fn remember_task_comment_model(
+        &mut self,
+        model: Option<ReplyModelPreference>,
+    ) -> Task<Message> {
+        let scope = preferences_scope(&gateway_client_endpoint());
+        let value = serde_json::json!(model);
+        self.task_board.detail_reply_preferences.entry(scope).or_default().model = model;
+        self.save_desktop_preference(TASK_DETAIL_REPLY_MODEL_PREF_KEY, value)
+    }
+
+    pub(crate) fn restore_task_comment_preferences(&mut self, cfg: &Value) {
+        let scope = preferences_scope(&gateway_client_endpoint());
+        let persistence = &self.desktop_preferences_persistence;
+        let can_restore = |key| !persistence.desktop_preference_edited(&scope, key);
+        let preferences =
+            self.task_board.detail_reply_preferences.entry(scope.clone()).or_default();
+        if can_restore(TASK_DETAIL_COMMENT_ONLY_PREF_KEY) {
+            preferences.comment_only = cfg
+                .get(TASK_DETAIL_COMMENT_ONLY_PREF_KEY)
+                .and_then(Value::as_bool)
+                .unwrap_or_default();
+        }
+        if can_restore(TASK_DETAIL_REPLY_AGENT_PREF_KEY) {
+            preferences.agent = cfg
+                .get(TASK_DETAIL_REPLY_AGENT_PREF_KEY)
+                .and_then(Value::as_str)
+                .filter(|agent| {
+                    agent
+                        .strip_prefix(vw_api_agent_scheduler::TASK_REPLY_PROFILE_PREFIX)
+                        .is_some_and(|id| !id.is_empty())
+                })
+                .map(str::to_owned);
+        }
+        if can_restore(TASK_DETAIL_REPLY_MODEL_PREF_KEY) {
+            preferences.model = cfg
+                .get(TASK_DETAIL_REPLY_MODEL_PREF_KEY)
+                .and_then(|model| serde_json::from_value(model.clone()).ok());
+        }
     }
 
     pub(crate) fn save_desktop_preferences(&mut self, fields: Map<String, Value>) -> Task<Message> {
@@ -108,7 +150,6 @@ impl App {
 }
 
 
-#[cfg(target_arch = "wasm32")]
 pub(crate) fn load_scoped_desktop_preferences(
     endpoint: gateway_endpoint::GatewayEndpoint,
 ) -> Task<Message> {
@@ -164,7 +205,7 @@ pub fn set_config_field(key: &str, value: serde_json::Value) {
 #[cfg(target_arch = "wasm32")]
 pub fn load_project_chat_preferences(
     _project_path: &str,
-) -> Option<(String, bool, Option<String>)> {
+) -> Option<(String, Option<String>)> {
     config_access().load_project_chat_preferences(_project_path)
 }
 
@@ -172,20 +213,19 @@ pub fn load_project_chat_preferences(
 pub fn save_project_chat_preferences(
     _project_path: &str,
     _model: &str,
-    _auto_model: bool,
     _acp_agent: Option<&str>,
 ) {
-    config_access().save_project_chat_preferences(_project_path, _model, _auto_model, _acp_agent)
+    config_access().save_project_chat_preferences(_project_path, _model, _acp_agent)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_project_chat_preferences(project_path: &str) -> Option<(String, bool, Option<String>)> {
+pub fn load_project_chat_preferences(project_path: &str) -> Option<(String, Option<String>)> {
     config_access().load_project_chat_preferences(project_path)
 }
 
 pub async fn load_project_chat_preferences_async(
     project_path: &str,
-) -> Result<Option<(String, bool, Option<String>)>, String> {
+) -> Result<Option<(String, Option<String>)>, String> {
     config_access().load_project_chat_preferences_async(project_path).await
 }
 
@@ -193,19 +233,17 @@ pub async fn load_project_chat_preferences_async(
 pub fn save_project_chat_preferences(
     project_path: &str,
     model: &str,
-    auto_model: bool,
     acp_agent: Option<&str>,
 ) {
-    config_access().save_project_chat_preferences(project_path, model, auto_model, acp_agent)
+    config_access().save_project_chat_preferences(project_path, model, acp_agent)
 }
 
 pub async fn save_project_chat_preferences_async(
     project_path: &str,
     model: &str,
-    auto_model: bool,
     acp_agent: Option<&str>,
 ) -> Result<(), String> {
-    config_access().save_project_chat_preferences_async(project_path, model, auto_model, acp_agent).await
+    config_access().save_project_chat_preferences_async(project_path, model, acp_agent).await
 }
 
 #[cfg(target_arch = "wasm32")]

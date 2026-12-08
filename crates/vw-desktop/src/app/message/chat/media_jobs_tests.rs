@@ -16,7 +16,6 @@ fn composer_media_picker_filters_operations_and_keeps_selection_with_normal_send
     app.session_state.input_popovers.set_media_shortcuts(true);
     let runtime = app.current_session_runtime_mut();
     runtime.model = "chat-provider/chat-model".into();
-    runtime.auto_model = false;
     runtime.input_editor = iced::widget::text_editor::Content::with_text("保留这段草稿");
 
     let operation = MediaOperation::VideoGenerate;

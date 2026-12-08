@@ -34,6 +34,8 @@ fn test_job(command: &str) -> CronJob {
         session_target: SessionTarget::Isolated,
         model: None,
         reasoning_effort: None,
+        acp_model_source: None,
+        tool_ids: None,
         agent: None,
         acp_agent: None,
         project_path: None,
@@ -504,6 +506,18 @@ async fn cron_gateway_agent_request_includes_session_prompt_agent_model_and_acp_
         options.get("cwd").and_then(serde_json::Value::as_str),
         Some(config.workspace_dir.to_string_lossy().as_ref())
     );
+
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+    job.acp_model_source = Some(AcpModelSource::CliLocal);
+    let (_, request) = cron_gateway_agent_request(&config, &job, "do the thing", None);
+    assert_eq!(request.acp_model_source, AcpModelSource::CliLocal);
+
+    job.acp_agent = None;
+    job.acp_model_source = None;
+    job.tool_ids = Some(vec!["file_read".into()]);
+    let (_, request) = cron_gateway_agent_request(&config, &job, "do the thing", None);
+    assert_eq!(request.allowed_tools, Some(vec!["file_read".into()]));
+
 }
 
 #[cfg(not(target_arch = "wasm32"))]

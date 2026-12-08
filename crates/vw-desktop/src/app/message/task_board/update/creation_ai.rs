@@ -1,13 +1,20 @@
 use super::{message, next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope};
+use crate::app::components::input_panel::model_settings_action;
+use crate::app::views::workflow_manager::handoff_directory::{AgentProfile, load_agent_directory};
 use crate::app::{App, Message};
-use config_agent::{AgentDefault, AgentRuntime, DelegateAgentConfig};
+use desktop_chat_input::input_panel::execution_model_picker::Action as ModelAction;
+use desktop_chat_input::input_panel::panel::AgentPickerAction;
 use desktop_task_board::creation::{
-    AiAgent, AiDirectory, AiEvent, Event, MODEL_PICKER_ID, PREVIEW_TITLE_ID,
+    AGENT_PICKER_ID, AiAgent, AiDirectory, AiEvent, AiReferenceAction, AiReferenceCatalog,
+    AiReferences, Event, MODEL_PICKER_ID, PREVIEW_TITLE_ID, REFERENCE_RESULTS_ID,
+    REFERENCE_SEARCH_ID,
 };
+use desktop_task_board::detail::FORM_PROMPT_EDITOR_ID;
+use desktop_task_board::detail::reply::{Reference, ReferenceKind, ReferencePicker};
 use desktop_task_board::panel::CREATE_TITLE_INPUT_ID;
+use desktop_workflow_ui::workflow_manager::{HandoffModelAgent, ReferenceKind as HandoffKind};
 use iced::Task;
-use iced::widget::operation;
-use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+use iced::widget::{operation, scrollable};
 
 pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
     let board = &mut app.task_board;
@@ -36,34 +43,53 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
         {
             ai.directory_request = None;
             match result {
-                Ok(directory) => {
+                Ok((directory, references)) => {
                     if ai
                         .selected_agent
                         .as_ref()
                         .is_some_and(|previous| *previous != directory.selected.id)
                     {
                         ai.model = Default::default();
+                        ai.references.selection = Default::default();
                     }
                     ai.selected_agent = Some(directory.selected.id.clone());
                     ai.model.reconcile(directory.model_context());
                     ai.directory = Some(directory);
+                    ai.references.replace_catalog(references);
                 }
                 Err(error) => state.error = Some(error),
             }
         }
-        AiEvent::PickAgent(id)
+        AiEvent::PickAgent(id) if ai.generation.is_none() && ai.preview.is_none() => {
+            ai.agent_picker.open = false;
+            if ai.directory.as_ref().is_some_and(|directory| {
+                directory.selected.id != id && directory.agents.iter().any(|agent| agent.id == id)
+            }) {
+                ai.model = Default::default();
+                ai.references = Default::default();
+                return reload_directory(app, Some(id));
+            }
+        }
+        AiEvent::AgentPicker(action)
             if ai.generation.is_none()
                 && ai.preview.is_none()
-                && ai.directory.as_ref().is_some_and(|directory| {
-                    directory.selected.id != id
-                        && directory.agents.iter().any(|agent| agent.id == id)
-                }) =>
+                && ai.directory_request.is_none() =>
         {
-            ai.model = Default::default();
-            return reload_directory(app, Some(id));
+            if matches!(action, AgentPickerAction::Open) {
+                ai.model.open = false;
+                ai.references.set_picker(None);
+                state.editor = None;
+                board.form_prompt.toolbar_menu = None;
+                board.form_prompt.context_menu = Default::default();
+            }
+            return ai.agent_picker.update(AGENT_PICKER_ID, action);
         }
         AiEvent::ReloadDirectory if ai.generation.is_none() && ai.preview.is_none() => {
             return reload_directory(app, None);
+        }
+        AiEvent::Model(ModelAction::Settings(settings)) if ai.model.open => {
+            ai.model.open = false;
+            return crate::app::message::view::update(app, model_settings_action(settings));
         }
         AiEvent::Model(action)
             if ai.generation.is_none()
@@ -71,6 +97,8 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
                 && ai.directory_request.is_none() =>
         {
             if let Some(directory) = ai.directory.as_ref() {
+                ai.agent_picker.open = false;
+                ai.references.set_picker(None);
                 state.editor = None;
                 board.form_prompt.toolbar_menu = None;
                 board.form_prompt.context_menu = Default::default();
@@ -79,6 +107,20 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
         }
         AiEvent::UsePlanSkill(enabled) if ai.generation.is_none() && ai.preview.is_none() => {
             ai.use_plan_skill = enabled;
+        }
+        AiEvent::Reference(action) if ai.generation.is_none() && ai.preview.is_none() => {
+            if matches!(action, AiReferenceAction::Open(_)) {
+                ai.model.open = false;
+                ai.agent_picker.open = false;
+                state.editor = None;
+                board.form_prompt.toolbar_menu = None;
+                board.form_prompt.context_menu = Default::default();
+            }
+            return update_references(
+                &mut ai.references,
+                desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+                action,
+            );
         }
         AiEvent::Generate => return generate(app),
         AiEvent::Confirm => return super::submit(app, true),
@@ -120,6 +162,76 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
                 }
             }
         }
+        _ => {}
+    }
+    Task::none()
+}
+
+fn update_references(
+    references: &mut AiReferences,
+    i18n: desktop_i18n::I18n,
+    action: AiReferenceAction,
+) -> Task<Message> {
+    use AiReferenceAction::*;
+
+    let kind = references.picker.and_then(ReferencePicker::kind);
+    match action {
+        Open(picker) => {
+            references.set_picker(Some(picker));
+            if picker.kind().is_some() {
+                return operation::focus(REFERENCE_SEARCH_ID);
+            }
+        }
+        Category(category)
+            if matches!(references.picker, Some(ReferencePicker::Categories(current)) if current != category) =>
+        {
+            references.set_picker(Some(ReferencePicker::Categories(category)));
+            if category.is_some() {
+                return operation::focus(REFERENCE_SEARCH_ID);
+            }
+        }
+        Close => {
+            references.set_picker(None);
+            return operation::focus(FORM_PROMPT_EDITOR_ID);
+        }
+        Search(query) if kind.is_some() => {
+            references.query = query;
+            references.highlighted = 0;
+            return operation::snap_to(REFERENCE_RESULTS_ID, scrollable::RelativeOffset::START);
+        }
+        Navigate(down) if references.picker.is_some() => {
+            let Some(kind) = kind else {
+                let count = ReferenceKind::ALL.len();
+                let step = if down { 1 } else { count - 1 };
+                references.highlighted = (references.highlighted + step) % count;
+                return Task::none();
+            };
+            let last = references.visible(i18n, kind).len().saturating_sub(1);
+            references.highlighted = if down {
+                (references.highlighted + 1).min(last)
+            } else {
+                references.highlighted.saturating_sub(1)
+            };
+            return operation::snap_to(
+                REFERENCE_RESULTS_ID,
+                scrollable::RelativeOffset {
+                    x: Some(0.0),
+                    y: Some(references.highlighted as f32 / last.max(1) as f32),
+                },
+            );
+        }
+        Choose | Toggle(_) => {
+            let Some(kind) = kind else { return Task::none() };
+            let visible = references.visible(i18n, kind);
+            let item = match &action {
+                Toggle(id) => visible.iter().find(|(item, _)| &item.id == id),
+                _ => visible.get(references.highlighted),
+            };
+            if let Some((item, _)) = item {
+                references.toggle(kind, item.id.clone());
+            }
+        }
+        Clear => references.selection = Default::default(),
         _ => {}
     }
     Task::none()
@@ -172,6 +284,9 @@ pub(super) fn reload_directory(app: &mut App, selected: Option<String>) -> Task<
     ai.directory_request = Some(generation);
     ai.directory = None;
     ai.model.open = false;
+    ai.agent_picker.open = false;
+    ai.references.set_picker(None);
+    ai.references.catalog = Default::default();
     state.error = None;
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let empty = i18n.__("没有可用的智能体").to_owned();
@@ -180,24 +295,16 @@ pub(super) fn reload_directory(app: &mut App, selected: Option<String>) -> Task<
     })
 }
 
-#[derive(serde::Deserialize)]
-struct Profile {
-    key: String,
-    #[serde(flatten)]
-    definition: DelegateAgentConfig,
-}
-
 async fn load_directory(
     path: String,
     selected: Option<String>,
     empty: String,
-) -> Result<AiDirectory, String> {
+) -> Result<(AiDirectory, AiReferenceCatalog), String> {
     let client = crate::app::config::gateway_client()?;
     let config = gateway_config::GatewayConfigClient::new(client.transport().clone());
-    let (profiles, providers) =
-        tokio::join!(config.agent_profiles(Some(&path), false), client.provider_list(Some(&path)));
-    let mut profiles: Vec<Profile> =
-        serde_json::from_value(profiles?).map_err(|error| error.to_string())?;
+    let mut profiles: Vec<AgentProfile> =
+        serde_json::from_value(config.agent_profiles(Some(&path), false).await?)
+            .map_err(|error| error.to_string())?;
     profiles.retain(|profile| profile.definition.enabled);
     profiles.sort_by(|a, b| a.key.cmp(&b.key));
     let options = profiles
@@ -215,48 +322,36 @@ async fn load_directory(
         })
         .or_else(|| (!options.is_empty()).then_some(0))
         .ok_or(empty)?;
-    let profile = &profiles[index].definition;
-    let mut directory = AiDirectory {
+    let catalog = load_agent_directory(&client, Some(&path), &profiles[index]).await;
+    let (default_model, acp_backend, acp_sources) = match catalog.agent {
+        HandoffModelAgent::Native { default_model } => (default_model, None, None),
+        HandoffModelAgent::Acp { backend, sources } => (None, Some(backend), sources),
+    };
+    let directory = AiDirectory {
         selected: options[index].clone(),
         agents: options,
-        default_model: None,
-        acp_backend: None,
-        acp_sources: None,
-        models: providers.ok().map(|providers| {
-            desktop_settings_providers::models::summarize_models(
-                providers.all.into_iter().map(|provider| (provider.id.clone(), provider)).collect(),
-            )
-        }),
+        default_model,
+        acp_backend,
+        acp_sources,
+        models: catalog.models,
     };
-    match &profile.runtime {
-        AgentRuntime::Native => {
-            directory.default_model = match &profile.defaults.model {
-                AgentDefault::Fixed(model) => Some(format!("{}/{}", model.provider, model.model)),
-                AgentDefault::Inherit if profile.has_complete_model_binding() => {
-                    Some(format!("{}/{}", profile.provider, profile.model))
-                }
-                AgentDefault::Inherit => None,
-            };
-        }
-        AgentRuntime::Acp { backend } => {
-            directory.acp_backend = Some(backend.clone());
-            directory.acp_sources =
-                client.acp_model_source_capabilities(backend).await.ok().map(|options| {
-                    options
-                        .model_source_capabilities
-                        .into_iter()
-                        .filter(|capability| {
-                            !profile.force_model_selection
-                                || !matches!(
-                                    capability,
-                                    AcpModelSourceCapability::Supported {
-                                        source: AcpModelSource::CliLocal
-                                    }
-                                )
-                        })
-                        .collect()
-                });
-        }
-    }
-    Ok(directory)
+    let kind = |kind| match kind {
+        HandoffKind::Tool => ReferenceKind::Tool,
+        HandoffKind::Skill => ReferenceKind::Skill,
+        HandoffKind::Mcp => ReferenceKind::Mcp,
+    };
+    let references = AiReferenceCatalog {
+        items: catalog
+            .references
+            .into_iter()
+            .map(|item| Reference {
+                kind: kind(item.kind),
+                id: item.id,
+                label: item.label,
+                description: item.description,
+            })
+            .collect(),
+        unavailable: catalog.unavailable.into_iter().map(kind).collect(),
+    };
+    Ok((directory, references))
 }

@@ -100,7 +100,7 @@ Client 必须把 ACP JSON-RPC 帧写入进程 stdin，并从 stdout 读取响应
 
 ## 模型选择
 
-`session/new` 和 `session/load` 同时返回 `models` 与 `configOptions`。模型目录来自当前租户和项目已启用的原生模型；模型 ID 使用完整的 `provider/model`，避免同名歧义。`auto` 表示沿用原生自动模型选择，默认选中。
+`session/new` 和 `session/load` 同时返回 `models` 与 `configOptions`。模型目录来自当前租户和项目已启用的原生模型；模型 ID 使用完整的 `provider/model`，避免同名歧义。新会话默认选中当前目录的默认模型，响应中直接返回具体模型 ID。
 
 推荐使用 [ACP 会话配置选项](https://agentclientprotocol.com/protocol/v1/session-config-options)：
 

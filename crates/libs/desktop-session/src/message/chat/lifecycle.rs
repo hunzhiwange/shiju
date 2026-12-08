@@ -141,6 +141,12 @@ pub fn begin_request<R>(
     request_started_ms: u64,
     keep: bool,
 ) {
+    if runtime.model.is_empty()
+        && item.media_model.is_none()
+        && let Some(model) = &item.model
+    {
+        runtime.model.clone_from(model);
+    }
     runtime.request_lifecycle.begin_timing(request_started_ms, web_time::Instant::now());
     runtime.fork_request_submitted = runtime.fork_execution_started.is_some();
     runtime.has_unseen_success = false;

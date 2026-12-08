@@ -29,7 +29,7 @@ macro_rules! outline {
 }
 
 impl ComposerIcon {
-    pub fn svg(self, size: f32) -> Svg<'static> {
+    pub fn svg<'a>(self, size: f32) -> Svg<'a> {
         svg(self.handle())
             .width(size)
             .height(size)

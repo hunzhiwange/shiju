@@ -310,6 +310,35 @@ async fn task_creation_draft_rejects_disabled_or_inconsistent_model_sources() {
 }
 
 #[tokio::test]
+async fn task_creation_draft_keeps_references_in_the_preview_with_tools_disabled() {
+    let fixture = Fixture::new(Model::new(SINGLE_TASK)).await;
+    let response = fixture
+        .submit(json!({
+            "text": "Write a task",
+            "agent_id": "main",
+            "references": {
+                "tool_ids": ["read"],
+                "skill_ids": ["review"],
+                "mcp_tool_ids": ["mcp__tracker__list"],
+            },
+        }))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let draft: AgentSchedulerTaskCreationDraft = serde_json::from_value(body(response).await).unwrap();
+    assert!(draft.description.ends_with("- [[tool:read]]\n- $review\n- [[mcp:mcp__tracker__list]]"));
+    let calls = fixture.model.calls.lock().unwrap();
+    let request = &calls[0].1;
+    let prompt = request.messages[0]["content"].as_str().unwrap();
+    for id in ["read", "review", "mcp__tracker__list"] {
+        assert!(prompt.contains(&format!("\"{id}\"")));
+    }
+    assert_eq!(request.allowed_tools.as_deref(), Some(&[][..]));
+    assert_eq!(request.acp_allowed_tools.as_deref(), Some(&[][..]));
+    assert_eq!(request.options.as_ref().unwrap()["disable_tools"], true);
+    fixture.assert_empty_pool();
+}
+
+#[tokio::test]
 async fn task_creation_draft_bundled_skill_preserves_grandchildren_order_and_phases() {
     let output = json!({
         "title":"Root", "description":"Plan",

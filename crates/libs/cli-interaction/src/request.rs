@@ -92,7 +92,7 @@ pub(crate) fn gateway_stream_request_from_state(
             .model
             .as_ref()
             .filter(|model| {
-                acp_model_source != AcpModelSource::CliLocal && model.as_str() != "auto"
+                acp_model_source != AcpModelSource::CliLocal && !model.trim().is_empty()
             })
             .cloned(),
         reasoning_effort: match submission.execution.effort {

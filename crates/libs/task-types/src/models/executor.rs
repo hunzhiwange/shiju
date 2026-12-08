@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// TASK_MODEL_AUTO 提供跨模块复用的稳定常量。
-pub const TASK_MODEL_AUTO: &str = "auto";
 /// CLAUDE_DEFAULT_MODEL_ALIAS 提供跨模块复用的稳定常量。
 pub const CLAUDE_DEFAULT_MODEL_ALIAS: &str = "default";
 /// CLAUDE_SUPPORTED_MODEL_ALIASES 提供跨模块复用的稳定常量。
@@ -11,8 +9,7 @@ pub const CLAUDE_SUPPORTED_MODEL_ALIASES: &[&str] =
 
 /// 规范化 task model input 输入。
 pub fn normalize_task_model_input(model: &str) -> String {
-    let trimmed = model.trim();
-    if trimmed.is_empty() { TASK_MODEL_AUTO.to_string() } else { trimmed.to_string() }
+    model.trim().to_owned()
 }
 
 /// 解析 Claude 模型别名。
@@ -20,7 +17,7 @@ pub fn normalize_task_model_input(model: &str) -> String {
 /// 返回值为稳定别名；未知模型返回空值，让调用方保留原始输入或报错。
 pub fn claude_model_alias(model: &str) -> Option<&'static str> {
     match model.trim().to_ascii_lowercase().as_str() {
-        "" | TASK_MODEL_AUTO | CLAUDE_DEFAULT_MODEL_ALIAS => Some(CLAUDE_DEFAULT_MODEL_ALIAS),
+        "" | CLAUDE_DEFAULT_MODEL_ALIAS => Some(CLAUDE_DEFAULT_MODEL_ALIAS),
         "sonnet" => Some("sonnet"),
         "opus" => Some("opus"),
         "haiku" => Some("haiku"),

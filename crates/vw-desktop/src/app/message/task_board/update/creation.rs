@@ -10,7 +10,6 @@ use crate::app::message::{TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message, Screen};
 use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
 use desktop_settings_shell::SystemTab;
-use desktop_task_board::composer_mode::ComposerEntry;
 use desktop_task_board::creation::{Event, Field, INPUT_ID, ScheduleDraft};
 use desktop_task_board::update::{forms, projection};
 use desktop_task_board::{draft, helpers};
@@ -165,9 +164,6 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         _ if state.submitting || board.task_board_is_import_mode => return Task::none(),
-        Event::SetComposerMode(mode) => {
-            return app.save_task_composer_mode(ComposerEntry::Create, mode);
-        }
         Event::ToggleCommentSource => {
             if let Some(source) = &mut state.comment_source {
                 source.expanded = !source.expanded;
@@ -183,6 +179,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::EditField(field) => {
+            if field.is_some() && let Some(ai) = &mut state.ai {
+                ai.references.set_picker(None);
+            }
             state.editor = field;
             board.form_prompt.toolbar_menu = None;
             board.form_prompt.context_menu = Default::default();
@@ -475,6 +474,7 @@ fn pick_project(app: &mut App, path: String) -> Task<Message> {
     if let Some(ai) = &mut state.ai {
         ai.generation = None;
         ai.preview = None;
+        ai.references = Default::default();
     }
     board.task_board_draft.label_ids = None;
     board.task_board_draft.affected_version_ids = None;
@@ -805,6 +805,9 @@ fn finish(app: &mut App, task: desktop_task_model::Task) -> Task<Message> {
     board.create.retry_tree_draft = None;
     if let Some(ai) = board.create.ai.as_mut() {
         ai.preview = None;
+        if board.task_board_clear_prompt_after_create {
+            ai.references.selection = Default::default();
+        }
     }
     let reload = load_project(app, project.clone());
     let feedback =

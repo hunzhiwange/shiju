@@ -10,13 +10,10 @@ use std::collections::HashMap;
 use super::types::{AgentInfo, PromptStreamEvent, StreamEvent, StreamInput};
 
 /// 解析 `provider/model` 或唯一匹配的纯模型 ID；同名模型跨提供商时返回歧义错误。
-/// 未指定、空白或 `auto` 交由自动模型选择器处理。
+/// 未指定模型时使用当前目录的默认模型。
 pub async fn resolve_model(model: Option<String>) -> Result<provider::Model, String> {
-    if is_auto_model_request(model.as_deref()) {
-        return resolve_auto_model("", &Value::Null, false).await;
-    }
     // 处理用户提供的模型标识符：去除空白并检查是否非空
-    if let Some(s) = model.as_deref().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    if let Some(s) = model.as_deref().map(|s| s.trim().to_string()).filter(|s| !model_types::uses_default_model(Some(s))) {
         // 获取所有可用的 provider 列表
         let providers = provider::list().await.map_err(crate::host::get().catalog_error)?;
 
@@ -84,11 +81,7 @@ pub fn request_options_enable_acp(options: &Value) -> bool {
             .is_some_and(|value| !value.trim().is_empty())
 }
 
-pub fn is_auto_model_request(model: Option<&str>) -> bool {
-    model.map(str::trim).is_none_or(|model| model.is_empty() || model.eq_ignore_ascii_case("auto"))
-}
-
-pub fn request_bypasses_auto_selector(_model: Option<&str>, options: &Value) -> bool {
+pub fn uses_cli_model(options: &Value) -> bool {
     request_options_enable_acp(options)
         && acp_model_source(options)
             .is_ok_and(|source| source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
@@ -146,17 +139,6 @@ fn reviewed_connection_agent(agent: Option<&str>) -> Result<&str, &'static str> 
         return Err(Reason::UnsupportedCli.message());
     }
     Ok(agent)
-}
-
-/// Reuse one host capability result across a catalog scan.
-pub fn acp_model_connection_filter(agent: Option<&str>) -> impl Fn(&provider::Model) -> bool {
-    let reviewed = std::cell::OnceCell::new();
-    move |model| {
-        model.connection().is_none()
-            || reviewed
-                .get_or_init(|| reviewed_connection_agent(agent))
-                .is_ok_and(|agent| acp_connection_protocol(model, agent).is_ok())
-    }
 }
 
 pub(crate) fn acp_connection_protocol(
@@ -267,54 +249,6 @@ pub fn validate_acp_model_snapshot(
     Ok(())
 }
 
-pub async fn resolve_auto_model(
-    message: &str,
-    options: &Value,
-    needs_tools: bool,
-) -> Result<provider::Model, String> {
-    let config = agent_config::runtime::get().await;
-    let providers = provider::list().await.map_err(crate::host::get().catalog_error)?;
-    let acp = request_options_enable_acp(options);
-    let supports_connection = acp_model_connection_filter(options["acp_agent"].as_str());
-    let candidates = providers
-        .values()
-        .flat_map(|provider| provider.models.values())
-        .filter(|model| !is_acp_model(model))
-        .filter(|model| !acp || supports_connection(model))
-        .cloned()
-        .collect::<Vec<_>>();
-    let agent = options.get("agent").and_then(Value::as_str).and_then(|key| config.agents.get(key));
-    let soft_preference = agent
-        .filter(|agent| !agent.provider.trim().is_empty() && !agent.model.trim().is_empty())
-        .map(|agent| model_selection::ModelReference::new(&agent.provider, &agent.model));
-    let model_candidates = candidates
-        .iter()
-        .map(|model| model_selection::ModelCandidate { provider_id: &model.provider_id, model })
-        .collect::<Vec<_>>();
-    let needs_image_input =
-        !agent_multimodal::parse_image_markers(message).1.is_empty();
-    let selected = model_selection::select_auto_model(
-        &model_selection::AutoModelSelectionRequest {
-            message,
-            required_context: 0,
-            needs_tools,
-            needs_image_input,
-            needs_attachments: needs_image_input,
-            soft_preference,
-            query_classification: config.query_classification.clone(),
-            model_routes: config.model_routes.clone(),
-        },
-        &model_candidates,
-    )
-    .map_err(|error| error.to_string())?;
-    candidates
-        .into_iter()
-        .find(|model| {
-            model.provider_id == selected.model.provider && model.id == selected.model.model
-        })
-        .ok_or_else(|| "Auto 模型选择结果不在 active 候选中".to_string())
-}
-
 pub fn acp_route_model(options: &Value) -> provider::Model {
     let model_id = options
         .get("acp_agent")
@@ -389,7 +323,7 @@ pub async fn resolve_model_for_options(
     if acp {
         acp_model_source(options)?;
     }
-    if request_bypasses_auto_selector(model.as_deref(), options) {
+    if uses_cli_model(options) {
         return Ok(acp_route_model(options));
     }
 
@@ -402,16 +336,11 @@ pub async fn resolve_model_for_options(
         return Ok(pinned);
     }
 
-    let resolved = if is_auto_model_request(model.as_deref()) {
-        resolve_auto_model("", options, true).await?
-    } else {
-        let resolved = resolve_model(model.clone()).await?;
-        if acp && is_acp_model(&resolved) {
+    let resolved = resolve_model(model.clone()).await?;
+    if acp {
+        if is_acp_model(&resolved) {
             return Err("ACP session_model requires a real non-ACP Provider/model".to_string());
         }
-        resolved
-    };
-    if acp {
         validate_acp_model_connection(&resolved, options["acp_agent"].as_str())?;
     }
     if resolved.connection().is_some()

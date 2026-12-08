@@ -67,7 +67,10 @@ pub(crate) fn active_runs_visible(app: &App) -> bool {
         && !board.task_board_settings_modal_open
         && !board.task_board_worktree_pixel_office
         && (board.task_board_detail_tab == TaskBoardDetailTab::Logs
-            || matches!(board.detail.activity_tab, ActivityTab::All | ActivityTab::Activity))
+            || matches!(
+                board.detail.activity_tab,
+                ActivityTab::All | ActivityTab::Activity | ActivityTab::WorkLog | ActivityTab::Changes
+            ))
         && log_scope_matches(app)
         && board.execution_sessions.runs.iter().any(is_active)
 }
@@ -204,7 +207,7 @@ fn run<'a>(app: &'a App, source: &Source) -> Option<Run<'a>> {
                 } else {
                     comment.body.trim()
                 },
-                model: None,
+                model: turn.execution.as_ref().and_then(|execution| execution.model.as_deref()),
                 started_at_ms: started_at_ms.and_then(|time| u64::try_from(time.0).ok()),
                 status,
                 initializing: false,

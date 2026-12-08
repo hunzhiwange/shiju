@@ -101,10 +101,28 @@ pub fn popover_style(theme: &Theme) -> container::Style {
         ..Default::default()
     }
 }
-pub fn session_lock_tooltip<'a>(content: impl Into<iced::Element<'a, crate::selector_input::Message>>, i18n: desktop_i18n::I18n, locked: bool) -> iced::Element<'a, crate::selector_input::Message> {
- if locked { iced::widget::tooltip::Tooltip::new(content,
- container(text(i18n.__("会话开始后无法更改。如需更换，请新建会话。")).size(12).style(|_: &Theme| iced::widget::text::Style { color: Some(Color::WHITE) })).padding([6,8]).style(tooltip_dark_style),
- iced::widget::tooltip::Position::Top).gap(6).into() } else { content.into() }
+pub fn session_lock_tooltip<'a, M: 'a>(
+    content: impl Into<iced::Element<'a, M>>,
+    i18n: desktop_i18n::I18n,
+    locked: bool,
+) -> iced::Element<'a, M> {
+    if locked {
+        iced::widget::tooltip::Tooltip::new(
+            content,
+            container(
+                text(i18n.__("会话开始后无法更改。如需更换，请新建会话。"))
+                    .size(12)
+                    .style(|_: &Theme| iced::widget::text::Style { color: Some(Color::WHITE) }),
+            )
+            .padding([6, 8])
+            .style(tooltip_dark_style),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(6)
+        .into()
+    } else {
+        content.into()
+    }
 }
 
 fn selector_text_color(theme: &Theme, highlighted: bool) -> Color {

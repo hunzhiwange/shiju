@@ -3,7 +3,7 @@ use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
 use std::collections::{HashMap, hash_map::Entry};
 use vw_gateway_client::GatewayClient;
-pub type ChatModelPreferences = (String, bool, Option<String>);
+pub type ChatModelPreferences = (String, Option<String>);
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct ProjectPreferencesScope {
@@ -63,7 +63,7 @@ impl ProjectChatPreferences {
     fn put(
         scope: ProjectPreferencesScope,
         endpoint: GatewayEndpoint,
-        (model, auto_model, acp_agent): ChatModelPreferences,
+        (model, acp_agent): ChatModelPreferences,
     ) -> Task<Message> {
         let path = scope.path.clone();
         Task::perform(
@@ -71,7 +71,7 @@ impl ProjectChatPreferences {
                 gateway_desktop_settings::GatewayDesktopSettingsClient::new(
                     GatewayClient::new(endpoint)?.transport().clone(),
                 )
-                .desktop_project_preferences_put(&path, &model, auto_model, acp_agent.as_deref())
+                .desktop_project_preferences_put(&path, &model, acp_agent.as_deref())
                 .await
             },
             move |result| Message::ProjectChatPreferencesSaved(scope, result),
@@ -99,7 +99,7 @@ impl ProjectChatPreferences {
         let (scope, defaults) = self.global.get_or_insert_with(|| (gateway.clone(), initial));
         if *scope != gateway {
             *scope = gateway;
-            *defaults = ("auto".to_string(), true, None);
+            *defaults = ("auto".to_string(), None);
             self.edited_global = false;
         }
         defaults
@@ -116,11 +116,8 @@ impl ProjectChatPreferences {
         if let Some(model) = cfg.get("model").and_then(serde_json::Value::as_str) {
             defaults.0 = model.to_string();
         }
-        if let Some(auto_model) = cfg.get("auto_model").and_then(serde_json::Value::as_bool) {
-            defaults.1 = auto_model;
-        }
         if let Some(acp_agent) = cfg.get("acp_agent").and_then(serde_json::Value::as_str) {
-            defaults.2 = Some(acp_agent.to_string());
+            defaults.1 = Some(acp_agent.to_string());
         }
         (!self.selection_override).then(|| defaults.clone())
     }

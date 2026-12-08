@@ -22,7 +22,7 @@ pub fn handle_task_mode_model_changed(task_mode_executor: &mut Option<String>, t
         (*task_mode_reasoning_effort) = None;
     }
     (*task_mode_model) =
-        if trimmed.is_empty() { "auto".to_string() } else { trimmed.to_string() };
+        trimmed.to_string();
 }
 pub fn handle_task_mode_executor_changed(
     task_mode_executor: &mut Option<String>,

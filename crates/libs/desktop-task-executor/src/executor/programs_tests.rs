@@ -203,7 +203,7 @@ fn select_claude_rejects_directory_candidates_before_resolved_path() {
 fn executor_command_for_opencode_resolved_adds_model_and_prompt_conditionally() {
     let auto = super::ExecutorCommand::for_opencode_resolved(
         "/repo",
-        "auto",
+        "",
         "   ",
         "opencode".to_string(),
         vec!["pkg".to_string()],
@@ -271,8 +271,8 @@ fn executor_command_for_claude_defaults_unknown_model_alias() {
 }
 
 #[test]
-fn executor_command_for_claude_maps_auto_to_default_and_keeps_empty_stdin() {
-    let cmd = super::ExecutorCommand::for_claude("/repo", " AUTO ", "");
+fn executor_command_for_claude_maps_empty_to_default_and_keeps_empty_stdin() {
+    let cmd = super::ExecutorCommand::for_claude("/repo", " ", "");
 
     assert!(cmd.args.contains(&"--model".to_string()));
     assert!(cmd.args.windows(2).any(|pair| pair[0] == "--model" && pair[1] == "default"));
@@ -280,8 +280,8 @@ fn executor_command_for_claude_maps_auto_to_default_and_keeps_empty_stdin() {
 }
 
 #[test]
-fn executor_command_for_codex_skips_auto_model_and_passes_prompt_as_arg() {
-    let auto = super::ExecutorCommand::for_codex("/repo", "auto", "prompt");
+fn executor_command_for_codex_skips_unspecified_model_and_passes_prompt_as_arg() {
+    let auto = super::ExecutorCommand::for_codex("/repo", "", "prompt");
     assert_eq!(auto.cwd, "/repo");
     assert!(auto.stdin_content.is_none());
     assert!(auto.args.contains(&"exec".to_string()));
@@ -298,7 +298,7 @@ fn build_executor_command_routes_backends() {
     let opencode = super::build_executor_command(
         super::TaskExecutorBackend::OpenCode,
         "/repo",
-        "auto",
+        "",
         "prompt",
     );
     assert!(
@@ -310,7 +310,7 @@ fn build_executor_command_routes_backends() {
     let internal = super::build_executor_command(
         super::TaskExecutorBackend::Internal,
         "/repo",
-        "auto",
+        "",
         "prompt",
     );
     assert!(
@@ -322,13 +322,13 @@ fn build_executor_command_routes_backends() {
     let claude = super::build_executor_command(
         super::TaskExecutorBackend::Claude,
         "/repo",
-        "auto",
+        "",
         "prompt",
     );
     assert!(super::is_claude_program(&claude.program) || claude.program == "claude");
 
     let codex =
-        super::build_executor_command(super::TaskExecutorBackend::Codex, "/repo", "auto", "prompt");
+        super::build_executor_command(super::TaskExecutorBackend::Codex, "/repo", "", "prompt");
     assert!(codex.args.contains(&"exec".to_string()));
 }
 

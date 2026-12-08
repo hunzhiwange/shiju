@@ -100,6 +100,13 @@ pub trait Host: Send + Sync + 'static {
     }
     fn bind_agent<'a>(session: &'a str, cfg: &'a mut Config) -> HostFuture<'a, anyhow::Result<()>>;
     fn agent_defaults<'a>(cfg: &'a Config, options: &'a serde_json::Value, agent: &'a str, cwd: &'a Path, parsed: &'a mut ParsedAcpOptions<Self::Skills>, messages: &'a serde_json::Value) -> HostFuture<'a, Result<serde_json::Value, Error>>;
+    fn mount_workflow_mcp<'a>(
+        _session: &'a str,
+        _options: &'a serde_json::Value,
+        _parsed: &'a mut ParsedAcpOptions<Self::Skills>,
+    ) -> HostFuture<'a, Result<Option<tokio_util::sync::DropGuard>, Error>> {
+        Box::pin(async { Ok(None) })
+    }
     fn prepare_skills(mounts: &[acp_types::SessionSkillMount], cwd: &Path, session: &str, cfg: &Config) -> Result<Option<Self::Skills>, Error>;
     fn prepare_reviewed_skills<'a>(
         mounts: &'a mut Vec<acp_types::SessionSkillMount>,

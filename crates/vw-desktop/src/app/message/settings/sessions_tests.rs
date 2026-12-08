@@ -69,10 +69,8 @@ fn session_delete_active_session_switches_to_first_remaining_and_syncs_preferenc
     app.get_session_runtime_mut("deleted").request_lifecycle.is_requesting = true;
     let next_runtime = app.get_session_runtime_mut("next");
     next_runtime.model = "next-model".to_string();
-    next_runtime.auto_model = false;
     next_runtime.has_unseen_success = true;
     app.session_state.model = "old-model".to_string();
-    app.session_state.auto_model = true;
     app.chat_view.chat.push(chat_message("preserved until load completes"));
     app.chat_view.usage.input_tokens = 9;
 
@@ -86,7 +84,7 @@ fn session_delete_active_session_switches_to_first_remaining_and_syncs_preferenc
     assert!(!app.session_state.session_runtime_states.contains_key("deleted"));
     assert!(!app.get_session_runtime("next").has_unseen_success);
     assert_eq!(app.session_state.model, "old-model");
-    assert!(app.session_state.auto_model);
+
     assert_eq!(app.chat_view.chat[0].content, "preserved until load completes");
     assert_eq!(app.chat_view.usage.input_tokens, 9);
 }
@@ -138,10 +136,8 @@ fn session_delete_missing_active_session_switches_to_first_available_session() {
     app.session_state.sessions = vec![session("next"), session("later")];
     let next_runtime = app.get_session_runtime_mut("next");
     next_runtime.model = "next-model".to_string();
-    next_runtime.auto_model = false;
     next_runtime.has_unseen_success = true;
     app.session_state.model = "old-model".to_string();
-    app.session_state.auto_model = true;
 
     let _task = update(&mut app, SettingsMessage::SessionDelete("missing".to_string()));
 
@@ -152,7 +148,7 @@ fn session_delete_missing_active_session_switches_to_first_available_session() {
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("next"));
     assert!(!app.get_session_runtime("next").has_unseen_success);
     assert_eq!(app.session_state.model, "old-model");
-    assert!(app.session_state.auto_model);
+
 }
 
 #[test]

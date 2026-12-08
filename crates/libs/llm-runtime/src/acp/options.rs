@@ -8,6 +8,7 @@ pub struct ParsedAcpOptions<S> {
     pub skill_mounts: Vec<acp_types::SessionSkillMount>,
     pub skill_view: Option<S>,
     pub mcp_servers: Vec<agent_client_protocol::McpServer>,
+    pub workflow_mcp: Option<agent_client_protocol::McpServerHttp>,
     /// ACP 权限模式；未设置时由客户端构造逻辑选择默认策略。
     pub permission_mode: Option<PermissionMode>,
     /// 是否允许 ACP 文件系统操作越过会话工作目录边界。
@@ -49,4 +50,4 @@ pub enum AcpReplayStrategy {
     Recent,
 }
 
-impl<S> Default for ParsedAcpOptions<S> { fn default() -> Self { Self { runtime_identity: Default::default(), desktop_workspace: Default::default(), skill_mounts: Default::default(), skill_view: Default::default(), mcp_servers: Default::default(), permission_mode: Default::default(), full_access: Default::default(), non_interactive_permissions: Default::default(), auth_policy: Default::default(), session_mode: Default::default(), session_options: Default::default(), session_config_options: Default::default() } } }
+impl<S> Default for ParsedAcpOptions<S> { fn default() -> Self { Self { runtime_identity: Default::default(), desktop_workspace: Default::default(), skill_mounts: Default::default(), skill_view: Default::default(), mcp_servers: Default::default(), workflow_mcp: Default::default(), permission_mode: Default::default(), full_access: Default::default(), non_interactive_permissions: Default::default(), auth_policy: Default::default(), session_mode: Default::default(), session_options: Default::default(), session_config_options: Default::default() } } }

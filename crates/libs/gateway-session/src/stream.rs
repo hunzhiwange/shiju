@@ -972,9 +972,9 @@ pub(crate) async fn resolve_delegate_overrides_from_config<H: StreamHost>(
     explicit_allowed_tools: Option<Vec<String>>,
     explicit_model: Option<String>,
 ) -> Result<DelegateRequestOverrides, ApiError> {
-    // Auto/blank delegates to agent defaults before the prompt's environment fallback.
+    // A missing model inherits the agent's configured defaults.
     let explicit_model = explicit_model
-        .filter(|model| !model.trim().is_empty() && !model.trim().eq_ignore_ascii_case("auto"));
+        .filter(|model| !model.trim().is_empty());
     let workspace = instance::directory();
     let defaults = H::native_agent_defaults(
         runtime_config,
@@ -997,8 +997,7 @@ pub fn resolve_delegate_policy(
 ) -> Result<DelegateRequestOverrides, ApiError> {
     if config.force_model_selection
         && explicit_model.as_ref().is_some_and(|model| {
-            !model.trim().eq_ignore_ascii_case("auto")
-                && model != &format!("{}/{}", config.provider, config.model)
+            model != &format!("{}/{}", config.provider, config.model)
         })
     {
         return Err(ApiError::bad_request(
@@ -1247,13 +1246,14 @@ pub async fn prepare_gateway_agent_request<H: StreamHost>(
     body: &mut GatewayChatStreamRequest,
     background_full_access: Option<bool>,
 ) -> Result<DelegateRequestOverrides, ApiError> {
-    prepare_gateway_agent_request_with_employee::<H>(body, background_full_access, None).await
+    prepare_gateway_agent_request_with_employee::<H>(body, background_full_access, None, false).await
 }
 
 async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     body: &mut GatewayChatStreamRequest,
     background_full_access: Option<bool>,
     employee_account_scope: Option<&str>,
+    cron_run: bool,
 ) -> Result<DelegateRequestOverrides, ApiError> {
     let employee_verified = employee_account_scope.is_some();
     merge_acp_model_source(body)?;
@@ -1370,6 +1370,18 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         }
     }
     let workflow_acp = handoff.is_some() && acp_backend.is_some();
+    let cron_acp = cron_run && acp_backend.is_some();
+    if let Some(backend) = acp_backend.as_deref().filter(|_| cron_acp)
+        && body.acp_model_source == AcpModelSource::CliLocal
+    {
+        if binding.force_model_selection || body.model.is_some() {
+            return Err(ApiError::bad_request(
+                "CLI-local model source conflicts with a ShiJu model binding",
+            ));
+        }
+        H::scheduler_acp_source(backend, Some(AcpModelSource::CliLocal))
+            .map_err(ApiError::bad_request)?;
+    }
     if employee {
         body.acp_model_source = AcpModelSource::CliLocal;
     } else if acp_backend.is_some() && binding.force_model_selection {
@@ -1378,6 +1390,9 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     }
     let model = if employee {
         None
+    } else if cron_run {
+        // Each scheduled invocation uses the saved configuration, even with existing history.
+        body.model.clone()
     } else {
         let inherit_source = is_scheduler_followup(session, background_full_access);
         let (model, source) = session_model::<H>(body, &binding, session, inherit_source).await?;
@@ -1396,7 +1411,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     } else {
         match background_acp_access {
             // The automation grant is for this turn only. Never persist it as a chat preference.
-            Some(granted) => granted,
+            Some(granted) => granted || (workflow_acp && !task_reply),
             None => {
                 let initial_access = binding.defaults.full_access
                     && !session.starts_with(TASK_REPLY_SESSION_PREFIX);
@@ -1413,12 +1428,13 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     values.insert("full_access".into(), Value::Bool(full_access));
     values.insert("acp_model_source".into(), serde_json::json!(body.acp_model_source));
     if workflow_acp {
+        let permission_mode = if full_access { "approve-all" } else { "approve-reads" };
         for (key, value) in [
             ("acp_force_new_session", serde_json::json!(!task_reply)),
             ("acp_close_client_after_request", serde_json::json!(true)),
             ("acp_history_strategy", serde_json::json!("discard")),
             ("acp_history_recent_count", serde_json::json!(1)),
-            ("acp_permission_mode", serde_json::json!("approve-reads")),
+            ("acp_permission_mode", serde_json::json!(permission_mode)),
             ("acp_non_interactive_permissions", serde_json::json!("deny")),
         ] {
             values.insert(key.into(), value);
@@ -1440,15 +1456,28 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         .get(&binding.agent)
         .cloned()
         .ok_or_else(|| ApiError::internal("bound agent definition missing"))?;
+    let mut requested_tools =
+        body.allowed_tools.clone().map(|tools| normalize_tool_ids(tools).unwrap_or_default());
+    if cron_run && let Some(tools) = requested_tools.as_mut() {
+        if acp_backend.is_some() {
+            return Err(ApiError::bad_request("this ACP scheduler path does not support an explicit tool selection"));
+        }
+        let use_live_catalog = binding.agent == config_agent::SHIJU_BUTLER_AGENT_KEY
+            && definition.allowed_tools.is_empty();
+        tools.retain(|id| {
+            !id.starts_with("mcp__") && id != INHERIT_MCP_TOOLS
+                && (use_live_catalog || definition.allowed_tools.contains(id))
+        });
+    }
     let mut overrides = resolve_delegate_overrides_from_config::<H>(
         binding.agent,
         definition,
         &config,
-        body.allowed_tools.clone().map(|tools| normalize_tool_ids(tools).unwrap_or_default()),
+        requested_tools,
         model,
     )
     .await?;
-    if employee || (workflow_acp && body.acp_model_source == AcpModelSource::CliLocal) {
+    if employee || ((workflow_acp || cron_acp) && body.acp_model_source == AcpModelSource::CliLocal) {
         overrides.model = None;
     }
     overrides.acp_backend = acp_backend;
@@ -1542,7 +1571,7 @@ async fn session_model<H: StreamHost>(
     };
     if let Some(locked) = &locked
         && body.model.as_deref().map(str::trim).is_some_and(|model| {
-            !model.is_empty() && !model.eq_ignore_ascii_case("auto") && model != locked
+            !model.is_empty() && model != locked
         })
     {
         return Err(ApiError::bad_request("changing a session model requires a new session"));
@@ -1635,7 +1664,10 @@ async fn start_chat_producer<H: StreamHost>(
     }
     let delegate_overrides =
         prepare_gateway_agent_request_with_employee::<H>(
-            &mut body, background_full_access, employee.as_ref().map(|auth| auth.account_scope.as_str()),
+            &mut body,
+            background_full_access,
+            employee.as_ref().map(|auth| auth.account_scope.as_str()),
+            publish_cron_session,
         ).await?;
     let employee = employee.zip(delegate_overrides.employee_target.clone());
     let GatewayChatStreamRequest {
@@ -1784,9 +1816,11 @@ async fn start_chat_producer<H: StreamHost>(
     }
     // The same prompt guard also serializes model-source changes. Rejections above
     // leave forks selectable; once execution is accepted, errors cannot unlock them.
-    H::start_fork_execution(&project_context.project.id, &stream_session_id)
-        .await
-        .map_err(|error| ApiError::internal(error.to_string()))?;
+    if !stream_session_id.is_empty() {
+        H::start_fork_execution(&project_context.project.id, &stream_session_id)
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+    }
     if let Some(ids) = stream_message_ids.as_ref().filter(|ids| ids.append_user) {
         session_engine::child_agent::coordinator::record_followup_user_message(&stream_session_id, &ids.user_id);
     }
@@ -2389,6 +2423,10 @@ async fn collect_scheduler_turn<H: StreamHost>(
     observe_payload: impl FnMut(&Value),
 ) -> Result<GatewayChatStreamCollected, ApiError> {
     let tenant = H::current_tenant_scope();
+    let task_reply = body
+        .session_id
+        .as_ref()
+        .is_some_and(|id| id.as_ref().starts_with(TASK_REPLY_SESSION_PREFIX));
     let cancel_on_drop = cancellation.clone().drop_guard();
     let rx = H::with_tenant_instance(tenant.clone(), dir.clone(), move || {
         Box::pin(async move {
@@ -2396,7 +2434,7 @@ async fn collect_scheduler_turn<H: StreamHost>(
         })
     })
     .await?;
-    let result = collect_scheduler_gateway_chat_stream_payloads(rx, observe_payload).await;
+    let result = collect_scheduler_payloads(rx, task_reply, observe_payload).await;
     if plan_turn && result.is_ok() {
         cancel_on_drop.disarm();
     }
@@ -2404,10 +2442,19 @@ async fn collect_scheduler_turn<H: StreamHost>(
 }
 
 pub async fn collect_scheduler_gateway_chat_stream_payloads(
-    mut rx: UnboundedReceiver<Value>,
+    rx: UnboundedReceiver<Value>,
     observe_payload: impl FnMut(&Value),
 ) -> Result<GatewayChatStreamCollected, ApiError> {
-    let result = collect_gateway_chat_stream_payloads_borrowed(&mut rx, observe_payload).await;
+    collect_scheduler_payloads(rx, false, observe_payload).await
+}
+
+pub(crate) async fn collect_scheduler_payloads(
+    mut rx: UnboundedReceiver<Value>,
+    task_reply: bool,
+    observe_payload: impl FnMut(&Value),
+) -> Result<GatewayChatStreamCollected, ApiError> {
+    let result =
+        collect_gateway_chat_stream_payloads_borrowed(&mut rx, task_reply, observe_payload).await;
     while let Some(payload) = rx.recv().await {
         if payload
             .get("error")
@@ -2458,14 +2505,16 @@ pub async fn collect_gateway_chat_stream_payloads(
     mut rx: UnboundedReceiver<Value>,
     observe_payload: impl FnMut(&Value),
 ) -> Result<GatewayChatStreamCollected, ApiError> {
-    collect_gateway_chat_stream_payloads_borrowed(&mut rx, observe_payload).await
+    collect_gateway_chat_stream_payloads_borrowed(&mut rx, false, observe_payload).await
 }
 
-pub(crate) async fn collect_gateway_chat_stream_payloads_borrowed(
+async fn collect_gateway_chat_stream_payloads_borrowed(
     rx: &mut UnboundedReceiver<Value>,
+    task_reply: bool,
     mut observe_payload: impl FnMut(&Value),
 ) -> Result<GatewayChatStreamCollected, ApiError> {
     let mut output = String::new();
+    let mut reply_start = 0;
 
     while let Some(payload) = rx.recv().await {
         observe_payload(&payload);
@@ -2475,7 +2524,20 @@ pub(crate) async fn collect_gateway_chat_stream_payloads_borrowed(
                     output.push_str(delta);
                 }
             }
+            Some(
+                "chat.step_start" | "chat.tool" | "chat.tool_calls" | "chat.post_tool_round"
+                | "chat.todo_continuation",
+            ) if task_reply => {
+                // Text followed by another model step or tool activity was intermediate.
+                reply_start = output.len();
+            }
             Some("chat.done") => {
+                if task_reply {
+                    output = session_engine::child_agent::history::visible_answer_from_execution_tail(
+                        &output,
+                        reply_start,
+                    );
+                }
                 let message_id =
                     payload.get("message_id").and_then(Value::as_str).map(str::to_string);
                 let parent_message_id =

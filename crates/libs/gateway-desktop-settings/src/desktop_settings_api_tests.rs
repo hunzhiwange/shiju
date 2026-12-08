@@ -81,7 +81,7 @@ async fn desktop_settings_api_routes_skills_external_apps_and_preferences() {
             (200, json!({"compact": false})),
             (200, json!({"content": "select 1"})),
             (200, json!({})),
-            (200, json!({"model": "gpt-5", "auto_model": true, "acp_agent": "codex"})),
+            (200, json!({"model": "gpt-5", "acp_agent": "codex"})),
             (200, json!({})),
         ],
         tenant_scope.clone(),
@@ -151,11 +151,11 @@ async fn desktop_settings_api_routes_skills_external_apps_and_preferences() {
     server.client().desktop_tool_content_put("sql", "select 2").await.expect("tool put");
     assert_eq!(
         server.client().desktop_project_preferences_get("/repo").await.expect("project prefs"),
-        Some(("gpt-5".to_string(), true, Some("codex".to_string())))
+        Some(("gpt-5".to_string(), Some("codex".to_string())))
     );
     server
         .client()
-        .desktop_project_preferences_put("/repo", "gpt-5", true, Some("codex"))
+        .desktop_project_preferences_put("/repo", "gpt-5", Some("codex"))
         .await
         .expect("project prefs put");
 
@@ -327,8 +327,8 @@ async fn desktop_values_normalize_commands_and_default_invalid_fields() {
         (200, json!({"command": "restart", "output": "restarted"})),
         (200, json!({})),
         (200, json!({"content": 7})),
-        (200, json!({"model": "   ", "auto_model": true, "acp_agent": "codex"})),
-        (200, json!({"model": "gpt-5", "auto_model": "yes", "acp_agent": 4})),
+        (200, json!({"model": "   ", "acp_agent": "codex"})),
+        (200, json!({"model": "gpt-5", "acp_agent": 4})),
     ]);
 
     let service = server.client().desktop_service_command("  ReStart  ").await.unwrap();
@@ -336,10 +336,10 @@ async fn desktop_values_normalize_commands_and_default_invalid_fields() {
     assert_eq!(service.output, "restarted");
     assert_eq!(server.client().desktop_tool_content_get("sql").await.unwrap(), "");
     assert_eq!(server.client().desktop_tool_content_get("notes").await.unwrap(), "");
-    assert_eq!(server.client().desktop_project_preferences_get("/blank").await.unwrap(), None);
+    assert_eq!(server.client().desktop_project_preferences_get("/blank").await.unwrap(), Some(("   ".into(), Some("codex".into()))));
     assert_eq!(
         server.client().desktop_project_preferences_get("/defaults").await.unwrap(),
-        Some(("gpt-5".to_string(), false, None))
+        Some(("gpt-5".to_string(), None))
     );
 
     assert_eq!(server.take_request().path, "/v1/desktop/service/restart");

@@ -83,11 +83,10 @@ fn model_toggle_helpers_resolve_labels_and_provider_icons() {
         vec![model("gpt-4.1", "GPT 4.1", true), model("o3", "O3", true)],
     )];
 
-    assert_eq!(model_toggle_label(&providers, true, "openai/gpt-4.1"), "自动模型");
-    assert_eq!(model_toggle_label(&providers, false, "openai/gpt-4.1"), "GPT 4.1");
-    assert_eq!(model_toggle_label(&providers, false, "gpt-4.1"), "GPT 4.1");
-    assert_eq!(model_toggle_label(&providers, false, "custom/model"), "model");
-    assert_eq!(model_toggle_label(&providers, false, "unknown"), "unknown");
+    assert_eq!(model_toggle_label(&providers, "openai/gpt-4.1"), "GPT 4.1");
+    assert_eq!(model_toggle_label(&providers, "gpt-4.1"), "GPT 4.1");
+    assert_eq!(model_toggle_label(&providers, "custom/model"), "model");
+    assert_eq!(model_toggle_label(&providers, "unknown"), "unknown");
 
     assert_eq!(model_provider_icon_id(&providers, "openai/gpt-4.1"), "openai");
     assert_eq!(model_provider_icon_id(&providers, "gpt-4.1"), "openai");
@@ -103,8 +102,8 @@ fn model_toggle_helpers_fall_back_when_known_provider_lacks_requested_model() {
         vec![model("gpt-4.1", "GPT 4.1", true), model("disabled", "Disabled Model", false)],
     )];
 
-    assert_eq!(model_toggle_label(&providers, false, "openai/missing"), "missing");
-    assert_eq!(model_toggle_label(&providers, false, "openai/disabled"), "Disabled Model");
+    assert_eq!(model_toggle_label(&providers, "openai/missing"), "missing");
+    assert_eq!(model_toggle_label(&providers, "openai/disabled"), "Disabled Model");
     assert_eq!(model_provider_icon_id(&providers, "openai/missing"), "openai");
     assert_eq!(model_provider_icon_id(&providers, "openai/nested/model"), "openai");
 }

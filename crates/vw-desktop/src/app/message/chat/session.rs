@@ -623,6 +623,25 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
     use desktop_session::message::chat::send_input::{SendInputEffect, prepare_send_input};
     let root = current_session_directory(app).or_else(|| app.navigation_tabs.project_path.clone());
     let mut request_runtime = app.current_session_runtime();
+    let model = app.chat_model_for_send(&request_runtime);
+    let task_model = request_runtime.task_mode_enabled
+        .then(|| app.task_model_for_send(&request_runtime.task_mode_model).map(str::to_owned))
+        .flatten();
+    let local_model = request_runtime.is_employee_chat()
+        || (request_runtime.acp_agent.is_some()
+            && request_runtime.acp_model_source == AcpModelSource::CliLocal);
+    let has_model = if request_runtime.task_mode_enabled { task_model.is_some() }
+        else { local_model || model.is_some() };
+    if !has_model
+        && request_runtime.pending_media_model.is_none()
+        && desktop_session::message::chat::session::parse_inline_mode_command(
+            &request_runtime.input_editor.text(),
+        ).is_none()
+    {
+        return app.show_localized_toast(
+            crate::app::state::ToastKind::Warning, "选择模型", vec![],
+        );
+    }
     request_runtime.tool_selector.clear_manual_context_selection();
     let allowed_tools = app.session_allowed_tools_for_request(&request_runtime);
     let plan_run_child = active_session_is_plan_run_child(app);
@@ -654,18 +673,22 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
         } => Task::done(Message::TaskBoard(TaskBoardMessage::AddTaskFromInputWithOptions {
             content,
             priority,
-            model,
+            model: task_model.unwrap_or(model),
             reasoning_effort,
         })),
-        SendInputEffect::Send(item) => dispatch_queue_item(app, item),
+        SendInputEffect::Send(mut item) => {
+            if item.media_model.is_none() {
+                item.model = model;
+            }
+            dispatch_queue_item(app, item)
+        }
     }
 }
 
 pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     if matches!(
         message,
-        ChatMessage::AutoModelToggled(_)
-            | ChatMessage::ModelSelected(_)
+        ChatMessage::ModelSelected(_)
             | ChatMessage::ModelInputChanged(_)
             | ChatMessage::AcpModelSourceSelected(_)
     ) {
@@ -791,26 +814,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
 
         ChatMessage::AcpModelSourceSelected(source) => {
             super::acp_options::select_source(app, source, None)
-        }
-        ChatMessage::AutoModelToggled(b) => {
-            if app.current_session_runtime().acp_agent.is_some() {
-                let model =
-                    if b { "auto".to_string() } else { app.current_session_runtime().model };
-                return super::acp_options::select_source(
-                    app,
-                    AcpModelSource::SessionModel,
-                    Some(model),
-                );
-            }
-            if let Some(session_id) = app.session_state.active_session_id.clone() {
-                app.cancel_session_model_history_restore(&session_id);
-            }
-            let (model, auto_model) = {
-                let runtime = app.current_session_runtime_mut();
-                desktop_session::message::chat::preferences::toggle_auto_model(runtime, b)
-            };
-            app.session_state.auto_model = auto_model;
-            app.save_chat_model_preferences(model, auto_model)
         }
         ChatMessage::ReasoningEffortSelected(reasoning_effort) => {
             if app.current_session_runtime().acp_agent.is_some() {
@@ -966,7 +969,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             );
             if let Some(model) = default_model {
                 runtime.model = model;
-                runtime.auto_model = false;
             }
             app.invalidate_project_chat_preferences_read();
             app.session_state.acp_agent = acp_agent.clone();
@@ -1009,9 +1011,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             if let Some(session_id) = app.session_state.active_session_id.clone() {
                 app.cancel_session_model_history_restore(&session_id);
             }
-            let (model, auto_model): (String, bool) = {
+            let model = {
                 let runtime = app.current_session_runtime_mut();
-                desktop_session::message::chat::preferences::select_model(runtime, &m, false)
+                desktop_session::message::chat::preferences::select_model(runtime, &m)
             };
             let options = crate::app::components::input_panel::reasoning_selector::model_reasoning_effort_options(app, &model);
             let runtime = app.current_session_runtime_mut();
@@ -1022,13 +1024,12 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 &options,
             );
             app.session_state.model = model.clone();
-            app.session_state.auto_model = auto_model;
             app.popover_visibility.model = false;
             app.popover_visibility.mode = false;
             app.session_state.reasoning_effort = app.current_session_runtime().reasoning_effort;
             let reasoning_task =
                 if reset_effort { persist_session_reasoning_effort(app) } else { Task::none() };
-            Task::batch([reasoning_task, app.save_chat_model_preferences(model, auto_model)])
+            Task::batch([reasoning_task, app.save_chat_model_preferences(model)])
         }
         ChatMessage::ModelInputChanged(m) => {
             if app.current_session_runtime().acp_agent.is_some() {
@@ -1041,9 +1042,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             if let Some(session_id) = app.session_state.active_session_id.clone() {
                 app.cancel_session_model_history_restore(&session_id);
             }
-            let (model, auto_model): (String, bool) = {
+            let model = {
                 let runtime = app.current_session_runtime_mut();
-                desktop_session::message::chat::preferences::select_model(runtime, &m, true)
+                desktop_session::message::chat::preferences::select_model(runtime, &m)
             };
             let options = crate::app::components::input_panel::reasoning_selector::model_reasoning_effort_options(app, &model);
             let runtime = app.current_session_runtime_mut();
@@ -1054,11 +1055,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 &options,
             );
             app.session_state.model = model.clone();
-            app.session_state.auto_model = auto_model;
             app.session_state.reasoning_effort = app.current_session_runtime().reasoning_effort;
             let reasoning_task =
                 if reset_effort { persist_session_reasoning_effort(app) } else { Task::none() };
-            Task::batch([reasoning_task, app.save_chat_model_preferences(model, auto_model)])
+            Task::batch([reasoning_task, app.save_chat_model_preferences(model)])
         }
         ChatMessage::SessionToolBucketToggled(bucket) => selection_message(
             app,

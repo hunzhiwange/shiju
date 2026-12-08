@@ -3,7 +3,6 @@ use crate::view_types::{UsageModelInfo, UsageStepRawModal};
 pub struct Fixture {
     pub usage: session_ui_types::TokenUsage,
     pub usage_model_info: Option<UsageModelInfo>,
-    pub auto_model: bool,
     pub model: String,
     pub session_menu_id: Option<String>,
     pub session_menu_anchor: Option<iced::Point>,
@@ -17,7 +16,7 @@ pub struct Fixture {
 }
 impl Fixture {
     pub fn new() -> (Self, ()) {
-        (Self { auto_model: true, ..Self::default() }, ())
+        (Self::default(), ())
     }
 
     pub fn input(&self) -> crate::view_types::ViewInput<'_> {
@@ -32,7 +31,6 @@ impl Fixture {
             session_menu_id: self.session_menu_id.as_ref(),
             usage_step_raw_modal: self.usage_step_raw_modal.as_ref(),
             active_session_id: self.active_session_id.as_ref(),
-            auto_model: self.auto_model,
             session_menu_anchor: self.session_menu_anchor,
             last_copied_code_hash: self.last_copied_code_hash,
             model: self.model.clone(),

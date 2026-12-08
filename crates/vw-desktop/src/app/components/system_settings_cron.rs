@@ -47,40 +47,40 @@ fn data(app: &App) -> domain::ViewData<'_> {
     use desktop_settings_agents::acp::{EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_PROFILE};
 
     let locale = app.general_settings.desktop_locale;
+    let i18n = desktop_i18n::I18n::new(locale);
     let mut agents: Vec<_> = app
         .agents_settings
         .entries
         .iter()
         .filter(|entry| entry.can_start_session())
         .map(|entry| {
-            let backend = match &entry.runtime {
-                config_agent_profile::AgentRuntime::Native => None,
-                config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.clone()),
-            };
-            let default_model = match &entry.defaults.model {
-                config_agent_profile::AgentDefault::Fixed(model) => {
-                    Some(format!("{}/{}", model.provider, model.model))
-                }
-                config_agent_profile::AgentDefault::Inherit => None,
-            };
+            let presentation = desktop_chat_tools::tool_selector::agent_presentation(
+                i18n,
+                entry,
+                true,
+                &app.acp_settings.installed,
+                &app.acp_settings.icons,
+            );
+            let backend = presentation.backend.as_deref();
             domain::AgentChoice {
                 id: entry.key.clone(),
                 label: entry.label.clone(),
-                model: entry.model.clone(),
-                default_model,
-                installed: backend.as_ref().and_then(|backend| app.acp_settings.installed.get(backend).copied()),
-                requires_employee_target: backend.as_deref() == Some(EMPLOYEE_ACP_BACKEND),
-                backend,
+                installed: backend.and_then(|backend| app.acp_settings.installed.get(backend).copied()),
+                requires_employee_target: backend == Some(EMPLOYEE_ACP_BACKEND),
+                presentation,
             }
         })
         .collect();
     if !agents.iter().any(|agent| agent.requires_employee_target) {
         agents.push(domain::AgentChoice {
             id: EMPLOYEE_ACP_PROFILE.into(),
-            label: desktop_i18n::I18n::new(locale).__("识矩数字员工").into(),
-            model: String::new(),
-            default_model: None,
-            backend: Some(EMPLOYEE_ACP_BACKEND.into()),
+            label: i18n.__("识矩数字员工").into(),
+            presentation: desktop_chat_tools::tool_selector::AgentPresentation {
+                subtitle: i18n.__("内置 ACP").into(),
+                backend: Some(EMPLOYEE_ACP_BACKEND.into()),
+                backend_icon: app.acp_settings.icons.get(EMPLOYEE_ACP_BACKEND).cloned(),
+                ..Default::default()
+            },
             installed: app.acp_settings.installed.get(EMPLOYEE_ACP_BACKEND).copied(),
             requires_employee_target: true,
         });
@@ -95,33 +95,6 @@ fn data(app: &App) -> domain::ViewData<'_> {
         recent_project_labels: &app.workspace_state.recent_projects_edits,
         workspace_project_style: Some(super::system_settings_projects::workspace_project_style(app)),
         agents,
-        model_providers: &app.model_settings.providers,
-        models: app
-            .model_settings
-            .providers
-            .iter()
-            .filter_map(|provider| {
-                let mut models: Vec<_> =
-                    provider.models.iter().filter(|model| model.enabled).collect();
-                if models.is_empty() {
-                    return None;
-                }
-                models.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
-                Some(domain::ModelGroup {
-                    id: provider.id.clone(),
-                    label: provider.name.clone(),
-                    models: models.into_iter().map(|model| domain::ModelChoice {
-                        id: format!("{}/{}", provider.id, model.id),
-                        label: model.name.clone(),
-                        capabilities: desktop_ui_controls::tooltip::ModelCapabilities {
-                            toolcall: model.toolcall,
-                            attachment: model.attachment,
-                            context_limit: model.context_limit,
-                        },
-                    }).collect(),
-                })
-            })
-            .collect(),
         skills: app.cron_settings.skill_catalog.clone(),
         wecom_notifications: app.channels_settings.wecom_instances.iter()
             .filter(|instance| config_channel_services::WeComConfig::is_cron_instance(&instance.id)

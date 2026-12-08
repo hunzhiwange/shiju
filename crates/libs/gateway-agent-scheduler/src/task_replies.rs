@@ -1,14 +1,15 @@
 use super::*;
 use std::collections::{BTreeMap, VecDeque};
+use std::future::Future;
+use std::pin::Pin;
 use std::time::Instant;
-use task_scheduler::runner::gateway_executor::GatewayPayloadObserver;
 use task_scheduler::runner::gateway_request::gateway_local_agent_stream_request;
 use task_scheduler::runner::local::{
     ExecutionShutdownUnconfirmed, LocalAgentExecutionRequest, LocalAgentWorkspace,
     execution_metadata_string,
 };
 use task_scheduler::task_board::detail::{
-    PendingTaskReply, TaskReplyExecution, task_reply_executions, task_reply_responses,
+    PendingTaskReply, TaskReplyExecution, TaskReplyTrace, task_reply_executions, task_reply_responses,
 };
 use tokio_util::sync::CancellationToken;
 use vw_api_task_lifecycle::step_workflow::StepAgentExecutionOptions;
@@ -27,6 +28,13 @@ use vw_api_chat::chat::TASK_REPLY_SESSION_PREFIX;
 mod tests;
 
 type ReplyKey = (AgentSchedulerScope, TaskId, String);
+type ReplyExecutionFuture = Pin<Box<dyn Future<Output = (Result<String>, TaskReplyTrace)> + Send>>;
+
+struct QueuedReply {
+    id: String,
+    cancel: CancellationToken,
+    run: ReplyExecutionFuture,
+}
 
 #[derive(Clone, Default)]
 pub(super) struct ReplyQueues(Arc<Mutex<HashMap<ReplyKey, ReplyQueue>>>);
@@ -34,7 +42,7 @@ pub(super) struct ReplyQueues(Arc<Mutex<HashMap<ReplyKey, ReplyQueue>>>);
 #[derive(Default)]
 struct ReplyQueue {
     active: Option<(String, CancellationToken)>,
-    waiting: VecDeque<String>,
+    waiting: VecDeque<QueuedReply>,
     shutdown_unconfirmed: bool,
 }
 
@@ -62,7 +70,7 @@ impl ReplyQueues {
                     && owner.project_id() == scope.project_id()
                     && owner.user_id().as_ref() == comment.author
                     && (queue.active.as_ref().is_some_and(|(id, _)| id == &comment.id)
-                        || queue.waiting.contains(&comment.id))
+                        || queue.waiting.iter().any(|reply| reply.id == comment.id))
             });
             if !live {
                 turn.status = Status::Failed;
@@ -232,21 +240,41 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 turn = Some(PendingTaskReply {
                     turn: Turn {
                         agent,
-                        session_id,
+                        session_id: session_id.clone(),
                         status: Status::Queued,
+                        agent_binding: None,
                         response: String::new(),
                         execution: None,
                     },
                     execution,
                 });
-                dispatch = Some((key, id.clone(), delivery.mode));
+                dispatch = Some((key, id.clone(), delivery.mode, session_id));
             }
         }
         let (mut detail, inserted) = service
             .change_task_detail(&context, &task_id, author, change, turn, current_timestamp_ms())
             .map_err(map_task_board_error)?
             .ok_or_else(|| ApiError::not_found("task not found"))?;
-        if let Some((key, id, mode)) = dispatch.filter(|_| inserted) {
+        if let Some((key, id, mode, session_id)) = dispatch.filter(|_| inserted) {
+            let cancel = CancellationToken::new();
+            let request_cancel = cancel.clone();
+            let store = self.store.clone();
+            let request_context = context.clone();
+            let request_task = task_id.clone();
+            let request_comment = id.clone();
+            // Each reply keeps the authorization of its own submitting request.
+            let run = Box::pin(H::scope_execution(async move {
+                Self::execute_task_reply(
+                    &store,
+                    &request_context,
+                    &request_task,
+                    &request_comment,
+                    session_id,
+                    &request_cancel,
+                )
+                .await
+            }));
+            let reply = QueuedReply { id, cancel, run };
             let mut queues = self.reply_queues.0.lock().unwrap_or_else(|error| error.into_inner());
             let start_worker = !queues.contains_key(&key);
             let queue = queues.entry(key.clone()).or_default();
@@ -254,9 +282,9 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 if let Some((_, cancel)) = &queue.active {
                     cancel.cancel();
                 }
-                queue.waiting.push_front(id);
+                queue.waiting.push_front(reply);
             } else {
-                queue.waiting.push_back(id);
+                queue.waiting.push_back(reply);
             }
             if start_worker {
                 let gateway = self.clone();
@@ -273,21 +301,19 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let lock = self.project_dispatch_lock(&context);
         let service = AgentTaskBoardService::new(&self.store);
         loop {
-            let (comment_id, cancel) = {
+            let QueuedReply { id: comment_id, cancel, run } = {
                 let _guard = lock.lock().await;
                 let mut queues =
                     self.reply_queues.0.lock().unwrap_or_else(|error| error.into_inner());
                 let Some(queue) = queues.get_mut(&key) else { return };
-                let Some(id) = queue.waiting.pop_front() else {
+                let Some(reply) = queue.waiting.pop_front() else {
                     queues.remove(&key);
                     return;
                 };
-                let cancel = CancellationToken::new();
-                queue.active = Some((id.clone(), cancel.clone()));
-                (id, cancel)
+                queue.active = Some((reply.id.clone(), reply.cancel.clone()));
+                reply
             };
-            let mut steps = BTreeMap::<u32, (Option<u64>, Option<u64>)>::new();
-            let (result, execution) = match service.update_reply_turn(
+            let (result, trace) = match service.update_reply_turn(
                 &context,
                 task_id,
                 &comment_id,
@@ -297,52 +323,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 current_timestamp_ms(),
             ) {
                 Ok(()) => {
-                    let started_at_ms = current_timestamp_ms();
-                    let started = Instant::now();
-                    let result = self
-                        .collect_task_reply(
-                            &context,
-                            task_id,
-                            &comment_id,
-                            &cancel,
-                            Box::new(|payload| {
-                                let Some(index) = payload
-                                    .get("step_index")
-                                    .and_then(Value::as_u64)
-                                    .and_then(|index| u32::try_from(index).ok())
-                                else {
-                                    return;
-                                };
-                                match payload.get("type").and_then(Value::as_str) {
-                                    Some("chat.step_start") => {
-                                        steps.entry(index).or_default().0 =
-                                            payload.get("created_ms").and_then(Value::as_u64);
-                                    }
-                                    Some("chat.step_finish") => {
-                                        steps.entry(index).or_default().1 =
-                                            payload.get("finished_ms").and_then(Value::as_u64);
-                                    }
-                                    _ => {}
-                                }
-                            }),
-                        )
-                        .await;
-                    let execution = Execution {
-                        duration_ms: u64::try_from(started.elapsed().as_millis())
-                            .unwrap_or(u64::MAX),
-                        started_at_ms: Some(started_at_ms),
-                        steps: steps
-                            .into_iter()
-                            .map(|(index, (start, finish))| Step {
-                                index,
-                                completed: finish.is_some(),
-                                duration_ms: finish
-                                    .zip(start)
-                                    .and_then(|(end, start)| end.checked_sub(start)),
-                            })
-                            .collect(),
-                    };
-                    (result, Some(execution))
+                    let (result, trace) = run.await;
+                    (result, Some(trace))
                 }
                 Err(error) => (Err(error), None),
             };
@@ -367,7 +349,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     &comment_id,
                     status,
                     response,
-                    execution,
+                    trace,
                     current_timestamp_ms(),
                 )
                 .is_err()
@@ -390,19 +372,81 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         }
     }
 
+    async fn execute_task_reply(
+        store: &AgentSchedulerStore,
+        context: &AgentSchedulerContext,
+        task_id: &TaskId,
+        comment_id: &str,
+        session_id: String,
+        cancel: &CancellationToken,
+    ) -> (Result<String>, TaskReplyTrace) {
+        let started_at_ms = current_timestamp_ms();
+        let started = Instant::now();
+        let mut steps = BTreeMap::<u32, (Option<u64>, Option<u64>)>::new();
+        let mut model = None;
+        let result =
+            Self::collect_task_reply(store, context, task_id, comment_id, cancel, |payload| {
+                let Some(index) = payload
+                    .get("step_index")
+                    .and_then(Value::as_u64)
+                    .and_then(|index| u32::try_from(index).ok())
+                else {
+                    return;
+                };
+                let kind = payload.get("type").and_then(Value::as_str);
+                if model.is_none() && matches!(kind, Some("chat.step_start" | "chat.step_finish")) {
+                    model = payload
+                        .get("model")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|model| !model.is_empty())
+                        .map(str::to_owned);
+                }
+                match kind {
+                    Some("chat.step_start") => {
+                        steps.entry(index).or_default().0 =
+                            payload.get("created_ms").and_then(Value::as_u64);
+                    }
+                    Some("chat.step_finish") => {
+                        steps.entry(index).or_default().1 =
+                            payload.get("finished_ms").and_then(Value::as_u64);
+                    }
+                    _ => {}
+                }
+            })
+            .await;
+        let execution = Execution {
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            started_at_ms: Some(started_at_ms),
+            model,
+            steps: steps
+                .into_iter()
+                .map(|(index, (start, finish))| Step {
+                    index,
+                    completed: finish.is_some(),
+                    duration_ms: finish.zip(start).and_then(|(end, start)| end.checked_sub(start)),
+                })
+                .collect(),
+        };
+        let agent_binding = H::load_execution_agent_identities(context, vec![session_id])
+            .await
+            .ok()
+            .and_then(|identities| identities.into_iter().next().flatten());
+        (result, TaskReplyTrace { execution, agent_binding })
+    }
+
     async fn collect_task_reply(
-        &self,
+        store: &AgentSchedulerStore,
         context: &AgentSchedulerContext,
         task_id: &TaskId,
         comment_id: &str,
         cancel: &CancellationToken,
-        observe_payload: GatewayPayloadObserver<'_>,
+        observe_payload: impl FnMut(&Value) + Send,
     ) -> Result<String> {
-        let task = self
-            .store
+        let task = store
             .load_task(context, task_id)?
             .ok_or_else(|| anyhow::anyhow!("task not found"))?;
-        let detail = AgentTaskBoardService::new(&self.store)
+        let detail = AgentTaskBoardService::new(store)
             .task_detail(context, task_id)?
             .ok_or_else(|| anyhow::anyhow!("task not found"))?;
         let comment = detail
@@ -457,7 +501,11 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             prompt.push('\n');
             prompt.push_str(link);
         }
-        prompt.push_str("\n\nProvide the result in your final answer. It will be posted in this task discussion.");
+        prompt.push_str(concat!(
+            "\n\nYour final answer will be posted as a reply to this comment. ",
+            "Write only the user-facing result. Answer the latest comment directly and keep the reply concise. ",
+            "Leave out progress updates, plans, internal reasoning, and tool transcripts.",
+        ));
         let request = LocalAgentExecutionRequest {
             project_path: context.project_path().into(),
             scheduler_context: context.clone(),
@@ -490,8 +538,9 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             options.remove("acp_force_new_session");
             options.insert("full_access".into(), json!(false));
         }
+        // The collector cancels its token on return, including after a successful reply.
         let result = H::chat_stream()
-            .collect_scoped(tenant, cwd, body, cancel.clone(), observe_payload)
+            .collect_scoped(tenant, cwd, body, cancel.child_token(), Box::new(observe_payload))
             .await?;
         Ok(result.output)
     }

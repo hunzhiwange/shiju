@@ -2,7 +2,7 @@ use super::{event, heading, muted, property_rows, toolbar};
 use crate::app::components::markdown_editor::{self, MarkdownFormat, PreviewDocument};
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
-    settings_modal_card, settings_modal_header, settings_segment_button_style,
+    settings_modal_card, settings_modal_header, settings_panel_style, settings_segment_button_style,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::{TaskBoardMessage, ViewMessage};
@@ -12,6 +12,7 @@ use crate::app::views::task_board::color_menu::{
 use crate::app::views::task_board::style::{muted_icon, quiet_action, toolbar_icon_button};
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
+use desktop_chat_input::input_panel::composer::{ComposerAppearance, ComposerEditor};
 use desktop_task_board::detail::{
     Event, FORM_PROMPT_EDITOR_ID, PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX,
     PromptContextMenuEvent, PromptDraft, PromptEditorEvent, PromptImage, PromptToolbarMenu, State,
@@ -69,7 +70,7 @@ struct EditorField<'a> {
     detail: Option<&'a State>,
     id: &'static str,
     placeholder: &'static str,
-    height: f32,
+    height: Length,
     enabled: bool,
 }
 
@@ -79,6 +80,31 @@ pub(in crate::app::views::task_board) fn form_editor<'a>(
     height: f32,
     placeholder: &'static str,
 ) -> Element<'a, Message> {
+    let (body, toolbar) = form_editor_parts(app, edit, height.into(), placeholder, None);
+    column![toolbar, body].spacing(8).width(Length::Fill).into()
+}
+
+pub(in crate::app::views::task_board) fn create_composer_editor<'a>(
+    app: &'a App,
+    placeholder: &'static str,
+    appearance: Option<&ComposerAppearance<'_>>,
+) -> (Element<'a, Message>, Element<'a, Message>) {
+    let (body, toolbar) = form_editor_parts(app, false, Length::Fill, placeholder, appearance);
+    let body = if appearance.is_none() && app.task_board.form_prompt.preview.is_some() {
+        container(body).style(settings_panel_style).into()
+    } else {
+        body
+    };
+    (body, toolbar)
+}
+
+fn form_editor_parts<'a>(
+    app: &'a App,
+    edit: bool,
+    height: Length,
+    placeholder: &'static str,
+    appearance: Option<&ComposerAppearance<'_>>,
+) -> (Element<'a, Message>, Element<'a, Message>) {
     let board = &app.task_board;
     let current = board.task_board_viewing_logs.as_ref().filter(|task| {
         edit && board.task_board_editing_task_id.as_deref() == Some(task.id.as_str())
@@ -96,7 +122,7 @@ pub(in crate::app::views::task_board) fn form_editor<'a>(
         !board.create.submitting
             && board.create.ai.as_ref().is_none_or(|ai| !ai.model.open && ai.generation.is_none())
     };
-    editor_field(
+    editor_parts(
         I18n::new(app.general_settings.desktop_locale),
         &app.appearance.app_theme,
         EditorField {
@@ -112,6 +138,7 @@ pub(in crate::app::views::task_board) fn form_editor<'a>(
             enabled,
         },
         |event| TaskBoardMessage::FormPrompt(event).into(),
+        appearance,
     )
 }
 
@@ -151,7 +178,7 @@ pub(super) fn modal<'a>(
                 detail: Some(state),
                 id: PROMPT_EDITOR_ID,
                 placeholder: i18n.__("使用 Markdown 编写任务需求"),
-                height: (height - 170.0).clamp(120.0, 370.0),
+                height: (height - 170.0).clamp(120.0, 370.0).into(),
                 enabled: !pending,
             },
             detail_editor_message,
@@ -203,6 +230,17 @@ fn editor_field<'a>(
     field: EditorField<'a>,
     send: EditorMessage,
 ) -> Element<'a, Message> {
+    let (body, toolbar) = editor_parts(i18n, theme, field, send, None);
+    column![toolbar, body].spacing(8).width(Length::Fill).into()
+}
+
+fn editor_parts<'a>(
+    i18n: I18n,
+    theme: &Theme,
+    field: EditorField<'a>,
+    send: EditorMessage,
+    appearance: Option<&ComposerAppearance<'_>>,
+) -> (Element<'a, Message>, Element<'a, Message>) {
     let showing_preview = field.preview.is_some();
     let mode = |glyph, label, preview| {
         let selected = preview == showing_preview;
@@ -220,26 +258,45 @@ fn editor_field<'a>(
             .width(Length::Fill)
             .into()
     } else {
-        let input = markdown_editor::source_editor(field.body, theme, Some(field.id))
-            .placeholder(field.placeholder)
-            .height(field.height);
+        let context_menu = move |action| send(PromptEditorEvent::ContextMenu(action));
+        let menu_open = field.context_menu.open;
+        let binding = move |press: text_editor::KeyPress| {
+            if menu_open && press.key.as_ref() == Key::Named(Named::Escape) {
+                return Some(text_editor::Binding::Custom(context_menu(
+                    PromptContextMenuEvent::Close,
+                )));
+            }
+            MarkdownFormat::from_key_press(&press.key, press.modifiers)
+                .map(|format| text_editor::Binding::Custom(send(PromptEditorEvent::Format(format))))
+                .or_else(|| text_editor::Binding::from_key_press(press))
+        };
+        let edit = move |action| send(PromptEditorEvent::Edit(action));
+        let input = if let Some(appearance) = appearance {
+            let composer = ComposerEditor::new(field.body).fill_height();
+            let input = composer
+                .plain_field(appearance, !field.enabled)
+                .id(field.id)
+                .placeholder(field.placeholder);
+            let input = if field.enabled {
+                input.on_action(edit).key_binding(composer.key_binding(binding))
+            } else {
+                input
+            };
+            composer.view(input.into())
+        } else {
+            let input = markdown_editor::source_editor(field.body, theme, Some(field.id))
+                .placeholder(field.placeholder)
+                .height(field.height);
+            let input = if field.enabled {
+                input
+                    .on_action(edit)
+                    .key_binding(repeatable_text_editor_binding(field.body, binding))
+            } else {
+                input
+            };
+            input.into()
+        };
         if field.enabled {
-            let context_menu = move |action| send(PromptEditorEvent::ContextMenu(action));
-            let menu_open = field.context_menu.open;
-            let input = input
-                .on_action(move |action| send(PromptEditorEvent::Edit(action)))
-                .key_binding(repeatable_text_editor_binding(field.body, move |press| {
-                    if menu_open && press.key.as_ref() == Key::Named(Named::Escape) {
-                        return Some(text_editor::Binding::Custom(context_menu(
-                            PromptContextMenuEvent::Close,
-                        )));
-                    }
-                    MarkdownFormat::from_key_press(&press.key, press.modifiers)
-                        .map(|format| {
-                            text_editor::Binding::Custom(send(PromptEditorEvent::Format(format)))
-                        })
-                        .or_else(|| text_editor::Binding::from_key_press(press))
-                }));
             wrap_with_context_menu(
                 i18n,
                 input,
@@ -256,7 +313,7 @@ fn editor_field<'a>(
                 },
             )
         } else {
-            input.into()
+            input
         }
     };
     let files = field
@@ -274,7 +331,7 @@ fn editor_field<'a>(
             .spacing(2)
             .align_y(Alignment::Start)
             .width(Length::Fill);
-    column![toolbar, body].spacing(8).width(Length::Fill).into()
+    (body, toolbar.into())
 }
 
 fn editor_scroll<'a>(

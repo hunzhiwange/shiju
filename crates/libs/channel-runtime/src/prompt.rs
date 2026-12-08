@@ -36,7 +36,6 @@ pub use channel_support::prompt::channel_model_request_model;
 ///
 /// The decision deliberately has no prompt field; callers must not append request
 /// content to this trace.
-pub use channel_support::prompt::model_selection_trace;
 
 /// Builds the transient protocol messages shared by external model entrypoints.
 ///

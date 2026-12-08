@@ -9,4 +9,3 @@ doctest = false
 
 [dependencies]
 config-routing = { path = "../config-routing" }
-model-types = { path = "../model-types" }

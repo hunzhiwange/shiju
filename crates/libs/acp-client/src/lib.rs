@@ -29,6 +29,12 @@ pub use client::{MimoWindowsSession, StakpakWindowsSession, AcpClient, AuggieSan
 /// Consumed before spawning a gateway launch backed by a selected provider connection.
 pub const CONNECTION_RELAY_ENV: &str = "VW_ACP_CONNECTION_RELAY";
 
+/// The gateway's session-only MCP server for a scheduled workflow step.
+pub const WORKFLOW_MCP_SERVER_NAME: &str = "shiju-workflow";
+pub const WORKFLOW_MCP_STDIO_COMMAND: &str = "__workflow-mcp-stdio";
+pub const WORKFLOW_MCP_URL_ENV: &str = "SHIJU_WORKFLOW_MCP_URL";
+pub const WORKFLOW_MCP_TOKEN_ENV: &str = "SHIJU_WORKFLOW_MCP_TOKEN";
+
 #[cfg(test)]
 use acp_agent_registry::{
     AgentCommandSpec, built_in_agent_specs, resolve_agent_spec, resolve_agent_spec_with_overrides,

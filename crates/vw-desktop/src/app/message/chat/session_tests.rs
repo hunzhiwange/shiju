@@ -637,6 +637,8 @@ fn reset_draft_locally_marks_boundary_and_next_send_uses_trimmed_history() {
 
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("new question");
+    app.model_settings.catalog_directory = crate::app::message::settings::model_catalog_directory(&app);
+    app.model_settings.default_model = Some("fixture/default".into());
 
     let _ = super::send_current_session_input(&mut app);
 
@@ -644,6 +646,7 @@ fn reset_draft_locally_marks_boundary_and_next_send_uses_trimmed_history() {
     let request = runtime.request_lifecycle.active_agent_request.as_ref().unwrap();
     assert_eq!(request.history.len(), 1);
     assert_eq!(request.history[0].content, "keep");
+    assert_eq!(request.model.as_deref(), Some("fixture/default"));
 }
 
 #[test]
@@ -654,22 +657,17 @@ fn preference_messages_update_runtime_and_global_chat_defaults() {
     app.popover_visibility.acp = true;
     app.current_session_runtime_mut().task_mode_model = "manual-model".to_string();
 
-    super::update(&mut app, super::ChatMessage::AutoModelToggled(true));
-    assert!(app.session_state.auto_model);
-    assert!(app.current_session_runtime().auto_model);
-    assert_eq!(app.current_session_runtime().task_mode_model, "auto");
-
     super::update(&mut app, super::ChatMessage::ModelSelected("  custom/model  ".to_string()));
     assert_eq!(app.session_state.model, "custom/model");
-    assert!(!app.session_state.auto_model);
+
     assert_eq!(app.current_session_runtime().task_mode_model, "custom/model");
     assert!(!app.popover_visibility.model);
     assert!(!app.popover_visibility.mode);
 
     super::update(&mut app, super::ChatMessage::ModelInputChanged("   ".to_string()));
-    assert_eq!(app.session_state.model, "auto");
-    assert!(app.session_state.auto_model);
-    assert_eq!(app.current_session_runtime().task_mode_model, "auto");
+    assert!(app.session_state.model.is_empty());
+
+    assert!(app.current_session_runtime().task_mode_model.is_empty());
 
     app.agents_settings.entries.push(crate::app::state::DelegateAgentSettingsEntry::from_config(
         "fixture-agent",
@@ -791,11 +789,9 @@ fn historical_session_keeps_its_model_when_switches_are_requested() {
 
     let runtime = app.current_session_runtime_mut();
     runtime.model = "provider/history-model".into();
-    runtime.auto_model = false;
     for message in [
         super::ChatMessage::ModelSelected("provider/new-model".into()),
         super::ChatMessage::ModelInputChanged("provider/new-model".into()),
-        super::ChatMessage::AutoModelToggled(true),
     ] {
         super::update(&mut app, message);
     }
@@ -805,7 +801,7 @@ fn historical_session_keeps_its_model_when_switches_are_requested() {
         vec![Some("provider/history-model"), Some("provider/history-model")]
     );
     assert_eq!(app.current_session_runtime().model, "provider/history-model");
-    assert!(!app.current_session_runtime().auto_model);
+
 }
 
 #[test]
@@ -1024,6 +1020,8 @@ fn send_current_session_input_task_mode_clears_files_and_leaves_chat_unstarted()
         runtime.input_editor = iced::widget::text_editor::Content::with_text("build feature");
     }
     app.session_state.files = vec!["/tmp/spec.pdf".to_string(), "/tmp/mock.png".to_string()];
+    app.model_settings.catalog_directory = crate::app::message::settings::model_catalog_directory(&app);
+    app.model_settings.default_model = Some("fixture/default".into());
 
     let task = super::send_current_session_input(&mut app);
 
@@ -1046,7 +1044,6 @@ fn send_current_session_input_starts_existing_session_with_selected_context_and_
     {
         let runtime = app.get_session_runtime_mut("s1");
         runtime.input_editor = iced::widget::text_editor::Content::with_text("inspect");
-        runtime.auto_model = false;
         runtime.model = "gpt-test".to_string();
         runtime.reasoning_effort = Some(vw_api_chat_identity::ReasoningEffortDto::High);
         runtime.acp_agent = Some("codex".to_string());
@@ -1121,6 +1118,8 @@ fn request_preserves_registered_agent_tool_without_desktop_prompt() {
         let runtime = app.get_session_runtime_mut("root-subagent");
         runtime.input_editor = iced::widget::text_editor::Content::with_text("delegate this work");
     }
+    app.model_settings.catalog_directory = crate::app::message::settings::model_catalog_directory(&app);
+    app.model_settings.default_model = Some("fixture/default".into());
 
     let _ = super::send_current_session_input(&mut app);
 
@@ -1154,6 +1153,8 @@ fn request_does_not_add_unregistered_agent_tool() {
         let runtime = app.get_session_runtime_mut("root-standard");
         runtime.input_editor = iced::widget::text_editor::Content::with_text("handle this work");
     }
+    app.model_settings.catalog_directory = crate::app::message::settings::model_catalog_directory(&app);
+    app.model_settings.default_model = Some("fixture/default".into());
 
     let _ = super::send_current_session_input(&mut app);
 
@@ -1461,11 +1462,9 @@ fn forced_agent_model_replaces_stale_draft_model_and_source_on_send() {
 
         let runtime = app.current_session_runtime_mut();
         runtime.model = "provider/old-model".into();
-        runtime.auto_model = false;
         runtime.acp_model_source = AcpModelSource::CliLocal;
         runtime.input_editor = iced::widget::text_editor::Content::with_text("hello");
-        super::update(&mut app, super::ChatMessage::AutoModelToggled(true));
-        assert!(!app.current_session_runtime_ref().unwrap().auto_model);
+
         assert_eq!(app.current_session_runtime().model, "provider/forced/model");
 
         super::send_current_session_input_checked(&mut app);
@@ -1486,7 +1485,6 @@ fn acp_model_source_ui_selection_preserves_native_and_provider_request_identity(
     let runtime = app.current_session_runtime_mut();
     runtime.acp_agent = Some("claude".into());
     runtime.model = "provider/custom-model".into();
-    runtime.auto_model = false;
     runtime.input_editor = iced::widget::text_editor::Content::with_text("hello");
 
     super::update(&mut app, super::ChatMessage::AcpModelSourceSelected(AcpModelSource::CliLocal));
@@ -1639,6 +1637,8 @@ fn first_send_does_not_restore_submitted_input_after_project_reload() {
     app.navigation_tabs.project_path = Some("/repo".into());
     app.agents_settings.config_ready = false;
     super::super::input::fill_new_chat_draft(&mut app, "首轮问题".into());
+    app.model_settings.catalog_directory = crate::app::message::settings::model_catalog_directory(&app);
+    app.model_settings.default_model = Some("fixture/default".into());
 
     super::update(&mut app, super::ChatMessage::SendPressed);
 
@@ -1922,7 +1922,7 @@ fn selecting_acp_agent_uses_its_configured_default_model() {
     let runtime = app.current_session_runtime();
     assert_eq!(runtime.acp_agent.as_deref(), Some("codex"));
     assert_eq!(runtime.model, "configured/models/local");
-    assert!(!runtime.auto_model);
+
 }
 
 #[test]

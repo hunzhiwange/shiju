@@ -1,4 +1,6 @@
+use super::references::{AiReferenceAction, AiReferenceCatalog, AiReferences};
 use desktop_chat_input::input_panel::execution_model_picker as models;
+use desktop_chat_input::input_panel::panel::{AgentPicker, AgentPickerAction};
 use desktop_settings_providers::state::ProviderModelsSummary;
 use iced::widget::text_editor;
 use vw_api_acp_model::acp_model_source::AcpModelSourceCapability;
@@ -7,6 +9,7 @@ use vw_api_agent_scheduler::{
 };
 
 pub const MODEL_PICKER_ID: &str = "task-create-draft-model";
+pub const AGENT_PICKER_ID: &str = "task-create-draft-agent";
 pub const PREVIEW_TITLE_ID: &str = "task-create-preview-title";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +60,8 @@ pub struct AiState {
     pub selected_agent: Option<String>,
     pub directory: Option<AiDirectory>,
     pub model: models::Picker,
+    pub agent_picker: AgentPicker,
+    pub references: AiReferences,
     pub use_plan_skill: bool,
     pub generation: Option<(u64, iced::task::Handle)>,
     pub preview: Option<AiPreview>,
@@ -66,6 +71,8 @@ impl AiState {
     pub fn can_generate(&self, title: &str, description: &str) -> bool {
         self.directory.as_ref().is_some_and(|directory| {
             !self.model.open
+                && !self.agent_picker.open
+                && self.references.picker.is_none()
                 && self.generation.is_none()
                 && self.directory_request.is_none()
                 && self.preview.is_none()
@@ -93,6 +100,7 @@ impl AiState {
             model: self.model.model.as_ref().and_then(|model| model.model.clone()),
             reasoning_effort: self.model.reasoning_effort,
             use_plan_skill: self.use_plan_skill,
+            references: self.references.selection.clone(),
         })
     }
 }
@@ -140,9 +148,11 @@ impl AiPreview {
 pub enum AiEvent {
     UseAgent(bool),
     PickAgent(String),
+    AgentPicker(AgentPickerAction),
     ReloadDirectory,
-    DirectoryLoaded { generation: u64, result: Result<AiDirectory, String> },
+    DirectoryLoaded { generation: u64, result: Result<(AiDirectory, AiReferenceCatalog), String> },
     Model(models::Action),
+    Reference(AiReferenceAction),
     UsePlanSkill(bool),
     Generate,
     Confirm,

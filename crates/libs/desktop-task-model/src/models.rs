@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 use vw_api_chat_identity::ReasoningEffortDto;
-pub const TASK_MODEL_AUTO: &str = "auto";
 pub use vw_api_agent_scheduler::{
     AgentSchedulerTaskResolution as TaskResolution, AgentSchedulerTaskType as TaskType,
     TASK_MODEL_ACP_NATIVE,
@@ -19,13 +18,12 @@ pub const CLAUDE_SUPPORTED_MODEL_ALIASES: &[&str] =
 
 
 pub fn normalize_task_model_input(model: &str) -> String {
-    let trimmed = model.trim();
-    if trimmed.is_empty() { TASK_MODEL_AUTO.to_string() } else { trimmed.to_string() }
+    model.trim().to_owned()
 }
 
 pub fn claude_model_alias(model: &str) -> Option<&'static str> {
     match model.trim().to_ascii_lowercase().as_str() {
-        "" | TASK_MODEL_AUTO | CLAUDE_DEFAULT_MODEL_ALIAS => Some(CLAUDE_DEFAULT_MODEL_ALIAS),
+        "" | CLAUDE_DEFAULT_MODEL_ALIAS => Some(CLAUDE_DEFAULT_MODEL_ALIAS),
         "sonnet" => Some("sonnet"),
         "opus" => Some("opus"),
         "haiku" => Some("haiku"),
@@ -617,7 +615,7 @@ impl Default for Task {
             pull_requests: Vec::new(),
             scheduled_at: None,
             assigned_team: None,
-            model: TASK_MODEL_AUTO.to_string(),
+            model: String::new(),
             agent: Some(TASK_AGENT_MAIN.to_string()),
             acp_agent: None,
             reasoning_effort: None,
@@ -688,7 +686,7 @@ impl Task {
             pull_requests: Vec::new(),
             scheduled_at: None,
             assigned_team: None,
-            model: TASK_MODEL_AUTO.to_string(),
+            model: String::new(),
             agent: Some(TASK_AGENT_MAIN.to_string()),
             acp_agent: None,
             reasoning_effort: None,
@@ -1002,7 +1000,7 @@ const fn default_failed_retry_minutes() -> u32 {
 }
 
 const fn default_failed_retry_max_attempts() -> u32 {
-    10
+    3
 }
 
 const fn default_running_timeout_minutes() -> u32 {

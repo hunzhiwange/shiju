@@ -66,7 +66,7 @@ fn models_refresh_clears_transient_state_and_success_replaces_providers() {
     assert!(app.save_error.is_none());
     assert!(app.detail_modal.is_none());
 
-    let _ = update(&mut app, ModelMessage::ModelsRefreshed(Ok(Vec::new())));
+    let _ = update(&mut app, ModelMessage::ModelsRefreshed(Ok(Default::default())));
     assert!(!app.loading);
     assert!(app.providers.is_empty());
     assert!(app.detail_modal.is_none());

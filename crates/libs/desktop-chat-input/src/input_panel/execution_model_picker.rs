@@ -1,27 +1,41 @@
 //! 任务草稿和步骤交接表单共用的执行模型选择器。
 use desktop_i18n::I18n;
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
-use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::system_settings_common::settings_muted_text_style;
-use iced::widget::{Space, button, column, container, keyed_column, row, scrollable, text};
-use iced::{Alignment, Element, Length, Task};
+use iced::widget::{Id, column, container, operation, text};
+use iced::{Element, Length, Task};
+use std::collections::BTreeSet;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource, AcpModelSourceCapability, AcpSessionModelSelection,
 };
 use vw_api_chat_identity::ReasoningEffortDto;
 
-use super::icons::{auto_icon, provider_logo_handle, themed_svg_handle};
-use super::model_views::composer_model_button;
+use super::acp_options::{model_source_description, model_source_label, model_source_switch};
+use super::icons::{icon_svg, provider_logo_handle, themed_svg_handle};
+use super::model_views::{
+    CatalogAction, CatalogBrowser, ModelSettingsAction, composer_model_button, model_picker_panel,
+};
 use super::reasoning_message;
 use super::reasoning_selector::{
     localized_reasoning_effort_label, model_reasoning_effort_options, reasoning_effort_control,
     reasoning_effort_options,
 };
-use super::surface_styles::{BOTTOM_BAR_ICON_SIZE, popover_style, selectable_list_button_style};
+use super::surface_styles::BOTTOM_BAR_ICON_SIZE;
 
 #[path = "execution_model_picker_focus.rs"]
 mod focus;
 use focus::Focus;
+pub(super) fn control_id(picker: &str, target: &str) -> Id {
+    focus::id(picker, target)
+}
+
+pub(super) fn focusable_trigger<'a, M: Clone + 'a>(
+    trigger: Element<'a, M>,
+    id: iced::widget::Id,
+    activation: M,
+) -> Element<'a, M> {
+    Focus::target(trigger, id, move |key| focus::activate(key).then(|| activation.clone()))
+}
 
 #[derive(Clone, Copy)]
 pub enum Agent<'a> {
@@ -53,12 +67,13 @@ pub struct Context<'a> {
 
 #[derive(Clone, Debug, Default)]
 pub struct Picker {
-    /// None inherits the ShiJu default. ShiJu catalog choices store the full provider/model
-    /// reference. ACP requires an explicit supported source.
+    /// None leaves the model unset. ACP opens the client catalog by default.
     pub model: Option<AcpSessionModelSelection>,
     pub reasoning_effort: Option<ReasoningEffortDto>,
     pub open: bool,
     invalid_model: bool,
+    query: String,
+    collapsed: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +82,9 @@ pub enum Action {
     Close,
     Source(AcpModelSource),
     Model { provider_id: String, model: String },
+    Search(String),
+    ToggleProvider(String),
+    Settings(ModelSettingsAction),
     DefaultModel,
     Reasoning(Option<ReasoningEffortDto>),
 }
@@ -91,15 +109,16 @@ impl Context<'_> {
                 provider
                     .models
                     .iter()
-                    .filter(move |model| {
-                        model.enabled
-                            && model.detail["status"] != "unavailable"
-                            && (matches!(self.agent, Agent::ShiJu { .. })
-                                || acp_catalog_model(provider, model))
-                    })
+                    .filter(move |model| self.model_allowed(provider, model))
                     .map(move |model| (provider, model))
             },
         )
+    }
+
+    fn model_allowed(&self, provider: &ProviderModelsSummary, model: &ModelSummary) -> bool {
+        model.enabled
+            && model.detail["status"] != "unavailable"
+            && (matches!(self.agent, Agent::ShiJu { .. }) || acp_catalog_model(provider, model))
     }
 
     fn lookup(&self, selection: &AcpSessionModelSelection) -> Option<&ModelSummary> {
@@ -152,6 +171,12 @@ impl Picker {
         Self { model, reasoning_effort, ..Self::default() }
     }
 
+    pub fn restore_selection(&mut self, saved: Self) {
+        self.model = saved.model;
+        self.reasoning_effort = saved.reasoning_effort;
+        self.invalid_model = saved.invalid_model;
+    }
+
     /// Call when the draft is loaded or its agent, gateway capabilities or catalog changes.
     pub fn reconcile(&mut self, context: Context<'_>) {
         let sources_pending = matches!(context.agent, Agent::Acp { sources: None, .. });
@@ -163,12 +188,6 @@ impl Picker {
             self.model = None;
             self.reasoning_effort = None;
             self.invalid_model = true;
-        }
-        if self.model.is_none() && context.source_supported(AcpModelSource::CliLocal) {
-            self.model = Some(AcpSessionModelSelection {
-                source: AcpModelSource::CliLocal,
-                ..Default::default()
-            });
         }
         if let Some(selection) = self.model.as_mut() {
             if selection.source == AcpModelSource::CliLocal {
@@ -214,14 +233,22 @@ impl Picker {
         model_valid && self.efforts(context).contains(&self.reasoning_effort)
     }
 
-    fn source(&self) -> Option<AcpModelSource> {
-        self.model.as_ref().map(|selection| selection.source)
+    fn source(&self, context: Context<'_>) -> Option<AcpModelSource> {
+        self.model.as_ref().map(|selection| selection.source).or_else(|| {
+            matches!(context.agent, Agent::Acp { .. }).then_some(AcpModelSource::SessionModel)
+        })
+    }
+
+    fn next_source(&self, context: Context<'_>) -> Option<AcpModelSource> {
+        [AcpModelSource::CliLocal, AcpModelSource::SessionModel]
+            .into_iter()
+            .find(|&source| self.source(context) != Some(source) && context.source_supported(source))
     }
 
     fn show_models(&self, context: Context<'_>) -> bool {
         context.source_supported(AcpModelSource::SessionModel)
             && (matches!(context.agent, Agent::ShiJu { .. })
-                || self.source() == Some(AcpModelSource::SessionModel))
+                || self.source(context) == Some(AcpModelSource::SessionModel))
     }
 
     fn efforts_pending(&self, context: Context<'_>) -> bool {
@@ -241,7 +268,7 @@ impl Picker {
             Catalog::Ready(providers) => providers,
             _ => &[],
         };
-        if self.source() == Some(AcpModelSource::CliLocal)
+        if self.source(context) == Some(AcpModelSource::CliLocal)
             && context.source_supported(AcpModelSource::CliLocal)
         {
             return context.cli_efforts();
@@ -286,13 +313,32 @@ impl Picker {
                 self.open = false;
                 return focus::focus(focus::id(id, "trigger"));
             }
+            Action::Search(query) => {
+                self.query = query;
+                return operation::snap_to(
+                    focus::id(id, "scroll"),
+                    operation::RelativeOffset::START,
+                );
+            }
+            Action::ToggleProvider(provider) => {
+                if !self.collapsed.remove(&provider) {
+                    self.collapsed.insert(provider);
+                }
+                return Task::none();
+            }
+            Action::Settings(_) => {
+                self.open = false;
+                return Task::none();
+            }
             Action::Source(source)
                 if matches!(context.agent, Agent::Acp { .. })
                     && context.source_supported(source)
-                    && self.source() != Some(source) =>
+                    && self.source(context) != Some(source) =>
             {
                 self.model = Some(AcpSessionModelSelection { source, ..Default::default() });
                 self.invalid_model = false;
+                self.reconcile(context);
+                return focus::focus(self.initial_focus(context, id));
             }
             Action::DefaultModel if matches!(context.agent, Agent::ShiJu { .. }) => {
                 self.model = None;
@@ -320,16 +366,14 @@ impl Picker {
     }
 
     fn initial_focus(&self, context: Context<'_>, id: &str) -> iced::widget::Id {
-        let target = if self.efforts(context).len() > 1 {
+        let target = if self.show_models(context) {
+            "search"
+        } else if self.efforts(context).len() > 1 {
             "reasoning"
-        } else if context.source_supported(AcpModelSource::CliLocal) {
-            "native"
-        } else if matches!(context.agent, Agent::Acp { .. })
-            && context.source_supported(AcpModelSource::SessionModel)
-        {
-            "shiju"
         } else if matches!(context.agent, Agent::ShiJu { .. }) {
             "default"
+        } else if self.next_source(context).is_some() {
+            "source"
         } else {
             "trigger"
         };
@@ -351,15 +395,29 @@ impl Picker {
                 );
                 (label, themed_svg_handle(provider_logo_handle(provider), BOTTOM_BAR_ICON_SIZE))
             }
-            None => (
-                i18n.__(if matches!(context.agent, Agent::ShiJu { .. }) {
-                    "默认模型"
-                } else {
-                    "选择模型"
-                })
-                .to_owned(),
-                themed_svg_handle(auto_icon(), BOTTOM_BAR_ICON_SIZE),
-            ),
+            None => match context.agent {
+                Agent::ShiJu { default_model: Some(reference) } => {
+                    let providers = match context.catalog {
+                        Catalog::Ready(providers) => providers,
+                        _ => &[],
+                    };
+                    let provider =
+                        super::model_popover::model_provider_icon_id(providers, reference);
+                    (
+                        super::model_popover::model_toggle_label(providers, reference),
+                        themed_svg_handle(provider_logo_handle(&provider), BOTTOM_BAR_ICON_SIZE),
+                    )
+                }
+                agent => (
+                    i18n.__(if matches!(agent, Agent::ShiJu { .. }) {
+                        "默认模型"
+                    } else {
+                        "选择模型"
+                    })
+                    .to_owned(),
+                    icon_svg(desktop_assets::assets::Icon::Sliders, BOTTOM_BAR_ICON_SIZE),
+                ),
+            },
         };
         let current = self.reasoning_effort.filter(|effort| efforts.contains(&Some(*effort)));
         let label = (efforts.len() > 1).then(|| localized_reasoning_effort_label(i18n, current));
@@ -369,20 +427,8 @@ impl Picker {
         let trigger = Focus::target(trigger, focus::id(id, "trigger"), move |key| {
             focus::activate(key).then(|| toggle.clone())
         });
-        let panel = if self.open {
-            self.panel(context, i18n, id, &efforts, current)
-        } else {
-            Space::new().into()
-        };
-        BelowOverlay::new(trigger, panel)
-            .show(self.open)
-            .within_window()
-            .align_right(true)
-            .gap(7.0)
-            .capture_keyboard()
-            .dismiss_on_escape()
-            .on_close(Action::Close)
-            .into()
+        let panel = self.open.then(|| self.panel(context, i18n, id, &efforts, current));
+        super::composer::Picker::new(panel, Action::Close).align_right().view(trigger)
     }
 
     fn panel(
@@ -394,10 +440,7 @@ impl Picker {
         current: Option<ReasoningEffortDto>,
     ) -> Element<'static, Action> {
         use iced::keyboard::key::Named;
-        let mut items = keyed_column(Vec::<(&str, Element<'static, Action>)>::new())
-            .spacing(6)
-            .width(Length::Fill);
-        if efforts.len() > 1 {
+        let reasoning = (efforts.len() > 1).then(|| {
             let effective = self
                 .model
                 .as_ref()
@@ -406,152 +449,96 @@ impl Picker {
                     Agent::ShiJu { default_model } => default_model.unwrap_or_default(),
                     Agent::Acp { backend, .. } => backend,
                 });
-            let reasoning = reasoning_effort_control(i18n, Some(id), effective, efforts, current)
+            let control = reasoning_effort_control(i18n, Some(id), effective, efforts, current)
                 .map(|reasoning_message::Message::Selected(value)| Action::Reasoning(value));
             let efforts = efforts.to_vec();
-            items = items.push(
-                "reasoning",
-                Focus::target(reasoning, focus::id(id, "reasoning"), move |key| {
-                    let index = efforts.iter().position(|effort| *effort == current).unwrap_or(0);
-                    let next = match key {
-                        Named::ArrowUp | Named::ArrowRight => (index + 1).min(efforts.len() - 1),
-                        Named::ArrowDown | Named::ArrowLeft => index.saturating_sub(1),
-                        Named::Home => 0,
-                        Named::End => efforts.len() - 1,
-                        _ => return None,
-                    };
-                    Some(Action::Reasoning(efforts[next]))
-                }),
-            );
-        }
-        if let Agent::Acp { sources, .. } = context.agent {
-            items = items.push(
-                "source",
-                text(i18n.__("模型来源")).size(12).style(settings_muted_text_style),
-            );
-            for (source, key, reason_key, label) in [
-                (AcpModelSource::CliLocal, "native", "native-unavailable", "智能体原生模型"),
-                (AcpModelSource::SessionModel, "shiju", "shiju-unavailable", "识矩模型"),
-            ] {
-                items = items.push(
-                    key,
-                    choice(
-                        focus::id(id, key),
-                        text(i18n.__(label)).size(13).into(),
-                        self.source() == Some(source),
-                        context.source_supported(source).then_some(Action::Source(source)),
-                    ),
-                );
-                if let Some(reason) =
-                    sources.unwrap_or_default().iter().find_map(|capability| match capability {
-                        AcpModelSourceCapability::Unsupported { source: value, reason }
-                            if *value == source =>
-                        {
-                            Some(*reason)
-                        }
-                        _ => None,
-                    })
-                {
-                    items = items.push(reason_key, status(i18n.__(reason.message())));
+            Focus::target(control, focus::id(id, "reasoning"), move |key| {
+                let index = efforts.iter().position(|effort| *effort == current).unwrap_or(0);
+                let next = match key {
+                    Named::ArrowUp | Named::ArrowRight => (index + 1).min(efforts.len() - 1),
+                    Named::ArrowDown | Named::ArrowLeft => index.saturating_sub(1),
+                    Named::Home => 0,
+                    Named::End => efforts.len() - 1,
+                    _ => return None,
+                };
+                Some(Action::Reasoning(efforts[next]))
+            })
+        });
+        let mut controls = Vec::new();
+        let source_switch = if let Agent::Acp { sources, .. } = context.agent {
+            let current = self.source(context);
+            let mut description = model_source_description(i18n).to_owned();
+            let mut unavailable_reason = i18n.__("不可用");
+            for capability in sources.unwrap_or_default() {
+                if let AcpModelSourceCapability::Unsupported { source, reason } = capability {
+                    let label = model_source_label(i18n, Some(*source));
+                    description.push_str(&format!("\n{label} ({})", i18n.__(reason.message())));
+                    if current == Some(*source) {
+                        unavailable_reason = i18n.__(reason.message());
+                    }
                 }
             }
             if sources.is_none() {
-                items = items.push("sources-status", status(i18n.__("加载中…")));
-            } else if sources.is_some_and(<[_]>::is_empty) {
-                items = items.push("sources-status", status(i18n.__("不可用")));
+                controls.push(status(i18n.__("加载中…")));
+            } else if current.is_some_and(|source| !context.source_supported(source)) {
+                controls.push(status(unavailable_reason));
             }
-        } else {
-            items = items.push(
-                "default",
-                choice(
-                    focus::id(id, "default"),
-                    text(i18n.__("默认模型")).size(13).into(),
-                    self.model.is_none(),
-                    Some(Action::DefaultModel),
-                ),
-            );
-        }
-        if self.invalid_model {
-            items = items.push("invalid", status(i18n.__("所选模型不可用或已禁用")));
-        }
-        let header = container(items).padding([0, 7]).width(Length::Fill);
-        let mut content = column![header].spacing(6);
-        if self.show_models(context) {
-            content = content.push(self.model_list(context, i18n, id));
-        }
-        Focus::scope(
-            container(content).padding(8).width(326).max_height(420).style(popover_style).into(),
-        )
-    }
-
-    fn model_list(&self, context: Context<'_>, i18n: I18n, id: &str) -> Element<'static, Action> {
-        let mut items = column![].spacing(6).width(Length::Fill);
-        let mut models = context.models().peekable();
-        match context.catalog {
-            Catalog::Loading => items = items.push(status(i18n.__("加载中…"))),
-            Catalog::Unavailable => items = items.push(status(i18n.__("无法读取识矩模型目录"))),
-            Catalog::Ready(_) if models.peek().is_none() => {
-                items = items.push(status(i18n.__("暂无可选模型（请先在系统设置里启用模型）")));
-            }
-            Catalog::Ready(_) => {}
-        }
-        for (provider, model) in models {
-            let reference = format!("{}/{}", provider.id, model.id);
-            let selected = self
-                .model
-                .as_ref()
-                .is_some_and(|selection| selection.model.as_deref() == Some(reference.as_str()));
-            let label = row![
-                themed_svg_handle(provider_logo_handle(&provider.id), 16.0),
-                column![
-                    text(model.name.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph),
-                    text(provider.name.clone())
-                        .size(11)
-                        .wrapping(text::Wrapping::WordOrGlyph)
-                        .style(settings_muted_text_style),
-                ]
-                .spacing(2),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center);
-            let key = format!("model:{reference}");
-            items = items.push(choice(
-                focus::id(id, &key),
-                label.into(),
-                selected,
-                Some(Action::Model { provider_id: provider.id.clone(), model: model.id.clone() }),
-            ));
-        }
-        scrollable(container(items).padding([0, 7]).width(Length::Fill))
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            Some(model_source_switch(
+                i18n,
+                current,
+                self.next_source(context).map(Action::Source),
+                description,
+                Some(focus::id(id, "source")),
             ))
-            .into()
-    }
-}
+        } else {
+            let action = Action::DefaultModel;
+            let button = super::acp_options::model_source_option(
+                i18n.__("默认模型"),
+                self.model.is_none(),
+                Some(action.clone()),
+            );
+            controls.push(focusable_trigger(button.into(), focus::id(id, "default"), action));
+            None
+        };
+        if self.invalid_model {
+            controls.push(status(i18n.__("所选模型不可用或已禁用")));
+        }
+        let controls =
+            (!controls.is_empty()).then(|| column(controls).spacing(6).width(Length::Fill).into());
 
-fn choice(
-    id: iced::widget::Id,
-    label: Element<'static, Action>,
-    selected: bool,
-    action: Option<Action>,
-) -> Element<'static, Action> {
-    let button = button(label)
-        .width(Length::Fill)
-        .padding([6, 8])
-        .style(move |theme, status| {
-            let mut style = selectable_list_button_style(theme, status, selected);
-            if status == button::Status::Disabled {
-                style.text_color = theme.palette().text.scale_alpha(0.55);
-            }
-            style
-        })
-        .on_press_maybe(action.clone());
-    match action {
-        Some(action) => Focus::target(button.into(), id, move |key| {
-            focus::activate(key).then(|| action.clone())
-        }),
-        None => button.into(),
+        let catalog = self.show_models(context).then(|| CatalogBrowser {
+            providers: match context.catalog {
+                Catalog::Ready(providers) => providers,
+                _ => &[],
+            },
+            query: &self.query,
+            collapsed: &self.collapsed,
+            loading: matches!(context.catalog, Catalog::Loading),
+            unavailable: matches!(context.catalog, Catalog::Unavailable)
+                .then(|| i18n.__("无法读取识矩模型目录")),
+            selected: self.model.as_ref().and_then(|model| model.model.as_deref()),
+            can_select: true,
+            started: false,
+            search_id: focus::id(id, "search"),
+            scroll_id: focus::id(id, "scroll"),
+            focus_prefix: Some(id),
+        });
+        Focus::scope(model_picker_panel(
+            i18n,
+            catalog,
+            reasoning,
+            controls,
+            source_switch,
+            |provider, model| context.model_allowed(provider, model),
+            |action| match action {
+                CatalogAction::Search(query) => Action::Search(query),
+                CatalogAction::ToggleProvider(provider) => Action::ToggleProvider(provider),
+                CatalogAction::Select { provider_id, model } => {
+                    Action::Model { provider_id, model }
+                }
+                CatalogAction::Settings(action) => Action::Settings(action),
+            },
+        ))
     }
 }
 

@@ -53,6 +53,8 @@ pub fn cron_job_json(job: &agent_cron::CronJob) -> serde_json::Value {
         "prompt": job.prompt,
         "model": job.model,
         "reasoning_effort": job.reasoning_effort,
+        "acp_model_source": job.acp_model_source,
+        "tool_ids": job.tool_ids,
         "agent": job.agent,
         "acp_agent": job.acp_agent,
         "project_path": job.project_path,
@@ -288,7 +290,9 @@ pub async fn handle_api_cron_list(
         Ok(jobs) => {
             // 将任务列表转换为 JSON 格式
             let jobs_json: Vec<serde_json::Value> = jobs.iter().map(cron_job_json).collect();
-            JsonResponse(serde_json::json!({"jobs": jobs_json})).into_response()
+            JsonResponse(serde_json::json!({
+                "jobs": jobs_json, "execution_options_supported": true,
+            })).into_response()
         }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -484,6 +488,8 @@ pub async fn handle_api_cron_update(
         delivery,
         model: body.model,
         reasoning_effort: body.reasoning_effort,
+        acp_model_source: body.acp_model_source,
+        tool_ids: body.tool_ids,
         session_target: body
             .session_target
             .as_deref()
@@ -652,6 +658,8 @@ pub async fn handle_api_cron_add(
             patch.session_target = body.session_target.as_deref().map(agent_cron::SessionTarget::parse);
             patch.model = trimmed_optional(body.model.clone());
             patch.reasoning_effort = body.reasoning_effort.map(Some);
+            patch.acp_model_source = body.acp_model_source.map(Some);
+            patch.tool_ids = body.tool_ids.clone().map(Some);
             patch.delete_after_run = Some(body.delete_after_run.unwrap_or(false));
         }
         other => return cron_field_error(format!("Unsupported job_type: {other}")),

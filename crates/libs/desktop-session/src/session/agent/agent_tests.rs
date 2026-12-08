@@ -106,10 +106,10 @@ fn step_ui_meta_preserves_missing_model_without_affecting_display_time() {
 
 #[test]
 fn session_runtime_with_defaults_preserves_model_and_initializes_idle_state() {
-    let runtime = SessionRuntimeState::with_defaults("model-b".to_string(), false);
+    let runtime = SessionRuntimeState::with_defaults("model-b".to_string());
 
     assert_eq!(runtime.model, "model-b");
-    assert!(!runtime.auto_model);
+
     assert_eq!(runtime.task_mode_model, "model-b");
     assert!(!runtime.request_lifecycle.is_requesting);
     assert_eq!(runtime.request_lifecycle.request_started_ms, 0);
@@ -129,12 +129,12 @@ fn session_runtime_with_defaults_preserves_model_and_initializes_idle_state() {
 }
 
 #[test]
-fn session_runtime_default_matches_new_auto_model_defaults() {
+fn session_runtime_inherits_unspecified_model() {
     let runtime = SessionRuntimeState::default();
 
-    assert_eq!(runtime.model, "auto");
-    assert!(runtime.auto_model);
-    assert_eq!(runtime.task_mode_model, "auto");
+    assert!(runtime.model.is_empty());
+
+    assert!(runtime.task_mode_model.is_empty());
     assert!(runtime.reasoning_effort.is_none());
     assert!(runtime.task_mode_executor.is_none());
     assert!(runtime.task_mode_reasoning_effort.is_none());
@@ -149,7 +149,7 @@ fn session_runtime_defaults_goal_mode_enabled() {
     assert!(runtime.goal_mode_enabled);
     assert!(!runtime.workflow_mode_enabled);
 
-    let with_model = SessionRuntimeState::with_defaults("gpt-5".to_string(), true);
+    let with_model = SessionRuntimeState::with_defaults("gpt-5".to_string());
     assert!(with_model.goal_mode_enabled);
     assert!(!with_model.workflow_mode_enabled);
 }

@@ -327,7 +327,7 @@ pub async fn do_stream_request_acp<H: Host>(
     let generation = recovered.as_ref().map_or(selected_generation, |session| session.generation);
     let scoped_session = format!("{session_id}:acp-source-{generation}:{identity}");
     let mut cfg = cfg;
-    let (mut parsed_options, chat_messages) = if employee {
+    let (mut parsed_options, mut chat_messages) = if employee {
         (
             super::options::ParsedAcpOptions::<H::Skills> {
                 permission_mode: Some(acp_types::PermissionMode::DenyAll),
@@ -1029,6 +1029,19 @@ pub async fn do_stream_request_acp<H: Host>(
     }
     if let Some((servers, _)) = launch_profile.as_ref().and_then(|profile| profile.managed_mcp.as_ref()) {
         parsed_options.mcp_servers = servers.clone();
+    }
+    let _workflow_mcp = H::mount_workflow_mcp(session_id, merged_options, &mut parsed_options).await?;
+    validate_linux_session_mcp(&acp_agent_name, source, parsed_options.workflow_mcp.is_some())?;
+    if let Some(server) = &parsed_options.workflow_mcp
+        && let Some(messages) = chat_messages.as_array_mut()
+    {
+        messages.push(serde_json::json!({
+            "role": "system",
+            "content": format!(
+                "阶段提示中的 `move_workflow_step` 指 `{}` MCP 服务提供的工具。请使用工具目录中的实际名称（某些 ACP 会加服务名前缀），以工具返回结果确认流转。",
+                server.name,
+            ),
+        }));
     }
     // Managed SessionModel requests are metered by the owned relay. Never bill
     // their ACP session snapshots a second time.

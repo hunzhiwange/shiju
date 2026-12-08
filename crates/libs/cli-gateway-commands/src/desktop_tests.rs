@@ -15,7 +15,7 @@ async fn api_desktop_commands_cover_preferences_skills_and_guarded_host_actions(
     let common = ["--host", "127.0.0.1", "--port", port.as_str(), "--directory", "/repo path"];
     let pref = br#"{"compact":true}"#;
     let content = br#"{"content":"do not execute"}"#;
-    let project = br#"{"model":"gpt","auto_model":true,"acp_agent":"codex"}"#;
+    let project = br#"{"model":"gpt","acp_agent":"codex"}"#;
     let guarded = [
         (&["desktop", "preferences-patch", "--input", "-"][..], pref.as_slice()),
         (&["desktop", "tool-put", "sql/notes", "--input", "-"][..], content.as_slice()),
@@ -127,7 +127,7 @@ async fn api_desktop_commands_cover_preferences_skills_and_guarded_host_actions(
             project.as_slice(),
             "PUT",
             "/v1/desktop/project-preferences?project_path=%2Frepo+path",
-            json!({"model":"gpt","auto_model":true,"acp_agent":"codex"}),
+            json!({"model":"gpt","acp_agent":"codex"}),
         ),
     ];
     for (command, input, method, path, body) in writes {

@@ -13,7 +13,15 @@ use vw_api_agent_scheduler::{
 };
 
 mod ai;
-pub use ai::{AiAgent, AiDirectory, AiEvent, AiPreview, AiState, MODEL_PICKER_ID, PREVIEW_TITLE_ID};
+mod references;
+pub use ai::{
+    AGENT_PICKER_ID, AiAgent, AiDirectory, AiEvent, AiPreview, AiState, MODEL_PICKER_ID,
+    PREVIEW_TITLE_ID,
+};
+pub use references::{
+    ADD_REFERENCE_ID, AiReferenceAction, AiReferenceCatalog, AiReferences, REFERENCE_RESULTS_ID,
+    REFERENCE_SEARCH_ID,
+};
 
 pub const INPUT_ID: &str = "task-create-property";
 
@@ -28,6 +36,7 @@ pub enum Field {
     Status,
     Priority,
     Assignee,
+    TaskFlag(crate::work_views::TaskFlag),
     Labels,
     Versions(desktop_task_model::TaskVersionField),
     ReleaseDefinition(desktop_task_model::TaskVersionField),
@@ -127,7 +136,6 @@ impl State {
 #[derive(Debug, Clone)]
 pub enum Event {
     Ai(AiEvent),
-    SetComposerMode(crate::composer_mode::ComposerMode),
     ToggleCommentSource,
     EditField(Option<Field>),
     Input(String),

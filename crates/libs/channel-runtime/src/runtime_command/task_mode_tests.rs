@@ -206,16 +206,16 @@ async fn task_mode_creates_task_and_sends_threaded_response() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
-async fn task_mode_keeps_auto_model_when_route_uses_auto() {
+async fn task_mode_keeps_unspecified_model_empty() {
     let temp = tempfile::tempdir().expect("temp dir");
     let ctx = context(temp.path());
-    set_route_selection(&ctx, "sender", route("default-provider", "auto", true));
+    set_route_selection(&ctx, "sender", route("default-provider", "", true));
     let channel = Arc::new(RecordingChannel::default());
     let channel_dyn: Arc<dyn Channel> = channel.clone();
 
     let handled = handle_task_mode_message_if_needed(
         &ctx,
-        &message("  keep auto model  "),
+        &message("  inherit default model  "),
         "sender",
         Some(&channel_dyn),
     )
@@ -244,8 +244,8 @@ async fn task_mode_keeps_auto_model_when_route_uses_auto() {
         })
         .expect("created task should be persisted");
 
-    assert_eq!(model, "auto");
-    assert_eq!(prompt, "keep auto model");
+    assert!(model.is_empty());
+    assert_eq!(prompt, "inherit default model");
 }
 
 #[cfg(not(target_arch = "wasm32"))]

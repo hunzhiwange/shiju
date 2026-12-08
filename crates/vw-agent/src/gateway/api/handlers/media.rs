@@ -481,11 +481,7 @@ pub(crate) async fn submit_for_tool(
     }
     let _slot = REQUESTS.try_acquire().map_err(|_| Code::Backpressure)?;
     let (identity, runtime) = Identity::from_tool_context(context)?;
-    let preferred_model = if context.model_selected_by_auto() {
-        None
-    } else {
-        context.provider().zip(context.model())
-    };
+    let preferred_model = context.provider().zip(context.model());
     let context = identity
         .session(MediaSessionQuery { session_id: context.session().into() })
         .await?;

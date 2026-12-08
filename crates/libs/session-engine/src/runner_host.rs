@@ -55,6 +55,7 @@ pub trait RunnerHost:
         workspace: &Path,
     ) -> anyhow::Result<Option<crate::capability_policy::NativeAgentDefaults>>;
     fn providers() -> Result<HashMap<String, model_types::Info>, String>;
+    fn default_model() -> Result<String, String>;
     fn acp_model_source(
         options: &Value,
     ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, String>;
@@ -66,7 +67,6 @@ pub trait RunnerHost:
         config: &Config,
         defaults: Option<crate::capability_policy::NativeAgentDefaults>,
         selected: &ResolvedRequestModel,
-        auto: bool,
         workspace: &Path,
         sink: &mut (impl FnMut(StreamEvent) -> bool + Send),
     ) -> Option<(ToolRuntimeContext<Self::CtxHost>, Self::Admission)>;

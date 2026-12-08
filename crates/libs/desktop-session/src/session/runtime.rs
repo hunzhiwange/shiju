@@ -144,7 +144,6 @@ pub async fn load_full_access(
 pub fn apply_draft_preferences<R>(
     runtime: &mut super::agent::SessionRuntimeState<R>,
     model: String,
-    auto_model: bool,
     acp_agent: Option<String>,
 ) {
     if runtime.is_employee_chat() {
@@ -154,7 +153,6 @@ pub fn apply_draft_preferences<R>(
         runtime.task_mode_model = model.clone();
     }
     runtime.model = model;
-    runtime.auto_model = auto_model;
     if runtime.acp_agent != acp_agent {
         runtime.acp_agent = acp_agent;
         runtime.agent = None;
@@ -192,7 +190,6 @@ pub fn restore_session_model_from_history<R>(
     }
 
     runtime.model = model.to_string();
-    runtime.auto_model = false;
     runtime.task_mode_model = runtime.model.clone();
     runtime.restore_model_from_history = false;
     true
@@ -214,7 +211,6 @@ use std::collections::HashMap;
 /// Captured defaults for one selected session. Existing session values remain authoritative.
 pub struct RuntimeDefaults {
     pub model: String,
-    pub auto_model: bool,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub acp_history_mode: AcpHistoryReplayMode,
     pub acp_recent_count: usize,
@@ -228,7 +224,7 @@ impl RuntimeDefaults {
     ) -> SessionRuntimeState<R> {
         let mut runtime = stored.cloned().unwrap_or_else(|| {
             let mut runtime =
-                SessionRuntimeState::with_defaults(self.model.clone(), self.auto_model);
+                SessionRuntimeState::with_defaults(self.model.clone());
             runtime.reasoning_effort = self.reasoning_effort;
             runtime.acp_history_mode = self.acp_history_mode;
             runtime.acp_recent_count = self.acp_recent_count;
@@ -252,7 +248,7 @@ impl RuntimeDefaults {
     ) -> &'a mut SessionRuntimeState<R> {
         let runtime = states.entry(id.to_owned()).or_insert_with(|| {
             let mut runtime =
-                SessionRuntimeState::with_defaults(self.model.clone(), self.auto_model);
+                SessionRuntimeState::with_defaults(self.model.clone());
             runtime.reasoning_effort = self.reasoning_effort;
             runtime
         });

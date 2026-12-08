@@ -2,6 +2,7 @@ pub mod drop_area;
 #[cfg(test)]
 mod drop_area_tests;
 pub mod attachment;
+pub mod composer;
 pub mod model_popover;
 pub mod acp_options;
 pub mod styles;

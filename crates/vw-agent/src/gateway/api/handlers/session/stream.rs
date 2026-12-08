@@ -60,11 +60,12 @@ impl StreamHost for Host {
         source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
     ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, &'static str> {
         use vw_api_acp_model::acp_model_source::{
-            AcpModelSourceCapability, AcpModelSourceRejectionReason,
+            AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
         };
         let mut options = vw_api_acp_model::acp_session::AcpSessionOptions::default();
         crate::session::llm::annotate_acp_model_source(&mut options, backend);
-        let source = source.unwrap_or(options.acp_model_source);
+        // Require client-model capability when the task leaves the source unset.
+        let source = source.unwrap_or(AcpModelSource::SessionModel);
         for capability in options.model_source_capabilities {
             match capability {
                 AcpModelSourceCapability::Supported { source: supported } if source == supported => {

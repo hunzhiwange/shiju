@@ -190,11 +190,6 @@ impl V3GatewayApp {
             .is_none_or(|options| supports_source(options, AcpModelSource::SessionModel))
         {
             let current = session.model.as_deref();
-            items.push(setting_item(
-                "auto",
-                "自动选择模型",
-                !local && current.is_none_or(|model| model == "auto"),
-            ));
             items.extend(self.state.session_capabilities.models.iter().map(|model| {
                 setting_item(model, model, !local && current == Some(model.as_str()))
             }));
@@ -538,7 +533,6 @@ impl V3GatewayApp {
         let capabilities = &self.state.session_capabilities;
         if values.model != self.state.session_options.model
             && let Some(model) = values.model.as_ref()
-            && model != "auto"
             && !capabilities.models.iter().any(|candidate| candidate == model)
         {
             return Err(format!("Gateway 未声明模型能力：{model}"));

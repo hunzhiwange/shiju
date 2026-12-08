@@ -1,16 +1,28 @@
 use crate::app::components::system_settings_common::{
-    SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, rounded_action_btn_style,
-    settings_checkbox_style, settings_muted_text_style, settings_panel_style,
-    settings_pick_list_menu_style, settings_pick_list_style, settings_segment_button_style,
-    settings_text_editor,
-    settings_text_input,
+    icon_svg, rounded_action_btn_style, settings_muted_text_style, settings_panel_style,
+    settings_text_editor, settings_text_input,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
-use desktop_task_board::creation::{AiEvent, AiPreview, Event, MODEL_PICKER_ID, PREVIEW_TITLE_ID};
-use iced::widget::{button, checkbox, column, container, pick_list, row, text};
+use desktop_assets::assets::Icon;
+use desktop_chat_input::input_panel::{
+    composer::{Composer, Toolbar, focusable_trigger},
+    panel::{AgentPickerAction, composer_icon_toggle},
+    surface_styles::BOTTOM_BAR_ICON_SIZE,
+};
+use desktop_chat_tools::state::SessionToolSelectorTab;
+use desktop_task_board::creation::{
+    AGENT_PICKER_ID, AiEvent, AiPreview, Event, MODEL_PICKER_ID, PREVIEW_TITLE_ID,
+};
+use desktop_task_board::detail::reply::ReferenceKind;
+use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length, Padding};
+
+pub(super) const PLAN_SKILL_TOGGLE_ID: &str = "task-create-plan-skill";
+
+#[path = "create_references.rs"]
+mod references;
 
 fn message(action: AiEvent) -> Message {
     TaskBoardMessage::Creation(Event::Ai(action)).into()
@@ -23,140 +35,90 @@ fn action<'a>(label: &str, value: AiEvent, enabled: bool) -> iced::widget::Butto
         .on_press_maybe(enabled.then(|| message(value)))
 }
 
-pub(super) fn controls(app: &App, i18n: I18n, advanced: bool) -> Element<'_, Message> {
+pub(super) fn configure_composer<'a>(
+    app: &'a App,
+    i18n: I18n,
+    composer: &mut Composer<'a, Message>,
+) {
     let create = &app.task_board.create;
-    let segment = |agent, label: &'static str| {
-        let selected = create.ai.is_some() == agent;
-        button(text(label).size(12))
-            .padding([6, 10])
-            .style(move |theme, status| settings_segment_button_style(theme, status, selected))
-            .on_press_maybe(
-                (!selected && !create.submitting).then(|| message(AiEvent::UseAgent(agent))),
-            )
-    };
-    let controls = row![segment(false, i18n.__("手动创建")), segment(true, i18n.__("智能体起草"))]
-        .align_y(Alignment::Center)
-        .spacing(8);
-    let Some(ai) = &create.ai else {
-        return controls.into();
-    };
+    let Some(ai) = &create.ai else { return };
     if ai.preview.is_some() || ai.generation.is_some() {
-        return controls
-            .push(action(
-                i18n.__(if ai.preview.is_some() { "返回起草" } else { "取消生成" }),
-                AiEvent::CancelDraft,
-                !create.submitting,
-            ))
-            .wrap()
-            .into();
-    }
-    if create.project_path.is_none() {
-        return controls.into();
-    }
-    if !advanced && !ai.model.open {
-        if ai.directory_request.is_some() {
-            return controls
-                .push(text(i18n.__("加载中…")).size(12).style(settings_muted_text_style))
-                .wrap()
-                .into();
-        }
-        let Some(directory) = &ai.directory else {
-            return controls
-                .push(action(i18n.__("重试"), AiEvent::ReloadDirectory, true))
-                .wrap()
-                .into();
-        };
-        let mut summary = vec![directory.selected.label.as_str()];
-        let model = match ai.model.model.as_ref() {
-            Some(selection)
-                if selection.source
-                    == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal =>
-            {
-                i18n.__("智能体原生模型")
-            }
-            Some(selection) => selection.model.as_deref().unwrap_or(i18n.__("选择模型")),
-            None if directory.acp_backend.is_some() => i18n.__("选择模型"),
-            None => directory.default_model.as_deref().unwrap_or(i18n.__("默认模型")),
-        };
-        summary.push(model);
-        let effort = ai.model.reasoning_effort.map(|effort| {
-            let level = desktop_chat_input::input_panel::reasoning_selector::localized_reasoning_effort_label(
-                i18n, Some(effort),
-            );
-            format!("{} {level}", i18n.__("推理强度"))
-        });
-        summary.extend(effort.as_deref());
-        if ai.use_plan_skill {
-            summary.push(i18n.__("使用 @create task plans"));
-        }
-        let controls = controls.push(
-            text(summary.join(" · "))
-                .size(12)
-                .wrapping(text::Wrapping::WordOrGlyph)
-                .style(settings_muted_text_style),
+        let cancel = action(
+            i18n.__(if ai.preview.is_some() { "返回起草" } else { "取消生成" }),
+            AiEvent::CancelDraft,
+            !create.submitting,
         );
-        return if ai.model.can_submit(directory.model_context()) {
-            controls
-        } else if directory.models.is_none()
-            || directory.acp_backend.is_some() && directory.acp_sources.is_none()
-        {
-            controls.push(action(i18n.__("重试"), AiEvent::ReloadDirectory, true))
-        } else {
-            controls.push(
-                text(i18n.__("请在高级模式中检查模型设置"))
-                    .size(12)
-                    .style(settings_muted_text_style),
-            )
-        }
-        .wrap()
-        .into();
+        composer.toolbar = Toolbar::desktop(None, [cancel.into()], None);
+        return;
     }
-    let controls = if ai.directory_request.is_some() {
-        controls.push(text(i18n.__("加载中…")).size(12).style(settings_muted_text_style))
+    let has_project = create.project_path.is_some();
+    let toggle_plan = (has_project && !create.submitting)
+        .then(|| message(AiEvent::UsePlanSkill(!ai.use_plan_skill)));
+    let plan = composer_icon_toggle(
+        icon_svg(Icon::ClipboardCheck, BOTTOM_BAR_ICON_SIZE),
+        i18n.__("使用计划技能 创建"),
+        ai.use_plan_skill,
+        toggle_plan.clone(),
+    );
+    let plan = match toggle_plan {
+        Some(toggle) => focusable_trigger(plan, PLAN_SKILL_TOGGLE_ID.into(), toggle),
+        None => plan,
+    };
+    let mut agent = None;
+    let mut model = None;
+    let mut status = None;
+    if ai.directory_request.is_some() {
+        status = Some(text(i18n.__("加载中…")).size(12).style(settings_muted_text_style).into());
     } else if let Some(directory) = &ai.directory {
-        let mut controls = controls
-            .push(
-                pick_list(directory.agents.as_slice(), Some(&directory.selected), |agent| {
-                    message(AiEvent::PickAgent(agent.id))
-                })
-                .padding(SETTINGS_CONTROL_PADDING)
-                .text_size(SETTINGS_CONTROL_TEXT_SIZE)
-                .style(settings_pick_list_style)
-                .menu_style(settings_pick_list_menu_style),
-            )
-            .push(
-                ai.model
-                    .view(directory.model_context(), i18n, MODEL_PICKER_ID)
-                    .map(|action| message(AiEvent::Model(action))),
-            );
+        let agent_action = |action| message(AiEvent::AgentPicker(action));
+        agent = Some(ai.agent_picker.view(
+            i18n,
+            AGENT_PICKER_ID,
+            super::super::agent_choices(
+                app,
+                i18n,
+                directory.agents.iter().cloned(),
+                &directory.selected.id,
+                |id| message(AiEvent::PickAgent(id)),
+            ),
+            true,
+            agent_action,
+            super::super::configure_composer_agent(agent_action(AgentPickerAction::Close)),
+        ));
+        model = Some(
+            ai.model
+                .view(directory.model_context(), i18n, MODEL_PICKER_ID)
+                .map(|action| message(AiEvent::Model(action))),
+        );
         if directory.models.is_none()
             || directory.acp_backend.is_some() && directory.acp_sources.is_none()
+            || !ai.references.catalog.unavailable.is_empty()
         {
-            controls = controls.push(action(i18n.__("重试"), AiEvent::ReloadDirectory, true));
+            status = Some(action(i18n.__("重试"), AiEvent::ReloadDirectory, true).into());
         }
-        controls
-    } else {
-        controls.push(action(i18n.__("重试"), AiEvent::ReloadDirectory, true))
-    };
-    controls
-        .push(
-            checkbox(ai.use_plan_skill)
-                .label(i18n.__("使用 @create task plans"))
-                .style(settings_checkbox_style)
-                .text_size(12)
-                .on_toggle(|enabled| message(AiEvent::UsePlanSkill(enabled))),
-        )
-        .wrap()
-        .into()
+    } else if has_project {
+        status = Some(action(i18n.__("重试"), AiEvent::ReloadDirectory, true).into());
+    }
+    let pickers = [
+        (ReferenceKind::Tool, SessionToolSelectorTab::Tools),
+        (ReferenceKind::Skill, SessionToolSelectorTab::Skills),
+    ]
+    .map(|(kind, tab)| references::direct(i18n, ai, has_project, kind, tab));
+    composer.toolbar = Toolbar::desktop(
+        Some(references::add(i18n, ai, has_project)),
+        agent.into_iter().chain(pickers).chain(has_project.then_some(plan)).chain(status),
+        model,
+    );
+    composer.context_card = references::context_card(i18n, ai, &composer.appearance.chrome);
 }
 
 pub(super) fn preview<'a>(
     i18n: I18n,
     draft: &'a AiPreview,
     enabled: bool,
-    title_color: Option<Element<'a, Message>>,
+    title_color: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    node(i18n, draft, Vec::new(), enabled, title_color)
+    node(i18n, draft, Vec::new(), enabled, Some(title_color))
 }
 
 fn node<'a>(

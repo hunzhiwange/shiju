@@ -131,11 +131,9 @@ pub fn build_usage_view(app: &ViewInput<'_>, usage_data: &UsageData) -> Element<
     // 获取当前会话的运行时配置
     let runtime = app;
 
-    // 构建模型显示行：优先显示模型信息，其次显示自动模型标识，最后显示配置的模型名
+    // 构建模型显示行：优先显示目录中的模型信息
     let model_line = if let Some(info) = app.usage_model_info.as_ref() {
         format!("{} · {}", info.provider_name, info.model_name)
-    } else if runtime.auto_model {
-        desktop_i18n::I18n::new(app.desktop_locale).__("自动模型").to_string()
     } else {
         runtime.model.to_string()
     };
@@ -143,8 +141,6 @@ pub fn build_usage_view(app: &ViewInput<'_>, usage_data: &UsageData) -> Element<
     // 构建模型引用：用于标识具体的模型 ID
     let model_ref = if let Some(info) = app.usage_model_info.as_ref() {
         format!("{}/{}", info.provider_id, info.model_id)
-    } else if runtime.auto_model {
-        desktop_i18n::I18n::new(app.desktop_locale).__("自动").to_string()
     } else {
         runtime.model.to_string()
     };

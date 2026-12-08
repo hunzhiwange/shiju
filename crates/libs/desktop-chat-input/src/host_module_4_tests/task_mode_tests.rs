@@ -48,7 +48,7 @@ fn task_mode_scalar_settings_update_current_runtime() {
     domain::handle_task_mode_executor_changed(&mut app.task_mode_executor, None);
 
     let runtime = &app;
-    assert_eq!(runtime.task_mode_model, "auto");
+    assert!(runtime.task_mode_model.is_empty());
     assert_eq!(runtime.task_mode_executor, None);
 }
 

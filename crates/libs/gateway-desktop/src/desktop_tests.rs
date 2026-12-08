@@ -58,7 +58,7 @@ fn merge_preferences_patch_initializes_empty_preferences() {
         &mut current,
         &json!({
             "model": "openai/gpt-5.1-codex-max",
-            "auto_model": false
+            "compact": false
         }),
     );
 
@@ -66,7 +66,7 @@ fn merge_preferences_patch_initializes_empty_preferences() {
         current,
         json!({
             "model": "openai/gpt-5.1-codex-max",
-            "auto_model": false
+            "compact": false
         })
     );
 }
@@ -75,12 +75,12 @@ fn merge_preferences_patch_initializes_empty_preferences() {
 fn merge_preferences_patch_null_removes_existing_key() {
     let mut current = json!({
         "model": "openai/gpt-5.1-codex-max",
-        "auto_model": false
+        "compact": false
     });
 
     merge_preferences_patch(&mut current, &json!({ "model": null }));
 
-    assert_eq!(current, json!({ "auto_model": false }));
+    assert_eq!(current, json!({ "compact": false }));
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn preferences_handlers_default_patch_and_persist_values() {
         &tenant,
         Json(json!({
             "model": "openai/gpt-5.1-codex-max",
-            "auto_model": false
+            "compact": false
         })),
     )
     .expect("preferences should patch");
@@ -200,7 +200,7 @@ fn preferences_handlers_default_patch_and_persist_values() {
         })),
     )
     .expect("preferences should patch again");
-    assert_eq!(patched, json!({ "auto_model": false, "temperature": 0.2 }));
+    assert_eq!(patched, json!({ "compact": false, "temperature": 0.2 }));
     assert!(!preferences_file.exists());
 
     let reopened = GatewaySettingsStore::new(database).expect("reopen gateway settings store");
@@ -354,7 +354,6 @@ fn project_preferences_handlers_report_missing_and_round_trip() {
 
     let body = ProjectPreferencesBody {
         model: "anthropic/claude-sonnet-4-5".to_string(),
-        auto_model: true,
         acp_agent: Some("codex".to_string()),
     };
     let Json(saved) = project_preferences_put_in_store(
@@ -365,7 +364,7 @@ fn project_preferences_handlers_report_missing_and_round_trip() {
     )
     .expect("prefs should save");
     assert_eq!(saved.model, body.model);
-    assert!(saved.auto_model);
+
     assert_eq!(saved.acp_agent, Some("codex".to_string()));
 
     let reopened = GatewaySettingsStore::new(database).expect("reopen gateway settings store");
@@ -376,7 +375,7 @@ fn project_preferences_handlers_report_missing_and_round_trip() {
     )
     .expect("prefs should read back");
     assert_eq!(read_back.model, body.model);
-    assert!(read_back.auto_model);
+
     assert_eq!(read_back.acp_agent, Some("codex".to_string()));
 
     assert!(!project_file.exists());
@@ -398,7 +397,7 @@ fn project_preferences_handlers_report_missing_and_round_trip() {
         .join("storage/desktop/project_prefs/tmp_vw_project_prefs_work_demo.json");
     std::fs::create_dir_all(legacy_path.parent().expect("legacy parent"))
         .expect("create legacy project directory");
-    std::fs::write(&legacy_path, r#"{"model":"legacy","auto_model":false,"acp_agent":null}"#)
+    std::fs::write(&legacy_path, r#"{"model":"legacy","acp_agent":null}"#)
         .expect("write legacy project preferences");
     let ignored = project_preferences_get_from_store(
         &legacy_store,
@@ -419,7 +418,7 @@ fn project_preferences_handlers_report_missing_and_round_trip() {
     assert_eq!(conflict.model, body.model);
     assert_eq!(
         std::fs::read_to_string(&legacy_path).expect("legacy project preferences remain"),
-        r#"{"model":"legacy","auto_model":false,"acp_agent":null}"#
+        r#"{"model":"legacy","acp_agent":null}"#
     );
 
     let empty = project_preferences_get_from_store(
@@ -447,7 +446,6 @@ fn project_preferences_handlers_isolate_same_project_by_tenant_scope() {
         query(),
         Json(ProjectPreferencesBody {
             model: "first-model".to_string(),
-            auto_model: false,
             acp_agent: None,
         }),
     )
@@ -458,7 +456,6 @@ fn project_preferences_handlers_isolate_same_project_by_tenant_scope() {
         query(),
         Json(ProjectPreferencesBody {
             model: "second-model".to_string(),
-            auto_model: true,
             acp_agent: Some("codex".to_string()),
         }),
     )
@@ -487,7 +484,6 @@ fn project_preferences_put_rejects_blank_path_without_persisting() {
         Query(ProjectPreferencesQuery { project_path: blank_path.to_string() }),
         Json(ProjectPreferencesBody {
             model: "unused".to_string(),
-            auto_model: false,
             acp_agent: None,
         }),
     )
@@ -529,22 +525,19 @@ fn project_preferences_get_reports_corrupt_stored_payload() {
 #[test]
 fn project_preferences_json_defaults_and_omits_optional_agent() {
     let body: ProjectPreferencesBody = serde_json::from_value(json!({
-        "model": "default-model",
-        "auto_model": true
+        "model": "default-model"
     }))
     .expect("deserialize project preferences without agent");
     assert_eq!(body.acp_agent, None);
 
     let response = ProjectPreferencesResponse {
         model: body.model,
-        auto_model: body.auto_model,
         acp_agent: body.acp_agent,
     };
     assert_eq!(
         serde_json::to_value(response).expect("serialize project preferences response"),
         json!({
-            "model": "default-model",
-            "auto_model": true
+            "model": "default-model"
         })
     );
 }
@@ -692,6 +685,10 @@ async fn acp_diagnostic_ignores_stale_results_gateway_cancels_and_cleans_up() {
 
 #[test]
 fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
+    use gateway_desktop_settings::{
+        TASK_DETAIL_COMMENT_ONLY_PREF_KEY as COMMENT_ONLY, TASK_DETAIL_REPLY_AGENT_PREF_KEY as AGENT,
+        TASK_DETAIL_REPLY_MODEL_PREF_KEY as MODEL,
+    };
     use vw_api_transport::id::UserId;
 
     let home = tempfile::tempdir().unwrap();
@@ -700,11 +697,18 @@ fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
     let second = TenantScope::default().with_user_id(UserId::new("second").unwrap());
     let create = "task_board_create_composer_mode";
     let reply = "task_board_reply_composer_mode";
+    let selected_model = json!({
+        "agent": "profile:worker",
+        "selection": {"model": "fixture/model"},
+    });
 
     let Json(_) = preferences_patch_in_store(
         &store,
         &first,
-        Json(json!({"theme": "dark", (create): "advanced"})),
+        Json(json!({
+            "theme": "dark", (create): "advanced", (COMMENT_ONLY): true,
+            (AGENT): "profile:worker", (MODEL): selected_model,
+        })),
     )
     .unwrap();
     let Json(_) = preferences_patch_in_store(&store, &second, Json(json!({(reply): "advanced"}))).unwrap();
@@ -720,9 +724,21 @@ fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
 
     let Json(first_value) = preferences_get_from_store(&store, &first).unwrap();
     let Json(second_value) = preferences_get_from_store(&store, &second).unwrap();
-    assert_eq!(first_value, json!({"theme": "dark", (create): "simple"}));
+    assert_eq!(
+        first_value,
+        json!({
+            "theme": "dark", (create): "simple", (COMMENT_ONLY): true,
+            (AGENT): "profile:worker", (MODEL): selected_model,
+        })
+    );
     assert_eq!(second_value, json!({"theme": "dark", (reply): "advanced"}));
-    let Json(_) = preferences_patch_in_store(&store, &first, Json(json!({(create): null}))).unwrap();
-    assert_eq!(preferences_get_from_store(&store, &first).unwrap().0, json!({"theme": "dark"}));
+    let Json(_) = preferences_patch_in_store(
+        &store, &first, Json(json!({(create): null, (AGENT): null, (MODEL): null})),
+    )
+    .unwrap();
+    assert_eq!(
+        preferences_get_from_store(&store, &first).unwrap().0,
+        json!({"theme": "dark", (COMMENT_ONLY): true})
+    );
     assert_eq!(preferences_get_from_store(&store, &second).unwrap().0, second_value);
 }

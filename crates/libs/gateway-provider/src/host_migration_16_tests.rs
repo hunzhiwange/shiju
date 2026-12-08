@@ -5,6 +5,7 @@ fn provider_list_response_serializes_public_contract() {
     let response = ProviderListResponse {
         all: Vec::new(),
         default: HashMap::from([("openai".to_string(), "gpt-test".to_string())]),
+        default_model: None,
         connected: vec!["openai".to_string()],
     };
 

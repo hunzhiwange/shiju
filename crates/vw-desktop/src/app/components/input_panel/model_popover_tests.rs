@@ -78,7 +78,7 @@ async fn fork_selection_popover_click_and_chinese_render_follow_execution_state(
                 );
             }
             let view: iced::Element<'_, Message> = iced::widget::column![
-                model_popover_content(&app, false, "custom/old"),
+                model_popover_content(&app, "custom/old"),
                 crate::app::components::toast::view(&app)
             ]
             .spacing(12)

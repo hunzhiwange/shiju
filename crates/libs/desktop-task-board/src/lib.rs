@@ -63,4 +63,3 @@ pub mod task_type;
 mod work_views_tests;
 pub mod detail;
 pub mod creation;
-pub mod composer_mode;

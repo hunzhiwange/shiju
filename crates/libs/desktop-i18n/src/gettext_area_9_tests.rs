@@ -136,7 +136,7 @@ fn desktop_gettext_area_9_display_keys_are_covered() {
         "粘贴",
         "累计 Token: %d",
         "编辑项目",
-        "自动模型",
+        "默认模型",
         "至少保留一个会话工具",
         "至少保留一个工具分桶",
         "规划 · %s · 计划任务",

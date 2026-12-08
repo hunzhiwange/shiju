@@ -22,7 +22,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use iced::advanced::text::highlighter::PlainText;
+use iced::advanced::text::highlighter::{Highlighter, PlainText};
 use iced::widget::{TextEditor, button, column, container, text, text_editor};
 use iced::{Background, Border, Color, Element, Length, Padding, Pixels, Theme};
 
@@ -72,6 +72,74 @@ pub const INPUT_LINE_HEIGHT: f32 = 20.0;
 /// 应用于编辑器内容区域的顶部和底部内边距，确保文本不会紧贴边缘。
 pub const INPUT_VERTICAL_PADDING: f32 = 4.0;
 pub const INPUT_HORIZONTAL_PADDING: f32 = 16.0;
+
+fn composer_editor_layout<'a, H: Highlighter, M: Clone + 'a>(
+    editor: TextEditor<'a, H, M>,
+) -> TextEditor<'a, H, M> {
+    editor
+        .size(CHAT_TEXT_SIZE)
+        .line_height(CHAT_LINE_HEIGHT)
+        .height(Length::Shrink)
+        .min_height(INPUT_MIN_LINES as f32 * CHAT_LINE_PIXELS)
+        .padding(CHAT_PADDING)
+        .wrapping(text::Wrapping::WordOrGlyph)
+}
+
+/// The same editable area and scrolling used by the LLM composer, with caller-owned actions.
+pub struct ComposerEditor<'a> {
+    content: &'a text_editor::Content,
+    page_lines: Rc<Cell<usize>>,
+    fill_height: bool,
+}
+
+impl<'a> ComposerEditor<'a> {
+    pub fn new(content: &'a text_editor::Content) -> Self {
+        Self { content, page_lines: Rc::new(Cell::new(CHAT_MAX_VISIBLE_LINES - 1)), fill_height: false }
+    }
+
+    pub fn fill_height(mut self) -> Self {
+        self.fill_height = true;
+        self
+    }
+
+    pub fn plain_field<M: Clone + 'a>(
+        &self,
+        appearance: &super::composer::ComposerAppearance<'_>,
+        requesting: bool,
+    ) -> TextEditor<'a, PlainText, M> {
+        self.field(text_editor(self.content), appearance, requesting)
+    }
+
+    pub fn field<H: Highlighter, M: Clone + 'a>(
+        &self,
+        editor: TextEditor<'a, H, M>,
+        appearance: &super::composer::ComposerAppearance<'_>,
+        requesting: bool,
+    ) -> TextEditor<'a, H, M> {
+        let chrome = appearance.chrome.clone();
+        composer_editor_layout(editor).style(move |theme, _| {
+            super::surface_styles::chat_editor_style(theme, requesting, Some(&chrome))
+        })
+    }
+
+    pub fn key_binding<
+        M: 'a,
+        F: Fn(text_editor::KeyPress) -> Option<text_editor::Binding<M>> + 'a,
+    >(
+        &self,
+        binding: F,
+    ) -> impl Fn(text_editor::KeyPress) -> Option<text_editor::Binding<M>> + 'a + use<'a, M, F>
+    {
+        let page_lines = Rc::clone(&self.page_lines);
+        repeatable_text_editor_binding(self.content, move |press| {
+            binding(press).map(|binding| viewport::fit_page_motion(binding, page_lines.get()))
+        })
+    }
+
+    pub fn view<M: 'a>(self, editor: Element<'a, M>) -> Element<'a, M> {
+        viewport::composer_viewport(self.content, editor, self.page_lines, self.fill_height)
+    }
+}
 
 pub fn composer_editor<'a, Message: Clone + 'a>(
     content: &'a text_editor::Content,
@@ -241,29 +309,19 @@ pub fn build_input_editor<'a>(
     _task_mode_enabled: bool,
 ) -> Element<'a, Message> {
     let key_state = app.clone();
-    let page_lines = Rc::new(Cell::new(CHAT_MAX_VISIBLE_LINES - 1));
-    let editor_page_lines = Rc::clone(&page_lines);
-    let editor = text_editor(input_editor)
-        .size(CHAT_TEXT_SIZE)
-        .line_height(CHAT_LINE_HEIGHT)
-        .height(Length::Shrink)
-        .min_height(INPUT_MIN_LINES as f32 * CHAT_LINE_PIXELS)
-        .padding(CHAT_PADDING)
-        .wrapping(text::Wrapping::WordOrGlyph)
+    let field = ComposerEditor::new(input_editor);
+    let editor = composer_editor_layout(text_editor(input_editor))
         .id(app.input_editor_id.clone())
         .placeholder(app.i18n.__(app.placeholder))
         .on_action(Message::InputEditorAction)
-        .key_binding(repeatable_text_editor_binding(input_editor, move |kp| {
-            binding_from_key_press(&key_state, kp)
-                .map(|binding| viewport::fit_page_motion(binding, editor_page_lines.get()))
-        }))
+        .key_binding(field.key_binding(move |kp| binding_from_key_press(&key_state, kp)))
         // 应用编辑器样式：根据请求状态调整外观
         .style(style)
         // 启用 @ 提及高亮功能
         .highlight_with::<MentionHighlighter>(MentionHighlightSettings, mention_format);
 
     let input: Element<'a, Message> = RightClickArea::new(
-        viewport::composer_viewport(input_editor, editor.into(), page_lines),
+        field.view(editor.into()),
         Box::new(|point| Message::OpenInputContextMenu { x: point.x, y: point.y }),
     )
     .into();

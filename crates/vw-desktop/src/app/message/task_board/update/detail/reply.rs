@@ -1,4 +1,5 @@
 use super::next_agent_scheduler_status_generation;
+use crate::app::components::input_panel::model_settings_action;
 use crate::app::message::TaskBoardMessage;
 use crate::app::views::workflow_manager::handoff_directory::{
     load_agent_directory, load_agent_profiles,
@@ -8,18 +9,15 @@ use desktop_chat_input::input_panel::execution_model_picker as models;
 use desktop_config::config_desktop::preferences_scope;
 use desktop_i18n::I18n;
 use desktop_task_board::creation::{AiAgent, AiDirectory};
-use desktop_task_board::detail::reply::{Action, Directory, Reference, ReferenceKind, picker_id};
+use desktop_task_board::detail::reply::{
+    Action, Directory, Reference, ReferenceKind, ReferencePicker, ReplyModelPreference, picker_id,
+};
 use desktop_task_board::detail::{CommentDelivery, CommentTarget, Event};
 use desktop_workflow_ui::workflow_manager::{HandoffModelAgent, ReferenceKind as HandoffKind};
 use iced::Task;
 use iced::widget::{Id, operation, scrollable};
 use vw_api_agent_scheduler::TASK_REPLY_PROFILE_PREFIX;
 use vw_gateway_client::GatewayClient;
-
-pub(super) fn refresh_advanced(app: &mut App) -> Task<Message> {
-    let targets = app.task_board.detail.comment_drafts.keys().cloned().collect::<Vec<_>>();
-    Task::batch(targets.into_iter().map(|target| ensure_directory(app, target)))
-}
 
 pub(super) fn ensure_directory(app: &mut App, target: CommentTarget) -> Task<Message> {
     let state = &app.task_board.detail;
@@ -76,6 +74,7 @@ fn load(app: &mut App, target: CommentTarget) -> Task<Message> {
     let generation = next_agent_scheduler_status_generation();
     let endpoint = crate::app::config::gateway_client_endpoint();
     let scope = preferences_scope(&endpoint);
+    draft.reply.close_popups();
     draft.reply.request = Some(generation);
     draft.reply.session_request = None;
     draft.reply.loaded_agent.clone_from(&agent);
@@ -212,6 +211,8 @@ async fn get_session(
 }
 
 pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Task<Message> {
+    use desktop_chat_input::input_panel::panel::AgentPickerAction;
+
     let state = &mut app.task_board.detail;
     if (state.posting_comment.as_ref() == Some(&target)
         && !matches!(action, Action::SessionLoaded { .. } | Action::Loaded { .. }))
@@ -221,16 +222,25 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
     }
     let Some(draft) = state.comment_drafts.get(&target) else { return Task::none() };
     let agent = state.reply_agent(draft).map(str::to_owned);
-    if matches!(action, Action::Model(models::Action::Open) | Action::OpenReferences) {
+    if matches!(
+        action,
+        Action::Model(models::Action::Open)
+            | Action::OpenReferences
+            | Action::OpenReferencePicker(_)
+            | Action::AgentPicker(AgentPickerAction::Open)
+    ) {
         state.close_reply_popups();
         state.comment_editor_menu = None;
     }
+    let default_agent = state.data.as_ref().and_then(|data| data.reply_agent.as_deref());
     let Some(draft) = state.comment_drafts.get_mut(&target) else { return Task::none() };
     let reply = &mut draft.reply;
     let id = picker_id(&target);
     let search_id = || Id::from(format!("{id}-reference-search"));
     let results_id = || Id::from(format!("{id}-reference-results"));
     let i18n = I18n::new(app.general_settings.desktop_locale);
+    let can_pick_references = reply.can_pick_references(agent.as_deref());
+    let kind = reply.reference_picker.and_then(ReferencePicker::kind);
     match action {
         Action::SessionLoaded { generation, scope, result }
             if reply.session_request == Some(generation) =>
@@ -266,29 +276,58 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
             }
         }
         Action::Load => return load(app, target),
+        Action::AgentPicker(action) if reply.request.is_none() => {
+            if matches!(action, AgentPickerAction::Close) {
+                reply.agent_picker.open = false;
+                return operation::focus(target.editor_id());
+            }
+            return reply.agent_picker.update(&id, action);
+        }
         Action::PickAgent(pick) if reply.request.is_none() => {
+            reply.agent_picker.open = false;
+            let scope = preferences_scope(&crate::app::config::gateway_client_endpoint());
+            if reply.scope.as_ref() != Some(&scope) {
+                return load(app, target);
+            }
             let selected = pick.as_ref().map(|id| format!("{TASK_REPLY_PROFILE_PREFIX}{id}"));
-            if selected == reply.agent
-                || pick.as_ref().is_some_and(|id| {
-                    !reply.directory.as_ref().is_some_and(|d| d.agents.iter().any(|a| &a.id == id))
-                })
-            {
+            if pick.as_ref().is_some_and(|id| {
+                !reply.directory.as_ref().is_some_and(|d| d.agents.iter().any(|a| &a.id == id))
+            }) {
                 return Task::none();
             }
-            reply.agent = selected;
-            reply.model = Default::default();
+            if selected == reply.agent {
+                return app.remember_task_comment_agent(selected);
+            }
+            let remembered_model = app
+                .task_board
+                .detail_reply_preferences
+                .get(&scope)
+                .and_then(|preferences| preferences.model_for(selected.as_deref().or(default_agent)));
+            reply.agent.clone_from(&selected);
+            reply.model = models::Picker::new(remembered_model, None);
             reply.resources = Default::default();
             reply.close_popups();
             reply.directory = None;
             draft.comment_id = None;
-            draft.delivery = if reply.agent.is_some() {
-                CommentDelivery::Agent
-            } else {
-                CommentDelivery::Automatic
-            };
-            return load(app, target);
+            if draft.delivery != CommentDelivery::CommentOnly {
+                draft.delivery = if reply.agent.is_some() {
+                    CommentDelivery::Agent
+                } else {
+                    CommentDelivery::Automatic
+                };
+            }
+            let save = app.remember_task_comment_agent(selected);
+            return Task::batch([save, load(app, target)]);
+        }
+        Action::Model(models::Action::Settings(settings)) if reply.model.open => {
+            reply.close_popups();
+            return crate::app::message::view::update(app, model_settings_action(settings));
         }
         Action::Model(action) if reply.request.is_none() && reply.loaded_agent == agent => {
+            let scope = preferences_scope(&crate::app::config::gateway_client_endpoint());
+            if reply.scope.as_ref() != Some(&scope) {
+                return load(app, target);
+            }
             if let Some(execution) =
                 reply.directory.as_ref().and_then(|directory| directory.execution.as_ref())
             {
@@ -299,40 +338,86 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
                     return effect;
                 }
                 let previous = reply.options();
-                let effect = reply.model.update(execution.model_context(), &id, action);
+                let context = execution.model_context();
+                let reset = matches!(action, models::Action::DefaultModel)
+                    && execution.acp_backend.is_none();
+                let choose_model =
+                    matches!(action, models::Action::Model { .. } | models::Action::Source(_));
+                let effect = reply.model.update(context, &id, action);
                 if reply.options() != previous {
                     draft.comment_id = None;
+                }
+                if reset {
+                    return Task::batch([effect, app.remember_task_comment_model(None)]);
+                }
+                if choose_model
+                    && reply.model.can_submit(context)
+                    && let Some(selection) = reply.model.model.clone()
+                    && let Some(agent) = agent
+                {
+                    let preference = ReplyModelPreference { agent, selection };
+                    return Task::batch([effect, app.remember_task_comment_model(Some(preference))]);
                 }
                 return effect;
             }
         }
-        Action::InheritModel if reply.request.is_none() => {
+        Action::InheritModel if reply.request.is_none() && reply.loaded_agent == agent => {
+            let scope = preferences_scope(&crate::app::config::gateway_client_endpoint());
+            if reply.scope.as_ref() != Some(&scope) {
+                return load(app, target);
+            }
             reply.model = Default::default();
             draft.comment_id = None;
+            return app.remember_task_comment_model(None);
         }
-        Action::OpenReferences if reply.request.is_none() && reply.loaded_agent == agent => {
-            reply.references_open = true;
+        Action::OpenReferences | Action::OpenReferencePicker(_) if can_pick_references => {
+            reply.reference_picker = Some(match action {
+                Action::OpenReferencePicker(kind) => ReferencePicker::Direct(kind),
+                _ => ReferencePicker::Categories(None),
+            });
             reply.query.clear();
             reply.selected = 0;
-            return operation::focus(search_id());
+            if matches!(action, Action::OpenReferencePicker(_)) {
+                return operation::focus(search_id());
+            }
         }
         Action::CloseReferences => {
-            reply.references_open = false;
+            reply.reference_picker = None;
             return operation::focus(target.editor_id());
         }
-        Action::ReferenceKind(kind) => {
-            reply.kind = kind;
+        Action::ReferenceKind(category)
+            if can_pick_references
+                && matches!(reply.reference_picker, Some(ReferencePicker::Categories(_))) =>
+        {
+            if kind == Some(category) {
+                return Task::none();
+            }
+            reply.reference_picker = Some(ReferencePicker::Categories(Some(category)));
             reply.query.clear();
             reply.selected = 0;
             return operation::focus(search_id());
         }
-        Action::Search(query) => {
+        Action::CloseReferenceKind
+            if matches!(reply.reference_picker, Some(ReferencePicker::Categories(Some(_)))) =>
+        {
+            reply.reference_picker = Some(ReferencePicker::Categories(None));
+            reply.selected = 0;
+        }
+        Action::Search(query) if kind.is_some() => {
             reply.query = query;
             reply.selected = 0;
             return operation::snap_to(results_id(), scrollable::RelativeOffset::START);
         }
-        Action::Navigate(down) => {
-            let last = reply.visible_references(i18n).len().saturating_sub(1);
+        Action::Navigate(down) if reply.reference_picker.is_some() => {
+            let Some(kind) = kind else {
+                reply.selected = if down {
+                    (reply.selected + 1) % ReferenceKind::ALL.len()
+                } else {
+                    (reply.selected + ReferenceKind::ALL.len() - 1) % ReferenceKind::ALL.len()
+                };
+                return Task::none();
+            };
+            let last = reply.visible_references(i18n, kind).len().saturating_sub(1);
             reply.selected = if down {
                 (reply.selected + 1).min(last)
             } else {
@@ -346,17 +431,16 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
                 },
             );
         }
-        Action::ToggleReference(_) | Action::SelectCurrent
-            if reply.references_open && reply.request.is_none() && reply.loaded_agent == agent =>
-        {
-            let visible = reply.visible_references(i18n);
+        Action::ToggleReference(_) | Action::SelectCurrent if can_pick_references => {
+            let Some(kind) = kind else { return Task::none() };
+            let visible = reply.visible_references(i18n, kind);
             let item = match &action {
                 Action::ToggleReference(id) => visible.iter().find(|(item, _)| &item.id == id),
                 _ => visible.get(reply.selected),
             };
             if let Some((item, _)) = item {
                 let id = item.id.clone();
-                let ids = reply.kind.ids_mut(&mut reply.resources).get_or_insert_with(Vec::new);
+                let ids = kind.ids_mut(&mut reply.resources).get_or_insert_with(Vec::new);
                 if let Some(index) = ids.iter().position(|selected| selected == &id) {
                     ids.remove(index);
                 } else {
@@ -365,9 +449,18 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
                 draft.comment_id = None;
             }
         }
-        Action::InheritReferences if reply.references_open => {
-            *reply.kind.ids_mut(&mut reply.resources) = None;
-            draft.comment_id = None;
+        Action::InheritReferences if can_pick_references => {
+            if let Some(kind) = kind {
+                *kind.ids_mut(&mut reply.resources) = None;
+                draft.comment_id = None;
+            }
+        }
+        Action::ClearReferences => {
+            for kind in ReferenceKind::ALL {
+                if kind.ids_mut(&mut reply.resources).take().is_some() {
+                    draft.comment_id = None;
+                }
+            }
         }
         _ => {}
     }

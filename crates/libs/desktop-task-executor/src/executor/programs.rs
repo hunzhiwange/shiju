@@ -165,7 +165,7 @@ impl ExecutorCommand {
             "--format=json".to_string(),
             "--thinking".to_string(),
         ]);
-        if model != "auto" {
+        if !model.trim().is_empty() {
             args.push(format!("--model={}", model));
         }
         if !prompt.trim().is_empty() {
@@ -209,7 +209,7 @@ impl ExecutorCommand {
 
     pub fn for_codex(project_path: &str, model: &str, prompt: &str) -> Self {
         let mut args = vec!["exec".to_string(), "--skip-git-repo-check".to_string()];
-        if model != "auto" {
+        if !model.trim().is_empty() {
             args.push("--model".to_string());
             args.push(model.to_string());
         }

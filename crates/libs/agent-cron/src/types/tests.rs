@@ -137,6 +137,8 @@ mod cases {
             session_target: SessionTarget::Main,
             model: Some("model-a".to_string()),
             reasoning_effort: None,
+            acp_model_source: None,
+            tool_ids: None,
             agent: Some("agent-a".to_string()),
             acp_agent: Some("acp-a".to_string()),
             project_path: Some("/tmp/project".to_string()),

@@ -1154,9 +1154,24 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 stage: stage.to_owned(),
                 started_at_ms,
                 model: trace.model.take(),
+                agent_binding: None,
                 duration_ms: finished_at.and_then(|end| elapsed_ms(started_at_ms, end)),
                 steps: trace.into_steps(),
             });
+        }
+        if !executions.is_empty() {
+            let session_ids = executions.iter().map(|run| run.session_id.clone()).collect();
+            match H::load_execution_agent_identities(&project_path, session_ids).await {
+                Ok(identities) => {
+                    for (run, identity) in executions.iter_mut().zip(identities) {
+                        run.agent_binding = identity;
+                    }
+                }
+                Err(_) => tracing::warn!(
+                    task_id = task_id.as_str(),
+                    "could not load task execution agent identities"
+                ),
+            }
         }
         executions.sort_by(|a, b| b.started_at_ms.0.cmp(&a.started_at_ms.0).then_with(|| b.run_id.cmp(&a.run_id)));
         let mut previous_change = None;

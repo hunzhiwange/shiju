@@ -9,11 +9,52 @@ mod help_rollout {
     use super::*;
     use crate::app::i18n::I18n;
     use crate::app::message::ChatMessage;
-    use iced::Size;
+    use desktop_task_board::detail::FORM_PROMPT_EDITOR_ID;
+    use iced::advanced::widget::{Id, Operation, operation::Focusable};
     use iced::keyboard::Key;
+    use iced::{Rectangle, Renderer, Size};
+
+    struct FocusBounds {
+        target: Id,
+        bounds: Option<Rectangle>,
+    }
+
+    impl Operation for FocusBounds {
+        fn traverse(&mut self, children: &mut dyn FnMut(&mut dyn Operation)) {
+            children(self);
+        }
+
+        fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, _: &mut dyn Focusable) {
+            if id == Some(&self.target) {
+                self.bounds = Some(bounds);
+            }
+        }
+    }
+
+    fn focus_bounds(ui: &mut Ui<'_>, renderer: &Renderer, id: &'static str) -> Rectangle {
+        let mut operation = FocusBounds { target: Id::new(id), bounds: None };
+        ui.operate(renderer, &mut operation);
+        operation.bounds.unwrap_or_else(|| panic!("missing focusable control {id}"))
+    }
+
+    fn assert_creation_mode_precedes_continue(
+        ui: &mut Ui<'_>,
+        renderer: &mut Renderer,
+        toggle: Rectangle,
+    ) {
+        // Move past the button padding and footer gap into the adjacent switch's track.
+        let continued = iced::Point::new(toggle.x + toggle.width + 32.0, toggle.center().y);
+        assert!(matches!(
+            click(ui, renderer, continued).as_slice(),
+            [Message::TaskBoard(TaskBoardMessage::ToggleCloseAfterCreate(_))]
+        ));
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn task_board_ai_create_starts_in_manual_mode() {
+        use desktop_task_board::creation::{ADD_REFERENCE_ID, AiEvent, AiReferenceAction, Event};
+        use desktop_task_board::detail::reply::ReferencePicker;
+
         let Some(mut app) =
             isolated_fixture(module_path!(), "task_board_ai_create_starts_in_manual_mode")
         else {
@@ -21,35 +62,83 @@ mod help_rollout {
         };
         app.navigation_tabs.screen = crate::app::Screen::TaskBoard;
         app.task_board.task_board_create_modal_open = true;
+        app.task_board.task_board_draft.description = "Draft title".into();
         let mut renderer = renderer().await;
         for (locale, theme, width) in LAYOUTS {
             app.general_settings.desktop_locale = locale;
             app.appearance.app_theme = theme;
             let i18n = I18n::new(locale);
-            let mut ui =
-                scene(super::super::build_create_panel(&app), &mut renderer, Size::new(width, 720));
+            let tall = width >= 640;
+            let size = Size::new(width, if tall { 930 } else { 720 });
+            let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
             let bounds = geometry(&mut ui, &renderer);
-            locate(&bounds.labels, i18n.__("手动创建"));
-            let toggle = locate(&bounds.labels, i18n.__("智能体起草"));
+            let title = locate(&bounds.inputs, "Draft title");
+            let markdown = locate(&bounds.labels, "H");
+            let prompt = focus_bounds(&mut ui, &renderer, FORM_PROMPT_EDITOR_ID);
+            assert!(prompt.height >= if tall { 540.0 } else { 250.0 });
+            let status = locate(&bounds.labels, i18n.__("状态"));
+            let project = locate(&bounds.labels, i18n.__("请选择项目"));
+            let toggle = locate(&bounds.labels, i18n.__("切换到智能体"));
+            let submit = locate(&bounds.labels, i18n.__("创建任务"));
+            assert!(title.y + title.height <= markdown.y);
+            assert!(markdown.y + markdown.height <= prompt.y);
+            assert!(prompt.y + prompt.height <= status.y.min(project.y));
+            assert!((status.y + status.height).max(project.y + project.height) <= toggle.y);
+            assert!(submit.y + submit.height <= size.height as f32);
+            assert_creation_mode_precedes_continue(&mut ui, &mut renderer, toggle);
             assert!(!bounds.labels.iter().any(|(label, _)| label == i18n.__("生成草稿")));
+            let messages = click(&mut ui, &mut renderer, toggle.center());
+            drop(ui);
+            let [
+                Message::TaskBoard(
+                    message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(true))),
+                ),
+            ] = messages.as_slice()
+            else {
+                panic!("creation mode button did not switch to agent");
+            };
+            let _ = crate::app::message::task_board::update(&mut app, message.clone());
+
+            let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
+            let bounds = geometry(&mut ui, &renderer);
+            locate(&bounds.inputs, "Draft title");
+            let project = locate(&bounds.labels, i18n.__("请选择项目"));
+            let markdown = locate(&bounds.labels, "H");
+            let prompt = focus_bounds(&mut ui, &renderer, FORM_PROMPT_EDITOR_ID);
+            let add = focus_bounds(&mut ui, &renderer, ADD_REFERENCE_ID);
+            let tools = focus_bounds(&mut ui, &renderer, "task-create-draft-Tools");
+            let skills = focus_bounds(&mut ui, &renderer, "task-create-draft-Skills");
+            assert!(add.x < tools.x && tools.x < skills.x);
             assert!(matches!(
-                click(&mut ui, &mut renderer, toggle.center()).as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::Creation(
-                    desktop_task_board::creation::Event::Ai(
-                        desktop_task_board::creation::AiEvent::UseAgent(true)
-                    )
-                ))]
+                click(&mut ui, &mut renderer, add.center()).as_slice(),
+                [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Reference(
+                    AiReferenceAction::Open(ReferencePicker::Categories(None))
+                ))))]
             ));
+            assert!(markdown.y + markdown.height <= prompt.y);
+            assert!(prompt.y + prompt.height <= project.y);
+            let toggle = locate(&bounds.labels, i18n.__("切换到手动"));
+            assert!(project.y + project.height <= toggle.y);
+            assert_creation_mode_precedes_continue(&mut ui, &mut renderer, toggle);
+            let messages = click(&mut ui, &mut renderer, toggle.center());
+            drop(ui);
+            let [
+                Message::TaskBoard(
+                    message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(false))),
+                ),
+            ] = messages.as_slice()
+            else {
+                panic!("creation mode button did not switch to manual");
+            };
+            let _ = crate::app::message::task_board::update(&mut app, message.clone());
+            assert!(app.task_board.create.ai.is_none());
         }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn task_board_ai_create_model_layer_places_reasoning_first() {
         use desktop_chat_input::input_panel::execution_model_picker::Action;
-        use desktop_task_board::{
-            composer_mode::{ComposerEntry, ComposerMode},
-            creation::{AiEvent, Event},
-        };
+        use desktop_task_board::creation::{AiEvent, Event};
         let Some(mut app) = isolated_fixture(
             module_path!(),
             "task_board_ai_create_model_layer_places_reasoning_first",
@@ -57,20 +146,32 @@ mod help_rollout {
             return;
         };
         super::super::super::board::board_adapter_tests::ai_create_fixture(&mut app, true);
-        app.task_board.composer_modes.set(ComposerEntry::Create, ComposerMode::Advanced);
         let i18n = I18n::new(app.general_settings.desktop_locale);
         let mut renderer = renderer().await;
         let size = Size::new(640, 760);
         let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
-        let bounds = geometry(&mut ui, &renderer);
-        let skill = locate(&bounds.labels, i18n.__("使用 @create task plans"));
+        let skill_id = super::super::create_ai::PLAN_SKILL_TOGGLE_ID;
+        let skill = focus_bounds(&mut ui, &renderer, skill_id);
+        let prompt = focus_bounds(&mut ui, &renderer, FORM_PROMPT_EDITOR_ID);
+        assert!(prompt.y + prompt.height <= skill.y);
+        let messages = click(&mut ui, &mut renderer, skill.center());
+        drop(ui);
+        let [Message::TaskBoard(
+            message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(true))),
+        )] = messages.as_slice()
+        else {
+            panic!("plan icon did not select the skill");
+        };
+        let _ = crate::app::message::task_board::update(&mut app, message.clone());
+
+        let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
+        let skill = focus_bounds(&mut ui, &renderer, skill_id);
         assert!(matches!(
             click(&mut ui, &mut renderer, skill.center()).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(
-                true
-            ))))]
+            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(false))))]
         ));
-        let trigger = locate(&bounds.labels, i18n.__("智能体原生模型"));
+        let bounds = geometry(&mut ui, &renderer);
+        let trigger = locate(&bounds.labels, i18n.__("选择模型"));
         let messages = click(&mut ui, &mut renderer, trigger.center());
         drop(ui);
         let [
@@ -85,15 +186,39 @@ mod help_rollout {
         );
         let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
         let bounds = geometry(&mut ui, &renderer);
+        let model = locate(&bounds.labels, "Fixture model");
+        let messages = click(&mut ui, &mut renderer, model.center());
+        drop(ui);
+        let [
+            Message::TaskBoard(
+                message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Model { .. }))),
+            ),
+        ] = messages.as_slice()
+        else {
+            panic!("client model was not selectable");
+        };
+        let _ = crate::app::message::task_board::update(&mut app, message.clone());
+
+        let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
+        let bounds = geometry(&mut ui, &renderer);
         let reasoning = locate(&bounds.labels, i18n.__("推理强度"));
-        let sources = locate(&bounds.labels, i18n.__("模型来源"));
-        assert!(reasoning.y < sources.y);
+        let provider = locate(&bounds.labels, i18n.__("供应商"));
+        let (_, source) = bounds
+            .labels
+            .iter()
+            .find(|(label, rect)| {
+                label == i18n.__("客户端模型")
+                    && (rect.center_y() - provider.center_y()).abs() <= 1.0
+                    && rect.x < provider.x
+            })
+            .expect("model source switch is at the left of the picker footer");
+        assert!(reasoning.y < source.y);
         use iced::keyboard::{self, key::Named};
         let enter = Key::Named(Named::Enter);
         let messages = send(
             &mut ui,
             &mut renderer,
-            sources.center(),
+            source.center(),
             &[iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key: enter.clone(),
                 modified_key: enter,

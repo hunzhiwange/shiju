@@ -20,7 +20,10 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
         if board.create.submitting
             || board.task_board_is_import_mode
             || board.create.ai.as_ref().is_some_and(|ai| {
-                ai.model.open || ai.generation.is_some() || ai.preview.is_some()
+                ai.model.open
+                    || ai.references.picker.is_some()
+                    || ai.generation.is_some()
+                    || ai.preview.is_some()
             })
         {
             return Task::none();
@@ -49,6 +52,13 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             } else {
                 super::detail_update::refresh_prompt_images(app)
             };
+        }
+        PromptEditorEvent::SetMenu(menu) => {
+            close_menu(&mut form.context_menu.menu);
+            form.toolbar_menu = menu;
+            if menu.is_none() && form.preview.is_none() {
+                return operation::focus(FORM_PROMPT_EDITOR_ID);
+            }
         }
         _ if form.preview.is_some() => return Task::none(),
         PromptEditorEvent::ContextMenu(event) => {
@@ -84,13 +94,6 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             board.task_board_draft.prompt = body.text();
             form.toolbar_menu = None;
             return operation::focus(FORM_PROMPT_EDITOR_ID);
-        }
-        PromptEditorEvent::SetMenu(menu) => {
-            close_menu(&mut form.context_menu.menu);
-            form.toolbar_menu = menu;
-            if menu.is_none() {
-                return operation::focus(FORM_PROMPT_EDITOR_ID);
-            }
         }
         PromptEditorEvent::InsertImage(id) => {
             if creating

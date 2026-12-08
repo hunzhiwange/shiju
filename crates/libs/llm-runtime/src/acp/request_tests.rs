@@ -162,7 +162,7 @@ fn bound_provider(model: &provider::Model) -> provider::Info {
 
 #[test]
 fn managed_acp_bound_connection_admission_checks_native_protocol() {
-    use crate::prompt::{acp_connection_protocol, acp_model_connection_filter};
+    use crate::prompt::{acp_connection_protocol, validate_acp_model_connection};
     use model_protocols::ModelProtocol::{Chat, Gemini, Messages, Responses};
 
     for (agent, adapter, expected) in [
@@ -193,10 +193,10 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
     // Claude is outside the old Codex/OpenCode allowlist. Its existing macOS
     // arm64 driver uses Messages with the same selected Provider and no legacy key.
     let supported = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-    assert_eq!(acp_model_connection_filter(Some("claude"))(&model), supported);
+    assert_eq!(validate_acp_model_connection(&model, Some("claude")).is_ok(), supported);
     assert_eq!(validate_session_model("claude", &model, &info, None).is_ok(), supported);
-    assert!(!acp_model_connection_filter(Some("unreviewed-agent"))(&model));
-    assert!(!acp_model_connection_filter(None)(&model));
+    assert!(validate_acp_model_connection(&model, Some("unreviewed-agent")).is_err());
+    assert!(validate_acp_model_connection(&model, None).is_err());
     info.key = Some("fixture-legacy-key".into());
     assert!(validate_session_model("unreviewed-agent", &model, &info, None).is_err());
     assert!(acp_connection_protocol(&model, "codex").is_err());
@@ -500,7 +500,7 @@ fn managed_chat_subscriptions_require_bound_official_responses() {
 
 #[test]
 fn managed_claude_bound_responses_requires_the_official_openai_endpoint() {
-    use crate::prompt::{acp_connection_protocol, acp_model_connection_filter};
+    use crate::prompt::{acp_connection_protocol, validate_acp_model_connection};
     use model_protocols::ModelProtocol::Messages;
 
     let mut model = bound_model("openai", "openai-responses");
@@ -509,7 +509,7 @@ fn managed_claude_bound_responses_requires_the_official_openai_endpoint() {
     model.capabilities.temperature = false;
     assert_eq!(acp_connection_protocol(&model, "claude"), Ok(Messages));
     let supported = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-    assert_eq!(acp_model_connection_filter(Some("claude"))(&model), supported);
+    assert_eq!(validate_acp_model_connection(&model, Some("claude")).is_ok(), supported);
     assert_eq!(validate_session_model("claude", &model, &bound_provider(&model), None).is_ok(), supported);
 
     model.provider_id = "other-provider".into();

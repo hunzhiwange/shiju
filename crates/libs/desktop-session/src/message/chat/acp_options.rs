@@ -94,7 +94,7 @@ impl AcpOptionsState {
 /// Confirmed preferences for the host's shared session model projection.
 pub struct ConfirmedSource {
     pub source: vw_api_acp_model::acp_model_source::AcpModelSource,
-    pub model: Option<(String, bool)>,
+    pub model: Option<String>,
 }
 
 fn confirmed_source(options: &AcpSessionOptions) -> ConfirmedSource {
@@ -102,15 +102,12 @@ fn confirmed_source(options: &AcpSessionOptions) -> ConfirmedSource {
     let model = options.selected_model.as_ref().and_then(|selection| {
         source = selection.source;
         selection.model.as_ref().map(|model| {
-            let display = match &selection.provider_id {
-                Some(provider)
-                    if model != "auto" && !model.starts_with(&format!("{provider}/")) =>
-                {
+            match &selection.provider_id {
+                Some(provider) if !model.starts_with(&format!("{provider}/")) => {
                     format!("{provider}/{model}")
                 }
                 _ => model.clone(),
-            };
-            (display, model == "auto")
+            }
         })
     });
     ConfirmedSource { source, model }
@@ -164,15 +161,10 @@ impl AcpOptionsState {
         if options.acp_model_source != update.selection.source {
             return Err("后端未确认所选模型来源".into());
         }
-        let source = options.acp_model_source;
-        let model = options
-            .selected_model
-            .as_ref()
-            .and_then(|selection| selection.model.as_ref())
-            .map(|model| (model.clone(), model == "auto"));
+        let confirmed = confirmed_source(&options);
         self.options = options;
         self.model_input_draft = None;
-        Ok(ConfirmedSource { source, model })
+        Ok(confirmed)
     }
 }
 
@@ -304,9 +296,8 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
 
     fn apply_confirmed_source(&mut self, confirmed: ConfirmedSource) {
         self.acp_model_source = confirmed.source;
-        if let Some((model, auto_model)) = confirmed.model {
+        if let Some(model) = confirmed.model {
             self.model = model;
-            self.auto_model = auto_model;
         }
     }
 }
@@ -316,9 +307,8 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
     pub fn confirm_acp_source_saved(&mut self, confirmed: ConfirmedSource) -> (bool, bool) {
         let boundary = self.acp_model_source != confirmed.source;
         self.acp_model_source = confirmed.source;
-        if let Some((model, auto_model)) = confirmed.model {
+        if let Some(model) = confirmed.model {
             self.model = model.clone();
-            self.auto_model = auto_model;
             self.task_mode_model = model;
         }
         self.acp_rebuild_required = true;

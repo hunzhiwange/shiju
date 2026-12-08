@@ -23,7 +23,6 @@ workflow-core = { path = "../libs/workflow-core" }
 task-scheduler-core = { path = "../libs/task-scheduler-core" }
 session-engine = { path = "../libs/session-engine" }
 agent-loop = { path = "../libs/agent-loop" }
-model-selection = { path = "../libs/model-selection" }
 tool-assembly = { path = "../libs/tool-assembly" }
 tool-mcp = { path = "../libs/tool-mcp" }
 tool-shell = { path = "../libs/tool-shell" }

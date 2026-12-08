@@ -11,7 +11,6 @@ fn workbench_task_shortcut_uses_the_current_session_model_in_the_draft() {
     app.session_state.model = "another-provider/another-model".into();
     let runtime = app.current_session_runtime_mut();
     runtime.model = "project-provider/project-model".into();
-    runtime.auto_model = false;
     runtime.input_editor = text_editor::Content::with_text("已有任务");
     app.session_state.input_popovers.set_media_shortcuts(true);
     let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
@@ -29,12 +28,11 @@ fn workbench_task_shortcut_uses_the_current_session_model_in_the_draft() {
 }
 
 #[test]
-fn workbench_task_shortcut_opens_model_search_for_auto_and_does_not_change_the_chat_model() {
+fn workbench_task_shortcut_opens_model_search_without_a_default_and_does_not_change_the_chat_model() {
     let mut app = App::new().0;
     app.session_state.active_session_id = Some("workbench-dispatch-auto".into());
     let runtime = app.current_session_runtime_mut();
-    runtime.model = "previous-provider/previous-model".into();
-    runtime.auto_model = true;
+    runtime.model.clear();
     app.session_state.input_popovers.set_media_shortcuts(true);
     let agent = WorkbenchTaskAgent { key: "acp-gemini".into(), label: "Gemini".into() };
     let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
@@ -60,8 +58,8 @@ fn workbench_task_shortcut_opens_model_search_for_auto_and_does_not_change_the_c
             .contains("start acp 'acp-gemini' --model-source session-model --model='custom-provider/custom-model' --yes")
     );
     let runtime = app.current_session_runtime();
-    assert!(runtime.auto_model);
-    assert_eq!(runtime.model, "previous-provider/previous-model");
+
+    assert!(runtime.model.is_empty());
 }
 
 #[test]

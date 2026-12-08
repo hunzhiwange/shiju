@@ -346,7 +346,7 @@ impl GatewayClient {
     pub async fn desktop_project_preferences_get(
         &self,
         project_path: &str,
-    ) -> Result<Option<(String, bool, Option<String>)>, String> {
+    ) -> Result<Option<(String, Option<String>)>, String> {
         gateway_desktop_settings::GatewayDesktopSettingsClient::new(self.transport.clone())
             .desktop_project_preferences_get(project_path).await
     }
@@ -356,11 +356,10 @@ impl GatewayClient {
         &self,
         project_path: &str,
         model: &str,
-        auto_model: bool,
         acp_agent: Option<&str>,
     ) -> Result<(), String> {
         gateway_desktop_settings::GatewayDesktopSettingsClient::new(self.transport.clone())
-            .desktop_project_preferences_put(project_path, model, auto_model, acp_agent).await
+            .desktop_project_preferences_put(project_path, model, acp_agent).await
     }
 }
 

@@ -1,6 +1,7 @@
 use desktop_chat_input::input_panel::execution_model_picker::Action;
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 use desktop_task_board::creation::{AiAgent, AiDirectory, AiPreview, AiState, MODEL_PICKER_ID};
+use desktop_task_board::detail::reply::{Reference, ReferenceKind, ReferencePicker};
 use iced::widget::text_editor;
 use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
 use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft;
@@ -34,26 +35,29 @@ fn task_board_ai_create_revalidates_acp_source_and_model_against_project_catalog
     let mut ai = AiState { directory: Some(directory), use_plan_skill: true, ..Default::default() };
     let context = ai.directory.as_ref().unwrap().model_context();
     ai.model.reconcile(context);
-    let native = ai.draft_request("", "Test instructions").unwrap();
-    assert_eq!(native.model_source, AcpModelSource::CliLocal);
-    assert_eq!(native.model, None);
-
-    let context = ai.directory.as_ref().unwrap().model_context();
-    let _ = ai.model.update::<()>(
-        context,
-        MODEL_PICKER_ID,
-        Action::Source(AcpModelSource::SessionModel),
-    );
+    assert!(ai.draft_request("", "Test instructions").is_none());
     let _ = ai.model.update::<()>(
         context,
         MODEL_PICKER_ID,
         Action::Model { provider_id: "test".into(), model: "model".into() },
     );
+    ai.references.catalog.items.push(Reference {
+        id: "review".into(),
+        label: "Review".into(),
+        description: String::new(),
+        kind: ReferenceKind::Skill,
+    });
+    ai.references.set_picker(Some(ReferencePicker::Direct(ReferenceKind::Skill)));
+    ai.references.toggle(ReferenceKind::Skill, "review".into());
+    ai.references.toggle(ReferenceKind::Skill, "unavailable".into());
+    assert!(ai.draft_request("Draft title", "Test instructions").is_none());
+    ai.references.set_picker(None);
     let relay = ai.draft_request("Draft title", "Test instructions").unwrap();
     assert_eq!(relay.model_source, AcpModelSource::SessionModel);
     assert_eq!(relay.model.as_deref(), Some("test/model"));
     assert_eq!(relay.text, "Draft title\n\nTest instructions");
     assert!(relay.use_plan_skill);
+    assert_eq!(relay.references.skill_ids, ["review"]);
 
     ai.directory.as_mut().unwrap().models = Some(vec![]);
     ai.model.reconcile(ai.directory.as_ref().unwrap().model_context());

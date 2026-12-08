@@ -65,7 +65,6 @@ pub fn draft_from_task(draft: &mut TaskDraft, task: &Task) {
 
 /// 从当前会话只读投影输入任务实际需要的模型选择。
 pub struct InputModelSelection<'a> {
-    pub auto_model: bool,
     pub model: &'a str,
     pub task_mode_enabled: bool,
     pub executor: Option<String>,
@@ -91,12 +90,12 @@ pub fn task_from_input(
         task.reasoning_effort = options.reasoning_effort;
         if selection.task_mode_enabled {
             task.model = normalize_task_model(&options.model);
-        } else if !selection.auto_model && !selection.model.trim().is_empty() {
+        } else if !selection.model.trim().is_empty() {
             task.model = selection.model.trim().to_string();
         }
         set_task_executor_selection(&mut task, selection.executor);
     } else {
-        if !selection.auto_model && !selection.model.trim().is_empty() {
+        if !selection.model.trim().is_empty() {
             task.model = selection.model.trim().to_string();
         }
         set_task_executor_selection(&mut task, None);

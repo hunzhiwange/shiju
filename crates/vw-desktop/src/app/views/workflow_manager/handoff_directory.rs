@@ -185,7 +185,7 @@ pub(crate) async fn load_agent_directory(
                 AgentDefault::Inherit if agent.has_complete_model_binding() => {
                     Some(format!("{}/{}", agent.provider, agent.model))
                 }
-                AgentDefault::Inherit => None,
+                AgentDefault::Inherit => providers.as_ref().ok().and_then(|catalog| catalog.default_model.clone()),
             },
         },
         AgentRuntime::Acp { backend } => {

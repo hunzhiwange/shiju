@@ -9,7 +9,6 @@ doctest = false
 
 [dependencies]
 agent-provider = { path = "../agent-provider" }
-model-selection = { path = "../model-selection" }
 permission-runtime = { path = "../permission-runtime" }
 web-time = "1"
 tool-types = { path = "../tool-types" }

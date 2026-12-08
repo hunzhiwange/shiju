@@ -251,8 +251,6 @@ pub async fn agent_model_inheritance_acp_new_and_reopened_sessions_preserve_prio
             Box::pin(async {
                 for explicit in [
                     None,
-                    Some("auto"),
-                    Some("  AuTo  "),
                     Some("   "),
                     Some("model-recovery/selected"),
                 ] {
@@ -262,9 +260,7 @@ pub async fn agent_model_inheritance_acp_new_and_reopened_sessions_preserve_prio
                         ..Default::default()
                     };
                     let expected = explicit
-                        .filter(|value| {
-                            !value.trim().is_empty() && !value.trim().eq_ignore_ascii_case("auto")
-                        })
+                        .filter(|value| !value.trim().is_empty())
                         .unwrap_or("model-recovery/original");
                     for _ in 0..2 {
                         let resolved =
@@ -287,7 +283,7 @@ pub async fn agent_model_inheritance_acp_new_and_reopened_sessions_preserve_prio
                         .unwrap()
                         .model
                         .is_none(),
-                    "prompt retains responsibility for global/Auto resolution"
+                    "prompt resolves the default model"
                 );
                 inherited.model = Some("model-recovery/selected".into());
                 assert_eq!(

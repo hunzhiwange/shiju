@@ -39,6 +39,8 @@ pub(super) fn job(id: &str) -> CronJobDto {
         prompt: None,
         model: None,
         reasoning_effort: None,
+        acp_model_source: None,
+        tool_ids: None,
         agent: None,
         acp_agent: None,
         project_path: None,
@@ -132,7 +134,6 @@ fn overlays_cover_no_modal_runs_modal_states_and_help() {
 #[test]
 fn add_tab_covers_shell_every_and_agent_delivery_with_provider_model_options() {
     let mut app = test_app();
-    app.providers = vec![("openai".into(), vec!["gpt-5".into(), "gpt-4.1".into()])];
     app.cron_settings.active_tab = CronSettingsTab::Add;
     app.cron_settings.add_draft.job_type = CronAddJobType::Shell;
     app.cron_settings.add_draft.schedule_kind = CronAddScheduleKind::Every;

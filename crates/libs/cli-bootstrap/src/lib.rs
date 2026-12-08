@@ -122,6 +122,11 @@ pub async fn run() -> Result<()> {
         eprintln!("Warning: Failed to install default crypto provider: {e:?}");
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::env::args_os().nth(1).is_some_and(|argument| argument == vw_agent::acp::WORKFLOW_MCP_STDIO_COMMAND) {
+        return vw_agent::acp::run_workflow_mcp_stdio(tokio::io::stdin(), tokio::io::stdout()).await;
+    }
+
     // 解析命令行参数
     let cli = Cli::parse();
     if matches!(&cli.command, Commands::EmployeeAcpProbe) {

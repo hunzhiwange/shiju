@@ -7,11 +7,13 @@ use desktop_config::config_cron_jobs::{
 };
 use crate::state::{
     CronAddJobType, CronAddScheduleKind, CronEditorPicker, CronEditorPickerAction, CronEditorTab,
-    CronDeleteTarget, CronFrequency, CronJobDraft, CronSettingsTab, ValidityAction,
+    CronDeleteTarget, CronEditorReference, CronExecutionCatalog, CronFrequency, CronJobDraft, CronSettingsTab, ValidityAction,
     ValidityEndpoint, ValidityPicker, shift_month,
 };
 use super::messages::Message;
 use desktop_config::ConfigAccess;
+use desktop_chat_input::input_panel::execution_model_picker::{Action as ModelAction, Agent as ModelAgent};
+use gateway_cron::AcpModelSource;
 use iced::Task;
 use iced::widget::text_editor;
 use super::cron_support::*;
@@ -138,6 +140,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             if draft.submitting || draft.editor_tab != CronEditorTab::Basic {
                 return Task::none();
             }
+            let previous_picker = draft.editor_picker;
             if let CronEditorPickerAction::Validity(action) = &action {
                 state.date_time_picker = None;
                 update_validity(draft, *action);
@@ -196,37 +199,76 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     draft.full_access_confirmation = false;
                     draft.editor_picker = None;
                 }
-                CronEditorPickerAction::ModelSelected(model)
-                    if draft.editor_picker == Some(CronEditorPicker::Model) =>
+                CronEditorPickerAction::Model(action)
+                    if previous_picker == Some(CronEditorPicker::Model) || action == ModelAction::Open =>
                 {
-                    set_model(draft, model);
-                    draft.editor_picker = None;
-                }
-                CronEditorPickerAction::ToggleModelProvider(id)
-                    if draft.editor_picker == Some(CronEditorPicker::Model)
-                        && draft.editor_picker_query.trim().is_empty() =>
-                {
-                    if !state.collapsed_model_providers.remove(&id) {
-                        state.collapsed_model_providers.insert(id);
+                    let context = CronExecutionCatalog::model_context(
+                        state.execution_catalog.as_ref(), draft.acp_agent.trim(),
+                    );
+                    let mut picker = draft.model_picker(context);
+                    let save_selection = matches!(action,
+                        ModelAction::Source(_) | ModelAction::Model { .. }
+                        | ModelAction::DefaultModel | ModelAction::Reasoning(_)
+                    );
+                    let task = picker.update(context, crate::state::MODEL_PICKER_ID, action);
+                    if save_selection {
+                        draft.model = picker.model.as_ref().and_then(|model| model.model.clone())
+                            .unwrap_or_default();
+                        draft.model_provider = model_provider_from_model(&draft.model);
+                        draft.acp_model_source = match context.agent {
+                            ModelAgent::Acp { .. } => picker.model.as_ref().map(|model| model.source),
+                            ModelAgent::ShiJu { .. } => None,
+                        };
+                        draft.reasoning_effort = picker.reasoning_effort;
                     }
-                    return Task::none();
-                }
-                CronEditorPickerAction::ReasoningEffortSelected(value)
-                    if draft.editor_picker == Some(CronEditorPicker::Model) =>
-                {
-                    draft.reasoning_effort = value;
-                    return Task::none();
+                    state.date_time_picker = None;
+                    draft.editor_picker = picker.open.then_some(CronEditorPicker::Model);
+                    draft.model_picker = picker;
+                    return task;
                 }
                 CronEditorPickerAction::AgentSelected { id, backend }
-                    if draft.editor_picker == Some(CronEditorPicker::Agent) =>
+                    if previous_picker.and_then(CronEditorPicker::reference)
+                        == Some(CronEditorReference::Agent) =>
                 {
                     let backend = backend.unwrap_or_default();
                     if draft.agent != id || draft.acp_agent != backend {
+                        set_model(draft, String::new());
                         draft.reasoning_effort = None;
+                        draft.acp_model_source = None;
+                        draft.tool_ids = None;
                     }
                     draft.agent = id;
                     draft.acp_agent = backend;
                     draft.editor_picker = None;
+                }
+                CronEditorPickerAction::ToggleTool(id)
+                    if previous_picker.and_then(CronEditorPicker::reference)
+                        == Some(CronEditorReference::Tool) =>
+                {
+                    if let Some(selected) = draft.tool_ids.as_mut()
+                        && let Some(index) = selected.iter().position(|tool| tool == &id)
+                    {
+                        selected.remove(index);
+                    } else if state.execution_catalog.as_ref()
+                        .and_then(|result| result.as_ref().ok())
+                        .and_then(|catalog| catalog.tools.as_ref())
+                        .is_some_and(|tools| tools.contains(&id))
+                    {
+                        draft.tool_ids.get_or_insert_with(Vec::new).push(id);
+                    }
+                    return Task::none();
+                }
+                CronEditorPickerAction::ResetTools
+                    if previous_picker.and_then(CronEditorPicker::reference)
+                        == Some(CronEditorReference::Tool) =>
+                {
+                    draft.tool_ids = None;
+                    return Task::none();
+                }
+                CronEditorPickerAction::ClearReferences => {
+                    draft.skills.clear();
+                    draft.tool_ids = None;
+                    return Task::none();
                 }
                 CronEditorPickerAction::RepeatSelected(rule) if repeat_open => {
                     draft.editor_picker = rule
@@ -257,6 +299,10 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 } else {
                     iced::widget::operation::focus(workspace_search_id())
                 }
+            } else if draft.editor_picker != previous_picker
+                && draft.editor_picker.and_then(CronEditorPicker::reference).is_some()
+            {
+                iced::widget::operation::focus(crate::system_settings_cron::EDITOR_REFERENCE_SEARCH_ID)
             } else if draft.editor_picker.is_some() {
                 iced::widget::operation::snap_to(
                     crate::system_settings_cron::EDITOR_PICKER_SCROLL_ID,
@@ -268,11 +314,21 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             }
         }
         SettingsMessage::CronEditorSkillToggled { editing, id } => {
-            let draft = if editing {
-                &mut app.cron_settings.edit_draft
+            let state = &mut app.cron_settings;
+            let draft = if editing && state.editing_job_id.is_some() {
+                &mut state.edit_draft
+            } else if !editing && state.show_add_modal && state.editing_job_id.is_none() {
+                &mut state.add_draft
             } else {
-                &mut app.cron_settings.add_draft
+                return Task::none();
             };
+            if draft.job_type != CronAddJobType::Agent
+                || draft.editor_tab != CronEditorTab::Basic
+                || draft.editor_picker.and_then(CronEditorPicker::reference)
+                    != Some(CronEditorReference::Skill)
+            {
+                return Task::none();
+            }
             if let Some(index) = draft.skills.iter().position(|skill| skill == &id) {
                 draft.skills.remove(index);
             } else if crate::state::valid_skill_reference(&id) {
@@ -735,6 +791,9 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     job.project_path.clone().unwrap_or_default();
                 app.cron_settings.edit_draft.model = job.model.clone().unwrap_or_default();
                 app.cron_settings.edit_draft.reasoning_effort = job.reasoning_effort;
+                app.cron_settings.edit_draft.acp_model_source = job.acp_model_source;
+                app.cron_settings.edit_draft.tool_ids = job.tool_ids.clone();
+                app.cron_settings.edit_draft.model_picker = Default::default();
                 app.cron_settings.edit_draft.model_provider =
                     model_provider_from_model(&app.cron_settings.edit_draft.model);
                 app.cron_settings.edit_draft.wake = job.wake;
@@ -885,6 +944,8 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             let draft = &mut app.cron_settings.edit_draft;
             if draft.agent != value {
                 draft.reasoning_effort = None;
+                draft.acp_model_source = None;
+                draft.tool_ids = None;
                 draft.agent = value;
             }
             Task::none()
@@ -898,6 +959,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             if draft.model_provider != value {
                 draft.model.clear();
                 draft.reasoning_effort = None;
+                draft.acp_model_source = None;
                 draft.model_provider = value;
             }
             Task::none()
@@ -993,6 +1055,8 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.edit_draft.wake,
                     app.cron_settings.edit_draft.model.clone(),
                     app.cron_settings.edit_draft.reasoning_effort,
+                    app.cron_settings.edit_draft.acp_model_source,
+                    app.cron_settings.edit_draft.tool_ids.clone(),
                     app.cron_settings.edit_draft.fallbacks.clone(),
                     app.cron_settings.edit_draft.full_access,
                     app.cron_settings.edit_draft.delivery_enabled,
@@ -1176,6 +1240,8 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             let draft = &mut app.cron_settings.add_draft;
             if draft.agent != value {
                 draft.reasoning_effort = None;
+                draft.acp_model_source = None;
+                draft.tool_ids = None;
                 draft.agent = value;
             }
             Task::none()
@@ -1189,6 +1255,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             if draft.model_provider != value {
                 draft.model.clear();
                 draft.reasoning_effort = None;
+                draft.acp_model_source = None;
                 draft.model_provider = value;
             }
             Task::none()
@@ -1277,6 +1344,8 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.add_draft.wake,
                     app.cron_settings.add_draft.model.clone(),
                     app.cron_settings.add_draft.reasoning_effort,
+                    app.cron_settings.add_draft.acp_model_source,
+                    app.cron_settings.add_draft.tool_ids.clone(),
                     app.cron_settings.add_draft.fallbacks.clone(),
                     app.cron_settings.add_draft.full_access,
                     app.cron_settings.add_draft.delivery_enabled,
@@ -1493,6 +1562,12 @@ fn validate_modal_payload(draft: &crate::state::CronJobDraft) -> Result<(), Stri
         return Err("请先确认或取消完全访问授权".into());
     }
     match draft.job_type {
+        CronAddJobType::Agent
+            if draft.acp_model_source == Some(AcpModelSource::SessionModel)
+                && draft.model.trim().is_empty() =>
+        {
+            return Err("请选择模型".into());
+        }
         CronAddJobType::Shell if draft.command.trim().is_empty() => {
             return Err("请输入执行命令".into());
         }

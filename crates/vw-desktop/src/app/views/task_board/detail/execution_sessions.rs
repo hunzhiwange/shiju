@@ -1,14 +1,18 @@
 use desktop_assets::assets::Icon;
+use desktop_settings_agents::acp::built_in_agent_display_name;
 use desktop_task_board::execution_sessions::{Event, is_active};
+use desktop_ui_controls::agent_icons;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::status_animation::activity_spinner;
+use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
-    icon_svg, rounded_action_btn_style, settings_modal_card, settings_muted_text_style,
+    icon_btn, icon_svg, rounded_action_btn_style, settings_divider, settings_modal_card,
+    settings_modal_header, settings_muted_text_style,
 };
-use desktop_workspace::views::project::layout::subagents as shared;
 use iced::widget::{button, column, container, row, scrollable, svg, text};
 use iced::{Alignment, Border, Color, Element, Font, Length, Theme};
 use vw_api_agent_scheduler::AgentSchedulerTaskExecutionDto;
+use vw_api_chat_identity::SessionAgentIdentity;
 
 use super::{
     discussion::{self, comment_execution},
@@ -31,13 +35,25 @@ pub(in crate::app::views::task_board) fn view(app: &App, width: f32) -> Element<
     let chat_link = execution::chat_link(app).map(|open| {
         toolbar_action(Icon::Link, i18n.__("在 LLM 聊天中打开")).on_press(open).into()
     });
-    let toolbar = shared::panel_header(
-        i18n,
-        "执行日志",
-        chat_link,
-        Some(action(Event::Refresh)),
-        TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Basic).into(),
-    );
+    let title = row![
+        icon_svg(Icon::Robot, 15.0).style(icon_btn_svg_style),
+        SingleLineLabel::new(i18n.__("执行日志").to_owned(), 14.0)
+            .font(Font { weight: iced::font::Weight::Bold, ..Font::with_name("Noto Sans CJK SC") })
+            .shrink(),
+    ]
+    .spacing(7)
+    .align_y(Alignment::Center);
+    let close = TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Basic).into();
+    let actions = row![]
+        .extend(chat_link)
+        .push(icon_btn(Icon::ArrowRepeat, i18n.__("刷新"), Some(action(Event::Refresh))))
+        .push(icon_btn(Icon::X, i18n.__("关闭"), Some(close)))
+        .spacing(7)
+        .align_y(Alignment::Center);
+    let toolbar = column![
+        container(settings_modal_header(title, actions)).padding(7),
+        settings_divider(),
+    ];
     let body = if let Some(conversation) = execution::view(app) {
         conversation
     } else {
@@ -55,7 +71,7 @@ pub(in crate::app::views::task_board) fn view(app: &App, width: f32) -> Element<
             .filter(|comment| !comment.deleted)
             .filter_map(|comment| {
                 let turn = comment.agent_turn.as_ref()?;
-                Some(comment_execution::view(app, i18n, &comment.id, turn))
+                Some(comment_execution::view(app, i18n, &comment.id, turn, true))
             });
         let mut entries = runs.chain(comments).peekable();
         if entries.peek().is_none() {
@@ -96,24 +112,65 @@ pub(super) fn run_card(
         )),
         _ => run_time(run.started_at_ms.0),
     };
-    let title = run
-        .model
-        .as_deref()
-        .filter(|model| !model.trim().is_empty())
-        .unwrap_or_else(|| i18n.__("智能体执行"))
-        .to_owned();
+    let model = display_model(run.model.as_deref());
+    let (title, model, avatar) = match &run.agent_binding {
+        Some(binding) => (
+            run_agent_title(i18n, binding),
+            model,
+            run_agent_icon(app, binding, 20.0),
+        ),
+        None => (model.unwrap_or_else(|| i18n.__("智能体执行")).to_owned(), None, None),
+    };
     let duration = if status.is_active() {
         elapsed_seconds(run, crate::app::time::now_ms())
             .map(|seconds| desktop_i18n::chat::elapsed(i18n, seconds))
     } else {
         run.duration_ms.map(|ms| format_duration(i18n, ms))
     };
-    RunSummary { title, status, duration, detail, avatar: None }.view(
+    RunSummary { title, model: model.map(str::to_owned), status, duration, detail, avatar }.view(
         i18n,
         app.status_animation_frame,
         Some(action(open)),
         true,
     )
+}
+
+pub(super) fn display_model(model: Option<&str>) -> Option<&str> {
+    model.map(str::trim).filter(|model| !model.is_empty())
+}
+
+pub(super) fn run_agent_title(i18n: I18n, binding: &SessionAgentIdentity) -> String {
+    let name = binding
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .unwrap_or_else(|| match binding.agent.as_str() {
+            "main" => i18n.__("默认智能体"),
+            agent => agent,
+        });
+    let Some(backend) = binding.acp_agent.as_deref() else { return name.to_owned() };
+    let backend_name = built_in_agent_display_name(backend).unwrap_or(backend);
+    if name.eq_ignore_ascii_case(backend_name)
+        || name.strip_prefix("acp-").unwrap_or(name).eq_ignore_ascii_case(backend)
+    {
+        format!("{backend_name} (ACP)")
+    } else {
+        format!("{backend_name} (ACP) · {name}")
+    }
+}
+
+pub(super) fn run_agent_icon(
+    app: &App,
+    binding: &SessionAgentIdentity,
+    size: f32,
+) -> Option<Element<'static, Message>> {
+    if let Some(backend) = binding.acp_agent.as_deref() {
+        let icon = app.acp_settings.icons.get(backend).map(String::as_str);
+        Some(agent_icons::acp(icon, backend, size))
+    } else {
+        agent_icons::profile(None, &binding.agent, None, None, size)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -169,6 +226,7 @@ impl RunStatus {
 
 pub(super) struct RunSummary {
     pub title: String,
+    pub model: Option<String>,
     pub status: RunStatus,
     pub duration: Option<String>,
     pub detail: Option<String>,
@@ -183,7 +241,7 @@ impl RunSummary {
         open: Option<Message>,
         bordered: bool,
     ) -> Element<'static, Message> {
-        let Self { title, status, duration, detail, avatar } = self;
+        let Self { title, model, status, duration, detail, avatar } = self;
         let status_icon = if status.is_active() {
             activity_spinner(frame, 13.0)
         } else {
@@ -227,13 +285,19 @@ impl RunSummary {
                     }
                 }));
         }
-        let summary = column![
-            SingleLineLabel::new(title, 14.0)
-                .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
-            metadata,
-        ]
-        .spacing(4)
-        .width(Length::Fill);
+        let title = SingleLineLabel::new(title, 14.0)
+            .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
+            .shrink();
+        let model = model.map(|model| {
+            container(SingleLineLabel::new(format!(" · {model}"), 14.0))
+                .style(|theme| container::Style {
+                    text_color: settings_muted_text_style(theme).color,
+                    ..Default::default()
+                })
+                .into()
+        });
+        let heading = row![title].extend(model).width(Length::Fill);
+        let summary = column![heading, metadata].spacing(4).width(Length::Fill);
         let log = open.map(|message| {
             discussion::with_tooltip(
                 button(container(icon(Icon::Journals)).center(16.0))

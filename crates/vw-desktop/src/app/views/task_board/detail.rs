@@ -89,7 +89,6 @@ const PROPERTIES_MIN_WIDTH: f32 = 224.0;
 const DETAIL_MIN_WIDTH: f32 = 280.0;
 const DIVIDER_HIT_WIDTH: f32 = 9.0;
 const PROPERTY_VALUE_INSET: f32 = 7.0;
-const CONTENT_WIDTH: f32 = 840.0;
 const CONTENT_INSET: f32 = 24.0;
 
 pub(super) fn view<'a>(app: &'a App, task: &'a Task) -> Element<'a, Message> {
@@ -345,8 +344,7 @@ fn content_lane<'a>(
     content: impl Into<Element<'a, Message>>,
     padding: impl Into<Padding>,
 ) -> iced::widget::Container<'a, Message> {
-    container(container(content).width(Length::Fill).max_width(CONTENT_WIDTH).padding(padding))
-        .center_x(Length::Fill)
+    container(content).width(Length::Fill).padding(padding)
 }
 
 fn surface(theme: &Theme) -> container::Style {

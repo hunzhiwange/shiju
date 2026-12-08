@@ -55,7 +55,7 @@ pub async fn handle_task_mode_message_if_needed(
         return true;
     }
 
-    let model = (current.model != "auto").then_some(current.model.as_str());
+    let model = (!current.model.trim().is_empty()).then_some(current.model.as_str());
     let project_dir = channel_project_directory(ctx);
     let project_path = project_dir.to_string_lossy().to_string();
     let response = match host.create_task(&project_path, 999, model, content) {

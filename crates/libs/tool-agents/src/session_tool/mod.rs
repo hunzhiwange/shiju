@@ -161,9 +161,6 @@ impl<H: SessionHost> SessionTool<H> {
 
     fn inherited_model_ref() -> Option<String> {
         let context = current_tool_use_context::<H::Context>()?;
-        if context.model_selected_by_auto() {
-            return None;
-        }
         let model = context.model()?.trim();
         if model.is_empty() {
             return None;

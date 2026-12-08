@@ -468,7 +468,7 @@ fn detail_mutation_pending(app: &App) -> bool {
     use taskboard::detail::Operation;
 
     app.task_board.detail.request.is_some_and(|(_, operation)| {
-        !matches!(operation, Operation::Load | Operation::PollReplies)
+        !matches!(operation, Operation::Load | Operation::PollReplies | Operation::RefreshActivity)
     })
 }
 
@@ -1394,13 +1394,13 @@ fn update_with_parent(
         TaskBoardMessage::AddTaskFromInput(content) => {
             let task = {
                 let runtime = app.current_session_runtime();
+                let chat_model = app.chat_model_for_send(&runtime);
                 taskboard::update::forms::task_from_input(
                     &content,
                     app.task_board.task_board_settings.default_priority,
                     initial_task_status_for_app(app),
                     taskboard::update::forms::InputModelSelection {
-                        auto_model: runtime.auto_model,
-                        model: &runtime.model,
+                        model: chat_model.as_deref().unwrap_or_default(),
                         task_mode_enabled: runtime.task_mode_enabled,
                         executor: runtime.task_mode_executor.clone(),
                     },
@@ -1448,13 +1448,13 @@ fn update_with_parent(
         } => {
             let task = {
                 let runtime = app.current_session_runtime();
+                let chat_model = app.chat_model_for_send(&runtime);
                 taskboard::update::forms::task_from_input(
                     &content,
                     app.task_board.task_board_settings.default_priority,
                     initial_task_status_for_app(app),
                     taskboard::update::forms::InputModelSelection {
-                        auto_model: runtime.auto_model,
-                        model: &runtime.model,
+                        model: chat_model.as_deref().unwrap_or_default(),
                         task_mode_enabled: runtime.task_mode_enabled,
                         executor: runtime.task_mode_executor.clone(),
                     },

@@ -15,11 +15,8 @@ impl ProviderHost for Host {
         allow_local_credentials: bool,
     ) -> HostFuture<Result<SettingsProviderList, agent_provider::provider::CatalogError>> {
         Box::pin(async move {
-            if allow_local_credentials {
-                crate::provider::provider::ensure_host();
-                return agent_provider::provider::settings_provider_list_for_local_gateway(refresh).await;
-            }
-            crate::provider::provider::settings_provider_list(refresh).await
+            crate::provider::provider::ensure_host();
+            agent_provider::provider::settings_catalog(refresh, allow_local_credentials).await
         })
     }
 

@@ -24,7 +24,6 @@ struct Fixture {
     project_path: Option<String>,
     recent_projects: Vec<String>,
     acp_agents: Vec<String>,
-    providers: Vec<(String, Vec<String>)>,
 }
 fn fixture() -> Fixture {
     Fixture {
@@ -35,7 +34,6 @@ fn fixture() -> Fixture {
         project_path: None,
         recent_projects: Vec::new(),
         acp_agents: vec!["main".into()],
-        providers: Vec::new(),
     }
 }
 fn update(
@@ -162,31 +160,11 @@ fn data(app: &Fixture) -> domain::ViewData<'_> {
         agents: app.acp_agents.iter().map(|id| domain::AgentChoice {
             id: id.clone(),
             label: id.clone(),
-            model: String::new(),
-            default_model: None,
-            backend: None,
+            presentation: Default::default(),
             installed: None,
             requires_employee_target: false,
         }).collect(),
-        model_providers: &[],
-        models: app
-            .providers
-            .iter()
-            .map(|(provider, models)| domain::ModelGroup {
-                id: provider.clone(),
-                label: provider.clone(),
-                models: models.iter().map(|id| domain::ModelChoice {
-                    id: format!("{provider}/{id}"),
-                    label: id.clone(),
-                    capabilities: desktop_ui_controls::tooltip::ModelCapabilities {
-                        toolcall: true,
-                        attachment: false,
-                        context_limit: 128_000,
-                    },
-                }).collect(),
-            })
-            .collect(),
-        skills: Vec::new(),
+        skills: app.cron_settings.skill_catalog.clone(),
         wecom_notifications: Vec::new(),
         scheduler_error: app.scheduler_settings.save_error.as_deref(),
         last_copied_code_hash: None,

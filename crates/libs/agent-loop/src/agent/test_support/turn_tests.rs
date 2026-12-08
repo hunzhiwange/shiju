@@ -11,7 +11,6 @@ use tool_types::{Tool, ToolResult};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use config_agent::AgentDefinitionConfig;
@@ -418,32 +417,6 @@ pub async fn turn_executes_tool_calls_and_returns_final_response<H: crate::agent
     assert_eq!(response, "done");
     assert!(agent.history().iter().any(|message| message.role == "tool"));
     assert_eq!(provider.seen_messages().len(), 2);
-}
-
-pub async fn turn_routes_classified_message_to_hint_model<H: crate::agent::AgentHost>() {
-    let provider = ProviderHandle::with_responses(vec![Ok(text_response("classified"))]);
-    let mut route_model_by_hint = HashMap::new();
-    route_model_by_hint.insert("fast".to_string(), "fast-model".to_string());
-    let mut agent = default_agent::<H>(
-        provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
-    );
-    agent.fixture_routing(agent_config::runtime::QueryClassificationConfig {
-        enabled: true,
-        rules: vec![agent_config::runtime::ClassificationRule {
-            hint: "fast".to_string(),
-            keywords: vec!["quick".to_string()],
-            patterns: Vec::new(),
-            min_length: None,
-            max_length: None,
-            priority: 10,
-        }],
-    }, vec!["fast".to_string()], route_model_by_hint);
-
-    let response = agent.turn("quick summary").await.expect("turn should succeed");
-
-    assert_eq!(response, "classified");
-    assert_eq!(provider.seen_models(), vec!["hint:fast".to_string()]);
 }
 
 pub async fn turn_propagates_provider_error<H: crate::agent::AgentHost>() {

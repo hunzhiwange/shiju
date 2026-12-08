@@ -1,12 +1,39 @@
 use super::{CommentDelivery, CommentDraft, CommentTarget, State};
-use crate::composer_mode::PreferenceScope;
 use crate::creation::{AiAgent, AiDirectory};
 use desktop_chat_input::input_panel::execution_model_picker as models;
+use desktop_chat_input::input_panel::panel::{AgentPicker, AgentPickerAction};
+use serde::{Deserialize, Serialize};
+use vw_api_acp_model::acp_model_source::AcpSessionModelSelection;
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskReplyDelivery as Delivery, AgentSchedulerTaskReplyMode as Mode,
     AgentSchedulerTaskReplyOptions as Options, AgentSchedulerTaskReplySession as Session,
     AgentSchedulerTaskReplyTarget as SessionTarget,
 };
+use vw_api_transport::id::{TenantScope, UserId};
+
+pub type PreferenceScope = (String, TenantScope, UserId);
+
+#[derive(Default)]
+pub struct ReplyPreferences {
+    pub comment_only: bool,
+    pub agent: Option<String>,
+    pub model: Option<ReplyModelPreference>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ReplyModelPreference {
+    pub agent: String,
+    pub selection: AcpSessionModelSelection,
+}
+
+impl ReplyPreferences {
+    pub fn model_for(&self, agent: Option<&str>) -> Option<AcpSessionModelSelection> {
+        self.model
+            .as_ref()
+            .filter(|model| agent == Some(model.agent.as_str()))
+            .map(|model| model.selection.clone())
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ReferenceKind {
@@ -53,6 +80,39 @@ pub struct Reference {
     pub kind: ReferenceKind,
 }
 
+impl Reference {
+    pub fn label(&self, i18n: desktop_i18n::I18n) -> String {
+        if self.kind == ReferenceKind::Tool {
+            desktop_chat_tools::state::localized_tool_name(i18n, &self.id)
+        } else {
+            self.label.clone()
+        }
+    }
+
+    pub fn matching<'a>(
+        items: impl Iterator<Item = &'a Self>,
+        i18n: desktop_i18n::I18n,
+        kind: ReferenceKind,
+        query: &str,
+    ) -> Vec<(&'a Self, String)> {
+        let mut visible = items
+            .filter(|item| item.kind == kind)
+            .filter_map(|item| {
+                let label = item.label(i18n);
+                desktop_chat_tools::tool_selector::matches_query(
+                    query,
+                    &[&label, &item.id, &item.description],
+                )
+                .then_some((item, label))
+            })
+            .collect::<Vec<_>>();
+        if kind == ReferenceKind::Tool {
+            visible.sort_by_key(|(item, _)| desktop_chat_tools::state::tool_group(&item.id));
+        }
+        visible
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Directory {
     pub agents: Vec<AiAgent>,
@@ -62,20 +122,39 @@ pub struct Directory {
     pub session: Option<SessionTarget>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReferencePicker {
+    Categories(Option<ReferenceKind>),
+    Direct(ReferenceKind),
+}
+
+impl ReferencePicker {
+    pub fn kind(self) -> Option<ReferenceKind> {
+        match self {
+            Self::Categories(kind) => kind,
+            Self::Direct(kind) => Some(kind),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Action {
     Load,
     PickAgent(Option<String>),
+    AgentPicker(AgentPickerAction),
     Model(models::Action),
     InheritModel,
     OpenReferences,
+    OpenReferencePicker(ReferenceKind),
     CloseReferences,
     ReferenceKind(ReferenceKind),
+    CloseReferenceKind,
     Search(String),
     Navigate(bool),
     SelectCurrent,
     ToggleReference(String),
     InheritReferences,
+    ClearReferences,
     SessionLoaded { generation: u64, scope: PreferenceScope, result: Result<SessionTarget, String> },
     Loaded { generation: u64, scope: PreferenceScope, result: Result<Box<Directory>, String> },
 }
@@ -84,6 +163,7 @@ pub enum Action {
 pub struct ReplyDraft {
     pub agent: Option<String>,
     pub model: models::Picker,
+    pub agent_picker: AgentPicker,
     pub resources: Options,
     pub request: Option<u64>,
     pub session_request: Option<u64>,
@@ -91,8 +171,7 @@ pub struct ReplyDraft {
     pub loaded_agent: Option<String>,
     pub directory: Option<Box<Directory>>,
     pub error: Option<String>,
-    pub references_open: bool,
-    pub kind: ReferenceKind,
+    pub reference_picker: Option<ReferencePicker>,
     pub query: String,
     pub selected: usize,
 }
@@ -104,27 +183,32 @@ impl ReplyDraft {
 
     pub fn close_popups(&mut self) {
         self.model.open = false;
-        self.references_open = false;
+        self.agent_picker.open = false;
+        self.reference_picker = None;
     }
 
-    pub fn visible_references(&self, i18n: desktop_i18n::I18n) -> Vec<(&Reference, String)> {
-        self.directory
-            .iter()
-            .flat_map(|directory| &directory.references)
-            .filter(|item| item.kind == self.kind)
-            .filter_map(|item| {
-                let label = if item.kind == ReferenceKind::Tool {
-                    desktop_chat_tools::state::localized_tool_name(i18n, &item.id)
-                } else {
-                    item.label.clone()
-                };
-                desktop_chat_tools::tool_selector::matches_query(
-                    &self.query,
-                    &[&label, &item.id, &item.description],
-                )
-                .then_some((item, label))
-            })
-            .collect()
+    pub fn can_pick_references(&self, agent: Option<&str>) -> bool {
+        self.request.is_none()
+            && agent.is_some()
+            && self.loaded_agent.as_deref() == agent
+            && self
+                .directory
+                .as_ref()
+                .and_then(|directory| directory.execution.as_ref())
+                .is_some_and(|execution| execution.acp_backend.is_none())
+    }
+
+    pub fn visible_references(
+        &self,
+        i18n: desktop_i18n::I18n,
+        kind: ReferenceKind,
+    ) -> Vec<(&Reference, String)> {
+        Reference::matching(
+            self.directory.iter().flat_map(|directory| &directory.references),
+            i18n,
+            kind,
+            &self.query,
+        )
     }
 
     pub fn options(&self) -> Options {
@@ -145,27 +229,30 @@ impl ReplyDraft {
     }
 
     fn settings_valid(&self, agent: &str) -> bool {
-        if self.agent.is_none() && self.options() == Options::default() {
+        if self.agent.is_none()
+            && self.model.model.is_none()
+            && self.options() == Options::default()
+        {
             return true;
         }
         self.request.is_none()
             && self.loaded_agent.as_deref() == Some(agent)
             && self.directory.as_ref().is_some_and(|directory| {
-                directory
-                    .execution
-                    .as_ref()
-                    .is_some_and(|execution| self.model.can_submit(execution.model_context()))
-                    && ReferenceKind::ALL.into_iter().all(|kind| {
-                        kind.ids(&self.resources).is_none_or(|ids| {
-                            !directory.unavailable.contains(&kind)
-                                && ids.iter().all(|id| {
-                                    directory
-                                        .references
-                                        .iter()
-                                        .any(|item| item.kind == kind && &item.id == id)
-                                })
-                        })
+                directory.execution.as_ref().is_some_and(|execution| {
+                    // With no overrides, the gateway resolves the selected agent's defaults.
+                    (self.model.model.is_none() && self.model.reasoning_effort.is_none())
+                        || self.model.can_submit(execution.model_context())
+                }) && ReferenceKind::ALL.into_iter().all(|kind| {
+                    kind.ids(&self.resources).is_none_or(|ids| {
+                        !directory.unavailable.contains(&kind)
+                            && ids.iter().all(|id| {
+                                directory
+                                    .references
+                                    .iter()
+                                    .any(|item| item.kind == kind && &item.id == id)
+                            })
                     })
+                })
             })
     }
 }

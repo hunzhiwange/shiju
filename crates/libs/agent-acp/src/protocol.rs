@@ -351,8 +351,14 @@ impl<H: Host> SessionBackend for VibeWindowBackend<H> {
         session_id: &str,
     ) -> Result<Option<agent_client_protocol::SessionModelState>, BackendError> {
         let bound = self.bound_session(session_id)?;
-        let selected = bound.model.lock().await.clone();
-        self.host.session_models(bound.scope, selected).await.map(Some)
+        let mut selected = bound.model.lock().await;
+        let models = self.host.session_models(bound.scope.clone(), selected.clone()).await?;
+        let current = models.current_model_id.0.as_ref();
+        if selected.as_str() != current && !current.is_empty() {
+            models::save_selection(&bound.scope, session_id, current).await?;
+            *selected = current.to_owned();
+        }
+        Ok(Some(models))
     }
 
     async fn set_session_model(
@@ -362,9 +368,16 @@ impl<H: Host> SessionBackend for VibeWindowBackend<H> {
     ) -> Result<agent_client_protocol::SessionModelState, BackendError> {
         let bound = self.bound_session(session_id)?;
         let mut selected = bound.model.lock().await;
+        if model_id.trim().is_empty() {
+            return Err(BackendError::InvalidRequest("model ID must not be empty".into()));
+        }
         let models = self.host.session_models(bound.scope.clone(), model_id.to_string()).await?;
-        models::save_selection(&bound.scope, session_id, model_id).await?;
-        *selected = model_id.to_string();
+        let current = models.current_model_id.0.as_ref();
+        if current.is_empty() {
+            return Err(BackendError::InvalidRequest("no default model available".into()));
+        }
+        models::save_selection(&bound.scope, session_id, current).await?;
+        *selected = current.to_owned();
         Ok(models)
     }
 

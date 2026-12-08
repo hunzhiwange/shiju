@@ -1,10 +1,14 @@
 use super::handoff_composer::{self, HandoffComposer};
-use super::view::{HandoffKind, handoff_destination, handoff_identity};
+use super::view::{
+    HandoffKind, handoff_destination, handoff_kind_picker, handoff_member, input_row,
+};
 use super::*;
 use desktop_assets::assets::Icon;
+use desktop_chat_input::input_panel::composer::ComposerAppearance;
 use desktop_i18n::I18n;
 use desktop_ui_controls::icons::default_acp_icon;
 use desktop_ui_controls::system_settings_common::{
+    SETTINGS_CONTROL_HEIGHT, SETTINGS_CONTROL_TEXT_SIZE,
     icons::{icon_btn_svg_style, icon_svg},
     settings_close_button, settings_divider, settings_panel_style,
 };
@@ -27,7 +31,7 @@ pub enum ProjectWorkflowDrawerEvent {
 pub(super) struct ProjectWorkflowDrawer {
     pub(super) path: String,
     is_modal: bool,
-    identities: Vec<HandoffIdentity>,
+    pub(super) identities: Vec<HandoffIdentity>,
     pub(super) step: Option<StepEditor>,
 }
 
@@ -211,6 +215,7 @@ pub fn project_drawer<'a>(
     state: &'a WorkflowManagerState,
     i18n: I18n,
     path: &'a str,
+    appearance: &ComposerAppearance<'a>,
 ) -> Element<'a, Message> {
     use ProjectWorkflowDrawerEvent::*;
 
@@ -251,10 +256,17 @@ pub fn project_drawer<'a>(
     .disabled(
         busy || state.lifecycles_loading || drawer.is_some_and(|drawer| drawer.step.is_some()),
     );
-    let controls = row![chooser, action(i18n.__("管理工作流"), Some(Manage)),]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .wrap();
+    let manage = button(
+        text(i18n.__("管理工作流"))
+            .size(SETTINGS_CONTROL_TEXT_SIZE)
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
+    )
+    .height(SETTINGS_CONTROL_HEIGHT)
+    .padding([0, 14])
+    .style(rounded_action_btn_style)
+    .on_press(event(Manage));
+    let controls = row![chooser, manage].spacing(8).align_y(Alignment::Center).wrap();
     let mut body = column![].spacing(6).width(Length::Fill);
     if let Some(error) =
         project.and_then(|project| project.error.as_ref()).or(state.lifecycles_error.as_ref())
@@ -275,7 +287,7 @@ pub fn project_drawer<'a>(
             body =
                 body.push(step_row(i18n, drawer, status, &step.handoff, busy, editing.is_some()));
             if let Some(editor) = editing {
-                let fields = step_fields(i18n, drawer, workflow, status, editor)
+                let fields = step_fields(i18n, drawer, workflow, status, editor, appearance)
                     .push(settings_divider())
                     .push(step_actions(i18n, editor, busy, EditStep(None)));
                 body = body.push(
@@ -299,10 +311,11 @@ pub fn project_drawer<'a>(
         .into()
 }
 
-pub(super) fn project_handoff_modal(
-    state: &WorkflowManagerState,
+pub(super) fn project_handoff_modal<'a>(
+    state: &'a WorkflowManagerState,
     i18n: I18n,
-) -> Option<Element<'_, Message>> {
+    appearance: &ComposerAppearance<'a>,
+) -> Option<Element<'a, Message>> {
     use desktop_ui_controls::system_settings_common::panels::{
         settings_error_banner, settings_modal_header, settings_modal_layout,
     };
@@ -318,19 +331,25 @@ pub(super) fn project_handoff_modal(
         muted(i18n.__("交接设置仅应用于当前项目。")),
     ]
     .spacing(4);
-    let header = settings_modal_header(
-        title,
-        settings_close_button(event(ProjectWorkflowDrawerEvent::Close)),
-    );
-    let mut body = step_fields(i18n, drawer, workflow, status, editor);
-    if let Some(error) = &project.error {
-        body = body.push(settings_error_banner(error.as_str()));
-    }
+    let header = column![
+        settings_modal_header(
+            title,
+            settings_close_button(event(ProjectWorkflowDrawerEvent::Close))
+        ),
+        settings_divider(),
+    ]
+    .spacing(10);
+    let body = step_fields(i18n, drawer, workflow, status, editor, appearance);
     let actions = step_actions(i18n, editor, project.busy, ProjectWorkflowDrawerEvent::Close);
+    let mut footer = column![settings_divider()].spacing(10).width(Length::Fill);
+    if let Some(error) = &project.error {
+        footer = footer.push(settings_error_banner(error.as_str()));
+    }
+    let footer = footer.push(container(actions.wrap()).align_right(Length::Fill));
     Some(
-        settings_modal_layout(header, body, Some(actions.into()))
+        settings_modal_layout(header, body, Some(footer.into()))
             .width(Length::Fill)
-            .max_width(620)
+            .max_width(940)
             .height(Length::Fill)
             .max_height(650)
             .into(),
@@ -363,30 +382,6 @@ fn step_row<'a>(
             }
         }
     };
-    let role = status.role;
-    let marker = match role {
-        StatusRole::Backlog => Icon::CircleDashed,
-        StatusRole::Planning
-        | StatusRole::Executing
-        | StatusRole::ReviewReady
-        | StatusRole::Review
-        | StatusRole::Merging => Icon::CircleHalf,
-        StatusRole::Done => Icon::CheckCircle,
-        StatusRole::Failed | StatusRole::Archived => Icon::XCircle,
-        StatusRole::Paused => Icon::PauseCircle,
-        _ => Icon::Circle,
-    };
-    let marker = icon_svg(marker, 15.0).style(move |theme, _| {
-        let palette = theme.extended_palette();
-        let color = match role {
-            StatusRole::Planning | StatusRole::Executing => palette.warning.strong.color,
-            StatusRole::ReviewReady | StatusRole::Review => palette.success.strong.color,
-            StatusRole::Done => palette.primary.strong.color,
-            StatusRole::Failed => palette.danger.strong.color,
-            _ => theme.palette().text.scale_alpha(0.62),
-        };
-        svg::Style { color: Some(color) }
-    });
     let trailing = row(icon)
         .push(muted(label))
         .extend(editable.then(|| {
@@ -397,7 +392,7 @@ fn step_row<'a>(
         .spacing(5)
         .align_y(Alignment::Center);
     let contents = row![
-        marker,
+        stage_role_icon(status.role),
         text(i18n.__(&status.label))
             .size(14)
             .width(Length::Fill)
@@ -420,62 +415,62 @@ fn step_row<'a>(
     }
 }
 
+pub(super) fn stage_role_icon(role: StatusRole) -> svg::Svg<'static> {
+    let icon = match role {
+        StatusRole::Backlog => Icon::CircleDashed,
+        StatusRole::Planning
+        | StatusRole::Executing
+        | StatusRole::ReviewReady
+        | StatusRole::Review
+        | StatusRole::Merging => Icon::CircleHalf,
+        StatusRole::Done => Icon::CheckCircle,
+        StatusRole::Failed | StatusRole::Archived => Icon::XCircle,
+        StatusRole::Paused => Icon::PauseCircle,
+        _ => Icon::Circle,
+    };
+    icon_svg(icon, 15.0).style(move |theme, _| {
+        let palette = theme.extended_palette();
+        let color = match role {
+            StatusRole::Planning | StatusRole::Executing => palette.warning.strong.color,
+            StatusRole::ReviewReady | StatusRole::Review => palette.success.strong.color,
+            StatusRole::Done => palette.primary.strong.color,
+            StatusRole::Failed => palette.danger.strong.color,
+            _ => theme.palette().text.scale_alpha(0.62),
+        };
+        svg::Style { color: Some(color) }
+    })
+}
+
 fn step_fields<'a>(
     i18n: I18n,
     drawer: &'a ProjectWorkflowDrawer,
     workflow: &TaskWorkflow,
     status: &OwnedStatusDefinition,
     editor: &'a StepEditor,
+    appearance: &ComposerAppearance<'a>,
 ) -> iced::widget::Column<'a, Message> {
     use ProjectWorkflowDrawerEvent::*;
     let change = |handoff| event(ChangeHandoff(handoff));
-    let current = HandoffKind::from(&editor.handoff);
-    let choices = [
-        (HandoffKind::Keep, "不交接", "负责人不变"),
-        (HandoffKind::Agent, "交给智能体", "任务进入时排队执行"),
-        (HandoffKind::Member, "交给成员", "只更新负责人"),
-    ];
-    let mut fields = column![text(i18n.__("进入时交给")).size(13)].spacing(7);
-    for (kind, label, hint) in choices {
-        let selected = kind == current;
-        let pick = iced::widget::radio(i18n.__(label), kind, Some(current), move |kind| {
-            change(kind.empty())
-        })
-        .size(16)
-        .text_size(13);
-        let mut choice = column![pick, container(muted(i18n.__(hint))).padding([0, 23])].spacing(5);
-        if selected {
-            if let StepHandoff::Member { member_id } = &editor.handoff {
-                choice = choice.push(handoff_identity(
-                    i18n,
-                    &drawer.identities,
-                    &editor.handoff,
-                    member_id,
-                    false,
-                    change,
-                ));
-            }
-            if let StepHandoff::Agent { agent_id, .. } = &editor.handoff {
-                choice = choice.push(handoff_identity(
-                    i18n,
-                    &drawer.identities,
-                    &editor.handoff,
-                    agent_id,
-                    true,
-                    change,
-                ));
-            }
+    let field = |label: &'static str, control: Element<'a, Message>| {
+        let label = text(i18n.__(label)).size(13);
+        if drawer.is_modal {
+            input_row(label, control)
+        } else {
+            column![label, control].spacing(4).into()
         }
-        fields =
-            fields.push(container(choice).width(Length::Fill).padding(8).style(move |theme| {
-                let mut style = settings_panel_style(theme);
-                if selected {
-                    let color = theme.extended_palette().primary.base.color;
-                    style.background = Some(color.scale_alpha(0.08).into());
-                    style.border.color = color.scale_alpha(0.55);
-                }
-                style
-            }));
+    };
+    let mode = handoff_kind_picker(i18n, &editor.handoff, false, change);
+    let fields = column![field("接手方式", mode)].width(Length::Fill).spacing(12);
+    if let StepHandoff::Member { member_id } = &editor.handoff {
+        return fields.push(field(
+            "成员",
+            column![
+                handoff_member(i18n, &drawer.identities, member_id, change),
+                muted(i18n.__("只更新负责人")),
+            ]
+            .spacing(4)
+            .into(),
+        ));
     }
     if let StepHandoff::Agent { instructions, completion_status_key, return_status_key, .. } =
         &editor.handoff
@@ -500,30 +495,47 @@ fn step_fields<'a>(
             change,
         );
         let target = HandoffTarget::Project;
-        fields = fields
-            .push(handoff_composer::view(i18n, target, &editor.handoff, editor.composer.as_ref())
-                .map(move |action| Message::WorkflowManager(
-                    WorkflowManagerMessage::HandoffComposer { target, action },
-                )))
-            .push(muted(i18n.__("智能体会收到这段说明和任务提示。")))
-            .push(column![text(i18n.__("完成后进入")).size(13), completion].spacing(4))
-            .push(column![text(i18n.__("打回时退回到")).size(13), send_back].spacing(4))
-            .push(action(
+        let scope = std::path::Path::new(&drawer.path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&drawer.path);
+        let project = row![icon_svg(Icon::FolderClosed, 15.0), text(scope).size(13)]
+            .spacing(6)
+            .align_y(Alignment::Center);
+        let composer = handoff_composer::view(
+            i18n,
+            target,
+            &editor.handoff,
+            editor.composer.as_ref(),
+            &drawer.identities,
+            Some(project.into()),
+            appearance.clone(),
+        );
+        let mut instructions_group = column![
+            composer,
+            muted(i18n.__("任务进入时排队执行")),
+            action(
                 i18n.__(if editor.preview_open {
                     "收起说明预览"
                 } else {
                     "预览智能体收到的说明"
                 }),
                 (!instructions.trim().is_empty()).then_some(TogglePreview),
-            ));
+            ),
+        ]
+        .spacing(7);
         if editor.preview_open && !instructions.trim().is_empty() {
-            fields = fields.push(
+            instructions_group = instructions_group.push(
                 container(muted(instructions))
                     .width(Length::Fill)
                     .padding(8)
                     .style(settings_panel_style),
             );
         }
+        return fields
+            .push(instructions_group)
+            .push(field("完成后进入", completion))
+            .push(field("退回时进入", send_back));
     }
     fields
 }

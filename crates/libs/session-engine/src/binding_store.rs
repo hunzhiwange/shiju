@@ -36,6 +36,26 @@ pub fn load_scoped_agent_keys<'a>(
     project: &str,
     sessions: impl Iterator<Item = &'a str>,
 ) -> Result<Vec<Option<String>>> {
+    project_scoped_bindings(home, tenant, project, sessions, |binding| binding.agent)
+}
+
+/// Read the display identity of each requested session in order.
+pub fn load_scoped_agent_identities<'a>(
+    home: &Path,
+    tenant: &TenantScope,
+    project: &str,
+    sessions: impl Iterator<Item = &'a str>,
+) -> Result<Vec<Option<vw_api_chat_identity::SessionAgentIdentity>>> {
+    project_scoped_bindings(home, tenant, project, sessions, |binding| binding.identity())
+}
+
+fn project_scoped_bindings<'a, T>(
+    home: &Path,
+    tenant: &TenantScope,
+    project: &str,
+    sessions: impl Iterator<Item = &'a str>,
+    project_binding: impl Fn(AgentBinding) -> T,
+) -> Result<Vec<Option<T>>> {
     let mut sessions = sessions.peekable();
     if sessions.peek().is_none() {
         return Ok(Vec::new());
@@ -44,7 +64,7 @@ pub fn load_scoped_agent_keys<'a>(
     sessions
         .map(|session| {
             let key = storage_key(tenant, project, session)?;
-            Ok(read_binding(&store, tenant, &key)?.map(|binding| binding.agent))
+            Ok(read_binding(&store, tenant, &key)?.map(&project_binding))
         })
         .collect()
 }

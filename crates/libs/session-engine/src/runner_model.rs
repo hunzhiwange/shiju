@@ -28,20 +28,8 @@ pub fn with_request_model_context<H: RunnerHost>(
     context
 }
 
-pub fn is_auto_model_request(model: Option<&str>) -> bool {
-    model.map(str::trim).is_none_or(|model| model.is_empty() || model.eq_ignore_ascii_case("auto"))
-}
-
-pub fn request_needs_image_input<H: RunnerHost>(req: &Request<H>) -> bool {
-    use agent_multimodal::parse_image_markers;
-
-    !parse_image_markers(&req.query).1.is_empty()
-        || req.history.iter().any(|message| !parse_image_markers(&message.content).1.is_empty())
-}
-
 pub fn resolve_request_model<H: RunnerHost>(
     req: &Request<H>,
-    config: &agent_config::runtime_schema::Config,
 ) -> Result<ResolvedRequestModel, String> {
     let acp_requested = is_acp_request(&req.options);
     let cli_local = acp_requested
@@ -68,42 +56,14 @@ pub fn resolve_request_model<H: RunnerHost>(
         .filter(|model| !H::is_acp_model(model))
         .cloned()
         .collect::<Vec<_>>();
-    let selected = if is_auto_model_request(req.model.as_deref()) {
-        let needs_image_input = request_needs_image_input::<H>(req);
-        let agent_key = req.options.get("agent").and_then(Value::as_str).map(str::trim);
-        let soft_preference = agent_key
-            .and_then(|key| config.agents.get(key))
-            .filter(|agent| !agent.provider.trim().is_empty() && !agent.model.trim().is_empty())
-            .map(|agent| model_selection::ModelReference::new(&agent.provider, &agent.model));
-        let supports_connection =
-            llm_runtime::prompt::acp_model_connection_filter(req.options["acp_agent"].as_str());
-        let candidates_for_selection = candidates
-            .iter()
-            .filter(|model| !acp_requested || supports_connection(model))
-            .map(|model| model_selection::ModelCandidate { provider_id: &model.provider_id, model })
-            .collect::<Vec<_>>();
-        let decision = model_selection::select_auto_model(
-            &model_selection::AutoModelSelectionRequest {
-                message: &req.query,
-                required_context: 0,
-                needs_tools: true,
-                needs_image_input,
-                needs_attachments: needs_image_input,
-                soft_preference,
-                query_classification: config.query_classification.clone(),
-                model_routes: config.model_routes.clone(),
-            },
-            &candidates_for_selection,
-        )
-        .map_err(|error| error.to_string())?;
-        candidates
-            .into_iter()
-            .find(|model| {
-                model.provider_id == decision.model.provider && model.id == decision.model.model
-            })
-            .ok_or_else(|| "Auto 模型选择结果不在 active 候选中".to_string())?
+    let default;
+    let requested = if model_types::uses_default_model(req.model.as_deref()) {
+        default = H::default_model()?;
+        default.as_str()
     } else {
-        let requested = req.model.as_deref().expect("non-auto request has a model").trim();
+        req.model.as_deref().expect("explicit model request").trim()
+    };
+    let selected = {
         let matches = candidates
             .into_iter()
             .filter(|candidate| {

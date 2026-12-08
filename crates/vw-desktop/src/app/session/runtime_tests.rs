@@ -30,12 +30,11 @@ fn sync_active_session_preferences_preserves_global_model_and_syncs_other_values
     let mut app = test_app();
     app.session_state.active_session_id = None;
     app.session_state.model = "unchanged".to_string();
-    app.session_state.auto_model = false;
     app.sync_active_session_preferences();
     assert_eq!(app.session_state.model, "unchanged");
-    assert!(!app.session_state.auto_model);
 
-    let mut runtime = SessionRuntimeState::with_defaults("session-model".to_string(), true);
+
+    let mut runtime = SessionRuntimeState::with_defaults("session-model".to_string());
     runtime.reasoning_effort = Some(vw_api_chat_identity::ReasoningEffortDto::High);
     runtime.acp_agent = Some("session-acp".to_string());
     runtime.acp_history_mode = AcpHistoryReplayMode::Recent;
@@ -46,7 +45,7 @@ fn sync_active_session_preferences_preserves_global_model_and_syncs_other_values
     app.sync_active_session_preferences();
 
     assert_eq!(app.session_state.model, "unchanged");
-    assert!(!app.session_state.auto_model);
+
     assert_eq!(app.session_state.reasoning_effort, Some(vw_api_chat_identity::ReasoningEffortDto::High));
     assert_eq!(app.session_state.acp_agent.as_deref(), Some("session-acp"));
     assert_eq!(app.session_state.acp_history_mode, AcpHistoryReplayMode::Recent);
@@ -115,7 +114,6 @@ fn acp_model_source_ui_round_trip_preserves_model_and_open_popover() {
     let runtime = app.current_session_runtime_mut();
     runtime.acp_agent = Some("claude".into());
     runtime.model = "provider/selected-model".into();
-    runtime.auto_model = false;
     assert_eq!(runtime.acp_model_source, AcpModelSource::SessionModel);
     for source in [AcpModelSource::CliLocal, AcpModelSource::SessionModel] {
         let _ = chat::update(&mut app, ChatMessage::AcpModelSourceSelected(source));
@@ -340,14 +338,13 @@ fn historical_session_model_restore_uses_latest_recorded_model() {
     let mut app = test_app();
     app.session_state.session_runtime_states.clear();
     app.session_state.model = "previous-session-model".to_string();
-    app.session_state.auto_model = false;
 
     app.prepare_historical_session_model("history");
     app.session_state.active_session_id = Some("history".to_string());
     app.sync_active_session_preferences();
 
     assert_eq!(app.session_state.model, "previous-session-model");
-    assert!(!app.session_state.auto_model);
+
     assert_eq!(app.get_session_runtime("history").model, "previous-session-model");
 
     let steps = vec![
@@ -383,7 +380,7 @@ fn historical_session_model_restore_uses_latest_recorded_model() {
     app.sync_active_session_preferences();
 
     assert_eq!(app.session_state.model, "previous-session-model");
-    assert!(!app.session_state.auto_model);
+
     let runtime = app.session_state.session_runtime_states.get("history").expect("history runtime");
     assert_eq!(runtime.model, "provider/history-model");
     assert_eq!(runtime.task_mode_model, "provider/history-model");

@@ -18,23 +18,12 @@ fn request_model_context_keeps_provider_and_model_together() {
 }
 
 #[test]
-fn request_model_context_retains_auto_selection_source() {
-    let context = session_engine::runner::with_request_model_context::<super::AgentRunnerHost>(
-        crate::app::agent::tools::ToolUseContext::new("parent", None),
-        Some("token-plan/qwen3.7-plus"),
-    )
-    .with_auto_model_selection(true);
-
-    assert!(context.model_selected_by_auto());
-}
-
-#[test]
 // 先确定模型再组装工具上下文，使能力筛选依据最终模型。
-fn processor_auto_resolves_model_before_tool_context() {
-    let req = request_with_session("auto-before-tools");
+fn processor_resolves_default_model_before_tool_context() {
+    let req = request_with_session("default-before-tools");
 
-    let resolved = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default())
-        .expect("Auto request should resolve before building tool context");
+    let resolved = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req)
+        .expect("The default should resolve before building tool context");
 
     assert!(resolved.model.contains('/'));
 }
@@ -43,7 +32,7 @@ fn processor_auto_resolves_model_before_tool_context() {
 fn processor_step_events_report_selected_model() {
     let req = request_with_session("selected-step-events");
 
-    let resolved = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default())
+    let resolved = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req)
         .expect("Auto request should resolve once for all processor events");
 
     assert_eq!(resolved.step_event_model(), Some(resolved.model.as_str()));
@@ -513,7 +502,7 @@ fn acp_context_preflight_preserves_large_prompt_without_local_compaction() {
         let original = messages.clone();
         let mut req = request_with_session("acp-context-preflight");
         req.options = serde_json::json!({ "acp_agent": agent, "acp_model_source": "cli_local" });
-        let model = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default())
+        let model = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req)
             .expect("resolve ACP model");
 
         let result = super::prepare_context_before_llm_step(
@@ -1683,7 +1672,7 @@ fn model_recovery_preflight_and_network_share_budget() {
             },
             |_| {
                 reads += 1;
-                session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default())
+                session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req)
             },
         )
     })
@@ -1751,7 +1740,7 @@ fn model_recovery_preflight_exhaustion_and_permanent_resolution_stop() {
     let result = provider::with_config_read_failures(&[std::io::ErrorKind::TimedOut; 3], || {
         budget.run(false, None, &mut |_| true, |_| {
             reads += 1;
-            session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default())
+            session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req)
         })
     });
     assert!(result.is_err());
@@ -1763,7 +1752,7 @@ fn model_recovery_preflight_exhaustion_and_permanent_resolution_stop() {
             super::super::recovery::RetryBudget::new(2, 0)
                 .run(false, None, &mut |_| true, |_| {
                     reads += 1;
-                    session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default())
+                    session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req)
                 })
                 .is_err()
         );
@@ -1774,7 +1763,7 @@ fn model_recovery_preflight_exhaustion_and_permanent_resolution_stop() {
         provider::with_config_read_failures(&[std::io::ErrorKind::PermissionDenied; 3], || {
             super::super::recovery::RetryBudget::new(2, 0).run(false, None, &mut |_| true, |_| {
                 reads += 1;
-                session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default())
+                session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req)
             })
         });
     assert!(result.is_err());
@@ -3107,7 +3096,7 @@ fn acp_model_source_routing_processor_rejects_missing_client_model() {
     let mut req = request_with_session("routing-processor");
     req.options = serde_json::json!({"acp_agent": "codex", "acp_model_source": "session_model"});
     req.model = Some("__missing_acp_source__/missing".into());
-    assert!(session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default()).is_err());
+    assert!(session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req).is_err());
 }
 
 #[test]
@@ -3115,7 +3104,7 @@ fn acp_model_source_routing_processor_local_does_not_resolve_client_model() {
     let mut req = request_with_session("routing-processor-local");
     req.options = serde_json::json!({"acp_agent": "codex", "acp_model_source": "cli_local"});
     req.model = Some("__missing_acp_source__/missing".into());
-    let resolved = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default()).unwrap();
+    let resolved = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req).unwrap();
     assert_eq!(resolved.model, "acp/codex");
 }
 
@@ -3131,7 +3120,7 @@ fn acp_model_source_routing_processor_freezes_real_model_for_step_events() {
     let mut req = request_with_session("routing-processor-snapshot");
     req.model = Some("model-recovery/original".into());
     req.options = serde_json::json!({"acp_agent": "codex", "acp_model_source": "session_model"});
-    let selected = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req, &crate::config::Config::default()).unwrap();
+    let selected = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req).unwrap();
     assert_eq!(selected.model, "model-recovery/original");
     assert_eq!(selected.step_event_model(), Some("model-recovery/original"));
     req.model = Some(selected.model.clone());

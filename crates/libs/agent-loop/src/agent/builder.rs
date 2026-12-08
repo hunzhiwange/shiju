@@ -9,7 +9,6 @@ use agent_security::SecurityPolicy;
 use tool_types::Tool;
 use anyhow::Result;
 use runtime_time::zones::NamedTimeZone as Tz;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// 代理构建器
@@ -28,7 +27,7 @@ use std::sync::Arc;
 /// # 可选字段
 ///
 /// 其他字段都有合理的默认值：
-/// - `model_name` - 默认为 "anthropic/claude-sonnet-4-20250514"
+/// - `model_name` - 未指定时使用默认模型
 /// - `temperature` - 默认为 0.7
 /// - `workspace_dir` - 默认为当前目录 "."
 /// - `prompt_builder` - 默认使用 `SystemPromptBuilder::with_defaults()`
@@ -75,9 +74,6 @@ pub struct AgentBuilder<H: super::AgentHost> {
     skills: Option<Vec<agent_skills::types::Skill>>,
     skills_prompt_mode: Option<agent_config::schema::SkillsPromptInjectionMode>,
     auto_save: Option<bool>,
-    classification_config: Option<config_routing::QueryClassificationConfig>,
-    available_hints: Option<Vec<String>>,
-    route_model_by_hint: Option<HashMap<String, String>>,
     multimodal_config: Option<config_tools::MultimodalConfig>,
     timezone: Option<Tz>,
 }
@@ -114,9 +110,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
             skills: None,
             skills_prompt_mode: None,
             auto_save: None,
-            classification_config: None,
-            available_hints: None,
-            route_model_by_hint: None,
             multimodal_config: None,
             timezone: None,
         }
@@ -200,24 +193,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
         self
     }
 
-    pub fn classification_config(
-        mut self,
-        classification_config: config_routing::QueryClassificationConfig,
-    ) -> Self {
-        self.classification_config = Some(classification_config);
-        self
-    }
-
-    pub fn available_hints(mut self, available_hints: Vec<String>) -> Self {
-        self.available_hints = Some(available_hints);
-        self
-    }
-
-    pub fn route_model_by_hint(mut self, route_model_by_hint: HashMap<String, String>) -> Self {
-        self.route_model_by_hint = Some(route_model_by_hint);
-        self
-    }
-
     pub fn multimodal_config(
         mut self,
         multimodal_config: config_tools::MultimodalConfig,
@@ -295,18 +270,13 @@ impl<H: super::AgentHost> AgentBuilder<H> {
                 .memory_loader
                 .unwrap_or_else(|| Box::new(DefaultMemoryLoader::default())),
             config,
-            model_name: self
-                .model_name
-                .unwrap_or_else(|| "anthropic/claude-sonnet-4-20250514".into()),
+            model_name: self.model_name.unwrap_or_default(),
             temperature: self.temperature.unwrap_or(0.7),
             workspace_dir,
             skills,
             skills_prompt_mode,
             auto_save: self.auto_save.unwrap_or(false),
             history: Vec::new(),
-            classification_config: self.classification_config.unwrap_or_default(),
-            available_hints: self.available_hints.unwrap_or_default(),
-            route_model_by_hint: self.route_model_by_hint.unwrap_or_default(),
             multimodal_config: self.multimodal_config.unwrap_or_default(),
             timezone: self.timezone.unwrap_or(runtime_time::zones::SHANGHAI),
             skill_session,

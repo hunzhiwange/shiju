@@ -118,11 +118,11 @@ pub fn attachment_button(
     attachment_trigger(i18n, files, max_images, max_image_size_mb, button_style, None, Message::Pick)
 }
 
-pub fn composer_add_button<M: Clone + 'static>(
+pub fn composer_add_button<'a, M: Clone + 'a>(
     expanded: bool,
     button_style: fn(&Theme, button::Status, bool) -> button::Style,
     on_press: M,
-) -> button::Button<'static, M> {
+) -> button::Button<'a, M> {
     button(
         container(Element::new(add_icon::AddIcon::new(expanded)))
             .width(Length::Fixed(ATTACH_BUTTON_SIZE))
@@ -135,14 +135,42 @@ pub fn composer_add_button<M: Clone + 'static>(
     .on_press(on_press)
 }
 
-pub fn menu_row<M: Clone + 'static>(
+pub fn composer_add_trigger<'a, M: Clone + 'a>(
+    open: bool,
+    button_style: fn(&Theme, button::Status, bool) -> button::Style,
+    on_press: M,
+    hint: Element<'a, M>,
+) -> Element<'a, M> {
+    let button = composer_add_button(open, button_style, on_press);
+    if open {
+        tooltip(button, Space::new().width(0).height(0), Position::Top)
+            .padding(0)
+            .style(|_| iced::widget::container::Style::default())
+            .into()
+    } else {
+        tooltip(button, hint, Position::Top).into()
+    }
+}
+
+pub fn reference_trigger<'a, M: Clone + 'a>(
+    i18n: I18n,
+    open: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let hint = container(text(i18n.__("添加引用")).size(12).color(Color::WHITE))
+        .style(tooltip_dark_style)
+        .padding([6, 8]);
+    composer_add_trigger(open, super::surface_styles::round_icon_button_style, on_press, hint.into())
+}
+
+pub fn menu_row<'a, M: Clone + 'a>(
     i18n: I18n,
     icon: ComposerIcon,
     label: &'static str,
     selected: bool,
     submenu: bool,
     action: M,
-) -> button::Button<'static, M> {
+) -> button::Button<'a, M> {
     let mut content = row![icon.svg(17.0), text(i18n.__(label)).size(13).width(Length::Fill)]
         .spacing(10)
         .align_y(iced::Alignment::Center);
@@ -160,6 +188,38 @@ pub fn menu_row<M: Clone + 'static>(
         .on_press(action)
 }
 
+/// The category menu used by the conversation's plus button and embedded composers.
+pub fn selection_menu<'a, M: Clone + 'a, K: Copy + PartialEq>(
+    i18n: I18n,
+    entries: impl IntoIterator<Item = (K, ComposerIcon, &'static str)>,
+    selected: Option<K>,
+    select: impl Fn(K) -> M,
+    submenu: impl Fn(K) -> Element<'a, M>,
+    footer: Option<Element<'a, M>>,
+) -> Element<'a, M> {
+    use desktop_ui_controls::overlays::SideOverlay;
+    use iced::widget::{column, mouse_area};
+
+    let mut categories = column![].spacing(3);
+    for (item, icon, label) in entries {
+        let event = select(item);
+        let active = selected == Some(item);
+        let trigger =
+            mouse_area(menu_row(i18n, icon, label, active, true, event.clone())).on_enter(event);
+        if active {
+            categories =
+                categories.push(SideOverlay::new(trigger, submenu(item)).show(true).gap(9.0));
+        } else {
+            categories = categories.push(trigger);
+        }
+    }
+    container(categories.extend(footer))
+        .padding(7)
+        .width(Length::Fixed(184.0))
+        .style(super::surface_styles::popover_style)
+        .into()
+}
+
 pub fn attachment_trigger<M: Clone + 'static>(
     i18n: I18n,
     files: &[String],
@@ -173,16 +233,6 @@ pub fn attachment_trigger<M: Clone + 'static>(
     let max_images = max_images.clamp(1, MAX_MULTIMODAL_IMAGES);
 
     let expanded_now = expanded == Some(true);
-    let attach_btn = composer_add_button(expanded_now, button_style, on_press);
-
-    // 开关菜单时保留同一棵控件树，旋转可以从当前角度反向继续。
-    if expanded_now {
-        return tooltip(attach_btn, Space::new().width(0).height(0), Position::Top)
-            .padding(0)
-            .style(|_| iced::widget::container::Style::default())
-            .into();
-    }
-
     let attach_tip = container(
         iced::widget::column![
             text(i18n.__(if expanded.is_some() { "添加文件、专家或技能" } else { "附件" }))
@@ -209,7 +259,7 @@ pub fn attachment_trigger<M: Clone + 'static>(
     .style(tooltip_dark_style)
     .padding([6, 8]);
 
-    tooltip(attach_btn, attach_tip, Position::Top).into()
+    composer_add_trigger(expanded_now, button_style, on_press, attach_tip.into())
 }
 
 pub(super) fn attachment_thumbnail<Message: 'static>(

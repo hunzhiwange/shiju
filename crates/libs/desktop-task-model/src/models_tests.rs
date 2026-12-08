@@ -7,7 +7,7 @@ fn test_module_is_wired() {
 
 #[test]
 fn normalize_model_and_agent_inputs_trim_and_map_defaults() {
-    assert_eq!(super::normalize_task_model_input("  "), super::TASK_MODEL_AUTO);
+    assert_eq!(super::normalize_task_model_input("  "), "");
     assert_eq!(super::normalize_task_model_input(" gpt-5 "), "gpt-5");
 
     assert_eq!(super::claude_model_alias(""), Some(super::CLAUDE_DEFAULT_MODEL_ALIAS));
@@ -307,7 +307,7 @@ fn task_board_settings_new_and_default_keep_exact_runtime_defaults() {
     assert_eq!(settings.scheduler_tick_interval_seconds, 1);
     assert_eq!(settings.auto_promote_tick_interval_seconds, 30);
     assert_eq!(settings.failed_retry_minutes, 20);
-    assert_eq!(settings.failed_retry_max_attempts, 10);
+    assert_eq!(settings.failed_retry_max_attempts, 3);
     assert_eq!(settings.running_timeout_minutes, 20);
     assert_eq!(settings.pr_submitted_stall_timeout_seconds, 30);
     assert_eq!(settings.workflow_id, crate::DEFAULT_TASK_WORKFLOW_ID);

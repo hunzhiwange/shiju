@@ -1,6 +1,7 @@
 //! Cron HTTP 请求及窗口缺失/null 区分。
 use agent_cron::schedule::input::deserialize_window_field;
 use serde::Deserialize;
+pub use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_chat_identity::ReasoningEffortDto;
 
 use crate::types::deserialize_nullable_patch;
@@ -99,6 +100,8 @@ pub struct CronAddBody {
 
     /// Agent 任务的推理强度覆盖。
     pub reasoning_effort: Option<ReasoningEffortDto>,
+    pub acp_model_source: Option<AcpModelSource>,
+    pub tool_ids: Option<Vec<String>>,
 
     /// Agent 任务使用的委托代理配置 key。
     #[serde(default)]
@@ -202,6 +205,10 @@ pub struct CronUpdateBody {
     /// 不传保留，null 恢复默认。
     #[serde(default, deserialize_with = "deserialize_nullable_patch")]
     pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch")]
+    pub acp_model_source: Option<Option<AcpModelSource>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch")]
+    pub tool_ids: Option<Option<Vec<String>>>,
 
     /// 新委托代理配置 key。
     pub agent: Option<String>,

@@ -32,21 +32,11 @@ pub fn select_agent<R>(
 pub fn select_model<R>(
     runtime: &mut SessionRuntimeState<R>,
     model: &str,
-    input: bool,
-) -> (String, bool) {
+) -> String {
     runtime.model = super::session::normalize_model(model);
-    runtime.auto_model = input && runtime.model == "auto";
     runtime.task_mode_model = runtime.model.clone();
-    (runtime.model.clone(), runtime.auto_model)
+    runtime.model.clone()
 }
-pub fn toggle_auto_model<R>(runtime: &mut SessionRuntimeState<R>, enabled: bool) -> (String, bool) {
-    runtime.auto_model = enabled;
-    if enabled {
-        runtime.task_mode_model = "auto".to_string();
-    }
-    (runtime.model.clone(), runtime.auto_model)
-}
-
 pub fn prepare_tool_selection<R>(runtime: &mut SessionRuntimeState<R>, started: bool) {
     if !started && !runtime.fork_agent_selected {
         runtime.agent = None;

@@ -6,9 +6,6 @@ use channel_support::prompt::{MEMORY_CONTEXT_MAX_CHARS, MEMORY_CONTEXT_ENTRY_MAX
 use agent_memory::{Memory, MemoryCategory, MemoryEntry};
 use tool_types::{Tool, ToolResult};
 use session_engine::instruction::{InstructionSource, Resolved};
-use model_selection::{
-    ModelReference, ModelSelectionDecision, ModelSelectionSource, ModelTaskProfile,
-};
 use serde_json::{Value, json};
 
 struct NamedTool(&'static str);
@@ -196,23 +193,10 @@ fn entrypoint_context_all_external_paths_share_agents_skill_contract() {
     assert!(!simple_gateway[0].content.contains("<available_skills>"));
 }
 
-#[test]
-fn selection_trace_redacts_prompt() {
-    let trace = model_selection_trace(&ModelSelectionDecision {
-        model: ModelReference::new("provider", "fast"),
-        source: ModelSelectionSource::Auto,
-        profile: ModelTaskProfile::Lightweight,
-        reason: "source=auto; prompt=private prompt text".to_string(),
-    });
-
-    assert!(trace.contains("provider/fast"));
-    assert_eq!(trace, "model=provider/fast; source=Auto; profile=Lightweight");
-    assert!(!trace.contains("private prompt text"));
-}
 
 #[test]
-fn channel_auto_uses_selected_model() {
-    assert_eq!(channel_model_request_model("channel-provider", "auto"), "auto");
+fn channel_keeps_unspecified_model_empty() {
+    assert_eq!(channel_model_request_model("channel-provider", ""), "");
     assert_eq!(
         channel_model_request_model("channel-provider", "selected"),
         "channel-provider/selected"

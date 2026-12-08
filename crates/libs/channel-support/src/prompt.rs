@@ -3,12 +3,8 @@ use crate::format::channel_delivery_instructions;
 
 pub fn channel_model_request_model(provider: &str, model: &str) -> String {
     let model = model.trim();
-    if model.is_empty() || model.eq_ignore_ascii_case("auto") {
-        return "auto".to_string();
-    }
-
     let provider = provider.trim();
-    if provider.is_empty() || model.contains('/') {
+    if model.is_empty() || provider.is_empty() || model.contains('/') {
         return model.to_string();
     }
 
@@ -80,15 +76,6 @@ use agent_util::truncate_with_ellipsis;
 pub const MEMORY_CONTEXT_MAX_ENTRIES: usize = 4;
 pub const MEMORY_CONTEXT_ENTRY_MAX_CHARS: usize = 800;
 pub const MEMORY_CONTEXT_MAX_CHARS: usize = 4_000;
-
-pub fn model_selection_trace(
-    decision: &model_selection::ModelSelectionDecision,
-) -> String {
-    format!(
-        "model={}/{}; source={:?}; profile={:?}",
-        decision.model.provider, decision.model.model, decision.source, decision.profile
-    )
-}
 
 pub fn should_skip_memory_context_entry(key: &str, content: &str) -> bool {
     // 跳过代理自动保存的条目，避免注入自己产生的上下文

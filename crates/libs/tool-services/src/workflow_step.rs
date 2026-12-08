@@ -21,6 +21,35 @@ enum Action {
     Complete,
     Return,
 }
+
+impl<H: tool_context::host::ContextHost> MoveWorkflowStepTool<H> {
+    pub fn call_in_context(
+        &self,
+        context: &tool_context::context::ToolUseContext<H>,
+        input: Value,
+    ) -> anyhow::Result<ToolCallResult> {
+        let args: Args = serde_json::from_value(input)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let owner = context
+                .run_worktree_owner()
+                .ok_or_else(|| anyhow::anyhow!("workflow action requires a scheduler run"))?;
+            let data = owner.move_workflow_step(context.session(), matches!(args.action, Action::Return))?;
+            Ok(ToolCallResult {
+                data: data.clone(),
+                model_result: data.clone(),
+                content_blocks: vec![vw_api_tools::ToolResultContentDto::Json { value: data }],
+                ..Default::default()
+            })
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (args, context);
+            anyhow::bail!("workflow action requires the native scheduler")
+        }
+    }
+}
+
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl<H: tool_context::host::ContextHost> Tool for MoveWorkflowStepTool<H> {
@@ -47,26 +76,8 @@ impl<H: tool_context::host::ContextHost> Tool for MoveWorkflowStepTool<H> {
     }
 
     async fn call(&self, input: Value) -> anyhow::Result<ToolCallResult> {
-        let args: Args = serde_json::from_value(input)?;
         let context = tool_context::context::current_tool_use_context::<H>()
             .ok_or_else(|| anyhow::anyhow!("missing tool context"))?;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let owner = context
-                .run_worktree_owner()
-                .ok_or_else(|| anyhow::anyhow!("workflow action requires a scheduler run"))?;
-            let data = owner.move_workflow_step(context.session(), matches!(args.action, Action::Return))?;
-            Ok(ToolCallResult {
-                data: data.clone(),
-                model_result: data.clone(),
-                content_blocks: vec![vw_api_tools::ToolResultContentDto::Json { value: data }],
-                ..Default::default()
-            })
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = (args, context);
-            anyhow::bail!("workflow action requires the native scheduler")
-        }
+        self.call_in_context(&context, input)
     }
 }

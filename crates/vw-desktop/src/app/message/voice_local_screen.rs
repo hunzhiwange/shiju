@@ -4,14 +4,16 @@ use vw_api_voice::ScreenPayload;
 
 pub(in crate::app::message::voice) fn screen_call(app: &App) -> Result<u128, &'static str> {
     let runtime = app.current_session_runtime();
-    let supported = !runtime.auto_model
-        && app.model_settings.providers.iter().any(|provider| {
+    let selected = app.chat_model_for_send(&runtime);
+    let supported = selected.as_deref().is_some_and(|selected| {
+        app.model_settings.providers.iter().any(|provider| {
             provider.models.iter().any(|model| {
                 model.enabled
-                    && format!("{}/{}", provider.id, model.id) == runtime.model
+                    && format!("{}/{}", provider.id, model.id) == selected
                     && model.detail["capabilities"]["input"]["image"].as_bool() == Some(true)
             })
-        });
+        })
+    });
     desktop_voice_ui::message::voice_local_chat::screen_call(
         app.voice.local_conversation.as_ref(), app.voice.conversation_scope == super::super::scope(app), app.session_state.active_session_id.as_deref(), app.voice.local_stop.is_some(), ready_to_send(app), supported,
     )

@@ -156,13 +156,12 @@ pub fn run<H: RunnerHost>(
         req.options["delegate_allowed_skills"] = json!(skills);
         req.options["delegate_default_allowed_skills"] = json!(skills);
     }
-    let model_selected_by_auto = !is_acp && is_auto_model_request(req.model.as_deref());
     let (provider_retries, provider_backoff_ms) = request_provider_retry_policy::<H>(&req);
     let mut initial_budget =
         crate::recovery::RetryBudget::new(if employee { 0 } else { provider_retries }, provider_backoff_ms);
     let selected_model =
         match initial_budget.run(is_acp, req.abort_token.as_ref(), &mut on_event, |_| {
-            resolve_request_model::<H>(&req, &config)
+            resolve_request_model::<H>(&req)
         }) {
             Ok(model) => model,
             Err(message) => {
@@ -209,7 +208,6 @@ pub fn run<H: RunnerHost>(
         &config,
         native_defaults,
         &selected_model,
-        model_selected_by_auto,
         &skill_workspace,
         &mut on_event,
     ) else {

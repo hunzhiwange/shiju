@@ -98,7 +98,6 @@ fn match_score(candidate: &SlashPaletteCandidate, query: &str) -> Option<i64> {
     let id = candidate.id.to_ascii_lowercase();
     let mut label = candidate.label.to_ascii_lowercase();
     let built_in = match candidate.id.as_str() {
-        "auto" if candidate.label == "Auto" => Some(("自动模型", "自动选择模型")),
         "" if candidate.label == "默认智能体" => Some(("默认智能体", "清除 ACP 选择")),
         _ => None,
     };

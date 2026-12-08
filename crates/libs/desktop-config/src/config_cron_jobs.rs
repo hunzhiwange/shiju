@@ -176,6 +176,8 @@ pub async fn add_cron_job_async(
     wake: bool,
     model: String,
     reasoning_effort: Option<ReasoningEffortDto>,
+    acp_model_source: Option<gateway_cron::AcpModelSource>,
+    tool_ids: Option<Vec<String>>,
     fallbacks: String,
     full_access: bool,
     delivery_enabled: bool,
@@ -273,6 +275,8 @@ pub async fn add_cron_job_async(
         "submitting cron job"
     );
     let reasoning_effort = reasoning_effort.filter(|_| job_type == "agent");
+    let acp_model_source = acp_model_source.filter(|_| job_type == "agent");
+    let tool_ids = tool_ids.filter(|_| job_type == "agent");
     let mut request = CronAddRequest {
         name,
         job_type,
@@ -285,6 +289,8 @@ pub async fn add_cron_job_async(
         session_target: Some(session_target.unwrap_or_default()),
         model,
         reasoning_effort,
+        acp_model_source,
+        tool_ids,
         agent,
         acp_agent,
         project_path,
@@ -326,6 +332,8 @@ pub async fn update_cron_job_async(
     wake: bool,
     model: String,
     reasoning_effort: Option<ReasoningEffortDto>,
+    acp_model_source: Option<gateway_cron::AcpModelSource>,
+    tool_ids: Option<Vec<String>>,
     fallbacks: String,
     full_access: bool,
     delivery_enabled: bool,
@@ -411,6 +419,8 @@ pub async fn update_cron_job_async(
     // Agent forms send an empty override to restore the executor's default.
     let model = if job_type == "agent" { Some(model.unwrap_or_default()) } else { model };
     let reasoning_effort = (job_type == "agent").then_some(reasoning_effort);
+    let acp_model_source = (job_type == "agent").then_some(acp_model_source);
+    let tool_ids = (job_type == "agent").then_some(tool_ids);
     let fallbacks = fallbacks.or_else(|| (job_type == "agent").then(Vec::new));
     let mut request = CronUpdateRequest {
         name,
@@ -424,6 +434,8 @@ pub async fn update_cron_job_async(
         session_target: Some(session_target.unwrap_or_default()),
         model,
         reasoning_effort,
+        acp_model_source,
+        tool_ids,
         agent,
         acp_agent,
         project_path: Some(project_path.unwrap_or_default()),

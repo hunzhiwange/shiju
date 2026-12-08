@@ -102,6 +102,7 @@ impl AcpClient {
             client_name: "vibewindow-acp-client".to_string(),
             client_version: product_version::VERSION.to_string(),
             mcp_servers: Vec::new(),
+            workflow_mcp: None,
             permission_mode: PermissionMode::ApproveAll,
             full_access: false,
             non_interactive_permissions: None,
@@ -149,6 +150,12 @@ impl AcpClient {
     /// 设置创建、加载或恢复会话时传递给代理的 MCP 服务器列表。
     pub fn with_mcp_servers(mut self, mcp_servers: Vec<acp::McpServer>) -> Self {
         self.mcp_servers = mcp_servers;
+        self
+    }
+
+    /// Attach the gateway's current workflow MCP grant to the ACP session.
+    pub fn with_workflow_mcp(mut self, server: Option<acp::McpServerHttp>) -> Self {
+        self.workflow_mcp = server;
         self
     }
 

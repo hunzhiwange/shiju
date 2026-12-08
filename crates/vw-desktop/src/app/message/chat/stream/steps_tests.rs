@@ -86,7 +86,7 @@ fn tool_timing_lifecycle_handler_updates_active_step() {
 #[test]
 fn processing_timer_includes_gap_while_llm_timer_pauses_between_steps() {
     let mut runtime =
-        crate::app::state::SessionRuntimeState::with_defaults("model".to_string(), false);
+        crate::app::state::SessionRuntimeState::with_defaults("model".to_string());
     let start = web_time::Instant::now();
 
     runtime.request_lifecycle.processing_timer.start_at(start);

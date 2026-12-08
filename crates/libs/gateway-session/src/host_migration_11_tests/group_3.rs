@@ -138,3 +138,63 @@ async fn task_pool_recovery_collector_keeps_shutdown_failure_after_done() {
             .contains("execution shutdown unconfirmed")
     );
 }
+
+#[tokio::test]
+async fn task_reply_posts_only_text_after_the_last_tool_or_model_step() {
+    use serde_json::json;
+
+    for task_reply in [true, false] {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        for event in [
+            json!({"type": "chat.step_start", "step_index": 0}),
+            json!({"type": "chat.delta", "delta": "An earlier model step.\n"}),
+            json!({"type": "chat.step_start", "step_index": 1}),
+            json!({"type": "chat.delta", "delta": "I will inspect this.\n<th"}),
+            json!({"type": "chat.delta", "delta": "ink>Internal reasoning "}),
+            json!({"type": "chat.tool", "kind": "start", "step_index": 1}),
+            json!({"type": "chat.tool", "kind": "complete", "step_index": 1}),
+            json!({"type": "chat.delta", "delta": "continued here.</think>\n\n"}),
+            json!({"type": "chat.delta", "delta": "最终结论。\n\n- 保留 Markdown"}),
+            json!({"type": "chat.delta", "delta": "\n<thinking>More reasoning</thinking>"}),
+            json!({"type": "chat.step_finish", "step_index": 1}),
+            json!({"type": "chat.done", "message_id": "answer"}),
+        ] {
+            tx.send(event).unwrap();
+        }
+        drop(tx);
+        let mut tool_events = 0;
+        let result = collect_scheduler_payloads(rx, task_reply, |event| {
+            if event["type"] == "chat.tool" {
+                tool_events += 1;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(tool_events, 2);
+        assert_eq!(result.message_id.as_deref(), Some("answer"));
+        if task_reply {
+            assert_eq!(result.output, "最终结论。\n\n- 保留 Markdown");
+        } else {
+            assert!(result.output.contains("An earlier model step."));
+            assert!(result.output.contains("<think>Internal reasoning continued here.</think>"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn task_reply_without_a_final_answer_does_not_publish_progress() {
+    use serde_json::json;
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    for event in [
+        json!({"type": "chat.delta", "delta": "I will check this.\n"}),
+        json!({"type": "chat.post_tool_round", "step_index": 0}),
+        json!({"type": "chat.delta", "delta": "<think>Internal notes</think>\n"}),
+        json!({"type": "chat.done"}),
+    ] {
+        tx.send(event).unwrap();
+    }
+    drop(tx);
+    let result = collect_scheduler_payloads(rx, true, |_| {}).await.unwrap();
+    assert!(result.output.is_empty());
+}

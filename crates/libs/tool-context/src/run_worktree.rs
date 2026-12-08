@@ -15,6 +15,7 @@ pub trait RunWorktreePort: Send + Sync {
 pub struct RunWorktreeOwner {
     port: Arc<dyn RunWorktreePort>,
     step_authority: StepAuthority,
+    workflow_run: bool,
 }
 
 #[derive(Clone)]
@@ -30,7 +31,16 @@ enum StepAuthority {
 }
 impl RunWorktreeOwner {
     pub fn new(owner: impl RunWorktreePort + 'static) -> Self {
-        Self { port: Arc::new(owner), step_authority: StepAuthority::Inherited }
+        Self { port: Arc::new(owner), step_authority: StepAuthority::Inherited, workflow_run: false }
+    }
+
+    pub fn for_workflow_run(mut self) -> Self {
+        self.workflow_run = true;
+        self
+    }
+
+    pub fn can_mount_workflow_mcp(&self, session: &str) -> bool {
+        self.workflow_run && self.can_move_workflow_step(session)
     }
 
     pub fn without_step_actions(mut self) -> Self {

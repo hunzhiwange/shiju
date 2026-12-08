@@ -186,7 +186,6 @@ fn voice_task_11_local_preserves_model_history_and_permission_policy() {
     for current in [&mut ordinary_app, &mut app] {
         let runtime = current.current_session_runtime_mut();
         runtime.model = "voice-test-selected-model".into();
-        runtime.auto_model = false;
         runtime.full_access_initialized = true;
         runtime.full_access_overridden = true;
         runtime.full_access_enabled = false;

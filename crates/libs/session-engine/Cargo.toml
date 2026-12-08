@@ -28,7 +28,6 @@ tool-agents = { path = "../tool-agents" }
 session-store = { path = "../session-store" }
 vw-api-tools = { path = "../api-tools" }
 tool-assembly = { path = "../tool-assembly" }
-model-selection = { path = "../model-selection" }
 todo-types = { path = "../todo-types" }
 vw-api-acp-model = { path = "../api-acp-model" }
 tracing = "0.1"

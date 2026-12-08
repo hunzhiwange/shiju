@@ -125,7 +125,7 @@ pub fn prepare_send_input<R>(
         };
     }
     let acp_model_source = runtime.acp_model_source;
-    let model = if runtime.auto_model
+    let model = if runtime.model.is_empty()
         || (runtime.acp_agent.is_some() && acp_model_source == AcpModelSource::CliLocal)
     {
         None

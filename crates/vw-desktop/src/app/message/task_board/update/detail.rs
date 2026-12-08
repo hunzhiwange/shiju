@@ -14,7 +14,7 @@ use desktop_task_board::board::{full_task_title, numbered_title};
 use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::ACTIVITY_NEWEST_FIRST_PREF_KEY;
 use desktop_task_board::detail::{
-    COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentEditDraft, CommentEditorMenuAction,
+    COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentDraft, CommentEditDraft, CommentEditorMenuAction,
     CommentTarget, Event, Field, Operation, PROMPT_EDITOR_ID, PROPERTY_INPUT_ID,
     PromptContextMenuEvent, PromptDraft,
     PromptToolbarMenu, PropertySubmission,
@@ -31,6 +31,7 @@ use iced::Task;
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
     AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
+    AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskLogDto,
     AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as IssueLink,
     AgentSchedulerTaskMetadataPatchDto, AgentSchedulerTaskMetadataUpdateRequest,
     AgentSchedulerTaskPropertyKind as PropertyKind, AgentSchedulerTaskPropertyValue as PropertyValue,
@@ -67,6 +68,59 @@ pub(super) fn open(app: &mut App) -> Task<Message> {
     request(app, Operation::Load, None)
 }
 
+pub(super) fn sync_activity(
+    app: &mut App,
+    project: &str,
+    logs: &[AgentSchedulerTaskLogDto],
+    cursor: Option<i64>,
+) -> Task<Message> {
+    let state = &mut app.task_board.detail;
+    let Some(task) = app.task_board.task_board_viewing_logs.as_ref().filter(|task| {
+        task.id == state.task_id && state.project == project && !task.deleted
+    }) else {
+        return Task::none();
+    };
+    let mut refresh_board = false;
+    for log in logs.iter().filter(|log| cursor.is_none_or(|cursor| log.seq_no > cursor)) {
+        let changes = log.field_changes.as_ref();
+        let fields_changed = changes.is_some_and(|changes| !changes.changes.is_empty());
+        let renamed = log.title_change.as_ref().is_some_and(|title| title.to != task.description);
+        let status_changed = log.from_status_key.as_ref().zip(log.to_status_key.as_ref())
+            .is_some_and(|(from, to)| from != to && to.as_str() != task.status.to_string_key());
+        let at_or_after_snapshot = u64::try_from(log.timestamp_ms.0)
+            .is_ok_and(|timestamp| timestamp >= task.updated_at_ms);
+        if at_or_after_snapshot {
+            refresh_board |= renamed || fields_changed || status_changed;
+        }
+
+        let activity = changes.and_then(|changes| changes.activity.as_ref());
+        state.activity_refresh_pending |= match activity {
+            Some(Activity::WorkLogAdded { work_log_id }) => {
+                state.data.as_ref().map_or(at_or_after_snapshot, |detail| {
+                    !detail.collaboration.time_tracking.work_logs.iter().any(|log| log.id == *work_log_id)
+                })
+            }
+            _ => (activity.is_some() || fields_changed) && state.data.as_ref()
+                .map_or(at_or_after_snapshot, |detail| log.timestamp_ms >= detail.updated_at_ms),
+        };
+    }
+
+    let board = if refresh_board {
+        sync_task_board_gateway_snapshot(project.to_owned())
+    } else {
+        Task::none()
+    };
+    Task::batch([refresh_activity(app), board])
+}
+
+fn refresh_activity(app: &mut App) -> Task<Message> {
+    let state = &mut app.task_board.detail;
+    if state.request.is_some() || !std::mem::take(&mut state.activity_refresh_pending) {
+        return Task::none();
+    }
+    request(app, Operation::RefreshActivity, None)
+}
+
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     let refresh_comment = matches!(&event, Event::Loaded { request, result: Ok(_) }
         if app.task_board.detail.request.is_some_and(|(pending, _)| pending == *request));
@@ -79,6 +133,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     let updated = update_event(app, event);
     Task::batch([
         updated,
+        refresh_activity(app),
         if refresh_images { refresh_prompt_images(app) } else { Task::none() },
         if refresh_comment { execution::refresh_comment(app) } else { Task::none() },
         if refresh_comment { reply::refresh_selected_sessions(app) } else { Task::none() },
@@ -95,8 +150,38 @@ pub(super) fn refresh_prompt_images(_app: &mut App) -> Task<Message> {
     Task::none()
 }
 
+fn comment_draft(app: &mut App, target: CommentTarget) -> &mut CommentDraft {
+    use crate::app::config::{gateway_client_endpoint, preferences_scope};
+    use desktop_chat_input::input_panel::execution_model_picker::Picker;
+    use desktop_task_board::detail::reply::ReplyDraft;
+
+    let board = &mut app.task_board;
+    let default_agent = board.detail.data.as_ref().and_then(|data| data.reply_agent.as_deref());
+    board.detail.comment_drafts.entry(target).or_insert_with(|| {
+        let scope = preferences_scope(&gateway_client_endpoint());
+        let Some(preferences) = board.detail_reply_preferences.get(&scope) else {
+            return CommentDraft::default();
+        };
+        CommentDraft {
+            delivery: if preferences.comment_only {
+                CommentDelivery::CommentOnly
+            } else {
+                CommentDelivery::Automatic
+            },
+            reply: ReplyDraft {
+                agent: preferences.agent.clone(),
+                model: Picker::new(
+                    preferences.model_for(preferences.agent.as_deref().or(default_agent)),
+                    None,
+                ),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    })
+}
+
 fn update_event(app: &mut App, event: Event) -> Task<Message> {
-    use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode};
 
     let event = match event {
         Event::TaskCopied { project_path, request, result } => {
@@ -744,15 +829,14 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 }
             };
             let uploaded = result.uploaded.len();
-            let editor = target
-                .filter(|target| uploaded > 0 && state.comment_target_exists(target))
-                .map(|target| {
-                    let editor = target.editor_id();
-                    let draft = state.comment_drafts.entry(target).or_default();
-                    draft.file_ids.extend(result.uploaded.iter().map(|file| file.id.clone()));
-                    draft.comment_id = None;
-                    editor
-                });
+            let target =
+                target.filter(|target| uploaded > 0 && state.comment_target_exists(target));
+            if let Some(target) = &target {
+                let draft = comment_draft(app, target.clone());
+                draft.file_ids.extend(result.uploaded.iter().map(|file| file.id.clone()));
+                draft.comment_id = None;
+            }
+            let state = &mut app.task_board.detail;
             if let Some(detail) = &mut state.data {
                 detail.attachments.extend(result.uploaded);
             }
@@ -771,15 +855,20 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                     "附件上传完成，成功 %u 个，失败 %u 个。%s",
                     vec![uploaded.into(), result.failures.len().into(), error.clone().into()],
                 ),
-                None if uploaded > 0 && editor.is_none() => app.show_localized_toast(
+                None if uploaded > 0 && target.is_none() => app.show_localized_toast(
                     ToastKind::Success,
                     "已上传 %u 个附件",
                     vec![uploaded.into()],
                 ),
                 None => Task::none(),
             };
-            let focus = editor.map_or_else(Task::none, iced::widget::operation::focus);
-            return Task::batch([poll, logs, toast, focus]);
+            let composer = target.map_or_else(Task::none, |target| {
+                Task::batch([
+                    iced::widget::operation::focus(target.editor_id()),
+                    reply::ensure_directory(app, target),
+                ])
+            });
+            return Task::batch([poll, logs, toast, composer]);
         }
         Event::AttachmentMenu { target, show } => {
             if show && state.data.as_ref().is_some_and(|detail| detail.attachments.iter().any(|file| file.id == target.id)) {
@@ -1046,7 +1135,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             }
             let data = match result {
                 Ok(data) => data,
-                Err(_) if operation == Operation::PollReplies => return poll_replies(state),
+                Err(_) if matches!(operation, Operation::PollReplies | Operation::RefreshActivity) => {
+                    return poll_replies(state);
+                }
                 Err(error) => {
                     state.load_failed = operation == Operation::Load && state.data.is_none();
                     if matches!(
@@ -1170,10 +1261,12 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             let reply_status = |comment: &vw_api_agent_scheduler::AgentSchedulerTaskCommentDto| {
                 comment.agent_turn.as_ref().map(|turn| turn.status)
             };
-            let reply_progressed = operation == Operation::PollReplies
+            let activity_changed = operation == Operation::PollReplies
                 && state.data.as_ref().is_some_and(|previous| {
-                    previous.collaboration.comments.iter().map(reply_status)
-                        .ne(data.collaboration.comments.iter().map(reply_status))
+                    previous.collaboration.time_tracking.revision
+                        != data.collaboration.time_tracking.revision
+                        || previous.collaboration.comments.iter().map(reply_status)
+                            .ne(data.collaboration.comments.iter().map(reply_status))
                 });
             if data.parent_task_id.is_none() || parent_changed {
                 state.phase_picker_open = false;
@@ -1220,7 +1313,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
             let poll = poll_replies(state);
-            let logs = if reply_progressed || matches!(
+            let logs = if activity_changed || matches!(
                 operation,
                 Operation::SaveField | Operation::SaveTimeTracking | Operation::AddIssueLink
                     | Operation::RemoveIssueLink | Operation::Unlink | Operation::DeleteAttachment
@@ -1271,12 +1364,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.thread_menu = None;
             state.comment_editor_menu = None;
             let editor_id = target.editor_id();
-            state.comment_drafts.entry(target.clone()).or_default();
+            comment_draft(app, target.clone());
             let focus = iced::widget::operation::focus(editor_id);
-            if app.task_board.composer_modes.get(ComposerEntry::Reply) == ComposerMode::Advanced {
-                return Task::batch([focus, reply::ensure_directory(app, target)]);
-            }
-            return focus;
+            return Task::batch([focus, reply::ensure_directory(app, target)]);
         }
         Event::CollapseComment(target) if state.can_collapse_comment(&target) => {
             state.comment_drafts.remove(&target);
@@ -1368,14 +1458,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 draft.comment_id = None;
             }
         }
-        Event::SetReplyComposerMode(mode) if !task.archived && !task.deleted => {
-            state.close_reply_popups();
-            let save = app.save_task_composer_mode(ComposerEntry::Reply, mode);
-            if mode == ComposerMode::Advanced {
-                return Task::batch([save, reply::refresh_advanced(app)]);
-            }
-            return save;
-        }
         Event::ReplyOptions(target, action) if !task.archived && !task.deleted => {
             return reply::update(app, target, action);
         }
@@ -1396,7 +1478,11 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::CloseReplyMenu => state.reply_menu_target = None,
         Event::SelectReplyMode(target, mode)
-            if state.reply_menu_target.as_ref() == Some(&target) =>
+            if !task.archived
+                && !task.deleted
+                && state.reply_menu_target.as_ref() == Some(&target)
+                && state.posting_comment.as_ref() != Some(&target)
+                && state.comment_target_exists(&target) =>
         {
             let Some(draft) = state.comment_drafts.get(&target) else { return Task::none() };
             if mode.is_some_and(|mode| !state.reply_mode_allowed(draft, mode)) {
@@ -1417,6 +1503,8 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 draft.comment_id = None;
                 draft.delivery = delivery;
             }
+            // The preference records whether to reply. Restart still belongs to this turn.
+            return app.remember_task_comment_delivery(mode.is_none());
         }
         Event::PostComment(target)
             if !task.archived
@@ -1433,7 +1521,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,
-                    "回复的智能体、模型或引用不可用，请检查高级选项。",
+                    "回复的智能体、模型或引用不可用。",
                     vec![],
                 );
             }

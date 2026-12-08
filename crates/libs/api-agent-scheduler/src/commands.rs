@@ -1089,6 +1089,9 @@ pub struct AgentSchedulerTaskExecutionDto {
     pub stage: String,
     pub started_at_ms: TimestampMs,
     pub model: Option<String>,
+    /// Display identity captured by the execution session when it was bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_binding: Option<vw_api_chat_identity::SessionAgentIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

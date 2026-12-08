@@ -201,11 +201,7 @@ pub fn candidates(
     if input.started {
         return SlashPaletteCandidates { skills, tools, mcps, ..Default::default() };
     }
-    let mut models = vec![SlashPaletteCandidate {
-        id: "auto".into(),
-        label: "Auto".into(),
-        description: Some("自动选择模型".into()),
-    }];
+    let mut models = Vec::new();
     for provider in input.providers {
         for model in provider.models.iter().filter(|model| model.enabled) {
             models.push(SlashPaletteCandidate {

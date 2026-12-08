@@ -20,6 +20,8 @@ pub fn job(id: &str) -> CronJobDto {
         prompt: None,
         model: None,
         reasoning_effort: None,
+        acp_model_source: None,
+        tool_ids: None,
         agent: None,
         acp_agent: None,
         project_path: None,

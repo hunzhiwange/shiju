@@ -269,7 +269,7 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::CronEditorSkillToggled { .. }
         | SettingsMessage::CronAddFromConversation
         | SettingsMessage::CronWorkspaceResolved { .. }
-        | SettingsMessage::CronSkillCatalogLoaded { .. }
+        | SettingsMessage::CronComposerCatalogLoaded { .. }
         | SettingsMessage::CronTemplateSelected(_)
         | SettingsMessage::CronList(_)
         | SettingsMessage::CronListFilterChanged(_)

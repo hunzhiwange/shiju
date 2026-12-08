@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use super::{now_ms, TaskExecutorBackend, TASK_MODEL_AUTO};
+use super::{now_ms, TaskExecutorBackend};
 
 /// TaskStatus 枚举描述该模块支持的 TaskStatus 取值集合。
 ///
@@ -201,7 +201,7 @@ impl Default for Task {
             id: generate_task_id(),
             priority: 999,
             assignee: "VibeWindow".to_string(),
-            model: TASK_MODEL_AUTO.to_string(),
+            model: String::new(),
             executor: TaskExecutorBackend::default(),
             description: String::new(),
             prompt: String::new(),
@@ -236,7 +236,7 @@ impl Task {
             id: generate_task_id(),
             priority,
             assignee: "VibeWindow".to_string(),
-            model: TASK_MODEL_AUTO.to_string(),
+            model: String::new(),
             executor: TaskExecutorBackend::default(),
             description: String::new(),
             prompt: String::new(),

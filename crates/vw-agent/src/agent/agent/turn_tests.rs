@@ -28,10 +28,6 @@ async fn turn_executes_tool_calls_and_returns_final_response() {
     agent_loop::agent::test_support::turn_tests::turn_executes_tool_calls_and_returns_final_response::<crate::agent::loop_::core::skills::NativeCoreSkillHost>().await;
 }
 #[tokio::test]
-async fn turn_routes_classified_message_to_hint_model() {
-    agent_loop::agent::test_support::turn_tests::turn_routes_classified_message_to_hint_model::<crate::agent::loop_::core::skills::NativeCoreSkillHost>().await;
-}
-#[tokio::test]
 async fn turn_propagates_provider_error() {
     agent_loop::agent::test_support::turn_tests::turn_propagates_provider_error::<crate::agent::loop_::core::skills::NativeCoreSkillHost>().await;
 }

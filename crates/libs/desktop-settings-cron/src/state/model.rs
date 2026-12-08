@@ -1,7 +1,13 @@
 use iced::widget::text_editor;
-use std::collections::BTreeSet;
+use desktop_chat_input::input_panel::execution_model_picker as models;
+use desktop_settings_providers::state::ProviderModelsSummary;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource, AcpModelSourceCapability, AcpSessionModelSelection,
+};
 use vw_api_chat_identity::ReasoningEffortDto;
 use super::{CronFrequency, CronHistoryState, CronScheduleDraft};
+
+pub(crate) const MODEL_PICKER_ID: &str = "cron-editor-model";
 /// 定时任务设置面板状态
 ///
 /// 管理 Cron 定时任务功能的配置。
@@ -66,14 +72,35 @@ pub enum CronEditorTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CronEditorReference {
+    Agent,
+    Tool,
+    Skill,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CronEditorPicker {
     Model,
     Agent,
+    Tools,
     Skills,
+    References(Option<CronEditorReference>),
     Project,
     Permission,
     Repeat { keyboard_index: Option<usize> },
     Validity(super::ValidityPicker),
+}
+
+impl CronEditorPicker {
+    pub(crate) fn reference(self) -> Option<CronEditorReference> {
+        match self {
+            Self::Agent => Some(CronEditorReference::Agent),
+            Self::Tools => Some(CronEditorReference::Tool),
+            Self::Skills => Some(CronEditorReference::Skill),
+            Self::References(reference) => reference,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -85,10 +112,11 @@ pub enum CronEditorPickerAction {
     ProjectSelected(String),
     BrowseProject,
     PermissionSelected(bool),
-    ModelSelected(String),
-    ToggleModelProvider(String),
-    ReasoningEffortSelected(Option<ReasoningEffortDto>),
+    Model(models::Action),
     AgentSelected { id: String, backend: Option<String> },
+    ToggleTool(String),
+    ResetTools,
+    ClearReferences,
     RepeatSelected(super::CronScheduleRule),
     RepeatFocused(usize),
     Validity(super::ValidityAction),
@@ -113,6 +141,9 @@ pub struct CronJobDraft {
     pub command_editor: text_editor::Content,
     pub prompt: String,
     pub skills: Vec<String>,
+    pub tool_ids: Option<Vec<String>>,
+    pub acp_model_source: Option<AcpModelSource>,
+    pub model_picker: models::Picker,
     pub editor_tab: CronEditorTab,
     pub editor_picker: Option<CronEditorPicker>,
     pub editor_picker_query: String,
@@ -157,6 +188,9 @@ impl Default for CronJobDraft {
             command_editor: text_editor::Content::new(),
             prompt: String::new(),
             skills: Vec::new(),
+            tool_ids: None,
+            acp_model_source: None,
+            model_picker: models::Picker::default(),
             editor_tab: CronEditorTab::Basic,
             editor_picker: None,
             editor_picker_query: String::new(),
@@ -180,6 +214,48 @@ impl Default for CronJobDraft {
             delivery_best_effort: true,
             delete_after_run: false,
         }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CronExecutionCatalog {
+    pub models: Option<Vec<ProviderModelsSummary>>,
+    pub default_model: Option<String>,
+    pub acp_backend: Option<String>,
+    pub acp_sources: Option<Vec<AcpModelSourceCapability>>,
+    pub tools: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CronComposerCatalog {
+    pub execution: Result<CronExecutionCatalog, String>,
+    pub skills: Result<Vec<crate::system_settings_cron::SkillChoice>, String>,
+}
+
+impl CronExecutionCatalog {
+    pub(crate) fn model_context<'a>(
+        catalog: Option<&'a Result<Self, String>>,
+        draft_backend: &'a str,
+    ) -> models::Context<'a> {
+        let directory = catalog.and_then(|value| value.as_ref().ok());
+        let backend = directory.and_then(|value| value.acp_backend.as_deref())
+            .or_else(|| (!draft_backend.is_empty()).then_some(draft_backend));
+        let agent = match backend {
+            Some(backend) => models::Agent::Acp {
+                backend,
+                sources: directory.and_then(|value| value.acp_sources.as_deref()),
+                native_efforts: None,
+            },
+            None => models::Agent::ShiJu {
+                default_model: directory.and_then(|value| value.default_model.as_deref()),
+            },
+        };
+        let catalog = match catalog {
+            None => models::Catalog::Loading,
+            Some(_) => directory.and_then(|value| value.models.as_deref())
+                .map_or(models::Catalog::Unavailable, models::Catalog::Ready),
+        };
+        models::Context { agent, catalog }
     }
 }
 
@@ -228,7 +304,7 @@ pub enum CronDeleteTarget {
 #[derive(Debug, Clone)]
 pub struct CronSettingsState {
     pub show_add_modal: bool,
-    pub collapsed_model_providers: BTreeSet<String>,
+    pub execution_catalog: Option<Result<CronExecutionCatalog, String>>,
     pub show_cron_templates: bool,
     pub skill_catalog: Vec<crate::system_settings_cron::SkillChoice>,
     pub skill_catalog_request: Option<iced::task::Handle>,
@@ -331,7 +407,7 @@ impl Default for CronSettingsState {
     fn default() -> Self {
         Self {
             show_add_modal: false,
-            collapsed_model_providers: BTreeSet::new(),
+            execution_catalog: None,
             show_cron_templates: false,
             skill_catalog: Vec::new(),
             skill_catalog_request: None,
@@ -380,6 +456,32 @@ pub fn valid_skill_reference(id: &str) -> bool {
 }
 
 impl CronJobDraft {
+    pub fn agent_id(&self) -> std::borrow::Cow<'_, str> {
+        let agent = self.agent.trim();
+        let backend = self.acp_agent.trim();
+        match (agent, backend) {
+            ("", "") => "main".into(),
+            ("", backend) => format!("acp-{backend}").into(),
+            (agent, _) => agent.into(),
+        }
+    }
+
+    pub(crate) fn model_picker(&self, context: models::Context<'_>) -> models::Picker {
+        let source = self.acp_model_source.or_else(|| {
+            (!self.model.trim().is_empty()).then_some(AcpModelSource::SessionModel)
+        });
+        let selection = source.map(|source| AcpSessionModelSelection {
+            source,
+            provider_id: self.model.split_once('/').map(|(provider, _)| provider.to_owned()),
+            model: (!self.model.trim().is_empty()).then(|| self.model.clone()),
+        });
+        let mut picker = self.model_picker.clone();
+        picker.restore_selection(models::Picker::new(selection, self.reasoning_effort));
+        picker.reconcile(context);
+        picker.open = self.editor_picker == Some(CronEditorPicker::Model);
+        picker
+    }
+
     pub(crate) fn preview_ready(&self) -> bool {
         !self.preview_loading && matches!(&self.preview, Some(Ok(p)) if !p.candidates.is_empty())
     }

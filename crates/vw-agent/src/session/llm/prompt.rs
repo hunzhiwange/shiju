@@ -33,14 +33,6 @@ pub(crate) fn is_acp_model(model: &provider::Model) -> bool {
     ensure_host();
     llm_runtime::prompt::is_acp_model(model)
 }
-pub(crate) async fn resolve_auto_model(
-    message: &str,
-    options: &Value,
-    needs_tools: bool,
-) -> Result<provider::Model, String> {
-    ensure_host();
-    llm_runtime::prompt::resolve_auto_model(message, options, needs_tools).await
-}
 pub(crate) fn model_limit_for_request(
     model: Option<String>,
     options: &Value,

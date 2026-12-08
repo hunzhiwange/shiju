@@ -1,17 +1,23 @@
 //! Backend-advertised session options, using the shared settings modal controls.
+use desktop_assets::assets::Icon;
+use desktop_ui_controls::animated_switch::animated_switch;
 use desktop_ui_controls::system_settings_common::{
     help::settings_hover_help_label,
     rounded_action_btn_style, settings_close_button, settings_field_label, settings_modal_header,
     settings_modal_layout_with_scroll_id,
     settings_modal_overlay_with_escape, settings_muted_text_style,
 };
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_i18n::I18n;
 use super::session_lock_tooltip;
-use iced::widget::{Space, button as action, column, container, row, text};
+use iced::widget::{Id, Space, button as action, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Length, Theme};
 
 use super::styles::selectable_list_button_style;
 use super::surface_styles::BOTTOM_BAR_ICON_BUTTON_SIZE;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
+};
 use vw_api_acp_model::acp_session::{AcpOptionKind, AcpSessionOption, AcpSessionOptions, AcpSessionSelection};
 
 #[derive(Debug, Clone)]
@@ -224,30 +230,96 @@ pub fn source_controls<'a, Message: Clone + 'static>(
     help: impl FnOnce(&'static str, String) -> Element<'a, Message>,
     emit: fn(Action) -> Message,
 ) -> Element<'a, Message> {
-    let i18n = runtime.i18n;
-    use vw_api_acp_model::acp_model_source::{
-        AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
+    let (choices, description) = model_source_choices(runtime, started);
+    let mut controls = column![help("模型来源", description)].spacing(6);
+    for choice in choices {
+        controls = controls.push(model_source_option(
+            choice.label,
+            choice.selected,
+            choice.enabled.then(|| emit(Action::AcpModelSourceSelected(choice.source))),
+        ));
+    }
+    controls.into()
+}
+
+pub fn source_switch<'a, Message: Clone + 'static>(
+    runtime: &OptionsState<'_>,
+    started: bool,
+    emit: fn(Action) -> Message,
+) -> Element<'a, Message> {
+    let (choices, description) = model_source_choices(runtime, started);
+    let on_switch = choices
+        .iter()
+        .find(|choice| choice.enabled)
+        .map(|choice| emit(Action::AcpModelSourceSelected(choice.source)));
+    let current = Some(runtime.acp_model_source);
+    let label = model_source_label(runtime.i18n, current);
+    let description = format!("{} · {label}\n\n{description}", runtime.i18n.__("当前"));
+    model_source_switch(runtime.i18n, current, on_switch, description, None)
+}
+
+pub(super) fn model_source_label(i18n: I18n, source: Option<AcpModelSource>) -> &'static str {
+    i18n.__(match source {
+        Some(AcpModelSource::SessionModel) => "客户端模型",
+        Some(AcpModelSource::CliLocal) => "智能体原生模型",
+        None => "模型来源",
+    })
+}
+
+pub(super) fn model_source_switch<'a, Message: Clone + 'static>(
+    i18n: I18n,
+    current: Option<AcpModelSource>,
+    on_switch: Option<Message>,
+    description: String,
+    focus_id: Option<Id>,
+) -> Element<'a, Message> {
+    let icon = match current {
+        Some(AcpModelSource::SessionModel) => Icon::LayoutTextWindow,
+        Some(AcpModelSource::CliLocal) => Icon::Robot,
+        None => Icon::ArrowRepeat,
     };
-    let client = i18n.__("客户端模型");
-    let native = i18n.__("智能体原生模型");
-    let mut description = i18n.__(
-        "客户端模型：使用当前供应商与模型，无需重复填写密钥\n智能体原生模型：使用执行主机上的配置与登录状态",
-    ).to_owned();
-    let mut controls = column![].spacing(6);
-    for (source, label) in
-        [(AcpModelSource::SessionModel, client), (AcpModelSource::CliLocal, native)]
-    {
-        let capability =
-            runtime.acp_options.model_source_capabilities.iter().find(
-                |capability| match capability {
-                    AcpModelSourceCapability::Supported { source: value }
-                    | AcpModelSourceCapability::Unsupported { source: value, .. } => {
-                        *value == source
-                    }
-                },
-            );
-        let reason = match capability {
-            Some(AcpModelSourceCapability::Unsupported { reason, .. }) => Some(match reason {
+    let switch = animated_switch(
+        model_source_label(i18n, current),
+        icon,
+        current == Some(AcpModelSource::CliLocal),
+        on_switch.clone(),
+    );
+    let switch = match (focus_id, on_switch) {
+        (Some(id), Some(action)) => super::composer::focusable_trigger(switch, id, action),
+        _ => switch,
+    };
+    let details = container(text(description).size(12).wrapping(text::Wrapping::WordOrGlyph))
+        .max_width(320);
+    tooltip(switch, details, tooltip::Position::Bottom)
+        .gap(6)
+        .padding(8)
+        .style(tooltip_dark_style)
+        .into()
+}
+
+struct ModelSourceChoice {
+    source: AcpModelSource,
+    label: &'static str,
+    selected: bool,
+    enabled: bool,
+}
+
+fn model_source_choices(
+    runtime: &OptionsState<'_>,
+    started: bool,
+) -> ([ModelSourceChoice; 2], String) {
+    let i18n = runtime.i18n;
+    let mut description = model_source_description(i18n).to_owned();
+    let choices = [AcpModelSource::SessionModel, AcpModelSource::CliLocal].map(|source| {
+        let label = model_source_label(i18n, Some(source));
+        let capability = runtime.acp_options.model_source_capabilities.iter().find(|capability| {
+            match capability {
+                AcpModelSourceCapability::Supported { source: value }
+                | AcpModelSourceCapability::Unsupported { source: value, .. } => *value == source,
+            }
+        });
+        if let Some(AcpModelSourceCapability::Unsupported { reason, .. }) = capability {
+            let reason = match reason {
                 AcpModelSourceRejectionReason::UnsupportedCli
                     if source == AcpModelSource::SessionModel
                         && runtime.acp_options.verified_cli_release.is_some() =>
@@ -255,35 +327,20 @@ pub fn source_controls<'a, Message: Clone + 'static>(
                     "网关当前未提供客户端模型能力，请检查平台和 ACP 安装。"
                 }
                 reason => reason.message(),
-            }),
-            _ => None,
-        };
-        let selected = runtime.acp_model_source == source;
-        let control =
-            action(text(format!("{}{}", if selected { "✓ " } else { "" }, label)).size(13))
-                .width(Length::Fill)
-                .padding([8, 10])
-                .style(move |theme: &Theme, status| {
-                    let mut style = selectable_list_button_style(theme, status, selected);
-                    if !selected && status == iced::widget::button::Status::Disabled {
-                        style.text_color = theme.palette().text.scale_alpha(0.55);
-                    }
-                    style
-                })
-                .on_press_maybe(
-                    (matches!(capability, Some(AcpModelSourceCapability::Supported { .. }))
-                        && !selected
-                        && !started
-                        && !runtime.is_requesting
-                        && !runtime.acp_options_pending
-                        && !runtime.source_pending)
-                    .then_some(emit(Action::AcpModelSourceSelected(source))),
-                );
-        controls = controls.push(control);
-        if let Some(reason) = reason {
+            };
             description.push_str(&format!("\n{label} ({})", i18n.__(reason)));
         }
-    }
+        let selected = runtime.acp_model_source == source;
+        ModelSourceChoice {
+            source,
+            label,
+            selected,
+            enabled: matches!(capability, Some(AcpModelSourceCapability::Supported { .. }))
+                && !selected
+                && !started
+                && options_editable(runtime),
+        }
+    });
     let status = if started {
         "会话开始后无法更改。如需更换，请新建会话。"
     } else if runtime.source_pending {
@@ -293,7 +350,31 @@ pub fn source_controls<'a, Message: Clone + 'static>(
     };
     description.push_str("\n\n");
     description.push_str(i18n.__(status));
-    column![help("模型来源", description), controls].spacing(6).into()
+    (choices, description)
+}
+
+pub(super) fn model_source_option<'a, M: Clone + 'a>(
+    label: &str,
+    selected: bool,
+    on_pick: Option<M>,
+) -> iced::widget::Button<'a, M> {
+    action(text(format!("{}{}", if selected { "✓ " } else { "" }, label)).size(13))
+        .width(Length::Fill)
+        .padding([8, 10])
+        .style(move |theme: &Theme, status| {
+            let mut style = selectable_list_button_style(theme, status, selected);
+            if !selected && status == iced::widget::button::Status::Disabled {
+                style.text_color = theme.palette().text.scale_alpha(0.55);
+            }
+            style
+        })
+        .on_press_maybe(on_pick)
+}
+
+pub(super) fn model_source_description(i18n: I18n) -> &'static str {
+    i18n.__(
+        "客户端模型：使用当前供应商与模型，无需重复填写密钥\n智能体原生模型：使用执行主机上的配置与登录状态",
+    )
 }
 
 pub(crate) fn permission_section<'a, Message: Clone + 'static>(

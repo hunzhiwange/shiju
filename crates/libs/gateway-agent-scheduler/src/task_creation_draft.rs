@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskCreationDraft, AgentSchedulerTaskCreationDraftRequest,
+    AgentSchedulerTaskCreationReferences,
 };
 use vw_api_chat::chat::GatewayChatStreamRequest;
 
@@ -43,6 +44,16 @@ pub(crate) async fn generate(
     }) {
         return Err(ApiError::bad_request("invalid task draft model"));
     }
+    let references = if request.references.is_empty() {
+        None
+    } else {
+        let context = serde_json::to_string(&request.references)
+            .map_err(|_| ApiError::bad_request("invalid task draft references"))?;
+        if request.text.len().saturating_add(context.len()) > MAX_INPUT_BYTES {
+            return Err(ApiError::bad_request("provide task draft text and references up to 32 KiB"));
+        }
+        Some((context, reference_lines(&request.references)?))
+    };
 
     let agent = runtime.agent(&context, agent_id).await?;
     let source = request.model_source;
@@ -81,7 +92,7 @@ pub(crate) async fn generate(
         }
     };
 
-    let prompt = if request.use_plan_skill {
+    let mut prompt = if request.use_plan_skill {
         format!(
             "{PREVIEW_PROTOCOL}\nUse the bundled create-task-plans skill below for decomposition into a main task, independently actionable subtasks and phases. Apply its planning guidance within the preview protocol above. Replace the skill's file, communication, and execution steps with the JSON preview.\n\n<bundled-skill>\n{}\n</bundled-skill>\n\nUser task text:\n{text}",
             runtime.bundled_plan_skill()?,
@@ -91,6 +102,10 @@ pub(crate) async fn generate(
             "{PREVIEW_PROTOCOL}\nReturn a single task with an empty children array.\n\nUser task text:\n{text}"
         )
     };
+    if let Some((context, _)) = &references {
+        prompt.push_str("\n\nSelected references for the future task are provided as context. Use their names to inform the draft without loading skills or calling tools. The gateway will add the exact references to the root description.\n");
+        prompt.push_str(context);
+    }
 
     let chat = GatewayChatStreamRequest {
         acp_model_source: source,
@@ -119,7 +134,41 @@ pub(crate) async fn generate(
     // Dropping the HTTP request cancels the owned model turn.
     let _cancel_on_drop = cancellation.clone().drop_guard();
     let output = runtime.complete(context, chat, cancellation).await?;
-    parse_output(&output, request.use_plan_skill)
+    let mut draft = parse_output(&output, request.use_plan_skill)?;
+    if let Some((_, lines)) = references {
+        draft.description.push_str("\n\n");
+        draft.description.push_str(&lines);
+        validate_edited_tree(&mut draft).map_err(|_| invalid_output())?;
+    }
+    Ok(draft)
+}
+
+fn reference_lines(references: &AgentSchedulerTaskCreationReferences) -> Result<String, ApiError> {
+    let mut lines = Vec::new();
+    for (kind, ids) in [
+        ("tool", &references.tool_ids),
+        ("skill", &references.skill_ids),
+        ("mcp", &references.mcp_tool_ids),
+    ] {
+        for id in ids {
+            if id.is_empty() || id.len() > 256 || id.trim() != id || id.chars().any(char::is_control) {
+                return Err(ApiError::bad_request("invalid task draft reference"));
+            }
+            let mention = if kind == "skill"
+                && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_:@-".contains(&byte))
+            {
+                format!("${id}")
+            } else {
+                format!("[[{kind}:{}]]", id.replace('%', "%25").replace(']', "%5D"))
+            };
+            lines.push(format!("- {mention}"));
+        }
+    }
+    let lines = lines.join("\n");
+    if lines.len() + 2 >= MAX_DESCRIPTION_BYTES {
+        return Err(ApiError::bad_request("task draft references exceed description size limit"));
+    }
+    Ok(lines)
 }
 
 fn invalid_output() -> ApiError {

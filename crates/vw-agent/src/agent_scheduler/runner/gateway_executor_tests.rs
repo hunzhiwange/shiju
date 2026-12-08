@@ -79,6 +79,66 @@ fn gateway_executor_execute_propagates_stream_collection_error() -> Result<()> {
     task_scheduler::gateway_executor_contract_tests::gateway_executor_execute_propagates_stream_collection_error::<SchedulerGatewayHost>()
 }
 
+#[tokio::test]
+async fn task_execution_logs_use_the_session_binding_from_the_run_project() -> Result<()> {
+    use gateway_agent_scheduler::{AgentSchedulerGateway, store_gateway::StoreBackedAgentSchedulerGateway};
+    use task_scheduler::domain::AgentSchedulerContext;
+    use vw_api_agent_scheduler::AgentSchedulerScope;
+    use vw_api_transport::{ProjectId, ProjectScope};
+
+    let workspace = tempfile::tempdir()?;
+    let tenant = crate::session::ui_store::current_tenant_scope();
+    let project = "execution-identity-project";
+    let scope = ProjectScope::new(tenant.clone(), ProjectId(project.into()))?;
+    let context = AgentSchedulerContext::new(AgentSchedulerScope::new(scope), workspace.path())?;
+    let gateway = StoreBackedAgentSchedulerGateway::<SchedulerGatewayHost>::default();
+    let task_id = TaskId::new("execution-identity")?;
+    let run_id = RunId::new("local-run-execution-identity")?;
+    gateway.store.initialize_project(&context)?;
+    gateway.store.create_task(&context, finite_task(&task_id)?)?;
+    let claimed = gateway.store.claim_task_run(
+        &context,
+        ClaimTaskRunRequest {
+            task_id: task_id.clone(),
+            run_id: run_id.clone(),
+            lease_acquired_at_ms: TimestampMs(10),
+            lease_expires_at_ms: Some(TimestampMs(20)),
+        },
+    )?;
+    assert!(claimed.is_some());
+    append_gateway_stream_payload_task_log(
+        &gateway.store,
+        &context,
+        &task_id,
+        &run_id,
+        TimestampMs(12),
+        &json!({"type": "chat.step_start", "step_index": 0, "model": "fixture/shared"}),
+    )?;
+
+    let session = gateway_execution_session_id(&task_id, &run_id);
+    let definition = config_agent::AgentDefinitionConfig {
+        label: Some("Review agent".into()),
+        runtime: config_agent_profile::AgentRuntime::Acp { backend: "codex".into() },
+        ..Default::default()
+    };
+    let binding =
+        crate::session::agent_binding::AgentBinding::from_definition("review".into(), &definition);
+    let home = crate::global::paths().home.clone();
+    let save = session_engine::binding_store::save_scoped;
+    save(home.clone(), tenant.clone(), "another-project", &session, &binding).await?;
+    let logs = gateway
+        .task_logs(context.clone(), task_id.as_str().into())
+        .await
+        .expect("task logs");
+    assert!(logs.executions[0].agent_binding.is_none());
+
+    save(home, tenant, project, &session, &binding).await?;
+    let logs = gateway.task_logs(context, task_id.as_str().into()).await.expect("task logs");
+    assert_eq!(logs.executions[0].agent_binding.as_ref(), Some(&binding.identity()));
+    assert_eq!(logs.executions[0].model.as_deref(), Some("fixture/shared"));
+    Ok(())
+}
+
 #[test]
 fn gateway_real_chat_client_is_disabled_in_unit_tests() -> Result<()> {
     let chat = RealGatewayChatStreamClient;
@@ -94,6 +154,61 @@ fn gateway_real_chat_client_is_disabled_in_unit_tests() -> Result<()> {
     .expect_err("real chat stream is disabled");
     assert!(chat_error.to_string().contains("disabled in tests"));
     Ok(())
+}
+
+#[tokio::test]
+async fn task_pool_background_run_preserves_loopback_subscription_authorization() {
+    use axum::{
+        Router,
+        body::{Body, to_bytes},
+        extract::ConnectInfo,
+        http::{Request, header},
+        middleware::from_fn,
+        routing::get,
+    };
+    use std::net::SocketAddr;
+    use task_scheduler::runner::gateway_executor::GatewayExecutorHost;
+    use tower::ServiceExt;
+
+    let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                tokio::spawn(SchedulerGatewayHost::scope_execution(async {
+                    tokio::task::spawn_blocking(SchedulerGatewayHost::scope_blocking_execution(
+                        || {
+                            run_gateway_future(
+                                "task pool authorization probe",
+                                SchedulerGatewayHost::scope_execution(async {
+                                    Ok(chatgpt::local_enabled_for_test())
+                                }),
+                            )
+                        },
+                    ))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                }))
+                .await
+                .unwrap()
+                .to_string()
+            }),
+        )
+        .layer(from_fn(chatgpt::local_gateway));
+
+    for (forwarded, expected) in [(false, "true"), (true, "false")] {
+        let mut request = Request::builder()
+            .uri("/")
+            .header(header::HOST, "127.0.0.1")
+            .extension(ConnectInfo("127.0.0.1:12345".parse::<SocketAddr>().unwrap()));
+        if forwarded {
+            request = request.header(header::FORWARDED, "for=192.0.2.1");
+        }
+        let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(response.into_body(), 16).await.unwrap();
+        assert_eq!(&body[..], expected.as_bytes());
+    }
 }
 
 
@@ -445,6 +560,7 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
     use gateway_session::message_host::MessageHost;
     use gateway_session::stream_runtime_acceptance_host::RuntimeAcceptanceHost;
     use vw_api_acp_model::acp_model_source::AcpModelSource;
+    use vw_api_task_lifecycle::step_workflow::StepAgentExecutionOptions;
 
     let _env = Host::env_lock().lock().await;
     let _fixture = Host::recovery("https://example.test/v1", None).await;
@@ -458,30 +574,34 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
     let result = Host::with_tenant_instance(tenant, directory.clone(), move || {
         Box::pin(async move {
             for (index, source, model) in [
-                (0, AcpModelSource::CliLocal, None),
-                (1, AcpModelSource::SessionModel, Some("model-recovery/original")),
+                (0, Some(AcpModelSource::CliLocal), None),
+                (1, Some(AcpModelSource::SessionModel), Some("model-recovery/original")),
+                (2, None, None),
             ] {
                 let mut request = execution_request(Some("handoff-codex"), None).unwrap();
                 request.run_id = RunId::new(format!("handoff-acp-{workflow_enabled}-{index}")).unwrap();
                 request.workspace.path.clone_from(&directory);
                 request.model = model.map(str::to_owned);
                 request.reasoning_effort = Some(vw_api_chat_identity::ReasoningEffortDto::High);
-                request.workflow_execution =
-                    Some(serde_json::from_value(json!({
-                        "acp_model_source": source,
-                        "workflow_enabled": workflow_enabled,
-                    })).unwrap());
+                request.workflow_execution = Some(StepAgentExecutionOptions {
+                    acp_model_source: source,
+                    workflow_enabled,
+                    ..Default::default()
+                });
                 let mut body = gateway_local_agent_stream_request(&request);
                 if workflow_enabled {
                     task_plan_runner::enable_plan_modes(body.options.as_mut().unwrap().as_object_mut().unwrap());
                 }
                 let session = body.session_id.as_ref().unwrap().0.clone();
-                let denied =
-                    gateway_session::stream::prepare_gateway_agent_request::<Host>(&mut body, None)
-                        .await
-                        .err()
-                        .expect("public options must be rejected");
-                assert!(denied.message.contains("server-owned"));
+                for background_access in [None, Some(false)] {
+                    let denied = gateway_session::stream::prepare_gateway_agent_request::<Host>(
+                        &mut body,
+                        background_access,
+                    )
+                    .await
+                    .expect_err("unowned handoff options must be rejected");
+                    assert!(denied.message.contains("server-owned"));
+                }
                 let context = Arc::new(
                     crate::tools::ToolUseContext::new(&session, Some(directory.clone()))
                         .with_run_worktree_owner(crate::tools::RunWorktreeOwner::new(
@@ -519,10 +639,13 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
                 .await;
                 let mut capabilities = vw_api_acp_model::acp_session::AcpSessionOptions::default();
                 crate::session::llm::annotate_acp_model_source(&mut capabilities, "codex");
+                let expected_source = source.unwrap_or(AcpModelSource::SessionModel);
                 if let Some(reason) = capabilities.model_source_capabilities.iter().find_map(|cap| {
                     use vw_api_acp_model::acp_model_source::AcpModelSourceCapability::Unsupported;
                     match cap {
-                        Unsupported { source: rejected, reason } if *rejected == source => Some(reason),
+                        Unsupported { source: rejected, reason } if *rejected == expected_source => {
+                            Some(reason)
+                        }
                         _ => None,
                     }
                 }) {
@@ -532,13 +655,38 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
                 let resolved = resolved?;
                 assert_eq!(resolved.agent.as_deref(), Some("handoff-codex"));
                 assert_eq!(resolved.acp_backend.as_deref(), Some("codex"));
-                assert_eq!(resolved.model.as_deref(), model);
-                assert_eq!(body.acp_model_source, source);
-                let options = body.options.unwrap();
-                assert_eq!(options["full_access"], false);
+                if source.is_some() {
+                    assert_eq!(resolved.model.as_deref(), model);
+                }
+                assert_eq!(body.acp_model_source, expected_source);
+                let options = body.options.as_ref().unwrap();
+                assert_eq!(options["full_access"], true);
                 assert_eq!(options["acp_non_interactive_permissions"], "deny");
-                assert_eq!(options["acp_permission_mode"], "approve-reads");
+                assert_eq!(options["acp_permission_mode"], "approve-all");
                 assert_eq!(options["acp_session_config"]["reasoning_effort"], "high");
+
+                if !workflow_enabled {
+                    let reply_session = format!(
+                        "{}handoff-acp-{index}",
+                        vw_api_chat::chat::TASK_REPLY_SESSION_PREFIX,
+                    );
+                    body.session_id = Some(reply_session.clone().into());
+                    let reply_context = Arc::new(
+                        crate::tools::ToolUseContext::new(&reply_session, Some(directory.clone()))
+                            .as_task_reply(),
+                    );
+                    crate::tools::scope_tool_use_context(
+                        reply_context,
+                        gateway_session::stream::prepare_gateway_agent_request::<Host>(
+                            &mut body,
+                            Some(false),
+                        ),
+                    )
+                    .await?;
+                    let options = body.options.unwrap();
+                    assert_eq!(options["full_access"], false);
+                    assert_eq!(options["acp_permission_mode"], "approve-reads");
+                }
             }
             Ok(())
         })

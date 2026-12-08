@@ -31,7 +31,8 @@ fn bottom_bar_groups_session_tabs_apart_from_actions() {
         Some(spacer()),
         Some(spacer()),
         false,
-    );
+    )
+    .view();
     let children = normal.as_widget().children();
     assert_eq!(children.len(), 3);
     assert_eq!(children[1].children.len(), 5);
@@ -64,10 +65,12 @@ async fn bottom_bar_keeps_requesting_actions_on_one_line() {
         Some(cancel_button(i18n, 0)),
         Some(send_button(i18n, ChatSendBehavior::Queue, false, true, false, false, true)),
         false,
-    );
-    let renderer = <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
-        .await
-        .expect("headless renderer");
+    )
+    .view();
+    let renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .expect("headless renderer");
     let mut tree = Tree::new(bar.as_widget());
     let node = bar.as_widget_mut().layout(
         &mut tree,

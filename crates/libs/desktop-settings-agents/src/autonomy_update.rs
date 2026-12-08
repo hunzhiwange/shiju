@@ -48,25 +48,22 @@ fn add_list_item(
     value: String,
 ) -> bool {
     let error = if value.is_empty() {
-        Some("列表项不能为空".to_string())
+        Some("列表项不能为空")
     } else if kind == AutonomyListKind::ShellEnvPassthrough && !is_valid_environment_name(&value) {
-        Some("环境变量名必须匹配 [A-Za-z_][A-Za-z0-9_]*".to_string())
+        Some("环境变量名必须匹配 [A-Za-z_][A-Za-z0-9_]*")
     } else if settings.list(kind).iter().any(|item| item == &value) {
-        Some("该列表项已存在".to_string())
+        Some("该列表项已存在")
     } else {
         None
     };
 
-    if let Some(error) = error {
-        settings.save_error_translation =
-            Some(desktop_i18n::format::Message::new(error.clone(), vec![]));
-        settings.save_error = Some(error);
+    settings.list_editor.set_error(kind, error);
+    if error.is_some() {
         return false;
     }
 
     settings.list_mut(kind).push(value);
     settings.save_error = None;
-    settings.save_error_translation = None;
     true
 }
 
@@ -76,15 +73,13 @@ fn remove_list_item(settings: &mut AutonomySettingsState, kind: AutonomyListKind
     }
     settings.list_editor.cancel_remove();
     if index >= settings.list(kind).len() {
-        settings.save_error_translation =
-            Some(desktop_i18n::format::Message::new("要删除的列表项不存在", vec![]));
-        settings.save_error = Some("要删除的列表项不存在".to_string());
+        settings.list_editor.set_error(kind, Some("要删除的列表项不存在"));
         return false;
     }
 
     settings.list_mut(kind).remove(index);
+    settings.list_editor.set_error(kind, None);
     settings.save_error = None;
-    settings.save_error_translation = None;
     true
 }
 
@@ -101,7 +96,6 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
         crate::autonomy_message::Message::AutonomyLevelChanged(v) => {
             settings.level = v;
             settings.save_error = None;
-            settings.save_error_translation = None;
             true
         }
 
@@ -109,7 +103,6 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
         crate::autonomy_message::Message::AutonomyWorkspaceOnlyToggled(v) => {
             settings.workspace_only = v;
             settings.save_error = None;
-            settings.save_error_translation = None;
             true
         }
 
@@ -118,8 +111,6 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
                 settings.list_editor.suggestions_open = Some(kind);
             }
             settings.list_editor.set_draft(kind, value);
-            settings.save_error = None;
-            settings.save_error_translation = None;
             false
         }
 
@@ -162,7 +153,6 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
         crate::autonomy_message::Message::AutonomyRequireApprovalForMediumRiskToggled(v) => {
             settings.require_approval_for_medium_risk = v;
             settings.save_error = None;
-            settings.save_error_translation = None;
             true
         }
 
@@ -170,7 +160,6 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
         crate::autonomy_message::Message::AutonomyBlockHighRiskCommandsToggled(v) => {
             settings.block_high_risk_commands = v;
             settings.save_error = None;
-            settings.save_error_translation = None;
             true
         }
 
@@ -178,14 +167,12 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
         crate::autonomy_message::Message::AutonomyShellRedirectPolicyChanged(v) => {
             settings.shell_redirect_policy = v;
             settings.save_error = None;
-            settings.save_error_translation = None;
             true
         }
 
         // 手动保存设置
         crate::autonomy_message::Message::AutonomySave => {
             settings.save_error = None;
-            settings.save_error_translation = None;
             true
         }
 

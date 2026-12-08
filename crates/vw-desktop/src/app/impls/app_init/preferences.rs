@@ -1,8 +1,6 @@
 //! Cross-domain startup assembly; domain states own their local transformations.
 use crate::app::state::RuntimePlatform;
 use crate::app::App;
-use crate::app::config::{gateway_client_endpoint, preferences_scope};
-use desktop_task_board::composer_mode::ComposerEntry;
 
 impl App {
     pub(in crate::app) fn apply_external_apps_state(
@@ -22,31 +20,22 @@ impl App {
     pub(crate) fn apply_project_chat_preferences(
         &mut self,
         model: String,
-        auto_model: bool,
         acp_agent: Option<String>,
     ) {
-        self.session_state.apply_project_defaults(model.clone(), auto_model, acp_agent.clone());
+        self.session_state.apply_project_defaults(model.clone(), acp_agent.clone());
 
         // Existing sessions keep their own model. Updating the draft defaults must also preserve
         // text and task settings entered while the project GET was in flight.
         let runtime = self.get_session_runtime_mut("__empty__");
         desktop_session::session::runtime::apply_draft_preferences(
-            runtime, model, auto_model, acp_agent,
+            runtime, model, acp_agent,
         );
     }
 
     pub(in crate::app) fn apply_bootstrap_app_config(&mut self, mut cfg: serde_json::Value) {
-        let scope = preferences_scope(&gateway_client_endpoint());
-        self.task_board.composer_modes.select_scope(scope.clone());
         self.retain_unedited_desktop_preferences(&mut cfg);
         if !cfg.is_object() {
             cfg = serde_json::json!({});
-        }
-        for entry in ComposerEntry::ALL {
-            if self.desktop_preferences_persistence.desktop_preference_edited(&scope, entry.key()) {
-                // A late GET may predate the local selection, including a selection of Simple.
-                cfg[entry.key()] = self.task_board.composer_modes.get(entry).as_str().into();
-            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -89,5 +78,6 @@ impl App {
         }
         self.git.apply_preferences(&cfg);
         self.task_board.apply_preferences(&cfg);
+        self.restore_task_comment_preferences(&cfg);
     }
 }

@@ -1,6 +1,6 @@
 #[test]
 fn normalize_task_model_input_uses_auto_for_blank_values() {
-    assert_eq!(super::normalize_task_model_input("  "), super::TASK_MODEL_AUTO);
+    assert_eq!(super::normalize_task_model_input("  "), "");
     assert_eq!(super::normalize_task_model_input(" gpt-5 "), "gpt-5");
 }
 
@@ -173,7 +173,7 @@ fn task_board_settings_deserialize_applies_new_field_defaults() {
     assert_eq!(settings.scheduler_tick_interval_seconds, 1);
     assert_eq!(settings.auto_promote_tick_interval_seconds, 30);
     assert_eq!(settings.failed_retry_minutes, 20);
-    assert_eq!(settings.failed_retry_max_attempts, 10);
+    assert_eq!(settings.failed_retry_max_attempts, 3);
     assert_eq!(settings.running_timeout_minutes, 20);
     assert_eq!(settings.pr_submitted_stall_timeout_seconds, 30);
 }
@@ -185,7 +185,7 @@ fn task_default_initializes_persistent_fields() {
     assert!(task.id.starts_with('T'));
     assert_eq!(task.priority, 999);
     assert_eq!(task.assignee, "VibeWindow");
-    assert_eq!(task.model, super::TASK_MODEL_AUTO);
+    assert_eq!(task.model, "");
     assert_eq!(task.executor, super::TaskExecutorBackend::Internal);
     assert_eq!(task.status, super::TaskStatus::Pool);
     assert!(task.logs.is_empty());
@@ -448,7 +448,7 @@ fn task_draft_default_initializes_editable_strings() {
 
     assert_eq!(draft.priority, "999");
     assert_eq!(draft.assignee, "VibeWindow");
-    assert_eq!(draft.model, super::TASK_MODEL_AUTO);
+    assert_eq!(draft.model, "");
     assert_eq!(draft.executor, super::TaskExecutorBackend::Internal);
     assert_eq!(draft.description, "");
     assert_eq!(draft.prompt, "");

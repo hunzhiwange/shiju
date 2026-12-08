@@ -47,7 +47,10 @@ fn model_catalog_reloads_the_current_project_after_a_stale_response() {
         &mut app,
         SettingsMessage::ModelsRefreshed(
             Some("/previous-project".into()),
-            Ok(vec![provider_summary()]),
+            Ok(desktop_settings_providers::models::ModelCatalog {
+                providers: vec![provider_summary()],
+                default_model: None,
+            }),
         ),
     );
 
@@ -59,7 +62,6 @@ fn model_catalog_reloads_the_current_project_after_a_stale_response() {
 #[test]
 fn model_toggle_updates_locally_and_starts_save_without_reloading() {
     let mut app = app();
-    app.session_state.auto_model = false;
     app.session_state.model = "another-model".to_string();
     app.model_settings.providers = vec![provider_summary()];
 
@@ -69,15 +71,13 @@ fn model_toggle_updates_locally_and_starts_save_without_reloading() {
         SettingsMessage::ModelToggle("openai".to_string(), "gpt-5".to_string(), false),
     );
 
-    assert!(!app.session_state.auto_model);
 }
 
 #[test]
-fn disabling_selected_model_switches_back_to_auto_model() {
+fn disabling_selected_model_clears_selection_after_persistence() {
     let mut app = app();
-    app.session_state.auto_model = false;
     app.session_state.model = "openai/gpt-5".to_string();
-    app.current_session_runtime_mut().auto_model = false;
+    app.current_session_runtime_mut().model = "openai/gpt-5".to_string();
     app.model_settings.providers = vec![provider_summary()];
 
     let _ = update(
@@ -85,15 +85,28 @@ fn disabling_selected_model_switches_back_to_auto_model() {
         SettingsMessage::ModelToggle("openai".to_string(), "gpt-5".to_string(), false),
     );
 
-    assert!(app.session_state.auto_model);
-    assert!(app.current_session_runtime().auto_model);
+
     assert!(app.model_settings.saving);
+    assert_eq!(app.session_state.model, "openai/gpt-5");
+    let _ = update(
+        &mut app,
+        SettingsMessage::ModelStatusesSaved(
+            vec![desktop_settings_providers::models::ModelStatusChange {
+                provider_id: "openai".into(),
+                model_id: "gpt-5".into(),
+                previous_enabled: true,
+                enabled: false,
+            }],
+            Ok(()),
+        ),
+    );
+    assert!(app.session_state.model.is_empty());
+    assert!(app.current_session_runtime().model.is_empty());
 }
 
 #[test]
-fn enabling_model_updates_locally_and_schedules_save_without_forcing_auto_model() {
+fn enabling_model_updates_locally_and_schedules_save() {
     let mut app = app();
-    app.session_state.auto_model = false;
     app.session_state.model = "gpt-5".to_string();
     let mut provider = provider_summary();
     provider.models[0].enabled = false;
@@ -105,6 +118,5 @@ fn enabling_model_updates_locally_and_schedules_save_without_forcing_auto_model(
         SettingsMessage::ModelToggle("openai".to_string(), "gpt-5".to_string(), true),
     );
 
-    assert!(!app.session_state.auto_model);
     assert!(iced_runtime::task::into_stream(task.collect()).is_some());
 }

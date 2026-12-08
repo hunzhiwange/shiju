@@ -1,16 +1,21 @@
 use super::handoff_composer;
-use super::project_drawer::{handoff_editable, project_handoff_modal};
+use super::project_drawer::{handoff_editable, project_handoff_modal, stage_role_icon};
 use super::status_catalog::{StatusCatalogRow, status_catalog};
 use super::*;
 use desktop_assets::assets::Icon;
+use desktop_chat_input::input_panel::composer::ComposerAppearance;
 use desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage;
 use desktop_ui_controls::system_settings_common::{
-    SETTINGS_PAGE_TITLE_SIZE, settings_group_header, settings_section_content,
+    SETTINGS_PAGE_TITLE_SIZE,
     help::localized_selectable_settings_help_modal,
     icons::icon_btn,
-    panels::{settings_inactive_view, settings_modal_overlay_with_escape, with_settings_modal_escape},
+    panels::{
+        settings_inactive_view, settings_modal_overlay_with_escape, with_settings_modal_escape,
+    },
+    settings_divider, settings_group_header, settings_section_card_style, settings_section_content,
 };
 use iced::widget::column;
+use vw_api_acp_model::acp_model_source::AcpModelSource;
 
 #[cfg(test)]
 #[path = "form_controls_tests.rs"]
@@ -23,9 +28,10 @@ pub fn view<'a>(
     theme: &Theme,
     project_path: Option<&'a str>,
     copied_help: Option<u64>,
+    appearance: ComposerAppearance<'a>,
 ) -> Element<'a, Message> {
-    let page = view_content(state, i18n, theme, project_path);
-    with_dialog(state, i18n, copied_help, page, |message| message)
+    let page = view_content(state, i18n, theme, project_path, &appearance);
+    with_dialog(state, i18n, copied_help, page, |message| message, &appearance)
 }
 
 pub fn view_content<'a>(
@@ -33,11 +39,12 @@ pub fn view_content<'a>(
     i18n: desktop_i18n::I18n,
     theme: &Theme,
     project_path: Option<&'a str>,
+    appearance: &ComposerAppearance<'a>,
 ) -> Element<'a, Message> {
     let project = state.project_workflow(project_path);
     let body: Element<'_, Message> = match state.active_tab {
         WorkflowManagerTab::LifecycleDefinition => {
-            let editor = build_editor(i18n, state, project_path, project, theme);
+            let editor = build_editor(i18n, state, project_path, project, theme, appearance);
             if state.draft.is_some() {
                 editor
             } else {
@@ -94,7 +101,7 @@ pub fn view_content<'a>(
         body,
     ]
     .spacing(16)
-    .padding([18, 24])
+    .padding(WORKFLOW_PAGE_PADDING)
     .width(Length::Fill)
     .height(Length::Fill);
 
@@ -119,6 +126,7 @@ pub fn with_dialog<'a, M: SelectionMessage + 'static>(
     copied_help: Option<u64>,
     page: Element<'a, M>,
     map: impl Fn(Message) -> M + 'static,
+    appearance: &ComposerAppearance<'a>,
 ) -> Element<'a, M> {
     if let Some(confirmation) = &state.pending_confirmation {
         let close =
@@ -150,7 +158,7 @@ pub fn with_dialog<'a, M: SelectionMessage + 'static>(
             close.clone(),
         );
         with_settings_modal_escape(modal, close)
-    } else if let Some(card) = project_handoff_modal(state, i18n) {
+    } else if let Some(card) = project_handoff_modal(state, i18n, appearance) {
         let close = map(Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
             ProjectWorkflowDrawerEvent::Close,
         )));
@@ -532,9 +540,10 @@ fn build_editor<'a>(
     project_path: Option<&'a str>,
     project: Option<&'a ProjectWorkflow>,
     theme: &Theme,
+    appearance: &ComposerAppearance<'a>,
 ) -> Element<'a, Message> {
     if let Some(draft) = &state.draft {
-        return build_draft_editor(i18n, draft);
+        return build_draft_editor(i18n, draft, appearance);
     }
 
     let selected = state.selected_item();
@@ -615,20 +624,15 @@ fn build_editor<'a>(
     }
 
     let mut flow = column![].spacing(12);
-    for step in &workflow.steps {
+    let editable = state.workflows.iter().any(|item| item.definition.id == workflow.id);
+    for (index, step) in workflow.steps.iter().enumerate() {
         if let Some(status) = workflow.statuses.iter().find(|status| status.key == step.status_key)
         {
-            let entry = StatusCatalogRow {
-                workflow_id: &workflow.id,
-                status,
-                is_builtin: false,
-                behavior: super::status_catalog::status_behavior(workflow, status),
-            };
-            let editable = state.workflows.iter().any(|item| item.definition.id == workflow.id);
             flow = flow.push(build_workflow_status_view(
                 i18n,
                 workflow,
-                entry,
+                status,
+                index,
                 editable,
                 project.filter(|_| show_project),
             ));
@@ -674,19 +678,23 @@ fn workflow_action_button<'a>(
 
 fn build_workflow_status_view<'a>(
     i18n: desktop_i18n::I18n,
-    workflow: &TaskWorkflow,
-    entry: StatusCatalogRow<'a>,
+    workflow: &'a TaskWorkflow,
+    status: &'a OwnedStatusDefinition,
+    index: usize,
     editable: bool,
     project: Option<&ProjectWorkflow>,
 ) -> Element<'a, Message> {
-    let status = entry.status;
-    let mut header = row![text(status.label.as_str()).size(15), Space::new().width(Length::Fill)]
-        .spacing(6)
-        .align_y(Alignment::Center);
-    if let Some(project) = project
-        && handoff_editable(status)
-    {
-        header = header.push(
+    let title = row![
+        stage_role_icon(status.role),
+        text(status.label.as_str()).size(17).wrapping(text::Wrapping::WordOrGlyph),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .width(Length::FillPortion(2));
+    let mut actions = row![].spacing(6);
+    let project_editor = project.filter(|_| handoff_editable(status));
+    if let Some(project) = project_editor {
+        actions = actions.push(
             workflow_action_button(i18n.__("编辑项目交接"), rounded_action_btn_style)
                 .on_press_maybe((!project.busy).then(|| {
                     Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
@@ -699,7 +707,7 @@ fn build_workflow_status_view<'a>(
         );
     }
     if editable {
-        header = header.push(workflow_action(
+        actions = actions.push(workflow_action(
             i18n.__(if project.is_some() { "编辑预设阶段" } else { "编辑阶段" }),
             WorkflowManagerMessage::EditCatalogStatus {
                 workflow_id: workflow.id.clone(),
@@ -710,47 +718,93 @@ fn build_workflow_status_view<'a>(
         ));
     }
 
-    let mut details = column![header].spacing(6);
-    if let Some(index) = workflow.steps.iter().position(|step| step.status_key == status.key) {
-        let step = &workflow.steps[index];
-        let (kind, identity) = match &step.handoff {
-            StepHandoff::KeepAssignee => ("保留负责人", None),
-            StepHandoff::Member { member_id } => ("交给成员", Some(member_id)),
-            StepHandoff::Agent { agent_id, .. } => ("交给智能体", Some(agent_id)),
-        };
-        details = details.push(text(i18n.__(kind)).size(13));
-        if let Some(identity) = identity {
-            details = details.push(text(identity.clone()).size(13));
-        }
-        let next = workflow
-            .steps
-            .get(index + 1)
-            .and_then(|step| workflow.statuses.iter().find(|status| status.key == step.status_key))
-            .map_or(i18n.__("无后续步骤"), |status| status.label.as_str());
-        details = details.push(text(format!("{} → {next}", i18n.__("下一步"))).size(13));
-        if let StepHandoff::Agent {
-            instructions, completion_status_key, return_status_key, ..
-        } = &step.handoff
-        {
-            details = details.push(text(instructions.clone()).size(13));
-            for (label, target) in [
-                ("完成后进入", completion_status_key.as_deref()),
-                ("退回时进入", return_status_key.as_deref()),
-            ] {
-                let destination = target
-                    .and_then(|key| workflow.statuses.iter().find(|status| status.key == key))
-                    .map(|status| status.label.as_str())
-                    .unwrap_or(if label == "完成后进入" {
-                        next
-                    } else {
-                        i18n.__("不允许退回")
-                    });
-                details =
-                    details.push(text(format!("{} → {destination}", i18n.__(label))).size(13));
+    let header = row![title]
+        .extend((editable || project_editor.is_some()).then(|| {
+            container(actions.wrap().align_x(iced::alignment::Horizontal::Right))
+                .align_right(Length::FillPortion(3))
+                .into()
+        }))
+        .spacing(10)
+        .align_y(Alignment::Center);
+
+    let handoff = &workflow.steps[index].handoff;
+    let (handoff_label, assignee) = match handoff {
+        StepHandoff::KeepAssignee => ("接手方式", i18n.__("保留负责人")),
+        StepHandoff::Member { member_id } => ("交给成员", member_id.as_str()),
+        StepHandoff::Agent { agent_id, .. } => ("交给智能体", agent_id.as_str()),
+    };
+    let status_for_key = |key: &str| workflow.statuses.iter().find(|status| status.key == key);
+    let next = workflow.steps.get(index + 1).and_then(|step| status_for_key(&step.status_key));
+    let next_label = next.map_or(i18n.__("无后续步骤"), |status| status.label.as_str());
+    let mut summary = row![stage_summary_field(i18n.__(handoff_label), assignee)].spacing(14);
+    let instructions_panel = if let StepHandoff::Agent {
+        instructions,
+        completion_status_key,
+        return_status_key,
+        execution,
+        ..
+    } = handoff
+    {
+        let model = match execution {
+            Some(options) if options.acp_model_source == Some(AcpModelSource::CliLocal) => {
+                i18n.__("智能体原生模型")
             }
-        }
-    }
-    settings_panel(details).into()
+            _ => execution
+                .as_ref()
+                .and_then(|options| options.model.as_deref())
+                .unwrap_or_else(|| i18n.__("跟随智能体默认模型")),
+        };
+        let completion = completion_status_key.as_deref().and_then(status_for_key).or(next);
+        let returned = return_status_key.as_deref().and_then(status_for_key);
+        summary = summary
+            .push(stage_summary_field(i18n.__("执行模型"), model))
+            .push(stage_summary_field(
+                i18n.__("完成后进入"),
+                completion.map_or(next_label, |status| status.label.as_str()),
+            ))
+            .push(stage_summary_field(
+                i18n.__("退回时进入"),
+                returned.map_or(i18n.__("不允许退回"), |status| status.label.as_str()),
+            ))
+            .extend(
+                (next.is_some() && next != completion)
+                    .then(|| stage_summary_field(i18n.__("顺序下一步"), next_label)),
+            );
+        (!instructions.trim().is_empty()).then(|| {
+            container(
+                column![
+                    text(i18n.__("工作说明")).size(12).style(settings_muted_text_style),
+                    text(instructions.as_str()).size(13).wrapping(text::Wrapping::WordOrGlyph),
+                ]
+                .spacing(4),
+            )
+            .padding([9, 12])
+            .width(Length::Fill)
+            .style(settings_section_card_style)
+            .into()
+        })
+    } else {
+        summary = summary.push(stage_summary_field(i18n.__("顺序下一步"), next_label));
+        None
+    };
+
+    settings_panel(
+        column![header, settings_divider(), summary.wrap().vertical_spacing(8)]
+            .extend(instructions_panel)
+            .spacing(10),
+    )
+    .padding([12, 16])
+    .into()
+}
+
+fn stage_summary_field<'a>(label: &'static str, value: &'a str) -> Element<'a, Message> {
+    column![
+        text(label).size(12).wrapping(text::Wrapping::WordOrGlyph).style(settings_muted_text_style),
+        text(value).size(14).wrapping(text::Wrapping::WordOrGlyph),
+    ]
+    .spacing(3)
+    .width(128)
+    .into()
 }
 
 fn category_label(i18n: desktop_i18n::I18n, role: StatusRole) -> &'static str {
@@ -762,11 +816,16 @@ fn category_label(i18n: desktop_i18n::I18n, role: StatusRole) -> &'static str {
     }
 }
 
-fn build_draft_editor(i18n: desktop_i18n::I18n, draft: &WorkflowDraft) -> Element<'_, Message> {
+fn build_draft_editor<'a>(
+    i18n: desktop_i18n::I18n,
+    draft: &'a WorkflowDraft,
+    appearance: &ComposerAppearance<'a>,
+) -> Element<'a, Message> {
     let mut status_rows = column![].spacing(10);
     for (index, status) in draft.statuses.iter().enumerate() {
         if draft.focused_status.map_or(status.in_workflow, |focused| focused == index) {
-            status_rows = status_rows.push(build_status_row(i18n, index, status, draft));
+            status_rows =
+                status_rows.push(build_status_row(i18n, index, status, draft, appearance));
         }
     }
     let status_action = if draft.focused_status.is_some() {
@@ -865,7 +924,7 @@ fn build_draft_editor(i18n: desktop_i18n::I18n, draft: &WorkflowDraft) -> Elemen
     settings_section_content(form).height(Length::Fill).into()
 }
 
-fn input_row<'a>(
+pub(super) fn input_row<'a>(
     label: impl Into<Element<'a, Message>>,
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
@@ -891,6 +950,7 @@ fn build_status_row<'a>(
     index: usize,
     status: &'a WorkflowDraftStatus,
     draft: &'a WorkflowDraft,
+    appearance: &ComposerAppearance<'a>,
 ) -> Element<'a, Message> {
     let mut fields = column![
         input_row(
@@ -928,28 +988,14 @@ fn build_status_row<'a>(
     .spacing(10);
     if status.in_workflow {
         let terminal = matches!(status.role, StatusRole::Done | StatusRole::Archived);
-        let kind = HandoffKind::from(&status.handoff);
-        let modes = if terminal {
-            vec![HandoffKind::Keep]
-        } else {
-            vec![HandoffKind::Keep, HandoffKind::Agent, HandoffKind::Member]
-        };
         fields = fields.push(input_row(
             text(i18n.__("接手方式")).size(13),
-            settings_select(
-                modes
-                    .into_iter()
-                    .map(|kind| HandoffOption(kind, i18n.__(kind.label()).into()))
-                    .collect::<Vec<_>>(),
-                Some(HandoffOption(kind, i18n.__(kind.label()).into())),
-                move |mode| {
-                    Message::WorkflowManager(WorkflowManagerMessage::DraftStatusHandoffChanged {
-                        index,
-                        handoff: mode.0.empty(),
-                    })
-                },
-            )
-            .width(Length::Fill),
+            handoff_kind_picker(i18n, &status.handoff, terminal, move |handoff| {
+                Message::WorkflowManager(WorkflowManagerMessage::DraftStatusHandoffChanged {
+                    index,
+                    handoff,
+                })
+            }),
         ));
         let next = draft
             .statuses
@@ -961,22 +1007,23 @@ fn build_status_row<'a>(
         match &status.handoff {
             StepHandoff::KeepAssignee => {}
             StepHandoff::Member { member_id } => {
-                fields = fields.push(identity_picker(i18n, index, status, draft, member_id, false));
+                fields = fields.push(member_picker(i18n, index, draft, member_id));
             }
             StepHandoff::Agent {
-                agent_id,
                 completion_status_key,
                 return_status_key,
                 ..
             } => {
-                fields = fields.push(identity_picker(i18n, index, status, draft, agent_id, true));
                 let target = HandoffTarget::Draft(index);
-                fields = fields.push(
-                    handoff_composer::view(i18n, target, &status.handoff, status.composer.as_ref())
-                        .map(move |action| Message::WorkflowManager(
-                            WorkflowManagerMessage::HandoffComposer { target, action },
-                        )),
-                );
+                fields = fields.push(handoff_composer::view(
+                    i18n,
+                    target,
+                    &status.handoff,
+                    status.composer.as_ref(),
+                    &draft.identities,
+                    None,
+                    appearance.clone(),
+                ));
                 for (is_return, label, selected) in [
                     (false, "完成后进入", completion_status_key),
                     (true, "退回时进入", return_status_key),
@@ -1033,17 +1080,15 @@ fn build_status_row<'a>(
     settings_section_content(fields).into()
 }
 
-fn identity_picker<'a>(
+fn member_picker<'a>(
     i18n: desktop_i18n::I18n,
     index: usize,
-    status: &WorkflowDraftStatus,
     draft: &WorkflowDraft,
     id: &str,
-    is_agent: bool,
 ) -> Element<'a, Message> {
     input_row(
-        text(i18n.__(if is_agent { "智能体" } else { "成员" })).size(13),
-        handoff_identity(i18n, &draft.identities, &status.handoff, id, is_agent, move |handoff| {
+        text(i18n.__("成员")).size(13),
+        handoff_member(i18n, &draft.identities, id, move |handoff| {
             Message::WorkflowManager(WorkflowManagerMessage::DraftStatusHandoffChanged {
                 index,
                 handoff,
@@ -1052,37 +1097,26 @@ fn identity_picker<'a>(
     )
 }
 
-pub(super) fn handoff_identity<'a>(
+pub(super) fn handoff_member<'a>(
     i18n: desktop_i18n::I18n,
     identities: &[HandoffIdentity],
-    handoff: &StepHandoff,
     id: &str,
-    is_agent: bool,
     on_change: impl Fn(StepHandoff) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let options = identities
-        .iter()
-        .filter(|identity| identity.is_agent == is_agent)
-        .cloned()
-        .collect::<Vec<_>>();
+    let options =
+        identities.iter().filter(|identity| !identity.is_agent).cloned().collect::<Vec<_>>();
     let selected = options.iter().find(|identity| identity.id == id).cloned().or_else(|| {
         (!id.is_empty()).then(|| HandoffIdentity {
             id: id.into(),
             label: format!("{} ({id})", i18n.__("当前接手人不可用")),
-            is_agent,
+            is_agent: false,
+            presentation: Default::default(),
         })
     });
-    let handoff = handoff.clone();
     settings_select(options, selected, move |identity| {
-        let mut handoff = handoff.clone();
-        match &mut handoff {
-            StepHandoff::Agent { agent_id, .. } => *agent_id = identity.id,
-            StepHandoff::Member { member_id } => *member_id = identity.id,
-            _ => {}
-        }
-        on_change(handoff)
+        on_change(StepHandoff::Member { member_id: identity.id })
     })
-    .placeholder(i18n.__(if is_agent { "请选择智能体" } else { "请选择成员" }))
+    .placeholder(i18n.__("请选择成员"))
     .width(Length::Fill)
     .into()
 }
@@ -1124,6 +1158,25 @@ impl From<&StepHandoff> for HandoffKind {
         }
     }
 }
+
+pub(super) fn handoff_kind_picker<'a>(
+    i18n: desktop_i18n::I18n,
+    handoff: &StepHandoff,
+    terminal: bool,
+    on_change: impl Fn(StepHandoff) -> Message + 'a,
+) -> Element<'a, Message> {
+    use HandoffKind::{Agent, Keep, Member};
+
+    let current = HandoffKind::from(handoff);
+    let kinds: &[HandoffKind] = if terminal { &[Keep] } else { &[Keep, Agent, Member] };
+    let option = |kind: HandoffKind| HandoffOption(kind, i18n.__(kind.label()).into());
+    settings_select(kinds.iter().copied().map(option), Some(option(current)), move |mode| {
+        if mode.0 == current { Message::None } else { on_change(mode.0.empty()) }
+    })
+    .width(Length::Fill)
+    .into()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct HandoffOption(HandoffKind, String);
 impl fmt::Display for HandoffOption {

@@ -13,13 +13,14 @@ use desktop_ui_controls::text_editor_scroll_panel::pass_wheel_to_parent;
 
 use super::{
     CHAT_LINE_HEIGHT, CHAT_LINE_PIXELS, CHAT_MAX_HEIGHT, CHAT_MIN_HEIGHT, CHAT_PADDING,
-    CHAT_TEXT_SIZE, Message,
+    CHAT_TEXT_SIZE,
 };
 
-pub(super) fn composer_viewport<'a>(
+pub(super) fn composer_viewport<'a, Message: 'a>(
     content: &'a text_editor::Content,
     editor: Element<'a, Message>,
     page_lines: Rc<Cell<usize>>,
+    fill_height: bool,
 ) -> Element<'a, Message> {
     let scroller = Scrollable::with_direction(
         pass_wheel_to_parent(editor),
@@ -28,6 +29,7 @@ pub(super) fn composer_viewport<'a>(
         ),
     )
     .width(Length::Fill)
+    .height(if fill_height { Length::Fill } else { Length::Shrink })
     .style(scrollbar_style);
 
     Element::new(ComposerViewport { content, scroller: scroller.into(), page_lines })
@@ -48,7 +50,7 @@ fn scrollbar_style(theme: &Theme, status: scrollable::Status) -> scrollable::Sty
 }
 
 // The editor is laid out at its full height. Keep Page Up / Down scoped to the viewport.
-pub(super) fn fit_page_motion(
+pub(super) fn fit_page_motion<Message>(
     binding: text_editor::Binding<Message>,
     page_lines: usize,
 ) -> text_editor::Binding<Message> {
@@ -68,7 +70,7 @@ pub(super) fn fit_page_motion(
     )
 }
 
-struct ComposerViewport<'a> {
+struct ComposerViewport<'a, Message> {
     content: &'a text_editor::Content,
     scroller: Element<'a, Message>,
     page_lines: Rc<Cell<usize>>,
@@ -86,7 +88,7 @@ struct CaretLayout {
     viewport: Size,
 }
 
-impl Widget<Message, Theme, Renderer> for ComposerViewport<'_> {
+impl<Message> Widget<Message, Theme, Renderer> for ComposerViewport<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<ViewportState>()
     }
@@ -113,13 +115,16 @@ impl Widget<Message, Theme, Renderer> for ComposerViewport<'_> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        // Reserve room below the editor for composer controls on shorter windows.
-        let cap = (limits.max().height * 0.60).clamp(CHAT_MIN_HEIGHT, CHAT_MAX_HEIGHT);
-        let node = self.scroller.as_widget_mut().layout(
-            &mut tree.children[0],
-            renderer,
-            &limits.max_height(cap),
-        );
+        let limits = if self.size().height.is_fill() {
+            // The text editor adds its own padding to the minimum text height.
+            limits.loose().min_height((limits.max().height - CHAT_PADDING.y()).max(0.0))
+        } else {
+            // Reserve room below the editor for composer controls on shorter windows.
+            let cap = (limits.max().height * 0.60).clamp(CHAT_MIN_HEIGHT, CHAT_MAX_HEIGHT);
+            limits.max_height(cap)
+        };
+        let node =
+            self.scroller.as_widget_mut().layout(&mut tree.children[0], renderer, &limits);
         let lines = ((node.size().height - CHAT_PADDING.y()) / CHAT_LINE_PIXELS) as usize;
         self.page_lines.set(lines.saturating_sub(1).max(1));
         node

@@ -58,12 +58,12 @@ impl Task {
     ///
     /// # 返回值
     ///
-    /// 返回带有稳定占位 id、自动模型和空提示词的任务。
+    /// 返回带有稳定占位 id 和空提示词的任务。
     pub fn new(_priority: u32) -> Self {
         Self {
             id: "bootstrap-task".to_string(),
             priority: _priority,
-            model: "auto".to_string(),
+            model: String::new(),
             reasoning_effort: None,
             agent: Some("main".to_string()),
             acp_agent: None,
@@ -451,8 +451,7 @@ fn next_order_no(tx: &Transaction<'_>, status_key: &str) -> io::Result<i64> {
 }
 
 fn normalize_model(model: &str) -> String {
-    let model = model.trim();
-    if model.is_empty() { "auto".to_string() } else { model.to_string() }
+    model.trim().to_owned()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

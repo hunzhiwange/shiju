@@ -11,21 +11,17 @@ fn persist_status_effect(
     app: &mut App,
     effect: desktop_settings_providers::models::ModelEffect,
 ) -> Task<Message> {
-    let Some((select_automatic, save)) =
+    let Some(save) =
         desktop_settings_providers::model_update::persist_status_effect(
             &mut app.model_settings,
             effect,
             config::gateway_client_endpoint(),
-            app.session_state.auto_model,
-            &app.session_state.model,
         )
     else {
         return Task::none();
     };
-    let preferences =
-        if select_automatic { app.save_automatic_model_preference() } else { Task::none() };
     let directory = app.model_settings.catalog_directory.clone();
-    Task::batch([preferences, save.map(move |message| map_model_result(message, directory.clone()))])
+    save.map(move |message| map_model_result(message, directory.clone()))
 }
 
 #[cfg(test)]
@@ -57,6 +53,7 @@ fn load_models_task(app: &mut App, refresh: bool) -> Task<Message> {
     let directory = model_catalog_directory(app);
     if app.model_settings.catalog_directory != directory {
         app.model_settings.providers.clear();
+        app.model_settings.default_model = None;
         app.model_settings.catalog_directory.clone_from(&directory);
     }
     app.model_settings.loading = true;
@@ -116,7 +113,29 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::ModelDetailToggleRaw => domain::ModelMessage::ModelDetailToggleRaw,
         _ => return Task::none(),
     };
+    let saved_changes = match &message {
+        domain::ModelMessage::ModelStatusesSaved(changes, Ok(()))
+        | domain::ModelMessage::ProviderModelsResetCompleted(changes, Ok(_)) => Some(changes),
+        _ => None,
+    };
+    let clear_model = saved_changes.is_some_and(|changes| {
+        domain::changes_disable_selected_model(&app.session_state.model, changes)
+    });
+    let reload = matches!(&message, domain::ModelMessage::ModelStatusesSaved(_, Ok(())));
     match domain::update(&mut app.model_settings, message) {
+        domain::ModelEffect::None if clear_model => {
+            let disabled = std::mem::take(&mut app.session_state.model);
+            let draft = app.get_session_runtime_mut("__empty__");
+            if draft.model == disabled {
+                draft.model.clear();
+            }
+            if draft.task_mode_model == disabled {
+                draft.task_mode_model.clear();
+            }
+            let save = app.save_chat_model_preferences(String::new());
+            if reload { Task::batch([save, models_refresh_task(app)]) } else { save }
+        }
+        domain::ModelEffect::None if reload => models_refresh_task(app),
         domain::ModelEffect::None => Task::none(),
         domain::ModelEffect::Refresh => load_models_task(app, true),
         effect @ domain::ModelEffect::Save(_) => persist_status_effect(app, effect),

@@ -15,6 +15,9 @@ pub struct ProviderListResponse {
     pub all: Vec<Info>,
     /// 各能力对应的默认 provider 映射。
     pub default: HashMap<String, String>,
+    /// Effective chat model for this tenant and directory.
+    #[serde(default)]
+    pub default_model: Option<String>,
     /// 已完成连接校验的 provider 标识列表。
     pub connected: Vec<String>,
 }

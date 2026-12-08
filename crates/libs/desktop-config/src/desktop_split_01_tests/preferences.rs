@@ -247,13 +247,13 @@ fn project_chat_preferences_async_round_trips_gateway_shape() {
     let server = TestServer::start(2, |request| match request.method.as_str() {
         "GET" => {
             assert_eq!(request.path, "/v1/desktop/project-preferences?project_path=%2Ftmp%2Fdemo");
-            (200, r#"{"model":"openai/gpt-5","auto_model":true,"acp_agent":"coder"}"#)
+            (200, r#"{"model":"openai/gpt-5","acp_agent":"coder"}"#)
         }
         "PUT" => {
             assert_eq!(request.path, "/v1/desktop/project-preferences?project_path=%2Ftmp%2Fdemo");
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(&request.body).unwrap(),
-                serde_json::json!({"model":"local/model","auto_model":false,"acp_agent":null})
+                serde_json::json!({"model":"local/model","acp_agent":null})
             );
             (200, r#"{}"#)
         }
@@ -267,12 +267,11 @@ fn project_chat_preferences_async_round_trips_gateway_shape() {
     crate::access::run_gateway_call(access.save_project_chat_preferences_async(
         "/tmp/demo",
         "local/model",
-        false,
         None,
     ))
     .expect("project preferences should save");
 
-    assert_eq!(loaded, Some(("openai/gpt-5".to_string(), true, Some("coder".to_string()))));
+    assert_eq!(loaded, Some(("openai/gpt-5".to_string(), Some("coder".to_string()))));
     assert_eq!(server.take_requests().len(), 2);
 }
 
@@ -396,7 +395,7 @@ fn project_chat_preferences_handles_empty_model_and_sync_save() {
     let server = TestServer::start(2, |request| match request.method.as_str() {
         "GET" => {
             assert_eq!(request.path, "/v1/desktop/project-preferences?project_path=%2Ftmp%2Fempty");
-            (200, r#"{"model":"  ","auto_model":true,"acp_agent":"coder"}"#)
+            (200, r#"{"model":"  ","acp_agent":"coder"}"#)
         }
         "PUT" => {
             assert_eq!(request.path, "/v1/desktop/project-preferences?project_path=%2Ftmp%2Fempty");
@@ -404,7 +403,6 @@ fn project_chat_preferences_handles_empty_model_and_sync_save() {
                 serde_json::from_str::<serde_json::Value>(&request.body).unwrap(),
                 serde_json::json!({
                     "model": "local/model",
-                    "auto_model": true,
                     "acp_agent": "reviewer"
                 })
             );
@@ -415,9 +413,9 @@ fn project_chat_preferences_handles_empty_model_and_sync_save() {
     let access = config_access(server.port);
 
     let loaded = access.load_project_chat_preferences("/tmp/empty");
-    access.save_project_chat_preferences("/tmp/empty", "local/model", true, Some("reviewer"));
+    access.save_project_chat_preferences("/tmp/empty", "local/model", Some("reviewer"));
 
-    assert_eq!(loaded, None);
+    assert_eq!(loaded, Some(("  ".into(), Some("coder".into()))));
     assert_eq!(server.take_requests().len(), 2);
 }
 
@@ -483,7 +481,7 @@ fn synchronous_wrappers_fall_back_or_absorb_gateway_errors() {
     assert_eq!(access.load_project_chat_preferences("/tmp/missing"), None);
     assert_eq!(access.load_json_tool_content(), "");
     access.save_app_config(&serde_json::json!({"theme":"dark"}));
-    access.save_project_chat_preferences("/tmp/missing", "model", false, None);
+    access.save_project_chat_preferences("/tmp/missing", "model", None);
     access.save_sql_tool_content("select 1");
 
     assert_eq!(server.take_requests().len(), 5);

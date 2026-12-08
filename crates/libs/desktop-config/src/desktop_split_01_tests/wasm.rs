@@ -6,7 +6,7 @@ fn access() -> crate::ConfigAccess {
 #[test]
 fn wasm_project_preferences_are_safe_noops() {
     assert_eq!(access().load_project_chat_preferences("/project"), None);
-    access().save_project_chat_preferences("/project", "model", true, Some("agent"));
+    access().save_project_chat_preferences("/project", "model", Some("agent"));
 }
 
 #[cfg(target_arch = "wasm32")]

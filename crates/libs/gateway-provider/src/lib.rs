@@ -38,7 +38,7 @@ pub struct InstanceQuery {
 
 /// Binds the existing tenant and project instance contexts without spawning work.
 pub type SettingsProviderList =
-    (HashMap<String, provider::provider::Info>, HashMap<String, String>);
+    (HashMap<String, provider::provider::Info>, HashMap<String, String>, Option<String>);
 
 /// Installed only on a loopback listener with tunneling disabled.
 #[derive(Clone, Copy)]
@@ -72,6 +72,7 @@ where
 pub struct ProviderListResponse {
     pub all: Vec<provider::provider::Info>,
     pub default: HashMap<String, String>,
+    pub default_model: Option<String>,
     pub connected: Vec<String>,
 }
 
@@ -116,7 +117,7 @@ pub async fn provider_list<H: ConnectionHost>(
         .collect::<Vec<_>>();
     H::with_context(tenant, directory, move || {
         Box::pin(async move {
-            let (mut providers, mut defaults) =
+            let (mut providers, mut defaults, default_model) =
                 H::settings_provider_list(query.refresh, allow_local_credentials)
                     .await
                     .map_err(|_| ApiError::internal("model provider catalog unavailable"))?;
@@ -165,7 +166,7 @@ pub async fn provider_list<H: ConnectionHost>(
                 redact_provider(&mut provider);
                 all.push(provider);
             }
-            Ok(Json(ProviderListResponse { all, default: defaults, connected }))
+            Ok(Json(ProviderListResponse { all, default: defaults, default_model, connected }))
         })
     })
     .await

@@ -94,16 +94,7 @@ pub(super) fn select_model(app: &mut App, model: Option<String>) -> Task<Message
     else {
         return Task::none();
     };
-    let selected = model.or_else(|| {
-        app.forced_draft_model().or_else(|| {
-            let (auto_model, model) = app
-                .current_session_runtime_ref()
-                .map_or((app.session_state.auto_model, &app.session_state.model), |runtime| {
-                    (runtime.auto_model, &runtime.model)
-                });
-            (!auto_model).then(|| model.clone())
-        })
-    });
+    let selected = model.or_else(|| app.chat_model_for_send(&app.current_session_runtime()));
     let Some(model) = selected
         .as_deref()
         .and_then(|model| shortcut::model_reference(model, &app.model_settings.providers))

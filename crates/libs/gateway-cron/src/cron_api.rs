@@ -91,10 +91,22 @@ impl GatewayCronClient {
         }
     }
 
+    async fn require_execution_options_api(&self) -> Result<(), String> {
+        let response: CronJobsResponse = self.transport.get_json("/v1/cron", &[]).await?;
+        if response.execution_options_supported {
+            Ok(())
+        } else {
+            Err("当前网关不支持定时任务的模型来源与工具选择，请升级网关".into())
+        }
+    }
+
     pub async fn cron_job_add(
         &self,
         request: &CronAddRequest,
     ) -> Result<CronJobMutationResponse, String> {
+        if request.acp_model_source.is_some() || request.tool_ids.is_some() {
+            self.require_execution_options_api().await?;
+        }
         if request.schedule_kind == "biweekly"
             || request.timezone.is_some()
             || request.local_at.is_some()
@@ -123,6 +135,9 @@ impl GatewayCronClient {
     ) -> Result<CronJobMutationResponse, String> {
         let job_id = required_job_id(job_id)?;
         let job_id = encode_path_segment(job_id);
+        if request.acp_model_source.flatten().is_some() || request.tool_ids.as_ref().is_some_and(Option::is_some) {
+            self.require_execution_options_api().await?;
+        }
         let path = format!("/v1/cron/{job_id}");
         if request.schedule_kind.as_deref() == Some("biweekly")
             || request.timezone.is_some()

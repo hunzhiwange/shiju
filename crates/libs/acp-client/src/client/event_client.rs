@@ -81,7 +81,7 @@ impl AcpClient {
         let managed_gemini = self.agent_name == "gemini"
             && self.config.args.iter().any(|arg| arg == "--shiju-model-source")
             && crate::verify_reviewed_agent_executable("gemini", self.config.command.trim()).is_ok();
-        if !self.mcp_servers.is_empty()
+        if (!self.mcp_servers.is_empty() || self.workflow_mcp.is_some())
             && (managed_gemini
                 || (self.agent_name == "qwen"
                     && crate::access_policy::qwen::verified_entry(
@@ -99,6 +99,7 @@ impl AcpClient {
                 acp::McpServer::Sse(server) => Some(server.name.clone()),
                 _ => None,
             }));
+            mounted.extend(self.workflow_mcp.iter().map(|server| server.name.clone()));
         }
         // Drop the guard before construction. A temporary in a struct field
         // would live through the other fields and deadlock on a second lock.

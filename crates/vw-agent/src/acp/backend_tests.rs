@@ -32,7 +32,7 @@ impl contracts::BackendPorts for NativeBackendPorts {
                 }
                 PromptCase::Native => {
                     assert_eq!(request.channel_name.as_deref(), Some("acp"));
-                    assert_eq!(request.model.as_deref(), Some("auto"));
+                    assert_eq!(request.model, None);
                     assert!(crate::session::processor::should_execute_structured_tool_calls_locally(
                         &request.options
                     ));

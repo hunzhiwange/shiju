@@ -4,10 +4,10 @@ use crate::app::skill_hub::ExpertHubSection;
 use crate::app::{App, Message, message};
 use desktop_chat_input::input_panel::attachment as shared;
 use desktop_chat_input::input_panel::attachment::menu_row;
+use desktop_chat_input::input_panel::composer::Picker;
 use desktop_chat_input::popovers::FileMenuSection;
 use desktop_chat_tools::state::SessionToolSelectorTab;
 use desktop_ui_controls::composer_icons::ComposerIcon;
-use desktop_ui_controls::overlays::{AboveOverlay, SideOverlay};
 use desktop_ui_controls::system_settings_common::settings_divider;
 use iced::widget::{Space, column, container, mouse_area, text_editor};
 use iced::{Element, Length};
@@ -76,13 +76,7 @@ pub(crate) fn attachment_popover<'a>(
     expanded: bool,
     close: Message,
 ) -> Element<'a, Message> {
-    AboveOverlay::new(trigger, menu)
-        .show(expanded)
-        .block_background_events(true)
-        .flip_if_clipped()
-        .gap(7.0)
-        .on_close(close)
-        .into()
+    Picker::new(expanded.then_some(menu), close).view(trigger)
 }
 
 fn attachment_menu(
@@ -121,42 +115,20 @@ pub(crate) fn attachment_categories(
     submenu: impl Fn(FileMenuSection) -> Element<'static, Message>,
     footer: Option<Element<'static, Message>>,
 ) -> Element<'static, Message> {
-    let mut categories = column![].spacing(3);
-    for (item, icon, title) in [
+    let choices = [
         (FileMenuSection::Files, ComposerIcon::Attachment, "添加文件"),
         (FileMenuSection::Experts, ComposerIcon::Expert, "专家"),
         (FileMenuSection::Agent, ComposerIcon::Agent, "智能体"),
         (FileMenuSection::Tools, ComposerIcon::Tools, "工具"),
         (FileMenuSection::Skills, ComposerIcon::Skill, "技能"),
-    ] {
-        if (item == FileMenuSection::Tools && !show_tools)
-            || (item == FileMenuSection::Agent && !show_agent)
-        {
-            continue;
-        }
-        let event = select(Some(item));
-        let selected = section == Some(item);
-        let trigger = menu_row(i18n, icon, title, selected, true, event.clone());
-        let trigger = mouse_area(trigger).on_enter(event);
-        if selected {
-            categories = categories.push(
-                SideOverlay::new(trigger, submenu(item))
-                    .show(true)
-                    .gap(9.0),
-            );
-        } else {
-            categories = categories.push(trigger);
-        }
-    }
-    if let Some(footer) = footer {
-        categories = categories.push(footer);
-    }
-
-    container(categories)
-        .padding(7)
-        .width(Length::Fixed(184.0))
-        .style(super::styles::popover_style)
-        .into()
+    ]
+    .into_iter()
+    .filter(|(item, _, _)| match item {
+        FileMenuSection::Tools => show_tools,
+        FileMenuSection::Agent => show_agent,
+        _ => true,
+    });
+    shared::selection_menu(i18n, choices, section, |item| select(Some(item)), submenu, footer)
 }
 
 fn close_then(close: &Message, action: Message) -> Message {

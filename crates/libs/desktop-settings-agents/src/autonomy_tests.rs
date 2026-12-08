@@ -98,34 +98,37 @@ fn each_autonomy_list_adds_trimmed_values_and_removes_by_index_in_isolation() {
 
 #[test]
 fn autonomy_list_add_rejects_blank_duplicate_and_invalid_environment_names() {
+    use crate::autonomy_message::Message;
+
     let mut app = app();
     app.allowed_commands = vec!["cargo".to_string()];
+    let commands = AutonomyListKind::AllowedCommands;
+    let environment = AutonomyListKind::ShellEnvPassthrough;
 
-    for input in [" ", " cargo "] {
-        apply(
-            &mut app,
-            crate::autonomy_message::Message::AutonomyListDraftChanged(
-                AutonomyListKind::AllowedCommands,
-                input.to_string(),
-            ),
-        );
-        apply(&mut app, crate::autonomy_message::Message::AutonomyListAdd(AutonomyListKind::AllowedCommands));
+    for (input, error) in [(" ", "列表项不能为空"), (" cargo ", "该列表项已存在")] {
+        apply(&mut app, Message::AutonomyListDraftChanged(commands, input.into()));
+        assert_eq!(app.list_editor.error(commands), None);
+        assert!(!update(&mut app, Message::AutonomyListAdd(commands)));
         assert_eq!(app.allowed_commands, ["cargo"]);
-        assert!(app.save_error.is_some());
+        assert_eq!(app.list_editor.error(commands), Some(error));
     }
 
+    app.save_error = Some("save failed".into());
     for invalid in ["1PATH", "BAD-NAME", "中文变量"] {
-        apply(
-            &mut app,
-            crate::autonomy_message::Message::AutonomyListDraftChanged(
-                AutonomyListKind::ShellEnvPassthrough,
-                invalid.to_string(),
-            ),
-        );
-        apply(&mut app, crate::autonomy_message::Message::AutonomyListAdd(AutonomyListKind::ShellEnvPassthrough));
+        apply(&mut app, Message::AutonomyListDraftChanged(environment, invalid.into()));
+        assert!(!update(&mut app, Message::AutonomyListAdd(environment)));
         assert!(app.shell_env_passthrough.is_empty());
-        assert!(app.save_error.is_some());
+        assert_eq!(
+            app.list_editor.error(environment),
+            Some("环境变量名必须匹配 [A-Za-z_][A-Za-z0-9_]*"),
+        );
+        assert_eq!(app.list_editor.error(commands), Some("该列表项已存在"));
+        assert_eq!(app.save_error.as_deref(), Some("save failed"));
     }
+
+    apply(&mut app, Message::AutonomyListDraftChanged(environment, "RUST_LOG".into()));
+    assert_eq!(app.list_editor.error(environment), None);
+    assert_eq!(app.list_editor.error(commands), Some("该列表项已存在"));
 }
 
 #[test]

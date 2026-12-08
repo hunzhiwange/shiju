@@ -10,10 +10,7 @@ fn update(
         state,
         effect,
         gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1),
-        true,
-        "",
     )
-    .map(|(_, task)| task)
     .unwrap_or_else(iced::Task::none)
 }
 fn provider_summary_with_detail(detail: Value) -> ProviderModelsSummary {
@@ -82,7 +79,7 @@ fn model_toggle_updates_locally_and_starts_save_without_reloading() {
 }
 
 #[test]
-fn enabling_model_updates_locally_and_schedules_save_without_forcing_auto_model() {
+fn enabling_model_updates_locally_and_schedules_save() {
     let mut state = crate::state::ModelSettingsState::default();
     let mut provider = provider_summary();
     provider.models[0].enabled = false;

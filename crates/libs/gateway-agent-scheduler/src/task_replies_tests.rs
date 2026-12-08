@@ -57,6 +57,11 @@ struct CapturedReply {
     body: GatewayChatStreamRequest,
     cancellation: CancellationToken,
     finish: oneshot::Sender<&'static str>,
+    local_authorized: bool,
+}
+
+tokio::task_local! {
+    static LOCAL_AUTHORIZED: bool;
 }
 
 static REPLY_CAPTURE: std::sync::LazyLock<
@@ -68,6 +73,13 @@ struct ReplyHost;
 
 impl GatewayExecutorHost for ReplyHost {
     type ContextHost = TestHost;
+
+    fn scope_execution<F: std::future::Future + Send>(
+        future: F,
+    ) -> impl std::future::Future<Output = F::Output> + Send {
+        let authorized = LOCAL_AUTHORIZED.try_with(|authorized| *authorized).unwrap_or(false);
+        LOCAL_AUTHORIZED.scope(authorized, future)
+    }
 
     async fn agent_exists(_: &TenantScope, _: &str) -> bool {
         unreachable!()
@@ -87,7 +99,7 @@ impl GatewayExecutorHost for ReplyHost {
                 anyhow::ensure!(options.acp_model_source.is_none(), "native reply model source");
                 None
             }
-            "codex" => {
+            "codex" | "profile:acp-codex" => {
                 options.acp_model_source.get_or_insert(AcpModelSource::CliLocal);
                 Some("codex".into())
             }
@@ -125,13 +137,28 @@ impl GatewayChatStreamClient for ReplyStream {
         cwd: String,
         body: GatewayChatStreamRequest,
         cancellation: CancellationToken,
-        _: GatewayPayloadObserver<'a>,
+        mut observe: GatewayPayloadObserver<'a>,
     ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
         Box::pin(async move {
+            let _cancel_on_drop = cancellation.clone().drop_guard();
+            if body.agent.as_deref() == Some("acp-codex") {
+                observe(&json!({
+                    "type": "chat.step_start",
+                    "step_index": 0,
+                    "created_ms": 1,
+                    "model": "runtime/codex",
+                }));
+            }
             let (finish, finished) = oneshot::channel();
             let sender = REPLY_CAPTURE.lock().unwrap().get(&cwd).unwrap().clone();
             sender
-                .send(CapturedReply { body, cancellation: cancellation.clone(), finish })
+                .send(CapturedReply {
+                    body,
+                    cancellation: cancellation.clone(),
+                    finish,
+                    local_authorized: LOCAL_AUTHORIZED.try_with(|authorized| *authorized)
+                        .unwrap_or(false),
+                })
                 .map_err(|_| anyhow::anyhow!("fixture dropped"))?;
             let output = tokio::select! {
                 _ = cancellation.cancelled() => anyhow::bail!("cancelled"),
@@ -222,8 +249,11 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
     );
     assert!(receiver.try_recv().is_err());
 
-    save(comment("first", Some("root"), Some(json!({"mode": "start"})))).await?;
+    LOCAL_AUTHORIZED
+        .scope(true, save(comment("first", Some("root"), Some(json!({"mode": "start"})))))
+        .await?;
     let first = next_reply(&mut receiver).await;
+    assert!(first.local_authorized);
     assert_eq!(first.body.model.as_deref(), Some("connection/default"));
     let first_session = first.body.session_id.clone();
     let target =
@@ -284,6 +314,7 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
 
     first.finish.send("First result").unwrap();
     let second = next_reply(&mut receiver).await;
+    assert!(!second.local_authorized);
     assert_eq!(second.body.model.as_deref(), Some("connection/other"));
     assert_eq!(second.body.reasoning_effort, Some(ReasoningEffortDto::High));
     let second_options = second.body.options.as_ref().unwrap();
@@ -291,12 +322,9 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
     assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["skill_ids"], json!(["project-skill"]));
     assert_eq!(second_options[SCHEDULER_HANDOFF_OPTION]["mcp_tool_ids"], json!([]));
     assert!(second.body.messages.iter().any(|message| message["content"] == "First result"));
-    assert!(
-        second.body.messages.last().unwrap()["content"]
-            .as_str()
-            .unwrap()
-            .contains("Discussion root")
-    );
+    let prompt = second.body.messages.last().unwrap()["content"].as_str().unwrap();
+    assert!(prompt.contains("Discussion root"));
+    assert!(prompt.contains("Write only the user-facing result"));
 
     let restart = comment(
         "restart",
@@ -306,11 +334,22 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
             "execution": {"model": "connection/other"},
         })),
     );
-    save(restart.clone()).await?;
+    LOCAL_AUTHORIZED.scope(true, save(restart.clone())).await?;
     let restarted = next_reply(&mut receiver).await;
+    assert!(restarted.local_authorized);
     assert!(second.cancellation.is_cancelled());
     assert_eq!(restarted.body.session_id, second.body.session_id);
-    save(restart).await?;
+    let detail = save(restart).await?;
+    for (id, status) in [("first", Status::Completed), ("queued", Status::Stopped)] {
+        let turn = detail
+            .collaboration
+            .comments
+            .iter()
+            .find(|comment| comment.id == id)
+            .and_then(|comment| comment.agent_turn.as_ref())
+            .unwrap();
+        assert_eq!(turn.status, status);
+    }
     assert!(receiver.try_recv().is_err());
     save(Change::StopReply { id: "queued".into() }).await?;
     assert!(!restarted.cancellation.is_cancelled());
@@ -322,10 +361,13 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
         ("cli", AcpModelSource::CliLocal, None),
         ("managed", AcpModelSource::SessionModel, Some("connection/acp")),
     ] {
-        save(comment(comment_id, None, Some(json!({
-            "agent": "codex", "mode": "queue", "execution": {"acp_model_source": source, "model": model},
-        })))).await?;
+        let request = comment(comment_id, None, Some(json!({
+            "agent": "profile:acp-codex", "mode": "queue", "execution": {"acp_model_source": source, "model": model},
+        })));
+        let local_authorized = source == AcpModelSource::SessionModel;
+        LOCAL_AUTHORIZED.scope(local_authorized, save(request)).await?;
         let acp = next_reply(&mut receiver).await;
+        assert_eq!(acp.local_authorized, local_authorized);
         assert_eq!(acp.body.agent.as_deref(), Some("acp-codex"));
         assert_eq!(acp.body.acp_model_source, source);
         assert_eq!(acp.body.model.as_deref(), model);
@@ -339,6 +381,12 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
         store: gateway.store.clone(),
         ..Default::default()
     };
+    let detail = restarted_gateway.task_detail(context.clone(), id.clone()).await?;
+    let cli = detail.collaboration.comments.iter().find(|comment| comment.id == "cli").unwrap();
+    let turn = cli.agent_turn.as_ref().unwrap();
+    assert_eq!(turn.status, Status::Completed);
+    assert_eq!(turn.execution.as_ref().unwrap().model.as_deref(), Some("runtime/codex"));
+    assert_eq!(turn.agent_binding.as_ref().unwrap().acp_agent.as_deref(), Some("codex"));
     restarted_gateway.change_task_detail(context.clone(), id.clone(), queued).await?;
     assert!(receiver.try_recv().is_err());
     let no_default_id = task_without_default.id.as_str().to_owned();

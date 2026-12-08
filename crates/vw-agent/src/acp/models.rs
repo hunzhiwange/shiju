@@ -18,7 +18,19 @@ pub(super) async fn session_models(
                 let providers = provider::list()
                     .await
                     .map_err(|error| BackendError::Internal(error.to_string()))?;
+                let current = if model_types::uses_default_model(Some(&current)) {
+                    match provider::default_model().await {
+                        Ok(model) => format!("{}/{}", model.provider_id, model.model_id),
+                        Err(_) if providers.is_empty() => String::new(),
+                        Err(error) => return Err(BackendError::InvalidRequest(error)),
+                    }
+                } else {
+                    current
+                };
                 let models = agent_acp::models::model_state(providers, current);
+                if models.available_models.is_empty() && models.current_model_id.0.is_empty() {
+                    return Ok(models);
+                }
                 if !models
                     .available_models
                     .iter()

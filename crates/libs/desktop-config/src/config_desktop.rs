@@ -183,8 +183,7 @@ impl DesktopPreferencesPersistence {
         self.project_chat.edited_global = true;
         let fields = Map::from_iter([
             ("model".into(), serde_json::json!(preferences.0)),
-            ("auto_model".into(), serde_json::json!(preferences.1)),
-            ("acp_agent".into(), serde_json::json!(preferences.2)),
+            ("acp_agent".into(), serde_json::json!(preferences.1)),
         ]);
         let global = self.enqueue(endpoint.clone(), fields);
         let project = if let Some(path) = path {
@@ -197,17 +196,6 @@ impl DesktopPreferencesPersistence {
             Task::none()
         };
         Task::batch([global, project])
-    }
-
-    pub fn save_automatic_model_preference(
-        &mut self,
-        endpoint: GatewayEndpoint,
-        initial: ChatModelPreferences,
-    ) -> Task<Message> {
-        self.project_chat.invalidate_read();
-        self.project_chat.defaults(&endpoint, initial).1 = true;
-        self.project_chat.edited_global = true;
-        self.enqueue(endpoint, Map::from_iter([("auto_model".into(), Value::Bool(true))]))
     }
 
     pub fn system_settings_save_feedback(&self, scope: &PreferencesScope, current: &PreferencesScope, section: SystemSettingsSection, failed: bool, has_save_error: bool) -> SystemSettingsSaveFeedback {
@@ -390,7 +378,7 @@ pub fn set_config_field(&self, key: &str, value: serde_json::Value) {
 #[cfg(target_arch = "wasm32")]
 pub fn load_project_chat_preferences(&self,
     _project_path: &str,
-) -> Option<(String, bool, Option<String>)> {
+) -> Option<(String, Option<String>)> {
     None
 }
 /// 公开函数，执行 save_project_chat_preferences 对应的应用流程。
@@ -399,14 +387,13 @@ pub fn load_project_chat_preferences(&self,
 pub fn save_project_chat_preferences(&self,
     _project_path: &str,
     _model: &str,
-    _auto_model: bool,
     _acp_agent: Option<&str>,
 ) {
 }
 /// 公开函数，执行 load_project_chat_preferences 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_project_chat_preferences(&self, project_path: &str) -> Option<(String, bool, Option<String>)> {
+pub fn load_project_chat_preferences(&self, project_path: &str) -> Option<(String, Option<String>)> {
     let result = run_gateway_call(async {
         let client = self.gateway_client()?;
         gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_get(project_path).await
@@ -427,7 +414,7 @@ pub fn load_project_chat_preferences(&self, project_path: &str) -> Option<(Strin
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn load_project_chat_preferences_async(&self,
     project_path: &str,
-) -> Result<Option<(String, bool, Option<String>)>, String> {
+) -> Result<Option<(String, Option<String>)>, String> {
     let client = self.gateway_client()?;
     gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_get(project_path).await
 }
@@ -437,12 +424,11 @@ pub async fn load_project_chat_preferences_async(&self,
 pub fn save_project_chat_preferences(&self,
     project_path: &str,
     model: &str,
-    auto_model: bool,
     acp_agent: Option<&str>,
 ) {
     if let Err(err) = run_gateway_call(async {
         let client = self.gateway_client()?;
-        gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_put(project_path, model, auto_model, acp_agent).await
+        gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_put(project_path, model, acp_agent).await
     }) {
         tracing::warn!(target: "vw_desktop", error = %err, project_path, "failed to save project chat preferences via gateway");
     }
@@ -452,11 +438,10 @@ pub fn save_project_chat_preferences(&self,
 pub async fn save_project_chat_preferences_async(&self,
     project_path: &str,
     model: &str,
-    auto_model: bool,
     acp_agent: Option<&str>,
 ) -> Result<(), String> {
     let client = self.gateway_client()?;
-    gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_put(project_path, model, auto_model, acp_agent).await
+    gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_put(project_path, model, acp_agent).await
 }
 /// 公开函数，执行 load_json_tool_content 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。

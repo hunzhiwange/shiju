@@ -10,6 +10,7 @@ doctest = false
 [dependencies]
 gateway-http = { path = "../gateway-http" }
 serde = { version = "1", features = ["derive"] }
+vw-api-acp-model = { path = "../api-acp-model" }
 vw-api-chat-identity = { path = "../api-chat-identity" }
 
 [dev-dependencies]

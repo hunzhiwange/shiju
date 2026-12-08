@@ -61,15 +61,10 @@ fn build_view<'a, M: Clone + 'static>(app: PageView, slots: PageSlots<'a, M>) ->
         .style(task_board_container_style);
 
     let base = stack![base, slots.drag].into();
-    let main_content = if app.viewing_logs {
-        let detail_panel = slots.detail_panel.expect("visible detail_panel slot");
-        settings_right_drawer_overlay(
-            base,
-            Some((slots.close_logs, container(detail_panel).padding(16).into())),
-        )
-    } else {
-        base
-    };
+    let main_content = settings_right_drawer_overlay(
+        base,
+        slots.detail_panel.map(|panel| (slots.close_logs, container(panel).padding(16).into())),
+    );
 
     if app.task_board_settings_modal_open {
         return settings_modal_overlay(

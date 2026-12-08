@@ -1,14 +1,19 @@
+use super::icons::icon_btn_tooltip_style;
 use super::{
     danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
     settings_checkbox_style, settings_muted_text_style, settings_panel_style, settings_text_input,
 };
+use crate::overlays::BelowOverlay;
 use desktop_i18n::I18n;
+use iced::alignment::Vertical;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, checkbox, column, container, keyed, row, scrollable, text};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text};
+use iced::{Alignment, Element, Length, padding};
 
 #[path = "tag_editor_paste.rs"]
 mod paste;
+
+const FIELD_SPACING: f32 = 8.0;
 
 pub struct TagEditor<'a, 'values, Message> {
     i18n: I18n,
@@ -16,6 +21,7 @@ pub struct TagEditor<'a, 'values, Message> {
     draft: &'values str,
     placeholder: &'values str,
     pub add: Option<Message>,
+    pub error: Option<&'a str>,
     pub confirm_remove: Option<(usize, Message, Message)>,
     pub suggestions_toggle: Option<(&'a str, Message)>,
     delimited_paste: bool,
@@ -35,6 +41,7 @@ impl<'a, 'values, Message: Clone + 'a> TagEditor<'a, 'values, Message> {
             draft,
             placeholder,
             add: None,
+            error: None,
             confirm_remove: None,
             suggestions_toggle: None,
             delimited_paste: false,
@@ -47,30 +54,47 @@ impl<'a, 'values, Message: Clone + 'a> TagEditor<'a, 'values, Message> {
         on_input: impl Fn(String) -> Message + 'a,
         on_remove: impl Fn(usize) -> Message,
     ) -> Element<'a, Message> {
-        let mut field = keyed::Column::new().spacing(8).width(Length::Fill);
-        if !self.values.is_empty() {
+        // Keep the input at a fixed tree position while the optional sections change.
+        let values: Element<'a, Message> = if self.values.is_empty() {
+            Space::new().into()
+        } else {
             let chips = row(self.values.iter().enumerate().map(|(index, value)| {
-                container(
-                    button(
-                        row![
-                            text("×").size(15),
-                            text(value.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                    )
-                    .padding([5, 9])
-                    .style(rounded_action_btn_style)
-                    .on_press(on_remove(index)),
+                let chip = button(
+                    row![
+                        text("×").size(15),
+                        text(value.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
                 )
-                .max_width(280)
-                .into()
+                .padding([5, 9])
+                .style(rounded_action_btn_style);
+                let chip: Element<'a, Message> = if let Some((_, cancel, confirm)) = self
+                    .confirm_remove
+                    .as_ref()
+                    .filter(|(pending_index, _, _)| *pending_index == index)
+                {
+                    BelowOverlay::new(
+                        chip.on_press(cancel.clone()),
+                        remove_confirmation(self.i18n, value, cancel.clone(), confirm.clone()),
+                    )
+                    .show(true)
+                    .gap(4.0)
+                    .within_window()
+                    .dismiss_on_escape()
+                    .capture_keyboard()
+                    .on_close(cancel.clone())
+                    .into()
+                } else {
+                    chip.on_press(on_remove(index)).into()
+                };
+                container(chip).max_width(280).into()
             }))
             .spacing(6)
             .align_y(Alignment::Center)
             .wrap();
-            field = field.push("values", bounded_list(chips, 112.0));
-        }
+            container(bounded_list(chips, 112.0)).padding(padding::bottom(FIELD_SPACING)).into()
+        };
 
         let add = self.add.filter(|_| !self.draft.trim().is_empty());
         let input = settings_text_input(self.placeholder, self.draft)
@@ -84,8 +108,12 @@ impl<'a, 'values, Message: Clone + 'a> TagEditor<'a, 'values, Message> {
         };
         let mut controls = row![input].spacing(8).align_y(Alignment::Center);
         if self.suggestions_toggle.is_none() || add.is_some() {
+            let label = text(self.i18n.__("添加"))
+                .size(13)
+                .height(Length::Fill)
+                .align_y(Vertical::Center);
             controls = controls.push(
-                button(text(self.i18n.__("添加")).size(13))
+                button(label)
                     .on_press_maybe(add)
                     .padding([8, 12])
                     .height(38)
@@ -101,37 +129,48 @@ impl<'a, 'values, Message: Clone + 'a> TagEditor<'a, 'values, Message> {
                     .style(rounded_action_btn_style),
             );
         }
-        field = field.push("input", controls);
+        let error: Element<'a, Message> = if let Some(error) = self.error {
+            let error = text(error).size(12).style(text::danger).wrapping(text::Wrapping::WordOrGlyph);
+            container(error).padding(padding::top(FIELD_SPACING)).into()
+        } else {
+            Space::new().into()
+        };
 
-        if let Some((index, cancel, confirm)) = self.confirm_remove {
-            if let Some(value) = self.values.get(index) {
-                field = field.push(
-                    "confirm",
-                    column![
-                        text(self.i18n.__("确认删除该列表项？")).size(12),
-                        text(value.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph),
-                        row![
-                            button(text(self.i18n.__("取消")).size(12))
-                                .on_press(cancel)
-                                .padding([6, 10])
-                                .style(rounded_action_btn_style),
-                            button(text(self.i18n.__("确认删除")).size(12))
-                                .on_press(confirm)
-                                .padding([6, 10])
-                                .style(danger_action_btn_style),
-                        ]
-                        .spacing(6),
-                    ]
-                    .spacing(6),
-                );
-            }
-        }
-
-        if let Some(suggestions) = self.suggestions {
-            field = field.push("suggestions", suggestions);
-        }
-        field.into()
+        let suggestions: Element<'a, Message> = if let Some(suggestions) = self.suggestions {
+            container(suggestions).padding(padding::top(FIELD_SPACING)).into()
+        } else {
+            Space::new().into()
+        };
+        column![values, controls, error, suggestions].width(Length::Fill).into()
     }
+}
+
+fn remove_confirmation<'a, Message: Clone + 'a>(
+    i18n: I18n,
+    value: &str,
+    cancel: Message,
+    confirm: Message,
+) -> Element<'a, Message> {
+    let value = text(value.to_owned()).size(13).wrapping(text::Wrapping::WordOrGlyph);
+    let actions = row![
+        button(text(i18n.__("取消")).size(12))
+            .on_press(cancel)
+            .padding([6, 10])
+            .style(rounded_action_btn_style),
+        button(text(i18n.__("确认删除")).size(12))
+            .on_press(confirm)
+            .padding([6, 10])
+            .style(danger_action_btn_style),
+    ]
+    .spacing(6);
+    container(
+        column![text(i18n.__("确认删除该列表项？")).size(12), bounded_list(value, 56.0), actions]
+            .spacing(6),
+    )
+    .width(240)
+    .padding(10)
+    .style(icon_btn_tooltip_style)
+    .into()
 }
 
 pub fn settings_tag_suggestions<'a, Message: Clone + 'a>(

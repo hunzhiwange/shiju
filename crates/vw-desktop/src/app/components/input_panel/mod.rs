@@ -9,6 +9,7 @@ mod file_search;
 pub mod icons;
 mod input_editor;
 mod model_popover;
+pub(crate) use model_popover::model_settings_action;
 mod queue_panel;
 mod quick_messages;
 pub(crate) mod reasoning_selector;
@@ -89,22 +90,17 @@ pub(super) fn session_tool_tab_button<'a>(
         agent_icons::profile(profile_icon, key, backend, backend_icon, 17.0)
             .or_else(|| backend.map(|backend| agent_icons::acp(backend_icon, backend, 17.0)))
     }).flatten();
-    let toggle = desktop_chat_input::input_panel::panel::session_tool_tab_toggle(
+    let picker = desktop_chat_input::input_panel::composer::Picker::new(
+        (popover_open && active_tab == tab).then(|| session_tool_selector_popover(app, tab)),
+        Message::View(message::ViewMessage::ClosePopovers),
+    );
+    desktop_chat_input::input_panel::panel::session_tool_tab_picker(
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         tab, highlight, label, icon, runtime.employee_portrait,
         Message::Chat(message::ChatMessage::OpenSessionToolSelectorTab(tab)),
-    );
-
-    if popover_open && active_tab == tab {
-        attachment::attachment_popover(
-            toggle,
-            session_tool_selector_popover(app, tab),
-            true,
-            Message::View(message::ViewMessage::ClosePopovers),
-        )
-    } else {
-        toggle
-    }
+        picker,
+        None,
+    )
 }
 
 pub(super) fn session_tool_tab_buttons<'a>(
@@ -192,24 +188,54 @@ pub(super) fn selected_context_summary(app: &App) -> Option<String> {
     )
 }
 
+pub(crate) fn composer_appearance(
+    app: &App,
+) -> desktop_chat_input::input_panel::composer::ComposerAppearance<'_> {
+    let skin = app.appearance.active_theme_skin.as_ref();
+    let background = skin.and_then(|skin| {
+        let path = skin.chat_input_path.as_deref()?;
+        let fit = crate::app::theme_catalog::PanelImageFit::parse(
+            skin.chrome.chat_input_image_fit.as_deref(),
+        )
+        .unwrap_or_default();
+        Some((path, fit))
+    });
+    desktop_chat_input::input_panel::composer::ComposerAppearance {
+        hovered: false,
+        chrome: crate::app::theme_catalog::resolve_chrome_style_from_skin(
+            skin,
+            &app.appearance.app_theme,
+        ),
+        background,
+    }
+}
+
 /// 投影桌面状态并装配各领域的输入面板子视图。
 pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
+    use desktop_chat_input::input_panel::composer::Composer;
     let runtime = app.current_session_runtime_ref();
     let is_requesting = runtime.map(|r| r.request_lifecycle.is_requesting).unwrap_or(false);
     let submit_anim = runtime.map(|r| r.request_lifecycle.submit_anim).unwrap_or(0);
     let queue = runtime.map(|r| r.request_lifecycle.queue.as_slice()).unwrap_or_default();
-    let auto_model = runtime.map(|r| r.auto_model).unwrap_or(app.session_state.auto_model);
-    let model = runtime.map(|r| r.model.clone()).unwrap_or_else(|| app.session_state.model.clone());
+    let fallback;
+    let session = if let Some(runtime) = runtime {
+        runtime
+    } else {
+        fallback = app.current_session_runtime();
+        &fallback
+    };
+    let model = app.chat_model_for_send(session);
+    let model_name = model.as_deref().unwrap_or_default();
     let input_editor = runtime.map(|r| &r.input_editor).unwrap_or(&app.session_state.input_editor);
     let full_access_enabled = app.current_session_full_access();
     let task_mode_enabled = runtime.is_some_and(|r| r.task_mode_enabled);
     let task_mode_priority = runtime.map(|r| r.task_mode_priority.as_str()).unwrap_or("999");
-    let task_mode_model = runtime.map(|r| r.task_mode_model.as_str()).unwrap_or("auto");
+    let task_mode_model = runtime.map(|r| r.task_mode_model.as_str()).unwrap_or_default();
     let task_mode_executor = runtime.and_then(|r| r.task_mode_executor.clone());
     let task_mode_reasoning_effort = runtime.and_then(|r| r.task_mode_reasoning_effort);
     let has_permission_context = send_controls::has_permission_context(app);
     let model_toggle =
-        model_popover::model_toggle_button(app, auto_model, &model, app.popover_visibility.model);
+        model_popover::model_toggle_button(app, model_name, app.popover_visibility.model);
     let input =
         input_editor::build_input_editor(app, input_editor, is_requesting, task_mode_enabled);
 
@@ -230,7 +256,7 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     let model_btn = if !mobile && app.popover_visibility.model {
         desktop_chat_input::input_panel::model_views::with_model_popover(
             model_toggle,
-            model_popover::model_popover_content(app, auto_model, &model),
+            model_popover::model_popover_content(app, model_name),
             true,
             Message::View(message::ViewMessage::CloseModelPopover),
         )
@@ -283,37 +309,34 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         ]),
     );
     let is_new_chat = super::chat_panel::phase(app) == PanelPhase::Empty;
-    let session_controls = match quick_messages::recommendations(app, is_new_chat) {
-        Some(recommendations) => row![permission_mode, recommendations]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .into(),
-        None => permission_mode,
-    };
-    let context = container(
-        row![quick_messages::workspace(app), session_controls]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .wrap()
-            .vertical_spacing(4),
-    )
-    .padding([4, 10])
-    .into();
+    let context = [quick_messages::workspace(app), permission_mode]
+        .into_iter()
+        .chain(quick_messages::recommendations(app, is_new_chat))
+        .collect();
     let workflow_btn = runtime
         .is_none_or(|r| r.supports_workflow_mode())
         .then(|| workflow_mode_button(i18n, runtime.is_some_and(|r| r.workflow_mode_enabled)));
     let input_text = input_editor.text().to_string();
     let enabled = desktop_chat_input::input_panel::send_controls::has_sendable_input(&input_text, !app.session_state.files.is_empty());
-    let can_send = enabled;
+    let selected_task_model = app.task_model_for_send(task_mode_model);
+    let can_send = enabled && (if task_mode_enabled {
+        selected_task_model.is_some()
+    } else {
+        model.is_some()
+            || session.is_employee_chat()
+            || (session.acp_agent.is_some() && session.acp_model_source
+                == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
+            || session.pending_media_model.is_some()
+    } || desktop_session::message::chat::session::parse_inline_mode_command(&input_text).is_some());
     let usage_btn = usage_button::usage_button(app);
     let pool_btn = if task_mode_enabled {
         Some(pool_button(
             crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-            enabled,
+            enabled && selected_task_model.is_some(),
             task_mode_enabled,
             input_text.clone(),
             task_mode_priority.to_string(),
-            task_mode_model.to_string(),
+            selected_task_model.unwrap_or_default().to_owned(),
             task_mode_reasoning_effort,
         ))
     } else {
@@ -330,7 +353,7 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         desktop_chat_input::input_panel::layout::Controls {
             agent_tab_btn, skills_tab_btn, workflow_btn, model_btn, usage_btn, attach_btn, voice_btn, send, tools_tab_btn, acp_btn, pool_btn, cancel,
-            mobile_model_content: if mobile && expanded { model_popover::model_popover_content(app, auto_model, &model) } else { Space::new().into() },
+            mobile_model_content: if mobile && expanded { model_popover::model_popover_content(app, model_name) } else { Space::new().into() },
         }, mobile,
         expanded,
         task_mode_enabled,
@@ -369,13 +392,15 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     ));
     let queue_panel = (supplement == Supplement::Queue).then(||
         queue_panel::queue_panel(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), queue, is_requesting));
-    let chrome = crate::app::theme_catalog::resolve_chrome_style_from_skin(
-        app.appearance.active_theme_skin.as_ref(), &app.appearance.app_theme,
-    );
-    let content = desktop_chat_input::input_panel::layout::Content {
-        attachment_strip, file_refs, task_mode_form, input, bottom_bar,
-        context_card: selected_context_card(app, &chrome), todo_panel, queue_panel,
-    };
+    let mut composer = Composer::new(input, composer_appearance(app));
+    composer.toolbar = bottom_bar;
+    composer.context = context;
+    composer.attachment_strip = attachment_strip;
+    composer.file_refs = file_refs;
+    composer.header = task_mode_form;
+    composer.context_card = selected_context_card(app, &composer.appearance.chrome);
+    composer.todo_panel = todo_panel;
+    composer.queue_panel = queue_panel;
     let file_search_content: Element<'_, Message> = if app.input_suggestions.show_file_search {
         file_search::file_search_overlay(app)
     } else {
@@ -387,20 +412,14 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         Space::new().into()
     };
 
-    let fit = app.appearance.active_theme_skin.as_ref().and_then(|skin|
-        crate::app::theme_catalog::PanelImageFit::parse(skin.chrome.chat_input_image_fit.as_deref()).ok()
-    ).unwrap_or_default();
     desktop_chat_input::input_panel::layout::view(
-        content,
+        composer,
         desktop_chat_input::input_panel::layout::Surface {
             file_search: file_search_content, slash_palette: slash_palette_content,
             show_file_search: app.input_suggestions.show_file_search, show_slash_palette: app.input_suggestions.show_slash_palette,
             dragging: !app.file_tree_interaction.dragging_file_paths.is_empty()
                 || !app.file_tree_interaction.pending_drop_file_paths.is_empty(),
             input_drop_hovered: app.file_tree_interaction.input_drop_hovered,
-            chrome,
-            background: app.appearance.active_theme_skin.as_ref().and_then(|skin| skin.chat_input_path.as_deref()),
-            fit,
             #[cfg(not(target_arch = "wasm32"))]
             voice: super::voice_chat::local_inline(app),
             #[cfg(target_arch = "wasm32")]
@@ -408,7 +427,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
             quick_messages: quick_messages::view(app, is_new_chat),
             companion: companion_button(app, mobile),
             subagent_summary: crate::app::subagents::summary(app),
-            context,
         },
         desktop_chat_input::input_panel::layout::SurfaceMessages {
             close_file_search: Message::Chat(message::ChatMessage::FileSearchInputChanged(String::new())),

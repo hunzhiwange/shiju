@@ -352,7 +352,7 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
     let stream_store = store.clone();
     let (collected, timing) = run_gateway_future(
         "create agent scheduler gateway local executor runtime",
-        async move {
+        H::scope_execution(async move {
             let cancellation = tokio_util::sync::CancellationToken::new();
             let mut timing = None;
             let result = {
@@ -417,7 +417,7 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
                 }
             };
             Ok((result, timing))
-        },
+        }),
     )
     .unwrap_or_else(|error| (Err(error), None));
     if !collected.as_ref().err().is_some_and(|error| {
@@ -483,8 +483,29 @@ fn current_timestamp_ms() -> TimestampMs {
 /// 实际网关I/O与工具上下文组合；业务流程由本模块保有。
 pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
     type ContextHost: tool_context::host::ContextHost;
+
+    /// Capture the current host authorization before switching tasks or runtimes.
+    fn scope_execution<F: Future + Send>(future: F) -> impl Future<Output = F::Output> + Send {
+        future
+    }
+
+    /// Capture the same authorization before handing runner work to a blocking thread.
+    fn scope_blocking_execution<F, T>(action: F) -> impl FnOnce() -> T + Send
+    where
+        F: FnOnce() -> T + Send,
+    {
+        action
+    }
+
     fn agent_exists(tenant: &TenantScope, name: &str) -> impl Future<Output = bool> + Send;
     fn execution_agent_matches(tenant: &TenantScope, name: &str, backend: Option<&str>) -> impl Future<Output = bool> + Send;
+    fn load_execution_agent_identities(
+        _context: &AgentSchedulerContext,
+        session_ids: Vec<String>,
+    ) -> impl Future<Output = Result<Vec<Option<vw_api_chat_identity::SessionAgentIdentity>>>> + Send {
+        async move { Ok(vec![None; session_ids.len()]) }
+    }
+
     fn worktree_pool() -> &'static task_worktree_pool::TaskWorktreePoolService;
     fn resolve_task_reply_execution(
         _context: &AgentSchedulerContext,

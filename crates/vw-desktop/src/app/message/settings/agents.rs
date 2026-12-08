@@ -67,7 +67,10 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
  effects(app, pending, task)
 }
 pub(super) fn handle_agents_config_saved(app: &mut App, result: Result<(), String>) -> Task<Message> {
+ let saved = result.is_ok();
  let mut input = inputs(app, None); let task = domain::handle_agents_config_saved(&mut input, result);
- let pending = std::mem::take(&mut input.effects); drop(input); effects(app, pending, task)
+ let pending = std::mem::take(&mut input.effects); drop(input);
+ let model_catalog = if saved { super::models_refresh_task(app) } else { Task::none() };
+ Task::batch([effects(app, pending, task), model_catalog])
 }
 #[cfg(test)] #[path="agents_tests.rs"] mod tests;

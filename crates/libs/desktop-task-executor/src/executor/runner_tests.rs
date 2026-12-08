@@ -805,11 +805,11 @@ fn gateway_task_stream_request_uses_selected_acp_backend_native_model() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn gateway_task_stream_request_maps_delegate_route_and_auto_model() {
+fn gateway_task_stream_request_maps_delegate_route_and_default_model() {
     let request = super::gateway_task_stream_request(
         "task-session",
         "/tmp/project",
-        "auto",
+        "",
         "run task",
         Some("delegate-agent".to_string()),
         None,

@@ -129,22 +129,57 @@ pub fn session_tool_tab_toggle<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     if tab == SessionToolSelectorTab::Agent {
         return agent_toggle_with_icon(
-            highlight, i18n.__(&agent_label).to_string(), agent_icon, portrait, on_press,
+            highlight,
+            i18n.__(&agent_label).to_string(),
+            agent_icon,
+            portrait,
+            Some(on_press),
         );
     }
-    let icon: Element<'_, Message> =
-        session_tool_tab_icon(tab).svg(styles::BOTTOM_BAR_ICON_SIZE)
-            .style(move |theme: &Theme, _| iced::widget::svg::Style {
-                color: Some(styles::selector_text_color(theme, highlight)),
-            })
-            .into();
+    composer_icon_toggle(
+        session_tool_tab_icon(tab).svg(styles::BOTTOM_BAR_ICON_SIZE),
+        i18n.__(tab.label()),
+        highlight,
+        Some(on_press),
+    )
+}
+
+pub fn composer_icon_toggle<'a, Message: Clone + 'a>(
+    icon: iced::widget::Svg<'a>,
+    tooltip_label: impl Into<String>,
+    highlight: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let icon = icon.style(move |theme: &Theme, _| iced::widget::svg::Style {
+        color: Some(styles::selector_text_color(theme, highlight)),
+    });
     let toggle = button(container(icon).center(styles::BOTTOM_BAR_ICON_BUTTON_SIZE))
         .padding(0)
         .style(move |theme, status| styles::composer_selector_button_style(theme, status, highlight))
-        .on_press(on_press);
-    Tooltip::new(toggle, dark_tooltip_content(i18n.__(tab.label())), TooltipPosition::Top)
-        .gap(6.0)
-        .into()
+        .on_press_maybe(on_press);
+    Tooltip::new(toggle, dark_tooltip_content(tooltip_label), TooltipPosition::Top).gap(6.0).into()
+}
+
+pub fn session_tool_tab_picker<'a, M: Clone + 'a>(
+    i18n: I18n,
+    tab: SessionToolSelectorTab,
+    highlight: bool,
+    agent_label: String,
+    agent_icon: Option<Element<'a, M>>,
+    portrait: Option<iced::widget::image::Handle>,
+    on_press: M,
+    picker: super::composer::Picker<'a, M>,
+    focus_id: Option<iced::widget::Id>,
+) -> Element<'a, M> {
+    let trigger = session_tool_tab_toggle(
+        i18n, tab, highlight, agent_label, agent_icon, portrait, on_press.clone(),
+    );
+    let trigger = if let Some(id) = focus_id {
+        container(super::composer::focusable_trigger(trigger, id.clone(), on_press)).id(id).into()
+    } else {
+        trigger
+    };
+    picker.view(trigger)
 }
 
 pub fn agent_toggle<'a, Message: Clone + 'a>(
@@ -154,8 +189,106 @@ pub fn agent_toggle<'a, Message: Clone + 'a>(
     portrait: Option<iced::widget::image::Handle>,
     on_press: Message,
 ) -> Element<'a, Message> {
+    composer_agent_button(highlight, label, acp_agent, portrait, Some(on_press))
+}
+
+pub fn composer_agent_button<'a, Message: Clone + 'a>(
+    highlight: bool,
+    label: String,
+    acp_agent: Option<&str>,
+    portrait: Option<iced::widget::image::Handle>,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
     let icon = acp_agent.map(|backend| icons::acp_agent_icon(backend, styles::BOTTOM_BAR_ICON_SIZE));
     agent_toggle_with_icon(highlight, label, icon, portrait, on_press)
+}
+
+#[derive(Debug, Clone)]
+pub enum AgentPickerAction {
+    Open,
+    Close,
+    Search(String),
+}
+
+#[derive(Default)]
+pub struct AgentPicker {
+    pub open: bool,
+    pub query: String,
+}
+
+impl AgentPicker {
+    fn search_id(id: &str) -> iced::widget::Id {
+        iced::widget::Id::from(format!("{id}:agent-search"))
+    }
+
+    pub fn update<M>(&mut self, id: &str, action: AgentPickerAction) -> iced::Task<M> {
+        match action {
+            AgentPickerAction::Open => {
+                self.open = true;
+                self.query.clear();
+                return iced::widget::operation::focus(Self::search_id(id));
+            }
+            AgentPickerAction::Close => self.open = false,
+            AgentPickerAction::Search(query) => self.query = query,
+        }
+        iced::Task::none()
+    }
+
+    pub fn view<'a, M: Clone + 'a>(
+        &self,
+        i18n: I18n,
+        id: &str,
+        choices: Vec<desktop_chat_tools::tool_selector::AgentChoice<M>>,
+        enabled: bool,
+        on_action: impl Fn(AgentPickerAction) -> M + 'a,
+        configure: M,
+    ) -> Element<'a, M> {
+        use desktop_chat_tools::tool_selector::{
+            agent_list, agent_picker_panel, matches_query, picker_search,
+        };
+        use iced::keyboard::{Key, key::Named};
+
+        let selected = choices.iter().find(|choice| choice.selected);
+        let label = selected
+            .map_or_else(|| i18n.__("请选择智能体").to_owned(), |choice| choice.label.clone());
+        let icon = selected.map(|choice| choice.presentation.icon(&choice.key));
+        if !enabled {
+            return agent_toggle_with_icon(false, label, icon, None, None);
+        }
+        let open = self.open;
+        let close = on_action(AgentPickerAction::Close);
+        let toggle = if open { close.clone() } else { on_action(AgentPickerAction::Open) };
+        let (panel, first) = if open {
+            let choices = choices
+                .into_iter()
+                .filter(|choice| {
+                    matches_query(
+                        &self.query,
+                        &[&choice.key, &choice.label, &choice.presentation.subtitle],
+                    )
+                })
+                .collect::<Vec<_>>();
+            let first = choices.first().and_then(|choice| choice.on_pick.clone());
+            let search = picker_search(
+                i18n.__("搜索智能体"),
+                &self.query,
+                Some(Self::search_id(id)),
+                move |query| on_action(AgentPickerAction::Search(query)),
+            );
+            let list = agent_list(i18n, &self.query, choices, true, None, false);
+            let panel = agent_picker_panel(i18n, column![search, list].spacing(8).into(), configure);
+            (Some(panel), first)
+        } else {
+            (None, None)
+        };
+        let picker = super::composer::Picker::new(panel, close).on_key_press(move |key| {
+            if matches!(key, Key::Named(Named::Enter)) { first.clone() } else { None }
+        });
+        session_tool_tab_picker(
+            i18n, SessionToolSelectorTab::Agent, open, label, icon, None, toggle, picker,
+            Some(iced::widget::Id::from(format!("{id}:agent"))),
+        )
+    }
 }
 
 fn agent_toggle_with_icon<'a, Message: Clone + 'a>(
@@ -163,7 +296,7 @@ fn agent_toggle_with_icon<'a, Message: Clone + 'a>(
     label: String,
     agent_icon: Option<Element<'a, Message>>,
     portrait: Option<iced::widget::image::Handle>,
-    on_press: Message,
+    on_press: Option<Message>,
 ) -> Element<'a, Message> {
     let icon: Element<'_, Message> = if let Some(portrait) = portrait {
         iced::widget::image(portrait).width(18).height(18).into()
@@ -184,7 +317,7 @@ fn agent_toggle_with_icon<'a, Message: Clone + 'a>(
     )
     .padding([0, 10])
     .style(move |theme, status| styles::composer_selector_button_style(theme, status, highlight))
-    .on_press(on_press)
+    .on_press_maybe(on_press)
     .into()
 }
 

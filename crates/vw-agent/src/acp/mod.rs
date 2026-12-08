@@ -7,6 +7,13 @@ pub mod mounts;
 
 pub use backend::VibeWindowBackend;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod workflow_mcp_stdio;
+#[cfg(not(target_arch = "wasm32"))]
+pub use acp_client::WORKFLOW_MCP_STDIO_COMMAND;
+#[cfg(not(target_arch = "wasm32"))]
+pub use workflow_mcp_stdio::run_workflow_mcp_stdio;
+
 #[cfg(test)]
 #[path = "backend_tests.rs"]
 mod backend_tests;

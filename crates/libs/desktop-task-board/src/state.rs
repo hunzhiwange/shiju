@@ -62,9 +62,10 @@ pub struct State {
     pub detail: crate::detail::State,
     pub execution_sessions: crate::execution_sessions::State,
     pub create: crate::creation::State,
-    pub composer_modes: crate::composer_mode::ComposerModes,
     pub detail_sidebar: crate::detail::SidebarPreferences,
     pub detail_activity_newest_first: bool,
+    pub detail_reply_preferences:
+        HashMap<crate::detail::reply::PreferenceScope, crate::detail::reply::ReplyPreferences>,
     pub work_detail_inline: bool,
     pub work_detail_automatic: bool,
     pub work_detailed_layout: pane_grid::State<WorkDetailedPane>,
@@ -303,9 +304,9 @@ impl State {
             work_prefs_project: None,
             execution_sessions: Default::default(),
             detail: Default::default(),
-            composer_modes: crate::composer_mode::ComposerModes::from_preferences(cfg),
             detail_sidebar: Default::default(),
             detail_activity_newest_first: false,
+            detail_reply_preferences: HashMap::new(),
             work_detail_inline: false,
             work_detail_automatic: false,
             work_detailed_layout: pane_grid::State::with_configuration(
@@ -516,7 +517,6 @@ impl State {
 
 impl State {
     pub fn apply_preferences(&mut self, cfg: &serde_json::Value) {
-        self.composer_modes.apply_preferences(cfg);
         if let Some(preferences) = cfg.get(crate::detail::SIDEBAR_PREFS_KEY) {
             self.detail_sidebar = serde_json::from_value(preferences.clone()).unwrap_or_default();
         }

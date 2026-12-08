@@ -12,7 +12,9 @@ use iced::{Size, mouse};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn autonomy_tool_search_submits_existing_tool() {
+    use iced::advanced::input_method;
     use iced::keyboard::key::Named;
+    use iced_runtime::user_interface::UserInterface;
 
     if !isolated(module_path!(), "autonomy_tool_search_submits_existing_tool") {
         return;
@@ -22,8 +24,6 @@ async fn autonomy_tool_search_submits_existing_tool() {
     let i18n = I18n::new(DesktopLocale::SimplifiedChinese);
     let mut state = AutonomySettingsState::default();
     state.auto_approve = vec!["fixture_tool_00".into()];
-    state.list_editor.set_draft(kind, "fixture_tool_27".into());
-    state.list_editor.suggestions_open = Some(kind);
     let tools: Vec<String> = (0..28).map(|index| format!("fixture_tool_{index:02}")).collect();
     let editor = list_editor(
         i18n, &state, kind, settings_field_label("自动审批").into(), None, &tools,
@@ -33,6 +33,29 @@ async fn autonomy_tool_search_submits_existing_tool() {
     let input = positions.focusable[0];
     let cursor = mouse::Cursor::Available(input.center());
     assert!(click(&mut ui, &mut renderer, input.center()).is_empty());
+    let draft = send(
+        &mut ui,
+        &mut renderer,
+        cursor,
+        &[iced::Event::InputMethod(input_method::Event::Commit("fixture_tool_27".into()))],
+    );
+    let [message @ Message::AutonomyListDraftChanged(AutonomyListKind::AutoApprove, value)] =
+        draft.as_slice()
+    else {
+        panic!("the focused search field must receive input");
+    };
+    assert_eq!(value, "fixture_tool_27");
+
+    let cache = ui.into_cache();
+    // The saved tags can disappear in the same rebuild that opens search suggestions.
+    state.auto_approve.clear();
+    assert!(!crate::autonomy_update::update(&mut state, message.clone()));
+    let editor = list_editor(
+        i18n, &state, kind, settings_field_label("自动审批").into(), None, &tools,
+    );
+    let mut ui = UserInterface::build(editor, Size::new(640.0, 460.0), cache, &mut renderer);
+    let positions = geometry(&mut ui, &renderer);
+    let cursor = mouse::Cursor::Available(positions.focusable[0].center());
     assert!(matches!(
         send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]).as_slice(),
         [Message::AutonomySuggestedItemAdded(AutonomyListKind::AutoApprove, tool)]
@@ -61,7 +84,8 @@ async fn settings_help_gap_11_list_editor_explanations() {
     state.active_tab = AutonomySettingsTab::ToolsAndPaths;
     let kind = AutonomyListKind::AllowedCommands;
     state.list_editor.set_draft(kind, "fixture-command".into());
-    state.list_editor.request_remove(kind, 0);
+    let mut confirming = state.clone();
+    confirming.list_editor.request_remove(kind, 0);
     let mut renderer = renderer().await;
     for (locale, theme) in HELP_LOCALE_THEMES {
         let app = inputs(&state, &tools, locale, &theme);
@@ -108,7 +132,6 @@ async fn settings_help_gap_11_list_editor_explanations() {
             }
             let positions = geometry(&mut ui, &renderer);
             for hint in [
-                "确认删除该列表项？",
                 "限制代理访问这些路径，即使在工作区外也保持拒绝。",
                 "这些工具无需额外审批即可执行。",
                 "这些工具始终要求确认。",
@@ -119,8 +142,31 @@ async fn settings_help_gap_11_list_editor_explanations() {
                 click(&mut ui, &mut renderer, positions.label(t("添加")).center()).as_slice(),
                 [Message::AutonomyListAdd(AutonomyListKind::AllowedCommands)]
             ));
+
+            let app = inputs(&confirming, &tools, locale, &theme);
+            let mut ui = scene(view(&app), &mut renderer, size);
+            let open = geometry(&mut ui, &renderer);
+            let chip = open.label("×");
+            let title = open.label(t("确认删除该列表项？"));
+            assert_eq!(open.inputs, positions.inputs);
+            assert!((title.x - chip.x).abs() < 12.0);
+            assert!((0.0..40.0).contains(&(title.y - chip.y)));
             assert!(matches!(
-                click(&mut ui, &mut renderer, positions.label(t("确认删除")).center()).as_slice(),
+                click(&mut ui, &mut renderer, positions.label(t("添加")).center()).as_slice(),
+                [Message::AutonomyListRemoveCanceled]
+            ));
+            assert!(matches!(
+                send(
+                    &mut ui,
+                    &mut renderer,
+                    mouse::Cursor::Unavailable,
+                    &[key(iced::keyboard::key::Named::Escape)],
+                )
+                .as_slice(),
+                [Message::AutonomyListRemoveCanceled]
+            ));
+            assert!(matches!(
+                click(&mut ui, &mut renderer, open.label(t("确认删除")).center()).as_slice(),
                 [Message::AutonomyListRemoveConfirmed(AutonomyListKind::AllowedCommands, 0)]
             ));
         }

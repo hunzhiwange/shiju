@@ -268,38 +268,6 @@ async fn agent_tool_registers_only_configured_tools_in_child_request() {
     assert!(result.success);
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn auto_parent_allows_child_auto_selection() {
-    let workspace = tempfile::tempdir().expect("temporary workspace");
-    let directory = workspace.path().to_string_lossy().to_string();
-    let parent = create_parent(directory.clone()).await;
-    let tool = build_persistent_tool(parent.id.clone(), directory.clone(), |request| {
-        Box::pin(async move {
-            assert_eq!(request.model, None);
-            Ok(crate::gateway::api::handlers::session::stream::GatewayChatStreamCollected {
-                output: "child completed".to_string(),
-                message_id: None,
-                parent_message_id: None,
-            })
-        })
-    });
-    let context = Arc::new(
-        ToolUseContext::new(&parent.id, Some(directory))
-            .with_provider("token-plan")
-            .with_model("qwen3.7-plus")
-            .with_auto_model_selection(true),
-    );
-
-    let result = scope_tool_use_context(
-        context,
-        tool.execute(json!({"action": "run", "agent": "writer", "prompt": "inspect"})),
-    )
-    .await
-    .expect("child run should complete");
-
-    assert!(result.success);
-}
-
 #[test]
 fn forced_child_request_model_overrides_parent_selection() {
     let agent = DelegateAgentConfig {

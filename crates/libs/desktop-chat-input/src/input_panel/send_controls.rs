@@ -543,7 +543,16 @@ pub fn workflow_mode_button(
     i18n: desktop_i18n::I18n,
     active: bool,
 ) -> Element<'static, Message> {
-    let workflow_icon: Element<'_, Message> = ComposerIcon::Workflow.svg(SECONDARY_ICON_SIZE)
+    workflow_toggle(i18n, active, Message::WorkflowModeToggled(!active))
+}
+
+pub fn workflow_toggle<M: Clone + 'static>(
+    i18n: desktop_i18n::I18n,
+    active: bool,
+    on_press: M,
+) -> Element<'static, M> {
+    let workflow_icon: Element<'_, M> = ComposerIcon::Workflow
+        .svg(SECONDARY_ICON_SIZE)
         .style(move |theme: &Theme, _| svg::Style {
             color: Some(if active {
                 prominent_action_foreground(theme)
@@ -568,7 +577,7 @@ pub fn workflow_mode_button(
                 round_icon_button_style(theme, status, true)
             }
         })
-        .on_press(Message::WorkflowModeToggled(!active));
+        .on_press(on_press);
 
     let tooltip_label = if active { "关闭工作流执行" } else { "启用工作流执行" };
     tooltip(
@@ -803,41 +812,15 @@ pub(crate) fn bottom_bar<'a, Message: Clone + 'a>(
     cancel_btn: Option<Element<'a, Message>>,
     send_btn: Option<Element<'a, Message>>,
     task_mode_enabled: bool,
-) -> Element<'a, Message> {
-    let mut options = row![]
-        .spacing(5)
-        .align_y(Alignment::Center)
-        .width(Length::Fill);
-    for option in [workflow_btn, agent_tab_btn, tools_tab_btn, skills_tab_btn, acp_btn]
-        .into_iter()
-        .flatten()
-    {
-        options = options.push(option);
-    }
-
-    let mut actions = row![usage_btn, model_btn].spacing(6).align_y(Alignment::Center);
-    if let Some(voice_btn) = voice_btn {
-        actions = actions.push(voice_btn);
-    }
-    if let Some(pool_btn) = pool_btn {
-        actions = actions.push(pool_btn);
-    }
-    if !task_mode_enabled {
-        for action in [cancel_btn, send_btn].into_iter().flatten() {
-            actions = actions.push(action);
-        }
-    }
-
-    row![
-        attach_btn,
-        options.wrap().vertical_spacing(5),
-        actions.width(Length::Shrink),
-    ]
-    .width(Length::Fill)
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .padding([7, 13])
-    .into()
+) -> super::composer::Toolbar<'a, Message> {
+    super::composer::Toolbar::desktop(
+        Some(attach_btn),
+        [workflow_btn, agent_tab_btn, tools_tab_btn, skills_tab_btn, acp_btn].into_iter().flatten(),
+        [Some(usage_btn), Some(model_btn), voice_btn, pool_btn]
+            .into_iter()
+            .chain([cancel_btn, send_btn].into_iter().filter(|_| !task_mode_enabled))
+            .flatten(),
+    )
 }
 
 /// 只接受当前会话目录与项目目录，不借用宿主状态。

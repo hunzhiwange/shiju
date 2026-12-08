@@ -1052,59 +1052,73 @@ async fn cron_agent_and_model_choices_share_composer() {
     app.cron_settings.add_draft.project_path = PROJECT.into();
     app.cron_settings.add_draft.editor_picker = Some(CronEditorPicker::Model);
     app.acp_agents = vec!["main".into(), "codex".into()];
-    app.providers = vec![("DeepSeek".into(), vec!["deepseek-v4".into()])];
-    assert_eq!(app.cron_settings.add_draft.job_type, CronAddJobType::Agent);
+    use desktop_chat_input::input_panel::execution_model_picker::Action as ModelAction;
+    use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+    let providers = vec![ProviderModelsSummary {
+        id: "deepseek".into(),
+        name: "DeepSeek".into(),
+        models: vec![ModelSummary {
+            id: "deepseek-v4".into(), name: "deepseek-v4".into(), enabled: true,
+            toolcall: true, attachment: false, context_limit: 128_000, detail: Default::default(),
+        }],
+    }];
     let size = Size::new(960, 740);
     for theme in [Theme::Light, Theme::Dark] {
         app.app_theme = theme.clone();
+        app.cron_settings.execution_catalog = Some(Ok(CronExecutionCatalog {
+            models: Some(providers.clone()),
+            tools: Some(vec!["file_read".into()]),
+            ..Default::default()
+        }));
         let mut ui = scene(gap_10_view(&app), &mut renderer, size);
         let positions = geometry(&mut ui, &renderer);
-        let picker = positions.editor_picker_scroll.expect("model picker scroll area");
-        assert_fits(picker, size);
-        assert!(picker.height >= 400.0, "{picker:?}");
-        assert!(positions.labels.iter().all(|(label, _)| label != "手工填写模型"));
-        for label in ["自动模型", "DeepSeek", "deepseek-v4"] {
+        for label in ["默认模型", "DeepSeek", "deepseek-v4"] {
             assert_fits(positions.label(label), size);
         }
-        let messages = click(&mut ui, &mut renderer, positions.label("DeepSeek").center());
-        let [Message::Settings(toggle @ SettingsMessage::CronEditorPickerChanged {
-            editing: false, action: CronEditorPickerAction::ToggleModelProvider(id),
-        })] = messages.as_slice() else {
-            panic!("provider header should emit a toggle event");
-        };
-        assert_eq!(id, "DeepSeek");
         assert!(matches!(
             click(&mut ui, &mut renderer, positions.label("deepseek-v4").center()).as_slice(),
             [Message::Settings(SettingsMessage::CronEditorPickerChanged {
-                editing: false, action: CronEditorPickerAction::ModelSelected(id),
-            })] if id == "DeepSeek/deepseek-v4"
+                editing: false, action: CronEditorPickerAction::Model(ModelAction::Model {
+                    provider_id, model,
+                }),
+            })] if provider_id == "deepseek" && model == "deepseek-v4"
         ));
-        capture(
-            &mut ui,
-            &mut renderer,
-            &theme,
-            size,
-            "cron-agent-choices",
-            mouse::Cursor::Unavailable,
-        );
+        capture(&mut ui, &mut renderer, &theme, size, "cron-agent-choices", mouse::Cursor::Unavailable);
         drop(ui);
 
-        drop(update(&mut app, toggle.clone()));
-        assert!(app.cron_settings.collapsed_model_providers.contains("DeepSeek"));
+        app.cron_settings.add_draft.editor_picker = Some(CronEditorPicker::Tools);
+        let mut ui = scene(gap_10_view(&app), &mut renderer, size);
+        let tool = desktop_chat_tools::state::localized_tool_name(
+            desktop_i18n::I18n::new(app.desktop_locale), "file_read",
+        );
+        let bounds = geometry(&mut ui, &renderer).label(&tool);
+        assert_fits(bounds, size);
+        assert!(matches!(
+            click(&mut ui, &mut renderer, bounds.center()).as_slice(),
+            [Message::Settings(SettingsMessage::CronEditorPickerChanged {
+                editing: false, action: CronEditorPickerAction::ToggleTool(id),
+            })] if id == "file_read"
+        ));
+        drop(ui);
+
+        app.cron_settings.add_draft.editor_picker = Some(CronEditorPicker::Model);
         app.cron_settings.add_draft.acp_agent = "codex".into();
+        app.cron_settings.execution_catalog = Some(Ok(CronExecutionCatalog {
+            models: Some(providers.clone()),
+            acp_backend: Some("codex".into()),
+            acp_sources: Some(vec![
+                AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal },
+                AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel },
+            ]),
+            ..Default::default()
+        }));
         let mut ui = scene(gap_10_view(&app), &mut renderer, size);
         let positions = geometry(&mut ui, &renderer);
-        assert_fits(positions.label("推理强度"), size);
-        assert!(positions.labels.iter().all(|(label, _)| label != "deepseek-v4"));
+        assert_fits(positions.label("客户端模型"), size);
+        assert_fits(positions.label("deepseek-v4"), size);
         drop(ui);
-
-        app.cron_settings.add_draft.editor_picker_query = "v4".into();
-        let mut ui = scene(gap_10_view(&app), &mut renderer, size);
-        assert_fits(geometry(&mut ui, &renderer).label("deepseek-v4"), size);
-        drop(ui);
-        assert!(app.cron_settings.collapsed_model_providers.remove("DeepSeek"));
         app.cron_settings.add_draft.acp_agent.clear();
-        app.cron_settings.add_draft.editor_picker_query.clear();
     }
 }
 
@@ -1126,11 +1140,18 @@ async fn cron_edit_form_omits_separate_acp_selector() {
         let positions = geometry(&mut ui, &renderer);
         let picker = positions.editor_picker_scroll.expect("agent picker scroll area");
         assert_fits(picker, size);
-        assert!(picker.height >= 400.0, "{picker:?}");
+        assert!(picker.height <= 224.0, "{picker:?}");
         assert!(!positions.labels.iter().any(|(label, _)| label == "ACP 智能体"));
         for label in ["智能体", "codex", "claude"] {
             assert_fits(positions.label(label), size);
         }
+        assert!(matches!(
+            click(&mut ui, &mut renderer, positions.label("claude").center()).as_slice(),
+            [Message::Settings(SettingsMessage::CronEditorPickerChanged {
+                editing: true,
+                action: CronEditorPickerAction::AgentSelected { id, .. },
+            })] if id == "claude"
+        ));
         assert!(matches!(
             key_at(&mut ui, &mut renderer, Named::Escape).as_slice(),
             [Message::Settings(SettingsMessage::CronEditorPickerChanged {
@@ -1145,6 +1166,62 @@ async fn cron_edit_form_omits_separate_acp_selector() {
             "cron-edit-agent-choices",
             mouse::Cursor::Unavailable,
         );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cron_add_and_edit_share_skill_picker_and_summary() {
+    if !isolated("cron_add_and_edit_share_skill_picker_and_summary") {
+        return;
+    }
+    let mut renderer = renderer().await;
+    let size = Size::new(960, 740);
+    for editing in [false, true] {
+        let mut app = gap_10_fixture(editing);
+        app.cron_settings.skill_catalog = vec![domain::SkillChoice {
+            id: "review".into(),
+            label: "审阅报告".into(),
+            description: "检查内容".into(),
+        }];
+        let draft = gap_10_draft(&mut app, editing);
+        draft.editor_tab = CronEditorTab::Basic;
+        draft.job_type = CronAddJobType::Agent;
+        draft.load_prompt(if editing { "$legacy-skill\n\n检查报告" } else { "检查报告" });
+        let picker = |action| SettingsMessage::CronEditorPickerChanged { editing, action };
+        drop(update(&mut app, picker(CronEditorPickerAction::Open(
+            CronEditorPicker::References(Some(CronEditorReference::Skill)),
+        ))));
+        let mut ui = scene(gap_10_view(&app), &mut renderer, size);
+        let skill = geometry(&mut ui, &renderer).label("审阅报告");
+        let messages = click(&mut ui, &mut renderer, skill.center());
+        let [Message::Settings(toggle @ SettingsMessage::CronEditorSkillToggled {
+            editing: target,
+            id,
+        })] = messages.as_slice() else {
+            panic!("expected skill selection: {messages:?}");
+        };
+        assert_eq!((*target, id.as_str()), (editing, "review"));
+        drop(ui);
+        drop(update(&mut app, toggle.clone()));
+        drop(update(&mut app, picker(CronEditorPickerAction::Close)));
+
+        let mut ui = scene(gap_10_view(&app), &mut renderer, size);
+        let card = geometry(&mut ui, &renderer).label("已选工具与技能");
+        assert!(matches!(
+            click(&mut ui, &mut renderer, card.center()).as_slice(),
+            [Message::Settings(SettingsMessage::CronEditorPickerChanged {
+                editing: target,
+                action: CronEditorPickerAction::Open(CronEditorPicker::Skills),
+            })] if *target == editing
+        ));
+        drop(ui);
+        let draft = gap_10_draft(&mut app, editing);
+        assert!(draft.prompt_for_gateway().contains("$review\n\n检查报告"));
+        if editing {
+            assert!(draft.prompt_for_gateway().starts_with("$legacy-skill\n"));
+        }
+        drop(update(&mut app, picker(CronEditorPickerAction::ClearReferences)));
+        assert_eq!(gap_10_draft(&mut app, editing).prompt_for_gateway(), "检查报告");
     }
 }
 

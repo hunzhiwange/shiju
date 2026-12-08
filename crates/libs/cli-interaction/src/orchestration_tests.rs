@@ -972,6 +972,8 @@ fn cron_job(id: &str) -> CronJobDto {
         prompt: Some("Review the nightly deployment".to_string()),
         model: Some("auto".to_string()),
         reasoning_effort: None,
+        acp_model_source: None,
+        tool_ids: None,
         agent: Some("reviewer".to_string()),
         acp_agent: Some("codex".to_string()),
         project_path: Some("/workspace".to_string()),

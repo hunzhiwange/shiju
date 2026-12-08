@@ -120,8 +120,8 @@ impl<H: super::AgentHost> crate::turn::TurnAgent for Agent<H> {
         agent_util::locale::configured_datetime(self.timezone)
     }
     fn turn_history(&mut self) -> &mut Vec<ChatMessage> { &mut self.history }
-    async fn select_model(&self, message: &str) -> Result<String> {
-        self.classify_model(message).await
+    async fn select_model(&self, _message: &str) -> Result<String> {
+        self.selected_model().await
     }
     fn system_prompt(&self) -> Result<String> { self.build_system_prompt() }
     fn begin_skill_turn(&mut self, message: &str) {

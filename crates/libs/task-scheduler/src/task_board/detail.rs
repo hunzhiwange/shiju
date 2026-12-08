@@ -18,6 +18,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskReplyOptions, AgentSchedulerTaskType, MAX_TASK_ATTACHMENTS,
     TASK_REACTION_GROUPS, TASK_REPLY_PROFILE_PREFIX,
 };
+use vw_api_chat_identity::SessionAgentIdentity;
 
 mod issue_links;
 mod time_tracking;
@@ -68,6 +69,11 @@ impl TaskReplyExecution {
 pub struct PendingTaskReply {
     pub turn: AgentSchedulerTaskAgentTurnDto,
     pub execution: TaskReplyExecution,
+}
+
+pub struct TaskReplyTrace {
+    pub execution: AgentSchedulerTaskReplyExecutionDto,
+    pub agent_binding: Option<SessionAgentIdentity>,
 }
 
 pub fn task_reply_executions(task: &StoredAgentTask) -> Result<BTreeMap<String, TaskReplyExecution>> {
@@ -510,7 +516,7 @@ impl AgentTaskBoardService<'_> {
         comment_id: &str,
         status: AgentSchedulerTaskAgentTurnStatus,
         response: String,
-        execution: Option<AgentSchedulerTaskReplyExecutionDto>,
+        trace: Option<TaskReplyTrace>,
         now: TimestampMs,
     ) -> Result<()> {
         self.store.edit_task_board_task_with_property_update(
@@ -545,7 +551,7 @@ impl AgentTaskBoardService<'_> {
                     && status == AgentSchedulerTaskAgentTurnStatus::Completed
                     && !response.trim().is_empty();
                 if turn.status == AgentSchedulerTaskAgentTurnStatus::Running
-                    && let Some(execution) = &execution
+                    && let Some(execution) = trace.as_ref().map(|trace| &trace.execution)
                     && let Some(started_at_ms) = execution.started_at_ms
                     && match status {
                         AgentSchedulerTaskAgentTurnStatus::Completed => true,
@@ -565,10 +571,16 @@ impl AgentTaskBoardService<'_> {
                 }
                 if was_active {
                     turn.status = status;
-                    turn.execution = execution;
+                    if let Some(trace) = trace {
+                        turn.execution = Some(trace.execution);
+                        if trace.agent_binding.is_some() {
+                            turn.agent_binding = trace.agent_binding;
+                        }
+                    }
                 }
                 if publishes_result {
                     let agent = turn.agent.clone();
+                    let agent_binding = turn.agent_binding.clone();
                     let reply_to = comment.reply_to.clone().unwrap_or_else(|| comment.id.clone());
                     turn.response.clear();
                     detail.detail.comments.push(AgentSchedulerTaskCommentDto {
@@ -580,6 +592,7 @@ impl AgentTaskBoardService<'_> {
                         agent_comment: Some(AgentSchedulerTaskAgentCommentDto {
                             agent,
                             trigger_comment_id: comment_id.to_owned(),
+                            agent_binding,
                         }),
                         body: response,
                         created_at_ms: now,
@@ -651,12 +664,13 @@ fn project_detail(
     viewer: &str,
     step_agent: Option<String>,
 ) -> Result<AgentSchedulerTaskDetailDto> {
-    let StoredCollaboration { detail: mut collaboration, mut comment_reactions, .. } =
+    let StoredCollaboration { detail: mut collaboration, mut comment_reactions, reply_executions } =
         read_collaboration(task.metadata.get(COLLABORATION_KEY))?;
     for log in &mut collaboration.time_tracking.work_logs {
         log.can_manage = log.agent_run_id.is_none() && log.author == viewer;
     }
     let available: HashSet<_> = attachments.iter().map(|file| file.id.as_str()).collect();
+    let mut reply_bindings = BTreeMap::new();
     for comment in &mut collaboration.comments {
         comment.can_manage = !comment.deleted && comment.agent_comment.is_none() && comment.author == viewer;
         if comment.deleted {
@@ -667,6 +681,29 @@ fn project_detail(
             comment_reactions.remove(&comment.id).unwrap_or_default(),
             viewer,
         );
+        if let Some(turn) = &mut comment.agent_turn {
+            let bound = reply_executions.get(&comment.id);
+            let binding = turn
+                .agent_binding
+                .get_or_insert_with(|| reply_agent_identity(&turn.agent, bound));
+            reply_bindings.insert(comment.id.clone(), binding.clone());
+            // Older completed turns have a validated model selection but no model trace.
+            if turn.status == AgentSchedulerTaskAgentTurnStatus::Completed
+                && let Some(execution) = &mut turn.execution
+                && execution.model.is_none()
+            {
+                execution.model = bound.and_then(|bound| bound.options.model.clone());
+            }
+        }
+    }
+    for result in collaboration
+        .comments
+        .iter_mut()
+        .filter_map(|comment| comment.agent_comment.as_mut())
+    {
+        if result.agent_binding.is_none() {
+            result.agent_binding = reply_bindings.get(&result.trigger_comment_id).cloned();
+        }
     }
     Ok(AgentSchedulerTaskDetailDto {
         created_at_ms: task.created_at_ms,
@@ -704,6 +741,17 @@ fn project_detail(
         reply_session: Default::default(),
         reply_active_turn_id: None,
     })
+}
+
+fn reply_agent_identity(agent: &str, bound: Option<&TaskReplyExecution>) -> SessionAgentIdentity {
+    let profile = agent.strip_prefix(TASK_REPLY_PROFILE_PREFIX);
+    SessionAgentIdentity {
+        agent: profile.unwrap_or(agent).to_owned(),
+        label: None,
+        acp_agent: bound
+            .and_then(|bound| bound.backend.clone())
+            .or_else(|| profile.is_none().then(|| agent.to_owned())),
+    }
 }
 
 fn read_collaboration(value: Option<&Value>) -> Result<StoredCollaboration> {
@@ -1053,7 +1101,11 @@ pub(super) fn apply_change(
                 "task comment limit reached"
             );
             activity = Some(Activity::CommentPosted { comment_id: id.clone(), reply: reply_to.is_some() });
-            let agent_turn = agent_turn.map(|pending| {
+            let agent_turn = agent_turn.map(|mut pending| {
+                pending.turn.agent_binding = Some(reply_agent_identity(
+                    &pending.turn.agent,
+                    Some(&pending.execution),
+                ));
                 stored.reply_executions.insert(id.clone(), pending.execution);
                 pending.turn
             });

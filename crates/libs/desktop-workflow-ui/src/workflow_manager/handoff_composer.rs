@@ -1,22 +1,30 @@
-use super::{StepHandoff, WorkflowManagerState};
-use desktop_chat_input::input_panel::execution_model_picker as models;
+use super::{HandoffIdentity, Message, StepHandoff, WorkflowManagerMessage, WorkflowManagerState};
+use desktop_chat_input::input_panel::{
+    attachment::{reference_trigger, selection_menu},
+    composer::{Composer, ComposerAppearance, ComposerEditor, Picker, Toolbar, focusable_trigger},
+    execution_model_picker as models,
+    panel::{selected_context_card, selected_context_summary, session_tool_tab_picker},
+    send_controls::workflow_toggle,
+};
 use desktop_chat_tools::{
-    state::{localized_tool_name, tool_group},
-    tool_selector::{context_list_button_style, matches_query},
+    state::{SessionToolSelectorTab, localized_tool_name, tool_group},
+    tool_selector::{
+        AgentChoice, agent_list, agent_picker_panel, matches_query, picker_panel, picker_search,
+        selector_list, skill_option, tool_option,
+    },
 };
 use desktop_i18n::I18n;
 use desktop_settings_providers::state::ProviderModelsSummary;
-use desktop_ui_controls::overlays::BelowOverlay;
+use desktop_ui_controls::composer_icons::ComposerIcon;
 use desktop_ui_controls::system_settings_common::{
-    rounded_action_btn_style, settings_checkbox_style, settings_muted_text_style,
-    settings_panel_style, settings_text_editor, settings_text_input,
+    rounded_action_btn_style, settings_muted_text_style,
 };
 use iced::keyboard::{Key, key::Named};
-use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Id, button, checkbox, column, container, operation, row, scrollable, text, text_editor,
+    Id, button, column, container, operation, row, scrollable, text, text_editor,
 };
-use iced::{Element, Length, Padding, Task};
+use iced::{Element, Length, Task};
+use std::borrow::Cow;
 use std::sync::Arc;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource, AcpModelSourceCapability, AcpSessionModelSelection,
@@ -30,7 +38,7 @@ pub enum HandoffTarget {
 }
 
 impl HandoffTarget {
-    fn id(self, control: &str) -> String {
+    pub(super) fn id(self, control: &str) -> String {
         match self {
             Self::Draft(index) => format!("workflow-handoff:{index}:{control}"),
             Self::Project => format!("project-handoff:{control}"),
@@ -62,14 +70,6 @@ pub enum ReferenceKind {
 
 impl ReferenceKind {
     const ALL: [Self; 3] = [Self::Tool, Self::Skill, Self::Mcp];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Tool => "工具",
-            Self::Skill => "技能",
-            Self::Mcp => "MCP",
-        }
-    }
 
     fn ids(self, execution: &StepAgentExecutionOptions) -> &Option<Vec<String>> {
         match self {
@@ -139,19 +139,61 @@ impl HandoffDirectory {
     }
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum PickerKind {
+    Agent,
+    Reference(ReferenceKind),
+}
+
+impl PickerKind {
+    const CATEGORIES: [(Self, ComposerIcon, &'static str); 4] = [
+        (Self::Agent, ComposerIcon::Agent, "智能体"),
+        (Self::Reference(ReferenceKind::Tool), ComposerIcon::Tools, "工具"),
+        (Self::Reference(ReferenceKind::Skill), ComposerIcon::Skill, "技能"),
+        (Self::Reference(ReferenceKind::Mcp), ComposerIcon::Connector, "MCP"),
+    ];
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            Self::Agent => "搜索智能体",
+            Self::Reference(ReferenceKind::Tool) => "搜索工具",
+            Self::Reference(ReferenceKind::Skill) => "搜索技能",
+            Self::Reference(ReferenceKind::Mcp) => "搜索当前列表",
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum PickerMenu {
+    Categories(Option<PickerKind>),
+    Direct(PickerKind),
+}
+
+impl PickerMenu {
+    fn kind(self) -> Option<PickerKind> {
+        match self {
+            Self::Categories(kind) => kind,
+            Self::Direct(kind) => Some(kind),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum HandoffComposerAction {
     Edit(text_editor::Action),
     Workflow(bool),
     OpenContext,
+    OpenPicker(PickerKind),
+    SelectCategory(PickerKind),
+    SelectAgent(String),
+    ReturnToCategories,
     CloseContext,
     Search(String),
-    ReferenceKind(ReferenceKind),
     Navigate(bool),
     Choose,
     Toggle(ReferenceKind, String),
+    ClearReferences,
     Model(models::Action),
-    ResetModel,
     RefreshDirectory,
 }
 
@@ -159,9 +201,8 @@ pub enum HandoffComposerAction {
 pub(super) struct HandoffComposer {
     editor: text_editor::Content,
     model: models::Picker,
-    context_open: bool,
+    menu: Option<PickerMenu>,
     query: String,
-    kind: ReferenceKind,
     highlighted: usize,
     request: Option<HandoffDirectoryRequest>,
     directory: Option<Result<HandoffDirectory, String>>,
@@ -173,9 +214,8 @@ impl HandoffComposer {
         Some(Self {
             editor: text_editor::Content::with_text(instructions),
             model: model_from_options(execution.as_ref()),
-            context_open: false,
+            menu: None,
             query: String::new(),
-            kind: ReferenceKind::Tool,
             highlighted: 0,
             request: None,
             directory: None,
@@ -216,14 +256,39 @@ impl HandoffComposer {
         self.directory.as_ref()?.as_ref().ok()
     }
 
-    fn visible_references(&self, i18n: I18n) -> Vec<(&HandoffReference, String)> {
-        let mut references = self
+    fn visible_references(
+        &self,
+        i18n: I18n,
+        execution: Option<&StepAgentExecutionOptions>,
+    ) -> Vec<(Cow<'_, HandoffReference>, String)> {
+        let Some(PickerKind::Reference(kind)) = self.menu.and_then(PickerMenu::kind) else {
+            return Vec::new();
+        };
+        let available = self
             .directory()
             .into_iter()
             .flat_map(|directory| &directory.references)
-            .filter(|reference| reference.kind == self.kind)
+            .filter(|reference| reference.kind == kind);
+        let saved = execution
+            .and_then(|execution| kind.ids(execution).as_deref())
+            .unwrap_or_default()
+            .iter()
+            .filter(|id| !available.clone().any(|reference| reference.id == id.as_str()))
+            .map(|id| {
+                Cow::Owned(HandoffReference {
+                    kind,
+                    id: id.clone(),
+                    label: self.reference_label(i18n, kind, id),
+                    description: String::new(),
+                })
+            });
+        let mut references = available
+            .clone()
+            .map(Cow::Borrowed)
+            .chain(saved)
             .filter_map(|reference| {
-                let label = if reference.kind == ReferenceKind::Tool {
+                let label = if kind == ReferenceKind::Tool && matches!(reference, Cow::Borrowed(_))
+                {
                     localized_tool_name(i18n, &reference.id)
                 } else {
                     reference.label.clone()
@@ -236,9 +301,26 @@ impl HandoffComposer {
             let group = |reference: &HandoffReference| {
                 (reference.kind == ReferenceKind::Tool).then(|| tool_group(&reference.id))
             };
-            (group(left), left_label, &left.id).cmp(&(group(right), right_label, &right.id))
+            (group(left.as_ref()), left_label, &left.id).cmp(&(
+                group(right.as_ref()),
+                right_label,
+                &right.id,
+            ))
         });
         references
+    }
+
+    fn visible_agents<'a>(&self, identities: &'a [HandoffIdentity]) -> Vec<&'a HandoffIdentity> {
+        identities
+            .iter()
+            .filter(|identity| {
+                identity.is_agent
+                    && matches_query(
+                        &self.query,
+                        &[&identity.id, &identity.label, &identity.presentation.subtitle],
+                    )
+            })
+            .collect()
     }
 
     pub(super) fn update<Message: 'static>(
@@ -247,6 +329,7 @@ impl HandoffComposer {
         target: HandoffTarget,
         action: HandoffComposerAction,
         i18n: I18n,
+        identities: &[HandoffIdentity],
     ) -> Task<Message> {
         let StepHandoff::Agent { instructions, execution, .. } = handoff else {
             return Task::none();
@@ -273,60 +356,102 @@ impl HandoffComposer {
             HandoffComposerAction::Workflow(enabled) => {
                 execution.get_or_insert_with(Default::default).workflow_enabled = enabled;
             }
-            HandoffComposerAction::OpenContext => {
-                self.context_open = true;
+            HandoffComposerAction::OpenContext | HandoffComposerAction::ReturnToCategories => {
+                self.menu = Some(PickerMenu::Categories(None));
+                self.query.clear();
+                self.highlighted = 0;
+            }
+            HandoffComposerAction::OpenPicker(kind) => {
+                self.menu = Some(PickerMenu::Direct(kind));
                 self.query.clear();
                 self.highlighted = 0;
                 return operation::focus(Id::from(target.id("search")));
             }
+            HandoffComposerAction::SelectCategory(kind) => {
+                let menu = Some(PickerMenu::Categories(Some(kind)));
+                if self.menu != menu {
+                    self.menu = menu;
+                    self.query.clear();
+                    self.highlighted = 0;
+                    return operation::focus(Id::from(target.id("search")));
+                }
+            }
             HandoffComposerAction::CloseContext => {
-                self.context_open = false;
+                self.menu = None;
                 return operation::focus(Id::from(target.id("instructions")));
             }
             HandoffComposerAction::Search(query) => {
                 self.query = query;
                 self.highlighted = 0;
-                return self.scroll_to_reference(target, i18n);
-            }
-            HandoffComposerAction::ReferenceKind(kind) => {
-                self.kind = kind;
-                self.highlighted = 0;
-                return Task::batch([
-                    operation::focus(Id::from(target.id("search"))),
-                    self.scroll_to_reference(target, i18n),
-                ]);
+                return operation::snap_to(
+                    Id::from(target.id("references")),
+                    scrollable::RelativeOffset::START,
+                );
             }
             HandoffComposerAction::Navigate(down) => {
-                let count = self.visible_references(i18n).len();
+                let count = match self.menu.and_then(PickerMenu::kind) {
+                    Some(PickerKind::Agent) => self.visible_agents(identities).len(),
+                    Some(PickerKind::Reference(_)) => {
+                        self.visible_references(i18n, execution.as_ref()).len()
+                    }
+                    None => PickerKind::CATEGORIES.len(),
+                };
                 if count > 0 {
                     self.highlighted = if down {
                         (self.highlighted + 1) % count
                     } else {
                         (self.highlighted + count - 1) % count
                     };
-                    return self.scroll_to_reference(target, i18n);
+                    let offset = self.highlighted as f32 / count.saturating_sub(1).max(1) as f32;
+                    return operation::snap_to(
+                        Id::from(target.id("references")),
+                        scrollable::RelativeOffset { x: 0.0, y: offset },
+                    );
                 }
             }
+            HandoffComposerAction::SelectAgent(_) => {}
             HandoffComposerAction::Choose => {
-                if let Some((reference, _)) = self.visible_references(i18n).get(self.highlighted) {
-                    let (kind, id) = (reference.kind, reference.id.clone());
+                let selected = self
+                    .visible_references(i18n, execution.as_ref())
+                    .get(self.highlighted)
+                    .map(|(reference, _)| (reference.kind, reference.id.clone()));
+                if let Some((kind, id)) = selected {
                     self.toggle_reference(instructions, execution, kind, id);
                 }
             }
             HandoffComposerAction::Toggle(kind, id) => {
                 self.toggle_reference(instructions, execution, kind, id);
             }
+            HandoffComposerAction::ClearReferences => {
+                if let Some(execution) = execution {
+                    let tokens = ReferenceKind::ALL
+                        .into_iter()
+                        .filter_map(|kind| {
+                            let ids = kind.ids_mut(execution).as_mut()?;
+                            Some(std::mem::take(ids).into_iter().map(move |id| kind.token(&id)))
+                        })
+                        .flatten()
+                        .collect::<Vec<_>>();
+                    self.remove_reference_tokens(instructions, &tokens);
+                }
+                return operation::focus(Id::from(target.id("instructions")));
+            }
             HandoffComposerAction::Model(action) => {
                 if let Some(Ok(directory)) = &self.directory {
                     let context = directory.model_context();
-                    let opens_or_closes =
-                        matches!(action, models::Action::Open | models::Action::Close);
+                    let changes_selection = matches!(
+                        action,
+                        models::Action::Source(_)
+                            | models::Action::DefaultModel
+                            | models::Action::Model { .. }
+                            | models::Action::Reasoning(_)
+                    );
                     let closing = action == models::Action::Close;
                     let task = self.model.update(context, &target.id("model"), action);
                     if closing {
-                        self.model = model_from_options(execution.as_ref());
+                        self.model.restore_selection(model_from_options(execution.as_ref()));
                     }
-                    if !opens_or_closes && self.model.can_submit(context) {
+                    if changes_selection && self.model.can_submit(context) {
                         let execution = execution.get_or_insert_with(Default::default);
                         execution.acp_model_source = self.model.model.as_ref().and_then(|model| {
                             matches!(context.agent, models::Agent::Acp { .. })
@@ -339,29 +464,12 @@ impl HandoffComposer {
                     return task;
                 }
             }
-            HandoffComposerAction::ResetModel => {
-                if let Some(options) = execution {
-                    options.acp_model_source = None;
-                    options.model = None;
-                    options.reasoning_effort = None;
-                }
-                self.model = models::Picker::default();
-            }
             HandoffComposerAction::RefreshDirectory => {
                 self.request = None;
                 self.directory = None;
             }
         }
         Task::none()
-    }
-
-    fn scroll_to_reference<Message>(&self, target: HandoffTarget, i18n: I18n) -> Task<Message> {
-        let references = self.visible_references(i18n);
-        let offset = self.highlighted as f32 / references.len().saturating_sub(1).max(1) as f32;
-        operation::snap_to(
-            Id::from(target.id("references")),
-            scrollable::RelativeOffset { x: 0.0, y: offset },
-        )
     }
 
     fn toggle_reference(
@@ -379,13 +487,7 @@ impl HandoffComposer {
         if selected {
             let ids = kind.ids_mut(execution.as_mut().expect("selected reference has options"));
             ids.as_mut().expect("selected reference has IDs").retain(|value| value != &id);
-            let replacement = instructions
-                .split_inclusive('\n')
-                .filter(|line| line.trim() != token)
-                .collect::<String>()
-                .replace(&token, "");
-            *instructions = replacement;
-            self.editor = text_editor::Content::with_text(instructions);
+            self.remove_reference_tokens(instructions, &[token]);
         } else if self.directory().is_some_and(|directory| {
             directory
                 .references
@@ -405,6 +507,42 @@ impl HandoffComposer {
                 .get_or_insert_with(Vec::new)
                 .push(id);
         }
+    }
+
+    fn remove_reference_tokens(&mut self, instructions: &mut String, tokens: &[String]) {
+        if tokens.is_empty() {
+            return;
+        }
+        let mut updated = instructions
+            .split_inclusive('\n')
+            .filter(|line| !tokens.iter().any(|token| line.trim() == token.as_str()))
+            .collect::<String>();
+        for token in tokens {
+            updated = updated.replace(token, "");
+        }
+        *instructions = updated;
+        self.editor = text_editor::Content::with_text(instructions);
+    }
+
+    fn reference_label(&self, i18n: I18n, kind: ReferenceKind, id: &str) -> String {
+        let directory = self.directory();
+        if let Some(reference) = directory
+            .into_iter()
+            .flat_map(|directory| &directory.references)
+            .find(|reference| reference.kind == kind && reference.id == id)
+        {
+            return if kind == ReferenceKind::Tool {
+                localized_tool_name(i18n, id)
+            } else {
+                reference.label.clone()
+            };
+        }
+        let status = if directory.is_none_or(|directory| directory.unavailable.contains(&kind)) {
+            i18n.__("未验证")
+        } else {
+            i18n.__("不可用")
+        };
+        format!("{id} · {status}")
     }
 }
 
@@ -465,133 +603,271 @@ pub(super) fn view<'a>(
     i18n: I18n,
     target: HandoffTarget,
     handoff: &'a StepHandoff,
-    composer: Option<&'a HandoffComposer>,
-) -> Element<'a, HandoffComposerAction> {
-    let mut fields = column![text(i18n.__("工作说明")).size(13)].spacing(7).width(Length::Fill);
-    let (StepHandoff::Agent { execution, agent_id, .. }, Some(composer)) = (handoff, composer)
-    else {
+    state: Option<&'a HandoffComposer>,
+    identities: &'a [HandoffIdentity],
+    scope: Option<Element<'a, Message>>,
+    appearance: ComposerAppearance<'a>,
+) -> Element<'a, Message> {
+    let fields = column![text(i18n.__("工作说明")).size(13)].spacing(7).width(Length::Fill);
+    let (StepHandoff::Agent { execution, agent_id, .. }, Some(state)) = (handoff, state) else {
         return fields.into();
     };
-    let popup = context_popup(i18n, target, execution.as_ref(), composer);
-    let context = Element::new(
-        BelowOverlay::new(
-            action_button(i18n.__("添加引用"), HandoffComposerAction::OpenContext),
-            popup,
-        )
-        .show(composer.context_open)
-        .gap(5.0)
-        .within_window()
-        .on_close(HandoffComposerAction::CloseContext)
-        .dismiss_on_escape()
-        .capture_keyboard()
-        .on_key_press(|key| match key {
-            Key::Named(Named::ArrowDown) => Some(HandoffComposerAction::Navigate(true)),
-            Key::Named(Named::ArrowUp) => Some(HandoffComposerAction::Navigate(false)),
-            Key::Named(Named::Enter) => Some(HandoffComposerAction::Choose),
-            _ => None,
-        }),
-    );
-    let editor = settings_text_editor(&composer.editor)
+    let send = move |action| {
+        Message::WorkflowManager(WorkflowManagerMessage::HandoffComposer { target, action })
+    };
+    let field = ComposerEditor::new(&state.editor);
+    let editor = field
+        .plain_field(&appearance, false)
         .id(Id::from(target.id("instructions")))
-        .height(115)
         .placeholder(i18n.__("说明本步骤需要完成的工作"))
-        .on_action(HandoffComposerAction::Edit);
-    let mut toolbar = row![context].spacing(7);
-    if let Some(directory) = composer.directory() {
-        toolbar = toolbar.push(
-            composer
-                .model
-                .view(directory.model_context(), i18n, &target.id("model"))
-                .map(HandoffComposerAction::Model),
-        );
+        .key_binding(field.key_binding(text_editor::Binding::from_key_press))
+        .on_action(move |action| send(HandoffComposerAction::Edit(action)));
+    let mut model_controls = Vec::new();
+    let mut directory_status = None;
+    if let Some(directory) = state.directory() {
         if directory.models.is_none()
             || matches!(&directory.agent, HandoffModelAgent::Acp { sources: None, .. })
         {
-            toolbar = toolbar
-                .push(action_button(i18n.__("重试"), HandoffComposerAction::RefreshDirectory));
+            directory_status = Some(
+                Element::from(action_button(
+                    i18n.__("重试"),
+                    HandoffComposerAction::RefreshDirectory,
+                ))
+                .map(send),
+            );
         }
+        model_controls.push(
+            state
+                .model
+                .view(directory.model_context(), i18n, &target.id("model"))
+                .map(move |action| send(HandoffComposerAction::Model(action))),
+        );
     } else if !agent_id.is_empty() {
-        if composer.directory.as_ref().is_some_and(Result::is_err) {
-            toolbar = toolbar
-                .push(action_button(i18n.__("重试"), HandoffComposerAction::RefreshDirectory));
-        } else {
-            toolbar = toolbar.push(text(i18n.__("加载中…")).size(12));
-        }
+        let status: Element<'_, HandoffComposerAction> =
+            if state.directory.as_ref().is_some_and(Result::is_err) {
+                action_button(i18n.__("重试"), HandoffComposerAction::RefreshDirectory).into()
+            } else {
+                text(i18n.__("加载中…")).size(12).style(settings_muted_text_style).into()
+            };
+        directory_status = Some(status.map(send));
     }
-    if execution.as_ref().is_some_and(|options| {
-        options.acp_model_source.is_some()
-            || options.model.is_some()
-            || options.reasoning_effort.is_some()
-    }) {
-        toolbar = toolbar
-            .push(action_button(i18n.__("恢复默认模型设置"), HandoffComposerAction::ResetModel));
-    }
-    let mut chips = row![].spacing(5);
-    if let Some(execution) = execution {
-        for kind in ReferenceKind::ALL {
-            for id in kind.ids(execution).iter().flatten() {
-                let directory = composer.directory();
-                let reference = directory.and_then(|directory| {
-                    directory
-                        .references
-                        .iter()
-                        .find(|reference| reference.kind == kind && reference.id == *id)
-                });
-                let name = reference.map_or(id.as_str(), |reference| reference.label.as_str());
-                let verification = if reference.is_some() {
-                    None
-                } else if directory.is_none_or(|directory| directory.unavailable.contains(&kind)) {
-                    Some(i18n.__("未验证"))
-                } else {
-                    Some(i18n.__("不可用"))
-                };
-                let label = match verification {
-                    Some(status) => format!("{} · {status} · {name} ×", i18n.__(kind.label())),
-                    None => format!("{} · {name} ×", i18n.__(kind.label())),
-                };
-                chips = chips
-                    .push(action_button(label, HandoffComposerAction::Toggle(kind, id.clone())));
+    let workflow_enabled = execution.as_ref().is_some_and(|options| options.workflow_enabled);
+    let workflow = container(workflow_toggle(
+        i18n,
+        workflow_enabled,
+        send(HandoffComposerAction::Workflow(!workflow_enabled)),
+    ))
+    .id(Id::from(target.id("workflow")));
+    let menu =
+        |kind| composer_picker(i18n, target, execution.as_ref(), state, identities, agent_id, kind);
+    let selected_agent =
+        identities.iter().find(|identity| identity.is_agent && identity.id == *agent_id);
+    let agent_label = selected_agent.map_or_else(
+        || {
+            if agent_id.is_empty() {
+                i18n.__("请选择智能体").to_owned()
+            } else {
+                format!("{} ({agent_id})", i18n.__("当前接手人不可用"))
             }
-        }
-    }
-    fields = fields.push(
-        container(column![editor, toolbar.wrap(), chips.wrap()].spacing(6))
-            .padding(7)
-            .width(Length::Fill)
-            .style(settings_panel_style),
+        },
+        |identity| identity.label.clone(),
     );
-    fields
-        .push(
-            checkbox(execution.as_ref().is_some_and(|options| options.workflow_enabled))
-                .label(i18n.__("启用工作流"))
-                .style(settings_checkbox_style)
-                .text_size(13)
-                .on_toggle(HandoffComposerAction::Workflow),
+    let direct_picker = |kind: PickerKind, tab, label: String, icon| {
+        let open = state.menu == Some(PickerMenu::Direct(kind));
+        let toggle = send(if open {
+            HandoffComposerAction::CloseContext
+        } else {
+            HandoffComposerAction::OpenPicker(kind)
+        });
+        session_tool_tab_picker(
+            i18n, tab, open, label, icon, None, toggle,
+            handoff_picker(open.then(|| menu(kind)), state, target, identities),
+            (kind == PickerKind::Agent).then(|| Id::from(target.id("agent"))),
         )
-        .into()
+    };
+    let categories = state.menu.and_then(|menu| match menu {
+        PickerMenu::Categories(kind) => Some(kind),
+        PickerMenu::Direct(_) => None,
+    });
+    let open = categories.is_some();
+    let add = send(if open {
+        HandoffComposerAction::CloseContext
+    } else {
+        HandoffComposerAction::OpenContext
+    });
+    let trigger = reference_trigger(i18n, open, add.clone());
+    let id = Id::from(target.id("add-reference"));
+    let trigger = container(focusable_trigger(trigger, id.clone(), add)).id(id).into();
+    let add = handoff_picker(
+        categories.map(|selected| {
+            selection_menu(
+                i18n,
+                PickerKind::CATEGORIES,
+                selected,
+                |kind| send(HandoffComposerAction::SelectCategory(kind)),
+                |kind| menu(kind),
+                None,
+            )
+        }),
+        state,
+        target,
+        identities,
+    ).view(trigger);
+    let mut composer = Composer::new(field.view(editor.into()), appearance);
+    composer.toolbar = Toolbar::desktop(
+        Some(add),
+        [
+            workflow.into(),
+            direct_picker(
+                PickerKind::Agent,
+                SessionToolSelectorTab::Agent,
+                agent_label,
+                selected_agent.map(|identity| identity.presentation.icon(&identity.id)),
+            ),
+            direct_picker(
+                PickerKind::Reference(ReferenceKind::Tool),
+                SessionToolSelectorTab::Tools,
+                String::new(),
+                None,
+            ),
+            direct_picker(
+                PickerKind::Reference(ReferenceKind::Skill),
+                SessionToolSelectorTab::Skills,
+                String::new(),
+                None,
+            ),
+        ]
+        .into_iter()
+        .chain(directory_status),
+        model_controls,
+    );
+    composer.context = scope.into_iter().collect();
+    if let Some(execution) = execution {
+        let names = |kind: ReferenceKind| {
+            kind.ids(execution)
+                .iter()
+                .flatten()
+                .map(move |id| state.reference_label(i18n, kind, id))
+        };
+        let tools = names(ReferenceKind::Tool).chain(names(ReferenceKind::Mcp)).collect::<Vec<_>>();
+        let skills = names(ReferenceKind::Skill).collect::<Vec<_>>();
+        composer.context_card =
+            selected_context_summary(i18n, &tools, &skills, &[]).map(|summary| {
+                let adjust = if !skills.is_empty() {
+                    HandoffComposerAction::OpenPicker(PickerKind::Reference(ReferenceKind::Skill))
+                } else if matches!(execution.tool_ids.as_deref(), Some(ids) if !ids.is_empty()) {
+                    HandoffComposerAction::OpenPicker(PickerKind::Reference(ReferenceKind::Tool))
+                } else {
+                    HandoffComposerAction::SelectCategory(PickerKind::Reference(ReferenceKind::Mcp))
+                };
+                selected_context_card(
+                    i18n,
+                    summary,
+                    &composer.appearance.chrome,
+                    send(adjust),
+                    send(HandoffComposerAction::ClearReferences),
+                )
+            });
+    }
+    fields.push(composer.view()).into()
 }
 
-fn context_popup<'a>(
+fn handoff_picker<'a>(
+    menu: Option<Element<'a, Message>>,
+    state: &'a HandoffComposer,
+    target: HandoffTarget,
+    identities: &'a [HandoffIdentity],
+) -> Picker<'a, Message> {
+    use HandoffComposerAction::*;
+    let message = move |action| {
+        Message::WorkflowManager(WorkflowManagerMessage::HandoffComposer { target, action })
+    };
+    Picker::new(menu, message(CloseContext))
+        .on_key_press(move |key| {
+            let action = match key {
+                Key::Named(Named::ArrowDown) => Navigate(true),
+                Key::Named(Named::ArrowUp) => Navigate(false),
+                Key::Named(Named::ArrowLeft)
+                    if matches!(state.menu, Some(PickerMenu::Categories(Some(_)))) =>
+                {
+                    ReturnToCategories
+                }
+                Key::Named(Named::Enter | Named::ArrowRight)
+                    if state.menu == Some(PickerMenu::Categories(None)) =>
+                {
+                    SelectCategory(PickerKind::CATEGORIES.get(state.highlighted)?.0)
+                }
+                Key::Named(Named::Enter) => match state.menu.and_then(PickerMenu::kind) {
+                    Some(PickerKind::Agent) => SelectAgent(
+                        state.visible_agents(identities).get(state.highlighted)?.id.clone(),
+                    ),
+                    Some(PickerKind::Reference(_)) => Choose,
+                    None => return None,
+                },
+                _ => return None,
+            };
+            Some(message(action))
+        })
+}
+
+fn composer_picker<'a>(
+    i18n: I18n,
+    target: HandoffTarget,
+    execution: Option<&StepAgentExecutionOptions>,
+    state: &HandoffComposer,
+    identities: &[HandoffIdentity],
+    agent_id: &str,
+    kind: PickerKind,
+) -> Element<'a, Message> {
+    let send = move |action| {
+        Message::WorkflowManager(WorkflowManagerMessage::HandoffComposer { target, action })
+    };
+    let search = picker_search(
+        i18n.__(kind.placeholder()),
+        &state.query,
+        Some(Id::from(target.id("search"))),
+        move |query| send(HandoffComposerAction::Search(query)),
+    );
+    match kind {
+        PickerKind::Agent => {
+            let agents = state.visible_agents(identities).into_iter().map(|identity| AgentChoice {
+                key: identity.id.clone(),
+                label: i18n.__(&identity.label).to_owned(),
+                presentation: identity.presentation.clone(),
+                selected: identity.id == agent_id,
+                on_pick: Some(send(HandoffComposerAction::SelectAgent(identity.id.clone()))),
+            });
+            let list = agent_list(
+                i18n,
+                &state.query,
+                agents,
+                true,
+                Some(Id::from(target.id("references"))),
+                false,
+            );
+            agent_picker_panel(
+                i18n,
+                column![search, list].spacing(8).into(),
+                Message::WorkflowManager(WorkflowManagerMessage::ConfigureHandoffAgent(target)),
+            )
+        }
+        PickerKind::Reference(kind) => {
+            let list = reference_list(i18n, target, execution, state, kind).map(send);
+            picker_panel(None, column![search, list].spacing(8).into())
+        }
+    }
+}
+
+fn reference_list<'a>(
     i18n: I18n,
     target: HandoffTarget,
     execution: Option<&StepAgentExecutionOptions>,
     composer: &HandoffComposer,
+    kind: ReferenceKind,
 ) -> Element<'a, HandoffComposerAction> {
-    let tabs = row(ReferenceKind::ALL.into_iter().map(|kind| {
-        let selected = composer.kind == kind;
-        button(text(i18n.__(kind.label())).size(13))
-            .padding([5, 9])
-            .style(move |theme, status| context_list_button_style(theme, status, selected))
-            .on_press(HandoffComposerAction::ReferenceKind(kind))
-            .into()
-    }))
-    .spacing(4);
-    let search = settings_text_input(i18n.__("搜索当前列表"), &composer.query)
-        .id(Id::from(target.id("search")))
-        .on_input(HandoffComposerAction::Search);
     let mut results = column![].spacing(4);
     let mut previous_group = None;
-    let visible = composer.visible_references(i18n);
+    let visible = composer.visible_references(i18n, execution);
     let has_results = !visible.is_empty();
     for (index, (reference, label)) in visible.into_iter().enumerate() {
         if reference.kind == ReferenceKind::Tool {
@@ -606,23 +882,23 @@ fn context_popup<'a>(
             .and_then(|execution| reference.kind.ids(execution).as_ref())
             .is_some_and(|ids| ids.contains(&reference.id));
         let highlighted = index == composer.highlighted;
-        results = results.push(
-            button(
-                row![
-                    text(label).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph),
-                    text(if checked { "✓" } else { "" }),
-                ]
-                .spacing(6),
-            )
-            .width(Length::Fill)
-            .padding([5, 8])
-            .style(move |theme, status| {
-                context_list_button_style(theme, status, highlighted || checked)
-            })
-            .on_press(HandoffComposerAction::Toggle(reference.kind, reference.id.clone())),
-        );
+        let action = HandoffComposerAction::Toggle(reference.kind, reference.id.clone());
+        let control = match reference.kind {
+            ReferenceKind::Skill => {
+                let subtitle = if reference.description.trim().is_empty() {
+                    reference.id.clone()
+                } else {
+                    reference.description.clone()
+                };
+                skill_option(ComposerIcon::Skill, label, subtitle, checked, highlighted, action)
+            }
+            ReferenceKind::Tool | ReferenceKind::Mcp => {
+                tool_option(label, checked, highlighted, action)
+            }
+        };
+        results = results.push(control);
     }
-    let mut panel = column![tabs, search].spacing(7);
+    let mut panel = column![].spacing(7);
     if composer.request.as_ref().is_some_and(|request| request.project.is_none()) {
         panel = panel.push(
             text(i18n.__("项目专属引用需在项目交接中选择。"))
@@ -632,11 +908,11 @@ fn context_popup<'a>(
         );
     }
     let unavailable = match &composer.directory {
-        Some(Ok(directory)) => directory.unavailable.contains(&composer.kind),
+        Some(Ok(directory)) => directory.unavailable.contains(&kind),
         Some(Err(_)) => true,
         None => false,
     };
-    let project_mcp = composer.kind == ReferenceKind::Mcp
+    let project_mcp = kind == ReferenceKind::Mcp
         && composer.request.as_ref().is_some_and(|request| request.project.is_none());
     if unavailable && !project_mcp {
         panel = panel.push(action_button(i18n.__("重试"), HandoffComposerAction::RefreshDirectory));
@@ -644,29 +920,18 @@ fn context_popup<'a>(
         panel = panel.push(text(i18n.__("加载中…")).size(12));
     } else if !has_results {
         panel = panel.push(text(i18n.__("没有可选引用")).size(12));
-    } else {
-        panel = panel.push(
-            container(
-                scrollable(container(results).padding(Padding::ZERO.right(7)))
-                    .id(Id::from(target.id("references")))
-                    .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))),
-            )
-            .max_height(190),
-        );
     }
-    container(panel)
-        .width(Length::Fill)
-        .max_width(330)
-        .padding(10)
-        .style(settings_panel_style)
-        .into()
+    if has_results {
+        panel = panel.push(selector_list(results, true, Some(Id::from(target.id("references")))));
+    }
+    panel.into()
 }
 
 impl HandoffComposer {
     fn invalidate_directory(&mut self) {
         self.request = None;
         self.directory = None;
-        self.context_open = false;
+        self.menu = None;
         self.model.open = false;
     }
 }
@@ -774,7 +1039,7 @@ impl WorkflowManagerState {
                     draft
                         .focused_status
                         .map_or(step.in_workflow, |focused| focused == index)
-                        .then_some((&mut step.handoff, step.composer.as_mut()?))
+                        .then_some((&mut step.handoff, &mut step.composer, &draft.identities))
                 })
             }
             HandoffTarget::Project => self.project_drawer.as_mut().and_then(|drawer| {
@@ -782,11 +1047,34 @@ impl WorkflowManagerState {
                     .as_ref()
                     .filter(|project| project.path == drawer.path && !project.busy)?;
                 let step = drawer.step.as_mut()?;
-                Some((&mut step.handoff, step.composer.as_mut()?))
+                Some((&mut step.handoff, &mut step.composer, &drawer.identities))
             }),
             _ => None,
         };
-        let Some((handoff, composer)) = fields else { return Task::none() };
-        composer.update(handoff, target, action, i18n)
+        let Some((handoff, composer, identities)) = fields else { return Task::none() };
+        if let HandoffComposerAction::SelectAgent(id) = &action {
+            if !identities.iter().any(|identity| identity.is_agent && identity.id == *id) {
+                return Task::none();
+            }
+            let mut updated = handoff.clone();
+            if let StepHandoff::Agent { agent_id, .. } = &mut updated
+                && *agent_id != *id
+            {
+                agent_id.clone_from(id);
+                set_handoff(handoff, composer, updated);
+            }
+            return composer.as_mut().map_or_else(Task::none, |composer| {
+                composer.update(
+                    handoff,
+                    target,
+                    HandoffComposerAction::CloseContext,
+                    i18n,
+                    identities,
+                )
+            });
+        }
+        composer.as_mut().map_or_else(Task::none, |composer| {
+            composer.update(handoff, target, action, i18n, identities)
+        })
     }
 }

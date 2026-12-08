@@ -25,7 +25,7 @@ pub async fn load_selection(
 ) -> Result<String, BackendError> {
     match agent_storage::read(&["acp_session_model", &selection_key(scope, session_id)]).await {
         Ok(model) => Ok(model),
-        Err(agent_storage::Error::NotFound(_)) => Ok("auto".into()),
+        Err(agent_storage::Error::NotFound(_)) => Ok(String::new()),
         Err(error) => Err(BackendError::Internal(error.to_string())),
     }
 }
@@ -56,9 +56,5 @@ pub fn model_state(providers: HashMap<String, provider::Info>, current: String) 
         })
         .collect::<Vec<_>>();
     models.sort_by(|left, right| left.model_id.0.cmp(&right.model_id.0));
-    models.insert(
-        0,
-        ModelInfo::new("auto", "Auto").description("Use automatic model selection".to_string()),
-    );
     SessionModelState::new(current, models)
 }

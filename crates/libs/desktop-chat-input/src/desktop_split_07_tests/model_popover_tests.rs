@@ -40,14 +40,13 @@ fn provider(id: &str, name: &str, models: Vec<ModelSummary>) -> ProviderModelsSu
 }
 
 #[test]
-fn model_toggle_button_uses_auto_label_and_expanded_state() {
+fn model_toggle_button_displays_default_and_expanded_state() {
     let app = ModelSettingsState::default();
 
-    let auto = model_views::model_toggle_button(
+    let default = model_views::model_toggle_button(
         i18n(),
         &app.providers,
         false,
-        true,
         "openai/gpt-4.1",
         false,
         None,
@@ -57,15 +56,14 @@ fn model_toggle_button_uses_auto_label_and_expanded_state() {
         i18n(),
         &app.providers,
         false,
-        false,
         "openai/gpt-4.1",
         true,
         None,
         std::convert::identity::<Action>,
     );
 
-    assert_eq!(auto.as_widget().size().width, Length::Shrink);
-    assert_eq!(auto.as_widget().children().len(), 1);
+    assert_eq!(default.as_widget().size().width, Length::Shrink);
+    assert_eq!(default.as_widget().children().len(), 1);
     assert_eq!(expanded.as_widget().size().width, Length::Shrink);
     assert_eq!(expanded.as_widget().children().len(), 1);
 }
@@ -83,7 +81,6 @@ fn model_toggle_button_resolves_provider_model_and_bare_model_names() {
         i18n(),
         &app.providers,
         false,
-        false,
         "openai/gpt-4.1",
         false,
         None,
@@ -92,7 +89,6 @@ fn model_toggle_button_resolves_provider_model_and_bare_model_names() {
     let bare_model = model_views::model_toggle_button(
         i18n(),
         &app.providers,
-        false,
         false,
         "gpt-4.1",
         false,
@@ -103,7 +99,6 @@ fn model_toggle_button_resolves_provider_model_and_bare_model_names() {
         i18n(),
         &app.providers,
         false,
-        false,
         "custom/model",
         false,
         None,
@@ -112,7 +107,6 @@ fn model_toggle_button_resolves_provider_model_and_bare_model_names() {
     let bare_fallback = model_views::model_toggle_button(
         i18n(),
         &app.providers,
-        false,
         false,
         "unknown",
         false,
@@ -139,7 +133,6 @@ async fn model_toggle_keeps_one_line_and_reserves_the_chevron_at_narrow_widths()
     let mut toggle = model_views::model_toggle_button(
         i18n(),
         &[],
-        false,
         false,
         "xiaomi/Xiaomi MiMo-V2.6-Pro Extended\nPreview",
         false,
@@ -184,8 +177,7 @@ fn model_popover_content_renders_loading_empty_and_filtered_states() {
             can_select: true,
             is_acp: false,
         },
-        true,
-        "auto",
+        "",
         iced::widget::Space::new().into(),
         None,
         std::convert::identity::<Action>,
@@ -203,7 +195,6 @@ fn model_popover_content_renders_loading_empty_and_filtered_states() {
             can_select: true,
             is_acp: false,
         },
-        false,
         "missing",
         iced::widget::Space::new().into(),
         None,
@@ -238,7 +229,6 @@ fn model_popover_content_renders_loading_empty_and_filtered_states() {
             can_select: true,
             is_acp: false,
         },
-        true,
         "gpt-4.1",
         iced::widget::Space::new().into(),
         None,
@@ -257,7 +247,6 @@ fn model_popover_content_renders_loading_empty_and_filtered_states() {
             can_select: true,
             is_acp: false,
         },
-        false,
         "openai/gpt-4.1",
         iced::widget::Space::new().into(),
         None,
@@ -276,7 +265,6 @@ fn model_popover_content_renders_loading_empty_and_filtered_states() {
             can_select: true,
             is_acp: false,
         },
-        false,
         "openai/vision",
         iced::widget::Space::new().into(),
         None,
@@ -294,7 +282,6 @@ fn model_popover_content_renders_loading_empty_and_filtered_states() {
             can_select: true,
             is_acp: false,
         },
-        false,
         "gpt-4.1",
         iced::widget::Space::new().into(),
         None,
@@ -313,7 +300,6 @@ fn model_popover_content_renders_loading_empty_and_filtered_states() {
             can_select: true,
             is_acp: false,
         },
-        false,
         "openai/gpt-4.1",
         iced::widget::Space::new().into(),
         None,
@@ -339,7 +325,6 @@ fn model_popover_content_keeps_available_models_visible_while_refreshing() {
             can_select: true,
             is_acp: false,
         },
-        false,
         "openai/gpt-4.1",
         iced::widget::Space::new().into(),
         None,

@@ -9,7 +9,7 @@ fn task(id: &str, status: TaskStatus) -> Task {
 #[test]
 fn normalized_bulk_model_input_trims_values_and_defaults_blank_input() {
     assert_eq!(super::normalized_bulk_model_input("  provider/model  "), "provider/model");
-    assert_eq!(super::normalized_bulk_model_input(" \n\t "), desktop_task_model::TASK_MODEL_AUTO);
+    assert_eq!(super::normalized_bulk_model_input(" \n\t "), "");
 }
 
 #[test]

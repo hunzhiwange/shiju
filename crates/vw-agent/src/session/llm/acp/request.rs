@@ -112,6 +112,14 @@ impl Host for RuntimeHost {
     }
     fn bind_agent<'a>(session: &'a str, cfg: &'a mut config::schema::Config) -> HostFuture<'a, anyhow::Result<()>> { Box::pin(crate::session::agent_binding::apply_to_config(session, cfg)) }
     fn agent_defaults<'a>(cfg: &'a config::schema::Config, options: &'a Value, agent: &'a str, cwd: &'a Path, parsed: &'a mut ParsedAcpOptions, messages: &'a Value) -> HostFuture<'a, Result<Value, Error>> { Box::pin(super::config::apply_agent_defaults(cfg, options, agent, cwd, parsed, messages)) }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn mount_workflow_mcp<'a>(
+        session: &'a str,
+        options: &'a Value,
+        parsed: &'a mut ParsedAcpOptions,
+    ) -> HostFuture<'a, Result<Option<tokio_util::sync::DropGuard>, Error>> {
+        Box::pin(super::workflow_mcp::mount(session, options, parsed))
+    }
     fn prepare_skills(mounts: &[acp_types::SessionSkillMount], cwd: &Path, session: &str, cfg: &config::schema::Config) -> Result<Option<Self::Skills>, Error> { super::skill_mounts::prepare(mounts, cwd, session, &cfg.skills.security) }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn prepare_reviewed_skills<'a>(

@@ -39,6 +39,51 @@ pub(in crate::app) use work_filter_scope::configured_work_agent;
 pub(in crate::app) const WORK_SIDEBAR_SCROLL_ID: &str = "work-task-sidebar";
 pub(in crate::app) const LIST_BULK_INPUT_ID: &str = "task-list-bulk-picker-input";
 
+fn agent_choices(
+    app: &App,
+    i18n: crate::app::i18n::I18n,
+    agents: impl IntoIterator<Item = desktop_task_board::creation::AiAgent>,
+    selected: &str,
+    on_pick: impl Fn(String) -> Message,
+) -> Vec<desktop_chat_tools::tool_selector::AgentChoice<Message>> {
+    use desktop_chat_tools::tool_selector::{AgentChoice, agent_presentation};
+
+    agents
+        .into_iter()
+        .map(|agent| {
+            let presentation = app
+                .agents_settings
+                .entries
+                .iter()
+                .find(|entry| entry.key == agent.id)
+                .map(|entry| {
+                    agent_presentation(
+                        i18n,
+                        entry,
+                        true,
+                        &app.acp_settings.installed,
+                        &app.acp_settings.icons,
+                    )
+                })
+                .unwrap_or_default();
+            AgentChoice {
+                selected: agent.id == selected,
+                on_pick: Some(on_pick(agent.id.clone())),
+                key: agent.id,
+                label: i18n.__(&agent.label).to_owned(),
+                presentation,
+            }
+        })
+        .collect()
+}
+
+fn configure_composer_agent(close: Message) -> Message {
+    Message::Batch(vec![
+        close,
+        Message::View(crate::app::message::ViewMessage::OpenAgentManagement(None)),
+    ])
+}
+
 pub fn view(app: &App) -> iced::Element<'_, Message> {
     let page = responsive(move |size| page(app, size.width)).into();
     let page = detail::with_field_modal(app, board::with_list_bulk_modal(app, page));

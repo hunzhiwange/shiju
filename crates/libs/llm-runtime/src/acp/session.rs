@@ -140,6 +140,7 @@ pub fn acp_client_cache_key<H: Host>(
         "cwd": cwd,
         "desktopWorkspace": parsed_options.desktop_workspace,
         "mcpServers": parsed_options.mcp_servers,
+        "workflowMcp": parsed_options.workflow_mcp,
         "sessionMode": parsed_options.session_mode,
         "sessionConfigOptions": parsed_options.session_config_options,
         "permissionMode": parsed_options.permission_mode,
@@ -251,6 +252,7 @@ fn build_cached_acp_client_with_approval<H: Host>(
         auggie_sandbox.as_ref(),
         &parsed_options.mcp_servers,
     ))
+    .with_workflow_mcp(parsed_options.workflow_mcp.clone())
     .with_auggie_sandbox(auggie_sandbox)
     .with_hermes_sandbox(hermes_sandbox)
     .with_droid_sandbox(droid_sandbox)

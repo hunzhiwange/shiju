@@ -19,7 +19,12 @@ pub async fn load_models_for_directory(
     } else {
         provider.provider_list(directory).await
     }.map_err(Feedback::gateway)?;
-    Ok(summarize_models(response.all.into_iter().map(|provider| (provider.id.clone(), provider)).collect()))
+    Ok(crate::models::ModelCatalog {
+        providers: summarize_models(
+            response.all.into_iter().map(|provider| (provider.id.clone(), provider)).collect(),
+        ),
+        default_model: response.default_model,
+    })
 }
 pub async fn save_statuses(endpoint: GatewayEndpoint, changes: Vec<ModelStatusChange>) -> ModelMessage {
     let config = desktop_config::ConfigAccess::new(endpoint, None);

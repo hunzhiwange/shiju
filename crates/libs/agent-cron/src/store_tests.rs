@@ -1,7 +1,7 @@
 // 覆盖定时任务存储的增删改查、运行记录与持久化边界。
 
 use super::store::{
-    add_agent_job, add_job, get_job, list_jobs, remove_job, update_job, with_connection,
+    add_agent_job, add_job, create_job, get_job, list_jobs, remove_job, update_job, with_connection,
 };
 use super::{CronJobPatch, DeliveryConfig, JobType, Schedule, SessionTarget};
 use agent_config::runtime::Config;
@@ -376,6 +376,33 @@ fn wb_schedule_window_patch_preserves_clears_and_sets() {
     assert_eq!((job.starts_at, job.ends_at), (None, Some(end)));
     let patch: CronJobPatch = serde_json::from_value(serde_json::json!({"ends_at": null})).unwrap();
     assert_eq!(update_job(&config, &job.id, patch).unwrap().ends_at, None);
+}
+
+#[test]
+fn cron_tool_selection_preserves_omitted_fields_and_distinguishes_empty_from_default() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let job = create_job(
+        &config,
+        Schedule::Cron { expr: "0 * * * * *".into(), tz: None },
+        CronJobPatch {
+            job_type: Some(JobType::Agent),
+            prompt: Some("summarize".into()),
+            tool_ids: Some(Some(vec!["file_read".into()])),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(job.tool_ids, Some(vec!["file_read".into()]));
+    let job = update_job(&config, &job.id, CronJobPatch::default()).unwrap();
+    assert_eq!(job.tool_ids, Some(vec!["file_read".into()]));
+
+    let patch = serde_json::from_value(serde_json::json!({"tool_ids": []})).unwrap();
+    let job = update_job(&config, &job.id, patch).unwrap();
+    assert_eq!(job.tool_ids, Some(vec![]));
+
+    let patch = serde_json::from_value(serde_json::json!({"tool_ids": null})).unwrap();
+    assert_eq!(update_job(&config, &job.id, patch).unwrap().tool_ids, None);
 }
 
 #[test]

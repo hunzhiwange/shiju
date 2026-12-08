@@ -171,7 +171,7 @@ pub async fn native_agent_defaults<H: NativeDefaultsHost + crate::admission_host
         return Ok(None);
     }
     let model = explicit_model
-        .filter(|value| !value.trim().is_empty() && !value.eq_ignore_ascii_case("auto"))
+        .filter(|value| !value.trim().is_empty())
         .map(|value| {
             let (provider, model) =
                 value.split_once('/').ok_or_else(|| anyhow::anyhow!("invalid model reference"))?;

@@ -606,12 +606,9 @@ fn mini_companion_size_queued_save_waits_for_its_own_response() {
 }
 
 #[test]
-fn task_composer_mode_creation_event_preserves_the_current_draft() {
+fn legacy_simple_creation_preference_still_allows_title_color() {
     use crate::app::{App, Message, Screen, message::TaskBoardMessage};
-    use desktop_task_board::{
-        composer_mode::{ComposerEntry, ComposerMode},
-        creation::{AiAgent, AiDirectory, AiState, Event},
-    };
+    use desktop_task_board::creation::{Event, Field};
     let (_lock, _home, _guard) = temp_home();
     let mut app = App::new().0;
     app.navigation_tabs.screen = Screen::TaskBoard;
@@ -620,135 +617,20 @@ fn task_composer_mode_creation_event_preserves_the_current_draft() {
     app.task_board.task_board_draft.prompt = "Draft body".into();
     app.task_board.create.project_path = Some("/project".into());
     app.task_board.create.archived = true;
-    let change =
-        |mode| Message::TaskBoard(TaskBoardMessage::Creation(Event::SetComposerMode(mode)));
-    let _ = app.update(change(ComposerMode::Advanced));
-    assert!(app.task_board.create.ai.is_none());
-
-    let selected = AiAgent { id: "agent".into(), label: "Agent".into() };
-    app.task_board.create.ai = Some(AiState {
-        directory: Some(AiDirectory {
-            agents: vec![selected.clone()],
-            selected,
-            default_model: Some("provider/model".into()),
-            acp_backend: None,
-            acp_sources: None,
-            models: Some(Vec::new()),
-        }),
-        use_plan_skill: true,
-        ..Default::default()
-    });
-    let draft_request = |app: &App| {
-        let draft = &app.task_board.task_board_draft;
-        app.task_board
-            .create
-            .ai
-            .as_ref()
-            .unwrap()
-            .draft_request(&draft.description, &draft.prompt)
-            .unwrap()
-    };
-    let original = draft_request(&app);
-    assert!(original.use_plan_skill);
-
-    for mode in [ComposerMode::Advanced, ComposerMode::Simple, ComposerMode::Advanced] {
-        let _ = app.update(change(mode));
-        assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Create), mode);
-        assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Reply), ComposerMode::Simple);
-        assert_eq!(app.task_board.task_board_draft.description, "Draft title");
-        assert_eq!(app.task_board.task_board_draft.prompt, "Draft body");
-        assert_eq!(app.task_board.create.project_path.as_deref(), Some("/project"));
-        assert!(app.task_board.create.archived);
-        assert_eq!(draft_request(&app), original);
-    }
     let _ = app.update(Message::StartupAppConfigLoaded(Ok(serde_json::json!({
         "task_board_create_composer_mode": "simple",
-        "task_board_reply_composer_mode": "advanced"
     }))));
-    assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Create), ComposerMode::Advanced);
-    assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Reply), ComposerMode::Advanced);
-}
 
-#[test]
-fn task_composer_mode_rapid_toggles_save_last_choice_and_reopen() {
-    use crate::app::{App, Message, Screen, message::TaskBoardMessage};
-    use desktop_task_board::{
-        composer_mode::{ComposerEntry, ComposerMode},
-        creation::Event,
-    };
-    use serde_json::{Value, json};
+    let creation = |event| Message::TaskBoard(TaskBoardMessage::Creation(event));
+    let color = Some([32, 64, 128]);
+    let _ = app.update(creation(Event::EditField(Some(Field::TitleColor))));
+    assert_eq!(app.task_board.create.editor, Some(Field::TitleColor));
+    let _ = app.update(creation(Event::SetTitleColor(color)));
 
-    let server = TestServer::start(3, |request| {
-        assert_eq!(request.path, "/v1/desktop/preferences");
-        (
-            200,
-            r#"{"task_board_create_composer_mode":"advanced","task_board_reply_composer_mode":"advanced"}"#,
-        )
-    });
-    let (_lock, _home, _guard) = configure_gateway(server.port);
-    let mut app = App::new().0;
-    app.navigation_tabs.screen = Screen::TaskBoard;
-    app.task_board.task_board_create_modal_open = true;
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
-        "task_board_create_composer_mode": "advanced",
-    }))));
-    let change =
-        |mode| Message::TaskBoard(TaskBoardMessage::Creation(Event::SetComposerMode(mode)));
-    assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Create), ComposerMode::Advanced);
-    let save = app.update(change(ComposerMode::Simple));
-    for mode in [ComposerMode::Advanced, ComposerMode::Simple, ComposerMode::Advanced] {
-        let queued = app.update(change(mode));
-        assert_eq!(queued.units(), 0, "queued edits wait for the first PATCH");
-        assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Create), mode);
-    }
-
-    let reply_save = app.save_task_composer_mode(ComposerEntry::Reply, ComposerMode::Advanced);
-    assert!(iced_runtime::task::into_stream(reply_save).is_none());
-
-    let finish = |task| {
-        let messages = super::super::gateway::run_gateway_call(async {
-            Ok(collect_preference_messages(task).await)
-        })
-        .unwrap();
-        let [message]: [Message; 1] =
-            messages.try_into().ok().expect("one preference acknowledgement");
-        assert!(matches!(&message, Message::DesktopPreferencesSaved(_, Ok(()))));
-        message
-    };
-    let queued = app.update(finish(save));
-    let _ = app.update(finish(queued));
-
-    let _ = app.update(Message::TaskBoard(TaskBoardMessage::CreateTaskCancelled));
-    let project = "/another-project".to_owned();
-    app.navigation_tabs.project_path = Some(project.clone());
-    let _ = app.update(Message::TaskBoard(TaskBoardMessage::CreateTaskInProject(project)));
-    assert!(app.task_board.task_board_create_modal_open);
-    assert_eq!(app.task_board.create.project_path.as_deref(), Some("/another-project"));
-    assert_eq!(app.task_board.composer_modes.get(ComposerEntry::Create), ComposerMode::Advanced);
-
-    let config = super::super::gateway::run_gateway_call(super::load_app_config_async()).unwrap();
-    let mut restarted = App::new().0;
-    let _ = restarted.update(Message::StartupAppConfigLoaded(Ok(config)));
-    assert_eq!(
-        restarted.task_board.composer_modes.get(ComposerEntry::Create),
-        ComposerMode::Advanced
-    );
-    assert_eq!(
-        restarted.task_board.composer_modes.get(ComposerEntry::Reply),
-        ComposerMode::Advanced
-    );
-    let requests = server.take_requests();
-    let expected = [
-        json!({"task_board_create_composer_mode": "simple"}),
-        json!({
-            "task_board_create_composer_mode": "advanced",
-            "task_board_reply_composer_mode": "advanced",
-        }),
-    ];
-    for (request, expected) in requests[..2].iter().zip(expected) {
-        assert_eq!(request.method, "PATCH");
-        let patch: Value = serde_json::from_str(&request.body).unwrap();
-        assert_eq!(patch, expected);
-    }
-    assert_eq!(requests[2].method, "GET");
+    assert!(app.task_board.create.editor.is_none());
+    assert_eq!(app.task_board.create.title_color, color);
+    assert_eq!(app.task_board.task_board_draft.description, "Draft title");
+    assert_eq!(app.task_board.task_board_draft.prompt, "Draft body");
+    assert_eq!(app.task_board.create.project_path.as_deref(), Some("/project"));
+    assert!(app.task_board.create.archived);
 }

@@ -130,7 +130,7 @@ pub async fn prepare_with_employee<H: AdmissionHost>(
         permission_ceiling: H::permission_ceiling(&agent).await?,
     };
     let model = explicit_model
-        .filter(|model| !model.trim().is_empty() && !model.trim().eq_ignore_ascii_case("auto"))
+        .filter(|model| !model.trim().is_empty())
         .map(|model| {
             let (provider, model) =
                 model.split_once('/').ok_or_else(|| anyhow::anyhow!("invalid model reference"))?;

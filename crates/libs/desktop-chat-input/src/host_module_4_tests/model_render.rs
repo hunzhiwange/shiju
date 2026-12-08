@@ -55,9 +55,13 @@ impl Fixture {
                 can_select: model_views::can_select_model(&self.state(), false),
                 is_acp: true,
             },
-            false,
             &self.model,
-            self.source(),
+            acp_options::source_switch(
+                &self.state(),
+                false,
+                |description| iced::widget::text(description).into(),
+                Event::Acp,
+            ),
             None,
             Event::Model,
         )
@@ -151,7 +155,6 @@ async fn acp_model_source_ui_controls_render_chinese_labels_in_both_themes() {
                             i18n(),
                             &app.settings.providers,
                             app.source == AcpModelSource::CliLocal,
-                            false,
                             "custom/model",
                             true,
                             None,

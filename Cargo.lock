@@ -1035,7 +1035,6 @@ dependencies = [
  "channel-support",
  "config-agent",
  "config-agent-profile",
- "config-routing",
  "config-security",
  "config-tools",
  "futures-util",
@@ -4096,7 +4095,6 @@ dependencies = [
  "config-channels",
  "hex",
  "model-reasoning",
- "model-selection",
  "model-types",
  "ordered-id",
  "runtime-time",
@@ -6649,6 +6647,7 @@ dependencies = [
  "config-ui",
  "desktop-assets",
  "desktop-chat-input",
+ "desktop-chat-tools",
  "desktop-chat-view",
  "desktop-config",
  "desktop-i18n",
@@ -6663,6 +6662,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "vw-api-acp-model",
  "vw-api-chat-identity",
  "vw-gateway-client",
 ]
@@ -8810,6 +8810,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "vw-api-acp-model",
  "vw-api-chat-identity",
  "vw-api-transport",
 ]
@@ -12179,7 +12180,6 @@ dependencies = [
  "model-protocols",
  "model-reasoning",
  "model-relay-http",
- "model-selection",
  "model-state",
  "model-transport",
  "model-types",
@@ -12913,7 +12913,6 @@ name = "model-selection"
 version = "0.7.10"
 dependencies = [
  "config-routing",
- "model-types",
 ]
 
 [[package]]
@@ -16949,7 +16948,6 @@ dependencies = [
  "llm-runtime",
  "mcp-client",
  "message-types",
- "model-selection",
  "model-state",
  "model-types",
  "ordered-id",
@@ -20448,7 +20446,6 @@ dependencies = [
  "model-protocols",
  "model-reasoning",
  "model-relay-http",
- "model-selection",
  "model-state",
  "model-transport",
  "model-types",

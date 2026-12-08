@@ -87,6 +87,7 @@ fn list_editor<'a>(
         AutonomyListKind::ShellEnvPassthrough => "输入环境变量名",
     };
     let mut editor = TagEditor::new(i18n, values, draft, i18n.__(placeholder));
+    editor.error = state.error(kind).map(|error| i18n.__(error));
     editor.add = if kind.is_tool_list() {
         available_tools.iter().find(|tool| tool.as_str() == draft.trim() && !values.iter().any(|value| value == *tool))
             .map(|tool| Message::AutonomySuggestedItemAdded(kind, tool.clone()))
@@ -377,16 +378,7 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     .width(Length::Fill);
 
     if let Some(error) = s.save_error.as_deref() {
-        col = col.push(settings_error_banner(
-            s.save_error_translation
-                .as_ref()
-                .map(|message| {
-                    message
-                        .render(desktop_i18n::I18n::new(app.desktop_locale))
-                        .expect("valid autonomy error template")
-                })
-                .unwrap_or_else(|| i18n.__(error).to_string()),
-        ));
+        col = col.push(settings_error_banner(i18n.__(error)));
     }
 
     col.push(panel).into()

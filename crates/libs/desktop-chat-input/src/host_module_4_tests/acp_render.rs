@@ -66,7 +66,6 @@ fn fixture() -> Fixture {
         },
     ];
     runtime.model = format!("fixture/{}", "long-path/".repeat(12));
-    runtime.auto_model = false;
     runtime.acp_options_state.options.options = vec![AcpSessionOption {
         kind: AcpOptionKind::Config { id: CONFIG_ID.into() },
         name: "動態配置項目與較長的後端顯示名稱".into(),
@@ -170,9 +169,22 @@ impl Fixture {
                 can_select: model_views::can_select_model(&self.state(), self.started()),
                 is_acp: runtime.acp_agent.is_some(),
             },
-            false,
             "fixture/model-00",
-            self.source(),
+            acp_options::source_switch(
+                &self.state(),
+                self.started(),
+                |description| {
+                    let i18n = I18n::new(self.desktop_locale);
+                    desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
+                        i18n.__("模型来源"),
+                        description,
+                        Some(self.app_theme.palette().text),
+                        i18n,
+                    )
+                    .map(Message::Help)
+                },
+                Message::Acp,
+            ),
             None,
             Message::Model,
         );
@@ -180,7 +192,6 @@ impl Fixture {
             I18n::new(self.desktop_locale),
             &self.model_settings.providers,
             runtime.acp_agent.is_some() && runtime.acp_model_source == AcpModelSource::CliLocal,
-            false,
             "fixture/model-00",
             true,
             None,
@@ -381,14 +392,17 @@ async fn help_rollout_09_session_model_source_groups_status_in_help() {
         }
         let heading = label(&layout, i18n.__("模型来源"));
         let icon = Point::new(heading.x + heading.width + 15.0, heading.center_y());
+        // Keep the border animation at the same position when comparing help states.
+        let now = iced::time::Instant::now();
         let frame = |ui: &mut Ui<'_, Message>, renderer: &mut Renderer, suffix: &str| {
-            capture(
+            capture_at(
                 ui,
                 renderer,
                 &theme,
                 size,
                 &format!("help-09-{locale:?}-model-source-{suffix}"),
                 Point::ORIGIN,
+                now,
             )
         };
         let idle = frame(&mut ui, &mut renderer, "idle");
@@ -411,10 +425,30 @@ async fn help_rollout_09_session_model_source_groups_status_in_help() {
         ));
         drop(ui);
 
+        let footer_source = |layout: &Bounds, source: &str| {
+            let connect = label(layout, i18n.__("供应商"));
+            layout.labels.iter().find_map(|(name, rect)| {
+                (name.as_str() == source
+                    && (rect.center_y() < connect.center_y() - 1.0
+                        || ((rect.center_y() - connect.center_y()).abs() <= 1.0
+                            && rect.x < connect.x)))
+                    .then_some(*rect)
+            }).expect("the current source appears before the provider controls")
+        };
+        let mut client = scene(app.overlay(), &mut renderer, size);
+        let layout = bounds(&mut client, &renderer);
+        let heading = footer_source(&layout, i18n.__("客户端模型"));
+        let provider = label(&layout, i18n.__("供应商"));
+        let models = label(&layout, i18n.__("模型"));
+        let search = layout.inputs[0].1;
+        assert!(models.x > provider.x && provider.x > heading.x + heading.width);
+        assert!((search.x + search.width - models.x - models.width - 3.0).abs() <= 1.0);
+        drop(client);
+
         app.current_session_runtime_mut().acp_model_source = AcpModelSource::CliLocal;
         let mut popover = scene(app.overlay(), &mut renderer, size);
         let layout = bounds(&mut popover, &renderer);
-        let heading = label(&layout, i18n.__("模型来源"));
+        let heading = footer_source(&layout, i18n.__("智能体原生模型"));
         let icon = Point::new(heading.x + heading.width + 15.0, heading.center_y());
         let idle = frame(&mut popover, &mut renderer, "popover-idle");
         assert!(click(&mut popover, &mut renderer, icon).is_empty());
@@ -428,8 +462,7 @@ async fn help_rollout_09_session_model_source_groups_status_in_help() {
         );
         assert!(idle == frame(&mut popover, &mut renderer, "popover-closed"));
         assert!(matches!(
-            click(&mut popover, &mut renderer, label(&layout, i18n.__("客户端模型")).center())
-                .as_slice(),
+            click(&mut popover, &mut renderer, heading.center()).as_slice(),
             [Message::Acp(acp_options::Action::AcpModelSourceSelected(
                 AcpModelSource::SessionModel
             ))]
@@ -439,9 +472,8 @@ async fn help_rollout_09_session_model_source_groups_status_in_help() {
         let draft = app.current_session_runtime_mut().draft.take();
         let mut locked = scene(app.overlay(), &mut renderer, size);
         let layout = bounds(&mut locked, &renderer);
-        let locked_choice = label(&layout, i18n.__("客户端模型")).center();
-        assert!(click(&mut locked, &mut renderer, locked_choice).is_empty());
-        let heading = label(&layout, i18n.__("模型来源"));
+        let heading = footer_source(&layout, i18n.__("智能体原生模型"));
+        assert!(click(&mut locked, &mut renderer, heading.center()).is_empty());
         let icon = Point::new(heading.x + heading.width + 15.0, heading.center_y());
         let idle = frame(&mut locked, &mut renderer, "locked-idle");
         assert!(click(&mut locked, &mut renderer, icon).is_empty());

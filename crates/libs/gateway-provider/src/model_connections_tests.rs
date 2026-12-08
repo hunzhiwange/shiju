@@ -113,7 +113,7 @@ impl ProviderHost for TestHost {
                 }}
             }))
             .unwrap();
-            Ok((HashMap::from([("openai".to_owned(), info)]), HashMap::new()))
+            Ok((HashMap::from([("openai".to_owned(), info)]), HashMap::new(), Some("openai/fixture".into())))
         })
     }
 

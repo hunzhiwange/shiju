@@ -3,9 +3,6 @@
 
 mod logging;
 mod messages;
-mod model_selector;
-#[cfg(test)]
-mod model_selector_tests;
 mod options;
 pub(crate) mod prompt;
 mod stream;
@@ -31,14 +28,8 @@ pub(crate) use acp::controls::{
 mod aisdk;
 
 pub use messages::has_tool_calls;
-pub use model_selector::{
-    AutoModelSelectionRequest, ModelCandidate, ModelReference, ModelSelectionDecision,
-    ModelSelectionError, ModelSelectionSource, ModelTaskProfile, select_auto_model,
-};
 #[cfg(test)]
 pub(crate) use prompt::model_limit_for_request;
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use prompt::resolve_auto_model;
 pub(crate) use prompt::stream_chat_with_tools_for_session_with_abort;
 pub(crate) use prompt::{acp_model_source, is_acp_model};
 pub use prompt::{

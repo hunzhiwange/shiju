@@ -2,7 +2,7 @@
 use iced::widget::{Container, Space, column, container, row};
 use iced::{Alignment, Element, Length, Padding};
 
-const COMPOSER_HORIZONTAL_PADDING: f32 = 12.0;
+use super::composer::{COMPOSER_HORIZONTAL_PADDING, Composer, Toolbar};
 pub const COMPOSER_TOOLBAR_PADDING: Padding = Padding {
     top: 3.0,
     right: COMPOSER_HORIZONTAL_PADDING,
@@ -25,93 +25,7 @@ pub fn composer_card<'a, Message: 'a>(
         .width(Length::Fill)
 }
 
-pub fn composer_surface<'a, Message: 'a>(
-    body: impl Into<Element<'a, Message>>,
-    context: Option<Element<'a, Message>>,
-    hovered: bool,
-    chrome: desktop_theme::ChromeStyleOverrides,
-    background: Option<(&std::path::Path, desktop_theme::PanelImageFit)>,
-) -> Container<'a, Message> {
-    let body_chrome = chrome.clone();
-    let has_context = context.is_some();
-    let body = container(body)
-        .width(Length::Fill)
-        .style(move |theme| {
-            let mut style = super::surface_styles::composer_body_style(theme, hovered, &body_chrome);
-            if !has_context {
-                style.border.radius = super::surface_styles::composer_inner_radius(&body_chrome).into();
-            }
-            style
-        });
-    let body = match background {
-        Some((path, fit)) => desktop_theme::with_panel_background(body.into(), Some(path), fit),
-        None => body.into(),
-    };
-    let mut content = column![body];
-    if let Some(context) = context {
-        let context_chrome = chrome.clone();
-        content = content.push(container(context).width(Length::Fill).style(move |theme| {
-            super::surface_styles::composer_context_style(theme, &context_chrome)
-        }));
-    }
-    container(content)
-        .width(Length::Fill)
-        .padding(super::surface_styles::COMPOSER_RIM)
-        .style(move |theme| super::surface_styles::chat_composer_style(theme, hovered, &chrome))
-}
-
-pub struct Content<'a, Message> {
-    pub attachment_strip: Option<Element<'a, Message>>,
-    pub file_refs: Option<Element<'a, Message>>,
-    pub task_mode_form: Option<Element<'a, Message>>,
-    pub input: Element<'a, Message>,
-    pub bottom_bar: Element<'a, Message>,
-    pub context_card: Option<Element<'a, Message>>,
-    pub todo_panel: Option<Element<'a, Message>>,
-    pub queue_panel: Option<Element<'a, Message>>,
-}
-
-pub fn content<'a, Message: 'a>(parts: Content<'a, Message>) -> Element<'a, Message> {
-    let Content {
-        attachment_strip,
-        file_refs,
-        task_mode_form,
-        input,
-        bottom_bar,
-        context_card,
-        todo_panel,
-        queue_panel,
-    } = parts;
-    let file_padding = [0.0, COMPOSER_HORIZONTAL_PADDING];
-    let attachment_strip = attachment_strip.map(|strip| container(strip).padding(file_padding));
-    let file_refs = file_refs.map(|refs| container(refs).padding(file_padding));
-
-    let (spacing, queue_panel, input_block) = if let Some(todo_panel) = todo_panel {
-        // 收起时渲染器会按高度缩小待办圆角，两侧留白使它仍在输入框圆角内。
-        let todo_panel = container(todo_panel).padding([0, 8]);
-        (3, None, column![todo_panel, input, bottom_bar])
-    } else {
-        (6, queue_panel, column![input, bottom_bar])
-    };
-    let above_input = [
-        queue_panel,
-        attachment_strip.map(Element::from),
-        file_refs.map(Element::from),
-        task_mode_form,
-    ];
-    let has_content_above =
-        above_input.iter().flatten().any(|item| !item.as_widget().size_hint().is_void());
-    let above_input = column(above_input.into_iter().flatten()).spacing(spacing);
-    // 文件引用卡片随输入增减，编辑器应保留在同一个 Iced 控件树节点上。
-    let body =
-        column![above_input, input_block].spacing(if has_content_above { spacing } else { 0 });
-    let body = container(body).padding(Padding::ZERO.top(4));
-    if let Some(context_card) = context_card {
-        column![context_card, body].into()
-    } else {
-        body.into()
-    }
-}
+pub use super::composer::{Content, composer_surface, content};
 
 /// 输入面板外壳所需的局部快照及跨领域子视图。
 pub struct Surface<'a, Message> {
@@ -121,14 +35,10 @@ pub struct Surface<'a, Message> {
     pub show_slash_palette: bool,
     pub dragging: bool,
     pub input_drop_hovered: bool,
-    pub chrome: desktop_theme::ChromeStyleOverrides,
-    pub background: Option<&'a std::path::Path>,
-    pub fit: desktop_theme::PanelImageFit,
     pub voice: Option<Element<'a, Message>>,
     pub quick_messages: Element<'a, Message>,
     pub companion: Option<Element<'a, Message>>,
     pub subagent_summary: Option<Element<'a, Message>>,
-    pub context: Element<'a, Message>,
 }
 
 pub struct SurfaceMessages<Message> {
@@ -140,33 +50,31 @@ pub struct SurfaceMessages<Message> {
 }
 
 pub fn view<'a, Message: Clone + 'a>(
-    content_parts: Content<'a, Message>,
+    mut composer: Composer<'a, Message>,
     parts: Surface<'a, Message>,
     messages: SurfaceMessages<Message>,
 ) -> Element<'a, Message> {
     use desktop_ui_controls::overlays::AboveOverlay;
-    let content = AboveOverlay::new(content(content_parts), parts.file_search)
-        .show(parts.show_file_search)
-        .gap(6.0)
-        .on_close(messages.close_file_search);
-    let content = AboveOverlay::new(content, parts.slash_palette)
-        .show(parts.show_slash_palette)
-        .gap(6.0)
-        .on_close(messages.close_slash_palette);
-    let drop_area = super::drop_area::DropArea::new(
-        content.into(),
-        messages.drop,
-        Some(messages.hover),
-        parts.dragging,
-    )
-    .on_native_drop(messages.native_drop);
-    let composer = composer_surface(
-        Element::new(drop_area),
-        Some(parts.context),
-        parts.input_drop_hovered && parts.dragging,
-        parts.chrome,
-        parts.background.map(|path| (path, parts.fit)),
-    );
+    composer.appearance.hovered = parts.input_drop_hovered && parts.dragging;
+    let composer = composer.view_with_body(|body| {
+        let body = AboveOverlay::new(body, parts.file_search)
+            .show(parts.show_file_search)
+            .gap(6.0)
+            .on_close(messages.close_file_search);
+        let body = AboveOverlay::new(body, parts.slash_palette)
+            .show(parts.show_slash_palette)
+            .gap(6.0)
+            .on_close(messages.close_slash_palette);
+        Element::new(
+            super::drop_area::DropArea::new(
+                body.into(),
+                messages.drop,
+                Some(messages.hover),
+                parts.dragging,
+            )
+            .on_native_drop(messages.native_drop),
+        )
+    });
 
     let companion_visible = parts.companion.is_some();
     let shortcuts = container(parts.quick_messages).width(Length::Fill).padding(Padding {
@@ -228,7 +136,7 @@ pub fn controls<'a, Message: Clone + 'a>(
     task_mode_enabled: bool,
     toggle_model: Message,
     close_popovers: Message,
-) -> Element<'a, Message> {
+) -> Toolbar<'a, Message> {
     use desktop_ui_controls::overlays::AboveOverlay;
     use iced::widget::container;
     let Controls {
@@ -277,7 +185,7 @@ pub fn controls<'a, Message: Clone + 'a>(
         } else {
             attach_btn
         };
-        super::panel::mobile_controls(toggle, attachment, pool_btn, cancel, send)
+        Toolbar::Mobile(super::panel::mobile_controls(toggle, attachment, pool_btn, cancel, send))
     } else {
         super::send_controls::bottom_bar(
             Some(agent_tab_btn),

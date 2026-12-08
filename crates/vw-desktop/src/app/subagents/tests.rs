@@ -273,7 +273,7 @@ fn task_execution_uses_the_shared_composer_without_switching_the_parent_chat() {
     state.runs.push(AgentSchedulerTaskExecutionDto {
         run_id: "run".into(), session_id: session.into(), directory: Some(directory.into()),
         stage: "succeeded".into(), started_at_ms: TimestampMs(10), model: None,
-        duration_ms: None, steps: Vec::new(),
+        agent_binding: None, duration_ms: None, steps: Vec::new(),
     });
 
     let _ = crate::app::message::task_board::update(

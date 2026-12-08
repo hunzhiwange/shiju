@@ -8,12 +8,8 @@ use agent_observability::Observer;
 use model_types::{ChatMessage, Provider};
 use agent_security::SecurityPolicy;
 use tool_types::{Tool, ToolSpec};
-use model_selection::{
-    AutoModelSelectionRequest, ModelCandidate, ModelReference, select_auto_model,
-};
 use anyhow::Result;
 use runtime_time::zones::NamedTimeZone as Tz;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// 核心代理结构体
@@ -23,7 +19,6 @@ use std::sync::Arc;
 /// - 执行工具调用循环
 /// - 维护对话历史
 /// - 处理记忆与上下文加载
-/// - 执行查询分类和模型路由
 ///
 /// # 字段说明
 ///
@@ -43,9 +38,6 @@ use std::sync::Arc;
 /// * `skills_prompt_mode` - 技能提示注入模式
 /// * `auto_save` - 是否自动保存对话到记忆
 /// * `history` - 对话历史记录
-/// * `classification_config` - 查询分类配置
-/// * `available_hints` - 可用的路由提示列表
-/// * `route_model_by_hint` - 提示到模型的映射表
 /// * `multimodal_config` - 多模态配置
 ///
 /// # 示例
@@ -79,9 +71,6 @@ pub struct Agent<H: super::AgentHost> {
     pub(crate) skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode,
     pub(crate) auto_save: bool,
     pub(crate) history: Vec<ChatMessage>,
-    pub(crate) classification_config: config_routing::QueryClassificationConfig,
-    pub(crate) available_hints: Vec<String>,
-    pub(crate) route_model_by_hint: HashMap<String, String>,
     pub(crate) multimodal_config: config_tools::MultimodalConfig,
     pub(crate) timezone: Tz,
     pub(crate) skill_session: crate::core::skills::CoreSkillSession<H>,
@@ -226,57 +215,11 @@ impl<H: super::AgentHost> Agent<H> {
         self.prompt_builder.build(&ctx)
     }
 
-    pub(crate) async fn classify_model(&self, user_message: &str) -> Result<String> {
-        if !is_auto_model_request(&self.model_name) {
-            return Ok(self.model_name.clone());
+    pub(crate) async fn selected_model(&self) -> Result<String> {
+        if model_types::uses_default_model(Some(&self.model_name)) {
+            return H::default_model().await;
         }
-
-        let models = H::models().await?;
-        let candidates = models
-            .iter()
-            .map(|model| ModelCandidate { provider_id: &model.provider_id, model })
-            .collect::<Vec<_>>();
-
-        self.classify_model_with_candidates(user_message, &candidates)
-            .map(|selected| format!("{}/{}", selected.provider, selected.model))
-            .map_err(anyhow::Error::msg)
-    }
-
-    pub(crate) fn classify_model_with_candidates(
-        &self,
-        user_message: &str,
-        candidates: &[ModelCandidate<'_>],
-    ) -> std::result::Result<ModelReference, String> {
-        let model_routes = self
-            .route_model_by_hint
-            .iter()
-            .filter(|(hint, _)| self.available_hints.contains(*hint))
-            .filter_map(|(hint, model)| {
-                let (provider, model) = model.split_once('/')?;
-                Some(config_routing::ModelRouteConfig {
-                    hint: hint.clone(),
-                    provider: provider.to_string(),
-                    model: model.to_string(),
-                    max_tokens: None,
-                    api_key: None,
-                })
-            })
-            .collect();
-        select_auto_model(
-            &AutoModelSelectionRequest {
-                message: user_message,
-                required_context: 0,
-                needs_tools: true,
-                needs_image_input: false,
-                needs_attachments: false,
-                soft_preference: None,
-                query_classification: self.classification_config.clone(),
-                model_routes,
-            },
-            candidates,
-        )
-        .map(|decision| decision.model)
-        .map_err(|error| error.to_string())
+        Ok(self.model_name.clone())
     }
 
     /// 运行单次对话（便捷方法）
@@ -307,11 +250,6 @@ impl<H: super::AgentHost> Agent<H> {
     }
 }
 
-fn is_auto_model_request(model: &str) -> bool {
-    let model = model.trim();
-    model.is_empty() || model.eq_ignore_ascii_case("auto")
-}
-
 impl<H: super::AgentHost> Agent<H> {
     /// 宿主工厂绑定经过验证的完整配置，技能会话不向外暴露可写字段。
     pub fn bind_skill_runtime_config(&mut self, config: std::sync::Arc<agent_config::runtime::Config>) {
@@ -323,10 +261,4 @@ impl<H: super::AgentHost> Agent<H> {
     pub fn fixture_auto_save(&mut self, enabled: bool) { self.auto_save = enabled; }
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture_timezone(&mut self, timezone: runtime_time::zones::NamedTimeZone) { self.timezone = timezone; }
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn fixture_routing(&mut self, classification: config_routing::QueryClassificationConfig, hints: Vec<String>, routes: std::collections::HashMap<String,String>) {
-        self.classification_config = classification;
-        self.available_hints = hints;
-        self.route_model_by_hint = routes;
-    }
 }

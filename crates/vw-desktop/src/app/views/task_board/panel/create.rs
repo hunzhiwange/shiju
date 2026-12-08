@@ -11,23 +11,23 @@ use crate::app::project_order::ordered_projects;
 use crate::app::{App, Message};
 use chrono::NaiveDate;
 use desktop_assets::assets::Icon;
+use desktop_chat_input::input_panel::composer::Composer;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
-use desktop_task_board::composer_mode::{ComposerEntry, ComposerMode};
 use desktop_task_board::creation::{CommentSource, Event, Field, INPUT_ID};
 use desktop_task_board::panel::CREATE_TITLE_INPUT_ID;
 use desktop_task_board::task_type;
+use desktop_task_board::work_views::{TaskFlag, TaskFlagValue};
 use desktop_task_model::{TaskStatus, TaskVersionField, TaskWorkflow};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{icon_svg, icons::icon_btn_svg_style};
-use iced::widget::{
-    button, column, container, responsive, row, scrollable, text, text_input,
-};
-use iced::{Alignment, Border, Element, Font, Length, Padding, Theme};
+use iced::widget::{button, column, container, responsive, row, scrollable, text};
+use iced::{Alignment, Element, Font, Length, Padding, Theme};
 use vw_api_task_lifecycle::TaskLifecycleStepHandoffDto;
 
 use super::super::{
     detail::{discussion::with_tooltip, prompt, property_rows as ui},
     project::PROJECT_LIST,
+    style::toolbar_icon_button,
     title_color,
 };
 
@@ -39,8 +39,8 @@ mod footer;
 pub(super) fn view(app: &App) -> Element<'_, Message> {
     responsive(move |size| {
         let inset = if size.width >= 540.0 { 46.0 } else { 24.0 };
-        let width = (size.width - inset).clamp(1.0, 840.0);
-        let height = (size.height - 32.0).clamp(1.0, 660.0);
+        let width = (size.width - inset).clamp(1.0, 940.0);
+        let height = (size.height - 32.0).max(1.0);
         container(content(app, width, height)).center_x(Length::Fill).center_y(Length::Fill).into()
     })
     .into()
@@ -50,6 +50,10 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let board = &app.task_board;
     let create = &board.create;
+    let preview = create.ai.as_ref().and_then(|ai| ai.preview.as_ref());
+    let height = height.min(if preview.is_some() { 660.0 } else { 840.0 });
+    let appearance =
+        create.ai.is_some().then(|| crate::app::components::input_panel::composer_appearance(app));
     let project = create.project_path.as_deref();
     let title =
         project.map_or_else(|| i18n.__("任务池").to_owned(), |path| project_label(app, path));
@@ -103,79 +107,97 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
             if let Some(color) = title_color {
                 style.value = color;
             }
-            if matches!(status, text_input::Status::Active) {
-                style.background = iced::Color::TRANSPARENT.into();
-                style.border.width = 0.0;
-            }
             style
         })
         .on_input_maybe(
             source_enabled
                 .then_some(|title| TaskBoardMessage::UpdateDraftDescription(title).into()),
         );
-    let description = prompt::form_editor(
-        app,
-        false,
-        (height - 252.0).clamp(120.0, 370.0),
-        i18n.__(if create.comment_source.is_some() {
-            "描述要基于这段上下文完成的工作…"
-        } else {
-            "描述（可选）"
-        }),
-    );
-    let mode = board.composer_modes.get(ComposerEntry::Create);
-    let advanced = mode == ComposerMode::Advanced;
     let color_open = create.editor == Some(Field::TitleColor);
-    let color_action = (advanced || color_open || create.title_color.is_some()).then(|| {
-        title_color::control(
-            i18n,
-            color_open.then_some(create.input.as_str()),
-            !create.submitting,
-            event(Event::EditField(Some(Field::TitleColor))),
-            event(Event::EditField(None)),
-            |value| event(Event::Input(value)),
-            |color| event(Event::SetTitleColor(color)),
+    let color_action = title_color::control(
+        i18n,
+        color_open.then_some(create.input.as_str()),
+        !create.submitting,
+        event(Event::EditField(Some(Field::TitleColor))),
+        event(Event::EditField(None)),
+        |value| event(Event::Input(value)),
+        |color| event(Event::SetTitleColor(color)),
+    );
+    let (title_row, editor, formatting) = if let Some(preview) = preview {
+        let preview = super::create_ai::preview(i18n, preview, !create.submitting, color_action);
+        (
+            None,
+            Element::from(
+                scrollable(container(preview).padding([6, 12]).width(Length::Fill))
+                    .direction(scrollable::Direction::Vertical(
+                        scrollable::Scrollbar::new().width(4).scroller_width(4),
+                    ))
+                    .height(Length::Fill),
+            ),
+            None,
         )
-    });
-    let fields = column![super::create_ai::controls(app, i18n, advanced)]
-        .spacing(12)
-        .width(Length::Fill);
-    let toolbar = toolbar(app, i18n, advanced);
-    let fields = if let Some(preview) = create.ai.as_ref().and_then(|ai| ai.preview.as_ref()) {
-        fields
-            .push(toolbar)
-            .push(super::create_ai::preview(i18n, preview, !create.submitting, color_action))
     } else {
-        let title_row = row![title].extend(color_action).spacing(8).align_y(Alignment::Center);
-        fields.push(title_row).push(toolbar).push(description)
+        let title_row = row![title, color_action].spacing(8).align_y(Alignment::Center);
+        let (description, formatting) = prompt::create_composer_editor(
+            app,
+            i18n.__(if create.comment_source.is_some() {
+                "描述要基于这段上下文完成的工作…"
+            } else {
+                "描述（可选）"
+            }),
+            appearance.as_ref(),
+        );
+        (
+            Some(container(title_row).padding([0, 7]).width(Length::Fill).into()),
+            description,
+            Some(formatting),
+        )
     };
-    let editor = scrollable(container(fields).padding([0, 7]).width(Length::Fill))
-        .direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new().width(4).scroller_width(4),
-        ))
-        .height(Length::Fill);
-    let tree_with_schedule = create.schedule.is_some()
-        && create.ai.as_ref().and_then(|ai| ai.preview.as_ref())
-            .is_some_and(|preview| !preview.children.is_empty());
+    let tree_with_schedule =
+        create.schedule.is_some() && preview.is_some_and(|preview| !preview.children.is_empty());
     let error = create
         .error
         .as_deref()
         .or(create.candidates_error.as_deref())
         .or_else(|| tree_with_schedule.then(|| i18n.__("请关闭定时设置后创建任务树")))
-        .map(|error| container(settings_error_banner(error.to_owned())).padding([0, 7]).into());
+        .map(|error| settings_error_banner(error.to_owned()));
+    let source = create
+        .comment_source
+        .as_ref()
+        .map(|source| comment_source(i18n, source, !create.submitting));
+    let editor = match appearance {
+        Some(appearance) => {
+            let mut composer = Composer::new(editor, appearance);
+            super::create_ai::configure_composer(app, i18n, &mut composer);
+            composer.view().into()
+        }
+        None => editor,
+    };
+    let editor = container(editor);
+    let editor = if preview.is_none() { editor.max_height(540.0) } else { editor };
+    let task_fields = container(
+        scrollable(toolbar(app, i18n))
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            ))
+            .width(Length::Fill)
+            .height(Length::Shrink),
+    )
+    .padding([0, 7])
+    .max_height(height * 0.32);
     let can_submit = footer::can_submit(app);
     let card = settings_modal_card(
-        column![container(header).padding([0, 7]).width(Length::Fill), editor,]
-            .extend(error)
-            .extend(create.comment_source.as_ref().map(|source| {
-                container(comment_source(i18n, source, !create.submitting))
-                    .padding([0, 7])
-                    .width(Length::Fill)
-                    .into()
+        column![container(header).padding([0, 7]).width(Length::Fill)]
+            .extend(title_row)
+            .extend(source.into_iter().chain(error).map(|item| {
+                container(item).padding([0, 7]).width(Length::Fill).into()
             }))
+            .extend(formatting.map(|toolbar| container(toolbar).padding([0, 7]).into()))
+            .push(container(editor).padding([0, 7]))
+            .push(task_fields)
             .push(settings_divider())
             .push(
-                container(footer::view(app, i18n, width, mode, can_submit))
+                container(footer::view(app, i18n, can_submit))
                     .padding([0, 7])
                     .width(Length::Fill),
             )
@@ -185,7 +207,9 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     .padding(Padding { top: 15.0, right: 15.0, bottom: 14.0, left: 15.0 })
     .width(width)
     .height(height);
-    let picker_open = create.ai.as_ref().is_some_and(|ai| ai.model.open)
+    let picker_open = create.ai.as_ref().is_some_and(|ai| {
+        ai.model.open || ai.agent_picker.open || ai.references.picker.is_some()
+    })
         || create.editor.is_some()
         || board.form_prompt.toolbar_menu.is_some()
         || board.form_prompt.context_menu.menu.open;
@@ -254,7 +278,7 @@ fn comment_source(i18n: I18n, source: &CommentSource, enabled: bool) -> Element<
     container(context).style(settings_panel_style).into()
 }
 
-fn toolbar(app: &App, i18n: I18n, advanced: bool) -> Element<'_, Message> {
+fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
     let board = &app.task_board;
     let create = &board.create;
     let project = create.project_path.as_deref();
@@ -354,34 +378,30 @@ fn toolbar(app: &App, i18n: I18n, advanced: bool) -> Element<'_, Message> {
             .into()
         },
     );
-    use desktop_task_board::work_views::{TaskFlag, TaskFlagValue};
-    let resolution = ui::task_flag_select(
-        i18n, TaskFlag::Resolution, Some(TaskFlagValue::Resolution(create.resolution)), scoped_ready,
-        |value| event(Event::SetTaskFlag(value)),
-    ).width(112);
-    let archive = ui::task_flag_select(
-        i18n, TaskFlag::Archive, Some(TaskFlagValue::Archive(create.archived)), scoped_ready,
-        |value| event(Event::SetTaskFlag(value)),
-    ).width(112);
+    let resolution =
+        task_flag_picker(app, i18n, TaskFlagValue::Resolution(create.resolution), scoped_ready);
+    let archive =
+        task_flag_picker(app, i18n, TaskFlagValue::Archive(create.archived), scoped_ready);
     let labels = picker(
         app, Field::Labels,
         catalog_summary(i18n.__("添加标签"), Icon::Diamond, &create.labels, board.task_board_draft.label_ids.as_deref()),
         260.0, scoped_ready, || catalog_picker(app, i18n, Field::Labels),
     );
-    // A preference can arrive while a detail picker is open.
-    let show = |field, configured| advanced || configured || create.editor == Some(field);
-    let versions = TaskVersionField::ALL.into_iter().filter(|field| {
-        show(Field::Versions(*field), board.task_board_draft.version_ids(*field)
-            .is_some_and(|ids| !ids.is_empty()))
-    }).map(|field| picker(
-        app, Field::Versions(field),
-        catalog_summary(
-            i18n.__(field.add_label()), Icon::Box,
-            create.releases.iter().map(|release| &release.definition),
-            board.task_board_draft.version_ids(field),
-        ),
-        260.0, scoped_ready, || release_picker(app, i18n, field),
-    ));
+    let versions = TaskVersionField::ALL.into_iter().map(|field| {
+        picker(
+            app,
+            Field::Versions(field),
+            catalog_summary(
+                i18n.__(field.add_label()),
+                Icon::Box,
+                create.releases.iter().map(|release| &release.definition),
+                board.task_board_draft.version_ids(field),
+            ),
+            260.0,
+            scoped_ready,
+            || release_picker(app, i18n, field),
+        )
+    });
     let modules = picker(
         app, Field::Modules,
         catalog_summary(
@@ -402,29 +422,12 @@ fn toolbar(app: &App, i18n: I18n, advanced: bool) -> Element<'_, Message> {
         || project_picker(app, i18n),
     );
 
-    let draft = &board.task_board_draft;
-    let default = desktop_task_model::models::TaskDraft::default();
-    let mut fields = row![project]
-        .extend(show(Field::TaskType, kind != default.task_type).then_some(kind_control))
-        .extend(show(Field::Status, create.status.is_some()).then_some(status_control))
-        .extend(show(Field::Priority, draft.priority != default.priority).then_some(priority))
-        .extend(
-            show(
-                Field::Assignee,
-                fixed_assignee.is_some()
-                    || !draft_assignee.is_empty() && draft_assignee != &default.assignee,
-            )
-            .then_some(people),
-        )
-        .extend((advanced || create.resolution != Default::default()).then(|| resolution.into()))
-        .extend((advanced || create.archived).then(|| archive.into()))
-        .extend(show(Field::Labels, draft.label_ids.as_ref().is_some_and(|ids| !ids.is_empty()))
-            .then_some(labels))
-        .extend(versions)
-        .extend(show(Field::Modules, draft.module_ids.as_ref().is_some_and(|ids| !ids.is_empty()))
-            .then_some(modules))
-        .spacing(6)
-        .align_y(Alignment::Center);
+    let mut fields =
+        row![project, kind_control, status_control, priority, people, resolution, archive, labels]
+            .extend(versions)
+            .push(modules)
+            .spacing(6)
+            .align_y(Alignment::Center);
     for (field, value) in
         [(Field::StartDate, &create.start_date), (Field::DueDate, &create.due_date)]
     {
@@ -536,8 +539,7 @@ fn toolbar(app: &App, i18n: I18n, advanced: bool) -> Element<'_, Message> {
         });
     }
 
-    let more_open = matches!(create.editor, Some(Field::More | Field::Properties));
-    fields.extend((advanced || more_open).then(|| more(app, i18n))).wrap().into()
+    fields.push(more(app, i18n)).wrap().into()
 }
 
 fn status_picker<'a>(
@@ -555,6 +557,32 @@ fn status_picker<'a>(
     ]
     .spacing(6)
     .into()
+}
+
+fn task_flag_picker(
+    app: &App,
+    i18n: I18n,
+    current: TaskFlagValue,
+    available: bool,
+) -> Element<'_, Message> {
+    let flag = current.field();
+    let marker = super::super::work_filter_scope::field_icon(flag.scope());
+    let value = chip_value(ui::mark(marker), i18n.__(current.label()), false);
+    let width = match flag {
+        TaskFlag::Resolution => 240.0,
+        TaskFlag::Archive => 172.0,
+    };
+    picker(app, Field::TaskFlag(flag), value, width, available, || {
+        let choices = column(flag.options().iter().copied().map(|option| {
+            ui::choice(
+                ui::value(ui::mark(marker), i18n.__(option.label()), false),
+                option == current,
+                Some(event(Event::SetTaskFlag(option))),
+            )
+        }))
+        .spacing(2);
+        ui::options(choices, 360.0)
+    })
 }
 
 fn project_label(app: &App, path: &str) -> String {
@@ -972,21 +1000,7 @@ fn chip<'a>(
     button(container(value).center_y(Length::Fill).max_width(166))
         .padding([5, 8])
         .height(30)
-        .style(move |theme: &Theme, status| {
-            let ink = theme.palette().text;
-            let mut style = rounded_action_btn_style(theme, status);
-            style.background = Some(
-                ink.scale_alpha(match status {
-                    button::Status::Pressed => 0.12,
-                    button::Status::Hovered => 0.08,
-                    _ if open => 0.07,
-                    _ => 0.02,
-                })
-                .into(),
-            );
-            style.border = Border { color: ink.scale_alpha(0.12), width: 1.0, radius: 7.0.into() };
-            style
-        })
+        .style(move |theme, status| toolbar_icon_button(theme, status, open))
         .on_press_maybe(message)
         .into()
 }

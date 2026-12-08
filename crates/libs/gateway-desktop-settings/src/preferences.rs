@@ -83,7 +83,7 @@ impl GatewayDesktopSettingsClient {
     pub async fn desktop_project_preferences_get(
         &self,
         project_path: &str,
-    ) -> Result<Option<(String, bool, Option<String>)>, String> {
+    ) -> Result<Option<(String, Option<String>)>, String> {
         let query = vec![("project_path".to_string(), project_path.to_string())];
         let Some(value) =
             self.transport.get_json_with_404::<Value>("/v1/desktop/project-preferences", &query).await?
@@ -91,9 +91,8 @@ impl GatewayDesktopSettingsClient {
             return Ok(None);
         };
         let model = value.get("model").and_then(Value::as_str).unwrap_or_default().to_string();
-        let auto_model = value.get("auto_model").and_then(Value::as_bool).unwrap_or(false);
         let acp_agent = value.get("acp_agent").and_then(Value::as_str).map(ToString::to_string);
-        if model.trim().is_empty() { Ok(None) } else { Ok(Some((model, auto_model, acp_agent))) }
+        Ok(Some((model, acp_agent)))
     }
 
     /// 写入项目级桌面偏好设置。
@@ -101,7 +100,6 @@ impl GatewayDesktopSettingsClient {
         &self,
         project_path: &str,
         model: &str,
-        auto_model: bool,
         acp_agent: Option<&str>,
     ) -> Result<(), String> {
         let query = vec![("project_path".to_string(), project_path.to_string())];
@@ -110,7 +108,6 @@ impl GatewayDesktopSettingsClient {
                 &query,
                 &serde_json::json!({
                     "model": model,
-                    "auto_model": auto_model,
                     "acp_agent": acp_agent,
                 }),
             )

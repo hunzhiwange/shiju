@@ -9,7 +9,6 @@ struct Fixture {
     session_runtime_states: HashMap<String, SessionRuntimeState>,
     active_session_id: Option<String>,
     model: String,
-    auto_model: bool,
     acp_history_mode: AcpHistoryReplayMode,
     acp_recent_count: usize,
     chat: Vec<session_ui_types::ChatMessage>,
@@ -21,7 +20,6 @@ impl Default for Fixture {
             session_runtime_states: Default::default(),
             active_session_id: None,
             model: String::new(),
-            auto_model: false,
             acp_history_mode: AcpHistoryReplayMode::Discard,
             acp_recent_count: 3,
             chat: Vec::new(),
@@ -35,7 +33,6 @@ impl Fixture {
     fn defaults(&self) -> RuntimeDefaults {
         RuntimeDefaults {
             model: self.model.clone(),
-            auto_model: self.auto_model,
             reasoning_effort: None,
             acp_history_mode: self.acp_history_mode,
             acp_recent_count: self.acp_recent_count,
@@ -372,26 +369,25 @@ fn get_session_runtime_prefers_existing_state_and_uses_global_defaults_for_missi
     let mut app = test_app();
     app.session_runtime_states.clear();
     app.model = "app-model".to_string();
-    app.auto_model = true;
     app.acp_history_mode = AcpHistoryReplayMode::Summary;
     app.acp_recent_count = 7;
 
     let app_default = app.get_session_runtime("missing");
     assert_eq!(app_default.model, "app-model");
-    assert!(app_default.auto_model);
+
     // ACP identity is restored per session, not inherited from global model defaults.
     assert_eq!(app_default.acp_agent, None);
     assert_eq!(app_default.acp_history_mode, AcpHistoryReplayMode::Summary);
     assert_eq!(app_default.acp_recent_count, 7);
 
-    let mut active = SessionRuntimeState::with_defaults("active-model".to_string(), false);
+    let mut active = SessionRuntimeState::with_defaults("active-model".to_string());
     active.acp_agent = Some("stored-acp".to_string());
     app.session_runtime_states.insert("active".to_string(), active.clone());
     app.active_session_id = Some("active".to_string());
 
     let global_default = app.get_session_runtime("another-missing");
     assert_eq!(global_default.model, "app-model");
-    assert!(global_default.auto_model);
+
     assert_eq!(app.get_session_runtime("active").acp_agent, active.acp_agent);
 }
 
@@ -401,13 +397,12 @@ fn get_session_runtime_mut_initializes_and_refreshes_acp_preferences_without_ove
     app.active_session_id = None;
     app.session_runtime_states.clear();
     app.model = "model-a".to_string();
-    app.auto_model = true;
     app.acp_history_mode = AcpHistoryReplayMode::Summary;
     app.acp_recent_count = 4;
 
     let created = app.get_session_runtime_mut("session");
     assert_eq!(created.model, "model-a");
-    assert!(created.auto_model);
+
     assert_eq!(created.acp_agent, None);
     assert_eq!(created.acp_history_mode, AcpHistoryReplayMode::Summary);
     assert_eq!(created.acp_recent_count, 4);
@@ -553,7 +548,7 @@ fn historical_session_model_restore_preserves_existing_session_selection() {
     app.session_runtime_states.clear();
     app.session_runtime_states.insert(
         "history".to_string(),
-        SessionRuntimeState::with_defaults("session-selection".to_string(), false),
+        SessionRuntimeState::with_defaults("session-selection".to_string()),
     );
 
     app.prepare_historical_session_model("history");

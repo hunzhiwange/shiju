@@ -50,13 +50,8 @@ pub(crate) fn truncated_model_name(name: &str) -> String {
 
 pub fn model_toggle_label(
     providers: &[ProviderModelsSummary],
-    auto_model: bool,
     model: &str,
 ) -> String {
-    if auto_model {
-        return "自动模型".to_string();
-    }
-
     let parsed = model.split_once('/');
     let display = match parsed {
         Some((provider_id, model_id)) => providers

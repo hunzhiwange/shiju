@@ -7,6 +7,23 @@ use super::*;
 
 const MAX_REVIEWED_LINUX_MCP_SERVICES: usize = 16;
 
+fn workflow_mcp_stdio(http: &acp::McpServerHttp) -> Result<acp::McpServer, AcpError> {
+    let executable = std::env::current_exe()
+        .map_err(|_| AcpError::NewSession("Workflow MCP stdio relay is unavailable".into()))?;
+    let token = http.headers.iter()
+        .find(|header| header.name.eq_ignore_ascii_case("authorization"))
+        .and_then(|header| header.value.strip_prefix("Bearer "))
+        .ok_or_else(|| AcpError::NewSession("Workflow MCP has no session credential".into()))?;
+    Ok(acp::McpServer::Stdio(
+        acp::McpServerStdio::new(crate::WORKFLOW_MCP_SERVER_NAME, executable)
+            .args(vec![crate::WORKFLOW_MCP_STDIO_COMMAND.into()])
+            .env(vec![
+                acp::EnvVariable::new(crate::WORKFLOW_MCP_URL_ENV, http.url.clone()),
+                acp::EnvVariable::new(crate::WORKFLOW_MCP_TOKEN_ENV, token),
+            ]),
+    ))
+}
+
 impl AcpClient {
     pub(super) async fn initialize_connection(
         &self,
@@ -71,6 +88,7 @@ impl AcpClient {
         } else {
             response.await.map_err(|err| AcpError::Initialize(err.to_string()))?
         };
+        self.actor_state.lock().mcp_http = response.agent_capabilities.mcp_capabilities.http;
         if self.agent_name == "nova" {
             let caps = serde_json::to_value(&response.agent_capabilities)
                 .map_err(|e| AcpError::Initialize(e.to_string()))?;
@@ -278,7 +296,11 @@ impl AcpClient {
     }
 
     pub(super) fn validate_linux_iflow_mcp(&self) -> Result<(), AcpError> {
-        if !self.managed_linux_iflow() || self.mcp_servers.is_empty() {
+        self.validate_linux_iflow_mcp_servers(&self.mcp_servers)
+    }
+
+    fn validate_linux_iflow_mcp_servers(&self, servers: &[acp::McpServer]) -> Result<(), AcpError> {
+        if !self.managed_linux_iflow() || servers.is_empty() {
             return Ok(());
         }
         let projected = (|| {
@@ -295,13 +317,13 @@ impl AcpClient {
                 || matches!(address.port(), 0 | 80)
                 || *origin != format!("http://{address}")
                 || token.is_empty()
-                || self.mcp_servers.len() > MAX_REVIEWED_LINUX_MCP_SERVICES
+                || servers.len() > MAX_REVIEWED_LINUX_MCP_SERVICES
             {
                 return None;
             }
             let bearer = format!("Bearer {token}");
             let mut names = std::collections::HashSet::new();
-            self.mcp_servers.iter().all(|entry| {
+            servers.iter().all(|entry| {
                 let acp::McpServer::Http(server) = entry else { return false };
                 let [auth] = server.headers.as_slice() else { return false };
                 let source = server.meta.as_ref()
@@ -322,10 +344,10 @@ impl AcpClient {
         ))
     }
 
-    fn has_reviewed_linux_http_projection(&self, vtcode: bool) -> bool {
+    fn has_reviewed_linux_http_projection(&self, vtcode: bool, servers: &[acp::McpServer]) -> bool {
         let max_services = if vtcode { 1 } else { MAX_REVIEWED_LINUX_MCP_SERVICES };
         if !cfg!(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))
-            || self.mcp_servers.len() > max_services
+            || servers.len() > max_services
             || self.managed_mcp_approval.is_none()
             || self.permission_confirmation.is_none()
             || self.non_interactive_permissions.is_some()
@@ -357,7 +379,7 @@ impl AcpClient {
             (origin, Some(model_token.as_str()))
         };
         let mut names = std::collections::HashSet::new();
-        self.mcp_servers.iter().all(|server| {
+        servers.iter().all(|server| {
             let acp::McpServer::Http(server) = server else { return false };
             let [header] = server.headers.as_slice() else { return false };
             let Some(token) = header.value.strip_prefix("Bearer ") else { return false };
@@ -373,23 +395,38 @@ impl AcpClient {
         })
     }
 
-    fn validate_mcp_contract(&self) -> Result<(), AcpError> {
+    fn session_mcp_servers(&self) -> Result<Vec<acp::McpServer>, AcpError> {
+        let mut servers = self.mcp_servers.clone();
+        if let Some(server) = &self.workflow_mcp {
+            let http_supported = self.actor_state.lock().mcp_http;
+            let server = if http_supported {
+                acp::McpServer::Http(server.clone())
+            } else {
+                workflow_mcp_stdio(server)?
+            };
+            servers.push(server);
+        }
+        self.validate_mcp_contract(&servers)?;
+        Ok(servers)
+    }
+
+    fn validate_mcp_contract(&self, servers: &[acp::McpServer]) -> Result<(), AcpError> {
         let backend = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name);
-        self.validate_linux_iflow_mcp()?;
+        self.validate_linux_iflow_mcp_servers(servers)?;
         let vtcode_linux = self.vtcode_linux_sandbox.is_some() && self.managed_vtcode();
         let glm_linux = cfg!(target_os = "linux")
             && backend == Some("glm-acp-agent")
             && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE");
-        if !self.mcp_servers.is_empty()
+        if !servers.is_empty()
             && ((backend.is_some_and(acp_agent_registry::linux_native_only) && !vtcode_linux)
                 || (cfg!(target_os = "linux") && matches!(backend, Some("amp-acp" | "pi")))
-                || ((vtcode_linux || glm_linux) && !self.has_reviewed_linux_http_projection(vtcode_linux)))
+                || ((vtcode_linux || glm_linux) && !self.has_reviewed_linux_http_projection(vtcode_linux, servers)))
         {
             return Err(AcpError::NewSession(
                 "Session MCP has no verified Linux launch boundary for this agent".into(),
             ));
         }
-        if !self.mcp_servers.is_empty() && (vtcode_linux || glm_linux) {
+        if !servers.is_empty() && (vtcode_linux || glm_linux) {
             if vtcode_linux {
                 acp_agent_registry::verify_vtcode_mcp_executable(&self.config.command)
             } else {
@@ -398,7 +435,7 @@ impl AcpClient {
             .map_err(AcpError::NewSession)?;
         }
         if self.agent_name == "glm-acp-agent"
-            && self.mcp_servers.iter().any(|server| {
+            && servers.iter().any(|server| {
                 let meta = match server {
                     acp::McpServer::Stdio(server) => server.meta.as_ref(),
                     acp::McpServer::Http(server) => server.meta.as_ref(),
@@ -416,7 +453,7 @@ impl AcpClient {
             crate::verify_reviewed_agent_executable(&self.agent_name, &self.config.command)
                 .map_err(AcpError::NewSession)?;
         }
-        if self.agent_name == "sigit" && !self.mcp_servers.is_empty() {
+        if self.agent_name == "sigit" && !servers.is_empty() {
             #[cfg(all(
                 target_os = "linux",
                 target_env = "gnu",
@@ -428,7 +465,7 @@ impl AcpClient {
             if !cfg!(target_os = "macos")
                 || self.config.args != ["--acp"]
                 || !self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
-                || self.mcp_servers.iter().any(|server| {
+                || servers.iter().any(|server| {
                     !matches!(server, acp::McpServer::Stdio(stdio) if stdio.command.is_absolute() && stdio.env.is_empty())
                 })
             {
@@ -439,11 +476,11 @@ impl AcpClient {
             crate::verify_reviewed_agent_executable(&self.agent_name, &self.config.command)
                 .map_err(AcpError::Initialize)?;
         }
-        if self.agent_name == "nova" && !self.mcp_servers.is_empty() {
+        if self.agent_name == "nova" && !servers.is_empty() {
             if self.permission_mode == PermissionMode::DenyAll
                 || self.config.args != ["acp"]
                 || !self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
-                || self.mcp_servers.iter().any(|server| {
+                || servers.iter().any(|server| {
                     !matches!(server, acp::McpServer::Stdio(stdio) if stdio.command.is_absolute() && stdio.env.is_empty())
                 })
             {
@@ -454,7 +491,7 @@ impl AcpClient {
             crate::verify_reviewed_agent_executable(&self.agent_name, &self.config.command)
                 .map_err(AcpError::NewSession)?;
         }
-        if self.agent_name == "dirac" && !self.mcp_servers.is_empty() {
+        if self.agent_name == "dirac" && !servers.is_empty() {
             let [flag, config_flag, directory] = self.config.args.as_slice() else {
                 return Err(AcpError::Prompt(
                     "Dirac does not consume ACP MCP servers without the reviewed session-model runtime".into(),
@@ -472,7 +509,7 @@ impl AcpClient {
                     "Dirac MCP requires an approved managed session-model runtime".into(),
                 ));
             }
-            if self.mcp_servers.iter().any(|server| {
+            if servers.iter().any(|server| {
                 !matches!(server, acp::McpServer::Stdio(stdio) if stdio.command.is_absolute() && stdio.env.is_empty())
             }) {
                 return Err(AcpError::NewSession(
@@ -483,14 +520,14 @@ impl AcpClient {
                 .map_err(AcpError::NewSession)?;
         }
         if self.agent_name == "dimcode"
-            && self.mcp_servers.iter().any(|server| matches!(server, acp::McpServer::Stdio(_)))
+            && servers.iter().any(|server| matches!(server, acp::McpServer::Stdio(_)))
         {
             return Err(AcpError::Prompt(
                 "DimCode does not support ACP stdio MCP; select an HTTP or SSE server".into(),
             ));
         }
         if self.agent_name == "dimcode"
-            && (!self.mcp_servers.is_empty() || self.config.env.contains_key("SHIJU_ACP_DIMCODE_SKILL_ROOT"))
+            && (!servers.is_empty() || self.config.env.contains_key("SHIJU_ACP_DIMCODE_SKILL_ROOT"))
         {
             if self.config.env.contains_key("SHIJU_ACP_DIMCODE_SKILL_ROOT")
                 && (self.skill_mount_lease.is_none()
@@ -501,7 +538,7 @@ impl AcpClient {
             if self.permission_mode == PermissionMode::DenyAll
                 || self.config.args != ["acp"]
                 || !self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
-                || self.mcp_servers.iter().any(|server| {
+                || servers.iter().any(|server| {
                     !matches!(server, acp::McpServer::Http(_) | acp::McpServer::Sse(_))
                 })
             {
@@ -528,7 +565,7 @@ impl AcpClient {
         conn: &acp::ClientSideConnection,
         cwd: &Path,
     ) -> Result<SessionInfo, AcpError> {
-        self.validate_mcp_contract()?;
+        let mcp_servers = self.session_mcp_servers()?;
         #[cfg(all(
             target_os = "linux",
             target_env = "gnu",
@@ -539,7 +576,7 @@ impl AcpClient {
                 "siGit Skill snapshot already belongs to another session".into(),
             ));
         }
-        let mut request = acp::NewSessionRequest::new(self.protocol_workspace(cwd)).mcp_servers(self.mcp_servers.clone());
+        let mut request = acp::NewSessionRequest::new(self.protocol_workspace(cwd)).mcp_servers(mcp_servers);
         if let Some(meta) = self.mounted_session_meta() {
             request = request.meta(meta);
         }
@@ -611,7 +648,7 @@ impl AcpClient {
         cwd: &Path,
         session_id: String,
     ) -> Result<SessionInfo, AcpError> {
-        self.validate_mcp_contract()?;
+        let mcp_servers = self.session_mcp_servers()?;
         #[cfg(all(
             target_os = "linux",
             target_env = "gnu",
@@ -623,7 +660,7 @@ impl AcpClient {
             ));
         }
         let mut request = acp::LoadSessionRequest::new(session_id.clone(), self.protocol_workspace(cwd))
-            .mcp_servers(self.mcp_servers.clone());
+            .mcp_servers(mcp_servers);
         if (managed_claude_settings(&self.config).is_some()
             || self.skill_mounts.is_some()
             || matches!(self.agent_name.as_str(), "kiro" | "nova"))
@@ -698,9 +735,9 @@ impl AcpClient {
         if matches!(self.agent_name.as_str(), "kiro" | "nova") {
             return self.load_session_info(conn, cwd, session_id).await;
         }
-        self.validate_mcp_contract()?;
+        let mcp_servers = self.session_mcp_servers()?;
         let mut request = acp::ResumeSessionRequest::new(session_id.clone(), self.protocol_workspace(cwd))
-            .mcp_servers(self.mcp_servers.clone());
+            .mcp_servers(mcp_servers);
         if (managed_claude_settings(&self.config).is_some() || self.skill_mounts.is_some())
             && let Some(meta) = self.mounted_session_meta()
         {

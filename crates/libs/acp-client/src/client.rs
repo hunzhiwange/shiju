@@ -249,6 +249,7 @@ pub struct AcpClient {
     client_name: String,
     client_version: String,
     mcp_servers: Vec<acp::McpServer>,
+    workflow_mcp: Option<acp::McpServerHttp>,
     permission_mode: PermissionMode,
     full_access: bool,
     non_interactive_permissions: Option<NonInteractivePermissionPolicy>,

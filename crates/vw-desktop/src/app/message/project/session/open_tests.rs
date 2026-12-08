@@ -749,7 +749,6 @@ fn open_project_session_uses_global_model_until_its_history_is_restored() {
     app.navigation_tabs.project_path = Some("/tmp/known-project".to_string());
     app.session_state.active_session_id = Some("previous".to_string());
     app.session_state.model = "provider/previous-model".to_string();
-    app.session_state.auto_model = false;
     app.get_session_runtime_mut("previous").model = "provider/previous-model".to_string();
 
     let task = super::handle(
@@ -763,10 +762,10 @@ fn open_project_session_uses_global_model_until_its_history_is_restored() {
     assert!(task.is_some());
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("target"));
     assert_eq!(app.session_state.model, "provider/previous-model");
-    assert!(!app.session_state.auto_model);
+
     let runtime = app.session_state.session_runtime_states.get("target").expect("target runtime");
     assert_eq!(runtime.model, "provider/previous-model");
-    assert!(!runtime.auto_model);
+
     assert!(runtime.restore_model_from_history);
 }
 

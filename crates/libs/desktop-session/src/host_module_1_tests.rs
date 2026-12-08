@@ -283,7 +283,7 @@ fn rebuild_active_session_message_meta_does_not_relabel_unrecorded_model() {
     );
 
     let runtime =
-        crate::session::agent::SessionRuntimeState::<()>::with_defaults("model-b".into(), false);
+        crate::session::agent::SessionRuntimeState::<()>::with_defaults("model-b".into());
     assert_eq!(runtime.model, "model-b");
     state.rebuild_active_session_message_meta(&chat);
 

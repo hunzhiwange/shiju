@@ -86,11 +86,7 @@ fn execution_model_picker_switches_acp_sources_and_intersects_efforts() {
     let context = codex(Catalog::Ready(&providers));
     let mut picker = Picker::new(None, Some(Max));
     picker.reconcile(context);
-    assert_eq!(picker.model.as_ref().unwrap().source, CliLocal);
-    assert_eq!(picker.reasoning_effort, None);
-    apply(&mut picker, context, Action::Reasoning(Some(Xhigh)));
-    assert_eq!(picker.reasoning_effort, Some(Xhigh));
-    apply(&mut picker, context, Action::Source(SessionModel));
+    assert_eq!(picker.model, None);
     assert_eq!(picker.reasoning_effort, None);
     assert!(!picker.can_submit(context));
     select(&mut picker, context, "disabled");
@@ -112,6 +108,11 @@ fn execution_model_picker_switches_acp_sources_and_intersects_efforts() {
         picker.model,
         Some(AcpSessionModelSelection { source: CliLocal, ..Default::default() }),
     );
+    apply(&mut picker, context, Action::Reasoning(Some(Xhigh)));
+    assert_eq!(picker.reasoning_effort, Some(Xhigh));
+    apply(&mut picker, context, Action::Source(SessionModel));
+    assert_eq!(picker.reasoning_effort, None);
+    assert!(!picker.can_submit(context));
 }
 
 #[test]
@@ -139,6 +140,9 @@ fn execution_model_picker_handles_missing_capabilities_and_gateway_efforts() {
         catalog,
     };
     apply(&mut picker, context, Action::Source(SessionModel));
+    assert_eq!(picker.model, None);
+    assert!(!picker.can_submit(context));
+    apply(&mut picker, context, Action::Source(CliLocal));
     assert_eq!(picker.model.as_ref().unwrap().source, CliLocal);
     apply(&mut picker, context, Action::Reasoning(Some(Xhigh)));
     assert_eq!(picker.reasoning_effort, None);
@@ -284,6 +288,7 @@ async fn execution_model_picker_focus_order_and_modal_event_capture() {
     let providers = [provider()];
     let context = codex(Catalog::Ready(&providers));
     let mut picker = Picker::default();
+    apply(&mut picker, context, Action::Source(CliLocal));
     let mut renderer = renderer().await;
     let size = Size::new(680.0, 540.0);
 
@@ -296,10 +301,9 @@ async fn execution_model_picker_focus_order_and_modal_event_capture() {
     assert_eq!(probe.focus, Some(id("reasoning")));
     assert_eq!(
         probe.controls.iter().map(|(id, _)| id).collect::<Vec<_>>(),
-        [&id("trigger"), &id("reasoning"), &id("native"), &id("shiju")],
+        [&id("trigger"), &id("reasoning"), &id("source")],
     );
     assert!(probe.controls[1].1.y < probe.controls[2].1.y);
-    assert!(probe.controls[2].1.y < probe.controls[3].1.y);
 
     let outside = Point::new(size.width - 8.0, size.height - 8.0);
     assert!(probe.controls.iter().all(|(_, bounds)| !bounds.contains(outside)));
@@ -309,10 +313,36 @@ async fn execution_model_picker_focus_order_and_modal_event_capture() {
         [Form::Picker(Action::Reasoning(Some(vw_api_chat_identity::ReasoningEffortDto::None)))]
     );
     assert!(deliver(&mut ui, &mut renderer, key(Named::Tab), outside).is_empty());
-    assert!(deliver(&mut ui, &mut renderer, key(Named::Tab), outside).is_empty());
     assert_eq!(
         deliver(&mut ui, &mut renderer, key(Named::Enter), outside),
         [Form::Picker(Action::Source(SessionModel))]
+    );
+    let task = picker.update(context, ID, Action::Source(SessionModel));
+    let mut ui = UserInterface::build(view(&picker, context), size, ui.into_cache(), &mut renderer);
+    focus_task(&mut ui, &renderer, task).await;
+    let mut client = LayoutProbe::default();
+    ui.operate(&renderer, &mut client);
+    assert_eq!(client.focus, Some(id("search")));
+    assert!(client.text.iter().any(|label| label == "Client model"));
+    let (_, source) = client.controls.iter().find(|(control, _)| *control == id("source")).unwrap();
+    let point = source.center();
+    assert!(
+        deliver(
+            &mut ui,
+            &mut renderer,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            point,
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        deliver(
+            &mut ui,
+            &mut renderer,
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            point,
+        ),
+        [Form::Picker(Action::Source(CliLocal))]
     );
 
     assert!(
@@ -378,6 +408,24 @@ async fn execution_model_picker_catalog_feedback_and_model_press() {
     }
 
     let context = shiju(Catalog::Ready(&providers));
+    apply(&mut picker, context, Action::ToggleProvider("shiju".into()));
+    let mut ui = UserInterface::build(view(&picker, context), size, Cache::new(), &mut renderer);
+    let mut collapsed = LayoutProbe::default();
+    ui.operate(&renderer, &mut collapsed);
+    assert!(collapsed.controls.iter().any(|(control, _)| *control == id("provider:shiju")));
+    assert!(!collapsed.controls.iter().any(|(control, _)| *control == id("model:shiju/basic")));
+    drop(ui);
+    apply(&mut picker, context, Action::Search("basic".into()));
+    let mut ui = UserInterface::build(view(&picker, context), size, Cache::new(), &mut renderer);
+    let mut filtered = LayoutProbe::default();
+    ui.operate(&renderer, &mut filtered);
+    assert!(filtered.controls.iter().any(|(control, _)| *control == id("model:shiju/basic")));
+    assert!(
+        !filtered.controls.iter().any(|(control, _)| *control == id("model:shiju/team/reasoning"))
+    );
+    drop(ui);
+    apply(&mut picker, context, Action::Search(String::new()));
+    apply(&mut picker, context, Action::ToggleProvider("shiju".into()));
     let mut ui = UserInterface::build(view(&picker, context), size, Cache::new(), &mut renderer);
     let mut probe = LayoutProbe::default();
     ui.operate(&renderer, &mut probe);

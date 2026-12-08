@@ -757,7 +757,6 @@ fn session_messages_loaded_restores_the_historical_session_model() {
     let mut app = app();
     let previous_scroll_id = app.chat_view.chat_scroll_id.clone();
     app.session_state.model = "provider/current-model".to_string();
-    app.session_state.auto_model = false;
     app.prepare_historical_session_model("session-1");
     app.session_state.active_session_id = Some("session-1".to_string());
     app.sync_active_session_preferences();
@@ -773,7 +772,7 @@ fn session_messages_loaded_restores_the_historical_session_model() {
 
     assert!(task.is_some());
     assert_eq!(app.session_state.model, "provider/current-model");
-    assert!(!app.session_state.auto_model);
+
     assert_eq!(app.get_session_runtime("session-1").model, "provider-a/model-a");
     assert_ne!(app.chat_view.chat_scroll_id, previous_scroll_id);
 }
@@ -782,7 +781,6 @@ fn session_messages_loaded_restores_the_historical_session_model() {
 fn session_messages_loaded_restores_model_without_usage_or_step_parts() {
     let mut app = app();
     app.session_state.model = "provider/global-model".to_string();
-    app.session_state.auto_model = false;
     app.prepare_historical_session_model("session-1");
     app.session_state.active_session_id = Some("session-1".to_string());
 
@@ -797,7 +795,7 @@ fn session_messages_loaded_restores_model_without_usage_or_step_parts() {
 
     assert!(task.is_some());
     assert_eq!(app.session_state.model, "provider/global-model");
-    assert!(!app.session_state.auto_model);
+
     assert_eq!(app.get_session_runtime("session-1").model, "provider-a/model-a");
 }
 

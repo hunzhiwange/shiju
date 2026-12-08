@@ -122,12 +122,20 @@ pub fn capture<Message: Clone + std::fmt::Debug>(
     name: &str,
     point: Point,
 ) -> Vec<u8> {
-    let messages = send(
-        ui,
-        renderer,
-        point,
-        &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
-    );
+    capture_at(ui, renderer, theme, size, name, point, iced::time::Instant::now())
+}
+
+pub fn capture_at<Message: Clone + std::fmt::Debug>(
+    ui: &mut Ui<'_, Message>,
+    renderer: &mut Renderer,
+    theme: &Theme,
+    size: Size<u32>,
+    name: &str,
+    point: Point,
+    now: iced::time::Instant,
+) -> Vec<u8> {
+    let messages =
+        send(ui, renderer, point, &[Event::Window(iced::window::Event::RedrawRequested(now))]);
     assert!(messages.is_empty(), "{messages:?}");
     // Iced rebuilds the overlay between update and draw, as it does in the application.
     ui.draw(

@@ -16,6 +16,25 @@ pub struct AgentSchedulerTaskCreationDraftRequest {
     pub reasoning_effort: Option<ReasoningEffortDto>,
     #[serde(default)]
     pub use_plan_skill: bool,
+    #[serde(default, skip_serializing_if = "AgentSchedulerTaskCreationReferences::is_empty")]
+    pub references: AgentSchedulerTaskCreationReferences,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSchedulerTaskCreationReferences {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skill_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_tool_ids: Vec<String>,
+}
+
+impl AgentSchedulerTaskCreationReferences {
+    pub fn is_empty(&self) -> bool {
+        self.tool_ids.is_empty() && self.skill_ids.is_empty() && self.mcp_tool_ids.is_empty()
+    }
 }
 
 /// Editable preview. The root has no phase; a child phase orders work under its parent.

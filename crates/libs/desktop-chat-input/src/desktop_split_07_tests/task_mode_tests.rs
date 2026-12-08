@@ -22,6 +22,7 @@ fn input(fixture: &Fixture) -> Input<'_> {
         i18n: desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         theme: &fixture.theme,
         providers: &[],
+        default_model: None,
         agents: &fixture.acp_agents,
         expanded: fixture.show_executor_popover,
     }
@@ -45,7 +46,7 @@ fn disabled_task_mode_returns_placeholder_element() {
         input(&app),
         false,
         "5",
-        "auto",
+        "",
         None,
         None,
     );
@@ -77,7 +78,7 @@ fn enabled_task_mode_builds_with_selected_executor() {
         input(&app),
         true,
         "99",
-        "auto",
+        "",
         Some("claude".to_string()),
         Some(ReasoningEffortDto::Max),
     ));
@@ -108,7 +109,7 @@ fn enabled_task_mode_builds_when_selected_executor_is_not_in_agent_list() {
         input(&app),
         true,
         "3",
-        "auto",
+        "",
         Some("external-agent".to_string()),
         Some(ReasoningEffortDto::Medium),
     );

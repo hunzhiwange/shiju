@@ -29,6 +29,7 @@ use vw_api_task_lifecycle::{
     TaskLifecycleWorkflowUpsertBody,
 };
 
+pub const WORKFLOW_PAGE_PADDING: [u16; 2] = [18, 24];
 const WORKFLOW_SCROLL_RIGHT_GUTTER: f32 = 7.0;
 
 /// 网关生命周期列表请求的统一结果类型。
@@ -38,6 +39,7 @@ pub type LifecycleWorkflowListResult = std::result::Result<Vec<TaskLifecycleWork
 /// 工作流管理器的加载、选择、编辑和确认消息。
 pub enum WorkflowManagerMessage {
     RefreshLifecycles,
+    ConfigureHandoffAgent(HandoffTarget),
     LifecycleWorkflowsLoaded {
         result: LifecycleWorkflowListResult,
         notify_error: bool,
@@ -401,6 +403,7 @@ pub struct HandoffIdentity {
     pub id: String,
     pub label: String,
     pub is_agent: bool,
+    pub presentation: desktop_chat_tools::tool_selector::AgentPresentation,
 }
 
 impl fmt::Display for HandoffIdentity {
@@ -596,6 +599,7 @@ pub fn update(
     message: WorkflowManagerMessage,
 ) -> bool {
     match message {
+        WorkflowManagerMessage::ConfigureHandoffAgent(_) => false,
         WorkflowManagerMessage::RefreshLifecycles => {
             if state.begin_lifecycle_refresh() {
                 state.pending_effect =
@@ -1424,7 +1428,7 @@ pub use view::{view, view_content, with_dialog};
 mod handoff_composer;
 pub use handoff_composer::{
     HandoffComposerAction, HandoffDirectory, HandoffDirectoryRequest, HandoffDirectoryScope,
-    HandoffModelAgent, HandoffReference, HandoffTarget, ReferenceKind,
+    HandoffModelAgent, HandoffReference, HandoffTarget, PickerKind, ReferenceKind,
 };
 
 mod project_drawer;

@@ -15,20 +15,14 @@ pub(crate) fn model_info(app: &App) -> Option<UsageModelInfo> {
         return None;
     }
 
-    let forced = app.forced_draft_model();
-    let (auto_model, model) = runtime
-        .map_or((app.session_state.auto_model, app.session_state.model.as_str()), |runtime| {
-            (runtime.auto_model, runtime.model.as_str())
-        });
-    let model = if let Some(forced) = forced.as_deref() {
-        forced
-    } else if auto_model {
-        domain::latest_reported_step(&app.chat_view.active_session_view_state.steps)?
-            .model
-            .as_deref()?
+    let runtime = app.current_session_runtime();
+    let model = if runtime.model.trim().is_empty() {
+        domain::latest_reported_step(&app.chat_view.active_session_view_state.steps)
+            .and_then(|step| step.model.clone())
+            .or_else(|| app.chat_model_for_send(&runtime))
     } else {
-        model
-    };
+        app.chat_model_for_send(&runtime)
+    }?;
 
     let providers = &app.model_settings.providers;
     let (provider, model) = model
@@ -43,7 +37,7 @@ pub(crate) fn model_info(app: &App) -> Option<UsageModelInfo> {
             // Older sessions may store a bare model ID. Only use an unambiguous match.
             let mut matches = providers.iter().filter_map(|provider| {
                 let entry =
-                    provider.models.iter().find(|entry| entry.enabled && entry.id == model)?;
+                    provider.models.iter().find(|entry| entry.enabled && entry.id == model.as_str())?;
                 Some((provider, entry))
             });
             let first = matches.next()?;

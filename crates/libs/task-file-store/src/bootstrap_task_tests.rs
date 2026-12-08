@@ -13,7 +13,7 @@ fn task_new_uses_stable_bootstrap_defaults() {
 
     assert_eq!(task.id, "bootstrap-task");
     assert_eq!(task.priority, 10);
-    assert_eq!(task.model, "auto");
+    assert_eq!(task.model, "");
     assert_eq!(task.agent.as_deref(), Some("main"));
     assert_eq!(task.acp_agent, None);
     assert!(task.prompt.is_empty());
@@ -74,7 +74,7 @@ fn create_task_normalizes_blank_fields_and_allocates_sequences() {
 
     let sequence = |id: &str| id.strip_prefix("ISSUE-").unwrap().parse::<u64>().unwrap();
     assert!(sequence(&second.id) > sequence(&first.id));
-    assert_eq!(first.model, "auto");
+    assert_eq!(first.model, "");
     assert_eq!(first.agent.as_deref(), Some("main"));
     assert_eq!(first.acp_agent.as_deref(), Some("acp-main"));
     assert_eq!(second.model, "model-b");
@@ -116,7 +116,7 @@ fn create_task_normalizes_blank_fields_and_allocates_sequences() {
         .expect("created task should be persisted");
 
     assert_eq!(priority, 7);
-    assert_eq!(model, "auto");
+    assert_eq!(model, "");
     assert_eq!(agent.as_deref(), Some("main"));
     assert_eq!(acp_agent.as_deref(), Some("acp-main"));
     assert_eq!(prompt, "first");

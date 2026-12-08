@@ -113,11 +113,8 @@ pub async fn validate<H: SelectionHost>(
                     .await
                     .map_err(|e| e.to_string())?,
             );
-            // Auto is resolved again at each user turn; preserve the user's auto choice.
-            if model.model.as_deref() != Some("auto") {
-                model.model = Some(format!("{}/{}", resolved.provider_id, resolved.id));
-                model.provider_id = Some(resolved.provider_id);
-            }
+            model.model = Some(format!("{}/{}", resolved.provider_id, resolved.id));
+            model.provider_id = Some(resolved.provider_id);
         }
     }
     options.acp_model_source = model.source;

@@ -1,7 +1,2 @@
-//! 不访问网络和供应商目录的确定性模型选择。
+//! Deterministic query classification for configured channel routes.
 pub mod classifier;
-mod selector;
-pub use selector::*;
-
-#[cfg(test)]
-mod selector_tests;

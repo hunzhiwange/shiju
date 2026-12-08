@@ -88,7 +88,6 @@ fn fixture() -> App {
         },
     ];
     runtime.model = format!("fixture/{}", "long-path/".repeat(12));
-    runtime.auto_model = false;
     runtime.acp_options_state.options.options = vec![AcpSessionOption {
         kind: AcpOptionKind::Config { id: CONFIG_ID.into() },
         name: "動態配置項目與較長的後端顯示名稱".into(),
@@ -318,8 +317,8 @@ fn inside(inner: Rectangle, outer: Rectangle) {
 
 fn model_overlay(app: &App) -> Element<'_, Message> {
     let overlay = AboveOverlay::new(
-        model_popover::model_toggle_button(app, false, "fixture/model-00", true),
-        model_popover::model_popover_content(app, false, "fixture/model-00"),
+        model_popover::model_toggle_button(app, "fixture/model-00", true),
+        model_popover::model_popover_content(app, "fixture/model-00"),
     )
     .show(true)
     .block_background_events(true)

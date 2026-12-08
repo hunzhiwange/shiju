@@ -30,9 +30,8 @@ pub(super) fn reasoning_control(app: &App, runtime: &crate::app::state::SessionR
     app.session_state.active_session_id.as_ref()?;
     shared::reasoning_effort_control(&state(app, runtime), emit)
 }
-pub(super) fn source_controls(app: &App) -> Element<'_, Message> {
-    let runtime = app.current_session_runtime();
-    source_controls_for(app, &runtime)
+pub(super) fn source_switch<'a>(app: &'a App, runtime: &crate::app::state::SessionRuntimeState) -> Element<'a, Message> {
+    shared::source_switch(&state(app, runtime), app.current_session_has_started(), emit)
 }
 fn source_controls_for<'a>(app: &'a App, runtime: &crate::app::state::SessionRuntimeState) -> Element<'a, Message> {
     let input = state(app, runtime);

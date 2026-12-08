@@ -2227,7 +2227,10 @@ fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<(
         AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyExecutionDto, AgentSchedulerTaskReplyMode,
         AgentSchedulerTaskReplyOptions,
     };
-    use crate::task_board::detail::{PendingTaskReply, TaskReplyExecution, task_reply_executions};
+    use crate::task_board::detail::{
+        PendingTaskReply, TaskReplyExecution, TaskReplyTrace, task_reply_executions,
+    };
+    use vw_api_chat_identity::SessionAgentIdentity;
 
     for_each_task_store_provider(|store, context| {
         let task = store.create_task(context, finite_task("task-reply-activity")?)?;
@@ -2263,6 +2266,7 @@ fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<(
                     agent: agent.into(),
                     session_id: "test-session".into(),
                     status: Status::Queued,
+                    agent_binding: None,
                     response: String::new(),
                     execution: None,
                 },
@@ -2283,27 +2287,41 @@ fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<(
         let execution = AgentSchedulerTaskReplyExecutionDto {
             duration_ms: 62_500,
             started_at_ms: Some(TimestampMs(10_000)),
+            model: Some("actual/model".into()),
             steps: Vec::new(),
+        };
+        let agent_binding = SessionAgentIdentity {
+            agent: "acp-test".into(),
+            label: Some("Test ACP".into()),
+            acp_agent: Some("test".into()),
         };
         for (status, now, execution) in [
             (Status::Running, 10_000, None),
             (Status::Completed, 72_500, Some(execution.clone())),
             (Status::Completed, 72_501, Some(execution)),
         ] {
+            let trace = execution.map(|execution| TaskReplyTrace {
+                execution,
+                agent_binding: Some(agent_binding.clone()),
+            });
             service.update_reply_turn(
-                context, &task.id, comment_id, status, "Private response".into(), execution, TimestampMs(now),
+                context, &task.id, comment_id, status, "Private response".into(), trace, TimestampMs(now),
             )?;
         }
         let detail = service.task_detail(context, &task.id)?.expect("task detail");
         let [source, result] = detail.collaboration.comments.as_slice() else {
             panic!("the completed turn should publish exactly one result comment");
         };
-        assert_eq!(source.agent_turn.as_ref().unwrap().status, Status::Completed);
-        assert!(source.agent_turn.as_ref().unwrap().response.is_empty());
+        let turn = source.agent_turn.as_ref().unwrap();
+        assert_eq!(turn.status, Status::Completed);
+        assert!(turn.response.is_empty());
+        assert_eq!(turn.execution.as_ref().unwrap().model.as_deref(), Some("actual/model"));
+        assert_eq!(turn.agent_binding.as_ref(), Some(&agent_binding));
         assert_eq!(result.reply_to.as_deref(), Some(comment_id));
         let attribution = result.agent_comment.as_ref().expect("assistant attribution");
         assert_eq!(attribution.trigger_comment_id, comment_id);
         assert_eq!(attribution.agent, agent);
+        assert_eq!(attribution.agent_binding.as_ref(), Some(&agent_binding));
         assert_eq!(result.body, "Private response");
         assert!(!result.can_manage);
         let work_logs = &detail.collaboration.time_tracking.work_logs;

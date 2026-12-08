@@ -30,7 +30,7 @@ use super::styles::{
 };
 use desktop_ui_controls::overlays::AboveOverlay;
 use desktop_settings_providers::state::ProviderModelsSummary;
-use desktop_task_model::{TASK_MODEL_ACP_NATIVE, TASK_MODEL_AUTO, normalize_task_model_input};
+use desktop_task_model::{TASK_MODEL_ACP_NATIVE, normalize_task_model_input};
 #[derive(Debug, Clone)]
 pub enum Message {
  PriorityChanged(String), ModelChanged(String),
@@ -51,6 +51,7 @@ impl desktop_chat_view::message_view::markdown_selection::SelectionMessage for M
 pub struct Input<'a> {
  pub i18n: desktop_i18n::I18n,
  pub theme: &'a Theme,
+ pub default_model: Option<&'a str>,
  pub providers: &'a [ProviderModelsSummary],
  pub agents: &'a [String],
  pub expanded: bool,
@@ -139,8 +140,9 @@ pub fn task_mode_form<'a>(
     .spacing(10);
 
     let current = normalize_task_model_input(task_mode_model);
-    let automatic = i18n.__("自动模型");
-    let mut models = vec![(TASK_MODEL_AUTO.to_owned(), automatic.to_owned())];
+    let mut models = input.default_model.into_iter().map(|default| {
+        (String::new(), super::model_popover::model_toggle_label(input.providers, default))
+    }).collect::<Vec<_>>();
     models.extend(input.providers.iter().flat_map(|provider| {
         provider.models.iter().filter(|model| model.enabled).map(|model| {
             (
@@ -156,7 +158,7 @@ pub fn task_mode_form<'a>(
     )
     .format_labels(|id| {
         models.iter().find(|(value, _)| value == id).map_or_else(
-            || super::model_popover::model_toggle_label(input.providers, false, id),
+            || super::model_popover::model_toggle_label(input.providers, id),
             |(_, label)| label.clone(),
         )
     })
@@ -170,7 +172,7 @@ pub fn task_mode_form<'a>(
             vec![client, native],
             Some(if cli_local { native } else { client }),
             move |label| Message::ModelChanged(
-                if label == native { TASK_MODEL_ACP_NATIVE } else { TASK_MODEL_AUTO }.to_owned(),
+                if label == native { TASK_MODEL_ACP_NATIVE } else { "" }.to_owned(),
             ),
         )
         .width(Length::Fixed(180.0));
@@ -334,7 +336,7 @@ pub fn task_mode_form<'a>(
     .align_y(Alignment::Center);
 
     let effort_options =
-        task_mode_reasoning_effort_options(input.providers, task_mode_model, effective_acp_agent.as_deref());
+        task_mode_reasoning_effort_options(input.providers, if task_mode_model.is_empty() { input.default_model.unwrap_or_default() } else { task_mode_model }, effective_acp_agent.as_deref());
     let show_effort = effort_options.len() > 1;
     let reasoning_effort_field = settings_select(
         effort_options

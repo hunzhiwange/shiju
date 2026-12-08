@@ -560,14 +560,18 @@ pub fn cron_gateway_agent_request(
         .unwrap_or_else(|| "main".into());
 
     let request = vw_api_chat::chat::GatewayChatStreamRequest {
-        acp_model_source: vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel,
+        acp_model_source: if model_override.is_some() {
+            vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
+        } else {
+            job.acp_model_source.unwrap_or_default()
+        },
         session_id: Some(session_id.clone().into()),
         messages: vec![json!({ "role": "user", "content": prompt })],
         system: None,
         model: model_override,
         reasoning_effort: job.reasoning_effort,
         agent: Some(agent),
-        allowed_tools: None,
+        allowed_tools: job.tool_ids.clone(),
         acp_allowed_tools: None,
         options: (!options.is_empty()).then_some(serde_json::Value::Object(options)),
     };

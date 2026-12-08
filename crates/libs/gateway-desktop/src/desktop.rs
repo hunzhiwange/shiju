@@ -25,8 +25,13 @@ use vw_api_transport::id::TenantScope;
 const TOOL_CONTENT_TYPES: &[&str] = &["json", "sql", "html"];
 const DESKTOP_PREFERENCES_NAMESPACE: &str = "desktop.preferences";
 const COMPOSER_MODES_BY_USER: &str = "task_board_composer_modes_by_user";
-const COMPOSER_MODE_KEYS: [&str; 2] =
-    ["task_board_create_composer_mode", "task_board_reply_composer_mode"];
+const USER_PREFERENCE_KEYS: &[&str] = &[
+    "task_board_create_composer_mode",
+    "task_board_reply_composer_mode",
+    gateway_desktop_settings::TASK_DETAIL_COMMENT_ONLY_PREF_KEY,
+    gateway_desktop_settings::TASK_DETAIL_REPLY_AGENT_PREF_KEY,
+    gateway_desktop_settings::TASK_DETAIL_REPLY_MODEL_PREF_KEY,
+];
 const DESKTOP_PROJECT_PREFERENCES_NAMESPACE: &str = "desktop.project_preferences";
 const DEFAULT_CONFIG_KEY: &str = "default";
 const SERVICE_COMMAND_DELAY_ENV: &str = "VIBEWINDOW_INTERNAL_SERVICE_COMMAND_DELAY_MS";
@@ -240,7 +245,7 @@ fn preferences_patch_in_store(
                         .iter()
                         .filter(|(key, _)| key.as_str() != COMPOSER_MODES_BY_USER)
                         .map(|(key, value)| (key.clone(), value.clone()))
-                        .partition(|(key, _)| COMPOSER_MODE_KEYS.contains(&key.as_str()));
+                        .partition(|(key, _)| USER_PREFERENCE_KEYS.contains(&key.as_str()));
                     // Merge the shared and account fields in a single settings transaction.
                     if !personal.is_empty() {
                         let mut users = current
@@ -275,7 +280,7 @@ fn preferences_for_user(mut value: Value, tenant: &TenantScope) -> Value {
     if let Some(fields) = value.as_object_mut() {
         let users = fields.remove(COMPOSER_MODES_BY_USER);
         let personal = users.as_ref().and_then(|users| users.get(tenant.user_id().as_ref()));
-        for key in COMPOSER_MODE_KEYS {
+        for &key in USER_PREFERENCE_KEYS {
             fields.remove(key);
             if let Some(mode) = personal.and_then(|modes| modes.get(key)) {
                 fields.insert(key.into(), mode.clone());
@@ -368,7 +373,6 @@ struct ProjectPreferencesQuery {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProjectPreferencesBody {
     model: String,
-    auto_model: bool,
     #[serde(default)]
     acp_agent: Option<String>,
 }
@@ -376,7 +380,6 @@ struct ProjectPreferencesBody {
 #[derive(Debug, Serialize)]
 struct ProjectPreferencesResponse {
     model: String,
-    auto_model: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     acp_agent: Option<String>,
 }
@@ -406,7 +409,6 @@ fn project_preferences_get_from_store(
     })?;
     Ok(Json(ProjectPreferencesResponse {
         model: prefs.model,
-        auto_model: prefs.auto_model,
         acp_agent: prefs.acp_agent,
     }))
 }
@@ -436,7 +438,6 @@ fn project_preferences_put_in_store(
         .map_err(|error| ApiError::internal(error.to_string()))?;
     Ok(Json(ProjectPreferencesResponse {
         model: body.model,
-        auto_model: body.auto_model,
         acp_agent: body.acp_agent,
     }))
 }

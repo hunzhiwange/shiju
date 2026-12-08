@@ -28,7 +28,7 @@ fn late_preferences_preserve_local_access_and_update_history_in_existing_runtime
     assert_eq!(state.chat_send_behavior, crate::message::chat::request::ChatSendBehavior::Guide);
     state.active_session_id = Some("active".into());
     state.acp_agent = Some("active-agent".into());
-    state.apply_project_defaults("draft-model".into(), false, Some("draft-agent".into()));
+    state.apply_project_defaults("draft-model".into(), Some("draft-agent".into()));
     assert_eq!(state.acp_agent.as_deref(), Some("active-agent"));
     assert_eq!(state.model, "draft-model");
     assert_eq!(state.input_text, "local draft");

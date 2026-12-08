@@ -38,7 +38,6 @@ fn overlay(app: &Fixture) -> Element<'_, Message> {
             desktop_i18n::I18n::new(app.locale),
             &app.settings.providers,
             false,
-            false,
             "fixture/model-00",
             true,
             None,

@@ -212,7 +212,6 @@ fn model_picker<'a>(
 pub fn model_reference(model: &str, providers: &[ProviderModelsSummary]) -> Option<String> {
     let model = model.trim();
     if model.is_empty()
-        || model.eq_ignore_ascii_case("auto")
         || model.chars().any(|ch| ch.is_whitespace() || ch.is_control())
     {
         return None;

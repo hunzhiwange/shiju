@@ -40,6 +40,8 @@ pub(crate) use request::RuntimeHost as AcpRuntimeHost;
 mod session;
 mod skill_mounts;
 mod updates;
+#[cfg(not(target_arch = "wasm32"))]
+mod workflow_mcp;
 
 #[cfg(test)]
 use llm_runtime::acp::cache::{ACP_CLIENT_CACHE};

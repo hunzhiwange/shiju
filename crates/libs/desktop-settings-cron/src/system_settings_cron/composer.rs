@@ -3,13 +3,14 @@ use super::*;
 use crate::message::SettingsMessage as S;
 use crate::state::{CronEditorPicker as Picker, CronEditorPickerAction as Action, CronJobDraft};
 use desktop_chat_input::input_panel::{
+    composer::{Composer, ComposerAppearance},
     layout::composer_surface,
+    panel::{selected_context_card, selected_context_summary},
     quick_messages::{WorkspacePicker, workspace_picker},
     send_controls::permission_mode,
     surface_styles::chat_editor_style,
 };
 use iced::Padding;
-use iced::widget::column;
 
 pub(super) fn view<'a>(
     app: &ViewData<'a>,
@@ -41,23 +42,6 @@ pub(super) fn view<'a>(
         (!cfg!(target_arch = "wasm32")).then(|| action(Action::BrowseProject)),
     );
     let shell = draft.job_type == CronAddJobType::Shell;
-    let mut content = column![].width(Length::Fill);
-    if !shell && !draft.skills.is_empty() {
-        let chips = row(draft.skills.iter().map(|id| {
-            let label = app
-                .skills
-                .iter()
-                .find(|option| &option.id == id)
-                .map_or(id, |option| &option.label);
-            secondary_button(
-                format!("{label} ×"),
-                Message::Settings(S::CronEditorSkillToggled { editing, id: id.clone() }),
-            )
-        }))
-        .spacing(6)
-        .wrap();
-        content = content.push(container(chips).padding(Padding::from([8, 12]).bottom(0)));
-    }
     let editor = if shell {
         settings_text_editor(&draft.command_editor)
             .placeholder(i18n.__("Shell 命令"))
@@ -67,39 +51,53 @@ pub(super) fn view<'a>(
             .placeholder(i18n.__("添加提示词"))
             .on_action(|action| Message::Settings(S::CronJobEditPromptEditorAction(action)))
     };
-    content = content.push(
-        container(
-            editor
-                .height(Length::Fixed(120.0))
-                .style(|theme, _| chat_editor_style(theme, false, None)),
-        )
-        .padding(Padding::from(5).bottom(if shell { 5 } else { 0 })),
-    );
-
-    if !shell {
-        content = content.push(super::composer_picker::controls(app, draft, editing));
-    }
-
-    let mut controls = row![workspace].spacing(10).align_y(Alignment::Center);
-    if !shell {
-        let open = draft.editor_picker == Some(Picker::Permission);
-        controls = controls.push(permission_mode(
-            i18n,
-            !draft.submitting,
-            draft.full_access,
-            open,
-            if open { close.clone() } else { action(Action::Open(Picker::Permission)) },
-            close,
-            action(Action::PermissionSelected(!draft.full_access)),
-        ));
-    }
-
-    composer_surface(
-        content,
-        Some(container(controls.wrap().vertical_spacing(4)).padding([4, 10]).into()),
-        false,
-        Default::default(),
-        None,
+    let editor = container(
+        editor.height(Length::Fixed(120.0)).style(|theme, _| chat_editor_style(theme, false, None)),
     )
-    .into()
+    .padding(Padding::from(5).bottom(if shell { 5 } else { 0 }));
+    if shell {
+        return composer_surface(
+            editor,
+            Some(container(workspace).padding([4, 10]).into()),
+            false,
+            Default::default(),
+            None,
+        )
+        .into();
+    }
+
+    let open = draft.editor_picker == Some(Picker::Permission);
+    let permission = permission_mode(
+        i18n,
+        !draft.submitting,
+        draft.full_access,
+        open,
+        if open { close.clone() } else { action(Action::Open(Picker::Permission)) },
+        close,
+        action(Action::PermissionSelected(!draft.full_access)),
+    );
+    let mut composer = Composer::new(editor.into(), ComposerAppearance::default());
+    composer.context = vec![workspace, permission];
+    composer.toolbar = super::composer_picker::controls(app, draft, editing);
+    let skill_names = draft
+        .skills
+        .iter()
+        .map(|id| {
+            app.skills.iter().find(|skill| &skill.id == id).map_or(id, |skill| &skill.label).clone()
+        })
+        .collect::<Vec<_>>();
+    let tools = draft.tool_ids.as_deref().unwrap_or_default().iter()
+        .map(|id| desktop_chat_tools::state::localized_tool_name(i18n, id))
+        .collect::<Vec<_>>();
+    let picker = if tools.is_empty() { Picker::Skills } else { Picker::Tools };
+    composer.context_card = selected_context_summary(i18n, &tools, &skill_names, &[]).map(|summary| {
+        selected_context_card(
+            i18n,
+            summary,
+            &composer.appearance.chrome,
+            action(Action::Open(picker)),
+            action(Action::ClearReferences),
+        )
+    });
+    composer.view().into()
 }

@@ -23,7 +23,7 @@
 
 `crates/vw-api-types/src/id.rs::ProjectScope` 是 TenantScope + ProjectId。`gateway/api/handlers/project.rs::project_scope/load_project/project_context_directory` 为现有项目解析入口，项目目录取已加载项目的 worktree/sandboxes，不信任请求提供的任意目录。组合实体不是文件系统项目；应用时必须另带真实 ProjectScope。
 
-`gateway/api/handlers/desktop.rs::project_preferences_put_in_store` 复用 GatewaySettingsStore、TenantScope、project_path；现有 DTO 仅 model、auto_model、acp_agent。它不包含 host，也不证明路径已授权，不能据此创建第二项目设置表或把请求路径当执行端路径。若后续需要项目组合偏好，先由该所有者扩展并保留原字段。
+`gateway/api/handlers/desktop.rs::project_preferences_put_in_store` 复用 GatewaySettingsStore、TenantScope、project_path；现有 DTO 仅包含 `model` 和 `acp_agent`。它不包含 host，也不证明路径已授权，不能据此创建第二项目设置表或把请求路径当执行端路径。若后续需要项目组合偏好，先由该所有者扩展并保留原字段。
 
 组合实体由 agent 存储适配写入现有 GlobalDatabase/GatewaySettingsStore，不另开数据库。标记和操作结果按租户、授权目标主机、应用组隔离；应用动作同时绑定 ProjectScope，并拒绝不同项目占有同一物理槽位。实体的跨主机引用必须在目标主机重新解析，缺失显式报告，不能回退本机。实体删除与全部引用标记清理需同一存储事务或明确可恢复方案；任务 3/5 实现前核对底层原子能力，不能把逐条 upsert 当原子事务。
 

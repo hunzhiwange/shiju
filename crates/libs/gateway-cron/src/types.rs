@@ -3,6 +3,7 @@
 //! 除当前增删改查路由外，本模块还保留旧网关变更接口的有限回退，以兼容版本滚动升级。
 
 use serde::{Deserialize, Serialize};
+pub use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_chat_identity::ReasoningEffortDto;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -31,6 +32,10 @@ pub struct CronJobDto {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<ReasoningEffortDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<AcpModelSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_ids: Option<Vec<String>>,
     pub agent: Option<String>,
     #[serde(default)]
     pub acp_agent: Option<String>,
@@ -62,6 +67,8 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CronJobsResponse {
+    #[serde(default)]
+    pub execution_options_supported: bool,
     #[serde(default)]
     pub jobs: Vec<CronJobDto>,
 }
@@ -184,6 +191,10 @@ pub struct CronAddRequest {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<ReasoningEffortDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<AcpModelSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -275,6 +286,10 @@ pub struct CronUpdateRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<Option<AcpModelSource>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
+    pub tool_ids: Option<Option<Vec<String>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

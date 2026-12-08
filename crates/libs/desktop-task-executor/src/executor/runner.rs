@@ -384,7 +384,7 @@ fn gateway_task_stream_request(
         session_id: Some(session_id.into()),
         messages: vec![json!({ "role": "user", "content": prompt })],
         system: None,
-        model: (!native_model && model != "auto").then(|| model.to_string()),
+        model: (!native_model && !model.trim().is_empty()).then(|| model.to_string()),
         reasoning_effort,
         agent: agent.or_else(|| acp_agent.map(|backend| format!("acp-{backend}"))),
         allowed_tools: None,

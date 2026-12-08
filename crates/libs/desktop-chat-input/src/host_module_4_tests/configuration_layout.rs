@@ -67,7 +67,6 @@ fn fixture() -> Fixture {
         },
     ];
     runtime.model = format!("fixture/{}", "long-path/".repeat(12));
-    runtime.auto_model = false;
     runtime.acp_options_state.options.options = vec![AcpSessionOption {
         kind: AcpOptionKind::Config { id: CONFIG_ID.into() },
         name: "動態配置項目與較長的後端顯示名稱".into(),
@@ -116,6 +115,7 @@ async fn ui_refresh_42_layout_and_interaction() {
         let size = Size::new(viewport_width, 560);
         let form = task_mode::task_mode_form(
             task_mode::Input {
+                default_model: None,
                 i18n,
                 theme: &app.app_theme,
                 providers: &app.model_settings.providers,

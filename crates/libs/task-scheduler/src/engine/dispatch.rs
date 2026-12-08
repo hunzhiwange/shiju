@@ -181,7 +181,7 @@ pub fn ready_queued_finite_task(
 }
 
 pub fn dispatch_model(task: &StoredAgentTask) -> Option<String> {
-    dispatch_metadata_string(task, "model").filter(|model| !model.eq_ignore_ascii_case("auto"))
+    dispatch_metadata_string(task, "model")
 }
 
 pub fn dispatch_agent(task: &StoredAgentTask, acp_agent: Option<&str>) -> Option<String> {

@@ -413,7 +413,8 @@ fn bottom_bar_places_optional_prefix_utility_and_action_controls() {
         Some(spacer()),
         Some(spacer()),
         false,
-    );
+    )
+    .view();
     let children = normal.as_widget().children();
 
     assert_eq!(normal.as_widget().size().width, Length::Fill);
@@ -438,7 +439,8 @@ fn bottom_bar_keeps_minimal_non_task_utility_and_attachment_clusters() {
         None,
         None,
         false,
-    );
+    )
+    .view();
     let children = normal.as_widget().children();
 
     assert_eq!(children.len(), 3);
@@ -462,7 +464,8 @@ fn bottom_bar_task_mode_keeps_pool_and_omits_send_actions() {
         Some(spacer()),
         Some(spacer()),
         true,
-    );
+    )
+    .view();
     let children = task_mode.as_widget().children();
 
     assert_eq!(task_mode.as_widget().size().width, Length::Fill);
@@ -486,7 +489,8 @@ fn bottom_bar_task_mode_without_pool_keeps_usage_model_and_attachment() {
         Some(spacer()),
         Some(spacer()),
         true,
-    );
+    )
+    .view();
     let children = task_mode.as_widget().children();
 
     assert_eq!(children.len(), 3);

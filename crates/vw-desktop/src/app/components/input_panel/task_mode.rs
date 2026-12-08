@@ -28,7 +28,7 @@ pub fn task_mode_form<'a>(
 ) -> Element<'a, Message> {
 domain::task_mode_form(domain::Input {
  i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale), theme: &app.appearance.app_theme,
- providers: &app.model_settings.providers, agents: &app.session_state.acp_agents, expanded: app.popover_visibility.executor,
+ default_model: app.chat_default_model(), providers: &app.model_settings.providers, agents: &app.session_state.acp_agents, expanded: app.popover_visibility.executor,
 }, task_mode_enabled, task_mode_priority,
  task_mode_model,  task_mode_executor, task_mode_reasoning_effort).map(map_message)
 }

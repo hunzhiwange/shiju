@@ -44,7 +44,7 @@ fn clearing_local_acp_does_not_remove_gateway_step_routing() {
     let patch = crate::bulk::task_metadata_patch_for_gateway(&task);
     assert!(patch.acp_agent.is_none());
     assert!(patch.metadata_remove_keys.is_empty());
-    assert_eq!(patch.model.as_deref(), Some(desktop_task_model::TASK_MODEL_AUTO));
+    assert_eq!(patch.model.as_deref(), Some(""));
 }
 
 #[test]

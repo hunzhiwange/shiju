@@ -21,6 +21,8 @@ fn job(id: &str) -> CronJobDto {
         prompt: None,
         model: Some("openai/gpt-5".to_string()),
         reasoning_effort: None,
+        acp_model_source: None,
+        tool_ids: None,
         agent: Some("main".to_string()),
         acp_agent: Some("codex".to_string()),
         project_path: Some("/tmp/project".to_string()),

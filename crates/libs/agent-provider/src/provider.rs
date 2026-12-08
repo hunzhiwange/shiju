@@ -328,6 +328,21 @@ pub async fn settings_provider_list_for_local_gateway(
     Ok((snapshot.settings.providers.clone(), snapshot.defaults.clone()))
 }
 
+/// Return the settings and the effective default from the same catalog snapshot.
+pub async fn settings_catalog(
+    refresh: bool,
+    allow_local_credentials: bool,
+) -> Result<(HashMap<String, Info>, HashMap<String, String>, Option<String>), CatalogError> {
+    let snapshot = if allow_local_credentials {
+        catalog_state(refresh).await?
+    } else {
+        catalog_state_with_discovery(refresh, AmbientAccounts::Excluded).await?
+    };
+    let default_model = catalog_default_model(&snapshot).ok()
+        .map(|model| format!("{}/{}", model.provider_id, model.model_id));
+    Ok((snapshot.settings.providers.clone(), snapshot.defaults.clone(), default_model))
+}
+
 /// 撤销当前作用域的目录缓存；等待进行中的初始化结束后再清除。
 pub async fn invalidate_cache() {
     *instance_state()().await.lock().await = None;
@@ -535,51 +550,47 @@ fn find_model(state: &State, provider_id: &str, model_id: &str) -> Result<Model,
     Ok(model)
 }
 
-/// 获取默认模型
-///
-/// 按以下优先级确定默认模型：
-/// 1. 配置文件中的 `default_model` 设置
-/// 2. 第一个可用提供商的第一个模型（按排序规则）
-///
-/// # 返回值
-///
-/// 成功返回 `Ok(ParsedModelRef)`，失败返回错误消息
-///
-/// # 错误
-///
-/// - 没有可用提供商时返回 "没有可用的 provider"
-/// - 提供商没有模型时返回 "没有可用的模型"
+/// Return the configured model or the first eligible model in stable catalog order.
 pub async fn default_model() -> Result<ParsedModelRef, String> {
     let snapshot = catalog_state(false).await.map_err(|error| error.to_string())?;
+    catalog_default_model(&snapshot)
+}
 
-    // 优先使用配置中的默认模型
-    if let Some(m) = snapshot.configured_default.as_deref() {
-        let selected = parse_model(m);
-        find_model(&snapshot.filtered, &selected.provider_id, &selected.model_id)
+fn catalog_default_model(snapshot: &CatalogSnapshot) -> Result<ParsedModelRef, String> {
+    let eligible = |model: &Model| {
+        model.provider_id != "acp"
+            && !matches!(model.api.adapter.trim(), "acp" | "agent-client-protocol" | "agent_client_protocol")
+            && model.capabilities.input.text
+            && model.capabilities.output.text
+    };
+    let reference = |model: &Model| ParsedModelRef {
+        provider_id: model.provider_id.clone(),
+        model_id: model.id.clone(),
+    };
+    if let Some(configured) = snapshot.configured_default.as_deref().map(str::trim)
+        && !model_types::uses_default_model(Some(configured))
+    {
+        let parsed = parse_model(configured);
+        let model = find_model(&snapshot.filtered, &parsed.provider_id, &parsed.model_id)
             .map_err(|error| format!("请重新选择默认模型。{error}"))?;
-        return Ok(selected);
+        if !eligible(&model) {
+            return Err("请重新选择支持文本对话的默认模型".into());
+        }
+        return Ok(reference(&model));
     }
 
-    // 回退到第一个可用提供商的第一个模型
-    let mut candidates = snapshot.filtered.providers.values().collect::<Vec<_>>();
-    candidates.sort_by(|a, b| a.id.cmp(&b.id));
-
-    let Some(p) = candidates.first() else {
-        return Err("没有可用的 provider".to_string());
-    };
-
-    if let Some(model_id) = snapshot.defaults.get(&p.id) {
-        return Ok(ParsedModelRef { provider_id: p.id.clone(), model_id: model_id.clone() });
-    }
-
-    let mut models = p.models.values().cloned().collect::<Vec<_>>();
-    models = sort(models);
-
-    let Some(m) = models.first() else {
-        return Err("没有可用的模型".to_string());
-    };
-
-    Ok(ParsedModelRef { provider_id: p.id.clone(), model_id: m.id.clone() })
+    let mut providers = snapshot.filtered.providers.values().collect::<Vec<_>>();
+    providers.sort_by(|a, b| a.id.cmp(&b.id));
+    providers.into_iter().find_map(|provider| {
+        if let Some(model) = snapshot.defaults.get(&provider.id).and_then(|id| provider.models.get(id))
+            && eligible(model)
+        {
+            return Some(reference(model));
+        }
+        sort(provider.models.values().filter(|model| eligible(model)).cloned().collect())
+            .first()
+            .map(reference)
+    }).ok_or_else(|| "没有可用的模型".into())
 }
 
 /// 获取指定提供商的小型模型

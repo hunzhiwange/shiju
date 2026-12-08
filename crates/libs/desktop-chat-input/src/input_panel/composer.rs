@@ -1,0 +1,276 @@
+//! LLM 会话输入框。嵌入入口提供各自的编辑状态和可用控件。
+use desktop_ui_controls::overlays::BelowOverlay;
+use iced::keyboard::Key;
+use iced::widget::{Container, Space, column, container, row, scrollable};
+use iced::{Alignment, Element, Length, Padding};
+
+pub use super::input_editor::ComposerEditor;
+
+pub fn focusable_trigger<'a, M: Clone + 'a>(
+    trigger: Element<'a, M>,
+    id: iced::widget::Id,
+    activation: M,
+) -> Element<'a, M> {
+    super::execution_model_picker::focusable_trigger(trigger, id, activation)
+}
+
+pub(super) const COMPOSER_HORIZONTAL_PADDING: f32 = 12.0;
+
+type PickerKeyHandler<'a, M> = dyn Fn(&Key) -> Option<M> + 'a;
+
+pub struct Picker<'a, M> {
+    content: Option<Element<'a, M>>,
+    close: M,
+    keys: Option<Box<PickerKeyHandler<'a, M>>>,
+    align_right: bool,
+}
+
+impl<'a, M: Clone + 'a> Picker<'a, M> {
+    pub fn new(content: Option<Element<'a, M>>, close: M) -> Self {
+        Self { content, close, keys: None, align_right: false }
+    }
+
+    pub fn on_key_press(mut self, handler: impl Fn(&Key) -> Option<M> + 'a) -> Self {
+        self.keys = Some(Box::new(handler));
+        self
+    }
+
+    pub fn align_right(mut self) -> Self {
+        self.align_right = true;
+        self
+    }
+
+    pub fn view(self, trigger: Element<'a, M>) -> Element<'a, M> {
+        let open = self.content.is_some();
+        let picker =
+            BelowOverlay::new(trigger, self.content.unwrap_or_else(|| Space::new().into()))
+                .show(open)
+                .gap(7.0)
+                .prefer_above()
+                .align_right(self.align_right)
+                .within_window()
+                .on_close(self.close)
+                .dismiss_on_escape()
+                .capture_keyboard();
+        match self.keys {
+            Some(keys) => picker.on_key_press(keys).into(),
+            None => picker.into(),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct ComposerAppearance<'a> {
+    pub hovered: bool,
+    pub chrome: desktop_theme::ChromeStyleOverrides,
+    pub background: Option<(&'a std::path::Path, desktop_theme::PanelImageFit)>,
+}
+
+#[derive(Default)]
+pub enum Toolbar<'a, Message> {
+    #[default]
+    Hidden,
+    Desktop {
+        leading: Option<Element<'a, Message>>,
+        tools: Vec<Element<'a, Message>>,
+        actions: Vec<Element<'a, Message>>,
+    },
+    Mobile(Element<'a, Message>),
+}
+
+impl<'a, Message: 'a> Toolbar<'a, Message> {
+    pub fn desktop(
+        leading: Option<Element<'a, Message>>,
+        tools: impl IntoIterator<Item = Element<'a, Message>>,
+        actions: impl IntoIterator<Item = Element<'a, Message>>,
+    ) -> Self {
+        Self::Desktop {
+            leading,
+            tools: tools.into_iter().collect(),
+            actions: actions.into_iter().collect(),
+        }
+    }
+
+    pub fn view(self) -> Element<'a, Message> {
+        match self {
+            Self::Hidden => Space::new().into(),
+            Self::Mobile(controls) => controls,
+            Self::Desktop { leading, tools, actions } => {
+                let tools = row(tools).spacing(5).align_y(Alignment::Center).width(Length::Fill);
+                let actions =
+                    row(actions).spacing(6).align_y(Alignment::Center).width(Length::Shrink);
+                row(leading)
+                    .push(tools.wrap().vertical_spacing(5))
+                    .push(actions)
+                    .width(Length::Fill)
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .padding([7, 13])
+                    .into()
+            }
+        }
+    }
+}
+
+pub struct Composer<'a, Message> {
+    input: Element<'a, Message>,
+    pub appearance: ComposerAppearance<'a>,
+    pub toolbar: Toolbar<'a, Message>,
+    pub context: Vec<Element<'a, Message>>,
+    pub context_max_height: Option<f32>,
+    pub attachment_strip: Option<Element<'a, Message>>,
+    pub file_refs: Option<Element<'a, Message>>,
+    pub header: Option<Element<'a, Message>>,
+    pub context_card: Option<Element<'a, Message>>,
+    pub todo_panel: Option<Element<'a, Message>>,
+    pub queue_panel: Option<Element<'a, Message>>,
+}
+
+impl<'a, Message: 'a> Composer<'a, Message> {
+    pub fn new(input: Element<'a, Message>, appearance: ComposerAppearance<'a>) -> Self {
+        Self {
+            input,
+            appearance,
+            toolbar: Toolbar::Hidden,
+            context: Vec::new(),
+            context_max_height: None,
+            attachment_strip: None,
+            file_refs: None,
+            header: None,
+            context_card: None,
+            todo_panel: None,
+            queue_panel: None,
+        }
+    }
+
+    pub fn view(self) -> Container<'a, Message> {
+        self.view_with_body(std::convert::identity)
+    }
+
+    pub(crate) fn view_with_body(
+        self,
+        decorate_body: impl FnOnce(Element<'a, Message>) -> Element<'a, Message>,
+    ) -> Container<'a, Message> {
+        let context = (!self.context.is_empty()).then(|| {
+            let controls = container(
+                row(self.context).spacing(10).align_y(Alignment::Center).wrap().vertical_spacing(4),
+            )
+            .padding([4, 10]);
+            match self.context_max_height {
+                Some(height) => container(
+                    scrollable(controls)
+                        .direction(scrollable::Direction::Vertical(
+                            scrollable::Scrollbar::new().width(4).scroller_width(4),
+                        ))
+                        .height(Length::Shrink),
+                )
+                .max_height(height)
+                .into(),
+                None => controls.into(),
+            }
+        });
+        let body = content(Content {
+            input: self.input,
+            bottom_bar: self.toolbar.view(),
+            attachment_strip: self.attachment_strip,
+            file_refs: self.file_refs,
+            task_mode_form: self.header,
+            context_card: self.context_card,
+            todo_panel: self.todo_panel,
+            queue_panel: self.queue_panel,
+        });
+        composer_surface(
+            decorate_body(body),
+            context,
+            self.appearance.hovered,
+            self.appearance.chrome,
+            self.appearance.background,
+        )
+    }
+}
+
+pub struct Content<'a, Message> {
+    pub attachment_strip: Option<Element<'a, Message>>,
+    pub file_refs: Option<Element<'a, Message>>,
+    pub task_mode_form: Option<Element<'a, Message>>,
+    pub input: Element<'a, Message>,
+    pub bottom_bar: Element<'a, Message>,
+    pub context_card: Option<Element<'a, Message>>,
+    pub todo_panel: Option<Element<'a, Message>>,
+    pub queue_panel: Option<Element<'a, Message>>,
+}
+
+pub fn content<'a, Message: 'a>(parts: Content<'a, Message>) -> Element<'a, Message> {
+    let Content {
+        attachment_strip,
+        file_refs,
+        task_mode_form,
+        input,
+        bottom_bar,
+        context_card,
+        todo_panel,
+        queue_panel,
+    } = parts;
+    let file_padding = [0.0, COMPOSER_HORIZONTAL_PADDING];
+    let attachment_strip = attachment_strip.map(|strip| container(strip).padding(file_padding));
+    let file_refs = file_refs.map(|refs| container(refs).padding(file_padding));
+
+    let (spacing, queue_panel, input_block) = if let Some(todo_panel) = todo_panel {
+        // 收起时渲染器会按高度缩小待办圆角，两侧留白使它仍在输入框圆角内。
+        let todo_panel = container(todo_panel).padding([0, 8]);
+        (3, None, column![todo_panel, input, bottom_bar])
+    } else {
+        (6, queue_panel, column![input, bottom_bar])
+    };
+    let above_input = [
+        queue_panel,
+        attachment_strip.map(Element::from),
+        file_refs.map(Element::from),
+        task_mode_form,
+    ];
+    let has_content_above =
+        above_input.iter().flatten().any(|item| !item.as_widget().size_hint().is_void());
+    let above_input = column(above_input.into_iter().flatten()).spacing(spacing);
+    // 文件引用卡片随输入增减，编辑器应保留在同一个 Iced 控件树节点上。
+    let body =
+        column![above_input, input_block].spacing(if has_content_above { spacing } else { 0 });
+    let body = container(body).padding(Padding::ZERO.top(4));
+    if let Some(context_card) = context_card {
+        column![context_card, body].into()
+    } else {
+        body.into()
+    }
+}
+
+pub fn composer_surface<'a, Message: 'a>(
+    body: impl Into<Element<'a, Message>>,
+    context: Option<Element<'a, Message>>,
+    hovered: bool,
+    chrome: desktop_theme::ChromeStyleOverrides,
+    background: Option<(&std::path::Path, desktop_theme::PanelImageFit)>,
+) -> Container<'a, Message> {
+    let body_chrome = chrome.clone();
+    let has_context = context.is_some();
+    let body = container(body).width(Length::Fill).style(move |theme| {
+        let mut style = super::surface_styles::composer_body_style(theme, hovered, &body_chrome);
+        if !has_context {
+            style.border.radius = super::surface_styles::composer_inner_radius(&body_chrome).into();
+        }
+        style
+    });
+    let body = match background {
+        Some((path, fit)) => desktop_theme::with_panel_background(body.into(), Some(path), fit),
+        None => body.into(),
+    };
+    let mut content = column![body];
+    if let Some(context) = context {
+        let context_chrome = chrome.clone();
+        content = content.push(container(context).width(Length::Fill).style(move |theme| {
+            super::surface_styles::composer_context_style(theme, &context_chrome)
+        }));
+    }
+    container(content)
+        .width(Length::Fill)
+        .padding(super::surface_styles::COMPOSER_RIM)
+        .style(move |theme| super::surface_styles::chat_composer_style(theme, hovered, &chrome))
+}

@@ -247,11 +247,11 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     fn wake_after_handoff(&self, context: &(impl AgentSchedulerStorageContext + ?Sized)) -> Result<(), ApiError> {
         let context = owned_scheduler_context(context)?;
         let gateway = self.clone();
-        self.background_runtime().spawn(async move {
+        self.background_runtime().spawn(H::scope_execution(async move {
             if let Err(error) = gateway.fill_project_slots(&context, current_timestamp_ms(), DEFAULT_PROJECT_WAKE_MAX_CONCURRENT).await {
                 tracing::warn!(%error, "scheduler step handoff wake failed");
             }
-        });
+        }));
         Ok(())
     }
 
@@ -800,7 +800,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             let finish_run_id = started_run.run.id.clone();
             let finish_request = request;
             let runtime = self.background_runtime();
-            let finish = runtime.spawn_blocking(move || {
+            let finish = runtime.spawn_blocking(H::scope_blocking_execution(move || {
                 let runner = LocalAgentRunner::new(&finish_store, finish_executor.as_ref());
                 if let Err(error) = runner.finish_started_run(
                     &finish_project_path,
@@ -815,8 +815,10 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                         "agent scheduler local runner background finish failed"
                     );
                 }
-            });
-            runtime.spawn(self.refill_after_local_run(project_path, max_concurrent, finish));
+            }));
+            runtime.spawn(H::scope_execution(self.refill_after_local_run(
+                project_path, max_concurrent, finish,
+            )));
         } else {
             tracing::info!(
                 project_path = %project_path.storage_project_path().display(),

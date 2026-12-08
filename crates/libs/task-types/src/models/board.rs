@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use super::{TaskStatus, TaskExecutorBackend, TASK_MODEL_AUTO};
+use super::{TaskStatus, TaskExecutorBackend};
 
 /// TaskIndex 数据结构承载该模块对外传递的 TaskIndex 状态。
 ///
@@ -123,7 +123,7 @@ const fn default_failed_retry_minutes() -> u32 {
 }
 
 const fn default_failed_retry_max_attempts() -> u32 {
-    10
+    3
 }
 
 const fn default_running_timeout_minutes() -> u32 {
@@ -153,7 +153,7 @@ impl Default for TaskDraft {
         Self {
             priority: "999".to_string(),
             assignee: "VibeWindow".to_string(),
-            model: TASK_MODEL_AUTO.to_string(),
+            model: String::new(),
             executor: TaskExecutorBackend::default(),
             description: String::new(),
             prompt: String::new(),

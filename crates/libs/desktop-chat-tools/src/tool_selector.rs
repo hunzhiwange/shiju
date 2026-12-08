@@ -124,6 +124,25 @@ pub fn selector_search_bar(
 }
 
 fn search_bar(placeholder: &'static str, query: String) -> Element<'static, Message> {
+    picker_search(placeholder, &query, None, Message::SessionToolSelectorSearchChanged)
+}
+
+pub fn picker_search<'a, M: Clone + 'a>(
+    placeholder: &'static str,
+    query: &str,
+    id: Option<iced::widget::Id>,
+    on_input: impl Fn(String) -> M + 'a,
+) -> Element<'a, M> {
+    let input = iced::widget::TextInput::new(placeholder, query)
+        .on_input(on_input)
+        .padding([6, 0])
+        .size(12)
+        .style(search_text_input_style)
+        .width(Length::Fill);
+    let input = match id {
+        Some(id) => input.id(id),
+        None => input,
+    };
     container(
         row![
             icon_svg(Icon::Search).width(Length::Fixed(14.0)).height(Length::Fixed(14.0)).style(
@@ -131,14 +150,7 @@ fn search_bar(placeholder: &'static str, query: String) -> Element<'static, Mess
                     color: Some(theme.palette().text.scale_alpha(0.60)),
                 }
             ),
-            iced::widget::TextInput::new(placeholder, query.as_str())
-                .on_input(|value| {
-                    Message::SessionToolSelectorSearchChanged(value)
-                })
-                .padding([6, 0])
-                .size(12)
-                .style(search_text_input_style)
-                .width(Length::Fill)
+            input,
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -262,18 +274,249 @@ pub fn session_tool_selector_picker(
     selector_view(input, Some((placeholder, experts)))
 }
 
-fn selector_list(list: iced::widget::Column<'static, Message>, picker: bool) -> Element<'static, Message> {
-    let height = if picker { Length::Shrink } else { Length::Fixed(SESSION_SELECTOR_LIST_MAX_HEIGHT) };
-    container(
-        scrollable(container(list).padding(iced::Padding::ZERO.right(SESSION_SELECTOR_LIST_RIGHT_PADDING)))
-            .direction(Direction::Vertical(
-                Scrollbar::new().width(SESSION_SELECTOR_SCROLLBAR_WIDTH)
-                    .scroller_width(SESSION_SELECTOR_SCROLLBAR_WIDTH),
-            ))
-            .height(height),
+pub fn selector_list<'a, M: 'a>(
+    list: iced::widget::Column<'a, M>,
+    picker: bool,
+    id: Option<iced::widget::Id>,
+) -> Element<'a, M> {
+    let height =
+        if picker { Length::Shrink } else { Length::Fixed(SESSION_SELECTOR_LIST_MAX_HEIGHT) };
+    let list = scrollable(
+        container(list).padding(iced::Padding::ZERO.right(SESSION_SELECTOR_LIST_RIGHT_PADDING)),
     )
-    .max_height(if picker { 224.0 } else { SESSION_SELECTOR_LIST_MAX_HEIGHT })
-    .into()
+    .direction(Direction::Vertical(
+        Scrollbar::new()
+            .width(SESSION_SELECTOR_SCROLLBAR_WIDTH)
+            .scroller_width(SESSION_SELECTOR_SCROLLBAR_WIDTH),
+    ))
+    .height(height);
+    let list = match id {
+        Some(id) => list.id(id),
+        None => list,
+    };
+    container(list).max_height(if picker { 224.0 } else { SESSION_SELECTOR_LIST_MAX_HEIGHT }).into()
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentPresentation {
+    pub subtitle: String,
+    pub profile_icon: Option<String>,
+    pub backend: Option<String>,
+    pub backend_icon: Option<String>,
+}
+
+impl AgentPresentation {
+    pub fn icon<'a, M: 'a>(&self, key: &str) -> Element<'a, M> {
+        desktop_ui_controls::agent_icons::profile(
+            self.profile_icon.as_deref(),
+            key,
+            self.backend.as_deref(),
+            self.backend_icon.as_deref(),
+            16.0,
+        )
+        .unwrap_or_else(|| match self.backend.as_deref() {
+            Some(backend) => desktop_ui_controls::agent_icons::acp(None, backend, 16.0),
+            None => ComposerIcon::Agent.svg(17.0).into(),
+        })
+    }
+}
+
+pub fn agent_presentation(
+    i18n: desktop_i18n::I18n,
+    entry: &desktop_settings_agents::state::DelegateAgentSettingsEntry,
+    show_tools: bool,
+    installed: &std::collections::BTreeMap<String, bool>,
+    acp_icons: &std::collections::BTreeMap<String, String>,
+) -> AgentPresentation {
+    let engine = match &entry.runtime {
+        config_agent_profile::AgentRuntime::Native => i18n.__("识矩原生").to_string(),
+        config_agent_profile::AgentRuntime::Acp { backend }
+            if backend == desktop_settings_agents::acp::EMPLOYEE_ACP_BACKEND =>
+        {
+            i18n.__("内置 ACP").to_string()
+        }
+        config_agent_profile::AgentRuntime::Acp { backend } => format!(
+            "ACP · {backend} · {}",
+            match installed.get(backend) {
+                Some(true) => i18n.__("已安装"),
+                Some(false) => i18n.__("未安装"),
+                None => i18n.__("安装状态待检测"),
+            }
+        ),
+    };
+    let subtitle = if entry.model.trim().is_empty() {
+        engine
+    } else if show_tools {
+        let allowlist_text = if entry.uses_live_tool_catalog() {
+            i18n.__("使用网关为当前会话提供的所有工具。").to_string()
+        } else if entry.allowed_tools.is_empty() {
+            i18n.__("未包含工具").to_string()
+        } else {
+            i18n.format("工具范围 %u 项", &[entry.allowed_tools.len().into()])
+                .expect("valid tool scope template")
+        };
+        format!("{} / {} / {}", engine, entry.model, allowlist_text)
+    } else {
+        format!("{} / {}", engine, entry.model)
+    };
+    let backend = match &entry.runtime {
+        config_agent_profile::AgentRuntime::Native => None,
+        config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.as_str()),
+    };
+    let backend_icon = backend.and_then(|key| acp_icons.get(key)).map(String::as_str);
+    AgentPresentation {
+        subtitle,
+        profile_icon: entry.icon.clone(),
+        backend: backend.map(str::to_owned),
+        backend_icon: backend_icon.map(str::to_owned),
+    }
+}
+
+pub fn picker_panel<'a, M: 'a>(
+    header: Option<Element<'a, M>>,
+    body: Element<'a, M>,
+) -> Element<'a, M> {
+    container(column(header).push(body).spacing(8))
+        .padding(8)
+        .width(Length::Fixed(326.0))
+        .style(popover_style)
+        .into()
+}
+
+pub struct AgentChoice<M> {
+    pub key: String,
+    pub label: String,
+    pub presentation: AgentPresentation,
+    pub selected: bool,
+    pub on_pick: Option<M>,
+}
+
+pub fn agent_list<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    query: &str,
+    choices: impl IntoIterator<Item = AgentChoice<M>>,
+    picker: bool,
+    id: Option<iced::widget::Id>,
+    session_locked: bool,
+) -> Element<'a, M> {
+    let mut list = column![].spacing(6);
+    let mut empty = true;
+    for choice in choices {
+        empty = false;
+        let icon = choice.presentation.icon(&choice.key);
+        list = list.push(session_lock_tooltip(
+            agent_option(
+                choice.label,
+                choice.presentation.subtitle,
+                icon,
+                choice.selected,
+                choice.on_pick,
+            ),
+            i18n,
+            session_locked,
+        ));
+    }
+    if empty {
+        let message = if query.trim().is_empty() {
+            i18n.__("当前没有可用于新会话的已启用智能体。")
+        } else {
+            i18n.__("没有匹配的智能体。")
+        };
+        list = list.push(
+            container(text(message).size(11).style(|theme: &Theme| iced::widget::text::Style {
+                color: Some(theme.palette().text.scale_alpha(0.62)),
+            }))
+            .padding([4, 2]),
+        );
+    }
+    selector_list(list, picker, id)
+}
+
+pub fn agent_picker_panel<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    body: Element<'a, M>,
+    on_configure: M,
+) -> Element<'a, M> {
+    let configure = button(text(i18n.__("配置智能体")).size(11))
+        .padding([4, 8])
+        .style(rounded_action_btn_style)
+        .on_press(on_configure);
+    picker_panel(Some(container(configure).align_right(Length::Fill).into()), body)
+}
+
+fn reference_check<'a, M: 'a>(checked: bool) -> Element<'a, M> {
+    if checked {
+        icon_svg(Icon::Check)
+            .width(14)
+            .height(14)
+            .style(|theme: &Theme, _| svg::Style {
+                color: Some(context_row_text_color(theme, true, 0.92)),
+            })
+            .into()
+    } else {
+        Space::new().width(14).into()
+    }
+}
+
+pub fn tool_option<'a, M: Clone + 'a>(
+    label: String,
+    checked: bool,
+    highlighted: bool,
+    on_pick: M,
+) -> iced::widget::Button<'a, M> {
+    button(
+        row![
+            icon_svg(Icon::Terminal)
+                .width(16)
+                .height(16)
+                .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) }),
+            text(label).size(12).width(Length::Fill).wrapping(text::Wrapping::None).style(
+                move |theme: &Theme| text::Style {
+                    color: Some(context_row_text_color(theme, checked, 0.86)),
+                }
+            ),
+            reference_check(checked),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    )
+    .padding([7, 10])
+    .width(Length::Fill)
+    .style(move |theme, status| context_list_button_style(theme, status, checked || highlighted))
+    .on_press(on_pick)
+}
+
+pub fn skill_option<'a, M: Clone + 'a>(
+    icon: ComposerIcon,
+    title: String,
+    subtitle: String,
+    checked: bool,
+    highlighted: bool,
+    on_pick: M,
+) -> iced::widget::Button<'a, M> {
+    let label = |value, size, alpha| {
+        container(SingleLineLabel::new(value, size)).style(move |theme: &Theme| {
+            iced::widget::container::Style {
+                text_color: Some(context_row_text_color(theme, checked, alpha)),
+                ..Default::default()
+            }
+        })
+    };
+    button(
+        row![
+            icon.svg(17.0),
+            column![label(title, 13.0, 0.90), label(subtitle, 11.0, 0.66)]
+                .spacing(3)
+                .width(Length::Fill),
+            reference_check(checked),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    )
+    .padding([8, 10])
+    .width(Length::Fill)
+    .style(move |theme, status| context_list_button_style(theme, status, checked || highlighted))
+    .on_press(on_pick)
 }
 
 fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>) -> Element<'static, Message> {
@@ -388,85 +631,31 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
         .align_y(Alignment::Center);
 
     let body: Element<'_, Message> = match active_tab {
-        SessionToolSelectorTab::Agent => {
-            let mut list = column![].spacing(6);
-            let mut has_agents = false;
-            let started = runtime.started;
-            for entry in available_agents {
-                has_agents = true;
-                let selected = selected_agent_key == entry.key;
-                let engine = match &entry.runtime {
-                    config_agent_profile::AgentRuntime::Native => i18n.__("识矩原生").to_string(),
-                    config_agent_profile::AgentRuntime::Acp { backend }
-                        if backend == desktop_settings_agents::acp::EMPLOYEE_ACP_BACKEND =>
-                    {
-                        i18n.__("内置 ACP").to_string()
-                    }
-                    config_agent_profile::AgentRuntime::Acp { backend } => format!(
-                        "ACP · {backend} · {}",
-                        match runtime.acp_installed.get(backend) {
-                            Some(true) => i18n.__("已安装"),
-                            Some(false) => i18n.__("未安装"),
-                            None => i18n.__("安装状态待检测"),
-                        }
-                    ),
-                };
-                let subtitle = if entry.model.trim().is_empty() {
-                    engine
-                } else if show_tools {
-                    let allowlist_text = if entry.uses_live_tool_catalog() {
-                        i18n.__("使用网关为当前会话提供的所有工具。").to_string()
-                    } else if entry.allowed_tools.is_empty() {
-                        i18n.__("未包含工具").to_string()
-                    } else {
-                        i18n.format("工具范围 %u 项", &[entry.allowed_tools.len().into()])
-                            .expect("valid tool scope template")
-                    };
-                    format!("{} / {} / {}", engine, entry.model, allowlist_text)
-                } else {
-                    format!("{} / {}", engine, entry.model)
-                };
-                let backend = match &entry.runtime {
-                    config_agent_profile::AgentRuntime::Native => None,
-                    config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.as_str()),
-                };
-                let backend_icon = backend.and_then(|key| runtime.acp_icons.get(key)).map(String::as_str);
-                let identity_icon = desktop_ui_controls::agent_icons::profile(
-                    entry.icon.as_deref(), &entry.key, backend, backend_icon, 16.0,
-                )
-                .unwrap_or_else(|| match backend {
-                    Some(backend) => desktop_ui_controls::agent_icons::acp(None, backend, 16.0),
-                    None => ComposerIcon::Agent.svg(17.0).into(),
-                });
+        SessionToolSelectorTab::Agent => agent_list(
+            i18n,
+            &query,
+            available_agents.into_iter().map(|entry| {
                 let agent_for_press =
                     if entry.key == runtime.main_agent_key { None } else { Some(entry.key.clone()) };
-                let control = agent_option(
-                    i18n.__(&entry.label).to_string(),
-                    subtitle,
-                    identity_icon,
-                    selected,
-                    (!started).then_some(Message::SessionAgentSelected(agent_for_press)),
-                );
-                list = list.push(session_lock_tooltip(control, i18n, started));
-            }
-            if !has_agents {
-                let empty_message = if query.trim().is_empty() {
-                    i18n
-                        .__("当前没有可用于新会话的已启用智能体。")
-                } else {
-                    i18n.__("没有匹配的智能体。")
-                };
-                list = list.push(
-                    container(text(empty_message).size(11).style(|theme: &Theme| {
-                        iced::widget::text::Style {
-                            color: Some(theme.palette().text.scale_alpha(0.62)),
-                        }
-                    }))
-                    .padding([4, 2]),
-                );
-            }
-            selector_list(list, picker.is_some())
-        }
+                AgentChoice {
+                    key: entry.key.clone(),
+                    label: i18n.__(&entry.label).to_string(),
+                    presentation: agent_presentation(
+                        i18n,
+                        entry,
+                        show_tools,
+                        runtime.acp_installed,
+                        runtime.acp_icons,
+                    ),
+                    selected: selected_agent_key == entry.key,
+                    on_pick: (!runtime.started)
+                        .then_some(Message::SessionAgentSelected(agent_for_press)),
+                }
+            }),
+            picker.is_some(),
+            None,
+            runtime.started,
+        ),
         SessionToolSelectorTab::Tools => {
             if filtered_manual_tools.is_empty() {
                 let empty_message = if manual_tools.is_empty() && runtime.inventory_empty {
@@ -561,49 +750,12 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
                                 || format!("{} · {}", i18n.__(&tool_id), tool_id),
                                 |tool| tool.display_name.clone(),
                             );
-                            let check: Element<'_, Message> = if selected {
-                                icon_svg(Icon::Check)
-                                    .width(Length::Fixed(14.0))
-                                    .height(Length::Fixed(14.0))
-                                    .style(|theme: &Theme, _status| svg::Style {
-                                        color: Some(context_row_text_color(theme, true, 0.92)),
-                                    })
-                                    .into()
-                            } else {
-                                Space::new().width(Length::Fixed(14.0)).into()
-                            };
-                            rows = rows.push(
-                                button(
-                                    row![
-                                        icon_svg(Icon::Terminal)
-                                            .width(Length::Fixed(16.0))
-                                            .height(Length::Fixed(16.0))
-                                            .style(|theme: &Theme, _| svg::Style {
-                                                color: Some(theme.palette().text),
-                                            }),
-                                        text(tool_label)
-                                            .size(12)
-                                            .width(Length::Fill)
-                                            .wrapping(iced::widget::text::Wrapping::None)
-                                            .style(move |theme: &Theme| {
-                                                iced::widget::text::Style {
-                                                    color: Some(context_row_text_color(
-                                                        theme, selected, 0.86,
-                                                    )),
-                                                }
-                                            }),
-                                        check
-                                    ]
-                                    .spacing(10)
-                                    .align_y(Alignment::Center),
-                                )
-                                .padding([7, 10])
-                                .width(Length::Fill)
-                                .style(move |theme: &Theme, status| {
-                                    context_list_button_style(theme, status, selected)
-                                })
-                                .on_press(Message::SessionManualToolSelected(tool_id),),
-                            );
+                            rows = rows.push(tool_option(
+                                tool_label,
+                                selected,
+                                false,
+                                Message::SessionManualToolSelected(tool_id),
+                            ));
                         }
                         section = section.push(container(rows).padding(iced::Padding {
                             top: 0.0,
@@ -615,7 +767,7 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
                     groups = groups.push(section);
                 }
 
-                selector_list(groups, picker.is_some())
+                selector_list(groups, picker.is_some(), None)
             }
         }
         SessionToolSelectorTab::Skills => {
@@ -685,45 +837,14 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
                         skill.source.clone(),
                         skill.description.clone(),
                     ));
-                    let check: Element<'_, Message> = if selected {
-                        icon_svg(Icon::Check)
-                            .width(Length::Fixed(14.0))
-                            .height(Length::Fixed(14.0))
-                            .style(|theme: &Theme, _status| svg::Style {
-                                color: Some(context_row_text_color(theme, true, 0.92)),
-                            })
-                            .into()
-                    } else {
-                        Space::new().width(Length::Fixed(14.0)).into()
-                    };
-                    let label = |value, size, alpha| {
-                        container(SingleLineLabel::new(value, size)).style(move |theme: &Theme| {
-                            iced::widget::container::Style {
-                                text_color: Some(context_row_text_color(theme, selected, alpha)),
-                                ..Default::default()
-                            }
-                        })
-                    };
-                    let skill_button = button(
-                        row![
-                            (if experts { ComposerIcon::Expert } else { ComposerIcon::Skill }).svg(17.0),
-                            column![
-                                label(skill.title.clone(), 13.0, 0.90),
-                                label(subtitle, 11.0, 0.66),
-                            ]
-                            .spacing(3)
-                            .width(Length::Fill),
-                            check
-                        ]
-                        .spacing(10)
-                        .align_y(Alignment::Center),
-                    )
-                    .padding([8, 10])
-                    .width(Length::Fill)
-                    .style(move |theme: &Theme, status| {
-                        context_list_button_style(theme, status, selected)
-                    })
-                    .on_press(Message::SessionSkillSelected(skill_id));
+                    let skill_button = skill_option(
+                        if experts { ComposerIcon::Expert } else { ComposerIcon::Skill },
+                        skill.title.clone(),
+                        subtitle,
+                        selected,
+                        false,
+                        Message::SessionSkillSelected(skill_id),
+                    );
                     list = if let Some(tooltip_content) = tooltip_content {
                         list.push(Tooltip::new(skill_button, tooltip_content, TooltipPosition::Right).gap(8.0))
                     } else {
@@ -754,7 +875,7 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
                     );
                 }
 
-                let list = selector_list(list, picker.is_some());
+                let list = selector_list(list, picker.is_some(), None);
                 if experts {
                     list
                 } else {

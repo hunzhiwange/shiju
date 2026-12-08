@@ -125,7 +125,7 @@ pub fn apply_agent_scheduler_task_snapshot(
     task.priority = snapshot.priority;
     apply_work_item_read_model(task, &snapshot.read_model);
     task.order = runtime_order_no_to_task_order(snapshot.order_no);
-    task.model = desktop_task_model::TASK_MODEL_AUTO.to_owned();
+    task.model.clear();
     task.agent = snapshot.agent.clone();
     task.acp_agent = snapshot.acp_agent.clone();
     task.reasoning_effort = None;

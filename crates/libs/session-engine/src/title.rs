@@ -6,7 +6,7 @@
 //! # 主要功能
 //!
 //! - 基于会话首条消息内容生成标题
-//! - 支持指定模型或复用 auto 模型选择策略
+//! - 支持指定模型或使用默认模型
 //! - 自动截断过长的标题，保证标题简洁性
 //!
 //! # 使用示例
@@ -198,7 +198,7 @@ fn finalize_generated_title(output: &str) -> Result<String, String> {
 /// 根据会话内容生成标题
 ///
 /// 该函数接收会话 ID 和内容，通过调用 LLM 生成简洁的会话标题。
-/// 支持指定模型；未指定模型或选择 auto 时复用运行时的自动选择策略。
+/// 支持指定模型；未指定模型时使用固定默认模型。
 ///
 /// # 参数
 ///
@@ -240,7 +240,7 @@ fn finalize_generated_title(output: &str) -> Result<String, String> {
 /// 1. **内容预处理**：截断过长内容（超过 200 字符），避免 LLM token 浪费
 /// 2. **模型解析与回退**：
 ///    - 显式模型必须可用，短名称必须唯一
-///    - 未指定或选择 auto 时，从 active 模型中自动选择
+///    - 未指定时使用当前目录的默认模型
 /// 3. **LLM 调用**：构造提示词并流式调用 LLM
 /// 4. **后处理**：截断过长标题（超过 50 字符），添加省略号
 pub async fn generate_from_content(
@@ -257,39 +257,7 @@ pub async fn generate_from_content(
         return Err("Empty title source".to_string());
     }
 
-    let requested_model = preferred_model
-        .as_deref()
-        .map(str::trim)
-        .filter(|model| !model.is_empty() && !model.eq_ignore_ascii_case("auto"));
-    let model = match requested_model {
-        None => {
-            llm_runtime::prompt::resolve_auto_model(
-                &build_title_prompt(&truncated),
-                &Value::Null,
-                false,
-            )
-            .await?
-        }
-        Some(requested) => {
-            let parsed = provider::parse_model(requested);
-            if requested.contains('/') {
-                provider::get_model(&parsed.provider_id, &parsed.model_id)
-                    .await
-                    .map_err(|error| error.to_string())?
-            } else {
-                let providers = provider::list().await.map_err(|error| error.to_string())?;
-                let mut matches = providers.values().filter_map(|info| info.models.get(requested));
-                let model = matches
-                    .next()
-                    .cloned()
-                    .ok_or_else(|| format!("Title model not found: {requested}"))?;
-                if matches.next().is_some() {
-                    return Err(format!("Ambiguous title model: {requested}; use provider/model"));
-                }
-                model
-            }
-        }
-    };
+    let model = llm_runtime::prompt::resolve_model(preferred_model).await?;
 
     let output = stream_title(
         session_id.clone(),

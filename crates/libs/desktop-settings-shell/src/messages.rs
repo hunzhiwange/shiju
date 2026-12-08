@@ -323,9 +323,10 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
         navigation_generation: u64,
         result: Result<(String, String), String>,
     },
-    CronSkillCatalogLoaded {
+    CronComposerCatalogLoaded {
         revision: u64,
-        result: Result<Vec<desktop_settings_cron::system_settings_cron::SkillChoice>, String>,
+        gateway_user_generation: u64,
+        catalog: desktop_settings_cron::state::CronComposerCatalog,
     },
     CronTemplateSelected(desktop_settings_cron::state::CronTemplateId),
     CronHistory(desktop_settings_cron::message::HistoryMessage),

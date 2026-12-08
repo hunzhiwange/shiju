@@ -183,23 +183,21 @@ fn acp_route_model_uses_default_for_non_string_agent() {
 }
 
 #[test]
-fn explicit_model_bypasses_auto() {
-    assert!(!is_auto_model_request(Some("provider/model")));
-    assert!(is_auto_model_request(Some("auto")));
-    assert!(is_auto_model_request(None));
+fn only_missing_models_inherit_the_default() {
+    assert!(!model_types::uses_default_model(Some("provider/model")));
+    assert!(!model_types::uses_default_model(Some("auto")));
+    assert!(model_types::uses_default_model(None));
 }
 
 #[test]
-fn cli_local_route_bypasses_auto_selector() {
-    assert!(request_bypasses_auto_selector(
-        None,
+fn cli_local_route_is_explicit() {
+    assert!(uses_cli_model(
         &json!({ "acp_agent": "codex", "acp_model_source": "cli_local" })
     ));
-    assert!(request_bypasses_auto_selector(
-        Some("provider/model"),
+    assert!(uses_cli_model(
         &json!({ "acp_agent": "codex", "acp_model_source": "cli_local" })
     ));
-    assert!(!request_bypasses_auto_selector(Some("auto"), &json!({})));
+    assert!(!uses_cli_model(&json!({})));
 }
 
 #[tokio::test]
@@ -517,7 +515,7 @@ fn agent_model_inheritance_preserves_provider_and_auto_resolution() {
             .await
             .is_err()
     );
-    let snapshot = resolve_model_for_options(Some("auto".into()), &json!({"acp_agent": "codex", "acp_model_source": "session_model"}))
+    let snapshot = resolve_model_for_options(None, &json!({"acp_agent": "codex", "acp_model_source": "session_model"}))
         .await
         .unwrap();
     assert!(!is_acp_model(&snapshot));

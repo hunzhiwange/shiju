@@ -53,6 +53,10 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
         prompt::block_on(crate::provider::provider::list())
             .map_err(crate::session::llm::catalog_error_string)
     }
+    fn default_model() -> Result<String, String> {
+        let model = prompt::block_on(crate::provider::provider::default_model())?;
+        Ok(format!("{}/{}", model.provider_id, model.model_id))
+    }
     fn acp_model_source(
         options: &Value,
     ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, String> {
@@ -72,11 +76,10 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
         config: &Config,
         defaults: Option<session_engine::capability_policy::NativeAgentDefaults>,
         selected: &ResolvedRequestModel,
-        auto: bool,
         workspace: &Path,
         sink: &mut (impl FnMut(StreamEvent) -> bool + Send),
     ) -> Option<(ToolRuntimeContext, Self::Admission)> {
-        admission::admit_context(req, config, defaults, selected, auto, workspace, sink)
+        admission::admit_context(req, config, defaults, selected, workspace, sink)
     }
     fn load_skills(
         workspace: &Path,

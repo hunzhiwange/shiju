@@ -374,7 +374,13 @@ pub fn begin_status_save(state: &mut crate::state::ModelSettingsState, changes: 
 mod model_update_tests;
 
 pub use crate::model_update::{ModelMessage, ModelEffect, update};
-pub type ModelsLoaded = Result<Vec<ProviderModelsSummary>, desktop_i18n::settings_models::messages::Feedback>;
+#[derive(Debug, Clone, Default)]
+pub struct ModelCatalog {
+    pub providers: Vec<ProviderModelsSummary>,
+    pub default_model: Option<String>,
+}
+
+pub type ModelsLoaded = Result<ModelCatalog, desktop_i18n::settings_models::messages::Feedback>;
 
 pub fn can_begin_status_save(state: &crate::state::ModelSettingsState, changes: &[ModelStatusChange]) -> bool {
     !changes.is_empty() && !state.loading && !state.saving

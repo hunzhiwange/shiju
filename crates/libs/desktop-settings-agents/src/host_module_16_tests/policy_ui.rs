@@ -400,8 +400,22 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     let previous = app.autonomy_settings.list(env).to_vec();
     assert!(!update(&mut app, settings.clone()));
     assert_eq!(app.autonomy_settings.list(env), previous);
-    assert!(app.autonomy_settings.save_error.is_some());
-    snapshot(view(&app), &mut renderer, &Theme::Light, size, "invalid-autonomy-list");
+    assert!(app.autonomy_settings.save_error.is_none());
+    let mut ui = scene(view(&app), &mut renderer, size);
+    let positions = geometry(&mut ui, &renderer);
+    let input = positions.input("invalid-name");
+    let error = positions.label("环境变量名必须匹配 [A-Za-z_][A-Za-z0-9_]*");
+    assert!((error.x - input.x).abs() < 1.0);
+    assert!((0.0..12.0).contains(&(error.y - input.y - input.height)));
+    capture(
+        &mut ui,
+        &mut renderer,
+        &Theme::Light,
+        size,
+        "invalid-autonomy-list",
+        mouse::Cursor::Unavailable,
+    );
+    drop(ui);
 
     app.security_settings.active_tab = SecuritySettingsTab::Bash;
     app.security_settings.bash.policy.read_only = true;
@@ -969,7 +983,6 @@ async fn settings_help_gap_12_audit_and_syscall_help() {
     s.audit_log_path = "fixtures/安全审计.log".into();
     s.audit_max_size_mb = 123;
     s.syscall_anomaly_baseline_syscalls = vec!["read".into()];
-    s.list_editor.request_remove(SecurityListKind::SyscallAnomalyBaselineSyscalls, 0);
     s.list_editor.set_draft(SecurityListKind::SyscallAnomalyBaselineSyscalls, "openat".into());
     let mut renderer = renderer().await;
     for (locale, theme) in HELP_LOCALE_THEMES {
@@ -1012,15 +1025,6 @@ async fn settings_help_gap_12_audit_and_syscall_help() {
                         positions.label(t("记录安全相关动作和事件。"));
                     }
                     SecuritySettingsTab::Syscall => {
-                        positions.label(t("确认删除该列表项？"));
-                        assert!(matches!(
-                            click(&mut ui, &mut renderer, positions.label(t("确认删除")).center())
-                                .as_slice(),
-                            [Message::Security(Secure::SecurityListRemoveConfirmed(
-                                SecurityListKind::SyscallAnomalyBaselineSyscalls,
-                                0
-                            ))]
-                        ));
                         let input = positions.input("openat").center();
                         assert!(click(&mut ui, &mut renderer, input).is_empty());
                         assert!(matches!(
@@ -1035,6 +1039,25 @@ async fn settings_help_gap_12_audit_and_syscall_help() {
                                 SecurityListKind::SyscallAnomalyBaselineSyscalls
                             ))]
                         ));
+                        drop(ui);
+                        app.security_settings.list_editor.request_remove(
+                            SecurityListKind::SyscallAnomalyBaselineSyscalls,
+                            0,
+                        );
+                        let mut ui = scene(security::view(&app), &mut renderer, size);
+                        let open = geometry(&mut ui, &renderer);
+                        open.label(t("确认删除该列表项？"));
+                        assert_eq!(open.inputs, positions.inputs);
+                        assert!(matches!(
+                            click(&mut ui, &mut renderer, open.label(t("确认删除")).center())
+                                .as_slice(),
+                            [Message::Security(Secure::SecurityListRemoveConfirmed(
+                                SecurityListKind::SyscallAnomalyBaselineSyscalls,
+                                0
+                            ))]
+                        ));
+                        drop(ui);
+                        app.security_settings.list_editor.cancel_remove();
                     }
                     _ => unreachable!(),
                 }

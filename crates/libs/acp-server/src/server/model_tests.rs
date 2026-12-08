@@ -30,14 +30,14 @@ impl BackendCancelHandle for NoopCancel {
 fn state(current: String) -> SessionModelState {
     SessionModelState::new(
         current,
-        vec![ModelInfo::new("auto", "Auto"), ModelInfo::new("fixture/fast", "Fast")],
+        vec![ModelInfo::new("fixture/default", "Default"), ModelInfo::new("fixture/fast", "Fast")],
     )
 }
 
 #[async_trait::async_trait]
 impl SessionBackend for ModelBackend {
     async fn create_session(&self, cwd: PathBuf) -> Result<BackendSession, BackendError> {
-        self.0.lock().unwrap().insert("session-1".into(), "auto".into());
+        self.0.lock().unwrap().insert("session-1".into(), "fixture/default".into());
         Ok(BackendSession { id: "session-1".into(), cwd, history: Vec::new() })
     }
 
@@ -68,7 +68,7 @@ impl SessionBackend for ModelBackend {
         session_id: &str,
         model_id: &str,
     ) -> Result<SessionModelState, BackendError> {
-        if !["auto", "fixture/fast"].contains(&model_id) {
+        if !["fixture/default", "fixture/fast"].contains(&model_id) {
             return Err(BackendError::InvalidRequest("unknown model".into()));
         }
         let mut sessions = self.0.lock().unwrap();
@@ -127,7 +127,7 @@ async fn model_selection_protocol_updates_prompt_and_load_state() {
             let (frame, _) = response(&mut reader, id).await;
             assert!(frame.get("error").is_none(), "{frame}");
             if id == 2 {
-                assert_eq!(frame["result"]["models"]["currentModelId"], "auto");
+                assert_eq!(frame["result"]["models"]["currentModelId"], "fixture/default");
                 assert_eq!(frame["result"]["configOptions"][0]["category"], "model");
                 assert_eq!(
                     frame["result"]["configOptions"][0]["options"][1]["value"],
@@ -142,7 +142,7 @@ async fn model_selection_protocol_updates_prompt_and_load_state() {
                 json!({"sessionId":"session-1", "configId":"model", "value":"fixture/fast"}),
                 "fixture/fast",
             ),
-            (4, "session/set_model", json!({"sessionId":"session-1", "modelId":"auto"}), "auto"),
+            (4, "session/set_model", json!({"sessionId":"session-1", "modelId":"fixture/default"}), "fixture/default"),
             (
                 5,
                 "session/set_model",
@@ -169,9 +169,9 @@ async fn model_selection_protocol_updates_prompt_and_load_state() {
             (
                 7,
                 "session/set_config_option",
-                json!({"sessionId":"session-1", "configId":"unknown", "value":"auto"}),
+                json!({"sessionId":"session-1", "configId":"unknown", "value":"fixture/default"}),
             ),
-            (8, "session/set_model", json!({"sessionId":"unknown", "modelId":"auto"})),
+            (8, "session/set_model", json!({"sessionId":"unknown", "modelId":"fixture/default"})),
             (
                 11,
                 "session/set_config_option",
@@ -213,13 +213,13 @@ async fn model_selection_requires_initialized_and_bound_session() {
     let root = tempfile::tempdir().unwrap();
     let agent = VibeWindowAgent::new(ModelBackend::default());
     assert!(
-        Agent::set_session_model(&agent, SetSessionModelRequest::new("session-1", "auto"))
+        Agent::set_session_model(&agent, SetSessionModelRequest::new("session-1", "fixture/default"))
             .await
             .is_err()
     );
     Agent::initialize(&agent, InitializeRequest::new(ProtocolVersion::V1)).await.unwrap();
     assert!(
-        Agent::set_session_model(&agent, SetSessionModelRequest::new("session-1", "auto"))
+        Agent::set_session_model(&agent, SetSessionModelRequest::new("session-1", "fixture/default"))
             .await
             .is_err()
     );

@@ -8,7 +8,6 @@ pub fn request_context<H: RunnerHost>(
     req: &Request<H>,
     native_defaults: Option<crate::capability_policy::NativeAgentDefaults>,
     selected_model: &ResolvedRequestModel,
-    model_selected_by_auto: bool,
     snapshot: Arc<<H::CtxHost as ContextHost>::PluginSessionSnapshot>,
     hooks: Option<Arc<<H::CtxHost as ContextHost>::HookRunner>>,
     sink: &mut impl FnMut(StreamEvent) -> bool,
@@ -21,10 +20,17 @@ where H::CtxHost: ContextHost<EffectiveDefaults = agent_defaults::EffectiveDefau
         selected_model.step_event_model(),
     )
     .with_session_skills(req.session_skills.clone())
-    .with_auto_model_selection(model_selected_by_auto)
     .with_turn_id(
         req.assistant_message_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
     );
+    // Keep the gateway-admitted workflow scope in the tool context. Private
+    // scheduler options are stripped before the ACP transport is called.
+    #[cfg(not(target_arch = "wasm32"))]
+    if req.options[vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION].is_object()
+        && let Some(owner) = tool_use_context.run_worktree_owner().cloned()
+    {
+        tool_use_context = tool_use_context.with_run_worktree_owner(owner.for_workflow_run());
+    }
     if let Some(value) = req.options.get(vw_api_media::MEDIA_MODEL_SELECTION_OPTION) {
         let selection: Result<vw_api_media::MediaModelSelection, _> =
             serde_json::from_value(value.clone());

@@ -98,8 +98,6 @@ pub struct SessionRuntimeState<RenderState> {
     pub parked_input_files: Option<Vec<String>>,
     /// 当前选择的模型标识符
     pub model: String,
-    /// 是否自动选择模型
-    pub auto_model: bool,
     /// 是否等待从历史步骤恢复该会话自己的模型。
     pub restore_model_from_history: bool,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
@@ -161,12 +159,11 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
     /// # 参数
     ///
     /// - `model`：模型标识符
-    /// - `auto_model`：是否自动选择模型
     ///
     /// # 返回值
     ///
     /// 返回初始化后的 `SessionRuntimeState` 实例
-    pub fn with_defaults(model: String, auto_model: bool) -> Self {
+    pub fn with_defaults(model: String) -> Self {
         let task_mode_model = model.clone();
         Self {
             request_lifecycle: Default::default(),
@@ -196,7 +193,6 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             pending_media_model: None,
             parked_input_files: None,
             model,
-            auto_model,
             restore_model_from_history: false,
             reasoning_effort: None,
             tool_selector: SessionToolSelectorState::default(),
@@ -227,13 +223,13 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
 
     /// 创建默认的会话运行时状态
     ///
-    /// 使用 "auto" 模型和启用自动模型选择。
+    /// 空模型表示使用默认模型。
     ///
     /// # 返回值
     ///
     /// 返回默认配置的 `SessionRuntimeState` 实例
     pub fn new() -> Self {
-        Self::with_defaults("auto".to_string(), true)
+        Self::with_defaults(String::new())
     }
 }
 

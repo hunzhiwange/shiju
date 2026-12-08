@@ -71,7 +71,6 @@ channel-wechat = { path = "../channel-wechat" }
 channel-wecom = { path = "../channel-wecom" }
 
 [dev-dependencies]
-model-selection = { path = "../model-selection" }
 chrono = "0.4"
 runtime-time = { path = "../runtime-time", features = ["named-time-zones"] }
 config-channel-services = { path = "../config-channel-services" }

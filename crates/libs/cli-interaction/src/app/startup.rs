@@ -25,11 +25,7 @@ pub fn run_tui(runtime: GatewayUiRuntime, model_name: &str) -> Result<()> {
     let selected_model = if loaded.matrix.models.iter().any(|model| model == model_name) {
         Some(model_name.to_owned())
     } else {
-        loaded
-            .default_model
-            .clone()
-            .or_else(|| loaded.matrix.models.first().cloned())
-            .or_else(|| Some(model_name.to_owned()))
+        loaded.default_model
     };
     state.session_capabilities = loaded.matrix;
     state.settings_warnings = loaded.warnings;
@@ -70,7 +66,8 @@ pub(super) fn resumed_state(
 
     let mut state = TuiState::from_chat_session(&loaded.session);
     state.session.fork_execution_started = fork_execution_started;
-    state.session_options.model.clone_from(&state.status.model_name);
+    let default_model = state.status.model_name.clone();
+    state.session_options.model.clone_from(&default_model);
     if let Some(binding) = loaded.agent_binding {
         let options = &mut state.session_options;
         options.delegate_agent = (binding.agent != "main").then_some(binding.agent);
@@ -86,14 +83,14 @@ pub(super) fn resumed_state(
             if let Some(selection) = acp.selected_model {
                 options.model = selection.model.map(|model| match selection.provider_id {
                     Some(provider)
-                        if model != "auto" && !model.starts_with(&format!("{provider}/")) =>
+                        if !model.starts_with(&format!("{provider}/")) =>
                     {
                         format!("{provider}/{model}")
                     }
                     _ => model,
                 });
             } else if fork_execution_started == Some(false) {
-                options.model = Some("auto".to_owned());
+                options.model = default_model.clone();
             }
             if fork_execution_started == Some(false) {
                 options.acp_session_mode = AcpSessionMode::ForceNew;
@@ -101,7 +98,7 @@ pub(super) fn resumed_state(
         }
     }
     if fork_execution_started == Some(false) && state.session_options.acp_backend.is_none() {
-        state.session_options.model = Some("auto".to_owned());
+        state.session_options.model = default_model.clone();
     }
     state.status.model_name.clone_from(&state.session_options.model);
     Ok(state)
@@ -144,8 +141,7 @@ pub(crate) fn bootstrap_directory_switch(
             capabilities.warnings.join("; ")
         ));
     }
-    state.status.model_name =
-        capabilities.default_model.clone().or_else(|| capabilities.matrix.models.first().cloned());
+    state.status.model_name = capabilities.default_model;
     state.session_options.model.clone_from(&state.status.model_name);
     state.session_capabilities = capabilities.matrix;
     state.settings_warnings = capabilities.warnings;

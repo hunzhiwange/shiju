@@ -9,6 +9,7 @@ fn new_draft() -> App {
     app.session_state.active_session_id = None;
     let runtime = app.current_session_runtime_mut();
     runtime.acp_agent = None;
+    runtime.model = "fixture/default".into();
     runtime.task_mode_enabled = false;
     runtime.workflow_mode_enabled = false;
     runtime.full_access_saving = false;

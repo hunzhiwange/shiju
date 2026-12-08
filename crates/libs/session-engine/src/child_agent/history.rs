@@ -43,21 +43,22 @@ fn find_think_close_tag(s: &str) -> Option<(usize, usize)> {
     None
 }
 
-fn strip_think_blocks(output: &str) -> String {
-    let mut visible = String::with_capacity(output.len());
+fn strip_think_blocks(output: &str, start: usize) -> String {
+    let mut visible = String::with_capacity(output.len() - start);
     let mut cursor = 0;
     while let Some((rel_start, open_len)) = find_think_open_tag(&output[cursor..]) {
-        let start = cursor + rel_start;
-        let open_end = start + open_len;
+        let open = cursor + rel_start;
+        let open_end = open + open_len;
+        if open > start {
+            visible.push_str(&output[cursor.max(start)..open]);
+        }
         let Some((rel_close, close_len)) = find_think_close_tag(&output[open_end..]) else {
-            visible.push_str(&output[cursor..start]);
             cursor = output.len();
             break;
         };
-        visible.push_str(&output[cursor..start]);
         cursor = open_end + rel_close + close_len;
     }
-    visible.push_str(&output[cursor..]);
+    visible.push_str(&output[cursor.max(start)..]);
     visible
 }
 
@@ -79,7 +80,14 @@ fn tool_block_end(output: &str, start: usize) -> Option<usize> {
 }
 
 pub fn visible_answer_from_execution_output(output: &str) -> String {
-    let visible = strip_think_blocks(output);
+    visible_answer_from_execution_tail(output, 0)
+}
+
+/// Select the visible answer after a byte boundary in the same transcript.
+/// Scan from the beginning so reasoning blocks spanning the boundary stay hidden.
+/// `start` must be a UTF-8 character boundary within `output`.
+pub fn visible_answer_from_execution_tail(output: &str, start: usize) -> String {
+    let visible = strip_think_blocks(output, start);
     let mut cursor = 0;
     let mut search_from = 0;
     let mut saw_tool_block = false;

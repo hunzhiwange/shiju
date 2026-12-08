@@ -13,7 +13,6 @@ use crate::app::agent::security::SecurityPolicy;
 use crate::app::agent::tools::Tool;
 
 use anyhow::Result;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 
@@ -61,7 +60,7 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
 
         let provider_name = config.default_provider.as_deref().unwrap_or("zhipuai-coding-plan");
         let model_name =
-            config.default_model.as_deref().unwrap_or("zhipuai-coding-plan/glm-5").to_string();
+            config.default_model.clone().unwrap_or_default();
 
         let provider_runtime_options = crate::app::agent::providers::ProviderRuntimeOptions {
             configured_provider_ids: config.providers.keys().cloned().collect(),
@@ -87,13 +86,6 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
 
         let approval = ApprovalManager::from_config(&config.autonomy);
 
-        let route_model_by_hint: HashMap<String, String> = config
-            .model_routes
-            .iter()
-            .map(|route| (route.hint.clone(), format!("{}/{}", route.provider, route.model)))
-            .collect();
-        let available_hints: Vec<String> = route_model_by_hint.keys().cloned().collect();
-
         let mut agent = Agent::builder()
             .provider(provider)
             .tools(tools)
@@ -107,9 +99,6 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
             .model_name(model_name)
             .temperature(config.default_temperature)
             .workspace_dir(config.workspace_dir.clone())
-            .classification_config(config.query_classification.clone())
-            .available_hints(available_hints)
-            .route_model_by_hint(route_model_by_hint)
             .skills(crate::app::agent::skills::load_skills_with_config(
                 &config.workspace_dir,
                 config,
@@ -123,8 +112,9 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
         Ok(agent)
 
     }
-    async fn models() -> Result<Vec<model_types::Model>> {
-        Ok(crate::provider::provider::list().await?.values().flat_map(|provider| provider.models.values()).cloned().collect())
+    async fn default_model() -> Result<String> {
+        let model = crate::provider::provider::default_model().await.map_err(anyhow::Error::msg)?;
+        Ok(format!("{}/{}", model.provider_id, model.model_id))
     }
 
 async fn run_tool_call_loop_with_skills(

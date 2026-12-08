@@ -7,12 +7,9 @@ impl llm_runtime::acp::source_selection::SelectionHost for super::request::Runti
     ) -> llm_runtime::acp::host::HostFuture<'_, Result<model_types::Model, String>> {
         Box::pin(async move {
             super::super::prompt::ensure_host();
-            if llm_runtime::prompt::is_auto_model_request(model.as_deref()) {
-                let options =
-                    serde_json::json!({"acp_agent": agent, "acp_model_source": "session_model"});
-                return llm_runtime::prompt::resolve_auto_model("", &options, true).await;
-            }
-            llm_runtime::prompt::resolve_model(model).await
+            let options =
+                serde_json::json!({"acp_agent": agent, "acp_model_source": "session_model"});
+            llm_runtime::prompt::resolve_model_for_options(model, &options).await
         })
     }
     fn provider(

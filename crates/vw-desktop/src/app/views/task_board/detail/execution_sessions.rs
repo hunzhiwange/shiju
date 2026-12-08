@@ -112,14 +112,10 @@ pub(super) fn run_card(
         )),
         _ => run_time(run.started_at_ms.0),
     };
-    let model = display_model(run.model.as_deref());
-    let (title, model, avatar) = match &run.agent_binding {
-        Some(binding) => (
-            run_agent_title(i18n, binding),
-            model,
-            run_agent_icon(app, binding, 20.0),
-        ),
-        None => (model.unwrap_or_else(|| i18n.__("智能体执行")).to_owned(), None, None),
+    let model = display_model(run.model.as_deref()).map(str::to_owned);
+    let (title, avatar) = match &run.agent_binding {
+        Some(binding) => (run_agent_title(i18n, binding), run_agent_icon(app, binding, 20.0)),
+        None => (i18n.__("智能体执行").to_owned(), None),
     };
     let duration = if status.is_active() {
         elapsed_seconds(run, crate::app::time::now_ms())
@@ -127,7 +123,7 @@ pub(super) fn run_card(
     } else {
         run.duration_ms.map(|ms| format_duration(i18n, ms))
     };
-    RunSummary { title, model: model.map(str::to_owned), status, duration, detail, avatar }.view(
+    RunSummary { title, model, status, duration, detail, avatar }.view(
         i18n,
         app.status_animation_frame,
         Some(action(open)),
@@ -273,31 +269,18 @@ impl RunSummary {
                 .border(Border::default().rounded(6))
         });
         let mut metadata = row![tag].spacing(7).align_y(Alignment::Center);
-        if let Some(detail) = match (duration, detail) {
-            (Some(duration), Some(detail)) => Some(format!("{duration} · {detail}")),
-            (duration, detail) => duration.or(detail),
-        } {
-            metadata =
-                metadata.push(container(SingleLineLabel::new(detail, 11.0)).style(|theme| {
-                    container::Style {
-                        text_color: settings_muted_text_style(theme).color,
-                        ..Default::default()
-                    }
-                }));
+        let details: Vec<_> = [duration, model, detail].into_iter().flatten().collect();
+        if !details.is_empty() {
+            let label = SingleLineLabel::new(details.join(" · "), 11.0);
+            metadata = metadata.push(container(label).style(|theme| container::Style {
+                text_color: settings_muted_text_style(theme).color,
+                ..Default::default()
+            }));
         }
         let title = SingleLineLabel::new(title, 14.0)
             .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
             .shrink();
-        let model = model.map(|model| {
-            container(SingleLineLabel::new(format!(" · {model}"), 14.0))
-                .style(|theme| container::Style {
-                    text_color: settings_muted_text_style(theme).color,
-                    ..Default::default()
-                })
-                .into()
-        });
-        let heading = row![title].extend(model).width(Length::Fill);
-        let summary = column![heading, metadata].spacing(4).width(Length::Fill);
+        let summary = column![title, metadata].spacing(4).width(Length::Fill);
         let log = open.map(|message| {
             discussion::with_tooltip(
                 button(container(icon(Icon::Journals)).center(16.0))

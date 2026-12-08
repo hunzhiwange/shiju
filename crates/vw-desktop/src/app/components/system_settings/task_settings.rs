@@ -1,17 +1,15 @@
 //! Hosts the settings pages with a shared project selector.
 
 use crate::app::components::system_settings_common::{
-    rounded_action_btn_style, settings_error_banner, settings_field_label, settings_page_heading,
+    rounded_action_btn_style, settings_error_banner, settings_page_heading,
 };
 use crate::app::i18n::I18n;
 use crate::app::views::workflow_manager::{self, WorkflowManagerMessage};
 use crate::app::{App, Message};
-use desktop_assets::assets::Icon;
 use desktop_settings_shell::SystemTab;
-use desktop_ui_controls::system_settings_common::select::settings_project_select;
-use desktop_ui_controls::tooltip::project_tooltip;
-use iced::widget::{button, column, container, row, text, tooltip};
-use iced::{Alignment, Element, Length, Task};
+use desktop_workflow_ui::workflow_manager::WORKFLOW_PAGE_PADDING;
+use iced::widget::{button, column, container, text};
+use iced::{Element, Length, Task};
 
 pub(in crate::app) mod catalog;
 pub(in crate::app) mod labels;
@@ -21,31 +19,59 @@ pub(in crate::app) mod properties;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) mod quick_actions;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) mod sidebar;
 
 fn workspace_project(app: &App) -> Option<&str> {
     app.project_editor.project_edit_path.as_deref().or(app.navigation_tabs.project_path.as_deref())
 }
 
-fn projects(app: &App) -> impl Iterator<Item = &str> {
-    workspace_project(app)
+pub(in crate::app) fn projects(app: &App) -> impl Iterator<Item = &str> {
+    let editor_path = app.project_editor.project_edit_path.as_deref();
+    #[cfg(not(target_arch = "wasm32"))]
+    let preferred_editor = editor_path.filter(|_| !app.workbench_projects.task_settings_editor_open);
+    #[cfg(target_arch = "wasm32")]
+    let preferred_editor = editor_path;
+    preferred_editor
         .into_iter()
         .chain(app.navigation_tabs.project_path.as_deref())
         .chain(app.workspace_state.recent_projects.iter().map(String::as_str))
+        .chain(editor_path)
+        .filter(move |path| {
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.workbench_projects.active_removed().is_some_and(|removed| removed.contains(*path)) {
+                return false;
+            }
+            !path.trim().is_empty()
+        })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) fn project_name<'a>(app: &'a App, path: &'a str) -> &'a str {
+    if desktop_workspace::projects::is_builtin_workspace_project(path) {
+        return desktop_workspace::projects::BUILTIN_WORKSPACE_PROJECT_NAME;
+    }
+    app.workspace_state.recent_projects_meta.iter()
+        .find(|project| project.path == path && !project.name.trim().is_empty())
+        .map(|project| project.name.as_str())
+        .unwrap_or_else(|| path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(path))
 }
 
 pub(in crate::app) fn active_tab(app: &App) -> Option<SystemTab> {
     let tab = app.navigation_panels.system_settings_tab;
-    (app.navigation_panels.show_system_settings
-        && matches!(
-            tab,
-            SystemTab::TaskWorkflow
-                | SystemTab::TaskLabels
-                | SystemTab::TaskReleases
-                | SystemTab::TaskModules
-                | SystemTab::TaskProperties
-                | SystemTab::TaskQuickActions
-        ))
-    .then_some(tab)
+    (app.navigation_panels.show_system_settings && contains_tab(tab)).then_some(tab)
+}
+
+pub(super) fn contains_tab(tab: SystemTab) -> bool {
+    matches!(
+        tab,
+        SystemTab::TaskWorkflow
+            | SystemTab::TaskLabels
+            | SystemTab::TaskReleases
+            | SystemTab::TaskModules
+            | SystemTab::TaskProperties
+            | SystemTab::TaskQuickActions
+    )
 }
 
 pub(in crate::app) fn project_path(app: &App) -> Option<&str> {
@@ -77,17 +103,22 @@ pub(in crate::app) fn select_project(app: &mut App, path: String) -> Task<Messag
     let Some(tab) = active_tab(app) else {
         return Task::none();
     };
-    if saving_catalog(app)
-        || project_path(app) == Some(path.as_str())
-        || !projects(app).any(|project| project == path)
-    {
+    if saving_catalog(app) || !projects(app).any(|project| project == path) {
         return Task::none();
     }
+    let changed = project_path(app) != Some(path.as_str());
     app.task_settings_project = Some(path);
-    load(app, tab)
+    if changed { load(app, tab) } else { Task::none() }
 }
 
-fn saving_catalog(app: &App) -> bool {
+pub(in crate::app) fn reload_if_project_changed(app: &mut App, previous: Option<&str>) -> Task<Message> {
+    match active_tab(app) {
+        Some(tab) if project_path(app) != previous => load(app, tab),
+        _ => Task::none(),
+    }
+}
+
+pub(in crate::app) fn saving_catalog(app: &App) -> bool {
     let saving = app.task_release_settings.saving() || app.task_label_settings.saving() || app.task_module_settings.saving()
         || app.task_property_settings.saving();
     #[cfg(not(target_arch = "wasm32"))]
@@ -95,7 +126,15 @@ fn saving_catalog(app: &App) -> bool {
     saving
 }
 
+#[cfg(target_arch = "wasm32")]
 fn project_picker(app: &App, tab: SystemTab) -> Element<'_, Message> {
+    use crate::app::components::system_settings_common::settings_field_label;
+    use desktop_assets::assets::Icon;
+    use desktop_ui_controls::system_settings_common::select::settings_project_select;
+    use desktop_ui_controls::tooltip::project_tooltip;
+    use iced::Alignment;
+    use iced::widget::{row, tooltip};
+
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let mut paths = Vec::new();
     for path in projects(app) {
@@ -138,7 +177,15 @@ fn project_picker(app: &App, tab: SystemTab) -> Element<'_, Message> {
 }
 
 pub(in crate::app) fn load(app: &mut App, tab: SystemTab) -> Task<Message> {
-    match tab {
+    if !contains_tab(tab) {
+        return Task::none();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let projects = Task::batch([
+        crate::app::workbench_projects::ensure_project_catalog(app),
+        crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
+    ]);
+    let content = match tab {
         SystemTab::TaskWorkflow => {
             app.workflow_manager.dismiss_dialogs();
             workflow_manager::update_app(app, WorkflowManagerMessage::RefreshLifecycles)
@@ -150,17 +197,44 @@ pub(in crate::app) fn load(app: &mut App, tab: SystemTab) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::TaskQuickActions => quick_actions::load(app),
         _ => Task::none(),
-    }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    return Task::batch([projects, content]);
+    #[cfg(target_arch = "wasm32")]
+    content
 }
 
 pub(super) fn view(app: &App, tab: SystemTab) -> Element<'_, Message> {
-    if tab == SystemTab::TaskWorkflow {
-        return column![container(project_picker(app, tab)).padding([8, 24]), workflow(app),]
-            .spacing(8)
-            .height(Length::Fill)
-            .into();
-    }
-    let content = match tab {
+    #[cfg(not(target_arch = "wasm32"))]
+    return sidebar::view(app, tab);
+    #[cfg(target_arch = "wasm32")]
+    page(app, tab)
+}
+
+fn page(app: &App, tab: SystemTab) -> Element<'_, Message> {
+    let workflow = tab == SystemTab::TaskWorkflow;
+    let page = column![].width(Length::Fill);
+    #[cfg(target_arch = "wasm32")]
+    let page = page
+        .push(container(project_picker(app, tab)).padding([8, WORKFLOW_PAGE_PADDING[1]]))
+        .spacing(8);
+
+    let content = content(app, tab);
+    let content = if workflow {
+        content
+    } else {
+        container(content).padding(WORKFLOW_PAGE_PADDING).width(Length::Fill).into()
+    };
+    desktop_settings_shell::content_page(
+        page.push(content),
+        true,
+        workflow || super::active_tab_help_modal_open(app, tab),
+    )
+}
+
+fn content(app: &App, tab: SystemTab) -> Element<'_, Message> {
+    match tab {
+        SystemTab::TaskWorkflow => workflow(app),
         SystemTab::TaskLabels => labels::view(app),
         SystemTab::TaskReleases => releases::view(app),
         SystemTab::TaskModules => modules::view(app),
@@ -177,35 +251,30 @@ pub(super) fn view(app: &App, tab: SystemTab) -> Element<'_, Message> {
             .into()
         }
         _ => unreachable!("task settings tab"),
-    };
-    column![project_picker(app, tab), content].spacing(18).width(Length::Fill).into()
+    }
 }
 
 fn workflow(app: &App) -> Element<'_, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let title = i18n.__(SystemTab::TaskWorkflow.label());
     let state = &app.workflow_manager;
-    if let Some(error) = state.lifecycles_error() {
+    let content = if let Some(error) = state.lifecycles_error() {
         let retry = button(text(i18n.__("重试")).size(13))
             .padding([8, 12])
             .style(rounded_action_btn_style)
             .on_press(Message::WorkflowManager(WorkflowManagerMessage::RefreshLifecycles));
-        return desktop_settings_shell::centered_content(
-            column![
-                settings_page_heading(title, i18n.__("工作流加载失败")),
-                settings_error_banner(i18n.__(error)),
-                retry,
-            ]
-            .spacing(12),
-        )
-        .into();
-    }
-    if !state.lifecycles_loaded() {
-        return desktop_settings_shell::centered_content(settings_page_heading(
-            title,
-            i18n.__("正在加载工作流…"),
-        ))
-        .into();
-    }
-    workflow_manager::settings_content(app)
+        column![
+            settings_page_heading(title, i18n.__("工作流加载失败")),
+            settings_error_banner(i18n.__(error)),
+            retry,
+        ]
+        .spacing(12)
+        .width(Length::Fill)
+        .into()
+    } else if !state.lifecycles_loaded() {
+        settings_page_heading(title, i18n.__("正在加载工作流…"))
+    } else {
+        return workflow_manager::settings_content(app);
+    };
+    container(content).padding(WORKFLOW_PAGE_PADDING).width(Length::Fill).into()
 }

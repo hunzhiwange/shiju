@@ -272,6 +272,8 @@ pub struct App {
     pub(in crate::app) task_release_settings: crate::app::components::system_settings::task_settings::releases::State,
     pub(in crate::app) task_module_settings: crate::app::components::system_settings::task_settings::modules::State,
     pub(in crate::app) task_settings_project: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) task_settings_sidebar: crate::app::components::system_settings::task_settings::sidebar::Layout,
     /// 工作流管理面板状态
     pub workflow_manager: crate::app::views::workflow_manager::WorkflowManagerState,
     pub task_board: desktop_task_board::state::State,

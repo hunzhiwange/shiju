@@ -21,6 +21,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::OpenWorkflowTool => domain::Message::OpenWorkflowTool,
         ViewMessage::OpenThirdPartyAgents => domain::Message::OpenThirdPartyAgents,
         ViewMessage::OpenWorkflowManager => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.workbench_projects.task_settings_editor_open {
+                app.task_settings_project = app.project_editor.project_edit_path.clone();
+                app.workbench_projects.task_settings_editor_open = false;
+            }
             return super::super::update(
                 app,
                 ViewMessage::OpenSystemSettingsTab(desktop_settings_shell::SystemTab::TaskWorkflow),

@@ -197,7 +197,7 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         | SystemTab::TaskReleases
         | SystemTab::TaskModules
         | SystemTab::TaskProperties
-        | SystemTab::TaskQuickActions => task_settings::view(app, active_tab),
+        | SystemTab::TaskQuickActions => return task_settings::view(app, active_tab),
         SystemTab::ArchivedChats => super::system_settings_archived_chats::view(app),
         SystemTab::Providers => super::system_settings_providers::connected::view(app),
         SystemTab::Models => crate::app::components::system_settings_models::view(app),
@@ -249,7 +249,7 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
     let content_column = content_column.push(content);
     let owns_scroll = matches!(
         active_tab,
-        SystemTab::Agents | SystemTab::ArchivedChats | SystemTab::TaskWorkflow
+        SystemTab::Agents | SystemTab::ArchivedChats
     );
     #[cfg(not(target_arch = "wasm32"))]
     let owns_scroll = owns_scroll
@@ -258,11 +258,7 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
             && app.apps_catalog.third_party_page
                 == desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization);
     let owns_scroll = owns_scroll || active_tab_help_modal_open(app, active_tab);
-    desktop_settings_shell::content_page(
-        content_column,
-        active_tab == SystemTab::TaskWorkflow,
-        owns_scroll,
-    )
+    desktop_settings_shell::content_page(content_column, false, owns_scroll)
 }
 
 fn settings_shell(
@@ -278,7 +274,16 @@ fn settings_shell(
     } else {
         system_settings_help::help_button(app.general_settings.desktop_locale, help_tab)
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let projects_toggle = task_settings::contains_tab(active_tab)
+        .then(|| task_settings::sidebar::toggle_button(app));
     if app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile {
+        #[cfg(not(target_arch = "wasm32"))]
+        let help = if let Some(toggle) = projects_toggle {
+            Some(row![toggle].extend(help).spacing(6).align_y(Alignment::Center).into())
+        } else {
+            help
+        };
         return desktop_settings_shell::mobile_shell(
             desktop_i18n::I18n::new(app.general_settings.desktop_locale),
             settings_content(app, active_tab),
@@ -289,6 +294,10 @@ fn settings_shell(
     }
     let close_message = Message::View(message::ViewMessage::ToggleSystemSettings);
     let mut actions = row![].spacing(6).align_y(Alignment::Center);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(toggle) = projects_toggle {
+        actions = actions.push(toggle);
+    }
     if let Some(help) = help {
         actions = actions.push(help);
     }
@@ -438,6 +447,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
         dialog = super::system_settings_voice::overlay(app, dialog);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if task_settings::contains_tab(active_tab) && !app.task_settings_sidebar.collapsed {
+        dialog = super::workbench_sidebar::with_project_menu(
+            app, crate::app::project_order::ProjectList::TaskSettings, dialog,
+        );
+    }
     if active_tab == SystemTab::TaskWorkflow {
         dialog = crate::app::views::workflow_manager::settings_overlay(app, dialog);
     }

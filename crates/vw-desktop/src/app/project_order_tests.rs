@@ -44,7 +44,7 @@ fn workspace_picker_pin_and_drag_order_follow_the_project_into_code_mode() {
     let _ = app.update(picker(PickerEvent::SearchChanged(list, "beta".to_owned())));
     assert_eq!(project_paths(&app, list, true), [beta]);
     app.navigation_mode.workspace_mode = WorkspaceMode::Code;
-    workbench_projects::close_workspace_picker_if_hidden(&mut app);
+    workbench_projects::close_hidden_pickers(&mut app);
     assert!(!list.is_visible(&app));
     assert!(app.workbench_projects.search(list).is_none());
 

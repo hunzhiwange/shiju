@@ -107,7 +107,7 @@ pub(crate) fn project_header<'a>(
     };
     let sort_button = (matches!(
         list,
-        ProjectList::Terminal | ProjectList::WorkspacePicker
+        ProjectList::Terminal | ProjectList::WorkspacePicker | ProjectList::TaskSettings
             | ProjectList::Page(Screen::GitWorkbench | Screen::CliWorkbench)
     ) || list.is_task_board())
     .then(|| {
@@ -267,8 +267,15 @@ pub(crate) fn with_project_menu<'a>(
     let menu = app.workbench_projects.menu(list);
     let popup = menu.map_or_else(|| Space::new().into(), |menu| project_menu(app, list, menu));
     let overlay = PointBelowOverlay::new(base, popup);
-    let overlay = if list.is_task_board() || list == ProjectList::WorkspacePicker {
+    let overlay = if list.is_task_board()
+        || matches!(list, ProjectList::WorkspacePicker | ProjectList::TaskSettings)
+    {
         overlay.within_window()
+    } else {
+        overlay
+    };
+    let overlay = if list == ProjectList::TaskSettings {
+        overlay.capture_outside_click(true)
     } else {
         overlay
     };

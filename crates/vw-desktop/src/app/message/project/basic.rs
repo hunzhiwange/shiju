@@ -111,11 +111,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     );
                 }
             }
-            Some(if task_settings::project_path(app) != previous.as_deref() {
-                task_settings::active_tab(app).map_or_else(iced::Task::none, |tab| task_settings::load(app, tab))
-            } else {
-                iced::Task::none()
-            })
+            Some(task_settings::reload_if_project_changed(app, previous.as_deref()))
         }
 
         ProjectMessage::AttachmentFilesPick => {

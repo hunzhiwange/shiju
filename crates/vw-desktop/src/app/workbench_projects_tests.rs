@@ -5,6 +5,49 @@ use crate::app::message::ViewMessage;
 use crate::app::state::NativeStartupState;
 
 #[test]
+fn task_settings_project_sidebar_searches_and_switches_without_moving_the_workspace() {
+    use crate::app::project_order::ordered_projects;
+    use desktop_settings_shell::SystemTab;
+
+    let (_lock, home, _guard) = temp_home();
+    let alpha = home.path().join("alpha").to_str().unwrap().to_owned();
+    let beta = home.path().join("beta").to_str().unwrap().to_owned();
+    let (mut app, _) = App::new();
+    app.navigation_tabs.project_path = Some(alpha.clone());
+    app.navigation_panels.show_system_settings = true;
+    app.navigation_panels.system_settings_tab = SystemTab::TaskLabels;
+    apply_catalog(&mut app, vec![
+        CliWorkbenchProject {
+            id: "first".into(), name: "Alpha".into(), directory: alpha.clone(), sessions: Vec::new(),
+        },
+        CliWorkbenchProject {
+            id: "second".into(), name: "Beta".into(), directory: beta.clone(), sessions: Vec::new(),
+        },
+    ]);
+
+    let list = ProjectList::TaskSettings;
+    assert_eq!(ordered_projects(&app, list, false).len(), 2);
+    let _ = app.update(Message::WorkbenchProjects(Event::SearchOpened(list)));
+    let _ = app.update(Message::WorkbenchProjects(Event::SearchChanged(list, "BETA".into())));
+    assert_eq!(ordered_projects(&app, list, true), vec![(beta.as_str(), "Beta")]);
+    let _ = app.update(Message::TaskSettingsProjectSelected(beta.clone()));
+    assert_eq!(task_settings::project_path(&app), Some(beta.as_str()));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(alpha.as_str()));
+
+    let _ = app.update(Message::WorkbenchProjects(Event::OpenMenu(
+        list, None, beta.clone(), Point::ORIGIN,
+    )));
+    let _ = app.update(Message::WorkbenchProjects(Event::Remove));
+    let _ = app.update(Message::WorkbenchProjects(Event::RemoveConfirmed(beta)));
+    assert!(app.navigation_panels.show_system_settings);
+    assert_eq!(task_settings::project_path(&app), Some(alpha.as_str()));
+    assert_eq!(ordered_projects(&app, list, false), vec![(alpha.as_str(), "Alpha")]);
+
+    let _ = app.update(Message::WorkbenchProjects(Event::ToggleTaskSettingsSidebar));
+    assert!(app.workbench_projects.search(list).is_none());
+}
+
+#[test]
 fn project_selection_follows_the_latest_choice_from_each_surface() {
     use crate::app::cli_workbench::{Action, Event as CliEvent};
     use crate::app::git_workbench::{Event as GitEvent, TAB_ID};

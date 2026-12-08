@@ -175,7 +175,7 @@ impl App {
         let workbench_editor = crate::app::git_workbench::visible_editor(self);
         let task = self.dispatch(message);
         #[cfg(not(target_arch = "wasm32"))]
-        crate::app::workbench_projects::close_workspace_picker_if_hidden(self);
+        crate::app::workbench_projects::close_hidden_pickers(self);
         #[cfg(not(target_arch = "wasm32"))]
         crate::app::chat_image_preview::close_if_stale(self);
         let task = Task::batch([

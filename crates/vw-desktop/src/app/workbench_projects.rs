@@ -15,6 +15,7 @@ use vw_api_project::{
 use vw_api_types::cli_workbench::CliWorkbenchProject;
 use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 
+use crate::app::components::system_settings::task_settings;
 use crate::app::message::{ProjectMessage, TaskBoardMessage, project, task_board};
 use crate::app::project_order::ProjectList;
 use crate::app::state::{LayoutMode, ToastKind, WorkspaceMode};
@@ -27,6 +28,7 @@ pub(crate) enum AddDestination {
     Catalog,
     Chat,
     TaskBoard,
+    TaskSettings,
 }
 
 #[derive(Clone)]
@@ -63,10 +65,13 @@ pub(crate) enum Event {
     },
     RefreshTerminal,
     RefreshTaskBoard,
+    RefreshTaskSettings,
     RefreshWorkspace,
     WorkspacePickerChanged(bool),
     WorkspaceProjectSelected(String),
     ResizeTerminalSidebar(ResizeEvent),
+    ResizeTaskSettingsSidebar(ResizeEvent),
+    ToggleTaskSettingsSidebar,
     CatalogLoaded(u64, String, bool, Result<Vec<CliWorkbenchProject>, String>),
     SearchOpened(ProjectList),
     SearchChanged(ProjectList, String),
@@ -115,6 +120,7 @@ pub(crate) struct NewWorkProject {
 pub(crate) struct State {
     pub(crate) menu: Option<Menu>,
     pub(crate) adding: bool,
+    pub(crate) task_settings_editor_open: bool,
     pub(crate) new_project: Option<NewWorkProject>,
     new_project_generation: u64,
     search: Option<Search>,
@@ -355,9 +361,12 @@ pub(super) fn workspace_picker_open(app: &App) -> bool {
 }
 
 fn close_workspace_picker(app: &mut App) {
-    let list = ProjectList::WorkspacePicker;
+    app.workbench_projects.workspace_picker = None;
+    close_list_controls(app, ProjectList::WorkspacePicker);
+}
+
+fn close_list_controls(app: &mut App, list: ProjectList) {
     let state = &mut app.workbench_projects;
-    state.workspace_picker = None;
     state.close_menu(list);
     if state.search(list).is_some() {
         state.search = None;
@@ -365,9 +374,15 @@ fn close_workspace_picker(app: &mut App) {
     app.project_order.cancel_drag(list);
 }
 
-pub(super) fn close_workspace_picker_if_hidden(app: &mut App) {
+pub(super) fn close_hidden_pickers(app: &mut App) {
     if app.workbench_projects.workspace_picker.is_some() && !workspace_picker_open(app) {
         close_workspace_picker(app);
+    }
+    if !ProjectList::TaskSettings.is_visible(app) {
+        close_list_controls(app, ProjectList::TaskSettings);
+    }
+    if app.project_editor.project_edit_path.is_none() {
+        app.workbench_projects.task_settings_editor_open = false;
     }
 }
 
@@ -434,7 +449,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                         meta.worktree_start_command =
                             detail.commands.and_then(|command| command.start);
                         update_recent_labels(app);
-                        return project::update(app, ProjectMessage::ProjectEditOpened(path));
+                        return open_editor(app, list, path);
                     }
                     Err(_) => {
                         return app.show_localized_toast(ToastKind::Error, "读取项目失败", vec![]);
@@ -462,6 +477,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             let destination = match list {
                 ProjectList::Terminal => AddDestination::Catalog,
+                ProjectList::TaskSettings => AddDestination::TaskSettings,
                 _ => AddDestination::Chat,
             };
             if list == ProjectList::WorkspacePicker {
@@ -554,6 +570,23 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             );
             match destination {
                 AddDestination::Catalog => return refresh_lists(app),
+                AddDestination::TaskSettings => {
+                    let previous = task_settings::project_path(app).map(str::to_owned);
+                    if !app.workspace_state.recent_projects.contains(&path) {
+                        app.workspace_state.recent_projects.push(path.clone());
+                    }
+                    update_recent_labels(app);
+                    if task_settings::active_tab(app).is_some() && !task_settings::saving_catalog(app) {
+                        app.task_settings_project = Some(path);
+                        if app.workbench_projects.search(ProjectList::TaskSettings).is_some() {
+                            app.workbench_projects.search = None;
+                        }
+                    }
+                    return Task::batch([
+                        refresh_lists(app),
+                        task_settings::reload_if_project_changed(app, previous.as_deref()),
+                    ]);
+                }
                 AddDestination::TaskBoard => {
                     let list = ProjectList::Page(Screen::TaskBoard);
                     let open = if list.is_visible(app) {
@@ -604,6 +637,17 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 task_board::update(app, TaskBoardMessage::LoadTasks),
             ]);
         }
+        Event::RefreshTaskSettings if ProjectList::TaskSettings.is_visible(app) => {
+            let refresh = refresh_catalog(app, true);
+            let settings = if let Some(tab) = task_settings::active_tab(app)
+                && !task_settings::saving_catalog(app)
+            {
+                task_settings::load(app, tab)
+            } else {
+                Task::none()
+            };
+            return Task::batch([refresh, settings]);
+        }
         Event::RefreshWorkspace if workspace_picker_open(app) => return refresh_catalog(app, true),
         Event::WorkspacePickerChanged(false) => close_workspace_picker(app),
         Event::WorkspacePickerChanged(true) => {
@@ -633,6 +677,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 .terminal_projects_layout
                 .resize(event.split, event.ratio.clamp(0.07, 0.65));
         }
+        Event::ResizeTaskSettingsSidebar(event) if ProjectList::TaskSettings.is_visible(app) => {
+            app.task_settings_sidebar.resize(event);
+        }
+        Event::ToggleTaskSettingsSidebar if task_settings::active_tab(app).is_some() => {
+            app.task_settings_sidebar.collapsed = !app.task_settings_sidebar.collapsed;
+        }
         Event::CatalogLoaded(request, scope, show_error, result)
             if request == app.workbench_projects.catalog_request
                 && scope == scope_key(&crate::app::config::gateway_client_endpoint()) =>
@@ -640,14 +690,17 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.workbench_projects.catalog_loading = false;
             match result {
                 Ok(projects) => {
+                    let previous = task_settings::project_path(app).map(str::to_owned);
                     let first_load = app.workbench_projects.catalog.is_none();
                     apply_catalog(app, projects);
+                    let settings = task_settings::reload_if_project_changed(app, previous.as_deref());
                     let inventory = crate::app::message::project_worktrees::catalog_changed(app);
-                    if first_load && app.startup_state == crate::app::state::NativeStartupState::Ready
-                    {
-                        return Task::batch([inventory, crate::app::message::terminal::workspace::reopen(app)]);
-                    }
-                    return inventory;
+                    let reopen = if first_load && app.startup_state == crate::app::state::NativeStartupState::Ready {
+                        crate::app::message::terminal::workspace::reopen(app)
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([inventory, reopen, settings]);
                 }
                 Err(_) if show_error => {
                     return app.show_localized_toast(ToastKind::Error, "读取项目失败", vec![]);
@@ -692,6 +745,12 @@ fn edit(app: &mut App) -> Task<Message> {
     if !list.is_visible(app) || scope != scope_key(&endpoint) {
         return Task::none();
     }
+    if list == ProjectList::TaskSettings && let Some(path) = &app.project_editor.project_edit_path {
+        if path == &directory {
+            app.workbench_projects.task_settings_editor_open = true;
+        }
+        return Task::none();
+    }
     let list = if list.is_task_board() {
         app.task_board.work_toolbar_menu = None;
         ProjectList::Page(Screen::TaskBoard)
@@ -701,7 +760,7 @@ fn edit(app: &mut App) -> Task<Message> {
     app.workbench_projects.edit_request = app.workbench_projects.edit_request.wrapping_add(1);
     app.workbench_projects.editing = None;
     let Some(id) = id else {
-        return project::update(app, ProjectMessage::ProjectEditOpened(directory));
+        return open_editor(app, list, directory);
     };
     let request = app.workbench_projects.edit_request;
     app.workbench_projects.editing = Some((scope, list, directory));
@@ -719,6 +778,12 @@ fn edit(app: &mut App) -> Task<Message> {
         },
         move |result| Message::WorkbenchProjects(Event::EditLoaded(request, result)),
     )
+}
+
+fn open_editor(app: &mut App, list: ProjectList, directory: String) -> Task<Message> {
+    let task = project::update(app, ProjectMessage::ProjectEditOpened(directory));
+    app.workbench_projects.task_settings_editor_open = list == ProjectList::TaskSettings;
+    task
 }
 
 pub(crate) fn open_dropped_directory(app: &mut App, path: &str) -> Option<Task<Message>> {
@@ -924,13 +989,19 @@ fn remove(app: &mut App, path: String) -> Task<Message> {
         app.workbench_projects.removing = None;
         return Task::none();
     }
+    let previous = task_settings::project_path(app).map(str::to_owned);
     if hide_project(app, &path).is_err() {
         return app.show_localized_toast(ToastKind::Error, "移除项目失败", vec![]);
     }
+    if app.task_settings_project.as_deref() == Some(path.as_str()) {
+        app.task_settings_project = None;
+    }
     app.workbench_projects.removing = None;
+    let remove = project::update(app, ProjectMessage::RecentRemoveConfirmed(path));
     Task::batch([
-        project::update(app, ProjectMessage::RecentRemoveConfirmed(path)),
+        remove,
         refresh_lists(app),
+        task_settings::reload_if_project_changed(app, previous.as_deref()),
     ])
 }
 

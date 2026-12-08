@@ -20,6 +20,8 @@ pub(crate) enum ProjectList {
     #[cfg(not(target_arch = "wasm32"))]
     TaskBoardPicker,
     #[cfg(not(target_arch = "wasm32"))]
+    TaskSettings,
+    #[cfg(not(target_arch = "wasm32"))]
     WorkspacePicker,
 }
 
@@ -45,6 +47,11 @@ impl ProjectList {
                 Self::Page(Screen::TaskBoard).is_visible(app)
                     && app.task_board.work_toolbar_menu
                         == Some(desktop_task_board::work_views::WorkToolbarMenu::Projects)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::TaskSettings => {
+                super::components::system_settings::task_settings::active_tab(app).is_some()
+                    && !app.task_settings_sidebar.collapsed
             }
             #[cfg(not(target_arch = "wasm32"))]
             Self::WorkspacePicker => super::workbench_projects::workspace_picker_open(app),
@@ -354,6 +361,15 @@ fn workbench_entries<'a>(app: &'a App, list: ProjectList, query: &str) -> Vec<(&
             .collect(),
         ProjectList::Page(Screen::CliWorkbench) => app.cli_workbench.project_names().collect(),
         ProjectList::Page(Screen::GitWorkbench) => app.git_workbench.project_names().collect(),
+        ProjectList::TaskSettings => {
+            use super::components::system_settings::task_settings;
+
+            let mut seen = std::collections::HashSet::new();
+            task_settings::projects(app)
+                .filter(|path| seen.insert(*path))
+                .map(|path| (path, task_settings::project_name(app, path)))
+                .collect()
+        }
         _ => Vec::new(),
     };
     paths.retain(|(path, name)| matches_project(query, name, path));

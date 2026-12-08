@@ -358,6 +358,8 @@ impl App {
             task_module_settings: Default::default(),
             task_property_settings: Default::default(),
             task_settings_project: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            task_settings_sidebar: Default::default(),
             workflow_manager: crate::app::views::workflow_manager::WorkflowManagerState::default(),
 
             task_board: desktop_task_board::state::State::new(&cfg, init_ms as u64),

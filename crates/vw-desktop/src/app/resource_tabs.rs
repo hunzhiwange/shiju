@@ -48,7 +48,7 @@ struct Tab {
 enum Kind {
     New(String),
     Browser(Box<work_browser::DynamicBrowser>),
-    Terminal,
+    Terminal(Option<u64>),
     Usage,
 }
 
@@ -145,11 +145,37 @@ fn active(app: &App) -> Option<u64> {
         .then_some(id)
 }
 
-pub(crate) fn terminal_visible(app: &App) -> bool {
-    !app.navigation_panels.show_system_settings
-        && active(app)
-            .and_then(|id| find(app, id))
-            .is_some_and(|tab| matches!(tab.kind, Kind::Terminal))
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn active_terminal(app: &App) -> Option<(u64, Option<u64>)> {
+    if app.navigation_panels.show_system_settings {
+        return None;
+    }
+    let id = active(app)?;
+    let tab = find(app, id).filter(|tab| tab.project == app.navigation_tabs.project_path)?;
+    match &tab.kind {
+        Kind::Terminal(group) => Some((id, *group)),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn bind_terminal_group(app: &mut App, id: u64, group: u64) {
+    if let Some(Tab { kind: Kind::Terminal(binding), .. }) = find_mut(app, id) {
+        *binding = Some(group);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn clear_closed_terminal_groups(app: &mut App, directory: Option<&str>, closed: &[u64]) {
+    for tab in app.resource_tabs.tabs.iter_mut().filter(|tab| tab.project.as_deref() == directory) {
+        if let Kind::Terminal(group) = &mut tab.kind
+            && group.is_some_and(|id| {
+                closed.contains(&id) && app.terminal.groups().all(|(live, _)| live != id)
+            })
+        {
+            *group = None;
+        }
+    }
 }
 
 pub(crate) fn active_browser_tab_id(app: &App) -> Option<u64> {
@@ -201,7 +227,7 @@ pub(crate) fn title(app: &App, id: u64) -> String {
                 .or_else(|| browser.state.page_host())
                 .unwrap_or_else(|| i18n.__("浏览器").to_owned());
         }
-        Some(Kind::Terminal) => i18n.__("终端"),
+        Some(Kind::Terminal(_)) => i18n.__("终端"),
         Some(Kind::Usage) => i18n.__("用量"),
         _ => i18n.__("新建标签页"),
     }
@@ -213,7 +239,7 @@ pub(crate) fn view(app: &App, id: u64) -> Element<'_, Message> {
         Some(Kind::New(address)) => ui::new_tab(app, id, address),
         Some(Kind::Browser(_)) => work_browser::view_dynamic(app, id),
         #[cfg(not(target_arch = "wasm32"))]
-        Some(Kind::Terminal) => crate::app::components::terminal_panel::resource_view(app),
+        Some(Kind::Terminal(_)) => crate::app::components::terminal_panel::resource_view(app),
         Some(Kind::Usage) => crate::app::views::usage::view(app),
         _ => iced::widget::Space::new().into(),
     }
@@ -298,14 +324,7 @@ pub(crate) fn remove(app: &mut App, id: u64) {
 
 pub(crate) fn open_usage(app: &mut App) -> Task<Message> {
     panel::reset_usage_page(app);
-    let existing = app
-        .resource_tabs
-        .tabs
-        .iter()
-        .find(|tab| {
-            tab.project == app.navigation_tabs.project_path && matches!(tab.kind, Kind::Usage)
-        })
-        .map(|tab| tab.id);
+    let existing = usage_tab(app, app.navigation_tabs.project_path.as_deref()).map(|tab| tab.id);
     let id = existing.unwrap_or_else(|| insert(app, Kind::Usage));
     if (active_promoted(app).is_some_and(|active| active != id) || !panel_available(app))
         && !find(app, id).is_some_and(|tab| tab.promoted)
@@ -315,14 +334,19 @@ pub(crate) fn open_usage(app: &mut App) -> Task<Message> {
     select(app, id)
 }
 
-fn open_in_new(app: &mut App, id: u64, kind: Kind) -> Task<Message> {
+fn usage_tab<'a>(app: &'a App, project: Option<&str>) -> Option<&'a Tab> {
+    app.resource_tabs
+        .tabs
+        .iter()
+        .find(|tab| tab.project.as_deref() == project && matches!(tab.kind, Kind::Usage))
+}
+
+fn open_usage_in_new(app: &mut App, id: u64) -> Task<Message> {
+    panel::reset_usage_page(app);
     let Some(tab) = find(app, id).filter(|tab| matches!(tab.kind, Kind::New(_))) else {
         return Task::none();
     };
-    let existing = app.resource_tabs.tabs.iter().find(|other| {
-        other.project == tab.project
-            && std::mem::discriminant(&other.kind) == std::mem::discriminant(&kind)
-    });
+    let existing = usage_tab(app, tab.project.as_deref());
     match existing {
         Some(existing) if tab.promoted => {
             let existing_id = existing.id;
@@ -341,7 +365,7 @@ fn open_in_new(app: &mut App, id: u64, kind: Kind) -> Task<Message> {
         }
         None => {
             if let Some(tab) = find_mut(app, id) {
-                tab.kind = kind;
+                tab.kind = Kind::Usage;
             }
             Task::none()
         }
@@ -414,12 +438,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 && active(app) == Some(id)
                 && app.navigation_tabs.project_path.is_some() =>
         {
-            open_in_new(app, id, Kind::Terminal)
+            if let Some(Tab { kind: kind @ Kind::New(_), .. }) = find_mut(app, id) {
+                *kind = Kind::Terminal(None);
+            }
+            Task::none()
         }
-        Event::OpenUsage(id) if active(app) == Some(id) => {
-            panel::reset_usage_page(app);
-            open_in_new(app, id, Kind::Usage)
-        }
+        Event::OpenUsage(id) if active(app) == Some(id) => open_usage_in_new(app, id),
         _ => Task::none(),
     }
 }

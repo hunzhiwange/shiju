@@ -136,7 +136,7 @@ fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let kind = match find(app, id).map(|tab| &tab.kind) {
         Some(Kind::Browser(_)) => Icon::Globe,
-        Some(Kind::Terminal) => Icon::Terminal,
+        Some(Kind::Terminal(_)) => Icon::Terminal,
         Some(Kind::Usage) => Icon::BarChartFill,
         _ => Icon::Plus,
     };

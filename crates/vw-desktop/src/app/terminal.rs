@@ -12,12 +12,12 @@ pub(crate) fn dock_visible(app: &super::App) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::Task<super::Message> {
-    use super::message::terminal;
+    use super::{message::terminal, resource_tabs};
     use iced::Task;
 
-    let visible = !app.shutdown_requested && super::resource_tabs::terminal_visible(app);
+    let active = if app.shutdown_requested { None } else { resource_tabs::active_terminal(app) };
     let was_visible = app.terminal.is_resource_tab_visible();
-    if !visible {
+    let Some((tab_id, group)) = active else {
         if was_visible {
             app.terminal.set_resource_tab_visible(false);
             if app.focus_area == super::FocusArea::Terminal {
@@ -25,7 +25,7 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
             }
         }
         return Task::none();
-    }
+    };
 
     let Some(project) = app.navigation_tabs.project_path.as_deref() else {
         return Task::none();
@@ -38,6 +38,18 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
 
     app.terminal.set_fullscreen(false);
     app.terminal.set_resource_tab_visible(true);
+    if !group.is_some_and(|id| app.terminal.active_group() == id || app.terminal.select_group(id)) {
+        if !app.terminal.new_group() {
+            return app.show_localized_toast(
+                super::state::ToastKind::Error,
+                "无法启动拆分终端",
+                Vec::new(),
+            );
+        }
+        let group = app.terminal.active_group();
+        resource_tabs::bind_terminal_group(app, tab_id, group);
+    }
+    app.terminal_ssh.sync_terminal_group(Some(&project), &app.terminal, []);
     if super::config::gateway_client_endpoint().is_loopback()
         && app.terminal.ensure_default_terminal(Some(project.into()))
     {

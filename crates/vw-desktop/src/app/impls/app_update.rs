@@ -175,14 +175,17 @@ impl App {
         let terminal_location = (
             self.navigation_mode.workspace_mode,
             message::view::panel::tabs::active_work_resource_tab(self),
+            crate::app::resource_tabs::active_terminal(self).map(|(id, _)| id),
         );
         let task = self.dispatch(message);
         #[cfg(not(target_arch = "wasm32"))]
         let task = {
-            let relocated = terminal_location != (
-                self.navigation_mode.workspace_mode,
-                message::view::panel::tabs::active_work_resource_tab(self),
-            );
+            let relocated = terminal_location
+                != (
+                    self.navigation_mode.workspace_mode,
+                    message::view::panel::tabs::active_work_resource_tab(self),
+                    crate::app::resource_tabs::active_terminal(self).map(|(id, _)| id),
+                );
             Task::batch([task, crate::app::terminal::sync_resource_tab(self, relocated)])
         };
         #[cfg(not(target_arch = "wasm32"))]

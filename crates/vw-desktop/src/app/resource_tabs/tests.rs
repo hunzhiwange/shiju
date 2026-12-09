@@ -27,6 +27,30 @@ fn usage_reuses_one_closable_tab_and_restores_the_fixed_selection() {
     assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Browser);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn new_tab_keeps_each_terminal_and_reuses_the_project_usage_tab() {
+    let mut app = project();
+    let mut open = |event: fn(u64) -> Event| {
+        let _ = update(&mut app, Event::New);
+        let id = active(&app).expect("new resource tab");
+        let _ = update(&mut app, event(id));
+        id
+    };
+    let first_terminal = open(Event::OpenTerminal);
+    let second_terminal = open(Event::OpenTerminal);
+    let usage = open(Event::OpenUsage);
+    let discarded = open(Event::OpenUsage);
+
+    assert_ne!(first_terminal, second_terminal);
+    for id in [first_terminal, second_terminal] {
+        assert!(matches!(find(&app, id).map(|tab| &tab.kind), Some(Kind::Terminal(_))));
+    }
+    assert_eq!(active(&app), Some(usage));
+    assert!(matches!(find(&app, usage).map(|tab| &tab.kind), Some(Kind::Usage)));
+    assert!(find(&app, discarded).is_none());
+}
+
 #[test]
 fn panel_bulk_close_leaves_promoted_and_other_projects_tabs_alone() {
     use desktop_navigation::panel::tabs::TabCloseScope;

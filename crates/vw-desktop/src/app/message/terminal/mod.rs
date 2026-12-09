@@ -126,6 +126,13 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(closed) = group_change {
         let directory = app.terminal_project_path().map(str::to_owned);
+        if !closed.is_empty() {
+            crate::app::resource_tabs::clear_closed_terminal_groups(
+                app,
+                directory.as_deref(),
+                &closed,
+            );
+        }
         app.terminal_ssh.sync_terminal_group(
             directory.as_deref(),
             &app.terminal,

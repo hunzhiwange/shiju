@@ -6,7 +6,7 @@ use desktop_i18n::I18n;
 use desktop_ui_controls::selectable_text::markdown_selection::selectable_readonly_text;
 use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 use iced::alignment::Horizontal;
-use iced::widget::{column, container, row, scrollable, text};
+use iced::widget::{column, container, responsive, row, scrollable, text};
 use iced::{Alignment, Element, Font, Length, font};
 
 #[cfg(test)]
@@ -36,6 +36,17 @@ pub(super) fn commit_panel_state(app: &ViewContext) -> CommitPanelState {
     domain::commit_panel_state(&input(app))
 }
 pub fn view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
+    const INLINE_HEADER_WIDTH: f32 = 360.0;
+
+    let header = responsive({
+        let app = (*app).clone();
+        move |size| commit_header(&app, size.width < INLINE_HEADER_WIDTH).map(UiMessage::External)
+    })
+    .height(Length::Shrink);
+    domain::view(&input(app), header.into()).map(super::view_messages::map)
+}
+
+fn commit_header<'a>(app: &ViewContext<'a>, narrow: bool) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let explanation = domain::mode_description(app.git.show_git_diff_summary);
     let title = i18n.__("提交所选变更");
@@ -62,13 +73,15 @@ pub fn view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
     )
     .wrap()
     .vertical_spacing(2);
-    let header = row![
-        container(Element::from(title_controls).map(UiMessage::External)).width(Length::Fill),
-        changes_summary(app, i18n).map(|summary| summary.map(UiMessage::External)),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    domain::view(&input(app), header.into()).map(super::view_messages::map)
+    let title_width = if narrow { Length::Shrink } else { Length::Fill };
+    let header = row![container(title_controls).width(title_width), changes_summary(app, i18n)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if narrow {
+        header.wrap().vertical_spacing(4).into()
+    } else {
+        header.into()
+    }
 }
 
 fn changes_summary(app: &ViewContext<'_>, i18n: I18n) -> Option<Element<'static, Message>> {

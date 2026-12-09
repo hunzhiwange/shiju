@@ -261,9 +261,9 @@ async fn git_commit_form_matches_general_language_select() {
                 app.git.git_commit_type = None;
                 let mut form =
                     FormScene::new(super::left_panel::view(&app.view()), &mut renderer, width);
-                let trigger = form.bounds(&[0, 1, 0]);
-                let scope = form.bounds(&[0, 1, 1]);
-                let summary = form.bounds(&[0, 1, 2]);
+                let trigger = form.bounds(&[0, 1, 0, 0]);
+                let scope = form.bounds(&[0, 1, 0, 1]);
+                let summary = form.bounds(&[0, 1, 0, 2]);
                 assert_eq!(trigger.height, reference.height);
                 assert_eq!(trigger.height, scope.height);
                 assert_eq!(trigger.height, summary.height);
@@ -448,6 +448,30 @@ fn visible_label(form: &mut FormScene<'_>, renderer: &Renderer, label: &str) -> 
     let mut find = FindLabel(label, None);
     form.ui.operate(renderer, &mut find);
     find.1
+}
+
+#[tokio::test]
+async fn narrow_commit_form_wraps_stats_and_gives_summary_its_own_row() {
+    let mut renderer = form_renderer().await;
+    let mut app = test_app();
+    app.desktop_locale = DesktopLocale::English;
+    app.git.show_git_diff_summary = true;
+    app.git.git_diff_file_metas_repo_path = Some("fixture".into());
+    let mut view = app.view();
+    view.repo_path = app.git.git_diff_file_metas_repo_path.clone();
+    let mut form = FormScene::new(super::left_panel::view(&view), &mut renderer, 236);
+
+    let i18n = I18n::new(app.desktop_locale);
+    let title = visible_label(&mut form, &renderer, i18n.__("提交所选变更")).expect("title");
+    let added = visible_label(&mut form, &renderer, "+0").expect("insertions");
+    assert!(added.y >= title.y + title.height);
+
+    let fields = form.bounds(&[0, 1]);
+    let scope = form.bounds(&[0, 1, 0, 1]);
+    let summary = form.bounds(&[0, 1, 0, 2]);
+    assert!(summary.y > scope.y);
+    assert_eq!(summary.x, fields.x);
+    assert_eq!(summary.width, fields.width);
 }
 
 #[tokio::test]

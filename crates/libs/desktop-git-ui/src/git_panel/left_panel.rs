@@ -22,7 +22,7 @@
 
 use iced::advanced::widget::operation::{focusable, scope};
 use iced::advanced::widget::{Id, operate};
-use iced::widget::{Space, button, column, container, row, text, tooltip};
+use iced::widget::{Space, button, column, container, responsive, row, text, tooltip};
 use iced::{Alignment, Element, Length};
 
 use desktop_assets::assets::Icon;
@@ -187,24 +187,7 @@ pub fn view<'a, External: Clone + 'static>(
     header: Element<'a, Message<External>>,
 ) -> Element<'a, Message<External>> {
     let i18n = I18n::new(app.desktop_locale);
-    let commit_type = app.show_git_diff_summary.then(|| {
-        settings_select(
-            ConventionalCommitType::all(),
-            app.git_commit_type,
-            Message::CommitTypeSelected,
-        )
-        .placeholder(i18n.__("类型"))
-        .width(106)
-        .menu_min_width(120.0)
-    });
-    let scope_input = app.show_git_diff_summary.then(|| {
-        settings_text_input(i18n.__("作用域"), app.git_commit_scope)
-            .on_input(Message::CommitScopeChanged)
-            .width(88)
-    });
-    let summary_input = settings_text_input(i18n.__("摘要"), app.git_commit_message)
-        .on_input(Message::CommitMessageChanged)
-        .width(Length::Fill);
+    let fields = commit_fields(app, i18n);
     let description = app.show_git_commit_description.then(|| {
         settings_text_editor(app.git_commit_description_editor)
             .placeholder(i18n.__("描述（可选）"))
@@ -255,7 +238,7 @@ pub fn view<'a, External: Clone + 'static>(
     .style(tooltip_dark_style);
     let col = column![
         header,
-        row![commit_type, scope_input, summary_input].spacing(6).align_y(Alignment::Center),
+        fields,
         description,
         row![description_toggle, Space::new().width(Length::Fill), commit_btn]
             .spacing(6)
@@ -270,6 +253,53 @@ pub fn view<'a, External: Clone + 'static>(
         .padding([8, 12])
         .style(settings_panel_style)
         .into()
+}
+
+fn commit_fields<'a, External: Clone + 'static>(
+    app: &Input<'a>,
+    i18n: I18n,
+) -> Element<'a, Message<External>> {
+    const TYPE_WIDTH: f32 = 106.0;
+    const SCOPE_WIDTH: f32 = 88.0;
+    const FIELD_SPACING: f32 = 6.0;
+    const MIN_SUMMARY_WIDTH: f32 = 90.0;
+    const INLINE_WIDTH: f32 = TYPE_WIDTH + SCOPE_WIDTH + 2.0 * FIELD_SPACING + MIN_SUMMARY_WIDTH;
+
+    let conventional = app.show_git_diff_summary;
+    let selected_type = app.git_commit_type;
+    let scope = app.git_commit_scope;
+    let summary = app.git_commit_message;
+    responsive(move |size| {
+        let commit_type = conventional.then(|| {
+            settings_select(
+                ConventionalCommitType::all(),
+                selected_type,
+                Message::CommitTypeSelected,
+            )
+            .placeholder(i18n.__("类型"))
+            .width(TYPE_WIDTH)
+            .menu_min_width(120.0)
+        });
+        let scope_input = conventional.then(|| {
+            settings_text_input(i18n.__("作用域"), scope)
+                .on_input(Message::CommitScopeChanged)
+                .width(SCOPE_WIDTH)
+        });
+        let summary_input = settings_text_input(i18n.__("摘要"), summary)
+            .on_input(Message::CommitMessageChanged)
+            .width(Length::Fill);
+        let fields = row![commit_type, scope_input, summary_input]
+            .width(Length::Fill)
+            .spacing(FIELD_SPACING)
+            .align_y(Alignment::Center);
+        if conventional && size.width < INLINE_WIDTH {
+            fields.wrap().into()
+        } else {
+            fields.into()
+        }
+    })
+    .height(Length::Shrink)
+    .into()
 }
 
 /// Borrowed inputs used by this view.

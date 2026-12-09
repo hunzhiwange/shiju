@@ -712,10 +712,12 @@ async fn refresh_access(
     let refresh = credential.refresh_token.as_deref().ok_or_else(no_plan)?;
     match oauth.refresh(&credential.client_id, refresh).await {
         Ok(tokens) => {
-            let (Some(access), Some(refresh)) = (tokens.access_token, tokens.refresh_token) else {
+            let Some(access) = tokens.access_token else {
                 return Err(auth_error(AuthErrorCode::UpstreamFailure));
             };
-            credential.refresh_token = Some(refresh);
+            if let Some(refresh) = tokens.refresh_token {
+                credential.refresh_token = Some(refresh);
+            }
             credential.access_token = Some(access);
             credential.expires_at = tokens.expires_at;
             if let Some(scopes) = tokens.scope {

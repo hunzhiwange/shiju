@@ -60,6 +60,7 @@ pub struct ConnectionModel {
 pub struct ConnectionCatalogSnapshot {
     pub revision: u64,
     pub models: Option<Arc<AuthorizedModels>>,
+    discovery_status: Option<u16>,
     checked_at: Option<Instant>,
     public_models: Option<Arc<provider_model_cache::Provider>>,
     previously_authorized: bool,
@@ -109,6 +110,7 @@ pub(crate) type ConnectionCatalogVersions = BTreeMap<String, Option<ConnectionCa
 pub(crate) struct ConnectionCatalogVersion {
     pub(crate) key: ConnectionCatalogKey,
     pub(crate) needs_account_discovery: bool,
+    pub(crate) discovery_status: Option<u16>,
     revision: u64,
     models: Option<Arc<AuthorizedModels>>,
     profile: Option<SubscriptionProfile>,
@@ -136,7 +138,11 @@ pub struct ConnectionDiscovery<'a> {
 
 impl ConnectionDiscovery<'_> {
     pub fn finish(self, models: Option<AuthorizedModels>) -> bool {
-        self.cache.finish(&self, models, None)
+        self.cache.finish(&self, models, None, None)
+    }
+
+    pub fn finish_failed(self, status: u16) -> bool {
+        self.cache.finish(&self, None, None, Some(status))
     }
 
     pub fn finish_with_public_models(
@@ -144,13 +150,13 @@ impl ConnectionDiscovery<'_> {
         models: AuthorizedModels,
         metadata: provider_model_cache::Provider,
     ) -> bool {
-        self.cache.finish(&self, Some(models), Some(Arc::new(metadata)))
+        self.cache.finish(&self, Some(models), Some(Arc::new(metadata)), None)
     }
 }
 
 impl Drop for ConnectionDiscovery<'_> {
     fn drop(&mut self) {
-        self.cache.finish(self, None, None);
+        self.cache.finish(self, None, None, None);
     }
 }
 
@@ -260,6 +266,7 @@ impl ConnectionCatalogCache {
         discovery: &ConnectionDiscovery<'_>,
         models: Option<AuthorizedModels>,
         public_models: Option<Arc<provider_model_cache::Provider>>,
+        discovery_status: Option<u16>,
     ) -> bool {
         let mut state = self.state.lock().unwrap();
         let Some(entry) = state.entries.get(&discovery.key)
@@ -275,6 +282,7 @@ impl ConnectionCatalogCache {
             ConnectionCatalogSnapshot {
                 revision,
                 models: models.map(Arc::new),
+                discovery_status,
                 checked_at: Some(Instant::now()),
                 public_models,
                 previously_authorized,
@@ -314,6 +322,7 @@ impl ConnectionCatalog {
             needs_account_discovery: profile.is_some()
                 && snapshot.models.is_none()
                 && snapshot.is_pending(),
+            discovery_status: snapshot.discovery_status,
             revision: snapshot.revision,
             models: snapshot.models.clone(),
             profile: *profile,

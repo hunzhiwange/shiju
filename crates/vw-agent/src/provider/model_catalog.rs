@@ -973,22 +973,25 @@ mod connections {
         let profile = SubscriptionProfile::ChatGpt;
         if let Some(ticket) = subscription_discovery(&key, discover, refresh, renew) {
             let grants = match account.access_token().await {
-                Ok(token) => chatgpt::models(&token).await,
-                Err(error) => Err(error),
-            }
-            .inspect_err(|error| {
-                tracing::warn!(status = error.status.as_u16(), "ChatGPT account model discovery failed");
-            })
-            .ok();
-            ticket.finish(grants.map(|model_ids| AuthorizedModels::with_endpoint(
-                model_ids,
-                ApiInfo {
-                    id: String::new(),
-                    url: chatgpt::API_BASE.into(),
-                    adapter: "openai-responses".into(),
-                    protocols: None,
-                },
-            )));
+                Ok(token) => chatgpt::models(&token).await.map_err(|error| ("model_list", error)),
+                Err(error) => Err(("access_token", error)),
+            };
+            match grants {
+                Ok(model_ids) => ticket.finish(Some(AuthorizedModels::with_endpoint(
+                    model_ids,
+                    ApiInfo {
+                        id: String::new(),
+                        url: chatgpt::API_BASE.into(),
+                        adapter: "openai-responses".into(),
+                        protocols: None,
+                    },
+                ))),
+                Err((stage, error)) => {
+                    let status = error.status.as_u16();
+                    tracing::warn!(stage, status, "ChatGPT account model discovery failed");
+                    ticket.finish_failed(status)
+                }
+            };
         }
         let snapshot = if discover || renew {
             CACHE.read_after_discovery(&key).await

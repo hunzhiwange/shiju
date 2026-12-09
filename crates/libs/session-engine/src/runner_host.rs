@@ -54,7 +54,9 @@ pub trait RunnerHost:
         model: Option<&str>,
         workspace: &Path,
     ) -> anyhow::Result<Option<crate::capability_policy::NativeAgentDefaults>>;
-    fn providers() -> Result<HashMap<String, model_types::Info>, String>;
+    fn providers(
+        requested_provider: Option<&str>,
+    ) -> Result<HashMap<String, model_types::Info>, String>;
     fn default_model() -> Result<String, String>;
     fn acp_model_source(
         options: &Value,

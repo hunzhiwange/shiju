@@ -66,10 +66,12 @@ pub(super) mod local {
             assert_eq!(form["refresh_token"], "fixture-refresh");
             assert!(!form.contains_key("scope"));
             upstream.calls.lock().unwrap().push("refresh".into());
-            return Json(
-                json!({"access_token":"fixture-rotated","refresh_token":"fixture-new-refresh",
-                "scope": PLAN, "token_type":"Bearer","expires_in":3600}),
-            );
+            let mut response = json!({"access_token":"fixture-rotated",
+                "scope": PLAN, "token_type":"Bearer","expires_in":3600});
+            if !upstream.ordinary {
+                response["refresh_token"] = json!("fixture-new-refresh");
+            }
+            return Json(response);
         }
         assert_eq!(grant, "authorization_code");
         let callback = upstream.callback.lock().unwrap();
@@ -113,7 +115,8 @@ pub(super) mod local {
     async fn revoke(State(upstream): State<Arc<Upstream>>, body: String) -> StatusCode {
         let form: HashMap<_, _> = url::form_urlencoded::parse(body.as_bytes()).collect();
         assert_eq!(form["client_id"], ID);
-        assert_eq!(form["token"], "fixture-new-refresh");
+        let expected = if upstream.ordinary { "fixture-refresh" } else { "fixture-new-refresh" };
+        assert_eq!(form["token"], expected);
         assert_eq!(form["token_type_hint"], "refresh_token");
         upstream.calls.lock().unwrap().push("revoke".into());
         StatusCode::OK
@@ -1090,6 +1093,21 @@ pub(super) mod local {
                 .expect("the selected account stays visible when discovery fails");
             assert_eq!(openai["source"], "api");
             assert_ne!(openai["models"][MODEL]["status"], "active");
+            let stream = gateway
+                .send(Method::POST, "/chat/stream")
+                .json(&json!({
+                    "model": format!("openai/{MODEL}"),
+                    "messages": [{"role": "user", "content": "Check model availability."}],
+                }))
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .text()
+                .await
+                .unwrap();
+            assert!(stream.contains("chat.error") && stream.contains("HTTP 401"), "{stream}");
             assert_eq!(
                 upstream.calls.lock().unwrap().iter().filter(|call| *call == "models denied").count(),
                 1,

@@ -49,7 +49,11 @@ pub fn resolve_request_model<H: RunnerHost>(
         ));
     }
 
-    let providers = H::providers().map_err(|error| error.to_string())?;
+    let requested_provider = req
+        .model
+        .as_deref()
+        .and_then(|model| model.trim().split_once('/').map(|(provider, _)| provider));
+    let providers = H::providers(requested_provider)?;
     let candidates = providers
         .values()
         .flat_map(|info| info.models.values())

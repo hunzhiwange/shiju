@@ -49,8 +49,10 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
             config, key, model, workspace,
         ))
     }
-    fn providers() -> Result<std::collections::HashMap<String, model_types::Info>, String> {
-        prompt::block_on(crate::provider::provider::list())
+    fn providers(
+        requested_provider: Option<&str>,
+    ) -> Result<std::collections::HashMap<String, model_types::Info>, String> {
+        prompt::block_on(crate::provider::provider::list_for_execution(requested_provider))
             .map_err(crate::session::llm::catalog_error_string)
     }
     fn default_model() -> Result<String, String> {

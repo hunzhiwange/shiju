@@ -77,6 +77,8 @@ pub enum CatalogError {
     ConnectionRequired(String),
     #[error("当前连接无法使用模型 {provider_id}/{model_id}，请重新选择模型")]
     ConnectionModelUnavailable { provider_id: String, model_id: String },
+    #[error("Could not load models from the selected {provider_id} connection (HTTP {status})")]
+    ConnectionDiscoveryFailed { provider_id: String, status: u16 },
 }
 
 struct CatalogSnapshot {
@@ -306,6 +308,23 @@ pub async fn list_without_account_discovery() -> Result<HashMap<String, Info>, C
 /// 获取当前作用域内已启用的提供商；配置读取失败时返回原始配置错误。
 pub async fn list() -> Result<HashMap<String, Info>, CatalogError> {
     Ok(catalog_state(false).await?.filtered.providers.clone())
+}
+
+/// Surface discovery failures for the requested provider without blocking other providers.
+pub async fn list_for_execution(
+    requested_provider: Option<&str>,
+) -> Result<HashMap<String, Info>, CatalogError> {
+    let snapshot = catalog_state(false).await?;
+    if let Some(provider_id) = requested_provider
+        && let Some(Some(version)) = snapshot.connection_versions.get(provider_id)
+        && let Some(status) = version.discovery_status
+    {
+        return Err(CatalogError::ConnectionDiscoveryFailed {
+            provider_id: provider_id.into(),
+            status,
+        });
+    }
+    Ok(snapshot.filtered.providers.clone())
 }
 
 /// 获取包含未启用模型的设置页目录。

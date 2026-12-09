@@ -6,7 +6,7 @@ use std::path::Path;
 use super::pathing::{
     contains_path, image_mime_type, is_binary_by_extension, is_image_by_extension,
 };
-use super::{Content, ContentType, Error, Node, NodeType, event, ignore, ripgrep};
+use super::{Content, ContentType, Error, Node, NodeType, event, ripgrep};
 
 /// 初始化预加载。
 pub fn init_preload(cwd: impl AsRef<Path>) {
@@ -101,11 +101,6 @@ pub fn list(root: impl AsRef<Path>, dir: Option<&str>) -> Result<Vec<Node>, Erro
     let git_ignore = git_ignore_for_directory(&resolved);
     for entry in entries.flatten() {
         let file_name = entry.file_name();
-        let name = file_name.to_string_lossy().into_owned();
-        if name == ".git" || name == ".DS_Store" {
-            continue;
-        }
-
         let is_dir = entry.file_type().ok().is_some_and(|file_type| file_type.is_dir());
         #[cfg(not(target_arch = "wasm32"))]
         if git_ignore.as_ref().is_some_and(|ignore| ignore(&file_name, is_dir)) {
@@ -115,20 +110,13 @@ pub fn list(root: impl AsRef<Path>, dir: Option<&str>) -> Result<Vec<Node>, Erro
         let full = entry.path();
         let rel = full.strip_prefix(root).unwrap_or(full.as_path());
         let rel = rel.to_string_lossy().to_string().replace('\\', "/");
-        let ty = if is_dir { NodeType::Directory } else { NodeType::File };
-        let ignore_path =
-            if is_dir { format!("{}/", rel.trim_end_matches('/')) } else { rel.clone() };
-        let ignored = ignore::matches(&ignore_path, None, None);
-        if ignored {
-            continue;
-        }
 
         nodes.push(Node {
-            name,
+            name: file_name.to_string_lossy().into_owned(),
             path: rel,
             absolute: full.to_string_lossy().to_string(),
-            r#type: ty,
-            ignored,
+            r#type: if is_dir { NodeType::Directory } else { NodeType::File },
+            ignored: false,
         });
     }
 

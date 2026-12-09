@@ -158,7 +158,7 @@ fn read_directory_path_returns_empty_text() {
 }
 
 #[test]
-fn list_sorts_directories_before_files_and_skips_ignored_names() {
+fn list_sorts_directories_before_files_in_plain_directory() {
     let temp = tempfile::tempdir().expect("tempdir");
     fs::create_dir(temp.path().join("z_dir")).expect("create z dir");
     fs::create_dir(temp.path().join("a_dir")).expect("create a dir");
@@ -170,10 +170,10 @@ fn list_sorts_directories_before_files_and_skips_ignored_names() {
     let nodes = list(temp.path(), None).expect("list root");
     let names = nodes.iter().map(|node| node.name.as_str()).collect::<Vec<_>>();
 
-    assert_eq!(names, vec!["a_dir", "z_dir", "a.txt", "b.txt"]);
-    assert!(nodes[0].absolute.ends_with("a_dir"));
+    assert_eq!(names, vec![".git", "a_dir", "z_dir", ".DS_Store", "a.txt", "b.txt"]);
+    assert!(nodes[0].absolute.ends_with(".git"));
     assert!(matches!(nodes[0].r#type, NodeType::Directory));
-    assert!(matches!(nodes[2].r#type, NodeType::File));
+    assert!(matches!(nodes[3].r#type, NodeType::File));
     assert!(nodes.iter().all(|node| !node.ignored));
 }
 
@@ -204,18 +204,42 @@ fn list_empty_directory_selector_lists_root() {
 }
 
 #[test]
-fn list_skips_default_ignored_entries() {
+fn list_shows_logs_and_other_entries_in_plain_directories() {
     let temp = tempfile::tempdir().expect("tempdir");
-    fs::create_dir(temp.path().join("target")).expect("create target");
-    fs::create_dir_all(temp.path().join("target-dir/debug")).expect("create build output");
-    fs::create_dir(temp.path().join("src")).expect("create src");
-    fs::write(temp.path().join("src/main.rs"), "main").expect("write main");
-    fs::write(temp.path().join("app.log"), "logs").expect("write logs");
+    let root = temp.path();
+    fs::create_dir(root.join("logs")).expect("create logs");
+    fs::create_dir(root.join("target")).expect("create target");
+    fs::write(root.join("app.log"), "logs").expect("write root log");
+    fs::write(root.join("logs/crash.log"), "crash").expect("write nested log");
 
-    let nodes = list(temp.path(), None).expect("list root");
+    let nodes = list(root, None).expect("list root");
+    let names = nodes.iter().map(|node| node.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names, ["logs", "target", "app.log"]);
+    assert!(matches!(nodes[0].r#type, NodeType::Directory));
+
+    let logs = list(root, Some("logs")).expect("list logs");
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].path, "logs/crash.log");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn list_uses_git_rules_for_logs_and_build_paths() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    git2::Repository::init(root).expect("init repo");
+    fs::write(root.join(".gitignore"), "*.log\n!/app.log\n!/logs/\n!/target/\n!/.DS_Store\n")
+        .expect("write gitignore");
+    fs::create_dir(root.join("logs")).expect("create logs");
+    fs::create_dir(root.join("target")).expect("create target");
+    fs::write(root.join(".DS_Store"), "").expect("write ds store");
+    fs::write(root.join("app.log"), "log").expect("write visible log");
+    fs::write(root.join("private.log"), "log").expect("write ignored log");
+
+    let nodes = list(root, None).expect("list root");
     let names = nodes.iter().map(|node| node.name.as_str()).collect::<Vec<_>>();
 
-    assert_eq!(names, vec!["src", "target-dir"]);
+    assert_eq!(names, ["logs", "target", ".DS_Store", ".gitignore", "app.log"]);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

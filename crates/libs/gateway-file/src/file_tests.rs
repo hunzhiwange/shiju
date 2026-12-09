@@ -529,7 +529,7 @@ async fn file_find_text_lists_reads_and_statuses_directory() {
     .expect("list root");
     assert_eq!(
         nodes.iter().map(|node| node.path.as_str()).collect::<Vec<_>>(),
-        ["src", "README.md"]
+        [".git", "src", ".DS_Store", "README.md"]
     );
 
     let Json(content) = file_read::<crate::file::file_tests::TestHost>(

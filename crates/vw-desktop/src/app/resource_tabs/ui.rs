@@ -12,11 +12,9 @@ use desktop_navigation::panel::tabs::TabCloseScope;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
-use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_workspace::views::project::layout::work_resources::{
     NEW_TAB_SHORTCUT, resource_tooltip,
 };
-use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{
     Space, button, column, container, hover, responsive, row, scrollable, stack, svg, text,
     text_input,
@@ -83,16 +81,6 @@ fn icon(kind: Icon, size: f32) -> svg::Svg<'static> {
         .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
 }
 
-fn tooltip<'a>(element: impl Into<Element<'a, Message>>, label: String) -> Element<'a, Message> {
-    Tooltip::new(
-        element,
-        container(text(label).size(12)).padding([5, 8]).style(tooltip_dark_style),
-        TooltipPosition::Top,
-    )
-    .gap(5)
-    .into()
-}
-
 fn icon_button(
     kind: Icon,
     action: Event,
@@ -143,11 +131,12 @@ fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'
     let label = row![icon(kind, TAB_ICON_SIZE), SingleLineLabel::new(title.to_owned(), 12.0)]
         .spacing(TAB_LABEL_GAP)
         .align_y(Alignment::Center);
-    let label = tooltip(
+    let label = resource_tooltip(
         container(label)
             .padding(Padding::ZERO.horizontal(TAB_LABEL_PADDING))
             .center_y(Length::Fill),
         title.to_owned(),
+        None,
     );
     let content =
         row![label, Space::new().width(CLOSE_GUTTER)].width(Length::Fill).height(Length::Fill);

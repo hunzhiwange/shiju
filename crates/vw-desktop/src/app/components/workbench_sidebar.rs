@@ -223,7 +223,13 @@ pub(crate) fn workspace_project_picker<'a>(
     let anchor = if inline {
         anchor.height(26.0).style(desktop_git_ui::git_panel::header::worktree_button_style)
     } else {
-        anchor.style(icon_btn_style)
+        anchor.style(|theme, status| {
+            let status = match status {
+                button::Status::Hovered => button::Status::Active,
+                status => status,
+            };
+            icon_btn_style(theme, status)
+        })
     };
     if !open {
         return title_tooltip(anchor, title, tooltip::Position::Right);

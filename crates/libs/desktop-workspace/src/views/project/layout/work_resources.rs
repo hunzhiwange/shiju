@@ -134,7 +134,7 @@ const TOGGLE_PANEL_SHORTCUT: &str =
 
 pub fn resource_tooltip<'a, Message: Clone + 'a>(
     control: impl Into<Element<'a, Message>>,
-    label: &'static str,
+    label: impl text::IntoFragment<'a>,
     shortcut: Option<&'static str>,
 ) -> Element<'a, Message> {
     let badge = shortcut.map(|keys| {
@@ -392,16 +392,7 @@ fn header<'a, Message: Clone + 'static>(
             event,
         );
         modes = if let Some(title) = title {
-            modes.push(
-                Tooltip::new(
-                    browser,
-                    container(text(title.to_owned()).size(12))
-                        .padding([6, 8])
-                        .style(tooltip_dark_style),
-                    TooltipPosition::Top,
-                )
-                .gap(6),
-            )
+            modes.push(resource_tooltip(browser, title, None))
         } else {
             modes.push(browser)
         };

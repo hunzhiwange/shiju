@@ -6,9 +6,10 @@ use config_aggregate::AcpAgentConfig;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_ui_controls::selectable_text::markdown_selection::selectable_readonly_text;
+use desktop_ui_controls::system_settings_common::icons::{icon_btn_svg_style, icon_svg};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_HEIGHT, SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE,
-    icon_btn_svg_style, icon_svg, primary_action_btn_style, rounded_action_btn_style,
+    primary_action_btn_style, rounded_action_btn_style,
     settings_close_button, settings_divider, settings_error_banner, settings_field_label,
     settings_flexible_row, settings_group_card, settings_group_header, settings_icon_tile_style,
     settings_modal_card_style, settings_modal_header, settings_modal_layout, settings_modal_overlay,

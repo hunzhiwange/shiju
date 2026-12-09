@@ -184,9 +184,18 @@ fn macos_dmg_stages_verified_complete_bundle_and_rejects_wrong_version() {
     )
     .unwrap();
     let executable = installed.join("Contents/MacOS/shi-ju");
+    let assert_image_ejected = || {
+        for entry in fs::read_dir(&root_path).unwrap() {
+            let name = entry.unwrap().file_name();
+            assert!(!name.to_string_lossy().starts_with("mount-"), "mount remains: {name:?}");
+        }
+    };
     assert!(macos::prepare(&dmg, &executable, "9.9.9").is_err());
+    assert_image_ejected();
     assert!(installed.join("Contents/Resources/asset").is_file());
     let stage = macos::prepare(&dmg, &executable, "1.2.3").unwrap();
+    assert_image_ejected();
+    assert_eq!(stage.path().extension().and_then(std::ffi::OsStr::to_str), Some("noindex"));
     let staged = stage.path().join("ShiJu.app");
     assert_eq!(
         fs::read(staged.join("Contents/Resources/asset")).unwrap(),

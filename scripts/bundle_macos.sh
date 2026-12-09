@@ -554,13 +554,15 @@ if [ "$CREATE_DMG" = "1" ]; then
   fi
   mkdir -p "$OUT_DIR"
   DMG_NAME="ShiJu-macos${TARGET_SUFFIX}-${PROFILE}.dmg"
-  DMG_STAGE="$OUT_DIR/dmg-stage"
   rm -f "$OUT_DIR/$DMG_NAME"
-  rm -rf "$DMG_STAGE"
-  mkdir -p "$DMG_STAGE"
-  ditto "$APP_BUNDLE" "$DMG_STAGE/$(basename "$APP_BUNDLE")"
-  ln -s /Applications "$DMG_STAGE/Applications"
-  hdiutil create -volname "ShiJu" -srcfolder "$DMG_STAGE" -ov -format UDZO "$OUT_DIR/$DMG_NAME"
+  # A persistent staging bundle can appear as another ShiJu in Finder's Open With menu.
+  (
+    DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/shiju-dmg.XXXXXXXX")"
+    trap 'rm -rf -- "$DMG_STAGE"' EXIT
+    ditto "$APP_BUNDLE" "$DMG_STAGE/$(basename "$APP_BUNDLE")"
+    ln -s /Applications "$DMG_STAGE/Applications"
+    hdiutil create -volname "ShiJu" -srcfolder "$DMG_STAGE" -ov -format UDZO "$OUT_DIR/$DMG_NAME"
+  )
   echo "DMG package: $OUT_DIR/$DMG_NAME"
 
   if [ "$MACOS_NOTARIZE" = "1" ]; then

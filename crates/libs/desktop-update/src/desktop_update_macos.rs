@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use std::ffi::CString;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,10 +34,29 @@ fn plist_value(app: &Path, key: &str) -> Result<String> {
 
 struct MountedImage(tempfile::TempDir);
 
+impl MountedImage {
+    fn eject(&self) -> Result<()> {
+        let mount = self.0.path();
+        let metadata = match fs::metadata(mount) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        let parent = mount.parent().context("更新镜像挂载目录缺失")?;
+        // Never eject the filesystem containing the temporary directory.
+        if metadata.dev() != fs::metadata(parent)?.dev() {
+            command_output(Command::new("/usr/sbin/diskutil").arg("eject").arg(mount))
+                .context("无法弹出 ShiJu 更新镜像")?;
+        }
+        Ok(())
+    }
+}
+
 impl Drop for MountedImage {
     fn drop(&mut self) {
-        let _ =
-            Command::new("/usr/bin/hdiutil").args(["detach", "-quiet"]).arg(self.0.path()).status();
+        if let Err(error) = self.eject() {
+            eprintln!("更新镜像清理失败：{error:#}");
+        }
     }
 }
 
@@ -45,11 +65,14 @@ pub(super) fn prepare(dmg: &Path, executable: &Path, version: &str) -> Result<te
     let parent = target.parent().context("应用安装目录缺失")?;
     let stage = tempfile::Builder::new()
         .prefix(".shiju-update-")
+        // Finder can otherwise discover the staged app or the rollback copy.
+        .suffix(".noindex")
         .tempdir_in(parent)
         .context("应用目录不可写，无法自动更新；请调整应用目录权限后重试")?;
     let mount = MountedImage(
         tempfile::Builder::new()
             .prefix("mount-")
+            .suffix(".noindex")
             .tempdir_in(dmg.parent().context("安装包目录缺失")?)?,
     );
     command_output(
@@ -75,6 +98,7 @@ pub(super) fn prepare(dmg: &Path, executable: &Path, version: &str) -> Result<te
     command_output(Command::new("/usr/bin/ditto").arg(source).arg(&staged))?;
     validate_bundle(&staged, &target, executable)?;
     validate_version(&staged, version)?;
+    mount.eject()?;
     Ok(stage)
 }
 
@@ -145,7 +169,11 @@ pub(super) fn swap_bundles(staged: &Path, target: &Path) -> Result<()> {
 
 pub(super) fn rollback(request: &UpdateRequest) -> Result<()> {
     let (staged, target) = paths(request)?;
-    swap_bundles(&staged, &target).context("恢复旧应用失败，备份已保留在更新暂存目录")
+    swap_bundles(&staged, &target).context("恢复旧应用失败，备份已保留在更新暂存目录")?;
+    if let Err(error) = cleanup(request) {
+        eprintln!("回滚后的更新副本清理失败：{error:#}");
+    }
+    Ok(())
 }
 
 pub(super) fn cleanup(request: &UpdateRequest) -> Result<()> {

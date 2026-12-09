@@ -178,18 +178,28 @@ fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'
         .into()
 }
 
-pub(crate) fn strip(app: &App, selected: Option<u64>) -> Element<'_, Message> {
+pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, f32) {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let tabs: Vec<_> = panel_tabs(app).map(|tab| (tab.id, title(app, tab.id))).collect();
     let new_button = move || icon_button(Icon::Plus, Event::New, TAB_HEIGHT, i18n.__("新建标签页"));
-    if tabs.is_empty() && cfg!(not(target_arch = "wasm32")) {
-        return new_button();
+    let show_new = cfg!(not(target_arch = "wasm32"));
+    if tabs.is_empty() {
+        return if show_new { (new_button(), TAB_HEIGHT) } else { (Space::new().into(), 0.0) };
     }
     let widths: Vec<_> = tabs.iter().map(|(_, title)| tab_width(title)).collect();
     let selected_index = tabs.iter().position(|(id, _)| Some(*id) == selected);
-    responsive(move |size| {
-        let show_new = cfg!(not(target_arch = "wasm32"));
-        let more_open = matches!(app.resource_tabs.menu, Some(Menu::More));
+    let more_open = matches!(app.resource_tabs.menu, Some(Menu::More));
+    let new_width = if show_new { TAB_HEIGHT + TAB_GAP } else { 0.0 };
+    let one_tab_width = if selected_index.is_some() {
+        TAB_MIN_WIDTH
+    } else {
+        widths.iter().copied().fold(TAB_MAX_WIDTH, f32::min)
+    };
+    let overflow_width = one_tab_width + new_width + TAB_HEIGHT + TAB_GAP;
+    let all_tabs_width = widths.iter().map(|width| width + TAB_GAP).sum::<f32>() - TAB_GAP;
+    let minimum_width =
+        if more_open { overflow_width } else { overflow_width.min(all_tabs_width + new_width) };
+    let strip = responsive(move |size| {
         let visible = visible_tab_widths(&widths, selected_index, size.width, show_new, more_open);
         let has_hidden = visible.iter().any(Option::is_none);
         let mut strip = row(tabs.iter().zip(&visible).filter_map(|((id, title), width)| {
@@ -294,8 +304,8 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> Element<'_, Message> {
             strip.into()
         }
     })
-    .height(TAB_HEIGHT)
-    .into()
+    .height(TAB_HEIGHT);
+    (strip.into(), minimum_width)
 }
 
 fn address_id(id: u64) -> iced::widget::Id {

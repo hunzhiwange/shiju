@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, mouse_area, responsive, row, text};
-use iced::{Background, Border, Color, Element, Length, Theme};
+use iced::{Background, Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::settings_divider_style;
@@ -277,7 +278,7 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
 pub struct ResourceTabs<'a, Message> {
     pub show_browser: bool,
     pub browser_title: Option<&'a str>,
-    pub additional: Option<Box<dyn Fn() -> Element<'a, Message> + 'a>>,
+    pub additional: Option<Box<dyn Fn() -> (Element<'a, Message>, f32) + 'a>>,
     pub has_open_tabs: bool,
 }
 
@@ -301,7 +302,7 @@ pub fn view<'a, Message: Clone + 'static>(
     event: fn(ResourceEvent) -> Message,
 ) -> Element<'a, Message> {
     let showing_subagents = resource_mode == ResourceBodyKind::Subagents;
-    let selector = responsive(move |size| {
+    let build_header = |inline| {
         header(
             resource_mode,
             fullscreen,
@@ -310,10 +311,19 @@ pub fn view<'a, Message: Clone + 'static>(
             subagent_refresh.clone(),
             &tabs,
             event,
-            size.width >= 560.0,
+            inline,
         )
-    })
-    .height(Length::Shrink);
+    };
+    let selector = if tabs.has_open_tabs && tabs.additional.is_some() {
+        let (inline, min_strip_width) = build_header(true);
+        Element::new(ResourceHeader {
+            layouts: [inline, build_header(false).0],
+            active: 0,
+            min_strip_width,
+        })
+    } else {
+        build_header(false).0
+    };
     let mut panel = column![container(selector).width(Length::Fill).padding([7, 8])];
     if showing_subagents {
         panel = panel.push(subagents::separator());
@@ -351,8 +361,8 @@ fn header<'a, Message: Clone + 'static>(
     subagent_refresh: Option<Message>,
     tabs: &ResourceTabs<'a, Message>,
     event: fn(ResourceEvent) -> Message,
-    wide: bool,
-) -> Element<'a, Message> {
+    inline: bool,
+) -> (Element<'a, Message>, f32) {
     let [fullscreen_icon, half_fullscreen_icon, collapse_icon] =
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
@@ -426,8 +436,11 @@ fn header<'a, Message: Clone + 'static>(
     if showing_subagents {
         controls = controls.push(subagents::refresh_button(i18n, subagent_refresh));
     }
-    let additional = tabs.additional.as_ref().map(|tabs| tabs());
-    match (tabs.has_open_tabs, wide, additional) {
+    let (additional, min_strip_width) = tabs.additional.as_ref().map_or((None, 0.0), |build| {
+        let (strip, width) = build();
+        (Some(strip), width)
+    });
+    let content = match (tabs.has_open_tabs, inline, additional) {
         (true, true, Some(additional)) => row![modes, additional, controls]
             .spacing(4)
             .align_y(iced::Alignment::Center)
@@ -450,6 +463,142 @@ fn header<'a, Message: Clone + 'static>(
             .align_y(iced::Alignment::Center)
             .width(Length::Fill)
             .into(),
+    };
+    (content, min_strip_width)
+}
+
+struct ResourceHeader<'a, Message> {
+    layouts: [Element<'a, Message>; 2],
+    active: usize,
+    min_strip_width: f32,
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for ResourceHeader<'_, Message> {
+    fn tag(&self) -> widget::tree::Tag {
+        widget::tree::Tag::of::<ResourceHeader<'static, ()>>()
+    }
+
+    fn children(&self) -> Vec<widget::Tree> {
+        self.layouts.iter().map(widget::Tree::new).collect()
+    }
+
+    fn diff(&self, tree: &mut widget::Tree) {
+        tree.diff_children(&self.layouts);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut widget::Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let inline =
+            self.layouts[0].as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        // The inline row gives its middle, fill-width tab strip whatever the other widgets leave.
+        if inline.children()[1].size().width >= self.min_strip_width {
+            self.active = 0;
+            inline
+        } else {
+            self.active = 1;
+            self.layouts[1].as_widget_mut().layout(&mut tree.children[1], renderer, limits)
+        }
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut widget::Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn widget::Operation,
+    ) {
+        self.layouts[self.active].as_widget_mut().operate(
+            &mut tree.children[self.active],
+            layout,
+            renderer,
+            operation,
+        );
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut widget::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.layouts[self.active].as_widget_mut().update(
+            &mut tree.children[self.active],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        tree: &widget::Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.layouts[self.active].as_widget().draw(
+            &tree.children[self.active],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &widget::Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.layouts[self.active].as_widget().mouse_interaction(
+            &tree.children[self.active],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'a>(
+        &'a mut self,
+        tree: &'a mut widget::Tree,
+        layout: Layout<'a>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
+        self.layouts[self.active].as_widget_mut().overlay(
+            &mut tree.children[self.active],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 

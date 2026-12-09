@@ -80,6 +80,36 @@ fn work_resource_files_reuse_existing_file_manager_without_mutating_code_flags()
     assert_eq!(code_panel_snapshot(&app), before);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn work_resource_tabs_share_the_header_row_when_they_fit() {
+    use crate::app::{resource_tabs, state::LayoutPreference};
+
+    let renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .expect("tiny-skia headless renderer should be available");
+    let mut app = App::new().0;
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.mobile_layout.select(LayoutPreference::Desktop);
+    app.general_settings.desktop_locale = Default::default();
+    let _ = resource_tabs::update(&mut app, resource_tabs::Event::New);
+    let _ = resource_tabs::update(&mut app, resource_tabs::Event::New);
+    assert!(matches!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Dynamic(_)));
+
+    let mut element = work_resources::view(&app, WorkspaceMode::Work, false);
+    let mut tree = Tree::new(element.as_widget());
+    let mut header_height = |width| {
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, VIEWPORT.height));
+        let panel = element.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        panel.children()[0].children()[0].size().height
+    };
+    assert_eq!(header_height(470.0), 42.0);
+    assert!(header_height(300.0) > 42.0);
+    assert_eq!(header_height(470.0), 42.0);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn shared_resource_panel_draws_in_work_and_code_modes_in_both_themes() {
     let mut renderer =

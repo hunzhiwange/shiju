@@ -212,7 +212,7 @@ build_acp_binary() {
   build_windows_package -p vw-acp --bin acp --all-features
 }
 
-verify_prebuilt_architecture() {
+verify_prebuilt_executables() {
   "$(python_bin)" - "$TARGET" "$BIN_DIR" "$@" <<'PY'
 from pathlib import Path
 import sys
@@ -229,15 +229,27 @@ for name in names:
             sys.exit(f"Error: invalid prebuilt Windows executable: {path}")
         offset = int.from_bytes(dos[60:64], "little")
         executable.seek(offset)
-        pe = executable.read(26)
-        if offset < 64 or len(pe) != 26 or pe[:4] != b"PE\0\0":
+        pe = executable.read(24)
+        if offset < 64 or len(pe) != 24 or pe[:4] != b"PE\0\0":
             sys.exit(f"Error: invalid prebuilt Windows executable: {path}")
         if int.from_bytes(pe[4:6], "little") != machines[target]:
             sys.exit(f"Error: prebuilt executable architecture does not match {target}: {path}")
         optional_size = int.from_bytes(pe[20:22], "little")
         flags = int.from_bytes(pe[22:24], "little")
-        if optional_size < 112 or not flags & 2 or flags & 0x2000 or pe[24:26] != b"\x0b\x02":
+        optional_header = executable.read(112)
+        if (
+            optional_size < 112 or len(optional_header) != 112
+            or not flags & 2 or flags & 0x2000 or optional_header[:2] != b"\x0b\x02"
+        ):
             sys.exit(f"Error: invalid prebuilt Windows executable: {path}")
+        if name == "shi-ju.exe":
+            # SizeOfStackReserve is an eight-byte field at offset 72 in PE32+.
+            stack_reserve = int.from_bytes(optional_header[72:80], "little")
+            if stack_reserve < 8 * 1024 * 1024:
+                sys.exit(
+                    "Error: desktop executable requires at least 8 MiB of stack reserve, "
+                    f"found {stack_reserve} bytes: {path}"
+                )
 PY
 }
 
@@ -260,7 +272,7 @@ main() {
         exit 1
       fi
     done
-    verify_prebuilt_architecture "${required_binaries[@]}"
+    verify_prebuilt_executables "${required_binaries[@]}"
     echo "Packaging prebuilt Windows binaries from $BIN_DIR..."
   fi
 

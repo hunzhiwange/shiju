@@ -16,12 +16,15 @@ REPO = Path(__file__).resolve().parents[2]
 MACHINES = {"x86_64-pc-windows-msvc": 0x8664, "aarch64-pc-windows-msvc": 0xAA64}
 
 
-def fixture_pe(target, name):
+def fixture_pe(target, name, *, stack_reserve=None):
     dos = bytearray(64)
     dos[:2] = b"MZ"
     dos[60:64] = (64).to_bytes(4, "little")
-    pe = struct.pack("<4sH14xHHH", b"PE\0\0", MACHINES[target], 112, 2, 0x20B)
-    return bytes(dos) + pe + name.encode()
+    pe = struct.pack("<4sH14xHH", b"PE\0\0", MACHINES[target], 112, 2)
+    if stack_reserve is None:
+        stack_reserve = (8 if name == "shi-ju.exe" else 1) * 1024 * 1024
+    optional_header = struct.pack("<H70xQ32x", 0x20B, stack_reserve)
+    return bytes(dos) + pe + optional_header + name.encode()
 
 
 class WindowsBundleTests(unittest.TestCase):
@@ -61,6 +64,17 @@ class WindowsBundleTests(unittest.TestCase):
                         for name in binaries:
                             self.assertEqual(archive.read(name), fixture_pe(target, name))
                     shutil.rmtree(output)
+                    if mode == "app":
+                        desktop = binary_dir / "shi-ju.exe"
+                        desktop.write_bytes(fixture_pe(target, desktop.name, stack_reserve=1024 * 1024))
+                        result = subprocess.run(
+                            ["bash", str(REPO / "scripts/bundle_windows.sh")],
+                            cwd=root, env=env, capture_output=True, text=True, check=False,
+                        )
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn("requires at least 8 MiB of stack reserve, found 1048576 bytes", result.stderr)
+                        self.assertFalse(output.exists())
+                        desktop.write_bytes(fixture_pe(target, desktop.name))
                     for name in binaries:
                         with self.subTest(missing=name):
                             (binary_dir / name).unlink()

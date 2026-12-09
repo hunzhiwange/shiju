@@ -67,12 +67,6 @@ fn try_compile_windows_resource(compiler: &str, rc_path: &Path, res_path: &Path)
 }
 
 fn embed_windows_icon(manifest_dir: &Path, out_dir: &Path) {
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
-        || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
-    {
-        return;
-    }
-
     println!("cargo:rerun-if-env-changed=PATH");
 
     let icon_png = manifest_dir.join("../../assets/logo/logo.png");
@@ -123,9 +117,17 @@ fn embed_windows_icon(manifest_dir: &Path, out_dir: &Path) {
 }
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
+    {
+        return;
+    }
+
+    // cargo-dist sets RUSTFLAGS for the static CRT, overriding .cargo/config.toml.
+    // Reserve 8 MiB for the desktop startup path, which exceeds the default 1 MiB.
+    println!("cargo:rustc-link-arg-bin=shi-ju=/STACK:8388608");
+
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
-
     embed_windows_icon(&manifest_dir, &out_dir);
-
 }

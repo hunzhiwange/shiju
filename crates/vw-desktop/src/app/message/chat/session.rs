@@ -1,6 +1,7 @@
 //! 处理聊天会话相关应用消息。
 //! 本模块协调用户输入、会话缓存和网关持久化。
 
+use desktop_session::message::chat::request::MediaOperation;
 use desktop_session::message::chat::session::{
     normalize_delegate_agent,
 };
@@ -613,7 +614,6 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
         use desktop_session::message::chat::{
             request::MediaModelChoice, session::is_supported_image_attachment,
         };
-        use vw_gateway_client::media::MediaOperation;
         let edit_image_count = if pending.selection.operation() == MediaOperation::ImageEdit {
             super::media_jobs::local_edit_images(&app.session_state.files).count()
         } else {
@@ -704,8 +704,6 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
             reasoning_effort,
         })),
         SendInputEffect::Send(mut item) => {
-            use vw_gateway_client::media::MediaOperation;
-
             match item.media_model.as_ref().map(|pending| pending.selection.operation()) {
                 None => item.model = model,
                 Some(MediaOperation::VideoUnderstand | MediaOperation::AudioTranscribe) => {

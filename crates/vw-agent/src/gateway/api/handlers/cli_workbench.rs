@@ -418,6 +418,9 @@ async fn start(
     let scope = project_scope(tenant.clone(), project)?;
     let capabilities = capabilities(&request.target);
     authority.require_target(&request.target)?;
+    if let Some(prompt) = &request.initial_prompt {
+        validate_initial_prompt(&request.target, request.auto_resume, prompt)?;
+    }
     if request.auto_resume {
         if matches!(&request.target, CliWorkbenchTarget::Acp { .. }) {
             authority.require()?;
@@ -502,7 +505,7 @@ async fn start(
         return recovery::start(scope, id, directory, request.target, authority).await;
     }
     let (CliWorkbenchTarget::Acp { agent }, Some(acp)) = (&request.target, request.acp) else {
-        return terminal::start(scope, project.id, directory, id, request.target, request.ssh_surface, authority).await;
+        return terminal::start(scope, directory, id, request.target, request.ssh_surface, request.initial_prompt, authority).await;
     };
     let workspace = directory.clone();
     let expected_project = project.id.clone();
@@ -557,6 +560,17 @@ async fn start(
         return recovery_acp::start(session, authority).await;
     }
     insert_session(session, None)
+}
+
+fn validate_initial_prompt(target: &CliWorkbenchTarget, auto_resume: bool, prompt: &str) -> Result<(), WorkbenchError> {
+    let invalid = |message| error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, message);
+    if !matches!(target, CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex") || auto_resume {
+        return Err(invalid("initial prompt requires a new non-resumable native Codex terminal"));
+    }
+    if prompt.trim().is_empty() || prompt.len() > MAX_TEXT || prompt.contains('\0') {
+        return Err(invalid("invalid initial Codex prompt"));
+    }
+    Ok(())
 }
 
 async fn validate_acp_start(

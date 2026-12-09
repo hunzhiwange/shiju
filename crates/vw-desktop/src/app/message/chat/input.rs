@@ -128,7 +128,7 @@ pub(crate) fn employee_commands_available(app: &App) -> bool {
 /// out of transcript chunk preparation, even while the streaming tail is dirty.
 pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
-    if matches!(message, ChatMessage::SelectComputerControl) {
+    if matches!(message, ChatMessage::SelectComputerControl | ChatMessage::WorkbenchNativeTaskEdited(_)) {
         return true;
     }
     matches!(
@@ -239,6 +239,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::WorkbenchTaskAgentsLoaded(id, result) => workbench_task::agents_loaded(app, id, result),
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::WorkbenchTaskModelSelected(model) => workbench_task::select_model(app, model),
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::WorkbenchNativeTaskEdited(action) => workbench_task::edit_native_task(app, action),
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::PublishWorkbenchNativeTask => workbench_task::publish_native_task(app),
         #[cfg(target_arch = "wasm32")]
         ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
         | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)

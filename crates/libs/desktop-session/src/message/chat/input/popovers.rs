@@ -15,6 +15,10 @@ pub enum WorkbenchTaskSchedulerPage {
     Agents { source: AcpModelSource, catalog: WorkbenchTaskAgentCatalog },
     Managed(WorkbenchTaskAgent),
     Models { agent: WorkbenchTaskAgent, query: String },
+    NativeCodex {
+        editor: iced::widget::text_editor::Content,
+        submission: Option<iced::widget::Id>,
+    },
 }
 
 #[derive(Debug, Clone)]

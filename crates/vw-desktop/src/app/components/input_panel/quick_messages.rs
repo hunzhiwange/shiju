@@ -66,6 +66,10 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
             Message::Chat(message::ChatMessage::WorkbenchTaskModelSelected(model))
         }
         #[cfg(not(target_arch = "wasm32"))]
+        Local::WorkbenchNativeTaskEdited(action) => Message::Chat(message::ChatMessage::WorkbenchNativeTaskEdited(action)),
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::PublishWorkbenchNativeTask => Message::Chat(message::ChatMessage::PublishWorkbenchNativeTask),
+        #[cfg(not(target_arch = "wasm32"))]
         Local::MediaPromptSelected(prompt) => Message::Chat(message::ChatMessage::MediaPromptSelected(prompt)),
         #[cfg(not(target_arch = "wasm32"))]
         Local::OpenMediaModelPicker(operation) => crate::app::message::chat::media_jobs::message(

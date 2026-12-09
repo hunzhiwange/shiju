@@ -143,6 +143,9 @@ pub struct StartCliWorkbenchSession {
     /// Opt in only after the gateway advertises this target in its recovery API.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_resume: bool,
+    /// Starts the first turn of a new native Codex terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_prompt: Option<String>,
 }
 
 /// State for the authenticated project selected by the `project` query parameter.

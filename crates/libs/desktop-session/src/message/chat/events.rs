@@ -35,6 +35,10 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     WorkbenchTaskSchedulerPageChanged(Option<WorkbenchTaskSchedulerPage>),
     WorkbenchTaskAgentsLoaded(iced::widget::Id, Result<Vec<WorkbenchTaskAgent>, ()>),
     WorkbenchTaskModelSelected(Option<String>),
+    #[cfg(not(target_arch = "wasm32"))]
+    WorkbenchNativeTaskEdited(iced::widget::text_editor::Action),
+    #[cfg(not(target_arch = "wasm32"))]
+    PublishWorkbenchNativeTask,
     MediaPromptSelected(String),
     SelectVideoEditorSkill,
     SelectAppDevelopmentSkill,

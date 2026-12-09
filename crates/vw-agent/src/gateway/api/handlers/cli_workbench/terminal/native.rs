@@ -72,11 +72,11 @@ impl Pty {
 
 pub(in super::super) async fn start(
     scope: ProjectScope,
-    project_id: String,
     directory: String,
     id: String,
     target: CliWorkbenchTarget,
     ssh_surface: Option<SshSessionSurface>,
+    initial_prompt: Option<String>,
     authority: Authority,
 ) -> Result<(StatusCode, Json<CliWorkbenchSession>), WorkbenchError> {
     let child_access = if matches!(&target, CliWorkbenchTarget::NativeCli { .. } | CliWorkbenchTarget::ManagedCodex { .. }) {
@@ -108,6 +108,9 @@ pub(in super::super) async fn start(
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let command = terminal_command(&launch_scope, &launch_target, &cwd)?;
         let mut command = command;
+        if let Some(prompt) = initial_prompt {
+            command.arg("--").arg(prompt);
+        }
         set_child_context(&mut command, context);
         let size = PtySize { rows: 24, cols: 80 };
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -120,7 +123,7 @@ pub(in super::super) async fn start(
     .map_err(|_| unavailable())??;
     let info = CliWorkbenchSession {
         id,
-        project_id,
+        project_id: scope.project_id().as_ref().to_owned(),
         directory,
         capabilities: capabilities(&target),
         agent_activity: None,

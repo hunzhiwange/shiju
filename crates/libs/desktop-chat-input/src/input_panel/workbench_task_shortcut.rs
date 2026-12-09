@@ -6,10 +6,10 @@ use desktop_session::message::chat::input::popovers::{
 use desktop_settings_providers::state::{ModelSettingsState, ProviderModelsSummary};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_muted_text_style,
-    settings_text_input_style,
+    primary_action_btn_style, settings_text_editor, settings_text_input_style,
 };
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Id, column, container, scrollable, text, text_input};
+use iced::widget::{Id, button, column, container, scrollable, text, text_editor, text_input};
 use iced::{Element, Length};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 
@@ -19,6 +19,7 @@ use super::quick_message::Message;
 
 pub const SEARCH_ID: &str = "workbench-task-model-search";
 pub const RESULTS_ID: &str = "workbench-task-model-results";
+pub const NATIVE_TASK_EDITOR_ID: &str = "workbench-native-task-editor";
 
 #[derive(Clone, Copy)]
 pub struct Scheduler<'a> {
@@ -32,15 +33,11 @@ pub(super) fn view(i18n: I18n, scheduler: Scheduler<'_>) -> Element<'_, Message>
         Page::Agents { source, catalog } => agents(i18n, *source, catalog),
         Page::Managed(agent) => managed(i18n, agent),
         Page::Models { agent, query } => model_picker(i18n, scheduler.models, agent, query),
+        Page::NativeCodex { editor, submission } => native_task(i18n, editor, submission.is_some()),
     }
 }
 
 fn modes(i18n: I18n) -> Element<'static, Message> {
-    let native_prompt = task_prompt(
-        i18n,
-        "请使用 shiju-cli-workbench 技能处理本条消息中的任务。先用 shiju workbench list 核对当前项目和工作目录。为每项独立任务运行 `%s`，沿用本机 Codex 的登录和模型设置。将任务分别投放为草稿，列出对应终端，并提醒我审阅后手动提交。缺少任务内容时，请先询问。",
-        "shiju workbench start codex --engine native --yes",
-    );
     column![
         submenu_header(
             i18n.__("工作台任务调度"),
@@ -60,12 +57,39 @@ fn modes(i18n: I18n) -> Element<'static, Message> {
         ),
         shortcut_item(
             i18n.__("Codex 原生终端"),
-            Some(i18n.__("投放草稿，由你在终端提交").into()),
+            Some(i18n.__("发布后直接执行").into()),
             Icon::Terminal,
-            Some(Message::MediaPromptSelected(native_prompt)),
+            Some(Message::WorkbenchTaskSchedulerPageChanged(Some(Page::NativeCodex {
+                editor: text_editor::Content::new(),
+                submission: None,
+            }))),
         ),
     ]
     .spacing(5)
+    .width(Length::Fill)
+    .into()
+}
+
+fn native_task<'a>(i18n: I18n, content: &'a text_editor::Content, submitting: bool) -> Element<'a, Message> {
+    let editor = settings_text_editor(content)
+        .id(Id::new(NATIVE_TASK_EDITOR_ID))
+        .placeholder(i18n.__("输入任务内容"))
+        .height(112);
+    let editor = if submitting { editor } else { editor.on_action(Message::WorkbenchNativeTaskEdited) };
+    let label = if submitting { "正在发布…" } else { "发布并执行" };
+    let publish = button(text(i18n.__(label)))
+        .padding([7, 12])
+        .style(primary_action_btn_style)
+        .on_press_maybe((!submitting && !content.text().trim().is_empty()).then_some(Message::PublishWorkbenchNativeTask));
+    column![
+        submenu_header(
+            i18n.__("Codex 原生终端"),
+            (!submitting).then_some(Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Modes))),
+        ),
+        editor,
+        publish,
+    ]
+    .spacing(7)
     .width(Length::Fill)
     .into()
 }

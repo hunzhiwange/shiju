@@ -51,7 +51,7 @@ enum WorkbenchCommand {
         #[command(subcommand)]
         target: StartTarget,
     },
-    /// Send UTF-8 text from stdin to a session. Requires --yes.
+    /// Send UTF-8 text from stdin. ACP runs a turn and terminal targets receive a draft. Requires --yes.
     Send {
         session_id: String,
         /// Unique request ID chosen before sending. Reuse it when checking this delivery.
@@ -81,6 +81,9 @@ enum StartTarget {
         /// Override the configured gateway model as provider/model. Requires --engine acp.
         #[arg(long)]
         model: Option<String>,
+        /// Read the first task as UTF-8 from stdin and run it immediately in a new native terminal.
+        #[arg(long)]
+        prompt_stdin: bool,
     },
     /// Start an auxiliary session using a configured ACP agent profile.
     Acp {
@@ -121,24 +124,33 @@ impl ModelSource {
 }
 
 impl StartTarget {
-    fn into_request(self, directory: Option<&str>) -> Result<StartCliWorkbenchSession, Failure> {
-        let (target, acp) = match self {
-            Self::Codex { engine: CodexEngine::Native, model: None } => {
-                (CliWorkbenchTarget::NativeCli { app_id: "codex".into() }, None)
+    fn into_request(self, directory: Option<&str>, stdin: &mut impl Read) -> Result<StartCliWorkbenchSession, Failure> {
+        let (target, acp, initial_prompt) = match self {
+            Self::Codex { engine: CodexEngine::Native, model: None, prompt_stdin } => {
+                let initial_prompt = prompt_stdin.then(|| read_message(stdin)).transpose()?;
+                if initial_prompt.as_deref().is_some_and(|prompt| prompt.contains('\0')) {
+                    return Err(Failure::invalid("initial Codex prompt must not contain NUL"));
+                }
+                (CliWorkbenchTarget::NativeCli { app_id: "codex".into() }, None, initial_prompt)
             }
             Self::Codex { engine: CodexEngine::Native, .. } => {
                 return Err(Failure::invalid("--model requires --engine acp"));
             }
-            Self::Codex { engine: CodexEngine::Acp, model } => (
+            Self::Codex { engine: CodexEngine::Acp, prompt_stdin: true, .. } => {
+                return Err(Failure::invalid("--prompt-stdin requires --engine native"));
+            }
+            Self::Codex { engine: CodexEngine::Acp, model, .. } => (
                 CliWorkbenchTarget::Acp { agent: "acp-codex".into() },
                 Some(CliWorkbenchAcpOptions { model_source: AcpModelSource::SessionModel, model }),
+                None,
             ),
             Self::Acp { agent, model_source, model } => (
                 CliWorkbenchTarget::Acp { agent },
                 Some(model_source.options(model)?),
+                None,
             ),
-            Self::NativeCli { app_id } => (CliWorkbenchTarget::NativeCli { app_id }, None),
-            Self::Shell => (CliWorkbenchTarget::Shell, None),
+            Self::NativeCli { app_id } => (CliWorkbenchTarget::NativeCli { app_id }, None, None),
+            Self::Shell => (CliWorkbenchTarget::Shell, None, None),
         };
         Ok(StartCliWorkbenchSession {
             target,
@@ -146,6 +158,7 @@ impl StartTarget {
             ssh_surface: None,
             acp,
             auto_resume: false,
+            initial_prompt,
         })
     }
 }
@@ -319,23 +332,11 @@ async fn execute(
     match args.command {
         WorkbenchCommand::List => encode(&client.cli_workbench_list(&project).await?),
         WorkbenchCommand::Start { target } => {
-            let request = target.into_request(args.options.directory())?;
+            let request = target.into_request(args.options.directory(), stdin)?;
             encode(&client.cli_workbench_start(&project, &request).await?)
         }
         WorkbenchCommand::Send { session_id, request_id } => {
-            let mut bytes = Vec::new();
-            stdin
-                .take(MAX_TEXT_BYTES + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|_| Failure::invalid("could not read message from stdin"))?;
-            if bytes.len() as u64 > MAX_TEXT_BYTES {
-                return Err(Failure::invalid("message exceeds 65536 UTF-8 bytes"));
-            }
-            let text =
-                String::from_utf8(bytes).map_err(|_| Failure::invalid("message must use UTF-8"))?;
-            if text.trim().is_empty() {
-                return Err(Failure::invalid("message must not be blank"));
-            }
+            let text = read_message(stdin)?;
             let request = SendCliWorkbenchMessage { request_id, text };
             encode(&client.cli_workbench_send(&project, &session_id, &request).await?)
         }
@@ -346,6 +347,22 @@ async fn execute(
             encode(&wait(&client, &project, &delivery, Duration::from_secs(timeout_secs)).await?)
         }
     }
+}
+
+fn read_message(stdin: &mut impl Read) -> Result<String, Failure> {
+    let mut bytes = Vec::new();
+    stdin
+        .take(MAX_TEXT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Failure::invalid("could not read message from stdin"))?;
+    if bytes.len() as u64 > MAX_TEXT_BYTES {
+        return Err(Failure::invalid("message exceeds 65536 UTF-8 bytes"));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| Failure::invalid("message must use UTF-8"))?;
+    if text.trim().is_empty() {
+        return Err(Failure::invalid("message must not be blank"));
+    }
+    Ok(text)
 }
 
 async fn receive(

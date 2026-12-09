@@ -8,7 +8,7 @@ use std::time::Duration;
 use clap::Parser;
 use serde_json::{Value, json};
 
-use super::run_with_io;
+use super::{MAX_TEXT_BYTES, run_with_io};
 use crate::session_tests::{RecordedRequest, read_request};
 use crate::test_cli::{Cli, Commands};
 
@@ -146,6 +146,40 @@ async fn cli_workbench_codex_defaults_to_native_and_supports_managed_models() {
         json!({"target": acp, "directory": null,
             "acp": {"model_source": "session_model", "model": "custom/team/model"}})
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cli_workbench_codex_prompt_stdin_starts_a_native_turn() {
+    let target = json!({"kind": "native_cli", "app_id": "codex"});
+    let (port, requests) = serve([Reply::json("201 Created", json!({
+        "id": SESSION_ID, "project_id": "demo", "directory": "/demo",
+        "target": target, "state": "running",
+        "capabilities": {"available": true, "terminal": true, "delivery": "draft"}
+    }))]);
+
+    let prompt = "--示例\n帮我写5篇50字的文章。\n";
+    let args = ["start", "codex", "--prompt-stdin", "--yes"];
+    let oversized = vec![b'a'; MAX_TEXT_BYTES as usize + 1];
+    for (args, input) in [
+        (&args[..3], prompt.as_bytes()),
+        (&["start", "codex", "--engine", "acp", "--prompt-stdin", "--yes"], prompt.as_bytes()),
+        (&args, &b" \n"[..]),
+        (&args, &b"x\0y"[..]),
+        (&args, &b"\xff"[..]),
+        (&args, &oversized[..]),
+    ] {
+        let (result, output) = run(port, args, input, None).await;
+        assert!(result.is_err());
+        assert_eq!(output["error"]["code"], "invalid_request");
+    }
+    assert!(matches!(requests.try_recv(), Err(mpsc::TryRecvError::Empty)));
+
+    let (result, output) = run(port, &args, prompt.as_bytes(), None).await;
+    result.unwrap();
+    assert_eq!(output["result"]["id"], SESSION_ID);
+    let request = next_request(&requests);
+    assert_eq!(request.path, SESSIONS);
+    assert_eq!(request.body, json!({"target": target, "directory": null, "initial_prompt": prompt}));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -406,6 +440,7 @@ fn message(state: &str, revision: u64, output: &str) -> Value {
         "id": {"request_id": REQUEST_ID, "sender_user_id": "fixture-user", "target_session_id": SESSION_ID},
         "turn_id": "turn-a",
         "state": state,
+        "manual_submission": state == "pending_submission",
         "revision": revision,
         "approval_request_id": null,
         "approval_history": [],

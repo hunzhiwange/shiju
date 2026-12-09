@@ -22,6 +22,7 @@ pub(in crate::app) mod workspace;
 
 pub(super) use update::select_directory;
 pub(crate) use update::{Action, Event, load_agent_profiles};
+pub(in crate::app) use update::{error_label, native_codex_target};
 pub(crate) use view::{
     terminal_gateway_tabs, terminal_gateway_view, terminal_launch_menu, terminal_overlay, view,
 };
@@ -133,6 +134,7 @@ pub(crate) struct Workbench {
     recovery_discovering: bool,
     client: Option<vw_gateway_client::GatewayClient>,
     selected: Option<String>,
+    published_session: Option<SessionKey>,
     preferred_directory: Option<String>,
     require_preferred_project: bool,
     terminal_directory: Option<String>,

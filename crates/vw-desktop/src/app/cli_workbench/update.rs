@@ -109,6 +109,7 @@ pub(crate) enum Event {
     Recovery(super::recovery::Event),
     Open { backend: Option<String>, native_app: Option<String> },
     OpenProject(String),
+    NativeTaskPublished(iced::widget::Id, Result<CliWorkbenchSession, &'static str>),
     OpenSsh,
     Tick,
     TerminalTick,
@@ -203,6 +204,36 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     use crate::app::Screen;
     use crate::app::workbench_projects;
 
+    let published = if let Event::NativeTaskPublished(submission_id, result) = &event {
+        use desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage;
+        use crate::app::state::ToastKind;
+
+        let popovers = &mut app.session_state.input_popovers;
+        let current_submission = matches!(
+            &popovers.workbench_task_scheduler,
+            Some(WorkbenchTaskSchedulerPage::NativeCodex { submission, .. })
+                if submission.as_ref() == Some(submission_id)
+        );
+        match result {
+            Ok(session) if current_submission => {
+                popovers.set_media_shortcuts(false);
+                Some(session.clone())
+            }
+            Ok(_) => return app.show_localized_toast(ToastKind::Success, "Codex 任务已发布", vec![]),
+            Err(error) => {
+                if current_submission
+                    && let Some(WorkbenchTaskSchedulerPage::NativeCodex { submission, .. }) =
+                        &mut popovers.workbench_task_scheduler
+                {
+                    *submission = None;
+                }
+                return app.show_localized_toast(ToastKind::Error, error, vec![]);
+            }
+        }
+    } else {
+        None
+    };
+
     let navigation_target = match surface {
         Surface::Workbench => Some((Screen::CliWorkbench, TAB_ID, "我的工作台")),
         Surface::Terminal => None,
@@ -224,7 +255,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         return rejection;
     }
     if let Some((screen, tab_id, title)) = navigation_target
-        && matches!(&event, Event::Open { .. } | Event::OpenProject(_))
+        && (published.is_some() || matches!(&event, Event::Open { .. } | Event::OpenProject(_)))
     {
         let navigation = &mut app.navigation_tabs;
         if !navigation.open_tabs.iter().any(|tab| tab.id == tab_id) {
@@ -288,17 +319,24 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     let open = match &event {
         Event::Open { backend, native_app } => Some((backend.clone(), native_app.clone(), None)),
         Event::OpenProject(directory) => Some((None, None, Some(directory.clone()))),
+        Event::NativeTaskPublished(..) => published.as_ref().map(|session| (None, None, Some(session.directory.clone()))),
         _ => None,
     };
     if let Some((backend, native_app, directory)) = open {
         let linked = app.workbench_projects.linked_directory().map(str::to_owned);
-        let explicit = directory.clone();
+        let explicit = directory.clone().filter(|_| published.is_none());
         let directory = directory.or(linked);
         bind_scope(state);
+        state.published_session = published.as_ref().map(|session| SessionKey {
+            project: session.project_id.clone(),
+            session: session.id.clone(),
+        });
         state.backend = backend;
         state.native_app = native_app;
-        state.require_preferred_project = directory.is_some();
-        if let Some(directory) = directory.as_deref() {
+        state.require_preferred_project = directory.is_some() && published.is_none();
+        if let Some(session) = &published {
+            state.selected = Some(session.project_id.clone());
+        } else if let Some(directory) = directory.as_deref() {
             state.selected = state.projects.iter()
                 .find(|(_, project)| project.directory == directory)
                 .map(|(id, _)| id.clone());
@@ -311,7 +349,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         } else {
             directory
         };
-        state.default_shell_pending = true;
+        state.default_shell_pending = published.is_none();
         state.dialog = None;
         state.agent_menu = None;
         state.agents.clear();
@@ -533,6 +571,7 @@ pub(super) fn bind_scope(state: &mut Workbench) -> bool {
     state.legacy_projects = false;
     state.legacy_poll_cursor = 0;
     state.selected = None;
+    state.published_session = None;
     state.preferred_directory = None;
     state.require_preferred_project = false;
     state.agents.clear();
@@ -950,13 +989,20 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     state.legacy_poll_cursor = 0;
                     let apply_sessions = !legacy && session_epoch == state.epoch;
                     apply_projects(state, snapshot, apply_sessions);
+                    let select = if apply_sessions {
+                        state.published_session.take().map_or_else(Task::none, |key| {
+                            Task::done(state.surface.message(Event::Window(id, Action::SelectSession(key))))
+                        })
+                    } else {
+                        Task::none()
+                    };
                     let shell = if apply_sessions {
                         start_default_shell(state, id, visible)
                     } else {
                         Task::none()
                     };
                     let sessions = if legacy { refresh_sessions(state, id) } else { refresh_details(state, id) };
-                    return Task::batch([load_agents(state, id), sessions, shell]);
+                    return Task::batch([load_agents(state, id), sessions, shell, select]);
                 }
                 Err(code @ (Code::Unauthorized | Code::Disconnected)) => state.error = Some(error_label(code)),
                 Err(_) => state.error = Some("无法读取工作台项目"),
@@ -1773,7 +1819,7 @@ pub(super) fn start_default_shell(state: &mut Workbench, id: window::Id, visible
     start(state, id, CliWorkbenchTarget::Shell, pane, None, None, false)
 }
 
-pub(super) fn native_codex_target() -> CliWorkbenchTarget {
+pub(in crate::app) fn native_codex_target() -> CliWorkbenchTarget {
     CliWorkbenchTarget::NativeCli { app_id: super::CODEX_APP_ID.into() }
 }
 
@@ -1935,7 +1981,7 @@ pub(super) fn start(
     let generation = state.scope_generation;
     state.error = None;
     let ssh_surface = matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface());
-    let request = StartCliWorkbenchSession { target, directory, ssh_surface, acp, auto_resume };
+    let request = StartCliWorkbenchSession { target, directory, ssh_surface, acp, auto_resume, initial_prompt: None };
     Task::perform(
         async move {
             let result = client.cli_workbench_start(&project, &request).await;
@@ -2044,6 +2090,7 @@ fn reopen_saved_session(
         target,
         acp,
         auto_resume: false,
+        initial_prompt: None,
     };
     state.starting = true;
     let generation = state.scope_generation;
@@ -2241,7 +2288,7 @@ fn approve(
     )
 }
 
-pub(super) fn error_label(code: Code) -> &'static str {
+pub(in crate::app) fn error_label(code: Code) -> &'static str {
     match code {
         Code::InvalidRequest => "工作台请求无效",
         Code::NotFound | Code::Closed => "工作台会话或请求已结束",

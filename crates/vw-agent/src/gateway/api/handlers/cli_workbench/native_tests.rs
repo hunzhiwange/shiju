@@ -9,6 +9,25 @@ use super::*;
 
 const CAPABILITY: &str = "/cli-workbench/terminal-capability";
 
+#[test]
+fn cli_workbench_initial_prompt_requires_a_new_native_codex_terminal() {
+    let codex = CliWorkbenchTarget::NativeCli { app_id: "codex".into() };
+    let claude = CliWorkbenchTarget::NativeCli { app_id: "claude".into() };
+    let acp = CliWorkbenchTarget::Acp { agent: "acp-codex".into() };
+    assert!(validate_initial_prompt(&codex, false, "--flag\n帮我写5篇50字的文章").is_ok());
+    for (target, resume, prompt) in [
+        (&codex, true, "write"),
+        (&claude, false, "write"),
+        (&acp, false, "write"),
+        (&CliWorkbenchTarget::Shell, false, "write"),
+        (&codex, false, " \n "),
+        (&codex, false, "x\0y"),
+        (&codex, false, &"x".repeat(MAX_TEXT + 1)),
+    ] {
+        assert_eq!(validate_initial_prompt(target, resume, prompt).unwrap_err().0, StatusCode::BAD_REQUEST);
+    }
+}
+
 #[tokio::test]
 async fn cli_workbench_native_capability_requires_a_direct_local_gateway() {
     let tenant = TenantScope::new("native-fixture", "capability").unwrap();

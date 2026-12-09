@@ -171,9 +171,9 @@ pub(super) async fn start(
     _: ProjectScope,
     _: String,
     _: String,
-    _: String,
     _: CliWorkbenchTarget,
     _: Option<SshSessionSurface>,
+    _: Option<String>,
     _: Authority,
 ) -> Result<(StatusCode, Json<CliWorkbenchSession>), WorkbenchError> {
     Err(unavailable())

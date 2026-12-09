@@ -22,6 +22,8 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AcpOptionsLoaded { .. } => Route::AcpOptions,
             #[cfg(not(target_arch = "wasm32"))]
             ChatMessage::SelectComputerControl => Route::Input,
+            #[cfg(not(target_arch = "wasm32"))]
+            ChatMessage::WorkbenchNativeTaskEdited(_) | ChatMessage::PublishWorkbenchNativeTask => Route::Input,
             // 输入相关消息：文本编辑、悬停状态、滚动、文件搜索、任务模式输入等
             ChatMessage::InputChanged(_)
             | ChatMessage::QuickMessageSelected(_)

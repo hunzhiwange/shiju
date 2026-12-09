@@ -242,7 +242,7 @@ pub(crate) fn native_model_help(
                 .on_press(Event::OpenUrlExternal(url.to_owned())),
         );
     }
-    settings_panel(section)
+    settings_panel(section).into()
 }
 
 fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Element<'a, Event> {

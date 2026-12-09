@@ -1226,30 +1226,46 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 drop(collapsed);
                 super::acp_inputs::settings::update(&mut app, messages.into_iter().next().unwrap());
 
-                let mut ui = scene(view(&app), &mut renderer, size);
-                let positions = geometry(&mut ui, &renderer);
-                // This is the primary red assertion before the card is wired.
-                positions.label(tr("原生模型配置帮助"));
+                let help_title = tr("原生模型配置帮助");
+                let copy_all = tr("复制全部");
+                let link = tr("查看官方说明");
+                let mut folded = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut folded, &renderer);
                 positions.label(tr("官方安装包 / 安装器"));
                 positions.label(tr("测试连接"));
                 positions.label(tr("未启用"));
                 positions.label(tr(crate::acp::acp_title(agent)));
-                for title in ["登录或配置供应商", "选择原生模型", "验证模型请求", "适用限制"]
-                {
-                    positions.label(tr(title));
-                }
+                assert!(!positions.labels.iter().any(|(label, _)| label == copy_all || label == link));
+                let point = positions.label(help_title).center() - positions.scroll_offset;
+                let messages = click(&mut folded, &mut renderer, point);
+                assert!(matches!(messages.as_slice(),
+                    [Message::Acp(AcpMessage::ToggleNativeModelHelp(key))] if key == agent));
+                drop(folded);
+                super::acp_inputs::settings::update(&mut app, messages.into_iter().next().unwrap());
+
                 let guide = crate::acp_native_model_help::guide(agent, locale).unwrap();
                 let other_guide = crate::acp_native_model_help::guide(other, locale).unwrap();
-                for body in [guide.auth, guide.model, guide.verify, guide.limit.unwrap()] {
-                    positions.label(body);
+                let mut ui = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut ui, &renderer);
+                let point = positions.label(copy_all).center() - positions.scroll_offset;
+                let messages = click(&mut ui, &mut renderer, point);
+                let [Message::CopyCode(copied)] = messages.as_slice() else {
+                    panic!("expected the native guide to be copied, got {messages:?}");
+                };
+                for (title, body) in [
+                    ("登录或配置供应商", guide.auth),
+                    ("选择原生模型", guide.model),
+                    ("验证模型请求", guide.verify),
+                    ("适用限制", guide.limit.unwrap()),
+                ] {
+                    assert!(copied.contains(&format!("{}\n{body}", tr(title))));
                 }
-                assert!(!positions.labels.iter().any(|(label, _)| label == other_guide.auth));
-                assert!(!positions.labels.iter().any(|(label, _)| label == other_guide.model));
+                assert!(!copied.contains(other_guide.auth));
+                assert!(!copied.contains(other_guide.model));
                 if agent == "opencode" {
                     assert!(guide.auth.contains("opencode auth login"));
                     assert!(guide.model.contains("/models"));
                 }
-                let link = tr("查看官方说明");
                 assert_eq!(positions.labels.iter().filter(|(label, _)| label == link).count(), 1);
                 // Draw every portion of the real page, including CJK prose and paths,
                 // using the existing fonts and software renderer before clicking the link.
@@ -1282,26 +1298,36 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                     reached,
                     "official link must be reachable for {agent}, {locale:?}, {width}"
                 );
+                drop(ui);
+
+                let mut ui = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut ui, &renderer);
+                let point = positions.label(help_title).center() - positions.scroll_offset;
+                let messages = click(&mut ui, &mut renderer, point);
+                assert!(matches!(messages.as_slice(),
+                    [Message::Acp(AcpMessage::ToggleNativeModelHelp(key))] if key == agent));
+                drop(ui);
+                super::acp_inputs::settings::update(&mut app, messages.into_iter().next().unwrap());
+                let mut folded = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut folded, &renderer);
+                positions.label(help_title);
+                assert!(!positions.labels.iter().any(|(label, _)| label == copy_all || label == link));
             }
 
-            // An already parsed guide without a public link renders only prose,
-            // including its limitations; it must not create an external action.
+            // A guide without a public link still supports copying.
             let guide = crate::acp_native_model_help::NativeModelGuide {
                 doc_url: None,
                 ..crate::acp_native_model_help::guide("opencode", locale).unwrap()
             };
             let element =
-                crate::acp_view::native_model_help(locale, guide).map(|event| match event {
-                    crate::message::Event::OpenUrlExternal(url) => Message::OpenUrlExternal(url),
+                crate::acp_view::native_model_help(locale, "opencode", true, guide).map(|event| match event {
+                    crate::message::Event::CopyText(text) => Message::CopyCode(text),
                     other => panic!("unexpected native help event {other:?}"),
                 });
             let mut ui = scene(element, &mut renderer, size);
             let positions = geometry(&mut ui, &renderer);
-            for body in [guide.auth, guide.model, guide.verify, guide.limit.unwrap()] {
-                positions.label(body);
-            }
+            positions.label(tr("复制全部"));
             assert!(!positions.labels.iter().any(|(label, _)| label == tr("查看官方说明")));
-            assert!(positions.focusable.is_empty(), "a linkless guide has no buttons");
             capture(
                 &mut ui,
                 &mut renderer,

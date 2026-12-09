@@ -105,10 +105,13 @@ pub(super) mod settings {
                     update_message(event),
                 );
             }
-            Message::Acp(event @ (AcpMessage::CancelEditor | AcpMessage::ToggleCardDetails(_))) => {
+            Message::Acp(event @ (
+                AcpMessage::CancelEditor | AcpMessage::ToggleCardDetails(_) | AcpMessage::ToggleNativeModelHelp(_)
+            )) => {
                 use crate::acp_update_message::AcpMessage as UpdateMessage;
                 let message = match event {
                     AcpMessage::ToggleCardDetails(agent) => UpdateMessage::ToggleCardDetails(agent),
+                    AcpMessage::ToggleNativeModelHelp(agent) => UpdateMessage::ToggleNativeModelHelp(agent),
                     _ => UpdateMessage::CancelEditor,
                 };
                 let mut agents = Vec::new();

@@ -12,6 +12,7 @@ pub enum AcpMessage {
     },
     InstallCancelFailed { id: String, message: String },
     ToggleCardDetails(String),
+    ToggleNativeModelHelp(String),
     ToggleInstallDetails(String),
     InstallInstructionsLoaded {
         agent: String,

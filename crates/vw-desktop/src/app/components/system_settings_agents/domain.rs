@@ -34,6 +34,7 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
             LocalAcp::InstallAgent(v0) => AcpMessage::InstallAgent(v0),
             LocalAcp::CancelInstall => AcpMessage::CancelInstall,
             LocalAcp::ToggleCardDetails(agent) => AcpMessage::ToggleCardDetails(agent),
+            LocalAcp::ToggleNativeModelHelp(agent) => AcpMessage::ToggleNativeModelHelp(agent),
             LocalAcp::ToggleInstallDetails(agent) => AcpMessage::ToggleInstallDetails(agent),
             LocalAcp::CancelDiagnostic => AcpMessage::CancelDiagnostic,
             LocalAcp::EditAgent(v0) => AcpMessage::EditAgent(v0),

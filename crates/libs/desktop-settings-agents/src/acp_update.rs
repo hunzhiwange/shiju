@@ -159,6 +159,12 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 Task::none()
             }
         }
+        AcpMessage::ToggleNativeModelHelp(agent) => {
+            if !app.state.native_model_help_expanded.remove(&agent) {
+                app.state.native_model_help_expanded.insert(agent);
+            }
+            Task::none()
+        }
         AcpMessage::ToggleInstallDetails(agent) => {
             if !app.state.install_expanded.insert(agent.clone()) {
                 app.state.install_expanded.remove(&agent);

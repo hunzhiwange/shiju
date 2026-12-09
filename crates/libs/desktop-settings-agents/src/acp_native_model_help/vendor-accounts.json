@@ -1,0 +1,200 @@
+[
+  {
+    "key": "auggie",
+    "doc_url": "https://github.com/augmentcode/auggie",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户执行 auggie login，按提示完成 Augment OAuth 登录。",
+      "model": "在该版交互界面选择账号提供的模型；若没有选模入口，先使用账号默认模型，不套用新版命令。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "模型可见性和调用额度以当前账号及组织授权为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶執行 auggie login，依提示完成 Augment OAuth 登入。",
+      "model": "在該版互動介面選擇帳號提供的模型；若沒有選模入口，先使用帳號預設模型，不套用新版命令。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "模型可見性及呼叫額度以目前帳號與組織授權為準。"
+    },
+    "en": {
+      "auth": "On the gateway host, run auggie login as the ACP process account and complete Augment OAuth sign-in.",
+      "model": "Choose an account model in the installed interactive interface. If no selector is offered, use the account default and consult that version’s help.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "Available models and usage allowances depend on the account and organization."
+    }
+  },
+  {
+    "key": "codebuddy",
+    "doc_url": "https://www.codebuddy.ai/docs/cli/quickstart",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 codebuddy，按提示选择与账号对应的站点或企业登录方式。",
+      "model": "在 CLI 中使用 /model 选择账号可用模型。自带 API 凭据的配置应查 CLI 环境变量文档，不把其他同名工具的配置复制过来。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "受控包是 @tencent-ai/codebuddy-code；站点、组织许可与 API 额度可能不同，IDE 登录不能代替核对 CLI 登录。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 codebuddy，依提示選擇與帳號對應的站點或企業登入方式。",
+      "model": "在 CLI 中使用 /model 選擇帳號可用模型。自備 API 憑證的設定應查 CLI 環境變數文件，不複製其他同名工具的設定。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "受控套件是 @tencent-ai/codebuddy-code；站點、組織授權與 API 額度可能不同，IDE 登入不能取代核對 CLI 登入。"
+    },
+    "en": {
+      "auth": "On the gateway host, run codebuddy as the ACP process account and choose the sign-in site or enterprise method matching your account.",
+      "model": "Use /model in the CLI to choose an available model. For your own API credentials, consult the CLI environment-variable reference.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "The managed package is @tencent-ai/codebuddy-code. Site, organization access, and API allowances vary; check CLI authentication separately from the IDE."
+    }
+  },
+  {
+    "key": "cursor",
+    "doc_url": "https://cursor.com/changelog/cli-jan-08-2026",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 cursor-agent，按该版终端提示完成 Cursor 登录。",
+      "model": "使用 cursor-agent --list-models 查看可用模型，再在交互界面选择；模型列表以当前账号实际返回为准。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "公开 CLI 发行说明仍可查；部分旧文档已跳转到其他产品。遇到不匹配的登录或模型说明，请核对安装版本与账号权益。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 cursor-agent，依該版終端提示完成 Cursor 登入。",
+      "model": "使用 cursor-agent --list-models 查看可用模型，再於互動介面選擇；模型清單以目前帳號實際回傳為準。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "公開 CLI 發行說明仍可查；部分舊文件已跳轉至其他產品。遇到不相符的登入或模型說明，請核對安裝版本與帳號權益。"
+    },
+    "en": {
+      "auth": "On the gateway host, start cursor-agent as the ACP process account and follow the installed version’s Cursor sign-in prompt.",
+      "model": "Run cursor-agent --list-models, then choose an available model in the interactive interface. Use the list actually returned for your account.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "The linked CLI release note remains available. Some old documentation redirects to another product; check the installed version and account access if instructions differ."
+    }
+  },
+  {
+    "key": "droid",
+    "doc_url": "https://docs.factory.com/droid-cli/quickstart",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 droid，按首次启动流程登录 Factory。",
+      "model": "用 /model 选择可用模型。使用自备密钥时，按该版 Factory BYOK 文档设置供应商、端点、模型和凭据，再检查模型是否出现。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "组织策略可能限制模型和自定义端点。独立 CLI 配置成功后仍需确认 ACP 新会话读取了同一账户的配置。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 droid，依首次啟動流程登入 Factory。",
+      "model": "用 /model 選擇可用模型。使用自備金鑰時，依該版 Factory BYOK 文件設定供應商、端點、模型及憑證，再檢查模型是否出現。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "組織政策可能限制模型與自訂端點。獨立 CLI 設定成功後仍須確認 ACP 新工作階段讀取了同一帳戶的設定。"
+    },
+    "en": {
+      "auth": "On the gateway host, start droid as the ACP process account and complete the Factory first-run sign-in.",
+      "model": "Use /model to select an available model. For BYOK, follow the installed version’s Factory instructions for provider, endpoint, model, and credentials.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "Organization policy may restrict models and endpoints. Confirm that a new ACP session reads the same account configuration after the standalone CLI works."
+    }
+  },
+  {
+    "key": "iflow",
+    "doc_url": "https://github.com/iflow-ai/iflow-cli/blob/4642808afbc6580ac117d930f6c64ac0d84955c7/docs_en/configuration/settings.md",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 iflow，完成其认证流程；也可按官方配置文档在 ~/.iflow/settings.json 设置所用认证类型及 apiKey、baseUrl。",
+      "model": "在同一配置中设置 modelName，并确认供应商支持该模型。检查项目 .iflow/settings.json、系统配置及 IFLOW_ 环境变量是否覆盖用户值。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "认证类型须与服务匹配；不要照抄文档内不一致的示例值。终端环境变量须由实际网关进程继承才能生效。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 iflow，完成其認證流程；亦可依官方設定文件在 ~/.iflow/settings.json 設定所用認證類型及 apiKey、baseUrl。",
+      "model": "在同一設定中設定 modelName，並確認供應商支援該模型。檢查專案 .iflow/settings.json、系統設定及 IFLOW_ 環境變數是否覆寫使用者值。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "認證類型須與服務相符；不要照抄文件內不一致的範例值。終端環境變數須由實際閘道程序繼承才會生效。"
+    },
+    "en": {
+      "auth": "On the gateway host, start iflow as the ACP process account and complete authentication, or configure its auth type, apiKey, and baseUrl in ~/.iflow/settings.json using the official guide.",
+      "model": "Set modelName for a model supported by that provider. Check project .iflow/settings.json, system settings, and IFLOW_ variables for overrides.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "Match the authentication type to the service; the source guide contains inconsistent example values. Environment variables must reach the actual gateway process."
+    }
+  },
+  {
+    "key": "kimi",
+    "doc_url": "https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 kimi，在交互界面输入 /login，按向导选择平台并完成认证。",
+      "model": "使用 /model 选择可用模型；使用外部供应商时，按 Kimi Code 的供应商配置说明填写端点、模型和凭据。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "这里指 Kimi Code CLI。模型列表受登录平台和账号权限影响；没有模型时先核对平台、凭据及该版供应商配置。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 kimi，在互動介面輸入 /login，依精靈選擇平台並完成認證。",
+      "model": "使用 /model 選擇可用模型；使用外部供應商時，依 Kimi Code 的供應商設定說明填寫端點、模型及憑證。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "此處指 Kimi Code CLI。模型清單受登入平台及帳號權限影響；沒有模型時先核對平台、憑證與該版供應商設定。"
+    },
+    "en": {
+      "auth": "On the gateway host, start kimi as the ACP process account and enter /login. Follow the wizard to choose a platform and authenticate.",
+      "model": "Use /model to choose an available model. For external providers, follow Kimi Code’s provider configuration guide for endpoint, model, and credentials.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "This entry covers Kimi Code CLI. If no models appear, check the selected platform, credentials, account access, and version-specific provider configuration."
+    }
+  },
+  {
+    "key": "kiro",
+    "doc_url": "https://kiro.dev/docs/reference/cli-commands/",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户执行 kiro-cli login。组织账号按管理员提供的 Identity Center 信息登录；远程终端可查看该版是否支持 --use-device-flow。",
+      "model": "在 kiro-cli chat 中选择可用模型；chat 的 --model 参数只设置该次终端会话，不保证改变 ACP 默认模型。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "账号类型、组织授权和区域影响可用模型。不要把仅适用于 V2 的 ACP 选模参数套用到其他引擎。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶執行 kiro-cli login。組織帳號依管理員提供的 Identity Center 資訊登入；遠端終端可查看該版是否支援 --use-device-flow。",
+      "model": "在 kiro-cli chat 中選擇可用模型；chat 的 --model 參數只設定該次終端工作階段，不保證改變 ACP 預設模型。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "帳號類型、組織授權及區域影響可用模型。不要把僅適用於 V2 的 ACP 選模參數套用到其他引擎。"
+    },
+    "en": {
+      "auth": "On the gateway host, run kiro-cli login as the ACP process account. For organizational sign-in, use your administrator’s Identity Center details. Check installed support for --use-device-flow on remote terminals.",
+      "model": "Choose an available model in kiro-cli chat. Its --model flag applies to that terminal session and does not establish an ACP default.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "Account type, organization access, and region affect models. ACP model flags documented for V2 do not automatically apply to other engines."
+    }
+  },
+  {
+    "key": "qoder",
+    "doc_url": "https://docs.qoder.com/cli/custom-models",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动所装 qodercli，在交互界面用 /login 完成 Qoder 认证。",
+      "model": "使用 /model 选择可用模型。若该版和账号提供 Custom 页签，可按向导添加供应商与密钥；不要手工套用其他版本的 settings.json 示例。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "当前公开 BYOK 向导注明适用于个人方案，供应商目录取决于账号；固定旧版未确认提供相同向导。入口缺失时核对版本及权益，不视为安装失败。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動已安裝的 qodercli，在互動介面用 /login 完成 Qoder 認證。",
+      "model": "使用 /model 選擇可用模型。若該版與帳號提供 Custom 頁籤，可依精靈新增供應商及金鑰；不要手動套用其他版本的 settings.json 範例。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "目前公開 BYOK 精靈註明適用於個人方案，供應商目錄取決於帳號；固定舊版尚未確認提供相同精靈。入口缺少時核對版本與權益，不視為安裝失敗。"
+    },
+    "en": {
+      "auth": "On the gateway host, start the installed qodercli as the ACP process account and use /login to authenticate.",
+      "model": "Use /model to choose a model. If your version and account offer a Custom tab, add a provider and key through its wizard; avoid copying another version’s settings.json.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "The current BYOK guide specifies Individual plans and an account-specific catalog. The same wizard is unconfirmed in the pinned older release; check version and entitlement if missing."
+    }
+  },
+  {
+    "key": "trae",
+    "doc_url": "https://docs.trae.cn/cli_get-started-with-trae-cli",
+    "zh-CN": {
+      "auth": "先在网关主机核对实际 TRAE CLI 版本。官方说明旧账号体系已停止使用；固定旧版无法登录时，请等待 ShiJu 更新受控发行，不直接替换受控程序。",
+      "model": "已能认证的安装仅使用该版实际提供的模型设置。新版登录及选模步骤应查 TRAE CLI 文档，不能用 IDE 设置推断 CLI 配置。",
+      "verify": "配置后重新建立原生模型来源会话，选择会话提供的模型并发送“只回复 OK”。若失败，检查网关运行账户、账号权限和网络；测试连接成功仅表示 ACP 握手成功。",
+      "limit": "公开文档已迁移至 CLI 2.0，尚未证实其认证与模型配置兼容当前受控旧版。账号地区及组织服务需向厂商确认。"
+    },
+    "zh-TW": {
+      "auth": "先在閘道主機核對實際 TRAE CLI 版本。官方說明舊帳號體系已停止使用；固定舊版無法登入時，請等待 ShiJu 更新受控發行，不直接替換受控程式。",
+      "model": "已能認證的安裝僅使用該版實際提供的模型設定。新版登入及選模步驟應查 TRAE CLI 文件，不能用 IDE 設定推斷 CLI 設定。",
+      "verify": "設定後重新建立原生模型來源工作階段，選擇工作階段提供的模型並傳送「只回覆 OK」。若失敗，檢查閘道執行帳戶、帳號權限及網路；測試連線成功僅表示 ACP 交握成功。",
+      "limit": "公開文件已遷移至 CLI 2.0，尚未證實其認證與模型設定相容目前受控舊版。帳號地區及組織服務須向廠商確認。"
+    },
+    "en": {
+      "auth": "First check the TRAE CLI version on the gateway host. The vendor says the old account system is discontinued. If the pinned release cannot sign in, wait for a ShiJu managed-release update.",
+      "model": "For an installation that still authenticates, use only model settings actually offered by that version. Consult CLI documentation for newer flows; IDE settings do not establish CLI configuration.",
+      "verify": "Reconnect with a new native-model session, select an offered model, and send “Reply only OK”. On failure, check the gateway account, entitlements, and network. A successful connection test confirms only the ACP handshake.",
+      "limit": "Public documentation now covers CLI 2.0. Compatibility with the pinned older authentication and model configuration is unconfirmed. Ask the vendor about account region and organization service."
+    }
+  }
+]

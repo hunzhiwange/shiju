@@ -16,6 +16,7 @@ use desktop_ui_controls::system_settings_common::icons::{
     icon_btn_svg_style, icon_btn_tooltip_style,
 };
 use desktop_ui_controls::system_settings_common::panels::settings_inactive_view;
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{Space, button, column, container, image, row, stack, svg, text, tooltip};
 use iced::{Alignment, Color, Element, Length, Theme};
 
@@ -41,6 +42,8 @@ pub(crate) fn inline_thumbnail(
         .on_press(open);
     tooltip(preview, text(i18n.__("预览图片").to_owned()).size(13), tooltip::Position::Top)
         .gap(6)
+        .padding(6)
+        .style(tooltip_dark_style)
         .snap_within_viewport(true)
         .into()
 }

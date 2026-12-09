@@ -499,9 +499,12 @@ fn step_fields<'a>(
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(&drawer.path);
-        let project = row![icon_svg(Icon::FolderClosed, 15.0), text(scope).size(13)]
-            .spacing(6)
-            .align_y(Alignment::Center);
+        let project = row![
+            icon_svg(Icon::FolderClosed, 15.0).style(icon_btn_svg_style),
+            text(scope).size(13),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
         let composer = handoff_composer::view(
             i18n,
             target,

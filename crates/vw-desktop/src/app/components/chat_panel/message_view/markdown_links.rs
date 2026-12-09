@@ -52,6 +52,7 @@ impl<'a> WorkspaceLinks<'a> {
         sequence: u64,
     ) -> Option<iced::Element<'static, Message>> {
         use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
+        use desktop_ui_controls::tooltip::tooltip_dark_style;
         use iced::widget::{button, image, text, tooltip};
 
         let LinkTarget::File(_) = target else { return None };
@@ -68,6 +69,8 @@ impl<'a> WorkspaceLinks<'a> {
         Some(
             tooltip(tile, text(i18n.__("预览图片")).size(12), tooltip::Position::Top)
                 .gap(6)
+                .padding(6)
+                .style(tooltip_dark_style)
                 .snap_within_viewport(true)
                 .into(),
         )

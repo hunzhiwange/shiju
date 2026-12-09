@@ -1,0 +1,178 @@
+[
+  {
+    "key": "deepagents",
+    "doc_url": "https://reference.langchain.com/javascript/deepagents-acp",
+    "zh-CN": {
+      "auth": "在网关主机为启动 ACP 的账户配置 ANTHROPIC_API_KEY 或 OPENAI_API_KEY，并确保网关启动的子进程能读取它。此 JS ACP 包没有交互式网页登录；Python DeepAgents CLI 的登录步骤不适用于这里。",
+      "model": "模型由 ACP 启动参数 --model <model-id> 决定，默认是 claude-sonnet-4-5-20250929；使用对应供应商认可的模型 ID 和凭据。需要更换时调整该 ACP 的启动参数后新建会话，不要向聊天发送终端参数。",
+      "verify": "重新启动受影响的 ACP 进程，在新的原生来源会话中发送 /status 核对模型，再发送“只回复 OK，不调用工具”。遇到 401/404 时检查子进程凭据和模型 ID；测试连接通过仅代表 ACP 握手成功。",
+      "limit": "未证实此入口读取独立配置文件或支持会话内选模。Windows 当前未开放原生来源；以网关能力提示为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機為啟動 ACP 的帳戶設定 ANTHROPIC_API_KEY 或 OPENAI_API_KEY，並確保閘道啟動的子程序能讀取它。此 JS ACP 套件沒有互動式網頁登入；Python DeepAgents CLI 的登入步驟不適用於此處。",
+      "model": "模型由 ACP 啟動參數 --model <model-id> 決定，預設為 claude-sonnet-4-5-20250929；使用對應供應商認可的模型 ID 和憑證。需要更換時調整該 ACP 的啟動參數後建立新工作階段，不要向聊天傳送終端參數。",
+      "verify": "重新啟動受影響的 ACP 程序，在新的原生來源工作階段中傳送 /status 核對模型，再傳送「只回覆 OK，不呼叫工具」。遇到 401/404 時檢查子程序憑證和模型 ID；測試連線通過僅代表 ACP 交握成功。",
+      "limit": "尚未證實此入口讀取獨立設定檔或支援工作階段內選模。Windows 目前未開放原生來源；以閘道能力提示為準。"
+    },
+    "en": {
+      "auth": "Set ANTHROPIC_API_KEY or OPENAI_API_KEY for the account running ACP on the gateway host, making it available to gateway child processes. This JS ACP package has no interactive browser login; Python DeepAgents CLI login instructions do not apply.",
+      "model": "The ACP launch argument --model <model-id> selects the model; the default is claude-sonnet-4-5-20250929. Use the provider’s exact model ID and matching credentials; change the launch arguments and start a new session.",
+      "verify": "Restart the affected ACP process. In a new native-source session, send /status to check the model, then ask “Reply only OK, without tools.” For 401/404, check child-process credentials and the model ID; a connection test proves only the ACP handshake.",
+      "limit": "A separate configuration file and in-session model switching are unverified for this entry. Native source is currently unavailable on Windows; follow gateway capability messages."
+    }
+  },
+  {
+    "key": "goose",
+    "doc_url": "https://github.com/aaif-goose/goose/releases/tag/v1.57.0",
+    "zh-CN": {
+      "auth": "在网关主机的交互终端、使用 ACP 运行账户执行 goose configure，按供应商提示完成认证。使用与 ACP 相同的 GOOSE_PATH_ROOT；未覆盖时目录由平台决定：Linux 通常为 ~/.config/goose/config.yaml，macOS 通常在 ~/Library/Application Support/Block/goose/ 下。",
+      "model": "在 goose configure 中选择 Provider 并输入该供应商的模型名，保存 GOOSE_PROVIDER 和 GOOSE_MODEL。凭据由 Goose 的凭据存储处理；已有同名环境变量可能覆盖文件配置。",
+      "verify": "保存后重新启动 ACP 并新建原生来源会话，发送“只回复 OK，不调用工具”。失败时核对配置根、环境覆盖和供应商权限；安装及握手成功不能证明模型请求成功。",
+      "limit": "终端向导用于配置，goose acp 用于协议会话。Windows 当前未开放原生来源；其他平台以网关能力提示为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機的互動終端、使用 ACP 執行帳戶執行 goose configure，依供應商提示完成認證。使用與 ACP 相同的 GOOSE_PATH_ROOT；未覆寫時目錄由平台決定：Linux 通常為 ~/.config/goose/config.yaml，macOS 通常位於 ~/Library/Application Support/Block/goose/ 下。",
+      "model": "在 goose configure 中選擇 Provider 並輸入該供應商的模型名稱，儲存 GOOSE_PROVIDER 和 GOOSE_MODEL。憑證由 Goose 的憑證儲存機制處理；既有同名環境變數可能覆寫檔案設定。",
+      "verify": "儲存後重新啟動 ACP 並建立新的原生來源工作階段，傳送「只回覆 OK，不呼叫工具」。失敗時核對設定根目錄、環境覆寫和供應商權限；安裝及交握成功不能證明模型請求成功。",
+      "limit": "終端精靈用於設定，goose acp 用於協定工作階段。Windows 目前未開放原生來源；其他平台以閘道能力提示為準。"
+    },
+    "en": {
+      "auth": "Run goose configure in an interactive terminal as the ACP account on the gateway host and complete the provider’s authentication steps. Use the same GOOSE_PATH_ROOT as ACP; defaults are platform-specific: usually ~/.config/goose/config.yaml on Linux and under ~/Library/Application Support/Block/goose/ on macOS.",
+      "model": "Choose the Provider and its exact model name in goose configure, saving GOOSE_PROVIDER and GOOSE_MODEL. Let Goose manage credential storage; existing environment variables can override file settings.",
+      "verify": "After saving, restart ACP and open a new native-source session. Ask “Reply only OK, without tools.” Check the configuration root, environment overrides and provider access on failure; installation and handshake success do not prove model access.",
+      "limit": "Use the terminal wizard for configuration and goose acp for protocol sessions. Native source is currently unavailable on Windows; follow gateway capabilities on other platforms."
+    }
+  },
+  {
+    "key": "hermes",
+    "doc_url": "https://hermesagent.com/docs/getting-started/quickstart",
+    "zh-CN": {
+      "auth": "在网关主机的交互终端用 ACP 运行账户执行 hermes setup 或 hermes model，按向导登录或输入供应商凭据。原生目录通常是 ~/.hermes，含 config.yaml 与 .env；核对 HERMES_HOME、--profile 和已激活的 profile。",
+      "model": "在 hermes model 中选供应商及其模型；自定义端点需填正确的 base URL、模型 ID 与上下文长度。将配置写入 ACP 实际使用的同一个 profile，不要修改其他来源的临时隔离目录。",
+      "verify": "保存后重新启动 hermes acp，新建原生来源会话并发送“只回复 OK，不调用工具”。失败时先核对 profile、.env、供应商权限及管理员配置覆盖；测试连接只验证握手。",
+      "limit": "客户端模型来源使用独立的临时配置，不能用它判断原生配置已生效。Windows 当前未开放原生来源；以网关能力提示为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機的互動終端以 ACP 執行帳戶執行 hermes setup 或 hermes model，依精靈登入或輸入供應商憑證。原生目錄通常為 ~/.hermes，含 config.yaml 與 .env；核對 HERMES_HOME、--profile 和已啟用的 profile。",
+      "model": "在 hermes model 中選擇供應商及其模型；自訂端點需填入正確的 base URL、模型 ID 與上下文長度。將設定寫入 ACP 實際使用的同一個 profile，不要修改其他來源的暫存隔離目錄。",
+      "verify": "儲存後重新啟動 hermes acp，建立新的原生來源工作階段並傳送「只回覆 OK，不呼叫工具」。失敗時先核對 profile、.env、供應商權限及管理員設定覆寫；測試連線只驗證交握。",
+      "limit": "客戶端模型來源使用獨立的暫存設定，不能用它判斷原生設定已生效。Windows 目前未開放原生來源；以閘道能力提示為準。"
+    },
+    "en": {
+      "auth": "Run hermes setup or hermes model in an interactive terminal as the ACP account on the gateway host. Follow the login or provider credential wizard. Native files usually live in ~/.hermes/config.yaml and ~/.hermes/.env; check HERMES_HOME, --profile and the active profile.",
+      "model": "Choose the provider and model with hermes model. For a custom endpoint, supply the correct base URL, model ID and context length. Configure the profile actually used by ACP; leave other sources’ temporary isolated directories alone.",
+      "verify": "After saving, restart hermes acp and open a new native-source session. Ask “Reply only OK, without tools.” On failure, check the profile, .env, provider access and administrator overrides; the connection test checks only the handshake.",
+      "limit": "Client-model sessions use separate temporary settings and do not confirm native configuration. Native source is currently unavailable on Windows; follow gateway capability messages."
+    }
+  },
+  {
+    "key": "omp",
+    "doc_url": "https://github.com/can1357/oh-my-pi/tree/v18.22.0",
+    "zh-CN": {
+      "auth": "在网关主机的交互终端以 ACP 运行账户启动 omp，使用 /login 选择供应商并完成 OAuth 或 API Key 设置。原生凭据由 ~/.omp 下的存储管理；若设置了 PI_CODING_AGENT_DIR，终端与 ACP 必须指向同一目录。如有 --profile、OMP_PROFILE 或 PI_CONFIG_DIR，也要核对它们。",
+      "model": "在终端 omp 中使用 /model，或执行 omp setup 选择默认模型。自定义供应商写入 ~/.omp/agent/models.yml；默认角色在 config.yml 的 modelRoles.default 使用 provider/model-id，ACP 也使用这个组合 ID。",
+      "verify": "保存后重新启动 omp acp 并新建原生来源会话，核对可用模型后发送“只回复 OK，不调用工具”。模型缺失时检查供应商认证、配置目录及 models.yml 的模型 ID；握手不是模型验证。",
+      "limit": "步骤对应受控 OMP；不要套用 Pi 或较新版的配置格式。/login 和 /model 以上指交互终端。Windows 当前未开放原生来源。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機的互動終端以 ACP 執行帳戶啟動 omp，使用 /login 選擇供應商並完成 OAuth 或 API Key 設定。原生憑證由 ~/.omp 下的儲存機制管理；若設定 PI_CODING_AGENT_DIR，終端與 ACP 必須指向同一目錄。若有 --profile、OMP_PROFILE 或 PI_CONFIG_DIR，也要核對它們。",
+      "model": "在終端 omp 中使用 /model，或執行 omp setup 選擇預設模型。自訂供應商寫入 ~/.omp/agent/models.yml；預設角色在 config.yml 的 modelRoles.default 使用 provider/model-id，ACP 也使用這個組合 ID。",
+      "verify": "儲存後重新啟動 omp acp 並建立新的原生來源工作階段，核對可用模型後傳送「只回覆 OK，不呼叫工具」。缺少模型時檢查供應商認證、設定目錄及 models.yml 的模型 ID；交握不是模型驗證。",
+      "limit": "步驟適用於受控 OMP；不要套用 Pi 或較新版的設定格式。上述 /login 和 /model 指互動終端。Windows 目前未開放原生來源。"
+    },
+    "en": {
+      "auth": "Launch omp in an interactive terminal as the ACP account on the gateway host. Use /login for provider OAuth or API key setup. Native credentials are managed under ~/.omp; if PI_CODING_AGENT_DIR is set, use the same directory for terminal and ACP. Also match --profile, OMP_PROFILE and PI_CONFIG_DIR if used.",
+      "model": "Use /model in terminal omp, or omp setup, to choose the default model. Custom providers go in ~/.omp/agent/models.yml; modelRoles.default in config.yml uses provider/model-id. ACP uses that combined ID too.",
+      "verify": "Restart omp acp after saving and create a native-source session. Check available models, then ask “Reply only OK, without tools.” For missing models, check provider authentication, the configuration directory and IDs in models.yml; a handshake is not model verification.",
+      "limit": "These steps target managed OMP; Pi or newer releases may use different formats. /login and /model above refer to the interactive terminal. Native source is currently unavailable on Windows."
+    }
+  },
+  {
+    "key": "openclaw",
+    "doc_url": "https://docs.openclaw.ai/cli/acp",
+    "zh-CN": {
+      "auth": "在实际运行 OpenClaw Gateway 的主机上，以其运行账户在交互终端执行 openclaw configure，配置供应商认证。默认配置位于 ~/.openclaw/openclaw.json；命名 --profile <name> 通常使用 ~/.openclaw-<name>，也需核对 OPENCLAW_CONFIG_PATH 和 OPENCLAW_STATE_DIR。",
+      "model": "在同一 profile 的终端执行 openclaw models list、openclaw models set <provider/model-id>，再用 openclaw models status 查看默认模型和认证状态。已有会话可能有模型覆盖；保存后让实际 Gateway 加载配置并新建 ACP 会话。",
+      "verify": "openclaw acp 是桥接进程，推理由它连接的 OpenClaw Gateway 执行；先确认桥接目标、profile 和 Gateway 正常运行，再在 ShiJu 原生来源会话发送“只回复 OK，不调用工具”。status 或握手通过不等于模型请求成功。",
+      "limit": "OpenClaw Gateway 可能与 ShiJu 网关不在同一主机，凭据应配置在推理进程处。Windows 当前未开放原生来源；以 ShiJu 网关能力提示为准。"
+    },
+    "zh-TW": {
+      "auth": "在實際執行 OpenClaw Gateway 的主機上，以其執行帳戶在互動終端執行 openclaw configure，設定供應商認證。預設設定檔位於 ~/.openclaw/openclaw.json；具名 --profile <name> 通常使用 ~/.openclaw-<name>，也需核對 OPENCLAW_CONFIG_PATH 和 OPENCLAW_STATE_DIR。",
+      "model": "在同一 profile 的終端執行 openclaw models list、openclaw models set <provider/model-id>，再用 openclaw models status 查看預設模型和認證狀態。既有工作階段可能有模型覆寫；儲存後讓實際 Gateway 載入設定並建立新的 ACP 工作階段。",
+      "verify": "openclaw acp 是橋接程序，推理由它連接的 OpenClaw Gateway 執行；先確認橋接目標、profile 和 Gateway 正常運作，再在 ShiJu 原生來源工作階段傳送「只回覆 OK，不呼叫工具」。status 或交握通過不代表模型請求成功。",
+      "limit": "OpenClaw Gateway 可能與 ShiJu 閘道不在同一主機，憑證應設定於推理程序所在處。Windows 目前未開放原生來源；以 ShiJu 閘道能力提示為準。"
+    },
+    "en": {
+      "auth": "Run openclaw configure in an interactive terminal as the account on the host running OpenClaw Gateway. The default file is ~/.openclaw/openclaw.json; --profile <name> normally uses ~/.openclaw-<name>. Also check OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR.",
+      "model": "In the same profile, run openclaw models list, openclaw models set <provider/model-id>, then openclaw models status. Existing sessions may override the model; have the actual Gateway load the saved configuration and start a new ACP session.",
+      "verify": "openclaw acp is a bridge; its connected OpenClaw Gateway performs inference. Check its target, profile and Gateway availability, then ask “Reply only OK, without tools” in a ShiJu native-source session. Status and handshake success do not prove model access.",
+      "limit": "OpenClaw Gateway may run on a different host from the ShiJu gateway; configure credentials where inference runs. Native source is currently unavailable on Windows; follow ShiJu gateway capabilities."
+    }
+  },
+  {
+    "key": "snow",
+    "doc_url": "https://github.com/MayDay-wpf/snow-cli",
+    "zh-CN": {
+      "auth": "在网关主机的交互终端以 ACP 运行账户启动 snow，进入 API and Model Settings，选择或新建 profile，填写 Base URL 和 API Key。配置位于 ~/.snow/config.json 与 ~/.snow/profiles/；若设置 SNOW_CONFIG_DIR，使用 ACP 相同的目录。",
+      "model": "选择匹配供应商的 Request Method：OpenAI Chat Completion、OpenAI Responses、Anthropic 或 Gemini，再配置 Advanced Model 和 Basic Model。使用接口实际接受的模型 ID；模型列表获取失败可手动输入。",
+      "verify": "退出设置保存当前 profile，重新启动 snow --acp，再建原生来源会话发送“只回复 OK，不调用工具”。失败时检查激活的 profile、URL 的 /v1 或 /v1beta、请求类型和两个模型的权限；测试连接仅验证握手。",
+      "limit": "这里是 snow-ai 包提供的 Snow CLI，与 Snowflake cortex-code 不同。Windows 当前未开放原生来源；以网关能力提示为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機的互動終端以 ACP 執行帳戶啟動 snow，進入 API and Model Settings，選擇或建立 profile，填入 Base URL 和 API Key。設定位於 ~/.snow/config.json 與 ~/.snow/profiles/；若設定 SNOW_CONFIG_DIR，使用與 ACP 相同的目錄。",
+      "model": "選擇符合供應商的 Request Method：OpenAI Chat Completion、OpenAI Responses、Anthropic 或 Gemini，再設定 Advanced Model 和 Basic Model。使用介面實際接受的模型 ID；無法取得模型清單時可手動輸入。",
+      "verify": "離開設定以儲存目前 profile，重新啟動 snow --acp，再建立原生來源工作階段傳送「只回覆 OK，不呼叫工具」。失敗時檢查啟用的 profile、URL 的 /v1 或 /v1beta、請求類型和兩個模型的權限；測試連線僅驗證交握。",
+      "limit": "此處為 snow-ai 套件提供的 Snow CLI，與 Snowflake cortex-code 不同。Windows 目前未開放原生來源；以閘道能力提示為準。"
+    },
+    "en": {
+      "auth": "Launch snow in an interactive terminal as the ACP account on the gateway host. Open API and Model Settings, select or create a profile, and enter Base URL and API Key. Files live in ~/.snow/config.json and ~/.snow/profiles/; match ACP’s SNOW_CONFIG_DIR if set.",
+      "model": "Select the matching Request Method: OpenAI Chat Completion, OpenAI Responses, Anthropic or Gemini. Configure both Advanced Model and Basic Model with API model IDs; use manual input if catalog retrieval fails.",
+      "verify": "Exit settings to save the active profile, restart snow --acp, then open a native-source session and ask “Reply only OK, without tools.” Check the active profile, /v1 or /v1beta URL, API type and access to both models on failure; connection testing checks only the handshake.",
+      "limit": "This is Snow CLI from snow-ai, distinct from Snowflake cortex-code. Native source is currently unavailable on Windows; follow gateway capability messages."
+    }
+  },
+  {
+    "key": "vibe",
+    "doc_url": "https://docs.mistral.ai/vibe/code/cli/configuration-reference",
+    "zh-CN": {
+      "auth": "在网关主机的交互终端以 ACP 运行账户执行 vibe --setup，设置 Mistral 凭据；通常保存在 ~/.vibe/.env，环境变量优先。若配置 VIBE_HOME，须与 ACP 使用相同目录；第三方 Provider 使用其 api_key_env_var 指定的变量。",
+      "model": "在 config.toml 的 [[providers]] 配置 name、api_base、api_key_env_var 和 api_style，在 [[models]] 配置 name、alias 与 provider；active_model 指向模型 alias。检查项目 .vibe/config.toml 是否覆盖用户配置。",
+      "verify": "保存后重启 vibe-acp，新建原生来源会话并发送“只回复 OK，不调用工具”。若模型不可见，核对 active_model、Provider 名、allowed_models 和环境变量；测试连接仅验证握手。",
+      "limit": "vibe 是交互终端入口，vibe-acp 是独立协议入口；不要向 ACP 会话发送终端设置参数。Windows 当前未开放原生来源。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機的互動終端以 ACP 執行帳戶執行 vibe --setup，設定 Mistral 憑證；通常儲存於 ~/.vibe/.env，環境變數優先。若設定 VIBE_HOME，須與 ACP 使用相同目錄；第三方 Provider 使用其 api_key_env_var 指定的變數。",
+      "model": "在 config.toml 的 [[providers]] 設定 name、api_base、api_key_env_var 和 api_style，在 [[models]] 設定 name、alias 與 provider；active_model 指向模型 alias。檢查專案 .vibe/config.toml 是否覆寫使用者設定。",
+      "verify": "儲存後重新啟動 vibe-acp，建立新的原生來源工作階段並傳送「只回覆 OK，不呼叫工具」。若模型不可見，核對 active_model、Provider 名稱、allowed_models 和環境變數；測試連線僅驗證交握。",
+      "limit": "vibe 是互動終端入口，vibe-acp 是獨立協定入口；不要向 ACP 工作階段傳送終端設定參數。Windows 目前未開放原生來源。"
+    },
+    "en": {
+      "auth": "Run vibe --setup in an interactive terminal as the ACP account on the gateway host. Mistral credentials normally go in ~/.vibe/.env; environment variables take precedence. Match ACP’s VIBE_HOME if set. Other providers use the variable named by api_key_env_var.",
+      "model": "In config.toml, configure [[providers]] with name, api_base, api_key_env_var and api_style, and [[models]] with name, alias and provider. Set active_model to the model alias; check project .vibe/config.toml for overrides.",
+      "verify": "Restart vibe-acp after saving and open a new native-source session. Ask “Reply only OK, without tools.” For missing models, check active_model, Provider names, allowed_models and environment variables; a connection test checks only the handshake.",
+      "limit": "vibe is the interactive terminal entry; vibe-acp is the separate protocol entry. Do not send terminal setup arguments in ACP chat. Native source is currently unavailable on Windows."
+    }
+  },
+  {
+    "key": "vtcode",
+    "doc_url": "https://github.com/vinhnx/VTCode/tree/0.183.0",
+    "zh-CN": {
+      "auth": "在网关主机的交互终端以 ACP 运行账户执行 vtcode secret add <provider>，通过官方安全存储入口设置凭据；支持的账号也可使用 vtcode login openai。运行 vtcode --version 查看该安装的实际配置目录。",
+      "model": "在终端 vtcode 中用 /model 选择供应商与模型；vtcode.toml 的 [agent] 使用 provider 和 default_model，模型 ID 按该供应商格式填写。配置按系统、用户、项目和显式 --config 层叠加，核对 ACP 工作目录中的覆盖项。",
+      "verify": "保存后重新启动 vtcode acp，新建原生来源会话并发送“只回复 OK，不调用工具”。失败时核对最终 Provider、模型、凭据存储及项目配置；安装和 ACP 握手通过不能证明模型可调用。",
+      "limit": "原生全局目录受平台和 XDG 设置影响，不应一律写成 ~/.vtcode。Windows 当前未开放原生来源；以网关能力提示为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機的互動終端以 ACP 執行帳戶執行 vtcode secret add <provider>，透過官方安全儲存入口設定憑證；支援的帳號也可使用 vtcode login openai。執行 vtcode --version 查看該安裝的實際設定目錄。",
+      "model": "在終端 vtcode 中用 /model 選擇供應商與模型；vtcode.toml 的 [agent] 使用 provider 和 default_model，模型 ID 依該供應商格式填入。設定依系統、使用者、專案和明確 --config 層疊加，核對 ACP 工作目錄中的覆寫項目。",
+      "verify": "儲存後重新啟動 vtcode acp，建立新的原生來源工作階段並傳送「只回覆 OK，不呼叫工具」。失敗時核對最終 Provider、模型、憑證儲存及專案設定；安裝和 ACP 交握通過不能證明模型可呼叫。",
+      "limit": "原生全域目錄受平台和 XDG 設定影響，不應一律寫成 ~/.vtcode。Windows 目前未開放原生來源；以閘道能力提示為準。"
+    },
+    "en": {
+      "auth": "Run vtcode secret add <provider> in an interactive terminal as the ACP account on the gateway host to store credentials securely. Supported accounts can also use vtcode login openai. Run vtcode --version to locate this installation’s actual configuration directories.",
+      "model": "Use /model in terminal vtcode to choose a provider and model. In vtcode.toml, [agent] uses provider and default_model with the provider’s model ID format. System, user, project and explicit --config layers can override settings; inspect the ACP working directory.",
+      "verify": "After saving, restart vtcode acp and open a new native-source session. Ask “Reply only OK, without tools.” On failure, check the resolved Provider, model, credential storage and project configuration; installation and ACP handshake success do not prove model access.",
+      "limit": "Global directories depend on the platform and XDG settings; do not assume ~/.vtcode. Native source is currently unavailable on Windows; follow gateway capability messages."
+    }
+  }
+]

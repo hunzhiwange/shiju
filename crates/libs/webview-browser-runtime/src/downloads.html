@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>
+:root { color-scheme: light dark; font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+header { position: sticky; top: 0; z-index: 1; display: grid; gap: 16px; padding: 22px 24px 16px; background: Canvas; border-bottom: 1px solid color-mix(in srgb, CanvasText 16%, transparent); }
+.heading, .entry { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h1 { margin: 0; font-size: 20px; font-weight: 650; }
+input, button { font: inherit; color: inherit; border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); border-radius: 7px; padding: 7px 10px; background: Canvas; }
+input { width: 100%; }
+button { flex: none; cursor: pointer; }
+button:hover { background: color-mix(in srgb, CanvasText 8%, Canvas); }
+button:focus-visible, input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+main { padding: 0 24px; }
+ul { list-style: none; padding: 0; margin: 0; }
+.entry { border-bottom: 1px solid color-mix(in srgb, CanvasText 13%, transparent); padding: 14px 0; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.metadata { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 5px; color: color-mix(in srgb, CanvasText 68%, Canvas); font-size: 12px; }
+.status[data-failed] { color: light-dark(#a12c26, #ffb1a7); }
+#notice { color: color-mix(in srgb, CanvasText 68%, Canvas); padding: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="heading"><h1 id="title"></h1><button id="folder" type="button"></button></div>
+  <input id="filter" type="search" autocomplete="off">
+</header>
+<main>
+  <p id="notice" role="status" hidden></p>
+  <ul id="entries"></ul>
+</main>
+<script>
+  const title = document.getElementById('title');
+  const filter = document.getElementById('filter');
+  const folder = document.getElementById('folder');
+  const entries = document.getElementById('entries');
+  const notice = document.getElementById('notice');
+  let snapshot;
+
+  function post(message) { window.ipc?.postMessage(message); }
+
+  function render() {
+    const { labels, rows, readError } = snapshot;
+    const query = filter.value.trim().toLocaleLowerCase(labels.language);
+    const visible = rows.filter(row => row.name.toLocaleLowerCase(labels.language).includes(query));
+    const focusedId = document.activeElement?.dataset.recordId;
+    const dateFormat = new Intl.DateTimeFormat(labels.language, { dateStyle: 'medium', timeStyle: 'short' });
+    const list = document.createDocumentFragment();
+    let focusedButton;
+    for (const row of visible) {
+      const item = document.createElement('li');
+      item.className = 'entry';
+      const description = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = row.name;
+      const metadata = document.createElement('div');
+      metadata.className = 'metadata';
+      const status = document.createElement('span');
+      status.className = 'status';
+      status.textContent = row.status;
+      status.toggleAttribute('data-failed', row.failed);
+      const time = document.createElement('span');
+      time.textContent = dateFormat.format(row.time);
+      metadata.append(status, time);
+      description.append(name, metadata);
+      item.append(description);
+      if (row.available) {
+        const reveal = document.createElement('button');
+        reveal.type = 'button';
+        reveal.textContent = labels.reveal;
+        reveal.dataset.recordId = row.id;
+        reveal.addEventListener('click', () => post('reveal ' + row.id));
+        item.append(reveal);
+        if (row.id === focusedId) focusedButton = reveal;
+      }
+      list.append(item);
+    }
+    entries.replaceChildren(list);
+    focusedButton?.focus({ preventScroll: true });
+    notice.hidden = !readError && visible.length > 0;
+    notice.textContent = readError ? labels.readError : (rows.length > 0 ? labels.noMatches : labels.empty);
+  }
+
+  window.downloadHistory = {
+    update(value) {
+      snapshot = value;
+      const { labels } = value;
+      document.documentElement.lang = labels.language;
+      document.title = labels.title;
+      title.textContent = labels.title;
+      folder.textContent = labels.folder;
+      filter.placeholder = labels.search;
+      filter.setAttribute('aria-label', labels.search);
+      render();
+    }
+  };
+  folder.addEventListener('click', () => post('folder'));
+  filter.addEventListener('input', () => { if (snapshot) render(); });
+  post('refresh');
+  setInterval(() => { if (!document.hidden) post('refresh'); }, 2000);
+</script>
+</body>
+</html>

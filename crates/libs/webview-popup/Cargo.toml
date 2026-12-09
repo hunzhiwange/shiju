@@ -16,6 +16,7 @@ webview-core = { path = "../webview-core" }
 webview-storage = { path = "../webview-storage" }
 webview-external-protocol = { path = "../webview-external-protocol" }
 webview-media-permissions = { path = "../webview-media-permissions" }
+webview-downloads = { path = "../webview-downloads" }
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "musl")))'.dependencies]
 tao = { version = "0.34" }
@@ -26,7 +27,6 @@ gtk = "0.18"
 webkit2gtk = "2.0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-webview-downloads = { path = "../webview-downloads" }
 objc2 = { version = "0.6", features = ["exception", "disable-encoding-assertions"] }
 objc2-app-kit = { version = "0.3.0", default-features = false, features = [
     "std",

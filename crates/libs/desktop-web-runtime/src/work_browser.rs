@@ -197,6 +197,16 @@ fn browser_view<'a>(
         ]
         .spacing(5)
         .align_y(iced::Alignment::Center);
+    #[cfg(not(target_arch = "wasm32"))]
+    let controls = {
+        let i18n = desktop_i18n::I18n::new(locale);
+        let controls = if let Some((success, _)) = state.download_feedback {
+            controls.push(text(i18n.__(if success { "下载完成" } else { "文件下载失败" })).size(12))
+        } else {
+            controls
+        };
+        controls.push(toolbar_icon_button(Icon::Download, i18n.__("下载记录"), Some(Message::OpenDownloads)))
+    };
     let controls = if show_close {
         controls.push(toolbar_icon_button(
             Icon::X,
@@ -245,6 +255,7 @@ pub enum Message {
     WorkBrowserForward, WorkBrowserReload, WorkBrowserClose, WorkBrowserRuntimeTick,
     WorkBrowserViewportChanged(iced::Rectangle),
     OpenUrlExternal(String),
+    OpenDownloads,
 }
 /// Host geometry and cross-domain visibility projected into browser placement.
 pub struct Placement {
@@ -324,6 +335,11 @@ pub fn poll_runtime_events(
     }
     if let Some(title) = page.title {
         state.title = (!title.is_empty()).then_some(title);
+    }
+    if let Some(success) = page.download_finished {
+        state.download_feedback = Some((success, std::time::Instant::now()));
+    } else if state.download_feedback.is_some_and(|(_, started)| started.elapsed().as_millis() >= 4500) {
+        state.download_feedback = None;
     }
 }
 

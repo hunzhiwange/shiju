@@ -7,6 +7,7 @@ pub enum ToolbarAction {
     Navigate(String),
     Reload,
     OpenExternal(String),
+    OpenDownloads,
     Clear,
 }
 
@@ -18,6 +19,7 @@ pub fn parse_toolbar_ipc_message(message: &str) -> Option<ToolbarAction> {
         "navigate" => toolbar_url(&value).map(ToolbarAction::Navigate),
         "reload" => Some(ToolbarAction::Reload),
         "open_external" => toolbar_url(&value).map(ToolbarAction::OpenExternal),
+        "downloads" => Some(ToolbarAction::OpenDownloads),
         "close" => Some(ToolbarAction::Clear),
         _ => None,
     }

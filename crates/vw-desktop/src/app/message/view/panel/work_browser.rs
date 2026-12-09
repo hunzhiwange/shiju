@@ -31,6 +31,7 @@ fn map(message: domain::Message) -> Message {
         domain::Message::WorkBrowserBack => ViewMessage::WorkBrowserBack,
         domain::Message::WorkBrowserForward => ViewMessage::WorkBrowserForward,
         domain::Message::WorkBrowserReload => ViewMessage::WorkBrowserReload,
+        domain::Message::OpenDownloads => ViewMessage::OpenWebviewDownloads,
         domain::Message::WorkBrowserClose => ViewMessage::WorkBrowserClose,
         domain::Message::WorkBrowserRuntimeTick => ViewMessage::WorkBrowserRuntimeTick,
         domain::Message::WorkBrowserViewportChanged(bounds) => {
@@ -137,6 +138,7 @@ pub(crate) fn view_dynamic(app: &App, id: u64) -> Element<'_, Message> {
             domain::Message::OpenUrlExternal(url) => {
                 Message::View(ViewMessage::OpenUrlExternal(url))
             }
+            domain::Message::OpenDownloads => Message::View(ViewMessage::OpenWebviewDownloads),
             _ => Message::View(ViewMessage::DynamicWorkBrowser(id, message)),
         })
 }
@@ -198,6 +200,8 @@ fn finish(app: &mut App, error: Option<String>) -> Task<Message> {
 pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let message = match message {
         ViewMessage::DynamicWorkBrowser(id, message) => return update_dynamic(app, id, message),
+        #[cfg(not(target_arch = "wasm32"))]
+        ViewMessage::OpenWebviewDownloads => return crate::app::webview_runtime::open_downloads(app),
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::WorkBrowserRuntimeTick => {
             poll_runtimes(app);

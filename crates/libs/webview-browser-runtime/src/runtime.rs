@@ -29,9 +29,13 @@ pub fn run(args: Vec<String>) {
     use webview_external_protocol::ExternalProtocols;
     use webview_toolbar::window_regions;
 
-    let target = normalize_url(args.first().map(String::as_str).unwrap_or(DEFAULT_TARGET));
     let launch_args = args.get(1..).unwrap_or_default();
     let locale = webview_launch::launch_locale(launch_args);
+    if args.first().is_some_and(|arg| arg == "--downloads") {
+        crate::downloads::run(locale);
+        return;
+    }
+    let target = normalize_url(args.first().map(String::as_str).unwrap_or(DEFAULT_TARGET));
     let i18n = desktop_i18n::I18n::new(locale);
     let dialog_i18n = std::rc::Rc::new(std::cell::Cell::new(i18n));
     let options = parse_launch_options(launch_args);
@@ -139,10 +143,16 @@ pub fn run(args: Vec<String>) {
     let initial_url = shiju_app_set_cookie.is_none().then_some(url.as_str());
 
     let external = ExternalProtocols::default();
+    let download_proxy = proxy.clone();
+    let downloads = webview_downloads::Downloads::new(log_path.clone(), move |success| {
+        let _ = download_proxy.send_event(UserEvent::DownloadFinished(success));
+    });
     let popups = webview_popup::PopupWindows::new(dialog_i18n.clone(),
         proxy.clone(),
         log_path.clone(),
         external.clone(),
+        #[cfg(any(target_os = "macos", windows))]
+        downloads.clone(),
         #[cfg(unix)]
         DEFAULT_TITLE,
         #[cfg(target_os = "macos")]
@@ -156,8 +166,6 @@ pub fn run(args: Vec<String>) {
         (initial_url, &init_script),
         #[cfg(target_os = "macos")]
         SAFARI_USER_AGENT,
-        #[cfg(unix)]
-        &log_path,
         local_root.clone(),
         !embedded_mode,
         content_region,
@@ -197,10 +205,11 @@ pub fn run(args: Vec<String>) {
             window.gtk_window().upcast_ref(),
         );
         crate::gtk_hover::install(&webview);
+        webview_downloads::install_gtk(&webview, downloads);
     }
 
     #[cfg(target_os = "macos")]
-    let attachment_delegate = webview_downloads::enable_attachments(&webview);
+    let attachment_delegate = webview_downloads::enable_attachments(&webview, downloads);
 
     #[cfg(target_os = "macos")]
     let content_hover = crate::macos_hover::ContentHover::install(&webview, proxy.clone());
@@ -246,7 +255,7 @@ pub fn run(args: Vec<String>) {
         embedded_mode.then(|| crate::macos_visibility::EmbeddedVisibility::new(proxy.clone()));
     let mut events = crate::window_events::BrowserEvents {
         page_find: crate::page_find::PageFind::new(!embedded_mode, locale),
-        window, webview, toolbar_webview, popups, external, proxy, dialog_i18n,
+        window, webview, toolbar_webview, popups, external, proxy, dialog_i18n, locale,
         embedded_mode, read_only_address, current_url: url, browser_cleared: false,
         #[cfg(not(target_os = "macos"))]
         focused_window: None,

@@ -57,6 +57,7 @@ pub struct WorkBrowserLaunch {
 pub enum WorkBrowserEvent {
     NavigationChanged(String),
     DocumentTitleChanged(String),
+    DownloadFinished(bool),
     Focused(bool),
     #[cfg(target_os = "macos")]
     FocusRequested,
@@ -66,6 +67,7 @@ pub enum WorkBrowserEvent {
 pub(crate) struct WorkBrowserPageUpdate {
     pub address: Option<String>,
     pub title: Option<String>,
+    pub download_finished: Option<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -279,6 +281,7 @@ impl WorkBrowserController {
                     }
                 }
                 WorkBrowserEvent::DocumentTitleChanged(title) => latest.title = Some(title),
+                WorkBrowserEvent::DownloadFinished(success) => latest.download_finished = Some(success),
                 WorkBrowserEvent::Focused(focused) => self.focus.set_helper_focused(focused),
                 #[cfg(target_os = "macos")]
                 WorkBrowserEvent::FocusRequested => {
@@ -512,6 +515,18 @@ pub fn webview_helper_candidates() -> Vec<PathBuf> {
     webview_helper_candidates_from(std::env::current_exe().ok().as_deref())
 }
 
+pub fn spawn_downloads_window(locale: config_ui::DesktopLocale) -> Option<Child> {
+    let locale = format!("--locale={}", locale_code(locale));
+    webview_helper_candidates().iter().find_map(|helper| {
+        Command::new(helper)
+            .args(["--downloads", &locale])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn().ok()
+    })
+}
+
 fn webview_helper_candidates_from(current_exe: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(path) = current_exe.and_then(Path::parent) {
@@ -601,6 +616,9 @@ fn spawn_embedded_webview(
 }
 
 fn parse_webview_event(line: &str) -> Option<WorkBrowserEvent> {
+    if let Some(success) = line.strip_prefix("webview-download-finished ") {
+        return success.parse().ok().map(WorkBrowserEvent::DownloadFinished);
+    }
     #[cfg(target_os = "macos")]
     if line == "shiju-app-focus-requested" {
         return Some(WorkBrowserEvent::FocusRequested);

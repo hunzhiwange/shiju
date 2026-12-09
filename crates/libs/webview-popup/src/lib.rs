@@ -37,6 +37,8 @@ pub struct PopupWindows {
     proxy: EventLoopProxy<UserEvent>,
     external: ExternalProtocols,
     log_path: PathBuf,
+    #[cfg(any(target_os = "macos", windows))]
+    downloads: webview_downloads::Downloads,
     #[cfg(unix)]
     title: &'static str,
     #[cfg(target_os = "macos")]
@@ -50,6 +52,7 @@ impl PopupWindows {
         proxy: EventLoopProxy<UserEvent>,
         log_path: PathBuf,
         external: ExternalProtocols,
+        #[cfg(any(target_os = "macos", windows))] downloads: webview_downloads::Downloads,
         #[cfg(unix)] title: &'static str,
         #[cfg(target_os = "macos")] user_agent: &'static str,
         #[cfg(windows)] owner: &tao::window::Window,
@@ -61,6 +64,8 @@ impl PopupWindows {
             proxy,
             external,
             log_path,
+            #[cfg(any(target_os = "macos", windows))]
+            downloads,
             #[cfg(unix)]
             title,
             #[cfg(target_os = "macos")]
@@ -79,7 +84,9 @@ impl PopupWindows {
         let navigation_windows = Rc::downgrade(self);
         let popup_windows = Rc::downgrade(self);
         #[cfg(target_os = "macos")]
-        let builder = webview_media_permissions::with_permission_handler(builder);
+        let builder = webview_downloads::with_downloads(webview_media_permissions::with_permission_handler(builder));
+        #[cfg(windows)]
+        let builder = webview_downloads::with_downloads(builder, &self.downloads);
         builder
             .with_navigation_handler(move |url| match navigation(&url, local_site) {
                 Navigation::InWebView => true,
@@ -137,7 +144,7 @@ impl PopupWindows {
             #[cfg(target_os = "macos")]
             self.user_agent,
             #[cfg(target_os = "macos")]
-            &self.log_path,
+            self.downloads.clone(),
             #[cfg(windows)]
             self.owner,
         )?;

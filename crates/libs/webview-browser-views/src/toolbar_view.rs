@@ -57,6 +57,7 @@ pub fn build_toolbar_view(
                 ToolbarAction::Navigate(url) if !read_only_address => UserEvent::OpenUrl(url),
                 ToolbarAction::Reload => UserEvent::Reload,
                 ToolbarAction::OpenExternal(url) => UserEvent::OpenExternal(url),
+                ToolbarAction::OpenDownloads => UserEvent::OpenDownloads,
                 ToolbarAction::Clear if read_only_address => UserEvent::Close,
                 ToolbarAction::Clear => UserEvent::ClearBrowser,
                 ToolbarAction::Navigate(_) => return,

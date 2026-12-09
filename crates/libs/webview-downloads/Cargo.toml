@@ -10,11 +10,19 @@ doctest = false
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
 
-[target.'cfg(unix)'.dependencies]
+[dependencies]
+directories = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
 webview-storage = { path = "../webview-storage" }
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "musl")))'.dependencies]
 wry = { version = "=0.56.1" }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+url = "2"
+webkit2gtk = "2.0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
@@ -23,12 +31,18 @@ objc2-foundation = { version = "0.3.0", default-features = false, features = [
     "std",
     "NSString",
     "NSObject",
+    "NSData",
+    "NSError",
+    "NSURL",
     "NSURLResponse",
 ] }
 objc2-web-kit = { version = "0.3", default-features = false, features = [
     "std",
     "block2",
     "objc2-app-kit",
+    "WKDownload",
+    "WKDownloadDelegate",
+    "WKNavigationAction",
     "WKNavigationDelegate",
     "WKNavigationResponse",
     "WKWebView",

@@ -20,6 +20,7 @@ use iced::widget::{Space, button, canvas, column, container, row, stack, text, t
 use iced::{Alignment, Element, Length, Rectangle, Task, Theme};
 
 use super::ShijuAppWindowMode;
+use crate::app::state::ToastKind;
 use crate::app::{App, Message, Screen};
 
 const TOOLBAR_ICON_SIZE: f32 = 14.0;
@@ -35,6 +36,7 @@ pub(crate) enum Event {
     SetFullscreen(bool),
     OpenIndependent,
     OpenExternal,
+    OpenDownloads,
     IndependentPrepared { generation: u64, result: Result<ShijuAppLaunchDto, String> },
     ViewportChanged { generation: u64, fullscreen: bool, bounds: Rectangle },
     CheckProcess,
@@ -53,6 +55,7 @@ pub(crate) struct Preview {
     visible: bool,
     always_on_top: bool,
     focus: EmbeddedWebviewFocus,
+    download_toast_id: Option<usize>,
 }
 
 enum PreviewProcess {
@@ -63,6 +66,7 @@ enum PreviewProcess {
 enum ProcessEvent {
     Ready,
     Focused(bool),
+    DownloadFinished(bool),
     #[cfg(target_os = "macos")]
     FocusRequested,
 }
@@ -88,6 +92,7 @@ impl Preview {
             visible: false,
             always_on_top: true,
             focus: EmbeddedWebviewFocus::default(),
+            download_toast_id: None,
         }
     }
 
@@ -117,6 +122,8 @@ impl Preview {
                             "shiju-app-ready" => ProcessEvent::Ready,
                             "embedded-webview-focus true" => ProcessEvent::Focused(true),
                             "embedded-webview-focus false" => ProcessEvent::Focused(false),
+                            "webview-download-finished true" => ProcessEvent::DownloadFinished(true),
+                            "webview-download-finished false" => ProcessEvent::DownloadFinished(false),
                             #[cfg(target_os = "macos")]
                             "shiju-app-focus-requested" => ProcessEvent::FocusRequested,
                             _ => continue,
@@ -150,18 +157,20 @@ impl Preview {
             if *generation == self.generation && installation_id == &self.installation_id)
     }
 
-    fn poll_process(&mut self) -> Result<bool, ()> {
+    fn poll_process(&mut self) -> Result<(bool, Option<bool>), ()> {
         let PreviewProcess::Running { child, events, loading_deadline } = &mut self.process else {
-            return Ok(false);
+            return Ok((false, None));
         };
         if !matches!(child.try_wait(), Ok(None)) {
             return Err(());
         }
         let mut became_ready = false;
+        let mut download_finished = None;
         loop {
             match events.try_recv() {
                 Ok(ProcessEvent::Ready) => became_ready |= loading_deadline.take().is_some(),
                 Ok(ProcessEvent::Focused(focused)) => self.focus.set_helper_focused(focused),
+                Ok(ProcessEvent::DownloadFinished(success)) => download_finished = Some(success),
                 #[cfg(target_os = "macos")]
                 Ok(ProcessEvent::FocusRequested) => {
                     if self.visible {
@@ -175,7 +184,7 @@ impl Preview {
         if loading_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(());
         }
-        Ok(became_ready)
+        Ok((became_ready, download_finished))
     }
 
     fn send(&mut self, command: &str) -> io::Result<()> {
@@ -225,6 +234,14 @@ pub(crate) fn is_fullscreen(app: &App) -> bool {
         && app.shiju_app_preview.as_ref().is_some_and(|preview| preview.fullscreen)
 }
 
+pub(crate) fn shows_download_toast(app: &App) -> bool {
+    app.navigation_tabs.screen == Screen::ShijuApps
+        && app.toast_state.active_toast.as_ref().is_some_and(|toast| {
+            app.shiju_app_preview.as_ref().and_then(|preview| preview.download_toast_id)
+                == Some(toast.id)
+        })
+}
+
 pub(crate) fn view(app: &App, preview: &Preview) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let opening = preview.is_loading();
@@ -249,31 +266,32 @@ pub(crate) fn view(app: &App, preview: &Preview) -> Element<'static, Message> {
     } else {
         (Icon::Fullscreen, i18n.__("全屏"))
     };
+    let heading = if shows_download_toast(app) {
+        crate::app::components::toast::view(app)
+    } else {
+        title.into()
+    };
+    let actions = row![
+        action(Icon::Download, i18n.__("下载记录"), Some(Event::OpenDownloads)),
+        action(fullscreen_icon, fullscreen_label, Some(Event::SetFullscreen(!preview.fullscreen))),
+        action(
+            Icon::LayoutTextWindow,
+            i18n.__("新窗口打开"),
+            (!opening && !preview.opening_independent).then_some(Event::OpenIndependent),
+        ),
+        action(
+            Icon::Globe,
+            i18n.__("在外部浏览器中打开"),
+            (!opening).then_some(Event::OpenExternal),
+        ),
+        action(Icon::ArrowClockwise, i18n.__("刷新"), (!opening).then_some(Event::Refresh)),
+        action(Icon::X, i18n.__("关闭"), Some(Event::Close)),
+    ];
     let toolbar = container(
         row![
             action(Icon::ChevronLeft, i18n.__("返回"), Some(Event::BackToCenter)),
-            container(title).width(Length::Fill).clip(true),
-            row![
-                action(
-                    fullscreen_icon,
-                    fullscreen_label,
-                    Some(Event::SetFullscreen(!preview.fullscreen)),
-                ),
-                action(
-                    Icon::LayoutTextWindow,
-                    i18n.__("新窗口打开"),
-                    (!opening && !preview.opening_independent).then_some(Event::OpenIndependent),
-                ),
-                action(
-                    Icon::Globe,
-                    i18n.__("在外部浏览器中打开"),
-                    (!opening).then_some(Event::OpenExternal),
-                ),
-                action(Icon::ArrowClockwise, i18n.__("刷新"), (!opening).then_some(Event::Refresh)),
-                action(Icon::X, i18n.__("关闭"), Some(Event::Close)),
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center),
+            container(heading).width(Length::Fill).clip(true),
+            actions.spacing(4).align_y(Alignment::Center),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -322,11 +340,7 @@ fn action(icon: Icon, label: &'static str, event: Option<Event>) -> Element<'sta
         .width(TOOLBAR_BUTTON_SIZE)
         .height(TOOLBAR_BUTTON_SIZE)
         .padding(TOOLBAR_BUTTON_PADDING)
-        .style(|theme, status| {
-            let mut style = rounded_action_btn_style(theme, status);
-            style.border.radius = (TOOLBAR_BUTTON_SIZE / 2.0).into();
-            style
-        })
+        .style(toolbar_button_style)
         .on_press_maybe(event.map(Message::ShijuAppPreview));
     let tip = container(text(label).size(11).line_height(iced::Pixels(14.0))).padding([2, 6]);
     // Keep tooltips above the native WebView, which starts at the toolbar's bottom edge.
@@ -336,6 +350,12 @@ fn action(icon: Icon, label: &'static str, event: Option<Event>) -> Element<'sta
         .delay(Duration::from_millis(250))
         .style(tooltip_dark_style)
         .into()
+}
+
+fn toolbar_button_style(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = rounded_action_btn_style(theme, status);
+    style.border.radius = (TOOLBAR_BUTTON_SIZE / 2.0).into();
+    style
 }
 
 // Use the actual Iced content slot so the native view follows the sidebar and toolbar.
@@ -459,6 +479,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return disconnected(app);
             }
         }
+        Event::OpenDownloads => return crate::app::webview_runtime::open_downloads(app),
         Event::IndependentPrepared { generation, result } => {
             return open_independent(app, generation, result);
         }
@@ -468,7 +489,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::CheckProcess => {
-            let Ok(became_ready) = preview.poll_process() else { return disconnected(app) };
+            let Ok((became_ready, download_finished)) = preview.poll_process() else {
+                return disconnected(app);
+            };
             if became_ready && preview.owns_launch(&app.shiju_apps.launch) {
                 app.shiju_apps.launch = ShijuAppLaunchState::Idle;
                 if let ShijuAppsLoadState::Loaded(mine) = &mut app.shiju_apps.mine
@@ -480,9 +503,25 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     item.presentation.last_used_at = Some(chrono::Utc::now().to_rfc3339());
                 }
             }
+            if let Some(success) = download_finished {
+                let message = if success {
+                    "下载完成"
+                } else {
+                    "文件下载失败"
+                };
+                return show_download_toast(app, success, message);
+            }
         }
     }
     Task::none()
+}
+
+fn show_download_toast(app: &mut App, success: bool, message: &str) -> Task<Message> {
+    let task = app.show_localized_toast(ToastKind::Summary { success }, message, vec![]);
+    if let Some(preview) = &mut app.shiju_app_preview {
+        preview.download_toast_id = app.toast_state.active_toast.as_ref().map(|toast| toast.id);
+    }
+    task
 }
 
 pub(crate) fn is_visible(app: &App) -> bool {

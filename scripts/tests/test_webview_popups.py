@@ -4,6 +4,7 @@ The Linux protocol case uses xdotool for input and xprop to check dialog ownersh
 """
 
 import hashlib
+import json
 import os
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -120,11 +121,11 @@ class WebViewPopups(unittest.TestCase):
                 return
         self.fail(f"WebView did not receive the click on {path}")
 
-    def launch(self, path, mode="embedded"):
+    def launch(self, path, mode="embedded", stdout=subprocess.DEVNULL):
         process = subprocess.Popen(
             [self.helper, self.origin + path, f"--mode={mode}", f"--title={self.window_title}"],
             stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
+            stdout=stdout,
             env=self.env,
             text=True,
         )
@@ -400,10 +401,27 @@ class WebViewPopups(unittest.TestCase):
                 link.href = {url_expression};
                 link.click();""",
         )
-        self.launch("/start")
-        if self.linux:
-            self.request("/popup-ready")
-            self.click("Vibe Window WebView", "/popup")
-        else:
-            self.request("/popup")
-        self.assert_download(b"generated")
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "webview-output.txt"
+            with output_path.open("w", encoding="utf-8") as output:
+                self.launch("/start", stdout=output)
+            if self.linux:
+                self.request("/popup-ready")
+                self.click("Vibe Window WebView", "/popup")
+            else:
+                self.request("/popup")
+            self.assert_download(b"generated")
+            deadline = time.monotonic() + 12
+            while "webview-download-finished true" not in output_path.read_text(encoding="utf-8").splitlines():
+                if time.monotonic() >= deadline:
+                    self.fail("WebView did not report successful download completion")
+                time.sleep(0.05)
+            if os.name != "nt":
+                home = Path(self.env["HOME"])
+                history = (home / ".local/share/vibe-window" if self.linux else
+                           home / "Library/Application Support/dev.VibeWindow.vibe-window")
+                entries = list((history / "webview_data/downloads").glob("download-*.json"))
+                self.assertEqual(len(entries), 1)
+                record = json.loads(entries[0].read_text(encoding="utf-8"))
+                self.assertTrue(record["success"])
+                self.assertEqual(record["path"], str(self.download_path))

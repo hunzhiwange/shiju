@@ -9,6 +9,8 @@ pub struct WorkBrowserState {
     pub window_focused: bool,
     pub closed: bool,
     pub code_viewport: Option<iced::Rectangle>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) download_feedback: Option<(bool, std::time::Instant)>,
 }
 
 impl WorkBrowserState {
@@ -33,6 +35,8 @@ impl Default for WorkBrowserState {
             window_focused: true,
             closed: true,
             code_viewport: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            download_feedback: None,
         }
     }
 }

@@ -5,6 +5,7 @@ const ARROW_RIGHT_ICON: &str = include_str!("../../../../assets/icons/bootstrap/
 const RELOAD_ICON: &str = include_str!("../../../../assets/icons/bootstrap/arrow-clockwise.svg");
 const GLOBE_ICON: &str = include_str!("../../../../assets/icons/bootstrap/globe.svg");
 const CLOSE_ICON: &str = include_str!("../../../../assets/icons/bootstrap/x-lg.svg");
+const DOWNLOAD_ICON: &str = include_str!("../../../../assets/icons/bootstrap/download.svg");
 
 const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
 <html lang="zh-CN">
@@ -66,6 +67,14 @@ const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
     height: 16px;
     pointer-events: none;
   }
+  #download-result {
+    color: #edf2ff;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  [data-action="downloads"][data-unread] {
+    background: #324881;
+  }
   #address {
     min-width: 0;
     height: 28px;
@@ -95,10 +104,15 @@ const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
            autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="button" data-action="reload" title="刷新">__RELOAD__</button>
     <button type="button" data-action="open_external" title="在外部浏览器中打开">__GLOBE__</button>
+    <span id="download-result" role="status" hidden></span>
+    <button type="button" data-action="downloads" title="下载记录" aria-label="下载记录">__DOWNLOAD__</button>
     <button type="button" data-action="close" title="关闭">__CLOSE__</button>
   </div>
 <script>
   const address = document.getElementById('address');
+  const downloadButton = document.querySelector('[data-action="downloads"]');
+  const downloadResult = document.getElementById('download-result');
+  let downloadTimer;
 
   function post(type, url) {
     if (!window.ipc || typeof window.ipc.postMessage !== 'function') {
@@ -111,6 +125,7 @@ const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
   document.querySelectorAll('button[data-action]').forEach((button) => {
     button.addEventListener('click', () => {
       const action = button.dataset.action;
+      if (action === 'downloads') delete downloadButton.dataset.unread;
       if (action === 'open_external') {
         post(action, address.value);
       } else {
@@ -134,6 +149,13 @@ const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
   window.VibeWindowToolbar = {
     setAddress(value) {
       address.value = String(value || '');
+    },
+    reportDownload(label) {
+      downloadButton.dataset.unread = '';
+      downloadResult.textContent = label;
+      downloadResult.hidden = false;
+      clearTimeout(downloadTimer);
+      downloadTimer = setTimeout(() => { downloadResult.hidden = true; }, 4500);
     }
   };
 </script>
@@ -159,11 +181,13 @@ pub fn toolbar_html_with_locale(locale: config_ui::DesktopLocale) -> String {
         .replace("输入网址", i18n.__("输入网址"))
         .replace("刷新", i18n.__("刷新"))
         .replace("在外部浏览器中打开", i18n.__("在外部浏览器中打开"))
+        .replace("下载记录", i18n.__("下载记录"))
         .replace("关闭", i18n.__("关闭"))
         .replace("__ARROW_LEFT__", ARROW_LEFT_ICON)
         .replace("__ARROW_RIGHT__", ARROW_RIGHT_ICON)
         .replace("__RELOAD__", RELOAD_ICON)
         .replace("__GLOBE__", GLOBE_ICON)
+        .replace("__DOWNLOAD__", DOWNLOAD_ICON)
         .replace("__CLOSE__", CLOSE_ICON)
 }
 
@@ -187,6 +211,7 @@ pub fn toolbar_locale_script(
         ("forward", i18n.__("前进")),
         ("reload", i18n.__("刷新")),
         ("open_external", i18n.__("在外部浏览器中打开")),
+        ("downloads", i18n.__("下载记录")),
         ("close", i18n.__("关闭")),
     ])?;
     let placeholder = serde_json::to_string(i18n.__("输入网址"))?;
@@ -198,4 +223,8 @@ for (const [action,label] of {labels}) {{
 }}
 const input=document.querySelector('input');if(input) input.placeholder={placeholder};"#
     ))
+}
+
+pub fn toolbar_download_script(label: &str) -> Result<String, serde_json::Error> {
+    Ok(format!("window.VibeWindowToolbar?.reportDownload({});", serde_json::to_string(label)?))
 }

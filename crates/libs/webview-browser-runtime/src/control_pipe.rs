@@ -48,6 +48,10 @@ pub(crate) fn emit_content_ready() {
     let _ = output.flush();
 }
 
+pub(crate) fn emit_download_finished(success: bool) {
+    emit(if success { "webview-download-finished true" } else { "webview-download-finished false" });
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn emit_app_focus_request() {
     use std::io::Write;

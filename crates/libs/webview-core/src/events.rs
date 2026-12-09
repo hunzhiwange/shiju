@@ -28,6 +28,8 @@ pub enum UserEvent {
     #[cfg(target_os = "macos")]
     ContentPointerEntered,
     ToolbarReady,
+    OpenDownloads,
+    DownloadFinished(bool),
     PageFind(PageFindEvent),
     SetLocale(config_ui::DesktopLocale),
     ClearBrowser,

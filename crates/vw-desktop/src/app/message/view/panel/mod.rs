@@ -67,6 +67,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkBrowserBack
         | ViewMessage::WorkBrowserForward
         | ViewMessage::WorkBrowserReload
+        | ViewMessage::OpenWebviewDownloads
         | ViewMessage::WorkBrowserClose
         | ViewMessage::WorkBrowserRuntimeTick
         | ViewMessage::WorkBrowserViewportChanged(_)

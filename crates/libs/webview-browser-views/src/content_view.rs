@@ -1,8 +1,6 @@
 //! Content WebView construction; callers retain context and popup ownership.
 
 use std::{path::PathBuf, rc::Rc};
-#[cfg(unix)]
-use std::path::Path;
 use tao::{event_loop::EventLoopProxy, window::Window};
 use webview_core::events::{PageFindEvent, UserEvent};
 use webview_core::navigation::is_safe_navigation_url;
@@ -20,7 +18,6 @@ pub fn build_content_view(
     web_context: &mut WebContext,
     (initial_url, init_script): (Option<&str>, &str),
     #[cfg(target_os = "macos")] user_agent: &'static str,
-    #[cfg(unix)] log_path: &Path,
     local_root: Option<PathBuf>,
     independent_mode: bool,
     content_region: ViewRegion,
@@ -81,12 +78,6 @@ pub fn build_content_view(
     {
         builder = builder.with_user_agent(user_agent);
     }
-    #[cfg(unix)]
-    {
-        // WebKitGTK shares this download handler with related popup views.
-        builder = webview_downloads::with_downloads(builder, log_path);
-    }
-
     builder = popups.with_handler(builder, None, local_root.is_some());
 
     if let Some(root) = local_root {

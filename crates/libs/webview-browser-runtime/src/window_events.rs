@@ -46,6 +46,7 @@ pub(crate) struct BrowserEvents {
     pub(crate) current_url: String,
     pub(crate) browser_cleared: bool,
     pub(crate) dialog_i18n: std::rc::Rc<std::cell::Cell<desktop_i18n::I18n>>,
+    pub(crate) locale: config_ui::DesktopLocale,
     /// Desired visibility until the authenticated first page has loaded.
     pub(crate) pending_visibility: Option<bool>,
 }
@@ -68,6 +69,7 @@ impl BrowserEvents {
             current_url,
             browser_cleared,
             dialog_i18n,
+            locale,
             pending_visibility,
         } = self;
         #[cfg(target_os = "macos")]
@@ -95,19 +97,40 @@ impl BrowserEvents {
             set_window_visible(window, webview, visible);
         };
         match event {
+            Event::UserEvent(UserEvent::OpenDownloads) => {
+                if crate::downloads::open_window(*locale).is_err() {
+                    webview_external_protocol::dialog::show_error_dialog(
+                        dialog_i18n.get().__("下载记录"),
+                        dialog_i18n.get().__("无法打开下载记录"),
+                    );
+                }
+            }
+            Event::UserEvent(UserEvent::DownloadFinished(success)) => {
+                if *embedded_mode {
+                    crate::control_pipe::emit_download_finished(success);
+                }
+                if let Some(toolbar) = toolbar_webview.as_ref() {
+                    let i18n = dialog_i18n.get();
+                    let label = i18n.__(if success { "下载完成" } else { "文件下载失败" });
+                    if let Ok(script) = webview_toolbar::toolbar_download_script(label) {
+                        let _ = toolbar.evaluate_script(&script);
+                    }
+                }
+            }
             Event::UserEvent(UserEvent::PageFind(event)) => {
                 page_find.handle(event, window, webview, proxy);
             }
-            Event::UserEvent(UserEvent::SetLocale(locale)) => {
-                dialog_i18n.set(desktop_i18n::I18n::new(locale));
-                page_find.set_locale(locale);
+            Event::UserEvent(UserEvent::SetLocale(new_locale)) => {
+                *locale = new_locale;
+                dialog_i18n.set(desktop_i18n::I18n::new(new_locale));
+                page_find.set_locale(new_locale);
                 if let Some(toolbar) = toolbar_webview.as_ref()
-                    && let Ok(script) = webview_toolbar::toolbar_locale_script(locale)
+                    && let Ok(script) = webview_toolbar::toolbar_locale_script(new_locale)
                 {
                     let _ = toolbar.evaluate_script(&script);
                 }
                 #[cfg(target_os = "macos")]
-                webview_native_menu::install_edit_menu(proxy.clone(), current_url, locale);
+                webview_native_menu::install_edit_menu(proxy.clone(), current_url, new_locale);
             }
             Event::UserEvent(UserEvent::Resize(w, h)) => {
                 window.set_inner_size(tao::dpi::LogicalSize::new(w as f64, h as f64));

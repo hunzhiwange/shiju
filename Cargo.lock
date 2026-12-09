@@ -22082,6 +22082,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
  "open",
+ "serde_json",
  "tao",
  "webview-browser-views",
  "webview-core",
@@ -22108,7 +22109,6 @@ dependencies = [
  "gtk",
  "tao",
  "webview-core",
- "webview-downloads",
  "webview-ipc",
  "webview-local-content",
  "webview-popup",
@@ -22131,9 +22131,15 @@ name = "webview-downloads"
 version = "0.7.10"
 dependencies = [
  "block2 0.6.2",
+ "directories",
  "objc2 0.6.4",
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
+ "webkit2gtk",
  "webview-storage",
  "wry",
 ]

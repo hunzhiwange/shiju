@@ -364,7 +364,12 @@ impl App {
         // 保留固定的 toast 宿主，避免提示显隐改变根树结构并重置页面滚动、焦点等状态。
         let root_content: Element<'_, Message> = {
             // 询问弹窗已预留自己的反馈区，避免浮层遮住固定操作按钮。
-            let toast = if self.session_state.question_modal_request.is_some()
+            #[cfg(not(target_arch = "wasm32"))]
+            let toast_in_preview = crate::app::shiju_apps::preview::shows_download_toast(self);
+            #[cfg(target_arch = "wasm32")]
+            let toast_in_preview = false;
+            let toast = if toast_in_preview
+                || self.session_state.question_modal_request.is_some()
                 || self.session_state.permission_modal_request.is_some()
             {
                 iced::widget::Space::new().into()

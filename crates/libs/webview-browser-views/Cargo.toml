@@ -17,7 +17,6 @@ webview-toolbar = { path = "../webview-toolbar" }
 webview-ipc = { path = "../webview-ipc" }
 webview-local-content = { path = "../webview-local-content" }
 webview-popup = { path = "../webview-popup" }
-webview-downloads = { path = "../webview-downloads" }
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "musl")))'.dependencies]
 tao = { version = "0.34" }

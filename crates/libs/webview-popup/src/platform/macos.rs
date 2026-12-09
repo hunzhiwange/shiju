@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DeclaredClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -78,7 +76,7 @@ impl Host {
         on_close: impl Fn() + 'static,
         title: &str,
         user_agent: &str,
-        log_path: &Path,
+        downloads: webview_downloads::Downloads,
     ) -> wry::Result<(WebView, Self)> {
         let mtm = MainThreadMarker::new().ok_or(wry::Error::NotMainThread)?;
         let size = features.size.map_or(NSSize::new(960.0, 720.0), |size| {
@@ -110,11 +108,11 @@ impl Host {
         // Keep the supplied session and process relationship. The child has no
         // toolbar IPC and needs its own user scripts instead of the parent's.
         unsafe { config.setUserContentController(&WKUserContentController::new(mtm)) };
-        let webview = webview_downloads::with_downloads(builder, log_path)
+        let webview = builder
             .with_user_agent(user_agent)
             .with_webview_configuration(config)
             .build(&content_view)?;
-        let attachments = enable_attachments(&webview);
+        let attachments = enable_attachments(&webview, downloads);
 
         let native = webview.webview();
         let original = unsafe { native.UIDelegate() }.ok_or(wry::Error::UnsupportedWindowHandle)?;

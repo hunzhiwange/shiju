@@ -314,6 +314,7 @@ pub enum ViewMessage {
     WorkBrowserForward,
     /// 刷新停靠浏览器
     WorkBrowserReload,
+    OpenWebviewDownloads,
     /// 关闭当前停靠浏览并进入空白态
     WorkBrowserClose,
     /// 接收停靠 WebView 回传的最新导航地址
@@ -1186,6 +1187,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkBrowserBack
         | ViewMessage::WorkBrowserForward
         | ViewMessage::WorkBrowserReload
+        | ViewMessage::OpenWebviewDownloads
         | ViewMessage::WorkBrowserClose
         | ViewMessage::WorkBrowserRuntimeTick
         | ViewMessage::WorkBrowserViewportChanged(_)

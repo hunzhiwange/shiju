@@ -5,9 +5,13 @@ use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
-use desktop_ui_controls::system_settings_common::icon_btn;
+use desktop_ui_controls::system_settings_common::icons::{
+    icon_btn, icon_btn_style, icon_btn_svg_style, icon_svg,
+};
 use desktop_ui_controls::system_settings_common::select::{menu_card_style, menu_option_style};
-use iced::widget::{button, column, container, row, text};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::tooltip::Position;
+use iced::widget::{Tooltip, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 pub(super) fn with_commit_menu<'a, External: Clone + 'static>(
@@ -78,12 +82,11 @@ pub(super) fn hashes<External: Clone + 'static>(
         ));
     }
     let full = (has_full_hash && state.show_full_hash).then(|| {
-        let label =
-            text(sha.to_owned()).size(12).width(Length::Fill).wrapping(text::Wrapping::Glyph);
+        let label = text(sha.to_owned()).size(12).wrapping(text::Wrapping::Glyph);
         row![label, copy_button(i18n, state, sha, HistoryCopyKind::FullHash)]
             .spacing(3)
             .align_y(Alignment::Center)
-            .width(Length::Fill)
+            .wrap()
     });
     column![short, full].spacing(2).into()
 }
@@ -99,5 +102,10 @@ fn copy_button<External: Clone + 'static>(
     } else {
         (Icon::Copy, kind.label())
     };
-    icon_btn(icon, i18n.__(label), Some(UiMessage::History(Message::Copy(sha.to_owned(), kind))))
+    let trigger = button(icon_svg(icon, 14.0).style(icon_btn_svg_style))
+        .padding([4, 6])
+        .style(icon_btn_style)
+        .on_press(UiMessage::History(Message::Copy(sha.to_owned(), kind)));
+    let tip = container(text(i18n.__(label)).size(12)).padding([6, 10]).style(tooltip_dark_style);
+    Tooltip::new(trigger, tip, Position::Bottom).gap(6).into()
 }

@@ -18,6 +18,24 @@ pub(super) fn focus<Message>(id: widget::Id) -> Task<Message> {
     iced::widget::operation::focus(id)
 }
 
+pub(super) fn unfocus<Message: 'static>(id: widget::Id) -> Task<Message> {
+    struct Unfocus(widget::Id);
+
+    impl widget::Operation for Unfocus {
+        fn focusable(&mut self, id: Option<&widget::Id>, _: Rectangle, state: &mut dyn Focusable) {
+            if id == Some(&self.0) {
+                state.unfocus();
+            }
+        }
+
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn widget::Operation)) {
+            operate(self);
+        }
+    }
+
+    widget::operate(Unfocus(id)).discard()
+}
+
 pub(super) fn activate(key: Named) -> bool {
     matches!(key, Named::Enter | Named::Space)
 }

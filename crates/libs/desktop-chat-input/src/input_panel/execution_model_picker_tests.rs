@@ -375,11 +375,16 @@ async fn execution_model_picker_focus_order_and_modal_event_capture() {
     focus_task(&mut ui, &renderer, task).await;
     let mut closed = LayoutProbe::default();
     ui.operate(&renderer, &mut closed);
-    assert_eq!(closed.focus, Some(id("trigger")));
-    assert_eq!(
-        deliver(&mut ui, &mut renderer, key(Named::Enter), outside),
-        [Form::Picker(Action::Open)]
+    assert_eq!(closed.focus, None);
+    let mut messages = Vec::new();
+    ui.update(
+        &[key(Named::Enter)],
+        mouse::Cursor::Available(outside),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
     );
+    assert!(messages.is_empty());
 }
 
 async fn renderer() -> iced::Renderer {

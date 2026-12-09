@@ -310,9 +310,9 @@ impl Picker {
                 self.open = true;
                 return focus::focus(self.initial_focus(context, id));
             }
-            Action::Close => {
+            Action::Close | Action::Settings(_) => {
                 self.open = false;
-                return focus::focus(focus::id(id, "trigger"));
+                return focus::unfocus(focus::id(id, "trigger"));
             }
             Action::Search(query) => {
                 self.query = query;
@@ -325,10 +325,6 @@ impl Picker {
                 if !self.collapsed.remove(&provider) {
                     self.collapsed.insert(provider);
                 }
-                return Task::none();
-            }
-            Action::Settings(_) => {
-                self.open = false;
                 return Task::none();
             }
             Action::Source(source)

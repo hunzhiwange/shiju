@@ -4,6 +4,7 @@ pub mod acp_state;
 pub mod message;
 pub mod defaults;
 pub mod acp;
+pub(crate) mod acp_native_model_help;
 pub mod identity;
 pub mod basic;
 pub mod basic_profile;

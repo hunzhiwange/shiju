@@ -323,7 +323,7 @@ impl HandoffComposer {
             .collect()
     }
 
-    pub(super) fn update<Message: 'static>(
+    pub(super) fn update<Message: iced::advanced::graphics::futures::MaybeSend + 'static>(
         &mut self,
         handoff: &mut StepHandoff,
         target: HandoffTarget,

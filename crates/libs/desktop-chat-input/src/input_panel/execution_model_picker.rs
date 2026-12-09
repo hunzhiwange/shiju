@@ -298,7 +298,7 @@ impl Picker {
     /// Map the view's actions into the owning form and return this task from its update handler.
     /// Use a stable, unique id for each picker in the form. Model selection keeps the popup
     /// open so the user can adjust the newly selected model's reasoning effort.
-    pub fn update<Message: 'static>(
+    pub fn update<Message: iced::advanced::graphics::futures::MaybeSend + 'static>(
         &mut self,
         context: Context<'_>,
         id: &str,

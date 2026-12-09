@@ -18,7 +18,7 @@ pub(super) fn focus<Message>(id: widget::Id) -> Task<Message> {
     iced::widget::operation::focus(id)
 }
 
-pub(super) fn unfocus<Message: 'static>(id: widget::Id) -> Task<Message> {
+pub(super) fn unfocus<Message: iced::advanced::graphics::futures::MaybeSend + 'static>(id: widget::Id) -> Task<Message> {
     struct Unfocus(widget::Id);
 
     impl widget::Operation for Unfocus {

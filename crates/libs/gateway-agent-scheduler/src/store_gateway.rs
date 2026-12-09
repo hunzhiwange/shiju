@@ -709,17 +709,11 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let lock = self.project_dispatch_lock(context);
         let _guard = lock.lock().await;
         let mut runs = Vec::new();
+        if !self.automatic_dispatch_enabled(context).await? {
+            return Ok(runs);
+        }
         let mut missed = false;
         while runs.len() < max_concurrent {
-            match self.automatic_dispatch_enabled(context).await {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(error) if !runs.is_empty() => {
-                    tracing::warn!(%error, "scheduler refill could not refresh dispatch setting");
-                    break;
-                }
-                Err(error) => return Err(error),
-            }
             let task = match ready_queued_finite_task(&self.store, context, None) {
                 Ok(Some(task)) => task,
                 Ok(None) => break,
@@ -729,6 +723,15 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 }
                 Err(error) => return Err(map_scheduler_error(error)),
             };
+            match self.automatic_dispatch_enabled(context).await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) if !runs.is_empty() => {
+                    tracing::warn!(%error, "scheduler refill could not refresh dispatch setting");
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
             let run = self.run_local_task(context.clone(), task.id, now_ms, max_concurrent)
                 .await
                 .map(|outcome| outcome.map(|outcome| AgentSchedulerDispatchedRunDto {

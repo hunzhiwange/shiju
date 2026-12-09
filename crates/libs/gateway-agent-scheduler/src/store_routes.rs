@@ -261,7 +261,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let outcome = match ready_queued_finite_task(&self.store, &project_path, None)
             .map_err(map_scheduler_error)?
         {
-            Some(task) => {
+            Some(task) if self.automatic_dispatch_enabled(&context).await? => {
                 self.run_local_task(
                     context,
                     task.id,
@@ -270,7 +270,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 )
                 .await?
             }
-            None => None,
+            _ => None,
         };
         Ok(wake_response_from_outcome(outcome))
     }

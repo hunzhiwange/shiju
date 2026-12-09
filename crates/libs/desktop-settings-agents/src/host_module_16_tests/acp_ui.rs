@@ -1182,3 +1182,161 @@ async fn settings_help_gap_13_acp_diagnostic_draft_and_install_help() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_model_help_is_available_from_the_acp_settings_card() {
+    if !isolated("native_model_help_is_available_from_the_acp_settings_card") {
+        return;
+    }
+    let mut renderer = renderer().await;
+    for locale in [
+        DesktopLocale::SimplifiedChinese,
+        DesktopLocale::TraditionalChinese,
+        DesktopLocale::English,
+    ] {
+        for (theme, width) in [(Theme::Dark, 420), (Theme::Light, 960)] {
+            let tr = |source| I18n::new(locale).__(source);
+            let size = Size::new(width, 660);
+            for (agent, other) in [("opencode", "codex"), ("codex", "opencode")] {
+                let mut app = fixture();
+                app.desktop_locale = locale;
+                app.app_theme = theme.clone();
+                app.acp_settings.catalog.clear();
+                app.acp_settings.enabled.clear();
+                app.acp_settings.catalog.insert(
+                    agent.into(),
+                    AcpAgentConfig {
+                        command: format!("/示例路徑/bin/{agent}"),
+                        ..Default::default()
+                    },
+                );
+                // Cover both unknown installation state and explicitly not installed.
+                if agent == "opencode" {
+                    app.acp_settings.installed.insert(agent.into(), false);
+                }
+                assert!(!app.acp_settings.enabled.contains(agent));
+                let mut collapsed = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut collapsed, &renderer);
+                assert!(!positions.labels.iter().any(|(label, _)| label == tr("原生模型配置帮助")));
+                let messages =
+                    click(&mut collapsed, &mut renderer, positions.label(tr("展开")).center());
+                assert!(
+                    matches!(messages.as_slice(), [Message::Acp(AcpMessage::ToggleCardDetails(key))] if key == agent)
+                );
+                drop(collapsed);
+                super::acp_inputs::settings::update(&mut app, messages.into_iter().next().unwrap());
+
+                let mut ui = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut ui, &renderer);
+                // This is the primary red assertion before the card is wired.
+                positions.label(tr("原生模型配置帮助"));
+                positions.label(tr("官方安装包 / 安装器"));
+                positions.label(tr("测试连接"));
+                positions.label(tr("未启用"));
+                positions.label(tr(crate::acp::acp_title(agent)));
+                for title in ["登录或配置供应商", "选择原生模型", "验证模型请求", "适用限制"]
+                {
+                    positions.label(tr(title));
+                }
+                let guide = crate::acp_native_model_help::guide(agent, locale).unwrap();
+                let other_guide = crate::acp_native_model_help::guide(other, locale).unwrap();
+                for body in [guide.auth, guide.model, guide.verify, guide.limit.unwrap()] {
+                    positions.label(body);
+                }
+                assert!(!positions.labels.iter().any(|(label, _)| label == other_guide.auth));
+                assert!(!positions.labels.iter().any(|(label, _)| label == other_guide.model));
+                if agent == "opencode" {
+                    assert!(guide.auth.contains("opencode auth login"));
+                    assert!(guide.model.contains("/models"));
+                }
+                let link = tr("查看官方说明");
+                assert_eq!(positions.labels.iter().filter(|(label, _)| label == link).count(), 1);
+                // Draw every portion of the real page, including CJK prose and paths,
+                // using the existing fonts and software renderer before clicking the link.
+                let mut reached = false;
+                for page in 0..40 {
+                    capture(
+                        &mut ui,
+                        &mut renderer,
+                        &theme,
+                        size,
+                        &format!("native-help-{locale:?}-{width}-{agent}-{page}"),
+                        mouse::Cursor::Unavailable,
+                    );
+                    let positions = geometry(&mut ui, &renderer);
+                    let point = positions.label(link).center() - positions.scroll_offset;
+                    if point.y > 20.0 && point.y < size.height as f32 - 20.0 {
+                        assert!(matches!(click(&mut ui, &mut renderer, point).as_slice(),
+                            [Message::OpenUrlExternal(url)] if Some(url.as_str()) == guide.doc_url));
+                        reached = true;
+                        break;
+                    }
+                    scroll(
+                        &mut ui,
+                        &mut renderer,
+                        iced::Point::new(width as f32 / 2.0, 400.0),
+                        -240.0,
+                    );
+                }
+                assert!(
+                    reached,
+                    "official link must be reachable for {agent}, {locale:?}, {width}"
+                );
+            }
+
+            // An already parsed guide without a public link renders only prose,
+            // including its limitations; it must not create an external action.
+            let guide = crate::acp_native_model_help::NativeModelGuide {
+                doc_url: None,
+                ..crate::acp_native_model_help::guide("opencode", locale).unwrap()
+            };
+            let element =
+                crate::acp_view::native_model_help(locale, guide).map(|event| match event {
+                    crate::message::Event::OpenUrlExternal(url) => Message::OpenUrlExternal(url),
+                    other => panic!("unexpected native help event {other:?}"),
+                });
+            let mut ui = scene(element, &mut renderer, size);
+            let positions = geometry(&mut ui, &renderer);
+            for body in [guide.auth, guide.model, guide.verify, guide.limit.unwrap()] {
+                positions.label(body);
+            }
+            assert!(!positions.labels.iter().any(|(label, _)| label == tr("查看官方说明")));
+            assert!(positions.focusable.is_empty(), "a linkless guide has no buttons");
+            capture(
+                &mut ui,
+                &mut renderer,
+                &theme,
+                size,
+                "native-help-no-link",
+                mouse::Cursor::Unavailable,
+            );
+            drop(ui);
+
+            for (agent, hint) in [
+                ("fixture-agent", setup_hint("fixture-agent")),
+                (acp_agent_registry::EMPLOYEE_ACP_BACKEND, crate::acp::EMPLOYEE_ACP_HINT),
+            ] {
+                let mut app = fixture();
+                app.desktop_locale = locale;
+                app.app_theme = theme.clone();
+                app.acp_settings.catalog.clear();
+                app.acp_settings.catalog.insert(agent.into(), AcpAgentConfig::default());
+                app.acp_settings.expanded_cards.insert(agent.into());
+                let mut ui = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut ui, &renderer);
+                positions.label(tr(hint));
+                assert!(!positions.labels.iter().any(
+                    |(label, _)| label == tr("原生模型配置帮助") || label == tr("查看官方说明")
+                ));
+                capture(
+                    &mut ui,
+                    &mut renderer,
+                    &theme,
+                    size,
+                    "native-help-special-card",
+                    mouse::Cursor::Unavailable,
+                );
+            }
+        }
+    }
+}

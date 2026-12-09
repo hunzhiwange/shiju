@@ -155,11 +155,15 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
         content = content
             .push(settings_divider())
             .push(installation_section(input, &agent, builtin))
-            .push(text(tr(if builtin {
-                "请在网关主机完成 ACP 所需的登录或配置。"
+            .push(if let Some(guide) = builtin.then(|| crate::acp_native_model_help::guide(&agent, locale)).flatten() {
+                native_model_help(locale, guide)
             } else {
-                setup_hint(&agent)
-            })).size(12).style(settings_muted_text_style))
+                text(tr(if builtin {
+                    "请在网关主机完成 ACP 所需的登录或配置。"
+                } else {
+                    setup_hint(&agent)
+                })).size(12).style(settings_muted_text_style).into()
+            })
             .push(
                 container(
                     row![
@@ -201,6 +205,44 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
         content = content.push(diagnostic_status(*status, input.frame, locale));
     }
     container(content).padding([16, 18]).width(Length::Fill).style(settings_panel_style).into()
+}
+
+// Uses the page's existing scroll area; guide text deliberately uses the default font.
+pub(crate) fn native_model_help(
+    locale: config_ui::DesktopLocale,
+    guide: crate::acp_native_model_help::NativeModelGuide,
+) -> Element<'static, Event> {
+    let tr = |label: &'static str| I18n::new(locale).__(label);
+    let mut section = column![
+        text(tr("原生模型配置帮助")).size(14),
+        text(tr("先在安装区确认 CLI，再在实际执行 ACP 的主机和同一运行账户下完成厂商配置；当前设置指向网关主机，桌面可能在另一台机器。")).size(12).style(settings_muted_text_style),
+    ].spacing(8).width(Length::Fill);
+    for (title, body) in [
+        ("登录或配置供应商", guide.auth),
+        ("选择原生模型", guide.model),
+        ("验证模型请求", guide.verify),
+    ] {
+        section = section.push(column![text(tr(title)).size(12), text(body).size(12)].spacing(4));
+    }
+    if let Some(limit) = guide.limit {
+        section = section.push(
+            column![
+                text(tr("适用限制")).size(12),
+                text(limit).size(12).style(settings_muted_text_style),
+            ]
+            .spacing(4),
+        );
+    }
+    section = section.push(text(tr("完成厂商配置后，在 ACP 卡片测试连接以确认握手；原生来源可用时，新建 ACP 会话选择「智能体原生模型」（工作台也称「CLI 本地模型」），发送「只回复 OK，不调用工具」验证模型请求。来源不可选时，按本条限制及现有能力界面核对执行环境。")).size(12).style(settings_muted_text_style));
+    if let Some(url) = guide.doc_url {
+        section = section.push(
+            button(text(tr("查看官方说明")).size(12))
+                .padding([7, 12])
+                .style(rounded_action_btn_style)
+                .on_press(Event::OpenUrlExternal(url.to_owned())),
+        );
+    }
+    settings_panel(section)
 }
 
 fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Element<'a, Event> {

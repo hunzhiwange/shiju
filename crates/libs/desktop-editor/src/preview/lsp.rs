@@ -411,6 +411,8 @@ pub fn drain_lsp_events(
                     // 预览编辑器尚未接入 LSP 格式化请求与编辑应用流程。
                     notifications.push(("暂不支持 LSP 格式化", vec![]));
                 }
+                // 预览使用的共享 LSP 客户端不转发诊断通知。
+                LspEvent::Diagnostics { .. } => {}
                 // 处理 LSP 服务器进度事件
                 LspEvent::Progress { token, server_key, title, message, percentage, done } => {
                     if done {

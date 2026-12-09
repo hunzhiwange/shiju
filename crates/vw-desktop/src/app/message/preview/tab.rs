@@ -158,7 +158,7 @@ pub(crate) fn editor_unfocused(app: &mut App, project_path: Option<&str>, tab_id
         return Task::none();
     };
     let is_active = is_current_project && state.active_preview_path.as_ref() == Some(&tab.path);
-    tab.editor.inner.lose_focus();
+    tab.editor.lose_focus();
     let path = tab.path.clone();
     if is_active && app.focus_area == FocusArea::Preview {
         app.focus_area = FocusArea::None;

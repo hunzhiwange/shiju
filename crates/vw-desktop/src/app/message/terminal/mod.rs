@@ -148,7 +148,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
             #[cfg(not(target_arch = "wasm32"))]
             Effect::Focus => {
                 for tab in &mut app.navigation_tabs.preview_tabs {
-                    tab.editor.inner.lose_focus();
+                    tab.editor.lose_focus();
                 }
                 Task::none()
             }

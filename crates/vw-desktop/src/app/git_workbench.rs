@@ -73,13 +73,22 @@ pub(crate) struct Workbench {
     layout: pane_grid::State<bool>,
     show_editor: bool,
     files: files::State,
-    project_drafts: HashMap<String, files::ProjectDrafts>,
+    project_workspaces: HashMap<String, ProjectWorkspace>,
     preview_request: u64,
     pub(crate) git: GitState,
     epoch: u64,
     repo: Option<String>,
     repo_loading: bool,
     switching_branch: bool,
+}
+
+struct ProjectWorkspace {
+    files: files::State,
+    show_editor: bool,
+    worktree: Option<String>,
+    focused_file: Option<String>,
+    expanded_diffs: Vec<String>,
+    show_history: bool,
 }
 
 impl Default for Workbench {
@@ -99,7 +108,7 @@ impl Default for Workbench {
             layout,
             show_editor: false,
             files: Default::default(),
-            project_drafts: HashMap::new(),
+            project_workspaces: HashMap::new(),
             preview_request: 0,
             git: GitState::new(true, true),
             epoch: 0,
@@ -184,23 +193,35 @@ impl Workbench {
         self.files
             .previews
             .iter_mut()
-            .chain(self.project_drafts.values_mut().flat_map(|drafts| &mut drafts.previews))
+            .chain(self.project_workspaces.values_mut().flat_map(|workspace| &mut workspace.files.previews))
             .filter_map(|tab| tab.document().map(|doc| &mut doc.editor))
     }
 
     fn reset_project(&mut self, previous_directory: Option<String>) {
-        if let Some(directory) = previous_directory
-            && let Some(drafts) =
-                self.files.take_drafts(self.git.selected_git_worktree_directory.take())
-        {
-            self.project_drafts.insert(directory, drafts);
+        if let Some(directory) = previous_directory {
+            self.files.park();
+            let workspace = ProjectWorkspace {
+                files: std::mem::take(&mut self.files),
+                show_editor: self.show_editor,
+                worktree: self.git.selected_git_worktree_directory.take(),
+                focused_file: self.git.git_focused_file.take(),
+                expanded_diffs: std::mem::take(&mut self.git.expanded_files),
+                show_history: self.git.git_repository.history,
+            };
+            self.project_workspaces.insert(directory, workspace);
         }
         self.reset_checkout(false);
+        self.show_editor = false;
         if let Some(directory) = self.project_directory().map(str::to_owned)
-            && let Some(drafts) = self.project_drafts.remove(&directory)
+            && let Some(workspace) = self.project_workspaces.remove(&directory)
         {
-            self.git.selected_git_worktree_directory = self.files.restore_drafts(drafts);
-            self.show_editor = true;
+            self.files = workspace.files;
+            self.show_editor = workspace.show_editor;
+            self.git.selected_git_worktree_directory = workspace.worktree;
+            self.git.git_focused_file = workspace.focused_file;
+            self.git.expanded_files_set = workspace.expanded_diffs.iter().cloned().collect();
+            self.git.expanded_files = workspace.expanded_diffs;
+            self.git.git_repository.history = workspace.show_history;
         }
     }
 
@@ -333,6 +354,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::Git(epoch, event) if epoch == app.git_workbench.epoch => update_git(app, *event),
+        // Preview reads follow the unique request, even after its project is parked.
+        Event::Files(_, event @ files::Event::Opened(..)) => files::update(app, event),
         Event::Files(epoch, event) if epoch == app.git_workbench.epoch => files::update(app, event),
         Event::AutoSaveDelayElapsed(id, revision) => files::auto_save_elapsed(app, id, revision),
         Event::FileSaved(id, content, result) => files::finish_save(app, id, content, result),
@@ -447,7 +470,7 @@ fn load_projects(app: &mut App) -> Task<Message> {
         state.projects.clear();
         state.projects_loading = false;
         state.switching_branch = false;
-        state.project_drafts.clear();
+        state.project_workspaces.clear();
         state.reset_checkout(false);
         state.endpoint = Some(endpoint.clone());
     }

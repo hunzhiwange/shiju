@@ -1,5 +1,6 @@
 use super::{Event, Project, files, open_project, update};
 use crate::app::App;
+use desktop_file_tree::ProjectMessage;
 use iced_code_editor::Message as EditorMessage;
 
 fn workbench_app() -> App {
@@ -18,14 +19,76 @@ fn file_event(app: &mut App, event: files::Event) {
     let _ = update(app, Event::Files(epoch, event));
 }
 
-fn edit_file(app: &mut App, edit: &str) -> (u64, String) {
-    let _ = files::open_file(&mut app.git_workbench, "a.rs".into(), None);
+fn open_loaded_file(app: &mut App, path: &str) -> u64 {
+    let _ = files::open_file(&mut app.git_workbench, path.into(), None);
     let id = app.git_workbench.files.active_preview().unwrap().id;
     file_event(app, files::Event::Opened(id, Ok(("fn main() {}".into(), false))));
+    id
+}
+
+fn edit_file(app: &mut App, edit: &str) -> (u64, String) {
+    let id = open_loaded_file(app, "a.rs");
     file_event(app, files::Event::Editor(id, EditorMessage::Paste(edit.into())));
     let document = app.git_workbench.files.active_preview().unwrap().editor().unwrap();
     assert!(document.dirty);
     (id, document.editor.content())
+}
+
+#[tokio::test]
+async fn project_switch_restores_clean_tabs_and_each_projects_file_selection() {
+    let mut app = workbench_app();
+    file_event(&mut app, files::Event::Tree(ProjectMessage::FileManagerShowChanges(false)));
+    file_event(&mut app, files::Event::Tree(ProjectMessage::ToggleTreeDir("src".into())));
+    let first = open_loaded_file(&mut app, "src/lib.rs");
+    let second = open_loaded_file(&mut app, "README.md");
+    file_event(&mut app, files::Event::SelectPreview(first));
+
+    let _ = update(&mut app, Event::SelectProject("other".into()));
+    assert!(!app.git_workbench.show_editor);
+    let other = open_loaded_file(&mut app, "other.rs");
+    file_event(&mut app, files::Event::Tree(ProjectMessage::FileManagerShowChanges(true)));
+    app.git_workbench.repo = Some("/tmp/other".into());
+    file_event(&mut app, files::Event::Tree(ProjectMessage::OpenChangedFile("other.rs".into())));
+
+    let _ = update(&mut app, Event::SelectProject("demo".into()));
+    let state = &app.git_workbench;
+    assert!(state.show_editor);
+    assert!(state.files.show_all_files);
+    assert!(state.files.expanded.contains("src"));
+    assert!(
+        state.files.interaction.file_tree_selection.contains("/tmp/demo", "/tmp/demo/README.md")
+    );
+    assert_eq!(state.files.previews.iter().map(|tab| tab.id).collect::<Vec<_>>(), [first, second]);
+    let preview = state.files.active_preview().unwrap();
+    assert_eq!(preview.id, first);
+    assert_eq!(preview.editor().unwrap().editor.content(), "fn main() {}");
+
+    let _ = update(&mut app, Event::SelectProject("other".into()));
+    assert!(!app.git_workbench.show_editor);
+    assert!(!app.git_workbench.files.show_all_files);
+    assert_eq!(app.git_workbench.files.active_preview().unwrap().id, other);
+    assert_eq!(app.git_workbench.git.git_focused_file.as_deref(), Some("other.rs"));
+    assert!(app.git_workbench.git.expanded_files_set.contains("other.rs"));
+}
+
+#[tokio::test]
+async fn preview_read_can_finish_while_its_project_is_inactive() {
+    let mut app = workbench_app();
+    let _ = files::open_file(&mut app.git_workbench, "a.rs".into(), None);
+    let id = app.git_workbench.files.active_preview().unwrap().id;
+    let epoch = app.git_workbench.epoch;
+
+    let _ = update(&mut app, Event::SelectProject("other".into()));
+    let _ = update(
+        &mut app,
+        Event::Files(epoch, files::Event::Opened(id, Ok(("ready".into(), false)))),
+    );
+    assert!(app.git_workbench.files.active_preview().is_none());
+
+    let _ = update(&mut app, Event::SelectProject("demo".into()));
+    let preview = app.git_workbench.files.active_preview().unwrap();
+    assert_eq!(preview.id, id);
+    assert_eq!(preview.editor().unwrap().editor.content(), "ready");
 }
 
 #[tokio::test]

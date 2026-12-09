@@ -17,7 +17,7 @@ use desktop_editor::preview::message::TabFileAction;
 use desktop_file_tree::ProjectMessage;
 use desktop_file_tree::model::{FileTreeNode, build_file_tree_model_from_dto};
 use desktop_workspace::interaction::InteractionState;
-use desktop_workspace::project_message::find::FindState;
+use desktop_workspace::project_message::find::{FindMessage, FindState, handle as handle_find};
 use iced::{Point, Task};
 use vw_api_file::file::{FileNodeDto, FileNodeKind};
 
@@ -82,12 +82,6 @@ pub(super) struct State {
     loaded: HashSet<String>,
     loading: HashSet<String>,
     listing_generation: u64,
-}
-
-pub(super) struct ProjectDrafts {
-    pub(super) previews: Vec<Preview>,
-    active_preview_id: Option<u64>,
-    worktree: Option<String>,
 }
 
 pub(super) struct Preview {
@@ -227,22 +221,43 @@ impl State {
         self.previews.iter().any(Preview::has_unsaved)
     }
 
-    pub(super) fn take_drafts(&mut self, worktree: Option<String>) -> Option<ProjectDrafts> {
-        let mut previews = std::mem::take(&mut self.previews);
-        previews.retain(Preview::has_unsaved);
-        let active_preview_id = self.active_preview_id.take();
-        (!previews.is_empty()).then_some(ProjectDrafts { previews, active_preview_id, worktree })
-    }
+    pub(super) fn park(&mut self) {
+        self.editor_popover = None;
+        self.preview_menu = None;
+        self.reveal_path = None;
+        self.closing_preview_id = None;
+        self.pending_preview_closes.clear();
+        self.interaction.close_menu();
+        self.interaction.cancel_inline_edit();
+        self.interaction.file_tree_pending_delete = None;
 
-    pub(super) fn restore_drafts(&mut self, drafts: ProjectDrafts) -> Option<String> {
-        self.active_preview_id = drafts
-            .previews
+        // The next activation will refresh listings whose replies used the old epoch.
+        if !self.loading.is_empty() {
+            self.loaded.remove("");
+            self.loading.clear();
+        }
+        self.changes_refreshing = false;
+        self.files_refreshing = false;
+        self.changes_refresh_pending = false;
+        self.diff_refresh_pending = false;
+
+        self.find.find_results_tab_menu_id = None;
+        self.find.find_results_tab_menu_pos = None;
+        let searches: Vec<_> = self
+            .find
+            .find_results_tabs
             .iter()
-            .find(|tab| Some(tab.id) == drafts.active_preview_id)
-            .or_else(|| drafts.previews.last())
-            .map(|tab| tab.id);
-        self.previews = drafts.previews;
-        drafts.worktree
+            .filter(|tab| tab.running)
+            .map(|tab| tab.id.clone())
+            .collect();
+        for id in searches {
+            let _ = handle_find(
+                &mut self.find,
+                self.root.as_deref(),
+                Vec::new(),
+                FindMessage::FileTreeFindCancel(id),
+            );
+        }
     }
 
     fn select_preview(&mut self, id: u64) -> Task<Message> {
@@ -958,9 +973,19 @@ fn finish_open(
     result: Result<(String, bool), String>,
 ) -> Task<Message> {
     let theme = app.effective_editor_theme();
-    let epoch = app.git_workbench.epoch;
-    let files = &mut app.git_workbench.files;
-    let Some(tab) = files.previews.iter_mut().find(|tab| tab.request == request) else {
+    let state = &mut app.git_workbench;
+    let epoch = state.epoch;
+    let active_preview_id = state.files.active_preview_id;
+    let Some((tab, active_project)) = state
+        .files
+        .previews
+        .iter_mut()
+        .map(|tab| (tab, true))
+        .chain(state.project_workspaces.values_mut().flat_map(|workspace| {
+            workspace.files.previews.iter_mut().map(|tab| (tab, false))
+        }))
+        .find(|(tab, _)| tab.request == request && tab.content.is_none())
+    else {
         return Task::none();
     };
     tab.content = Some(result.map(|(text, truncated)| {
@@ -989,7 +1014,9 @@ fn finish_open(
         })
     }));
     let navigation = goto_location(tab, epoch);
-    if files.active_preview_id == Some(tab.id) {
+    if !active_project {
+        Task::none()
+    } else if active_preview_id == Some(tab.id) {
         Task::batch([State::reset_preview_scroll(), navigation])
     } else {
         navigation
@@ -1034,7 +1061,7 @@ fn editor_update(app: &mut App, id: u64, event: iced_code_editor::Message) -> Ta
     let mode = app.preview_state.preview_auto_save_mode;
     let before =
         (may_edit && mode == PreviewAutoSaveMode::AfterDelay).then(|| document.editor.content());
-    let response = document.editor.inner.update(&event);
+    let response = document.editor.update_input(&event);
     let mut auto_save = Task::none();
     if may_edit {
         let content = document.editor.content();
@@ -1238,7 +1265,7 @@ fn editor_lost_focus(app: &mut App, id: u64) -> Task<Message> {
     let state = &mut app.git_workbench;
     if let Some(document) = state.editor_save_target(id).and_then(|(_, tab)| tab.document()) {
         let _ = document.editor.inner.update(&iced_code_editor::Message::CanvasFocusLost);
-        document.editor.inner.lose_focus();
+        document.editor.lose_focus();
     }
     if app.preview_state.preview_auto_save_mode == PreviewAutoSaveMode::OnFocusChange {
         return save(state, id, SaveKind::Automatic, None);
@@ -1260,7 +1287,7 @@ pub(crate) fn window_unfocused(app: &mut App) -> Task<Message> {
         .files
         .previews
         .iter()
-        .chain(state.project_drafts.values().flat_map(|drafts| &drafts.previews))
+        .chain(state.project_workspaces.values().flat_map(|workspace| &workspace.files.previews))
         .filter(|tab| tab.has_unsaved())
         .map(|tab| tab.id)
         .collect::<Vec<_>>();
@@ -1279,9 +1306,9 @@ impl Workbench {
         if let Some(tab) = self.files.previews.iter_mut().find(|tab| tab.id == id) {
             return self.files.root.as_deref().map(|directory| (directory, tab));
         }
-        self.project_drafts.iter_mut().find_map(|(project, drafts)| {
-            let directory = drafts.worktree.as_deref().unwrap_or(project);
-            drafts.previews.iter_mut().find(|tab| tab.id == id).map(|tab| (directory, tab))
+        self.project_workspaces.iter_mut().find_map(|(project, workspace)| {
+            let directory = workspace.worktree.as_deref().unwrap_or(project);
+            workspace.files.previews.iter_mut().find(|tab| tab.id == id).map(|tab| (directory, tab))
         })
     }
 }

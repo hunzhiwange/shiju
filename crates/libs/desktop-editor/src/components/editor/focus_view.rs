@@ -1,37 +1,48 @@
+use super::Editor;
 use iced::advanced::widget::{Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, mouse, touch};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, input_method, layout, overlay, renderer};
+use iced::{
+    Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, mouse, touch, window,
+};
 use iced_code_editor::Message;
 
-pub(super) fn observe_press_outside(content: Element<'_, Message>) -> Element<'_, Message> {
-    Element::new(ObserveBlur(content))
+pub(super) fn view(editor: &Editor) -> Element<'_, Message> {
+    let content = editor.inner.view();
+    if editor.inner.is_focused() || editor.composing {
+        Element::new(ObserveInput { content, editor })
+    } else {
+        content
+    }
 }
 
-struct ObserveBlur<'a>(Element<'a, Message>);
+struct ObserveInput<'a> {
+    content: Element<'a, Message>,
+    editor: &'a Editor,
+}
 
-impl Widget<Message, Theme, Renderer> for ObserveBlur<'_> {
+impl Widget<Message, Theme, Renderer> for ObserveInput<'_> {
     fn tag(&self) -> tree::Tag {
-        self.0.as_widget().tag()
+        self.content.as_widget().tag()
     }
 
     fn state(&self) -> tree::State {
-        self.0.as_widget().state()
+        self.content.as_widget().state()
     }
 
     fn children(&self) -> Vec<Tree> {
-        self.0.as_widget().children()
+        self.content.as_widget().children()
     }
 
     fn diff(&self, tree: &mut Tree) {
-        self.0.as_widget().diff(tree);
+        self.content.as_widget().diff(tree);
     }
 
     fn size(&self) -> Size<Length> {
-        self.0.as_widget().size()
+        self.content.as_widget().size()
     }
 
     fn size_hint(&self) -> Size<Length> {
-        self.0.as_widget().size_hint()
+        self.content.as_widget().size_hint()
     }
 
     fn layout(
@@ -40,7 +51,7 @@ impl Widget<Message, Theme, Renderer> for ObserveBlur<'_> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.0.as_widget_mut().layout(tree, renderer, limits)
+        self.content.as_widget_mut().layout(tree, renderer, limits)
     }
 
     fn operate(
@@ -50,7 +61,7 @@ impl Widget<Message, Theme, Renderer> for ObserveBlur<'_> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        self.0.as_widget_mut().operate(tree, layout, renderer, operation);
+        self.content.as_widget_mut().operate(tree, layout, renderer, operation);
     }
 
     fn update(
@@ -64,11 +75,46 @@ impl Widget<Message, Theme, Renderer> for ObserveBlur<'_> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        // The code editor reports clicks in its canvas but leaves external focus changes to the host.
-        if pressed_outside(event, cursor, layout.bounds(), viewport) {
+        if self.editor.composing {
+            match event {
+                Event::Window(window::Event::Unfocused) => shell.publish(Message::ImeClosed),
+                Event::InputMethod(input_method::Event::Opened | input_method::Event::Closed) => {
+                    shell.publish(Message::ImeClosed);
+                    return;
+                }
+                Event::InputMethod(input_method::Event::Preedit(text, _)) if text.is_empty() => {
+                    shell.publish(Message::ImeClosed);
+                    return;
+                }
+                _ => {}
+            }
+
+            #[cfg(target_os = "macos")]
+            if !shell.is_event_captured()
+                && self.editor.inner.is_focused()
+                && !self.editor.inner.is_dialog_open()
+                && matches!(
+                    self.editor.inner.vim_mode(),
+                    None | Some(iced_code_editor::VimMode::Insert)
+                )
+                && let Some(character) = direct_input(event)
+            {
+                // Winit's macOS IME path sends composing text as IME events. A plain
+                // printable key here means the canvas's remaining preedit is stale.
+                shell.publish(Message::ImeClosed);
+                shell.publish(Message::CharacterInput(character));
+                shell.capture_event();
+                return;
+            }
+        }
+
+        // The editor leaves external focus changes to the host.
+        if self.editor.inner.is_focused()
+            && pressed_outside(event, cursor, layout.bounds(), viewport)
+        {
             shell.publish(Message::CanvasFocusLost);
         }
-        self.0
+        self.content
             .as_widget_mut()
             .update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
     }
@@ -83,7 +129,7 @@ impl Widget<Message, Theme, Renderer> for ObserveBlur<'_> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.0.as_widget().draw(tree, renderer, theme, style, layout, cursor, viewport);
+        self.content.as_widget().draw(tree, renderer, theme, style, layout, cursor, viewport);
     }
 
     fn mouse_interaction(
@@ -94,7 +140,7 @@ impl Widget<Message, Theme, Renderer> for ObserveBlur<'_> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.0.as_widget().mouse_interaction(tree, layout, cursor, viewport, renderer)
+        self.content.as_widget().mouse_interaction(tree, layout, cursor, viewport, renderer)
     }
 
     fn overlay<'a>(
@@ -105,8 +151,27 @@ impl Widget<Message, Theme, Renderer> for ObserveBlur<'_> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
-        self.0.as_widget_mut().overlay(tree, layout, renderer, viewport, translation)
+        self.content.as_widget_mut().overlay(tree, layout, renderer, viewport, translation)
     }
+}
+
+#[cfg(target_os = "macos")]
+fn direct_input(event: &Event) -> Option<char> {
+    use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
+
+    let Event::Keyboard(KeyEvent::KeyPressed {
+        key: Key::Character(_),
+        modifiers,
+        text: Some(text),
+        ..
+    }) = event
+    else {
+        return None;
+    };
+    if !(*modifiers - Modifiers::SHIFT).is_empty() {
+        return None;
+    }
+    text.chars().next().filter(|character| !character.is_control())
 }
 
 fn pressed_outside(

@@ -58,6 +58,7 @@ pub struct Editor {
 
     preview_context_menu_configured: bool,
     markdown_preview: Option<(String, PreviewDocument)>,
+    composing: bool,
 }
 
 impl Editor {
@@ -88,7 +89,37 @@ impl Editor {
             lsp_attached: false,
             preview_context_menu_configured: false,
             markdown_preview: None,
+            composing: false,
         }
+    }
+
+    pub fn update_input(
+        &mut self,
+        event: &iced_code_editor::Message,
+    ) -> Task<iced_code_editor::Message> {
+        use iced_code_editor::Message;
+
+        match event {
+            Message::ImePreedit(text, _) => self.composing = !text.is_empty(),
+            Message::ImeOpened
+            | Message::ImeClosed
+            | Message::ImeCommit(_)
+            | Message::CanvasFocusLost => self.composing = false,
+            Message::MouseClick(_) | Message::DoubleClick(_) | Message::TripleClick(_) => {
+                if self.composing {
+                    self.composing = false;
+                    let _ = self.inner.update(&Message::ImeClosed);
+                }
+                self.inner.reset_focus_lock();
+            }
+            _ => {}
+        }
+        self.inner.update(event)
+    }
+
+    pub fn lose_focus(&mut self) {
+        self.composing = false;
+        self.inner.lose_focus();
     }
 
     /// 获取编辑器当前内容
@@ -120,7 +151,7 @@ impl Editor {
             let source = self.content();
             let document = parse_preview(&source);
             self.markdown_preview = Some((source, document));
-            self.inner.lose_focus();
+            self.lose_focus();
         }
     }
 
@@ -572,13 +603,7 @@ impl Editor {
     where
         Message: Clone + 'static,
     {
-        let content = self.inner.view();
-        let content = if self.inner.is_focused() {
-            focus_view::observe_press_outside(content)
-        } else {
-            content
-        };
-        content.map(on_event)
+        focus_view::view(self).map(on_event)
     }
 }
 

@@ -141,8 +141,7 @@ pub fn update(
                 let before = editor_message_may_change_content(&evt).then(|| tab.editor.content());
                 let task = tab
                     .editor
-                    .inner
-                    .update(&evt)
+                    .update_input(&evt)
                     .map(|e| Effect::Preview(PreviewMessage::EditorEvent(e)));
                 let auto_save_task = before.map(|before| track_edit(tab, &before, *preview_auto_save_mode));
 

@@ -13,6 +13,77 @@ use iced::widget::{Space, column, container, mouse_area, text_editor};
 use iced::{Element, Length};
 pub(crate) use shared::{AttachmentDisplayItem, parse_attachment_markers};
 
+#[cfg(not(target_arch = "wasm32"))]
+fn image_edit_reference(
+    app: &App,
+    local_reference: Option<&str>,
+) -> Element<'static, Message> {
+    use crate::app::chat_image_preview::{self, Source};
+    use crate::app::message::chat::media_jobs::{self, Event};
+    use desktop_chat_input::input_panel::media_shortcuts::media_operation_badge;
+    use desktop_ui_controls::system_settings_common::{
+        rounded_action_btn_style, settings_muted_text_style,
+    };
+    use iced::widget::{button, image, row, text};
+    use iced::{Alignment, Border};
+    use vw_gateway_client::media::MediaOperation;
+
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let edit = media_jobs::image_edit_draft(app);
+    let reference = if let Some(edit) = edit {
+        media_jobs::image_edit_preview(app, edit)
+    } else {
+        local_reference.map(|path| {
+            let handle = std::path::Path::new(path).is_file()
+                .then(|| image::Handle::from_path(path.to_owned()));
+            (Source::Draft(path.to_owned()), handle)
+        })
+    };
+    let action = |label, message| {
+        button(text(i18n.__(label).to_owned()).size(13))
+            .padding([4, 8])
+            .style(rounded_action_btn_style)
+            .on_press(message)
+    };
+    let has_reference = edit.is_some() || local_reference.is_some();
+    let mut controls = row![
+        media_operation_badge(MediaOperation::ImageEdit),
+        text(i18n.__(if has_reference { "参考图" } else { "改图" }).to_owned())
+            .size(13).style(settings_muted_text_style),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if let Some(path) = local_reference {
+        controls = controls.push(action(
+            "移除",
+            Message::Project(message::ProjectMessage::RemoveAttachedFile(path.to_owned())),
+        ));
+    } else if !has_reference {
+        controls = controls.push(action("选择图片", media_jobs::message(Event::PickEditImage)));
+    }
+    controls = controls.push(action(
+        if edit.is_some() { "移除" } else { "取消" },
+        media_jobs::message(Event::ClearImageEdit),
+    ));
+
+    let mut card = column![controls].spacing(8);
+    if let Some((source, handle)) = reference {
+        let open = chat_image_preview::open(source);
+        card = match handle {
+            Some(handle) => card.push(chat_image_preview::inline_thumbnail(i18n, handle, open)),
+            None => card.push(action("预览图片", open)),
+        };
+    }
+    container(card)
+        .padding([6, 8])
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(theme.palette().text.scale_alpha(0.045).into()),
+            border: Border { radius: 10.0.into(), ..Border::default() },
+            ..Default::default()
+        })
+        .into()
+}
+
 fn map_message(message: shared::Message, open: impl FnOnce(String, usize) -> Message) -> Message {
     match message {
         shared::Message::Pick => Message::Project(message::ProjectMessage::AttachmentFilesPick),
@@ -242,12 +313,34 @@ fn section_menu(
         .into()
 }
 
-pub fn attachment_strip(app: &App) -> Element<'_, Message> {
-    shared::attachment_strip(
-        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        &app.session_state.files,
-    )
-    .map(|event| map_message(event, open_draft_image))
+pub(super) fn attachment_strip(app: &App) -> Option<Element<'_, Message>> {
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let files = &app.session_state.files;
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::app::message::chat::media_jobs::draft_operation(app)
+        == Some(vw_gateway_client::media::MediaOperation::ImageEdit)
+    {
+        let local_reference = if crate::app::message::chat::media_jobs::image_edit_draft(app).is_none() {
+            crate::app::message::chat::media_jobs::local_edit_images(files)
+                .next().map(|(index, _)| index)
+        } else {
+            None
+        };
+        let reference = image_edit_reference(app, local_reference.map(|index| files[index].as_str()));
+        let mut files = std::borrow::Cow::Borrowed(files.as_slice());
+        if let Some(index) = local_reference {
+            files.to_mut().remove(index);
+        }
+        if files.is_empty() {
+            return Some(reference);
+        }
+        let other_attachments =
+            shared::attachment_strip(i18n, &files).map(|event| map_message(event, open_draft_image));
+        return Some(column![reference, other_attachments].spacing(6).into());
+    }
+    (!files.is_empty()).then(|| {
+        shared::attachment_strip(i18n, files).map(|event| map_message(event, open_draft_image))
+    })
 }
 pub(crate) fn attachment_preview_strip(
     app: &App,

@@ -96,6 +96,11 @@ pub enum Icon {
     EyeSlash,
     /// 图片图标
     Image,
+    CameraVideo,
+    Film,
+    Soundwave,
+    Microphone,
+    Download,
     /// 云下载图标
     CloudDownload,
     /// 笔/绘图图标

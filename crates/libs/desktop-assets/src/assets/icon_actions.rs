@@ -9,6 +9,12 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/save.svg")),
     );
     m.insert(
+        Icon::Download,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/download.svg"
+        )),
+    );
+    m.insert(
         Icon::Play,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/play.svg")),
     );

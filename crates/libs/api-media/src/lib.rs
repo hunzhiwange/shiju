@@ -31,6 +31,12 @@ pub enum MediaOperation {
     VideoUnderstand,
 }
 
+impl MediaOperation {
+    pub fn runs_in_chat_workflow(self) -> bool {
+        matches!(self, Self::ImageGenerate | Self::ImageEdit | Self::VideoGenerate | Self::SpeechSynthesize)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaModel {
     pub deployment_id: String,
@@ -62,6 +68,10 @@ impl MediaSessionQuery {
 }
 
 pub const MEDIA_MODEL_SELECTION_OPTION: &str = "media_model_selection";
+pub const MEDIA_WORKFLOW_OPERATION_OPTION: &str = "media_workflow_operation";
+pub const IMAGE_GENERATION_AUTO_OPTION: &str = "image_generation_auto";
+pub const VIDEO_UNDERSTANDING_AUTO_OPTION: &str = "video_understanding_auto";
+pub const IMAGE_EDIT_OPTION: &str = "image_edit";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaModelSelection {
@@ -75,6 +85,7 @@ impl MediaModelSelection {
         if matches!(
             self.operation,
             MediaOperation::ImageGenerate
+                | MediaOperation::ImageEdit
                 | MediaOperation::VideoGenerate
                 | MediaOperation::ImageUnderstand
                 | MediaOperation::SpeechSynthesize
@@ -89,10 +100,28 @@ impl MediaModelSelection {
             Err(MediaErrorCode::InvalidRequest)
         }
     }
+}
 
-    pub fn applies_to(&self, operation: MediaOperation) -> bool {
-        self.operation == operation
-            || (self.operation == MediaOperation::ImageGenerate && operation == MediaOperation::ImageEdit)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageEditTurn {
+    pub asset_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<MediaModelSelection>,
+}
+
+impl ImageEditTurn {
+    pub fn validate(&self) -> Result<(), MediaErrorCode> {
+        if !valid_asset_id(&self.asset_id) {
+            return Err(MediaErrorCode::InvalidRequest);
+        }
+        if let Some(model) = &self.model {
+            if model.operation != MediaOperation::ImageEdit {
+                return Err(MediaErrorCode::InvalidRequest);
+            }
+            model.validate()?;
+        }
+        Ok(())
     }
 }
 
@@ -234,6 +263,12 @@ pub enum MediaJobState {
     Canceled,
     /// An upstream submission may have succeeded. Only reconcile this job; never start it again.
     SubmissionUnknown,
+}
+
+impl MediaJobState {
+    pub fn is_pending(&self) -> bool {
+        matches!(self, Self::Submitted | Self::Running { .. })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

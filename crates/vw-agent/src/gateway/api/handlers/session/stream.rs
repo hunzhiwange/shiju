@@ -138,6 +138,15 @@ impl StreamHost for Host {
     ) -> anyhow::Result<config_aggregate::Config> {
         Ok(crate::config::get_project_for_tenant(tenant, path).await?)
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn repair_native_media_model(
+        locked: Option<&str>,
+        requested: Option<&str>,
+        has_image: bool,
+    ) -> Option<gateway_session::stream_host::NativeMediaRouting> {
+        super::super::media::image_turn::repair_native_media_model(locked, requested, has_image)
+            .await
+    }
     async fn native_agent_defaults(
         config: &config_aggregate::Config,
         name: &str,
@@ -268,9 +277,39 @@ impl StreamHost for Host {
                         #[cfg(not(target_arch = "wasm32"))]
                         use super::super::media::image_turn;
                         #[cfg(not(target_arch = "wasm32"))]
-                        if let Some(selection) = image_turn::selection(&request.options) {
-                            image_turn::run(selection, &request, emit);
-                            return;
+                        let (mut request, mut persisted_history) = (request, persisted_history);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if employee.is_none() {
+                            let context = match image_turn::chat_workflow(&mut request) {
+                                Ok(None) => {
+                                    if let Some(selection) = image_turn::selection(&request.options, &request.query) {
+                                        image_turn::run(selection, &request, emit);
+                                        return;
+                                    }
+                                    super::super::media::image_followup::context(&request)
+                                }
+                                Ok(Some(context)) => Ok(Some(context)),
+                                Err(code) => Err(code.message()),
+                            };
+                            match context {
+                                Ok(Some(content)) => {
+                                    if let Some(history) = persisted_history.as_mut() {
+                                        history.push(serde_json::json!({"role": "user", "content": content}));
+                                    }
+                                    request.history.push(session_ui_types::ChatMessage {
+                                        role: session_ui_types::ChatRole::User,
+                                        content,
+                                        model: None,
+                                        think_timing: Vec::new(),
+                                        processing_timing: None,
+                                    });
+                                }
+                                Ok(None) => {}
+                                Err(error) => {
+                                    emit(session_engine::processor_events::StreamEvent::Error(error.into()));
+                                    return;
+                                }
+                            }
                         }
                         let run = || {
                             crate::session::llm::employee_context::with_processor_launch(employee, || {

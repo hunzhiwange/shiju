@@ -69,8 +69,19 @@ async fn fork_selection_popover_click_and_chinese_render_follow_execution_state(
             let (mut app, _) = crate::app::App::new();
             app.session_state.active_session_id = Some("fork".into());
             app.current_session_runtime_mut().fork_execution_started = state;
-            app.model_settings.providers =
-                vec![provider("custom", "供应商", vec![model("new", "中文模型", true)])];
+            let mut image_model = model("qwen-image-3.0", "qwen-image-3.0", true);
+            image_model.toolcall = false;
+            image_model.detail = serde_json::json!({
+                "capabilities": {
+                    "input": {"text": true, "image": true},
+                    "output": {"text": false, "image": true},
+                }
+            });
+            app.model_settings.providers = vec![provider(
+                "custom",
+                "供应商",
+                vec![model("new", "中文模型", true), image_model],
+            )];
             if state != Some(false) {
                 let _ = crate::app::message::chat::update(
                     &mut app,
@@ -87,6 +98,7 @@ async fn fork_selection_popover_click_and_chinese_render_follow_execution_state(
                 UserInterface::build(view, Size::new(640.0, 780.0), Cache::new(), &mut renderer);
             let mut labels = ForkModelLabels::default();
             ui.operate(&renderer, &mut labels);
+            assert!(!labels.0.iter().any(|(label, _)| label == "qwen-image-3.0"));
             let header =
                 labels.0.iter().find(|(label, _)| label == "供应商").expect("visible provider").1;
             let point = iced::Point::new(header.x + 20.0, header.y + header.height + 30.0);

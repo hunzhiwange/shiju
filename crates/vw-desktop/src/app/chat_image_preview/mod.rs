@@ -15,6 +15,7 @@ use std::sync::Arc;
 use editor::{Edit, Editor, Tool, Zoom};
 use storage::Loaded;
 pub(crate) use storage::Source;
+pub(crate) use view::inline_thumbnail;
 pub(super) use view::with_preview;
 
 #[derive(Default)]
@@ -86,7 +87,7 @@ pub(crate) enum Event {
     Save,
     Saved(u64, Result<PathBuf, &'static str>),
     Download,
-    Downloaded(u64, Result<bool, &'static str>),
+    Downloaded(u64, Result<Option<PathBuf>, &'static str>),
     Close,
     KeepEditing,
     Discard,
@@ -379,15 +380,19 @@ fn download(preview: &mut Preview) -> Task<Message> {
     )
 }
 
-fn finish_download(app: &mut App, id: u64, result: Result<bool, &'static str>) -> Task<Message> {
+fn finish_download(app: &mut App, id: u64, result: Result<Option<PathBuf>, &'static str>) -> Task<Message> {
     let Some(preview) = app.chat_image_preview.active.as_mut().filter(|preview| preview.id == id)
     else {
         return Task::none();
     };
     preview.busy = None;
     match result {
-        Ok(true) => feedback(app, ToastKind::Success, "图片已下载"),
-        Ok(false) => Task::none(),
+        Ok(Some(path)) => {
+            let source = preview.source.clone();
+            crate::app::message::chat::media_jobs::record_saved_path(app, &source, path);
+            feedback(app, ToastKind::Success, "图片已下载")
+        }
+        Ok(None) => Task::none(),
         Err(label) => feedback(app, ToastKind::Error, label),
     }
 }

@@ -113,7 +113,16 @@ pub fn prepare_request<R>(
     } else {
         compose_query_with_attachments(&item.query, &item.attachments)
     };
-    let message_model = super::session::normalize_message_model(item.model.as_deref());
+    let media_model = item.media_model.as_ref().filter(|pending| {
+        matches!(
+            pending.selection.operation(),
+            vw_api_media::MediaOperation::AudioTranscribe | vw_api_media::MediaOperation::VideoUnderstand
+        )
+    });
+    let model = media_model
+        .map(|pending| pending.display_name.as_str())
+        .or(item.model.as_deref());
+    let message_model = super::session::normalize_message_model(model);
     let (appended_start_idx, appended_user_idx) = super::session::append_request_messages(
         chat,
         message_ids,

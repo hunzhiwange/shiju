@@ -237,7 +237,7 @@ pub fn model_popover_content<'a, Message: Clone + 'static>(
         reasoning,
         None,
         input.is_acp.then_some(source),
-        |_, _| true,
+        |_, model| model.supports_text_chat(),
         move |action| {
             emit(match action {
                 CatalogAction::Search(query) => Action::ModelQueryChanged(query),

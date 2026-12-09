@@ -9617,6 +9617,7 @@ dependencies = [
  "vw-api-acp-model",
  "vw-api-chat",
  "vw-api-chat-identity",
+ "vw-api-media",
  "vw-api-session",
  "vw-api-todo",
  "vw-api-transport",

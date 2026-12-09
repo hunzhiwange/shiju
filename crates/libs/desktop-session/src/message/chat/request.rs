@@ -1,5 +1,6 @@
 //! 会话请求与排队输入的唯一数据所有者。
 use session_ui_types::ChatMessage;
+use vw_api_media::{ImageEditTurn, MediaOperation};
 pub use vw_api_media::MediaModelSelection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -82,7 +83,7 @@ impl ChatSendBehavior {
 /// 「正在规划」就报「未收到网关完成信号」。
 #[derive(Debug, Clone)]
 pub struct AgentRequest {
-    pub media_model: Option<MediaModelSelection>,
+    pub media_model: Option<MediaModelChoice>,
     /// 请求的唯一标识符
     pub id: u64,
     /// 所属会话的标识符
@@ -127,11 +128,41 @@ impl PartialEq for AgentRequest {
 
 impl Eq for AgentRequest {}
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaModelChoice {
+    Selected(MediaModelSelection),
+    AutomaticImageGeneration,
+    AutomaticWorkflow(MediaOperation),
+    AutomaticVideoUnderstanding,
+    EditImage(ImageEditTurn),
+}
+
+impl MediaModelChoice {
+    pub fn operation(&self) -> MediaOperation {
+        match self {
+            Self::Selected(selection) => selection.operation,
+            Self::AutomaticImageGeneration => MediaOperation::ImageGenerate,
+            Self::AutomaticWorkflow(operation) => *operation,
+            Self::AutomaticVideoUnderstanding => MediaOperation::VideoUnderstand,
+            Self::EditImage(_) => MediaOperation::ImageEdit,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PendingMediaModel {
-    pub selection: MediaModelSelection,
+    pub selection: MediaModelChoice,
     pub display_name: String,
     pub prompt: String,
+}
+
+impl PendingMediaModel {
+    pub fn generation_prompt(&self, query: &str, has_attachments: bool) -> Option<String> {
+        let operation = self.selection.operation();
+        (matches!(operation, MediaOperation::ImageGenerate | MediaOperation::ImageEdit)
+            || (operation == MediaOperation::VideoGenerate && !has_attachments))
+        .then(|| query.replacen(&self.prompt, "", 1).trim().to_owned())
+    }
 }
 
 /// 请求队列项
@@ -213,7 +244,12 @@ pub fn update_queue(queue: &mut Vec<QueueItem>, action: QueueAction) -> QueueEff
             if i < queue.len() {
                 let item = queue.remove(i);
                 let attachments = item.media_model.as_ref().filter(|pending| {
-                    pending.selection.operation == vw_api_media::MediaOperation::ImageUnderstand
+                    matches!(
+                        pending.selection.operation(),
+                        MediaOperation::ImageUnderstand
+                            | MediaOperation::VideoUnderstand
+                            | MediaOperation::AudioTranscribe
+                    )
                 }).map_or_else(Vec::new, |_| item.attachments);
                 return QueueEffect::Edit(item.query, item.media_model, attachments);
             }

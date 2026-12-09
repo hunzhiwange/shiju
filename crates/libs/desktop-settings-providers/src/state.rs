@@ -22,6 +22,14 @@ pub struct ModelSummary {
     pub detail: Value,
 }
 
+impl ModelSummary {
+    pub fn supports_text_chat(&self) -> bool {
+        let capabilities = &self.detail["capabilities"];
+        capabilities["input"]["text"].as_bool() != Some(false)
+            && capabilities["output"]["text"].as_bool() != Some(false)
+    }
+}
+
 /// 提供者模型摘要
 ///
 /// 提供者及其包含的模型列表信息。

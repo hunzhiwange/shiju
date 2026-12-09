@@ -117,6 +117,7 @@ impl Context<'_> {
 
     fn model_allowed(&self, provider: &ProviderModelsSummary, model: &ModelSummary) -> bool {
         model.enabled
+            && model.supports_text_chat()
             && model.detail["status"] != "unavailable"
             && (matches!(self.agent, Agent::ShiJu { .. }) || acp_catalog_model(provider, model))
     }

@@ -1,8 +1,12 @@
 //! Authenticated, session-scoped media jobs and bounded result delivery.
 
+mod attachment;
 mod deployments;
 mod frames;
+pub(super) mod image_followup;
 pub(super) mod image_turn;
+mod transcription;
+mod video_turn;
 
 use std::{
     collections::BTreeMap,
@@ -99,7 +103,7 @@ pub(super) fn local_principal(
             return None;
         }
         // One owner for this OS user's media store, independent of the listener port.
-        Some(Sha256::digest(b"shiju:media:local-owner:v1").into())
+        Some(native_media_principal())
     }
 }
 
@@ -182,6 +186,10 @@ struct MediaContext {
     image_scope: ImageAssetScope,
     session_id: String,
     directory: String,
+}
+
+fn native_media_principal() -> [u8; 32] {
+    Sha256::digest(b"shiju:media:local-owner:v1").into()
 }
 
 impl Identity {
@@ -467,6 +475,7 @@ pub(crate) struct ToolSubmission {
     pub(crate) model_id: Option<String>,
     pub(crate) text: Option<String>,
     pub(crate) asset_ids: Vec<String>,
+    pub(crate) attachment_index: Option<usize>,
 }
 
 pub(crate) async fn submit_for_tool(
@@ -474,14 +483,25 @@ pub(crate) async fn submit_for_tool(
     mut submission: ToolSubmission,
 ) -> Result<MediaJob, Code> {
     if let Some(selection) = context.media_model_selection()
-        && selection.applies_to(submission.operation)
+        && selection.operation == submission.operation
     {
         submission.deployment_id = Some(selection.deployment_id.clone());
         submission.model_id = Some(selection.model_id.clone());
     }
+    submit_for_context(context, context.provider().zip(context.model()), submission).await
+}
+
+async fn submit_for_context(
+    context: &crate::tools::ToolUseContext,
+    preferred_model: Option<(&str, &str)>,
+    submission: ToolSubmission,
+) -> Result<MediaJob, Code> {
     let _slot = REQUESTS.try_acquire().map_err(|_| Code::Backpressure)?;
+    let attachment = submission
+        .attachment_index
+        .map(|index| context.media_image_source(index).ok_or(Code::NotFound))
+        .transpose()?;
     let (identity, runtime) = Identity::from_tool_context(context)?;
-    let preferred_model = context.provider().zip(context.model());
     let context = identity
         .session(MediaSessionQuery { session_id: context.session().into() })
         .await?;
@@ -493,39 +513,23 @@ pub(crate) async fn submit_for_tool(
         Err(Code::NotFound) => {}
         Err(code) => return Err(code),
     }
-    if submission.deployment_id.is_none()
-        && submission.model_id.is_none()
-        && let Some(operation) = default_operation(submission.operation)
-    {
-        let config = crate::config::get_project_for_tenant(
-            &identity.tenant,
-            std::path::Path::new(&context.directory),
-        )
-        .await
-        .map_err(|_| Code::Unavailable)?;
-        if let Some(model) = config.multimodal.media_models.get(&operation) {
-            submission.deployment_id = Some(model.deployment_id.clone());
-            submission.model_id = Some(model.model_id.clone());
-        }
-    }
-    let selected = submission.deployment_id.clone().zip(submission.model_id.clone());
-    let mut routes =
-        deployments::routes(identity.tenant, context.directory.clone(), selected).await?;
-    if submission.deployment_id.is_none() && submission.model_id.is_none() {
-        routes.sort_by_key(|route| {
-            let selected = preferred_model.is_some_and(|(provider, model)| {
-                provider == route.provider_id.as_str() && model == route.model.model_id.as_str()
-            });
-            (!selected, route.provider_id != deployments::SHIJU_PROVIDER_ID)
-        });
-    }
-    let selection = deployments::select(
-        routes,
+    let selection = select_context_route(
+        &identity,
+        &context,
         submission.operation,
-        !submission.asset_ids.is_empty(),
-        submission.deployment_id.as_deref(),
-        submission.model_id.as_deref(),
-    )?;
+        attachment.is_some() || !submission.asset_ids.is_empty(),
+        (submission.deployment_id, submission.model_id),
+        preferred_model,
+    )
+    .await?;
+    let mut inputs: Vec<_> = submission
+        .asset_ids
+        .into_iter()
+        .map(|asset_id| MediaInput::Asset { asset_id })
+        .collect();
+    if let Some(source) = attachment {
+        inputs.push(attached_image(&identity, &context, source).await?);
+    }
     let request = MediaSubmit {
         request_id,
         session_id: context.session_id.clone(),
@@ -533,14 +537,114 @@ pub(crate) async fn submit_for_tool(
         deployment_id: selection.0.model.deployment_id.clone(),
         model_id: selection.0.model.model_id.clone(),
         text: submission.text,
-        inputs: submission
-            .asset_ids
-            .into_iter()
-            .map(|asset_id| MediaInput::Asset { asset_id })
-            .collect(),
+        inputs,
     };
     let (request, context, files) = prepare(context, request).await?;
     reserve(request, context, files, selection, runtime.clone()).await.map(|(_, job)| job)
+}
+
+async fn attached_image(
+    identity: &Identity,
+    context: &MediaContext,
+    source: &str,
+) -> Result<MediaInput, Code> {
+    use std::path::Path;
+
+    if source.contains("://") {
+        return Err(Code::UnsupportedMedia);
+    }
+    let directory = Path::new(&context.directory);
+    let config = crate::config::get_project_for_tenant(&identity.tenant, directory)
+        .await
+        .map_err(|_| Code::Unavailable)?;
+    let bytes = if source.starts_with("data:") {
+        agent_multimodal::materialize_image_reference(source, &config.multimodal, 1)
+            .await
+            .map_err(|_| Code::UnsupportedMedia)?
+            .model_input_bytes
+    } else {
+        let path = attachment::resolve_path(identity, directory, Path::new(source)).await?;
+        let bytes = attachment::read(&path).await?;
+        let (_, max_mb) = config.multimodal.effective_limits();
+        if bytes.len() > max_mb * 1024 * 1024 {
+            return Err(Code::PayloadTooLarge);
+        }
+        bytes
+    };
+    if image::guess_format(&bytes).ok() == Some(image::ImageFormat::Bmp) {
+        return blocking(move || {
+            let mut reader = image::ImageReader::with_format(
+                std::io::Cursor::new(bytes),
+                image::ImageFormat::Bmp,
+            );
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(8192);
+            limits.max_image_height = Some(8192);
+            limits.max_alloc = Some(128 * 1024 * 1024);
+            reader.limits(limits);
+            let image = reader.decode().map_err(|_| Code::UnsupportedMedia)?;
+            let mut png = std::io::Cursor::new(Vec::new());
+            image.write_to(&mut png, image::ImageFormat::Png).map_err(|_| Code::UnsupportedMedia)?;
+            MediaInput::upload("image/png".into(), png.get_ref())
+        })
+        .await;
+    }
+    MediaInput::upload(image_mime(&bytes)?.into(), &bytes)
+}
+
+async fn select_context_route(
+    identity: &Identity,
+    context: &MediaContext,
+    operation: MediaOperation,
+    has_inputs: bool,
+    (mut deployment_id, mut model_id): (Option<String>, Option<String>),
+    preferred_model: Option<(&str, &str)>,
+) -> Result<(Route, Option<Route>), Code> {
+    if deployment_id.is_none()
+        && model_id.is_none()
+        && let Some(default) = default_operation(operation)
+    {
+        let config = crate::config::get_project_for_tenant(
+            &identity.tenant,
+            std::path::Path::new(&context.directory),
+        )
+        .await
+        .map_err(|_| Code::Unavailable)?;
+        if let Some(model) = config.multimodal.media_models.get(&default) {
+            deployment_id = Some(model.deployment_id.clone());
+            model_id = Some(model.model_id.clone());
+        }
+    }
+    let selected = deployment_id.clone().zip(model_id.clone());
+    let mut routes =
+        deployments::routes(identity.tenant.clone(), context.directory.clone(), selected).await?;
+    if deployment_id.is_none() && model_id.is_none() {
+        routes.sort_by_key(|route| {
+            let selected = preferred_model.is_some_and(|(provider, model)| {
+                provider == route.provider_id.as_str() && model == route.model.model_id.as_str()
+            });
+            (!selected, route.provider_id != deployments::SHIJU_PROVIDER_ID)
+        });
+    }
+    let qualified = model_id.as_deref().filter(|id| {
+        deployment_id.is_none()
+            && !routes.iter().any(|route| {
+                route.model.model_id == *id && route.model.operations.contains(&operation)
+            })
+    }).and_then(|id| id.split_once('/'));
+    let model_id = if let Some((provider, model)) = qualified {
+        routes.retain(|route| route.provider_id == provider);
+        Some(model)
+    } else {
+        model_id.as_deref()
+    };
+    deployments::select(
+        routes,
+        operation,
+        has_inputs,
+        deployment_id.as_deref(),
+        model_id,
+    )
 }
 
 fn default_operation(operation: MediaOperation) -> Option<config_tools::MediaDefaultOperation> {
@@ -556,17 +660,21 @@ fn default_operation(operation: MediaOperation) -> Option<config_tools::MediaDef
     })
 }
 
-pub(crate) async fn job_for_tool(
+pub(crate) async fn jobs_for_tool(
     context: &crate::tools::ToolUseContext,
-    id: MediaJobId,
-) -> Result<MediaJob, Code> {
+    ids: Vec<MediaJobId>,
+) -> Result<Vec<Result<MediaJob, Code>>, Code> {
     let _slot = REQUESTS.try_acquire().map_err(|_| Code::Backpressure)?;
     let (identity, _) = Identity::from_tool_context(context)?;
     let scope = identity
         .session(MediaSessionQuery { session_id: context.session().into() })
         .await?
         .scope;
-    blocking(move || storage()?.jobs.get(&scope, id)).await
+    blocking(move || {
+        let store = storage()?;
+        Ok(ids.into_iter().map(|id| store.jobs.get(&scope, id)).collect())
+    })
+    .await
 }
 
 async fn prepare(
@@ -707,7 +815,7 @@ async fn execute(
     context: MediaContext,
     route: Route,
     asr: Option<(Route, PathBuf)>,
-    mut files: Vec<MediaFile>,
+    files: Vec<MediaFile>,
     cancellation: CancellationToken,
 ) {
     let id = request.request_id;
@@ -737,28 +845,10 @@ async fn execute(
             .await;
         }
     });
-    let output = async {
-        let mut text = request.text;
-        if let Some((asr, executable)) = asr {
-            let video = files.pop().ok_or(Code::UnsupportedMedia)?;
-            let (frames, audio) = frames::extract(&executable, video, &cancellation).await?;
-            files = frames;
-            let prompt = text.as_deref().unwrap_or("Describe the supplied video.");
-            let transcript = if let Some(audio) = audio {
-                asr.endpoint.execute(None, vec![audio], &cancellation, |_| {}).await
-                    .map_err(failure_code)?.text.ok_or(Code::UpstreamFailed)?
-                    .chars().take(2048).collect::<String>()
-            } else {
-                String::new()
-            };
-            text = Some(format!(
-                "{prompt}\nUse the sampled frames and any transcript excerpt from the first 30 seconds.\nTranscript:\n{transcript}"
-            ));
-        }
-        Ok::<_, Code>(route.endpoint.execute(text, files, &cancellation, |value| {
-            let _ = progress.try_send(value);
-        }).await)
-    }.await;
+    let output = execute_media(request.text, files, route, asr, &cancellation, |value| {
+        let _ = progress.try_send(value);
+    })
+    .await;
     drop(progress);
     let _ = progress_worker.await;
     let _ = blocking(move || {
@@ -777,6 +867,39 @@ async fn execute(
         result.inspect_err(|_| store.jobs.abandon(&context.scope, id))
     })
     .await;
+}
+
+async fn execute_media(
+    mut text: Option<String>,
+    mut files: Vec<MediaFile>,
+    route: Route,
+    asr: Option<(Route, PathBuf)>,
+    cancellation: &CancellationToken,
+    progress: impl FnMut(u8) + Send,
+) -> Result<Result<MediaOutput, MediaFailure>, Code> {
+    if let Some((asr, executable)) = asr {
+        let video = files.pop().ok_or(Code::UnsupportedMedia)?;
+        let (frames, audio) = frames::extract(&executable, video, cancellation).await?;
+        files = frames;
+        let prompt = text.as_deref().unwrap_or("Describe the supplied video.");
+        let transcript = if let Some(audio) = audio {
+            asr.endpoint
+                .execute(None, vec![audio], cancellation, |_| {})
+                .await
+                .map_err(failure_code)?
+                .text
+                .ok_or(Code::UpstreamFailed)?
+                .chars()
+                .take(2048)
+                .collect::<String>()
+        } else {
+            String::new()
+        };
+        text = Some(format!(
+            "{prompt}\nUse the sampled frames and any transcript excerpt from the first 30 seconds.\nTranscript:\n{transcript}"
+        ));
+    }
+    Ok(route.endpoint.execute(text, files, cancellation, progress).await)
 }
 
 fn failure_code(error: MediaFailure) -> Code {

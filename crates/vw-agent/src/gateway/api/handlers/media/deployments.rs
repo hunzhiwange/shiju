@@ -8,6 +8,7 @@ use llm_runtime::aisdk::media::{MediaEndpoint, MediaProtocol, credential, deploy
 use sha2::{Digest, Sha256};
 
 use super::{Code, MediaModel, MediaOperation};
+use agent_gateway::api::media::MediaModelSelection;
 
 mod alibaba;
 
@@ -39,6 +40,56 @@ pub(super) async fn global_routes(
     tenant: vw_api_transport::TenantScope,
 ) -> Result<Vec<Route>, Code> {
     crate::session::ui_store::with_tenant_scope(tenant, project_routes(None)).await
+}
+
+pub(super) fn has_dedicated_media_endpoint(model: &model_types::Model) -> bool {
+    if alibaba::is_provider(&model.provider_id)
+        && alibaba::endpoint_type(model).is_some_and(|endpoint| endpoint != "chat-completions")
+    {
+        return true;
+    }
+    let Some(types) = model.options.get("media_endpoint_types").and_then(serde_json::Value::as_array)
+    else { return false };
+    !types.is_empty() && types.iter().all(|name| {
+        name.as_str().and_then(MediaProtocol::from_endpoint_type)
+            .is_some_and(|protocol| protocol != MediaProtocol::ChatVision)
+    })
+}
+
+pub(super) async fn legacy_selection(
+    reference: &str,
+    has_image: bool,
+) -> Option<MediaModelSelection> {
+    let (provider, id) = reference.split_once('/')?;
+    let model = crate::provider::provider::get_model(provider, id).await.ok();
+    if let Some(model) = &model
+        && model.capabilities.input.text && model.capabilities.output.text
+        && !has_dedicated_media_endpoint(model)
+    {
+        return None;
+    }
+    let selected = model.as_ref().and_then(|model| {
+        let base = deployment_url(&model.api.url)?;
+        Some((deployment_id(provider, &base), id.to_owned()))
+    });
+    let routes = project_routes(selected).await.ok()?;
+    use MediaOperation::*;
+    let preferred = if has_image { ImageEdit } else { ImageGenerate };
+    let route = routes.into_iter()
+        .filter(|route| route.provider_id == provider && route.model.model_id == id)
+        .filter(|route| operation(route.capability).runs_in_chat_workflow())
+        .min_by_key(|route| match operation(route.capability) {
+            operation if operation == preferred => 0,
+            ImageGenerate => 1,
+            VideoGenerate => 2,
+            SpeechSynthesize => 3,
+            _ => 4,
+        })?;
+    Some(MediaModelSelection {
+        operation: operation(route.capability),
+        deployment_id: route.model.deployment_id,
+        model_id: route.model.model_id,
+    })
 }
 
 async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>, Code> {

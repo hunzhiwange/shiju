@@ -64,6 +64,11 @@ fn workbench_task_shortcut_opens_model_search_without_a_default_and_does_not_cha
 
 #[test]
 fn default_media_shortcut_appends_to_draft_without_loading_a_picker_or_sending() {
+    use desktop_session::message::chat::{
+        request::{ChatSendBehavior, MediaModelChoice},
+        send_input::{SendInputEffect, prepare_send_input},
+    };
+
     let mut app = App::new().0;
     app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
     app.session_state.session_runtime_states.clear();
@@ -77,12 +82,23 @@ fn default_media_shortcut_appends_to_draft_without_loading_a_picker_or_sending()
     }));
 
     assert!(!app.session_state.input_popovers.media_shortcuts);
-    assert!(media_jobs::model_picker(&app, media_jobs::PickerLocation::Shortcuts).is_none());
-    assert!(app.current_session_runtime().pending_media_model.is_none());
+    assert!(media_jobs::model_picker(&app).is_none());
+    assert!(matches!(
+        app.current_session_runtime().pending_media_model.unwrap().selection,
+        MediaModelChoice::AutomaticImageGeneration
+    ));
     assert_eq!(media_jobs::draft_operation(&app), Some(MediaOperation::ImageGenerate));
     assert!(!app.current_session_runtime().request_lifecycle.is_requesting);
     assert_eq!(app.session_state.input_editor.text().trim_end(), "原有草稿\n帮我生成一张图片：",);
     assert_eq!(app.session_state.files, ["/tmp/reference.png"]);
+
+    let mut draft = app.current_session_runtime();
+    draft.input_editor = text_editor::Content::with_text("帮我生成一张图片： 一只狗");
+    let effect = prepare_send_input(&mut draft, &mut vec![], None, None, false, ChatSendBehavior::Guide, 1);
+    let SendInputEffect::Send(item) = effect else { panic!("expected an image generation turn") };
+    assert_eq!(item.query, "一只狗");
+    assert_eq!(item.send_behavior, ChatSendBehavior::Queue);
+    assert_eq!(item.media_model.unwrap().selection, MediaModelChoice::AutomaticImageGeneration);
 
     app.session_state.input_popovers.set_media_shortcuts(true);
     let _ = app.update(media_jobs::message(Event::ModelPicked {
@@ -91,6 +107,63 @@ fn default_media_shortcut_appends_to_draft_without_loading_a_picker_or_sending()
     }));
     assert_eq!(media_jobs::draft_operation(&app), Some(MediaOperation::VideoGenerate));
     assert_eq!(app.session_state.input_editor.text().trim_end(), "原有草稿\n帮我生成一段视频：");
+}
+
+#[test]
+fn automatic_video_understanding_sends_the_mentioned_file_as_an_attachment() {
+    use desktop_session::message::chat::{
+        request::{ChatSendBehavior, MediaModelChoice},
+        send_input::{SendInputEffect, prepare_send_input},
+        session::compose_query_with_attachments,
+    };
+
+    let mut app = App::new().0;
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let _ = app.update(media_jobs::message(Event::ModelPicked {
+        operation: MediaOperation::VideoUnderstand,
+        selection: None,
+    }));
+    let mut draft = app.current_session_runtime();
+    draft.input_editor = text_editor::Content::with_text("请分析我提供的视频： @原始视频.mov");
+    let effect =
+        prepare_send_input(&mut draft, &mut vec![], None, None, false, ChatSendBehavior::Queue, 1);
+    let SendInputEffect::Send(item) = effect else { panic!("expected a video understanding turn") };
+    assert_eq!(item.media_model.unwrap().selection, MediaModelChoice::AutomaticVideoUnderstanding);
+    assert_eq!(
+        compose_query_with_attachments(&item.query, &item.attachments),
+        "请分析我提供的视频：\n\n[DOCUMENT:原始视频.mov]",
+    );
+}
+
+#[test]
+fn edit_shortcut_uses_the_uploaded_image_without_changing_the_chat_model() {
+    use desktop_session::message::chat::{
+        request::{ChatSendBehavior, MediaModelChoice},
+        send_input::{SendInputEffect, prepare_send_input},
+    };
+    let mut app = App::new().0;
+    app.session_state.active_session_id = Some("edit-upload".into());
+    let runtime = app.current_session_runtime_mut();
+    runtime.model = "chat-provider/chat-model".into();
+    runtime.input_editor = text_editor::Content::with_text("把背景换成海边");
+    app.session_state.files = vec!["/tmp/reference.png".into()];
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let _ = app.update(media_jobs::message(Event::ModelPicked {
+        operation: MediaOperation::ImageEdit,
+        selection: None,
+    }));
+    let mut draft = app.current_session_runtime();
+    let effect = prepare_send_input(
+        &mut draft, &mut app.session_state.files, None, None, false, ChatSendBehavior::Queue, 1,
+    );
+    let SendInputEffect::Send(item) = effect else { panic!("expected an edit workflow") };
+    assert_eq!(item.query, "把背景换成海边");
+    assert_eq!(item.attachments, ["/tmp/reference.png"]);
+    assert_eq!(item.model.as_deref(), Some("chat-provider/chat-model"));
+    assert_eq!(
+        item.media_model.unwrap().selection,
+        MediaModelChoice::AutomaticWorkflow(MediaOperation::ImageEdit),
+    );
 }
 
 #[test]

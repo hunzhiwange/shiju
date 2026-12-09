@@ -95,10 +95,12 @@ pub(super) fn append_media_prompt(
         runtime.input_editor = fallback;
     }
     let editor = &mut runtime.input_editor;
-    if let Some(previous) = replace_prompt.filter(|previous| editor.text().contains(*previous)) {
+    if let Some(previous) =
+        replace_prompt.filter(|previous| !previous.is_empty() && editor.text().contains(*previous))
+    {
         *editor = text_editor::Content::with_text(&editor.text().replacen(previous, &prompt, 1));
         editor.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
-    } else {
+    } else if !prompt.is_empty() {
         desktop_chat_input::input_panel::quick_actions::apply_draft(editor, &prompt, false);
     }
     runtime.draft_media_prompt = None;
@@ -185,6 +187,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             {
                 super::media_jobs::close_model_picker(app);
                 if open {
+                    app.popover_visibility.model = false;
                     return crate::app::message::skill_hub::update(
                         app,
                         message::SkillHubMessage::EnsureInstalledSkillsLoaded,

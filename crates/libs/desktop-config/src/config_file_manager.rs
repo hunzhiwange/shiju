@@ -35,20 +35,34 @@ pub async fn reveal_gateway_path_locally(
         {
             return Err("只支持本机绝对路径".into());
         }
-        tokio::task::spawn_blocking(move || {
-            if !path.try_exists().map_err(|error| error.to_string())? {
-                return Err("文件或目录不存在".into());
-            }
-            #[cfg(target_os = "macos")]
-            let status = std::process::Command::new("/usr/bin/open")
-                .arg("-R")
+        reveal_local_path(path).await
+    }
+}
+
+/// Reveal an item whose path was selected or materialized by the native client.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn reveal_local_path(path: std::path::PathBuf) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err("只支持本机绝对路径".into());
+    }
+    tokio::task::spawn_blocking(move || {
+        if !path.try_exists().map_err(|error| error.to_string())? {
+            return Err("文件或目录不存在".into());
+        }
+        #[cfg(windows)]
+        {
+            std::process::Command::new("explorer.exe")
+                .arg("/select,")
                 .arg(&path)
-                .status();
-            #[cfg(windows)]
-            let status = std::process::Command::new("explorer")
-                .arg(format!("/select,{}", path.display()))
-                .status();
-            #[cfg(all(not(target_os = "macos"), not(windows)))]
+                .spawn()
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+        #[cfg(not(windows))]
+        {
+            #[cfg(target_os = "macos")]
+            let status = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).status();
+            #[cfg(not(target_os = "macos"))]
             let status = std::process::Command::new("xdg-open")
                 .arg(if path.is_dir() { path.as_path() } else { path.parent().unwrap_or(&path) })
                 .status();
@@ -57,8 +71,8 @@ pub async fn reveal_gateway_path_locally(
                 return Err(format!("文件管理器打开失败：{status}"));
             }
             Ok(())
-        })
-        .await
-        .map_err(|error| error.to_string())?
-    }
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

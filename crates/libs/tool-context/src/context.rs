@@ -51,6 +51,7 @@ pub struct ToolUseContext<H: ContextHost> {
     #[cfg(not(target_arch = "wasm32"))]
     media_authority: Option<([u8; 32], tokio::runtime::Handle)>,
     media_model_selection: Option<vw_api_media::MediaModelSelection>,
+    media_image_sources: Arc<[String]>,
     hook_input: Option<serde_json::Value>,
     hook_contexts: Arc<Mutex<Vec<String>>>,
     pub async_hooks: Arc<H::AsyncHooks>,
@@ -104,6 +105,7 @@ impl<H: ContextHost> Clone for ToolUseContext<H> {
             #[cfg(not(target_arch = "wasm32"))]
             media_authority: self.media_authority.clone(),
             media_model_selection: self.media_model_selection.clone(),
+            media_image_sources: Arc::clone(&self.media_image_sources),
             hook_input: self.hook_input.clone(),
             hook_contexts: self.hook_contexts.clone(),
             async_hooks: self.async_hooks.clone(),
@@ -216,6 +218,7 @@ impl<H: ContextHost> ToolUseContext<H> {
             #[cfg(not(target_arch = "wasm32"))]
             media_authority: None,
             media_model_selection: None,
+            media_image_sources: Arc::default(),
             hook_input: None,
             hook_contexts: Arc::new(Mutex::new(Vec::new())),
             async_hooks: Arc::default(),
@@ -290,6 +293,7 @@ impl<H: ContextHost> ToolUseContext<H> {
             // The child can outlive the parent turn and admits its own plugin selection.
             self.plugin_snapshot = None;
             self.media_model_selection = None;
+            self.media_image_sources = Arc::default();
             self.task_reply = false;
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -411,6 +415,15 @@ impl<H: ContextHost> ToolUseContext<H> {
 
     pub fn media_model_selection(&self) -> Option<&vw_api_media::MediaModelSelection> {
         self.media_model_selection.as_ref()
+    }
+
+    pub fn with_media_image_sources(mut self, sources: Vec<String>) -> Self {
+        self.media_image_sources = sources.into();
+        self
+    }
+
+    pub fn media_image_source(&self, index: usize) -> Option<&str> {
+        self.media_image_sources.get(index.checked_sub(1)?).map(String::as_str)
     }
 
     /// 返回当前会话 ID。

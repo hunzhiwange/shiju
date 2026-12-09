@@ -10,10 +10,6 @@ use desktop_chat_input::input_panel::reasoning_selector::{
     localized_reasoning_effort_label, reasoning_effort_control,
 };
 use super::reasoning_selector::session_reasoning;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::app::message::chat::media_jobs;
-#[cfg(not(target_arch = "wasm32"))]
-use desktop_chat_input::input_panel::media_shortcuts::{self, MediaModelCatalog, MediaModelPicker};
 fn emit(action: shared::Action) -> Message {
     match action {
         shared::Action::ToggleModelPopover => {
@@ -79,23 +75,6 @@ pub fn model_toggle_button(app: &App, model: &str, expanded: bool) -> Element<'s
             })
             .into();
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(label) = media_jobs::draft_operation(app).and_then(media_shortcuts::model_label) {
-        let label = runtime
-            .and_then(|runtime| runtime.pending_media_model.as_ref())
-            .map_or_else(|| i18n.__(label).to_owned(), |pending| pending.display_name.clone());
-        let icon = desktop_chat_input::input_panel::icons::icon_svg(
-            desktop_assets::assets::Icon::Sliders,
-            super::styles::BOTTOM_BAR_ICON_SIZE,
-        );
-        return shared::composer_model_button(
-            icon.into(),
-            label,
-            None,
-            expanded,
-            emit(shared::Action::ToggleModelPopover),
-        );
-    }
     let forced = app.forced_draft_model();
     let acp = runtime.filter(|runtime| runtime.acp_agent.is_some());
     let cli_local = forced.is_none()
@@ -127,18 +106,6 @@ pub fn model_popover_content<'a>(app: &'a App, model: &str) -> Element<'a, Messa
     }
     let started = app.current_session_has_started();
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(operation) = media_jobs::draft_operation(app) {
-        let picker = media_jobs::model_picker(app, media_jobs::PickerLocation::Composer)
-            .unwrap_or(MediaModelPicker { operation, catalog: MediaModelCatalog::Loading });
-        return iced::widget::container(
-            media_shortcuts::model_list(i18n, picker, false).map(super::quick_messages::map_message),
-        )
-        .style(desktop_chat_input::input_panel::styles::popover_style)
-        .padding(10)
-        .width(320)
-        .into();
-    }
     let forced = app.forced_draft_model();
     let model = forced.as_deref().unwrap_or(model);
     let can_select = shared::can_select_model(&super::acp_options::state(app, &runtime), started);

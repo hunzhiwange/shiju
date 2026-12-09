@@ -6,6 +6,7 @@ use super::session::{
 };
 use crate::session::agent::SessionRuntimeState;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_media::MediaOperation;
 
 pub enum SendInputEffect {
     None,
@@ -38,7 +39,7 @@ pub fn prepare_send_input<R>(
     send_behavior: ChatSendBehavior,
     created_ms: u64,
 ) -> SendInputEffect {
-    let query = runtime.input_editor.text().to_string();
+    let mut query = runtime.input_editor.text().to_string();
     if runtime.is_employee_chat() {
         if query.trim().is_empty() {
             return SendInputEffect::None;
@@ -102,9 +103,51 @@ pub fn prepare_send_input<R>(
     } else {
         send_behavior
     };
-    let attachments = std::mem::take(files);
-    let query = if media_model.as_ref().is_some_and(|pending| {
-        pending.selection.operation == vw_api_media::MediaOperation::ImageUnderstand
+    let mut attachments = std::mem::take(files);
+    if attachments.is_empty()
+        && media_model.as_ref().is_some_and(|pending| {
+            pending.selection.operation() == MediaOperation::VideoUnderstand
+        })
+    {
+        use desktop_editor::components::input_mention_highlighter::mention_ranges;
+
+        if let [range] = mention_ranges(&query).as_slice() {
+            let mention = &query[range.start + 1..range.end];
+            let path = if mention.starts_with('"') {
+                serde_json::from_str::<String>(mention).ok()
+            } else {
+                Some(mention.to_owned())
+            };
+            if let Some(path) = path.filter(|path| !path.is_empty()) {
+                attachments.push(path);
+                query.replace_range(range.clone(), "");
+            }
+        }
+    }
+    let transcription = media_model.as_ref().filter(|pending| {
+        pending.selection.operation() == MediaOperation::AudioTranscribe
+    });
+    let query = if let Some(prompt) = media_model
+        .as_ref()
+        .and_then(|pending| pending.generation_prompt(&query, !attachments.is_empty()))
+    {
+        prompt
+    } else if let Some(pending) = transcription {
+        if attachments.is_empty() {
+            let query = query.trim();
+            let path = query.strip_prefix(&pending.prompt).unwrap_or(query).trim();
+            if !path.is_empty() {
+                attachments.push(path.to_owned());
+            }
+        }
+        pending.prompt.clone()
+    } else if media_model.as_ref().is_some_and(|pending| {
+        matches!(
+            pending.selection.operation(),
+            MediaOperation::ImageUnderstand
+                | MediaOperation::VideoUnderstand
+                | MediaOperation::SpeechSynthesize
+        )
     }) {
         query
     } else {

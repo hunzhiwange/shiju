@@ -86,6 +86,11 @@ pub fn resolve_request_model<H: RunnerHost>(
     };
 
     let model_ref = format!("{}/{}", selected.provider_id, selected.id);
+    if !acp_requested && !(selected.capabilities.input.text && selected.capabilities.output.text) {
+        return Err(format!(
+            "请为当前会话选择支持文本输入和输出的模型。当前模型为 {model_ref}。"
+        ));
+    }
     let limit = selected.limit.clone();
     if acp_requested
         && llm_runtime::prompt::validate_acp_model_connection(

@@ -21,6 +21,7 @@ const WRITE_ERROR: &str = "无法写入媒体文件";
 const SIZE_ERROR: &str = "媒体输入或产物超出大小限制";
 const MAX_IMAGE_EDGE: u32 = 8192;
 const MAX_PIXEL_BYTES: u64 = 128 * 1024 * 1024;
+static THUMBNAIL_LOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 #[derive(Clone)]
 pub(crate) enum Source {
@@ -170,20 +171,52 @@ pub(crate) async fn load(
             decode_file(path, name, false).await
         }
         Source::Gateway { session_id, job_id, asset } => {
-            if !matches!(&asset.source, MediaAssetSource::Image { .. }) {
-                return Err(READ_ERROR);
-            }
-            let client = GatewayClient::new(endpoint).map_err(|_| READ_ERROR)?;
-            let scope = MediaSessionQuery { session_id };
-            let mut stream =
-                client.media_asset(&scope, job_id, &asset).await.map_err(|_| READ_ERROR)?;
-            let mut bytes = Vec::new();
-            while let Some(chunk) = stream.try_next().await.map_err(|_| READ_ERROR)? {
-                bytes.extend_from_slice(&chunk);
-            }
+            let bytes = gateway_image_bytes(endpoint, session_id, job_id, &asset).await?;
             background(move || decode(bytes, name, true)).await
         }
     }
+}
+
+pub(crate) async fn load_thumbnail(
+    source: Source,
+    endpoint: GatewayEndpoint,
+) -> Result<iced::widget::image::Handle, &'static str> {
+    let _permit = THUMBNAIL_LOADS.acquire().await.map_err(|_| READ_ERROR)?;
+    if let Some(path) = edited_path(&source, &endpoint).filter(|path| path.is_file()) {
+        return background(move || {
+            let (bitmap, _) = decode_bitmap(&read_image_file(&path)?)?;
+            Ok(make_thumbnail(&bitmap))
+        })
+        .await;
+    }
+    let Source::Gateway { session_id, job_id, asset } = source else {
+        return Err(READ_ERROR);
+    };
+    let bytes = gateway_image_bytes(endpoint, session_id, job_id, &asset).await?;
+    background(move || {
+        let (bitmap, _) = decode_bitmap(&bytes)?;
+        Ok(make_thumbnail(&bitmap))
+    })
+    .await
+}
+
+async fn gateway_image_bytes(
+    endpoint: GatewayEndpoint,
+    session_id: String,
+    job_id: MediaJobId,
+    asset: &MediaAsset,
+) -> Result<Vec<u8>, &'static str> {
+    if !matches!(&asset.source, MediaAssetSource::Image { .. }) {
+        return Err(READ_ERROR);
+    }
+    let client = GatewayClient::new(endpoint).map_err(|_| READ_ERROR)?;
+    let scope = MediaSessionQuery { session_id };
+    let mut stream = client.media_asset(&scope, job_id, asset).await.map_err(|_| READ_ERROR)?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.try_next().await.map_err(|_| READ_ERROR)? {
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 async fn decode_file(path: PathBuf, name: String, thumbnail: bool) -> Result<Loaded, &'static str> {
@@ -233,12 +266,30 @@ fn data_image(uri: &str) -> Result<Vec<u8>, &'static str> {
 }
 
 fn decode(bytes: Vec<u8>, name: String, thumbnail: bool) -> Result<Loaded, &'static str> {
+    let (bitmap, format) = decode_bitmap(&bytes)?;
+    let thumbnail = thumbnail.then(|| make_thumbnail(&bitmap));
+    let name = filename_with_extension(&name, image_extension(format).ok_or(READ_ERROR)?);
+    let image = bitmap.into_rgba8();
+    let handle = iced::widget::image::Handle::from_rgba(
+        image.width(),
+        image.height(),
+        image.as_raw().clone(),
+    );
+    Ok(Loaded {
+        image,
+        handle,
+        original: Download { name, bytes: Arc::new(bytes), format },
+        thumbnail,
+    })
+}
+
+fn decode_bitmap(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat), &'static str> {
     if bytes.len() as u64 > MAX_MEDIA_ASSET_BYTES {
         return Err(SIZE_ERROR);
     }
-    let format = image::guess_format(&bytes).map_err(|_| READ_ERROR)?;
-    let extension = image_extension(format).ok_or(READ_ERROR)?;
-    let mut reader = ImageReader::with_format(Cursor::new(bytes.as_slice()), format);
+    let format = image::guess_format(bytes).map_err(|_| READ_ERROR)?;
+    image_extension(format).ok_or(READ_ERROR)?;
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_IMAGE_EDGE);
     limits.max_image_height = Some(MAX_IMAGE_EDGE);
@@ -254,23 +305,12 @@ fn decode(bytes: Vec<u8>, name: String, thumbnail: bool) -> Result<Loaded, &'sta
     let orientation = decoder.orientation().map_err(|_| READ_ERROR)?;
     let mut bitmap = DynamicImage::from_decoder(decoder).map_err(|_| READ_ERROR)?;
     bitmap.apply_orientation(orientation);
-    let thumbnail = thumbnail.then(|| {
-        let rgba = bitmap.thumbnail(640, 384).into_rgba8();
-        iced::widget::image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
-    });
-    let name = filename_with_extension(&name, extension);
-    let image = bitmap.into_rgba8();
-    let handle = iced::widget::image::Handle::from_rgba(
-        image.width(),
-        image.height(),
-        image.as_raw().clone(),
-    );
-    Ok(Loaded {
-        image,
-        handle,
-        original: Download { name, bytes: Arc::new(bytes), format },
-        thumbnail,
-    })
+    Ok((bitmap, format))
+}
+
+fn make_thumbnail(bitmap: &DynamicImage) -> iced::widget::image::Handle {
+    let rgba = bitmap.thumbnail(640, 384).into_rgba8();
+    iced::widget::image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
 }
 
 fn safe_name(name: &str) -> String {
@@ -340,7 +380,7 @@ fn draft_path(source: &Source, image: &RgbaImage) -> Option<PathBuf> {
 pub(crate) async fn download(
     original: Download,
     edited: Option<RgbaImage>,
-) -> Result<bool, &'static str> {
+) -> Result<Option<PathBuf>, &'static str> {
     let extension = if edited.is_some() {
         "png"
     } else {
@@ -353,7 +393,7 @@ pub(crate) async fn download(
         .save_file()
         .await
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let path = file.path().to_path_buf();
     write_background(move || {
@@ -361,25 +401,25 @@ pub(crate) async fn download(
             Some(image) => write_png(writer, &image),
             None => writer.write_all(&original.bytes).map_err(|_| WRITE_ERROR),
         })?;
-        Ok(true)
+        Ok(Some(path))
     })
     .await
 }
 
-pub(crate) async fn download_saved(
-    source: Source,
+pub(crate) async fn saved_download(
+    source: &Source,
     endpoint: &GatewayEndpoint,
-) -> Result<Option<bool>, &'static str> {
-    let Some(path) = edited_path(&source, endpoint).filter(|path| path.is_file()) else {
+) -> Result<Option<Download>, &'static str> {
+    let Some(path) = edited_path(source, endpoint).filter(|path| path.is_file()) else {
         return Ok(None);
     };
     let name = filename_with_extension(&source.name(), "png");
-    let original = write_background(move || {
+    write_background(move || {
         let bytes = read_image_file(&path).map_err(|_| WRITE_ERROR)?;
         Ok(Download { name, bytes: Arc::new(bytes), format: ImageFormat::Png })
     })
-    .await?;
-    download(original, None).await.map(Some)
+    .await
+    .map(Some)
 }
 
 fn write_png(writer: &mut BufWriter<&mut fs::File>, image: &RgbaImage) -> Result<(), &'static str> {

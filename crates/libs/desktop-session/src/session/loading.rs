@@ -162,7 +162,7 @@ pub fn prepare_session_open_from_ui_store<UiChunk>(
 ) -> PreparedSessionOpen<UiChunk> {
     let ChatSession { id, messages, message_ids, calls, steps, updated_ms, .. } = session;
     let usage = session_usage_from_steps(&steps);
-    let session_model = steps.iter().rev().find_map(|step| step.model.clone());
+    let session_model = super::runtime::latest_history_model(&steps);
     prepare_session_open(
         id,
         messages,

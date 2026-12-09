@@ -602,27 +602,52 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
             return app.show_localized_toast(crate::app::state::ToastKind::Error, "数字员工聊天支持纯文本，请移除附件后重试", vec![]);
         }
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    if app
-        .current_session_runtime_ref()
-        .and_then(|runtime| runtime.pending_media_model.as_ref())
-        .is_some_and(|pending| {
-            pending.selection.operation == vw_gateway_client::media::MediaOperation::ImageUnderstand
-        })
-        && (app.session_state.files.is_empty()
-            || !app.session_state.files.iter().all(|path| {
-                desktop_session::message::chat::session::is_supported_image_attachment(path)
-            }))
-    {
-        return app.show_localized_toast(
-            crate::app::state::ToastKind::Warning,
-            "请添加要分析的图片，并移除其他类型的附件。",
-            vec![],
-        );
-    }
     use desktop_session::message::chat::send_input::{SendInputEffect, prepare_send_input};
     let root = current_session_directory(app).or_else(|| app.navigation_tabs.project_path.clone());
     let mut request_runtime = app.current_session_runtime();
+    #[cfg(not(target_arch = "wasm32"))]
+    if request_runtime.acp_agent.is_none()
+        && !request_runtime.is_employee_chat()
+        && let Some(pending) = &request_runtime.pending_media_model
+    {
+        use desktop_session::message::chat::{
+            request::MediaModelChoice, session::is_supported_image_attachment,
+        };
+        use vw_gateway_client::media::MediaOperation;
+        let edit_image_count = if pending.selection.operation() == MediaOperation::ImageEdit {
+            super::media_jobs::local_edit_images(&app.session_state.files).count()
+        } else {
+            0
+        };
+
+        let warning = match pending.selection.operation() {
+            MediaOperation::ImageGenerate if !app.session_state.files.is_empty() => {
+                Some("文生图仅支持文本，请移除附件后重试。")
+            }
+            MediaOperation::ImageEdit if matches!(&pending.selection, MediaModelChoice::EditImage(_))
+                && !app.session_state.files.is_empty() => {
+                Some("请移除其他附件，仅保留改图的参考图。")
+            }
+            MediaOperation::ImageEdit if !matches!(&pending.selection, MediaModelChoice::EditImage(_))
+                && edit_image_count == 0 => {
+                Some("请添加一张要修改的图片。")
+            }
+            MediaOperation::ImageEdit if edit_image_count > 1 => {
+                Some("请只保留一张要修改的图片。")
+            }
+            _ if pending
+                .generation_prompt(&request_runtime.input_editor.text(), !app.session_state.files.is_empty())
+                .is_some_and(|prompt| prompt.is_empty()) => Some("请输入媒体任务提示词"),
+            MediaOperation::ImageUnderstand if app.session_state.files.is_empty()
+                || !app.session_state.files.iter().all(|path| {
+                    desktop_session::message::chat::session::is_supported_image_attachment(path)
+                }) => Some("请添加要分析的图片，并移除其他类型的附件。"),
+            _ => None,
+        };
+        if let Some(warning) = warning {
+            return app.show_localized_toast(crate::app::state::ToastKind::Warning, warning, vec![]);
+        }
+    }
     let model = app.chat_model_for_send(&request_runtime);
     let task_model = request_runtime.task_mode_enabled
         .then(|| app.task_model_for_send(&request_runtime.task_mode_model).map(str::to_owned))
@@ -633,7 +658,9 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
     let has_model = if request_runtime.task_mode_enabled { task_model.is_some() }
         else { local_model || model.is_some() };
     if !has_model
-        && request_runtime.pending_media_model.is_none()
+        && request_runtime.pending_media_model.as_ref().is_none_or(|pending| {
+            pending.selection.operation().runs_in_chat_workflow()
+        })
         && desktop_session::message::chat::session::parse_inline_mode_command(
             &request_runtime.input_editor.text(),
         ).is_none()
@@ -677,8 +704,16 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
             reasoning_effort,
         })),
         SendInputEffect::Send(mut item) => {
-            if item.media_model.is_none() {
-                item.model = model;
+            use vw_gateway_client::media::MediaOperation;
+
+            match item.media_model.as_ref().map(|pending| pending.selection.operation()) {
+                None => item.model = model,
+                Some(MediaOperation::VideoUnderstand | MediaOperation::AudioTranscribe) => {
+                    // Until history loads, the picker can be showing a project default.
+                    // Let the gateway keep the established session binding in that case.
+                    item.model = if request_runtime.restore_model_from_history { None } else { model };
+                }
+                _ => {}
             }
             dispatch_queue_item(app, item)
         }

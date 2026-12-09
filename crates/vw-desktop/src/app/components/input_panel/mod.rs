@@ -376,8 +376,7 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     let file_refs = (!file_mentions.is_empty()).then(|| {
         render_file_references(i18n, &file_mentions, app.input_suggestions.file_ref_hovered_index)
     });
-    let attachment_strip =
-        (!app.session_state.files.is_empty()).then(|| attachment::attachment_strip(app));
+    let attachment_strip = attachment::attachment_strip(app);
     let todo_items: &[todo_types::Todo] = if app.todo_state.chat_todo_session_id == app.session_state.active_session_id
     {
         app.todo_state.chat_todo_items.as_slice()

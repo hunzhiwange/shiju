@@ -186,3 +186,42 @@ async fn media_agent_tool_uses_operation_default_until_the_turn_picks_another_mo
     assert!(matches!(fixture.wait(job.id).await, MediaJobState::Succeeded { .. }));
     assert_eq!(fixture.image_posts(), 1);
 }
+
+#[tokio::test]
+async fn media_agent_tool_submits_a_named_model_batch_and_waits_for_both_jobs() {
+    let fixture = Fixture::new_shiju().await;
+    let context = fixture.tool_context(true).await.unwrap();
+    let context = Arc::new(
+        (*context).clone().with_message_id("batch-turn").with_tool_call_id("batch-images"),
+    );
+    let tools = registry(&fixture, &context);
+    let input = json!({
+        "operation": "image_generate",
+        "model_id": format!("shiju/{}", fixture.model.model_id),
+        "text": "draw two variations",
+        "count": 2,
+    });
+    let call = execute_tool_from_registry(&tools, MEDIA_SUBMIT_TOOL_ID, input, context.clone())
+        .await
+        .unwrap();
+    let jobs: Vec<MediaJob> =
+        serde_json::from_value(call.result.model_result["jobs"].clone()).unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_ne!(jobs[0].id, jobs[1].id);
+    assert_eq!(
+        call.result.render_hint.unwrap().metadata["media_jobs"].as_array().unwrap().len(),
+        2
+    );
+
+    let ids: Vec<_> = jobs.iter().map(|job| job.id).collect();
+    let input = json!({"job_ids": ids, "wait_seconds": 10});
+    let status =
+        execute_tool_from_registry(&tools, MEDIA_STATUS_TOOL_ID, input, context).await.unwrap();
+    let jobs: Vec<MediaJob> =
+        serde_json::from_value(status.result.model_result["jobs"].clone()).unwrap();
+    assert_eq!(jobs.iter().map(|job| job.id).collect::<Vec<_>>(), ids);
+    assert!(jobs.iter().all(
+        |job| matches!(&job.state, MediaJobState::Succeeded { result } if result.assets.len() == 1)
+    ));
+    assert_eq!(fixture.image_posts(), 2);
+}

@@ -81,13 +81,28 @@ pub(super) fn handle_agent_step_finish(
     finish_reason: Option<String>,
     model: Option<String>,
 ) -> Task<Message> {
-    let Some(_found_session_id) = app.find_session_by_request_id(id) else {
+    let Some(found_session_id) = app.find_session_by_request_id(id) else {
         return Task::none();
     };
-    if session_id.is_empty() {
+    if session_id.is_empty() || found_session_id != session_id {
         return Task::none();
     }
-    pause_llm_timer_at(app.get_session_runtime_mut(&session_id), web_time::Instant::now());
+    let runtime = app.get_session_runtime_mut(&session_id);
+    pause_llm_timer_at(runtime, web_time::Instant::now());
+    // The native gateway can repair an old media-only binding. Use the model
+    // that completed the conversation so the next send uses the new binding.
+    if finish_reason.as_deref() == Some("stop")
+        && runtime.acp_agent.is_none()
+        && let Some(model) = model.as_ref().filter(|model| !model.trim().is_empty())
+        && runtime.request_lifecycle.active_agent_request.as_ref()
+            .and_then(|request| request.model.as_deref()) == Some(runtime.model.as_str())
+        && runtime.model != *model
+    {
+        if runtime.task_mode_model == runtime.model {
+            runtime.task_mode_model.clone_from(model);
+        }
+        runtime.model.clone_from(model);
+    }
 
     if app.session_state.active_session_id.as_ref() == Some(&session_id) {
         app.chat_view.usage.input_tokens += usage.input_tokens;

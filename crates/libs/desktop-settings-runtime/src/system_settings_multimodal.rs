@@ -193,10 +193,7 @@ fn media_model_option(model: config_tools::MediaModelRef) -> MediaModelOption {
 #[cfg(not(target_arch = "wasm32"))]
 fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
     use config_tools::{MediaDefaultOperation as DefaultOperation, MediaModelRef};
-    use desktop_ui_controls::system_settings_common::{
-        rounded_action_btn_style, settings_flexible_row,
-    };
-    use iced::widget::button;
+    use desktop_ui_controls::system_settings_common::settings_flexible_row;
     use vw_api_media::MediaOperation;
 
     let i18n = I18n::new(app.desktop_locale);
@@ -259,22 +256,7 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
         rows = rows.push(settings_flexible_row(i18n.__(label), "", MODEL_PICKER_WIDTH, control));
     }
 
-    let refresh = button(text(i18n.__("刷新")).size(SETTINGS_CONTROL_TEXT_SIZE))
-        .padding([5, 10])
-        .style(|theme, status| {
-            let mut style = rounded_action_btn_style(theme, status);
-            style.border.radius = 8.0.into();
-            style
-        })
-        .on_press_maybe((state.media_catalog.is_some() && !state.saving_media_model).then_some(
-            Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::MediaCatalogRefresh)),
-        ));
-    let mut actions = row![refresh].spacing(8).align_y(Alignment::Center);
-    if let Some(Err(status)) = &state.media_catalog {
-        actions = actions.push(text(i18n.__(status)).size(12).style(settings_muted_text_style));
-    }
-
-    column![
+    let mut content = column![
         settings_group_heading_with_help(
             app.render_help,
             i18n,
@@ -283,10 +265,13 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
             i18n.__("聊天中未指定媒体模型时，网关按这里的设置选用模型。列表只显示当前网关已启用、且提供商为当前账号开放了对应接口的模型。"),
         ),
         settings_group_card(rows),
-        actions,
     ]
-    .spacing(8)
-    .into()
+    .spacing(8);
+    if let Some(Err(status)) = &state.media_catalog {
+        content = content.push(text(i18n.__(status)).size(12).style(settings_muted_text_style));
+    }
+
+    content.into()
 }
 
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {

@@ -650,6 +650,43 @@ fn reset_draft_locally_marks_boundary_and_next_send_uses_trimmed_history() {
 }
 
 #[test]
+fn file_recognition_sends_media_selection_with_the_existing_chat_model() {
+    use desktop_session::message::chat::request::{MediaModelChoice, PendingMediaModel};
+    use vw_gateway_client::media::{MediaModelSelection, MediaOperation};
+
+    for (operation, file) in [
+        (MediaOperation::VideoUnderstand, "/repo/clip.mov"),
+        (MediaOperation::AudioTranscribe, "/repo/recording.mp3"),
+    ] {
+        let (mut app, _) = crate::app::App::new();
+        app.session_state.active_session_id = Some("recognition-chat".into());
+        app.navigation_tabs.project_path = Some("/repo".into());
+        app.session_state.files.push(file.into());
+        let runtime = app.current_session_runtime_mut();
+        runtime.model = "provider/chat-model".into();
+        runtime.input_editor = iced::widget::text_editor::Content::with_text("Analyze this file");
+        let selection = MediaModelChoice::Selected(MediaModelSelection {
+            operation,
+            model_id: "file-recognition-model".into(),
+            deployment_id: "provider:media".into(),
+        });
+        runtime.pending_media_model = Some(PendingMediaModel {
+            selection: selection.clone(),
+            display_name: "File recognition".into(),
+            prompt: "Analyze this file".into(),
+        });
+
+        let _ = super::send_current_session_input(&mut app);
+
+        let runtime = app.current_session_runtime();
+        let request = runtime.request_lifecycle.active_agent_request.as_ref().unwrap();
+        assert_eq!(request.media_model.as_ref(), Some(&selection));
+        assert_eq!(request.model.as_deref(), Some("provider/chat-model"));
+        assert_eq!(app.chat_model_for_send(&runtime).as_deref(), request.model.as_deref());
+    }
+}
+
+#[test]
 fn preference_messages_update_runtime_and_global_chat_defaults() {
     let (mut app, _task) = crate::app::App::new();
     app.popover_visibility.model = true;

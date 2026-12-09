@@ -54,6 +54,7 @@ config-aggregate = { path = "../config-aggregate" }
 config-reliability = { path = "../config-reliability" }
 config-agent-profile = { path = "../config-agent-profile" }
 vw-api-chat = { path = "../api-chat" }
+vw-api-media = { path = "../api-media" }
 gateway-resumable-stream = { path = "../gateway-resumable-stream" }
 runtime-time = { path = "../runtime-time" }
 web-time = "1"

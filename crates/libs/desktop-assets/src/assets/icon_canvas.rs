@@ -258,6 +258,26 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         Icon::Image,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/image.svg")),
     );
+    m.insert(
+        Icon::CameraVideo,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/camera-video.svg"
+        )),
+    );
+    m.insert(
+        Icon::Film,
+        svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/film.svg")),
+    );
+    m.insert(
+        Icon::Soundwave,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/soundwave.svg"
+        )),
+    );
+    m.insert(
+        Icon::Microphone,
+        svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/mic.svg")),
+    );
 
     // 云下载图标
     m.insert(

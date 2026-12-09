@@ -44,6 +44,11 @@ where H::CtxHost: ContextHost<EffectiveDefaults = agent_defaults::EffectiveDefau
         }
         tool_use_context = tool_use_context.with_media_model_selection(selection);
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if tool_use_context.media_authority().is_some() {
+        let (_, sources) = agent_multimodal::parse_image_markers(&req.query);
+        tool_use_context = tool_use_context.with_media_image_sources(sources);
+    }
     if let Some(name) = agent_key.as_deref() {
         tool_use_context = tool_use_context.with_agent_name(name);
     }

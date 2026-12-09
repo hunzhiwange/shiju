@@ -33,6 +33,12 @@ pub struct PromptInput {
     pub abort_token: Option<tokio_util::sync::CancellationToken>,
 }
 
+pub struct NativeMediaRouting {
+    pub model: String,
+    pub selection: vw_api_media::MediaModelSelection,
+    pub workflow: bool,
+}
+
 pub trait StreamHost: crate::message_host::MessageHost {
     type ToolContext: Send + 'static;
     type Approval: Send + 'static;
@@ -68,6 +74,13 @@ pub trait StreamHost: crate::message_host::MessageHost {
     ) -> impl Future<Output = T> + Send;
     fn now_ms() -> u64;
     fn is_successful_finish_reason(reason: Option<&str>) -> bool;
+    fn repair_native_media_model(
+        _locked: Option<&str>,
+        _requested: Option<&str>,
+        _has_image: bool,
+    ) -> impl Future<Output = Option<NativeMediaRouting>> + Send {
+        async { None }
+    }
     fn agent(
         name: &str,
     ) -> impl Future<Output = Option<config_agent::AgentDefinitionConfig>> + Send;

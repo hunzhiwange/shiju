@@ -4,7 +4,124 @@ use std::net::TcpListener;
 use vw_gateway_client::media::{MediaModel, MediaModels, MediaSubmit};
 
 #[test]
-fn composer_media_picker_filters_operations_and_keeps_selection_with_normal_send() {
+fn picked_edit_image_survives_project_path_resolution_and_sends_with_other_files() {
+    let mut app = App::new().0;
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let image = root.join("reference.png");
+    image::RgbaImage::new(2, 2).save(&image).unwrap();
+    let image = image.to_str().unwrap().to_owned();
+    let document = root.join("notes.md").to_str().unwrap().to_owned();
+    app.session_state.active_session_id = Some("edit-image-picker".into());
+    app.navigation_tabs.project_path = None;
+    app.session_state.files.push(document.clone());
+    let runtime = app.current_session_runtime_mut();
+    runtime.model = "chat-provider/chat-model".into();
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("换背景");
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let _ = app.update(message(Event::ModelPicked {
+        operation: MediaOperation::ImageEdit,
+        selection: None,
+    }));
+    let picked = Event::EditImageFilePicked {
+        epoch: app.media_jobs.epoch,
+        navigation: app.session_state.session_view_cache.navigation_generation,
+        session: app.session_state.active_session_id.clone(),
+        path: Some(image.clone()),
+    };
+    app.navigation_tabs.project_path = Some(root.to_str().unwrap().to_owned());
+    let _ = app.update(message(picked));
+    assert_eq!(local_edit_images(&app.session_state.files).next(), Some((1, image.as_str())));
+
+    let _ = app.update(Message::Chat(ChatMessage::SendPressed));
+    let runtime = app.current_session_runtime_ref().unwrap();
+    let request = runtime.request_lifecycle.active_agent_request.as_ref().unwrap();
+    assert!(request.query.contains(&format!("[IMAGE:{image}]")));
+    assert!(request.query.contains(&format!("[DOCUMENT:{document}]")));
+}
+
+#[test]
+fn unreadable_edit_image_reports_the_picker_error() {
+    let mut app = App::new().0;
+    let workspace = tempfile::tempdir().unwrap();
+    let missing = workspace.path().join("missing.png");
+    let _ = attach_edit_image(&mut app, missing.to_str().unwrap().to_owned());
+    assert!(app.session_state.files.is_empty());
+    let toast = app.toast_state.active_toast.as_ref().unwrap();
+    assert!(toast.message.contains("读取失败"));
+}
+
+#[test]
+fn editing_media_asset_keeps_the_draft_and_scopes_the_reference_to_its_session() {
+    use desktop_session::message::chat::{
+        request::ChatSendBehavior,
+        send_input::{SendInputEffect, prepare_send_input},
+    };
+
+    let mut app = App::new().0;
+    app.session_state.active_session_id = Some("image-edit-session".into());
+    app.current_session_runtime_mut().input_editor =
+        iced::widget::text_editor::Content::with_text("把背景换成海边");
+    let key = SessionKey::active(&app).unwrap();
+    let operation = MediaOperation::ImageGenerate;
+    let id = MediaJobId::new_v4();
+    let image = asset("image/png");
+    let mut entry = JobEntry::new(JobRef { id, operation });
+    assert!(entry.accept(
+        &key.query(),
+        snapshot(
+            &key.query(),
+            id,
+            operation,
+            MediaJobState::Succeeded {
+                result: MediaResult { text: None, assets: vec![image.clone()] },
+            },
+        ),
+    ));
+    let thumbnail = iced::widget::image::Handle::from_path("generated-preview.png");
+    entry.previews.insert(image.id.clone(), thumbnail.clone());
+    session_mut(&mut app, &key).unwrap().jobs.insert(id, entry);
+
+    let _ = update(&mut app, Event::EditImage(key.clone(), id, image.id.clone()));
+    let edit = image_edit_draft(&app).unwrap();
+    assert_eq!(edit.asset_id, image.id);
+    let Some((chat_image_preview::Source::Gateway { job_id, .. }, Some(reference_preview))) =
+        image_edit_preview(&app, edit)
+    else {
+        panic!("expected the result thumbnail in the edit draft");
+    };
+    assert_eq!(job_id, id);
+    assert_eq!(reference_preview.id(), thumbnail.id());
+    let _ = update(&mut app, Event::ClearImageEdit);
+    assert!(image_edit_draft(&app).is_none());
+    assert_eq!(app.current_session_runtime().input_editor.text().trim(), "把背景换成海边");
+
+    app.session_state.active_session_id = Some("another-session".into());
+    let _ = update(&mut app, Event::EditImage(key.clone(), id, image.id.clone()));
+    assert!(image_edit_draft(&app).is_none());
+    app.session_state.active_session_id = Some(key.session_id.clone());
+    let _ = update(&mut app, Event::EditImage(key, id, image.id.clone()));
+    let effect = prepare_send_input(
+        app.current_session_runtime_mut(),
+        &mut vec![],
+        None,
+        None,
+        false,
+        ChatSendBehavior::Guide,
+        1,
+    );
+    let SendInputEffect::Send(item) = effect else { panic!("expected image edit turn") };
+    let MediaModelChoice::EditImage(edit) = item.media_model.unwrap().selection else {
+        panic!("expected a scoped image reference");
+    };
+    assert_eq!(edit.asset_id, image.id);
+    assert_eq!(item.query, "把背景换成海边");
+    assert_eq!(item.send_behavior, ChatSendBehavior::Queue);
+    assert!(image_edit_draft(&app).is_none());
+}
+
+#[test]
+fn media_shortcut_picker_keeps_the_conversation_model_selector_available() {
     use desktop_chat_input::input_panel::media_shortcuts::MediaModelCatalog;
     use desktop_session::message::chat::{
         request::ChatSendBehavior,
@@ -24,6 +141,9 @@ fn composer_media_picker_filters_operations_and_keeps_selection_with_normal_send
     assert!(!app.session_state.input_popovers.media_shortcuts);
     let _ = app.update(Message::View(crate::app::message::ViewMessage::ToggleModelPopover));
     assert!(app.popover_visibility.model);
+    assert!(app.media_jobs.picker.is_none());
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let _ = update(&mut app, Event::OpenModelPicker(operation));
     let key = app.media_jobs.picker.as_ref().unwrap().key.clone();
     let video = MediaModel {
         deployment_id: "custom:video".into(),
@@ -42,7 +162,7 @@ fn composer_media_picker_filters_operations_and_keeps_selection_with_normal_send
         Event::ModelPickerLoaded(key, Ok(MediaModels { models: vec![image, video.clone()] })),
     );
     let MediaModelCatalog::Ready(models) =
-        model_picker(&app, PickerLocation::Composer).unwrap().catalog
+        model_picker(&app).unwrap().catalog
     else {
         panic!("expected filtered media models");
     };
@@ -54,19 +174,21 @@ fn composer_media_picker_filters_operations_and_keeps_selection_with_normal_send
         model_id: video.model_id,
     };
     let _ = update(&mut app, Event::ModelPicked { operation, selection: Some(selection.clone()) });
-    assert!(!app.popover_visibility.model);
-    assert!(model_picker(&app, PickerLocation::Composer).is_none());
+    assert!(app.popover_visibility.model);
+    assert!(model_picker(&app).is_none());
     let runtime = app.current_session_runtime_mut();
     assert!(runtime.input_editor.text().contains("保留这段草稿"));
-    runtime.input_editor = iced::widget::text_editor::Content::with_text("生成海边日落的视频");
+    let prompt = &runtime.pending_media_model.as_ref().unwrap().prompt;
+    runtime.input_editor = iced::widget::text_editor::Content::with_text(&format!("{prompt} 一只狗"));
     let effect =
         prepare_send_input(runtime, &mut vec![], None, None, false, ChatSendBehavior::Guide, 1);
     let SendInputEffect::Send(item) = effect else {
         panic!("expected a normal chat request");
     };
     assert_eq!(item.send_behavior, ChatSendBehavior::Queue);
+    assert_eq!(item.query, "一只狗");
     assert_eq!(item.model.as_deref(), Some("chat-provider/chat-model"));
-    assert_eq!(item.media_model.unwrap().selection, selection);
+    assert_eq!(item.media_model.unwrap().selection, MediaModelChoice::Selected(selection));
     assert!(runtime.pending_media_model.is_none());
 }
 
@@ -75,6 +197,7 @@ fn additional_media_shortcuts_use_their_catalog_model_and_draft_prompt() {
     let mut app = App::new().0;
     app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
     app.session_state.active_session_id = Some("media-shortcuts-session".into());
+    app.current_session_runtime_mut().model = "chat-provider/chat-model".into();
 
     for (operation, prompt) in [
         (MediaOperation::SpeechSynthesize, "请把下面这段文字合成为语音："),
@@ -102,12 +225,18 @@ fn additional_media_shortcuts_use_their_catalog_model_and_draft_prompt() {
             Event::ModelPickerLoaded(key, Ok(MediaModels { models: vec![model] })),
         );
         assert_eq!(selection.validate(), Ok(()));
+        app.popover_visibility.model = true;
         let _ =
             update(&mut app, Event::ModelPicked { operation, selection: Some(selection.clone()) });
 
         let runtime = app.current_session_runtime();
+        assert!(app.popover_visibility.model);
+        assert_eq!(app.chat_model_for_send(&runtime).as_deref(), Some("chat-provider/chat-model"));
         assert_eq!(runtime.input_editor.text().trim_end(), prompt);
-        assert_eq!(runtime.pending_media_model.as_ref().unwrap().selection, selection);
+        assert_eq!(
+            runtime.pending_media_model.as_ref().unwrap().selection,
+            MediaModelChoice::Selected(selection)
+        );
     }
 }
 
@@ -139,6 +268,65 @@ fn media_job_ui_restores_scoped_results_and_never_regresses_a_canceled_job() {
 }
 
 #[test]
+fn opening_media_location_and_playback_share_the_same_pending_download() {
+    let mut entry = JobEntry::new(JobRef {
+        id: MediaJobId::new_v4(),
+        operation: MediaOperation::VideoGenerate,
+    });
+    entry.asset_busy.insert(("clip".into(), AssetAction::Reveal));
+    assert!(entry.asset_action_busy("clip", AssetAction::Play));
+    assert!(entry.asset_action_busy("clip", AssetAction::Reveal));
+    assert!(!entry.asset_action_busy("clip", AssetAction::Save));
+    assert!(!entry.asset_action_busy("other", AssetAction::Play));
+}
+
+#[test]
+fn completed_generation_and_edit_jobs_queue_thumbnails_automatically() {
+    for operation in [MediaOperation::ImageGenerate, MediaOperation::ImageEdit] {
+        assert_automatic_thumbnail(operation);
+    }
+}
+
+fn assert_automatic_thumbnail(operation: MediaOperation) {
+    let mut app = App::new().0;
+    app.session_state.active_session_id = Some("automatic-preview".into());
+    let key = SessionKey::active(&app).unwrap();
+    let id = MediaJobId::new_v4();
+    session_mut(&mut app, &key).unwrap().jobs.insert(id, JobEntry::new(JobRef { id, operation }));
+
+    let image = asset("image/png");
+    let mut video = asset("video/mp4");
+    video.id = "video".into();
+    let job = snapshot(
+        &key.query(),
+        id,
+        operation,
+        MediaJobState::Succeeded {
+            result: MediaResult { text: None, assets: vec![image.clone(), video] },
+        },
+    );
+    let _ = updated(&mut app, key.clone(), id, false, Ok(job));
+    let entry = session_mut(&mut app, &key).unwrap().jobs.get_mut(&id).unwrap();
+    assert_eq!(entry.preview_pending, HashSet::from([image.id.clone()]));
+    assert!(entry.queue_thumbnails().is_empty());
+
+    let handle = iced::widget::image::Handle::from_path("preview.png");
+    let _ = update(
+        &mut app,
+        Event::ThumbnailReady {
+            key: key.clone(),
+            id,
+            asset: image.clone(),
+            thumbnail: Some(handle.clone()),
+        },
+    );
+    let entry = session_mut(&mut app, &key).unwrap().jobs.get_mut(&id).unwrap();
+    assert_eq!(entry.previews.get(&image.id).map(|image| image.id()), Some(handle.id()));
+    assert!(entry.preview_pending.is_empty());
+    assert!(entry.queue_thumbnails().is_empty());
+}
+
+#[test]
 fn media_job_ui_projects_image_preview_playback_save_and_text() {
     for (mime, primary, extension) in [
         ("image/png", AssetAction::Preview, "png"),
@@ -146,7 +334,7 @@ fn media_job_ui_projects_image_preview_playback_save_and_text() {
         ("video/mp4", AssetAction::Play, "mp4"),
     ] {
         let asset = asset(mime);
-        assert_eq!(asset_actions(&asset), [primary, AssetAction::Save]);
+        assert_eq!(asset_actions(&asset), [primary, AssetAction::Save, AssetAction::Reveal]);
         assert_eq!(asset_extension(&asset.mime), extension);
     }
     for operation in [
@@ -331,7 +519,6 @@ async fn media_job_ui_fixture_transports_identity_and_scopes_submit_progress_can
         navigation: 0,
         session_id: Some(request_scope.session_id.clone()),
         project_path: None,
-        location: PickerLocation::Shortcuts,
     };
     let local =
         GatewayEndpoint::new("127.0.0.1", port).with_auth(gateway_endpoint::GatewayAuth::default());

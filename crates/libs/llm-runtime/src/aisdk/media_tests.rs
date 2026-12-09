@@ -43,6 +43,26 @@ fn endpoint(protocol: MediaProtocol, base: &str) -> MediaEndpoint {
     }
 }
 
+#[test]
+fn media_adapter_dashscope_video_reserves_the_output_budget_for_the_description() {
+    let mut endpoint = endpoint(
+        MediaProtocol::ChatVision,
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    );
+    endpoint.provider = "alibaba-cn".into();
+    endpoint.model = "qwen3.7-flash".into();
+    assert_eq!(endpoint.vision_body(true).unwrap()["enable_thinking"], false);
+    assert!(endpoint.vision_body(false).is_none());
+
+    endpoint.model = "qwen3.8-omni-flash".into();
+    let body = endpoint.vision_body(true).unwrap();
+    assert_eq!(body["enable_thinking"], false);
+    assert_eq!(body["modalities"], serde_json::json!(["text"]));
+
+    endpoint.base = deployment_url("https://custom.example/v1").unwrap();
+    assert!(endpoint.vision_body(true).is_none());
+}
+
 #[tokio::test]
 async fn media_adapter_vision_rejects_native_video_without_protocol_support() {
     let endpoint = endpoint(MediaProtocol::ChatVision, "http://127.0.0.1:1/v1");

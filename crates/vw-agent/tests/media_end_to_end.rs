@@ -28,10 +28,12 @@ use vw_api_transport::TenantScope;
 use vw_gateway_client::{
     GatewayChatStreamEvent, GatewayChatStreamRequest, GatewayClient,
     media::{
-        MEDIA_MODEL_SELECTION_OPTION, MediaApiError, MediaAsset, MediaErrorCode as Code, MediaInput,
-        MediaJobId, MediaJobState, MediaModel, MediaModelSelection, MediaOperation as Op, MediaResult,
-        MediaSessionQuery, MediaSubmit,
+        IMAGE_EDIT_OPTION, IMAGE_GENERATION_AUTO_OPTION, MEDIA_MODEL_SELECTION_OPTION,
+        VIDEO_UNDERSTANDING_AUTO_OPTION,
+        ImageEditTurn, MediaApiError, MediaAsset, MediaErrorCode as Code, MediaInput, MediaJobId, MediaJobState, MediaModel,
+        MediaModelSelection, MediaOperation as Op, MediaResult, MediaSessionQuery, MediaSubmit,
     },
+    stream::{GatewayStreamAttemptResult, GatewayStreamResume},
 };
 
 const CHILD_ROOT: &str = "SHIJU_MEDIA_E2E_ROOT";
@@ -53,9 +55,12 @@ const SPEECH: &str = "fixture-speech";
 const ASR: &str = "fixture-asr";
 const VISION: &str = "fixture-vision";
 const CUSTOM_VISION: &str = "fixture-custom-vision";
+const FOLLOWUP_TEXT: &str = "fixture-text-followup";
 const VISION_WIRE: &str = "qwen3-vl-plus";
 const CLIP: &[u8] = b"fixture-video-bytes";
+const MOV: &[u8] = b"\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  ";
 const VOICE: &[u8] = b"ID3fixture-audio";
+const CHAT_VOICE: &[u8] = b"ID3fixture-chat-audio";
 
 #[derive(Default)]
 struct Wire {
@@ -138,6 +143,7 @@ async fn start_video(State(wire): State<Arc<Wire>>, headers: HeaderMap, body: By
         Some("cancel") => {
             Json(json!({"id": "cancel", "status": "in_progress", "progress": 30})).into_response()
         }
+        Some("一只狗") => Json(json!({"id": "finish", "status": "completed"})).into_response(),
         Some("uncertain") => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         other => panic!("unexpected video prompt {other:?}"),
     }
@@ -172,8 +178,12 @@ async fn video_content(headers: HeaderMap, RoutePath(id): RoutePath<String>) -> 
 async fn speech(headers: HeaderMap, Json(body): Json<Value>) -> impl IntoResponse {
     authorize(&headers, MANAGED_KEY);
     assert_eq!(body["model"], SPEECH);
-    assert_eq!(body["input"], "read this");
-    ([(header::CONTENT_TYPE, "audio/mpeg")], Bytes::from_static(VOICE))
+    let audio = match body["input"].as_str() {
+        Some("read this") => VOICE,
+        Some("我是一只狗") => CHAT_VOICE,
+        other => panic!("unexpected speech input {other:?}"),
+    };
+    ([(header::CONTENT_TYPE, "audio/mpeg")], Bytes::from_static(audio))
 }
 
 async fn transcription(headers: HeaderMap, body: Bytes) -> Json<Value> {
@@ -197,35 +207,66 @@ async fn vision(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     authorize(&headers, DIRECT_KEY);
-    assert_eq!(body["model"], VISION_WIRE);
     assert_eq!(body["stream"], true);
-    let user = body["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|message| message["role"] == "user")
-        .unwrap();
-    let content = user["content"].as_array().unwrap();
-    let answer = match content[1]["type"].as_str() {
+    let messages = body["messages"].as_array().unwrap();
+    let model = body["model"].as_str().unwrap();
+    let chunk = |delta, finish_reason| {
+        json!({
+            "id": "chatcmpl-fixture", "object": "chat.completion.chunk",
+            "created": 0, "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        })
+    };
+    if messages.iter().any(|message| {
+        message["content"].to_string().contains("legacy media-only request")
+    }) {
+        assert_eq!(model, FOLLOWUP_TEXT);
+        let (delta, reason) = if messages.iter().any(|message| message["role"] == "tool") {
+            (json!({"content": "Submitted the image job."}), "stop")
+        } else {
+            let args = json!({"operation": "image_generate", "text": "draw"});
+            (json!({"tool_calls": [{
+                "index": 0, "id": "legacy-media-call", "type": "function",
+                "function": {"name": "media_submit", "arguments": args.to_string()},
+            }]}), "tool_calls")
+        };
+        let event = chunk(delta, Value::Null);
+        let finish = chunk(json!({}), json!(reason));
+        return (
+            [(header::CONTENT_TYPE, "text/event-stream")],
+            format!("data: {event}\n\ndata: {finish}\n\ndata: [DONE]\n\n"),
+        );
+    }
+    let answer = if model == FOLLOWUP_TEXT {
+        assert!(messages.iter().any(|message| {
+            message["role"] == "user"
+                && message["content"].to_string().contains("image description")
+        }));
+        assert!(messages.iter().any(|message| message["content"].to_string().contains("这个是")));
+        assert!(!body.to_string().contains("data:image"));
+        "I can answer using the image description."
+    } else {
+        assert_eq!(model, VISION_WIRE);
+        let user = messages.iter().find(|message| message["role"] == "user").unwrap();
+        let content = user["content"].as_array().unwrap();
+        match content[1]["type"].as_str() {
         Some("image_url") => {
             assert_eq!(content[1]["image_url"]["url"], image_url(&wire.png));
             "image description"
         }
         Some("video_url") => {
-            assert_eq!(
-                content[1]["video_url"]["url"],
-                format!("data:video/mp4;base64,{}", STANDARD.encode(CLIP))
-            );
+            let url = content[1]["video_url"]["url"].as_str().unwrap();
+            let (mime, bytes) = if content[0]["text"] == "Describe this MOV clip" {
+                assert!(body.get("tools").is_none_or(|tools| tools.as_array().is_some_and(Vec::is_empty)));
+                ("video/quicktime", MOV)
+            } else {
+                ("video/mp4", CLIP)
+            };
+            assert_eq!(url, format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
             "video description"
         }
-        other => panic!("unexpected vision input {other:?}"),
-    };
-    let chunk = |delta, finish_reason| {
-        json!({
-            "id": "chatcmpl-fixture", "object": "chat.completion.chunk",
-            "created": 0, "model": VISION_WIRE,
-            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
-        })
+            other => panic!("unexpected vision input {other:?}"),
+        }
     };
     let text = chunk(json!({"content": answer}), Value::Null);
     let stop = chunk(json!({}), json!("stop"));
@@ -279,6 +320,7 @@ async fn configure(root: &Path, origin: &str) {
     config::update_global_for_tenant(
         &tenant(),
         json!({
+            "default_model": format!("alibaba-cn/{FOLLOWUP_TEXT}"),
             "gateway": {"auth_enabled": true, "skeys": [
                 {"skey": TOKEN, "name": "media fixture"},
                 {"skey": OTHER_TOKEN, "name": "other principal"}
@@ -312,6 +354,9 @@ async fn configure(root: &Path, origin: &str) {
                         },
                         (CUSTOM_VISION): {"id": VISION_WIRE, "status": "active",
                             "modalities": {"input": ["text", "image"], "output": ["text"]}
+                        },
+                        (FOLLOWUP_TEXT): {"status": "active", "tool_call": true,
+                            "modalities": {"input": ["text"], "output": ["text"]}
                         }
                     }
                 }
@@ -371,12 +416,13 @@ fn request(model: &MediaModel, operation: Op, prompt: &str) -> MediaSubmit {
 
 async fn wait_for(
     client: &GatewayClient,
+    session: &MediaSessionQuery,
     id: MediaJobId,
     ready: impl Fn(&MediaJobState) -> bool,
 ) -> MediaJobState {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let state = client.media_job(&scope(SESSION), id).await.unwrap().state;
+            let state = client.media_job(session, id).await.unwrap().state;
             if ready(&state) {
                 return state;
             }
@@ -392,7 +438,7 @@ async fn wait_for(
 }
 
 async fn finish(client: &GatewayClient, id: MediaJobId) -> MediaJobState {
-    wait_for(client, id, |state| {
+    wait_for(client, &scope(SESSION), id, |state| {
         !matches!(state, MediaJobState::Submitted | MediaJobState::Running { .. })
     })
     .await
@@ -459,6 +505,443 @@ async fn assert_selected_vision_turn(owner: &GatewayClient, root: &Path, wire: &
     .unwrap();
     assert_eq!(text, "image description");
     assert!(reported_model && persisted);
+}
+
+async fn assert_selected_video_turn(owner: &GatewayClient, root: &Path, video: &MediaModel) {
+    let selection = MediaModelSelection {
+        operation: Op::VideoGenerate,
+        deployment_id: video.deployment_id.clone(),
+        model_id: video.model_id.clone(),
+    };
+    let request = GatewayChatStreamRequest {
+        session_id: Some(SESSION.into()),
+        messages: vec![json!({"role": "user", "content": "一只狗"})],
+        model: Some(format!("alibaba-cn/{IMAGE}")),
+        options: Some(json!({(MEDIA_MODEL_SELECTION_OPTION): selection})),
+        ..Default::default()
+    };
+    let directory = root.join("project");
+    let mut job_id = None;
+    let mut persisted = false;
+    GatewayClient::stream_chat(owner.endpoint(), directory.to_str(), &request, |event| {
+        match event {
+            GatewayChatStreamEvent::Other(value) if value["type"] == "chat.tool" => {
+                let job = &value["payload"]["metadata"]["media_job"];
+                assert_eq!(job["operation"], json!(Op::VideoGenerate));
+                assert_eq!(job["session_id"], SESSION);
+                assert!(job_id.replace(serde_json::from_value(job["id"].clone()).unwrap()).is_none());
+            }
+            GatewayChatStreamEvent::Done { message_id, .. } => persisted = message_id.is_some(),
+            GatewayChatStreamEvent::Error(error) => panic!("selected video turn failed: {error}"),
+            _ => {}
+        }
+        true
+    })
+    .await
+    .unwrap();
+    assert!(persisted);
+    let id = job_id.expect("video job was not emitted");
+    let MediaJobState::Succeeded { result } = finish(owner, id).await else {
+        panic!("selected video job did not complete");
+    };
+    let [asset] = result.assets.as_slice() else { panic!("expected one video file") };
+    assert_eq!(asset.mime, "video/mp4");
+    assert_eq!(download(owner, id, asset).await, CLIP);
+}
+
+async fn assert_selected_speech_turn(owner: &GatewayClient, root: &Path, speech: &MediaModel) {
+    let session = scope(OTHER_SESSION);
+    let selection = MediaModelSelection {
+        operation: Op::SpeechSynthesize,
+        deployment_id: speech.deployment_id.clone(),
+        model_id: speech.model_id.clone(),
+    };
+    let chat_request = GatewayChatStreamRequest {
+        acp_model_source: Default::default(),
+        session_id: Some(OTHER_SESSION.into()),
+        messages: vec![json!({
+            "role": "user",
+            "content": "请把下面这段文字合成为语音： 我是一只狗",
+        })],
+        system: None,
+        model: Some(format!("alibaba-cn/{IMAGE}")),
+        reasoning_effort: None,
+        agent: None,
+        allowed_tools: None,
+        acp_allowed_tools: None,
+        options: Some(json!({(MEDIA_MODEL_SELECTION_OPTION): selection})),
+    };
+    let directory = root.join("project");
+    let mut job_id = None;
+    let mut persisted = false;
+    GatewayClient::stream_chat(owner.endpoint(), directory.to_str(), &chat_request, |event| {
+        match event {
+            GatewayChatStreamEvent::Other(value)
+                if value["type"] == "chat.tool"
+                    && value["name"] == "media_submit"
+                    && value["kind"] == "complete" =>
+            {
+                let job = &value["payload"]["metadata"]["media_job"];
+                assert_eq!(job["operation"], json!(Op::SpeechSynthesize));
+                assert_eq!(job["session_id"], OTHER_SESSION);
+                let id = serde_json::from_value(job["id"].clone()).unwrap();
+                assert!(job_id.replace(id).is_none());
+            }
+            GatewayChatStreamEvent::Done { message_id, .. } => persisted = message_id.is_some(),
+            GatewayChatStreamEvent::Error(error) => panic!("selected speech turn failed: {error}"),
+            _ => {}
+        }
+        true
+    })
+    .await
+    .unwrap();
+    assert!(persisted);
+    let id = job_id.expect("speech job was not emitted");
+    let MediaJobState::Succeeded { result } = wait_for(owner, &session, id, |state| {
+        !matches!(state, MediaJobState::Submitted | MediaJobState::Running { .. })
+    })
+    .await else {
+        panic!("selected speech job did not complete");
+    };
+    let [asset] = result.assets.as_slice() else { panic!("expected one audio file") };
+    assert_eq!(asset.mime, "audio/mpeg");
+    let audio = owner.media_asset(&session, id, asset).await.unwrap().try_concat().await.unwrap();
+    assert_eq!(audio, CHAT_VOICE);
+}
+
+async fn assert_video_understanding_turns(owner: &GatewayClient, directory: &Path, vision: &MediaModel) {
+    let file = "原始视频.mov";
+    std::fs::write(directory.join(file), MOV).unwrap();
+    let selection = MediaModelSelection {
+        operation: Op::VideoUnderstand,
+        deployment_id: vision.deployment_id.clone(),
+        model_id: vision.model_id.clone(),
+    };
+    for (session, options) in [
+        ("selected-video-understanding-chat", json!({(MEDIA_MODEL_SELECTION_OPTION): selection})),
+        ("automatic-video-understanding-chat", json!({(VIDEO_UNDERSTANDING_AUTO_OPTION): true})),
+    ] {
+        let request = GatewayChatStreamRequest {
+            acp_model_source: Default::default(),
+            session_id: Some(session.into()),
+            messages: vec![json!({
+                "role": "user",
+                "content": format!("Describe this MOV clip\n\n[DOCUMENT:{file}]"),
+            })],
+            system: None,
+            model: Some(format!("alibaba-cn/{IMAGE}")),
+            reasoning_effort: None,
+            agent: None,
+            allowed_tools: None,
+            acp_allowed_tools: None,
+            options: Some(options),
+        };
+        let expected_model = format!("alibaba-cn/{}", vision.model_id);
+        let mut description = String::new();
+        let mut reported_model = false;
+        let mut persisted = false;
+        GatewayClient::stream_chat(owner.endpoint(), directory.to_str(), &request, |event| {
+            match event {
+                GatewayChatStreamEvent::Delta(delta) => description.push_str(&delta),
+                GatewayChatStreamEvent::Other(value) if value["type"] == "chat.step_finish" => {
+                    reported_model = value["model"] == expected_model.as_str();
+                }
+                GatewayChatStreamEvent::Done { message_id, .. } => persisted = message_id.is_some(),
+                GatewayChatStreamEvent::Error(error) => panic!("video understanding failed: {error}"),
+                _ => {}
+            }
+            true
+        })
+        .await
+        .unwrap();
+        assert_eq!(description, "video description");
+        assert!(reported_model && persisted);
+    }
+}
+
+async fn assert_selected_transcription_turn(owner: &GatewayClient, directory: &Path, asr: &MediaModel) {
+    let file = directory.join("原始录音.mp3");
+    let file_with_spaces = directory.join("原始 录音.mp3");
+    std::fs::write(&file, VOICE).unwrap();
+    std::fs::write(&file_with_spaces, VOICE).unwrap();
+    let selection = MediaModelSelection {
+        operation: Op::AudioTranscribe,
+        deployment_id: asr.deployment_id.clone(),
+        model_id: asr.model_id.clone(),
+    };
+    let paths = [
+        file.display().to_string(),
+        "原始录音.mp3".into(),
+        "@原始录音.mp3".into(),
+        format!("@{}", json!(file_with_spaces)),
+    ];
+    for (index, path) in paths.iter().enumerate() {
+        assert_transcription_path(owner, directory, &selection, index, path).await;
+    }
+}
+
+async fn assert_transcription_path(
+    owner: &GatewayClient,
+    directory: &Path,
+    selection: &MediaModelSelection,
+    index: usize,
+    path: &str,
+) {
+    let request = GatewayChatStreamRequest {
+        acp_model_source: Default::default(),
+        session_id: Some(format!("selected-transcription-chat-{index}")),
+        messages: vec![json!({
+            "role": "user",
+            "content": format!("Transcribe the recording:\n\n[DOCUMENT:{path}]"),
+        })],
+        system: None,
+        model: Some(format!("alibaba-cn/{IMAGE}")),
+        reasoning_effort: None,
+        agent: None,
+        allowed_tools: None,
+        acp_allowed_tools: None,
+        options: Some(json!({(MEDIA_MODEL_SELECTION_OPTION): selection})),
+    };
+    let expected_model = format!("shiju/{ASR}");
+    let mut transcript = String::new();
+    let mut reported_model = false;
+    let mut persisted = false;
+    GatewayClient::stream_chat(owner.endpoint(), directory.to_str(), &request, |event| {
+        match event {
+            GatewayChatStreamEvent::Delta(delta) => transcript.push_str(&delta),
+            GatewayChatStreamEvent::Other(value) if value["type"] == "chat.step_finish" => {
+                reported_model = value["model"] == expected_model.as_str();
+            }
+            GatewayChatStreamEvent::Done { message_id, .. } => persisted = message_id.is_some(),
+            GatewayChatStreamEvent::Error(error) => panic!("selected transcription failed: {error}"),
+            _ => {}
+        }
+        true
+    })
+    .await
+    .unwrap();
+    assert_eq!(transcript, "read this");
+    assert!(reported_model && persisted);
+}
+
+async fn assert_image_generation_chat_turns(
+    owner: &GatewayClient,
+    directory: &Path,
+    wire: &Wire,
+    direct: &MediaModel,
+) {
+    let selection = MediaModelSelection {
+        operation: Op::ImageGenerate,
+        deployment_id: direct.deployment_id.clone(),
+        model_id: direct.model_id.clone(),
+    };
+    let (project, _) = project::from_directory(&tenant(), directory).await.unwrap();
+    for (session_id, model, options, posted) in [
+        (
+            "selected-image-chat",
+            Some(format!("alibaba-cn/{IMAGE}")),
+            json!({(MEDIA_MODEL_SELECTION_OPTION): selection}),
+            &wire.direct_images,
+        ),
+        (
+            "automatic-image-chat",
+            None,
+            json!({(IMAGE_GENERATION_AUTO_OPTION): true}),
+            &wire.managed_images,
+        ),
+    ] {
+        let initial_posts = posted.load(Relaxed);
+        let chat = GatewayChatStreamRequest {
+            acp_model_source: Default::default(),
+            session_id: Some(session_id.into()),
+            messages: vec![json!({"role": "user", "content": "draw"})],
+            system: None,
+            model,
+            reasoning_effort: None,
+            agent: None,
+            allowed_tools: None,
+            acp_allowed_tools: None,
+            options: Some(options),
+        };
+        let resume = GatewayStreamResume { request_id: session_id.into(), last_event_id: None };
+        let mut expected_job = None;
+        for _ in 0..2 {
+            let mut job_id: Option<MediaJobId> = None;
+            let result = GatewayClient::stream_chat_resumable(
+                owner.endpoint(),
+                directory.to_str(),
+                &chat,
+                &resume,
+                |event| {
+                    match event.event {
+                        GatewayChatStreamEvent::Other(value) if value["type"] == "chat.tool" => {
+                            assert_eq!(value["name"], "media_submit");
+                            let job = &value["payload"]["metadata"]["media_job"];
+                            assert_eq!(job["operation"], json!(Op::ImageGenerate));
+                            assert_eq!(job["session_id"], session_id);
+                            let id = serde_json::from_value(job["id"].clone()).unwrap();
+                            assert!(job_id.replace(id).is_none());
+                        }
+                        GatewayChatStreamEvent::Done { message_id, .. } => {
+                            assert!(message_id.is_some());
+                        }
+                        GatewayChatStreamEvent::Error(error) => panic!("image chat failed: {error}"),
+                        _ => {}
+                    }
+                    true
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(result, GatewayStreamAttemptResult::Terminated);
+            let job_id = job_id.expect("chat did not emit a media job");
+            assert_eq!(*expected_job.get_or_insert(job_id), job_id);
+        }
+
+        let id = expected_job.unwrap();
+        let session = scope(session_id);
+        let MediaJobState::Succeeded { result } = wait_for(owner, &session, id, |state| {
+            !matches!(state, MediaJobState::Submitted | MediaJobState::Running { .. })
+        })
+        .await else {
+            panic!("image generation job did not succeed");
+        };
+        let [asset] = result.assets.as_slice() else { panic!("expected one image") };
+        let image = owner.media_asset(&session, id, asset).await.unwrap().try_concat().await.unwrap();
+        assert_eq!(image, wire.png);
+        assert_eq!(posted.load(Relaxed), initial_posts + 1);
+        let info = ui_store::load_agent_session_scoped_for_tenant(
+            &tenant(),
+            session_id,
+            Some(&project.id),
+        )
+        .expect("image chat was not persisted");
+        assert!(!info.is_first_response_pending());
+        if session_id == "automatic-image-chat" {
+            assert_image_followup(owner, directory, &session).await;
+            let mut source = asset.id.clone();
+            for _ in 0..2 {
+                source = edit_image_in_chat(owner, directory, &session, source).await.id;
+            }
+            assert_eq!(posted.load(Relaxed), initial_posts + 3);
+        }
+    }
+}
+
+async fn assert_image_followup(owner: &GatewayClient, directory: &Path, session: &MediaSessionQuery) {
+    let chat = GatewayChatStreamRequest {
+        acp_model_source: Default::default(),
+        session_id: Some(session.session_id.clone().into()),
+        messages: vec![json!({"role": "user", "content": "这个是？"})],
+        system: None,
+        model: Some(format!("alibaba-cn/{FOLLOWUP_TEXT}")),
+        reasoning_effort: None,
+        agent: None,
+        allowed_tools: None,
+        acp_allowed_tools: None,
+        options: None,
+    };
+    let mut answer = String::new();
+    GatewayClient::stream_chat(owner.endpoint(), directory.to_str(), &chat, |event| {
+        match event {
+            GatewayChatStreamEvent::Delta(delta) => answer.push_str(&delta),
+            GatewayChatStreamEvent::Error(error) => panic!("image follow-up failed: {error}"),
+            _ => {}
+        }
+        true
+    })
+    .await
+    .unwrap();
+    assert!(answer.contains("I can answer using the image description."));
+}
+
+async fn assert_legacy_media_model_routes_through_chat(
+    owner: &GatewayClient,
+    directory: &Path,
+) {
+    let session_id = "legacy-media-only-chat";
+    let chat = GatewayChatStreamRequest {
+        acp_model_source: Default::default(),
+        session_id: Some(session_id.into()),
+        messages: vec![json!({"role": "user", "content": "legacy media-only request"})],
+        system: None,
+        model: Some(format!("alibaba-cn/{IMAGE}")),
+        reasoning_effort: None,
+        agent: None,
+        allowed_tools: None,
+        acp_allowed_tools: None,
+        options: None,
+    };
+    let mut job_id = None;
+    let mut answer = String::new();
+    GatewayClient::stream_chat(owner.endpoint(), directory.to_str(), &chat, |event| {
+        match event {
+            GatewayChatStreamEvent::Delta(delta) => answer.push_str(&delta),
+            GatewayChatStreamEvent::Other(value) if value["type"] == "chat.tool" && value["name"] == "media_submit" => {
+                let job = &value["payload"]["metadata"]["media_job"];
+                if let Ok(id) = serde_json::from_value(job["id"].clone()) {
+                    job_id = Some(id);
+                }
+            }
+            GatewayChatStreamEvent::Error(error) => panic!("legacy media turn failed: {error}"),
+            _ => {}
+        }
+        true
+    }).await.unwrap();
+    assert!(answer.contains("Submitted the image job."));
+    let state = wait_for(owner, &scope(session_id), job_id.expect("image job was not submitted"), |state| {
+        !state.is_pending()
+    }).await;
+    assert!(matches!(state, MediaJobState::Succeeded { result } if result.assets.len() == 1));
+}
+
+async fn edit_image_in_chat(
+    owner: &GatewayClient,
+    directory: &Path,
+    session: &MediaSessionQuery,
+    asset_id: String,
+) -> MediaAsset {
+    let edit = ImageEditTurn { asset_id, model: None };
+    let chat = GatewayChatStreamRequest {
+        acp_model_source: Default::default(),
+        session_id: Some(session.session_id.clone().into()),
+        messages: vec![json!({"role": "user", "content": "edit"})],
+        system: None,
+        model: None,
+        reasoning_effort: None,
+        agent: None,
+        allowed_tools: None,
+        acp_allowed_tools: None,
+        options: Some(json!({(IMAGE_EDIT_OPTION): edit})),
+    };
+    let mut job_id = None;
+    let mut persisted = false;
+    GatewayClient::stream_chat(owner.endpoint(), directory.to_str(), &chat, |event| {
+        match event {
+            GatewayChatStreamEvent::Other(value) if value["type"] == "chat.tool" => {
+                let job = &value["payload"]["metadata"]["media_job"];
+                assert_eq!(job["operation"], json!(Op::ImageEdit));
+                assert_eq!(job["session_id"], session.session_id);
+                job_id = Some(serde_json::from_value(job["id"].clone()).unwrap());
+            }
+            GatewayChatStreamEvent::Done { message_id, .. } => persisted = message_id.is_some(),
+            GatewayChatStreamEvent::Error(error) => panic!("image edit failed: {error}"),
+            _ => {}
+        }
+        true
+    })
+    .await
+    .unwrap();
+    assert!(persisted);
+    let id = job_id.expect("image edit did not emit a job");
+    let MediaJobState::Succeeded { result } = wait_for(owner, session, id, |state| {
+        !matches!(state, MediaJobState::Submitted | MediaJobState::Running { .. })
+    })
+    .await else {
+        panic!("image edit job did not succeed");
+    };
+    let [asset] = result.assets.as_slice() else { panic!("expected one edited image") };
+    asset.clone()
 }
 
 #[tokio::test]
@@ -531,7 +1014,23 @@ async fn media_end_to_end_routes_providers_and_recovers_session_jobs() {
     assert!(managed_image.operations.contains(&Op::ImageEdit));
     assert!(!direct_image.operations.contains(&Op::ImageEdit));
     assert!(!models.iter().any(|model| model.model_id == "ungranted-image"));
+    let video = model(&models, "shiju", VIDEO, Op::VideoGenerate);
+    assert_selected_video_turn(&owner, root, video).await;
+    assert_selected_speech_turn(&owner, root, model(&models, "shiju", SPEECH, Op::SpeechSynthesize))
+        .await;
     assert_selected_vision_turn(&owner, root, &wire, custom_vision).await;
+    assert_video_understanding_turns(
+        &owner,
+        &root.join("project"),
+        model(&models, "alibaba-cn", VISION, Op::VideoUnderstand),
+    )
+    .await;
+    assert_selected_transcription_turn(
+        &owner,
+        &root.join("project"),
+        model(&models, "shiju", ASR, Op::AudioTranscribe),
+    )
+    .await;
 
     let draw = request(managed_image, Op::ImageGenerate, "draw");
     let mut ungranted = draw.clone();
@@ -582,13 +1081,14 @@ async fn media_end_to_end_routes_providers_and_recovers_session_jobs() {
     );
     assert_eq!(wire.managed_images.load(Relaxed), 2);
     assert_eq!(wire.direct_images.load(Relaxed), 2);
+    assert_image_generation_chat_turns(&owner, &root.join("project"), &wire, direct_image).await;
+    assert_legacy_media_model_routes_through_chat(&owner, &root.join("project")).await;
 
-    let video = model(&models, "shiju", VIDEO, Op::VideoGenerate);
     let cancel = request(video, Op::VideoGenerate, "cancel");
     owner.media_submit(&cancel).await.unwrap();
     drop(owner);
     let owner = client(port, Some(TOKEN));
-    wait_for(&owner, cancel.request_id, |state| {
+    wait_for(&owner, &session, cancel.request_id, |state| {
         *state == MediaJobState::Running { progress_percent: Some(30) }
     })
     .await;
@@ -613,7 +1113,7 @@ async fn media_end_to_end_routes_providers_and_recovers_session_jobs() {
         owner.media_submit(&uncertain).await.unwrap().state,
         MediaJobState::SubmissionUnknown
     );
-    assert_eq!(wire.video_submits.load(Relaxed), 3);
+    assert_eq!(wire.video_submits.load(Relaxed), 4);
 
     let synth = request(
         model(&models, "shiju", SPEECH, Op::SpeechSynthesize),

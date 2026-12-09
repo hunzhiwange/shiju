@@ -388,30 +388,34 @@ impl MediaEndpoint {
             .map_err(|_| MediaFailure::Unsupported)?;
         let mut user =
             UserMessage::new(text.unwrap_or_else(|| "Describe the supplied media.".into()));
+        let mut native_video = false;
         for file in files {
             user = if file.mime.starts_with("video/") {
                 if !self.protocol.supports_native_video(&self.provider, &self.model) {
                     return Err(MediaFailure::Unsupported);
                 }
+                native_video = true;
                 user.with_video(UserVideo::from_bytes(file.mime, file.bytes))
             } else {
                 user.with_image(user_image(file))
             };
         }
-        let mut builder = LanguageModelRequest::builder()
+        let mut request = LanguageModelRequest::builder()
             .model(model)
-            .messages(vec![aisdk::core::messages::Message::User(user)]);
-        if is_dashscope_compatible(&self.provider, &self.base) && self.model.contains("-omni-") {
-            builder = builder.body(serde_json::json!({ "modalities": ["text"] }));
-        }
-        let mut request = builder.build();
+            .messages(vec![aisdk::core::messages::Message::User(user)])
+            .build();
+        request.body = self.vision_body(native_video);
         request.max_output_tokens = Some(2048);
         let options = std::ops::Deref::deref(&request).clone();
         // Use the direct SDK stream. The buffered SDK path retries POST requests.
-        let mut stream = request.model.stream_text(options).await.map_err(sdk_error)?;
+        let mut stream = request
+            .model
+            .stream_text(options)
+            .await
+            .map_err(|error| self.vision_stream_error("request", error))?;
         let mut text = String::new();
         while let Some(event) = stream.next().await {
-            for part in event.map_err(sdk_error)? {
+            for part in event.map_err(|error| self.vision_stream_error("stream", error))? {
                 match part {
                     LanguageModelStreamChunk::Delta(LanguageModelStreamChunkType::TextDelta(
                         delta,
@@ -421,18 +425,64 @@ impl MediaEndpoint {
                         }
                         text.push_str(&delta);
                     }
-                    LanguageModelStreamChunk::Done(_) => return self.text_output(text),
+                    LanguageModelStreamChunk::Done(_) => {
+                        if text.trim().is_empty() {
+                            self.log_vision_failure("empty_text");
+                        }
+                        return self.text_output(text);
+                    }
+                    LanguageModelStreamChunk::Delta(LanguageModelStreamChunkType::Incomplete(reason)) => {
+                        let event = if reason == "max_tokens" { "output_limit" } else { "incomplete" };
+                        self.log_vision_failure(event);
+                        return Err(MediaFailure::Upstream);
+                    }
                     LanguageModelStreamChunk::Delta(
                         LanguageModelStreamChunkType::Failed(_)
-                        | LanguageModelStreamChunkType::Incomplete(_)
                         | LanguageModelStreamChunkType::NotSupported(_)
                         | LanguageModelStreamChunkType::ToolCallStart(_),
-                    ) => return Err(MediaFailure::Upstream),
+                    ) => {
+                        self.log_vision_failure("unexpected_event");
+                        return Err(MediaFailure::Upstream);
+                    }
                     _ => {}
                 }
             }
         }
+        self.log_vision_failure("missing_terminal_event");
         Err(MediaFailure::SubmissionUnknown)
+    }
+
+    fn vision_body(&self, native_video: bool) -> Option<serde_json::Map<String, serde_json::Value>> {
+        if !is_dashscope_compatible(&self.provider, &self.base) {
+            return None;
+        }
+        let mut body = serde_json::Map::new();
+        if self.model.contains("-omni-") {
+            body.insert("modalities".into(), serde_json::json!(["text"]));
+        }
+        // The video-description output limit is shared by reasoning and the answer.
+        if native_video && matches!(
+            self.model.as_str(),
+            "qwen3.5-flash" | "qwen3.5-plus" | "qwen3.6-flash" | "qwen3.6-plus"
+                | "qwen3.7-flash" | "qwen3.7-plus" | "qwen3.8-flash" | "qwen3.8-max"
+                | "qwen3.8-omni-flash" | "qwen4-max"
+        ) {
+            body.insert("enable_thinking".into(), false.into());
+        }
+        (!body.is_empty()).then_some(body)
+    }
+
+    fn vision_stream_error(&self, stage: &'static str, error: aisdk::Error) -> MediaFailure {
+        let status = match &error {
+            aisdk::Error::ApiError { status_code, .. } => status_code.map(|status| status.as_u16()),
+            _ => None,
+        };
+        tracing::warn!(provider = %self.provider, model = %self.model, stage, ?status, "Media understanding request failed");
+        sdk_error(error)
+    }
+
+    fn log_vision_failure(&self, event: &'static str) {
+        tracing::warn!(provider = %self.provider, model = %self.model, event, "Media understanding stream failed");
     }
 
     async fn speech(&self, text: String) -> Result<MediaOutput, MediaFailure> {

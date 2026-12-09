@@ -93,12 +93,12 @@ pub(super) async fn download_asset(
     scope: &MediaSessionQuery,
     id: MediaJobId,
     asset: &MediaAsset,
-    save_to: Option<&Path>,
+    directory: Option<&Path>,
 ) -> Result<tempfile::NamedTempFile, &'static str> {
     let mut builder = tempfile::Builder::new();
     let suffix = format!(".{}", asset_extension(&asset.mime));
     builder.prefix("shiju-media-").suffix(&suffix);
-    let mut file = match save_to.and_then(Path::parent) {
+    let mut file = match directory {
         Some(directory) => builder.tempfile_in(directory),
         None => builder.tempfile(),
     }

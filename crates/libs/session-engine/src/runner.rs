@@ -506,9 +506,24 @@ pub fn run<H: RunnerHost>(
     {
         llm_messages::annotate_current_user_source(&mut llm_messages[index..=index], source);
     }
-    let mut image_turn =
+    #[cfg(not(target_arch = "wasm32"))]
+    let can_use_media_tool = ctx.tool_use_context().media_authority().is_some()
+        && allowed_tools.contains(tool_assembly::ids::MEDIA_SUBMIT_TOOL_ID);
+    #[cfg(target_arch = "wasm32")]
+    let can_use_media_tool = false;
+    let media_operation = req.options.get(vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION)
+        .and_then(Value::as_str);
+    let mut images_via_media_tool = can_use_media_tool
+        && matches!(media_operation, Some("image_edit" | "video_generate"));
+    let mut image_turn = if images_via_media_tool {
+        None
+    } else {
         match build_image_turn_context_for_request::<H>(&req, &session, &config, &mut on_event) {
             Ok(ctx) => ctx,
+            Err(_) if can_use_media_tool && !ctx.tool_use_context().abort_token().is_some_and(|token| token.is_cancelled()) => {
+                images_via_media_tool = true;
+                None
+            }
             Err(message) => {
                 tracing::warn!(
                     target: "vw_agent",
@@ -520,7 +535,8 @@ pub fn run<H: RunnerHost>(
                 on_event(StreamEvent::Error(message));
                 return;
             }
-        };
+        }
+    };
     if let Some(ctx_images) = image_turn.as_mut() {
         ctx.tool_use_context().set_image_asset_scope(&ctx_images.scope);
         ctx_images.rewrite_json_messages(&mut llm_messages);
@@ -600,6 +616,11 @@ pub fn run<H: RunnerHost>(
         let is_last_step = step >= turn_policy.max_iterations;
         let empty_tools = HashSet::<String>::new();
         let mut system = base_system.runtime_parts(primary_system_prompt.as_deref(), is_last_step);
+        if images_via_media_tool {
+            system.push(
+                "Image attachments are available to media_submit by 1-based attachment_index for the current user message. If omitted from the model input, use the media tool when needed and do not claim to have seen them.".into(),
+            );
+        }
         let team = H::team_instructions(
             &req.session,
             !is_last_step && allowed_tools.contains("AgentTool"),
@@ -724,6 +745,7 @@ pub fn run<H: RunnerHost>(
             0
         } else {
             let (max_images, _) = config.multimodal.effective_limits();
+            let max_images = if images_via_media_tool { 0 } else { max_images };
             agent_multimodal::retain_recent_openai_image_markers(&mut provider_messages, max_images)
         };
         let compaction = match prepare_context_before_llm_step(
@@ -853,7 +875,7 @@ pub fn run<H: RunnerHost>(
             return;
         }
 
-        if omitted_images > 0 && !image_limit_reported {
+        if omitted_images > 0 && !images_via_media_tool && !image_limit_reported {
             image_limit_reported = true;
             if !on_event(StreamEvent::Delta(
                 "\n\n历史图片超出上限，已省略较早图片并继续。\n\n".into(),

@@ -203,7 +203,9 @@ pub fn candidates(
     }
     let mut models = Vec::new();
     for provider in input.providers {
-        for model in provider.models.iter().filter(|model| model.enabled) {
+        for model in
+            provider.models.iter().filter(|model| model.enabled && model.supports_text_chat())
+        {
             models.push(SlashPaletteCandidate {
                 id: format!("{}/{}", provider.id, model.id),
                 label: model.name.clone(),

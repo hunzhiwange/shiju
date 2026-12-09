@@ -32,10 +32,7 @@ fn input(app: &App) -> domain::QuickInput<'_> {
             }
         }),
         #[cfg(not(target_arch = "wasm32"))]
-        media_models: crate::app::message::chat::media_jobs::model_picker(
-            app,
-            crate::app::message::chat::media_jobs::PickerLocation::Shortcuts,
-        ),
+        media_models: crate::app::message::chat::media_jobs::model_picker(app),
         #[cfg(not(target_arch = "wasm32"))]
         selected_media_model: app.current_session_runtime_ref()
             .and_then(|runtime| runtime.pending_media_model.as_ref())

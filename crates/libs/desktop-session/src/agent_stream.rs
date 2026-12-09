@@ -354,11 +354,29 @@ fn gateway_request_options(
     rpc_id: &str,
     client_time_zone: &str,
 ) -> Option<serde_json::Value> {
+    use crate::message::chat::request::MediaModelChoice;
     use serde_json::{Value, json};
 
     let mut options = serde_json::Map::new();
-    if let Some(selection) = &req.media_model {
-        options.insert(vw_api_media::MEDIA_MODEL_SELECTION_OPTION.to_string(), json!(selection));
+    if let Some(operation) = req.media_model.as_ref().map(MediaModelChoice::operation)
+        && operation.runs_in_chat_workflow()
+    {
+        options.insert(vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION.into(), json!(operation));
+    }
+    match &req.media_model {
+        Some(MediaModelChoice::Selected(selection)) => {
+            options.insert(vw_api_media::MEDIA_MODEL_SELECTION_OPTION.into(), json!(selection));
+        }
+        Some(MediaModelChoice::AutomaticImageGeneration) => {
+            options.insert(vw_api_media::IMAGE_GENERATION_AUTO_OPTION.into(), Value::Bool(true));
+        }
+        Some(MediaModelChoice::AutomaticVideoUnderstanding) => {
+            options.insert(vw_api_media::VIDEO_UNDERSTANDING_AUTO_OPTION.into(), Value::Bool(true));
+        }
+        Some(MediaModelChoice::EditImage(edit)) => {
+            options.insert(vw_api_media::IMAGE_EDIT_OPTION.into(), json!(edit));
+        }
+        Some(MediaModelChoice::AutomaticWorkflow(_)) | None => {}
     }
     if let Some(full_access) = req.full_access_enabled {
         options.insert("full_access".to_string(), json!(full_access));

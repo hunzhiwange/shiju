@@ -120,6 +120,7 @@ pub fn session_has_started(
 pub fn latest_history_model(steps: &[session_ui_types::ChatSessionStep]) -> Option<String> {
     steps
         .iter()
+        .filter(|step| step.finish_reason.as_deref() != Some("media"))
         .filter_map(|step| {
             let model = step.model.as_deref()?.trim();
             (!model.is_empty()).then_some((step.index, model))

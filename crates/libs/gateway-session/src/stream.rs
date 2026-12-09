@@ -1369,7 +1369,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
                 .map_err(ApiError::bad_request)?;
         }
     }
-    let workflow_acp = handoff.is_some() && acp_backend.is_some();
+    let scheduler_handoff_acp = handoff.is_some() && acp_backend.is_some();
     let cron_acp = cron_run && acp_backend.is_some();
     if let Some(backend) = acp_backend.as_deref().filter(|_| cron_acp)
         && body.acp_model_source == AcpModelSource::CliLocal
@@ -1395,11 +1395,14 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         body.model.clone()
     } else {
         let inherit_source = is_scheduler_followup(session, background_full_access);
-        let (model, source) = session_model::<H>(body, &binding, session, inherit_source).await?;
+        let (model, source) = session_model::<H>(
+            body.model.as_deref(), body.acp_model_source, &body.messages, &mut body.options,
+            &binding, session, inherit_source,
+        ).await?;
         body.acp_model_source = source;
         model
     };
-    let explicit_full_access = options
+    let explicit_full_access = body.options.as_ref()
         .and_then(|options| options.get("full_access"))
         .map(|value| {
             value.as_bool().ok_or_else(|| ApiError::bad_request("full_access must be a boolean"))
@@ -1411,7 +1414,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     } else {
         match background_acp_access {
             // The automation grant is for this turn only. Never persist it as a chat preference.
-            Some(granted) => granted || (workflow_acp && !task_reply),
+            Some(granted) => granted || (scheduler_handoff_acp && !task_reply),
             None => {
                 let initial_access = binding.defaults.full_access
                     && !session.starts_with(TASK_REPLY_SESSION_PREFIX);
@@ -1427,7 +1430,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         .ok_or_else(|| ApiError::bad_request("options must be an object"))?;
     values.insert("full_access".into(), Value::Bool(full_access));
     values.insert("acp_model_source".into(), serde_json::json!(body.acp_model_source));
-    if workflow_acp {
+    if scheduler_handoff_acp {
         let permission_mode = if full_access { "approve-all" } else { "approve-reads" };
         for (key, value) in [
             ("acp_force_new_session", serde_json::json!(!task_reply)),
@@ -1477,7 +1480,9 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         model,
     )
     .await?;
-    if employee || ((workflow_acp || cron_acp) && body.acp_model_source == AcpModelSource::CliLocal) {
+    if employee
+        || ((scheduler_handoff_acp || cron_acp) && body.acp_model_source == AcpModelSource::CliLocal)
+    {
         overrides.model = None;
     }
     overrides.acp_backend = acp_backend;
@@ -1492,14 +1497,16 @@ fn is_scheduler_followup(session: &str, background_full_access: Option<bool>) ->
 }
 
 async fn session_model<H: StreamHost>(
-    body: &GatewayChatStreamRequest,
+    requested: Option<&str>,
+    mut source: AcpModelSource,
+    messages: &[Value],
+    options: &mut Option<Value>,
     binding: &session_engine::agent_binding::AgentBinding,
     session: &str,
     inherit_source: bool,
 ) -> Result<(Option<String>, AcpModelSource), ApiError> {
-    let mut source = body.acp_model_source;
     if session.is_empty() {
-        return Ok((body.model.clone(), source));
+        return Ok((requested.map(str::to_owned), source));
     }
     let mut select_source = |locked| {
         if inherit_source {
@@ -1560,7 +1567,7 @@ async fn session_model<H: StreamHost>(
                 }
                 Some(format!("{provider}/{model}"))
             }
-            None if acp => return Ok((body.model.clone(), source)),
+            None if acp => return Ok((requested.map(str::to_owned), source)),
             None => match &binding.defaults.model {
                 config_agent_profile::AgentDefault::Fixed(model) => {
                     Some(format!("{}/{}", model.provider, model.model))
@@ -1569,8 +1576,48 @@ async fn session_model<H: StreamHost>(
             },
         }
     };
+    if !acp
+        && !binding.force_model_selection
+        && !inherit_source
+        && options.as_ref().and_then(|options| options["desktop_resume_history_only"].as_bool())
+            != Some(true)
+    {
+        let content = messages.last()
+            .filter(|message| message["role"] == "user")
+            .map(|message| gateway_content_to_prompt_text(&message["content"], false));
+        if let Some(content) = content.filter(|content| !content.trim().is_empty())
+            && let Some(route) = H::repair_native_media_model(
+                locked.as_deref(),
+                requested,
+                content.contains("[IMAGE:"),
+            ).await
+        {
+            use vw_api_media::{
+                IMAGE_EDIT_OPTION, IMAGE_GENERATION_AUTO_OPTION, MEDIA_MODEL_SELECTION_OPTION,
+                MEDIA_WORKFLOW_OPERATION_OPTION, VIDEO_UNDERSTANDING_AUTO_OPTION,
+            };
+            let options = options.get_or_insert_with(|| serde_json::json!({}));
+            let options = options.as_object_mut()
+                .ok_or_else(|| ApiError::bad_request("options must be an object"))?;
+            if !route.workflow && (options.contains_key(MEDIA_WORKFLOW_OPERATION_OPTION)
+                || route.selection.operation == vw_api_media::MediaOperation::ImageEdit)
+            {
+                return Err(ApiError::bad_request("请为媒体工作流配置支持工具调用的会话模型"));
+            }
+            if ![
+                IMAGE_EDIT_OPTION, IMAGE_GENERATION_AUTO_OPTION, MEDIA_MODEL_SELECTION_OPTION,
+                MEDIA_WORKFLOW_OPERATION_OPTION, VIDEO_UNDERSTANDING_AUTO_OPTION,
+            ].iter().any(|key| options.contains_key(*key)) {
+                if route.workflow {
+                    options.insert(MEDIA_WORKFLOW_OPERATION_OPTION.into(), serde_json::json!(route.selection.operation));
+                }
+                options.insert(MEDIA_MODEL_SELECTION_OPTION.into(), serde_json::json!(route.selection));
+            }
+            return Ok((Some(route.model), source));
+        }
+    }
     if let Some(locked) = &locked
-        && body.model.as_deref().map(str::trim).is_some_and(|model| {
+        && requested.map(str::trim).is_some_and(|model| {
             !model.is_empty() && model != locked
         })
     {
@@ -1711,6 +1758,15 @@ async fn start_chat_producer<H: StreamHost>(
         delegate_overrides.skill_policy,
         delegate_overrides.trusted_user_selected_skills,
     );
+    let direct_file_media = cfg!(not(target_arch = "wasm32"))
+        && (options.get(vw_api_media::VIDEO_UNDERSTANDING_AUTO_OPTION).and_then(Value::as_bool)
+            == Some(true)
+            || matches!(
+                options.get(vw_api_media::MEDIA_MODEL_SELECTION_OPTION)
+                    .and_then(|selection| selection.get("operation"))
+                    .and_then(Value::as_str),
+                Some("audio_transcribe" | "video_understand")
+            ));
     let resume_history_only =
         options.get("desktop_resume_history_only").and_then(Value::as_bool).unwrap_or(false);
     if harn_gateway_history && resume_history_only {
@@ -1863,7 +1919,7 @@ async fn start_chat_producer<H: StreamHost>(
             processing_timer.start_at(web_time::Instant::now());
             let mut assistant_text = String::new();
             let mut assistant_finish_reason: Option<String> = None;
-            let mut assistant_model = model.clone();
+            let mut assistant_model = if direct_file_media { None } else { model.clone() };
             let patch_recorder = Arc::new(Mutex::new(StreamPatchRecorder::default()));
             let mut current_step_index = None;
             let mut trajectory_recorder = StreamTrajectoryRecorder::new(
@@ -2027,6 +2083,13 @@ async fn start_chat_producer<H: StreamHost>(
                         ),
                     }
                 }
+                // Media steps have their own display model. Native history also supplies the
+                // binding for future chat turns, so persist the chat model there.
+                let history_model = if direct_file_media {
+                    model.as_deref()
+                } else {
+                    assistant_model.as_deref()
+                };
                 let mut payload = match ev {
                     session_engine::processor_events::StreamEvent::Done(usage) => {
                         let processing_completed_ms = H::now_ms();
@@ -2063,7 +2126,7 @@ async fn start_chat_producer<H: StreamHost>(
                                 &stream_session_id,
                                 &query,
                                 native_text,
-                                assistant_model.as_deref(),
+                                history_model,
                                 &usage,
                                 assistant_finish_reason.as_deref(),
                                 stream_message_ids.as_ref(),
@@ -2081,7 +2144,14 @@ async fn start_chat_producer<H: StreamHost>(
                                     let ids = stream_message_ids
                                         .as_ref()
                                         .expect("persistent streams preallocate message ids");
-                                    let complete_text_response = trajectory_recorder.final_step_has_text
+                                    let media_submission = assistant_finish_reason.as_deref() == Some("media")
+                                        && trajectory_recorder.tool_results.iter().any(|event| {
+                                            event.name == tool_assembly::MEDIA_SUBMIT_TOOL_ID
+                                                && event.status == session_port::ToolCallStatus::Completed
+                                                && event.payload.pointer("/metadata/media_job/session_id")
+                                                    .and_then(Value::as_str) == Some(stream_session_id.as_str())
+                                        });
+                                    let complete_response = (trajectory_recorder.final_step_has_text || media_submission)
                                         && trajectory_recorder.steps.iter().all(|step| {
                                             step.tool_timings
                                                 .iter()
@@ -2093,7 +2163,7 @@ async fn start_chat_producer<H: StreamHost>(
                                         && publication_cancellation
                                             .as_ref()
                                             .is_none_or(|token| !token.is_cancelled())
-                                        && (publish_cron_session || complete_text_response);
+                                        && (publish_cron_session || complete_response);
                                     match commit_stream_session_trajectory(
                                         &tenant,
                                         app_session_scope.as_deref(),
@@ -2108,7 +2178,9 @@ async fn start_chat_producer<H: StreamHost>(
                                         eligible.then_some(preview.as_str()),
                                     ) {
                                         Ok(first_preview) => {
-                                            if !employee && let Some(preview) = first_preview {
+                                            if !employee && !media_submission && !direct_file_media
+                                                && let Some(preview) = first_preview
+                                            {
                                                 let title_model = if preserve_structured_prompt {
                                                     None
                                                 } else {
@@ -2190,7 +2262,7 @@ async fn start_chat_producer<H: StreamHost>(
                                 &stream_session_id,
                                 &query,
                                 assistant_text,
-                                assistant_model.as_deref(),
+                                history_model,
                                 &empty_usage,
                                 Some("error"),
                                 stream_message_ids.as_ref(),
@@ -3155,7 +3227,8 @@ pub fn commit_stream_session_trajectory(
         .iter()
         .filter(|step| {
             step.finished_ms.is_some()
-                && !(step.model.is_none() && step.finish_reason.as_deref() == Some("workflow"))
+                && !(step.model.is_none()
+                    && matches!(step.finish_reason.as_deref(), Some("workflow" | "media")))
         })
         .map(|step| (recorder.turn_id.clone(), step.index))
         .collect::<Vec<_>>();

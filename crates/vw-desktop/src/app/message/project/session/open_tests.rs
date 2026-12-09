@@ -432,6 +432,45 @@ fn cold_session_open_applies_cached_history_and_prepares_base_ui() {
 }
 
 #[test]
+fn opening_media_only_history_keeps_the_conversation_model() {
+    use crate::app::message::project::{PreparedSessionOpenSource, ProjectMessage};
+
+    let mut app = app();
+    app.session_state.active_session_id = Some("target".into());
+    app.session_state.model = "provider/chat-model".into();
+    app.prepare_historical_session_model("target");
+    let mut history = ui_store_session("target", vec![Some("message-1".into())]);
+    history.steps.push(crate::app::models::ChatSessionStep {
+        index: 0,
+        turn_id: None,
+        started_ms: 1,
+        finished_ms: Some(2),
+        start_snapshot_path: None,
+        finish_snapshot_path: None,
+        usage: Default::default(),
+        cost_usd: None,
+        finish_reason: Some("media".into()),
+        model: Some("provider/file-recognition-model".into()),
+        tool_timings: Vec::new(),
+    });
+    let prepared = crate::app::session::prepare_session_open_from_ui_store(history, false);
+    let _ = super::super::lifecycle::handle(
+        &mut app,
+        ProjectMessage::SessionOpenPrepared {
+            target_session_id: "target".into(),
+            project_path: "/tmp/project".into(),
+            open_generation: 0,
+            source: PreparedSessionOpenSource::UiStore,
+            result: Ok(prepared),
+        },
+    )
+    .expect("prepared session should be handled");
+
+    assert_eq!(app.chat_view.chat.len(), 1);
+    assert_eq!(app.chat_model_for_send(&app.current_session_runtime()).as_deref(), Some("provider/chat-model"));
+}
+
+#[test]
 fn prepared_session_open_moves_messages_into_app() {
     let mut app = app();
     app.session_state.active_session_id = Some("target".to_string());

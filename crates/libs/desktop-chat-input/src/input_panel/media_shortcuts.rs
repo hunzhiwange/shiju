@@ -7,7 +7,7 @@ use desktop_skill_hub::skill_hub::LoadState;
 use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Space, button, column, container, row, scrollable, svg, text};
-use iced::{Alignment, Element, Length, Theme};
+use iced::{Alignment, Border, Color, Element, Length, Theme};
 use vw_api_media::{MediaModel, MediaModelSelection, MediaOperation};
 
 use super::quick_message::Message;
@@ -17,9 +17,17 @@ use super::quick_messages::{
 };
 use super::quick_styles as styles;
 
-const ACTION_TILE_HEIGHT: f32 = 58.0;
+const ACTION_TILE_HEIGHT: f32 = 72.0;
 const ACTION_TILE_SPACING: f32 = 3.0;
-const OPERATIONS_MENU_WIDTH: f32 = 310.0;
+const OPERATIONS_MENU_WIDTH: f32 = 400.0;
+
+const BLUE_BADGE: (Color, Color) = (Color::from_rgb8(29, 88, 153), Color::from_rgb8(143, 197, 255));
+const TEAL_BADGE: (Color, Color) = (Color::from_rgb8(20, 104, 92), Color::from_rgb8(117, 218, 197));
+const AMBER_BADGE: (Color, Color) =
+    (Color::from_rgb8(138, 76, 20), Color::from_rgb8(246, 188, 119));
+const ROSE_BADGE: (Color, Color) = (Color::from_rgb8(155, 54, 87), Color::from_rgb8(246, 156, 184));
+const VIOLET_BADGE: (Color, Color) =
+    (Color::from_rgb8(103, 66, 165), Color::from_rgb8(202, 172, 255));
 
 #[derive(Clone, Copy)]
 pub struct MediaModelPicker<'a> {
@@ -62,14 +70,18 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
 
 fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     let can_select_skill = !matches!(app.installed, LoadState::Loading { .. });
-    let tile = |label, icon, message| action_tile(app.i18n.__(label), icon, message);
+    let tile =
+        |label, icon, colors, message| action_tile(app.i18n.__(label), icon, colors, message);
     let items = column![
+        shortcut_group_title(app.i18n.__("多模态")),
+        media_actions(app.i18n),
         shortcut_group_title(app.i18n.__("能力")),
         row![
-            tile("电脑操控", Icon::Cursor, Some(Message::SelectComputerControl)),
+            tile("电脑操控", Icon::Cursor, BLUE_BADGE, Some(Message::SelectComputerControl)),
             tile(
                 "工作台任务调度",
-                Icon::ChevronRight,
+                Icon::Calendar,
+                AMBER_BADGE,
                 Some(Message::WorkbenchTaskSchedulerPageChanged(Some(
                     WorkbenchTaskSchedulerPage::Modes,
                 ))),
@@ -77,40 +89,39 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             tile(
                 "识矩剪辑",
                 Icon::Scissors,
+                ROSE_BADGE,
                 can_select_skill.then_some(Message::SelectVideoEditorSkill)
+            ),
+            tile(
+                "应用开发",
+                Icon::Code,
+                TEAL_BADGE,
+                can_select_skill.then_some(Message::SelectAppDevelopmentSkill)
             ),
         ]
         .spacing(ACTION_TILE_SPACING),
         row![
             tile(
-                "应用开发",
-                Icon::Code,
-                can_select_skill.then_some(Message::SelectAppDevelopmentSkill)
-            ),
-            tile(
                 "应用管理",
-                Icon::Sliders,
+                Icon::Grid1x2,
+                TEAL_BADGE,
                 can_select_skill.then_some(Message::SelectAppManagementSkill)
             ),
             tile(
                 "技能开发",
-                Icon::Code,
+                Icon::Braces,
+                VIOLET_BADGE,
                 can_select_skill.then_some(Message::SelectSkillDevelopmentSkill)
             ),
-        ]
-        .spacing(ACTION_TILE_SPACING),
-        row![
             tile(
                 "技能管理",
-                Icon::Sliders,
+                Icon::Box,
+                VIOLET_BADGE,
                 can_select_skill.then_some(Message::SelectSkillManagementSkill)
             ),
             Space::new().width(Length::Fill),
-            Space::new().width(Length::Fill),
         ]
         .spacing(ACTION_TILE_SPACING),
-        shortcut_group_title(app.i18n.__("多模态")),
-        media_actions(app.i18n),
     ]
     .spacing(ACTION_TILE_SPACING)
     .width(Length::Fill);
@@ -122,20 +133,33 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
 }
 
 fn media_actions(i18n: I18n) -> Element<'static, Message> {
-    let tile = |label, icon, operation| {
-        action_tile(i18n.__(label), icon, Some(Message::OpenMediaModelPicker(operation)))
+    let tile = |label, operation| {
+        let content = column![
+            media_operation_badge(operation),
+            text(i18n.__(label).to_owned()).size(13).center().wrapping(text::Wrapping::WordOrGlyph),
+        ]
+        .spacing(4)
+        .align_x(Alignment::Center);
+        button(container(content).center(Length::Fill))
+            .width(Length::Fill)
+            .height(ACTION_TILE_HEIGHT)
+            .padding(4)
+            .style(|theme, status| styles::quick_message_button_style(theme, status, false))
+            .on_press(Message::OpenMediaModelPicker(operation))
     };
     column![
         row![
-            tile("生图", Icon::Image, MediaOperation::ImageGenerate),
-            tile("生视频", Icon::ArrowRight, MediaOperation::VideoGenerate),
-            tile("识图", Icon::Eye, MediaOperation::ImageUnderstand),
+            tile("生图", MediaOperation::ImageGenerate),
+            tile("改图", MediaOperation::ImageEdit),
+            tile("识图", MediaOperation::ImageUnderstand),
+            tile("生视频", MediaOperation::VideoGenerate),
         ]
         .spacing(ACTION_TILE_SPACING),
         row![
-            tile("生语音", Icon::ChatTextFill, MediaOperation::SpeechSynthesize),
-            tile("理解视频", Icon::Eye, MediaOperation::VideoUnderstand),
-            tile("识语音", Icon::FileText, MediaOperation::AudioTranscribe),
+            tile("理解视频", MediaOperation::VideoUnderstand),
+            tile("生语音", MediaOperation::SpeechSynthesize),
+            tile("识语音", MediaOperation::AudioTranscribe),
+            Space::new().width(Length::Fill),
         ]
         .spacing(ACTION_TILE_SPACING),
     ]
@@ -144,13 +168,51 @@ fn media_actions(i18n: I18n) -> Element<'static, Message> {
     .into()
 }
 
-fn action_tile(label: &str, icon: Icon, message: Option<Message>) -> Element<'_, Message> {
+pub fn media_operation_badge<'a, M: 'a>(operation: MediaOperation) -> Element<'a, M> {
+    let (icon, colors) = match operation {
+        MediaOperation::ImageGenerate => (Icon::Image, BLUE_BADGE),
+        MediaOperation::ImageEdit => (Icon::PencilSquare, BLUE_BADGE),
+        MediaOperation::ImageUnderstand => (Icon::Eye, BLUE_BADGE),
+        MediaOperation::VideoGenerate => (Icon::CameraVideo, TEAL_BADGE),
+        MediaOperation::VideoUnderstand => (Icon::Film, TEAL_BADGE),
+        MediaOperation::SpeechSynthesize => (Icon::Soundwave, AMBER_BADGE),
+        MediaOperation::AudioTranscribe => (Icon::Microphone, AMBER_BADGE),
+    };
+    action_badge(icon, colors, true)
+}
+
+fn action_badge<'a, M: 'a>(
+    icon: Icon,
+    (light, dark): (Color, Color),
+    enabled: bool,
+) -> Element<'a, M> {
+    let color = move |theme: &Theme| {
+        let color = if theme.extended_palette().is_dark { dark } else { light };
+        color.scale_alpha(if enabled { 1.0 } else { 0.38 })
+    };
+    container(
+        super::icons::icon_svg(icon, 15.0)
+            .style(move |theme: &Theme, _| svg::Style { color: Some(color(theme)) }),
+    )
+    .center(28)
+    .style(move |theme| container::Style {
+        background: Some(color(theme).scale_alpha(0.12).into()),
+        border: Border { radius: 8.0.into(), ..Border::default() },
+        ..Default::default()
+    })
+    .into()
+}
+
+fn action_tile(
+    label: &str,
+    icon: Icon,
+    colors: (Color, Color),
+    message: Option<Message>,
+) -> Element<'_, Message> {
     let enabled = message.is_some();
-    let icon = super::icons::icon_svg(icon, 14.0).style(move |theme: &Theme, _| svg::Style {
-        color: Some(theme.palette().text.scale_alpha(if enabled { 0.72 } else { 0.38 })),
-    });
     let label = text(label).size(11).center().wrapping(text::Wrapping::WordOrGlyph);
-    let content = column![icon, label].align_x(Alignment::Center).spacing(ACTION_TILE_SPACING);
+    let content =
+        column![action_badge(icon, colors, enabled), label].spacing(4).align_x(Alignment::Center);
     button(container(content).center(Length::Fill))
         .width(Length::Fill)
         .height(ACTION_TILE_HEIGHT)
@@ -174,7 +236,7 @@ pub fn model_label(operation: MediaOperation) -> Option<&'static str> {
         MediaOperation::SpeechSynthesize => "语音合成模型",
         MediaOperation::VideoUnderstand => "视频理解模型",
         MediaOperation::AudioTranscribe => "语音转写模型",
-        MediaOperation::ImageEdit => return None,
+        MediaOperation::ImageEdit => "改图模型",
     })
 }
 

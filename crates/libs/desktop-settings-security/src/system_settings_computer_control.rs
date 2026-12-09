@@ -277,22 +277,28 @@ fn management_page(
     .spacing(12)
     .width(Length::Fill);
     for scope @ ControlGrantScope::Application(identity) in &state.approvals {
-        grants = grants.push(settings_divider()).push(
-            row![
-                text(identity.as_str())
-                    .size(13)
-                    .width(Length::Fill)
-                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                action(i18n, "撤销授权", Event::Revoke(scope.clone()), !state.busy()),
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center),
-        );
+        grants = grants
+            .push(
+                row![
+                    text(identity.as_str())
+                        .size(13)
+                        .width(Length::Fill)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                    action(i18n, "撤销授权", Event::Revoke(scope.clone()), !state.busy()),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            )
+            .push(settings_divider());
     }
     if state.approvals.is_empty() {
         grants = grants
-            .push(settings_divider())
-            .push(text(i18n.__(empty_approvals_label(state))).size(13).style(settings_muted_text_style));
+            .push(
+                text(i18n.__(empty_approvals_label(state)))
+                    .size(13)
+                    .style(settings_muted_text_style),
+            )
+            .push(settings_divider());
     }
     content = content.push(settings_group_card(grants).padding([16, 0]));
     scrollable(container(content).padding([8, 7]).width(Length::Fill))

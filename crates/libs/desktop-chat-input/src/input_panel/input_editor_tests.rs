@@ -1,5 +1,5 @@
 //! 验证输入编辑器的内容同步、附件提及、键盘事件与焦点状态。
-//! 键盘 fixture 区分文件搜索接管与编辑器默认行为，并覆盖原生平台快捷键。
+//! 键盘 fixture 区分文件搜索接管与编辑器默认行为，并覆盖聊天快捷键。
 
 use super::input_editor::{
     binding_from_key_press, build_input_editor, input_context_menu,
@@ -232,7 +232,6 @@ fn regular_key_bindings_capture_paste_and_send_shortcuts() {
         |message| matches!(message, Message::PasteIntoInput),
     );
 
-    #[cfg(not(target_arch = "wasm32"))]
     assert_custom_chat(
         binding_from_key_press(
             &app,
@@ -277,9 +276,8 @@ fn regular_paste_binding_accepts_control_uppercase_and_shift_but_rejects_alt() {
     assert!(!matches!(alt_control, Some(Binding::Custom(_))));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn regular_key_bindings_delegate_modified_enter_and_navigation_to_editor() {
+fn regular_key_bindings_delegate_shift_enter_and_navigation_to_editor() {
     let app = editor_state();
 
     let shifted_enter = binding_from_key_press(

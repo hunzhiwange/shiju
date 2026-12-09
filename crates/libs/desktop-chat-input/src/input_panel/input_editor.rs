@@ -186,7 +186,6 @@ pub fn binding_from_key_press(
             iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown) => {
                 Some(iced::widget::text_editor::Binding::Custom(Message::FileSearchNavigateDown))
             }
-            // WASM 下保留 Enter 给浏览器 IME，避免中文候选确认被抢走。
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) => {
                 Some(iced::widget::text_editor::Binding::Custom(Message::FileSearchSelectCurrent))
             }
@@ -203,8 +202,9 @@ pub fn binding_from_key_press(
     {
         Some(iced::widget::text_editor::Binding::Custom(Message::PasteIntoInput))
     } else if matches!(kp.key, iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter))
-        && (kp.modifiers.control() || kp.modifiers.command())
+        && (kp.modifiers.is_empty() || kp.modifiers.control() || kp.modifiers.command())
     {
+        // The web IME bridge filters Enter used to confirm composition.
         Some(iced::widget::text_editor::Binding::Custom(Message::SendPressed))
     } else {
         iced::widget::text_editor::Binding::from_key_press(kp)

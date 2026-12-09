@@ -248,7 +248,7 @@ pub fn verified_release(agent: &str) -> Option<&'static str> {
         "cortex-code" => "1.2.46",
         "cursor" => "2026.11.11-b912975",
         "droid" => "1.9.0",
-        "codex" => "2.5.0 (Codex 0.165.0)",
+        "codex" => "2.13.0 (Codex 0.175.0)",
         "gemini" => "0.66.0",
         "iflow" => "0.5.19",
         "qwen" => "0.26.7",

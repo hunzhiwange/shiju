@@ -1,4 +1,18 @@
 {
+  "bridge_contract": {
+    "package": "@agentclientprotocol/codex-acp",
+    "version": "2.5.0",
+    "integrity": "sha512-7e/4OhJwpvSTqsjiokoVYRV7O1XGem1CAsQgO1opmGYbRD5LvmydwDlJrldzQYO5TcPWueGzQ2Jdvyvp6l3qDw==",
+    "bin": "dist/index.js",
+    "files": {
+      "dist/index.js": "e0dfd526b28929c04500f2706e5b4fbfab9b3243eb4233463171985e54e1f263"
+    },
+    "engine": "@openai/codex",
+    "engine_version": "0.165.0",
+    "original": {
+      "dist/index.js": "15de6b2dd5203876a48b12861378bcf87040d623ab2159e05052dc9d54c32b16"
+    }
+  },
   "bridge_version": "2.5.0",
   "bridge_sha256": "0dc0bb3066158b4e5c0d5121b48b83e9bb471ab45221ae94baac24fc485a9321",
   "engine_version": "0.165.0",

@@ -12,8 +12,8 @@ use super::*;
 use crate::model_relay::{RelayServer, managed_model_backend};
 
 const ENGINE: &str = "@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex";
-// The native binary from @openai/codex@0.165.0-darwin-arm64.
-const ENGINE_SHA256: &str = "a45099154d7fb4a5ed8a56f40966a95deb938e508bab23e6985035c709e9a85a";
+// The native binary from @openai/codex@0.175.0-darwin-arm64.
+const ENGINE_SHA256: &str = "6cfdeff82cf52e5495ccb87d4a319c212f8e1f547c80eb085fba5845598a28b8";
 
 fn installed_runtime() -> Result<(String, PathBuf), WorkbenchError> {
     let (adapter, _) = acp_agent_registry::reviewed_agent_command("codex")

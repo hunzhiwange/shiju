@@ -1,0 +1,249 @@
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -28474,7 +28474,7 @@
+ var Logger = class {
+   logFilePath;
+   constructor() {
+-    const logDir = process.env["APP_SERVER_LOGS"];
++    const logDir = process.env["SHIJU_CODEX_MODEL_LOCK"] ? void 0 : process.env["APP_SERVER_LOGS"];
+     if (!logDir) {
+       this.logFilePath = null;
+       return;
+@@ -28686,7 +28686,37 @@
+ var require2 = createRequire(import.meta.url);
+ var DRAINED_MARKER_METHOD = "codex-acp/stdoutDrained";
+ function startCodexConnection(codexPath, env, appServerStartupArgs = ["app-server"], options = {}) {
+-  const spawnEnv = env ?? process.env;
++  const sourceEnv = env ?? process.env;
++  // Managed launches never inherit account, proxy, or Node injection credentials.
++  const spawnEnv = process.env["SHIJU_CODEX_MODEL_LOCK"] ? Object.fromEntries(
++    ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL",
++     "CODEX_HOME", "SHIJU_CODEX_RELAY_TOKEN"].filter((key) => sourceEnv[key] !== void 0)
++      .map((key) => [key, sourceEnv[key]])
++  ) : sourceEnv;
++  if (process.env["SHIJU_CODEX_MODEL_LOCK"]) {
++    const config = JSON.parse(process.env["CODEX_CONFIG"] ?? "null");
++    const provider = config?.model_provider;
++    const history = process.env["SHIJU_CODEX_HISTORY_HOME"];
++    if (history) {
++      if (!/^shiju_session_[a-f0-9]{64}$/.test(provider ?? "") || config.model !== process.env["SHIJU_CODEX_MODEL_LOCK"]) {
++        throw new Error("Invalid managed Codex history configuration");
++      }
++      const routing = config.model_providers?.[provider];
++      if (routing?.env_key !== "SHIJU_CODEX_RELAY_TOKEN" || routing.requires_openai_auth !== false || routing.wire_api !== "responses") {
++        throw new Error("Invalid managed Codex provider");
++      }
++      const values = [["model", config.model], ["review_model", config.review_model], ["model_context_window", config.model_context_window], ["model_provider", provider]];
++      for (const key of ["name", "base_url", "wire_api", "env_key", "requires_openai_auth", "request_max_retries", "stream_max_retries"]) {
++        values.push([`model_providers.${provider}.${key}`, routing[key]]);
++      }
++      const overrides = values.flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]);
++      if (overrides.some((value) => value.includes(process.env["SHIJU_CODEX_RELAY_TOKEN"]))) {
++        throw new Error("Managed Codex credentials cannot appear in argv");
++      }
++      spawnEnv.CODEX_HOME = history;
++      appServerStartupArgs = [...overrides, ...appServerStartupArgs];
++    }
++  }
+   let codex;
+   if (codexPath) {
+     codex = process.platform === "win32" ? (0, import_cross_spawn.default)(codexPath, appServerStartupArgs, { env: spawnEnv }) : spawn(codexPath, appServerStartupArgs, { env: spawnEnv });
+@@ -45439,7 +45469,7 @@
+   async resumeSession(request, onSubscribed, previousInstructions, live) {
+     const instructions = await this.resolveSessionInstructions(request, previousInstructions);
+     const additionalDirectories = readAdditionalDirectories(request.cwd, request.additionalDirectories, request._meta);
+-    await this.refreshSkills(request.cwd, additionalDirectories);
++    await this.refreshSkills(request.cwd, additionalDirectories, request._meta);
+     const { config: config2, skippedMcpServers, defaultPermissionProfileId, ...permissionProfileMetadata } = await this.createSessionConfig(request.cwd, additionalDirectories, request.mcpServers ?? []);
+     const response = await this.resumeThreadWithInstructions({
+       excludeTurns: true,
+@@ -45476,7 +45506,7 @@
+     const additionalDirectories = readAdditionalDirectories(request.cwd, request.additionalDirectories, request._meta);
+     return await forkSession(request, additionalDirectories, {
+       codexClient: this.codexClient,
+-      refreshSkills: (cwd, directories) => this.refreshSkills(cwd, directories),
++      refreshSkills: (cwd, directories) => this.refreshSkills(cwd, directories, request._meta),
+       createSessionConfig: (cwd, directories, mcpServers) => this.createSessionConfig(cwd, directories, mcpServers),
+       getResumeModelProvider: () => this.getResumeModelProvider(),
+       fetchAvailableModels: () => this.fetchAvailableModels(),
+@@ -45492,7 +45522,7 @@
+   async loadSession(request, onSubscribed, previousInstructions, live) {
+     const instructions = await this.resolveSessionInstructions(request, previousInstructions);
+     const additionalDirectories = readAdditionalDirectories(request.cwd, request.additionalDirectories, request._meta);
+-    await this.refreshSkills(request.cwd, additionalDirectories);
++    await this.refreshSkills(request.cwd, additionalDirectories, request._meta);
+     const { config: config2, skippedMcpServers, defaultPermissionProfileId, ...permissionProfileMetadata } = await this.createSessionConfig(request.cwd, additionalDirectories, request.mcpServers ?? []);
+     const response = await this.resumeThreadWithInstructions({
+       excludeTurns: true,
+@@ -45688,7 +45718,7 @@
+     const instructions = await this.resolveSessionInstructions(request, void 0, true);
+     const additionalDirectories = readAdditionalDirectories(request.cwd, request.additionalDirectories, request._meta);
+     const developerInstructions = instructions?.developerInstructions;
+-    await this.refreshSkills(request.cwd, additionalDirectories);
++    await this.refreshSkills(request.cwd, additionalDirectories, request._meta);
+     const { config: config2, skippedMcpServers, defaultPermissionProfileId: _defaultPermissionProfileId, ...permissionProfileMetadata } = await this.createSessionConfig(request.cwd, additionalDirectories, request.mcpServers ?? []);
+     const response = await this.codexClient.threadStart({
+       config: config2,
+@@ -46006,14 +46036,51 @@
+   async getResumeModelProvider() {
+     return await this.getCurrentModelProvider() ?? "openai";
+   }
+-  async refreshSkills(cwd, additionalRoots) {
++  async refreshSkills(cwd, additionalRoots, meta) {
++    const selection = meta?.["shiju.skillMounts"];
++    if (selection !== void 0) {
++      if (selection.version !== 1 || !Array.isArray(selection.skills)) {
++        throw RequestError.invalidParams(void 0, "Invalid native skill mount selection");
++      }
++      const roots = [];
++      const names = new Set();
++      for (const skill of selection.skills) {
++        if (typeof skill.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(skill.name) ||
++            typeof skill.path !== "string" || !path10.isAbsolute(skill.path) ||
++            path10.basename(skill.path) !== skill.name || names.has(skill.name.toLowerCase())) {
++          throw RequestError.invalidParams(void 0, "Invalid native skill mount path");
++        }
++        names.add(skill.name.toLowerCase());
++        roots.push(path10.dirname(skill.path));
++      }
++      const selectedRoots = uniqueStrings(roots);
++      if (selectedRoots.length > 1 || (this.shijuSkillRoots && !arraysEqual(this.shijuSkillRoots, selectedRoots))) {
++        throw RequestError.invalidParams(void 0, "Native skill roots require a dedicated process");
++      }
++      this.shijuSkillRoots = selectedRoots;
++      this.shijuSkillSelection = selection.skills;
++    }
+     if (!cwd) {
+       return;
+     }
+-    const skillExtraRoots = additionalRoots.map((root) => path10.join(root, ".agents", "skills"));
++    // Keep native discovery roots and add session mounts without changing writableRoots.
++    const skillExtraRoots = uniqueStrings(additionalRoots.map((root) => path10.join(root, ".agents", "skills")).concat(this.shijuSkillRoots ?? []));
+     if (!arraysEqual(this.skillExtraRoots, skillExtraRoots)) {
+       await this.codexClient.skillsExtraRootsSet({ extraRoots: skillExtraRoots });
+       this.skillExtraRoots = skillExtraRoots;
++    }
++    if (this.shijuSkillSelection?.length && selection !== void 0) {
++      const listed = await this.codexClient.listSkills({ cwds: [cwd], forceReload: true });
++      const discovered = (listed.data ?? []).flatMap((entry) => entry.skills ?? []);
++      const catalog = this.shijuSkillSelection.map((mount) => {
++        const file = path10.join(mount.path, "SKILL.md");
++        const skill = discovered.find((candidate) => candidate.enabled !== false && candidate.name === mount.name &&
++          fs2.realpathSync.native(candidate.path) === fs2.realpathSync.native(file));
++        if (!skill) throw RequestError.invalidParams(void 0, "Selected native skill was not discovered");
++        return `- ${skill.name}: ${skill.shortDescription ?? skill.description ?? ""} (file: ${file})`;
++      });
++      // Metadata comes from the engine's successful native discovery. Bodies stay on disk.
++      this.shijuSkillCatalog = "## Available mounted skills\n" + catalog.join("\n");
+     }
+   }
+   /**
+@@ -46110,6 +46177,9 @@
+   }
+   async sendPrompt(request, agentMode, modelId, serviceTier, disableSummary, cwd, additionalDirectories, onTurnStarted, shouldCancel, clientUserMessageId, stopSignal) {
+     const input2 = buildPromptItems(request.prompt);
++    if (this.shijuSkillCatalog) {
++      input2.unshift({ type: "text", text: this.shijuSkillCatalog, text_elements: [] });
++    }
+     const effort = modelId.effort;
+     await this.refreshSkills(cwd, additionalDirectories);
+     if (shouldCancel?.() || stopSignal?.aborted) {
+@@ -47933,6 +48003,24 @@
+     return [...this.threadLoads.keys()];
+   }
+   async sendRequest(request) {
++    const lockedModel = process.env["SHIJU_CODEX_MODEL_LOCK"];
++    if (lockedModel) {
++      const config = JSON.parse(process.env["CODEX_CONFIG"] ?? "null");
++      if (!config || config.model !== lockedModel || config.model_provider !== process.env["MODEL_PROVIDER"]) {
++        throw new Error("Invalid managed Codex model configuration");
++      }
++      if (["thread/start", "thread/resume", "thread/fork"].includes(request.method)) {
++        request = { ...request, params: { ...request.params, model: lockedModel,
++          modelProvider: config.model_provider, config: { ...request.params?.config, ...config } } };
++      } else if (request.method === "turn/start") {
++        const params = { ...request.params, model: lockedModel };
++        if (params.collaborationMode?.settings) {
++          params.collaborationMode = { ...params.collaborationMode,
++            settings: { ...params.collaborationMode.settings, model: lockedModel } };
++        }
++        request = { ...request, params };
++      }
++    }
+     for (const callback of this.codexEventHandlers) {
+       callback({ eventType: "request", ...request });
+     }
+@@ -48763,6 +48851,9 @@
+ 
+ // src/app-server-recovery/CodexAppServerSupervisor.ts
+ function appServerStartup(state) {
++  if (process.env["SHIJU_CODEX_MODEL_LOCK"]) {
++    return { args: ["app-server"], env: {} };
++  }
+   const providerStartupConfig2 = state.providerStartupConfig ?? NO_PROVIDER_STARTUP_CONFIG;
+   return { args: [...state.appServerStartupArgs ?? ["app-server"], ...providerStartupConfig2.args], env: providerStartupConfig2.env };
+ }
+@@ -50883,7 +50974,6 @@
+ import { randomUUID as randomUUID5 } from "node:crypto";
+ 
+ // src/TitleGenerator.ts
+-var TITLE_MODEL = "gpt-5.6-luna";
+ var RENAME_ECHO_TIMEOUT_MS = 5e3;
+ var TITLE_SOURCE_MAX_CHARS = 4e3;
+ var TITLE_OUTPUT_SCHEMA = {
+@@ -50985,8 +51075,7 @@
+ ${titleSource(userPromptText)}`,
+         text_elements: []
+       }],
+-      outputSchema: TITLE_OUTPUT_SCHEMA,
+-      model: TITLE_MODEL
++      outputSchema: TITLE_OUTPUT_SCHEMA
+     });
+     const title = turnResult.turn.status === "completed" ? extractTitle(turnResult.turn) : null;
+     if (title === null) throw new Error("Codex returned no usable session title");
+@@ -54141,7 +54230,8 @@
+         _meta: {
+           // Presence means "this agent pushes `_auth/status_update`". It
+           // never carries a payload, and the client never asks for one.
+-          [AUTH_STATUS_META_KEY]: authStatusCapability()
++          [AUTH_STATUS_META_KEY]: authStatusCapability(),
++          "shiju.skillMounts": { version: 1, processScoped: true }
+         }
+       },
+       authMethods: getCodexAuthMethods(_params.clientCapabilities),
+@@ -54175,7 +54265,8 @@
+           status: {},
+           _meta: {
+             // Presence means "this agent pushes `_auth/status_update`".
+-            [AUTH_STATUS_META_KEY]: authStatusCapability()
++            [AUTH_STATUS_META_KEY]: authStatusCapability(),
++          "shiju.skillMounts": { version: 1, processScoped: true }
+           }
+         },
+         providers: {},
+@@ -60227,7 +60318,10 @@
+   console.log(`${package_default.name} ${package_default.version}`);
+   process.exit(0);
+ }
+-if (process.argv[2] === "login") {
++if (process.argv[2] === "cli" && process.argv[3] === "--shiju-model-source" && process.argv.length === 4) {
++  if (!process.env["SHIJU_CODEX_MODEL_LOCK"]) throw new Error("Managed Codex model required");
++  startAcpServer();
++} else if (process.argv[2] === "login") {
+   const args = process.argv.slice(3);
+   runLoginCommand(args).then((success2) => process.exit(success2 ? 0 : 1)).catch((error62) => {
+     console.error("Login error:", error62.message);
+@@ -60243,6 +60337,13 @@
+   startAcpServer();
+ }
+ function startAcpServer() {
++  if (process.argv.includes("--shiju-model-source-check")) {
++    console.log("codex-acp 2.13.0 shiju-model-source-v1");
++    return;
++  }
++  if (process.env["SHIJU_CODEX_MODEL_LOCK"] && !process.env["SHIJU_CODEX_RELAY_TOKEN"]) {
++    throw new Error("Managed Codex relay credential unavailable");
++  }
+   const codexPath = process.env["CODEX_PATH"];
+   const configString = process.env["CODEX_CONFIG"];
+   const authRequestString = process.env["DEFAULT_AUTH_REQUEST"];

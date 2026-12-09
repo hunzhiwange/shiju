@@ -1,15 +1,16 @@
-# Codex ACP 2.5.0 model-source patch
+# Codex ACP patches
 
-Fixed published adapter: `@agentclientprotocol/codex-acp@2.5.0`.
-Fixed actual adapter-resolved engine: `@openai/codex@0.165.0`.
+## macOS managed runtime
+
+Fixed published adapter: `@agentclientprotocol/codex-acp@2.13.0`.
+Fixed actual adapter-resolved engine: `@openai/codex@0.175.0`.
 Original `dist/index.js` SHA-256:
-`15de6b2dd5203876a48b12861378bcf87040d623ab2159e05052dc9d54c32b16`.
+`a1c465ed2667750c1edf30dd459889bb975f7e011a48ea5f64463687ffe4a23b`.
 Patched bundle SHA-256:
-`e0dfd526b28929c04500f2706e5b4fbfab9b3243eb4233463171985e54e1f263`.
+`f2bc6a4e89284413ec19d0f606bf49fca986ed58b02280ae3a1a945a639b9a1c`.
 
-The adapter passes `CODEX_CONFIG`/`MODEL_PROVIDER` to ordinary sessions but chooses
-`gpt-5.6-luna` for titles/suggestions and starts their threads without the session
-config merge. Auxiliary turns now inherit their native thread's model. Managed
+The patch removes the adapter's fixed title model so title turns use the native
+app-server model. Upstream prompt suggestions sample the current thread. Managed
 mode additionally binds new/resumed/forked threads and all turns, including
 collaboration settings, to the selected model/provider/config. Permissions and
 sandbox fields remain under their existing controls.
@@ -33,31 +34,30 @@ Install only into an isolated repository-local directory and check the original
 hash before applying the patch. Do not patch an ambient/global installation:
 
 ```sh
-npm install --prefix target/acp-codex-inspection/runtime --no-audit --no-fund --ignore-scripts --save-exact @agentclientprotocol/codex-acp@2.5.0 @openai/codex@0.165.0
+npm install --prefix target/acp-codex-inspection/runtime --no-audit --no-fund --ignore-scripts --save-exact @agentclientprotocol/codex-acp@2.13.0 @openai/codex@0.175.0
 shasum -a 256 target/acp-codex-inspection/runtime/node_modules/@agentclientprotocol/codex-acp/dist/index.js
-patch -p1 -d target/acp-codex-inspection/runtime/node_modules/@agentclientprotocol/codex-acp < patches/acp-model-source/codex/codex-acp-2.5.0-model-source.patch
+patch -p1 -d target/acp-codex-inspection/runtime/node_modules/@agentclientprotocol/codex-acp < patches/acp-model-source/codex/codex-acp-2.13.0-model-source.patch
 node --check target/acp-codex-inspection/runtime/node_modules/@agentclientprotocol/codex-acp/dist/index.js
 target/acp-codex-inspection/runtime/node_modules/.bin/codex-acp --shiju-model-source-check
 ```
 
-The marker is `codex-acp 2.5.0 shiju-model-source-v1`. The private production
+The marker is `codex-acp 2.13.0 shiju-model-source-v1`. The private production
 registry verifier checks the exact patched hash and the fixed engine package
 metadata. The marker is available for inspection. The Linux install contract
 additionally pins the wrapper and the platform engine by digest.
 
-Direct real-adapter probes (only the model upstream is a fixture):
+The following fixture probes document the previously reviewed 2.5.0 release.
+Their historical results apply to that release.
 
 ```sh
-python3 docs/vibewindow/acp-model-source/evidence/codex/probe_adapter.py managed
-python3 docs/vibewindow/acp-model-source/evidence/codex/probe_adapter.py cli-local
-python3 docs/vibewindow/acp-model-source/evidence/codex/probe_adapter.py managed-missing-credential
+python3 docs/shiju/acp-model-source/evidence/codex/probe_adapter.py managed
+python3 docs/shiju/acp-model-source/evidence/codex/probe_adapter.py cli-local
+python3 docs/shiju/acp-model-source/evidence/codex/probe_adapter.py managed-missing-credential
 ```
 
 Managed probes delete the old runtime directory, rotate the token/provider lease,
 restore the original thread, and change models with a separate history root.
-They also verify that history contains neither token's bytes. Title requests are
-observed separately; suggestions use the same gate but are not individually
-triggered. See the [evidence](../../../docs/vibewindow/acp-model-source/evidence/codex.md)
+They also verify that history contains neither token's bytes. The probes observe title requests independently. See the [evidence](../../../docs/shiju/acp-model-source/evidence/codex.md)
 for actual production-path requests and coordinated regression instructions.
 
 
@@ -74,8 +74,8 @@ the model-source marker remains unchanged because its routing contract persists.
 
 ## Linux managed engine
 
-The Linux installation applies `codex-acp-2.5.0-linux-engine.patch` after the
-existing model-source patch. The second patch affects managed startup on Linux.
+The Linux installation uses ACP 2.5.0 and Codex 0.165.0. It applies
+`codex-acp-2.5.0-model-source.patch` followed by `codex-acp-2.5.0-linux-engine.patch`. The second patch affects managed startup on Linux.
 The bridge starts the fixed sibling npm wrapper in Node. It rejects a redirected
 wrapper, a nested platform package, and a missing platform package before the
 wrapper can use its vendor fallback. It doesn't change the ordinary ACP entry or

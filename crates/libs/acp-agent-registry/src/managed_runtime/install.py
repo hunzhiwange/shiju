@@ -920,6 +920,7 @@ if agent in ('iflow', 'deepagents', 'autohand'):
 else:
     # Run npm in the stage itself so lockfile keys stay package-relative.
     npm = ['npm']
+    cache_policy = '--prefer-offline'
     if agent == 'glm-acp-agent':
         if os.name == 'nt':
             node = sys.argv[4]
@@ -931,8 +932,12 @@ else:
             npm = [node, str(npm_cli)]
         # User npm defaults cannot turn a managed install into a global install.
         npm += ['--global=false', '--package-lock=true']
+    if agent == 'codex':
+        npm += ['--global=false', '--package-lock=true', '--include=optional']
+        # A cached package index may predate this exact adapter or platform engine.
+        cache_policy = '--prefer-online'
     run([*npm, 'install', '--registry=https://registry.npmjs.org',
-         '--ignore-scripts', '--prefer-offline', '--fetch-timeout=20000', '--fetch-retries=2', '--fetch-retry-mintimeout=1000', '--fetch-retry-maxtimeout=5000', '--no-audit', '--no-fund', '--save-exact', *packages], cwd=runtime)
+         '--ignore-scripts', cache_policy, '--fetch-timeout=20000', '--fetch-retries=2', '--fetch-retry-mintimeout=1000', '--fetch-retry-maxtimeout=5000', '--no-audit', '--no-fund', '--save-exact', *packages], cwd=runtime)
 lock = json.loads((runtime / 'package-lock.json').read_text())['packages']
 if lock['node_modules/' + contract['package']]['integrity'] != contract['integrity']:
     raise RuntimeError('Supplier archive integrity mismatch')
@@ -1000,6 +1005,9 @@ if agent == 'glm-acp-agent':
         apply_reviewed_patch(root, linux_patch, contract['files'])
         contract['files'].update(overlay['files'])
 elif agent in ('codex', 'gemini'):
+    if (agent == 'codex'
+            and lock["node_modules/" + contract["engine"]]["integrity"] != contract["engine_integrity"]):
+        raise RuntimeError('Codex engine archive integrity mismatch')
     check_files(root, contract['original'])
     run(['patch', '--batch', '--forward', '-p1', '-d', str(root), '-i', str(assets / (agent + '.patch'))])
 elif agent == 'dirac':

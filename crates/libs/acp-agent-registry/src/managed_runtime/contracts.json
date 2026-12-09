@@ -115,17 +115,18 @@
   },
   "codex": {
     "package": "@agentclientprotocol/codex-acp",
-    "version": "2.5.0",
-    "integrity": "sha512-7e/4OhJwpvSTqsjiokoVYRV7O1XGem1CAsQgO1opmGYbRD5LvmydwDlJrldzQYO5TcPWueGzQ2Jdvyvp6l3qDw==",
+    "version": "2.13.0",
+    "integrity": "sha512-qOQd2/H2o7vILcjkSome6njdXgBym5wg8csZCucDuPzgyuy4zkLpuGjrgM+XvpkLEt7zEizXg8bMKOhXhsV4ZQ==",
     "bin": "dist/index.js",
     "files": {
-      "dist/index.js": "e0dfd526b28929c04500f2706e5b4fbfab9b3243eb4233463171985e54e1f263"
+      "dist/index.js": "f2bc6a4e89284413ec19d0f606bf49fca986ed58b02280ae3a1a945a639b9a1c"
     },
     "engine": "@openai/codex",
-    "engine_version": "0.165.0",
+    "engine_version": "0.175.0",
     "original": {
-      "dist/index.js": "15de6b2dd5203876a48b12861378bcf87040d623ab2159e05052dc9d54c32b16"
-    }
+      "dist/index.js": "a1c465ed2667750c1edf30dd459889bb975f7e011a48ea5f64463687ffe4a23b"
+    },
+    "engine_integrity": "sha512-sKjmKQxqx9+m5pQGuh1jfEQpr9J2e5mDd12tIeppLpQmNMVOeNBaX/fjUxzMEw5IXtIBod/HMCQxezB2nNn7pw=="
   },
   "gemini": {
     "package": "@google/gemini-cli",

@@ -71,9 +71,8 @@ if __name__ == "__main__":
     import os
     import platform
 
-    runtime, assets, contracts = (Path(arg).resolve() for arg in sys.argv[1:])
+    runtime, assets = (Path(arg).resolve() for arg in sys.argv[1:])
     if platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"):
         raise SystemExit("Codex requires a reviewed Linux architecture")
     manifest = json.loads((assets / "linux-engine.json").read_text())
-    contract = json.loads(contracts.read_text())["codex"]
-    install(runtime, assets, contract, manifest, platform.machine(), os.environ)
+    install(runtime, assets, manifest["bridge_contract"], manifest, platform.machine(), os.environ)

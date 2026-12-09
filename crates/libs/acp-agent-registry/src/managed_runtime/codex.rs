@@ -11,7 +11,7 @@ use std::{
 };
 
 use super::{
-    CONTRACTS, Stage, installed_runtime_exists,
+    Stage, installed_runtime_exists,
     linux_profiles::{Profile, Reviewed},
     publish_linux_runtime, root,
 };
@@ -131,7 +131,6 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     let runtime = directory.join(REVISION);
     for (name, content) in [
         ("install_linux.py", INSTALLER),
-        ("contracts.json", CONTRACTS),
         ("linux-engine.json", MANIFEST),
         ("codex-acp-2.5.0-model-source.patch", MODEL_PATCH),
         ("codex-acp-2.5.0-linux-engine.patch", ENGINE_PATCH),
@@ -140,7 +139,6 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
             .map_err(|_| "Cannot stage Codex Linux installer")?;
     }
     let script = directory.join("install_linux.py");
-    let contracts = directory.join("contracts.json");
     crate::install::run_installer(
         log,
         "安装固定版本 Codex",
@@ -150,7 +148,6 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
             script.to_str().ok_or("Invalid Codex installer path")?,
             runtime.to_str().ok_or("Invalid Codex staging runtime path")?,
             directory.to_str().ok_or("Invalid Codex staging assets path")?,
-            contracts.to_str().ok_or("Invalid Codex contracts path")?,
         ],
     )
     .await?;

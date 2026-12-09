@@ -8,7 +8,7 @@ fn acp_model_source_session_controls_artifact_tampering_is_rejected() {
     std::fs::create_dir_all(package.join("dist")).unwrap();
     std::fs::write(
         package.join("package.json"),
-        r#"{"name":"@agentclientprotocol/codex-acp","version":"2.5.0"}"#,
+        serde_json::json!({"name": contract.package, "version": contract.version}).to_string(),
     )
     .unwrap();
     std::fs::write(package.join("dist/index.js"), "altered").unwrap();

@@ -107,8 +107,7 @@ def run(args):
                     isolation.update(CODEBUDDY_REPL_ENABLED="0", CODEBUDDY_DEFER_TOOL_LOADING="false")
                 if args.agent == "codex":
                     from acp_skill_mount_codex import locate_codex
-                    config = locate_codex(identity, env)
-                    report["engine_version"] = identity["underlying"]["release"]
+                    config, report["engine_version"] = locate_codex(env)
                 else:
                     config = locate(identity, env)
                 if args.agent in ("iflow", "claude", "qwen", "gemini", "codebuddy", "goose", "vibe", "hermes", "snow", "copilot", "kilocode", "kiro", "opencode", "pi") and mode == "cli-local":

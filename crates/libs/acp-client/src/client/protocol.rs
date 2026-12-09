@@ -126,7 +126,7 @@ impl AcpClient {
         self.actor_state.lock().codex_runtime_verified = self.agent_name == "codex"
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
             && response.agent_info.as_ref().is_some_and(|info| {
-                info.name == "@agentclientprotocol/codex-acp" && info.version == "2.5.0"
+                info.name == "@agentclientprotocol/codex-acp" && info.version == "2.13.0"
             })
             && ["CODEX_PATH", "NODE_OPTIONS", "NODE_PATH"].into_iter().all(|key| {
                 self.config.env.get(key).map_or_else(

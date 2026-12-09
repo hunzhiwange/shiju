@@ -365,7 +365,10 @@ def session_turns(binary, backend, source, row, entry=None):
             else:
                 if source == "cli_local" and "cli-local" not in entry.get("offline_acceptance", {}):
                     raise Unavailable("driver has no reviewed offline native configuration recipe")
-                spec = locate_codex(entry, env) if backend == "codex" else locate(entry, env)
+                if backend == "codex":
+                    spec, _ = locate_codex(env)
+                else:
+                    spec = locate(entry, env)
                 if backend == "gemini":
                     spec["args"] = ["--experimental-acp"]
                 if backend == "qwen":

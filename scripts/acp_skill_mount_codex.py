@@ -8,21 +8,19 @@ import subprocess
 from verify_acp_model_source import ROOT, Unavailable
 
 
-def locate_codex(entry, env):
+def locate_codex(env):
     command = shutil.which('codex-acp', path=env.get('PATH'))
     if not command:
         raise Unavailable('fixed Codex adapter is not installed')
     bundle = Path(command).resolve()
     contract = json.loads((ROOT / 'crates/libs/acp-agent-registry/src/managed_runtime/contracts.json').read_text())['codex']
-    if entry.get('underlying', {}).get('release') != contract['engine_version']:
-        raise Unavailable('Codex launch manifest and reviewed engine pin differ')
     package = json.loads((bundle.parent.parent / 'package.json').read_text())
     if (package.get('name'), package.get('version')) != (contract['package'], contract['version']):
         raise Unavailable('Codex adapter package identity differs')
     if hashlib.sha256(bundle.read_bytes()).hexdigest() != contract['files']['dist/index.js']:
         raise Unavailable('Codex adapter hash differs from reviewed contract')
     verify_engine(bundle, contract, env)
-    return {'command': str(Path(command).absolute()), 'args': [], 'env': {}}
+    return {'command': str(Path(command).absolute()), 'args': [], 'env': {}}, contract['engine_version']
 
 
 def verify_engine(bundle, contract, env, *, expected_wrapper=None, platform_package=None):

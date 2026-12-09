@@ -1421,7 +1421,7 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
         (
             "codex.patch",
             include_str!(
-                "../../../../patches/acp-model-source/codex/codex-acp-2.5.0-model-source.patch"
+                "../../../../patches/acp-model-source/codex/codex-acp-2.13.0-model-source.patch"
             ),
         ),
         (

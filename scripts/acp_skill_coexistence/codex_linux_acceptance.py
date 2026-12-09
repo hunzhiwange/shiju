@@ -18,7 +18,6 @@ from verify_acp_linux_backend import ROOT, sha256, verify_elf
 from verify_acp_skill_coexistence import make_skill, model_server
 
 ASSETS = ROOT / "patches/acp-model-source/codex"
-CONTRACTS = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json"
 MODEL = "acp-fixture-codex"
 ARGS = ["cli", "--shiju-model-source"]
 INIT = {"protocolVersion": 1, "clientCapabilities": {}}
@@ -473,9 +472,8 @@ def run(context):
         if not shutil.which(program, path=context.env["PATH"]):
             result["installation"]["reason"] = "runtime_unavailable"
             return result
-    contract = json.loads(CONTRACTS.read_text())["codex"]
     manifest = json.loads((ASSETS / "linux-engine.json").read_text())
-    installed, reason = install(context, contract, manifest)
+    installed, reason = install(context, manifest["bridge_contract"], manifest)
     if installed is None:
         result["installation"]["reason"] = reason
         return result

@@ -108,11 +108,7 @@ fn build_worktree_pixel_floor_style(theme: &Theme) -> iced::widget::container::S
     let p = theme.extended_palette();
     let is_dark = is_dark_floor_theme(theme);
     iced::widget::container::Style {
-        background: Some(Background::Color(if is_dark {
-            Color::from_rgba(0.20, 0.17, 0.12, 0.14)
-        } else {
-            Color::from_rgba(0.94, 0.86, 0.60, 0.24)
-        })),
+        background: Some(theme.palette().text.scale_alpha(0.035).into()),
         border: Border {
             width: 1.0,
             color: p.background.strong.color.scale_alpha(if is_dark { 0.36 } else { 0.28 }),
@@ -342,7 +338,7 @@ pub(super) fn build_worktree_pixel_floor<'a>(
     maintenance_slots: Vec<&'a WorktreeSlotSnapshot>,
 ) -> Element<'a, Message> {
     let has_maintenance_rooms = !maintenance_slots.is_empty();
-    let use_single_column = app.window_size.0 < 1360.0;
+    let use_single_column = app.viewport_width < 1360.0;
     let active_cards_per_row = if use_single_column { 1 } else { 2 };
 
     let active_section = container(build_worktree_pixel_section(

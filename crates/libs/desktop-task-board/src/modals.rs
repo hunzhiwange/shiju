@@ -127,8 +127,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
         .align_y(Alignment::Center),
     );
 
-    let dispatch_mode_row = field_row(i18n.__("调度方式"), settings_field_label(i18n.__("本地")));
-
     let refresh_interval_row = field_row(
         i18n.__("刷新间隔(秒)"),
         row![
@@ -403,8 +401,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
             "统一管理自动刷新、Agent Scheduler 唤醒与任务池回推节奏。",
             column![
                 auto_refresh_toggle_row,
-                settings_divider(),
-                dispatch_mode_row,
                 settings_divider(),
                 refresh_interval_row,
                 settings_divider(),

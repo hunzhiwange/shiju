@@ -484,6 +484,10 @@ fn current_timestamp_ms() -> TimestampMs {
 pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
     type ContextHost: tool_context::host::ContextHost;
 
+    fn automatic_dispatch_enabled(_tenant: &TenantScope) -> impl Future<Output = Result<bool>> + Send {
+        async { Ok(true) }
+    }
+
     /// Capture the current host authorization before switching tasks or runtimes.
     fn scope_execution<F: Future + Send>(future: F) -> impl Future<Output = F::Output> + Send {
         future

@@ -104,7 +104,7 @@ use task_scheduler::store::runs::StoredAgentRun;
 use task_scheduler::store::tasks::{
     AgentTaskBoardUpdate, AgentTaskDagNode, AgentTaskFilter, NewAgentTask, StoredAgentTask,
 };
-use task_scheduler::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
+use task_scheduler::store::{AgentSchedulerStorageContext, AgentSchedulerStore, AutomaticTaskCandidate};
 use task_scheduler::task_board::AgentTaskBoardService;
 use task_scheduler::task_graph::{
     AgentTaskDependency, TaskGraph, TaskGraphReadiness, TaskGraphTaskSnapshot,
@@ -264,41 +264,76 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
 }
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
-    /// Wakes persisted task schedules independently of connected clients.
-    pub async fn run_one_shot_schedule(&self) {
+    /// Wakes persisted task schedules and queues independently of connected clients.
+    pub async fn run_automatic_dispatch(&self) {
         let mut clock = tokio::time::interval(std::time::Duration::from_secs(5));
         clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             clock.tick().await;
-            if let Err(error) = self.release_one_shot_schedule().await {
-                tracing::warn!(%error, "could not poll scheduled tasks");
+            if let Err(error) = self.dispatch_waiting_tasks().await {
+                tracing::warn!(%error, "could not poll waiting tasks");
             }
         }
     }
 
-    async fn release_one_shot_schedule(&self) -> Result<()> {
+    async fn dispatch_waiting_tasks(&self) -> Result<()> {
         let store = self.store.clone();
-        let due = tokio::task::spawn_blocking(move || store.due_one_shot_tasks()).await??;
-        for task in due {
-            let task_id = task.task_id.clone();
-            let result = if task.status == AgentTaskStatus::Draft {
-                let store = self.store.clone();
-                tokio::task::spawn_blocking(move || {
-                    store.release_due_one_shot_task(&task.context, &task.task_id)
-                }).await?
-            } else {
-                let lock = self.project_dispatch_lock(&task.context);
-                let _guard = lock.lock().await;
-                self.run_local_task(
-                    task.context, task.task_id, current_timestamp_ms(),
-                    DEFAULT_PROJECT_WAKE_MAX_CONCURRENT,
-                ).await.map(|_| ()).map_err(|error| anyhow::anyhow!(error.to_string()))
+        let candidates = tokio::task::spawn_blocking(move || store.automatic_task_candidates()).await??;
+        let mut enabled_tenants = HashMap::new();
+        for task in candidates {
+            let tenant = task.context.scope().project_scope().tenant_scope()
+                .clone().with_user_id(Default::default());
+            let enabled = match enabled_tenants.entry(tenant) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let enabled = H::automatic_dispatch_enabled(entry.key()).await.unwrap_or_else(|error| {
+                        tracing::warn!(%error, "could not read automatic dispatch setting");
+                        false
+                    });
+                    *entry.insert(enabled)
+                }
             };
-            if let Err(error) = result {
-                tracing::warn!(task_id = task_id.as_str(), %error, "could not release scheduled task");
+            if !enabled {
+                continue;
+            }
+            if let Err(error) = self.dispatch_waiting_task(&task).await {
+                tracing::warn!(task_id = task.task_id.as_str(), %error, "could not dispatch waiting task");
             }
         }
         Ok(())
+    }
+
+    async fn dispatch_waiting_task(&self, task: &AutomaticTaskCandidate) -> Result<()> {
+        let scope = task.context.scope().project_scope();
+        if !agent_project::visible_project(scope).await?
+            .is_some_and(|project| task.context.project_path() == std::path::Path::new(&project.worktree))
+        {
+            return Ok(());
+        }
+        let lock = self.project_dispatch_lock(&task.context);
+        let _guard = lock.lock().await;
+        if !H::automatic_dispatch_enabled(scope.tenant_scope()).await? {
+            return Ok(());
+        }
+        if task.status == AgentTaskStatus::Draft {
+            let store = self.store.clone();
+            let task = task.clone();
+            tokio::task::spawn_blocking(move || {
+                store.release_due_one_shot_task(&task.context, &task.task_id)
+            }).await??;
+        } else {
+            self.run_local_task(
+                task.context.clone(), task.task_id.clone(), current_timestamp_ms(),
+                DEFAULT_PROJECT_WAKE_MAX_CONCURRENT,
+            ).await.map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    async fn automatic_dispatch_enabled(&self, context: &AgentSchedulerContext) -> Result<bool, ApiError> {
+        H::automatic_dispatch_enabled(context.scope().project_scope().tenant_scope())
+            .await
+            .map_err(map_scheduler_error)
     }
 
     fn task_graph_snapshot(
@@ -676,6 +711,15 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let mut runs = Vec::new();
         let mut missed = false;
         while runs.len() < max_concurrent {
+            match self.automatic_dispatch_enabled(context).await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) if !runs.is_empty() => {
+                    tracing::warn!(%error, "scheduler refill could not refresh dispatch setting");
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
             let task = match ready_queued_finite_task(&self.store, context, None) {
                 Ok(Some(task)) => task,
                 Ok(None) => break,

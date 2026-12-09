@@ -115,9 +115,10 @@ impl HistoryPage {
             open_work_project(app, &self.project, None)
         };
 
-        let pixel_office = matches!(self.surface, Surface::PixelOffice);
-        let office = if app.task_board.task_board_worktree_pixel_office != pixel_office {
-            update(app, TaskBoardMessage::ToggleWorktreePixelOffice(pixel_office))
+        let close_office = if app.task_board.task_board_worktree_pixel_office
+            && self.surface != Surface::PixelOffice
+        {
+            update(app, TaskBoardMessage::ToggleWorktreePixelOffice(false))
         } else {
             Task::none()
         };
@@ -143,7 +144,7 @@ impl HistoryPage {
             }
         };
         if self.list != ListPage::current(&app.task_board) {
-            return Task::batch([activate, office, close_log, list]);
+            return Task::batch([activate, close_office, close_log, list]);
         }
         let mode = if self.mode != app.task_board.work_display_mode() {
             update(app, TaskBoardMessage::SelectWorkDisplayMode(self.mode))
@@ -161,9 +162,12 @@ impl HistoryPage {
                 let close = close_task_detail(app);
                 Task::batch([close, update(app, TaskBoardMessage::WorkLog(Event::Toggle))])
             }
+            Surface::PixelOffice if !app.task_board.task_board_worktree_pixel_office => {
+                update(app, TaskBoardMessage::ToggleWorktreePixelOffice(true))
+            }
             _ => Task::none(),
         };
-        Task::batch([activate, office, close_log, list, mode, surface])
+        Task::batch([activate, close_office, close_log, list, mode, surface])
     }
 
     pub(crate) fn same_project(&self, other: &Self) -> bool {

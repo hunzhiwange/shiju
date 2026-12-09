@@ -3,6 +3,7 @@ use crate::app::i18n::I18n;
 use crate::app::message::{ProjectMessage, TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::animated_switch::activity_orb;
 use desktop_ui_controls::system_settings_common::settings_divider_style;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{Space, button, column, container, row, text, tooltip};
@@ -67,9 +68,13 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             false,
             false,
         ),
+        scheduler_status(
+            i18n,
+            board.scheduler_dispatch_status_known.then_some(board.task_board_executor_running),
+            board.scheduler_dispatch_request.is_some(),
+        ),
         Space::new().height(Length::Fill),
-        (!app.task_board.task_board_worktree_pixel_office)
-            .then(|| sidebar_toggle(i18n, sidebar_visible)),
+        sidebar_toggle(i18n, sidebar_visible),
     ]
     .spacing(4)
     .width(Length::Fill)
@@ -86,6 +91,40 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             .style(settings_divider_style),
     ]
     .into()
+}
+
+fn scheduler_status(i18n: I18n, enabled: Option<bool>, pending: bool) -> Element<'static, Message> {
+    let (status, action, message) = match (enabled, pending) {
+        (_, true) => ("正在同步全局任务调度", None, None),
+        (Some(true), false) => (
+            "全局任务调度已启用",
+            Some("暂停自动派发"),
+            Some(TaskBoardMessage::StopExecution),
+        ),
+        (Some(false), false) => (
+            "全局任务调度已暂停",
+            Some("恢复自动派发"),
+            Some(TaskBoardMessage::StartExecution),
+        ),
+        (None, false) => ("无法获取全局任务调度状态", None, None),
+    };
+    let control = button(activity_orb(enabled == Some(true)))
+        .padding(4)
+        .style(|theme, status| {
+            let mut style = super::style::quiet_action(theme, status);
+            style.border.radius = 999.0.into();
+            style
+        })
+        .on_press_maybe(message.map(Message::from));
+    let mut label = column![text(i18n.__(status)).size(12)].spacing(3);
+    if let Some(action) = action {
+        label = label.push(text(i18n.__(action)).size(11));
+    }
+    let toggle = tooltip(control, label, tooltip::Position::Right)
+        .gap(6)
+        .padding(7)
+        .style(tooltip_dark_style);
+    container(toggle).center_x(Length::Fill).into()
 }
 
 fn sidebar_toggle(i18n: I18n, visible: bool) -> Element<'static, Message> {

@@ -11,7 +11,7 @@ use super::*;
 
 fn test_app(window_width: f32) -> App {
     let (mut app, _task) = App::new();
-    app.window_size = (window_width, 800.0);
+    app.viewport_width = window_width;
     app
 }
 

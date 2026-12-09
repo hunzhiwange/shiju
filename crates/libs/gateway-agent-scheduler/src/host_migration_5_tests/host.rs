@@ -7,6 +7,7 @@ use tool_types::{Tool, ToolResult};
 #[derive(Debug, Clone)]
 pub(crate) struct TestHost;
 tokio::task_local! { static CONTEXT: Arc<ToolUseContext<TestHost>>; }
+tokio::task_local! { pub(super) static AUTOMATIC_DISPATCH_ENABLED: bool; }
 
 #[allow(unused_variables)]
 impl ContextHost for TestHost {
@@ -62,6 +63,15 @@ impl ContextHost for TestHost {
 
 impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for TestHost {
     type ContextHost = Self;
+    async fn automatic_dispatch_enabled(_: &vw_api_transport::TenantScope) -> anyhow::Result<bool> {
+        Ok(AUTOMATIC_DISPATCH_ENABLED.try_with(|enabled| *enabled).unwrap_or(true))
+    }
+    fn scope_execution<F: std::future::Future + Send>(
+        future: F,
+    ) -> impl std::future::Future<Output = F::Output> + Send {
+        let enabled = AUTOMATIC_DISPATCH_ENABLED.try_with(|enabled| *enabled).unwrap_or(true);
+        AUTOMATIC_DISPATCH_ENABLED.scope(enabled, future)
+    }
     async fn agent_exists(_: &vw_api_transport::TenantScope, name: &str) -> bool { matches!(name, "main" | "worker" | "agent-a") }
     async fn execution_agent_matches(tenant: &vw_api_transport::TenantScope, name: &str, backend: Option<&str>) -> bool {
         match backend {

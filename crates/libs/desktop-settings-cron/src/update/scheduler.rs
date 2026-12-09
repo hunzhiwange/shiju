@@ -2,21 +2,18 @@
 
 
 use super::messages::Message;
-use desktop_config::ConfigAccess;
+use desktop_config::{ConfigAccess, ConfigSaved};
 use iced::Task;
+use serde_json::{Value, json};
 
 use super::messages::SettingsMessage;
 
-fn persist_scheduler_settings(app: &mut Inputs<'_>) -> Task<Message> {
-    let enabled = app.scheduler_settings.enabled;
-    let max_tasks = app.scheduler_settings.max_tasks.clamp(1, 10_000) as usize;
-    let max_concurrent = app.scheduler_settings.max_concurrent.clamp(1, 100) as usize;
-
-    app.config.update_scheduler_config_async(move |scheduler| {
-        scheduler.enabled = enabled;
-        scheduler.max_tasks = max_tasks;
-        scheduler.max_concurrent = max_concurrent;
-    }).map(Message::ConfigSaved)
+fn persist_scheduler_settings(config: &ConfigAccess, patch: Value) -> Task<Message> {
+    let config = config.clone();
+    Task::perform(
+        async move { config.patch_full_agent_config_async(json!({ "scheduler": patch })).await },
+        |result| Message::ConfigSaved(ConfigSaved { tag: "scheduler", result }),
+    )
 }
 
 pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
@@ -24,21 +21,24 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::SchedulerEnabledToggled(v) => {
             app.scheduler_settings.enabled = v;
             app.scheduler_settings.save_error = None;
-            persist_scheduler_settings(app)
+            persist_scheduler_settings(app.config, json!({ "enabled": v }))
         }
         SettingsMessage::SchedulerMaxTasksChanged(v) => {
             app.scheduler_settings.max_tasks = v.clamp(1, 10_000);
             app.scheduler_settings.save_error = None;
-            persist_scheduler_settings(app)
+            persist_scheduler_settings(app.config, json!({ "max_tasks": app.scheduler_settings.max_tasks }))
         }
         SettingsMessage::SchedulerMaxConcurrentChanged(v) => {
             app.scheduler_settings.max_concurrent = v.clamp(1, 100);
             app.scheduler_settings.save_error = None;
-            persist_scheduler_settings(app)
+            persist_scheduler_settings(app.config, json!({ "max_concurrent": app.scheduler_settings.max_concurrent }))
         }
         SettingsMessage::SchedulerSave => {
             app.scheduler_settings.save_error = None;
-            persist_scheduler_settings(app)
+            persist_scheduler_settings(app.config, json!({
+                "max_tasks": app.scheduler_settings.max_tasks.clamp(1, 10_000),
+                "max_concurrent": app.scheduler_settings.max_concurrent.clamp(1, 100),
+            }))
         }
         SettingsMessage::SchedulerHelpOpen => {
             app.scheduler_settings.show_help_modal = true;

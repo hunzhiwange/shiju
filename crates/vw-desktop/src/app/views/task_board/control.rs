@@ -1,26 +1,9 @@
-//! 全局状态投影与消息包装。
+//! 任务池操作菜单的消息包装。
 use crate::app::{App, Message};
-use desktop_task_board::control::{self, ControlView};
+use desktop_task_board::control;
 
-pub fn build_control_buttons(app: &App) -> iced::Element<'_, Message> {
-    let entries = app.agents_settings.entries.iter().map(|e| {
-        desktop_task_model::agent_activity::AgentEntry {
-            key: &e.key,
-            label: &e.label,
-            enabled: e.enabled,
-        }
-    }).collect();
-    control::build_control_buttons(&ControlView {
-        desktop_locale: app.general_settings.desktop_locale,
-        window_size: app.window_size,
-        project_path: app.navigation_tabs.project_path.as_deref(),
-        task_board_tasks: &app.task_board.task_board_tasks,
-        task_board_executor_running: app.task_board.task_board_executor_running,
-        task_board_worktree_slot_recycle_in_flight: app.task_board.task_board_worktree_slot_recycle_in_flight,
-        task_board_worktree_pixel_office: app.task_board.task_board_worktree_pixel_office,
-        task_board_worktree_snapshot: app.task_board.task_board_worktree_snapshot.as_ref(),
-        agent_entries: entries,
-    }).map(Message::TaskBoard)
+pub fn build_actions_menu(app: &App) -> iced::Element<'static, Message> {
+    control::build_actions_menu(app.general_settings.desktop_locale).map(Message::TaskBoard)
 }
 
 #[cfg(test)]

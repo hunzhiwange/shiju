@@ -480,6 +480,17 @@ where
         {
             return Err(execution.unwrap_err());
         }
+        // 网关执行器用项目目录运行，仍为每次运行单独领取逻辑工位。
+        let logical_slot = workspace.slot_id.is_none();
+        let release_workspace = || {
+            self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
+                tenant: tenant.clone(),
+                project_path: project_path.storage_project_path().to_path_buf(),
+                task_id: task.id.clone(),
+                run_id: run_id.clone(),
+                workspace: workspace.clone(),
+            })
+        };
         let current_task = self.store.load_task(project_path, &task.id)?;
         let current_run = self
             .store
@@ -497,13 +508,7 @@ where
             let expired = current_run.lease_expires_at_ms.is_some_and(|expires| expires <= stopped_at);
             let superseded = latest_run.as_ref().is_none_or(|run| run.id != *run_id);
             if !has_step || superseded || current_run.status != crate::domain::AgentRunStatus::Running {
-                self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
-                    tenant: tenant.clone(),
-                    project_path: project_path.storage_project_path().to_path_buf(),
-                    task_id: task.id.clone(),
-                    run_id: run_id.clone(),
-                    workspace,
-                })?;
+                release_workspace()?;
                 if current_run.status != crate::domain::AgentRunStatus::Running {
                     return Ok(current_run);
                 }
@@ -525,6 +530,9 @@ where
         })
             && current_run.status == crate::domain::AgentRunStatus::Running
         {
+            if logical_slot {
+                release_workspace()?;
+            }
             return self
                 .store
                 .finish_run(
@@ -540,39 +548,36 @@ where
             || latest_run.is_none_or(|run| run.id != *run_id)
         {
             // A cancellation/recovery or a later attempt owns the task projection now.
+            if logical_slot {
+                release_workspace()?;
+            }
             return Ok(current_run);
         }
 
         match execution {
-            Ok(output) => match self.complete_running_task(
-                project_path,
-                task,
-                run_id,
-                request,
-                &workspace,
-                output.raw_output,
-            ) {
-                Ok(run) => {
-                    if workflow_enabled {
-                        self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
-                            tenant: tenant.clone(),
-                            project_path: project_path.storage_project_path().to_path_buf(),
-                            task_id: task.id.clone(),
-                            run_id: run_id.clone(),
-                            workspace,
-                        })?;
-                    }
-                    Ok(run)
-                }
-                Err(error) => self.fail_running_task(
+            Ok(output) => {
+                let completed = self.complete_running_task(
                     project_path,
                     task,
                     run_id,
                     request,
-                    Some(&workspace),
-                    error.to_string(),
-                ),
-            },
+                    &workspace,
+                    output.raw_output,
+                );
+                if logical_slot || (workflow_enabled && completed.is_ok()) {
+                    release_workspace()?;
+                }
+                completed.or_else(|error| {
+                    self.fail_running_task(
+                        project_path,
+                        task,
+                        run_id,
+                        request,
+                        Some(&workspace),
+                        error.to_string(),
+                    )
+                })
+            }
             Err(error) => {
                 let message = error.to_string();
                 let failed = self.fail_running_task(

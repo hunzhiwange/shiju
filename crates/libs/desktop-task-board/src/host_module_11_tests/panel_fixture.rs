@@ -36,8 +36,6 @@ pub(super) struct PanelFixture {
     pub(super) task_board_column_has_vertical_scrollbar:
         std::collections::HashMap<TaskStatus, bool>,
     pub(super) window_size: (f32, f32),
-    pub(super) task_board_executor_running: bool,
-    pub(super) task_board_worktree_slot_recycle_in_flight: bool,
     pub(super) task_board_create_modal_open: bool,
     pub(super) task_board_settings_modal_open: bool,
     pub(super) task_board_settings_modal_tab: crate::message::TaskBoardSettingsModalTab,
@@ -55,8 +53,6 @@ impl Default for PanelFixture {
             task_board_context_menu: Default::default(),
             task_board_column_has_vertical_scrollbar: Default::default(),
             window_size: (1200.0, 800.0),
-            task_board_executor_running: Default::default(),
-            task_board_worktree_slot_recycle_in_flight: Default::default(),
             task_board_create_modal_open: Default::default(),
             task_board_settings_modal_open: Default::default(),
             task_board_settings_modal_tab: Default::default(),
@@ -124,8 +120,6 @@ pub(super) fn build_task_panel(
 pub(super) fn page(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
     use crate::{message::TaskBoardMessage as B, page::*, panel::PanelMessage as M};
     let input = PageView {
-        task_board_worktree_pixel_office: app.task_board_worktree_pixel_office,
-        kanban: true,
         viewing_logs: !app.task_board_create_modal_open && app.task_board_viewing_logs.is_some(),
         task_board_settings_modal_open: app.task_board_settings_modal_open,
     };
@@ -133,21 +127,6 @@ pub(super) fn page(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelM
         input,
         PageBuilders {
             navigation: None,
-            header: Box::new(|| {
-                crate::control::build_control_buttons(&crate::control::ControlView {
-                    desktop_locale: app.desktop_locale,
-                    window_size: app.window_size,
-                    project_path: app.project_path.as_deref(),
-                    task_board_tasks: &app.task_board_tasks,
-                    task_board_executor_running: app.task_board_executor_running,
-                    task_board_worktree_slot_recycle_in_flight: app
-                        .task_board_worktree_slot_recycle_in_flight,
-                    task_board_worktree_pixel_office: app.task_board_worktree_pixel_office,
-                    task_board_worktree_snapshot: app.task_board_worktree_snapshot.as_ref(),
-                    agent_entries: vec![],
-                })
-                .map(M::TaskBoard)
-            }),
             board: Box::new(|| board(app)),
             drag: Box::new(|| {
                 crate::drag::build_drag_preview_layer(crate::drag::DragView {
@@ -235,7 +214,6 @@ impl PanelFixture {
         };
         let _ = crate::update::local::update_local(
             crate::update::local::LocalState {
-                worktree_pixel_office: &mut self.task_board_worktree_pixel_office,
                 project_path: self.project_path.as_deref(),
                 clear_prompt_after_create: &mut self.task_board_clear_prompt_after_create,
                 close_after_create: &mut self.task_board_close_after_create,

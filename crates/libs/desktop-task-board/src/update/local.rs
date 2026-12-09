@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 
 /// 本地交互更新借用的看板字段；不包含应用或跨域状态。
 pub struct LocalState<'a> {
-    pub worktree_pixel_office: &'a mut bool,
     pub project_path: Option<&'a str>,
     pub clear_prompt_after_create: &'a mut bool,
     pub close_after_create: &'a mut bool,
@@ -122,10 +121,6 @@ pub fn update_local(
             *state.close_after_edit = value;
             return Ok(LocalEffect::Preference("task_board_close_after_edit", value));
         }
-        TaskBoardMessage::ToggleWorktreePixelOffice(value) => {
-            *state.worktree_pixel_office = value;
-            return Ok(LocalEffect::Preference("task_board_worktree_pixel_office", value));
-        }
         TaskBoardMessage::ImportFileLoaded(result) => {
             return Ok(LocalEffect::ImportLoaded(result.map(|content| {
                 *state.import_editor = text_editor::Content::with_text(&content);
@@ -209,10 +204,6 @@ pub fn update_local(
         TaskBoardMessage::TaskArchived(id) => {
             state.selected_tasks.remove(&id);
             return Ok(LocalEffect::Archive(vec![id]));
-        }
-        TaskBoardMessage::ArchiveCompletedTasks => {
-            *state.context_menu = None;
-            return Ok(LocalEffect::Archive(crate::update::rules::completed_task_ids(state.tasks)));
         }
         TaskBoardMessage::DropOnStatus { to_status, insert_index } => {
             if let Some((id, _)) = state.dragging.take() {

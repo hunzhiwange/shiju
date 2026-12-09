@@ -211,14 +211,11 @@ async fn execution_log_drawer_preserves_body_scroll() {
     let page = |viewing_logs| {
         assemble(
             PageView {
-                task_board_worktree_pixel_office: false,
-                kanban: true,
                 viewing_logs,
                 task_board_settings_modal_open: false,
             },
             PageBuilders {
                 navigation: None,
-                header: Box::new(|| Space::new().into()),
                 board: Box::new(|| {
                     scrollable(Space::new().height(1400))
                         .id(BODY)

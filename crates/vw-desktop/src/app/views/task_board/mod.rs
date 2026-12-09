@@ -2,7 +2,7 @@ use crate::app::message::TaskBoardMessage;
 use crate::app::state::TaskBoardDetailTab;
 use crate::app::{App, Message, Screen};
 use iced::Length;
-use iced::widget::{Space, responsive, row};
+use iced::widget::{responsive, row};
 mod board;
 mod color_menu;
 pub(in crate::app) mod comment_scroll;
@@ -10,6 +10,7 @@ mod common;
 mod control;
 mod detail;
 mod drag;
+mod employees;
 pub(in crate::app) mod modals;
 mod navigation;
 mod panel;
@@ -101,10 +102,9 @@ fn page(app: &App, width: f32) -> iced::Element<'_, Message> {
         !narrow || task.is_some() && app.task_board.detail.locate_in_sidebar,
     );
     let input = desktop_task_board::page::PageView {
-        task_board_worktree_pixel_office: app.task_board.task_board_worktree_pixel_office,
-        kanban: true,
         viewing_logs: !app.task_board.task_board_create_modal_open
-            && task.is_some()
+            && show_detail
+            && app.task_board.work_log.is_none()
             && app.task_board.task_board_detail_tab == TaskBoardDetailTab::Logs,
         task_board_settings_modal_open: app.task_board.task_board_settings_modal_open,
     };
@@ -112,16 +112,11 @@ fn page(app: &App, width: f32) -> iced::Element<'_, Message> {
         input,
         desktop_task_board::page::PageBuilders {
             navigation: Some(navigation::view(app, show_sidebar)),
-            header: Box::new(move || {
-                if app.task_board.task_board_worktree_pixel_office {
-                    control::build_control_buttons(app)
-                } else {
-                    Space::new().into()
-                }
-            }),
             board: Box::new(move || {
                 let sidebar = show_sidebar.then(|| work_sidebar::view(app, board_width));
-                let content = if let Some(state) = &app.task_board.work_log {
+                let content = if app.task_board.task_board_worktree_pixel_office {
+                    employees::view(app, show_sidebar)
+                } else if let Some(state) = &app.task_board.work_log {
                     work_log::view(app, state)
                 } else if let Some(task) = full_detail {
                     detail::view(app, task)

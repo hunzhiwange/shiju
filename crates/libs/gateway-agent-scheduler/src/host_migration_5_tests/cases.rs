@@ -435,6 +435,55 @@ async fn agent_scheduler_gateway_local_command_respects_max_concurrent() {
     assert_eq!(task.status, AgentTaskStatus::Queued);
 }
 
+#[tokio::test]
+async fn global_dispatch_pause_preserves_manual_start_across_projects() -> Result<()> {
+    let workspace_a = tempfile::tempdir()?;
+    let workspace_b = tempfile::tempdir()?;
+    let gateway = StoreBackedAgentSchedulerGateway::with_executor(RecordingLocalExecutor {
+        output: "finished".into(),
+    });
+    let tenant = project::default_tenant_scope();
+    let id_a = scheduler_project_id(workspace_a.path());
+    let id_b = scheduler_project_id(workspace_b.path());
+    let context_a = crate::resolve_project_context(tenant.clone(), &id_a).await.unwrap();
+    let context_b = crate::resolve_project_context(tenant, &id_b).await.unwrap();
+    let task_id = TaskId::new("pause-regression")?;
+    for context in [&context_a, &context_b] {
+        gateway.store.initialize_project(context)?;
+        let mut task = task_graph_task(task_id.as_str(), AgentTaskStatus::Queued);
+        task.metadata = json!({"agent":"main", "model":"auto", "prompt":"Dispatch fixture"});
+        gateway.store.create_task(context, task)?;
+    }
+    let wake = AgentSchedulerProjectWakeRequest {
+        now_ms: TimestampMs(runtime_time::unix_millis().max(0)),
+        max_concurrent: Some(1),
+        auto_promote_pool_tasks: true,
+    };
+
+    host::AUTOMATIC_DISPATCH_ENABLED.scope(false, async {
+        for (project_id, context) in [(&id_a, &context_a), (&id_b, &context_b)] {
+            let result = gateway.wake_project(project_id.clone(), context.clone(), wake.clone())
+                .await.unwrap();
+            assert!(!result.dispatched);
+            assert_eq!(gateway.store.load_task(context, &task_id)?.unwrap().status, AgentTaskStatus::Queued);
+        }
+        let result = gateway.command(id_a, context_a.clone(), AgentSchedulerCommandRequest {
+            task_id: task_id.as_str().into(),
+            command: AgentSchedulerCommandKindDto::Start,
+            max_concurrent: Some(1),
+            reason: None,
+            payload: Default::default(),
+        }).await.unwrap();
+        assert!(result.accepted);
+        assert!(gateway.store.load_latest_run_for_task(&context_a, &task_id)?.is_some());
+        Ok::<_, anyhow::Error>(())
+    }).await?;
+
+    let result = gateway.wake_project(id_b, context_b, wake).await.unwrap();
+    assert!(result.dispatched);
+    Ok(())
+}
+
 // 项目唤醒只应选择图依赖已就绪且生命周期允许的任务。
 #[tokio::test]
 async fn agent_scheduler_project_wake_skips_lifecycle_ineligible_queued_task() {

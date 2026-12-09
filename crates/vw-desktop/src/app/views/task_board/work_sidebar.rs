@@ -58,6 +58,7 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
     let foreign_projects = board.work_project_snapshots.iter().filter_map(|project| {
         project.settings.workflow().map(|workflow| (project, workflow))
     }).collect::<Vec<_>>();
+    let showing_work_views = board.work_log.is_none() && !board.task_board_worktree_pixel_office;
     let located = board
         .detail
         .locate_in_sidebar
@@ -100,7 +101,7 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
             key,
             i18n.__(view.label()),
             icon,
-            board.work_log.is_none()
+            showing_work_views
                 && board.work_project.is_none()
                 && board.work_view == view
                 && board.selected_work_view.is_none(),
@@ -134,7 +135,7 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
                 SidebarWorkView::Saved(view.id.clone()),
                 &view.name,
                 Icon::ListUl,
-                board.work_log.is_none() && board.selected_work_view.as_ref() == Some(&view.id),
+                showing_work_views && board.selected_work_view.as_ref() == Some(&view.id),
                 workflow.as_ref(),
                 tasks,
             ));
@@ -153,12 +154,11 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
             .push(super::project::navigation_rows(app, current, false));
     }
     let heading = row![
-        text(i18n.__("工作"))
-            .size(16)
+        SingleLineLabel::new(i18n.__("工作").to_owned(), 16.0)
             .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
-        Space::new().width(Length::Fill),
         work_buttons(app, i18n),
     ]
+    .spacing(4)
     .align_y(Alignment::Center);
     let heading = container(heading)
         .height(HEADER_HEIGHT)
@@ -215,7 +215,7 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
 }
 
 pub(super) fn work_buttons(app: &App, i18n: I18n) -> Element<'_, Message> {
-    row![work_log_button(app, i18n), actions_button(app, i18n)]
+    row![work_log_button(app, i18n), employee_button(app, i18n), actions_button(app, i18n)]
         .spacing(4)
         .align_y(Alignment::Center)
         .into()
@@ -236,13 +236,25 @@ fn work_log_button(app: &App, i18n: I18n) -> Element<'static, Message> {
         .into()
 }
 
+fn employee_button(app: &App, i18n: I18n) -> Element<'static, Message> {
+    let active = app.task_board.task_board_worktree_pixel_office;
+    let action = (active || app.navigation_tabs.project_path.is_some())
+        .then(|| TaskBoardMessage::ToggleWorktreePixelOffice(!active).into());
+    let control = work_header_button(Icon::Person, active).on_press_maybe(action);
+    tooltip(control, text(i18n.__("员工看板")).size(12), tooltip::Position::Bottom)
+        .gap(7)
+        .padding(7)
+        .style(tooltip_dark_style)
+        .into()
+}
+
 fn actions_button(app: &App, i18n: I18n) -> Element<'_, Message> {
     let menu = WorkToolbarMenu::Actions;
     let open = app.task_board.work_toolbar_menu == Some(menu);
     let control = work_header_button(Icon::Sliders, open)
         .on_press(TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(menu)).into());
     if open {
-        return BelowOverlay::new(control, super::control::build_control_buttons(app))
+        return BelowOverlay::new(control, super::control::build_actions_menu(app))
             .show(true)
             .align_right(true)
             .within_window()

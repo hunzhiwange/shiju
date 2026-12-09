@@ -83,14 +83,16 @@ fn task_pool_office_recycles_available_slots_and_preserves_capacity() {
     ]));
     use crate::app::message::{TaskBoardMessage, task_board::update};
     app.task_board.task_board_worktree_desired_capacity = Some(17);
-    app.task_board.task_board_worktree_pixel_office = true;
+    app.navigation_tabs.screen = crate::app::Screen::TaskBoard;
+    let _ = update(&mut app, TaskBoardMessage::ToggleWorktreePixelOffice(true));
+    assert!(app.task_board.task_board_worktree_pixel_office);
     let _ =
         update(&mut app, TaskBoardMessage::RecycleWorktreeSlotPressed { slot_id: "busy".into() });
     assert!(!app.task_board.task_board_worktree_slot_recycle_in_flight);
     let _ =
         update(&mut app, TaskBoardMessage::RecycleWorktreeSlotPressed { slot_id: "dead".into() });
     assert!(app.task_board.task_board_worktree_slot_recycle_in_flight);
-    let _ = super::build_control_buttons(&app);
+    let _ = crate::app::views::task_board::view(&app);
     let _ = update(
         &mut app,
         TaskBoardMessage::WorktreeSlotRecycled { slot_id: "dead".into(), result: Ok(()) },
@@ -98,8 +100,18 @@ fn task_pool_office_recycles_available_slots_and_preserves_capacity() {
     assert!(!app.task_board.task_board_worktree_slot_recycle_in_flight);
     assert_eq!(app.task_board.task_board_worktree_desired_capacity, Some(17));
 
-    let _ = update(&mut app, TaskBoardMessage::ToggleWorktreePixelOffice(false));
+    use desktop_task_board::work_log::Event as WorkLogEvent;
+    let _ = update(&mut app, TaskBoardMessage::WorkLog(WorkLogEvent::Toggle));
     assert!(!app.task_board.task_board_worktree_pixel_office);
-    let _ = super::build_control_buttons(&app);
+    assert!(app.task_board.work_log.is_some());
+
+    let _ = update(&mut app, TaskBoardMessage::ToggleWorktreePixelOffice(true));
+    assert!(app.task_board.task_board_worktree_pixel_office);
+    assert!(app.task_board.work_log.is_none());
+
+    let _ = update(&mut app, TaskBoardMessage::SelectWorkView(
+        desktop_task_board::work_views::BuiltinWorkView::AllTasks,
+    ));
+    assert!(!app.task_board.task_board_worktree_pixel_office);
     assert_eq!(app.task_board.task_board_worktree_snapshot.as_ref().unwrap().slots.len(), 5);
 }

@@ -1,45 +1,4 @@
 #[test]
-fn start_and_stop_execution_toggle_executor_state_and_scan_cursors() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut app = crate::update::execution::ExecutionState {
-        project_path: &mut None,
-        task_board_settings: &mut Default::default(),
-        task_board_tasks: &mut Vec::new(),
-        task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
-        effects: Vec::new(),
-    };
-    (*app.project_path) = Some(directory.path().to_string_lossy().into_owned());
-    (*app.task_board_executor_running) = false;
-    (*app.task_board_last_log_flush_at_ms) = 99;
-    (*app.task_board_log_scan_cursor) = 3;
-    (*app.task_board_timeout_scan_cursor) = 4;
-    (*app.task_board_schedule_scan_cursor) = 5;
-
-    let _ = crate::update::execution::update(
-        &mut app,
-        crate::message::TaskBoardMessage::StartExecution,
-    );
-
-    assert!((*app.task_board_executor_running));
-    assert_eq!((*app.task_board_last_log_flush_at_ms), 0);
-    assert_eq!((*app.task_board_log_scan_cursor), 0);
-    assert_eq!((*app.task_board_timeout_scan_cursor), 0);
-    assert_eq!((*app.task_board_schedule_scan_cursor), 0);
-    assert!((*app.task_board_next_scheduler_tick_at_ms) > 0);
-
-    let _ =
-        crate::update::execution::update(&mut app, crate::message::TaskBoardMessage::StopExecution);
-
-    assert!(!(*app.task_board_executor_running));
-}
-#[test]
 fn execution_and_periodic_ticks_return_without_touching_state_when_disabled() {
     let mut app = crate::update::execution::ExecutionState {
         project_path: &mut None,
@@ -47,12 +6,6 @@ fn execution_and_periodic_ticks_return_without_touching_state_when_disabled() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 
@@ -78,12 +31,6 @@ fn in_flight_status_tick_filters_project_and_status_then_dedupes_log() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 
@@ -138,12 +85,6 @@ fn simulate_step_finishes_missing_running_task_without_status_change() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 
@@ -166,12 +107,6 @@ fn auto_merge_tick_requires_project_even_when_executor_is_running() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 
@@ -195,12 +130,6 @@ fn execute_task_without_project_marks_the_task_failed() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 
@@ -230,12 +159,6 @@ fn manual_execute_deduplicates_agent_scheduler_start_log() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 
@@ -274,12 +197,6 @@ fn agent_scheduler_wake_response_does_not_reserve_desktop_running_slot() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 
@@ -384,12 +301,6 @@ fn manual_execute_ignores_task_already_waiting_for_worktree() {
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
         task_board_executor_running: &mut false,
-        task_board_last_log_flush_at_ms: &mut 0,
-        task_board_log_scan_cursor: &mut 0,
-        task_board_timeout_scan_cursor: &mut 0,
-        task_board_schedule_scan_cursor: &mut 0,
-        task_board_next_scheduler_tick_at_ms: &mut 0,
-        next_deadline_ms: runtime_time::now_ms().saturating_add(1000),
         effects: Vec::new(),
     };
 

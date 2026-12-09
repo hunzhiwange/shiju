@@ -8,7 +8,8 @@ mod room_scene;
 mod summary;
 
 use iced::widget::{column, container, row, text};
-use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
+use iced::{Alignment, Border, Element, Length, Theme};
+use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 
 use desktop_task_model::{TaskStatus};
 use desktop_task_executor::executor::state::{WorktreePoolSnapshot, WorktreeSlotSnapshot, WorktreeState};
@@ -23,11 +24,7 @@ fn worktree_office_style(theme: &Theme) -> iced::widget::container::Style {
     let base = theme.palette().background;
     let is_dark = base.r + base.g + base.b < 1.5;
     iced::widget::container::Style {
-        background: Some(Background::Color(if is_dark {
-            p.background.weak.color.scale_alpha(0.16)
-        } else {
-            Color::from_rgba(0.95, 0.90, 0.76, 0.10)
-        })),
+        background: Some(theme.palette().text.scale_alpha(0.025).into()),
         border: Border {
             width: 1.0,
             color: p.background.strong.color.scale_alpha(if is_dark { 0.42 } else { 0.35 }),
@@ -148,6 +145,15 @@ pub(super) fn build_worktree_pixel_office<'a>(
     .spacing(4)
     .width(Length::Fill);
 
+    let recycle_status = app.task_board_worktree_slot_recycle_in_flight.then(|| {
+        let label = desktop_i18n::I18n::new(app.desktop_locale)
+            .format(
+                "正在回收 worktree%s",
+                &[super::helpers::running_dots(runtime_time::now_ms()).into()],
+            )
+            .expect("valid action template");
+        text(label).size(12).style(settings_muted_text_style)
+    });
     container(
         container(
             column![
@@ -174,6 +180,7 @@ pub(super) fn build_worktree_pixel_office<'a>(
                 .align_y(Alignment::Center),
                 summary_row,
                 task_status_summary,
+                recycle_status,
                 build_worktree_pixel_floor(app, snapshot, active_slots, maintenance_slots)
             ]
             .spacing(8)

@@ -8,7 +8,6 @@ mod helpers_tests;
 /// 仅持有被测领域字段，不启动桌面 App 或系统资源。
 #[derive(Default)]
 struct Fixture {
-    task_board_worktree_pixel_office: bool,
     task_board_clear_prompt_after_create: bool,
     task_board_close_after_create: bool,
     task_board_close_after_edit: bool,
@@ -227,7 +226,6 @@ fn projection_state(app: &mut Fixture) -> crate::update::projection::BoardProjec
 
 fn local_state(app: &mut Fixture) -> crate::update::local::LocalState<'_> {
     crate::update::local::LocalState {
-        worktree_pixel_office: &mut app.task_board_worktree_pixel_office,
         project_path: app.project_path.as_deref(),
         clear_prompt_after_create: &mut app.task_board_clear_prompt_after_create,
         close_after_create: &mut app.task_board_close_after_create,

@@ -8,12 +8,6 @@ pub struct ExecutionState<'a> {
     pub task_board_tasks: &'a mut Vec<Task>,
     pub task_board_executor: &'a mut desktop_task_executor::executor::state::TaskExecutorState,
     pub task_board_executor_running: &'a mut bool,
-    pub task_board_last_log_flush_at_ms: &'a mut u64,
-    pub task_board_log_scan_cursor: &'a mut usize,
-    pub task_board_timeout_scan_cursor: &'a mut usize,
-    pub task_board_schedule_scan_cursor: &'a mut usize,
-    pub task_board_next_scheduler_tick_at_ms: &'a mut u64,
-    pub next_deadline_ms: u64,
     pub effects: Vec<ExecutionEffect>,
 }
 pub enum WakeKind { Execution, Promote, Merge }
@@ -52,22 +46,6 @@ pub fn update(
     message: TaskBoardMessage,
 ) -> Vec<ExecutionEffect> {
     match message {
-    TaskBoardMessage::StartExecution => {
-        if !(*app.project_path).as_deref().is_some_and(|path| std::path::Path::new(path).is_dir()) {
-            return error_toast("项目目录不存在".to_string());
-        }
-        (*app.task_board_executor_running) = true;
-        (*app.task_board_last_log_flush_at_ms) = 0;
-        (*app.task_board_log_scan_cursor) = 0;
-        (*app.task_board_timeout_scan_cursor) = 0;
-        (*app.task_board_schedule_scan_cursor) = 0;
-        (*app.task_board_next_scheduler_tick_at_ms) = app.next_deadline_ms;
-        done(TaskBoardMessage::ExecutionTick)
-    },
-    TaskBoardMessage::StopExecution => {
-        (*app.task_board_executor_running) = false;
-        vec![]
-    }
         TaskBoardMessage::ExecutionTick => {
         // Logs are flushed by the host before borrowing this domain state.
 
@@ -145,6 +123,9 @@ pub fn update(
         vec![ExecutionEffect::ScheduleTick]
         },
         TaskBoardMessage::PromotePoolTasksTick => {
+            if !(*app.task_board_executor_running) {
+                return vec![];
+            }
             if (*app.project_path).is_none() {
                 return vec![ExecutionEffect::SchedulePromote];
             }

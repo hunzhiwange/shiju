@@ -26,7 +26,7 @@ mod postgres;
 pub mod resources;
 pub mod runs;
 mod scheduled;
-pub use scheduled::DueOneShotTask;
+pub use scheduled::AutomaticTaskCandidate;
 pub(super) mod schema;
 pub mod tasks;
 mod work_logs;

@@ -293,7 +293,6 @@ impl App {
         self.task_board.task_board_dragging = None;
         self.task_board.task_board_drag_pending = None;
         self.task_board.task_board_executor = crate::app::task::TaskExecutorState::new();
-        self.task_board.task_board_executor_running = false;
         self.task_board.task_board_next_scheduler_tick_at_ms = 0;
         self.task_board.task_board_next_auto_promote_tick_at_ms = 0;
         self.task_board.task_board_next_auto_merge_tick_at_ms = 0;

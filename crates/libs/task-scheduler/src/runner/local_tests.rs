@@ -805,6 +805,7 @@ fn task_pool_workspace_records_directory_artifact_without_git_slot() -> Result<(
 
 struct ResultExecutor {
     fail: bool,
+    releases: std::sync::Mutex<Vec<LocalAgentWorkspaceReleaseRequest>>,
 }
 
 impl LocalAgentExecutor for ResultExecutor {
@@ -823,6 +824,11 @@ impl LocalAgentExecutor for ResultExecutor {
         }
         Ok(LocalAgentExecutionOutput { raw_output: "finished".into() })
     }
+
+    fn release_workspace(&self, request: LocalAgentWorkspaceReleaseRequest) -> Result<()> {
+        self.releases.lock().expect("workspace releases lock").push(request);
+        Ok(())
+    }
 }
 
 fn run_result_task(path: &Path, fail: bool) -> Result<()> {
@@ -831,7 +837,8 @@ fn run_result_task(path: &Path, fail: bool) -> Result<()> {
     store.initialize_project(path)?;
     store.save_task_board_workflow(path, &crate::lifecycle_bridge_tests::workflow())?;
     store.create_task(path, finite_task(&task_id)?)?;
-    let outcome = LocalAgentRunner::new(&store, &ResultExecutor { fail })
+    let executor = ResultExecutor { fail, releases: std::sync::Mutex::new(Vec::new()) };
+    let outcome = LocalAgentRunner::new(&store, &executor)
         .run_once(
             path,
             LocalAgentRunnerRequest { task_id: task_id.clone(), now_ms: TimestampMs(1000) },
@@ -847,9 +854,14 @@ fn run_result_task(path: &Path, fail: bool) -> Result<()> {
         .find(|artifact| artifact.kind == "execution_result")
         .expect("execution result archived");
     assert_eq!(artifact.payload["success"], !fail);
+    let releases = executor.releases.lock().expect("workspace releases lock");
     if fail {
+        assert!(releases.is_empty());
         assert!(outcome.run.error_message.as_deref().unwrap().contains("execution failed"));
     } else {
+        assert_eq!(releases.len(), 1);
+        assert_eq!(releases[0].run_id, outcome.run.id);
+        assert_eq!(releases[0].task_id, task_id);
         assert_eq!(artifact.payload["output"], "finished");
     }
     assert_eq!(std::fs::read_to_string(path.join("generated.txt"))?, "agent artifact");

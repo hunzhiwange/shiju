@@ -230,16 +230,17 @@ fn worktree_log_preview_lines_normalizes_truncates_and_keeps_latest_three() {
 }
 
 #[test]
-fn task_pool_employee_summary_retains_unavailable_run() {
+fn task_pool_employee_summary_keeps_unavailable_agent_and_task() {
     let mut app = crate::control::test_support::TestApp::new().0;
     app.agent_entries.clear();
     let mut slot = slot(Some("history-task"));
     slot.agent_id = Some("deleted-agent".into());
-    slot.run_id = Some("history-run".into());
+    slot.run_id = Some("local-run-history".into());
     let summary = super::employee_summary(&app.view(), &slot);
     assert!(summary.contains("deleted-agent"));
     assert!(summary.contains("history-task"));
-    assert!(summary.contains("history-run"));
+    assert!(!summary.contains("run="));
+    assert!(!summary.contains("local-run-history"));
     assert!(!desktop_task_model::agent_activity::agent_available(
         "deleted-agent",
         &app.agent_entries

@@ -37,8 +37,8 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .layer(Extension(Arc::new(DraftRuntime) as Arc<dyn TaskCreationDraftRuntime>))
 }
 
-pub(crate) async fn run_one_shot_schedule() {
-    SCHEDULER.run_one_shot_schedule().await;
+pub(crate) async fn run_automatic_dispatch() {
+    SCHEDULER.run_automatic_dispatch().await;
 }
 
 fn router_with_gateway<S: Clone + Send + Sync + 'static>(

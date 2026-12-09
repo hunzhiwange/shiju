@@ -146,7 +146,7 @@ fn office_builds_all_worktree_state_groups() {
 #[tokio::test(flavor = "multi_thread")]
 async fn office_draws_all_worktree_state_groups() {
     let mut app = test_app();
-    app.window_size = (1440.0, 900.0);
+    app.viewport_width = 640.0;
     app.task_board_tasks = vec![
         task("pool", TaskStatus::Pool, false, false),
         task("running", TaskStatus::Running, false, false),
@@ -192,20 +192,16 @@ fn office_counts_visible_tasks_and_ignores_deleted_or_archived_tasks() {
 }
 
 #[test]
-fn task_pool_office_non_git_displays_agents_and_runs() {
-    let mut app = test_app();
-    let project = tempfile::tempdir().unwrap();
-    app.project_path = Some(project.path().to_string_lossy().into_owned());
-    app.project_is_git_repo = false;
-    app.task_board_worktree_pixel_office = true;
+fn task_pool_office_non_git_displays_agents_without_run_ids() {
+    let app = test_app();
     let mut employee = slot("logical-1", WorktreeState::Busy);
     employee.agent_id = Some("main".into());
     employee.run_id = Some("run-1".into());
     let summary = super::super::helpers::employee_summary(&app.view(), &employee);
-    assert!(summary.contains("run-1"));
+    assert!(!summary.contains("run-1"));
     assert!(summary.contains("main"));
-    app.task_board_worktree_snapshot = Some(snapshot(vec![employee]));
-    let _ = super::super::build_control_buttons(&app.view());
+    let snapshot = snapshot(vec![employee]);
+    let _ = build_worktree_pixel_office(&app.view(), &snapshot);
 }
 
 #[test]

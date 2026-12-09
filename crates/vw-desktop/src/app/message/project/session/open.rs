@@ -459,11 +459,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     app.git.selected_branch = completed.selected_branch;
                 }
                 app.workspace_state.project_is_git_repo = completed.is_git_repo;
-                if !app.workspace_state.project_is_git_repo
-                    && app.task_board.task_board_executor_running
-                {
-                    app.task_board.task_board_executor_running = false;
-                }
                 app.workspace_state.project_id = Some(completed.id);
                 #[cfg(not(target_arch = "wasm32"))]
                 if !app.workbench_projects.catalog()

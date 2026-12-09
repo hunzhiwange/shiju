@@ -40,8 +40,8 @@ fn build_worktree_room_scene<'a>(
         WorktreeState::Dead => i18n.__("停机"),
     };
     let props = worktree_room_props(slot.state);
-    let is_tight = app.window_size.0 < 1520.0;
-    let is_compact = app.window_size.0 < 1320.0;
+    let is_tight = app.viewport_width < 1520.0;
+    let is_compact = app.viewport_width < 1320.0;
     let ceiling_line = if is_compact {
         "╱──────────────────────────────╲"
     } else if is_tight {

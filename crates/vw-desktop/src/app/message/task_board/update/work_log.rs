@@ -1,6 +1,6 @@
 use super::{
-    close_task_detail, detail_mutation_pending, next_agent_scheduler_status_generation,
-    resolve_task_board_scheduler_scope,
+    detail_mutation_pending, next_agent_scheduler_status_generation, prepare_work_panel,
+    resolve_task_board_scheduler_scope, set_employee_panel,
 };
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::ToastKind;
@@ -244,17 +244,10 @@ fn open(app: &mut App) -> Task<Message> {
     }) else {
         return Task::none();
     };
-    let close_detail = close_task_detail(app);
-    let board = &mut app.task_board;
-    board.work_sidebar_opening_task = None;
-    board.work_search = None;
-    board.work_toolbar_menu = None;
-    board.work_sidebar_menu = None;
-    board.task_board_context_menu = None;
-    board.task_board_drag_pending = None;
-    board.task_board_dragging = None;
-    let state = board.work_log.insert(State::new(project));
-    Task::batch([close_detail, load(state)])
+    let close_employees = set_employee_panel(app, false);
+    let prepare = prepare_work_panel(app);
+    let state = app.task_board.work_log.insert(State::new(project));
+    Task::batch([close_employees, prepare, load(state)])
 }
 
 fn save(state: &mut State) -> Task<Message> {

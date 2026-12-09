@@ -24,6 +24,10 @@ pub(crate) struct SchedulerGatewayHost;
 impl task_scheduler::runner::gateway_executor::GatewayExecutorHost for SchedulerGatewayHost {
     type ContextHost = crate::tools::context::AgentContextHost;
 
+    async fn automatic_dispatch_enabled(tenant: &TenantScope) -> anyhow::Result<bool> {
+        Ok(crate::config::get_global_for_tenant_without_env(tenant).await?.scheduler.enabled)
+    }
+
     fn scope_execution<F: Future + Send>(future: F) -> impl Future<Output = F::Output> + Send {
         chatgpt::with_local(chatgpt::local(), future)
     }

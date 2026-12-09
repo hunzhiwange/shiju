@@ -77,6 +77,7 @@ fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> 
     let same_project = app.navigation_tabs.project_path.as_deref() == Some(path);
     let same_board = app.navigation_tabs.screen == Screen::TaskBoard && same_project;
     app.task_board.work_log = None;
+    let close_employees = set_employee_panel(app, false);
     app.task_board.work_sidebar_opening_task = None;
     let close_detail = close_task_detail(app);
     app.task_board.switch_work_view(BuiltinWorkView::AllTasks);
@@ -96,7 +97,7 @@ fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> 
     } else {
         app.task_board.work_project = None;
     }
-    iced::Task::batch([close_detail, open, work_project_activity::refresh_preview(app)])
+    iced::Task::batch([close_detail, close_employees, open, work_project_activity::refresh_preview(app)])
 }
 
 fn work_project_unavailable(app: &mut App) -> iced::Task<Message> {
@@ -133,6 +134,7 @@ pub(crate) fn activate_tab(app: &mut App, project_changed: bool) -> iced::Task<M
     let quick_actions = crate::app::views::task_board::modals::quick_actions::load_sidebar(app);
     iced::Task::batch([
         preferences,
+        execution_update::refresh_dispatch_config(app, None),
         project_previews,
         maybe_schedule_worktree_snapshot_refresh(app, true),
         sync_task_board_gateway_snapshot(path),
@@ -402,7 +404,15 @@ pub fn update(
             | TaskBoardMessage::TasksLoaded { .. }
             | TaskBoardMessage::Detail(taskboard::detail::Event::TaskFlagSaved { .. })
     );
-    let task = update_with_parent(app, message, None, DetailPresentation::Page);
+    let dispatch_tick = if matches!(&message, TaskBoardMessage::UiTick) {
+        execution_update::dispatch_tick(app)
+    } else {
+        iced::Task::none()
+    };
+    let task = iced::Task::batch([
+        dispatch_tick,
+        update_with_parent(app, message, None, DetailPresentation::Page),
+    ]);
     if reconcile || completing_detail_mutation && !detail_mutation_pending(app) {
         return iced::Task::batch([
             task,
@@ -428,6 +438,55 @@ fn close_task_detail(app: &mut App) -> iced::Task<Message> {
         );
     }
     iced::Task::none()
+}
+
+fn prepare_work_panel(app: &mut App) -> iced::Task<Message> {
+    let close_detail = close_task_detail(app);
+    let board = &mut app.task_board;
+    board.work_sidebar_opening_task = None;
+    board.work_search = None;
+    board.work_toolbar_menu = None;
+    board.work_sidebar_menu = None;
+    board.work_table_columns_menu = None;
+    board.task_board_context_menu = None;
+    board.task_board_drag_pending = None;
+    board.task_board_dragging = None;
+    board.close_list_bulk_picker();
+    super::advanced_filter::discard(board);
+    close_detail
+}
+
+fn set_employee_panel(app: &mut App, open: bool) -> iced::Task<Message> {
+    if app.task_board.task_board_worktree_pixel_office == open {
+        return iced::Task::none();
+    }
+    app.task_board.task_board_worktree_pixel_office = open;
+    app.save_desktop_preference("task_board_worktree_pixel_office", open.into())
+}
+
+fn toggle_employee_panel(app: &mut App, open: bool) -> iced::Task<Message> {
+    if !open {
+        return set_employee_panel(app, false);
+    }
+    let board = &app.task_board;
+    let detail_pending = if board.work_detail_inline {
+        detail_mutation_pending(app)
+    } else {
+        board.detail.write_pending()
+    };
+    if app.navigation_tabs.project_path.is_none()
+        || board.task_board_create_modal_open
+        || board.task_board_settings_modal_open
+        || detail_pending
+        || board.work_log.as_ref().is_some_and(|state| state.has_dialog())
+    {
+        return iced::Task::none();
+    }
+    let prepare = prepare_work_panel(app);
+    app.task_board.work_log = None;
+    let show = set_employee_panel(app, true);
+    let refresh = maybe_schedule_worktree_snapshot_refresh(app, true);
+    iced::Task::batch([prepare, show, refresh])
 }
 
 fn open_detailed_task(
@@ -553,6 +612,7 @@ fn update_with_parent(
         TaskBoardMessage::FormPrompt(event) => return form_prompt::update(app, event),
         TaskBoardMessage::Creation(event) => return creation::update(app, event),
         TaskBoardMessage::WorkLog(event) => return work_log::update(app, event),
+        TaskBoardMessage::ToggleWorktreePixelOffice(open) => return toggle_employee_panel(app, open),
         TaskBoardMessage::GanttSyncScroll { .. } | TaskBoardMessage::GanttHorizontalScrolled { .. } => {
             use iced::widget::operation::{AbsoluteOffset, scroll_to};
             use taskboard::board::{gantt_body_scroll_id, gantt_header_scroll_id};
@@ -771,7 +831,6 @@ fn update_with_parent(
             | TaskBoardMessage::OpenSettingsModal
             | TaskBoardMessage::EditTask(_)
             | TaskBoardMessage::CloseBoard
-            | TaskBoardMessage::ToggleWorktreePixelOffice(_)
     ) {
         app.task_board.work_toolbar_menu = None;
         app.task_board.work_table_columns_menu = None;
@@ -797,12 +856,7 @@ fn update_with_parent(
     }
     if opens_detail_page {
         app.task_board.work_sidebar_opening_task = None;
-        let opened_from_search = app.task_board.work_search.take().is_some();
-        if opened_from_search && app.task_board.task_board_worktree_pixel_office {
-            let board = update(app, TaskBoardMessage::ToggleWorktreePixelOffice(false));
-            let detail = update(app, message);
-            return iced::Task::batch([board, detail]);
-        }
+        app.task_board.work_search = None;
     }
     if app.task_board.task_board_viewing_logs.is_some()
         && (matches!(
@@ -823,8 +877,10 @@ fn update_with_parent(
             | TaskBoardMessage::CreateWorkView
     );
     let mut refresh_work_projects = iced::Task::none();
+    let mut close_employees = iced::Task::none();
     if returning_to_work_views {
         app.task_board.work_log = None;
+        close_employees = set_employee_panel(app, false);
         app.task_board.work_sidebar_opening_task = None;
         if app.task_board.work_project.take().is_some() {
             app.workflow_manager.close_project_drawer();
@@ -836,7 +892,7 @@ fn update_with_parent(
         }
     }
     if let Some(task) = super::work_view_prefs::update(app, &message) {
-        return iced::Task::batch([task, refresh_work_projects]);
+        return iced::Task::batch([task, close_employees, refresh_work_projects]);
     }
     match &message {
         TaskBoardMessage::ShowWorkToolbarMenu(menu) => {
@@ -1069,11 +1125,12 @@ fn update_with_parent(
         }
         TaskBoardMessage::SelectWorkView(view) => {
             app.task_board.switch_work_view(*view);
-            return if *view == BuiltinWorkView::AllTasks {
+            let refresh = if *view == BuiltinWorkView::AllTasks {
                 iced::Task::done(TaskBoardMessage::LoadTasks.into())
             } else {
                 refresh_work_projects
             };
+            return iced::Task::batch([close_employees, refresh]);
         }
         #[cfg(not(target_arch = "wasm32"))]
         TaskBoardMessage::OpenFromHome => {
@@ -1167,7 +1224,6 @@ fn update_with_parent(
     );
     let message = match taskboard::update::local::update_local(
         taskboard::update::local::LocalState {
-            worktree_pixel_office: &mut app.task_board.task_board_worktree_pixel_office,
             project_path: app.navigation_tabs.project_path.as_deref(),
             clear_prompt_after_create: &mut app.task_board.task_board_clear_prompt_after_create,
             close_after_create: &mut app.task_board.task_board_close_after_create,
@@ -1310,6 +1366,7 @@ fn update_with_parent(
     match &message {
         TaskBoardMessage::StartExecution
         | TaskBoardMessage::StopExecution
+        | TaskBoardMessage::SchedulerDispatchLoaded { .. }
         | TaskBoardMessage::ExecutionTick
         | TaskBoardMessage::AgentSchedulerExecutionWakeCompleted(_)
         | TaskBoardMessage::AgentSchedulerCommandInFlightStatusTick { .. }
@@ -1346,15 +1403,17 @@ fn update_with_parent(
             );
             let refresh_snapshot = maybe_schedule_worktree_snapshot_refresh(app, false);
             let work_projects = work_projects::refresh(app);
+            let dispatch_status = execution_update::refresh_dispatch_config(app, None);
             if let Some(project_path) = &app.navigation_tabs.project_path {
                 let path = project_path.clone();
                 return iced::Task::batch(vec![
                     refresh_snapshot,
+                    dispatch_status,
                     sync_task_board_gateway_snapshot(path),
                     work_projects,
                 ]);
             }
-            iced::Task::batch([refresh_snapshot, work_projects])
+            iced::Task::batch([refresh_snapshot, work_projects, dispatch_status])
         }
         TaskBoardMessage::TasksLoaded { project_path, tasks } => {
             if !task_board_project_matches(app, &project_path) {
@@ -2130,6 +2189,7 @@ fn apply_local_effect(
             }))
         }
         LocalEffect::OpenDetail(task) => {
+            let close_employees = set_employee_panel(app, false);
             let automatic = matches!(presentation, DetailPresentation::Inline { automatic: true });
             app.task_board.work_detail_inline = matches!(presentation, DetailPresentation::Inline { .. });
             app.task_board.work_detail_automatic = automatic;
@@ -2155,6 +2215,7 @@ fn apply_local_effect(
             #[cfg(not(target_arch = "wasm32"))]
             let quick_actions = crate::app::views::task_board::modals::quick_actions::load_sidebar(app);
             iced::Task::batch([
+                close_employees,
                 record_view,
                 load,
                 sync_logs,

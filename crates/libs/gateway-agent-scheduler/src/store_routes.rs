@@ -252,6 +252,10 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         self.store.initialize_project(&project_path).map_err(map_scheduler_error)?;
         let dispatch_lock = self.project_dispatch_lock(&project_path);
         let _dispatch_guard = dispatch_lock.lock().await;
+        let context = owned_scheduler_context(&project_path)?;
+        if !self.automatic_dispatch_enabled(&context).await? {
+            return Ok(wake_response_from_outcome(None));
+        }
         self.apply_policy_tick(None, &project_path, request.now_ms, false).await?;
         let max_concurrent = normalize_project_wake_max_concurrent(request.max_concurrent);
         let outcome = match ready_queued_finite_task(&self.store, &project_path, None)
@@ -259,7 +263,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         {
             Some(task) => {
                 self.run_local_task(
-                    owned_scheduler_context(&project_path)?,
+                    context,
                     task.id,
                     request.now_ms,
                     max_concurrent,
@@ -1267,12 +1271,14 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             {
                 tracing::warn!(%error, "scheduler periodic recovery failed");
             }
-            self.apply_policy_tick(
-                Some(project_id.as_str()),
-                &project_path,
-                request.now_ms,
-                request.auto_promote_pool_tasks,
-            ).await?;
+            if self.automatic_dispatch_enabled(&project_path).await? {
+                self.apply_policy_tick(
+                    Some(project_id.as_str()),
+                    &project_path,
+                    request.now_ms,
+                    request.auto_promote_pool_tasks,
+                ).await?;
+            }
         }
         let runs = self.fill_project_slots(
             &project_path,

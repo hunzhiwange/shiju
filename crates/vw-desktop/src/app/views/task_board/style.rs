@@ -1,12 +1,13 @@
 use crate::app::Message;
 use crate::app::components::system_settings_common::icon_svg;
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_segment_button_style,
 };
 use desktop_ui_controls::tooltip::tooltip_dark_style;
-use iced::widget::{button, container, svg, text, tooltip};
-use iced::{Border, Color, Element, Theme};
+use iced::widget::{button, container, row, svg, text, tooltip};
+use iced::{Alignment, Border, Color, Element, Font, Length, Padding, Theme};
 
 pub(super) const HEADER_HEIGHT: f32 = 48.0;
 pub(super) const PANEL_INSET: f32 = 18.0;
@@ -41,6 +42,42 @@ pub(super) fn sidebar_view_surface(
 
 pub(super) fn muted_icon(theme: &Theme, _: svg::Status) -> svg::Style {
     svg::Style { color: Some(theme.palette().text.scale_alpha(0.72)) }
+}
+
+pub(super) fn panel_heading(icon: Icon, title: &str) -> Element<'static, Message> {
+    let icon = container(icon_svg(icon, 17.0).style(muted_icon))
+        .center(32)
+        .style(|theme| outlined_surface(theme, 0.05, 8.0));
+    let title = container(SingleLineLabel::new(title.to_owned(), 20.0).font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }))
+        .width(Length::Fill)
+        .padding(Padding::ZERO.top(4));
+    row![icon, title].spacing(8).align_y(Alignment::Center).width(Length::Fill).into()
+}
+
+pub(super) fn dark_tooltip<'a>(
+    target: impl Into<Element<'a, Message>>,
+    label: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    tooltip(
+        target,
+        container(text(label).size(12).wrapping(text::Wrapping::WordOrGlyph))
+            .max_width(320)
+            .padding([5, 8])
+            .style(tooltip_dark_style),
+        tooltip::Position::Bottom,
+    )
+    .gap(5)
+    .padding(0)
+    .into()
+}
+
+pub(super) fn outlined_surface(theme: &Theme, tint: f32, radius: f32) -> container::Style {
+    let ink = theme.palette().text;
+    container::Style {
+        background: Some(ink.scale_alpha(tint).into()),
+        border: Border { color: ink.scale_alpha(0.11), width: 1.0, radius: radius.into() },
+        ..Default::default()
+    }
 }
 
 pub(super) fn create_button(theme: &Theme, status: button::Status) -> button::Style {

@@ -260,6 +260,7 @@ fn reset_task_board_project_state_clears_project_scoped_board_runtime() {
     app.task_board.task_board_tasks = vec![task.clone()];
     app.task_board.task_board_executor.start_task(&task.id);
     app.task_board.task_board_executor_running = true;
+    app.task_board.scheduler_dispatch_status_known = true;
     app.task_board.task_board_selected_tasks.insert(task.id.clone());
     app.task_board.task_board_viewing_logs = Some(task);
     app.task_board.task_board_worktree_snapshot_loading = true;
@@ -270,7 +271,8 @@ fn reset_task_board_project_state_clears_project_scoped_board_runtime() {
     assert!(!app.workspace_state.project_is_git_repo);
     assert!(app.task_board.task_board_tasks.is_empty());
     assert!(app.task_board.task_board_executor.running_tasks.is_empty());
-    assert!(!app.task_board.task_board_executor_running);
+    assert!(app.task_board.task_board_executor_running);
+    assert!(app.task_board.scheduler_dispatch_status_known);
     assert!(app.task_board.task_board_selected_tasks.is_empty());
     assert!(app.task_board.task_board_viewing_logs.is_none());
     assert!(!app.task_board.task_board_worktree_snapshot_loading);

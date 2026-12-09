@@ -29,10 +29,6 @@ pub fn drop_insert_index(tasks: &[Task], task_id: &str, to_status: desktop_task_
     Some(insert_at)
 }
 
-pub fn completed_task_ids(tasks: &[Task]) -> Vec<String> {
-    tasks.iter().filter(|task| !task.deleted && !task.archived && task.status == desktop_task_model::TaskStatus::Completed)
-        .map(|task| task.id.clone()).collect()
-}
 pub fn prepare_manual_merge_queue(tasks: &mut [Task]) -> Vec<String> {
     tasks.sort_by_key(|task| (task.priority, task.order));
     for task in tasks.iter_mut() {

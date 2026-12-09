@@ -1,4 +1,6 @@
-use super::style::{PANEL_INSET, SCROLL_INSET, muted_icon, quiet_action};
+use super::style::{
+    PANEL_INSET, SCROLL_INSET, dark_tooltip, muted_icon, outlined_surface, panel_heading, quiet_action,
+};
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
@@ -13,9 +15,8 @@ use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, primary_action_btn_style, settings_muted_text_style,
 };
-use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{
-    Space, button, column, container, hover, responsive, row, scrollable, stack, svg, text, tooltip,
+    Space, button, column, container, hover, responsive, row, scrollable, stack, svg, text,
 };
 use iced::{Alignment, Border, Color, Element, Font, Length, Padding, Theme};
 use std::cmp::Reverse;
@@ -141,14 +142,6 @@ fn header(
     compact: bool,
     loading: bool,
 ) -> Element<'static, Message> {
-    let heading_icon = container(icon_svg(Icon::Clock, 17.0).style(muted_icon))
-        .center(32)
-        .style(|theme: &Theme| outlined_surface(theme, 0.05, 8.0));
-    // The title glyphs sit slightly above the center of their line box.
-    let heading_title =
-        container(SingleLineLabel::new(i18n.__("工时记录").to_owned(), 20.0).font(semibold()))
-            .width(Length::Fill)
-            .padding(Padding::ZERO.top(4));
     let mut add_label =
         row![icon_svg(Icon::Plus, 14.0).style(primary_icon)].spacing(5).align_y(Alignment::Center);
     if !compact {
@@ -159,8 +152,7 @@ fn header(
     let add_button: Element<'_, Message> =
         if compact { dark_tooltip(add_button, i18n.__("记录工时")) } else { add_button.into() };
     row![
-        heading_icon,
-        heading_title,
+        panel_heading(Icon::Clock, i18n.__("工时记录")),
         add_button,
         icon_button(
             Icon::ArrowClockwise,
@@ -544,38 +536,12 @@ fn icon_button(
     )
 }
 
-fn dark_tooltip<'a>(
-    target: impl Into<Element<'a, Message>>,
-    label: impl text::IntoFragment<'a>,
-) -> Element<'a, Message> {
-    tooltip(
-        target,
-        container(text(label).size(12).wrapping(text::Wrapping::WordOrGlyph))
-            .max_width(320)
-            .padding([5, 8])
-            .style(tooltip_dark_style),
-        tooltip::Position::Bottom,
-    )
-    .gap(5)
-    .padding(0)
-    .into()
-}
-
 fn primary_icon(_: &Theme, _: svg::Status) -> svg::Style {
     svg::Style { color: Some(Color::WHITE) }
 }
 
 fn muted_surface(theme: &Theme) -> container::Style {
     container::Style { text_color: settings_muted_text_style(theme).color, ..Default::default() }
-}
-
-fn outlined_surface(theme: &Theme, tint: f32, radius: f32) -> container::Style {
-    let ink = theme.palette().text;
-    container::Style {
-        background: Some(ink.scale_alpha(tint).into()),
-        border: Border { color: ink.scale_alpha(0.11), width: 1.0, radius: radius.into() },
-        ..Default::default()
-    }
 }
 
 fn lane_surface(theme: &Theme, today: bool, weekend: bool) -> container::Style {

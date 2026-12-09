@@ -11,6 +11,9 @@ use iced::{
     mouse, window,
 };
 
+mod orb;
+pub use orb::activity_orb;
+
 const BUTTON_RADIUS: f32 = 8.0;
 const INSET: f32 = 0.85;
 const HALF_WIDTH: f32 = 0.70;
@@ -104,48 +107,51 @@ impl<Message> canvas::Program<Message> for BorderBeam {
             return Vec::new();
         }
 
-        let size = bounds.size();
-        let border = RoundedBorder::new(size);
-        let light_length = border.perimeter * 0.34;
-        let peak = border.perimeter * state.progress;
-        const PEAK_POSITION: f32 = 0.75;
-        const SUBDIVISIONS: u16 = 32;
-        let sample = |index| {
-            let portion = f32::from(index) / f32::from(SUBDIVISIONS);
-            let (point, normal) = border.sample(peak + (portion - PEAK_POSITION) * light_length);
-            let violet = Color::from_rgb8(146, 120, 241);
-            let tint = if portion <= PEAK_POSITION {
-                palette::mix(Color::from_rgb8(66, 194, 180), violet, portion / PEAK_POSITION)
-            } else {
-                palette::mix(
-                    violet,
-                    theme.palette().primary,
-                    (portion - PEAK_POSITION) / (1.0 - PEAK_POSITION),
-                )
-            };
-            let opacity = (portion / PEAK_POSITION).min((1.0 - portion) / (1.0 - PEAK_POSITION));
-            (point, normal * HALF_WIDTH, tint.scale_alpha(opacity))
-        };
-
-        let mut frame = Frame::new(renderer, size);
-        let mut previous = sample(0);
-        for index in 1..=SUBDIVISIONS {
-            let (from, from_normal, from_color) = previous;
-            let (to, to_normal, to_color) = sample(index);
-            // Adjacent strips share their edge and color as the light rounds each corner.
-            let strip = Path::new(|path| {
-                path.move_to(from + from_normal);
-                path.line_to(to + to_normal);
-                path.line_to(to - to_normal);
-                path.line_to(from - from_normal);
-                path.close();
-            });
-            let paint =
-                gradient::Linear::new(from, to).add_stop(0.0, from_color).add_stop(1.0, to_color);
-            frame.fill(&strip, Gradient::Linear(paint));
-            previous = (to, to_normal, to_color);
-        }
+        let mut frame = Frame::new(renderer, bounds.size());
+        draw_border_beam(&mut frame, theme, BUTTON_RADIUS, state.progress);
         vec![frame.into_geometry()]
+    }
+}
+
+fn draw_border_beam(frame: &mut Frame, theme: &Theme, radius: f32, progress: f32) {
+    let border = RoundedBorder::new(frame.size(), radius);
+    let light_length = border.perimeter * 0.34;
+    let peak = border.perimeter * progress;
+    const PEAK_POSITION: f32 = 0.75;
+    const SUBDIVISIONS: u16 = 32;
+    let sample = |index| {
+        let portion = f32::from(index) / f32::from(SUBDIVISIONS);
+        let (point, normal) = border.sample(peak + (portion - PEAK_POSITION) * light_length);
+        let violet = Color::from_rgb8(146, 120, 241);
+        let tint = if portion <= PEAK_POSITION {
+            palette::mix(Color::from_rgb8(66, 194, 180), violet, portion / PEAK_POSITION)
+        } else {
+            palette::mix(
+                violet,
+                theme.palette().primary,
+                (portion - PEAK_POSITION) / (1.0 - PEAK_POSITION),
+            )
+        };
+        let opacity = (portion / PEAK_POSITION).min((1.0 - portion) / (1.0 - PEAK_POSITION));
+        (point, normal * HALF_WIDTH, tint.scale_alpha(opacity))
+    };
+
+    let mut previous = sample(0);
+    for index in 1..=SUBDIVISIONS {
+        let (from, from_normal, from_color) = previous;
+        let (to, to_normal, to_color) = sample(index);
+        // Adjacent strips share their edge and color as the light rounds each corner.
+        let strip = Path::new(|path| {
+            path.move_to(from + from_normal);
+            path.line_to(to + to_normal);
+            path.line_to(to - to_normal);
+            path.line_to(from - from_normal);
+            path.close();
+        });
+        let paint =
+            gradient::Linear::new(from, to).add_stop(0.0, from_color).add_stop(1.0, to_color);
+        frame.fill(&strip, Gradient::Linear(paint));
+        previous = (to, to_normal, to_color);
     }
 }
 
@@ -156,9 +162,9 @@ struct RoundedBorder {
 }
 
 impl RoundedBorder {
-    fn new(size: Size) -> Self {
+    fn new(size: Size, radius: f32) -> Self {
         let size = Size::new(size.width - 2.0 * INSET, size.height - 2.0 * INSET);
-        let radius = (BUTTON_RADIUS - INSET).min(size.width.min(size.height) * 0.5);
+        let radius = (radius - INSET).min(size.width.min(size.height) * 0.5);
         let perimeter = 2.0 * (size.width + size.height - 4.0 * radius) + TAU * radius;
         Self { size, radius, perimeter }
     }

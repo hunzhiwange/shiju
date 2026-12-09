@@ -24,8 +24,27 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.project_path = Some(directory.path().to_string_lossy().into_owned());
     app.workspace_state.project_is_git_repo = false;
-    let _ = super::update(&mut app, super::TaskBoardMessage::StartExecution);
-    assert!(app.task_board.task_board_executor_running);
+    async fn change_dispatch(app: &mut crate::app::App, enabled: bool) {
+        use iced_runtime::futures::futures::StreamExt;
+        use super::TaskBoardMessage;
+
+        let message = if enabled { TaskBoardMessage::StartExecution } else { TaskBoardMessage::StopExecution };
+        let task = super::update(app, message);
+        let mut stream = iced_runtime::task::into_stream(task).unwrap();
+        let response = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next())
+            .await
+            .unwrap();
+        let Some(iced_runtime::Action::Output(crate::app::Message::TaskBoard(response))) = response else {
+            panic!("expected global scheduler status");
+        };
+        assert!(matches!(&response, TaskBoardMessage::SchedulerDispatchLoaded {
+            result: Ok(actual), ..
+        } if *actual == enabled));
+        let _ = super::update(app, response);
+        assert!(app.task_board.scheduler_dispatch_status_known);
+        assert_eq!(app.task_board.task_board_executor_running, enabled);
+    }
+    change_dispatch(&mut app, false).await;
     for status in [crate::app::task::TaskStatus::Pending, crate::app::task::TaskStatus::Failed] {
         let mut task = crate::app::task::Task::new(1);
         task.status = status;
@@ -47,6 +66,7 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
             _ => panic!("expected scheduler status output"),
         }
     }
+    change_dispatch(&mut app, true).await;
     app.task_board.task_board_settings.max_concurrent = 7;
     let tick = super::update(&mut app, super::TaskBoardMessage::ExecutionTick);
     let mut stream = iced_runtime::task::into_stream(tick).unwrap();
@@ -54,6 +74,10 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
         tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await.unwrap();
     }
     let requests = gateway.finish();
+    let updates: Vec<_> = requests.iter().filter_map(|(path, body)| {
+        (path == "/v1/global/config").then(|| body["scheduler"]["enabled"].as_bool()).flatten()
+    }).collect();
+    assert_eq!(updates, vec![false, true]);
     assert!(
         requests
             .iter()
@@ -329,6 +353,7 @@ impl DesktopRecordingGateway {
             use serde_json::json;
             use std::io::{Read, Write};
             let mut requests: Vec<(String, serde_json::Value)> = Vec::new();
+            let mut scheduler_enabled = true;
             while !done.load(std::sync::atomic::Ordering::SeqCst) {
                 let Ok((mut stream, _)) = listener.accept() else {
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -366,7 +391,14 @@ impl DesktopRecordingGateway {
                 let path =
                     headers.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_string();
                 let mut status = "200 OK";
-                let response = if path.ends_with("/tasks/draft") {
+                let response = if path == "/v1/global/config" {
+                    if let Some(enabled) = body["scheduler"]["enabled"].as_bool() {
+                        scheduler_enabled = enabled;
+                        serde_json::Value::Null
+                    } else {
+                        json!({"scheduler": {"enabled": scheduler_enabled}})
+                    }
+                } else if path.ends_with("/tasks/draft") {
                     let mut preview = task_board_handoff_fixture()["preview"].clone();
                     if body["use_plan_skill"] != true {
                         preview["children"] = json!([]);

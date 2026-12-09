@@ -211,7 +211,6 @@ pub enum TaskBoardMessage {
     TaskUpdated(Task),
     TaskDeleted(String),
     TaskArchived(String),
-    ArchiveCompletedTasks,
     ToggleTaskSelection {
         task_id: String,
         selected: bool,
@@ -351,6 +350,11 @@ pub enum TaskBoardMessage {
     SetPrSubmittedStallTimeoutSeconds(u32),
     StartExecution,
     StopExecution,
+    SchedulerDispatchLoaded {
+        request: u64,
+        changing: bool,
+        result: Result<bool, String>,
+    },
     ExecutionTick,
     WorktreePoolMaintained {
         project_path: String,

@@ -81,6 +81,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.session_state.gateway_user_generation = app.session_state.gateway_user_generation.wrapping_add(1);
         app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
         app.session_state.active_session_id = None;
+        app.session_state.parked_project_tab_sessions.clear();
         app.session_state.session_view_cache.gateway_changed();
         app.session_state.session_chat_cache.clear();
         app.session_state.session_chat_message_id_cache.clear();

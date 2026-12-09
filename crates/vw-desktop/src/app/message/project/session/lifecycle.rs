@@ -161,6 +161,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         }
         ProjectMessage::SessionPinSaved(key, result) => Some(app.apply_session_pin(key, result)),
         ProjectMessage::SessionArchivePressed(id) => {
+            app.session_state.parked_project_tab_sessions.retain(|_, session| session != &id);
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(runtime) = app.session_state.session_runtime_states.get_mut(&id) {
                 for panel in runtime.mcp_app_panels.drain(..) {
@@ -236,6 +237,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             ]))
         }
         ProjectMessage::SessionDeletePressed(id) => {
+            app.session_state.parked_project_tab_sessions.retain(|_, session| session != &id);
             app.workspace_state.session_menu_id = None;
             app.workspace_state.session_menu_anchor = None;
             app.popover_visibility.session_actions = false;

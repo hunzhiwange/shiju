@@ -261,6 +261,7 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     SessionsLoaded(Result<Vec<session_info::Info>, String>),
     SessionBootstrapLoaded {
         gateway_user_generation: u64,
+        restore_tab_at_generation: Option<u64>,
         project_path: Option<String>,
         result: Result<Vec<session_info::Info>, String>,
         previews: std::collections::HashMap<String, String>,

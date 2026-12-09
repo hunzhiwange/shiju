@@ -59,6 +59,24 @@ impl App {
         &mut self,
         path: Option<String>,
     ) -> iced::Task<crate::app::Message> {
+        self.reload_project_sessions(path, self.workspace_state.project_id.clone(), None)
+    }
+
+    pub(crate) fn reload_sessions_for_tab(
+        &mut self,
+        path: Option<String>,
+        restore_tab_at_generation: Option<u64>,
+    ) -> iced::Task<crate::app::Message> {
+        // The workspace project ID may still belong to the tab we just left.
+        self.reload_project_sessions(path, None, restore_tab_at_generation)
+    }
+
+    fn reload_project_sessions(
+        &mut self,
+        path: Option<String>,
+        project_id: Option<String>,
+        restore_tab_at_generation: Option<u64>,
+    ) -> iced::Task<crate::app::Message> {
         self.session_state.archived_session_ids.clear();
         self.session_state.sessions.clear();
         self.session_state.input_popovers.close_recommendation_menus();
@@ -76,7 +94,6 @@ impl App {
         }
         let path_clone = path.clone();
         let gateway_user_generation = self.session_state.gateway_user_generation;
-        let project_id = self.workspace_state.project_id.clone();
         let endpoint = crate::app::config::gateway_client_endpoint();
 
         iced::Task::perform(
@@ -97,6 +114,7 @@ impl App {
                 Ok((sessions, previews, archived_session_ids)) => crate::app::Message::Project(
                     crate::app::message::project::ProjectMessage::SessionBootstrapLoaded {
                         gateway_user_generation,
+                        restore_tab_at_generation,
                         project_path: path.clone(),
                         result: Ok(sessions),
                         previews,
@@ -106,6 +124,7 @@ impl App {
                 Err(err) => crate::app::Message::Project(
                     crate::app::message::project::ProjectMessage::SessionBootstrapLoaded {
                         gateway_user_generation,
+                        restore_tab_at_generation,
                         project_path: path,
                         result: Err(err.to_string()),
                         previews: std::collections::HashMap::new(),

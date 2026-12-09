@@ -20,6 +20,7 @@ pub(crate) fn open_session_draft(
     project_path: String,
     directory: String,
 ) -> iced::Task<Message> {
+    app.session_state.parked_project_tab_sessions.remove(&project_path);
     let terminal = restore_chat_terminal(app, &project_path);
     app.session_state.session_view_cache.navigation_generation += 1;
     app.cache_active_session_chat();
@@ -82,6 +83,7 @@ pub(crate) fn open_project_session(
     {
         return app.show_localized_toast(crate::app::state::ToastKind::Error, "请登录识矩并连接本机网关后重开会话", vec![]);
     }
+    app.session_state.parked_project_tab_sessions.remove(&project_path);
     app.session_state.session_view_cache.navigation_generation += 1;
     app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
     app.session_state.input_popovers.close_recommendation_menus();
@@ -316,6 +318,40 @@ fn restore_chat_terminal(app: &mut App, project_path: &str) -> iced::Task<Messag
     iced::Task::none()
 }
 
+fn take_project_tab_session(
+    app: &mut App,
+    project_path: Option<&str>,
+    generation: Option<u64>,
+    sessions: &[Info],
+    archived: &std::collections::HashSet<String>,
+) -> Option<(String, String, Option<Info>)> {
+    let path = project_path?;
+    if generation != Some(app.session_state.session_view_cache.navigation_generation)
+        || app.navigation_tabs.project_path.as_deref() != Some(path)
+        || app.navigation_tabs.screen != Screen::Project
+        || crate::app::message::view::panel::tabs::active_work_resource_tab(app).is_some()
+        || app.session_state.active_session_id.is_some()
+    {
+        return None;
+    }
+    let id = app.session_state.parked_project_tab_sessions.remove(path)?;
+    let info = sessions.iter().find(|info| info.id == id);
+    if archived.contains(&id) || info.is_some_and(|info| info.time.archived.is_some()) {
+        return None;
+    }
+    if let Some(info) =
+        info.filter(|info| info.is_user_navigable() && !info.directory.trim().is_empty())
+    {
+        return Some((path.to_owned(), id, Some(info.clone())));
+    }
+    let local_draft = info.is_none_or(Info::is_first_response_pending)
+        && app.session_state.session_runtime_states.get(&id).is_some_and(|runtime| {
+            runtime.has_reopenable_draft()
+                && runtime.draft.as_ref().is_some_and(|draft| draft.project_path == path)
+        });
+    local_draft.then(|| (path.to_owned(), id, None))
+}
+
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     use desktop_workspace::project_message::session::overlay;
     let overlay_event = match &message {
@@ -427,6 +463,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         ProjectMessage::SessionsLoaded(res) => Some(update_lists(app, ListEvent::Loaded(res))),
         ProjectMessage::SessionBootstrapLoaded {
             gateway_user_generation,
+            restore_tab_at_generation,
             project_path,
             result,
             previews,
@@ -435,11 +472,29 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             if gateway_user_generation != app.session_state.gateway_user_generation {
                 return Some(iced::Task::none());
             }
-            Some(update_lists(
+            let restore = result.as_ref().ok().and_then(|sessions| {
+                take_project_tab_session(
+                    app,
+                    project_path.as_deref(),
+                    restore_tab_at_generation,
+                    sessions,
+                    &archived_session_ids,
+                )
+            });
+            let lists = update_lists(
                 app,
-                ListEvent::Bootstrap { project_path, result, previews, archived: archived_session_ids },
-            ))
-        },
+                ListEvent::Bootstrap {
+                    project_path,
+                    result,
+                    previews,
+                    archived: archived_session_ids,
+                },
+            );
+            let reopen = restore.map_or_else(iced::Task::none, |(path, id, info)| {
+                open_project_session(app, path, id, info, None)
+            });
+            Some(iced::Task::batch([lists, reopen]))
+        }
         ProjectMessage::ProjectInfoLoaded(res) => {
             if let Ok(loaded) = res {
                 let Some(completed) = session_open::complete_project(

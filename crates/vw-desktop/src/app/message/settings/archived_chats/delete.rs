@@ -7,6 +7,7 @@ pub(super) fn sync_deleted_sessions(app: &mut App, ids: &[String]) {
         app.session_state.session_view_cache.navigation_generation += 1;
     }
     app.session_state.sessions.retain(|row| !ids.contains(&row.id));
+    app.session_state.parked_project_tab_sessions.retain(|_, id| !ids.contains(id));
     for rows in app.workspace_state.project_sessions.values_mut() {
         rows.retain(|row| !ids.contains(&row.id));
     }

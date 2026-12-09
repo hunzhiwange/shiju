@@ -135,6 +135,62 @@ fn chat_message(content: &str) -> crate::app::models::ChatMessage {
     }
 }
 
+#[test]
+fn project_tab_restores_its_chat_and_ignores_a_previous_visit() {
+    use crate::app::message::{ProjectMessage, ViewMessage};
+    use crate::app::{AppTab, Message, Screen};
+
+    let mut app = app();
+    let a = "/tmp/project";
+    let b = "/tmp/other-project";
+    for (id, path) in [("a", a), ("b", b)] {
+        app.navigation_tabs.open_tabs.push(AppTab {
+            id: id.into(),
+            title: id.into(),
+            screen: Screen::Project,
+            project_path: Some(path.into()),
+        });
+    }
+    let select = |app: &mut crate::app::App, id: &str| {
+        let _ = app.update(Message::View(ViewMessage::TabSelected(id.into())));
+        app.session_state.session_view_cache.navigation_generation
+    };
+    let session = session_info("session-a", 0, 0);
+    let _ = select(&mut app, "a");
+    let _ = super::open_project_session(
+        &mut app,
+        a.into(),
+        session.id.clone(),
+        Some(session.clone()),
+        None,
+    );
+    app.chat_view.chat = vec![chat_message("original conversation")];
+    app.chat_view.chat_message_ids = vec![None];
+    app.chat_view.active_session_view_state.ui_preparing = false;
+
+    let _ = select(&mut app, "b");
+    assert!(app.session_state.active_session_id.is_none());
+    let first_return = select(&mut app, "a");
+    let _ = app.update(Message::View(ViewMessage::GoHome));
+    let second_return = select(&mut app, "a");
+
+    let gateway_user_generation = app.session_state.gateway_user_generation;
+    let bootstrap = |generation| Message::Project(ProjectMessage::SessionBootstrapLoaded {
+        gateway_user_generation,
+        restore_tab_at_generation: Some(generation),
+        project_path: Some(a.into()),
+        result: Ok(vec![session.clone()]),
+        previews: Default::default(),
+        archived_session_ids: Default::default(),
+    });
+    let _ = app.update(bootstrap(first_return));
+    assert!(app.session_state.active_session_id.is_none());
+
+    let _ = app.update(bootstrap(second_return));
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("session-a"));
+    assert_eq!(app.chat_view.chat[0].content, "original conversation");
+}
+
 fn ui_store_session(id: &str, message_ids: Vec<Option<String>>) -> crate::app::models::ChatSession {
     crate::app::models::ChatSession {
         id: id.to_string(),

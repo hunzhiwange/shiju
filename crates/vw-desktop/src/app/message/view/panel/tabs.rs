@@ -127,12 +127,44 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     if closes_task_board {
         task_board::close_tab(app);
     }
-    let task_board_project_changed = match &update.effect {
+    let project_changed = match &update.effect {
         Some(
-            domain::Effect::TabSelected { previous_project_path, .. }
+            domain::Effect::GoHome { previous_project_path }
+            | domain::Effect::TabSelected { previous_project_path, .. }
             | domain::Effect::TabClosed { previous_project_path },
-        ) => previous_project_path != &app.navigation_tabs.project_path,
+        ) => {
+            let changed = previous_project_path != &app.navigation_tabs.project_path;
+            if changed
+                && let Some(path) = previous_project_path
+                && let Some(id) = app.session_state.active_session_id.clone()
+            {
+                app.session_state
+                    .parked_project_tab_sessions
+                    .insert(path.clone(), id);
+                app.stash_active_session_view();
+            }
+            changed
+        }
         _ => false,
+    };
+    let restore_tab_at_generation = (selects_tab
+        && app.navigation_tabs.screen == Screen::Project
+        && active_work_resource_tab(app).is_none()
+        && app.session_state.active_session_id.is_none()
+        && app.navigation_tabs.project_path.as_ref().is_some_and(|path| {
+            app.session_state.parked_project_tab_sessions.contains_key(path)
+        }))
+    .then_some(app.session_state.session_view_cache.navigation_generation);
+    let reload = if project_changed
+        || restore_tab_at_generation.is_some()
+        || matches!(&update.effect, Some(domain::Effect::GoHome { .. }))
+    {
+        app.reload_sessions_for_tab(
+            app.navigation_tabs.project_path.clone(),
+            restore_tab_at_generation,
+        )
+    } else {
+        Task::none()
     };
     if selects_tab
         && app.navigation_tabs.screen == Screen::Preview
@@ -147,7 +179,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let task = update.task.map(|()| Message::None);
     let effect = match update.effect {
         Some(domain::Effect::GoHome { previous_project_path }) => {
-            let project_changed = previous_project_path.is_some();
             if project_changed {
                 app.reset_task_board_project_state();
             }
@@ -155,7 +186,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             app.workspace_state.project_id = None;
             Task::batch(vec![
                 crate::app::message::terminal::reap_retired_task(app),
-                app.reload_sessions_for_project(None),
                 if project_changed {
                     app.reload_project_chat_preferences(true)
                 } else {
@@ -164,7 +194,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             ])
         }
         Some(domain::Effect::TabSelected { id, previous_project_path }) => {
-            if previous_project_path != app.navigation_tabs.project_path {
+            if project_changed {
                 app.reset_task_board_project_state();
             }
             app.switch_project_terminal(
@@ -172,11 +202,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 app.navigation_tabs.project_path.clone(),
             );
             let reap_task = crate::app::message::terminal::reap_retired_task(app);
-            if previous_project_path != app.navigation_tabs.project_path {
-                let reload_task =
-                    app.reload_sessions_for_project(app.navigation_tabs.project_path.clone());
+            if project_changed {
                 let preferences = app.reload_project_chat_preferences(true);
-                let mut tasks = vec![reap_task, reload_task, preferences];
+                let mut tasks = vec![reap_task, preferences];
                 if let Some(path) = app.navigation_tabs.project_path.clone() {
                     tasks.push(Task::done(Message::Git(
                         crate::app::message::GitMessage::RefreshGitPanelData,
@@ -234,22 +262,20 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 app.navigation_tabs.project_path.clone(),
             );
             tasks.push(crate::app::message::terminal::reap_retired_task(app));
-            if previous_project_path != app.navigation_tabs.project_path {
+            if project_changed {
                 app.reset_task_board_project_state();
-                tasks.push(
-                    app.reload_sessions_for_project(app.navigation_tabs.project_path.clone()),
-                );
                 tasks.push(app.reload_project_chat_preferences(true));
             }
             Task::batch(tasks)
         }
         _ => Task::none(),
     };
+    let effect = Task::batch([reload, effect]);
     if selects_tab && task_board_active {
         return Task::batch([
             task,
             effect,
-            task_board::activate_tab(app, task_board_project_changed),
+            task_board::activate_tab(app, project_changed),
         ]);
     }
     #[cfg(not(target_arch = "wasm32"))]

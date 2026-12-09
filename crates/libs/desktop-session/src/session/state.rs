@@ -54,6 +54,8 @@ pub struct State<R, S> {
     pub session_previews: HashMap<String, String>,
     /// 当前活跃会话的唯一标识符
     pub active_session_id: Option<String>,
+    /// 离开项目标签页时保留的选中会话，按项目路径索引。
+    pub parked_project_tab_sessions: HashMap<String, String>,
     /// 会话聊天消息缓存（会话 ID -> 消息列表）
     pub session_chat_cache: HashMap<String, super::cache::SharedChatMessages>,
     pub gateway_user_generation: u64,
@@ -146,6 +148,7 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
             sessions: Vec::new(),
             session_previews: HashMap::new(),
             active_session_id: None,
+            parked_project_tab_sessions: HashMap::new(),
             session_chat_cache: HashMap::new(),
             gateway_user_generation: 0,
             session_view_cache: super::view_cache::SessionViewCache::<S>::new(),

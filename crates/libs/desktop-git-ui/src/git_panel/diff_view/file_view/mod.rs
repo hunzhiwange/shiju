@@ -11,6 +11,7 @@ pub mod gaps;
 pub mod hunk_ops;
 pub mod standard;
 pub mod start_end;
+mod file_header;
 const DIFF_LINE_SELECT_WIDTH: f32 = 18.0;
 
 pub fn diff_line_select_button<Message: Clone + 'static>(
@@ -58,7 +59,6 @@ mod start_end_tests;
 use desktop_assets::assets::Icon;
 use crate::DiffTheme;
 use super::DiffMessage as Message;
-use crate::git_panel::panel_layout::is_dark_theme;
 use crate::git_panel::ui::{secondary_action_button_style, small_plain_icon_button};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -394,12 +394,16 @@ pub fn view_file(
         let action_bar =
             row![file_menu].width(Length::Fixed(28.0)).align_y(iced::Alignment::Center);
 
+        let read_only = render_ctx.read_only;
         let expand_toggle = button(title_with_stats)
             .width(Length::FillPortion(1))
             .padding(0)
             .on_press_maybe(show_text_diff.then(|| Message::ToggleExpandFile(file.to_owned())))
-            .style(|theme, status| {
+            .style(move |theme, status| {
                 let mut style = secondary_action_button_style(theme, status);
+                if !read_only && status == button::Status::Hovered {
+                    style.background = None;
+                }
                 style.border.radius = 6.0.into();
                 style
             });
@@ -442,28 +446,7 @@ pub fn view_file(
             .width(Length::Fill)
             .align_y(iced::Alignment::Center);
 
-        let header = container(content).width(Length::Fill).padding([4, 10]).style(move |theme| {
-            let ext = theme.extended_palette();
-            let is_dark = is_dark_theme(theme);
-            let row_tint = match status {
-                FileStatus::Deleted => ext.danger.base.color,
-                FileStatus::Added | FileStatus::Untracked => ext.success.base.color,
-                FileStatus::Modified | FileStatus::Renamed => ext.primary.base.color,
-                FileStatus::Unknown => ext.background.strong.color,
-            };
-            let opacity = if expanded && show_text_diff {
-                if is_dark { 0.18 } else { 0.10 }
-            } else {
-                if is_dark { 0.07 } else { 0.035 }
-            };
-            container::Style {
-                background: Some(row_tint.scale_alpha(opacity).into()),
-                border: Border { radius: 8.0.into(), ..Default::default() },
-                ..Default::default()
-            }
-        });
-
-        header.into()
+        file_header::view(content.into(), status, expanded && show_text_diff, read_only)
     };
 
     if expanded && show_text_diff {

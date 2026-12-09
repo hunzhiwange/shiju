@@ -254,7 +254,7 @@ fn schedule_agent_scheduler_status_followup_ticks(
     if taskboard::update::projection::should_schedule_merge(
         &app.task_board.task_board_settings,
         updated_tasks,
-        app.task_board.task_board_executor_running,
+        app.task_board.scheduler_dispatch_enabled == Some(true),
     ) {
         schedule_auto_merge_tick_with_deadline(app)
     } else {
@@ -1722,7 +1722,7 @@ fn update_with_parent(
             let messages = taskboard::update::bulk::move_completion_messages(
                 &result,
                 target_status,
-                app.task_board.task_board_executor_running,
+                app.task_board.scheduler_dispatch_enabled == Some(true),
             );
             if let Err(error) = result {
                 app.push_notification(error);

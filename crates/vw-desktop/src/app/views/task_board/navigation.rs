@@ -70,7 +70,7 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
         ),
         scheduler_status(
             i18n,
-            board.scheduler_dispatch_status_known.then_some(board.task_board_executor_running),
+            board.scheduler_dispatch_enabled,
             board.scheduler_dispatch_request.is_some(),
         ),
         Space::new().height(Length::Fill),

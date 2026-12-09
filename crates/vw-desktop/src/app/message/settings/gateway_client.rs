@@ -45,8 +45,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.task_board.work_sidebar_opening_task = None;
         app.task_board.clear_work_project_snapshots();
         app.task_board.work_snapshot_project_id = None;
-        app.task_board.task_board_executor_running = false;
-        app.task_board.scheduler_dispatch_status_known = false;
+        app.task_board.scheduler_dispatch_enabled = None;
         app.task_board.scheduler_dispatch_request = None;
         app.task_board.scheduler_dispatch_refresh_at_ms = 0;
         app.task_board.task_board_workflow_generation =

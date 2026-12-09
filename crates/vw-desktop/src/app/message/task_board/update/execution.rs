@@ -60,7 +60,7 @@ pub(super) fn update(app: &mut crate::app::App, message: TaskBoardMessage) -> ic
         task_board_settings: &mut app.task_board.task_board_settings,
         task_board_tasks: &mut app.task_board.task_board_tasks,
         task_board_executor: &mut app.task_board.task_board_executor,
-        task_board_executor_running: &mut app.task_board.task_board_executor_running,
+        automatic_dispatch_enabled: app.task_board.scheduler_dispatch_enabled == Some(true),
         effects: vec![],
     };
     let result = taskboard::update::execution::update(&mut state, message);
@@ -82,7 +82,6 @@ pub(super) fn update(app: &mut crate::app::App, message: TaskBoardMessage) -> ic
                 }
             },
             ExecutionEffect::Maintain(path) => tasks.push(schedule_worktree_pool_maintenance(app, &path, 0)),
-            ExecutionEffect::ScheduleTick => {}
             ExecutionEffect::SchedulePromote => tasks.push(schedule_auto_promote_tick_with_deadline(app)),
             ExecutionEffect::ScheduleMerge => tasks.push(schedule_auto_merge_tick_with_deadline(app)),
             ExecutionEffect::SyncStatus(path) => tasks.push(sync_agent_scheduler_status(path)),
@@ -95,11 +94,11 @@ pub(super) fn update(app: &mut crate::app::App, message: TaskBoardMessage) -> ic
             })),
             ExecutionEffect::WakeCompleted(kind) => {
                 tasks.push(sync_agent_scheduler_status_for_current_project(app));
-                tasks.push(match kind {
-                    WakeKind::Execution => iced::Task::none(),
-                    WakeKind::Promote => schedule_auto_promote_tick_with_deadline(app),
-                    WakeKind::Merge => schedule_auto_merge_tick_with_deadline(app),
-                });
+                match kind {
+                    WakeKind::Execution => {}
+                    WakeKind::Promote => tasks.push(schedule_auto_promote_tick_with_deadline(app)),
+                    WakeKind::Merge => tasks.push(schedule_auto_merge_tick_with_deadline(app)),
+                }
             }
         }
     }
@@ -113,7 +112,7 @@ pub(super) fn dispatch_tick(app: &mut App) -> iced::Task<Message> {
     } else {
         iced::Task::none()
     };
-    let wake = if app.task_board.task_board_executor_running
+    let wake = if app.task_board.scheduler_dispatch_enabled == Some(true)
         && app.navigation_tabs.project_path.is_some()
         && now >= app.task_board.task_board_next_scheduler_tick_at_ms
     {
@@ -160,16 +159,15 @@ fn apply_dispatch_config(
     app.task_board.scheduler_dispatch_refresh_at_ms = crate::app::time::now_ms().saturating_add(5_000);
     match result {
         Ok(enabled) => {
-            let started = enabled && !app.task_board.task_board_executor_running;
-            app.task_board.scheduler_dispatch_status_known = true;
-            app.task_board.task_board_executor_running = enabled;
+            let started = enabled && app.task_board.scheduler_dispatch_enabled != Some(true);
+            app.task_board.scheduler_dispatch_enabled = Some(enabled);
             app.scheduler_settings.enabled = enabled;
             if started {
                 app.task_board.task_board_next_scheduler_tick_at_ms = 0;
             }
         }
         Err(error) => {
-            app.task_board.scheduler_dispatch_status_known = false;
+            app.task_board.scheduler_dispatch_enabled = None;
             if changing {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,

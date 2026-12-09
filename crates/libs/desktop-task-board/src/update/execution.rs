@@ -7,13 +7,13 @@ pub struct ExecutionState<'a> {
     pub task_board_settings: &'a mut desktop_task_model::TaskBoardSettings,
     pub task_board_tasks: &'a mut Vec<Task>,
     pub task_board_executor: &'a mut desktop_task_executor::executor::state::TaskExecutorState,
-    pub task_board_executor_running: &'a mut bool,
+    pub automatic_dispatch_enabled: bool,
     pub effects: Vec<ExecutionEffect>,
 }
 pub enum WakeKind { Execution, Promote, Merge }
 pub enum ExecutionEffect {
     Message(TaskBoardMessage), Error(String), SyncLogs(Option<Task>), Maintain(String),
-    ScheduleTick, SchedulePromote, ScheduleMerge, SyncStatus(String), SyncInFlight(String, String), Wake(WakeKind), WakeCompleted(WakeKind),
+    SchedulePromote, ScheduleMerge, SyncStatus(String), SyncInFlight(String, String), Wake(WakeKind), WakeCompleted(WakeKind),
     Command(String, Task, String, AgentSchedulerCommandKindDto, Option<u32>, Option<String>),
 }
 fn batch(tasks: Vec<Vec<ExecutionEffect>>) -> Vec<ExecutionEffect> { tasks.into_iter().flatten().collect() }
@@ -49,7 +49,7 @@ pub fn update(
         TaskBoardMessage::ExecutionTick => {
         // Logs are flushed by the host before borrowing this domain state.
 
-        if !(*app.task_board_executor_running) {
+        if !app.automatic_dispatch_enabled {
             return vec![];
         }
 
@@ -70,7 +70,7 @@ pub fn update(
                     } else {
                         tracing::warn!(error = %error, "agent scheduler execution wake failed");
                     }
-                    return vec![ExecutionEffect::ScheduleTick];
+                    return vec![];
                 }
             };
             dispatch_wake(WakeKind::Execution, response)
@@ -97,7 +97,7 @@ pub fn update(
         ])
     },
     TaskBoardMessage::SimulateStep { task_id } => {
-        if !(*app.task_board_executor_running) {
+        if !app.automatic_dispatch_enabled {
             return vec![];
         }
 
@@ -109,21 +109,18 @@ pub fn update(
                 current_status,
             ) {
                 (*app.task_board_executor).finish_task(&task_id);
-                return batch(vec![
-                    done(TaskBoardMessage::TaskStatusChanged {
-                        task_id: task_id.clone(),
-                        new_status,
-                    }),
-                    vec![ExecutionEffect::ScheduleTick],
-                ]);
+                return done(TaskBoardMessage::TaskStatusChanged {
+                    task_id: task_id.clone(),
+                    new_status,
+                });
             }
         }
 
         (*app.task_board_executor).finish_task(&task_id);
-        vec![ExecutionEffect::ScheduleTick]
+        vec![]
         },
         TaskBoardMessage::PromotePoolTasksTick => {
-            if !(*app.task_board_executor_running) {
+            if !app.automatic_dispatch_enabled {
                 return vec![];
             }
             if (*app.project_path).is_none() {

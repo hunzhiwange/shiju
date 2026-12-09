@@ -41,8 +41,7 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
             result: Ok(actual), ..
         } if *actual == enabled));
         let _ = super::update(app, response);
-        assert!(app.task_board.scheduler_dispatch_status_known);
-        assert_eq!(app.task_board.task_board_executor_running, enabled);
+        assert_eq!(app.task_board.scheduler_dispatch_enabled, Some(enabled));
     }
     change_dispatch(&mut app, false).await;
     for status in [crate::app::task::TaskStatus::Pending, crate::app::task::TaskStatus::Failed] {

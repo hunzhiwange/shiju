@@ -5,11 +5,11 @@ fn execution_and_periodic_ticks_return_without_touching_state_when_disabled() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 
-    (*app.task_board_executor_running) = false;
+    app.automatic_dispatch_enabled = false;
     (*app.project_path) = Some("/tmp/vibewindow-disabled-ticks".to_string());
 
     let _ =
@@ -17,7 +17,7 @@ fn execution_and_periodic_ticks_return_without_touching_state_when_disabled() {
     let _ =
         crate::update::execution::update(&mut app, crate::message::TaskBoardMessage::AutoMergeTick);
 
-    assert!(!(*app.task_board_executor_running));
+    assert!(!app.automatic_dispatch_enabled);
     assert_eq!((*app.project_path).as_deref(), Some("/tmp/vibewindow-disabled-ticks"));
 }
 
@@ -30,7 +30,7 @@ fn in_flight_status_tick_filters_project_and_status_then_dedupes_log() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 
@@ -84,11 +84,11 @@ fn simulate_step_finishes_missing_running_task_without_status_change() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 
-    (*app.task_board_executor_running) = true;
+    app.automatic_dispatch_enabled = true;
     app.task_board_executor.start_task("missing-task");
 
     let _ = crate::update::execution::update(
@@ -106,17 +106,17 @@ fn auto_merge_tick_requires_project_even_when_executor_is_running() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 
-    (*app.task_board_executor_running) = true;
+    app.automatic_dispatch_enabled = true;
     (*app.project_path) = None;
 
     let _ =
         crate::update::execution::update(&mut app, crate::message::TaskBoardMessage::AutoMergeTick);
 
-    assert!((*app.task_board_executor_running));
+    assert!(app.automatic_dispatch_enabled);
     assert!((*app.project_path).is_none());
 }
 
@@ -129,7 +129,7 @@ fn execute_task_without_project_marks_the_task_failed() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 
@@ -158,7 +158,7 @@ fn manual_execute_deduplicates_agent_scheduler_start_log() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 
@@ -196,12 +196,12 @@ fn agent_scheduler_wake_response_does_not_reserve_desktop_running_slot() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 
     (*app.project_path) = Some("/tmp/vibewindow-execution-reserve-test".to_string());
-    (*app.task_board_executor_running) = true;
+    app.automatic_dispatch_enabled = true;
     app.task_board_settings.max_concurrent = 1;
 
     let mut first = Task::new(1);
@@ -300,7 +300,7 @@ fn manual_execute_ignores_task_already_waiting_for_worktree() {
         task_board_settings: &mut Default::default(),
         task_board_tasks: &mut Vec::new(),
         task_board_executor: &mut Default::default(),
-        task_board_executor_running: &mut false,
+        automatic_dispatch_enabled: false,
         effects: Vec::new(),
     };
 

@@ -216,9 +216,8 @@ pub struct State {
     pub task_board_settings: desktop_task_model::models::TaskBoardSettings,
     /// 任务看板执行器状态
     pub task_board_executor: desktop_task_executor::executor::state::TaskExecutorState,
-    /// 任务看板执行器是否正在运行
-    pub task_board_executor_running: bool,
-    pub scheduler_dispatch_status_known: bool,
+    /// 网关全局自动派发状态，尚未读取时为 None。
+    pub scheduler_dispatch_enabled: Option<bool>,
     pub scheduler_dispatch_request: Option<u64>,
     pub scheduler_dispatch_refresh_at_ms: u64,
     /// 任务看板下次刷新时间（毫秒时间戳）
@@ -458,8 +457,7 @@ impl State {
 
             // ========== 任务执行器 ==========
             task_board_executor: desktop_task_executor::executor::state::TaskExecutorState::new(),
-            task_board_executor_running: false,
-            scheduler_dispatch_status_known: false,
+            scheduler_dispatch_enabled: None,
             scheduler_dispatch_request: None,
             scheduler_dispatch_refresh_at_ms: 0,
 

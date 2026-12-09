@@ -649,6 +649,7 @@
   "过期日期": "Expiration date",
   "可手写 YYYY-MM-DD，也可点击「日期」选择；为空表示永不过期。": "Type YYYY-MM-DD or select a date. Leave empty for no expiration.",
   "复制": "Copy",
+  "复制成功": "Copied successfully",
   "原始 skey": "Original skey",
   "仅展示一次，请立即复制。": "Shown once. Copy it now.",
   "当前没有 skey。开启 skey 鉴权后，缺少有效 skey 的请求会被拒绝。": "No skeys. With skey authentication enabled, requests without a valid skey are rejected.",

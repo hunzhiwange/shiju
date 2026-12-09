@@ -28,7 +28,7 @@ pub(crate) fn update_progress_block_localized<'a>(
         progress.total_bytes.map(format_bytes).unwrap_or_else(|| i18n.__("未知").to_string());
     let copy_hash = hash_copy_text(&progress.download_url);
     let copied = last_copied_code_hash == Some(copy_hash);
-    let copy_label = if copied { "✓" } else { "复制" };
+    let copy_label = if copied { "复制成功" } else { "复制" };
 
     container(
         column![
@@ -82,7 +82,6 @@ pub(crate) fn update_progress_block_localized<'a>(
                 )
                 .on_press(Message::CopyCode(progress.download_url.clone()))
                 .padding([7, 12])
-                .width(Length::Fixed(78.0))
                 .style(rounded_action_btn_style),
             ]
             .spacing(10)

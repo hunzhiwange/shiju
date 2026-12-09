@@ -1,0 +1,178 @@
+[
+  {
+    "key": "codex",
+    "doc_url": "https://learn.chatgpt.com/docs/auth",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户执行 codex login，完成 ChatGPT 登录；API Key 用户按官方认证流程设置凭据。登录 CLI 与适配器须使用同一 CODEX_HOME（默认 ~/.codex），并确认实际 Codex 引擎一致。",
+      "model": "在该配置目录的 config.toml 设置 model；自定义供应商还需匹配 model_provider 和 model_providers 配置。项目配置、启动参数及适配器的 CODEX_CONFIG、MODEL_PROVIDER 可能覆盖默认值，终端临时选模不等于 ACP 默认值。",
+      "verify": "保存后新建 Codex 原生来源会话，先测试连接，再发送“只回复 OK，不使用工具”。若仍要求登录，核对网关账户、CODEX_HOME 和实际启动入口；若模型不符，核对项目配置及会话选模。",
+      "limit": "Windows 当前未开放 ShiJu 原生来源。其他平台也须以界面来源可选状态为准；安装或握手成功均不能证明厂商账号可完成模型请求。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶執行 codex login，完成 ChatGPT 登入；API Key 使用者依官方認證流程設定憑證。登入 CLI 與適配器須使用相同 CODEX_HOME（預設 ~/.codex），並確認實際 Codex 引擎一致。",
+      "model": "在該設定目錄的 config.toml 設定 model；自訂供應商還須配合 model_provider 和 model_providers 設定。專案設定、啟動參數及適配器的 CODEX_CONFIG、MODEL_PROVIDER 可能覆寫預設值，終端暫時選模不等於 ACP 預設值。",
+      "verify": "儲存後建立新的 Codex 原生來源工作階段，先測試連線，再傳送「只回覆 OK，不使用工具」。若仍要求登入，核對閘道帳戶、CODEX_HOME 和實際啟動入口；若模型不符，核對專案設定及工作階段選模。",
+      "limit": "Windows 目前未開放 ShiJu 原生來源。其他平台也須以介面的來源可選狀態為準；安裝或交握成功均不能證明廠商帳戶可完成模型請求。"
+    },
+    "en": {
+      "auth": "On the gateway host, run codex login as the account running ACP to sign in with ChatGPT; API key users should follow the official credential setup. Use the same CODEX_HOME (default ~/.codex) for the login CLI and adapter, and check that both use the intended Codex engine.",
+      "model": "Set model in config.toml in that directory; custom providers also require matching model_provider and model_providers settings. Project configuration, launch arguments, CODEX_CONFIG and MODEL_PROVIDER can override defaults; a temporary terminal selection does not establish the ACP default.",
+      "verify": "Create a new Codex session using the native source, test the connection, then send “Reply only OK; do not use tools.” For login errors check the gateway account, CODEX_HOME and actual entry point; for a wrong model check project settings and session selection.",
+      "limit": "ShiJu native source is currently unavailable on Windows. On other platforms follow source availability in the UI; installation or a successful handshake does not prove a model request will succeed."
+    }
+  },
+  {
+    "key": "claude",
+    "doc_url": "https://code.claude.com/docs/en/authentication",
+    "zh-CN": {
+      "auth": "在网关主机以 ACP 运行账户启动 claude，使用 /login 完成登录；API 用户按官方流程配置 ANTHROPIC_API_KEY。已有环境凭据可能优先于交互登录，核对网关进程环境及 CLAUDE_CONFIG_DIR（默认 ~/.claude）。",
+      "model": "在 Claude 的用户 settings.json 或目标项目 .claude/settings.json 设置 model。适配器读取 user、project、local 配置，ANTHROPIC_MODEL 优先于设置中的 model；终端 /model 的当前会话选择不保证传给 ACP。",
+      "verify": "保存配置后新建 Claude 原生来源会话，测试连接并发送“只回复 OK，不使用工具”。如登录未生效，检查是否用了不同运行账户或配置目录；模型不符时检查环境变量、项目和本地覆盖。",
+      "limit": "Claude ACP 使用 Claude Agent SDK，独立安装的 claude 与适配器内引擎可能不同。Windows 当前未开放 ShiJu 原生来源；成功登录 CLI 仍需在可用平台验证 ACP 请求。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以 ACP 執行帳戶啟動 claude，使用 /login 完成登入；API 使用者依官方流程設定 ANTHROPIC_API_KEY。既有環境憑證可能優先於互動登入，核對閘道程序環境及 CLAUDE_CONFIG_DIR（預設 ~/.claude）。",
+      "model": "在 Claude 的使用者 settings.json 或目標專案 .claude/settings.json 設定 model。適配器讀取 user、project、local 設定，ANTHROPIC_MODEL 優先於設定中的 model；終端 /model 的目前工作階段選擇不保證傳給 ACP。",
+      "verify": "儲存設定後建立新的 Claude 原生來源工作階段，測試連線並傳送「只回覆 OK，不使用工具」。登入未生效時，檢查是否使用不同執行帳戶或設定目錄；模型不符時檢查環境變數、專案和本機覆寫。",
+      "limit": "Claude ACP 使用 Claude Agent SDK，獨立安裝的 claude 與適配器內引擎可能不同。Windows 目前未開放 ShiJu 原生來源；CLI 登入成功後仍須在可用平台驗證 ACP 請求。"
+    },
+    "en": {
+      "auth": "On the gateway host, start claude as the ACP account and use /login; API users should configure ANTHROPIC_API_KEY through the official setup. Existing environment credentials may take precedence over interactive login; check the gateway environment and CLAUDE_CONFIG_DIR (default ~/.claude).",
+      "model": "Set model in the Claude user settings.json or the target project’s .claude/settings.json. The adapter loads user, project and local settings; ANTHROPIC_MODEL takes precedence over model in settings. A terminal /model selection for one session may not carry over to ACP.",
+      "verify": "After saving, create a new Claude native-source session, test the connection and send “Reply only OK; do not use tools.” For auth errors check the account and configuration directory; for a wrong model check environment, project and local overrides.",
+      "limit": "Claude ACP uses Claude Agent SDK; a separately installed claude may use a different engine. ShiJu native source is currently unavailable on Windows. CLI login still needs an ACP request check on an available platform."
+    }
+  },
+  {
+    "key": "copilot",
+    "doc_url": "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli",
+    "zh-CN": {
+      "auth": "在网关主机以 ACP 运行账户启动 copilot，输入 /login 并完成官方授权。组织提供的 Copilot 需要管理员启用 CLI 策略，并允许所选模型；确认实际登录账号及 COPILOT_HOME 与网关一致。",
+      "model": "在 Copilot 终端用 /model 查看并选择账号可用模型。该选择可能仅属于当前会话；新建 ACP 会话后以其实际模型列表和当前选择为准，不把终端选模当作全局默认。",
+      "verify": "新建 Copilot 原生来源会话，测试连接后发送“只回复 OK，不使用工具”。认证失败时核对环境令牌、运行账户和组织策略；模型不可选时核对账号权益和管理员限制。",
+      "limit": "BYOK 配置随版本变化；只有按所装版本官方说明配置的供应商才可使用，不要把 ShiJu 中继或测试夹具配置当作厂商账号配置。安装和握手均不能证明模型授权成功。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以 ACP 執行帳戶啟動 copilot，輸入 /login 並完成官方授權。組織提供的 Copilot 需要管理員啟用 CLI 政策，並允許所選模型；確認實際登入帳戶及 COPILOT_HOME 與閘道一致。",
+      "model": "在 Copilot 終端用 /model 檢視並選擇帳戶可用模型。該選擇可能僅屬於目前工作階段；建立 ACP 工作階段後以其實際模型清單和目前選擇為準，不將終端選模視為全域預設值。",
+      "verify": "建立新的 Copilot 原生來源工作階段，測試連線後傳送「只回覆 OK，不使用工具」。認證失敗時核對環境權杖、執行帳戶及組織政策；模型無法選取時核對帳戶權益和管理員限制。",
+      "limit": "BYOK 設定隨版本變更；只有依所裝版本官方說明設定的供應商才可使用，不要將 ShiJu 中繼或測試夾具設定當作廠商帳戶設定。安裝和交握均不能證明模型授權成功。"
+    },
+    "en": {
+      "auth": "On the gateway host, start copilot as the ACP account, enter /login and complete the official authorization flow. Organization-provided Copilot requires an administrator to enable CLI access and the chosen model; check that the account and COPILOT_HOME match the gateway.",
+      "model": "Use /model in the Copilot terminal to inspect and select an available model. The selection may be session-scoped; check the actual model list and selection in each new ACP session instead of assuming a global default.",
+      "verify": "Create a new Copilot native-source session, test the connection and send “Reply only OK; do not use tools.” For auth failures check environment tokens, the account and organization policy; for unavailable models check entitlements and administrator restrictions.",
+      "limit": "BYOK configuration varies by version; follow the installed version’s official instructions. ShiJu relay and fixture settings are not vendor account setup instructions. Installation and handshake success do not establish model authorization."
+    }
+  },
+  {
+    "key": "gemini",
+    "doc_url": "https://geminicli.com/docs/get-started/authentication/",
+    "zh-CN": {
+      "auth": "在网关主机以 ACP 运行账户启动 gemini，按认证向导选择 Google 登录、Gemini API Key 或 Vertex AI。API Key 使用 GEMINI_API_KEY；Vertex AI 还需对应 Google Cloud 项目、位置及凭据，不能混用认证方式。",
+      "model": "在目标项目启动 Gemini，用 /model 查看可用模型；持久默认可在实际配置目录的 .gemini/settings.json 设置 model.name。检查项目覆盖与所选认证模式，终端会话选择未必成为 ACP 默认。",
+      "verify": "保存后新建 Gemini 原生来源会话，测试连接，再发送“只回复 OK，不使用工具”。检查实际认证类型及模型；认证错误先排查网关账户、环境和配置目录，工作区信任提示按正常流程处理。",
+      "limit": "Windows 当前未开放 ShiJu 原生来源。Google 登录、API Key、Vertex AI 的模型与配额各有条件；握手成功及其他认证模式的成功不能互相代替。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以 ACP 執行帳戶啟動 gemini，依認證精靈選擇 Google 登入、Gemini API Key 或 Vertex AI。API Key 使用 GEMINI_API_KEY；Vertex AI 還需對應 Google Cloud 專案、位置及憑證，不可混用認證方式。",
+      "model": "在目標專案啟動 Gemini，用 /model 檢視可用模型；持續生效的預設值可在實際設定目錄的 .gemini/settings.json 設定 model.name。檢查專案覆寫與所選認證模式，終端工作階段選擇未必成為 ACP 預設值。",
+      "verify": "儲存後建立新的 Gemini 原生來源工作階段，測試連線，再傳送「只回覆 OK，不使用工具」。檢查實際認證類型及模型；認證錯誤先排查閘道帳戶、環境和設定目錄，工作區信任提示依正常流程處理。",
+      "limit": "Windows 目前未開放 ShiJu 原生來源。Google 登入、API Key、Vertex AI 的模型與配額各有條件；交握成功及其他認證模式的成功不可互相替代。"
+    },
+    "en": {
+      "auth": "On the gateway host, start gemini as the ACP account and choose Google sign-in, Gemini API key or Vertex AI in the auth setup. API keys use GEMINI_API_KEY; Vertex AI also requires the appropriate Google Cloud project, location and credentials. Keep these auth modes distinct.",
+      "model": "Start Gemini in the target project and inspect models with /model. Set model.name in .gemini/settings.json under the effective configuration directory for a persistent default. Check project overrides and the auth mode; a terminal session selection may not become the ACP default.",
+      "verify": "After saving, create a new Gemini native-source session, test the connection, then send “Reply only OK; do not use tools.” Check the effective auth type and model; investigate the gateway account, environment and directory for auth failures, and handle workspace trust through the normal flow.",
+      "limit": "ShiJu native source is currently unavailable on Windows. Google sign-in, API keys and Vertex AI have different model and quota requirements; handshake success or success in another auth mode is insufficient."
+    }
+  },
+  {
+    "key": "kilocode",
+    "doc_url": "https://kilo.ai/docs/code-with-ai/platforms/cli",
+    "zh-CN": {
+      "auth": "在网关主机以 ACP 运行账户启动 kilo（同发行也提供 kilocode），输入 /connect，按提示连接供应商并设置凭据。使用 Kilo 自己的配置与认证目录，不套用 OpenCode 配置。",
+      "model": "在目标项目用 /models 选择可用模型；持久默认使用 Kilo 的 kilo.json 中 model，值采用实际列表的 provider/model。核对 KILO_CONFIG、KILO_CONFIG_CONTENT、XDG_CONFIG_HOME 及项目配置是否覆盖默认值。",
+      "verify": "保存后新建 Kilocode 原生来源会话，测试连接，再发送“只回复 OK，不使用工具”。如供应商或模型缺失，回到同一账户、同一项目的 /connect 和 /models 核查；确认 ACP 使用的是 kilocode 入口。",
+      "limit": "Kilo 与 OpenCode 虽有相似命令，但配置及凭据不通用。安装和握手成功不能证明供应商请求成功；以当前平台实际可选来源为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以 ACP 執行帳戶啟動 kilo（同一發行也提供 kilocode），輸入 /connect，依提示連接供應商並設定憑證。使用 Kilo 自己的設定與認證目錄，不套用 OpenCode 設定。",
+      "model": "在目標專案用 /models 選擇可用模型；持續生效的預設值使用 Kilo 的 kilo.json 中 model，值採用實際清單的 provider/model。核對 KILO_CONFIG、KILO_CONFIG_CONTENT、XDG_CONFIG_HOME 及專案設定是否覆寫預設值。",
+      "verify": "儲存後建立新的 Kilocode 原生來源工作階段，測試連線，再傳送「只回覆 OK，不使用工具」。供應商或模型缺失時，回到相同帳戶、相同專案的 /connect 和 /models 核查；確認 ACP 使用 kilocode 入口。",
+      "limit": "Kilo 與 OpenCode 雖有相似命令，但設定及憑證不共用。安裝和交握成功不能證明供應商請求成功；以目前平台實際可選來源為準。"
+    },
+    "en": {
+      "auth": "On the gateway host, start kilo (the same release also provides kilocode) as the ACP account and use /connect to configure provider credentials. Use Kilo’s own configuration and auth directories.",
+      "model": "Use /models in the target project to select an available model. Set model in Kilo’s kilo.json for a persistent default, using a provider/model value from the actual list. Check KILO_CONFIG, KILO_CONFIG_CONTENT, XDG_CONFIG_HOME and project overrides.",
+      "verify": "After saving, create a new Kilocode native-source session, test the connection and send “Reply only OK; do not use tools.” If a provider or model is missing, check /connect and /models under the same account and project; confirm ACP uses the kilocode entry point.",
+      "limit": "Kilo and OpenCode have similar commands but separate configuration and credentials. Installation and handshake success do not prove provider requests work; follow source availability for the current platform."
+    }
+  },
+  {
+    "key": "opencode",
+    "doc_url": "https://opencode.ai/docs/cli/acp/",
+    "zh-CN": {
+      "auth": "在网关主机以 ACP 运行账户执行 opencode auth login，选择供应商并完成授权或输入凭据。确认实际配置和数据目录与网关一致，然后再启动 ACP。",
+      "model": "在目标项目的 OpenCode 终端用 /models 查看可用项；在 opencode.json 设置 model 为列表中的 provider/model 才能形成配置默认。项目可见的供应商、enabled_providers 和模型配置会影响列表，终端选择仅影响当前会话。",
+      "verify": "保存后新建 OpenCode 原生来源会话，测试连接，再发送“只回复 OK，不使用工具”。若提示认证或找不到模型，核对同一账户、项目及 OPENCODE_CONFIG 等覆盖；安装成功只说明入口存在。",
+      "limit": "Windows 当前未开放 ShiJu 原生来源。OpenCode 的认证不能替代 Kilo 认证；握手成功仍需实际模型回复来确认配置生效。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以 ACP 執行帳戶執行 opencode auth login，選擇供應商並完成授權或輸入憑證。確認實際設定和資料目錄與閘道一致，再啟動 ACP。",
+      "model": "在目標專案的 OpenCode 終端用 /models 檢視可用項目；在 opencode.json 將 model 設為清單中的 provider/model 才能形成設定預設值。專案可見的供應商、enabled_providers 和模型設定會影響清單，終端選擇僅影響目前工作階段。",
+      "verify": "儲存後建立新的 OpenCode 原生來源工作階段，測試連線，再傳送「只回覆 OK，不使用工具」。若提示認證或找不到模型，核對相同帳戶、專案及 OPENCODE_CONFIG 等覆寫；安裝成功只代表入口存在。",
+      "limit": "Windows 目前未開放 ShiJu 原生來源。OpenCode 的認證不可替代 Kilo 認證；交握成功後仍須以實際模型回覆確認設定生效。"
+    },
+    "en": {
+      "auth": "On the gateway host, run opencode auth login as the ACP account and complete the selected provider’s authorization or credential setup. Ensure the configuration and data directories match the gateway before starting ACP.",
+      "model": "Inspect available entries with /models in the target project. Set model in opencode.json to a listed provider/model for a configured default. Project provider availability, enabled_providers and model settings affect the list; terminal selection applies to that session.",
+      "verify": "After saving, create a new OpenCode native-source session, test the connection and send “Reply only OK; do not use tools.” For auth or missing-model errors check the account, project and overrides such as OPENCODE_CONFIG. Installation only confirms the entry exists.",
+      "limit": "ShiJu native source is currently unavailable on Windows. OpenCode credentials do not replace Kilo authentication; confirm effective configuration with an actual model reply after the handshake."
+    }
+  },
+  {
+    "key": "pi",
+    "doc_url": "https://github.com/svkozak/pi-acp",
+    "zh-CN": {
+      "auth": "在网关主机以 ACP 运行账户启动实际 Pi 引擎，用 /login 选择支持的订阅供应商，或按 Pi 文档配置该供应商 API Key。pi-acp 是适配器，登录资料由 Pi 引擎读取；核对 PI_ACP_PI_COMMAND 和 PI_CODING_AGENT_DIR。",
+      "model": "在 Pi 终端用 /model 选择模型，检查 ~/.pi/agent/settings.json 的 defaultProvider、defaultModel；目标项目 .pi/settings.json 可覆盖全局设置。自定义供应商按 Pi 的 models.json 配置，不能把适配器版本当作引擎版本。",
+      "verify": "新建 Pi 原生来源会话，测试连接，再发送“只回复 OK，不使用工具”。如认证或默认模型未生效，检查适配器实际调用的 Pi、同一账户的 auth.json 与设置目录，以及项目覆盖；不要复制凭据文件。",
+      "limit": "Windows 当前未开放 ShiJu 原生来源。Pi 终端的 /model 与 ACP 模型选择不是同一个界面，需核对新会话实际选择；握手成功不能证明原生供应商请求成功。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以 ACP 執行帳戶啟動實際 Pi 引擎，用 /login 選擇支援的訂閱供應商，或依 Pi 文件設定該供應商 API Key。pi-acp 是適配器，登入資料由 Pi 引擎讀取；核對 PI_ACP_PI_COMMAND 和 PI_CODING_AGENT_DIR。",
+      "model": "在 Pi 終端用 /model 選擇模型，檢查 ~/.pi/agent/settings.json 的 defaultProvider、defaultModel；目標專案 .pi/settings.json 可覆寫全域設定。自訂供應商依 Pi 的 models.json 設定，不可將適配器版本當作引擎版本。",
+      "verify": "建立新的 Pi 原生來源工作階段，測試連線，再傳送「只回覆 OK，不使用工具」。認證或預設模型未生效時，檢查適配器實際呼叫的 Pi、相同帳戶的 auth.json 與設定目錄，以及專案覆寫；不要複製憑證檔案。",
+      "limit": "Windows 目前未開放 ShiJu 原生來源。Pi 終端的 /model 與 ACP 模型選擇不是同一個介面，須核對新工作階段的實際選擇；交握成功不能證明原生供應商請求成功。"
+    },
+    "en": {
+      "auth": "On the gateway host, start the actual Pi engine as the ACP account and use /login for a supported subscription provider, or configure the provider API key following Pi documentation. pi-acp is an adapter; Pi reads login data. Check PI_ACP_PI_COMMAND and PI_CODING_AGENT_DIR.",
+      "model": "Select a model with /model in Pi and inspect defaultProvider and defaultModel in ~/.pi/agent/settings.json; the target project’s .pi/settings.json can override global settings. Configure custom providers through Pi’s models.json. Adapter and engine versions are separate.",
+      "verify": "Create a new Pi native-source session, test the connection and send “Reply only OK; do not use tools.” If auth or defaults do not apply, check the Pi executable used by the adapter, the account’s auth.json and settings directory, and project overrides; do not copy credential files.",
+      "limit": "ShiJu native source is currently unavailable on Windows. Pi’s terminal /model and the ACP model selector are separate interfaces; check the new session’s actual selection. Handshake success does not establish provider request success."
+    }
+  },
+  {
+    "key": "qwen",
+    "doc_url": "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/",
+    "zh-CN": {
+      "auth": "在网关主机以 ACP 运行账户启动 qwen，用 /auth 选择所装版本支持的 Qwen OAuth 或 API 认证。API 方式须同时匹配供应商凭据、地址和认证类型；不要将其他版本的账号权益或默认认证方式套用到当前安装。",
+      "model": "在目标项目用 /model 查看并选择模型；持久配置写入实际作用域的 .qwen/settings.json。modelProviders 按认证类型组织，模型的 envKey、baseUrl 应匹配供应商；同时核对 security.auth.selectedType、model.name 和项目覆盖。",
+      "verify": "保存后新建 Qwen 原生来源会话，测试连接，再发送“只回复 OK，不使用工具”。若模型或认证不符，检查网关进程是否可读对应环境变量、是否选择了正确认证类型，以及项目配置是否覆盖用户配置。",
+      "limit": "Qwen OAuth 与 OpenAI 兼容 API 配置不是同一条认证路径；新版文档字段及账号权益须对照已安装版本。握手成功不能代替实际模型请求，平台可用性以界面为准。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以 ACP 執行帳戶啟動 qwen，用 /auth 選擇所裝版本支援的 Qwen OAuth 或 API 認證。API 方式須同時符合供應商憑證、位址和認證類型；不可將其他版本的帳戶權益或預設認證方式套用到目前安裝。",
+      "model": "在目標專案用 /model 檢視並選擇模型；持續生效的設定寫入實際作用域的 .qwen/settings.json。modelProviders 依認證類型組織，模型的 envKey、baseUrl 應符合供應商；同時核對 security.auth.selectedType、model.name 和專案覆寫。",
+      "verify": "儲存後建立新的 Qwen 原生來源工作階段，測試連線，再傳送「只回覆 OK，不使用工具」。模型或認證不符時，檢查閘道程序是否可讀取對應環境變數、是否選擇正確認證類型，以及專案設定是否覆寫使用者設定。",
+      "limit": "Qwen OAuth 與 OpenAI 相容 API 設定並非同一條認證路徑；新版文件欄位及帳戶權益須對照已安裝版本。交握成功不可替代實際模型請求，平台可用性以介面為準。"
+    },
+    "en": {
+      "auth": "On the gateway host, start qwen as the ACP account and use /auth to choose Qwen OAuth or API authentication supported by the installed version. API setup requires matching provider credentials, endpoint and auth type; account entitlements and defaults can differ across versions.",
+      "model": "Inspect and select models with /model in the target project. Persist settings in .qwen/settings.json at the intended scope. modelProviders is grouped by auth type; match each model’s envKey and baseUrl to the provider, and check security.auth.selectedType, model.name and project overrides.",
+      "verify": "After saving, create a new Qwen native-source session, test the connection and send “Reply only OK; do not use tools.” For wrong auth or models check environment availability in the gateway process, the selected auth type and project overrides of user settings.",
+      "limit": "Qwen OAuth and OpenAI-compatible API setup are separate auth paths; compare current documentation fields and account entitlements with the installed version. A handshake cannot replace a model request; follow platform availability in the UI."
+    }
+  }
+]

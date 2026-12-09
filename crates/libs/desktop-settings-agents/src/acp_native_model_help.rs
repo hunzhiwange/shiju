@@ -100,7 +100,7 @@ fn public_doc_url(url: &str) -> bool {
 
 pub(crate) fn guide(agent: &str, locale: DesktopLocale) -> Option<NativeModelGuide> {
     if agent == acp_agent_registry::EMPLOYEE_ACP_BACKEND
-        || !acp_agent_registry::built_in_agent_labels().any(|(key, _)| key == agent)
+        || !acp_agent_registry::agent_registry::built_in_agent_labels().any(|(key, _)| key == agent)
     {
         return None;
     }

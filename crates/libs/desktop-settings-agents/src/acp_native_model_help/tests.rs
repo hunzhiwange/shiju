@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, built_in_agent_labels};
+use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, agent_registry::built_in_agent_labels};
 
 use super::*;
 

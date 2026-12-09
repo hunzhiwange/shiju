@@ -1,0 +1,177 @@
+[
+  {
+    "key": "autohand",
+    "doc_url": "https://github.com/autohandai/code-cli/blob/v0.9.11/docs/config-reference.md",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户执行 autohand --setup，完成账号与供应商凭据设置；交互终端也可用 /login 登录 Autohand。",
+      "model": "运行 autohand，在 /model 中选择供应商与模型。检查 ~/.autohand/ 下的配置；若指定 AUTOHAND_CONFIG 或 AUTOHAND_HOME，应在相同位置设置。",
+      "verify": "重新连接 ACP，在可选时新建原生模型来源会话，发送“只回复 OK，不调用工具”。认证失败时检查运行账户、配置路径及供应商额度。",
+      "limit": "ShiJu 使用 CLI 内置 ACP；旧 autohand-acp 适配器已归档。终端选模不等于 ShiJu 模型请求已通过。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶執行 autohand --setup，完成帳號與供應商憑證設定；互動終端也可用 /login 登入 Autohand。",
+      "model": "執行 autohand，在 /model 中選擇供應商與模型。檢查 ~/.autohand/ 下的設定；若指定 AUTOHAND_CONFIG 或 AUTOHAND_HOME，應在相同位置設定。",
+      "verify": "重新連接 ACP，在可選時建立原生模型來源工作階段，傳送「只回覆 OK，不呼叫工具」。驗證失敗時檢查執行帳戶、設定路徑及供應商額度。",
+      "limit": "ShiJu 使用 CLI 內建 ACP；舊 autohand-acp 介接器已封存。終端選模不代表 ShiJu 模型請求已通過。"
+    },
+    "en": {
+      "auth": "On the gateway host, run autohand --setup as the ACP runtime user to configure account and provider credentials. The interactive /login command signs in to Autohand.",
+      "model": "Run autohand and select a provider and model with /model. Check configuration under ~/.autohand/; use the same AUTOHAND_CONFIG or AUTOHAND_HOME if overridden.",
+      "verify": "Reconnect ACP, create a native model source session when available, and send “Reply OK only; do not call tools.” For authentication failures, check the runtime user, configuration path and provider quota.",
+      "limit": "ShiJu uses the built-in CLI ACP server; the old autohand-acp adapter is archived. Terminal model selection alone does not verify a ShiJu model request."
+    }
+  },
+  {
+    "key": "dimcode",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 dim，用首次设置或 /connect 连接模型供应商并填写其凭据。dim auth login 用于云功能，不能替代模型供应商设置。",
+      "model": "用 /models 选择模型；可用 dim provider list 查看供应商、dim provider switch <id> 切换供应商。原生配置保存在 ~/.dimcode/。",
+      "verify": "重新连接 ACP 并新建可用的原生来源会话，发送“只回复 OK，不调用工具”。若模型缺失，先运行 dim provider refresh-models，再检查供应商认证和当前模型。",
+      "limit": "公开品牌文档地址目前返回其他产品内容；以上以发行包说明为依据。安装、握手与模型请求需分别确认。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 dim，用首次設定或 /connect 連接模型供應商並填寫憑證。dim auth login 用於雲端功能，不能取代模型供應商設定。",
+      "model": "用 /models 選擇模型；可用 dim provider list 查看供應商、dim provider switch <id> 切換供應商。原生設定儲存在 ~/.dimcode/。",
+      "verify": "重新連接 ACP 並建立可用的原生來源工作階段，傳送「只回覆 OK，不呼叫工具」。若缺少模型，先執行 dim provider refresh-models，再檢查供應商驗證和目前模型。",
+      "limit": "公開品牌文件網址目前傳回其他產品內容；以上以發行套件說明為依據。安裝、交握與模型請求須分別確認。"
+    },
+    "en": {
+      "auth": "On the gateway host, run dim as the ACP runtime user. Use first-run setup or /connect to enter model provider credentials. dim auth login is for cloud features and does not replace provider setup.",
+      "model": "Select a model with /models. Use dim provider list to inspect providers and dim provider switch <id> to change the active provider. Native settings live under ~/.dimcode/.",
+      "verify": "Reconnect ACP and open an available native source session; send “Reply OK only; do not call tools.” If a model is missing, run dim provider refresh-models, then check provider authentication and the selected model.",
+      "limit": "The public brand documentation URL currently serves unrelated product content; these steps follow the published package README. Verify installation, handshake and model requests separately."
+    }
+  },
+  {
+    "key": "dirac",
+    "doc_url": "https://github.com/dirac-run/dirac/blob/master/cli/README.md",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户执行 dirac auth，按交互流程设置供应商、模型和 API Key。ChatGPT 订阅是可选方式，并非所有供应商的前置要求。",
+      "model": "在 dirac auth 中选择供应商及准确模型 ID。若使用自定义配置目录，设置与 ACP 启动必须使用相同的 --config 路径；显式 DIRAC_PROVIDER、DIRAC_MODEL、DIRAC_API_KEY 和 DIRAC_BASE_URL 可覆盖已保存设置。",
+      "verify": "重新连接 ACP，在可选时新建原生来源会话并发送“只回复 OK，不调用工具”。失败时核对配置目录、进程环境、供应商端点及模型权限。",
+      "limit": "环境变量必须对网关启动的 ACP 进程生效；仅在另一个终端设置不会修改已运行进程。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶執行 dirac auth，依互動流程設定供應商、模型和 API Key。ChatGPT 訂閱是可選方式，並非所有供應商的必要條件。",
+      "model": "在 dirac auth 中選擇供應商及正確模型 ID。若使用自訂設定目錄，設定與 ACP 啟動必須使用相同的 --config 路徑；明確設定 DIRAC_PROVIDER、DIRAC_MODEL、DIRAC_API_KEY 和 DIRAC_BASE_URL 可覆寫已儲存設定。",
+      "verify": "重新連接 ACP，在可選時建立原生來源工作階段並傳送「只回覆 OK，不呼叫工具」。失敗時核對設定目錄、程序環境、供應商端點及模型權限。",
+      "limit": "環境變數必須對閘道啟動的 ACP 程序生效；只在另一個終端設定不會修改已執行程序。"
+    },
+    "en": {
+      "auth": "On the gateway host, run dirac auth as the ACP runtime user and configure a provider, model and API key. A ChatGPT subscription is optional, not required for other providers.",
+      "model": "Select the provider and exact model ID in dirac auth. For a custom configuration directory, use the same --config path during setup and ACP launch. Explicit DIRAC_PROVIDER, DIRAC_MODEL, DIRAC_API_KEY and DIRAC_BASE_URL override saved settings.",
+      "verify": "Reconnect ACP, create a native source session when available, and send “Reply OK only; do not call tools.” Check configuration location, process environment, endpoint and model access if it fails.",
+      "limit": "Environment variables must reach the ACP process launched by the gateway; setting them in another terminal does not update a running process."
+    }
+  },
+  {
+    "key": "glm-acp-agent",
+    "doc_url": "https://github.com/stefandevo/glm-acp-agent",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户执行 glm-acp-agent --setup，保存 Z.AI／智谱服务凭据；也可为 ACP 进程提供 Z_AI_API_KEY。该变量优先于凭据文件。",
+      "model": "用 ACP_GLM_MODEL 指定新会话的模型；ACP_GLM_AVAILABLE_MODELS 只声明候选列表，不授予模型权限。ACP_GLM_BASE_URL 必须与账号地区及 Coding Plan 服务匹配。",
+      "verify": "更改环境后重新连接 ACP 并新建原生来源会话，发送“只回复 OK，不调用工具”。401 时检查密钥和地区；模型拒绝时检查套餐、模型 ID 和端点。",
+      "limit": "默认凭据位于 ~/.config/glm-acp-agent/credentials.json，受 XDG_CONFIG_HOME 影响。不要把同名 GLM 工具或当前文档的新模型默认值套用到已安装版本。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶執行 glm-acp-agent --setup，儲存 Z.AI／智譜服務憑證；也可為 ACP 程序提供 Z_AI_API_KEY。此變數優先於憑證檔案。",
+      "model": "用 ACP_GLM_MODEL 指定新工作階段的模型；ACP_GLM_AVAILABLE_MODELS 只宣告候選清單，不授予模型權限。ACP_GLM_BASE_URL 必須與帳號地區及 Coding Plan 服務相符。",
+      "verify": "變更環境後重新連接 ACP 並建立原生來源工作階段，傳送「只回覆 OK，不呼叫工具」。401 時檢查金鑰和地區；模型遭拒時檢查方案、模型 ID 和端點。",
+      "limit": "預設憑證位於 ~/.config/glm-acp-agent/credentials.json，受 XDG_CONFIG_HOME 影響。請勿將同名 GLM 工具或目前文件的新模型預設值套用至已安裝版本。"
+    },
+    "en": {
+      "auth": "On the gateway host, run glm-acp-agent --setup as the ACP runtime user to save Z.AI / Zhipu credentials, or supply Z_AI_API_KEY to the ACP process. This variable overrides the credentials file.",
+      "model": "Set ACP_GLM_MODEL for new sessions. ACP_GLM_AVAILABLE_MODELS advertises choices without granting model access. Match ACP_GLM_BASE_URL to the account region and Coding Plan service.",
+      "verify": "After environment changes, reconnect ACP and open a native source session; send “Reply OK only; do not call tools.” For 401, check key and region; for model rejection, check plan, model ID and endpoint.",
+      "limit": "The default credential file is ~/.config/glm-acp-agent/credentials.json, affected by XDG_CONFIG_HOME. Do not apply another GLM tool’s settings or newer documented defaults to the installed release."
+    }
+  },
+  {
+    "key": "mimo-code",
+    "doc_url": "https://github.com/XiaomiMiMo/MiMo-Code/blob/3704f8d8854cb5c4d4a73ff82c0a1d1008b8a564/README.md",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 mimo，完成首次认证；可选择 Xiaomi MiMo Platform 的 OAuth 或供应商列表中的认证方式，也可用 /connect 连接供应商。",
+      "model": "在终端模型选择器中选模，用 mimo models 查看目录。自定义供应商在 mimocode.jsonc 中配置 provider、baseURL、apiKey 和 models，顶层 model 使用 provider/model ID。",
+      "verify": "重新连接 ACP 并新建原生来源会话，发送“只回复 OK，不调用工具”。失败时核对账号权益、模型 ID、端点，以及 ~/.config/mimocode/ 和项目 .mimocode/ 的配置。",
+      "limit": "MIMOCODE_HOME 可改变路径；项目配置可能影响选模。以 Xiaomi MiMo Code CLI 为准，第三方模型的认证及费用由对应供应商决定。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 mimo，完成首次驗證；可選擇 Xiaomi MiMo Platform 的 OAuth 或供應商清單中的驗證方式，也可用 /connect 連接供應商。",
+      "model": "在終端模型選擇器中選模，用 mimo models 查看目錄。自訂供應商在 mimocode.jsonc 中設定 provider、baseURL、apiKey 和 models，頂層 model 使用 provider/model ID。",
+      "verify": "重新連接 ACP 並建立原生來源工作階段，傳送「只回覆 OK，不呼叫工具」。失敗時核對帳號權益、模型 ID、端點，以及 ~/.config/mimocode/ 和專案 .mimocode/ 的設定。",
+      "limit": "MIMOCODE_HOME 可變更路徑；專案設定可能影響選模。以 Xiaomi MiMo Code CLI 為準，第三方模型的驗證及費用由對應供應商決定。"
+    },
+    "en": {
+      "auth": "On the gateway host, run mimo as the ACP runtime user and complete first-run authentication. Choose Xiaomi MiMo Platform OAuth or a supported provider authentication method; /connect also connects providers.",
+      "model": "Choose a model in the terminal picker and inspect the catalog with mimo models. In mimocode.jsonc, custom providers use provider, baseURL, apiKey and models; the top-level model uses provider/model ID.",
+      "verify": "Reconnect ACP and open a native source session; send “Reply OK only; do not call tools.” Check account access, model ID, endpoint, and settings in ~/.config/mimocode/ and project .mimocode/ if it fails.",
+      "limit": "MIMOCODE_HOME can change paths; project settings may affect model selection. These instructions apply to Xiaomi MiMo Code CLI. Third-party providers control their own authentication and billing."
+    }
+  },
+  {
+    "key": "nova",
+    "doc_url": "https://github.com/Compass-Agentic-Platform/nova",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户执行 nova setup，配置 Compass Nova 的供应商凭据。使用 Anthropic 时提供对应 API Key；Anthropic 兼容服务须同时匹配端点与模型。",
+      "model": "运行 nova 后用 /model 选择模型，并沿用 nova setup 的原生供应商设置。Anthropic 凭据可由 ANTHROPIC_API_KEY 提供，COMPASS_MODEL 可覆盖默认模型；这些值须进入实际 ACP 启动环境。",
+      "verify": "重新连接 ACP 并新建可用的原生来源会话，发送“只回复 OK，不调用工具”。失败时检查 nova setup 的设置、进程环境、端点协议及模型权限。",
+      "limit": "此处是 Compass 的 @compass-ai/nova，与其他同名产品无关。独立 CLI 配置成功和 ShiJu 会话模型中继成功均不能替代原生来源请求验证。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶執行 nova setup，設定 Compass Nova 的供應商憑證。使用 Anthropic 時提供對應 API Key；Anthropic 相容服務須同時符合端點與模型要求。",
+      "model": "執行 nova 後用 /model 選擇模型，並沿用 nova setup 的原生供應商設定。Anthropic 憑證可由 ANTHROPIC_API_KEY 提供，COMPASS_MODEL 可覆寫預設模型；這些值須進入實際 ACP 啟動環境。",
+      "verify": "重新連接 ACP 並建立可用的原生來源工作階段，傳送「只回覆 OK，不呼叫工具」。失敗時檢查 nova setup 的設定、程序環境、端點協定及模型權限。",
+      "limit": "此處是 Compass 的 @compass-ai/nova，與其他同名產品無關。獨立 CLI 設定成功和 ShiJu 工作階段模型轉送成功均不能取代原生來源請求驗證。"
+    },
+    "en": {
+      "auth": "On the gateway host, run nova setup as the ACP runtime user to configure Compass Nova provider credentials. For Anthropic, supply its API key; a compatible service must also match the endpoint and model.",
+      "model": "Run nova and choose a model with /model, using the native provider settings from nova setup. ANTHROPIC_API_KEY can supply Anthropic credentials and COMPASS_MODEL can override the default model; these must reach the actual ACP launch environment.",
+      "verify": "Reconnect ACP and open an available native source session; send “Reply OK only; do not call tools.” Check setup settings, process environment, endpoint protocol and model access if it fails.",
+      "limit": "This is Compass @compass-ai/nova, distinct from unrelated Nova products. Standalone CLI setup and ShiJu session model relay success do not verify a native source request."
+    }
+  },
+  {
+    "key": "sigit",
+    "doc_url": "https://github.com/getsigit/sigit/tree/v1.7.10",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 sigit。本地推理不要求 API Key，首次使用可能需要下载模型；自带远程端点时，为 ACP 进程配置 OPENAI_BASE_URL 和 OPENAI_API_KEY。",
+      "model": "本地模型可在终端 /models 中选择并等待下载完成。远程端点用 SIGIT_MODEL 指定模型，也可使用 ~/.config/sigit/providers.toml 中的活动供应商；SIGIT_CONFIG_DIR 可改变目录。",
+      "verify": "确认模型下载及加载完成，再重新连接 ACP。在支持原生来源的平台，新建会话并发送“只回复 OK，不调用工具”；远程失败时检查端点、密钥及准确模型 ID。",
+      "limit": "ShiJu 在 Linux 未开放 siGit cli_local；可用时改选会话模型来源。终端云端模型选择器的选项不保证 ACP 同样支持，终端成功也不解除平台限制。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 sigit。本機推理不要求 API Key，首次使用可能需要下載模型；自備遠端端點時，為 ACP 程序設定 OPENAI_BASE_URL 和 OPENAI_API_KEY。",
+      "model": "本機模型可在終端 /models 中選擇並等待下載完成。遠端端點用 SIGIT_MODEL 指定模型，也可使用 ~/.config/sigit/providers.toml 中的作用中供應商；SIGIT_CONFIG_DIR 可變更目錄。",
+      "verify": "確認模型下載及載入完成，再重新連接 ACP。在支援原生來源的平台，建立工作階段並傳送「只回覆 OK，不呼叫工具」；遠端失敗時檢查端點、金鑰及正確模型 ID。",
+      "limit": "ShiJu 在 Linux 未開放 siGit cli_local；可用時改選工作階段模型來源。終端雲端模型選擇器的選項不保證 ACP 同樣支援，終端成功也不解除平台限制。"
+    },
+    "en": {
+      "auth": "On the gateway host, run sigit as the ACP runtime user. Local inference needs no API key but may download a model on first use. For your own remote endpoint, supply OPENAI_BASE_URL and OPENAI_API_KEY to ACP.",
+      "model": "Select local models with terminal /models and wait for download. For a remote endpoint, set SIGIT_MODEL or use the active provider in ~/.config/sigit/providers.toml; SIGIT_CONFIG_DIR changes this directory.",
+      "verify": "Wait for model download and loading, then reconnect ACP. On platforms supporting the native source, create a session and send “Reply OK only; do not call tools.” For remote failures, check endpoint, key and exact model ID.",
+      "limit": "ShiJu does not expose siGit cli_local on Linux; select the session model source when available. Terminal cloud picker choices do not guarantee ACP support, and terminal success does not remove platform restrictions."
+    }
+  },
+  {
+    "key": "stakpak",
+    "doc_url": "https://github.com/stakpak/agent/blob/v0.3.88/README.md",
+    "zh-CN": {
+      "auth": "在网关主机以运行 ACP 的账户启动 stakpak，按浏览器流程获取 Stakpak 凭据。自带密钥可通过 ~/.stakpak/config.toml 的供应商配置或进程环境提供。",
+      "model": "在 ~/.stakpak/config.toml 的活动 profile 中设置 model，使用 provider/model 格式。BYOK profile 使用 provider = \"local\"，并配置对应 providers；Anthropic、OpenAI、Gemini 可读取ANTHROPIC_API_KEY、OPENAI_API_KEY、GEMINI_API_KEY 环境变量。",
+      "verify": "重新连接 ACP 并新建可用的原生来源会话，发送“只回复 OK，不调用工具”。失败时检查活动 profile、供应商凭据、模型权限及自定义端点。",
+      "limit": "账号托管服务与 BYOK 的认证和计费不同；本机自定义供应商也需按原生 profile 设置。CLI 登录或 ACP 握手成功不能证明模型请求可用。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機以執行 ACP 的帳戶啟動 stakpak，依瀏覽器流程取得 Stakpak 憑證。自備金鑰可透過 ~/.stakpak/config.toml 的供應商設定或程序環境提供。",
+      "model": "在 ~/.stakpak/config.toml 的作用中 profile 設定 model，使用 provider/model 格式。BYOK profile 使用 provider = \"local\"，並設定對應 providers；Anthropic、OpenAI、Gemini 可讀取ANTHROPIC_API_KEY、OPENAI_API_KEY、GEMINI_API_KEY 環境變數。",
+      "verify": "重新連接 ACP 並建立可用的原生來源工作階段，傳送「只回覆 OK，不呼叫工具」。失敗時檢查作用中 profile、供應商憑證、模型權限及自訂端點。",
+      "limit": "帳號託管服務與 BYOK 的驗證和計費不同；本機自訂供應商也須依原生 profile 設定。CLI 登入或 ACP 交握成功不能證明模型請求可用。"
+    },
+    "en": {
+      "auth": "On the gateway host, run stakpak as the ACP runtime user and follow the browser flow for Stakpak credentials. Supply your own provider keys through ~/.stakpak/config.toml or the process environment.",
+      "model": "Set model in the active profile in ~/.stakpak/config.toml using provider/model. A BYOK profile uses provider = \"local\" and corresponding providers entries; Anthropic, OpenAI and Gemini can read ANTHROPIC_API_KEY, OPENAI_API_KEY and GEMINI_API_KEY.",
+      "verify": "Reconnect ACP and open an available native source session; send “Reply OK only; do not call tools.” Check active profile, provider credentials, model access and custom endpoint if it fails.",
+      "limit": "Hosted Stakpak and BYOK have separate authentication and billing. Local custom providers also need native profile configuration. CLI login or an ACP handshake does not verify model availability."
+    }
+  }
+]

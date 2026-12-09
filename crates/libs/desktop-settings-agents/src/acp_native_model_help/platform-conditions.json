@@ -1,0 +1,178 @@
+[
+  {
+    "key": "aionrs",
+    "doc_url": "https://github.com/iOfficeAI/aionrs/blob/v0.2.11/docs/providers.md",
+    "zh-CN": {
+      "auth": "在网关主机、运行 ACP 的账户下，用 aionrs config path 找到配置；API 凭据按供应商文档设置，Claude.ai 授权入口是 aionrs auth login。",
+      "model": "在原生配置中设置 provider 与 model；命名配置可用 aionrs --profile <profile> 核对。不要把独立 aionrs 终端与 aionrs-acp 桥接当成同一入口。",
+      "verify": "配置后新建原生来源会话，发送“只回复 OK，不调用工具”。认证失败先核对运行账户和凭据环境；安装成功或测试连接握手成功均不证明模型可用。",
+      "limit": "Linux 当前不提供 cli_local，Windows 尚未开放；macOS 是否可用以网关能力为准。原生 CLI 的成功不能解除平台限制。"
+    },
+    "zh-TW": {
+      "auth": "在網關主機、執行 ACP 的帳戶下，用 aionrs config path 找到設定；API 憑證依供應商文件設定，Claude.ai 授權入口是 aionrs auth login。",
+      "model": "在原生設定中指定 provider 與 model；命名設定可用 aionrs --profile <profile> 核對。獨立 aionrs 終端與 aionrs-acp 橋接是不同入口。",
+      "verify": "設定後新增原生來源工作階段，傳送「只回覆 OK，不呼叫工具」。驗證失敗先核對執行帳戶與憑證環境；安裝及握手成功均不代表模型可用。",
+      "limit": "Linux 目前不提供 cli_local，Windows 尚未開放；macOS 是否可用以網關能力為準。原生 CLI 成功無法解除平台限制。"
+    },
+    "en": {
+      "auth": "On the gateway host, as the ACP account, locate configuration with aionrs config path. Configure provider credentials; Claude.ai authorization uses aionrs auth login.",
+      "model": "Set provider and model in native configuration. Check named profiles with aionrs --profile <profile>; aionrs and the aionrs-acp bridge are separate entry points.",
+      "verify": "Create a new native-source session and ask for OK without tools. Check account and credential environment on authentication failure. Installation and handshake success do not prove inference works.",
+      "limit": "cli_local is unavailable on Linux and Windows. Consult gateway capabilities on macOS. Standalone CLI success does not remove these restrictions."
+    }
+  },
+  {
+    "key": "amp-acp",
+    "doc_url": "https://github.com/tao12345666333/amp-acp/blob/v0.12.0/README.md",
+    "zh-CN": {
+      "auth": "厂商独立 CLI 可在网关主机的 ACP 运行账户下用 amp login 登录，再用 amp --version 核对版本；无交互认证可按适配器文档设置 AMP_API_KEY。",
+      "model": "上游适配器使用 Amp 账号及其模式选择，不是任意供应商模型配置入口。ShiJu 受控入口使用会话所选模型，不读取独立 CLI 登录来切换原生来源。",
+      "verify": "先看网关返回的模型来源；当前应使用可用的会话模型新建会话并发送无工具短提示。独立 amp 登录成功或 ACP 握手成功不能证明原生来源可用。",
+      "limit": "非 Windows 的 cli_local 已关闭，Windows 合约仍待审，不能靠登录或更改适配器参数开启。"
+    },
+    "zh-TW": {
+      "auth": "廠商獨立 CLI 可在網關主機的 ACP 執行帳戶下用 amp login 登入，再用 amp --version 核對版本；無互動驗證可依適配器文件設定 AMP_API_KEY。",
+      "model": "上游適配器使用 Amp 帳戶及其模式選擇，並非任意供應商模型設定入口。ShiJu 受控入口使用工作階段所選模型，不以獨立 CLI 登入切換原生來源。",
+      "verify": "先看網關回傳的模型來源；目前應使用可用的工作階段模型新增工作階段並傳送無工具短提示。獨立 amp 登入或 ACP 握手成功不代表原生來源可用。",
+      "limit": "非 Windows 的 cli_local 已關閉，Windows 合約仍待審，無法藉登入或變更適配器參數開啟。"
+    },
+    "en": {
+      "auth": "For the standalone vendor CLI, run amp login and amp --version as the ACP account on the gateway host. The adapter also documents AMP_API_KEY for headless authentication.",
+      "model": "Upstream offers Amp account modes, not arbitrary provider configuration. ShiJu’s reviewed entry binds the session-selected model; standalone login does not select a native source.",
+      "verify": "Check gateway source availability, then create a session with an available session model and a short prompt without tools. Login and handshake success do not establish native-source support.",
+      "limit": "cli_local is disabled outside Windows; Windows contracts remain pending. Login or adapter arguments cannot enable it."
+    }
+  },
+  {
+    "key": "corust-agent",
+    "doc_url": "https://github.com/rustingai/corust-agent-release/releases/tag/v0.6.0",
+    "zh-CN": {
+      "auth": "先在网关主机的 ACP 运行账户下确认安装的是 Corust Agent。公开发行资料未给出可核实的登录或凭据设置流程，请向厂商索取对应安装版本的账号配置说明。",
+      "model": "当前未核实原生供应商与模型选择入口，不能套用其他 CLI 的登录命令或配置路径。使用厂商提供的版本匹配说明后，再核对该账户实际可用模型。",
+      "verify": "先用卡片安装状态和测试连接区分缺少程序与认证问题。网关提供原生来源时，新建会话发送无工具短提示；报错时保留脱敏错误与版本交给厂商核对。",
+      "limit": "非 Windows 的来源仍以网关能力为准。Windows 当前未开放 cli_local，ARM64 安装合约待审；已安装不等于模型请求通过。"
+    },
+    "zh-TW": {
+      "auth": "先在網關主機的 ACP 執行帳戶下確認安裝的是 Corust Agent。公開發行資料未提供可核實的登入或憑證設定流程，請向廠商索取對應版本的帳戶設定說明。",
+      "model": "目前未核實原生供應商與模型選擇入口，請勿套用其他 CLI 的登入命令或設定路徑。取得版本相符的說明後，再核對帳戶實際可用模型。",
+      "verify": "先用卡片安裝狀態與測試連線區分缺少程式與驗證問題。網關提供原生來源時，新增工作階段傳送無工具短提示；將去識別化錯誤與版本交給廠商核對。",
+      "limit": "非 Windows 的來源仍以網關能力為準。Windows 目前未開放 cli_local，ARM64 安裝合約待審；已安裝不代表模型請求通過。"
+    },
+    "en": {
+      "auth": "Confirm Corust Agent is installed for the ACP account on the gateway host. Public release material does not establish login or credential setup; request instructions for the installed version from the vendor.",
+      "model": "Native provider and model selection remain unverified. Use version-matched vendor instructions rather than commands or paths from another CLI.",
+      "verify": "Use installation status and Test Connection to distinguish missing binaries from authentication errors. If a native source is available, open a new session and request a tool-free greeting; retain only redacted errors for support.",
+      "limit": "Consult gateway capabilities outside Windows. Windows cli_local is disabled and ARM64 installation remains pending. Installation does not prove inference."
+    }
+  },
+  {
+    "key": "cortex-code",
+    "doc_url": "https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code-acp",
+    "zh-CN": {
+      "auth": "在网关主机的 ACP 运行账户下执行 cortex auth login，或按官方说明配置 ~/.snowflake/connections.toml。ACP 不会弹出交互登录。",
+      "model": "先核对默认连接及该 Snowflake 账号的模型权限。厂商独立 ACP 支持 -c <connection_name> 与 -m <model>；这只说明上游入口，不要修改 ShiJu 受控启动参数。",
+      "verify": "配置后重新建立原生来源会话，发送无工具短提示；若认证或模型被拒绝，检查默认连接、账号权限和区域可用性。测试连接仅确认 ACP 握手。",
+      "limit": "Windows 当前未开放 cli_local；其他平台按网关能力选择来源。厂商文档的能力不等于当前受控版本全部可用。"
+    },
+    "zh-TW": {
+      "auth": "在網關主機的 ACP 執行帳戶下執行 cortex auth login，或依官方說明設定 ~/.snowflake/connections.toml。ACP 不會顯示互動登入。",
+      "model": "先核對預設連線與該 Snowflake 帳戶的模型權限。廠商獨立 ACP 支援 -c <connection_name> 與 -m <model>；請勿因此變更 ShiJu 受控啟動參數。",
+      "verify": "設定後重新建立原生來源工作階段，傳送無工具短提示；若驗證或模型遭拒，檢查預設連線、帳戶權限與區域可用性。測試連線僅確認 ACP 握手。",
+      "limit": "Windows 目前未開放 cli_local；其他平台依網關能力選擇來源。廠商文件的能力不代表目前受控版本全部可用。"
+    },
+    "en": {
+      "auth": "As the ACP account on the gateway host, run cortex auth login or configure ~/.snowflake/connections.toml. ACP does not prompt for interactive login.",
+      "model": "Check the default Snowflake connection and model permissions. Vendor ACP supports -c <connection_name> and -m <model>; do not change ShiJu’s reviewed launch arguments.",
+      "verify": "Reopen a native-source session and send a short prompt without tools. On rejection, check connection, account permissions and region. Test Connection establishes only the ACP handshake.",
+      "limit": "Windows cli_local is disabled; consult gateway capabilities elsewhere. Current vendor documentation may exceed the reviewed version’s capabilities."
+    }
+  },
+  {
+    "key": "grok",
+    "doc_url": "https://docs.grok.com/build/cli/reference",
+    "zh-CN": {
+      "auth": "在网关主机的 ACP 运行账户下启动 grok 完成浏览器登录；远程主机可用 grok login --device-auth。API 方式按官方说明设置 XAI_API_KEY。",
+      "model": "厂商终端用 grok --model <model> 选择账号可用模型；这是独立 CLI 核对入口。ShiJu 原生来源使用原生配置，不能将终端一次性参数视为持久设置。",
+      "verify": "配置后新建原生来源会话并请求无工具短回复；失败先核对运行账户、凭据及模型权限。安装和 ACP 握手成功均不代表模型推理成功。",
+      "limit": "Windows 当前未开放 cli_local；其他平台以网关返回能力为准。请核对 Grok Build CLI，勿混用其他同名工具。"
+    },
+    "zh-TW": {
+      "auth": "在網關主機的 ACP 執行帳戶下啟動 grok 完成瀏覽器登入；遠端主機可用 grok login --device-auth。API 方式依官方說明設定 XAI_API_KEY。",
+      "model": "廠商終端用 grok --model <model> 選擇帳戶可用模型；這是獨立 CLI 核對入口。ShiJu 原生來源使用原生設定，終端單次參數不代表持久設定。",
+      "verify": "設定後新增原生來源工作階段並要求無工具短回覆；失敗先核對執行帳戶、憑證與模型權限。安裝及 ACP 握手成功均不代表模型推理成功。",
+      "limit": "Windows 目前未開放 cli_local；其他平台以網關回傳能力為準。請核對 Grok Build CLI，勿混用其他同名工具。"
+    },
+    "en": {
+      "auth": "Run grok as the ACP account on the gateway host for browser login, or grok login --device-auth remotely. API authentication uses XAI_API_KEY.",
+      "model": "Check account models in the standalone CLI with grok --model <model>. One-off terminal arguments do not persist configuration for ShiJu’s native source.",
+      "verify": "Create a new native-source session and request a short reply without tools. Check account, credentials and model access on failure. Installation and handshake do not prove inference.",
+      "limit": "Windows cli_local is disabled; consult gateway capabilities elsewhere. Use Grok Build CLI, not another tool named grok."
+    }
+  },
+  {
+    "key": "harn",
+    "doc_url": "https://github.com/burin-labs/harn/blob/v0.10.201/docs/src/provider-setup.md",
+    "zh-CN": {
+      "auth": "厂商独立 Harn 可在网关主机的 ACP 运行账户下用 harn quickstart 交互配置供应商凭据。不要把终端环境中的凭据当成已传入隔离 ACP。",
+      "model": "用 harn models list 查看目录，在 quickstart 中选择供应商和模型；配置由向导写入。ShiJu 的 isolated ACP 使用受控会话模型，不接受原生供应商覆盖。",
+      "verify": "独立 CLI 可用 harn doctor --check-providers 核对凭据路径；这不证明推理成功。ShiJu 中使用可用的会话模型新建会话并发送无工具短提示。",
+      "limit": "非 Windows 的 cli_local 已关闭，Windows 合约待审。独立 Harn 配置成功不能开启该来源，也不要改成继承网关环境。"
+    },
+    "zh-TW": {
+      "auth": "廠商獨立 Harn 可在網關主機的 ACP 執行帳戶下用 harn quickstart 互動設定供應商憑證。終端環境的憑證不代表已傳入隔離 ACP。",
+      "model": "用 harn models list 查看目錄，在 quickstart 選擇供應商與模型；設定由精靈寫入。ShiJu 的 isolated ACP 使用受控工作階段模型，不接受原生供應商覆寫。",
+      "verify": "獨立 CLI 可用 harn doctor --check-providers 核對憑證路徑；這不代表推理成功。ShiJu 中使用可用的工作階段模型新增工作階段並傳送無工具短提示。",
+      "limit": "非 Windows 的 cli_local 已關閉，Windows 合約待審。獨立 Harn 設定成功無法開啟該來源，請勿改為繼承網關環境。"
+    },
+    "en": {
+      "auth": "For standalone Harn, run harn quickstart as the ACP account on the gateway host to configure credentials. Terminal credentials are not automatically available to isolated ACP.",
+      "model": "Use harn models list and choose provider/model in quickstart. ShiJu’s isolated ACP binds the reviewed session model and rejects native provider overrides.",
+      "verify": "harn doctor --check-providers checks standalone credential paths, not inference. In ShiJu, create a session with an available session model and a short prompt without tools.",
+      "limit": "cli_local is disabled outside Windows; Windows contracts remain pending. Standalone setup cannot enable it. Keep the isolated environment."
+    }
+  },
+  {
+    "key": "junie",
+    "doc_url": "https://junie.jetbrains.com/docs/junie-cli-model-selection.html",
+    "zh-CN": {
+      "auth": "在网关主机的 ACP 运行账户下启动独立 junie，按欢迎界面选择 JetBrains 账号、Junie API key 或所装版本提供的 BYOK 入口。账号权益与供应商密钥分别核对。",
+      "model": "独立 CLI 可按所装版本的 /model 菜单选择模型；当前厂商文档还说明 --model 和 --provider，但需先确认安装版本支持，不能直接套用到受控 ACP。",
+      "verify": "Linux GNU 上以网关实际开放的原生来源为准，新建会话发送无工具短提示。若没有原生来源，使用可用的会话模型；独立登录、安装和握手不能证明受控原生推理可用。",
+      "limit": "非 Windows 路径仅 Linux GNU 可能开放 cli_local；macOS 和 Linux 非 GNU 不提供，Windows 也未开放。当前在线文档可能晚于受控发行。"
+    },
+    "zh-TW": {
+      "auth": "在網關主機的 ACP 執行帳戶下啟動獨立 junie，依歡迎畫面選擇 JetBrains 帳戶、Junie API key 或所裝版本提供的 BYOK 入口。分別核對帳戶權益與供應商金鑰。",
+      "model": "獨立 CLI 可依所裝版本的 /model 選單選擇模型；目前廠商文件也說明 --model 與 --provider，但須先確認版本支援，不能直接套用到受控 ACP。",
+      "verify": "Linux GNU 上以網關實際開放的原生來源為準，新增工作階段傳送無工具短提示。沒有原生來源時使用可用的工作階段模型；獨立登入、安裝及握手不能證明受控原生推理可用。",
+      "limit": "非 Windows 路徑僅 Linux GNU 可能開放 cli_local；macOS 與 Linux 非 GNU 不提供，Windows 也未開放。目前線上文件可能晚於受控發行。"
+    },
+    "en": {
+      "auth": "Run standalone junie as the ACP account on the gateway host. Use the welcome screen’s JetBrains account, Junie API key or version-supported BYOK option; check entitlement and provider credentials separately.",
+      "model": "Use the installed CLI’s /model menu. Current documentation also describes --model and --provider; confirm version support before using them. They are not instructions to alter reviewed ACP.",
+      "verify": "On Linux GNU, follow gateway native-source availability and open a new session with a tool-free prompt. Otherwise use an available session model. Login, installation and handshake do not prove native inference.",
+      "limit": "Only Linux GNU may expose non-Windows cli_local. macOS, non-GNU Linux and Windows do not. Online documentation may postdate the reviewed release."
+    }
+  },
+  {
+    "key": "poolside",
+    "doc_url": "https://github.com/poolsideai/pool/blob/v1.0.16/README.md",
+    "zh-CN": {
+      "auth": "厂商独立 CLI 可在网关主机的 ACP 运行账户下执行 pool login，按账号入口登录；用 pool config 查看配置位置。Poolside Platform 权限取决于组织账号，OpenRouter 是另一条登录路径。",
+      "model": "独立 CLI 的兼容接口可设置 POOLSIDE_API_KEY、POOLSIDE_STANDALONE_BASE_URL 和 POOLSIDE_STANDALONE_MODEL。模型须在对应账号可用；这些变量不用于覆盖 ShiJu 受控会话绑定。",
+      "verify": "配置后先核对网关是否提供原生来源；若可用，新建会话发送无工具短提示。否则使用可用的会话模型。独立 pool 成功仅证明该 CLI 配置，不能证明受控 ACP 原生来源。",
+      "limit": "非 Windows 上，受审会话模型路径可用时 cli_local 关闭；其他情况仍需网关确认能力及运行前提。Windows 未开放 cli_local。保留受控路径的 Docker 沙箱要求。"
+    },
+    "zh-TW": {
+      "auth": "廠商獨立 CLI 可在網關主機的 ACP 執行帳戶下執行 pool login，依帳戶入口登入；用 pool config 查看設定位置。Poolside Platform 權限取決於組織帳戶，OpenRouter 是另一條登入路徑。",
+      "model": "獨立 CLI 的相容介面可設定 POOLSIDE_API_KEY、POOLSIDE_STANDALONE_BASE_URL 與 POOLSIDE_STANDALONE_MODEL。模型須在對應帳戶可用；這些變數不用於覆寫 ShiJu 受控工作階段綁定。",
+      "verify": "設定後先核對網關是否提供原生來源；可用時新增工作階段傳送無工具短提示，否則使用可用的工作階段模型。獨立 pool 成功僅證明該 CLI 設定，不能證明受控 ACP 原生來源。",
+      "limit": "非 Windows 上，受審工作階段模型路徑可用時 cli_local 關閉；其他情況仍須由網關確認能力與執行前提。Windows 未開放 cli_local。保留受控路徑的 Docker 沙箱要求。"
+    },
+    "en": {
+      "auth": "For standalone pool, run pool login as the ACP account on the gateway host; pool config shows configuration locations. Poolside Platform requires appropriate organization access; OpenRouter has a separate login option.",
+      "model": "Compatible standalone endpoints use POOLSIDE_API_KEY, POOLSIDE_STANDALONE_BASE_URL and POOLSIDE_STANDALONE_MODEL. Select an accessible model; these variables must not override ShiJu’s reviewed session binding.",
+      "verify": "Check gateway native-source availability, then create a session with a tool-free prompt. Otherwise use an available session model. Standalone success proves only that CLI configuration.",
+      "limit": "Outside Windows, cli_local is disabled when the reviewed session-model path is available. Other cases require gateway capability and runtime checks. Windows cli_local is disabled. Retain the managed Docker sandbox."
+    }
+  }
+]

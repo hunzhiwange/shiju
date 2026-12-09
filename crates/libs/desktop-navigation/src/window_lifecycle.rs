@@ -133,6 +133,11 @@ pub fn title(screen: crate::ui_types::Screen, locale: config_ui::DesktopLocale) 
         #[cfg(not(target_arch = "wasm32"))]
         Screen::ShijuApps => desktop_i18n::I18n::new(locale).__("识矩 - 识矩应用").to_string(),
         #[cfg(not(target_arch = "wasm32"))]
+        Screen::WebviewDownloads => {
+            let i18n = desktop_i18n::I18n::new(locale);
+            format!("{} - {}", i18n.__("识矩"), i18n.__("下载记录"))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Screen::ShijuSkills => desktop_i18n::I18n::new(locale).__("识矩 - 识矩技能").to_string(),
         #[cfg(not(target_arch = "wasm32"))]
         Screen::ExpertHub => {

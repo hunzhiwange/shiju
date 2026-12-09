@@ -260,6 +260,7 @@ vw-config-types = { path = "../vw-config-types" }
 vw-gateway-client = { path = "../vw-gateway-client" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+webview-storage = { path = "../libs/webview-storage" }
 agent-skills = { path = "../libs/agent-skills" }
 task-file-store = { path = "../libs/task-file-store" }
 shell-command = { path = "../libs/shell-command", features = ["shell-tokio"] }

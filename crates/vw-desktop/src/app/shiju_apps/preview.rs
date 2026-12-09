@@ -266,11 +266,12 @@ pub(crate) fn view(app: &App, preview: &Preview) -> Element<'static, Message> {
     } else {
         (Icon::Fullscreen, i18n.__("全屏"))
     };
-    let heading = if shows_download_toast(app) {
-        crate::app::components::toast::view(app)
-    } else {
-        title.into()
-    };
+    let mut heading = row![container(title).width(Length::Fill).clip(true)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if shows_download_toast(app) {
+        heading = heading.push(container(crate::app::components::toast::view(app)).clip(true));
+    }
     let actions = row![
         action(Icon::Download, i18n.__("下载记录"), Some(Event::OpenDownloads)),
         action(fullscreen_icon, fullscreen_label, Some(Event::SetFullscreen(!preview.fullscreen))),
@@ -290,7 +291,7 @@ pub(crate) fn view(app: &App, preview: &Preview) -> Element<'static, Message> {
     let toolbar = container(
         row![
             action(Icon::ChevronLeft, i18n.__("返回"), Some(Event::BackToCenter)),
-            container(heading).width(Length::Fill).clip(true),
+            heading.width(Length::Fill),
             actions.spacing(4).align_y(Alignment::Center),
         ]
         .spacing(8)

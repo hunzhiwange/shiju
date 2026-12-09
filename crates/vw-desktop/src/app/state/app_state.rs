@@ -61,6 +61,8 @@ pub struct App {
     /// 工作模式停靠浏览器的受控子进程
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) work_browser_controller: crate::app::webview_runtime::WorkBrowserController,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) webview_downloads: crate::app::webview_runtime::download_tab::State,
     pub(crate) workspace_state: desktop_workspace::project_state::State<crate::app::Message>,
     pub(crate) project_order: crate::app::project_order::State,
 

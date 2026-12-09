@@ -119,6 +119,8 @@ impl App {
             page_history: Default::default(),
             companion_navigation: Default::default(),
             web_navigation: desktop_apps_ui::web::State { web_bookmarks: cfg_web_bookmarks, ..Default::default() },
+            #[cfg(not(target_arch = "wasm32"))]
+            webview_downloads: Default::default(),
             external_navigation: desktop_navigation::panel::external::State {
                 open_external_app,
                 open_external_exists,

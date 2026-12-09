@@ -72,7 +72,7 @@ const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
     font-size: 12px;
     white-space: nowrap;
   }
-  [data-action="downloads"][data-unread] {
+  [data-action="downloads"][data-unread], [data-action="downloads"][aria-pressed="true"] {
     background: #324881;
   }
   #address {
@@ -105,7 +105,7 @@ const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
     <button type="button" data-action="reload" title="刷新">__RELOAD__</button>
     <button type="button" data-action="open_external" title="在外部浏览器中打开">__GLOBE__</button>
     <span id="download-result" role="status" hidden></span>
-    <button type="button" data-action="downloads" title="下载记录" aria-label="下载记录">__DOWNLOAD__</button>
+    <button type="button" data-action="downloads" title="下载记录" aria-label="下载记录" aria-pressed="false">__DOWNLOAD__</button>
     <button type="button" data-action="close" title="关闭">__CLOSE__</button>
   </div>
 <script>
@@ -149,6 +149,10 @@ const TOOLBAR_TEMPLATE: &str = r#"<!doctype html>
   window.VibeWindowToolbar = {
     setAddress(value) {
       address.value = String(value || '');
+    },
+    selectDownloads(selected) {
+      downloadButton.setAttribute('aria-pressed', String(selected));
+      if (selected) delete downloadButton.dataset.unread;
     },
     reportDownload(label) {
       downloadButton.dataset.unread = '';

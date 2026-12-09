@@ -40,6 +40,7 @@ fn screen_variants_exclude_removed_apps() {
             super::Screen::Cron => "Cron",
             super::Screen::TaskBoard => "TaskBoard",
             super::Screen::ShijuApps => "ShijuApps",
+            super::Screen::WebviewDownloads => "WebviewDownloads",
             super::Screen::ShijuSkills => "ShijuSkills",
             super::Screen::ExpertHub => "ExpertHub",
             super::Screen::DigitalEmployees => "DigitalEmployees",
@@ -63,6 +64,7 @@ fn screen_variants_exclude_removed_apps() {
         super::Screen::AgentManagement(desktop_ui_controls::settings_navigation::AgentManagementPage::Agents),
         super::Screen::Projects,
         super::Screen::ShijuApps,
+        super::Screen::WebviewDownloads,
         super::Screen::ShijuSkills,
         super::Screen::ExpertHub,
     ];

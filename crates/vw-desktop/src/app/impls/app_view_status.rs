@@ -46,7 +46,7 @@ fn terminal_toggle_button(app: &App) -> Element<'static, Message> {
         Icon::Terminal,
         I18n::new(app.general_settings.desktop_locale).__("切换终端"),
         Position::Top,
-        cli_workbench::terminal_panel_visible(app),
+        cli_workbench::terminal_dock_visible(app),
         project_switcher::surface_idle(app)
             .then_some(Message::View(ViewMessage::ToggleTerminalPanel)),
     )

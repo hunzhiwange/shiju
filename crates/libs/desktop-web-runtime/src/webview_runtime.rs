@@ -515,18 +515,6 @@ pub fn webview_helper_candidates() -> Vec<PathBuf> {
     webview_helper_candidates_from(std::env::current_exe().ok().as_deref())
 }
 
-pub fn spawn_downloads_window(locale: config_ui::DesktopLocale) -> Option<Child> {
-    let locale = format!("--locale={}", locale_code(locale));
-    webview_helper_candidates().iter().find_map(|helper| {
-        Command::new(helper)
-            .args(["--downloads", &locale])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn().ok()
-    })
-}
-
 fn webview_helper_candidates_from(current_exe: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(path) = current_exe.and_then(Path::parent) {

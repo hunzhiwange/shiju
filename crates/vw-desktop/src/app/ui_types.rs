@@ -88,6 +88,8 @@ pub enum Message {
     TaskModuleSettings(crate::app::components::system_settings::task_settings::modules::Event),
     TaskPropertySettings(crate::app::components::system_settings::task_settings::properties::Event),
     Terminal(message::TerminalMessage),
+    #[cfg(not(target_arch = "wasm32"))]
+    TerminalGroup(u64, Box<Message>),
     Git(message::GitMessage),
     Chat(message::ChatMessage),
     #[cfg(not(target_arch = "wasm32"))]

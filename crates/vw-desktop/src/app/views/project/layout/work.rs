@@ -12,6 +12,10 @@ pub fn build_work_layout(
     if app.terminal.is_fullscreen {
         return super::bottom::fullscreen_terminal(app);
     }
+    let terminal_visible = crate::app::terminal::dock_visible(app)
+        && (app.terminal.is_resource_tab_visible()
+            || !(app.navigation_workspace.work_chat_fullscreen
+                || app.navigation_workspace.work_resource_fullscreen));
     work::build_work_layout(
         WorkLayout {
             work_resources_visible: app.navigation_workspace.work_resources_visible,
@@ -27,7 +31,7 @@ pub fn build_work_layout(
         crate::app::components::chat_panel::tool_dialog_overlay(app).unwrap_or_else(|| {
             iced::widget::Space::new().width(iced::Length::Fill).height(iced::Length::Fill).into()
         }),
-        crate::app::terminal::dock_visible(app).then(|| super::bottom::bottom_panel(app)),
+        terminal_visible.then(|| super::bottom::bottom_panel(app)),
         Message::View(ViewMessage::WorkSplitDragStarted),
         Message::View(ViewMessage::WorkSidebarDragStarted),
         radius,

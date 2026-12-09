@@ -142,7 +142,11 @@ impl App {
             return false;
         }
 
-        self.terminal.set_resource_tab_visible(false);
+        self.terminal.set_resource_group(None);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(group) = self.terminal.dock_group.take() {
+            self.terminal.select_group(group);
+        }
 
         // 保存当前终端的运行时配置，用于创建占位符或新建终端
         let terminal_shell = self.terminal.shell;

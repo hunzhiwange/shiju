@@ -24,7 +24,7 @@ use vw_api_project::ResolveProjectRequest;
 
 use super::{
     ssh, WORKBENCH_SIDEBAR_COLLAPSED, App, AgentLaunch, Dialog, Message, Project, SessionKey,
-    Surface, Turn, Workbench,
+    Surface, Tab, Turn, Workbench,
 };
 
 pub(super) const TAB_ID: &str = "cli_workbench";
@@ -278,10 +278,11 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     };
     let terminal_directory = terminal_directory.as_deref();
     let terminal_group = app.terminal.active_group();
+    let ssh_groups: Vec<_> = if embedded { super::visible_ssh_groups(app).collect() } else { Vec::new() };
     let terminal_tick = matches!(&event, Event::TerminalTick);
     let terminal_visible = visible
-        && (!embedded || app.terminal_ssh.terminal_ssh_visible(terminal_directory, terminal_group));
-    let theme = (terminal_tick && terminal_visible).then(|| app.theme());
+        && (!embedded || ssh_groups.contains(&terminal_group));
+    let theme = (terminal_tick && visible && (!embedded || !ssh_groups.is_empty())).then(|| app.theme());
     if let Event::Response(_, _,
         Action::ProjectsLoaded(_, _, Ok((snapshot, _))) | Action::SessionsLoaded(_, _, Ok(snapshot)),
     ) = &mut event
@@ -365,7 +366,12 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     }
 
     if terminal_tick {
-        return theme.map_or_else(Task::none, |theme| super::terminal::tick(state, id, &theme));
+        return theme.map_or_else(Task::none, |theme| {
+            if !embedded && let Some((_, project)) = state.selected_project() {
+                return super::terminal::tick(state, id, &theme, &[project.active_layout]);
+            }
+            super::terminal::tick(state, id, &theme, &ssh_groups)
+        });
     }
 
     // Request receipts belong to the session even when the workbench tab is hidden.
@@ -431,6 +437,14 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 return Task::none();
             }
             let visible = match &action {
+                Action::TerminalOutput(key, ..) | Action::TerminalWritten(key, ..) | Action::TerminalClipboard(key, ..) if embedded => {
+                    visible && state.selected_project().is_some_and(|(id, project)| {
+                        key.project == id && project.tabs.get(&key.session).is_some_and(|tab| {
+                            ssh_groups.iter().any(|&group| project.layout_panes(group)
+                                .is_some_and(|panes| panes.is_visible_tab(tab.view_id)))
+                        })
+                    })
+                }
                 Action::TerminalOutput(..) | Action::TerminalWritten(..) | Action::TerminalClipboard(..) => terminal_visible,
                 _ => visible && (!embedded || state.terminal_directory.as_deref() == terminal_directory),
             };
@@ -1630,7 +1644,10 @@ fn panel(
         }
         Term::Split(instance, pane, direction) if instance == project.panes.instance => {
             project.panes.split_menu = None;
-            if let Some(target) = split_target(state, &state.projects[project_id], pane) {
+            let project = &state.projects[project_id];
+            let current = project.panes.grid.get(pane).and_then(|pane| pane.active_id)
+                .and_then(|id| project.tab_for_view(id));
+            if let Some(target) = split_target(state, current) {
                 if let CliWorkbenchTarget::Acp { agent } = target {
                     return open_agent_launch(
                         state, id, project_id.into(), layout, pane, Some(direction), Some(agent),
@@ -1704,8 +1721,8 @@ fn terminal_clipboard(
     }
 }
 
-pub(super) fn split_target(state: &Workbench, project: &Project, pane: pane_grid::Pane) -> Option<CliWorkbenchTarget> {
-    let current = project.tab_for_view(project.panes.grid.get(pane)?.active_id?)?;
+pub(super) fn split_target(state: &Workbench, current: Option<&Tab>) -> Option<CliWorkbenchTarget> {
+    let current = current?;
     let target = if matches!(current.session.target, CliWorkbenchTarget::Ssh { .. }) {
         current.session.target.clone()
     } else if state.terminal_available {

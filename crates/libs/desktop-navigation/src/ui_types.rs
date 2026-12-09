@@ -67,6 +67,8 @@ pub enum Screen {
     #[cfg(not(target_arch = "wasm32"))]
     ShijuApps,
     #[cfg(not(target_arch = "wasm32"))]
+    WebviewDownloads,
+    #[cfg(not(target_arch = "wasm32"))]
     ShijuSkills,
     #[cfg(not(target_arch = "wasm32"))]
     ExpertHub,

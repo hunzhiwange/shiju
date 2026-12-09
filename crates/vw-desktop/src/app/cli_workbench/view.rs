@@ -72,10 +72,10 @@ impl View {
 
 pub(crate) fn terminal_launch_menu(
     app: &App,
+    group: u64,
     local_pane: pane_grid::Pane,
 ) -> Element<'static, Message> {
     let state = &app.terminal_ssh;
-    let group = app.terminal.active_group();
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let new_shell = move || {
         Message::Terminal(desktop_terminal::message::TerminalMessage::AddToPane(local_pane))
@@ -88,32 +88,33 @@ pub(crate) fn terminal_launch_menu(
     };
     let ui = View::new(app, window, Surface::Terminal);
     let project_id = id.to_owned();
-    let gateway_pane = project.panes.focused;
+    let gateway_pane = project.layout_panes(group).map_or(project.panes.focused, |panes| panes.focused);
     launch_menu(i18n, launch_choices(state, i18n), false, 0.0, move |choice| match choice.target {
         CliWorkbenchTarget::Shell => new_shell(),
         target => ui.msg(Action::Start(project_id.clone(), group, target, gateway_pane)),
     })
 }
 
-pub(crate) fn terminal_gateway_view(app: &App) -> Option<Element<'_, Message>> {
+pub(crate) fn terminal_gateway_view(app: &App, group: u64, resource_tab: bool) -> Option<Element<'_, Message>> {
     let state = &app.terminal_ssh;
-    if !state.terminal_ssh_visible(app.terminal_project_path(), app.terminal.active_group()) {
+    if !state.terminal_ssh_visible(app.terminal_project_path(), group) {
         return None;
     }
     let (id, project) = state.selected_project()?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
-    let dock_fullscreen = (!app.terminal.is_resource_tab_visible()).then_some(app.terminal.is_fullscreen);
-    Some(workspace(ui, state, id, project, None, dock_fullscreen))
+    let dock_fullscreen = (!resource_tab).then_some(app.terminal.is_fullscreen);
+    Some(workspace(ui, state, id, project, group, None, dock_fullscreen))
 }
 
-pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {
+pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_, Message>> {
     use desktop_terminal::terminal_panel::pane_header;
 
     let state = &app.terminal_ssh;
-    let layout = app.terminal.active_group();
     let (project_id, project) = state.terminal_ssh_project(app.terminal_project_path(), layout)?;
+    let panes = project.layout_panes(layout)?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
-    let tabs: Vec<_> = project.layout_tabs()
+    let tabs: Vec<_> = panes.grid.iter().flat_map(|(_, pane)| pane.tabs.iter())
+        .filter_map(|&id| project.tab_for_view(id))
         .map(|tab| (tab.view_id, tab_label(state, tab), tab_indicator(ui, project, tab)))
         .collect();
     if tabs.is_empty() {
@@ -123,8 +124,8 @@ pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {
         tabs,
         Some(0), // Workbench session view IDs start at 1. The local terminal is selected.
         true,
-        project.tab_menu.map(|(id, _, _)| id),
-        project.tab_menu.map(|(_, x, y)| (x, y)),
+        project.tab_menu.filter(|_| project.active_layout == layout).map(|(id, _, _)| id),
+        project.tab_menu.filter(|_| project.active_layout == layout).map(|(_, x, y)| (x, y)),
         ui.locale,
         row![local_terminal_tab(ui, true)].align_y(Alignment::Center),
         Some(ui.msg(Action::NewLocalShell)),
@@ -183,7 +184,7 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
             .as_ref()
             .and_then(|id| state.projects.get(id).map(|project| (id, project)));
         let main = || match selected {
-            Some((id, project)) => workspace(ui, state, id, project, return_to_project, None),
+            Some((id, project)) => workspace(ui, state, id, project, project.active_layout, return_to_project, None),
             None => {
                 let label = if state.discovering { "加载中" } else { "请选择项目" };
                 let prompt = container(text(ui.label(label)).size(16)).center(Length::Fill);
@@ -721,10 +722,13 @@ fn workspace<'a>(
     state: &'a Workbench,
     project_id: &'a str,
     project: &'a Project,
+    layout: u64,
     return_to_project: Option<&str>,
     dock_fullscreen: Option<bool>,
 ) -> Element<'a, Message> {
-    let active = project.active_tab();
+    let Some(panes) = project.layout_panes(layout) else { return Space::new().into() };
+    let active = project.layout_active_tab(layout);
+    let active_layout = layout == project.active_layout;
     let sendable = |tab: &Tab| {
         tab.can_send()
             && !project.disconnected
@@ -744,12 +748,11 @@ fn workspace<'a>(
         }
     });
     use desktop_terminal::{message::{Message as Panel, TerminalMessage as Term}, terminal_panel};
-    let layout = project.active_layout;
     let on_panel = move |message| ui.msg(Action::Panel(project_id.into(), layout, message));
     let focus = active.and_then(|tab| tab.terminal.view.as_ref()).map(|view| view.terminal().widget_id());
     let grid = terminal_panel::shared_grid(
-        &project.panes,
-        state.dialog.is_none().then_some(focus).flatten(),
+        panes,
+        (active_layout && state.dialog.is_none()).then_some(focus).flatten(),
         move |event| on_panel(Panel::Terminal(event)),
         move |pane, pane_state, top_right| {
             let current = pane_state.active_id.and_then(|id| project.tab_for_view(id));
@@ -766,15 +769,15 @@ fn workspace<'a>(
                 },
             );
             let mut controls = row![launch].align_y(Alignment::Center);
-            if super::update::split_target(state, project, pane).is_some() {
+            if super::update::split_target(state, current).is_some() {
                 let split = terminal_panel::split_control(
-                    &project.panes,
+                    panes,
                     ui.locale,
                     pane,
                     TOOLBAR_BUTTON_INSET,
                 )
                 .map(on_panel);
-                controls = controls.push(if project.panes.split_menu == Some(pane) {
+                controls = controls.push(if panes.split_menu == Some(pane) {
                     split
                 } else {
                     toolbar_tooltip(split, ui.label("分屏"))
@@ -841,8 +844,8 @@ fn workspace<'a>(
                 }),
                 pane_state.active_id,
                 true,
-                project.tab_menu.map(|(id, _, _)| id),
-                project.tab_menu.map(|(_, x, y)| (x, y)),
+                project.tab_menu.filter(|_| active_layout).map(|(id, _, _)| id),
+                project.tab_menu.filter(|_| active_layout).map(|(_, x, y)| (x, y)),
                 ui.locale,
                 controls,
                 new_shell,
@@ -853,7 +856,7 @@ fn workspace<'a>(
                 session_content(
                     ui, &key, tab,
                     project.disconnected || (tab.session.capabilities.terminal && !state.pty_available(&tab.session.target)),
-                    project.content_menu,
+                    active_layout.then_some(project.content_menu).flatten(),
                     layout,
                     super::update::can_reopen(state, project, tab),
                     super::update::can_change_recovery(project, tab, true),

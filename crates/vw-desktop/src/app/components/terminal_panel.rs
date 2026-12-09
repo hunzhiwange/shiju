@@ -28,36 +28,60 @@ pub(crate) fn resource_view(app: &App) -> iced::Element<'_, Message> {
 fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
     use desktop_terminal::terminal_panel;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let group = if resource_tab {
+        app.terminal.resource_group()
+    } else {
+        Some(crate::app::terminal::dock_group(app))
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let Some((group, panes)) = group.and_then(|id| Some((id, app.terminal.group_panes(id)?))) else {
+        return iced::widget::Space::new().into();
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let active_group = group == app.terminal.active_group();
+    #[cfg(target_arch = "wasm32")]
+    let active_group = true;
+    #[cfg(not(target_arch = "wasm32"))]
+    let active_id = panes.grid.get(panes.focused).and_then(|pane| pane.active_id);
+    #[cfg(target_arch = "wasm32")]
+    let active_id = app.terminal.active_id;
+
     let input = desktop_terminal::ViewInput {
         tabs: &app.terminal.tabs,
-        active_id: app.terminal.active_id,
+        active_id,
         is_visible: resource_tab || app.terminal.is_visible,
         height: app.terminal.height,
-        tab_context_menu_id: app.terminal.tab_context_menu_id,
-        tab_context_menu_pos: app.terminal.tab_context_menu_pos,
+        tab_context_menu_id: active_group.then_some(app.terminal.tab_context_menu_id).flatten(),
+        tab_context_menu_pos: active_group.then_some(app.terminal.tab_context_menu_pos).flatten(),
         desktop_locale: app.general_settings.desktop_locale,
-        focused: app.focus_area == crate::app::FocusArea::Terminal,
+        focused: active_group && app.focus_area == crate::app::FocusArea::Terminal,
         #[cfg(not(target_arch = "wasm32"))]
-        panes: &app.terminal.panes,
+        panes,
         #[cfg(not(target_arch = "wasm32"))]
-        content_menu: app.terminal.content_menu,
+        content_menu: active_group.then_some(app.terminal.content_menu).flatten(),
         #[cfg(not(target_arch = "wasm32"))]
-        is_fullscreen: app.terminal.is_fullscreen,
+        is_fullscreen: !resource_tab && app.terminal.is_fullscreen,
     };
     #[cfg(not(target_arch = "wasm32"))]
     if input.is_visible {
         let chat_actions = app.navigation_tabs.screen == crate::app::Screen::Project
             && !app.navigation_panels.show_system_settings;
-        let content = workspace::view(app, resource_tab, move || {
+        let content = workspace::view(app, group, resource_tab, move || {
             terminal_panel::panes_view_with_launch(
                 input,
                 chat_actions,
                 !resource_tab,
                 map_message,
-                move |pane| crate::app::cli_workbench::terminal_launch_menu(app, pane),
+                move |pane| crate::app::cli_workbench::terminal_launch_menu(app, group, pane),
             )
         });
-        return terminal_panel::with_rename_overlay(input, content, map_message);
+        let content = terminal_panel::with_rename_overlay(input, content, map_message);
+        return if app.terminal.is_resource_tab_visible() {
+            content.map(move |message| Message::TerminalGroup(group, Box::new(message)))
+        } else {
+            content
+        };
     }
     terminal_panel::view(input).map(map_message)
 }

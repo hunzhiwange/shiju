@@ -4,15 +4,15 @@
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod gtk;
-mod history;
 #[cfg(target_os = "macos")]
 mod macos;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 pub use gtk::install as install_gtk;
-pub use history::{DownloadRecord, download_directory, read_history};
 #[cfg(target_os = "macos")]
 pub use macos::{AttachmentNavigationDelegate, enable_attachments};
+#[cfg(unix)]
+use webview_storage::downloads::download_directory;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -37,12 +37,12 @@ impl Downloads {
         }
     }
 
-    fn finish(&self, path: Option<&Path>, succeeded: bool) {
+    fn finish(&self, path: Option<&Path>, succeeded: bool, source: Option<&str>) {
         let success = succeeded && path.is_some_and(Path::is_file);
         if !success {
             webview_storage::append_log(&self.log_path, "WebView download failed.");
         }
-        if history::record(path, success).is_err() {
+        if webview_storage::downloads::record(path, success, source).is_err() {
             webview_storage::append_log(&self.log_path, "Could not save WebView download history.");
         }
         (self.report)(success);
@@ -106,7 +106,7 @@ pub fn with_downloads<'a>(
 ) -> wry::WebViewBuilder<'a> {
     let downloads = downloads.clone();
     // WebView2 keeps its native Downloads UI when no custom start handler is installed.
-    builder.with_download_completed_handler(move |_, path, success| {
-        downloads.finish(path.as_deref(), success);
+    builder.with_download_completed_handler(move |uri, path, success| {
+        downloads.finish(path.as_deref(), success, Some(&uri));
     })
 }

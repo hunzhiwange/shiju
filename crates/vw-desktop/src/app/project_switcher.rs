@@ -141,7 +141,7 @@ pub(super) fn project_terminal_active(app: &App) -> bool {
         || app.navigation_tabs.project_path.as_deref() != app.terminal_project_path()
         || app.navigation_panels.show_system_settings
         || app.terminal.is_fullscreen
-        || !cli_workbench::terminal_panel_visible(app)
+        || !cli_workbench::terminal_dock_visible(app)
     {
         return false;
     }
@@ -164,7 +164,7 @@ pub(super) fn project_terminal_active(app: &App) -> bool {
 
 pub(super) fn terminal_entry_message(app: &App) -> Message {
     if project_terminal_active(app)
-        || (cli_workbench::terminal_panel_visible(app)
+        || (cli_workbench::terminal_dock_visible(app)
             && app.terminal_project_path().is_none()
             && source_directory(app).is_none())
     {
@@ -238,7 +238,9 @@ fn open_current_project_terminal(app: &mut App) -> iced::Task<Message> {
 }
 
 pub(super) fn show_project_terminal_panel(app: &mut App) -> iced::Task<Message> {
-    let show = if cli_workbench::terminal_panel_visible(app) {
+    let show = if cli_workbench::terminal_dock_visible(app) {
+        let group = super::terminal::dock_group(app);
+        super::terminal::activate_group(app, group);
         terminal::event::focus_active_terminal(app)
     } else {
         view::update(app, ViewMessage::ToggleTerminalPanel)

@@ -3,7 +3,7 @@ use tao::event_loop::ControlFlow;
 use tao::keyboard::Key;
 use tao::window::{Fullscreen, Window};
 use webview_browser_views::to_wry_rect;
-use webview_core::events::UserEvent;
+use webview_core::events::{DownloadsEvent, UserEvent};
 use webview_core::navigation::{ExternalTarget, is_safe_navigation_url};
 use webview_launch::DEFAULT_TARGET;
 use webview_toolbar::{toolbar_address_script, window_regions};
@@ -31,6 +31,7 @@ pub(crate) fn set_window_visible(window: &Window, webview: &wry::WebView, visibl
 
 pub(crate) struct BrowserEvents {
     pub(crate) page_find: crate::page_find::PageFind,
+    pub(crate) downloads_page: crate::downloads::Page,
     pub(crate) window: Window,
     pub(crate) webview: wry::WebView,
     pub(crate) toolbar_webview: Option<wry::WebView>,
@@ -54,6 +55,7 @@ impl BrowserEvents {
     pub(crate) fn handle(&mut self, event: Event<'_, UserEvent>, control_flow: &mut ControlFlow) {
         let Self {
             page_find,
+            downloads_page,
             window,
             webview,
             toolbar_webview,
@@ -81,31 +83,49 @@ impl BrowserEvents {
                 return;
             }
             Event::UserEvent(UserEvent::ContentPointerEntered) => {
-                crate::macos_hover::focus_hovered(window, webview, embedded_visibility.as_mut());
+                if !downloads_page.active() {
+                    crate::macos_hover::focus_hovered(window, webview, embedded_visibility.as_mut());
+                }
                 return;
             }
             _ => {}
         }
 
         #[allow(unused_mut)] // The macOS path updates the native visibility guard.
-        let mut set_visible = |visible| {
+        let mut set_visible = |visible, focus_view: &wry::WebView| {
             #[cfg(target_os = "macos")]
             if let Some(visibility) = embedded_visibility {
-                visibility.set_requested(window, webview, visible);
+                visibility.set_requested(window, focus_view, visible);
                 return;
             }
-            set_window_visible(window, webview, visible);
+            set_window_visible(window, focus_view, visible);
         };
         match event {
-            Event::UserEvent(UserEvent::OpenDownloads) => {
-                if crate::downloads::open_window(*locale).is_err() {
+            Event::UserEvent(UserEvent::Back | UserEvent::Downloads(DownloadsEvent::Close))
+                if downloads_page.active() =>
+            {
+                downloads_page.hide(webview);
+                sync_downloads_button(toolbar_webview.as_ref(), false);
+            }
+            Event::UserEvent(UserEvent::OpenDownloads) if downloads_page.active() => {
+                downloads_page.focus();
+                downloads_page.request_refresh();
+            }
+            Event::UserEvent(UserEvent::OpenDownloads) if toolbar_webview.is_some() => {
+                page_find.hide(webview);
+                if downloads_page.show(window, webview, proxy).is_ok() {
+                    sync_downloads_button(toolbar_webview.as_ref(), true);
+                } else {
                     webview_external_protocol::dialog::show_error_dialog(
                         dialog_i18n.get().__("下载记录"),
                         dialog_i18n.get().__("无法打开下载记录"),
                     );
                 }
             }
+            Event::UserEvent(UserEvent::Downloads(DownloadsEvent::Refresh)) => downloads_page.refresh(*locale),
+            Event::UserEvent(UserEvent::Downloads(action)) => downloads_page.handle(action, *locale),
             Event::UserEvent(UserEvent::DownloadFinished(success)) => {
+                downloads_page.request_refresh();
                 if *embedded_mode {
                     crate::control_pipe::emit_download_finished(success);
                 }
@@ -117,13 +137,14 @@ impl BrowserEvents {
                     }
                 }
             }
-            Event::UserEvent(UserEvent::PageFind(event)) => {
+            Event::UserEvent(UserEvent::PageFind(event)) if !downloads_page.active() => {
                 page_find.handle(event, window, webview, proxy);
             }
             Event::UserEvent(UserEvent::SetLocale(new_locale)) => {
                 *locale = new_locale;
                 dialog_i18n.set(desktop_i18n::I18n::new(new_locale));
                 page_find.set_locale(new_locale);
+                downloads_page.request_refresh();
                 if let Some(toolbar) = toolbar_webview.as_ref()
                     && let Ok(script) = webview_toolbar::toolbar_locale_script(new_locale)
                 {
@@ -140,6 +161,10 @@ impl BrowserEvents {
             }
             Event::UserEvent(UserEvent::OpenUrl(u)) if !*read_only_address => {
                 if is_safe_navigation_url(&u) {
+                    if downloads_page.active() {
+                        downloads_page.hide(webview);
+                        sync_downloads_button(toolbar_webview.as_ref(), false);
+                    }
                     *browser_cleared = false;
                     let _ = webview.load_url(&u);
                 } else if let Some(target) = ExternalTarget::parse(&u) {
@@ -213,11 +238,12 @@ impl BrowserEvents {
                 {
                     let _ = toolbar.evaluate_script(&script);
                 }
+                sync_downloads_button(toolbar_webview.as_ref(), downloads_page.active());
             }
             Event::UserEvent(UserEvent::ContentLoaded) => {
                 if let Some(visible) = pending_visibility.take() {
                     if visible {
-                        set_visible(true);
+                        set_visible(true, webview);
                     }
                     if *embedded_mode {
                         crate::control_pipe::emit_content_ready();
@@ -230,12 +256,14 @@ impl BrowserEvents {
                 }
             }
             Event::UserEvent(UserEvent::Forward) => {
-                if !*browser_cleared {
+                if !*browser_cleared && !downloads_page.active() {
                     let _ = webview.evaluate_script("history.forward()");
                 }
             }
             Event::UserEvent(UserEvent::Reload) => {
-                if !*browser_cleared && pending_visibility.is_none() {
+                if downloads_page.active() {
+                    downloads_page.request_refresh();
+                } else if !*browser_cleared && pending_visibility.is_none() {
                     let _ = webview.reload();
                 }
             }
@@ -250,11 +278,16 @@ impl BrowserEvents {
                 if pending_visibility.is_some() {
                     *pending_visibility = Some(visible);
                 } else {
-                    set_visible(visible);
+                    set_visible(visible, downloads_page.visible_view().unwrap_or(webview));
                 }
             }
             Event::UserEvent(UserEvent::Close) => {
                 *control_flow = ControlFlow::Exit;
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. }
+                if window_id == window.id() && downloads_page.active() =>
+            {
+                downloads_page.focus();
             }
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. }
                 if window_id == window.id() && *read_only_address && !*embedded_mode
@@ -283,6 +316,11 @@ impl BrowserEvents {
                 crate::control_pipe::emit_focus(false);
             }
             Event::UserEvent(UserEvent::ClearBrowser) if !*read_only_address => {
+                if downloads_page.active() {
+                    downloads_page.hide(webview);
+                    sync_downloads_button(toolbar_webview.as_ref(), false);
+                    return;
+                }
                 *browser_cleared = true;
                 current_url.clear();
                 #[cfg(target_os = "macos")]
@@ -305,6 +343,7 @@ impl BrowserEvents {
                         let _ = toolbar.set_bounds(to_wry_rect(region));
                     }
                     let _ = webview.set_bounds(to_wry_rect(content_region));
+                    downloads_page.resize(content_region);
                 }
                 page_find.resize(window);
             }
@@ -324,5 +363,11 @@ impl BrowserEvents {
             }
             _ => (),
         }
+    }
+}
+
+fn sync_downloads_button(toolbar: Option<&wry::WebView>, selected: bool) {
+    if let Some(toolbar) = toolbar {
+        let _ = toolbar.evaluate_script(&format!("window.VibeWindowToolbar?.selectDownloads({selected});"));
     }
 }

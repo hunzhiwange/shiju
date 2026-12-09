@@ -11,6 +11,18 @@ pub enum PageFindEvent {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub enum DownloadsEvent {
+    Refresh,
+    Folder,
+    Open(String),
+    Copy(String),
+    Reveal(String),
+    Remove(String),
+    Clear,
+    Close,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum UserEvent {
     Resize(u32, u32),
     Move(i32, i32),
@@ -29,6 +41,7 @@ pub enum UserEvent {
     ContentPointerEntered,
     ToolbarReady,
     OpenDownloads,
+    Downloads(DownloadsEvent),
     DownloadFinished(bool),
     PageFind(PageFindEvent),
     SetLocale(config_ui::DesktopLocale),

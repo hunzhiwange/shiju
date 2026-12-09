@@ -116,14 +116,26 @@ impl Surface {
 }
 
 pub(crate) fn terminal_panel_visible(app: &App) -> bool {
-    app.terminal.is_resource_tab_visible()
-        || (super::terminal::dock_visible(app)
-            && (app.navigation_tabs.screen != super::Screen::Project
-                || app.navigation_panels.show_system_settings
-                || app.mobile_layout.mode() == super::state::LayoutMode::Mobile
-                || app.terminal.is_fullscreen
-                || app.navigation_mode.workspace_mode == super::state::WorkspaceMode::Work
-                || !(app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen)))
+    app.terminal.is_resource_tab_visible() || terminal_dock_visible(app)
+}
+
+pub(crate) fn terminal_dock_visible(app: &App) -> bool {
+    super::terminal::dock_visible(app)
+        && (app.navigation_tabs.screen != super::Screen::Project
+            || app.navigation_panels.show_system_settings
+            || app.mobile_layout.mode() == super::state::LayoutMode::Mobile
+            || app.terminal.is_fullscreen
+            || app.navigation_mode.workspace_mode == super::state::WorkspaceMode::Work
+            || super::resource_tabs::active_promoted(app).is_some()
+            || !(app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen))
+}
+
+pub(crate) fn visible_ssh_groups(app: &App) -> impl Iterator<Item = u64> + '_ {
+    let dock = terminal_dock_visible(app).then(|| super::terminal::dock_group(app));
+    let resource = app.terminal.resource_group().filter(|_| !app.terminal.is_fullscreen);
+    dock.into_iter().chain(resource).filter(move |&group| {
+        app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), group)
+    })
 }
 
 #[derive(Default)]
@@ -436,7 +448,16 @@ impl Project {
     }
 
     fn active_tab(&self) -> Option<&Tab> {
-        self.tab_for_view(self.panes.grid.get(self.panes.focused)?.active_id?)
+        self.layout_active_tab(self.active_layout)
+    }
+
+    fn layout_panes(&self, layout: u64) -> Option<&TerminalPanes> {
+        if self.active_layout == layout { Some(&self.panes) } else { self.parked_layouts.get(&layout) }
+    }
+
+    fn layout_active_tab(&self, layout: u64) -> Option<&Tab> {
+        let panes = self.layout_panes(layout)?;
+        self.tab_for_view(panes.grid.get(panes.focused)?.active_id?)
     }
 
     fn layout_tabs(&self) -> impl Iterator<Item = &Tab> + '_ {
@@ -698,7 +719,7 @@ impl Workbench {
 
     pub(crate) fn terminal_ssh_visible(&self, directory: Option<&str>, group: u64) -> bool {
         self.terminal_ssh_project(directory, group).is_some_and(|(_, project)| {
-            project.selected_gateway_layouts.contains(&group) && project.active_tab().is_some()
+            project.selected_gateway_layouts.contains(&group) && project.layout_active_tab(group).is_some()
         })
     }
 
@@ -711,7 +732,7 @@ impl Workbench {
         (directory.is_some()
             && self.terminal_directory.as_deref() == directory
             && Some(project.directory.as_str()) == directory
-            && project.active_layout == group)
+            && project.layout_panes(group).is_some())
             .then_some((id, project))
     }
 

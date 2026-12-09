@@ -20,6 +20,26 @@ fn tab(id: &str, screen: Screen, project_path: Option<&str>) -> AppTab {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn downloads_reuses_the_tab_and_preserves_the_browser_tab() {
+    use crate::app::webview_runtime::{download_tab::TAB_ID, open_downloads};
+
+    let mut app = test_app();
+    app.navigation_tabs.open_tabs.push(tab("browser-project", Screen::Project, Some("/project-a")));
+    let _ = update(&mut app, ViewMessage::TabSelected("browser-project".into()));
+
+    let _ = open_downloads(&mut app);
+    let _ = open_downloads(&mut app);
+
+    assert_eq!(app.navigation_tabs.screen, Screen::WebviewDownloads);
+    assert_eq!(app.navigation_tabs.open_tabs.iter().filter(|tab| tab.id == TAB_ID).count(), 1);
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/project-a"));
+
+    let _ = update(&mut app, ViewMessage::TabClosed(TAB_ID.into()));
+    assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some("browser-project"));
+}
+
 
 #[test]
 fn go_home_archives_project_preview_and_clears_project_context() {

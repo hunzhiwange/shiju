@@ -21464,6 +21464,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "web-time",
+ "webview-storage",
  "winreg 0.55.0",
  "yaml_serde",
  "zip",
@@ -22072,6 +22073,7 @@ dependencies = [
 name = "webview-browser-runtime"
 version = "0.7.10"
 dependencies = [
+ "arboard",
  "block2 0.6.2",
  "config-ui",
  "desktop-i18n",
@@ -22131,13 +22133,9 @@ name = "webview-downloads"
 version = "0.7.10"
 dependencies = [
  "block2 0.6.2",
- "directories",
  "objc2 0.6.4",
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
- "serde",
- "serde_json",
- "tempfile",
  "url",
  "webkit2gtk",
  "webview-storage",
@@ -22302,6 +22300,11 @@ name = "webview-storage"
 version = "0.7.10"
 dependencies = [
  "directories",
+ "open",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
 ]
 
 [[package]]

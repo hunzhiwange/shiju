@@ -315,6 +315,8 @@ pub enum ViewMessage {
     /// 刷新停靠浏览器
     WorkBrowserReload,
     OpenWebviewDownloads,
+    #[cfg(not(target_arch = "wasm32"))]
+    WebviewDownloads(crate::app::webview_runtime::download_tab::Event),
     /// 关闭当前停靠浏览并进入空白态
     WorkBrowserClose,
     /// 接收停靠 WebView 回传的最新导航地址
@@ -1193,6 +1195,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkBrowserViewportChanged(_)
         | ViewMessage::DynamicWorkBrowser(..)
         | ViewMessage::SelectChatSendBehavior(_) => panel::update(app, message),
+        #[cfg(not(target_arch = "wasm32"))]
+        ViewMessage::WebviewDownloads(event) => {
+            crate::app::webview_runtime::download_tab::update(app, event)
+        }
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::OpenFileEditor => panel::update(app, message),
         ViewMessage::ToggleWorkspacePanel

@@ -37,7 +37,7 @@ define_class!(
             let Some(destination) =
                 self.ivars().history.reserve_destination(&suggested_filename.to_string())
             else {
-                self.ivars().history.finish(None, false);
+                self.finish(download, false);
                 unsafe { download.setDelegate(None) };
                 completion.call((null_mut(),));
                 return;
@@ -64,10 +64,18 @@ impl DownloadDelegate {
     fn finish(&self, download: &WKDownload, success: bool) {
         let destination =
             self.ivars().destinations.borrow_mut().remove(&(download as *const WKDownload));
-        self.ivars()
-            .history
-            .finish(destination.as_ref().map(|target| target.path.as_path()), success);
+        let source = download_source(download);
+        self.ivars().history.finish(
+            destination.as_ref().map(|target| target.path.as_path()),
+            success,
+            source.as_deref(),
+        );
     }
+}
+
+fn download_source(download: &WKDownload) -> Option<String> {
+    let request = unsafe { download.originalRequest() }?;
+    Some(request.URL()?.absoluteString()?.to_string())
 }
 
 pub struct NavigationDelegates {

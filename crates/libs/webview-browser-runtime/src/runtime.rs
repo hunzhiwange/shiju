@@ -31,10 +31,6 @@ pub fn run(args: Vec<String>) {
 
     let launch_args = args.get(1..).unwrap_or_default();
     let locale = webview_launch::launch_locale(launch_args);
-    if args.first().is_some_and(|arg| arg == "--downloads") {
-        crate::downloads::run(locale);
-        return;
-    }
     let target = normalize_url(args.first().map(String::as_str).unwrap_or(DEFAULT_TARGET));
     let i18n = desktop_i18n::I18n::new(locale);
     let dialog_i18n = std::rc::Rc::new(std::cell::Cell::new(i18n));
@@ -255,6 +251,7 @@ pub fn run(args: Vec<String>) {
         embedded_mode.then(|| crate::macos_visibility::EmbeddedVisibility::new(proxy.clone()));
     let mut events = crate::window_events::BrowserEvents {
         page_find: crate::page_find::PageFind::new(!embedded_mode, locale),
+        downloads_page: crate::downloads::Page::default(),
         window, webview, toolbar_webview, popups, external, proxy, dialog_i18n, locale,
         embedded_mode, read_only_address, current_url: url, browser_cleared: false,
         #[cfg(not(target_os = "macos"))]
@@ -290,7 +287,9 @@ pub fn run(args: Vec<String>) {
                 ControlFlow::Exit
             };
             #[cfg(target_os = "windows")]
-            if let Some(hover_check) = content_hover.update(&events.window, &events.webview) {
+            if !events.downloads_page.active()
+                && let Some(hover_check) = content_hover.update(&events.window, &events.webview)
+            {
                 *control_flow = match *control_flow {
                     ControlFlow::Wait => ControlFlow::WaitUntil(hover_check),
                     ControlFlow::WaitUntil(deadline) => {

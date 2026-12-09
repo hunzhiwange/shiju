@@ -193,7 +193,7 @@ pub struct TerminalState<S> {
     pub is_visible: bool,
     pub is_fullscreen: bool,
     standalone: bool,
-    resource_tab_visible: bool,
+    resource_group: Option<u64>,
     pub tabs: Vec<TerminalTab>,
     #[cfg(not(target_arch = "wasm32"))]
     pub panes: panes::TerminalPanes,
@@ -201,6 +201,8 @@ pub struct TerminalState<S> {
     pub(crate) parked_groups: std::collections::BTreeMap<u64, panes::TerminalPanes>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) active_group: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub dock_group: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) group_names: std::collections::BTreeMap<u64, String>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -279,7 +281,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             is_visible: is_visible && !cfg!(target_arch = "wasm32"),
             is_fullscreen: false,
             standalone: false,
-            resource_tab_visible: false,
+            resource_group: None,
             tabs: vec![],
             #[cfg(not(target_arch = "wasm32"))]
             panes: panes::TerminalPanes::default(),
@@ -287,6 +289,8 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             parked_groups: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             active_group: 1,
+            #[cfg(not(target_arch = "wasm32"))]
+            dock_group: None,
             #[cfg(not(target_arch = "wasm32"))]
             group_names: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -443,15 +447,22 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn is_resource_tab_visible(&self) -> bool {
-        self.resource_tab_visible
+        self.resource_group.is_some()
     }
 
-    pub fn set_resource_tab_visible(&mut self, visible: bool) {
-        if self.resource_tab_visible == visible {
+    pub fn resource_group(&self) -> Option<u64> {
+        self.resource_group
+    }
+
+    pub fn set_resource_group(&mut self, group: Option<u64>) {
+        if self.resource_group == group {
             return;
         }
-        self.resource_tab_visible = visible;
-        self.reset_view_interaction();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.resource_group == Some(self.active_group) || group == Some(self.active_group) {
+            self.reset_view_interaction();
+        }
+        self.resource_group = group;
     }
 
     pub fn set_standalone(&mut self, standalone: bool) {

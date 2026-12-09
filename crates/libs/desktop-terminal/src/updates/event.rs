@@ -103,14 +103,14 @@ pub(super) fn update(
 
         #[cfg(not(target_arch = "wasm32"))]
         TerminalMessage::ToggleFullscreen
-            if terminal.is_visible && !terminal.is_standalone() && !terminal.is_resource_tab_visible() =>
+            if terminal.is_visible && !terminal.is_standalone() =>
         {
             terminal.set_fullscreen(!terminal.is_fullscreen);
             focus_active_terminal(terminal, focused, effects)
         }
         // 用户开始拖拽停靠终端的边缘以调整高度。
         TerminalMessage::DragStarted
-            if !terminal.is_fullscreen && !terminal.is_standalone() && !terminal.is_resource_tab_visible() =>
+            if terminal.is_visible && !terminal.is_fullscreen && !terminal.is_standalone() =>
         {
             apply_drag_started(&mut *terminal, cursor_y);
 

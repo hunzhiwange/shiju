@@ -5,105 +5,288 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>
-:root { color-scheme: light dark; font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+:root {
+  color-scheme: light dark;
+  font: 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --page: #f5f7fa;
+  --panel: #fff;
+  --text: #172431;
+  --muted: #516173;
+  --line: #dce3eb;
+  --control: #edf1f6;
+  --accent: #1b5793;
+  --danger: #9a3529;
+  --gutter: clamp(14px, 4vw, 32px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #131b24;
+    --panel: #1a2531;
+    --text: #edf2f9;
+    --muted: #adafbf;
+    --line: #344454;
+    --control: #263544;
+    --accent: #a3ccfc;
+    --danger: #ffb1a7;
+  }
+}
 * { box-sizing: border-box; }
-body { margin: 0; background: Canvas; color: CanvasText; }
-header { position: sticky; top: 0; z-index: 1; display: grid; gap: 16px; padding: 22px 24px 16px; background: Canvas; border-bottom: 1px solid color-mix(in srgb, CanvasText 16%, transparent); }
-.heading, .entry { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-h1 { margin: 0; font-size: 20px; font-weight: 650; }
-input, button { font: inherit; color: inherit; border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); border-radius: 7px; padding: 7px 10px; background: Canvas; }
-input { width: 100%; }
-button { flex: none; cursor: pointer; }
-button:hover { background: color-mix(in srgb, CanvasText 8%, Canvas); }
-button:focus-visible, input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-main { padding: 0 24px; }
-ul { list-style: none; padding: 0; margin: 0; }
-.entry { border-bottom: 1px solid color-mix(in srgb, CanvasText 13%, transparent); padding: 14px 0; }
-.name { font-weight: 600; overflow-wrap: anywhere; }
-.metadata { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 5px; color: color-mix(in srgb, CanvasText 68%, Canvas); font-size: 12px; }
-.status[data-failed] { color: light-dark(#a12c26, #ffb1a7); }
-#notice { color: color-mix(in srgb, CanvasText 68%, Canvas); padding: 8px 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--text); }
+header { position: sticky; top: 0; z-index: 1; background: var(--page); border-bottom: 1px solid var(--line); }
+.layout { width: min(780px, calc(100% - var(--gutter) * 2)); margin-inline: auto; }
+header .layout { display: grid; gap: 14px; padding-block: 20px 14px; }
+.heading, .title, .actions, .confirmation, .entry, .metadata { display: flex; align-items: center; }
+.heading, .confirmation { justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.title, .actions { gap: 6px; }
+h1 { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 680; }
+svg { display: block; width: 18px; height: 18px; flex: none; }
+button, input { font: inherit; color: inherit; }
+button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  min-height: 38px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+button:enabled:hover { background: var(--control); }
+button:disabled { color: var(--muted); cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon-button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; }
+.entry .icon-button, #back { background: transparent; border-color: transparent; }
+.entry .icon-button:enabled:hover, #back:enabled:hover { background: var(--control); }
+.entry .icon-button:disabled { opacity: .5; }
+#confirm { color: var(--danger); }
+.confirmation {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 10px 12px;
+}
+.confirmation p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.search { position: relative; }
+.search > svg { position: absolute; top: 12px; left: 12px; color: var(--muted); pointer-events: none; }
+input { width: 100%; height: 42px; padding: 0 12px 0 39px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+input::placeholder { color: var(--muted); }
+main { padding-block: 18px 32px; }
+section + section { margin-top: 24px; }
+h2 { margin: 0 0 9px; color: var(--muted); font-size: 13px; font-weight: 680; }
+ul { margin: 0; padding: 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.entry { gap: 12px; padding: 12px 14px; }
+.entry + .entry { border-top: 1px solid var(--line); }
+.document { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 8px; color: var(--accent); background: var(--control); }
+.description { flex: 1; min-width: 0; }
+.name { display: block; font-weight: 650; overflow-wrap: anywhere; text-align: left; }
+button.name { background: none; border: 0; border-radius: 3px; padding: 0; min-height: 0; color: var(--accent); }
+button.name:enabled:hover { background: none; text-decoration: underline; }
+[data-missing] .name { text-decoration: line-through; color: var(--muted); }
+.metadata { flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+time { font-variant-numeric: tabular-nums; }
+.status[data-failed] { color: var(--danger); }
+#notice { color: var(--muted); }
+#feedback { position: fixed; top: 12px; right: var(--gutter); z-index: 2; max-width: calc(100% - var(--gutter) * 2); padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); box-shadow: 0 3px 12px #0002; pointer-events: none; }
+#feedback:empty { display: none; }
+@media (max-width: 520px) {
+  .entry { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; padding: 10px; }
+  .entry .actions { grid-column: 2; justify-self: end; }
+  .entry .icon-button { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
 </style>
 </head>
 <body>
 <header>
-  <div class="heading"><h1 id="title"></h1><button id="folder" type="button"></button></div>
-  <input id="filter" type="search" autocomplete="off">
+  <div class="layout">
+    <div class="heading">
+      <div class="title"><button id="back" class="icon-button" type="button" hidden>{{arrow-left}}</button><h1 id="title"></h1></div>
+      <div class="actions"><button id="folder" class="icon-button" type="button" hidden>{{folder2-open}}</button><button id="clear" type="button" aria-controls="confirmation" aria-expanded="false" hidden></button></div>
+    </div>
+    <div id="confirmation" class="confirmation" hidden>
+      <div><strong id="prompt"></strong><p id="clear-note"></p></div>
+      <div class="actions"><button id="cancel" type="button"></button><button id="confirm" type="button"></button></div>
+    </div>
+    <div class="search" id="search" hidden>{{search}}<input id="filter" type="search" autocomplete="off"></div>
+  </div>
 </header>
-<main>
+<main class="layout">
   <p id="notice" role="status" hidden></p>
-  <ul id="entries"></ul>
+  <div id="entries"></div>
 </main>
+<div id="feedback" role="status"></div>
+<template id="file-icon">{{file-earmark}}</template>
+<template id="copy-icon">{{link-45deg}}</template>
+<template id="reveal-icon">{{folder2-open}}</template>
+<template id="remove-icon">{{x-lg}}</template>
 <script>
-  const title = document.getElementById('title');
-  const filter = document.getElementById('filter');
-  const folder = document.getElementById('folder');
-  const entries = document.getElementById('entries');
-  const notice = document.getElementById('notice');
+  const byId = id => document.getElementById(id);
+  const filter = byId('filter');
+  const folder = byId('folder');
+  const back = byId('back');
+  const clear = byId('clear');
+  const confirm = byId('confirm');
+  const cancel = byId('cancel');
+  const confirmation = byId('confirmation');
+  const entries = byId('entries');
+  const notice = byId('notice');
+  const feedback = byId('feedback');
   let snapshot;
+  let feedbackTimer;
+  let renderedDay;
 
   function post(message) { window.ipc?.postMessage(message); }
+
+  function labelButton(button, label) {
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
+
+  function showConfirmation(show) {
+    confirmation.hidden = !show;
+    clear.setAttribute('aria-expanded', String(show));
+  }
+
+  function actionButton(action, id, label, enabled = true) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'icon-button';
+    button.dataset.action = action;
+    button.dataset.recordId = id;
+    button.append(byId(action + '-icon').content.cloneNode(true));
+    labelButton(button, label);
+    button.disabled = !enabled;
+    button.addEventListener('click', () => post(action + ' ' + id));
+    return button;
+  }
+
+  function entry(row, labels, timeFormat) {
+    const item = document.createElement('li');
+    item.className = 'entry';
+    item.toggleAttribute('data-missing', !row.available && !row.failed);
+    const file = document.createElement('span');
+    file.className = 'document';
+    file.setAttribute('aria-hidden', 'true');
+    file.append(byId('file-icon').content.cloneNode(true));
+    const description = document.createElement('div');
+    description.className = 'description';
+    const name = document.createElement(row.available ? 'button' : 'span');
+    name.className = 'name';
+    name.textContent = row.name;
+    if (row.available) {
+      name.type = 'button';
+      name.title = labels.open;
+      name.dataset.action = 'open';
+      name.dataset.recordId = row.id;
+      name.addEventListener('click', () => post('open ' + row.id));
+    }
+    const metadata = document.createElement('div');
+    metadata.className = 'metadata';
+    const time = document.createElement('time');
+    time.dateTime = new Date(row.time).toISOString();
+    time.textContent = timeFormat.format(row.time);
+    const status = document.createElement('span');
+    status.className = 'status';
+    status.textContent = row.status;
+    status.toggleAttribute('data-failed', row.failed);
+    metadata.append(time, status);
+    if (row.origin) {
+      const source = document.createElement('span');
+      source.textContent = row.origin;
+      metadata.append(source);
+    }
+    description.append(name, metadata);
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.append(
+      actionButton('copy', row.id, row.canCopy ? labels.copy : labels.noLink, row.canCopy),
+      actionButton('reveal', row.id, labels.reveal, row.available),
+      actionButton('remove', row.id, labels.remove),
+    );
+    item.append(file, description, actions);
+    return item;
+  }
 
   function render() {
     const { labels, rows, readError } = snapshot;
     const query = filter.value.trim().toLocaleLowerCase(labels.language);
-    const visible = rows.filter(row => row.name.toLocaleLowerCase(labels.language).includes(query));
-    const focusedId = document.activeElement?.dataset.recordId;
-    const dateFormat = new Intl.DateTimeFormat(labels.language, { dateStyle: 'medium', timeStyle: 'short' });
-    const list = document.createDocumentFragment();
-    let focusedButton;
+    const visible = rows.filter(row => [row.name, row.origin].some(
+      value => value?.toLocaleLowerCase(labels.language).includes(query)));
+    const focused = document.activeElement?.dataset;
+    const dateFormat = new Intl.DateTimeFormat(labels.language, { dateStyle: 'long' });
+    const timeFormat = new Intl.DateTimeFormat(labels.language, { timeStyle: 'short', hourCycle: 'h23' });
+    const now = new Date();
+    const today = dateFormat.format(now);
+    renderedDay = now.toDateString();
+    const content = document.createDocumentFragment();
+    let lastDay, list;
     for (const row of visible) {
-      const item = document.createElement('li');
-      item.className = 'entry';
-      const description = document.createElement('div');
-      const name = document.createElement('div');
-      name.className = 'name';
-      name.textContent = row.name;
-      const metadata = document.createElement('div');
-      metadata.className = 'metadata';
-      const status = document.createElement('span');
-      status.className = 'status';
-      status.textContent = row.status;
-      status.toggleAttribute('data-failed', row.failed);
-      const time = document.createElement('span');
-      time.textContent = dateFormat.format(row.time);
-      metadata.append(status, time);
-      description.append(name, metadata);
-      item.append(description);
-      if (row.available) {
-        const reveal = document.createElement('button');
-        reveal.type = 'button';
-        reveal.textContent = labels.reveal;
-        reveal.dataset.recordId = row.id;
-        reveal.addEventListener('click', () => post('reveal ' + row.id));
-        item.append(reveal);
-        if (row.id === focusedId) focusedButton = reveal;
+      const day = dateFormat.format(row.time);
+      if (day !== lastDay) {
+        const group = document.createElement('section');
+        const heading = document.createElement('h2');
+        heading.textContent = day === today ? labels.today : day;
+        list = document.createElement('ul');
+        group.append(heading, list);
+        content.append(group);
+        lastDay = day;
       }
-      list.append(item);
+      list.append(entry(row, labels, timeFormat));
     }
-    entries.replaceChildren(list);
-    focusedButton?.focus({ preventScroll: true });
+    entries.replaceChildren(content);
+    if (focused?.recordId) {
+      const sameAction = [...entries.querySelectorAll('button:enabled')].find(button =>
+        button.dataset.recordId === focused.recordId && button.dataset.action === focused.action);
+      (sameAction || filter).focus({ preventScroll: true });
+    }
     notice.hidden = !readError && visible.length > 0;
     notice.textContent = readError ? labels.readError : (rows.length > 0 ? labels.noMatches : labels.empty);
+    clear.disabled = readError || rows.length === 0;
+    if (clear.disabled) showConfirmation(false);
   }
 
   window.downloadHistory = {
+    refresh() { post('refresh'); },
     update(value) {
       snapshot = value;
       const { labels } = value;
       document.documentElement.lang = labels.language;
       document.title = labels.title;
-      title.textContent = labels.title;
-      folder.textContent = labels.folder;
+      byId('title').textContent = labels.title;
+      labelButton(folder, labels.folder);
+      labelButton(back, labels.back);
+      clear.textContent = confirm.textContent = labels.clear;
+      cancel.textContent = labels.cancel;
+      byId('prompt').textContent = labels.confirm;
+      byId('clear-note').textContent = labels.clearNote;
       filter.placeholder = labels.search;
       filter.setAttribute('aria-label', labels.search);
+      for (const control of [folder, back, clear, byId('search')]) control.hidden = false;
       render();
-    }
+    },
+    feedback(label) {
+      feedback.textContent = label;
+      clearTimeout(feedbackTimer);
+      feedbackTimer = setTimeout(() => { feedback.textContent = ''; }, 4000);
+    },
   };
   folder.addEventListener('click', () => post('folder'));
+  back.addEventListener('click', () => post('close'));
+  clear.addEventListener('click', () => { showConfirmation(true); cancel.focus(); });
+  cancel.addEventListener('click', () => { showConfirmation(false); clear.focus(); });
+  confirm.addEventListener('click', () => { showConfirmation(false); filter.focus(); post('clear'); });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (!confirmation.hidden) cancel.click();
+    else if (!(document.activeElement === filter && filter.value)) post('close');
+  });
   filter.addEventListener('input', () => { if (snapshot) render(); });
   post('refresh');
-  setInterval(() => { if (!document.hidden) post('refresh'); }, 2000);
+  setInterval(() => {
+    if (document.hidden) return;
+    if (snapshot && new Date().toDateString() !== renderedDay) render();
+    post('refresh');
+  }, 2000);
 </script>
 </body>
 </html>

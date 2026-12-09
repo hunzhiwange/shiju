@@ -81,10 +81,15 @@ fn visible(state: &Workbench, key: &SessionKey) -> bool {
 }
 
 fn writable(state: &Workbench, key: &SessionKey) -> bool {
-    visible(state, key)
+    state.selected.as_ref() == Some(&key.project)
         && state.projects.get(&key.project).is_some_and(|project| {
             !project.disconnected && project.tabs.get(&key.session).is_some_and(|tab| {
                 state.pty_available(&tab.session.target)
+                    && project.layout_with_tab(tab.view_id).is_some_and(|group| {
+                        (group == project.active_layout || (state.surface == super::Surface::Terminal
+                            && project.selected_gateway_layouts.contains(&group)))
+                            && project.layout_panes(group).is_some_and(|panes| panes.is_visible_tab(tab.view_id))
+                    })
             })
         })
 }
@@ -100,7 +105,7 @@ pub(super) fn focus(state: &Workbench) -> Task<Message> {
     iced_term::TerminalView::focus(view.widget_id())
 }
 
-pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task<Message> {
+pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups: &[u64]) -> Task<Message> {
     let Some(project) = state.selected.clone() else {
         return Task::none();
     };
@@ -112,11 +117,15 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task
 
     let mut tasks = Vec::new();
     let generation = state.scope_generation;
-    for (pane, pane_state) in current.panes.grid.iter() {
-        let Some(view_id) = pane_state.active_id else { continue };
-        if !current.panes.is_visible_tab(view_id) {
-            continue;
-        }
+    let visible_tabs: Vec<_> = groups.iter().filter_map(|&group| {
+        Some((group, current.layout_panes(group)?))
+    }).flat_map(|(group, panes)| {
+        panes.grid.iter().filter_map(move |(pane, state)| {
+            let id = state.active_id.filter(|&id| panes.is_visible_tab(id))?;
+            Some((id, group, *pane == panes.focused))
+        })
+    }).collect();
+    for (view_id, group, focused_pane) in visible_tabs {
         let Some((session, tab)) = current.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id) else { continue };
         if let Some(view) = &mut tab.terminal.view {
             view.set_theme(theme);
@@ -133,7 +142,7 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task
         let terminal = &mut tab.terminal;
         let focus_new =
             terminal.view.is_none() && !terminal.suppress_initial_focus
-                && *pane == current.panes.focused && state.dialog.is_none();
+                && group == current.active_layout && focused_pane && state.dialog.is_none();
         let fresh = terminal.fresh;
         let view = terminal.view.get_or_insert_with(|| {
             let view = AttachedTerminal::new(tab.session.directory.as_str().into(), theme, fresh);

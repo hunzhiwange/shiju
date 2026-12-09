@@ -3,7 +3,7 @@ use std::{
     rc::Rc,
 };
 
-use webkit2gtk::{DownloadExt, WebContextExt, WebViewExt};
+use webkit2gtk::{DownloadExt, URIRequestExt, WebContextExt, WebViewExt};
 use wry::WebViewExtUnix;
 
 use crate::Downloads;
@@ -35,10 +35,14 @@ pub fn install(webview: &wry::WebView, downloads: Downloads) {
             move |_, _| succeeded.set(false)
         });
         let downloads = downloads.clone();
-        download.connect_finished(move |_| {
+        download.connect_finished(move |download| {
             let destination = destination.take();
-            downloads
-                .finish(destination.as_ref().map(|target| target.path.as_path()), succeeded.get());
+            let uri = download.request().and_then(|request| request.uri());
+            downloads.finish(
+                destination.as_ref().map(|target| target.path.as_path()),
+                succeeded.get(),
+                uri.as_ref().map(|uri| uri.as_str()),
+            );
         });
     });
 }

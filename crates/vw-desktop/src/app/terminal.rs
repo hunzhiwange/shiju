@@ -7,7 +7,68 @@ pub type TerminalState = desktop_terminal::TerminalState<Shell>;
 pub use desktop_terminal::Shell;
 
 pub(crate) fn dock_visible(app: &super::App) -> bool {
-    app.terminal.is_visible && !app.terminal.is_resource_tab_visible()
+    app.terminal.is_visible
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn dock_group(app: &super::App) -> u64 {
+    app.terminal.dock_group.unwrap_or_else(|| app.terminal.active_group())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn activate_group(app: &mut super::App, group: u64) -> bool {
+    if app.terminal.active_group() == group {
+        return true;
+    }
+    if !app.terminal.select_group(group) {
+        return false;
+    }
+    let directory = app.terminal_project_path().map(str::to_owned);
+    app.terminal_ssh.sync_terminal_group(directory.as_deref(), &app.terminal, []);
+    true
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn update_group(
+    app: &mut super::App,
+    group: u64,
+    message: super::Message,
+) -> iced::Task<super::Message> {
+    use super::{Message, cli_workbench, message::terminal};
+
+    if let Message::Batch(messages) = message {
+        return iced::Task::batch(messages.into_iter().map(|message| update_group(app, group, message)));
+    }
+    let dock = cli_workbench::terminal_dock_visible(app) && dock_group(app) == group;
+    let resource = !app.terminal.is_fullscreen && app.terminal.resource_group() == Some(group);
+    if !dock && !resource {
+        return iced::Task::none();
+    }
+    match message {
+        Message::Terminal(message @ terminal::TerminalMessage::Event(
+            iced_term::Event::BackendCall(_, iced_term::BackendCommand::Resize(..)),
+        )) => terminal::update(app, message),
+        _ if !activate_group(app, group) => iced::Task::none(),
+        Message::Terminal(message) => {
+            let new_resource_group = resource && matches!(message, terminal::TerminalMessage::NewGroup);
+            let task = terminal::update(app, message);
+            if dock && app.terminal.dock_group.is_some() {
+                app.terminal.dock_group = Some(app.terminal.active_group());
+            }
+            if new_resource_group
+                && let Some((tab, _)) = super::resource_tabs::active_terminal(app)
+            {
+                let group = app.terminal.active_group();
+                app.terminal.set_resource_group(Some(group));
+                super::resource_tabs::bind_terminal_group(app, tab, group);
+            }
+            task
+        }
+        Message::CliWorkbench(event) => cli_workbench::update(app, event),
+        Message::View(message) => super::message::view::update(app, message),
+        Message::WorkbenchProjects(event) => super::workbench_projects::update(app, event),
+        _ => iced::Task::none(),
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -16,11 +77,15 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
     use iced::Task;
 
     let active = if app.shutdown_requested { None } else { resource_tabs::active_terminal(app) };
-    let was_visible = app.terminal.is_resource_tab_visible();
+    let previous_group = app.terminal.resource_group();
     let Some((tab_id, group)) = active else {
-        if was_visible {
-            app.terminal.set_resource_tab_visible(false);
-            if app.focus_area == super::FocusArea::Terminal {
+        if let Some(group) = previous_group {
+            let resource_focused = group == app.terminal.active_group();
+            app.terminal.set_resource_group(None);
+            if let Some(group) = app.terminal.dock_group.take() {
+                activate_group(app, group);
+            }
+            if resource_focused && app.focus_area == super::FocusArea::Terminal {
                 app.focus_area = super::FocusArea::None;
             }
         }
@@ -30,14 +95,13 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
     let Some(project) = app.navigation_tabs.project_path.as_deref() else {
         return Task::none();
     };
-    if was_visible && !relocated && app.terminal_project_path() == Some(project) {
+    if previous_group.is_some() && !relocated && app.terminal_project_path() == Some(project) {
         return Task::none();
     }
     let project = project.to_owned();
     app.select_terminal_project(project.clone());
 
-    app.terminal.set_fullscreen(false);
-    app.terminal.set_resource_tab_visible(true);
+    let dock = dock_group(app);
     if !group.is_some_and(|id| app.terminal.active_group() == id || app.terminal.select_group(id)) {
         if !app.terminal.new_group() {
             return app.show_localized_toast(
@@ -48,6 +112,22 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
         }
         let group = app.terminal.active_group();
         resource_tabs::bind_terminal_group(app, tab_id, group);
+    }
+    let resource = app.terminal.active_group();
+    app.terminal.set_resource_group(Some(resource));
+    if dock == resource {
+        let other = app.terminal.groups().find_map(|(id, selected)| (!selected).then_some(id));
+        app.terminal.dock_group = other.or_else(|| {
+            if app.terminal.new_group() {
+                let dock = app.terminal.active_group();
+                app.terminal.select_group(resource);
+                Some(dock)
+            } else {
+                None
+            }
+        });
+    } else {
+        app.terminal.dock_group = Some(dock);
     }
     app.terminal_ssh.sync_terminal_group(Some(&project), &app.terminal, []);
     if super::config::gateway_client_endpoint().is_loopback()

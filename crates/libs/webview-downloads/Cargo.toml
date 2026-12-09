@@ -11,10 +11,6 @@ doctest = false
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
 
 [dependencies]
-directories = "6"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
 webview-storage = { path = "../webview-storage" }
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "musl")))'.dependencies]
@@ -34,6 +30,7 @@ objc2-foundation = { version = "0.3.0", default-features = false, features = [
     "NSData",
     "NSError",
     "NSURL",
+    "NSURLRequest",
     "NSURLResponse",
 ] }
 objc2-web-kit = { version = "0.3", default-features = false, features = [

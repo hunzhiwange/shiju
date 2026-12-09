@@ -307,15 +307,14 @@ impl App {
             let terminal_visible = terminal_panel_visible(self);
             let project = self.terminal_project_path();
             let refresh_ssh = terminal_visible && self.terminal_ssh.terminal_needs_refresh(project);
-            let tick_ssh = terminal_visible
-                && self.terminal_ssh.terminal_ssh_visible(project, self.terminal.active_group());
+            let tick_ssh = crate::app::cli_workbench::visible_ssh_groups(self).next().is_some();
 
             let refresh = page.into_iter().chain(refresh_ssh.then_some(Surface::Terminal));
             let terminals = page
                 .filter(|_| !self.terminal.is_fullscreen && !self.navigation_panels.show_system_settings)
                 .into_iter()
-                .chain(tick_ssh.then_some(Surface::Terminal))
-                .filter(|surface| surface.state(self).has_visible_terminal());
+                .filter(|surface| surface.state(self).has_visible_terminal())
+                .chain(tick_ssh.then_some(Surface::Terminal));
             Subscription::batch(refresh.map(|surface| {
                 iced::time::every(std::time::Duration::from_secs(3))
                     .with(surface)
@@ -611,6 +610,8 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             web_install_progress_tick,
             work_browser_runtime_tick,
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::app::webview_runtime::download_tab::subscription(self),
             #[cfg(not(target_arch = "wasm32"))]
             if self.shiju_app_preview.is_some() {
                 iced::time::every(std::time::Duration::from_millis(250)).map(|_| {

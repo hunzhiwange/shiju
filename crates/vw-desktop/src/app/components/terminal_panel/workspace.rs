@@ -29,6 +29,7 @@ use crate::app::{App, Message};
 
 pub(super) fn view<'a>(
     app: &'a App,
+    group: u64,
     resource_tab: bool,
     local_panes: impl Fn() -> Element<'a, Message>,
 ) -> Element<'a, Message> {
@@ -36,12 +37,12 @@ pub(super) fn view<'a>(
     let terminal = || {
         let mut terminal = column![].width(Length::Fill).height(Length::Fill);
         if !choose_project {
-            terminal = terminal.push(group_bar(app, resource_tab)).push(settings_divider());
+            terminal = terminal.push(group_bar(app, group, resource_tab)).push(settings_divider());
         }
-        if let Some(gateway) = cli_workbench::terminal_gateway_view(app) {
+        if let Some(gateway) = cli_workbench::terminal_gateway_view(app, group, resource_tab) {
             return terminal.push(gateway);
         }
-        if let Some(tabs) = cli_workbench::terminal_gateway_tabs(app) {
+        if let Some(tabs) = cli_workbench::terminal_gateway_tabs(app, group) {
             terminal = terminal.push(tabs).push(settings_divider());
         }
         terminal.push(
@@ -63,7 +64,9 @@ pub(super) fn view<'a>(
         .min_size(0);
         container(grid).style(settings_divider_style).into()
     };
-    if let Some((_, draft)) = &app.terminal.group_rename {
+    if group == app.terminal.active_group()
+        && let Some((_, draft)) = &app.terminal.group_rename
+    {
         return rename_overlay(
             content,
             app.general_settings.desktop_locale,
@@ -79,7 +82,7 @@ pub(super) fn view<'a>(
     content
 }
 
-fn group_bar(app: &App, resource_tab: bool) -> Element<'_, Message> {
+fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let (icon, label) = if app.terminal_projects_collapsed {
         (Icon::LayoutSidebarReverse, i18n.__("展开侧边栏"))
@@ -91,9 +94,13 @@ fn group_bar(app: &App, resource_tab: bool) -> Element<'_, Message> {
         Destination::WorkbenchFromDock,
     ));
     let mut groups = row![].spacing(4).align_y(Alignment::Center);
-    let group_ids: Vec<_> = app.terminal.groups().map(|(id, _)| id).collect();
+    let resource_group = app.terminal.resource_group();
+    let group_ids: Vec<_> = app.terminal.groups().map(|(id, _)| id).filter(|&id| {
+        if resource_tab { id == group } else { Some(id) != resource_group }
+    }).collect();
     let can_close = group_ids.len() > 1;
-    for (id, selected) in app.terminal.groups() {
+    for &id in &group_ids {
+        let selected = id == group;
         let close = (selected && can_close).then(|| {
             container(icon_button(
                 Icon::X,
@@ -147,7 +154,8 @@ fn group_bar(app: &App, resource_tab: bool) -> Element<'_, Message> {
     .width(Length::Fill)
     .padding([2, 7])
     .style(surface);
-    let (menu, point) = match app.terminal.group_menu {
+    let group_menu = app.terminal.group_menu.filter(|_| group == app.terminal.active_group());
+    let (menu, point) = match group_menu {
         Some((id, point)) => (
             tab_context_menu(
                 app.general_settings.desktop_locale,
@@ -165,7 +173,7 @@ fn group_bar(app: &App, resource_tab: bool) -> Element<'_, Message> {
         None => (Space::new().into(), iced::Point::ORIGIN),
     };
     PointBelowOverlay::new(strip, menu)
-        .show(app.terminal.group_menu.is_some())
+        .show(group_menu.is_some())
         .global_anchor(point)
         .gap(2.0)
         .close_on_target_click(true)

@@ -179,11 +179,12 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         if !self.is_visible && !self.needs_workspace_checkpoint() && self.saved_workspace.is_none() {
             return Ok(());
         }
+        let active_group = self.dock_group.unwrap_or(self.active_group);
         let workspace = Workspace {
             visible: self.is_visible,
             fullscreen: self.is_fullscreen,
             height: self.height,
-            active: SavedLayout::capture(&self.panes, |id| id),
+            active: SavedLayout::capture(self.group_panes(active_group).unwrap_or(&self.panes), |id| id),
             tabs: self
                 .tabs
                 .iter()
@@ -195,10 +196,11 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
                     directory: tab.term.working_directory().map(PathBuf::into_os_string),
                 })
                 .collect(),
-            active_group: self.active_group,
+            active_group,
             group_names: self.group_names.clone(),
-            parked_groups: self.parked_groups.iter()
-                .map(|(&id, panes)| (id, SavedLayout::capture(panes, |id| id)))
+            parked_groups: self.groups().map(|(id, _)| id)
+                .filter(|&id| id != active_group)
+                .filter_map(|id| Some((id, SavedLayout::capture(self.group_panes(id)?, |id| id))))
                 .collect(),
         };
         if self.saved_workspace.as_ref() != Some(&workspace) {

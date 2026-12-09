@@ -502,10 +502,10 @@ fn workbench_recovery_project_terminal_ssh_stays_with_its_group() {
         ),
     ));
     let _ = app.update(Surface::Terminal.message(Event::Window(main, Action::ShowLocalTerminal)));
-    assert!(terminal_gateway_view(&app).is_none());
-    assert!(terminal_gateway_tabs(&app).is_some());
+    assert!(terminal_gateway_view(&app, app.terminal.active_group(), false).is_none());
+    assert!(terminal_gateway_tabs(&app, app.terminal.active_group()).is_some());
     let _ = app.update(select_session);
-    assert!(terminal_gateway_view(&app).is_some());
+    assert!(terminal_gateway_view(&app, app.terminal.active_group(), false).is_some());
     assert_eq!(app.terminal_ssh.projects["a"].panes.grid.len(), 1);
 
     app.navigation_tabs.project_path = Some("/projects/b".into());
@@ -1648,15 +1648,15 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
             let _ = app.update(message);
         }
     }
-    assert!(terminal_gateway_view(&app).is_none());
+    assert!(terminal_gateway_view(&app, app.terminal.active_group(), false).is_none());
 
     assert!(app.terminal.select_group(group));
     app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
     assert_eq!(app.terminal_ssh.projects["a"].active_tab().unwrap().session.id, "native");
-    assert!(terminal_gateway_view(&app).is_some());
+    assert!(terminal_gateway_view(&app, app.terminal.active_group(), false).is_some());
     let _ = app.update(Surface::Terminal.message(Event::Window(main, Action::ShowLocalTerminal)));
-    assert!(terminal_gateway_view(&app).is_none());
-    assert!(terminal_gateway_tabs(&app).is_some());
+    assert!(terminal_gateway_view(&app, app.terminal.active_group(), false).is_none());
+    assert!(terminal_gateway_tabs(&app, app.terminal.active_group()).is_some());
 
     let start = app.update(select(&claude));
     let mut start = iced_runtime::task::into_stream(start).expect("Claude start request");

@@ -462,6 +462,10 @@ impl App {
                 Task::none()
             }
             Message::Terminal(msg) => message::terminal::update(self, msg),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::TerminalGroup(group, message) => {
+                crate::app::terminal::update_group(self, group, *message)
+            }
 
             Message::Preview(msg) => message::preview::update(self, msg),
             Message::PreviewIoFinished { project_path, message } => {

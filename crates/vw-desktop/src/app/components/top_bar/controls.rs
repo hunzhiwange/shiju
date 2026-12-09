@@ -13,7 +13,7 @@ pub(super) fn project_view_tools(app: &App) -> iced::Element<'_, Message> {
         workspace_panel_visible: work_resources::panel_visible(app, app.navigation_mode.workspace_mode),
         work_sidebar_collapsed: app.navigation_sidebar.work_sidebar_collapsed,
         #[cfg(not(target_arch = "wasm32"))]
-        terminal_visible: crate::app::cli_workbench::terminal_panel_visible(app),
+        terminal_visible: crate::app::cli_workbench::terminal_dock_visible(app),
         #[cfg(target_arch = "wasm32")]
         terminal_visible: false,
         #[cfg(not(target_arch = "wasm32"))]

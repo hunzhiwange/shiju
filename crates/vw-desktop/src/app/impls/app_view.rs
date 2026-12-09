@@ -138,6 +138,8 @@ impl App {
                 },
             ),
             #[cfg(not(target_arch = "wasm32"))]
+            Screen::WebviewDownloads => crate::app::webview_runtime::download_tab::view(self),
+            #[cfg(not(target_arch = "wasm32"))]
             Screen::ShijuSkills => views::expert_hub::shiju_skills_view(self),
             #[cfg(not(target_arch = "wasm32"))]
             Screen::ExpertHub => views::expert_hub::view(self),
@@ -149,7 +151,9 @@ impl App {
             .into();
 
         #[cfg(not(target_arch = "wasm32"))]
-        let content = if self.navigation_tabs.screen == Screen::Project {
+        let content = if self.navigation_tabs.screen == Screen::Project
+            && !(resource_tab.is_some() && self.terminal.is_resource_tab_visible())
+        {
             content
         } else {
             views::project::with_terminal_dock(self, content)
@@ -160,7 +164,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let workbench_active = matches!(
             self.navigation_tabs.screen,
-            Screen::CliWorkbench | Screen::GitWorkbench
+            Screen::CliWorkbench | Screen::GitWorkbench | Screen::WebviewDownloads
         );
         #[cfg(target_arch = "wasm32")]
         let workbench_active = false;

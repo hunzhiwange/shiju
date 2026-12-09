@@ -36,6 +36,8 @@ pub(crate) fn refresh_builtin_titles(app: &mut crate::app::App) {
             (crate::app::git_workbench::TAB_ID, "Git 工作台"),
             #[cfg(not(target_arch = "wasm32"))]
             (desktop_navigation::panel::tabs::EDITOR_TAB_ID, "文件编辑器"),
+            #[cfg(not(target_arch = "wasm32"))]
+            (crate::app::webview_runtime::download_tab::TAB_ID, "下载记录"),
         ],
     );
     // Search labels identify tabs in display order, not the number of search matches.

@@ -290,12 +290,12 @@ fn resource_tab_shares_the_terminal_without_opening_the_dock() {
     assert!(state.ensure_default_terminal(Some(project.path().to_path_buf())));
     let widget = state.tabs[0].term.widget_id().clone();
 
-    state.set_resource_tab_visible(true);
+    state.set_resource_group(Some(1));
     assert!(state.is_displayed());
     assert!(state.select_terminal(1));
     assert!(!state.is_visible);
 
-    state.set_resource_tab_visible(false);
+    state.set_resource_group(None);
     assert!(!state.is_displayed());
     assert_eq!(state.tabs.len(), 1);
     assert_eq!(state.tabs[0].term.widget_id(), &widget);

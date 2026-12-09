@@ -7,6 +7,14 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         self.active_group
     }
 
+    pub fn group_panes(&self, id: u64) -> Option<&TerminalPanes> {
+        if id == self.active_group {
+            Some(&self.panes)
+        } else {
+            self.parked_groups.get(&id)
+        }
+    }
+
     pub fn groups(&self) -> impl Iterator<Item = (u64, bool)> + '_ {
         self.parked_groups
             .range(..self.active_group)
@@ -57,12 +65,15 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn close_group(&mut self, id: u64) -> bool {
+        if self.resource_group() == Some(id) {
+            return false;
+        }
         if id == self.active_group {
             let Some((&next, _)) = self
                 .parked_groups
                 .range(id..)
-                .next()
-                .or_else(|| self.parked_groups.last_key_value())
+                .find(|&(&id, _)| self.resource_group() != Some(id))
+                .or_else(|| self.parked_groups.iter().rev().find(|&(&id, _)| self.resource_group() != Some(id)))
             else {
                 return false;
             };
@@ -81,7 +92,8 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
 
     pub(crate) fn close_groups(&mut self, anchor: u64, scope: TabCloseScope) -> bool {
         self.group_menu = None;
-        let groups: Vec<_> = self.groups().map(|(id, _)| id).collect();
+        let groups: Vec<_> = self.groups().map(|(id, _)| id)
+            .filter(|&id| self.resource_group() != Some(id)).collect();
         let targets = scope.targets(&groups, anchor);
         if targets.is_empty() || (matches!(scope, TabCloseScope::All) && !self.new_group()) {
             return false;

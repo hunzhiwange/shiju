@@ -50,7 +50,10 @@ pub fn build_work_layout<'a, Message: Clone + 'static>(state: WorkLayout, left_s
     let right_column = right_column_chrome(right_column.into(), corner_radius, true);
 
     if state.work_chat_fullscreen || state.work_resource_fullscreen {
-        return right_column;
+        return match bottom {
+            Some(bottom) => super::build_base_layout(right_column, bottom, false),
+            None => right_column,
+        };
     }
     let sidebar_divider =
         mouse_area(HResizeHandle).on_press(sidebar_drag);

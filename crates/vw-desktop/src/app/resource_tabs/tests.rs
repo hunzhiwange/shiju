@@ -51,6 +51,50 @@ fn new_tab_keeps_each_terminal_and_reuses_the_project_usage_tab() {
     assert!(find(&app, discarded).is_none());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn bottom_terminal_toggles_independently_of_the_resource_terminal() {
+    use crate::app::config::desktop_test_gateway::{set_gateway_port, temp_home};
+    use crate::app::{Message, cli_workbench, message::TerminalMessage, terminal};
+
+    let (_lock, home, _environment) = temp_home();
+    set_gateway_port(1);
+    let mut app = project();
+    app.navigation_tabs.project_path = Some(home.path().to_string_lossy().into_owned());
+    app.terminal.set_visible(false);
+    let dock_group = terminal::dock_group(&app);
+    let id = insert(&mut app, Kind::New(String::new()));
+    let _ = app.update(super::message(Event::Select(id)));
+    let _ = app.update(super::message(Event::OpenTerminal(id)));
+    let (_, resource_group) = super::active_terminal(&app).expect("resource terminal selected");
+    let resource_group = resource_group.expect("resource terminal group assigned");
+    assert_ne!(dock_group, resource_group);
+    assert!(!cli_workbench::terminal_dock_visible(&app));
+
+    let toggle = Message::View(ViewMessage::ToggleTerminalPanel);
+    let _ = app.update(toggle.clone());
+    assert!(cli_workbench::terminal_dock_visible(&app));
+    assert_eq!(app.terminal.active_group(), dock_group);
+    let dock_id = app.terminal.active_id;
+    let resource_panes = app.terminal.group_panes(resource_group).unwrap();
+    assert_ne!(dock_id, resource_panes.grid.get(resource_panes.focused).unwrap().active_id);
+
+    let _ = app.update(Message::TerminalGroup(
+        resource_group,
+        Box::new(Message::Terminal(TerminalMessage::GroupMenuOpen(resource_group, iced::Point::ORIGIN))),
+    ));
+    assert_eq!(app.terminal.active_group(), resource_group);
+    let _ = app.update(toggle);
+    assert!(!cli_workbench::terminal_dock_visible(&app));
+    assert_eq!(super::active_terminal(&app), Some((id, Some(resource_group))));
+
+    let _ = app.update(Message::View(ViewMessage::ToggleTerminalPanel));
+    let _ = app.update(super::message(Event::Close(id)));
+    assert!(cli_workbench::terminal_dock_visible(&app));
+    assert_eq!(app.terminal.active_group(), dock_group);
+    assert_eq!(app.terminal.active_id, dock_id);
+}
+
 #[test]
 fn panel_bulk_close_leaves_promoted_and_other_projects_tabs_alone() {
     use desktop_navigation::panel::tabs::TabCloseScope;

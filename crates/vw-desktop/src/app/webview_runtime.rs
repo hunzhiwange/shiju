@@ -5,15 +5,8 @@ use crate::app::{App, Message};
 use crate::app::message::view::panel::work_browser;
 use iced::{Task, window};
 
-pub(crate) fn open_downloads(app: &mut App) -> Task<Message> {
-    let Some(child) = spawn_downloads_window(app.general_settings.desktop_locale) else {
-        return app.show_localized_toast(crate::app::state::ToastKind::Error, "无法打开下载记录", vec![]);
-    };
-    let children = &mut app.web_navigation.independent_webview_children;
-    children.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
-    children.push(child);
-    Task::none()
-}
+pub(crate) mod download_tab;
+pub(crate) use download_tab::open as open_downloads;
 
 // Iced overlays must explicitly hide the separately positioned native WebView.
 pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool {

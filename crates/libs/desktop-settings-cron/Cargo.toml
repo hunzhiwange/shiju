@@ -25,6 +25,7 @@ vw-gateway-client = { path = "../../vw-gateway-client" }
 vw-api-acp-model = { path = "../api-acp-model" }
 vw-api-chat-identity = { path = "../api-chat-identity" }
 runtime-time = { path = "../runtime-time", features = ["named-time-zones"] }
+serde_json = "1"
 
 [dev-dependencies]
 gateway-endpoint = { path = "../gateway-endpoint" }
@@ -32,7 +33,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 iced_runtime = "0.14"
 tempfile = "3"
-serde_json = "1"
 image = "0.25"
 
 desktop-chat-view = { path = "../desktop-chat-view" }

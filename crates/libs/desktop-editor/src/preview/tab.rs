@@ -406,7 +406,10 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
             if app.preview_tabs.iter().any(|tab| tab.path == path) {
                 app.preview_messages.insert(
                     path,
-                    desktop_i18n::format::Message::new("读取失败：%s\n", vec![error.into()]),
+                    desktop_i18n::format::Message::new(
+                        super::file_validation::preview_read_error_source(&error),
+                        vec![],
+                    ),
                 );
             }
             Task::none()

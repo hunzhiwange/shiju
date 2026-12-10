@@ -9,9 +9,11 @@ use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
 use desktop_editor::components::preview_panel::view::{
+    content::preview_unavailable,
     editor_popovers, header_tabs,
     markdown_content::{MarkdownContent, render_preview},
 };
+use desktop_editor::preview::file_validation::preview_read_error_source;
 use desktop_git_ui::git_panel::types::GitWorktreeOption;
 use desktop_git_ui::git_panel::ui::secondary_action_button_style;
 use desktop_git_ui::page;
@@ -424,7 +426,9 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
                     if content.is_ascii() { iced::Font::MONOSPACE } else { iced::Font::DEFAULT };
                 vertical(text(content.as_str()).size(13).font(font).wrapping(Wrapping::Glyph))
             }
-            Some(Err(error)) => centered(error),
+            Some(Err(error)) => {
+                preview_unavailable(i18n.__(preview_read_error_source(error)).to_owned())
+            }
             None => centered(i18n.__("加载中")),
         };
         if markdown_mode.is_some() { MarkdownContent::editing(source) } else { source }

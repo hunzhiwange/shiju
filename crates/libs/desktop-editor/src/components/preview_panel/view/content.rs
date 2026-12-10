@@ -4,6 +4,8 @@
 
 use super::ContentMessage as Message;
 use super::markdown_content::MarkdownContent;
+use desktop_assets::assets::Icon;
+use desktop_ui_controls::icons::icon_svg;
 /// 重新导出 use iced::widget::image::{Handle as ImageHandle, Image}，让上层模块通过稳定路径访问。
 use iced::widget::image::{Handle as ImageHandle, Image};
 /// 重新导出 use iced::widget::mouse_area，让上层模块通过稳定路径访问。
@@ -15,6 +17,23 @@ use iced::widget::svg::{Handle as SvgHandle, Svg};
 use iced::widget::{container, scrollable, text};
 /// 重新导出 use iced::{Element, Length}，让上层模块通过稳定路径访问。
 use iced::{Element, Length};
+
+pub fn preview_unavailable<'a, M: 'a>(label: String) -> Element<'a, M> {
+    container(
+        iced::widget::column![
+            icon_svg(Icon::File, 24.0),
+            text(label)
+                .size(15)
+                .align_x(iced::alignment::Horizontal::Center)
+                .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+        ]
+        .align_x(iced::Alignment::Center)
+        .spacing(10),
+    )
+    .padding(16)
+    .center(Length::Fill)
+    .into()
+}
 
 /// 构建 content base 对应的 Iced 界面片段或中间数据。
 pub fn build_content_base<'a, External: Clone + 'static>(

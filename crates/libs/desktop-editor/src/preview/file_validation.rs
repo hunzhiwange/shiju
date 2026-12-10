@@ -1,6 +1,22 @@
 //! Text preview policy and localized rejection messages.
 use preview_content::file_looks_like_text;
 
+/// Map the gateway's file-read errors to user-facing copy.
+pub fn preview_read_error_source(error: &str) -> &'static str {
+    let body = error
+        .strip_prefix("gateway request failed: 400 Bad Request ")
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok());
+    match body.as_ref().and_then(|body| body["error"].as_str()) {
+        Some(reason) if reason.starts_with("Binary file cannot be read as text: ") => {
+            "此文件类型暂不支持预览"
+        }
+        Some(reason) if reason.starts_with("Invalid or unsupported text encoding: ") => {
+            "无法识别此文件的文本编码"
+        }
+        _ => "无法预览文件",
+    }
+}
+
 /// 读取并格式化文件文本，保留桌面截断提示。
 pub fn safe_preview_text(path: &str) -> String {
     let (content, truncated) = preview_content::read_preview_text(path);

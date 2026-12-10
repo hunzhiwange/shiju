@@ -27,6 +27,8 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
     }
     type Admission = (
         plugin_hooks::hook_async::AsyncHookTurn,
+        // Close the transient hook session while the plugin snapshot is still active.
+        Option<admission::TransientHookSession>,
         crate::plugins::session_snapshot::PluginTurnSnapshot,
     );
     type Prompt = crate::session::prompt::SystemPrompt;

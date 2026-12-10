@@ -27,7 +27,7 @@ pub(super) fn admit_context(
         plugin_turn.data.clone(), plugin_turn.data.hooks.clone(), sink,
     )?;
     plugin_turn.own_async_hooks(tool_use_context.async_hooks.clone());
-    if let Some(root) = req.root.as_deref() {
+    if !req.session.is_empty() && let Some(root) = req.root.as_deref() {
         crate::plugins::mcp_app_execution::revoke(&req.session, std::path::Path::new(root));
     }
     if let Err(error) = prompt::block_on(crate::plugins::hook_session::start(
@@ -37,7 +37,15 @@ pub(super) fn admit_context(
         sink(StreamEvent::Error(error.to_string()));
         return None;
     }
-    let _async_hook_turn = tool_use_context.async_hooks.turn_guard();
+    let transient_session = if req.session.is_empty() {
+        tool_use_context.workspace_root().map(|root| TransientHookSession {
+            id: tool_use_context.session().to_owned(),
+            root,
+        })
+    } else {
+        None
+    };
+    let async_hook_turn = tool_use_context.async_hooks.turn_guard();
     if let Err(error) = prompt::block_on(crate::plugins::hook_prompt::submit::<crate::tools::context::AgentContextHost>(
         std::sync::Arc::new(tool_use_context.clone()),
         &req.query,
@@ -48,5 +56,16 @@ pub(super) fn admit_context(
     let ctx = ToolRuntimeContext::new(req.session.clone(), req.root.clone())
         .with_tool_use_context(tool_use_context)
         .with_session_tools(req.session_tools.clone());
-    Some((ctx, (_async_hook_turn, plugin_turn)))
+    Some((ctx, (async_hook_turn, transient_session, plugin_turn)))
+}
+
+pub(crate) struct TransientHookSession {
+    id: String,
+    root: std::path::PathBuf,
+}
+
+impl Drop for TransientHookSession {
+    fn drop(&mut self) {
+        prompt::block_on(crate::plugins::hook_session::close(&self.id, &self.root));
+    }
 }

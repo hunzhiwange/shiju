@@ -48,13 +48,24 @@ pub fn run<H: RunnerHost>(
     persisted_history: Option<Vec<Value>>,
     mut on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
+    let sessionless = req.session.is_empty();
+    let is_acp = is_acp_request(&req.options);
+    if sessionless
+        && (req.persist_app_session_artifacts
+            || is_acp
+            || req.options["goal_evaluation"].as_bool() != Some(true)
+            || req.options["disable_tools"].as_bool() != Some(true)
+            || request_full_access_enabled(&req.options))
+    {
+        on_event(StreamEvent::Error("this request requires a session ID".into()));
+        return;
+    }
     if let Err(message) = ensure_persistent_request_message_id::<H>(&mut req) {
         on_event(StreamEvent::Error(message));
         return;
     }
     let mut session = Session::new(req.session.clone());
     let mut raw_rounds = Vec::new();
-    let is_acp = is_acp_request(&req.options);
     let employee = llm_runtime::stream::requests_employee_acp(&req.options);
     if employee {
         req.options["acp_model_source"] = json!("cli_local");
@@ -190,7 +201,12 @@ pub fn run<H: RunnerHost>(
     let checkpoint_source = persisted_history
         .clone()
         .unwrap_or_else(|| llm_messages::session_messages_to_llm_messages(&session));
-    let restored_context = match H::restore_context(&req.session, &checkpoint_source) {
+    let restored_context = if sessionless {
+        crate::compaction_checkpoint::normalize_native_history(&checkpoint_source)
+    } else {
+        H::restore_context(&req.session, &checkpoint_source)
+    };
+    let restored_context = match restored_context {
         Ok(history) => history,
         Err(error) => {
             on_event(StreamEvent::Error(error));
@@ -263,7 +279,9 @@ pub fn run<H: RunnerHost>(
         }
     }
 
-    if !employee && workflow_handoff.is_none() && should_handle_docs_request_locally(&req.query) {
+    let use_tool_catalog = !sessionless && !employee;
+    let allow_local_actions = use_tool_catalog && workflow_handoff.is_none();
+    if allow_local_actions && should_handle_docs_request_locally(&req.query) {
         handle_docs_request::<H>(&mut session, &ctx, &mut on_event);
         return;
     }
@@ -310,7 +328,7 @@ pub fn run<H: RunnerHost>(
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if !employee && workflow_handoff.is_none() && H::run_bound_command(&req, &ctx, &mut on_event) {
+    if allow_local_actions && H::run_bound_command(&req, &ctx, &mut on_event) {
         return;
     }
     let explicit_preloads = tool_services::skill::explicit_preload_names(
@@ -329,7 +347,7 @@ pub fn run<H: RunnerHost>(
     }
     let live_catalog = tool_context::context::current_tool_use_context::<H::CtxHost>()
         .and_then(|context| context.live_tool_catalog());
-    let live_catalog = if employee {
+    let live_catalog = if !use_tool_catalog {
         None
     } else if let Some(catalog) = live_catalog {
         Some(catalog)
@@ -362,7 +380,8 @@ pub fn run<H: RunnerHost>(
     if let Some(snapshot) = &catalog_snapshot {
         ctx = crate::tools_exec::with_request_tool_catalog::<H::CtxHost>(&ctx, &req.session_tools, snapshot);
     }
-    let can_delegate = config_agent::can_delegate_from_agent(agent_key.as_deref().unwrap_or("main"));
+    let can_delegate = !sessionless
+        && config_agent::can_delegate_from_agent(agent_key.as_deref().unwrap_or("main"));
     if can_delegate {
         crate::child_agent::coordinator::global_child_agent_coordinator()
             .configure_team_capacity(&req.session, turn_policy.max_parallel_subagents);
@@ -370,7 +389,7 @@ pub fn run<H: RunnerHost>(
     let available_tool_specs = catalog_snapshot
         .as_ref()
         .map(|snapshot| snapshot.specs())
-        .unwrap_or_else(|| if employee { Vec::new() } else { H::tool_specs(&ctx) })
+        .unwrap_or_else(|| if use_tool_catalog { H::tool_specs(&ctx) } else { Vec::new() })
         .into_iter()
         // Exclude worker-ineligible tools before required-tool expansion.
         .filter(|spec| can_delegate || spec.id != "AgentTool")
@@ -440,7 +459,7 @@ pub fn run<H: RunnerHost>(
     }
 
     let prefetch_start = session.messages.len();
-    if !employee {
+    if use_tool_catalog {
         crate::prefetch::prefetch_seed_context::<H::Prefetch>(
             &mut session,
             &req.query,

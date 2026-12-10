@@ -160,15 +160,17 @@ impl DesktopSessionProtocol {
     }
 
     pub fn restore_checkpoint<H: RunnerCheckpointHost>(&mut self, session: &str, history: &[Value]) -> Result<(), String> {
-        for record in H::restore_skills(session, &self.agent_id, history)? {
-            self.skill_state.register_invoked(&self.agent_id, record);
+        if !session.is_empty() {
+            for record in H::restore_skills(session, &self.agent_id, history)? {
+                self.skill_state.register_invoked(&self.agent_id, record);
+            }
         }
         self.skill_state.discard_automatic_preloads(&self.agent_id);
         self.skill_state.validate_invoked_sources(&self.agent_id, &self.skills)
     }
 
     pub fn persist_checkpoint<H: RunnerCheckpointHost>(&self, session: &str, history: &[Value]) -> Result<(), String> {
-        if history.is_empty() {
+        if session.is_empty() || history.is_empty() {
             return Ok(());
         }
         H::save_skills(
@@ -403,6 +405,9 @@ pub fn compact_transient_history_for_request<H: RunnerCheckpointHost + crate::co
     request_overhead_tokens: u64,
     validate_candidate: impl FnOnce(&[Value]) -> Result<bool, String>,
 ) -> Result<bool, String> {
+    if session_id.is_empty() {
+        return Ok(false);
+    }
     let Some(index) = *current_user_index else {
         return Ok(false);
     };

@@ -219,7 +219,7 @@ pub fn persist_final_ai_call_payload<H: ArtifactHost>(
     app_session_scope: Option<&str>,
     should_persist: bool,
 ) {
-    if !should_persist {
+    if !should_persist || req.session.is_empty() {
         return;
     }
 

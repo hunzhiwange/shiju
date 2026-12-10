@@ -15,14 +15,18 @@ pub fn request_context<H: RunnerHost>(
 where H::CtxHost: ContextHost<EffectiveDefaults = agent_defaults::EffectiveDefaults>,
 {
     let agent_key = req.options.get("agent").and_then(Value::as_str).map(ToOwned::to_owned);
+    let turn_id = req
+        .assistant_message_id
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    // Use the turn identity for hooks without creating a stored session.
+    let session = if req.session.is_empty() { turn_id.clone() } else { req.session.clone() };
     let mut tool_use_context = crate::runner::with_request_model_context::<H>(
-        ToolUseContext::<H::CtxHost>::new(req.session.clone(), req.root.clone()).inherit_delegated_authority(),
+        ToolUseContext::<H::CtxHost>::new(session, req.root.clone()).inherit_delegated_authority(),
         selected_model.step_event_model(),
     )
     .with_session_skills(req.session_skills.clone())
-    .with_turn_id(
-        req.assistant_message_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-    );
+    .with_turn_id(turn_id);
     // Keep the gateway-admitted workflow scope in the tool context. Private
     // scheduler options are stripped before the ACP transport is called.
     #[cfg(not(target_arch = "wasm32"))]

@@ -168,7 +168,7 @@ pub async fn remove(scope: &str, session: &str) -> Result<(), String> {
 }
 
 
-fn normalize_native_history(history: &[Value]) -> Result<Vec<Value>, String> {
+pub(crate) fn normalize_native_history(history: &[Value]) -> Result<Vec<Value>, String> {
     #[cfg(not(target_arch = "wasm32"))]
     return crate::native_history::normalize_history(history).map_err(|e| e.to_string());
     #[cfg(target_arch = "wasm32")]

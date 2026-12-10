@@ -9,14 +9,9 @@ pub(super) fn view(
     content: Element<'static, Message>,
     status: FileStatus,
     expanded: bool,
-    read_only: bool,
 ) -> Element<'static, Message> {
     let content = container(content).width(Length::Fill).padding([4, 10]);
-    if read_only {
-        content.style(move |theme| header_style(theme, status, expanded, false)).into()
-    } else {
-        Element::new(FileHeader { content: content.into(), status, expanded })
-    }
+    Element::new(FileHeader { content: content.into(), status, expanded })
 }
 
 fn header_style(

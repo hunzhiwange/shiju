@@ -402,14 +402,13 @@ pub fn view_file(
         let action_bar =
             row![file_menu].width(Length::Fixed(28.0)).align_y(iced::Alignment::Center);
 
-        let read_only = render_ctx.read_only;
         let expand_toggle = button(title_with_stats)
             .width(Length::FillPortion(1))
             .padding(0)
             .on_press_maybe(show_text_diff.then(|| Message::ToggleExpandFile(file.to_owned())))
-            .style(move |theme, status| {
+            .style(|theme, status| {
                 let mut style = secondary_action_button_style(theme, status);
-                if !read_only && status == button::Status::Hovered {
+                if status == button::Status::Hovered {
                     style.background = None;
                 }
                 style.border.radius = 6.0.into();
@@ -460,7 +459,7 @@ pub fn view_file(
             .width(Length::Fill)
             .align_y(iced::Alignment::Center);
 
-        file_header::view(content.into(), status, expanded && show_text_diff, read_only)
+        file_header::view(content.into(), status, expanded && show_text_diff)
     };
 
     if expanded && show_text_diff {

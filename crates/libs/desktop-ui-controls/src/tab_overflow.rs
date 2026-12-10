@@ -1,0 +1,166 @@
+use std::rc::Rc;
+
+use desktop_assets::assets::Icon;
+use iced::widget::{
+    Space, button, column, container, hover, mouse_area, responsive, row, scrollable, svg, text,
+    tooltip,
+};
+use iced::{Alignment, Border, Element, Length, Point, Theme};
+
+use crate::overlays::BelowOverlay;
+use crate::right_click_area::RightClickArea;
+use crate::single_line_label::SingleLineLabel;
+use crate::system_settings_common::icons::{icon_btn_style, icon_svg};
+use crate::system_settings_common::select::{menu_card_style, menu_option_style};
+use crate::tooltip::tooltip_dark_style;
+
+pub const OVERFLOW_WIDTH: f32 = 30.0;
+
+/// The longest visible prefix that also leaves room for the overflow trigger when needed.
+pub fn visible_tab_count(
+    widths: impl IntoIterator<Item = f32>,
+    available: f32,
+    spacing: f32,
+    reserved_width: Option<f32>,
+) -> usize {
+    let mut occupied = reserved_width.unwrap_or_default();
+    let mut visible = 0;
+    let mut visible_with_overflow = 0;
+    for width in widths {
+        if reserved_width.is_some() || visible > 0 {
+            occupied += spacing;
+        }
+        occupied += width;
+        if occupied > available {
+            return visible_with_overflow;
+        }
+        visible += 1;
+        if occupied + spacing + OVERFLOW_WIDTH <= available {
+            visible_with_overflow = visible;
+        }
+    }
+    visible
+}
+
+pub struct Tab<'a, Message> {
+    pub width: f32,
+    pub title: String,
+    pub active: bool,
+    pub select: Message,
+    pub close: Option<Message>,
+    pub context_menu: Rc<dyn Fn(Point) -> Message + 'a>,
+    pub view: Box<dyn Fn() -> Element<'a, Message> + 'a>,
+}
+
+impl<'a, Message: Clone + 'a> Tab<'a, Message> {
+    fn with_context_menu(&self, content: Element<'a, Message>) -> Element<'a, Message> {
+        let context_menu = Rc::clone(&self.context_menu);
+        RightClickArea::new(content, Box::new(move |point| context_menu(point)))
+            .use_global_position()
+            .into()
+    }
+
+    fn menu_item(&self) -> Element<'a, Message> {
+        let mark: Element<'_, Message> =
+            if self.active { glyph(Icon::Check).into() } else { Space::new().width(14).into() };
+        let select = button(
+            row![mark, SingleLineLabel::new(self.title.clone(), 13.0)]
+                .spacing(6)
+                .align_y(Alignment::Center),
+        )
+        .on_press(self.select.clone())
+        .style(|theme, status| menu_option_style(theme, status, false))
+        .width(Length::Fill)
+        .padding([5, 6]);
+        let mut item = row![select].align_y(Alignment::Center).spacing(2);
+        if let Some(close) = &self.close {
+            item = item.push(
+                button(container(glyph(Icon::X)).center(Length::Fill))
+                    .on_press(close.clone())
+                    .style(icon_btn_style)
+                    .padding(0)
+                    .width(24)
+                    .height(24),
+            );
+        }
+        self.with_context_menu(item.into())
+    }
+}
+
+pub fn strip<'a, Message: Clone + 'a>(
+    tabs: Vec<Tab<'a, Message>>,
+    height: f32,
+    spacing: f32,
+    more_label: &'static str,
+    on_blank_double_click: Option<Message>,
+) -> Element<'a, Message> {
+    responsive(move |size| {
+        let count = visible_tab_count(tabs.iter().map(|tab| tab.width), size.width, spacing, None);
+        let (visible, hidden) = tabs.split_at(count);
+        let mut strip = row(visible.iter().map(|tab| tab.with_context_menu((tab.view)())))
+            .align_y(Alignment::Center)
+            .spacing(spacing)
+            .width(Length::Fill)
+            .height(height);
+        if !hidden.is_empty() {
+            strip = strip.push(dropdown(hidden, more_label));
+        }
+        if let Some(message) = &on_blank_double_click {
+            strip = strip.push(
+                mouse_area(Space::new().width(Length::Fill).height(height))
+                    .on_double_click(message.clone()),
+            );
+        }
+        strip.into()
+    })
+    .height(height)
+    .into()
+}
+
+fn glyph<'a>(icon: Icon) -> svg::Svg<'a> {
+    icon_svg(icon, 14.0).style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
+}
+
+fn dropdown<'a, Message: Clone + 'a>(
+    hidden: &[Tab<'a, Message>],
+    label: &'static str,
+) -> Element<'a, Message> {
+    let active = hidden.iter().any(|tab| tab.active);
+    let trigger = |highlighted: bool| {
+        container(glyph(Icon::ChevronDown)).center_x(OVERFLOW_WIDTH).center_y(22).style(
+            move |theme: &Theme| container::Style {
+                background: highlighted.then(|| theme.palette().text.scale_alpha(0.12).into()),
+                border: Border::default().rounded(11),
+                ..Default::default()
+            },
+        )
+    };
+    let trigger = tooltip(
+        hover(trigger(active), trigger(true)),
+        text(label).size(12),
+        tooltip::Position::Bottom,
+    )
+    .gap(6)
+    .padding(7)
+    .style(tooltip_dark_style);
+    let options = column(hidden.iter().map(Tab::menu_item)).spacing(2);
+    let menu = container(
+        scrollable(container(options).padding([0, 7]))
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            ))
+            .height(Length::Shrink),
+    )
+    .padding([4, 0])
+    .width(260)
+    .max_height(320)
+    .style(menu_card_style);
+    BelowOverlay::new(trigger, menu)
+        .toggle_on_click()
+        .gap(4.0)
+        .within_window()
+        .align_right(true)
+        .dismiss_on_escape()
+        .capture_keyboard()
+        .into()
+}

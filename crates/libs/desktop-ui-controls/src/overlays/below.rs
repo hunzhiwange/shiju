@@ -60,6 +60,7 @@ pub struct BelowOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Renderer>
     content: Element<'a, Message, ThemeT, RendererT>,
     overlay: Element<'a, Message, ThemeT, RendererT>,
     show: bool,
+    toggle_on_click: bool,
     gap: f32,
     snap_within_viewport: bool,
     use_window_bounds: bool,
@@ -82,6 +83,7 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
             content: content.into(),
             overlay: overlay.into(),
             show: false,
+            toggle_on_click: false,
             gap: 0.0,
             snap_within_viewport: true,
             use_window_bounds: false,
@@ -98,6 +100,12 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
 
     pub fn show(mut self, show: bool) -> Self {
         self.show = show;
+        self
+    }
+
+    /// Let the anchor control the popup locally and dismiss it after a menu action.
+    pub fn toggle_on_click(mut self) -> Self {
+        self.toggle_on_click = true;
         self
     }
 
@@ -161,12 +169,33 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
     }
 }
 
+#[derive(Default)]
+struct ToggleState {
+    open: bool,
+}
+
 impl<Message, ThemeT, RendererT> Widget<Message, ThemeT, RendererT>
     for BelowOverlay<'_, Message, ThemeT, RendererT>
 where
     RendererT: iced::advanced::Renderer,
     Message: Clone,
 {
+    fn tag(&self) -> widget::tree::Tag {
+        if self.toggle_on_click {
+            widget::tree::Tag::of::<ToggleState>()
+        } else {
+            widget::tree::Tag::stateless()
+        }
+    }
+
+    fn state(&self) -> widget::tree::State {
+        if self.toggle_on_click {
+            widget::tree::State::new(ToggleState::default())
+        } else {
+            widget::tree::State::None
+        }
+    }
+
     fn children(&self) -> Vec<widget::Tree> {
         vec![widget::Tree::new(&self.content), widget::Tree::new(&self.overlay)]
     }
@@ -234,6 +263,27 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if self.toggle_on_click {
+            let pressed = match event {
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                    cursor.position_over(*viewport)
+                }
+                Event::Touch(iced::touch::Event::FingerPressed { position, .. })
+                    if viewport.contains(*position) =>
+                {
+                    Some(*position)
+                }
+                _ => None,
+            };
+            if pressed.is_some_and(|position| layout.bounds().contains(position)) {
+                let state = tree.state.downcast_mut::<ToggleState>();
+                state.open = !state.open;
+                shell.invalidate_layout();
+                shell.request_redraw();
+                shell.capture_event();
+                return;
+            }
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -262,6 +312,9 @@ where
         viewport: &Rectangle,
         renderer: &RendererT,
     ) -> mouse::Interaction {
+        if self.toggle_on_click && cursor.is_over(layout.bounds()) && cursor.is_over(*viewport) {
+            return mouse::Interaction::Pointer;
+        }
         self.content.as_widget().mouse_interaction(
             &tree.children[0],
             layout,
@@ -280,16 +333,22 @@ where
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, ThemeT, RendererT>> {
         let mut children = tree.children.iter_mut();
+        let content_tree = children.next().unwrap();
+        let toggle = self.toggle_on_click.then(|| tree.state.downcast_mut::<ToggleState>());
+        let show = toggle.as_ref().map_or(self.show, |state| state.open);
+        let content = if self.toggle_on_click && show {
+            None
+        } else {
+            self.content.as_widget_mut().overlay(
+                content_tree,
+                layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        };
 
-        let content = self.content.as_widget_mut().overlay(
-            children.next().unwrap(),
-            layout,
-            renderer,
-            viewport,
-            translation,
-        );
-
-        let below = if self.show {
+        let below = if show {
             let mut target_bounds = layout.bounds();
             target_bounds.x += translation.x;
             target_bounds.y += translation.y;
@@ -303,6 +362,7 @@ where
                 overlay: &mut self.overlay,
                 tree: children.next().unwrap(),
                 on_close: self.on_close.clone(),
+                toggle,
                 on_mouse_exit: self.on_mouse_exit.clone(),
                 capture_outside_click: self.capture_outside_click,
                 capture_keyboard: self.capture_keyboard,
@@ -318,7 +378,7 @@ where
         if content.is_some() || below.is_some() {
             let group =
                 overlay::Group::with_children(content.into_iter().chain(below).collect()).overlay();
-            Some(if self.show { NestedOverlay::wrap(group) } else { group })
+            Some(if show { NestedOverlay::wrap(group) } else { group })
         } else {
             None
         }
@@ -347,6 +407,7 @@ struct BelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     overlay: &'b mut Element<'a, Message, ThemeT, RendererT>,
     tree: &'b mut widget::Tree,
     on_close: Option<Message>,
+    toggle: Option<&'b mut ToggleState>,
     on_mouse_exit: Option<Message>,
     capture_outside_click: bool,
     capture_keyboard: bool,
@@ -354,6 +415,23 @@ struct BelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     align_right: bool,
     prefer_above: bool,
     key_handler: Option<&'b KeyHandler<'a, Message>>,
+}
+
+impl<Message: Clone, ThemeT, RendererT> BelowOverlayElement<'_, '_, Message, ThemeT, RendererT> {
+    fn can_close(&self) -> bool {
+        self.toggle.is_some() || self.on_close.is_some()
+    }
+
+    fn close(&mut self, shell: &mut Shell<'_, Message>) {
+        if let Some(state) = self.toggle.as_deref_mut() {
+            state.open = false;
+            shell.invalidate_layout();
+            shell.request_redraw();
+        }
+        if let Some(message) = &self.on_close {
+            shell.publish(message.clone());
+        }
+    }
 }
 
 impl<Message, ThemeT, RendererT> overlay::Overlay<Message, ThemeT, RendererT>
@@ -463,14 +541,23 @@ where
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
+        if self.toggle.is_some()
+            && matches!(
+                event,
+                Event::Window(iced::window::Event::Resized(_) | iced::window::Event::Unfocused)
+            )
+        {
+            self.close(shell);
+            return;
+        }
         if self.dismiss_on_escape
             && let Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
                 ..
             }) = event
-            && let Some(close) = &self.on_close
+            && self.can_close()
         {
-            shell.publish(close.clone());
+            self.close(shell);
             shell.capture_event();
             return;
         }
@@ -516,12 +603,12 @@ where
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | Event::Touch(iced::touch::Event::FingerPressed { .. })
         )
-            && let Some(on_close) = &self.on_close
+            && self.can_close()
             && let Some(cursor_position) = cursor_position
             && !self.target_bounds.contains(cursor_position)
             && !overlay_bounds.contains(cursor_position)
         {
-            shell.publish(on_close.clone());
+            self.close(shell);
             if self.capture_outside_click {
                 shell.capture_event();
             }
@@ -554,16 +641,29 @@ where
             } else {
                 cursor
             };
-            self.overlay.as_widget_mut().update(
-                self.tree,
-                event,
-                overlay_layout,
-                cursor,
-                renderer,
-                clipboard,
-                shell,
-                &overlay_bounds,
-            );
+            let mut update_menu = |shell: &mut Shell<'_, Message>| {
+                self.overlay.as_widget_mut().update(
+                    self.tree,
+                    event,
+                    overlay_layout,
+                    cursor,
+                    renderer,
+                    clipboard,
+                    shell,
+                    &overlay_bounds,
+                );
+            };
+            if self.toggle.is_some() {
+                let mut messages = Vec::new();
+                let mut menu_shell = Shell::new(&mut messages);
+                update_menu(&mut menu_shell);
+                if !menu_shell.is_empty() {
+                    self.close(shell);
+                }
+                shell.merge(menu_shell, std::convert::identity);
+            } else {
+                update_menu(shell);
+            }
         }
 
         let keyboard_input = matches!(

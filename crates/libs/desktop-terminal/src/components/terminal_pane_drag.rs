@@ -1,13 +1,12 @@
-use iced::advanced::widget::{Operation, operation};
+use iced::advanced::widget::Operation;
 use iced::widget::Id;
 use iced::widget::pane_grid::{Edge, Pane, Region, Target};
-use iced::{Point, Rectangle, Vector};
+use iced::{Point, Rectangle};
 
-use super::{TAB_STRIP_ID, tab_title_id};
+use super::tab_title_id;
 
 pub(super) struct TabTitleHit {
     cursor: Point,
-    strip: Option<(Rectangle, Vector)>,
     titles: Vec<(Id, u64)>,
     pub(super) hit: Option<u64>,
 }
@@ -15,28 +14,15 @@ pub(super) struct TabTitleHit {
 impl TabTitleHit {
     pub(super) fn new(cursor: Point, tabs: &[u64]) -> Self {
         let titles = tabs.iter().map(|&tab| (tab_title_id(tab), tab)).collect();
-        Self { cursor, strip: None, titles, hit: None }
+        Self { cursor, titles, hit: None }
     }
 }
 
 impl Operation for TabTitleHit {
-    fn scrollable(
-        &mut self,
-        id: Option<&Id>,
-        bounds: Rectangle,
-        _: Rectangle,
-        translation: Vector,
-        _: &mut dyn operation::Scrollable,
-    ) {
-        self.strip = (id == Some(&Id::from(TAB_STRIP_ID))).then_some((bounds, translation));
-    }
-
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
         if self.hit.is_none()
             && let Some(id) = id
-            && let Some((strip, translation)) = self.strip
-            && strip.contains(self.cursor)
-            && bounds.contains(self.cursor + translation)
+            && bounds.contains(self.cursor)
         {
             self.hit = self.titles.iter().find_map(|(title, tab)| (title == id).then_some(*tab));
         }

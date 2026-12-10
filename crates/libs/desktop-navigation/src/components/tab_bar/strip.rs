@@ -2,6 +2,7 @@ use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::tab_overflow::{self, OVERFLOW_WIDTH};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::widget::{Row, Space, button, column, container, row, scrollable, svg};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, window};
@@ -11,7 +12,6 @@ use super::{Message, State, add_button_style, file_tab_icon_svg, is_closable_mai
 
 const TAB_SPACING: f32 = 3.0;
 const ADD_WIDTH: f32 = 22.0;
-const OVERFLOW_WIDTH: f32 = 30.0;
 
 struct Tab {
     id: String,
@@ -60,23 +60,7 @@ pub(super) fn visible_tab_count(
     available: f32,
     show_add: bool,
 ) -> usize {
-    let mut occupied = if show_add { ADD_WIDTH } else { 0.0 };
-    let mut visible = 0;
-    let mut visible_with_overflow = 0;
-    for width in widths {
-        if show_add || visible > 0 {
-            occupied += TAB_SPACING;
-        }
-        occupied += width;
-        if occupied > available {
-            return visible_with_overflow;
-        }
-        visible += 1;
-        if occupied + TAB_SPACING + OVERFLOW_WIDTH <= available {
-            visible_with_overflow = visible;
-        }
-    }
-    visible
+    tab_overflow::visible_tab_count(widths, available, TAB_SPACING, show_add.then_some(ADD_WIDTH))
 }
 
 impl Widget<Message, Theme, Renderer> for TabStrip {

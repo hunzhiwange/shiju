@@ -4,17 +4,24 @@ use crate::app::message::ViewMessage;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_assets::assets::Icon;
 #[cfg(not(target_arch = "wasm32"))]
-use desktop_terminal::terminal_panel::TAB_HEIGHT;
+use desktop_terminal::terminal_panel::{TAB_HEIGHT, TAB_TOOLBAR_BUTTON_WIDTH};
+#[cfg(not(target_arch = "wasm32"))]
+use desktop_ui_controls::single_line_label::SingleLineLabel;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_ui_controls::system_settings_common::{icon_svg, icons::icon_btn_style};
 #[cfg(not(target_arch = "wasm32"))]
+use desktop_ui_controls::tab_overflow::Tab;
+#[cfg(not(target_arch = "wasm32"))]
 use iced::{
-    Alignment, Border, Color, Element, Theme, padding,
-    widget::{button, container, row, svg, text},
+    Alignment, Border, Color, Element, Length, Point, Theme, padding,
+    widget::{button, container, row, svg},
 };
 
 #[cfg(not(target_arch = "wasm32"))]
 mod workspace;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const GROUP_TAB_HEIGHT: f32 = TAB_HEIGHT + 4.0;
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
     surface(app, false)
@@ -87,15 +94,58 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn group_tab<'a>(
-    label: impl text::IntoFragment<'a>,
+pub(crate) fn group_tab(
+    title: String,
     selected: bool,
-    select: Option<Message>,
-    close: Option<Element<'a, Message>>,
-    indicators: impl IntoIterator<Item = Element<'a, Message>>,
-) -> Element<'a, Message> {
+    select: Message,
+    close: Option<Message>,
+    close_label: &'static str,
+    indicators: impl Fn() -> Vec<Element<'static, Message>> + 'static,
+    context_menu: impl Fn(Point) -> Message + 'static,
+) -> Tab<'static, Message> {
+    let width = (title.chars().count() as f32 * 8.4 + 39.0).clamp(58.0, 222.0)
+        + indicators().len() as f32 * 20.0
+        + if selected && close.is_some() { TAB_TOOLBAR_BUTTON_WIDTH } else { 0.0 };
+    let tab_title = title.clone();
+    let tab_select = select.clone();
+    let tab_close = close.clone();
+    Tab {
+        width,
+        title,
+        active: selected,
+        select,
+        close,
+        context_menu: std::rc::Rc::new(context_menu),
+        view: Box::new(move || {
+            let close = tab_close.clone().filter(|_| selected).map(|message| {
+                container(workspace::icon_button(Icon::X, close_label, message))
+                    .center_x(TAB_TOOLBAR_BUTTON_WIDTH)
+                    .center_y(TAB_HEIGHT)
+                    .into()
+            });
+            group_tab_view(
+                tab_title.clone(),
+                width,
+                selected,
+                tab_select.clone(),
+                close,
+                indicators(),
+            )
+        }),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn group_tab_view(
+    label: String,
+    width: f32,
+    selected: bool,
+    select: Message,
+    close: Option<Element<'static, Message>>,
+    indicators: Vec<Element<'static, Message>>,
+) -> Element<'static, Message> {
     // Offset the text baseline to align the visible glyphs with the centered icons.
-    let label = container(text(label).size(13).wrapping(text::Wrapping::None))
+    let label = container(SingleLineLabel::new(label, 13.0))
         .center_y(TAB_HEIGHT)
         .padding(padding::bottom(4));
     let content = row![
@@ -109,14 +159,16 @@ pub(crate) fn group_tab<'a>(
     .align_y(Alignment::Center);
     let tab = button(content)
         .padding([0, 8])
+        .width(Length::Fill)
         .style(move |theme, status| button::Style {
             text_color: group_tab_foreground(theme, selected),
             border: Border::default().rounded(5),
             ..icon_btn_style(theme, status)
         })
-        .on_press_maybe(select);
+        .on_press(select);
     container(row![tab].extend(close).align_y(Alignment::Center))
         .padding(2)
+        .width(width)
         .style(move |theme| {
             let background = theme.extended_palette().background;
             container::Style {

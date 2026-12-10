@@ -9,9 +9,9 @@
 //! 该模块是 VibeWindow 应用的终端 UI 层核心组件，
 //! 负责将终端状态转换为 Iced 框架的可渲染元素。
 
-use iced::widget::{
-    Space, button, canvas, column, container, hover, row, scrollable, svg, text, text_input,
-};
+use std::rc::Rc;
+
+use iced::widget::{Space, button, canvas, column, container, hover, row, svg, text, text_input};
 use iced::{Background, Border, Color, Element, Font, Length, Point, Theme};
 
 use desktop_assets::assets::{self, Icon};
@@ -24,7 +24,7 @@ use desktop_ui_controls::system_settings_common::{
     settings_text_input_style,
 };
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
-use desktop_ui_controls::{right_click_area::RightClickArea, single_line_label::SingleLineLabel};
+use desktop_ui_controls::{single_line_label::SingleLineLabel, tab_overflow};
 use desktop_i18n::I18n;
 use crate::TerminalTab;
 use crate::{ViewInput, message};
@@ -44,17 +44,13 @@ mod pane_drag;
 #[path = "terminal_split_menu.rs"]
 mod split_menu;
 
-const TAB_STRIP_ID: &str = "terminal-tab-strip";
-
 #[cfg(not(target_arch = "wasm32"))]
 fn tab_title_id(id: u64) -> iced::widget::Id {
     iced::widget::Id::from(format!("terminal-tab-title-{id}"))
 }
 
 const TAB_HEADER_HEIGHT: f32 = 34.0;
-const TAB_SCROLLBAR_WIDTH: f32 = 4.0;
-const TAB_SCROLLBAR_GAP: f32 = 3.0;
-pub const TAB_HEIGHT: f32 = TAB_HEADER_HEIGHT - TAB_SCROLLBAR_WIDTH - TAB_SCROLLBAR_GAP;
+pub const TAB_HEIGHT: f32 = 27.0;
 pub const TAB_TOOLBAR_BUTTON_WIDTH: f32 = 30.0;
 
 struct TabCloseIcon {
@@ -214,7 +210,7 @@ fn pane_view<'a, M: Clone + 'a>(
             } else {
                 tab.title.clone()
             };
-            (tab.id, title, None)
+            (tab.id, title, || None)
         }),
         active_id,
         can_close_tabs,
@@ -261,8 +257,8 @@ fn pane_view<'a, M: Clone + 'a>(
     (header, pane_surface(out.map(on_message)))
 }
 
-pub fn pane_header<'a, M: Clone + 'a>(
-    tabs: impl IntoIterator<Item = (u64, String, Option<Element<'a, Message>>)>,
+pub fn pane_header<'a, M: Clone + 'a, I: Fn() -> Option<Element<'a, Message>> + 'a>(
+    tabs: impl IntoIterator<Item = (u64, String, I)>,
     active_id: Option<u64>,
     can_close_tabs: bool,
     tab_context_menu_id: Option<u64>,
@@ -272,180 +268,54 @@ pub fn pane_header<'a, M: Clone + 'a>(
     on_blank_double_click: Option<M>,
     on_message: impl Fn(Message) -> M + Clone + 'a,
 ) -> Element<'a, M> {
-    let tab_header_height = TAB_HEIGHT;
     let i18n = I18n::new(locale);
-
-    // ==================== 构建标签页行 ====================
-
-    let mut tabs_row = row![].align_y(iced::Alignment::Center);
-    let mut tabs_width = 0.0;
     let mut tab_ids = Vec::new();
-
-    // 遍历所有终端标签页，逐个构建 UI 元素
-    for (index, (tab_id, title, indicator)) in tabs.into_iter().enumerate() {
-        if tab_context_menu_id.is_some() {
-            tab_ids.push(tab_id);
-        }
-        // 判断当前标签页是否为激活状态
-        // 如果没有指定激活 ID，则默认第一个标签页为激活
-        let active = terminal_tab_is_active(active_id, tab_id, index);
-
-        // 计算标签页宽度：基于标题字符数量
-        // 公式：字符数 * 8.4（每字符平均宽度）+ 62.0（内边距和图标预留）
-        // 限制在 92.0-260.0 范围内
-        let tab_width = terminal_tab_width(&title);
-        tabs_width += tab_width;
-
-        // 关闭按钮尺寸
-        let close_btn_size = 18.0;
-        // 关闭按钮槽位宽度（包含按钮和周围间距）
-        let close_slot_width = 26.0;
-        // 选择按钮宽度 = 标签页宽度 - 关闭按钮槽位宽度
-        let select_width = (tab_width - close_slot_width).max(0.0);
-
-        // ---------- 构建标签页选择按钮 ----------
-        // 单击选择标签；双击放大由窗格处理，拖动仍可调整布局。
-        let label = container(
-            row![SingleLineLabel::new(title, 13.0).centered()]
-                .extend(indicator)
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
-        );
-        #[cfg(not(target_arch = "wasm32"))]
-        let label = label.id(tab_title_id(tab_id));
-        let select_btn = button(
-            label
-                .padding([0, 10])
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Center),
-        )
-        .on_press(Message::Terminal(message::TerminalMessage::Select(tab_id)))
-        .height(Length::Fill)
-        .width(Length::Fixed(select_width))
-        .padding(0)
-        .style(move |theme: &Theme, status: iced::widget::button::Status| {
-            let palette = theme.extended_palette();
-            // 激活标签使用主题色，非激活使用默认文本色
-            let text_color = if active { palette.primary.base.color } else { theme.palette().text };
-            // 非激活标签悬停时显示浅色背景
-            let bg = if !active && status == iced::widget::button::Status::Hovered {
-                palette.background.strong.color.scale_alpha(0.14)
-            } else {
-                Color::TRANSPARENT
-            };
-            iced::widget::button::Style {
-                background: Some(Background::Color(bg)),
-                border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
-                text_color,
-                ..Default::default()
+    let tabs = tabs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (tab_id, title, indicator))| {
+            if tab_context_menu_id.is_some() {
+                tab_ids.push(tab_id);
             }
-        });
-
-        let close_btn = button(
-            canvas::Canvas::new(TabCloseIcon { enabled: can_close_tabs, active })
-                .width(close_btn_size)
-                .height(close_btn_size),
-        )
-        .on_press_maybe(
-            can_close_tabs.then_some(Message::Terminal(message::TerminalMessage::Close(tab_id))),
-        )
-        .height(Length::Fixed(close_btn_size))
-        .width(Length::Fixed(close_btn_size))
-        .padding(0)
-        .style(|_, _| button::Style::default());
-        let close_btn = if can_close_tabs && tab_context_menu_id != Some(tab_id) {
-            toolbar_tooltip(close_btn, i18n.__("关闭终端标签页"))
-        } else {
-            close_btn.into()
-        };
-
-        // ---------- 组装单个标签页项 ----------
-        // 结构：[选择按钮 | 关闭按钮] + 底部指示条
-        let bottom_indicator = |visible| {
-            container(Space::new().width(Length::Fill).height(3.0)).style(move |theme: &Theme| {
-                let palette = theme.extended_palette();
-                let color = if visible {
-                    palette.primary.base.color
-                } else {
-                    palette.background.base.color
-                };
-                iced::widget::container::Style {
-                    background: Some(color.into()),
-                    ..Default::default()
-                }
-            })
-        };
-        let tab_item = container(
-            column![
-                // 标签页主体：选择区域 + 关闭按钮
-                row![
-                    select_btn,
-                    container(close_btn)
-                        .width(Length::Fixed(close_slot_width))
-                        .height(Length::Fill)
-                        .align_x(iced::alignment::Horizontal::Center)
-                        .align_y(iced::alignment::Vertical::Center)
-                ]
-                .spacing(0)
-                .height(Length::Fill)
-                .align_y(iced::Alignment::Center),
-                bottom_indicator(active),
-            ]
-            .spacing(0),
-        )
-        .width(Length::Fixed(tab_width))
-        .height(Length::Fixed(tab_header_height))
-        .style(move |_| iced::widget::container::Style {
-            background: Some(Background::Color(Color::TRANSPARENT)),
-            border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
-            ..Default::default()
-        });
-        let tab_item = if active {
-            tab_item.into()
-        } else {
-            hover(
-                tab_item,
-                container(bottom_indicator(true)).width(Length::Fill).align_bottom(Length::Fill),
-            )
-        };
-
-        // ---------- 添加右键菜单支持 ----------
-        // 包装标签页项以支持右键点击事件
-        let right_click_tab = RightClickArea::new(
-            tab_item,
-            Box::new(move |point| {
-                Message::Terminal(TerminalMessage::TabContextOpen(tab_id, point.x, point.y))
-            }),
-        )
-        .use_global_position();
-        tabs_row = tabs_row.push(Element::new(right_click_tab));
-    }
-
-    // ==================== 构建可滚动的标签页栏 ====================
-
-    let tabs_scroll = scrollable(tabs_row)
-        .id(TAB_STRIP_ID)
-        .direction(iced::widget::scrollable::Direction::Horizontal(
-            iced::widget::scrollable::Scrollbar::new()
-                .width(TAB_SCROLLBAR_WIDTH)
-                .scroller_width(TAB_SCROLLBAR_WIDTH)
-                .spacing(TAB_SCROLLBAR_GAP),
-        ))
-        .height(Length::Fixed(TAB_HEADER_HEIGHT))
-        .width(Length::Fill);
-
-    let tabs_scroll: Element<'a, Message> = tabs_scroll.into();
-    let mut strip = iced::widget::stack![tabs_scroll.map(on_message.clone())];
-    if let Some(message) = on_blank_double_click {
-        let blank = iced::widget::mouse_area(
-            Space::new().width(Length::Fill).height(TAB_HEADER_HEIGHT),
-        )
-        .on_double_click(message);
-        // The scrollable sets the strip width; the hit area starts after the tabs.
-        strip = strip.push(row![Space::new().width(tabs_width), blank]);
-    }
+            let active = terminal_tab_is_active(active_id, tab_id, index);
+            let width = terminal_tab_width(&title);
+            let tab_title = title.clone();
+            let context_message = on_message.clone();
+            let view_message = on_message.clone();
+            tab_overflow::Tab {
+                width,
+                title,
+                active,
+                select: on_message(Message::Terminal(TerminalMessage::Select(tab_id))),
+                close: can_close_tabs
+                    .then(|| on_message(Message::Terminal(TerminalMessage::Close(tab_id)))),
+                context_menu: Rc::new(move |point| {
+                    context_message(Message::Terminal(TerminalMessage::TabContextOpen(
+                        tab_id, point.x, point.y,
+                    )))
+                }),
+                view: Box::new(move || {
+                    terminal_tab(
+                        tab_id,
+                        tab_title.clone(),
+                        indicator(),
+                        width,
+                        active,
+                        can_close_tabs,
+                        (tab_context_menu_id != Some(tab_id)).then(|| i18n.__("关闭终端标签页")),
+                    )
+                    .map(view_message.clone())
+                }),
+            }
+        })
+        .collect();
+    let strip = tab_overflow::strip(
+        tabs,
+        TAB_HEADER_HEIGHT,
+        0.0,
+        i18n.__("更多标签页"),
+        on_blank_double_click,
+    );
     let toolbar = row![strip, controls].height(TAB_HEADER_HEIGHT);
     let toolbar = container(toolbar).width(Length::Fill).style(terminal_surface_style);
     let Some(tab_id) = tab_context_menu_id.filter(|id| tab_ids.contains(id)) else {
@@ -467,9 +337,128 @@ pub fn pane_header<'a, M: Clone + 'a>(
         .on_close(on_message(Message::Terminal(TerminalMessage::TabContextClose)));
     match tab_context_menu_pos {
         Some((x, y)) => overlay.global_anchor(Point::new(x, y)),
-        None => overlay.anchor(Point::new(0.0, tab_header_height)),
+        None => overlay.anchor(Point::new(0.0, TAB_HEIGHT)),
     }
     .into()
+}
+
+fn terminal_tab<'a>(
+    tab_id: u64,
+    title: String,
+    indicator: Option<Element<'a, Message>>,
+    tab_width: f32,
+    active: bool,
+    can_close_tabs: bool,
+    close_label: Option<&'static str>,
+) -> Element<'a, Message> {
+    // 关闭按钮尺寸
+    let close_btn_size = 18.0;
+    // 关闭按钮槽位宽度（包含按钮和周围间距）
+    let close_slot_width = 26.0;
+    // 选择按钮宽度 = 标签页宽度 - 关闭按钮槽位宽度
+    let select_width = (tab_width - close_slot_width).max(0.0);
+
+    // ---------- 构建标签页选择按钮 ----------
+    // 单击选择标签；双击放大由窗格处理，拖动仍可调整布局。
+    let label = container(
+        row![SingleLineLabel::new(title, 13.0).centered()]
+            .extend(indicator)
+            .spacing(6)
+            .align_y(iced::Alignment::Center),
+    );
+    #[cfg(not(target_arch = "wasm32"))]
+    let label = label.id(tab_title_id(tab_id));
+    let select_btn = button(
+        label
+            .padding([0, 10])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center),
+    )
+    .on_press(Message::Terminal(message::TerminalMessage::Select(tab_id)))
+    .height(Length::Fill)
+    .width(Length::Fixed(select_width))
+    .padding(0)
+    .style(move |theme: &Theme, status: iced::widget::button::Status| {
+        let palette = theme.extended_palette();
+        // 激活标签使用主题色，非激活使用默认文本色
+        let text_color = if active { palette.primary.base.color } else { theme.palette().text };
+        // 非激活标签悬停时显示浅色背景
+        let bg = if !active && status == iced::widget::button::Status::Hovered {
+            palette.background.strong.color.scale_alpha(0.14)
+        } else {
+            Color::TRANSPARENT
+        };
+        iced::widget::button::Style {
+            background: Some(Background::Color(bg)),
+            border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
+            text_color,
+            ..Default::default()
+        }
+    });
+
+    let close_btn = button(
+        canvas::Canvas::new(TabCloseIcon { enabled: can_close_tabs, active })
+            .width(close_btn_size)
+            .height(close_btn_size),
+    )
+    .on_press_maybe(
+        can_close_tabs.then_some(Message::Terminal(message::TerminalMessage::Close(tab_id))),
+    )
+    .height(Length::Fixed(close_btn_size))
+    .width(Length::Fixed(close_btn_size))
+    .padding(0)
+    .style(|_, _| button::Style::default());
+    let close_btn = if let Some(label) = close_label.filter(|_| can_close_tabs) {
+        toolbar_tooltip(close_btn, label)
+    } else {
+        close_btn.into()
+    };
+
+    // ---------- 组装单个标签页项 ----------
+    // 结构：[选择按钮 | 关闭按钮] + 底部指示条
+    let bottom_indicator = |visible| {
+        container(Space::new().width(Length::Fill).height(3.0)).style(move |theme: &Theme| {
+            let palette = theme.extended_palette();
+            let color =
+                if visible { palette.primary.base.color } else { palette.background.base.color };
+            iced::widget::container::Style { background: Some(color.into()), ..Default::default() }
+        })
+    };
+    let tab_item = container(
+        column![
+            // 标签页主体：选择区域 + 关闭按钮
+            row![
+                select_btn,
+                container(close_btn)
+                    .width(Length::Fixed(close_slot_width))
+                    .height(Length::Fill)
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Center)
+            ]
+            .spacing(0)
+            .height(Length::Fill)
+            .align_y(iced::Alignment::Center),
+            bottom_indicator(active),
+        ]
+        .spacing(0),
+    )
+    .width(Length::Fixed(tab_width))
+    .height(Length::Fixed(TAB_HEIGHT))
+    .style(move |_| iced::widget::container::Style {
+        background: Some(Background::Color(Color::TRANSPARENT)),
+        border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
+        ..Default::default()
+    });
+    if active {
+        tab_item.into()
+    } else {
+        hover(
+            tab_item,
+            container(bottom_indicator(true)).width(Length::Fill).align_bottom(Length::Fill),
+        )
+    }
 }
 
 pub fn tab_context_menu<'a, M: Clone + 'a>(

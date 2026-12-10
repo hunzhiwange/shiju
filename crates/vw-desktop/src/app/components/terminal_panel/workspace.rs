@@ -1,20 +1,16 @@
 use desktop_assets::assets::Icon;
-use desktop_terminal::terminal_panel::{
-    TAB_HEIGHT, TAB_TOOLBAR_BUTTON_WIDTH, rename_overlay, tab_context_menu,
-};
+use desktop_terminal::terminal_panel::{rename_overlay, tab_context_menu};
 use desktop_ui_controls::overlays::PointBelowOverlay;
-use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
 use desktop_ui_controls::system_settings_common::{
     icon_svg, settings_divider, settings_divider_style,
 };
 use desktop_ui_controls::tooltip::tooltip_dark_style;
-use iced::widget::{
-    Space, button, column, container, pane_grid, row, scrollable, svg, text, tooltip,
-};
+use desktop_ui_controls::tab_overflow;
+use iced::widget::{Space, button, column, container, pane_grid, row, svg, text, tooltip};
 use iced::{Alignment, Border, Element, Length, Theme};
 
-use super::group_tab;
+use super::{GROUP_TAB_HEIGHT, group_tab};
 use crate::app::cli_workbench::{self, Event, Surface};
 use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::workbench_sidebar::{
@@ -93,53 +89,41 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
         app.navigation_tabs.screen,
         Destination::WorkbenchFromDock,
     ));
-    let mut groups = row![].spacing(4).align_y(Alignment::Center);
     let resource_group = app.terminal.resource_group();
-    let group_ids: Vec<_> = app.terminal.groups().map(|(id, _)| id).filter(|&id| {
-        if resource_tab { id == group } else { Some(id) != resource_group }
-    }).collect();
+    let group_ids: Vec<_> = app
+        .terminal
+        .groups()
+        .map(|(id, _)| id)
+        .filter(|&id| if resource_tab { id == group } else { Some(id) != resource_group })
+        .collect();
     let can_close = group_ids.len() > 1;
-    for &id in &group_ids {
-        let selected = id == group;
-        let close = (selected && can_close).then(|| {
-            container(icon_button(
-                Icon::X,
+    let groups = group_ids
+        .iter()
+        .map(|&id| {
+            let selected = id == group;
+            group_tab(
+                group_title(app, id).to_owned(),
+                selected,
+                Message::Terminal(TerminalMessage::SelectGroup(id)),
+                can_close.then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
                 i18n.__("关闭分屏组"),
-                Message::Terminal(TerminalMessage::CloseGroup(id)),
-            ))
-            .center_x(TAB_TOOLBAR_BUTTON_WIDTH)
-            .center_y(TAB_HEIGHT)
-            .into()
-        });
-        let tab = group_tab(
-            group_title(app, id),
-            selected,
-            (!selected).then_some(Message::Terminal(TerminalMessage::SelectGroup(id))),
-            close,
-            [],
-        );
-        groups = groups.push(Element::new(
-            RightClickArea::new(
-                tab,
-                Box::new(move |point| Message::Terminal(TerminalMessage::GroupMenuOpen(id, point))),
+                Vec::new,
+                move |point| Message::Terminal(TerminalMessage::GroupMenuOpen(id, point)),
             )
-            .use_global_position(),
-        ));
-    }
-
-    let groups = scrollable(groups)
-        .direction(scrollable::Direction::Horizontal(scrollbar()))
-        .width(Length::Fill);
-    let controls = row![]
-        .extend((!resource_tab).then(|| {
-            icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects))
-        }))
-        .push(icon_button(Icon::Grid1x2, i18n.__("我的工作台"), open_workbench))
-        .push(icon_button(
-            Icon::Globe,
-            i18n.__("SSH 连接"),
-            Surface::Terminal.message(Event::OpenSsh),
-        ));
+        })
+        .collect();
+    let groups = tab_overflow::strip(groups, GROUP_TAB_HEIGHT, 4.0, i18n.__("更多分屏组"), None);
+    let controls =
+        row![]
+            .extend((!resource_tab).then(|| {
+                icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects))
+            }))
+            .push(icon_button(Icon::Grid1x2, i18n.__("我的工作台"), open_workbench))
+            .push(icon_button(
+                Icon::Globe,
+                i18n.__("SSH 连接"),
+                Surface::Terminal.message(Event::OpenSsh),
+            ));
     let strip = container(
         controls
             .push(groups)
@@ -238,10 +222,6 @@ fn projects(app: &App) -> Element<'_, Message> {
     with_project_menu(app, list, sidebar_section(project_header(app, list, Some(refresh)), items))
 }
 
-fn scrollbar() -> scrollable::Scrollbar {
-    scrollable::Scrollbar::new().width(4).scroller_width(4)
-}
-
 fn surface(theme: &Theme) -> container::Style {
     container::Style {
         background: Some(theme.extended_palette().background.base.color.into()),
@@ -249,7 +229,11 @@ fn surface(theme: &Theme) -> container::Style {
     }
 }
 
-fn icon_button(icon: Icon, label: &'static str, message: Message) -> Element<'static, Message> {
+pub(super) fn icon_button(
+    icon: Icon,
+    label: &'static str,
+    message: Message,
+) -> Element<'static, Message> {
     let glyph = icon_svg(icon, 14.0).style(move |theme: &Theme, status| {
         let mut style = icon_btn_svg_style(theme, status);
         if matches!(icon, Icon::X) && matches!(status, svg::Status::Hovered) {
@@ -258,8 +242,9 @@ fn icon_button(icon: Icon, label: &'static str, message: Message) -> Element<'st
         style
     });
     let glyph = container(glyph).center_x(27).center_y(24);
-    let control = button(glyph).on_press(message).padding(0).style(|theme, status| {
-        button::Style { border: Border::default().rounded(5), ..icon_btn_style(theme, status) }
+    let control = button(glyph).on_press(message).padding(0).style(|theme, status| button::Style {
+        border: Border::default().rounded(5),
+        ..icon_btn_style(theme, status)
     });
     tooltip(control, text(label).size(12), tooltip::Position::Bottom)
         .gap(5)

@@ -5,12 +5,13 @@ use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::tab_overflow;
 use desktop_workspace::views::project::components::session_row::running_session_indicator;
 use gateway_interaction::PendingPermissionReplyDto;
 use iced::{
     Alignment, Border, Element, Length, Theme,
     widget::{
-        Column, Space, button, checkbox, column, container, pane_grid, responsive, row, scrollable, svg, text,
+        Column, Space, button, checkbox, column, container, pane_grid, responsive, row, svg, text,
         text::Wrapping, text_input, tooltip,
     },
     window,
@@ -27,7 +28,7 @@ use super::{
     conversation, update::{Action, Event, draft_text},
 };
 use crate::app::components::sidebar_divider::with_sidebar_divider;
-use crate::app::components::terminal_panel::group_tab;
+use crate::app::components::terminal_panel::{GROUP_TAB_HEIGHT, group_tab};
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar_row, project_header, project_query, sidebar_button,
     sidebar_header, sidebar_note, sidebar_section, sidebar_surface, vertical, with_project_menu,
@@ -115,7 +116,7 @@ pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
     let tabs: Vec<_> = panes.grid.iter().flat_map(|(_, pane)| pane.tabs.iter())
         .filter_map(|&id| project.tab_for_view(id))
-        .map(|tab| (tab.view_id, tab_label(state, tab), tab_indicator(ui, project, tab)))
+        .map(|tab| (tab.view_id, tab_label(state, tab), move || tab_indicator(ui, project, tab)))
         .collect();
     if tabs.is_empty() {
         return None;
@@ -846,7 +847,7 @@ fn workspace<'a>(
                     } else {
                         tab_label(state, tab)
                     };
-                    Some((id, title, tab_indicator(ui, project, tab)))
+                    Some((id, title, move || tab_indicator(ui, project, tab)))
                 }),
                 pane_state.active_id,
                 true,
@@ -900,60 +901,50 @@ fn layout_tabs<'a>(
     project: &Project,
     navigation: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let mut tabs = row![].spacing(4).align_y(Alignment::Center);
     let layout_ids: Vec<_> = project.layout_ids().collect();
     let can_close = layout_ids.len() > 1;
-    for &id in &layout_ids {
-        let selected = id == project.active_layout;
-        let panes = if selected { Some(&project.panes) } else { project.parked_layouts.get(&id) };
-        let mut working_session = None;
-        let mut needs_input = false;
-        for tab in panes
-            .into_iter()
-            .flat_map(|panes| panes.grid.iter().flat_map(|(_, pane)| pane.tabs.iter()))
-            .filter_map(|&tab_id| project.tab_for_view(tab_id))
-        {
-            match AgentStatus::for_tab(project, tab) {
-                Some(AgentStatus::Working) => {
-                    working_session.get_or_insert(tab.session.id.as_str());
+    let tabs = layout_ids
+        .iter()
+        .map(|&id| {
+            let selected = id == project.active_layout;
+            let panes =
+                if selected { Some(&project.panes) } else { project.parked_layouts.get(&id) };
+            let mut working_session = None;
+            let mut needs_input = false;
+            for tab in panes
+                .into_iter()
+                .flat_map(|panes| panes.grid.iter().flat_map(|(_, pane)| pane.tabs.iter()))
+                .filter_map(|&tab_id| project.tab_for_view(tab_id))
+            {
+                match AgentStatus::for_tab(project, tab) {
+                    Some(AgentStatus::Working) => {
+                        working_session.get_or_insert(tab.session.id.as_str());
+                    }
+                    Some(AgentStatus::NeedsInput) => needs_input = true,
+                    _ => {}
                 }
-                Some(AgentStatus::NeedsInput) => needs_input = true,
-                _ => {}
             }
-        }
-        let indicators = working_session
-            .map(|id| running_session_indicator(id, ui.status_animation_frame))
-            .into_iter()
-            .chain(needs_input.then(agent_attention_dot));
-        let close = (selected && can_close).then(|| {
-            toolbar_icon(
-                Icon::X,
+            let working_session = working_session.map(str::to_owned);
+            let project_key = project_id.to_owned();
+            group_tab(
+                layout_label(project, id),
+                selected,
+                ui.msg(Action::SelectLayout(project_id.into(), id)),
+                can_close.then(|| ui.msg(Action::CloseLayout(project_id.into(), id))),
                 ui.label("关闭分屏组"),
-                0.0,
-                Some(ui.msg(Action::CloseLayout(project_id.into(), id))),
+                move || {
+                    working_session
+                        .as_deref()
+                        .map(|id| running_session_indicator(id, ui.status_animation_frame))
+                        .into_iter()
+                        .chain(needs_input.then(agent_attention_dot))
+                        .collect()
+                },
+                move |point| ui.msg(Action::OpenLayoutMenu(project_key.clone(), id, point)),
             )
-        });
-        let tab = group_tab(
-            layout_label(project, id),
-            selected,
-            Some(ui.msg(Action::SelectLayout(project_id.into(), id))),
-            close,
-            indicators,
-        );
-        let project_key = project_id.to_owned();
-        tabs = tabs.push(Element::new(
-            RightClickArea::new(
-                tab,
-                Box::new(move |point| ui.msg(Action::OpenLayoutMenu(project_key.clone(), id, point))),
-            )
-            .use_global_position(),
-        ));
-    }
-    let tabs = scrollable(tabs)
-        .direction(scrollable::Direction::Horizontal(
-            scrollable::Scrollbar::new().width(4).scroller_width(4),
-        ))
-        .width(Length::Fill);
+        })
+        .collect();
+    let tabs = tab_overflow::strip(tabs, GROUP_TAB_HEIGHT, 4.0, ui.label("更多分屏组"), None);
     let controls = row![navigation]
         .push(tabs)
         .push(toolbar_icon(
@@ -964,13 +955,11 @@ fn layout_tabs<'a>(
         ))
         .spacing(8)
         .align_y(Alignment::Center);
-    let strip = container(controls)
-    .padding([5, 7])
-    .width(Length::Fill)
-    .style(|theme| container::Style {
-        background: Some(theme.extended_palette().background.base.color.into()),
-        ..Default::default()
-    });
+    let strip =
+        container(controls).padding([5, 7]).width(Length::Fill).style(|theme| container::Style {
+            background: Some(theme.extended_palette().background.base.color.into()),
+            ..Default::default()
+        });
     let (menu, point) = match project.layout_menu {
         Some((id, point)) => (
             tab_context_menu(

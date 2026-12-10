@@ -3790,6 +3790,8 @@
   "关闭看板": "Close board",
   "回收": "Recycle",
   "暂无工位数据": "No workstation data available",
+  "工位概览": "Desk overview",
+  "未分配智能体": "No agent assigned",
   "批量优先级": "Bulk priority",
   "批量模型": "Bulk model",
   "批量代理": "Bulk agent",

@@ -1,12 +1,12 @@
-//! 工作树办公室面板的集成测试，覆盖空快照及全部工位状态分组。
-//! 真实绘制用于确认整组房间在明暗主题下均保持有效布局。
+//! 员工看板的集成测试，覆盖空快照及全部工位状态分组。
+//! 真实绘制用于确认工位分区在明暗主题下均保持有效布局。
 use iced::advanced::renderer::Headless;
 use iced::{Background, Color, Length, Theme};
 
 use super::*;
 use crate::control::test_support::TestApp as App;
-use desktop_task_model::{Task};
-use desktop_task_executor::executor::state::{WorktreeSlotSnapshot};
+use desktop_task_executor::executor::state::WorktreeSlotSnapshot;
+use desktop_task_model::Task;
 
 const EPSILON: f32 = 0.000_01;
 
@@ -93,17 +93,15 @@ async fn assert_element_draws(mut element: Element<'_, Message>) {
 }
 
 #[test]
-fn office_style_distinguishes_light_and_dark_themes() {
-    let light = worktree_office_style(&Theme::Light);
-    let dark = worktree_office_style(&Theme::Dark);
+fn office_panels_distinguish_light_and_dark_themes() {
+    let light = panel_style(&Theme::Light);
+    let dark = panel_style(&Theme::Dark);
 
     assert_ne!(background_color(&light), background_color(&dark));
     assert_close(light.border.width, 1.0);
     assert_close(dark.border.width, 1.0);
-    assert_close(light.border.radius.top_left, 2.0);
-    assert_close(dark.border.radius.top_left, 2.0);
-    assert_close(light.border.color.a, 0.35);
-    assert_close(dark.border.color.a, 0.42);
+    assert_close(light.border.radius.top_left, 12.0);
+    assert_close(dark.border.radius.top_left, 12.0);
 }
 
 #[test]
@@ -114,7 +112,6 @@ fn office_builds_empty_snapshot_as_fill_width_panel() {
     let office = build_worktree_pixel_office(&app.view(), &snapshot);
 
     assert_eq!(office.as_widget().size().width, Length::Fill);
-    assert_eq!(office.as_widget().children().len(), 4);
 }
 
 #[test]
@@ -192,14 +189,15 @@ fn office_counts_visible_tasks_and_ignores_deleted_or_archived_tasks() {
 }
 
 #[test]
-fn task_pool_office_non_git_displays_agents_without_run_ids() {
+fn task_pool_office_non_git_resolves_recorded_agent_identity() {
     let app = test_app();
     let mut employee = slot("logical-1", WorktreeState::Busy);
     employee.agent_id = Some("main".into());
     employee.run_id = Some("run-1".into());
-    let summary = super::super::helpers::employee_summary(&app.view(), &employee);
-    assert!(!summary.contains("run-1"));
-    assert!(summary.contains("main"));
+    assert_eq!(
+        super::super::helpers::employee_activity(&app.view(), &employee).key.as_deref(),
+        Some("main")
+    );
     let snapshot = snapshot(vec![employee]);
     let _ = build_worktree_pixel_office(&app.view(), &snapshot);
 }
@@ -220,8 +218,9 @@ fn task_pool_office_empty_and_disabled_agents_render() {
     let app = test_app();
     let mut employee = slot("seat", WorktreeState::Busy);
     employee.agent_id = Some("disabled-agent".into());
-    let summary = super::super::helpers::employee_summary(&app.view(), &employee);
-    assert!(summary.contains("disabled-agent"));
+    let activity = super::super::helpers::employee_activity(&app.view(), &employee);
+    assert_eq!(activity.label, "disabled-agent");
+    assert!(!activity.available);
     let seats = snapshot(vec![employee]);
     let _ = build_worktree_pixel_office(&app.view(), &seats);
     let empty = snapshot(vec![]);

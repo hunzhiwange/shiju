@@ -1,11 +1,11 @@
-//! 工作树房间场景的测试，覆盖工位状态到区域和像素卡片的映射。
+//! 员工看板工位卡片的测试。
 //! fixture 包含缺失任务、失败原因与 Unicode 标识，验证紧凑和宽屏构建。
 use iced::{Element, Length};
 
-use desktop_task_model::{Task, TaskLogEntry, TaskStatus};
-use desktop_task_executor::executor::state::{WorktreeSlotSnapshot, WorktreeState};
 use crate::control::test_support::{TestApp as App, assert_element_draws};
 use crate::message::TaskBoardMessage as Message;
+use desktop_task_executor::executor::state::{WorktreeSlotSnapshot, WorktreeState};
+use desktop_task_model::{Task, TaskLogEntry, TaskStatus};
 
 use super::*;
 
@@ -48,27 +48,6 @@ fn test_module_is_wired() {
 }
 
 #[test]
-fn room_plate_maps_operational_and_failure_states_to_zones() {
-    let cases = [
-        (WorktreeState::Idle, "A-slot-1"),
-        (WorktreeState::Busy, "A-slot-1"),
-        (WorktreeState::Tainted, "Q-slot-1"),
-        (WorktreeState::Recycling, "R-slot-1"),
-        (WorktreeState::Dead, "X-slot-1"),
-    ];
-
-    for (state, expected) in cases {
-        assert_eq!(worktree_room_plate("slot-1", state), expected);
-    }
-}
-
-#[test]
-fn room_plate_preserves_empty_and_unicode_slot_ids() {
-    assert_eq!(worktree_room_plate("", WorktreeState::Idle), "A-");
-    assert_eq!(worktree_room_plate("工位-甲", WorktreeState::Dead), "X-工位-甲");
-}
-
-#[test]
 fn room_scene_builds_all_states_with_state_specific_details() {
     let app = test_app(1440.0);
 
@@ -80,20 +59,10 @@ fn room_scene_builds_all_states_with_state_specific_details() {
         WorktreeState::Dead,
     ] {
         let slot = slot("state", state);
-        let scene = build_worktree_room_scene(&app.view(), &slot);
+        let scene = build_worktree_activity(&app.view(), &slot);
 
         assert_eq!(scene.as_widget().size().width, Length::Fill);
         keep_element(scene);
-    }
-}
-
-#[test]
-fn room_scene_builds_compact_tight_and_wide_artwork() {
-    let idle = slot("responsive", WorktreeState::Idle);
-
-    for width in [1_200.0, 1_400.0, 1_600.0] {
-        let app = test_app(width);
-        keep_element(build_worktree_room_scene(&app.view(), &idle));
     }
 }
 
@@ -104,8 +73,8 @@ fn tainted_room_builds_with_explicit_and_fallback_reasons() {
     let mut fallback = slot("fallback", WorktreeState::Tainted);
     fallback.taint_reason = None;
 
-    keep_element(build_worktree_room_scene(&app.view(), &explicit));
-    keep_element(build_worktree_room_scene(&app.view(), &fallback));
+    keep_element(build_worktree_activity(&app.view(), &explicit));
+    keep_element(build_worktree_activity(&app.view(), &fallback));
 }
 
 #[test]
@@ -113,23 +82,23 @@ fn busy_room_builds_for_missing_running_and_finished_tasks() {
     let busy = slot("busy", WorktreeState::Busy);
 
     let missing_app = test_app(1_440.0);
-    keep_element(build_worktree_room_scene(&missing_app.view(), &busy));
+    keep_element(build_worktree_activity(&missing_app.view(), &busy));
 
     let mut running_app = test_app(1_440.0);
     let mut running = task("task-busy", TaskStatus::Running);
     running.execution_started_at_ms = Some(0);
     running_app.task_board_tasks = vec![running];
-    keep_element(build_worktree_room_scene(&running_app.view(), &busy));
+    keep_element(build_worktree_activity(&running_app.view(), &busy));
 
     let mut finished_app = test_app(1_440.0);
     let mut finished = task("task-busy", TaskStatus::Completed);
     finished.last_execution_duration_ms = Some(61_000);
     finished_app.task_board_tasks = vec![finished];
-    keep_element(build_worktree_room_scene(&finished_app.view(), &busy));
+    keep_element(build_worktree_activity(&finished_app.view(), &busy));
 }
 
 #[test]
-fn pixel_card_builds_all_states_with_fixed_card_geometry() {
+fn worktree_cards_grow_with_content() {
     let app = test_app(1_440.0);
 
     for state in [
@@ -140,11 +109,11 @@ fn pixel_card_builds_all_states_with_fixed_card_geometry() {
         WorktreeState::Dead,
     ] {
         let slot = slot("card", state);
-        let card = build_worktree_pixel_card(&app.view(), &slot);
+        let card = build_worktree_card(&app.view(), &slot);
         let size = card.as_widget().size();
 
         assert_eq!(size.width, Length::FillPortion(1));
-        assert_eq!(size.height, Length::Fixed(268.0));
+        assert_eq!(size.height, Length::Shrink);
         keep_element(card);
     }
 }
@@ -155,8 +124,8 @@ fn busy_room_builds_with_unassigned_owner_fallback() {
     let mut busy = slot("unassigned", WorktreeState::Busy);
     busy.leased_task_id = None;
 
-    keep_element(build_worktree_room_scene(&app.view(), &busy));
-    keep_element(build_worktree_pixel_card(&app.view(), &busy));
+    keep_element(build_worktree_activity(&app.view(), &busy));
+    keep_element(build_worktree_card(&app.view(), &busy));
 }
 
 #[test]
@@ -165,7 +134,7 @@ fn busy_room_builds_non_running_task_without_duration() {
     app.task_board_tasks = vec![task("task-paused", TaskStatus::Paused)];
     let busy = slot("paused", WorktreeState::Busy);
 
-    keep_element(build_worktree_room_scene(&app.view(), &busy));
+    keep_element(build_worktree_activity(&app.view(), &busy));
 }
 
 #[test]
@@ -180,13 +149,13 @@ fn busy_room_builds_log_bubble_from_recent_task_messages() {
     app.task_board_tasks = vec![running];
     let busy = slot("busy", WorktreeState::Busy);
 
-    keep_element(build_worktree_room_scene(&app.view(), &busy));
-    keep_element(build_worktree_pixel_card(&app.view(), &busy));
+    keep_element(build_worktree_activity(&app.view(), &busy));
+    keep_element(build_worktree_card(&app.view(), &busy));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn room_scene_draws_unicode_states_in_dark_and_light_layouts() {
-    for width in [1200.0, 1600.0] {
+    for width in [295.0, 460.0] {
         let app = test_app(width);
         for state in [
             WorktreeState::Idle,
@@ -197,8 +166,7 @@ async fn room_scene_draws_unicode_states_in_dark_and_light_layouts() {
         ] {
             let slot = slot("工位-甲", state);
             for theme in [iced::Theme::Dark, iced::Theme::Light] {
-                assert_element_draws(build_worktree_room_scene(&app.view(), &slot), &theme, width)
-                    .await;
+                assert_element_draws(build_worktree_card(&app.view(), &slot), &theme, width).await;
             }
         }
     }

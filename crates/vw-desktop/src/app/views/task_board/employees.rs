@@ -26,7 +26,7 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             i18n.__("返回工作"),
         );
         let header = row![
-            panel_heading(Icon::Person, i18n.__("员工")),
+            panel_heading(Icon::Grid1x2, i18n.__("员工看板")),
             (!sidebar_visible).then(|| super::work_sidebar::work_buttons(app, i18n)),
             close,
         ]
@@ -86,7 +86,7 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             right: inset,
         }))
         .direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new().width(4).scroller_width(4),
+            scrollable::Scrollbar::new().width(4).scroller_width(4).margin(1),
         ))
         .width(Length::Fill)
         .height(Length::Fill);

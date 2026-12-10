@@ -103,6 +103,19 @@ fn owns_archive(recipe: &Recipe, archive: &Archive, prefix: &Path, entry: &Path)
                 && fs::read(&launcher).is_ok_and(|actual| actual == bundle.launcher)
                 && verify_bundle(archive, bundle, &root.join(BUNDLE_PAYLOAD)).is_ok()
         }
+        Channel::ArchiveWithNotices { notices, .. } => {
+            let directory = root.join("licenses");
+            directory.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+                && notices.iter().all(|member| {
+                    Path::new(member).file_name().is_some_and(|name| {
+                        directory
+                            .join(name)
+                            .symlink_metadata()
+                            .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+                    })
+                })
+                && digest(&launcher).is_ok_and(|actual| actual == archive.executable_sha256)
+        }
         _ => false,
     }
 }
@@ -217,6 +230,7 @@ pub(super) fn run(
     checked_bin(&write.prefix, true)?;
     match &recipe.channel {
         Channel::Archive(archives)
+        | Channel::ArchiveWithNotices { releases: archives, .. }
         | Channel::MacosBundle(MacosBundle { releases: archives, .. }) => {
             let archive = archives
                 .iter()
@@ -233,15 +247,20 @@ pub(super) fn run(
 }
 
 fn observed_version(path: &Path, write: &WriteEnvironment) -> Result<String, String> {
-    let paths =
-        std::env::join_paths(tool_paths(&write.prefix, write)).map_err(|_| "invalid probe PATH")?;
     // A freshly written Intel executable may have to be translated before it starts.
     let timeout = if cfg!(all(target_os = "macos", target_arch = "x86_64")) { 20 } else { 5 };
-    let probe =
-        version::probe_host_version(path, Duration::from_secs(timeout), &write.prefix, &paths)
-            .map_err(|error| {
-                format!("managed native CLI version probe failed ({:?})", error.kind())
-            })?;
+    observed_version_with_timeout(path, write, Duration::from_secs(timeout))
+}
+
+fn observed_version_with_timeout(
+    path: &Path,
+    write: &WriteEnvironment,
+    timeout: Duration,
+) -> Result<String, String> {
+    let paths =
+        std::env::join_paths(tool_paths(&write.prefix, write)).map_err(|_| "invalid probe PATH")?;
+    let probe = version::probe_host_version(path, timeout, &write.prefix, &paths)
+        .map_err(|error| format!("managed native CLI version probe failed ({:?})", error.kind()))?;
     probe.version.ok_or_else(|| {
         format!("managed native CLI version unavailable ({:?})", probe.runtime_status)
     })
@@ -367,27 +386,26 @@ fn download(archive: &Archive, path: &Path, timeout: Duration) -> Result<(), Str
         })
 }
 
-fn extract_executable(archive: &Archive, path: &Path, executable: &Path) -> Result<(), String> {
-    if archive.member.starts_with('-')
-        || archive.member.is_empty()
-        || Path::new(archive.member).components().any(|part| !matches!(part, Component::Normal(_)))
-        || digest(path)? != archive.sha256
+fn extract_member(path: &Path, member: &str, output: &Path, mode: u32) -> Result<(), String> {
+    if member.starts_with('-')
+        || member.is_empty()
+        || Path::new(member).components().any(|part| !matches!(part, Component::Normal(_)))
     {
-        return Err("reviewed archive identity could not be verified".into());
+        return Err("invalid reviewed archive member".into());
     }
     let mut file = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
-        .mode(0o700)
-        .open(executable)
-        .map_err(|_| "native executable staging unavailable")?;
+        .mode(mode)
+        .open(output)
+        .map_err(|_| "reviewed archive member staging unavailable")?;
     // Stream one reviewed member to a gateway-owned file. No archive path is extracted.
     let mut child = std::process::Command::new("/usr/bin/tar")
         .env_clear()
         .arg("-xOf")
         .arg(path)
         .arg("--")
-        .arg(archive.member)
+        .arg(member)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -395,14 +413,23 @@ fn extract_executable(archive: &Archive, path: &Path, executable: &Path) -> Resu
         .map_err(|_| "reviewed archive reader unavailable")?;
     let mut stdout = child.stdout.take().expect("piped archive member");
     let copied = std::io::copy(&mut (&mut stdout).take(ARCHIVE_LIMIT + 1), &mut file);
-    if !copied.is_ok_and(|bytes| bytes <= ARCHIVE_LIMIT) {
+    if !copied.is_ok_and(|bytes| (1..=ARCHIVE_LIMIT).contains(&bytes)) {
         let _ = child.kill();
         let _ = child.wait();
         return Err("reviewed archive member too large or unreadable".into());
     }
-    if !child.wait().is_ok_and(|status| status.success())
-        || digest(executable)? != archive.executable_sha256
-    {
+    if !child.wait().is_ok_and(|status| status.success()) {
+        return Err("reviewed archive member extraction failed".into());
+    }
+    Ok(())
+}
+
+fn extract_executable(archive: &Archive, path: &Path, executable: &Path) -> Result<(), String> {
+    if digest(path)? != archive.sha256 {
+        return Err("reviewed archive identity could not be verified".into());
+    }
+    extract_member(path, archive.member, executable, 0o700)?;
+    if digest(executable)? != archive.executable_sha256 {
         return Err("reviewed executable digest did not match".into());
     }
     Ok(())
@@ -462,7 +489,12 @@ fn install_archive(
 ) -> Result<(), String> {
     let bundle =
         if let Channel::MacosBundle(bundle) = &recipe.channel { Some(bundle) } else { None };
-    let persistent = bundle.is_some();
+    let notices = if let Channel::ArchiveWithNotices { notices, .. } = &recipe.channel {
+        Some(*notices)
+    } else {
+        None
+    };
+    let persistent = bundle.is_some() || notices.is_some();
     let stage = tempfile::Builder::new()
         .prefix(if persistent { BUNDLE_PREFIX } else { ".tmp" })
         .tempdir_in(&write.prefix)
@@ -474,11 +506,26 @@ fn install_archive(
         extract_bundle(archive, bundle, &data, &binary, stage.path())?;
     } else {
         extract_executable(archive, &data, &binary)?;
+        if let Some(notices) = notices {
+            let directory = stage.path().join("licenses");
+            fs::create_dir(&directory).map_err(|_| "reviewed license staging unavailable")?;
+            for member in notices {
+                let name = Path::new(member).file_name().ok_or("invalid reviewed license path")?;
+                extract_member(&data, member, &directory.join(name), 0o600)?;
+            }
+        }
     }
     if persistent {
         fs::remove_file(&data).map_err(|_| "reviewed archive download cleanup failed")?;
     }
-    if archive_version(&observed_version(&binary, write)?) != archive.version {
+    let probe = |path: &Path| {
+        if recipe.app == AppId::Harn && cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            observed_version_with_timeout(path, write, read::HARN_INTEL_PROBE_TIMEOUT)
+        } else {
+            observed_version(path, write)
+        }
+    };
+    if archive_version(&probe(&binary)?) != archive.version {
         return Err("reviewed executable version did not match".into());
     }
     check_cancellation()?;
@@ -505,7 +552,7 @@ fn install_archive(
     } else {
         fs::hard_link(&binary, &entry).map_err(|_| "reviewed executable activation failed")?;
     }
-    if observed_version(&entry, write).as_deref().map(archive_version) != Ok(archive.version) {
+    if probe(&entry).as_deref().map(archive_version) != Ok(archive.version) {
         let restored = if plan.previous.is_some() {
             fs::rename(&backup, &entry)
         } else {

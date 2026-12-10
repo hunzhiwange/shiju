@@ -103,9 +103,42 @@ fn observed(
     paths: &[PathBuf],
     include_applications: bool,
 ) -> Result<Vec<AppInstallation>, String> {
-    read::read_native_cli(entry, env, paths, include_applications)
-        .map(|result| result.installations)
-        .map_err(|_| "native CLI discovery unavailable".into())
+    read::read_native_cli_where(entry, env, paths, include_applications, |path| {
+        accepts_native_entry(entry.id, path)
+    })
+    .map(|result| result.installations)
+    .map_err(|_| "native CLI discovery unavailable".into())
+}
+
+fn accepts_native_entry(app: AppId, path: &Path) -> bool {
+    if !matches!(app, AppId::Harn | AppId::Nova) {
+        return true;
+    }
+    let Ok(real) = path.canonicalize() else { return false };
+    if !real.is_file() {
+        return false;
+    }
+    if app == AppId::Harn {
+        // ACP installs a launcher and a patched worker next to its pipeline.
+        return real.file_name().is_some_and(|name| name == "harn")
+            && real.parent().is_some_and(|root| {
+                !root.join("harn-native").exists() && !root.join("shiju_stdio.py").exists()
+            });
+    }
+
+    // Resolve npm's actual bin and package metadata before probing. Other products also
+    // publish a `nova` command, and the ACP snapshot retains the original npm metadata.
+    const NOVA_PACKAGE: &str = "@compass-ai/nova";
+    const NOVA_BIN: &str = "scripts/bin-wrapper.mjs";
+    let Some(package) = real.ancestors().nth(2) else { return false };
+    package.ends_with(Path::new("node_modules").join(NOVA_PACKAGE))
+        && real == package.join(NOVA_BIN)
+        && !package.join("dist/shiju-session-model.mjs").exists()
+        && !package.join("dist/shiju-session-mcp.mjs").exists()
+        && read_manifest(&package.join("package.json")).is_some_and(|manifest| {
+            manifest["name"].as_str() == Some(NOVA_PACKAGE)
+                && manifest["bin"]["nova"].as_str() == Some(NOVA_BIN)
+        })
 }
 
 fn owned_npm_installation(
@@ -493,24 +526,21 @@ pub(super) fn preview(
 }
 
 fn probe_expected(
+    app: AppId,
     prefix: &Path,
     write: &WriteEnvironment,
     source: NpmReleaseSource,
     command: &str,
     expected: &str,
 ) -> Result<OwnedPackage, String> {
+    let entry = prefix.join("bin").join(command);
     let owned = owned_package(prefix, source, command)
-        .filter(|owned| owned.version == expected)
+        .filter(|owned| owned.version == expected && accepts_native_entry(app, &entry))
         .ok_or("native CLI package or entry did not match the requested release")?;
     let search_path =
         std::env::join_paths(tool_paths(prefix, write)).map_err(|_| "invalid probe PATH")?;
-    let run = version::probe_host_version(
-        &prefix.join("bin").join(command),
-        Duration::from_secs(5),
-        prefix,
-        &search_path,
-    )
-    .map_err(|_| "native CLI version probe failed")?;
+    let run = version::probe_host_version(&entry, Duration::from_secs(5), prefix, &search_path)
+        .map_err(|_| "native CLI version probe failed")?;
     if run.runtime_status != AppInstallationRuntimeStatus::Runnable
         || run.version.as_deref() != Some(expected)
     {
@@ -547,7 +577,7 @@ pub(super) fn run(
     )
     .apply(&mut process)?;
     process::run_command(process)?;
-    let owned = probe_expected(&stage, write, source, command, version)?;
+    let owned = probe_expected(request.app_id, &stage, write, source, command, version)?;
 
     if preview(request, env, write)?.as_ref() != Some(plan) {
         return Err("installation changed during preparation".into());
@@ -581,8 +611,9 @@ pub(super) fn run(
         .map_err(|_| "native CLI entry activation failed".to_owned())
     });
     let entry_activated = result.is_ok();
-    let result = result
-        .and_then(|()| probe_expected(&write.prefix, write, source, command, version).map(|_| ()));
+    let result = result.and_then(|()| {
+        probe_expected(request.app_id, &write.prefix, write, source, command, version).map(|_| ())
+    });
     if result.is_err() {
         let restored_package = (!package_activated
             || fs::rename(&package, package_path(&stage, source)).is_ok())

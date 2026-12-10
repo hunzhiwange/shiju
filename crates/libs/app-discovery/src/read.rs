@@ -146,10 +146,19 @@ pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppReadRespons
         });
     }
     let command = cli_command(app)?;
-    read_cli(app, &command, env, true, |path| version::probe_local_version(path, PROBE_TIMEOUT))
+    read_cli(
+        app,
+        &command,
+        env,
+        true,
+        |_| true,
+        |path| version::probe_local_version(path, PROBE_TIMEOUT),
+    )
 }
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Harn's first Intel launch can spend over 20 seconds in Rosetta translation.
+pub const HARN_INTEL_PROBE_TIMEOUT: Duration = Duration::from_secs(45);
 
 pub fn native_cli_entry(app: AppId) -> Option<vw_api_app_identity::AppCatalogEntry> {
     app_catalog::acp_projection::catalog_with_acp().into_iter().map(|app| app.metadata).find(
@@ -167,6 +176,17 @@ pub fn read_native_cli(
     probe_path: &[PathBuf],
     include_applications: bool,
 ) -> io::Result<AppReadResponse> {
+    read_native_cli_where(entry, env, probe_path, include_applications, |_| true)
+}
+
+/// Apply a product identity check to each candidate before starting its version subprocess.
+pub fn read_native_cli_where(
+    entry: &vw_api_app_identity::AppCatalogEntry,
+    env: &LocalReadEnvironment,
+    probe_path: &[PathBuf],
+    include_applications: bool,
+    accepts: impl Fn(&Path) -> bool,
+) -> io::Result<AppReadResponse> {
     validate_roots(env)?;
     let Some(command) = entry.cli_command.as_deref() else {
         return Ok(AppReadResponse { installations: vec![], desktop: None });
@@ -178,17 +198,19 @@ pub fn read_native_cli(
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native CLI command"));
     }
     let paths = std::env::join_paths(probe_path).map_err(io::Error::other)?;
-    read_cli(entry.id, command, env, include_applications, |path| {
+    read_cli(entry.id, command, env, include_applications, accepts, |path| {
         if entry.id == AppId::Junie {
             version::probe_junie_version(path, Duration::from_secs(5), &env.home, &paths)
-        } else if cfg!(all(target_os = "macos", target_arch = "x86_64"))
-            && matches!(
-                entry.id,
-                AppId::Goose | AppId::VtCode | AppId::Stakpak | AppId::Poolside
-            )
-        {
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
             // First launch of a large Intel executable can include Rosetta translation.
-            version::probe_host_version(path, Duration::from_secs(20), &env.home, &paths)
+            let timeout = match entry.id {
+                AppId::Harn => HARN_INTEL_PROBE_TIMEOUT,
+                AppId::Goose | AppId::VtCode | AppId::Stakpak | AppId::Poolside => {
+                    Duration::from_secs(20)
+                }
+                _ => PROBE_TIMEOUT,
+            };
+            version::probe_host_version(path, timeout, &env.home, &paths)
         } else {
             version::probe_host_version(path, PROBE_TIMEOUT, &env.home, &paths)
         }
@@ -200,11 +222,15 @@ fn read_cli(
     command: &str,
     env: &LocalReadEnvironment,
     include_applications: bool,
+    accepts: impl Fn(&Path) -> bool,
     probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
 ) -> io::Result<AppReadResponse> {
     let mut installations = Vec::new();
     for path in cli_entries(app, command, env, include_applications) {
         let path = path?;
+        if !accepts(&path) {
+            continue;
+        }
         let probe = probe(&path)?;
         let entry = path.to_string_lossy().into_owned();
         let is_path_default = installations.is_empty();

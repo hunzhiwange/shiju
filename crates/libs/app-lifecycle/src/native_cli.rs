@@ -47,6 +47,7 @@ pub struct Recipe {
 pub enum Channel {
     Npm { source: NpmReleaseSource, allowed_scripts: Option<&'static str> },
     Archive(&'static [Archive]),
+    ArchiveWithNotices { releases: &'static [Archive], notices: &'static [&'static str] },
     MacosBundle(MacosBundle),
     Official(Official),
 }
@@ -54,7 +55,7 @@ pub enum Channel {
 impl Channel {
     pub fn archives(&self) -> Option<&'static [Archive]> {
         match self {
-            Self::Archive(releases) => Some(releases),
+            Self::Archive(releases) | Self::ArchiveWithNotices { releases, .. } => Some(releases),
             Self::MacosBundle(bundle) => Some(bundle.releases),
             _ => None,
         }

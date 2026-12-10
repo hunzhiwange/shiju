@@ -70,7 +70,7 @@ fn draw_svg_with_theme(mut icon: svg_widget::Svg<'_>, theme: &Theme) -> Option<C
         &Rectangle::INFINITE,
     );
 
-    renderer.colors.into_iter().next().flatten()
+    renderer.colors.into_iter().next().expect("SVG was drawn")
 }
 
 fn assert_close(actual: f32, expected: f32) {
@@ -90,6 +90,16 @@ fn file_icon_for_known_extensions() {
     assert_eq!(file_icon_for("styles.css"), Icon::Css);
     assert_eq!(file_icon_for("script.py"), Icon::Python);
     assert_eq!(file_icon_for("main.go"), Icon::Go);
+    assert_eq!(file_icon_for("main.c"), Icon::C);
+    assert_eq!(file_icon_for("header.HPP"), Icon::Cpp);
+    assert_eq!(file_icon_for("Program.cs"), Icon::CSharp);
+    assert_eq!(file_icon_for("Main.java"), Icon::Java);
+    assert_eq!(file_icon_for("build.kts"), Icon::Kotlin);
+    assert_eq!(file_icon_for("main.swift"), Icon::Swift);
+    assert_eq!(file_icon_for("app.rb"), Icon::Ruby);
+    assert_eq!(file_icon_for("index.php"), Icon::Php);
+    assert_eq!(file_icon_for("init.lua"), Icon::Lua);
+    assert_eq!(file_icon_for("schema.sql"), Icon::Sql);
     assert_eq!(file_icon_for("run.sh"), Icon::Console);
     assert_eq!(file_icon_for("photo.webp"), Icon::Image);
     assert_eq!(file_icon_for("vector.svg"), Icon::Image);
@@ -209,11 +219,14 @@ fn small_icon_svg_draw_uses_each_theme_text_color() {
 }
 
 #[test]
-fn file_tab_icon_svg_draw_switches_between_light_and_dark_tones() {
-    let light = draw_svg_with_theme(super::styles::file_tab_icon_svg(Icon::Rust), &Theme::Light);
-    let dark = draw_svg_with_theme(super::styles::file_tab_icon_svg(Icon::Rust), &Theme::Dark);
-
-    assert_eq!(light, Some(Color::from_rgba8(71, 85, 105, 0.72)));
-    assert_eq!(dark, Some(Theme::Dark.extended_palette().background.strong.text.scale_alpha(0.78)));
-    assert_ne!(light, dark);
+fn file_tab_icon_svg_preserves_asset_colors_in_both_themes() {
+    for theme in [Theme::Light, Theme::Dark] {
+        for icon in [Icon::Rust, Icon::Python, Icon::Document] {
+            assert_eq!(draw_svg_with_theme(super::styles::file_tab_icon_svg(icon), &theme), None);
+        }
+        assert_eq!(
+            draw_svg_with_theme(super::styles::file_tab_icon_svg(Icon::Image), &theme),
+            Some(theme.extended_palette().primary.base.color),
+        );
+    }
 }

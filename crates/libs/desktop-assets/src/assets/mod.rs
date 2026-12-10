@@ -25,6 +25,7 @@ mod svg_icons;
 
 pub use acp_logos::{AcpLogo, get_acp_logo};
 pub use icon::Icon;
+pub use icon_files::file_icon_for;
 pub use images::get_image;
 pub use named_icons::{
     NamedIconFamily, canonical_named_icon_family, get_named_icon_image,

@@ -21,7 +21,7 @@ use desktop_i18n::I18n;
 use desktop_ui_controls::tooltip::project_tooltip;
 
 use super::{row_layout, tree_gutter};
-use crate::icons::{file_icon_for, static_icon_svg, themed_icon_svg};
+use crate::icons::{file_name_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
 use crate::model::{FileTreeNode, matches_file_filter, normalize_file_filter};
 use crate::widgets::RightClickArea;
@@ -360,7 +360,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             // 构建文件行：缩进 + 文件图标 + 文件名
             let content_row = row_layout::content(
                 depth,
-                static_icon_svg(file_icon_for(&file_name)),
+                file_name_icon_svg(&file_name),
                 text(file_name).size(13),
             );
             // 构建可点击的文件按钮，点击时打开文件预览
@@ -726,7 +726,7 @@ pub(crate) fn build_changes_list_for<'a>(
             // 构建文件行：缩进 + 文件图标 + 文件名
             let content_row = row_layout::content(
                 depth,
-                static_icon_svg(file_icon_for(&file_name)),
+                file_name_icon_svg(&file_name),
                 text(file_name).size(13),
             );
             // 构建文件的绝对路径

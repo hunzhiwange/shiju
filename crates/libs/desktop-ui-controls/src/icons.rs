@@ -14,6 +14,13 @@ pub fn icon_svg<'a>(icon: Icon, size: f32) -> svg::Svg<'a> {
         .height(Length::Fixed(size))
         .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
 }
+
+pub fn file_icon_svg<'a>(icon: Icon, size: f32) -> svg::Svg<'a> {
+    raw_svg_handle(assets::get_icon(icon), size).style(move |theme: &Theme, _| svg::Style {
+        color: (icon == Icon::Image).then(|| theme.extended_palette().primary.base.color),
+    })
+}
+
 pub fn themed_svg_handle<'a>(handle: svg::Handle, size: f32) -> svg::Svg<'a> {
     svg::Svg::<'a, iced::Theme>::new(handle)
         .width(Length::Fixed(size))

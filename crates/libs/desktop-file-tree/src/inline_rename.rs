@@ -2,7 +2,7 @@
 use iced::widget::{container, text_input};
 use iced::{Background, Color, Element, Length, Theme};
 
-use super::icons::{file_icon_for, static_icon_svg, themed_icon_svg};
+use super::icons::{file_name_icon_svg, themed_icon_svg};
 use super::{row_layout, tree_gutter};
 use crate::ProjectMessage;
 use crate::{FileTreeView, Message};
@@ -28,7 +28,7 @@ pub(crate) fn create_view<'a>(
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let (icon, placeholder) = match draft.kind {
         FileNodeKind::Directory => (themed_icon_svg(row_layout::folder_icon(false)), "文件夹名称"),
-        FileNodeKind::File => (static_icon_svg(file_icon_for(&draft.name)), "文件名称"),
+        FileNodeKind::File => (file_name_icon_svg(&draft.name), "文件名称"),
     };
     let content =
         row_layout::content(
@@ -88,7 +88,7 @@ pub fn view(
     let icon = if directory {
         themed_icon_svg(row_layout::folder_icon(expanded))
     } else {
-        static_icon_svg(file_icon_for(app.file_tree_rename_value))
+        file_name_icon_svg(app.file_tree_rename_value)
     };
     let content = row_layout::content(
         depth,

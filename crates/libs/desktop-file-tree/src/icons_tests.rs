@@ -1,7 +1,7 @@
 //! 验证文件扩展名图标映射、固定尺寸及主题色绘制契约。
 //! 记录型渲染器捕获 SVG 绘制颜色，避免只验证控件构造而遗漏实际主题着色路径。
 
-use super::icons::{file_icon_for, static_icon_svg, themed_icon_svg};
+use super::icons::{file_icon_for, file_name_icon_svg, themed_icon_svg};
 use desktop_assets::assets::Icon;
 use iced::advanced::{Layout, Widget, layout, mouse, renderer, svg, widget::Tree};
 use iced::{Background, Color, Element, Length, Rectangle, Size, Theme, Transformation};
@@ -73,6 +73,9 @@ fn file_icon_for_maps_every_supported_extension() {
         ("style.css", Icon::Css),
         ("script.py", Icon::Python),
         ("server.go", Icon::Go),
+        ("Main.java", Icon::Java),
+        ("header.hpp", Icon::Cpp),
+        ("photo.webp", Icon::Image),
         ("install.sh", Icon::Console),
     ];
 
@@ -97,8 +100,8 @@ fn file_icon_for_falls_back_when_supported_suffix_is_not_final() {
 }
 
 #[test]
-fn static_icon_svg_uses_fixed_square_size() {
-    let element: Element<'_, ()> = static_icon_svg(Icon::File).into();
+fn file_name_icon_svg_uses_fixed_square_size() {
+    let element: Element<'_, ()> = file_name_icon_svg("main.rs").into();
 
     assert_fixed_icon_size(&element);
 }

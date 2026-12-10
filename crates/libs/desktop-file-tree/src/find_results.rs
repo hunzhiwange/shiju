@@ -20,7 +20,7 @@ use iced::widget::{
 use iced::{Background, Color, Element, Font, Length, Theme};
 
 use desktop_assets::assets::Icon;
-use crate::icons::{file_icon_for, static_icon_svg, themed_icon_svg};
+use crate::icons::{file_name_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
 use crate::widgets::RightClickArea;
 use desktop_ui_controls::overlays::PointBelowOverlay;
@@ -928,7 +928,7 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             let line_col = format!("{}:{}", item.line, item.column);
             let title = row![
                 container(
-                    static_icon_svg(file_icon_for(&rel))
+                    file_name_icon_svg(&rel)
                         .width(Length::Fixed(FIND_RESULT_ITEM_ICON_SIZE))
                         .height(Length::Fixed(FIND_RESULT_ITEM_ICON_SIZE)),
                 )

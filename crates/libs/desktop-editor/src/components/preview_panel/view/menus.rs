@@ -10,7 +10,7 @@ use iced::widget::{Space, button, column, container, row, scrollable, stack, tex
 use iced::{Background, Border, Color, Element, Length, Vector};
 
 /// 重新导出 use super::super::styles::{file_icon_for, menu_button_style, small_icon_svg}，让上层模块通过稳定路径访问。
-use super::super::styles::{file_icon_for, menu_button_style, small_icon_svg};
+use super::super::styles::{file_icon_for, file_tab_icon_svg, menu_button_style, small_icon_svg};
 
 /// 构建 menu ui 对应的 Iced 界面片段或中间数据。
 pub fn build_menu_ui<'a>(context_visible: bool, context_tab_exists: bool, i18n: desktop_i18n::I18n, nav: Option<&'a (String, f32, f32, Vec<(String, bool)>)>) -> Element<'a, Message> {
@@ -87,10 +87,11 @@ pub fn build_nav_popup(nav: Option<&(String, f32, f32, Vec<(String, bool)>)>) ->
     };
 
     let list = column(items.iter().map(|(name, is_dir)| {
-        let icon = nav_popup_item_icon(name, *is_dir);
+        let kind = nav_popup_item_icon(name, *is_dir);
+        let icon = if *is_dir { small_icon_svg(kind) } else { file_tab_icon_svg(kind) };
 
         button(
-            row![container(small_icon_svg(icon)).width(Length::Fixed(16.0)), text(name).size(13)]
+            row![container(icon).width(Length::Fixed(16.0)), text(name).size(13)]
                 .spacing(6)
                 .align_y(iced::Alignment::Center),
         )

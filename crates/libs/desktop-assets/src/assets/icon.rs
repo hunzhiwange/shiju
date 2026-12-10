@@ -269,6 +269,16 @@ pub enum Icon {
     Python,
     /// Go 语言文件图标
     Go,
+    C,
+    Cpp,
+    CSharp,
+    Java,
+    Kotlin,
+    Swift,
+    Ruby,
+    Php,
+    Lua,
+    Sql,
     /// 控制台图标
     Console,
     /// 文档图标

@@ -7,6 +7,8 @@
 //! - 标签页标题截断与宽度估算
 
 use desktop_assets::assets::{self, Icon};
+pub use desktop_assets::assets::file_icon_for;
+use desktop_ui_controls::icons::file_icon_svg;
 use iced::widget::svg::{self, Svg};
 use iced::{Background, Border, Color, Length};
 use unicode_width::UnicodeWidthChar;
@@ -75,77 +77,7 @@ pub fn small_icon_svg<'a>(icon: Icon) -> Svg<'a> {
 }
 
 pub fn file_tab_icon_svg<'a>(icon: Icon) -> Svg<'a> {
-    Svg::new(assets::get_icon(icon)).width(Length::Fixed(14.0)).height(Length::Fixed(14.0)).style(
-        |theme: &iced::Theme, _status| {
-            let palette = theme.extended_palette();
-            let bg = theme.palette().background;
-            let is_dark = bg.r + bg.g + bg.b < 1.5;
-            let color = if is_dark {
-                palette.background.strong.text.scale_alpha(0.78)
-            } else {
-                Color::from_rgba8(71, 85, 105, 0.72)
-            };
-            svg::Style { color: Some(color) }
-        },
-    )
-}
-
-/// 根据文件名获取对应的文件图标
-///
-/// 通过文件扩展名匹配，返回适合该文件类型的图标。
-/// 支持常见的编程语言、配置文件、图片等格式。
-///
-/// # 参数
-/// - `name`: 文件名字符串（包含扩展名）
-///
-/// # 返回值
-/// 返回匹配的 `Icon` 枚举值，若无法识别则返回 `Icon::Document`
-///
-/// # 示例
-/// ```ignore
-/// assert_eq!(file_icon_for("main.rs"), Icon::Rust);
-/// assert_eq!(file_icon_for("config.json"), Icon::Json);
-/// assert_eq!(file_icon_for("readme.md"), Icon::Markdown);
-/// assert_eq!(file_icon_for("unknown.xyz"), Icon::Document);
-/// ```
-pub fn file_icon_for(name: &str) -> Icon {
-    // 统一转换为小写以进行不区分大小写的匹配
-    let lower = name.to_lowercase();
-
-    // 按扩展名匹配对应的图标
-    if lower.ends_with(".rs") {
-        Icon::Rust
-    } else if lower.ends_with(".ts") || lower.ends_with(".tsx") {
-        Icon::Typescript
-    } else if lower.ends_with(".js") || lower.ends_with(".jsx") {
-        Icon::Javascript
-    } else if lower.ends_with(".json") {
-        Icon::Json
-    } else if lower.ends_with(".toml") {
-        Icon::Toml
-    } else if lower.ends_with(".yaml") || lower.ends_with(".yml") {
-        Icon::Yaml
-    } else if lower.ends_with(".md") {
-        Icon::Markdown
-    } else if lower.ends_with(".html") || lower.ends_with(".htm") {
-        Icon::Html
-    } else if lower.ends_with(".css") {
-        Icon::Css
-    } else if lower.ends_with(".py") {
-        Icon::Python
-    } else if lower.ends_with(".go") {
-        Icon::Go
-    } else if lower.ends_with(".sh") {
-        Icon::Console
-    } else if matches!(
-        lower.rsplit('.').next(),
-        Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg")
-    ) {
-        Icon::Image
-    } else {
-        // 默认图标
-        Icon::Document
-    }
+    file_icon_svg(icon, 14.0)
 }
 
 /// 截断标题字符串到指定最大字符数

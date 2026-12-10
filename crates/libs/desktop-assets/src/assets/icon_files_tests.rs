@@ -19,7 +19,7 @@ fn register_icons_inserts_every_file_icon_without_clearing_existing_entries() {
 
     super::register_icons(&mut icons);
 
-    for icon in [
+    let expected = [
         Icon::Rust,
         Icon::Typescript,
         Icon::Javascript,
@@ -31,15 +31,26 @@ fn register_icons_inserts_every_file_icon_without_clearing_existing_entries() {
         Icon::Css,
         Icon::Python,
         Icon::Go,
+        Icon::C,
+        Icon::Cpp,
+        Icon::CSharp,
+        Icon::Java,
+        Icon::Kotlin,
+        Icon::Swift,
+        Icon::Ruby,
+        Icon::Php,
+        Icon::Lua,
+        Icon::Sql,
         Icon::Console,
         Icon::Document,
         Icon::QrCode,
         Icon::Scissors,
         Icon::Copy,
-    ] {
+    ];
+    for icon in expected {
         assert!(icons.contains_key(&icon), "{icon:?} should be registered");
     }
 
     assert!(icons.contains_key(&sentinel));
-    assert_eq!(icons.len(), 17);
+    assert_eq!(icons.len(), expected.len() + 1);
 }

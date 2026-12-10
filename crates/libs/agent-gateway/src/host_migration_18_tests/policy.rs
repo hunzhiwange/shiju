@@ -246,7 +246,7 @@ async fn skey_auth_middleware_rejects_missing_or_invalid_skey() {
 }
 
 #[test]
-fn acp_install_timeout_covers_installer_deadline_only_for_single_agent_routes() {
+fn acp_install_path_fallback_retains_legacy_deadline() {
     assert_eq!(request_timeout_for_path("/v1/desktop/acp-install/droid"), Duration::from_secs(310));
     for path in [
         "/v1/desktop/acp-install/",
@@ -258,39 +258,50 @@ fn acp_install_timeout_covers_installer_deadline_only_for_single_agent_routes() 
 }
 
 #[tokio::test(start_paused = true)]
-async fn aionrs_cold_build_timeout_is_bounded_and_specific_to_linux_x86_64_post() {
+async fn acp_install_post_waits_up_to_seven_days() {
     let install = |request: Request<Body>| async move {
         let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
         tokio::time::sleep(Duration::from_secs(wait)).await;
         StatusCode::OK
     };
-    let aionrs = "/v1/desktop/acp-install/aionrs";
-    let progress = "/v1/desktop/acp-install/aionrs/progress";
-    let other = "/v1/desktop/acp-install/droid";
     let app = Router::new()
-        .route(aionrs, any(install))
-        .route(progress, any(install))
-        .route(other, any(install))
+        .route("/v1/desktop/acp-install/{agent}", any(install))
         .layer(from_fn(request_timeout_middleware));
-    let cold_build_status = if cfg!(all(
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_env = "gnu"
-    )) {
-        StatusCode::OK
-    } else {
-        StatusCode::REQUEST_TIMEOUT
-    };
+    let seven_days = 7 * 24 * 60 * 60;
 
-    for (method, path, wait, expected) in [
-        ("POST", aionrs, 469, StatusCode::OK),
-        ("POST", aionrs, 2_063, cold_build_status),
-        ("POST", aionrs, 2_699, cold_build_status),
-        ("POST", aionrs, 2_701, StatusCode::REQUEST_TIMEOUT),
-        ("GET", aionrs, 911, StatusCode::REQUEST_TIMEOUT),
-        ("DELETE", aionrs, 911, StatusCode::REQUEST_TIMEOUT),
-        ("GET", progress, 31, StatusCode::REQUEST_TIMEOUT),
-        ("POST", other, 311, StatusCode::REQUEST_TIMEOUT),
+    for agent in ["claude", "aionrs", "harn", "cortex-code"] {
+        for (wait, expected) in [
+            (seven_days - 1, StatusCode::OK),
+            (seven_days + 1, StatusCode::REQUEST_TIMEOUT),
+        ] {
+            let request = Request::post(format!("/v1/desktop/acp-install/{agent}?{wait}"))
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), expected, "POST {agent} after {wait}s");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn acp_install_extended_timeout_excludes_instructions_cancellation_and_progress() {
+    let install = |request: Request<Body>| async move {
+        let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        StatusCode::OK
+    };
+    let claude = "/v1/desktop/acp-install/claude";
+    let progress = "/v1/desktop/acp-install/claude/progress";
+    let app = Router::new()
+        .route(claude, any(install))
+        .route(progress, any(install))
+        .layer(from_fn(request_timeout_middleware));
+
+    for (method, path, wait) in [
+        ("GET", claude, 311),
+        ("DELETE", claude, 311),
+        ("GET", progress, 31),
+        ("POST", progress, 31),
     ] {
         let request = Request::builder()
             .method(method)
@@ -298,42 +309,7 @@ async fn aionrs_cold_build_timeout_is_bounded_and_specific_to_linux_x86_64_post(
             .body(Body::empty())
             .unwrap();
         let response = app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), expected, "{method} {path} after {wait}s");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn harn_cold_build_timeout_is_bounded_and_specific_to_macos_arm64_post() {
-    let install = |request: Request<Body>| async move {
-        let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
-        tokio::time::sleep(Duration::from_secs(wait)).await;
-        StatusCode::OK
-    };
-    let harn = "/v1/desktop/acp-install/harn";
-    let app = Router::new()
-        .route(harn, any(install))
-        .layer(from_fn(request_timeout_middleware));
-    let cold_build_status = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        StatusCode::OK
-    } else {
-        StatusCode::REQUEST_TIMEOUT
-    };
-
-    for (method, wait, expected) in [
-        ("POST", 309, StatusCode::OK),
-        ("POST", 311, cold_build_status),
-        ("POST", 909, cold_build_status),
-        ("POST", 911, StatusCode::REQUEST_TIMEOUT),
-        ("GET", 311, StatusCode::REQUEST_TIMEOUT),
-        ("DELETE", 311, StatusCode::REQUEST_TIMEOUT),
-    ] {
-        let request = Request::builder()
-            .method(method)
-            .uri(format!("{harn}?{wait}"))
-            .body(Body::empty())
-            .unwrap();
-        let response = app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), expected, "{method} {harn} after {wait}s");
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT, "{method} {path} after {wait}s");
     }
 }
 

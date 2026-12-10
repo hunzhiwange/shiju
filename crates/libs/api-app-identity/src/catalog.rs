@@ -21,6 +21,68 @@ pub enum AppId {
     Dsh,
     Agy,
     Omp,
+    Aionrs,
+    Amp,
+    Auggie,
+    Autohand,
+    CodeBuddy,
+    Copilot,
+    #[serde(rename = "corust-agent")]
+    CorustAgent,
+    #[serde(rename = "cortex-code")]
+    CortexCode,
+    Cursor,
+    DeepAgents,
+    DimCode,
+    Dirac,
+    Droid,
+    #[serde(rename = "glm-agent")]
+    GlmAgent,
+    Goose,
+    Harn,
+    Iflow,
+    Junie,
+    KiloCode,
+    Kiro,
+    #[serde(rename = "mimo-code")]
+    MiMoCode,
+    Nova,
+    Poolside,
+    Qoder,
+    Qwen,
+    ShiJu,
+    Sigit,
+    Snow,
+    Stakpak,
+    Trae,
+    Vibe,
+    VtCode,
+}
+
+impl AppId {
+    /// Membership in the ordinary applications directory. Individual operations
+    /// still require their own product and host checks.
+    pub const fn is_standard_catalog_app(self) -> bool {
+        use AppId::*;
+
+        matches!(
+            self,
+            Claude
+                | ClaudeDesktop
+                | Codex
+                | Gemini
+                | GrokBuild
+                | OpenCode
+                | OpenClaw
+                | Hermes
+                | Pi
+                | Mcode
+                | Kimi
+                | Dsh
+                | Agy
+                | Omp
+        )
+    }
 }
 
 /// Distinct execution forms; support for one does not imply support for another.

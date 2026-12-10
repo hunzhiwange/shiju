@@ -27,22 +27,8 @@ pub fn fixture(
         let mut presentation = serde_json::json!({"sortIndex":1,"category":"工作","notes":"中文动态备注：实际字体整形验收。"});
         let provider_count = 16;
         let mut basics: std::collections::BTreeMap<String, serde_json::Value> = (0..provider_count).map(|i| (format!("provider-{i}"), serde_json::json!({"name":format!("中文供应商 {i}"),"category":"工作","notes":"中文动态备注","websiteUrl":"https://website.example.test"}))).collect();
-        let app = match app {
-            AppId::Claude => "claude",
-            AppId::ClaudeDesktop => "claude-desktop",
-            AppId::Codex => "codex",
-            AppId::Gemini => "gemini",
-            AppId::GrokBuild => "grokbuild",
-            AppId::OpenCode => "opencode",
-            AppId::OpenClaw => "openclaw",
-            AppId::Hermes => "hermes",
-            AppId::Pi => "pi",
-            AppId::Omp => "omp",
-            AppId::Mcode => "mcode",
-            AppId::Agy => "agy",
-            AppId::Dsh => "dsh",
-            AppId::Kimi => "kimi",
-        };
+        let app = serde_json::to_value(app).expect("AppId serialization");
+        let app = app.as_str().expect("AppId is a string");
         let prefix = format!("/v1/app-providers/{app}/");
         let mut third_party = serde_json::json!({
             "kind":"third_party","baseUrl":"https://fixture-api.example.test"

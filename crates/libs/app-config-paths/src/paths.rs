@@ -214,6 +214,7 @@ pub fn read(
         Dsh => env("DSH_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".dsh")),
         Agy => home.join(".gemini/antigravity-cli"),
         ClaudeDesktop => home.join("Library/Application Support"),
+        _ => return Err("unsupported configuration application"),
     };
     if override_dir.is_none() && app != Pi && !raw_directory.is_absolute() {
         return Err("relative execution directory is unsupported");
@@ -261,6 +262,7 @@ pub fn read(
             "Claude/claude_desktop_config.json".into(),
             "Claude-3p/claude_desktop_config.json".into(),
         ],
+        _ => return Err("unsupported configuration application"),
     };
     let mut data_directory = directory.clone();
     if app == Omp

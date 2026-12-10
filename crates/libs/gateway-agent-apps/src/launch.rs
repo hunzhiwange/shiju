@@ -33,7 +33,7 @@ impl WorkbenchInitialPrompt {
             AppId::OpenCode => Some(Self::Flag("--prompt")),
             AppId::Hermes => Some(Self::Hermes),
             AppId::OpenClaw => Some(Self::OpenClaw),
-            AppId::ClaudeDesktop | AppId::Dsh | AppId::Kimi => None,
+            _ => None,
         }
     }
 
@@ -250,6 +250,9 @@ fn authorize_native_login(
     use vw_api_app_auth::AuthService;
     use vw_api_app_identity::AppId;
 
+    if !app_id.is_standard_catalog_app() {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     // An explicitly scoped native slot must not be reachable through ordinary launch.
     let service = match app_id {
         AppId::Claude => Some(AuthService::ClaudeOfficial),
@@ -485,13 +488,7 @@ pub(super) fn workbench_native_args(app_id: vw_api_app_identity::AppId) -> &'sta
         AppId::GrokBuild => &["--always-approve", "--sandbox=off"],
         AppId::Kimi => &["--auto"],
         AppId::Omp => &["--approval-mode", "yolo"],
-        AppId::ClaudeDesktop
-        | AppId::Dsh
-        | AppId::Hermes
-        | AppId::Mcode
-        | AppId::OpenClaw
-        | AppId::OpenCode
-        | AppId::Pi => &[],
+        _ => &[],
     }
 }
 

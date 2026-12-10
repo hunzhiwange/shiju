@@ -300,9 +300,12 @@ fn sync_targets<'a>(i18n: desktop_i18n::I18n, draft: &'a Draft, editable: bool) 
         let mut line = row![].spacing(12);
         for (info, selected) in pair {
             let app = info.app_id;
+            let Some(label) = app_label(app) else {
+                continue;
+            };
             let supported = draft.target_supported(info);
             let choice = checkbox(*selected)
-                .label(app_label(app))
+                .label(label)
                 .text_size(13)
                 .style(settings_checkbox_style)
                 .on_toggle_maybe(
@@ -348,8 +351,8 @@ fn segment(
         .on_press_maybe(message)
 }
 
-fn app_label(app: AppId) -> &'static str {
-    match app {
+fn app_label(app: AppId) -> Option<&'static str> {
+    Some(match app {
         AppId::Claude => "Claude Code",
         AppId::Codex => "Codex",
         AppId::Gemini => "Gemini CLI",
@@ -364,5 +367,6 @@ fn app_label(app: AppId) -> &'static str {
         AppId::Omp => "Oh My Pi",
         AppId::ClaudeDesktop => "Claude Desktop",
         AppId::OpenClaw => "OpenClaw",
-    }
+        _ => return None,
+    })
 }

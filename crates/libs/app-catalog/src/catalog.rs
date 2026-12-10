@@ -1,8 +1,29 @@
 //! Fixed source catalog. Support describes this native domain, not upstream promises.
 use vw_api_app_identity::{AppCatalogEntry, AppId, AppRuntimeKind};
 
+pub fn app_id_key(id: AppId) -> String {
+    let serde_json::Value::String(key) = serde_json::to_value(id).expect("AppId serialization")
+    else {
+        unreachable!("AppId is a string");
+    };
+    key
+}
+
 pub struct CatalogApp {
     pub metadata: AppCatalogEntry,
+}
+
+impl CatalogApp {
+    pub(super) fn acp_native_cli(id: AppId, name: &str, cli: Option<&str>) -> Self {
+        Self {
+            metadata: AppCatalogEntry {
+                id,
+                name: name.into(),
+                cli_command: cli.map(str::to_owned),
+                runtime_kinds: vec![AppRuntimeKind::NativeCli, AppRuntimeKind::AcpAdapter],
+            },
+        }
+    }
 }
 
 pub fn catalog() -> Vec<CatalogApp> {
@@ -74,6 +95,12 @@ pub struct Capability {
 }
 impl CatalogApp {
     pub fn capability(&self, operation: Operation) -> Capability {
+        if !self.metadata.id.is_standard_catalog_app() {
+            return Capability {
+                state: SupportState::Unsupported,
+                reason: "ACP native CLI identities require application-specific operation support.",
+            };
+        }
         if self.metadata.id == AppId::ClaudeDesktop
             && matches!(
                 operation,

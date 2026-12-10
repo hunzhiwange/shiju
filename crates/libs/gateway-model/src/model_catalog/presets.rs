@@ -171,7 +171,7 @@ fn entries(app: AppId) -> Vec<Entry<'static>> {
                 region: row.region_key,
             })
             .collect(),
-        AppId::Agy => Vec::new(),
+        _ => Vec::new(),
     };
     entries.extend(universal_presets().iter().filter_map(|row| {
         let model_ids = match app {

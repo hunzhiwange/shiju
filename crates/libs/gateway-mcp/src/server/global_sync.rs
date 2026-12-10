@@ -228,5 +228,8 @@ async fn sync(
 #[cfg(target_os = "macos")]
 fn native_app(app: vw_api_app_identity::AppId) -> bool {
     use vw_api_app_identity::AppId::*;
-    !matches!(app, Claude | ClaudeDesktop | OpenClaw)
+    matches!(
+        app,
+        Agy | Codex | Dsh | Gemini | GrokBuild | Hermes | Kimi | Mcode | Omp | OpenCode | Pi
+    )
 }

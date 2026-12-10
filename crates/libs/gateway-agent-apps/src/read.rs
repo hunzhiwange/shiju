@@ -71,6 +71,9 @@ async fn read(
 ) -> Result<Json<AppReadResponse>, StatusCode> {
     let host = authorized_host(policy, headers, tenant, query.target_host_id).await?;
     let app = query.app_id.ok_or(StatusCode::BAD_REQUEST)?;
+    if !app.is_standard_catalog_app() {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     #[cfg(not(unix))]
     {
         let _ = (host, app);

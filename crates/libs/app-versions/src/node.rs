@@ -31,8 +31,7 @@ pub fn node_candidate(
 }
 
 fn applicable(installation: &AppInstallation) -> bool {
-    !matches!(installation.app_id, AppId::Mcode | AppId::ClaudeDesktop | AppId::Hermes | AppId::Agy)
-        && !matches!(installation.environment, Environment::Wsl { .. })
+    !matches!(installation.environment, Environment::Wsl { .. })
         && !matches!(installation.source, Source::Bun | Source::Homebrew | Source::Native)
         && installation
             .real_path
@@ -66,9 +65,6 @@ pub async fn update_node_gap_at(
     if !applicable(installation) {
         return NodeRequirement::NotApplicable;
     }
-    let Some(current) = probe_node(installation) else {
-        return NodeRequirement::Unknown;
-    };
     let package = match installation.app_id {
         AppId::Claude => "@anthropic-ai/claude-code",
         AppId::Codex => "@openai/codex",
@@ -81,6 +77,9 @@ pub async fn update_node_gap_at(
         AppId::Dsh => "@deepseek-ai/dsh",
         AppId::Omp => "@oh-my-pi/pi-coding-agent",
         _ => return NodeRequirement::NotApplicable,
+    };
+    let Some(current) = probe_node(installation) else {
+        return NodeRequirement::Unknown;
     };
     let mut url = reqwest::Url::parse(registry).expect("internal registry URL");
     url.path_segments_mut().expect("base URL").push(package).push(target);

@@ -20,12 +20,66 @@ fn cc_apps_catalog_roundtrip_all_public_ids() {
         "omp",
     ] {
         let parsed: AppId = serde_json::from_value(json!(id)).unwrap();
+        assert!(parsed.is_standard_catalog_app(), "{id}");
+        assert_eq!(serde_json::to_value(parsed).unwrap(), json!(id));
+    }
+}
+#[test]
+fn cc_apps_catalog_roundtrip_acp_only_public_ids() {
+    for id in [
+        "aionrs",
+        "amp",
+        "auggie",
+        "autohand",
+        "codebuddy",
+        "copilot",
+        "corust-agent",
+        "cortex-code",
+        "cursor",
+        "deepagents",
+        "dimcode",
+        "dirac",
+        "droid",
+        "glm-agent",
+        "goose",
+        "harn",
+        "iflow",
+        "junie",
+        "kilocode",
+        "kiro",
+        "mimo-code",
+        "nova",
+        "poolside",
+        "qoder",
+        "qwen",
+        "shiju",
+        "sigit",
+        "snow",
+        "stakpak",
+        "trae",
+        "vibe",
+        "vtcode",
+    ] {
+        let parsed: AppId = serde_json::from_value(json!(id)).unwrap();
+        assert!(!parsed.is_standard_catalog_app(), "{id}");
         assert_eq!(serde_json::to_value(parsed).unwrap(), json!(id));
     }
 }
 #[test]
 fn cc_apps_catalog_roundtrip_rejects_unknown_and_internal_ids() {
-    for id in ["grok", "unknown", "Claude", "claude_desktop", "claudeDesktop", "", " codex"] {
+    for id in [
+        "grok",
+        "antigravity",
+        "amp-acp",
+        "glm-acp-agent",
+        "employee-acp",
+        "unknown",
+        "Claude",
+        "claude_desktop",
+        "claudeDesktop",
+        "",
+        " codex",
+    ] {
         assert!(serde_json::from_value::<AppId>(json!(id)).is_err(), "{id}");
     }
 }

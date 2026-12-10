@@ -45,7 +45,7 @@ pub fn install_args(app: AppId) -> Result<&'static [&'static str], &'static str>
         ],
         Kimi => &["i", "-g", "@moonshot-ai/kimi-code@latest"],
         Dsh => &["i", "-g", "@deepseek-ai/dsh@latest", "--engine-strict"],
-        ClaudeDesktop | Hermes | Agy | Omp => {
+        _ => {
             return Err("application has no reviewed npm installation recipe");
         }
     };

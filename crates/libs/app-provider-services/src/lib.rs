@@ -36,6 +36,9 @@ impl AppProviderStore {
         format!("{}:", serde_json::to_string(&app).expect("AppId serialization"))
     }
     fn key(app: AppId, id: &str) -> Result<String, String> {
+        if !app.is_standard_catalog_app() {
+            return Err("unsupported application provider profile".into());
+        }
         validate_identity(id)?;
         Ok(format!("{}{id}", Self::prefix(app)))
     }
@@ -592,6 +595,9 @@ impl AppProviderStore {
         tenant: &TenantScope,
         app: AppId,
     ) -> Result<Vec<AppProviderSummary>, String> {
+        if !app.is_standard_catalog_app() {
+            return Err("unsupported application provider profile".into());
+        }
         let prefix = Self::prefix(app);
         self.settings
             .list(tenant, NAMESPACE)

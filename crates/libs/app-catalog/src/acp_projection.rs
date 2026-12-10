@@ -1,7 +1,9 @@
 //! Read-only views of the existing ACP domain; registration is not availability.
 use super::catalog::{CatalogApp, catalog};
+use acp_agent_registry::{
+    AgentCommandSpec, EMPLOYEE_ACP_BACKEND, agent_registry::built_in_agent_labels,
+};
 use std::collections::BTreeMap;
-use acp_agent_registry::AgentCommandSpec;
 use vw_api_app_identity::{AppId, AppRuntimeKind};
 
 /// Preserve all structured ACP registrations, including agents outside the native catalog.
@@ -15,24 +17,76 @@ pub fn legacy_registry() -> BTreeMap<String, String> {
     acp_agent_registry::built_in_agent_registry()
 }
 
-/// Add ACP forms to matching native applications without replacing either registry.
+/// Resolve an exact built-in key to its managed product identity. Alias and
+/// custom registration resolution remain the ACP registry's responsibility.
+pub fn native_cli_app_id(agent: &str) -> Option<AppId> {
+    use AppId::*;
+
+    Some(match agent {
+        EMPLOYEE_ACP_BACKEND => ShiJu,
+        "aionrs" => Aionrs,
+        "amp-acp" => Amp,
+        "antigravity" => Agy,
+        "auggie" => Auggie,
+        "autohand" => Autohand,
+        "claude" => Claude,
+        "codebuddy" => CodeBuddy,
+        "codex" => Codex,
+        "copilot" => Copilot,
+        "corust-agent" => CorustAgent,
+        "cortex-code" => CortexCode,
+        "cursor" => Cursor,
+        "deepagents" => DeepAgents,
+        "dimcode" => DimCode,
+        "dirac" => Dirac,
+        "droid" => Droid,
+        "gemini" => Gemini,
+        "glm-acp-agent" => GlmAgent,
+        "goose" => Goose,
+        "grok" => GrokBuild,
+        "harn" => Harn,
+        "hermes" => Hermes,
+        "iflow" => Iflow,
+        "junie" => Junie,
+        "kilocode" => KiloCode,
+        "kimi" => Kimi,
+        "kiro" => Kiro,
+        "mimo-code" => MiMoCode,
+        "nova" => Nova,
+        "omp" => Omp,
+        "openclaw" => OpenClaw,
+        "opencode" => OpenCode,
+        "pi" => Pi,
+        "poolside" => Poolside,
+        "qoder" => Qoder,
+        "qwen" => Qwen,
+        "sigit" => Sigit,
+        "snow" => Snow,
+        "stakpak" => Stakpak,
+        "trae" => Trae,
+        "vibe" => Vibe,
+        "vtcode" => VtCode,
+        _ => return None,
+    })
+}
+
+/// Project every classified ACP product while preserving ordinary catalog entries.
 pub fn catalog_with_acp() -> Vec<CatalogApp> {
-    let registry = acp_registry();
     let mut apps = catalog();
-    for app in &mut apps {
-        let key = match app.metadata.id {
-            AppId::Claude => "claude",
-            AppId::Codex => "codex",
-            AppId::Gemini => "gemini",
-            AppId::OpenCode => "opencode",
-            AppId::OpenClaw => "openclaw",
-            AppId::Hermes => "hermes",
-            AppId::Pi => "pi",
-            AppId::Kimi => "kimi",
-            _ => continue,
+    for (agent, label) in built_in_agent_labels() {
+        let Some(id) = native_cli_app_id(agent) else {
+            continue;
         };
-        if registry.contains_key(key) {
+        if let Some(app) = apps.iter_mut().find(|app| app.metadata.id == id) {
             app.metadata.runtime_kinds.push(AppRuntimeKind::AcpAdapter);
+        } else {
+            // Leave executable names to product-specific discovery. ACP launch
+            // commands can identify adapters, package runners or gateway workers.
+            let (name, cli) = match id {
+                AppId::ShiJu => ("ShiJu CLI", Some("shiju")),
+                _ => (label, None),
+            };
+            apps.push(CatalogApp::acp_native_cli(id, name, cli));
         }
     }
     apps

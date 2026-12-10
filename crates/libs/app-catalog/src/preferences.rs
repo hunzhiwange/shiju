@@ -1,6 +1,6 @@
 //! Pure execution-host preference validation; persistence belongs to the caller.
 use super::{
-    catalog::catalog,
+    catalog::{app_id_key, catalog},
     wsl::{WslShell, parse_target},
 };
 use std::io;
@@ -29,16 +29,8 @@ pub fn normalize_preferences(
     previous_host: &AppHostPreferences,
     platform: HostPlatform,
 ) -> io::Result<AppPreferencesResult> {
-    let canonical = catalog()
-        .into_iter()
-        .map(|app| {
-            // AppId is a serde string enum; use its wire identity, not CLI names.
-            serde_json::from_value::<String>(
-                serde_json::to_value(app.metadata.id).expect("AppId serializes"),
-            )
-            .expect("AppId is a string")
-        })
-        .collect::<Vec<_>>();
+    let canonical =
+        catalog().into_iter().map(|app| app_id_key(app.metadata.id)).collect::<Vec<_>>();
     let mut order = Vec::new();
     for id in user.app_order {
         if canonical.contains(&id) && !order.contains(&id) {
@@ -59,6 +51,9 @@ pub fn normalize_preferences(
     user.app_order = order;
     let mut visible = Vec::new();
     for id in user.visible_apps {
+        if !id.is_standard_catalog_app() {
+            return Err(invalid("visibility requires ordinary catalog application IDs"));
+        }
         if !visible.contains(&id) {
             visible.push(id);
         }
@@ -99,6 +94,7 @@ fn normalize_host(
     let mut seen = Vec::new();
     for preference in &mut host.wsl_shells {
         if preference.app_id == vw_api_app_identity::AppId::ClaudeDesktop
+            || !preference.app_id.is_standard_catalog_app()
             || seen.contains(&preference.app_id)
         {
             return Err(invalid("WSL preferences require unique CLI application IDs"));

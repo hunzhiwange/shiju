@@ -27,14 +27,16 @@ pub fn native_capability(app_id: AppId) -> McpAppCapability {
     use AppId::*;
     use McpSupport::{NotVerified, Supported, Unsupported};
 
-    let (stdio, streamable_http, sse) = if !cfg!(target_os = "macos") {
+    let (stdio, streamable_http, sse) = if !app_id.is_standard_catalog_app() {
+        (Unsupported, Unsupported, Unsupported)
+    } else if !cfg!(target_os = "macos") {
         (NotVerified, NotVerified, NotVerified)
     } else {
         match app_id {
-            ClaudeDesktop | OpenClaw => (Unsupported, Unsupported, Unsupported),
             Agy | Codex | Dsh | GrokBuild | Pi => (Supported, Supported, Unsupported),
             OpenCode => (Supported, Unsupported, Supported),
             Claude | Gemini | Hermes | Kimi | Mcode | Omp => (Supported, Supported, Supported),
+            _ => (Unsupported, Unsupported, Unsupported),
         }
     };
     McpAppCapability { app_id, stdio, streamable_http, sse }

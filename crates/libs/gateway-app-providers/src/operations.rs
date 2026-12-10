@@ -122,7 +122,9 @@ async fn submit(
             )
             .map_err(|_| StatusCode::BAD_REQUEST)?;
         }
-        ProviderOperationAction::Import { app: AppId::Dsh | AppId::ClaudeDesktop, .. } => {
+        ProviderOperationAction::Import { app, .. }
+            if matches!(app, AppId::Dsh | AppId::ClaudeDesktop) || !app.is_standard_catalog_app() =>
+        {
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
         ProviderOperationAction::EditorSave { app, id, input } => {

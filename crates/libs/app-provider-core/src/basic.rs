@@ -88,6 +88,7 @@ pub fn apply(
         AppId::Kimi => "kimi",
         AppId::Dsh => "dsh",
         AppId::Agy => "agy",
+        _ => return Err("unsupported application provider profile".into()),
     };
     if let Some(profile) = value.get_mut(profile_key) {
         let object =

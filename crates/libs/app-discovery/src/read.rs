@@ -87,9 +87,12 @@ pub fn locate_cli(app: AppId, env: &LocalReadEnvironment) -> io::Result<PathBuf>
     Ok(path)
 }
 
-fn installation_id(host: &str, command: &str, entry: &str) -> AppInstallationId {
+fn installation_id(host: &str, app: AppId, entry: &str) -> AppInstallationId {
+    // Preserve the original opaque ID for existing Grok Build installations.
+    let key =
+        if app == AppId::GrokBuild { "grok".into() } else { app_catalog::catalog::app_id_key(app) };
     // Length-delimited components avoid collisions across host/path boundaries.
-    let id = format!("{}:{host}:{}:{command}:{}:{entry}", host.len(), command.len(), entry.len());
+    let id = format!("{}:{host}:{}:{key}:{}:{entry}", host.len(), key.len(), entry.len());
     AppInstallationId(URL_SAFE_NO_PAD.encode(id))
 }
 
@@ -106,7 +109,7 @@ pub fn resolve_cli_installation(
     let command = cli_command(app)?;
     for path in cli_entries(app, &command, env) {
         let path = path?;
-        if installation_id(&env.host_id, &command, &path.to_string_lossy()) == *id {
+        if installation_id(&env.host_id, app, &path.to_string_lossy()) == *id {
             let metadata = match path.metadata() {
                 Ok(metadata) => metadata,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -150,7 +153,7 @@ pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppReadRespons
         let entry = path.to_string_lossy().into_owned();
         let is_path_default = installations.is_empty();
         installations.push(AppInstallation {
-            id: installation_id(&env.host_id, &command, &entry),
+            id: installation_id(&env.host_id, app, &entry),
             app_id: app,
             target_host_id: env.host_id.clone(),
             environment: if cfg!(target_os = "macos") {

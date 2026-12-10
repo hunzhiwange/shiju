@@ -760,6 +760,19 @@ fn authorize_scoped(
     action: Option<vw_api_app_operations::AppLifecycleAction>,
     capability: Capability<'_>,
 ) -> Result<Authorization, StatusCode> {
+    let app = match &capability {
+        Capability::UsageRead(query) => Some(query.app_id),
+        #[cfg(target_os = "macos")]
+        Capability::UsageScript(query, _) | Capability::UsageCancel(query) => Some(query.app_id),
+        #[cfg(target_os = "macos")]
+        Capability::AggregationRead(_, app) | Capability::AggregationWrite(_, app) => Some(*app),
+        #[cfg(target_os = "macos")]
+        Capability::DiagnosticProbe(scope) | Capability::DiagnosticJob(scope) => Some(scope.app_id),
+        _ => None,
+    };
+    if app.is_some_and(|app| !app.is_standard_catalog_app()) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     execution_context(path, "gateway", tenant, target, action, capability)
 }
 

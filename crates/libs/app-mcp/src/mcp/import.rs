@@ -103,9 +103,7 @@ fn read_home(app: AppId, home: &Path) -> Result<NativeMcpCandidates, McpFailureC
             };
             read_guarded(app, &mut guard)
         }
-        AppId::Claude | AppId::ClaudeDesktop | AppId::OpenClaw => {
-            Err(McpFailureCode::TargetUnavailable)
-        }
+        _ => Err(McpFailureCode::TargetUnavailable),
     }
 }
 

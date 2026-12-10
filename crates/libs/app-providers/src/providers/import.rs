@@ -144,6 +144,6 @@ pub fn read(
         AppId::Omp => declarations!(omp, Omp, super::omp::read(home)),
         AppId::Mcode => declarations!(mcode, Mcode, super::mcode::read(home)),
         AppId::Kimi => declarations!(kimi, Kimi, super::kimi::read(home)),
-        AppId::Dsh | AppId::ClaudeDesktop => return Err(WriteError::InvalidResource),
+        _ => return Err(WriteError::InvalidResource),
     })
 }

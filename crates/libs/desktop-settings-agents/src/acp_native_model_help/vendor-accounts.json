@@ -1,5 +1,27 @@
 [
   {
+    "key": "antigravity",
+    "doc_url": "https://antigravity.google/docs/cli/acp/",
+    "zh-CN": {
+      "auth": "在网关主机上，以运行 ACP 的账户执行 agy acp --login。Windows 可使用 ACP 卡片所示的 agy.exe 路径。",
+      "model": "新建 Antigravity 会话，选择智能体原生模型。可用模型和思考等级由当前账户提供。",
+      "verify": "测试连接后，在新会话发送“只回复 OK”。若提示登录，核对登录与网关是否使用同一系统账户。",
+      "limit": "从桌面项目启动需要当前工作区的完整访问授权。"
+    },
+    "zh-TW": {
+      "auth": "在閘道主機上，以執行 ACP 的帳戶執行 agy acp --login。Windows 可使用 ACP 卡片顯示的 agy.exe 路徑。",
+      "model": "建立 Antigravity 工作階段，選擇智能體原生模型。可用模型和思考層級由目前帳戶提供。",
+      "verify": "測試連線後，在新工作階段傳送「只回覆 OK」。若提示登入，確認登入與閘道是否使用相同系統帳戶。",
+      "limit": "從桌面專案啟動需要目前工作區的完整存取授權。"
+    },
+    "en": {
+      "auth": "Run agy acp --login on the gateway host as the account running ACP. On Windows, you can use the agy.exe path shown on the ACP card.",
+      "model": "Create an Antigravity session and choose the agent's native models. The signed-in account determines the models and thinking levels available.",
+      "verify": "Test the connection, then send “Reply only OK” in a new session. If prompted to sign in, check that the gateway and CLI use the same operating system account.",
+      "limit": "Starting from a desktop project requires full access to the current workspace."
+    }
+  },
+  {
     "key": "auggie",
     "doc_url": "https://github.com/augmentcode/auggie",
     "zh-CN": {

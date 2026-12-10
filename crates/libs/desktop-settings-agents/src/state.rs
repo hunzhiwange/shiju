@@ -1,3 +1,4 @@
+use acp_agent_registry::agent_registry::agent_profile_sort_key;
 use iced::widget::text_editor;
 use config_agent::{BuiltinAgentKind, DelegateAgentConfig, DelegateCapabilityPolicy, builtin_agent_config, builtin_agent_spec, builtin_agent_keys, is_retired_builtin_agent_key, merged_agent_configs};
 pub const MAIN_AGENT_KEY: &str = "main";
@@ -203,7 +204,9 @@ pub fn ordered_agent_keys(
         .filter(|key| builtin_agent_spec(key.as_str()).is_none())
         .cloned()
         .collect::<Vec<_>>();
-    custom_agent_keys.sort();
+    custom_agent_keys.sort_by(|left, right| {
+        agent_profile_sort_key(left).cmp(&agent_profile_sort_key(right))
+    });
     builtin_agent_keys().into_iter().map(str::to_string).chain(custom_agent_keys).collect()
 }
 

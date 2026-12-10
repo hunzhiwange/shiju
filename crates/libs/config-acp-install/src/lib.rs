@@ -101,7 +101,7 @@ pub fn acp_install_command_for_platform(
         "hermes" => {
             return Some(("uv", &["tool", "install", "--python", "3.13", "hermes-agent[acp,cli]"]));
         }
-        "cursor" | "droid" | "goose" | "trae" | "kiro" => {
+        "antigravity" | "cursor" | "droid" | "goose" | "trae" | "kiro" => {
             return official_installer(agent, platform);
         }
         _ => return None,
@@ -115,6 +115,13 @@ fn official_installer(
     platform: AcpInstallPlatform,
 ) -> Option<(&'static str, &'static [&'static str])> {
     match (agent, platform) {
+        ("antigravity", AcpInstallPlatform::Unix) => Some((
+            "bash",
+            &[
+                "-c",
+                "set -e; tmp=$(mktemp); trap 'rm -f \"$tmp\"' EXIT; curl -fsSL --proto '=https' https://antigravity.google/cli/install.sh -o \"$tmp\"; bash \"$tmp\"",
+            ],
+        )),
         ("kiro", AcpInstallPlatform::Unix) => Some((
             "bash",
             &[

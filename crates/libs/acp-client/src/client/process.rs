@@ -120,8 +120,8 @@ impl AcpClient {
         }
         if !unrestricted
             && let Some(
-                backend @ ("auggie" | "droid" | "hermes" | "kilocode" | "openclaw" | "opencode"
-                | "pi"),
+                backend @ ("antigravity" | "auggie" | "droid" | "hermes" | "kilocode"
+                | "openclaw" | "opencode" | "pi"),
             ) = backend
         {
             return Err(AcpError::Initialize(format!(

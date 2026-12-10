@@ -1,0 +1,37 @@
+{
+  "key": "antigravity",
+  "x86_64": {
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "Antigravity CLI",
+    "version": "1.5.27",
+    "bin": "agy.exe",
+    "args": ["acp"],
+    "archive_format": "pe",
+    "archive_url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/windows-x64/cli_windows_x64.exe",
+    "archive_sha256": "d9ed57ca40f41b2df6b063c47691c0bad0957f95b1cd8c633be6e463e90f6cd4",
+    "archive_size": 285342472,
+    "files": {
+      "agy.exe": "d9ed57ca40f41b2df6b063c47691c0bad0957f95b1cd8c633be6e463e90f6cd4"
+    },
+    "cli_local": true,
+    "session_model": false
+  },
+  "aarch64": {
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "Antigravity CLI",
+    "version": "1.5.27",
+    "bin": "agy.exe",
+    "args": ["acp"],
+    "archive_format": "pe",
+    "archive_url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/windows-arm/cli_windows_arm64.exe",
+    "archive_sha256": "5d8b38a5806504cfbe537172f4ed5db7259525baa048aa443194d26fb4599eff",
+    "archive_size": 270035776,
+    "files": {
+      "agy.exe": "5d8b38a5806504cfbe537172f4ed5db7259525baa048aa443194d26fb4599eff"
+    },
+    "cli_local": true,
+    "session_model": false
+  }
+}

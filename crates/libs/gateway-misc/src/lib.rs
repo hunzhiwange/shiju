@@ -92,6 +92,8 @@ pub async fn agent_list<H: MiscHost>(
 }
 
 fn agent_profile_catalog(config: &agent_config::runtime::Config) -> Vec<AgentInfo> {
+    use agent_config::catalog::agent_profile_sort_key;
+
     let mut agents = agent_config::catalog::merged_agent_catalog(&config.agents)
         .into_iter()
         .map(|(key, mut definition)| {
@@ -101,7 +103,9 @@ fn agent_profile_catalog(config: &agent_config::runtime::Config) -> Vec<AgentInf
         })
         .collect::<Vec<_>>();
     agents.sort_by(|a, b| {
-        (b.key == "main").cmp(&(a.key == "main")).then_with(|| a.key.cmp(&b.key))
+        (b.key == "main")
+            .cmp(&(a.key == "main"))
+            .then_with(|| agent_profile_sort_key(&a.key).cmp(&agent_profile_sort_key(&b.key)))
     });
     agents
 }

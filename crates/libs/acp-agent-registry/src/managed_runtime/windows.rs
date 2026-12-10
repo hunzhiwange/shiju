@@ -20,6 +20,7 @@ macro_rules! windows_contracts {
 windows_contracts![
     "aionrs",
     "amp-acp",
+    "antigravity",
     "auggie",
     "autohand",
     "claude",

@@ -518,12 +518,13 @@ fn enabled_acp_backend_keys_load_enabled_config_and_sort_names() {
 fn enabled_acp_backend_keys_use_known_defaults_and_propagate_load_errors() {
     let catalog = HashMap::from([
         ("codex".to_string(), AcpAgentConfig::default()),
+        ("antigravity".to_string(), AcpAgentConfig::default()),
         ("claude".to_string(), AcpAgentConfig::default()),
         ("custom".to_string(), AcpAgentConfig::default()),
     ]);
     assert_eq!(
         resolve_enabled_acp_backend_keys(&catalog, &serde_json::json!({"acp": {}})),
-        ["claude", "codex"]
+        ["claude", "codex", "antigravity"]
     );
 
     let (port, server) =

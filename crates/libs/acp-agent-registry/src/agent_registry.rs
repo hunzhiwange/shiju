@@ -502,6 +502,15 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_args: &[],
     },
     BuiltInAgentDefinition {
+        name: "antigravity",
+        display_name: "Antigravity",
+        command: "agy",
+        args: &["acp"],
+        env: &[],
+        local_command_candidates: &["agy"],
+        local_args: &["acp"],
+    },
+    BuiltInAgentDefinition {
         name: "codebuddy",
         display_name: "CodeBuddy",
         command: "codebuddy",
@@ -767,6 +776,14 @@ pub fn built_in_agent_labels() -> impl Iterator<Item = (&'static str, &'static s
 /// Return the backend of an official ACP profile without probing installations.
 pub fn built_in_backend_for_profile(key: &str) -> Option<&str> {
     key.strip_prefix("acp-").filter(|backend| built_in_agent_display_name(backend).is_some())
+}
+
+/// Keep Antigravity beside Codex in otherwise alphabetical profile lists.
+pub fn agent_profile_sort_key(key: &str) -> (&str, bool) {
+    match key {
+        "acp-antigravity" => ("acp-codex", true),
+        key => (key, false),
+    }
 }
 
 /// 返回所有内置 ACP 代理的结构化启动规格。

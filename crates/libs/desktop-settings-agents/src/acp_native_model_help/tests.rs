@@ -10,7 +10,7 @@ fn catalog_matches_official_keys_and_locales() {
         .map(|(key, _)| key)
         .filter(|key| *key != EMPLOYEE_ACP_BACKEND)
         .collect();
-    assert_eq!(expected.len(), 41);
+    assert_eq!(expected.len(), 42);
     assert_eq!(SOURCES.len(), 5);
     let mut actual = BTreeSet::new();
     for source in SOURCES {

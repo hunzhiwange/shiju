@@ -2,14 +2,15 @@ use super::sort_acp_agents;
 use std::collections::HashMap;
 use config_aggregate::AcpAgentConfig;
 #[test]
-fn sort_acp_agents_puts_codex_first_then_sorts_remaining_names() {
+fn sort_acp_agents_puts_antigravity_after_codex_then_sorts_remaining_names() {
     let acp_cfg = HashMap::from([
         ("zeta".to_string(), AcpAgentConfig::default()),
         ("codex".to_string(), AcpAgentConfig::default()),
+        ("antigravity".to_string(), AcpAgentConfig::default()),
         ("alpha".to_string(), AcpAgentConfig::default()),
     ]);
 
-    assert_eq!(sort_acp_agents(&acp_cfg), ["codex", "alpha", "zeta"]);
+    assert_eq!(sort_acp_agents(&acp_cfg), ["codex", "antigravity", "alpha", "zeta"]);
 }
 
 #[test]

@@ -12,6 +12,7 @@ pub(crate) const ACP_ORDER: &[&str] = &[
     "gemini",
     "opencode",
     "codex",
+    "antigravity",
     "openclaw",
     "copilot",
     "pi",
@@ -42,6 +43,7 @@ pub fn acp_title(agent: &str) -> &'static str {
 pub fn acp_description(agent: &str) -> &'static str {
     match agent {
         "codex" => "OpenAI Codex ACP 适配器，适合把 Codex CLI 作为外部编码后端。",
+        "antigravity" => "Google Antigravity CLI 的原生 ACP 后端。",
         "claude" => "Claude Code ACP 适配器，适合连接本机 Claude Code 工作流。",
         "gemini" => "Gemini CLI 的实验性 ACP 模式，适合 Google Gemini 本地代理流程。",
         "copilot" => "GitHub Copilot CLI 的 ACP/stdio 模式，依赖本机 Copilot 登录状态。",
@@ -132,17 +134,24 @@ pub(crate) fn filtered_agents(state: &AcpSettingsState, locale: DesktopLocale) -
 mod tests;
 
 pub fn sort_acp_agents(
-    acp_cfg: &std::collections::HashMap<String, config_aggregate::AcpAgentConfig>,
+    acp_cfg: &std::collections::HashMap<String, AcpAgentConfig>,
 ) -> Vec<String> {
-    let mut acp_agents = acp_cfg.keys().cloned().collect::<Vec<_>>();
-    acp_agents.sort_by(|left, right| {
-        let left_key = (left != "codex", left.as_str());
-        let right_key = (right != "codex", right.as_str());
-        left_key.cmp(&right_key)
-    });
-    acp_agents
+    sort_acp_agent_names(acp_cfg.keys().cloned().collect())
 }
 
+pub fn sort_acp_agent_names(mut names: Vec<String>) -> Vec<String> {
+    let rank = |name: &str| match name {
+        "codex" => 0,
+        "antigravity" => 1,
+        _ => 2,
+    };
+    names.sort_by(|left, right| {
+        let left_key = (rank(left), left.as_str());
+        let right_key = (rank(right), right.as_str());
+        left_key.cmp(&right_key)
+    });
+    names
+}
 
 #[cfg(test)]
 #[path = "acp_init_tests.rs"]

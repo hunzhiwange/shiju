@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 #[test]
 fn windows_acp_contract_includes_each_registered_key_and_no_aliases() {
     let keys = crate::agent_registry::built_in_agent_specs().into_keys().collect::<Vec<_>>();
-    assert_eq!(WINDOWS_CONTRACTS.len(), 42);
+    assert_eq!(WINDOWS_CONTRACTS.len(), 43);
     assert_eq!(
         keys,
         WINDOWS_CONTRACTS.iter().map(|(key, _, _)| (*key).to_owned()).collect::<Vec<_>>()

@@ -7,7 +7,7 @@ fn acp_catalog_search_combines_with_install_status_and_preserves_order() {
     use config_ui::DesktopLocale::SimplifiedChinese;
 
     let mut state = AcpSettingsState::default();
-    for name in ["employee-acp", "claude", "codex", "custom"] {
+    for name in ["employee-acp", "claude", "codex", "antigravity", "custom"] {
         state.catalog.insert(name.into(), AcpAgentConfig::default());
     }
     state.installed.extend([
@@ -17,7 +17,7 @@ fn acp_catalog_search_combines_with_install_status_and_preserves_order() {
     ]);
     assert_eq!(
         super::filtered_agents(&state, SimplifiedChinese),
-        ["employee-acp", "claude", "codex", "custom"]
+        ["employee-acp", "claude", "codex", "antigravity", "custom"]
     );
 
     state.install_filter = AcpInstallFilter::Installed;

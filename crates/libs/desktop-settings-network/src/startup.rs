@@ -262,14 +262,8 @@ async fn load_agent_snapshot(
     Ok(StartupAgentSnapshot {
         config: runtime,
         gateway: global.gateway,
-        acp_agents: sort_acp_agents(&acp),
+        acp_agents: desktop_settings_agents::acp::sort_acp_agents(&acp),
     })
-}
-
-fn sort_acp_agents(config: &HashMap<String, config_aggregate::AcpAgentConfig>) -> Vec<String> {
-    let mut agents = config.keys().cloned().collect::<Vec<_>>();
-    agents.sort_by(|left, right| (left != "codex", left.as_str()).cmp(&(right != "codex", right.as_str())));
-    agents
 }
 
 impl StartupConfiguration {

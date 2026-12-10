@@ -62,6 +62,7 @@ pub fn image_icon<'a, Message: 'a>(icon: Icon, size: f32) -> Element<'a, Message
 pub fn acp_agent_icon<'a, Message: 'a>(agent: &str, size: f32) -> Element<'a, Message> {
     let normalized = normalize_acp_agent_icon_name(agent);
     match normalized {
+        "antigravity" => raw_svg_handle(assets::get_icon(Icon::AppAntigravity), size).into(),
         "auggie" => svg_icon(Icon::AppAuggie, size),
         "claude" => raw_svg_handle(assets::get_icon(Icon::AppClaudeCode), size).into(),
         "codex" => raw_svg_handle(assets::get_icon(Icon::AppCodex), size).into(),
@@ -103,6 +104,7 @@ pub fn normalize_acp_agent_icon_name(agent: &str) -> &str {
         "agentclientprotocol-claude" | "claude" | "claude code" | "claude-code" | "claudecode" => {
             "claude"
         }
+        "antigravity" => "antigravity",
         "auggie" | "auggie cli" | "auggie-cli" => "auggie",
         "codex" | "codex cli" | "codex-cli" => "codex",
         "copilot" | "copilot-cli" | "github copilot" | "github-copilot" | "githubcopilot" => {

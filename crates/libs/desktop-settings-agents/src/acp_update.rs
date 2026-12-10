@@ -7,17 +7,7 @@ use crate::acp_state::{AcpDiagnosticStatus, AcpSettingsState};
 use super::acp_update_message::{Message, AcpMessage};
 use iced::Task;
 use config_aggregate::AcpAgentConfig;
-
-
-
-pub fn sort_acp_agent_names(mut names: Vec<String>) -> Vec<String> {
-    names.sort_by(|left, right| {
-        let left_key = (left != "codex", left.as_str());
-        let right_key = (right != "codex", right.as_str());
-        left_key.cmp(&right_key)
-    });
-    names
-}
+pub use crate::acp::sort_acp_agent_names;
 
 fn refresh_install_status(app: &mut Update<'_>) -> Task<Message> {
     let access = app.access.clone();

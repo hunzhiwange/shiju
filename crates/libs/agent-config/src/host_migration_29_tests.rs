@@ -18,13 +18,14 @@ fn agent_catalog_covers_registered_backends_with_expected_access_defaults() {
     let expected_backends = specs.keys().map(String::as_str).collect::<HashSet<_>>();
     assert_eq!(backends, expected_backends);
     assert!(catalog["main"].builtin);
+    assert!(catalog["acp-antigravity"].enabled);
     assert!(!catalog["acp-snow"].enabled);
     assert_eq!(
         catalog
             .values()
             .filter(|entry| matches!(entry.runtime, AgentRuntime::Acp { .. }) && entry.enabled)
             .count(),
-        7
+        8
     );
     for (backend, spec) in &specs {
         let entry = &catalog[&format!("acp-{backend}")];

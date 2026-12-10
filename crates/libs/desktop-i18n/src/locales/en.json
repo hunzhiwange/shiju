@@ -2291,6 +2291,8 @@
   "网关内置，无需安装。启用后，请从数字员工页面选择员工发起会话。": "Built into the gateway; no installation needed. Once enabled, choose an employee on the Digital employees page to start a chat.",
   "自定义 ACP": "Custom ACP",
   "OpenAI Codex ACP 适配器，适合把 Codex CLI 作为外部编码后端。": "OpenAI Codex ACP adapter for using Codex CLI as an external coding backend.",
+  "Google Antigravity CLI 的原生 ACP 后端。": "Native ACP backend for Google Antigravity CLI.",
+  "通过 ACP 运行 Antigravity。": "Run Antigravity over ACP.",
   "Claude Code ACP 适配器，适合连接本机 Claude Code 工作流。": "Claude Code ACP adapter for local Claude Code workflows.",
   "Gemini CLI 的实验性 ACP 模式，适合 Google Gemini 本地代理流程。": "Experimental Gemini CLI ACP mode for local Google Gemini agent workflows.",
   "GitHub Copilot CLI 的 ACP/stdio 模式，依赖本机 Copilot 登录状态。": "GitHub Copilot CLI ACP/stdio mode, using the local Copilot login.",

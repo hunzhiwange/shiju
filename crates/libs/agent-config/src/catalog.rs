@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 use config_agent_profile::{AgentDefaults, AgentRuntime};
 use config_agent::{AgentDefinitionConfig, merged_agent_configs};
+pub use acp_agent_registry::agent_registry::agent_profile_sort_key;
 
 /// Combine native role limits with editable official ACP presets and custom agents.
 /// Missing official keys are regenerated; overrides cannot change their source or backend.
@@ -19,7 +20,7 @@ pub fn merged_agent_catalog(
             enabled: matches!(
                 backend,
                 acp_agent_registry::EMPLOYEE_ACP_BACKEND
-                    | "claude" | "gemini" | "opencode" | "codex" | "openclaw" | "copilot"
+                    | "claude" | "gemini" | "opencode" | "codex" | "antigravity" | "openclaw" | "copilot"
             ),
             recommended_prompts: vec![format!(
                 "请使用 {display_name} 帮我分析当前项目并完成任务。"

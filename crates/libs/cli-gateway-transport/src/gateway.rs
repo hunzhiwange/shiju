@@ -400,7 +400,7 @@ impl GatewayUiRuntime {
 }
 
 const DEFAULT_ENABLED_ACP_BACKENDS: &[&str] =
-    &["claude", "gemini", "opencode", "codex", "openclaw", "copilot"];
+    &["claude", "gemini", "opencode", "codex", "antigravity", "openclaw", "copilot"];
 
 fn resolve_enabled_acp_backend_keys(
     catalog: &HashMap<String, AcpAgentConfig>,
@@ -426,7 +426,13 @@ fn resolve_enabled_acp_backend_keys(
     } else {
         configured
     };
-    keys.sort();
+    fn sort_key(key: &str) -> (&str, bool) {
+        match key {
+            "antigravity" => ("codex", true),
+            key => (key, false),
+        }
+    }
+    keys.sort_by(|left, right| sort_key(left).cmp(&sort_key(right)));
     keys.dedup();
     keys
 }

@@ -73,7 +73,8 @@ fn public_doc_url(url: &str) -> bool {
     !path.is_empty()
         && matches!(
             host,
-            "github.com"
+            "antigravity.google"
+                | "github.com"
                 | "learn.chatgpt.com"
                 | "code.claude.com"
                 | "docs.github.com"

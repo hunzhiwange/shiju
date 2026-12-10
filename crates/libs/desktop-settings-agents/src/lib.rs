@@ -11,6 +11,7 @@ pub mod basic_profile;
 pub mod catalog;
 pub mod mcp;
 pub mod acp_view;
+mod acp_python;
 pub mod acp_diagnostic;
 pub mod shared;
 pub mod help;

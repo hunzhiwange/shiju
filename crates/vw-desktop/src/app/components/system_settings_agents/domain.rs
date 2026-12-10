@@ -19,6 +19,13 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
         }
         Event::CopyText(text) => Message::CopyCode(text),
         Event::OpenSkills => crate::app::components::system_settings_skills::open_message(),
+        Event::OpenGatewaySettings => Message::View(
+            crate::app::message::ViewMessage::OpenSystemSettingsTarget(
+                crate::app::components::system_settings_search::SystemSettingsSearchTarget::Gateway(
+                    desktop_settings_network::state::GatewaySettingsTab::Config,
+                ),
+            ),
+        ),
         Event::Selection(session, index, text_index, text) => desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage::selection(session, index, text_index, text),
         Event::None => Message::None,
         Event::RefreshMcp => Message::Settings(SettingsMessage::Mcp(McpMessage::InspectRefresh)),
@@ -27,6 +34,7 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
         )),
         Event::Agents(value) => Message::Settings(SettingsMessage::Agents(value)),
         Event::Acp(value) => Message::Settings(SettingsMessage::Acp(match value {
+            LocalAcp::Python(message) => AcpMessage::Python(message),
             LocalAcp::InstallFilterChanged(filter) => AcpMessage::InstallFilterChanged(filter),
             LocalAcp::CatalogQueryChanged(query) => AcpMessage::CatalogQueryChanged(query),
             LocalAcp::StartDiagnostic => AcpMessage::StartDiagnostic,

@@ -94,6 +94,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
         && !matches!(
             message,
             AcpMessage::AddAgentCompleted { .. }
+                | AcpMessage::Python(_)
                 | AcpMessage::InstallProgressLoaded { .. }
                 | AcpMessage::CancelInstall
                 | AcpMessage::InstallCancelFailed { .. }
@@ -128,6 +129,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
         Task::none()
     };
     let task = match message {
+        AcpMessage::Python(message) => crate::acp_python::update(app, message),
         AcpMessage::InstallFilterChanged(filter) => {
             app.state.install_filter = filter;
             Task::none()
@@ -191,7 +193,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             Task::none()
         }
         AcpMessage::InstallAgent(agent) => {
-            if app.state.installing_agent.is_some() {
+            if app.state.installing_agent.is_some() || app.state.python.installing {
                 return Task::none();
             }
             if !app.state.install_supported(&agent) {
@@ -490,10 +492,11 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             app.state.catalog_generation = app.state.catalog_generation.wrapping_add(1);
             let generation = app.state.catalog_generation;
             let access = app.access.clone();
-            Task::perform(
+            let catalog = Task::perform(
                 async move { access.load_acp_catalog_async().await },
                 move |result| Message::Acp(AcpMessage::CatalogLoaded { generation, result }),
-            )
+            );
+            Task::batch([catalog, crate::acp_python::refresh(app)])
         }
         AcpMessage::CatalogLoaded { generation, result } => {
             if generation != app.state.catalog_generation {

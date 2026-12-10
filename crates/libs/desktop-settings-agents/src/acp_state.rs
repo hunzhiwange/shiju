@@ -37,6 +37,7 @@ pub enum AcpInstallFilter {
 
 #[derive(Debug, Clone)]
 pub struct AcpSettingsState {
+    pub(crate) python: crate::acp_python::State,
     pub install_filter: AcpInstallFilter,
     pub catalog_query: String,
     pub installed: std::collections::BTreeMap<String, bool>,
@@ -91,11 +92,13 @@ impl AcpSettingsState {
     }
 
     pub fn gateway_changed(&mut self) {
+        let python_generation = self.python.generation.wrapping_add(1);
         *self = Self {
             catalog_generation: self.catalog_generation.wrapping_add(1),
             install_status_generation: self.install_status_generation.wrapping_add(1),
             ..Self::default()
         };
+        self.python.generation = python_generation;
     }
 
     pub(crate) fn install_supported(&self, agent: &str) -> bool {
@@ -110,6 +113,7 @@ impl AcpSettingsState {
 impl Default for AcpSettingsState {
     fn default() -> Self {
         Self {
+            python: Default::default(),
             install_filter: AcpInstallFilter::All,
             catalog_query: String::new(),
             installed: Default::default(),

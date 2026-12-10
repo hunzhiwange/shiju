@@ -1,5 +1,6 @@
 #[derive(Debug, Clone)]
 pub enum AcpMessage {
+    Python(PythonMessage),
     InstallFilterChanged(crate::acp_state::AcpInstallFilter),
     CatalogQueryChanged(String),
     StartDiagnostic,
@@ -79,6 +80,22 @@ pub enum AcpMessage {
     },
 }
 
+
+#[derive(Debug, Clone)]
+pub enum PythonMessage {
+    Refresh,
+    Install,
+    TogglePanel,
+    ToggleDetails,
+    StatusLoaded {
+        generation: u64,
+        result: Result<gateway_desktop_settings::AcpPythonStatus, String>,
+    },
+    InstallCompleted {
+        generation: u64,
+        result: Result<gateway_desktop_settings::AcpInstallReport, String>,
+    },
+}
 
 #[derive(Debug, Clone)] pub enum Toast { Error(String), Info(String), Success(String) }
 #[derive(Debug, Clone)] pub enum Message { Acp(AcpMessage), After(std::time::Duration, AcpMessage) }

@@ -103,6 +103,7 @@ pub enum AgentsMessage {
 
 #[derive(Debug, Clone)]
 pub enum AcpMessage {
+    Python(crate::acp_update_message::PythonMessage),
     InstallFilterChanged(crate::acp_state::AcpInstallFilter),
     CatalogQueryChanged(String),
     StartDiagnostic,
@@ -146,6 +147,7 @@ pub enum Event {
     RefreshMcp,
     OpenMcp,
     OpenSkills,
+    OpenGatewaySettings,
     None,
 }
 

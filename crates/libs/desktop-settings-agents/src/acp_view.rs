@@ -24,6 +24,7 @@ use iced::{Alignment, Element, Font, Length};
 
 use crate::acp_diagnostic::diagnostic_status;
 use crate::acp_state::AcpInstallFilter;
+use crate::acp_update_message::PythonMessage;
 
 use crate::acp::{
     EMPLOYEE_ACP_HINT, acp_description, acp_title, built_in_agent_display_name, command_line,
@@ -337,7 +338,7 @@ fn installation_section<'a>(
             button(text(label).size(13))
                 .padding([7, 14])
                 .style(rounded_action_btn_style)
-                .on_press_maybe(state.installing_agent.is_none()
+                .on_press_maybe((state.installing_agent.is_none() && !state.python.installing)
                     .then(|| acp_message(AcpMessage::InstallAgent(agent.to_owned())))),
         );
     }
@@ -586,7 +587,7 @@ fn version_section(
     settings_panel(section).into()
 }
 
-fn install_text_block<'a>(
+pub(crate) fn install_text_block<'a>(
     label: impl Into<String>,
     copy_label: &'static str,
     content: String,
@@ -848,6 +849,23 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
             .into();
     }
 
+    let python_chevron = if input.state.python.visible {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    let python_btn = button(
+        row![
+            icon_svg(python_chevron, 12.0).style(icon_btn_svg_style),
+            text(i18n.__("Python 环境")).size(SETTINGS_CONTROL_TEXT_SIZE),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .height(SETTINGS_CONTROL_HEIGHT)
+    .padding(SETTINGS_CONTROL_PADDING)
+    .on_press(acp_message(AcpMessage::Python(PythonMessage::TogglePanel)))
+    .style(rounded_action_btn_style);
     let refresh_label = if input.state.loading { "刷新中..." } else { "刷新" };
     let refresh_btn = button(text(i18n.__(refresh_label)).size(SETTINGS_CONTROL_TEXT_SIZE))
         .height(SETTINGS_CONTROL_HEIGHT)
@@ -866,16 +884,21 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
     .on_press(Event::Acp(AcpMessage::NewAgentPanelToggled))
     .style(rounded_action_btn_style);
 
+    let toolbar = container(
+        row![python_btn, refresh_btn, add_btn]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .wrap()
+            .align_x(iced::alignment::Horizontal::Right),
+    )
+    .align_right(Length::Fill);
+    let mut catalog_controls = column![toolbar].spacing(8);
+    if input.state.python.visible {
+        catalog_controls = catalog_controls.push(crate::acp_python::view(input));
+    }
+
     let title = i18n.__("可用 ACP");
-    let catalog_controls = column![
-        container(
-            row![refresh_btn, add_btn]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .wrap()
-                .align_x(iced::alignment::Horizontal::Right),
-        )
-        .align_right(Length::Fill),
+    let catalog_controls = catalog_controls.push(
         settings_group_card(
             column![
                 settings_group_header(
@@ -894,8 +917,7 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
             .spacing(10),
         )
         .padding(iced::Padding::ZERO.bottom(14)),
-    ]
-    .spacing(8);
+    );
     let mut content = column![catalog_controls].spacing(16).width(Length::Fill);
 
     if let Some(message) = &input.state.status_message {

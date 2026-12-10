@@ -146,3 +146,15 @@ pub(super) fn workspace(app: &App) -> iced::Element<'_, Message> {
     let style = crate::app::components::system_settings_projects::workspace_project_style(app);
     domain::workspace_menu(input(app), Some(style)).map(map_message)
 }
+
+pub(crate) fn fixed_project<'a>(
+    app: &App,
+    name: &str,
+    path: &'a str,
+) -> iced::Element<'a, Message> {
+    let avatar = crate::app::components::system_settings_projects::project_avatar_for_path(
+        app, name, path, 20.0,
+    );
+    let pinned = app.project_order.order().is_some_and(|order| order.is_pinned(path));
+    domain::fixed_workspace(name, path, avatar, pinned)
+}

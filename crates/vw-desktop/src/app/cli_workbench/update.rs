@@ -7,7 +7,7 @@ use gateway_interaction::{
 use iced::{
     Task,
     futures::{StreamExt, stream},
-    widget::{pane_grid, text_editor},
+    widget::pane_grid,
     window,
 };
 use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
@@ -23,7 +23,7 @@ use vw_gateway_client::GatewayClient;
 use vw_api_project::ResolveProjectRequest;
 
 use super::{
-    conversation, ssh, WORKBENCH_SIDEBAR_COLLAPSED, App, AgentLaunch, WorkbenchTaskMode, Dialog,
+    composer_context, conversation, ssh, WORKBENCH_SIDEBAR_COLLAPSED, App, AgentLaunch, WorkbenchTaskMode, Dialog,
     Message, Project, SessionKey, Surface, Tab, Turn, Workbench,
 };
 
@@ -161,7 +161,9 @@ pub(crate) enum Action {
     Stop(SessionKey),
     Stopped(SessionKey, Result<CliWorkbenchSession, CliWorkbenchError>),
     Rename(SessionKey),
-    EditReply(SessionKey, text_editor::Action),
+    ReplyInput(SessionKey, composer_context::Action),
+    #[cfg(not(target_arch = "wasm32"))]
+    ReplyVoice(SessionKey, desktop_chat_input::input_panel::voice_controls::Event),
     SendReply(SessionKey),
     Conversation(SessionKey, conversation::Action),
     Draft(String),
@@ -207,10 +209,39 @@ pub(super) fn response(id: window::Id, scope_generation: u64, action: Action) ->
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Recovery(event) => super::recovery::update(app, event),
+        Event::Window(id, Action::ReplyInput(key, action)) => {
+            if reply_input_current(app, id) {
+                return composer_context::update(app, id, key, action);
+            }
+            Task::none()
+        }
+        Event::Response(id, generation, Action::ReplyInput(key, action)) => {
+            if app.main_window_id == Some(id)
+                && generation == app.cli_workbench.scope_generation
+                && current_scope(&app.cli_workbench)
+            {
+                return composer_context::update(app, id, key, action);
+            }
+            Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::Window(id, Action::ReplyVoice(key, action)) => {
+            if reply_input_current(app, id) {
+                return super::voice::update(app, &key, action);
+            }
+            Task::none()
+        }
         Event::Terminal(event) => update_surface(app, Surface::Terminal, *event)
             .map(|message| Surface::Terminal.route_message(message)),
         event => update_surface(app, Surface::Workbench, event),
     }
+}
+
+fn reply_input_current(app: &App, id: window::Id) -> bool {
+    app.main_window_id == Some(id)
+        && app.navigation_tabs.screen == crate::app::Screen::CliWorkbench
+        && !app.navigation_panels.show_system_settings
+        && current_scope(&app.cli_workbench)
 }
 
 fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Message> {
@@ -402,7 +433,6 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             if !matches!(
                 &action,
                 Action::Draft(_)
-                    | Action::EditReply(..)
                     | Action::ResizeSidebarWidth(_)
                     | Action::ResizeSidebarSections(_)
                     | Action::TerminalOutput(..)
@@ -1330,13 +1360,10 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 return iced::widget::operation::focus(super::view::DIALOG_INPUT);
             }
         }
-        Action::EditReply(key, action) => {
-            if let Some(tab) = active_conversation(state, &key) {
-                tab.reply.perform(action);
-            }
-        }
         Action::SendReply(key) => return send_reply(state, id, key),
-        Action::Conversation(key, action) => return conversation::update(state, id, &key, action),
+        Action::Conversation(key, action) => {
+            return conversation::handle_action(state, id, &key, action);
+        }
         Action::Draft(value) => match state.dialog.as_mut() {
             Some(Dialog::Rename(_, draft) | Dialog::RenameLayout(_, _, draft)) => *draft = value,
             _ => {}
@@ -2170,7 +2197,9 @@ fn active_conversation<'a>(state: &'a mut Workbench, key: &SessionKey) -> Option
 fn send_reply(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
     let Some(client) = client(state) else { return Task::none() };
     let generation = state.scope_generation;
-    let Some(tab) = active_conversation(state, &key).filter(|tab| tab.can_send()) else {
+    let Some(tab) = active_conversation(state, &key)
+        .filter(|tab| tab.can_send() && tab.can_edit_reply())
+    else {
         return Task::none();
     };
     let Some(prompt) = tab.reply_text() else { return Task::none() };

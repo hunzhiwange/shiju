@@ -92,6 +92,7 @@
   "当前没有已启用的专家包。": "No expert packages are enabled.",
   "没有匹配的专家。": "No matching experts.",
   "今天想做什么？@ 引用文件，/ 查找技能与工具": "What would you like to do? Use @ for files or / for skills and tools",
+  "今天想做什么？@ 引用文件，/ 查找技能": "What would you like to do? Use @ for files or / for skills",
   "步骤配置": "Step configuration",
   "步骤名称": "Step name",
   "添加步骤": "Add step",

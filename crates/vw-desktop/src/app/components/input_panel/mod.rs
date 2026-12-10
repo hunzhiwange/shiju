@@ -12,6 +12,7 @@ mod model_popover;
 pub(crate) use model_popover::model_settings_action;
 mod queue_panel;
 mod quick_messages;
+pub(crate) use quick_messages::fixed_project;
 pub(crate) mod reasoning_selector;
 mod send_controls;
 mod slash_palette;

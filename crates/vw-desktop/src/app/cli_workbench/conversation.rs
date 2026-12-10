@@ -142,7 +142,7 @@ pub(super) fn sync(state: &mut Workbench, key: &SessionKey) -> Task<Message> {
     project_transcript(tab, false)
 }
 
-pub(super) fn update(
+pub(super) fn handle_action(
     state: &mut Workbench,
     id: window::Id,
     key: &SessionKey,
@@ -246,6 +246,10 @@ pub(super) fn update(
 impl State {
     pub(super) fn has_messages(&self) -> bool {
         !self.transcript.is_empty()
+    }
+
+    pub(super) fn model(&self) -> Option<&str> {
+        self.transcript.model()
     }
 
     fn snap(&self) -> Task<Message> {

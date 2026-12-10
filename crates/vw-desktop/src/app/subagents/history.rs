@@ -188,7 +188,7 @@ impl Transcript {
         transcript
     }
 
-    pub(super) fn model(&self) -> Option<&str> {
+    pub(in crate::app) fn model(&self) -> Option<&str> {
         self.chat
             .iter()
             .rev()

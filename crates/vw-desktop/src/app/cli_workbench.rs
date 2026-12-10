@@ -17,6 +17,8 @@ use vw_api_types::cli_workbench::{
 
 use super::{App, Message};
 
+mod composer;
+mod composer_context;
 mod conversation;
 pub(crate) mod history;
 pub(in crate::app) mod recovery;
@@ -24,6 +26,8 @@ mod ssh;
 mod terminal;
 mod update;
 mod view;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) mod voice;
 pub(in crate::app) mod workspace;
 
 pub(super) use update::select_directory;
@@ -275,6 +279,7 @@ struct Tab {
     turns: Vec<Turn>,
     conversation: conversation::State,
     reply: text_editor::Content,
+    reply_context: composer_context::State,
     action_error: Option<&'static str>,
     terminal: terminal::Attachment,
     drafts: Vec<CliWorkbenchDraft>,
@@ -338,6 +343,7 @@ impl Tab {
             turns: Vec::new(),
             conversation: conversation::State::default(),
             reply: text_editor::Content::new(),
+            reply_context: composer_context::State::default(),
             action_error: None,
             terminal: terminal::Attachment::default(),
             drafts: Vec::new(),
@@ -388,11 +394,19 @@ impl Tab {
             }
     }
 
+    fn reply_pending(&self) -> bool {
+        self.turns.iter().any(|turn| turn.submitting.is_some())
+    }
+
+    fn can_edit_reply(&self) -> bool {
+        !self.missing && !self.stopping && !self.reply_pending()
+            && matches!(self.session.state, Process::Ready | Process::Running | Process::WaitingForApproval)
+    }
+
     fn reply_text(&self) -> Option<String> {
-        let text = self.reply.text();
-        let text = text.trim();
+        let text = self.reply_context.message_text(&self.reply);
         (!text.is_empty() && text.len() <= vw_api_types::cli_workbench::MAX_WORKBENCH_MESSAGE_BYTES)
-            .then(|| text.to_owned())
+            .then_some(text)
     }
 
     fn can_stop(&self) -> bool {
@@ -910,8 +924,11 @@ impl Workbench {
             {
                 turn.recover = !snapshot.is_settled();
                 turn.error = None;
-                if turn.snapshot.is_none() && turn.prompt.as_deref() == Some(tab.reply.text().trim()) {
+                if turn.snapshot.is_none() && turn.prompt.as_ref().is_some_and(|prompt| {
+                    *prompt == tab.reply_context.message_text(&tab.reply)
+                }) {
                     tab.reply = text_editor::Content::new();
+                    tab.reply_context.clear_draft();
                 }
                 turn.snapshot = Some(snapshot);
             }

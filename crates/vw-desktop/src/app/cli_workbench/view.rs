@@ -1212,63 +1212,12 @@ fn session_content<'a>(
         content = content.push(settings_panel(body.push(buttons)));
     }
     let transcript = conversation::view(app, ui, key, tab, content);
-    let composer = conversation_reading_column(reply_composer(app, ui, key, tab, disconnected), CONVERSATION_GUTTER);
+    let composer = conversation_reading_column(
+        super::composer::view(app, ui, state, project, key, tab),
+        CONVERSATION_GUTTER,
+    );
     let body = conversation_layout(transcript, Some(composer.into()), 0.0, 12.0, false);
     column![header, settings_divider(), body].height(Length::Fill).into()
-}
-
-fn reply_composer<'a>(
-    app: &App,
-    ui: View,
-    key: &SessionKey,
-    tab: &'a Tab,
-    disconnected: bool,
-) -> Element<'a, Message> {
-    use desktop_chat_input::input_panel::{
-        composer_icons::ComposerIcon, input_editor::composer_editor,
-        layout::{composer_surface, composer_toolbar}, send_controls::composer_action_button,
-        surface_styles::BOTTOM_BAR_ICON_SIZE,
-    };
-
-    let inactive = disconnected || tab.stopping || matches!(
-        tab.session.state, Process::Disconnected | Process::Exited | Process::Stopping,
-    );
-    let pending = tab.turns.iter().any(|turn| turn.submitting.is_some());
-    let too_long = tab.reply.text().trim().len() > vw_api_types::cli_workbench::MAX_WORKBENCH_MESSAGE_BYTES;
-    let hint = if inactive {
-        Some("当前无法继续回复")
-    } else if too_long {
-        Some("工作台消息过长")
-    } else if pending {
-        Some("正在发送消息…")
-    } else {
-        None
-    };
-    let send = (!inactive && tab.can_send() && tab.reply_text().is_some())
-        .then(|| ui.msg(Action::SendReply(key.clone())));
-    let editor_key = key.clone();
-    let (editor, _) = composer_editor(&tab.reply);
-    let placeholder = if tab.conversation.has_messages() || !tab.turns.is_empty() {
-        "继续回复…"
-    } else {
-        "输入消息"
-    };
-    let editor = editor.placeholder(ui.label(placeholder));
-    let editor = if inactive || pending {
-        editor
-    } else {
-        editor.on_action(move |action| ui.msg(Action::EditReply(editor_key.clone(), action)))
-    };
-    let status: Element<'_, Message> = match hint {
-        Some(label) => text(ui.label(label)).size(12).style(settings_muted_text_style).width(Length::Fill).into(),
-        None => Space::new().width(Length::Fill).into(),
-    };
-    let send = composer_action_button(ComposerIcon::Send.svg(BOTTOM_BAR_ICON_SIZE), ui.label("发送消息"), send);
-    let chrome = crate::app::theme_catalog::resolve_chrome_style_from_skin(
-        app.appearance.active_theme_skin.as_ref(), &app.appearance.app_theme,
-    );
-    let body = column![editor, composer_toolbar(row![status, send])];
-    composer_surface(body, None, false, chrome, None).into()
 }
 
 fn toolbar_icon(

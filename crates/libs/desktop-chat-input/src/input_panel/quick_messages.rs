@@ -1092,7 +1092,6 @@ pub fn workspace_picker<'a, M: Clone + 'a>(
         .selected
         .map(|path| workspace_label(&app, path))
         .unwrap_or_else(|| app.i18n.__("选择空间").to_string());
-    let short_label = desktop_chat_tools::text_layout::truncate_chars(&label, 25);
     let project = app.selected.zip(app.project_style.as_ref());
     let workspace_icon = if let Some((path, style)) = project {
         style.avatar(&label, path, 20.0)
@@ -1103,23 +1102,8 @@ pub fn workspace_picker<'a, M: Clone + 'a>(
             })
             .into()
     };
-    let chevron =
-        super::icons::icon_svg(if active { Icon::ChevronUp } else { Icon::ChevronDown }, 10.0)
-            .style(move |theme: &Theme, _| iced::widget::svg::Style {
-                color: Some(super::styles::selector_chevron_color(theme, active)),
-            });
-    let mut trigger_content = row![workspace_icon, text(short_label).size(12)];
-    if project.is_some_and(|(path, style)| style.is_pinned(path)) {
-        trigger_content = trigger_content
-            .push(super::icons::icon_svg(Icon::StarFill, 11.0).style(icon_btn_svg_style));
-    }
-    let trigger_content = trigger_content.push(chevron).spacing(7).align_y(iced::Alignment::Center);
-    let trigger = button(container(trigger_content).center_y(BOTTOM_BAR_ICON_BUTTON_SIZE))
-        .on_press(toggle)
-        .padding([0, 9])
-        .style(move |theme: &Theme, status| {
-            super::styles::selector_pill_button_style(theme, status, active)
-        });
+    let pinned = project.is_some_and(|(path, style)| style.is_pinned(path));
+    let trigger = workspace_control(&label, workspace_icon, pinned, active, Some(toggle));
     let trigger = match app.selected.filter(|_| !active) {
         Some(path) => desktop_ui_controls::tooltip::project_tooltip(
             trigger,
@@ -1127,7 +1111,7 @@ pub fn workspace_picker<'a, M: Clone + 'a>(
             path,
             iced::widget::tooltip::Position::Top,
         ),
-        None => trigger.into(),
+        None => trigger,
     };
 
     if !active {
@@ -1151,6 +1135,62 @@ pub fn workspace_picker<'a, M: Clone + 'a>(
         .gap(6.0)
         .on_close(close)
         .into()
+}
+
+pub fn fixed_workspace<'a, M: Clone + 'a>(
+    label: &str,
+    path: &'a str,
+    avatar: Element<'a, M>,
+    pinned: bool,
+) -> Element<'a, M> {
+    let control = workspace_control(label, avatar, pinned, false, None);
+    desktop_ui_controls::tooltip::project_tooltip(
+        control,
+        label.to_owned(),
+        path,
+        iced::widget::tooltip::Position::Top,
+    )
+}
+
+fn workspace_control<'a, M: Clone + 'a>(
+    label: &str,
+    avatar: Element<'a, M>,
+    pinned: bool,
+    active: bool,
+    toggle: Option<M>,
+) -> Element<'a, M> {
+    let short_label = desktop_chat_tools::text_layout::truncate_chars(label, 25);
+    let mut content = row![avatar, text(short_label).size(12)];
+    if pinned {
+        content = content.push(super::icons::icon_svg(Icon::StarFill, 11.0).style(icon_btn_svg_style));
+    }
+    if toggle.is_some() {
+        let icon = if active { Icon::ChevronUp } else { Icon::ChevronDown };
+        let chevron = super::icons::icon_svg(icon, 10.0).style(move |theme: &Theme, _| {
+            iced::widget::svg::Style {
+                color: Some(super::styles::selector_chevron_color(theme, active)),
+            }
+        });
+        content = content.push(chevron);
+    }
+    let content = container(content.spacing(7).align_y(iced::Alignment::Center))
+        .center_y(BOTTOM_BAR_ICON_BUTTON_SIZE);
+    match toggle {
+        Some(toggle) => button(content)
+            .on_press(toggle)
+            .padding([0, 9])
+            .style(move |theme, status| {
+                super::styles::selector_pill_button_style(theme, status, active)
+            })
+            .into(),
+        None => content
+            .padding([0, 9])
+            .style(|theme| container::Style {
+                text_color: Some(super::styles::selector_text_color(theme, false)),
+                ..Default::default()
+            })
+            .into(),
+    }
 }
 
 fn input_strip_control_order(

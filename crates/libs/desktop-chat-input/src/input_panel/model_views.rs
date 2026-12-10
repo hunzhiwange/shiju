@@ -89,20 +89,40 @@ pub fn composer_model_button<Message: Clone + 'static>(
     expanded: bool,
     on_press: Message,
 ) -> Element<'static, Message> {
+    model_control(icon, label, reasoning_label, expanded, Some(on_press))
+}
+
+pub fn fixed_model<Message: Clone + 'static>(
+    i18n: I18n,
+    providers: &[ProviderModelsSummary],
+    cli_local: bool,
+    model: Option<&str>,
+) -> Element<'static, Message> {
+    let (icon, label) = if cli_local {
+        (ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE), i18n.__("智能体原生模型").to_owned())
+    } else if let Some(model) = model {
+        let provider = model_provider_icon_id(providers, model);
+        (
+            themed_svg_handle(provider_logo_handle(&provider), BOTTOM_BAR_ICON_SIZE),
+            model_toggle_label(providers, model),
+        )
+    } else {
+        (ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE), i18n.__("客户端模型").to_owned())
+    };
+    model_control(icon.into(), label, None, false, None)
+}
+
+fn model_control<Message: Clone + 'static>(
+    icon: Element<'static, Message>,
+    label: String,
+    reasoning_label: Option<&str>,
+    expanded: bool,
+    on_press: Option<Message>,
+) -> Element<'static, Message> {
     const MODEL_LABEL_MAX_WIDTH: f32 = 148.0;
     const LEVEL_LABEL_MAX_WIDTH: f32 = 64.0;
     const CHEVRON_SIZE: f32 = 11.0;
     const GAP: f32 = 6.0;
-    let chevron_model = icon_svg(
-        if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
-        CHEVRON_SIZE,
-    )
-    .style(move |theme: &Theme, _| svg::Style {
-        color: Some(selector_chevron_color(theme, expanded)),
-    });
-
-    // 给箭头预留空间，模型名和档位各自保持单行。
-    let trailing_width = CHEVRON_SIZE + GAP;
     // 模型名的字形在行框内偏上，居中时用顶部内边距补偿。
     let model_name = container(
         SingleLineLabel::new(label, 12.0)
@@ -129,18 +149,31 @@ pub fn composer_model_button<Message: Clone + 'static>(
         } else {
             (model_name.into(), MODEL_LABEL_MAX_WIDTH)
         };
-    let label = stack![
-        container(label_content)
-            .max_width(label_max_width + trailing_width)
-            .padding(Padding { right: trailing_width, ..Padding::ZERO }),
-        container(chevron_model).align_right(Length::Fill).center_y(Length::Fill),
-    ];
+    let label: Element<'_, Message> = if on_press.is_some() {
+        let chevron = icon_svg(
+            if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
+            CHEVRON_SIZE,
+        )
+        .style(move |theme: &Theme, _| svg::Style {
+            color: Some(selector_chevron_color(theme, expanded)),
+        });
+        let trailing_width = CHEVRON_SIZE + GAP;
+        stack![
+            container(label_content)
+                .max_width(label_max_width + trailing_width)
+                .padding(Padding { right: trailing_width, ..Padding::ZERO }),
+            container(chevron).align_right(Length::Fill).center_y(Length::Fill),
+        ]
+        .into()
+    } else {
+        label_content
+    };
 
     button(container(row![icon, label].spacing(GAP).align_y(Alignment::Center))
         .center_y(BOTTOM_BAR_ICON_BUTTON_SIZE))
         .style(move |theme: &Theme, status| composer_selector_button_style(theme, status, expanded))
         .padding([0, 10])
-        .on_press(on_press)
+        .on_press_maybe(on_press)
         .into()
 }
 

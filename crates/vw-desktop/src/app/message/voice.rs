@@ -2,11 +2,10 @@
 use super::voice_draft::{Composer, Scope};
 #[cfg(test)]
 use super::voice_draft::Phase;
-use crate::app::{App, Message};
+use crate::app::{App, Message, Screen};
 #[cfg(test)]
 use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
-#[cfg(test)]
 use iced::widget::text_editor;
 #[cfg(test)]
 use std::sync::Arc;
@@ -39,10 +38,24 @@ pub(super) fn scope(app: &App) -> Option<Scope> {
     })
 }
 
+fn panel_editor<'a>(
+    app: &'a App,
+    target: &Composer,
+) -> Option<(&'a text_editor::Content, Option<&'a str>)> {
+    if app.navigation_tabs.screen == Screen::CliWorkbench {
+        crate::app::cli_workbench::voice::editor(app, target)
+            .map(|(editor, directory)| (editor, Some(directory)))
+    } else {
+        crate::app::subagents::dictation_editor(app, target)
+            .map(|editor| (editor, app.navigation_tabs.project_path.as_deref()))
+    }
+}
+
 fn dictation_scope(app: &App) -> Option<Scope> {
     let mut current = scope(app)?;
     if let Some(target @ Composer::Panel { .. }) = app.voice.draft.scope.as_ref().map(|scope| &scope.composer) {
-        crate::app::subagents::dictation_editor(app, target)?;
+        let (_, directory) = panel_editor(app, target)?;
+        current.project = directory.map(str::to_owned);
         current.composer = target.clone();
     }
     Some(current)
@@ -50,8 +63,8 @@ fn dictation_scope(app: &App) -> Option<Scope> {
 
 fn dictation_text(app: &App, current: Option<&Scope>) -> String {
     match current.map(|scope| &scope.composer) {
-        Some(target @ Composer::Panel { .. }) => crate::app::subagents::dictation_editor(app, target)
-            .map(|editor| editor.text()).unwrap_or_default(),
+        Some(target @ Composer::Panel { .. }) => panel_editor(app, target)
+            .map(|(editor, _)| editor.text()).unwrap_or_default(),
         _ => app.current_session_runtime_ref().map(|runtime| runtime.input_editor.text()).unwrap_or_default(),
     }
 }
@@ -150,7 +163,7 @@ pub(crate) fn start_panel_dictation(app: &mut App, session: &str) -> Task<Messag
     start_dictation(app, Some(target))
 }
 
-fn start_dictation(app: &mut App, panel: Option<Composer>) -> Task<Message> {
+pub(in crate::app) fn start_dictation(app: &mut App, panel: Option<Composer>) -> Task<Message> {
     if let Some(task) = check_start(app, false) {
         return task;
     }
@@ -162,9 +175,10 @@ fn start_dictation(app: &mut App, panel: Option<Composer>) -> Task<Message> {
         return fail(app, "无法确定当前听写草稿。".into());
     };
     let (cursor, text) = if let Some(target) = panel {
-        let Some(editor) = crate::app::subagents::dictation_editor(app, &target) else {
+        let Some((editor, directory)) = panel_editor(app, &target) else {
             return Task::none();
         };
+        scope.project = directory.map(str::to_owned);
         scope.composer = target;
         (editor.cursor(), editor.text())
     } else {
@@ -183,7 +197,11 @@ fn paste_dictation(app: &mut App, scope: Option<&Scope>, text: String, restore_c
     match scope.map(|scope| &scope.composer) {
         Some(target @ Composer::Panel { .. }) => {
             let cursor = if restore_cursor { app.voice.cursor } else { None };
-            crate::app::subagents::paste_dictation(app, target, cursor, text);
+            if app.navigation_tabs.screen == Screen::CliWorkbench {
+                crate::app::cli_workbench::voice::paste(app, target, cursor, text);
+            } else {
+                crate::app::subagents::paste_dictation(app, target, cursor, text);
+            }
         }
         Some(_) => paste(app, text, restore_cursor),
         None => {}

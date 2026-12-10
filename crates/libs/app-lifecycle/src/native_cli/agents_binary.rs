@@ -3,6 +3,8 @@ use vw_api_app_identity::AppId;
 
 const MACOS_ARM64: &[HostPlatform] = &[HostPlatform::MacosArm64];
 const MACOS_X64: &[HostPlatform] = &[HostPlatform::MacosX64];
+const LINUX_ARM64: &[HostPlatform] = &[HostPlatform::LinuxArm64];
+const LINUX_X64: &[HostPlatform] = &[HostPlatform::LinuxX64];
 const LINUX: &[HostPlatform] = &[HostPlatform::LinuxArm64, HostPlatform::LinuxX64];
 
 const fn archive(
@@ -37,10 +39,12 @@ pub(super) const RECIPES: &[Recipe] = &[
     archive(AppId::VtCode, "vtcode", LINUX, &[]),
     archive(AppId::Stakpak, "stakpak", MACOS_ARM64, STAKPAK),
     archive(AppId::Stakpak, "stakpak", MACOS_X64, STAKPAK_X64),
-    archive(AppId::Stakpak, "stakpak", LINUX, &[]),
+    archive(AppId::Stakpak, "stakpak", LINUX_ARM64, STAKPAK_LINUX_ARM64),
+    archive(AppId::Stakpak, "stakpak", LINUX_X64, STAKPAK_LINUX_X64),
     archive(AppId::Poolside, "pool", MACOS_ARM64, POOLSIDE),
     archive(AppId::Poolside, "pool", MACOS_X64, POOLSIDE_X64),
-    archive(AppId::Poolside, "pool", LINUX, &[]),
+    archive(AppId::Poolside, "pool", LINUX_ARM64, POOLSIDE_LINUX_ARM64),
+    archive(AppId::Poolside, "pool", LINUX_X64, POOLSIDE_LINUX_X64),
     junie(MACOS_ARM64, JUNIE),
     junie(MACOS_X64, JUNIE_X64),
     archive(AppId::Junie, "junie", LINUX, &[]),
@@ -211,6 +215,90 @@ const POOLSIDE_X64: &[Archive] = &[
             "f9dd3d7039286fc08d350eb2f9c06150ca477bc7c4dde87cae8d66936a719dff",
         ),
         member: "pool-darwin-amd64",
+    },
+];
+
+const STAKPAK_LINUX_ARM64: &[Archive] = &[
+    Archive {
+        version: "0.3.88",
+        url: "https://github.com/stakpak/agent/releases/download/v0.3.88/stakpak-linux-aarch64.tar.gz",
+        sha256: digest("8312b611b5a635ea7411555f082b0fb3b6d644f99007d2c6a1f30fc6c13e725d"),
+        executable_sha256: digest(
+            "0e549ba092f298ba7bebc57da1da8a8cb47ab9a71acbaca5d896a233d0c7c3c1",
+        ),
+        member: "stakpak",
+    },
+    Archive {
+        version: "0.3.87",
+        url: "https://github.com/stakpak/agent/releases/download/v0.3.87/stakpak-linux-aarch64.tar.gz",
+        sha256: digest("5ffd9c23ca218cbb6e11c3fd2d6ec6890f24ab0eb50c7953f4032c6f85c68616"),
+        executable_sha256: digest(
+            "231dcaa492cfdb0e59d85459411be1dad23eda65c422d25509adbf0c5329366d",
+        ),
+        member: "stakpak",
+    },
+];
+
+const STAKPAK_LINUX_X64: &[Archive] = &[
+    Archive {
+        version: "0.3.88",
+        url: "https://github.com/stakpak/agent/releases/download/v0.3.88/stakpak-linux-x86_64.tar.gz",
+        sha256: digest("1e923d6b632e6bda743b3f48c40914f657853478647c26d0a47729a7728490c6"),
+        executable_sha256: digest(
+            "5329d4d44afbc9df57d4c99fd9f066750bce81c73d0e459171e6610640321663",
+        ),
+        member: "stakpak",
+    },
+    Archive {
+        version: "0.3.87",
+        url: "https://github.com/stakpak/agent/releases/download/v0.3.87/stakpak-linux-x86_64.tar.gz",
+        sha256: digest("735fbaeb5d325c12d13fa1e3f5c1fd82b9bd0fd051b5d815f1739058b65d2d85"),
+        executable_sha256: digest(
+            "3398378ff3649b61976ed40ae313e0fab5150f496c024014e8f8af3a940c2d88",
+        ),
+        member: "stakpak",
+    },
+];
+
+const POOLSIDE_LINUX_ARM64: &[Archive] = &[
+    Archive {
+        version: "1.0.16",
+        url: "https://github.com/poolsideai/pool/releases/download/v1.0.16/pool-linux-arm64.tar.gz",
+        sha256: digest("466343b66b03ee4e66476fcc69be1eb5bf8e9155a4ab73e0e72a232d1f8d2a12"),
+        executable_sha256: digest(
+            "0c06c4f5a20f092193b9968172dc6c19fd90c1b2e22f53adebaeb97d6ac550d2",
+        ),
+        member: "pool-linux-arm64",
+    },
+    Archive {
+        version: "1.0.15",
+        url: "https://github.com/poolsideai/pool/releases/download/v1.0.15/pool-linux-arm64.tar.gz",
+        sha256: digest("df3ffd537d46943ae61513b7981df07bc5df79217fc5390b956d06bc81ac8198"),
+        executable_sha256: digest(
+            "5cff31e1b88a9019d9f25a4b0df78f5688b5b866797d4227702950848137b947",
+        ),
+        member: "pool-linux-arm64",
+    },
+];
+
+const POOLSIDE_LINUX_X64: &[Archive] = &[
+    Archive {
+        version: "1.0.16",
+        url: "https://github.com/poolsideai/pool/releases/download/v1.0.16/pool-linux-amd64.tar.gz",
+        sha256: digest("e86aa8c9feef003540673ab494e91bfadc273218d531c43d662cafb69e464146"),
+        executable_sha256: digest(
+            "db70340b41c8bd76dbe2b5926a6e46cda804789b9774b3d4cfba3591f0de02f2",
+        ),
+        member: "pool-linux-amd64",
+    },
+    Archive {
+        version: "1.0.15",
+        url: "https://github.com/poolsideai/pool/releases/download/v1.0.15/pool-linux-amd64.tar.gz",
+        sha256: digest("d7d7194bfe0e1e62fc3daa1b6ede8f2d4371691c663bed980eea4f5a7a659e08"),
+        executable_sha256: digest(
+            "03596fd6cc8437c6564c5283b905b7f209d6e5647fd358948dd57e03933c3731",
+        ),
+        member: "pool-linux-amd64",
     },
 ];
 

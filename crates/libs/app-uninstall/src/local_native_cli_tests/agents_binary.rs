@@ -1,4 +1,7 @@
-#![cfg(target_os = "macos")]
+#![cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 
 use super::*;
 use app_lifecycle::native_cli::{Archive, Channel, HostPlatform, MacosBundle, Recipe, registered};
@@ -50,11 +53,6 @@ fn check_release(app: AppId, command: &str, (old, new): (&str, &str), repo: &str
     let archives = recipe.channel.archives().expect("reviewed official releases");
     assert_eq!(archives.iter().map(|asset| asset.version).collect::<Vec<_>>(), [new, old]);
     assert!(archives.iter().all(|asset| asset.url.starts_with(repo)));
-    for platform in [HostPlatform::LinuxArm64, HostPlatform::LinuxX64] {
-        let read_only = registered(app, platform).unwrap();
-        assert_eq!(read_only.executable, command);
-        assert!(read_only.channel.archives().unwrap().is_empty());
-    }
     for candidate in [old, new] {
         assert!(
             preview(Fixture::request(app, candidate, None), &fixture.env, &fixture.write).is_ok()
@@ -75,6 +73,19 @@ fn check_release(app: AppId, command: &str, (old, new): (&str, &str), repo: &str
     assert_eq!(fs::read_to_string(entry).unwrap(), lookalike);
 
     check_archive_fixture(recipe, archives);
+}
+
+#[cfg(target_os = "linux")]
+fn check_read_only(app: AppId, command: &str, release: &str) {
+    check_discovery(app, command);
+    let fixture = Fixture::new();
+    let status = fixture.status(app);
+    assert_eq!(status.version_mode, NativeCliVersionMode::Unavailable);
+    assert!(!status.can_install);
+    assert!(!status.can_update);
+    let recipe = registered(app, HostPlatform::current().unwrap()).unwrap();
+    assert!(recipe.channel.archives().unwrap().is_empty());
+    assert!(fixture.apply(Fixture::request(app, release, None)).is_err());
 }
 
 const FIXTURE_REQUIREMENT: &str = r#"identifier "com.shiju.native-cli-fixture""#;
@@ -216,18 +227,24 @@ fn check_archive_fixture(official: &Recipe, archives: &[Archive]) {
 
 #[test]
 fn native_cli_agents_binary_goose() {
+    #[cfg(target_os = "macos")]
     check_release(AppId::Goose, "goose", GOOSE, "https://github.com/aaif-goose/goose/");
+    #[cfg(target_os = "linux")]
+    check_read_only(AppId::Goose, "goose", GOOSE.1);
 }
 
 #[test]
 fn native_cli_agents_binary_vtcode() {
+    #[cfg(target_os = "macos")]
     check_release(AppId::VtCode, "vtcode", VTCODE, "https://github.com/vinhnx/VTCode/");
+    #[cfg(target_os = "linux")]
+    check_read_only(AppId::VtCode, "vtcode", VTCODE.1);
 
     let fixture = Fixture::new();
     executable(&fixture.write.prefix.join("bin/vtcode-acp"), "#!/bin/sh\necho 0.183.0\n");
     let status = fixture.status(AppId::VtCode);
     assert!(status.installations.is_empty());
-    assert!(status.can_install);
+    assert_eq!(status.can_install, cfg!(target_os = "macos"));
 }
 
 #[test]
@@ -242,13 +259,20 @@ fn native_cli_agents_binary_poolside() {
 
 #[test]
 fn native_cli_agents_binary_junie() {
+    #[cfg(target_os = "macos")]
     check_release(AppId::Junie, "junie", JUNIE, "https://github.com/JetBrains/junie/");
+    #[cfg(target_os = "linux")]
+    check_read_only(AppId::Junie, "junie", JUNIE.1);
 
     let mut fixture = Fixture::new();
     let bin = fixture.env.home.join(".local/bin");
     let data = fixture.env.home.join(".local/share/junie");
     let version = data.join("versions/4231.3");
-    let native = version.join("Applications/junie.app/Contents/MacOS/junie");
+    let native = version.join(if cfg!(target_os = "macos") {
+        "Applications/junie.app/Contents/MacOS/junie"
+    } else {
+        "junie"
+    });
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(native.parent().unwrap()).unwrap();
     symlink(version, data.join("current")).unwrap();
@@ -348,12 +372,14 @@ fn official_archive(app: AppId, (old, new): (&str, &str), (old_probe, new_probe)
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 #[ignore = "downloads and runs official Goose binaries in a temporary prefix"]
 fn official_native_cli_agents_binary_goose() {
     official_archive(AppId::Goose, GOOSE, GOOSE);
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 #[ignore = "downloads and runs official VT Code binaries in a temporary prefix"]
 fn official_native_cli_agents_binary_vtcode() {
     official_archive(AppId::VtCode, VTCODE, ("0.188.5+7bb706338171", "0.189.0+88e91d0d4712"));
@@ -372,6 +398,7 @@ fn official_native_cli_agents_binary_poolside() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 #[ignore = "downloads and runs signed official Junie app bundles in a temporary prefix"]
 fn official_native_cli_agents_binary_junie() {
     official_archive(AppId::Junie, JUNIE, JUNIE);

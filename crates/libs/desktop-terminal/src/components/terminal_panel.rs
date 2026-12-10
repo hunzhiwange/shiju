@@ -10,7 +10,7 @@
 //! 负责将终端状态转换为 Iced 框架的可渲染元素。
 
 use iced::widget::{
-    Space, button, canvas, column, container, row, scrollable, svg, text, text_input,
+    Space, button, canvas, column, container, hover, row, scrollable, svg, text, text_input,
 };
 use iced::{Background, Border, Color, Element, Font, Length, Point, Theme};
 
@@ -363,6 +363,20 @@ pub fn pane_header<'a, M: Clone + 'a>(
 
         // ---------- 组装单个标签页项 ----------
         // 结构：[选择按钮 | 关闭按钮] + 底部指示条
+        let bottom_indicator = |visible| {
+            container(Space::new().width(Length::Fill).height(3.0)).style(move |theme: &Theme| {
+                let palette = theme.extended_palette();
+                let color = if visible {
+                    palette.primary.base.color
+                } else {
+                    palette.background.base.color
+                };
+                iced::widget::container::Style {
+                    background: Some(color.into()),
+                    ..Default::default()
+                }
+            })
+        };
         let tab_item = container(
             column![
                 // 标签页主体：选择区域 + 关闭按钮
@@ -377,20 +391,7 @@ pub fn pane_header<'a, M: Clone + 'a>(
                 .spacing(0)
                 .height(Length::Fill)
                 .align_y(iced::Alignment::Center),
-                // 底部指示条：激活标签显示主题色，否则透明
-                container(Space::new().width(Length::Fill).height(Length::Fixed(3.0))).style(
-                    move |theme: &Theme| {
-                        let palette = theme.extended_palette();
-                        iced::widget::container::Style {
-                            background: Some(Background::Color(if active {
-                                palette.primary.base.color
-                            } else {
-                                palette.background.base.color
-                            })),
-                            ..Default::default()
-                        }
-                    }
-                )
+                bottom_indicator(active),
             ]
             .spacing(0),
         )
@@ -401,11 +402,19 @@ pub fn pane_header<'a, M: Clone + 'a>(
             border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
             ..Default::default()
         });
+        let tab_item = if active {
+            tab_item.into()
+        } else {
+            hover(
+                tab_item,
+                container(bottom_indicator(true)).width(Length::Fill).align_bottom(Length::Fill),
+            )
+        };
 
         // ---------- 添加右键菜单支持 ----------
         // 包装标签页项以支持右键点击事件
         let right_click_tab = RightClickArea::new(
-            tab_item.into(),
+            tab_item,
             Box::new(move |point| {
                 Message::Terminal(TerminalMessage::TabContextOpen(tab_id, point.x, point.y))
             }),

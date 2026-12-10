@@ -3,6 +3,7 @@ use desktop_i18n::I18n;
 use desktop_task_executor::executor::state::{WorktreeSlotSnapshot, WorktreeState};
 use desktop_task_model::Task;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, rounded_action_btn_style, settings_muted_text_style,
 };
@@ -59,8 +60,14 @@ pub(super) fn build_worktree_card<'a>(
     .align_y(Alignment::Center);
 
     let status = status_badge(i18n.__(worktree_state_label(slot.state)), tone);
+    let needs_attention = matches!(slot.state, WorktreeState::Tainted | WorktreeState::Dead);
+    let recycle_icon = if needs_attention {
+        tinted_icon(Icon::ArrowRepeat, 13.0, Tone::Red)
+    } else {
+        icon_svg(Icon::ArrowRepeat, 13.0).style(icon_btn_svg_style)
+    };
     let recycle = button(
-        row![icon_svg(Icon::ArrowRepeat, 13.0), text(i18n.__("回收")).size(12)]
+        row![recycle_icon, text(i18n.__("回收")).size(12)]
             .spacing(5)
             .align_y(Alignment::Center),
     )
@@ -68,7 +75,7 @@ pub(super) fn build_worktree_card<'a>(
     .style(move |theme, status| {
         let mut style = rounded_action_btn_style(theme, status);
         style.border.radius = 7.0.into();
-        if matches!(slot.state, WorktreeState::Tainted | WorktreeState::Dead) {
+        if needs_attention {
             style.text_color = Tone::Red.color(theme);
         }
         style
@@ -190,7 +197,7 @@ fn log_preview<'a>(
         .into()
 }
 
-fn status_badge<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Message> {
+pub(super) fn status_badge<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Message> {
     container(row![status_dot(tone), text(label).size(11)].spacing(5).align_y(Alignment::Center))
         .padding([3, 7])
         .style(move |theme| {
@@ -218,7 +225,7 @@ fn icon_tile_style(theme: &Theme, tone: Tone) -> container::Style {
     })
 }
 
-fn muted_line<'a>(value: String, size: f32) -> Element<'a, Message> {
+pub(super) fn muted_line<'a>(value: String, size: f32) -> Element<'a, Message> {
     container(SingleLineLabel::new(value, size))
         .width(Length::Fill)
         .style(|theme: &Theme| container::Style {

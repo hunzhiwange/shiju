@@ -20,9 +20,10 @@ pub fn build_actions_menu(locale: config_ui::DesktopLocale) -> Element<'static, 
 
 pub fn build_employee_office<'a>(
     app: &ControlView<'a>,
-    snapshot: &'a WorktreePoolSnapshot,
+    snapshot: Option<&'a WorktreePoolSnapshot>,
+    loading: bool,
 ) -> Element<'a, Message> {
-    worktree_office::build_worktree_pixel_office(app, snapshot)
+    worktree_office::build_employee_office(app, snapshot, loading)
 }
 
 pub struct ControlView<'a> {

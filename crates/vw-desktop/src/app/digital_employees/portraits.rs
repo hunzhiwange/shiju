@@ -87,31 +87,3 @@ fn round_portrait(bytes: &[u8]) -> Option<Handle> {
 
     Some(Handle::from_rgba(width, height, portrait.into_raw()))
 }
-
-macro_rules! seated {
-    ($name:literal) => {
-        include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../assets/digital-employees/office-portraits/",
-            $name,
-            ".webp"
-        ))
-        .as_slice()
-    };
-}
-
-static SEATED_MANAGERS: LazyLock<[Handle; 3]> = LazyLock::new(|| {
-    [seated!("lead-navy"), seated!("lead-charcoal"), seated!("lead-indigo")].map(Handle::from_bytes)
-});
-static SEATED_WORKERS: LazyLock<[Handle; 3]> = LazyLock::new(|| {
-    [seated!("staff-teal"), seated!("staff-cream"), seated!("staff-slate")].map(Handle::from_bytes)
-});
-
-pub(super) fn office_avatar(name: &str, manager: bool) -> Handle {
-    let seed = name
-        .trim()
-        .chars()
-        .fold(0_u32, |seed, ch| seed.wrapping_mul(31).wrapping_add(u32::from(ch)));
-    let portraits = if manager { &*SEATED_MANAGERS } else { &*SEATED_WORKERS };
-    portraits[seed as usize % portraits.len()].clone()
-}

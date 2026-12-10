@@ -34,11 +34,8 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
         .align_y(Alignment::Center)
         .padding(Padding::ZERO.left(inset).right(inset));
 
-        let office = match (
-            app.navigation_tabs.project_path.as_ref(),
-            board.task_board_worktree_snapshot.as_ref(),
-        ) {
-            (Some(_), Some(snapshot)) => build_employee_office(
+        let office = if app.navigation_tabs.project_path.is_some() {
+            build_employee_office(
                 &ControlView {
                     desktop_locale: locale,
                     viewport_width: width,
@@ -56,28 +53,21 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
                         })
                         .collect(),
                 },
-                snapshot,
+                board.task_board_worktree_snapshot.as_ref(),
+                board.task_board_worktree_snapshot_loading,
             )
-            .map(Message::TaskBoard),
-            (project, _) => {
-                let label = if project.is_none() {
-                    "请先打开项目"
-                } else if board.task_board_worktree_snapshot_loading {
-                    "加载中…"
-                } else {
-                    "暂无工位数据"
-                };
-                container(text(i18n.__(label)).size(13).style(settings_muted_text_style))
-                    .center_x(Length::Fill)
-                    .center_y(112)
-                    .style(|theme| {
-                        let mut style = settings_panel_style(theme);
-                        style.border.radius = 9.0.into();
-                        style.shadow = Default::default();
-                        style
-                    })
-                    .into()
-            }
+            .map(Message::TaskBoard)
+        } else {
+            container(text(i18n.__("请先打开项目")).size(13).style(settings_muted_text_style))
+                .center_x(Length::Fill)
+                .center_y(112)
+                .style(|theme| {
+                    let mut style = settings_panel_style(theme);
+                    style.border.radius = 9.0.into();
+                    style.shadow = Default::default();
+                    style
+                })
+                .into()
         };
         let body = scrollable(container(office).padding(Padding {
             top: 1.0,

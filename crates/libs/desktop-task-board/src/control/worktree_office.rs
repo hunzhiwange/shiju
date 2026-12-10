@@ -2,6 +2,7 @@
 
 mod floor;
 mod room_scene;
+mod roster;
 mod summary;
 
 use desktop_i18n::I18n;
@@ -17,6 +18,7 @@ use crate::control::ControlView;
 use crate::message::TaskBoardMessage as Message;
 
 use self::floor::build_worktree_floor;
+use self::roster::employee_roster;
 use self::summary::{task_summary, worktree_summary};
 
 const HEADING_FONT: Font = Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT };
@@ -151,7 +153,26 @@ fn visible_task_status_count(app: &ControlView<'_>, status: TaskStatus) -> usize
         .count()
 }
 
-pub(super) fn build_worktree_pixel_office<'a>(
+pub(super) fn build_employee_office<'a>(
+    app: &ControlView<'a>,
+    snapshot: Option<&'a WorktreePoolSnapshot>,
+    loading: bool,
+) -> Element<'a, Message> {
+    let floor = if let Some(snapshot) = snapshot {
+        build_worktree_pixel_office(app, snapshot)
+    } else {
+        let i18n = I18n::new(app.desktop_locale);
+        let label = i18n.__(if loading { "加载中…" } else { "暂无工位数据" });
+        container(text(label).size(13).style(settings_muted_text_style))
+            .center_x(Length::Fill)
+            .center_y(112)
+            .style(panel_style)
+            .into()
+    };
+    column![employee_roster(app, snapshot), floor].spacing(18).width(Length::Fill).into()
+}
+
+fn build_worktree_pixel_office<'a>(
     app: &ControlView<'a>,
     snapshot: &'a WorktreePoolSnapshot,
 ) -> Element<'a, Message> {

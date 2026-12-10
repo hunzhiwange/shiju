@@ -1,16 +1,10 @@
-use std::f32::consts::TAU;
-use std::time::Duration;
-
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::employee_desk::{DeskColors, employee_desk};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::settings_error_banner;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{
-    Column, Row, Space, button, canvas, column, container, image, progress_bar, row, scrollable,
-    stack,
-};
-use iced::time::Instant;
-use iced::{Alignment, Length, Point, Rectangle, Renderer, Size, Theme, mouse, window};
+use iced::widget::{Column, Row, Space, button, column, container, progress_bar, row, scrollable};
+use iced::{Alignment, Length};
 
 use crate::app::Message;
 use crate::app::message::view::ViewMessage;
@@ -441,21 +435,23 @@ fn desk<'a>(i18n: desktop_i18n::I18n,
         column![strong(person.name.as_str(), 14, Tone::Ink), label(role, 12, Tone::Muted),]
             .spacing(3);
     let height = if manager { 116.0 } else { 156.0 };
-    let picture = image(portraits::office_avatar(&person.name, manager))
-        .width(height * 0.75)
-        .height(height * 0.75);
-    let scene = container(stack![
-        container(container(picture).padding(iced::Padding::ZERO.top(6)))
-            .center_x(Length::Fill)
-            .height(height),
-        canvas(Furniture {
-            tone: state.tone,
-            working: state.working,
-            animate: selected && state.working && !board.still,
-        })
-        .width(Length::Fill)
-        .height(height),
-    ])
+    let scene = container(employee_desk(
+        &person.name,
+        manager,
+        height,
+        state.working,
+        selected && state.working && !board.still,
+        move |theme| {
+            let colors = Palette::new(theme);
+            DeskColors {
+                signal: state.tone.color(theme),
+                muted: colors.muted,
+                header: colors.header,
+                surface: colors.surface,
+                border: colors.border,
+            }
+        },
+    ))
     .width(Length::Fill)
     .style(move |theme| tint_style(theme, state.tone, 9.0));
     let title = data
@@ -984,150 +980,6 @@ fn grid<'a>(cells: Vec<Item<'a>>, columns: usize, gap: u32) -> Item<'a> {
         rows = rows.push(row);
     }
     rows.into()
-}
-
-struct Furniture {
-    tone: Tone,
-    working: bool,
-    animate: bool,
-}
-
-#[derive(Default)]
-struct DeskMotion {
-    started: Option<Instant>,
-    phase: f32,
-}
-
-impl canvas::Program<Message> for Furniture {
-    type State = DeskMotion;
-
-    fn update(
-        &self,
-        motion: &mut DeskMotion,
-        event: &iced::Event,
-        _bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Option<canvas::Action<Message>> {
-        if !self.animate {
-            *motion = DeskMotion::default();
-            return None;
-        }
-        let iced::Event::Window(window::Event::RedrawRequested(now)) = event else {
-            return None;
-        };
-        let started = *motion.started.get_or_insert(*now);
-        let elapsed = now.saturating_duration_since(started).as_secs_f32();
-        motion.phase = (elapsed / 3.2).min(1.0);
-        (motion.phase < 1.0)
-            .then(|| canvas::Action::request_redraw_at(*now + Duration::from_millis(40)))
-    }
-
-    fn draw(
-        &self,
-        motion: &DeskMotion,
-        renderer: &Renderer,
-        theme: &Theme,
-        bounds: Rectangle,
-        _: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let colors = Palette::new(theme);
-        let scale = (bounds.width / 220.0).min(bounds.height / 180.0);
-        if scale <= 0.0 {
-            return Vec::new();
-        }
-        frame.translate(iced::Vector::new(
-            (bounds.width - 220.0 * scale) / 2.0,
-            bounds.height - 180.0 * scale,
-        ));
-        frame.scale(scale);
-        let signal = self.tone.color(theme);
-        let trace = canvas::Path::new(|path| {
-            path.move_to(Point::new(16.0, 55.0));
-            path.line_to(Point::new(34.0, 55.0));
-            path.line_to(Point::new(51.0, 72.0));
-            path.line_to(Point::new(51.0, 98.0));
-            path.move_to(Point::new(204.0, 78.0));
-            path.line_to(Point::new(186.0, 78.0));
-            path.line_to(Point::new(169.0, 95.0));
-        });
-        frame.stroke(&trace, canvas::Stroke::default().with_color(signal.scale_alpha(0.24)));
-        for node in [Point::new(16.0, 55.0), Point::new(204.0, 78.0)] {
-            frame.fill(&canvas::Path::circle(node, 2.0), signal.scale_alpha(0.55));
-        }
-        frame.fill_rectangle(
-            Point::new(21.0, 170.0),
-            Size::new(178.0, 1.0),
-            signal.scale_alpha(0.25),
-        );
-        frame.fill_rectangle(
-            Point::new(40.0, 146.0),
-            Size::new(4.0, 22.0),
-            colors.muted.scale_alpha(0.58),
-        );
-        frame.fill_rectangle(
-            Point::new(176.0, 146.0),
-            Size::new(4.0, 22.0),
-            colors.muted.scale_alpha(0.58),
-        );
-        let chair = canvas::Path::new(|path| {
-            path.move_to(Point::new(110.0, 146.0));
-            path.line_to(Point::new(110.0, 164.0));
-            path.line_to(Point::new(89.0, 169.0));
-            path.move_to(Point::new(110.0, 164.0));
-            path.line_to(Point::new(131.0, 169.0));
-        });
-        frame.stroke(&chair, canvas::Stroke::default().with_width(4.0).with_color(colors.muted));
-        frame.fill_rectangle(Point::new(25.0, 141.0), Size::new(170.0, 6.0), colors.header);
-        let top = canvas::Path::new(|path| {
-            path.move_to(Point::new(25.0, 141.0));
-            path.line_to(Point::new(43.0, 126.0));
-            path.line_to(Point::new(177.0, 126.0));
-            path.line_to(Point::new(195.0, 141.0));
-            path.close();
-        });
-        frame.fill(&top, colors.surface);
-        frame.stroke(&top, canvas::Stroke::default().with_color(colors.border));
-        frame.fill_rectangle(
-            Point::new(27.0, 143.0),
-            Size::new(166.0, 2.0),
-            signal.scale_alpha(if self.working { 0.7 } else { 0.36 }),
-        );
-        if self.animate {
-            let strength = 0.5 - 0.5 * (motion.phase * TAU).cos();
-            frame.fill_rectangle(
-                Point::new(28.0 + 138.0 * motion.phase, 142.5),
-                Size::new(26.0, 3.0),
-                signal.scale_alpha(strength),
-            );
-        }
-        frame.fill_rectangle(
-            Point::new(58.0, 124.0),
-            Size::new(12.0, 14.0),
-            signal.scale_alpha(0.64),
-        );
-        let laptop = canvas::Path::new(|path| {
-            path.move_to(Point::new(89.0, 111.0));
-            path.line_to(Point::new(145.0, 111.0));
-            path.line_to(Point::new(142.0, 138.0));
-            path.line_to(Point::new(93.0, 138.0));
-            path.close();
-        });
-        frame.fill(&laptop, colors.header);
-        frame.stroke(&laptop, canvas::Stroke::default().with_color(colors.border));
-        frame.fill_rectangle(Point::new(86.0, 138.0), Size::new(62.0, 3.0), colors.border);
-        frame.fill_rectangle(
-            Point::new(98.0, 120.0),
-            Size::new(30.0, 2.0),
-            signal.scale_alpha(0.65),
-        );
-        frame.fill_rectangle(
-            Point::new(98.0, 126.0),
-            Size::new(18.0, 2.0),
-            signal.scale_alpha(0.38),
-        );
-        vec![frame.into_geometry()]
-    }
 }
 
 fn handoff_view(i18n: desktop_i18n::I18n, handoff: &Handoff) -> Item<'_> {

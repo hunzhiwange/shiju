@@ -179,7 +179,19 @@ pub fn read_native_cli(
     }
     let paths = std::env::join_paths(probe_path).map_err(io::Error::other)?;
     read_cli(entry.id, command, env, include_applications, |path| {
-        version::probe_host_version(path, PROBE_TIMEOUT, &env.home, &paths)
+        if entry.id == AppId::Junie {
+            version::probe_junie_version(path, Duration::from_secs(5), &env.home, &paths)
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64"))
+            && matches!(
+                entry.id,
+                AppId::Goose | AppId::VtCode | AppId::Stakpak | AppId::Poolside
+            )
+        {
+            // First launch of a large Intel executable can include Rosetta translation.
+            version::probe_host_version(path, Duration::from_secs(20), &env.home, &paths)
+        } else {
+            version::probe_host_version(path, PROBE_TIMEOUT, &env.home, &paths)
+        }
     })
 }
 

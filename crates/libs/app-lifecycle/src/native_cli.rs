@@ -47,7 +47,26 @@ pub struct Recipe {
 pub enum Channel {
     Npm { source: NpmReleaseSource, allowed_scripts: Option<&'static str> },
     Archive(&'static [Archive]),
+    MacosBundle(MacosBundle),
     Official(Official),
+}
+
+impl Channel {
+    pub fn archives(&self) -> Option<&'static [Archive]> {
+        match self {
+            Self::Archive(releases) => Some(releases),
+            Self::MacosBundle(bundle) => Some(bundle.releases),
+            _ => None,
+        }
+    }
+}
+
+/// A signed ZIP whose executable requires the rest of its macOS app bundle.
+pub struct MacosBundle {
+    pub releases: &'static [Archive],
+    pub path: &'static str,
+    pub signing_requirement: &'static str,
+    pub launcher: &'static [u8],
 }
 
 /// Fixed artifact identity and the executable member approved for extraction.

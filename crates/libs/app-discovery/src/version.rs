@@ -55,6 +55,62 @@ pub fn probe_host_version(
     })
 }
 
+pub(super) fn probe_junie_version(
+    path: &Path,
+    timeout: Duration,
+    home: &Path,
+    search_path: &OsStr,
+) -> io::Result<VersionProbe> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut header = [0; 256];
+    let read = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .and_then(|mut file| file.read(&mut header));
+    let shim = b"# JUNIE_MANAGED_SHIM";
+    let managed_shim =
+        read.is_ok_and(|len| header[..len].windows(shim.len()).any(|part| part == shim));
+    let executable = if managed_shim {
+        // The vendor shim applies pending updates even for --version.
+        let current = home.canonicalize().ok().and_then(|home| {
+            let data = home.join(".local/share/junie");
+            let versions = data.join("versions").canonicalize().ok()?;
+            let current = data.join("current").canonicalize().ok()?;
+            (versions.starts_with(&home) && current.parent() == Some(versions.as_path()))
+                .then_some(current)
+        });
+        let Some(active) = current.and_then(|current| {
+            ["Applications/junie.app/Contents/MacOS/junie", "junie/bin/junie", "junie"]
+                .iter()
+                .find_map(|member| {
+                    current
+                        .join(member)
+                        .canonicalize()
+                        .ok()
+                        .filter(|exe| exe.starts_with(&current) && exe.is_file())
+                })
+        }) else {
+            return Ok(VersionProbe::failed(true, Failure::DamagedInstallation));
+        };
+        active
+    } else {
+        path.to_owned()
+    };
+    let scratch = tempfile::tempdir()?;
+    probe_version(&executable, timeout, |command| {
+        command
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", search_path)
+            .env("JUNIE_HOME", scratch.path())
+            .env("JUNIE_DATA", scratch.path())
+            .env("JUNIE_SKIP_UPDATE_CHECK", "true")
+            .current_dir(home);
+    })
+}
+
 fn probe_version(
     path: &Path,
     timeout: Duration,

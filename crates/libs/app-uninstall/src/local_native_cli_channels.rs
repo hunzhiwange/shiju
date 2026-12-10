@@ -1,9 +1,9 @@
 use super::*;
-use app_lifecycle::native_cli::{Archive, Official, Recipe};
+use app_lifecycle::native_cli::{Archive, MacosBundle, Official, Recipe};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{OpenOptionsExt, symlink},
     process::Stdio,
 };
 
@@ -39,14 +39,16 @@ pub(super) fn owns_path(recipe: &Recipe, prefix: &Path) -> bool {
     {
         return false;
     }
-    match &recipe.channel {
-        Channel::Archive(archives) => digest(&path)
-            .is_ok_and(|actual| archives.iter().any(|archive| actual == archive.executable_sha256)),
-        Channel::Official(official) => {
-            (official.validate)(prefix).is_ok() && (official.owns)(prefix, &path)
-        }
-        Channel::Npm { .. } => false,
+    if let Channel::Official(official) = &recipe.channel {
+        return (official.validate)(prefix).is_ok() && (official.owns)(prefix, &path);
     }
+    if let Channel::Archive(archives) = &recipe.channel {
+        return digest(&path)
+            .is_ok_and(|hash| archives.iter().any(|release| release.executable_sha256 == hash));
+    }
+    recipe.channel.archives().is_some_and(|archives| {
+        archives.iter().any(|archive| owns_archive(recipe, archive, prefix, &path))
+    })
 }
 
 fn owns(recipe: &Recipe, prefix: &Path, inst: &AppInstallation) -> bool {
@@ -61,15 +63,47 @@ fn owns(recipe: &Recipe, prefix: &Path, inst: &AppInstallation) -> bool {
     {
         return false;
     }
+    if let Channel::Official(official) = &recipe.channel {
+        return (official.validate)(prefix).is_ok() && (official.owns)(prefix, &path);
+    }
+    recipe.channel.archives().is_some_and(|archives| {
+        archives.iter().any(|archive| {
+            inst.version.as_deref().map(archive_version) == Some(archive.version)
+                && owns_archive(recipe, archive, prefix, &path)
+        })
+    })
+}
+
+const BUNDLE_PREFIX: &str = ".native-cli-bundle-";
+const BUNDLE_PAYLOAD: &str = "payload";
+
+fn owns_archive(recipe: &Recipe, archive: &Archive, prefix: &Path, entry: &Path) -> bool {
+    if matches!(recipe.channel, Channel::Archive(_)) {
+        return digest(entry).is_ok_and(|actual| actual == archive.executable_sha256);
+    }
+    if !entry.symlink_metadata().is_ok_and(|meta| meta.is_symlink()) {
+        return false;
+    }
+    let Some(launcher) = entry.canonicalize().ok() else { return false };
+    let Some(root) = launcher.parent() else { return false };
+    if root.parent() != Some(prefix)
+        || !root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(BUNDLE_PREFIX))
+        || launcher != root.join(recipe.executable)
+    {
+        return false;
+    }
     match &recipe.channel {
-        Channel::Archive(archives) => archives.iter().any(|archive| {
-            inst.version.as_deref() == Some(archive.version)
-                && digest(&path).is_ok_and(|actual| actual == archive.executable_sha256)
-        }),
-        Channel::Official(official) => {
-            (official.validate)(prefix).is_ok() && (official.owns)(prefix, &path)
+        Channel::MacosBundle(bundle) => {
+            launcher
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.is_file() && meta.len() == bundle.launcher.len() as u64)
+                && fs::read(&launcher).is_ok_and(|actual| actual == bundle.launcher)
+                && verify_bundle(archive, bundle, &root.join(BUNDLE_PAYLOAD)).is_ok()
         }
-        Channel::Npm { .. } => false,
+        _ => false,
     }
 }
 
@@ -91,9 +125,15 @@ pub(super) fn status(
         .as_ref()
         .filter(|inst| inst.runtime_status == AppInstallationRuntimeStatus::Runnable)
         .and_then(|inst| inst.version.as_deref())
-        .and_then(stable_version);
-    let (install, update) = match &recipe.channel {
-        Channel::Archive(archives) => (
+        .and_then(|version| {
+            stable_version(if recipe.channel.archives().is_some() {
+                archive_version(version)
+            } else {
+                version
+            })
+        });
+    let (install, update) = if let Some(archives) = recipe.channel.archives() {
+        (
             empty && !archives.is_empty(),
             current.is_some_and(|version| {
                 archives
@@ -101,17 +141,24 @@ pub(super) fn status(
                     .filter_map(|archive| stable_version(archive.version))
                     .any(|candidate| candidate > version)
             }),
-        ),
-        Channel::Official(official) if (official.validate)(prefix).is_ok() => {
-            (empty, recipe.app != AppId::ShiJu && current.is_some() && official.update.is_some())
-        }
-        _ => (false, false),
+        )
+    } else if let Channel::Official(official) = &recipe.channel
+        && (official.validate)(prefix).is_ok()
+    {
+        (empty, recipe.app != AppId::ShiJu && current.is_some() && official.update.is_some())
+    } else {
+        (false, false)
     };
     (known, install, update)
 }
 
 fn stable_version(raw: &str) -> Option<impl Ord + use<>> {
     NpmReleaseSource { package: "", minimum_major: 0 }.version(raw)
+}
+
+// An archive's byte identity pins the build independently of its release version.
+fn archive_version(observed: &str) -> &str {
+    observed.split_once('+').map_or(observed, |(release, _)| release)
 }
 
 pub(super) fn preview(
@@ -122,15 +169,15 @@ pub(super) fn preview(
 ) -> Result<Plan, String> {
     let (known, can_install, can_update) = status(recipe, prefix, installations);
     let (version, id, source) = match (&recipe.channel, &request.target) {
-        (
-            Channel::Archive(archives),
-            AppActionTarget::NativeCliVersion { version, installation_id },
-        ) => {
+        (channel, AppActionTarget::NativeCliVersion { version, installation_id }) => {
+            let archives = channel.archives().ok_or("incompatible reviewed native CLI target")?;
             let selected = stable_version(version)
                 .filter(|_| archives.iter().any(|archive| archive.version == version))
                 .ok_or("requested release has no reviewed archive")?;
-            if let Some(previous) =
-                known.as_ref().and_then(|inst| inst.version.as_deref()).and_then(stable_version)
+            if let Some(previous) = known
+                .as_ref()
+                .and_then(|inst| inst.version.as_deref())
+                .and_then(|version| stable_version(archive_version(version)))
                 && previous >= selected
             {
                 return Err("select a newer native CLI version".into());
@@ -169,12 +216,16 @@ pub(super) fn run(
         .ok_or("reviewed native CLI recipe unavailable")?;
     checked_bin(&write.prefix, true)?;
     match &recipe.channel {
-        Channel::Archive(archives) => {
+        Channel::Archive(archives)
+        | Channel::MacosBundle(MacosBundle { releases: archives, .. }) => {
             let archive = archives
                 .iter()
                 .find(|release| Some(release.version) == plan.version.as_deref())
                 .ok_or("requested release has no reviewed archive")?;
-            install_archive(recipe, archive, plan, write)
+            let timeout = if matches!(recipe.channel, Channel::MacosBundle(_)) { 300 } else { 120 };
+            install_archive(recipe, archive, plan, write, |archive, path| {
+                download(archive, path, Duration::from_secs(timeout))
+            })
         }
         Channel::Official(official) => run_official(recipe, official, plan, write),
         Channel::Npm { .. } => Err("npm requires a fixed version plan".into()),
@@ -184,11 +235,16 @@ pub(super) fn run(
 fn observed_version(path: &Path, write: &WriteEnvironment) -> Result<String, String> {
     let paths =
         std::env::join_paths(tool_paths(&write.prefix, write)).map_err(|_| "invalid probe PATH")?;
-    version::probe_host_version(path, Duration::from_secs(5), &write.prefix, &paths)
-        .ok()
-        .and_then(|probe| probe.version)
-        .filter(|version| stable_version(version).is_some())
-        .ok_or("managed native CLI version unavailable".into())
+    // A freshly written Intel executable may have to be translated before it starts.
+    let timeout = if cfg!(all(target_os = "macos", target_arch = "x86_64")) { 20 } else { 5 };
+    let probe =
+        version::probe_host_version(path, Duration::from_secs(timeout), &write.prefix, &paths)
+            .map_err(|error| {
+                format!("managed native CLI version probe failed ({:?})", error.kind())
+            })?;
+    probe.version.ok_or_else(|| {
+        format!("managed native CLI version unavailable ({:?})", probe.runtime_status)
+    })
 }
 
 fn run_official(
@@ -226,7 +282,8 @@ fn run_official(
     command.env("TMPDIR", home).envs(spec.env);
     process::run_command(command)?;
     let observed = observed_version(&entry, write)?;
-    if !entry.canonicalize().is_ok_and(|real| real.starts_with(&write.prefix))
+    if stable_version(&observed).is_none()
+        || !entry.canonicalize().is_ok_and(|real| real.starts_with(&write.prefix))
         || plan
             .previous
             .as_ref()
@@ -269,7 +326,7 @@ fn digest(path: &Path) -> Result<[u8; 32], String> {
     Ok(hash.finalize().into())
 }
 
-fn download(archive: &Archive, path: &Path) -> Result<(), String> {
+fn download(archive: &Archive, path: &Path, timeout: Duration) -> Result<(), String> {
     let url = reqwest::Url::parse(archive.url).map_err(|_| "invalid reviewed release URL")?;
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
         return Err("reviewed releases require an HTTPS artifact URL".into());
@@ -281,7 +338,7 @@ fn download(archive: &Archive, path: &Path) -> Result<(), String> {
         .block_on(async {
             let client = reqwest::Client::builder()
                 .https_only(true)
-                .timeout(Duration::from_secs(120))
+                .timeout(timeout)
                 .build()
                 .map_err(|_| "archive download transport unavailable")?;
             let mut response = client
@@ -351,19 +408,77 @@ fn extract_executable(archive: &Archive, path: &Path, executable: &Path) -> Resu
     Ok(())
 }
 
+fn verify_bundle(archive: &Archive, bundle: &MacosBundle, root: &Path) -> Result<(), String> {
+    let app = root.join(bundle.path);
+    let executable = root.join(archive.member);
+    if !app.canonicalize().is_ok_and(|actual| actual == app)
+        || !executable.starts_with(&app)
+        || !executable.canonicalize().is_ok_and(|actual| actual == executable)
+        || digest(&executable)? != archive.executable_sha256
+    {
+        return Err("reviewed bundle identity could not be verified".into());
+    }
+    let mut command = std::process::Command::new("/usr/bin/codesign");
+    command
+        .env_clear()
+        .args(["--verify", "--deep", "--strict", "-R"])
+        .arg(format!("={}", bundle.signing_requirement))
+        .arg(app);
+    process::run_command(command).map_err(|_| "reviewed bundle signature did not match")?;
+    Ok(())
+}
+
+fn extract_bundle(
+    archive: &Archive,
+    bundle: &MacosBundle,
+    path: &Path,
+    launcher: &Path,
+    root: &Path,
+) -> Result<(), String> {
+    if digest(path)? != archive.sha256 {
+        return Err("reviewed archive identity could not be verified".into());
+    }
+    let payload = root.join(BUNDLE_PAYLOAD);
+    // A notarized macOS app needs its original file permissions, symlinks and seal.
+    let mut command = std::process::Command::new("/usr/bin/ditto");
+    command.env_clear().args(["-x", "-k"]).arg(path).arg(&payload);
+    process::run_command(command).map_err(|_| "reviewed bundle extraction failed")?;
+    verify_bundle(archive, bundle, &payload)?;
+    fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o700)
+        .open(launcher)
+        .and_then(|mut file| file.write_all(bundle.launcher))
+        .map_err(|_| "reviewed bundle launcher staging failed".into())
+}
+
 fn install_archive(
     recipe: &Recipe,
     archive: &Archive,
     plan: &Plan,
     write: &WriteEnvironment,
+    fetch: impl FnOnce(&Archive, &Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    let stage =
-        tempfile::tempdir_in(&write.prefix).map_err(|_| "reviewed release staging unavailable")?;
+    let bundle =
+        if let Channel::MacosBundle(bundle) = &recipe.channel { Some(bundle) } else { None };
+    let persistent = bundle.is_some();
+    let stage = tempfile::Builder::new()
+        .prefix(if persistent { BUNDLE_PREFIX } else { ".tmp" })
+        .tempdir_in(&write.prefix)
+        .map_err(|_| "reviewed release staging unavailable")?;
     let data = stage.path().join("artifact");
     let binary = stage.path().join(recipe.executable);
-    download(archive, &data)?;
-    extract_executable(archive, &data, &binary)?;
-    if observed_version(&binary, write)? != archive.version {
+    fetch(archive, &data)?;
+    if let Some(bundle) = bundle {
+        extract_bundle(archive, bundle, &data, &binary, stage.path())?;
+    } else {
+        extract_executable(archive, &data, &binary)?;
+    }
+    if persistent {
+        fs::remove_file(&data).map_err(|_| "reviewed archive download cleanup failed")?;
+    }
+    if archive_version(&observed_version(&binary, write)?) != archive.version {
         return Err("reviewed executable version did not match".into());
     }
     check_cancellation()?;
@@ -373,12 +488,24 @@ fn install_archive(
         if !owns(recipe, &write.prefix, previous) {
             return Err("managed native CLI changed during download".into());
         }
-        fs::hard_link(&entry, &backup).map_err(|_| "managed native CLI backup failed")?;
-        fs::rename(&binary, &entry).map_err(|_| "reviewed executable activation failed")?;
+        if persistent {
+            let previous_target =
+                fs::read_link(&entry).map_err(|_| "managed bundle entry unavailable")?;
+            symlink(previous_target, &backup).map_err(|_| "managed native CLI backup failed")?;
+            let next = stage.path().join("next-entry");
+            symlink(&binary, &next)
+                .and_then(|()| fs::rename(next, &entry))
+                .map_err(|_| "reviewed bundle activation failed")?;
+        } else {
+            fs::hard_link(&entry, &backup).map_err(|_| "managed native CLI backup failed")?;
+            fs::rename(&binary, &entry).map_err(|_| "reviewed executable activation failed")?;
+        }
+    } else if persistent {
+        symlink(&binary, &entry).map_err(|_| "reviewed bundle activation failed")?;
     } else {
         fs::hard_link(&binary, &entry).map_err(|_| "reviewed executable activation failed")?;
     }
-    if observed_version(&entry, write).as_deref() != Ok(archive.version) {
+    if observed_version(&entry, write).as_deref().map(archive_version) != Ok(archive.version) {
         let restored = if plan.previous.is_some() {
             fs::rename(&backup, &entry)
         } else {
@@ -390,7 +517,28 @@ fn install_archive(
         }
         return Err("activated executable version did not match".into());
     }
+    if persistent {
+        // A running executable may still use files in its previous generation.
+        let _installed = stage.keep();
+        let _ = fs::remove_file(backup);
+    }
     Ok(())
+}
+
+#[cfg(test)]
+pub(in crate::local) fn apply_archive_fixture(
+    recipe: &Recipe,
+    archive: &Archive,
+    path: &Path,
+    request: &AppActionPreviewRequest,
+    write: &WriteEnvironment,
+    installations: Vec<AppInstallation>,
+) -> Result<(), String> {
+    let plan = preview(recipe, request, &write.prefix, installations)?;
+    assert_eq!(plan.version.as_deref(), Some(archive.version));
+    install_archive(recipe, archive, &plan, write, |_, target| {
+        fs::copy(path, target).map(|_| ()).map_err(|_| "fixture archive unavailable".into())
+    })
 }
 
 #[cfg(test)]

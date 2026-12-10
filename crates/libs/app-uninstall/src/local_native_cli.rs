@@ -15,6 +15,8 @@ use std::{
 
 #[path = "local_native_cli_channels.rs"]
 mod channels;
+#[cfg(test)]
+pub(super) use channels::apply_archive_fixture;
 use vw_api_app_identity::{
     AppCatalogEntry, AppId, AppInstallation, AppInstallationEnvironment,
     AppInstallationRuntimeStatus, AppInstallationSource,
@@ -64,7 +66,7 @@ pub async fn native_cli_releases(
 ) -> Result<Vec<String>, UnknownReason> {
     let platform = HostPlatform::current().ok_or(UnknownReason::Unsupported)?;
     if let Some(recipe) = native_cli::registered(app, platform)
-        && let Channel::Archive(archives) = recipe.channel
+        && let Some(archives) = recipe.channel.archives()
     {
         return if archives.is_empty() {
             Err(UnknownReason::NoSuitableRelease)
@@ -217,7 +219,11 @@ pub fn native_cli_status(
             NativeCliVersionMode::Selectable
         } else {
             match reviewed.map(|recipe| &recipe.channel) {
-                Some(Channel::Archive(_)) => NativeCliVersionMode::FixedRelease,
+                Some(channel)
+                    if channel.archives().is_some_and(|releases| !releases.is_empty()) =>
+                {
+                    NativeCliVersionMode::FixedRelease
+                }
                 Some(Channel::Official(_)) => NativeCliVersionMode::InPlace,
                 _ => NativeCliVersionMode::Unavailable,
             }

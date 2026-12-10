@@ -1,8 +1,12 @@
 use super::{Archive, Channel, HostPlatform, NpmReleaseSource, Recipe};
 use vw_api_app_identity::AppId;
 
-const MACOS_ARM64: &[HostPlatform] = &[HostPlatform::MacosArm64];
-
+const UNIX: &[HostPlatform] = &[
+    HostPlatform::MacosArm64,
+    HostPlatform::MacosX64,
+    HostPlatform::LinuxArm64,
+    HostPlatform::LinuxX64,
+];
 // Kiro's standalone distribution bundles the ACP subcommand in kiro-cli.
 // The stable index binds each archive digest. The member digests bind ownership
 // of the executable after the common archive executor installs it.
@@ -35,20 +39,93 @@ const KIRO_MACOS: &[Archive] = &[
     },
 ];
 
+const KIRO_LINUX_ARM64: &[Archive] = &[
+    Archive {
+        version: "3.10.1",
+        url: "https://prod.download.cli.kiro.dev/stable/3.10.1/kirocli-aarch64-linux.tar.gz",
+        sha256: [
+            0xf9, 0x36, 0xca, 0xa6, 0x83, 0x16, 0x0a, 0x89, 0x4a, 0x77, 0x61, 0x29, 0x75, 0x83,
+            0xa4, 0x72, 0xbb, 0x90, 0x5a, 0xfa, 0xcf, 0xd6, 0x47, 0x96, 0xe7, 0x68, 0x9d, 0x40,
+            0x3d, 0x08, 0xff, 0xee,
+        ],
+        executable_sha256: [
+            0x7f, 0xc2, 0x4b, 0x38, 0x86, 0x97, 0x97, 0x17, 0xa4, 0x4e, 0x79, 0x99, 0x03, 0x5d,
+            0x68, 0x23, 0x07, 0xab, 0xbc, 0x16, 0xb1, 0x91, 0x12, 0xeb, 0x2a, 0x4d, 0xa8, 0x4d,
+            0xe8, 0x00, 0xa0, 0xee,
+        ],
+        member: "kirocli/bin/kiro-cli",
+    },
+    Archive {
+        version: "3.10.0",
+        url: "https://prod.download.cli.kiro.dev/stable/3.10.0/kirocli-aarch64-linux.tar.gz",
+        sha256: [
+            0x79, 0x88, 0x18, 0x54, 0x41, 0x7b, 0xf6, 0x2a, 0x46, 0x41, 0xf0, 0xf3, 0x0a, 0xc9,
+            0x63, 0xbe, 0xff, 0x3f, 0xe3, 0xb3, 0x85, 0xa4, 0x01, 0x05, 0xe8, 0x1f, 0x15, 0x76,
+            0x6c, 0x4f, 0xd9, 0xc9,
+        ],
+        executable_sha256: [
+            0xe8, 0x11, 0xda, 0xd4, 0x59, 0xd1, 0xea, 0x1d, 0x70, 0xb0, 0x5c, 0x6f, 0x5c, 0x03,
+            0x59, 0x9e, 0xf9, 0x24, 0x2c, 0x82, 0x6f, 0x6d, 0x9e, 0x94, 0x0d, 0x6f, 0xfa, 0x30,
+            0x04, 0x9e, 0xb4, 0x3b,
+        ],
+        member: "kirocli/bin/kiro-cli",
+    },
+];
+
+const KIRO_LINUX_X64: &[Archive] = &[
+    Archive {
+        version: "3.10.1",
+        url: "https://prod.download.cli.kiro.dev/stable/3.10.1/kirocli-x86_64-linux.tar.gz",
+        sha256: [
+            0x69, 0x7d, 0x94, 0x9d, 0xdb, 0x51, 0x6e, 0xfd, 0xcf, 0xe1, 0x61, 0x13, 0xf5, 0xb6,
+            0xd0, 0x2a, 0x70, 0x6d, 0x8e, 0xbb, 0x11, 0x41, 0xd4, 0x27, 0x4c, 0x7b, 0x56, 0x76,
+            0xb9, 0x79, 0xfc, 0x9b,
+        ],
+        executable_sha256: [
+            0xa6, 0xec, 0x9d, 0x85, 0x9e, 0x03, 0x5f, 0xab, 0x6b, 0x4f, 0xc5, 0x2b, 0x66, 0x32,
+            0x90, 0x51, 0x9f, 0xff, 0xfc, 0x0e, 0x16, 0xfd, 0xa6, 0x76, 0xd9, 0x03, 0xf3, 0x52,
+            0xc4, 0x94, 0x9f, 0xd5,
+        ],
+        member: "kirocli/bin/kiro-cli",
+    },
+    Archive {
+        version: "3.10.0",
+        url: "https://prod.download.cli.kiro.dev/stable/3.10.0/kirocli-x86_64-linux.tar.gz",
+        sha256: [
+            0xab, 0x6a, 0x9c, 0x4d, 0xee, 0xff, 0x63, 0xc4, 0xf1, 0xc6, 0xa2, 0x2a, 0xe5, 0x7a,
+            0xdc, 0x14, 0xfd, 0xce, 0xb6, 0xde, 0x0b, 0x36, 0xd5, 0xf8, 0x68, 0xc7, 0xa3, 0x12,
+            0x79, 0x35, 0x41, 0x16,
+        ],
+        executable_sha256: [
+            0xbd, 0xda, 0x7a, 0x9e, 0xed, 0xaf, 0x02, 0xbd, 0x61, 0x8f, 0xdf, 0xc7, 0xd4, 0xc7,
+            0xa5, 0x5d, 0x57, 0x22, 0x4e, 0x46, 0x47, 0x5a, 0x29, 0x9f, 0x51, 0xad, 0xfa, 0xc4,
+            0xb7, 0xb0, 0x25, 0x28,
+        ],
+        member: "kirocli/bin/kiro-cli",
+    },
+];
+
 pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Copilot,
         executable: "copilot",
-        platforms: MACOS_ARM64,
+        platforms: &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64],
         channel: Channel::Npm {
             source: NpmReleaseSource { package: "@github/copilot", minimum_major: 1 },
             allowed_scripts: None,
         },
     },
     Recipe {
+        // x64 acceptance could not consistently read the official CLI version.
+        app: AppId::Copilot,
+        executable: "copilot",
+        platforms: &[HostPlatform::MacosX64, HostPlatform::LinuxX64],
+        channel: Channel::Archive(&[]),
+    },
+    Recipe {
         app: AppId::Droid,
         executable: "droid",
-        platforms: MACOS_ARM64,
+        platforms: UNIX,
         channel: Channel::Npm {
             // The launcher shipped with the package resolves the native dependency.
             // Factory supports this route with scripts disabled and optional dependencies enabled.
@@ -59,7 +136,26 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Kiro,
         executable: "kiro-cli",
-        platforms: MACOS_ARM64,
+        platforms: &[HostPlatform::MacosArm64],
         channel: Channel::Archive(KIRO_MACOS),
+    },
+    Recipe {
+        // The Intel macOS executable exceeded the Rosetta status probe deadline.
+        app: AppId::Kiro,
+        executable: "kiro-cli",
+        platforms: &[HostPlatform::MacosX64],
+        channel: Channel::Archive(&[]),
+    },
+    Recipe {
+        app: AppId::Kiro,
+        executable: "kiro-cli",
+        platforms: &[HostPlatform::LinuxArm64],
+        channel: Channel::Archive(KIRO_LINUX_ARM64),
+    },
+    Recipe {
+        app: AppId::Kiro,
+        executable: "kiro-cli",
+        platforms: &[HostPlatform::LinuxX64],
+        channel: Channel::Archive(KIRO_LINUX_X64),
     },
 ];

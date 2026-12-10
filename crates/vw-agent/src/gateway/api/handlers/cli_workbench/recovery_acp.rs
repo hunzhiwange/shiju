@@ -217,6 +217,7 @@ pub(super) async fn reopen(
         directory,
         capabilities: capabilities(&target),
         target,
+        acp_model_source: Some(options.model_source),
         state: ProcessState::Ready,
         agent_activity: None,
         ssh_surface: None,

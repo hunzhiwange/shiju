@@ -103,6 +103,9 @@ pub struct CliWorkbenchSession {
     pub project_id: String,
     pub directory: String,
     pub target: CliWorkbenchTarget,
+    /// Model source selected at launch for a structured ACP session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<AcpModelSource>,
     pub state: CliWorkbenchProcessState,
     pub capabilities: CliWorkbenchCapabilities,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,6 +172,8 @@ pub struct CliWorkbenchRecoverySession {
     pub project_id: String,
     pub directory: String,
     pub target: CliWorkbenchTarget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model_source: Option<AcpModelSource>,
     pub auto_resume: bool,
     pub status: CliWorkbenchRecoveryStatus,
     pub previous_turn_interrupted: bool,

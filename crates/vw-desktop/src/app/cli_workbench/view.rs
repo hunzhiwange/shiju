@@ -540,11 +540,25 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
             && project.active_tab().is_some_and(|active| active.view_id == tab.view_id);
         let title = agent_title(state, tab);
         let label = if grouped { title } else { format!("{} · {title}", project.name) };
-        let mut summary = column![SingleLineLabel::new(label, 13.0)].width(Length::Fill);
+        let mut summary = column![SingleLineLabel::new(label, 13.0)].width(Length::Fill).spacing(3);
+        let mut details = row![].spacing(6).align_y(Alignment::Center);
+        let mode = session_mode_label(tab);
+        if let Some(mode) = mode {
+            details = details.push(
+                container(text(ui.label(mode)).size(11))
+                    .padding([2, 6])
+                    .style(settings_value_badge_style),
+            );
+        }
         if grouped {
-            summary = summary.push(text(ui.label(status.label())).size(10).style(move |theme: &Theme| text::Style {
-                color: Some(status.color(theme)),
-            }));
+            details = details.push(
+                text(ui.label(status.label())).size(10).style(move |theme: &Theme| text::Style {
+                    color: Some(status.color(theme)),
+                }),
+            );
+        }
+        if mode.is_some() || grouped {
+            summary = summary.push(details.wrap());
         }
         let mut content = row![agent_icon(tab), summary].spacing(7).align_y(Alignment::Center);
         if status == AgentStatus::Working {
@@ -840,7 +854,12 @@ fn workspace<'a>(
             let header = terminal_panel::pane_header(
                 pane_state.tabs.iter().filter_map(|&id| {
                     let tab = project.tab_for_view(id)?;
-                    Some((id, tab_label(state, tab), tab_indicator(ui, project, tab)))
+                    let title = if state.surface == Surface::Workbench {
+                        workbench_tab_title(ui.i18n, state, tab)
+                    } else {
+                        tab_label(state, tab)
+                    };
+                    Some((id, title, tab_indicator(ui, project, tab)))
                 }),
                 pane_state.active_id,
                 true,
@@ -1417,6 +1436,30 @@ fn draft_dialog<'a>(
     .width(Length::Fill)
     .max_width(560);
     settings_modal_overlay_with_escape(base, close, card)
+}
+
+fn session_mode_label(tab: &Tab) -> Option<&'static str> {
+    match &tab.session.target {
+        CliWorkbenchTarget::Acp { .. } => {
+            let source = tab.session.acp_model_source
+                .or_else(|| tab.recovery.as_ref().and_then(|record| record.acp_model_source));
+            Some(match source {
+                Some(AcpModelSource::SessionModel) => "ACP 客户端模型",
+                Some(AcpModelSource::CliLocal) => "ACP 原生模型",
+                None => "ACP 来源未知",
+            })
+        }
+        CliWorkbenchTarget::NativeCli { .. } => Some("原生 TUI"),
+        CliWorkbenchTarget::ManagedCodex { .. } => Some("托管 TUI"),
+        CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => None,
+    }
+}
+
+pub(super) fn workbench_tab_title(i18n: I18n, state: &Workbench, tab: &Tab) -> String {
+    match session_mode_label(tab) {
+        Some(mode) => format!("{} · {}", i18n.__(mode), agent_title(state, tab)),
+        None => tab_label(state, tab),
+    }
 }
 
 pub(super) fn tab_label(state: &Workbench, tab: &Tab) -> String {

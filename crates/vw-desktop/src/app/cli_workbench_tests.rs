@@ -12,6 +12,7 @@ fn session(project: &str, id: &str, state: Process) -> CliWorkbenchSession {
         project_id: project.into(),
         directory: format!("/projects/{project}"),
         target: CliWorkbenchTarget::Acp { agent: "acp-codex".into() },
+        acp_model_source: None,
         state,
         agent_activity: None,
         ssh_surface: None,
@@ -22,6 +23,31 @@ fn session(project: &str, id: &str, state: Process) -> CliWorkbenchSession {
             delivery: CliWorkbenchDeliveryCapability::Structured,
         },
     }
+}
+
+#[test]
+fn workbench_tab_titles_keep_the_mode_when_renamed() {
+    use vw_api_types::cli_workbench::AcpModelSource;
+
+    let i18n = crate::app::i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+    let state = Workbench::default();
+    let mut tab = Tab::new(session("a", "agent", Process::Ready));
+    tab.name = Some("复查".into());
+
+    for (source, label) in [
+        (Some(AcpModelSource::SessionModel), "ACP 客户端模型"),
+        (Some(AcpModelSource::CliLocal), "ACP 原生模型"),
+        (None, "ACP 来源未知"),
+    ] {
+        tab.session.acp_model_source = source;
+        assert_eq!(view::workbench_tab_title(i18n, &state, &tab), format!("{label} · 复查"));
+    }
+
+    tab.session.target = update::native_codex_target();
+    assert_eq!(view::workbench_tab_title(i18n, &state, &tab), "原生 TUI · 复查");
+
+    tab.session.target = CliWorkbenchTarget::Shell;
+    assert_eq!(view::workbench_tab_title(i18n, &state, &tab), "复查");
 }
 
 fn project(id: &str, sessions: Vec<CliWorkbenchSession>) -> Project {
@@ -951,6 +977,7 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
 #[test]
 fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     use iced::widget::pane_grid::{Edge, Node, Target};
+    use vw_api_types::cli_workbench::AcpModelSource;
 
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("workbench.json");
@@ -962,7 +989,9 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     let mut state = Workbench::default();
     state.workspace = workspace::Store::load(path.clone());
     let mut original = Project::new("A".into(), "/projects/a".into());
-    state.workspace.merge_sessions("a", &mut original, vec![shell("left"), shell("right")]);
+    let mut acp = session("a", "left", Process::Ready);
+    acp.acp_model_source = Some(AcpModelSource::CliLocal);
+    state.workspace.merge_sessions("a", &mut original, vec![acp, shell("right")]);
     let pane = original.panes.focused;
     assert!(original.panes.dock_tab(pane, original.tabs["right"].view_id, Target::Edge(Edge::Right)));
     let Node::Split { id, .. } = original.panes.grid.layout() else { panic!("expected split") };
@@ -981,6 +1010,7 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     assert_eq!(restored.active_tab().unwrap().session.id, "right");
     assert_eq!(restored.layout_names[&1], "Build");
     assert!(restored.tabs.values().all(|tab| tab.session.state == Process::Disconnected));
+    assert_eq!(restored.tabs["left"].session.acp_model_source, Some(AcpModelSource::CliLocal));
     assert!(restored.tabs["right"].session.capabilities.terminal);
     state.projects.insert("a".into(), restored);
     state.checkpoint_layout();
@@ -1138,6 +1168,7 @@ fn recovery_record(status: RecoveryStatus) -> Record {
         project_id: "a".into(),
         directory: "/projects/a".into(),
         target: update::native_codex_target(),
+        acp_model_source: None,
         auto_resume: true,
         status,
         previous_turn_interrupted: status == RecoveryStatus::Reopened,

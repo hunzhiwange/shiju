@@ -7,7 +7,7 @@ use iced::widget::pane_grid::{Node, ResizeEvent};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vw_api_types::cli_workbench::{
-    CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability, CliWorkbenchProcessState,
+    AcpModelSource, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability, CliWorkbenchProcessState,
     CliWorkbenchRecoverySession, CliWorkbenchRecoveryStatus as Status, CliWorkbenchSession, CliWorkbenchTarget,
 };
 
@@ -53,6 +53,8 @@ struct ProjectLayout {
 struct SavedTab {
     target: CliWorkbenchTarget,
     directory: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acp_model_source: Option<AcpModelSource>,
 }
 
 pub(in crate::app) fn storage_dir(endpoint: &GatewayEndpoint) -> Option<PathBuf> {
@@ -207,6 +209,7 @@ impl ProjectLayout {
                 .map(|(id, tab)| (id.clone(), SavedTab {
                     target: tab.session.target.clone(),
                     directory: tab.session.directory.clone(),
+                    acp_model_source: tab.session.acp_model_source,
                 }))
                 .collect(),
             selected_gateway_layouts: project.selected_gateway_layouts.iter().copied().collect(),
@@ -238,6 +241,7 @@ impl ProjectLayout {
                     delivery: CliWorkbenchDeliveryCapability::Unavailable,
                 },
                 target,
+                acp_model_source: saved.and_then(|tab| tab.acp_model_source),
                 state: CliWorkbenchProcessState::Disconnected,
                 agent_activity: None,
                 ssh_surface: None,
@@ -297,6 +301,7 @@ impl Project {
                 project_id: record.project_id.clone(),
                 directory: record.directory.clone(),
                 target: record.target.clone(),
+                acp_model_source: record.acp_model_source,
                 capabilities: CliWorkbenchCapabilities {
                     available: true,
                     terminal,
@@ -340,6 +345,7 @@ impl Project {
         if record.status == Status::Stopped {
             tab.session.state = CliWorkbenchProcessState::Exited;
         }
+        tab.session.acp_model_source = tab.session.acp_model_source.or(record.acp_model_source);
         tab.recovery = Some(record.clone());
         if let Some(view_id) = discovered {
             self.add_discovered_tab(view_id);

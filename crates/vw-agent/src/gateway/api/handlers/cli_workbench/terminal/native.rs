@@ -127,6 +127,7 @@ pub(in super::super) async fn start(
         directory,
         capabilities: capabilities(&target),
         agent_activity: None,
+        acp_model_source: None,
         ssh_surface,
         recent_request_ids: Vec::new(),
         target,

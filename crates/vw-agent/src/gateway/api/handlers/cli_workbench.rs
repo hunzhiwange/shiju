@@ -539,6 +539,7 @@ async fn start(
         project_id: project.id,
         directory,
         target: request.target,
+        acp_model_source: Some(acp.model_source),
         state: ProcessState::Ready,
         capabilities,
         agent_activity: None,

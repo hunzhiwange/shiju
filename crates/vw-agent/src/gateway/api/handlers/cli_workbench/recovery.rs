@@ -384,19 +384,23 @@ async fn snapshot(
                     identity.as_ref().map(|(host, boot)| (host.as_str(), *boot)),
                     &directories,
                 );
-                let acp = matches!(record.launch.target, RecoveryTarget::Acp { .. });
+                let acp_model_source = match &record.launch.target {
+                    RecoveryTarget::Acp { options, .. } => Some(options.model_source),
+                    _ => None,
+                };
                 CliWorkbenchRecoverySession {
                     id: record.session_id,
                     project_id: scope.project_id().as_ref().to_owned(),
                     directory: record.launch.directory,
                     target: target_info(record.launch.target),
+                    acp_model_source,
                     auto_resume: record.auto_resume,
                     status,
                     previous_turn_interrupted: record.previous_turn_interrupted
                         || (matches!(
                             status,
                             Status::Ready | Status::WaitingForProcess | Status::Unavailable
-                        ) && (!record.reopened || acp)
+                        ) && (!record.reopened || acp_model_source.is_some())
                             && matches!(
                                 record.activity,
                                 Some(Activity::Working | Activity::NeedsInput)
@@ -724,6 +728,7 @@ fn session_info(
         ssh_surface: None,
         recent_request_ids: Vec::new(),
         target,
+        acp_model_source: None,
         state,
     }
 }

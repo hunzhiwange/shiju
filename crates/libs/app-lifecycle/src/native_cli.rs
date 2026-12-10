@@ -45,12 +45,21 @@ pub struct Recipe {
 }
 
 pub enum Channel {
-    Npm { source: NpmReleaseSource, allowed_scripts: Option<&'static str> },
+    Npm {
+        source: NpmReleaseSource,
+        allowed_scripts: Option<&'static str>,
+    },
     Archive(&'static [Archive]),
-    ArchiveWithNotices { releases: &'static [Archive], notices: &'static [&'static str] },
+    ArchiveWithNotices {
+        releases: &'static [Archive],
+        notices: &'static [&'static str],
+    },
     MacosBundle(MacosBundle),
+    TarBundle(TarBundle),
     Official(Official),
-    ExistingNative { releases: &'static [&'static str] },
+    ExistingNative {
+        releases: &'static [&'static str],
+    },
     /// Shipped with the authenticated ShiJu host. Only its updater may write it.
     HostRelease,
 }
@@ -60,6 +69,7 @@ impl Channel {
         match self {
             Self::Archive(releases) | Self::ArchiveWithNotices { releases, .. } => Some(releases),
             Self::MacosBundle(bundle) => Some(bundle.releases),
+            Self::TarBundle(bundle) => Some(bundle.releases),
             _ => None,
         }
     }
@@ -71,6 +81,12 @@ pub struct MacosBundle {
     pub path: &'static str,
     pub signing_requirement: &'static str,
     pub launcher: &'static [u8],
+}
+
+/// A complete CLI distribution in a tar.gz, ordered from newest to oldest.
+pub struct TarBundle {
+    pub releases: &'static [Archive],
+    pub tree_sha256: &'static [(&'static str, [u8; 32])],
 }
 
 /// Fixed artifact identity and the executable member approved for extraction.

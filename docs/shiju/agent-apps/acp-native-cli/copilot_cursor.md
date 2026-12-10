@@ -9,9 +9,9 @@
 
 ## Cursor · `cursor`
 
-- 官方 CLI 叫 Agent。Unix 安装器把 `agent` 和 `cursor-agent` 链接到同一个发行目录内的 `cursor-agent`。产品发现需要使用供应商专用入口 `cursor-agent`，以避开 Cursor 编辑器及其他程序的通用 `agent` 命令。[安装器](https://cursor.com/install) · [发行说明](https://prod.cursor.com/docs/release-notes) · [许可条款](https://cursor.com/terms-of-service)
+- 官方 CLI 叫 Agent。Unix 安装器把 `agent` 和 `cursor-agent` 链接到同一个发行目录内的 `cursor-agent`。发现使用供应商专用入口 `cursor-agent`，与 Cursor 编辑器及其他程序的通用 `agent` 命令区分。[安装器](https://cursor.com/install) · [发行说明](https://prod.cursor.com/docs/release-notes) · [许可条款](https://cursor.com/terms-of-service)
 - 两个 macOS arm64 官网归档在临时目录解包后用无凭据环境运行，输出分别为 `2026.11.11-b912975` 和 `2026.12.10-878bda3`。旧版 SHA-256 `2c60b58fb7d9a54c7cb9460f0cbb10d451d4af025d4451f252e5f1d956f8c66f` 与仓库已有发行审查记录一致。新版 SHA-256 `e0adaaa0b6b3779036f1350f0de76e4944fe7297b809581df3779ac418476bc9` 与供应商发布摘要一致。[旧版归档](https://downloads.cursor.com/lab/2026.11.11-b912975/darwin/arm64/agent-cli-package.tar.gz) · [新版摘要](https://downloads.cursor.com/lab/2026.12.10-878bda3/darwin/arm64/agent-cli-package.tar.gz.sha256)
-- 官方入口依赖同目录的 Node、JavaScript 与工作进程。共用归档执行器当前提取单个文件，升级判断只接受稳定 SemVer。两次独立版本探针属于制品验证。共用入口的首装、升级、归属和权限验收仍待实现。定向用例覆盖 `cursor` 和 `agent` 不被归为该产品。
+- 官方入口依赖同目录的 Node、JavaScript 与工作进程。首轮的独立版本探针用于验证制品。后续整包首装、升级和权限验收见文末。定向用例覆盖 `cursor` 和 `agent` 两种同名干扰。
 
 ## Droid · `droid`
 
@@ -33,7 +33,7 @@
 | 产品 | 官方发行 | 本任务执行宿主 |
 | --- | --- | --- |
 | Copilot | macOS、Linux、Windows 的 npm 包含 arm64/x64 依赖 | Darwin arm64 |
-| Cursor | macOS、Linux、Windows 有独立安装入口 | Darwin arm64 仅校验制品及版本 |
+| Cursor | macOS、Linux、Windows 有独立安装入口 | 首轮 Darwin ARM64 校验制品及版本 |
 | Droid | macOS、Linux、Windows 的 npm 包含 arm64/x64 依赖及 x64 baseline | Darwin arm64 |
 | Kiro | macOS universal、Linux arm64/x64、Windows x64 从官方索引确认 | Darwin arm64 |
 
@@ -60,7 +60,7 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p app-uninstall --lib official_na
 | 产品 | 首装与升级后回读 | 权限与同版本结果 |
 | --- | --- | --- |
 | Copilot | 首轮 npm 安装后，探针拒绝了 `GitHub Copilot CLI 1.0.123.` 末尾的句号。修复共用探针后，复验通过 `1.0.123 → 1.0.124` | 拒绝同版升级、外部入口 ID 和缺少写授权的升级 |
-| Cursor | 共用发行查询返回 `Unsupported`，隔离归档直接读回两版 | 共用生命周期首装、升级与同版结果均未验收 |
+| Cursor | 首轮发行查询返回 `Unsupported`，隔离归档直接读回两版 | 后续四个 Unix 目标的完整验收见文末 |
 | Droid | 首轮通过 `1.30.0 → 1.31.0` | 拒绝同版升级、外部入口 ID 和缺少写授权的升级 |
 | Kiro | 首轮首装回读 `3.10.0`，升级下载中断。单项复验通过 `3.10.0 → 3.10.1` | 保留外部符号链接目标，拒绝外部、其他产品及其他宿主 ID，拒绝无写授权和同版升级 |
 
@@ -103,7 +103,7 @@ cargo test -j 1 -p app-uninstall --lib --locked --target aarch64-unknown-linux-g
 "$test_bin" official_native_cli_copilot_cursor_ --ignored --skip official_native_cli_copilot_cursor_cursor --test-threads=1
 ```
 
-构建退出 0，测试程序 SHA-256 为 `44c6204a98b2fe7dde873a2d82833e98d17ee74d1bd7f33a5ae033395ac19cda`。本地组 4 项通过，官方组 3 项通过，两组退出码均为 0。官方组用时 71.54 秒。Copilot `1.0.123 → 1.0.124`，Droid `1.30.0 → 1.31.0`，Kiro `3.10.0 → 3.10.1` 均完成隔离首装、升级、同一安装 ID 回读和拒绝同版更新。Cursor 仍跳过正式用例。[Copilot ARM64 发行](https://registry.npmjs.org/@github%2fcopilot-linux-arm64/1.0.124) · [Droid ARM64 发行](https://registry.npmjs.org/@factory%2fcli-linux-arm64/1.31.0)
+构建退出 0，测试程序 SHA-256 为 `44c6204a98b2fe7dde873a2d82833e98d17ee74d1bd7f33a5ae033395ac19cda`。本地组 4 项通过，官方组 3 项通过，两组退出码均为 0。官方组用时 71.54 秒。Copilot `1.0.123 → 1.0.124`，Droid `1.30.0 → 1.31.0`，Kiro `3.10.0 → 3.10.1` 均完成隔离首装、升级、同一安装 ID 回读和拒绝同版更新。该轮跳过 Cursor 正式用例，整包复验见文末。[Copilot ARM64 发行](https://registry.npmjs.org/@github%2fcopilot-linux-arm64/1.0.124) · [Droid ARM64 发行](https://registry.npmjs.org/@factory%2fcli-linux-arm64/1.31.0)
 
 ## Linux x64 补验
 
@@ -128,3 +128,61 @@ cargo test -j 1 -p app-uninstall --lib --locked --target x86_64-unknown-linux-gn
 - Copilot 在用户态容器首装 `1.0.123` 后已读回受管入口的版本，但外部符号链接入口的状态回读版本为空。单项复验再次失败，退出 101，0 项通过、1 项失败。独立诊断使用同版官方包，首次直接入口耗时 2.45 秒，随后两个外部入口探测耗时 0.97 秒和 0.98 秒，均退出 0。共用状态探测时限为 2 秒。Linux x64 暂开放只读发现，正式升级验收未完成。[x64 发行](https://registry.npmjs.org/@github%2fcopilot-linux-x64/1.0.123)
 
 启用只读配方后，复用槽位 1 重新构建并在同一 x64 用户态容器运行本地组。新 ELF 的 SHA-256 为 `fa3fee400b78d6a25d82b9921b0148039a45126e0a0bdd0a697887739c20485e`。构建和本地组均退出 0，4 项通过。Copilot 用例验证发现、拒绝安装与升级以及保留既有入口。Droid 与 Kiro 的成功正式验收沿用上面的结果。
+
+
+## Cursor 整包首装与升级
+
+官方 Unix 安装器确认 `2026.12.10-bbb5732` 为新构建，选择此前已审的 `2026.12.10-878bda3` 作首装。同一天的两个构建按已审核的发行顺序比较。网关逐个平台使用固定归档地址，校验供应商公布的 SHA-256、启动文件 SHA-256 与完整文件树摘要。[Cursor 官方 Unix 安装脚本](https://cursor.com/install)
+
+归档解包只允许发行目录内的普通文件和目录，拒绝绝对路径、父路径、重复条目、所有归档链接与设备文件。只保留普通文件的读取和执行需要，文件与目录均限制为所有者访问。在私有目录完成整树校验、原生版本探测及探测后复验，才原子切换受管入口。新入口复验失败会恢复旧链接。旧目录保留给已经启动、仍需要同版本组件的进程。
+
+| 目标 | `878bda3` 官方归档 SHA-256 | `bbb5732` 官方归档 SHA-256 |
+| --- | --- | --- |
+| macOS ARM64 | `e0adaaa0b6b3779036f1350f0de76e4944fe7297b809581df3779ac418476bc9` | `cf50ffd75dd14682be97ccb03c7482c683afeab02b482fb9cee70cfb5602637f` |
+| macOS x64 | `1c2b3f8b08ab66bc141a13cc4625592b20010f611ca7a0f6520e1d3f227da7f9` | `3a872d61bac269dac38c68c37ab735d2a496ceced73423b6407f690b3a6af95d` |
+| Linux ARM64 | `7bbcc2c2a3841e71bcab95ea8f209a9ab2b6fd3d6058ec108205b2266eac4e21` | `867102a8c063f1dff9333c443eb7f04a4c3a446bae9a4f03227d63afa70395cc` |
+| Linux x64 | `e825944a69de0fdc769255a6eecd45c59f803b079019113eb8c2384b9ea2fa5b` | `05cc4609d415b89d2ef087739d98c08c1cef8e01f96ffaf8ead766bab7794df5` |
+
+### macOS ARM64
+
+2026-12-11 的首轮基线使用 `native_cli_copilot_cursor_cursor` 筛选，退出 101，1 项失败，未注册 `cursor-agent`。实现后本地组退出 0，6 项通过，覆盖拒绝恶意路径和链接、坏制品留下旧入口、同日构建的升级顺序。官方用例退出 0，1 项通过，用时 50.93 秒。实际首装回读 `2026.12.10-878bda3`，升级同一安装 ID 后回读 `2026.12.10-bbb5732`。拒绝同版请求、无写授权、其他宿主或产品的安装 ID，以及外部入口覆盖。复用槽位 2，两个 Cargo 缓存变量均指向 `target/rust-slot-2` 的绝对路径。
+
+```sh
+cargo test --locked -j 1 -p app-uninstall --lib native_cli_copilot_cursor_ -- --skip official_native_cli_copilot_cursor_ --test-threads=1
+cargo test --locked -j 1 -p app-uninstall --lib official_native_cli_copilot_cursor_cursor -- --ignored --nocapture --test-threads=1
+```
+
+同一槽位的 ARM64 测试程序另以 `native_cli_agents_binary_ --skip official_native_cli_agents_binary_ --test-threads=1` 回归既有归档等通道，5 项通过，退出 0。随后补充同一宿主、同一实际入口分别生成 Cursor 与 Droid 安装 ID 的断言，以正确的新版 Cursor 请求携带 Droid 安装 ID，预览拒绝。重跑本地组 6 项通过，退出 0。
+
+### macOS x64
+
+在 Apple Silicon 上通过 Rosetta 执行。两版官方归档先校验 SHA-256，再从隔离目录用 x64 入口运行 `--version`。旧版回读耗时 30.99 秒，新版耗时 15.52 秒。Cursor 在 x64 macOS 的状态探测和安装后验均使用 45 秒上限。[macOS x64 官方新版摘要](https://downloads.cursor.com/lab/2026.12.10-bbb5732/darwin/x64/agent-cli-package.tar.gz.sha256)
+
+macOS 27.0，Node.js 24.22.3 报告 `x64`。槽位 3 的两个 Cargo 缓存变量均指向 `target/rust-slot-3` 的绝对路径。定向 6 项通过，退出 0。官方 1 项通过，退出 0，用时 78.06 秒。受管首装回读 `2026.12.10-878bda3`，同一安装 ID 升级后回读 `2026.12.10-bbb5732`。同版升级、跨宿主或跨产品 ID 和外部入口覆盖均被拒绝，撤去宿主写授权后安装及更新均不可用。
+
+```sh
+cargo test --locked -j 1 -p app-uninstall --lib --target x86_64-apple-darwin native_cli_copilot_cursor_ -- --skip official_native_cli_copilot_cursor_ --test-threads=1
+cargo test --locked -j 1 -p app-uninstall --lib --target x86_64-apple-darwin official_native_cli_copilot_cursor_cursor -- --ignored --nocapture --test-threads=1
+```
+
+### Linux ARM64
+
+复用 Debian 12 原生 ARM64 容器，以普通用户在临时前缀执行。LinuxKit 7.0.14、glibc 2.36，Node.js 24.22.3 报告 `arm64`。构建复用槽位 3，两个 Cargo 缓存变量均指向 `target/rust-slot-3` 的绝对路径。构建退出 0，测试程序 SHA-256 为 `868e3bfbd09a0b21d68b7f36ff0bd33dc45eb8466cc0b612ceaaaecd283b95ed`。本地 6 项与官方 1 项均通过，退出码均为 0。官方用例用时 24.39 秒，首装和升级回读 `2026.12.10-878bda3 → 2026.12.10-bbb5732`，安装 ID 不变，拒绝同版与越权请求并保留外部入口。[Linux ARM64 官方新版摘要](https://downloads.cursor.com/lab/2026.12.10-bbb5732/linux/arm64/agent-cli-package.tar.gz.sha256)
+
+```sh
+cargo test --locked -j 1 -p app-uninstall --lib --target aarch64-unknown-linux-gnu --no-run --message-format=json-render-diagnostics
+"$test_bin" native_cli_copilot_cursor_ --skip official_native_cli_copilot_cursor_ --test-threads=1
+"$test_bin" official_native_cli_copilot_cursor_cursor --ignored --nocapture --test-threads=1
+```
+
+### Linux x64
+
+复用 Ubuntu 22.04 x64 编译容器和槽位 1，两个 Cargo 缓存变量均指向 `target/rust-slot-1` 的绝对路径。客机内核 `5.15.0-203-generic`、glibc 2.35，以普通用户在临时前缀运行，Node.js 24.22.3 报告 `x64`。首轮构建退出 0，主机和 Ubuntu 22.04 系统客机的测试程序 SHA-256 均为 `fc0580f05af691a12a9ba1538fcbc5c5910798da3ae400886cf24017b66f35ab`。本地 6 项通过，退出 0。正式首轮退出 101，1 项失败，首装版本探测返回 `ProbeFailed { reason: TimedOut }`。在同一客机独立核验两版归档摘要后，旧版、新版分别用 9.09 秒和 9.30 秒读回版本。Cursor 在 Linux x64 的状态探测和安装后验使用 20 秒上限。[Linux x64 官方新版摘要](https://downloads.cursor.com/lab/2026.12.10-bbb5732/linux/x64/agent-cli-package.tar.gz.sha256)
+
+```sh
+cargo test --locked -j 1 -p app-uninstall --lib --target x86_64-unknown-linux-gnu --no-run --message-format=json-render-diagnostics
+./app_uninstall native_cli_copilot_cursor_ --skip official_native_cli_copilot_cursor_ --test-threads=1
+./app_uninstall official_native_cli_copilot_cursor_cursor --ignored --nocapture --test-threads=1
+```
+
+复验构建退出 0，主机与客机的 ELF SHA-256 均为 `1f36960f7628dc6a1ba7ec94fdebe4e2c951ae851df9ca2ac084924dd0897f2b`。定向 6 项和官方 1 项均通过，退出码均为 0。官方用例用时 228.06 秒，首装回读 `2026.12.10-878bda3`，同一安装 ID 升级后回读 `2026.12.10-bbb5732`，拒绝同版和跨宿主、跨产品的请求，保留外部入口。无写授权时安装及更新均不可用。

@@ -1,5 +1,5 @@
 use super::*;
-use app_lifecycle::native_cli::{Archive, MacosBundle, Official, Recipe};
+use app_lifecycle::native_cli::{Archive, MacosBundle, Official, Recipe, TarBundle};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
@@ -9,6 +9,8 @@ use std::{
 
 #[path = "local_native_cli_existing_native.rs"]
 mod existing_native;
+#[path = "local_native_cli_tar_bundle.rs"]
+mod tar_bundle;
 pub(in crate::local) use existing_native::owns_hermes;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -49,6 +51,9 @@ pub(super) fn owns_path(recipe: &Recipe, prefix: &Path) -> bool {
     if matches!(recipe.channel, Channel::ExistingNative { .. }) {
         return existing_native::owns(recipe.app, prefix, &path);
     }
+    if let Channel::TarBundle(bundle) = &recipe.channel {
+        return tar_bundle::owned_version(bundle, prefix, &path).is_some();
+    }
     if let Channel::Archive(archives) = &recipe.channel {
         return digest(&path)
             .is_ok_and(|hash| archives.iter().any(|release| release.executable_sha256 == hash));
@@ -76,10 +81,16 @@ fn owns(recipe: &Recipe, prefix: &Path, inst: &AppInstallation) -> bool {
     if matches!(recipe.channel, Channel::ExistingNative { .. }) {
         return existing_native::owns(recipe.app, prefix, &path);
     }
+    if let Channel::TarBundle(bundle) = &recipe.channel {
+        return inst.version.as_deref().is_some_and(|observed| {
+            tar_bundle::owned_version(bundle, prefix, &path) == Some(observed)
+        });
+    }
     recipe.channel.archives().is_some_and(|archives| {
         archives.iter().any(|archive| {
-            inst.version.as_deref().map(archive_version) == Some(archive.version)
-                && owns_archive(recipe, archive, prefix, &path)
+            inst.version.as_deref().is_some_and(|observed| {
+                archive_version(&recipe.channel, observed) == archive.version
+            }) && owns_archive(recipe, archive, prefix, &path)
         })
     })
 }
@@ -145,25 +156,18 @@ pub(super) fn status(
             inst
         });
     let empty = checked_bin(prefix, false).is_ok() && absent(&bin_path(recipe, prefix));
-    let current = known
+    let observed = known
         .as_ref()
         .filter(|inst| inst.runtime_status == AppInstallationRuntimeStatus::Runnable)
-        .and_then(|inst| inst.version.as_deref())
-        .and_then(|version| {
-            stable_version(if recipe.channel.archives().is_some() {
-                archive_version(version)
-            } else {
-                version
-            })
-        });
+        .and_then(|inst| inst.version.as_deref());
+    let current = observed.and_then(stable_version);
     let (install, update) = if let Some(archives) = recipe.channel.archives() {
         (
             empty && !archives.is_empty(),
-            current.is_some_and(|version| {
+            observed.is_some_and(|version| {
                 archives
                     .iter()
-                    .filter_map(|archive| stable_version(archive.version))
-                    .any(|candidate| candidate > version)
+                    .any(|archive| archive_is_newer(&recipe.channel, archive.version, version))
             }),
         )
     } else if let Channel::ExistingNative { releases } = &recipe.channel
@@ -194,8 +198,26 @@ fn stable_version(raw: &str) -> Option<impl Ord + use<>> {
 }
 
 // An archive's byte identity pins the build independently of its release version.
-fn archive_version(observed: &str) -> &str {
-    observed.split_once('+').map_or(observed, |(release, _)| release)
+fn archive_version<'a>(channel: &Channel, observed: &'a str) -> &'a str {
+    if matches!(channel, Channel::TarBundle(_)) {
+        observed
+    } else {
+        observed.split_once('+').map_or(observed, |(release, _)| release)
+    }
+}
+
+fn archive_is_newer(channel: &Channel, candidate: &str, installed: &str) -> bool {
+    if let Channel::TarBundle(bundle) = channel {
+        // Cursor can ship multiple builds on one day. Hash suffixes have no
+        // chronological meaning, so compare their reviewed release positions.
+        let position =
+            |version| bundle.releases.iter().position(|release| release.version == version);
+        return matches!((position(candidate), position(installed)), (Some(a), Some(b)) if a < b);
+    }
+    matches!(
+        (stable_version(candidate), stable_version(archive_version(channel, installed))),
+        (Some(candidate), Some(installed)) if candidate > installed
+    )
 }
 
 pub(super) fn preview(
@@ -225,14 +247,15 @@ pub(super) fn preview(
         }
         (channel, AppActionTarget::NativeCliVersion { version, installation_id }) => {
             let archives = channel.archives().ok_or("incompatible reviewed native CLI target")?;
-            let selected = stable_version(version)
-                .filter(|_| archives.iter().any(|archive| archive.version == version))
-                .ok_or("requested release has no reviewed archive")?;
-            if let Some(previous) = known
+            if !archives.iter().any(|archive| archive.version == version)
+                || (!matches!(channel, Channel::TarBundle(_)) && stable_version(version).is_none())
+            {
+                return Err("requested release has no reviewed archive".into());
+            }
+            if known
                 .as_ref()
                 .and_then(|inst| inst.version.as_deref())
-                .and_then(|version| stable_version(archive_version(version)))
-                && previous >= selected
+                .is_some_and(|previous| !archive_is_newer(channel, version, previous))
             {
                 return Err("select a newer native CLI version".into());
             }
@@ -280,12 +303,18 @@ pub(super) fn run(
     match &recipe.channel {
         Channel::Archive(archives)
         | Channel::ArchiveWithNotices { releases: archives, .. }
-        | Channel::MacosBundle(MacosBundle { releases: archives, .. }) => {
+        | Channel::MacosBundle(MacosBundle { releases: archives, .. })
+        | Channel::TarBundle(TarBundle { releases: archives, .. }) => {
             let archive = archives
                 .iter()
                 .find(|release| Some(release.version) == plan.version.as_deref())
                 .ok_or("requested release has no reviewed archive")?;
-            let timeout = if matches!(recipe.channel, Channel::MacosBundle(_)) { 300 } else { 120 };
+            let timeout =
+                if matches!(recipe.channel, Channel::MacosBundle(_) | Channel::TarBundle(_)) {
+                    300
+                } else {
+                    120
+                };
             install_archive(recipe, archive, plan, write, |archive, path| {
                 download(archive, path, Duration::from_secs(timeout))
             })
@@ -545,16 +574,19 @@ fn install_archive(
     } else {
         None
     };
-    let persistent = bundle.is_some() || notices.is_some();
+    let persistent =
+        bundle.is_some() || notices.is_some() || matches!(recipe.channel, Channel::TarBundle(_));
     let stage = tempfile::Builder::new()
         .prefix(if persistent { BUNDLE_PREFIX } else { ".tmp" })
         .tempdir_in(&write.prefix)
         .map_err(|_| "reviewed release staging unavailable")?;
     let data = stage.path().join("artifact");
-    let binary = stage.path().join(recipe.executable);
+    let mut binary = stage.path().join(recipe.executable);
     fetch(archive, &data)?;
     if let Some(bundle) = bundle {
         extract_bundle(archive, bundle, &data, &binary, stage.path())?;
+    } else if let Channel::TarBundle(bundle) = &recipe.channel {
+        binary = tar_bundle::extract(archive, bundle, &data, &stage.path().join(BUNDLE_PAYLOAD))?;
     } else {
         extract_executable(archive, &data, &binary)?;
         if let Some(notices) = notices {
@@ -570,16 +602,26 @@ fn install_archive(
         fs::remove_file(&data).map_err(|_| "reviewed archive download cleanup failed")?;
     }
     let probe = |path: &Path| {
-        if recipe.app == AppId::Harn && cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-            observed_version_with_timeout(path, write, read::HARN_INTEL_PROBE_TIMEOUT)
-        } else {
-            observed_version(path, write)
+        let timeout = match recipe.app {
+            AppId::Cursor => read::cursor_probe_timeout(),
+            AppId::Harn if cfg!(all(target_os = "macos", target_arch = "x86_64")) => {
+                Some(read::HARN_INTEL_PROBE_TIMEOUT)
+            }
+            _ => None,
+        };
+        match timeout {
+            Some(timeout) => observed_version_with_timeout(path, write, timeout),
+            None => observed_version(path, write),
         }
     };
-    if archive_version(&probe(&binary)?) != archive.version {
+    if archive_version(&recipe.channel, &probe(&binary)?) != archive.version {
         return Err("reviewed executable version did not match".into());
     }
+    if let Channel::TarBundle(bundle) = &recipe.channel {
+        tar_bundle::verify(archive, bundle, &stage.path().join(BUNDLE_PAYLOAD), &binary)?;
+    }
     check_cancellation()?;
+    checked_bin(&write.prefix, false)?;
     let entry = bin_path(recipe, &write.prefix);
     let backup = stage.path().join("previous-entry");
     if let Some(previous) = &plan.previous {
@@ -603,7 +645,9 @@ fn install_archive(
     } else {
         fs::hard_link(&binary, &entry).map_err(|_| "reviewed executable activation failed")?;
     }
-    if probe(&entry).as_deref().map(archive_version) != Ok(archive.version) {
+    if probe(&entry).as_deref().map(|observed| archive_version(&recipe.channel, observed))
+        != Ok(archive.version)
+    {
         let restored = if plan.previous.is_some() {
             fs::rename(&backup, &entry)
         } else {

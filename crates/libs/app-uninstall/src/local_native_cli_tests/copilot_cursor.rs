@@ -110,6 +110,7 @@ fn native_cli_copilot_cursor_cursor() {
     let status = fixture.status(AppId::Cursor);
     assert!(status.installations.is_empty());
     assert!(status.managed_installation.is_none());
+    assert_install_slot(&fixture, AppId::Cursor, "cursor-agent", "2026.12.10-878bda3");
 }
 
 #[test]
@@ -173,9 +174,9 @@ fn official_archive(app: AppId, cli: &str, first: &str, second: &str) {
 }
 
 #[test]
-#[ignore = "requires gateway support for the official Cursor CLI bundle"]
+#[ignore = "downloads both official Cursor bundles and executes them in a temporary prefix"]
 fn official_native_cli_copilot_cursor_cursor() {
-    official_archive(AppId::Cursor, "cursor-agent", "2026.11.11-b912975", "2026.12.10-878bda3");
+    official_archive(AppId::Cursor, "cursor-agent", "2026.12.10-878bda3", "2026.12.10-bbb5732");
 }
 
 #[test]

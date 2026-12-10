@@ -160,6 +160,17 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Harn's first Intel launch can spend over 20 seconds in Rosetta translation.
 pub const HARN_INTEL_PROBE_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// Allow Cursor's bundled runtime to start on Intel Rosetta and Linux x64 guests.
+pub const fn cursor_probe_timeout() -> Option<Duration> {
+    if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some(Duration::from_secs(45))
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(Duration::from_secs(20))
+    } else {
+        None
+    }
+}
+
 pub fn native_cli_entry(app: AppId) -> Option<vw_api_app_identity::AppCatalogEntry> {
     app_catalog::acp_projection::catalog_with_acp().into_iter().map(|app| app.metadata).find(
         |entry| {
@@ -201,6 +212,10 @@ pub fn read_native_cli_where(
     read_cli(entry.id, command, env, include_applications, accepts, |path| {
         if entry.id == AppId::Junie {
             version::probe_junie_version(path, Duration::from_secs(5), &env.home, &paths)
+        } else if entry.id == AppId::Cursor
+            && let Some(timeout) = cursor_probe_timeout()
+        {
+            version::probe_host_version(path, timeout, &env.home, &paths)
         } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
             // First launch of a large Intel executable can include Rosetta translation.
             let timeout = match entry.id {

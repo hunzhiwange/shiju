@@ -87,7 +87,9 @@ pub(super) fn view<'a>(
     );
     let header_name = name.clone();
     let header = responsive(move |size| {
-        let navigation = project_navigation(app, i18n, path, &header_name, selected);
+        let navigation = project_navigation(
+            app, i18n, path, &header_name, selected, size.width < 550.0,
+        );
         let mut actions = project_actions(app, i18n, path, selected);
         if !show_sidebar {
             actions = actions.push(super::work_sidebar::work_buttons(app, i18n));
@@ -116,6 +118,7 @@ fn project_navigation<'a>(
     path: &str,
     name: &str,
     selected: WorkProjectTab,
+    narrow: bool,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
     let count = board.task_board_tasks.iter().filter(|task| !task.deleted && !task.archived).count();
@@ -141,13 +144,12 @@ fn project_navigation<'a>(
     .spacing(5)
     .align_y(Alignment::Center)
     .wrap();
-    let mut header = row![title].spacing(5).align_y(Alignment::Center);
+    let mut header = row![title, tabs].spacing(5).align_y(Alignment::Center);
     if let Some(view) = saved.filter(|_| !name_editing) {
         header = header.push(super::work_display::saved_view_title(app, i18n, view, true));
     }
-    let header = header.push(tabs);
-    if selected == WorkProjectTab::Tasks && !board.work_editor_open {
-        super::work_filter_bar::with_controls(app, i18n, header, saved, None)
+    if selected == WorkProjectTab::Tasks {
+        super::work_filter_bar::with_controls(app, i18n, header, saved, None, narrow)
     } else {
         header.wrap().vertical_spacing(5).into()
     }
@@ -179,7 +181,7 @@ fn project_actions<'a>(
         } else {
             project_action_hint(trigger, i18n.__("显示设置"), None)
         };
-        super::work_display::view_controls(app, i18n).push(display)
+        row![display].spacing(6).align_y(Alignment::Center)
     } else {
         row![]
     };

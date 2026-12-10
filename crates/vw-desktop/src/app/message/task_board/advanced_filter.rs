@@ -42,7 +42,6 @@ fn change(app: &mut App, action: Action) -> Result<Task<Message>, Feedback> {
         board.work_advanced_filter =
             Some(WorkAdvancedFilterDraft { simple, group, editing: None, menu: None });
         board.work_toolbar_menu = Some(WorkToolbarMenu::AdvancedFilter);
-        board.work_editor_open = false;
         board.work_filter_field = None;
         return Ok(Task::none());
     }

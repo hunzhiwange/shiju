@@ -81,7 +81,6 @@ fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> 
     app.task_board.work_sidebar_opening_task = None;
     let close_detail = close_task_detail(app);
     app.task_board.switch_work_view(BuiltinWorkView::AllTasks);
-    app.task_board.work_editor_open = false;
     let open = if same_board {
         iced::Task::none()
     } else if same_project {
@@ -374,10 +373,8 @@ pub fn update(
             | TaskBoardMessage::OpenSavedWorkView(_)
             | TaskBoardMessage::DuplicateWorkView
             | TaskBoardMessage::DeleteWorkView
-            | TaskBoardMessage::SaveWorkView(_)
             | TaskBoardMessage::SaveWorkFilterAsView
             | TaskBoardMessage::CreateWorkView
-            | TaskBoardMessage::ApplyWorkFilter
             | TaskBoardMessage::ApplyQuickWorkFilter
             | TaskBoardMessage::ApplyWorkFilterCalendar
             | TaskBoardMessage::AdvancedWorkFilter(
@@ -1023,7 +1020,6 @@ fn update_with_parent(
             let board = &mut app.task_board;
             if board.work_project.is_none() {
                 board.switch_work_view(BuiltinWorkView::AllTasks);
-                board.work_editor_open = false;
                 board.work_sidebar_projects.entry(path.clone()).or_default();
                 board.work_project = Some(WorkProjectView::default());
             }

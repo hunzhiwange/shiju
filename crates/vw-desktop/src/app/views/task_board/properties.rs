@@ -340,7 +340,7 @@ pub(super) fn task_editor<'a>(
     )
 }
 
-pub(super) fn filter_property_control<'a>(app: &'a App, property: &'a Property) -> Element<'a, Message> {
+fn filter_property_control<'a>(app: &'a App, property: &'a Property) -> Element<'a, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let value = app.task_board.work_property_values.get(&property.id);
     let change = move |value| TaskBoardMessage::WorkViewPropertyChanged(property.id.clone(), value);
@@ -422,53 +422,21 @@ pub(super) fn filter_value_label(
     }
 }
 
-pub(super) fn filter_editor(app: &App) -> Element<'_, Message> {
+pub(super) fn missing_filter_property(app: &App, i18n: I18n, id: &str) -> Element<'static, Message> {
     let board = &app.task_board;
-    let i18n = I18n::new(app.general_settings.desktop_locale);
-    let mut fields = column![].spacing(8);
-    for property in &board.task_properties {
-        let name = if property.archived {
-            format!("{} · {}", property.name, i18n.__("已归档"))
-        } else {
-            property.name.clone()
-        };
-        fields = fields.push(
-            column![
-                text(name).size(13),
-                filter_property_control(app, property),
-            ]
-            .spacing(4),
-        );
+    let mut field = column![
+        text(i18n.__("属性已不存在")).size(13).style(settings_muted_text_style)
+    ]
+    .spacing(4);
+    if board.work_property_values.contains_key(id) {
+        field = field.push(clear(
+            i18n,
+            TaskBoardMessage::WorkViewPropertyChanged(id.to_owned(), None),
+            true,
+        ));
     }
-    let filtered = board.work_property_values.keys().chain(board.work_unset_properties.iter())
-        .collect::<std::collections::BTreeSet<_>>();
-    for id in filtered {
-        if !board.task_properties.iter().any(|property| &property.id == id) {
-            let mut field = column![text(i18n.__("属性已不存在")).size(13).style(settings_muted_text_style)].spacing(4);
-            if board.work_property_values.contains_key(id) {
-                field = field.push(clear(i18n, TaskBoardMessage::WorkViewPropertyChanged(id.clone(), None), true));
-            }
-            if board.work_unset_properties.contains(id) {
-                field = field.push(unset_choice(app, i18n, id));
-            }
-            fields = fields.push(field);
-        }
+    if board.work_unset_properties.contains(id) {
+        field = field.push(unset_choice(app, i18n, id));
     }
-    fields.into()
-}
-
-pub(super) fn filter_summary(app: &App) -> Element<'_, Message> {
-    let board = &app.task_board;
-    let i18n = I18n::new(app.general_settings.desktop_locale);
-    let filter = &board.work_filter;
-    let ids = filter.properties.keys().chain(filter.unset_properties.iter())
-        .collect::<std::collections::BTreeSet<_>>();
-    let filters = ids.into_iter().map(|id| {
-        let property = board.task_properties.iter().find(|property| &property.id == id);
-        let name =
-            property.map_or(i18n.__("属性已不存在"), |property| property.name.as_str());
-        let label = filter_value_label(i18n, property, filter.properties.get(id), filter.unset_properties.contains(id));
-        text(format!("{name} · {label}")).size(12).into()
-    });
-    row(filters).spacing(8).wrap().into()
+    field.into()
 }

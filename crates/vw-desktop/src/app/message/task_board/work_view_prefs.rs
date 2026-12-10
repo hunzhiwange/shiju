@@ -455,7 +455,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
     if app.task_board.work_prefs_project.as_ref() != Some(&project) {
         app.task_board.work_display_preferences = Default::default();
         app.task_board.switch_work_view(BuiltinWorkView::AllTasks);
-        app.task_board.work_editor_open = false;
         app.task_board.saved_work_views.clear();
         app.task_board.hidden_work_sidebar_views.clear();
         app.task_board.work_sidebar_show_counts = true;
@@ -542,7 +541,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                     select_saved_view(app, view);
                 }
                 app.task_board.work_view_name_editing = true;
-                app.task_board.work_editor_open = false;
             }
             TaskBoardMessage::EditWorkViewName | TaskBoardMessage::CancelWorkViewName => {
                 let board = &mut app.task_board;
@@ -591,12 +589,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 let hidden = prefs.hidden_sidebar_views.clone();
                 save(&path, &identity, prefs)?;
                 app.task_board.hidden_work_sidebar_views = hidden;
-            }
-            TaskBoardMessage::OpenWorkViewEditor | TaskBoardMessage::EditWorkView => {
-                let board = &mut app.task_board;
-                board.work_editor_open =
-                    matches!(message, TaskBoardMessage::EditWorkView) || !board.work_editor_open;
-                board.work_toolbar_menu = None;
             }
             TaskBoardMessage::WorkViewFieldChanged(field, value) => {
                 let target = match field {
@@ -662,9 +654,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                     unset.insert(id.clone());
                 }
             }
-            TaskBoardMessage::ApplyWorkFilter
-            | TaskBoardMessage::ApplyQuickWorkFilter
-            | TaskBoardMessage::ApplyWorkFilterCalendar => {
+            TaskBoardMessage::ApplyQuickWorkFilter | TaskBoardMessage::ApplyWorkFilterCalendar => {
                 if matches!(message, TaskBoardMessage::ApplyWorkFilterCalendar) {
                     let board = &mut app.task_board;
                     let Some(calendar) = board.work_date_calendar else {
@@ -683,9 +673,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                     }
                 }
                 let filter = filter(app)?;
-                if !matches!(message, TaskBoardMessage::ApplyWorkFilter) {
-                    app.task_board.work_toolbar_menu = None;
-                }
+                app.task_board.work_toolbar_menu = None;
                 app.task_board.task_board_selected_tasks.clear();
                 app.task_board.work_filter = filter;
             }
@@ -811,36 +799,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                     select_saved_view(app, view);
                 }
             }
-            TaskBoardMessage::SaveWorkView(copy) => {
-                let name = app.task_board.work_view_name.trim().to_owned();
-                if name.is_empty() {
-                    return Err("视图名称不能为空".into());
-                }
-                let filter = filter(app)?;
-                let id = if *copy {
-                    unique_id()
-                } else {
-                    app.task_board.selected_work_view.clone().ok_or("请先打开一个保存视图")?
-                };
-                let preset = current_work_preset(&app.task_board);
-                let display = current_work_display(app);
-                let view = SavedWorkView {
-                    id: id.clone(),
-                    name: name.clone(),
-                    filter: filter.clone(),
-                    display: Some(display.clone()),
-                    preset,
-                };
-                store_view(app, &project, &path, &identity, view)?;
-                let board = &mut app.task_board;
-                board.task_board_selected_tasks.clear();
-                board.work_view = preset.unwrap_or(BuiltinWorkView::AllTasks);
-                board.use_saved_work_display(Some(display));
-                board.selected_work_view = Some(id);
-                board.work_view_name = name;
-                board.work_view_name_editing = false;
-                board.work_filter = filter;
-            }
             TaskBoardMessage::DeleteWorkView => {
                 let id =
                     app.task_board.selected_work_view.as_ref().ok_or("请先打开一个保存视图")?;
@@ -894,9 +852,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
     })();
     let handled = matches!(
         message,
-        TaskBoardMessage::OpenWorkViewEditor
-            | TaskBoardMessage::EditWorkView
-            | TaskBoardMessage::CreateWorkView
+        TaskBoardMessage::CreateWorkView
             | TaskBoardMessage::DuplicateWorkView
             | TaskBoardMessage::EditWorkViewName
             | TaskBoardMessage::SaveWorkViewName
@@ -912,7 +868,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             | TaskBoardMessage::SetWorkFilterModulesExcluded(_)
             | TaskBoardMessage::WorkViewPropertyChanged(..)
             | TaskBoardMessage::ToggleWorkFilterUnsetProperty(_)
-            | TaskBoardMessage::ApplyWorkFilter
             | TaskBoardMessage::ApplyQuickWorkFilter
             | TaskBoardMessage::ToggleWorkFilterTaskType(_)
             | TaskBoardMessage::SetWorkFilterTaskTypeExcluded(_)
@@ -934,7 +889,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             | TaskBoardMessage::SaveWorkFilterAsView
             | TaskBoardMessage::ClearWorkFilter
             | TaskBoardMessage::OpenSavedWorkView(_)
-            | TaskBoardMessage::SaveWorkView(_)
             | TaskBoardMessage::DeleteWorkView
             | TaskBoardMessage::TogglePersonalTask(_)
             | TaskBoardMessage::TogglePinnedTask(_)

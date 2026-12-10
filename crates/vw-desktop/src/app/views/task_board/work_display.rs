@@ -36,7 +36,7 @@ pub(super) fn view(app: &App, narrow: bool, show_sidebar: bool) -> Element<'_, M
         .saved_work_views
         .iter()
         .find(|view| board.selected_work_view.as_ref() == Some(&view.id));
-    let mut actions = view_controls(app, i18n).push(display_action(app, i18n));
+    let mut actions = row![display_action(app, i18n)].spacing(6).align_y(Alignment::Center);
     if !show_sidebar && !compact {
         actions = actions.push(super::work_sidebar::work_buttons(app, i18n));
     }
@@ -46,23 +46,14 @@ pub(super) fn view(app: &App, narrow: bool, show_sidebar: bool) -> Element<'_, M
     } else {
         (Some(actions), None)
     };
-    let heading = if board.work_editor_open {
-        match inline_actions {
-            Some(actions) => row![container(title).width(Length::Fill), actions]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .into(),
-            None => title,
-        }
-    } else {
-        super::work_filter_bar::with_controls(
-            app,
-            i18n,
-            row![title].spacing(8).align_y(Alignment::Center),
-            saved_view,
-            inline_actions,
-        )
-    };
+    let heading = super::work_filter_bar::with_controls(
+        app,
+        i18n,
+        row![title].spacing(8).align_y(Alignment::Center),
+        saved_view,
+        inline_actions,
+        narrow,
+    );
     let mut toolbar = column![heading].spacing(8);
     if compact {
         toolbar = toolbar.push(
@@ -117,19 +108,6 @@ fn display_action(app: &App, i18n: I18n) -> Element<'_, Message> {
     toolbar_popup(anchor, display_options(app, i18n), menu)
 }
 
-pub(super) fn view_controls<'a>(app: &'a App, i18n: I18n) -> Row<'a, Message> {
-    let mut actions = row![].spacing(6).align_y(Alignment::Center);
-    if app.task_board.work_editor_open {
-        actions = actions.push(
-            button(text(i18n.__("关闭编辑")).size(13))
-                .padding([6, 10])
-                .style(|theme, status| settings_segment_button_style(theme, status, true))
-                .on_press(TaskBoardMessage::OpenWorkViewEditor.into()),
-        );
-    }
-    actions
-}
-
 fn task_content<'a>(app: &'a App, mut content: Column<'a, Message>) -> Element<'a, Message> {
     let board = &app.task_board;
     if board.work_project.is_none() && board.work_projects_load_failed {
@@ -150,9 +128,6 @@ fn task_content<'a>(app: &'a App, mut content: Column<'a, Message>) -> Element<'
             container(text(i18n.__("正在加载任务…")).size(12).style(settings_muted_text_style))
                 .padding([5, 8]),
         );
-    }
-    if app.task_board.work_editor_open {
-        content = content.push(container(super::work_view_editor::view(app)).padding([10, 14]));
     }
     content
         .push(
@@ -237,9 +212,14 @@ pub(super) fn saved_view_title<'a>(
 
 fn view_menu(i18n: I18n) -> Element<'static, Message> {
     let items = [
-        (Icon::Sliders, "编辑视图", TaskBoardMessage::EditWorkView),
+        (
+            Icon::Funnel,
+            "编辑视图",
+            TaskBoardMessage::ShowWorkToolbarMenu(Some(WorkToolbarMenu::Filter)),
+        ),
         (Icon::Pencil, "重命名", TaskBoardMessage::EditWorkViewName),
         (Icon::Copy, "创建副本", TaskBoardMessage::DuplicateWorkView),
+        (Icon::Trash, "删除视图", TaskBoardMessage::DeleteWorkView),
     ];
     container(
         column(items.into_iter().map(|(icon, label, action)| {

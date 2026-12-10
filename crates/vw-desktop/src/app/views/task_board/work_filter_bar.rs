@@ -18,7 +18,9 @@ use desktop_ui_controls::{
 use iced::widget::{Row, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Length, Padding};
 
-use super::work_filter_picker::{agent_choices, field_label, priority_label, priority_marker};
+use super::work_filter_picker::{
+    agent_choices, field_label, filter_fields, priority_label, priority_marker,
+};
 
 pub(super) fn with_controls<'a>(
     app: &'a App,
@@ -26,12 +28,13 @@ pub(super) fn with_controls<'a>(
     toolbar: Row<'a, Message>,
     saved: Option<&SavedWorkView>,
     actions: Option<Row<'a, Message>>,
+    narrow: bool,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
     let filter = &board.work_filter;
     let active = *filter != WorkViewFilter::default();
     let chips = if active { chips(app, i18n, filter) } else { Vec::new() };
-    let mut toolbar = toolbar.push(filter_menu(app, i18n, active, chips.len()));
+    let mut toolbar = toolbar.push(filter_menu(app, i18n, active, chips.len(), narrow));
     if active {
         toolbar = toolbar.push(
             button(container(text(i18n.__("重置")).size(13)).center_y(Length::Fill))
@@ -53,14 +56,14 @@ pub(super) fn with_controls<'a>(
                 .on_press(TaskBoardMessage::SaveAppliedWorkFilter.into()),
         );
     }
-    if !chips.is_empty()
+    if (active || has_changes)
         && app.navigation_tabs.project_path.is_some()
         && !board.work_view_name_editing
     {
         toolbar = toolbar.push(
             button(container(text(i18n.__("保存为视图")).size(13)).center_y(Length::Fill))
-                .height(26)
-                .padding([0, 8])
+                .height(32)
+                .padding([0, 9])
                 .style(move |theme, status| {
                     if has_changes {
                         super::style::quiet_action(theme, status)
@@ -91,7 +94,13 @@ pub(super) fn with_controls<'a>(
     content.into()
 }
 
-fn filter_menu(app: &App, i18n: I18n, active: bool, count: usize) -> Element<'_, Message> {
+fn filter_menu(
+    app: &App,
+    i18n: I18n,
+    active: bool,
+    count: usize,
+    narrow: bool,
+) -> Element<'_, Message> {
     let current = app.task_board.work_toolbar_menu;
     let open = matches!(current, Some(WorkToolbarMenu::Filter | WorkToolbarMenu::AdvancedFilter));
     let mut label = row![icon_svg(Icon::Funnel, 16.0).style(icon_btn_svg_style)]
@@ -112,7 +121,7 @@ fn filter_menu(app: &App, i18n: I18n, active: bool, count: usize) -> Element<'_,
             TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::Filter)).into(),
         );
     let popup = match current {
-        Some(WorkToolbarMenu::Filter) => super::work_filter_picker::view(app),
+        Some(WorkToolbarMenu::Filter) => super::work_filter_picker::view(app, narrow),
         Some(WorkToolbarMenu::AdvancedFilter) => super::work_filter_advanced::view(app, i18n),
         _ => {
             return tooltip(anchor, text(i18n.__("筛选")).size(12), tooltip::Position::Bottom)
@@ -132,20 +141,9 @@ fn filter_menu(app: &App, i18n: I18n, active: bool, count: usize) -> Element<'_,
 }
 
 fn chips(app: &App, i18n: I18n, filter: &WorkViewFilter) -> Vec<Element<'static, Message>> {
-    let mut fields = super::work_filter_picker::fields(app);
-    let properties = filter.properties.keys().chain(filter.unset_properties.iter())
-        .collect::<std::collections::BTreeSet<_>>();
-    for id in properties {
-        let field = WorkFilterField::Property(id.clone());
-        if !fields.iter().any(|(existing, _)| existing == &field) {
-            fields.push((field, Icon::Sliders));
-        }
-    }
-    fields.push((WorkFilterField::Advanced, Icon::Sliders));
-
     let workflow = app.task_board.task_board_settings.workflow()
         .or_else(|| desktop_task_model::task_workflow_by_id(DEFAULT_TASK_WORKFLOW_ID));
-    fields.into_iter().filter_map(|(field, icon)| {
+    filter_fields(app).into_iter().filter_map(|(field, icon)| {
         let label = value_summary(app, i18n, &field, filter)?;
         let value = match &field {
             WorkFilterField::TaskType => row(filter.task_types.iter().take(3).copied().map(task_type::icon))

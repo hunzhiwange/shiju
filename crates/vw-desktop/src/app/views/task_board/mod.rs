@@ -31,7 +31,6 @@ mod work_filter_picker;
 mod work_filter_scope;
 mod work_log;
 mod work_sidebar;
-mod work_view_editor;
 
 pub(in crate::app) use board::{detailed_task_visible, detailed_tasks};
 pub(in crate::app) use search::{SEARCH_INPUT_ID, with_search_modal};

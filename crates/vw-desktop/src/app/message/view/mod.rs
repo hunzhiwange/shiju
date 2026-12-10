@@ -1339,7 +1339,6 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
         || board.task_board_create_modal_open
         || board.task_board_settings_modal_open
         || board.work_view_name_editing
-        || board.work_editor_open
         || board.work_toolbar_menu.is_some()
         || board.work_sidebar_menu.is_some()
         || board.work_search.is_some()

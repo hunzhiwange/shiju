@@ -1,6 +1,6 @@
 use crate::app::components::system_settings_common::{
-    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_checkbox_style,
-    settings_divider, settings_muted_text_style, settings_panel_style, settings_segment_button_style,
+    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_divider,
+    settings_muted_text_style, settings_panel_style, settings_segment_button_style,
     settings_text_input, settings_text_input_style,
 };
 use crate::app::i18n::I18n;
@@ -15,7 +15,7 @@ use desktop_ui_controls::{
     overlays::SideOverlay, single_line_label::SingleLineLabel,
     system_settings_common::icons::icon_btn_svg_style,
 };
-use iced::widget::{button, checkbox, column, container, mouse_area, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, mouse_area, row, scrollable, text, text_input};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Shadow, Theme, Vector};
 use std::collections::{BTreeMap, HashMap};
 
@@ -32,7 +32,7 @@ pub(in crate::app) fn inherited_filter_query(app: &App, field: &WorkFilterField)
     }
 }
 
-pub(super) fn view(app: &App) -> Element<'_, Message> {
+pub(super) fn view(app: &App, narrow: bool) -> Element<'_, Message> {
     let board = &app.task_board;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let query = board.work_filter_query.trim().to_lowercase();
@@ -46,35 +46,60 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     ]
     .spacing(2)
     .align_y(Alignment::Center);
-    let footer = row![
-        menu_row(
+    let mut footer = row![].spacing(8).align_y(Alignment::Center);
+    let advanced_enabled = board
+        .work_filter
+        .advanced
+        .as_ref()
+        .is_some_and(|group| group.condition_count() > 0);
+    if !advanced_enabled {
+        footer = footer.push(menu_row(
             Icon::Sliders,
             i18n.__("切换到高级筛选").to_owned(),
             TaskBoardMessage::AdvancedWorkFilter(AdvancedWorkFilterAction::Open),
             false,
-        ),
+        ));
+    } else {
+        footer = footer.push(iced::widget::Space::new().width(Length::Fill));
+    }
+    let footer = footer.push(
         button(text(i18n.__("应用筛选")).size(13))
             .padding([6, 12])
             .style(primary_action_btn_style)
             .on_press(TaskBoardMessage::ApplyQuickWorkFilter.into()),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    let reset = menu_row(
-        Icon::ArrowCounterClockwise,
-        i18n.__("重置全部筛选").to_owned(),
-        TaskBoardMessage::ClearWorkFilter,
-        false,
     );
-    container(
-        column![
+    let content = match &board.work_filter_field {
+        Some(field) if narrow => {
+            let back = button(
+                row![
+                    icon_svg(Icon::ChevronLeft, 12.0).style(icon_btn_svg_style),
+                    text(i18n.__("返回")).size(12),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            )
+            .padding([5, 6])
+            .style(rounded_action_btn_style)
+            .on_press(TaskBoardMessage::DismissWorkFilterField(field.clone()).into());
+            let heading = row![back, SingleLineLabel::new(field_label(app, i18n, field), 13.0)]
+                .spacing(8)
+                .align_y(Alignment::Center);
+            column![
+                container(heading).padding([0, 7]),
+                field_controls(app, i18n, field, false),
+            ]
+        }
+        _ => column![
             container(search).padding([0, 12]),
             settings_divider(),
-            scroll_options(field_list(app, i18n, &query), 350),
-            settings_divider(),
-            container(column![footer, reset].spacing(2)).padding([0, 7]),
-        ]
-        .spacing(5),
+            scroll_options(field_list(app, i18n, &query, narrow), 350),
+        ],
+    };
+    container(
+        content
+            .push(settings_divider())
+            .push(container(footer).padding([2, 7]))
+            .spacing(5),
     )
     .width(304)
     .padding([6, 0])
@@ -118,24 +143,32 @@ pub(super) fn scroll_options<'a>(options: Element<'a, Message>, height: u32) -> 
     .into()
 }
 
-fn field_panel<'a>(app: &'a App, i18n: I18n, field: &WorkFilterField) -> Element<'a, Message> {
+fn field_controls<'a>(
+    app: &'a App,
+    i18n: I18n,
+    field: &WorkFilterField,
+    show_title: bool,
+) -> Element<'a, Message> {
     let query = &app.task_board.work_filter_value_query;
-    let header = match field {
-        WorkFilterField::TaskType => task_type_operator(app, i18n),
-        WorkFilterField::Status => status_operator(app, i18n),
-        WorkFilterField::Priority => priority_operator(app, i18n),
-        WorkFilterField::Scope(scope) => scope_operator(app, i18n, *scope),
-        WorkFilterField::Label => label_operator(app, i18n),
-        WorkFilterField::Module => module_operator(app, i18n),
-        _ => match field.version_field() {
-            Some(version) => release_operator(app, i18n, version),
-            None => text(field_label(app, i18n, field))
-                .size(13)
-                .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
-                .into(),
-        },
+    let mut header = column![].spacing(5);
+    let operator = match field {
+        WorkFilterField::TaskType => Some(task_type_operator(app, i18n)),
+        WorkFilterField::Status => Some(status_operator(app, i18n)),
+        WorkFilterField::Priority => Some(priority_operator(app, i18n)),
+        WorkFilterField::Scope(scope) => Some(scope_operator(app, i18n, *scope)),
+        WorkFilterField::Label => Some(label_operator(app, i18n)),
+        WorkFilterField::Module => Some(module_operator(app, i18n)),
+        _ => field.version_field().map(|version| release_operator(app, i18n, version)),
     };
-    let mut header = column![header].spacing(5);
+    if let Some(operator) = operator {
+        header = header.push(operator);
+    } else if show_title {
+        header = header.push(
+            text(field_label(app, i18n, field))
+                .size(13)
+                .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
+        );
+    }
     if field.has_search() {
         header = header.push(
             settings_text_input(i18n.__("搜索筛选值…"), query)
@@ -144,14 +177,9 @@ fn field_panel<'a>(app: &'a App, i18n: I18n, field: &WorkFilterField) -> Element
     }
     let height = if matches!(field, WorkFilterField::Date) { 348 } else { 264 };
     let choices = field_options(app, i18n, field, &query.trim().to_lowercase());
-    container(
-        column![container(header).padding([0, 7]), settings_divider(), scroll_options(choices, height)]
-            .spacing(5),
-    )
-    .width(256)
-    .padding([7, 0])
-    .style(popover_surface)
-    .into()
+    column![container(header).padding([0, 7]), settings_divider(), scroll_options(choices, height)]
+        .spacing(5)
+        .into()
 }
 
 pub(super) fn field_label(app: &App, i18n: I18n, field: &WorkFilterField) -> String {
@@ -214,48 +242,98 @@ pub(super) fn fields(app: &App) -> Vec<(WorkFilterField, Icon)> {
     builtins.into_iter().chain(scopes).chain(other).chain(properties).collect()
 }
 
-fn field_list<'a>(app: &'a App, i18n: I18n, query: &str) -> Element<'a, Message> {
+pub(super) fn filter_fields(app: &App) -> Vec<(WorkFilterField, Icon)> {
+    let mut fields = fields(app);
+    let filter = &app.task_board.work_filter;
+    for id in filter.properties.keys().chain(filter.unset_properties.iter()) {
+        let field = WorkFilterField::Property(id.clone());
+        if !fields.iter().any(|(existing, _)| existing == &field) {
+            fields.push((field, Icon::Sliders));
+        }
+    }
+    fields.push((WorkFilterField::Advanced, Icon::Sliders));
+    fields
+}
+
+fn field_list<'a>(app: &'a App, i18n: I18n, query: &str, narrow: bool) -> Element<'a, Message> {
+    use super::work_filter_bar::value_summary;
+
     let board = &app.task_board;
     let draft = crate::app::message::task_board::work_filter_draft(app).ok();
-    let filter = draft.as_ref().unwrap_or(&board.work_filter);
-    let mut options = column![].spacing(2).width(Length::Fill);
-    let mut has_rows = false;
-    let mut has_properties = false;
-    for (field, icon) in fields(app) {
+    let mut enabled = Vec::new();
+    let mut available = Vec::new();
+    let mut properties = Vec::new();
+    for (field, icon) in filter_fields(app) {
         let label = field_label(app, i18n, &field);
-        let summary = super::work_filter_bar::value_summary(app, i18n, &field, filter);
+        let applied = value_summary(app, i18n, &field, &board.work_filter);
+        let advanced = field == WorkFilterField::Advanced;
+        if advanced && applied.is_none() {
+            continue;
+        }
+        let summary = draft.as_ref().map_or_else(
+            || applied.clone(),
+            |draft| value_summary(app, i18n, &field, draft),
+        );
         if !label.to_lowercase().contains(query)
             && !summary.as_ref().is_some_and(|value| value.to_lowercase().contains(query))
+            && !applied.as_ref().is_some_and(|value| value.to_lowercase().contains(query))
             && !value_matches(app, i18n, &field, query)
         {
             continue;
         }
-        if query.is_empty() && field == WorkFilterField::Scope(WorkScopeField::Assignee) {
-            options = options.push(container(settings_divider()).padding([2, 0]));
-        }
-        if !has_properties && matches!(field, WorkFilterField::Property(_)) {
-            if has_rows {
-                options = options.push(container(settings_divider()).padding([2, 0]));
-            }
-            has_properties = true;
-        }
-        has_rows = true;
         let active = board.work_filter_field.as_ref() == Some(&field);
-        let message = TaskBoardMessage::SelectWorkFilterField(field.clone());
-        let trigger = mouse_area(menu_button(icon, label, message.clone(), true, active, summary))
-            .on_enter(message.into());
-        let option: Element<'_, Message> = if active {
-            SideOverlay::new(trigger, field_panel(app, i18n, &field))
-                .show(true)
-                .gap(9.0)
-                .on_mouse_exit(TaskBoardMessage::DismissWorkFilterField(field).into())
-                .into()
+        let message = if advanced {
+            TaskBoardMessage::AdvancedWorkFilter(AdvancedWorkFilterAction::Open)
         } else {
-            trigger.into()
+            TaskBoardMessage::SelectWorkFilterField(field.clone())
         };
-        options = options.push(option);
+        let button = menu_button(icon, label, message.clone(), true, active, summary);
+        let option: Element<'_, Message> = if narrow || advanced {
+            button
+        } else {
+            let trigger = mouse_area(button).on_enter(message.into());
+            if active {
+                let panel = container(field_controls(app, i18n, &field, true))
+                    .width(256)
+                    .padding([7, 0])
+                    .style(popover_surface);
+                SideOverlay::new(trigger, panel)
+                    .show(true)
+                    .gap(9.0)
+                    .on_mouse_exit(TaskBoardMessage::DismissWorkFilterField(field.clone()).into())
+                    .into()
+            } else {
+                trigger.into()
+            }
+        };
+        // Keep the field's anchor in place while its draft values are being edited.
+        if applied.is_some() {
+            enabled.push(option);
+        } else if matches!(field, WorkFilterField::Property(_)) {
+            properties.push(option);
+        } else {
+            available.push(option);
+        }
     }
-    if has_rows { options.into() } else { option_list(i18n, std::iter::empty()) }
+    if enabled.is_empty() && available.is_empty() && properties.is_empty() {
+        return option_list(i18n, std::iter::empty());
+    }
+    let mut options = column![].spacing(2).width(Length::Fill);
+    if !enabled.is_empty() {
+        options = options
+            .push(
+                container(text(i18n.__("已启用")).size(12).style(settings_muted_text_style))
+                    .padding([5, 8]),
+            )
+            .extend(enabled);
+        if !available.is_empty() || !properties.is_empty() {
+            options = options.push(container(settings_divider()).padding([3, 0]));
+        }
+    }
+    if !available.is_empty() && !properties.is_empty() {
+        available.push(container(settings_divider()).padding([3, 0]).into());
+    }
+    options.extend(available).extend(properties).into()
 }
 
 fn value_matches(app: &App, i18n: I18n, field: &WorkFilterField, query: &str) -> bool {
@@ -304,22 +382,43 @@ pub(super) fn advanced_values<'a>(app: &'a App, i18n: I18n, field: &WorkFilterFi
     content.push(scroll_options(field_options(app, i18n, field, &query.trim().to_lowercase()), height)).into()
 }
 
-pub(super) fn field_options<'a>(
+fn field_options<'a>(
     app: &'a App,
     i18n: I18n,
     field: &WorkFilterField,
     query: &str,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
+    let input = |label: &str, value: &str, index| {
+        settings_text_input(i18n.__(label), value)
+            .on_input(move |value| TaskBoardMessage::WorkViewFieldChanged(index, value).into())
+    };
     match field {
         WorkFilterField::TaskType => task_type_choices(app, i18n, query),
-        WorkFilterField::Status => status_choices(app, i18n, query),
+        WorkFilterField::Status => column![
+            status_choices(app, i18n, query),
+            settings_divider(),
+            input("状态 key（空值不限）", &board.work_status_input, 1),
+        ]
+        .spacing(7)
+        .into(),
         WorkFilterField::AgentRunning => running_choices(app, i18n),
         WorkFilterField::ReadState => unread_choice(app, i18n),
-        WorkFilterField::Agent => {
-            csv_choices(i18n, agent_choices(app, i18n), &board.work_agent_input, 4, query)
-        }
-        WorkFilterField::Priority => priority_choices(app, i18n),
+        WorkFilterField::Agent => column![
+            csv_choices(i18n, agent_choices(app, i18n), &board.work_agent_input, 4, query),
+            settings_divider(),
+            input("智能体：builtin:标识, acp:标识", &board.work_agent_input, 4),
+        ]
+        .spacing(7)
+        .into(),
+        WorkFilterField::Priority => column![
+            priority_choices(app, i18n),
+            settings_divider(),
+            input("最低优先级", &board.work_min_input, 2),
+            input("最高优先级", &board.work_max_input, 3),
+        ]
+        .spacing(7)
+        .into(),
         WorkFilterField::Date => super::work_filter_date::choices(board, i18n),
         WorkFilterField::Scope(scope) => super::work_filter_scope::choices(app, i18n, *scope, query),
         WorkFilterField::Label | WorkFilterField::AffectedVersion | WorkFilterField::Release | WorkFilterField::Module => {
@@ -384,17 +483,15 @@ pub(super) fn field_options<'a>(
                 options
             }
         }
-        WorkFilterField::Property(id) => {
-            board.task_properties.iter().find(|property| &property.id == id).map_or_else(
-                || text(i18n.__("属性已不存在")).size(13).style(settings_muted_text_style).into(),
-                |property| super::properties::quick_filter_property(app, property),
-            )
-        }
+        WorkFilterField::Property(id) => match board.task_properties.iter().find(|property| &property.id == id) {
+            Some(property) => super::properties::quick_filter_property(app, property),
+            None => super::properties::missing_filter_property(app, i18n, id),
+        },
         WorkFilterField::Advanced => iced::widget::Space::new().into(),
     }
 }
 
-pub(super) fn task_type_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn task_type_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
     operator(
         i18n,
         app.task_board.work_task_type_excluded,
@@ -402,7 +499,7 @@ pub(super) fn task_type_operator(app: &App, i18n: I18n) -> Element<'static, Mess
     )
 }
 
-pub(super) fn status_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn status_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
     operator(
         i18n,
         app.task_board.work_status_excluded,
@@ -410,7 +507,7 @@ pub(super) fn status_operator(app: &App, i18n: I18n) -> Element<'static, Message
     )
 }
 
-pub(super) fn priority_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn priority_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
     operator(
         i18n,
         app.task_board.work_priority_excluded,
@@ -418,17 +515,17 @@ pub(super) fn priority_operator(app: &App, i18n: I18n) -> Element<'static, Messa
     )
 }
 
-pub(super) fn scope_operator(app: &App, i18n: I18n, field: WorkScopeField) -> Element<'static, Message> {
+fn scope_operator(app: &App, i18n: I18n, field: WorkScopeField) -> Element<'static, Message> {
     let excluded = app.task_board.work_scope_selections.get(&field)
         .is_some_and(|selection| selection.excluded);
     operator(i18n, excluded, |excluded| TaskBoardMessage::SetWorkScopeExcluded(field, excluded))
 }
 
-pub(super) fn label_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn label_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
     operator(i18n, app.task_board.work_labels_excluded, TaskBoardMessage::SetWorkFilterLabelsExcluded)
 }
 
-pub(super) fn release_operator(app: &App, i18n: I18n, field: TaskVersionField) -> Element<'static, Message> {
+fn release_operator(app: &App, i18n: I18n, field: TaskVersionField) -> Element<'static, Message> {
     let excluded = match field {
         TaskVersionField::Affected => app.task_board.work_affected_versions_excluded,
         TaskVersionField::Release => app.task_board.work_releases_excluded,
@@ -436,7 +533,7 @@ pub(super) fn release_operator(app: &App, i18n: I18n, field: TaskVersionField) -
     operator(i18n, excluded, |excluded| TaskBoardMessage::SetWorkFilterReleasesExcluded(field, excluded))
 }
 
-pub(super) fn module_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn module_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
     operator(i18n, app.task_board.work_modules_excluded, TaskBoardMessage::SetWorkFilterModulesExcluded)
 }
 
@@ -489,7 +586,7 @@ fn operator_button_style(theme: &Theme, status: button::Status, selected: bool) 
     style
 }
 
-pub(super) fn unread_choice(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn unread_choice(app: &App, i18n: I18n) -> Element<'static, Message> {
     let checked = app.task_board.work_unread_only;
     marked_choice(
         i18n.__("未读"),
@@ -499,7 +596,7 @@ pub(super) fn unread_choice(app: &App, i18n: I18n) -> Element<'static, Message> 
     )
 }
 
-pub(super) fn priority_choices(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn priority_choices(app: &App, i18n: I18n) -> Element<'static, Message> {
     column(WorkPriorityLevel::ALL.map(|level| {
         marked_choice(
             i18n.__(level.label()),
@@ -626,17 +723,16 @@ fn filter_row_style(theme: &Theme, status: button::Status, selected: bool) -> bu
     style
 }
 
-pub(super) fn running_choices(app: &App, i18n: I18n) -> Element<'static, Message> {
+fn running_choices(app: &App, i18n: I18n) -> Element<'static, Message> {
     let rows = [(true, "运行中"), (false, "空闲")].into_iter().map(|(running, label)| {
-        checkbox(app.task_board.work_filter_agent_running == Some(running))
-            .label(i18n.__(label))
-            .style(settings_checkbox_style)
-            .on_toggle(move |checked| {
-                TaskBoardMessage::SetWorkFilterAgentRunning(checked.then_some(running)).into()
-            })
-            .into()
+        let checked = app.task_board.work_filter_agent_running == Some(running);
+        filter_choice(
+            text(i18n.__(label)).size(13).into(),
+            checked,
+            TaskBoardMessage::SetWorkFilterAgentRunning((!checked).then_some(running)),
+        )
     });
-    column(rows).spacing(9).into()
+    column(rows).spacing(2).into()
 }
 
 fn task_type_choices(app: &App, i18n: I18n, query: &str) -> Element<'static, Message> {
@@ -775,12 +871,11 @@ fn csv_choices(
         })
         .map(|(key, label)| {
             let checked = selected.contains(&key);
-            let selected = selected.clone();
-            checkbox(checked)
-                .label(label)
-                .style(settings_checkbox_style)
-                .on_toggle(move |checked| change_csv_choice(index, &selected, &key, checked).into())
-                .into()
+            filter_choice(
+                SingleLineLabel::new(label, 13.0).into(),
+                checked,
+                change_csv_choice(index, &selected, &key, !checked),
+            )
         });
     option_list(i18n, rows)
 }
@@ -810,7 +905,7 @@ fn option_list<'a>(
         .padding([7, 4])
         .into();
     }
-    column(options).spacing(7).width(Length::Fill).into()
+    column(options).spacing(2).width(Length::Fill).into()
 }
 
 pub(super) fn menu_row(

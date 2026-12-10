@@ -724,21 +724,7 @@ fn update_navigation(
         }
         Some(domain::Effect::SaveAllFiles) => {
             app.preview_state.show_preview_context_menu = false;
-            Task::batch(
-                app.navigation_tabs
-                    .preview_tabs
-                    .iter()
-                    .filter(|tab| tab.is_dirty)
-                    .map(|tab| {
-                        Task::done(Message::Preview(
-                            crate::app::message::PreviewMessage::SaveFilePath {
-                                path: tab.path.clone(),
-                                notify: false,
-                            },
-                        ))
-                    })
-                    .collect::<Vec<_>>(),
-            )
+            crate::app::message::preview::tab::save_all(app)
         }
         Some(domain::Effect::SystemSettingsVisibilityChanged(visible)) => {
             if !visible { crate::app::components::third_party_settings::invalidate(app); }

@@ -1,10 +1,11 @@
-use super::{Event, Kind, Menu, find, message, panel_tabs, title};
+use super::{Event, Kind, Menu, file_path, find, message, panel_tabs, title};
 use crate::app::components::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, rounded_action_btn_style,
     settings_text_input_style,
 };
 use crate::app::{App, Message};
 use desktop_assets::assets::{self, Icon};
+use desktop_editor::components::preview_panel::styles::{file_icon_for, file_tab_icon_svg};
 use desktop_navigation::components::top_bar::widgets::{
     menu_container, menu_item_btn_with_action, menu_item_button_style, menu_separator,
 };
@@ -122,20 +123,24 @@ fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Style {
 
 fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-    let kind = match find(app, id).map(|tab| &tab.kind) {
-        Some(Kind::Browser(_)) => Icon::Globe,
-        Some(Kind::Terminal(_)) => Icon::Terminal,
-        Some(Kind::Usage) => Icon::BarChartFill,
-        _ => Icon::Plus,
+    let (tab_icon, tooltip) = match find(app, id).map(|tab| &tab.kind) {
+        Some(Kind::Browser(_)) => (icon(Icon::Globe, TAB_ICON_SIZE), title),
+        Some(Kind::Terminal(_)) => (icon(Icon::Terminal, TAB_ICON_SIZE), title),
+        Some(Kind::Usage) => (icon(Icon::BarChartFill, TAB_ICON_SIZE), title),
+        Some(Kind::File(path)) => (
+            file_tab_icon_svg(file_icon_for(path)).width(TAB_ICON_SIZE).height(TAB_ICON_SIZE),
+            path.as_str(),
+        ),
+        _ => (icon(Icon::Plus, TAB_ICON_SIZE), title),
     };
-    let label = row![icon(kind, TAB_ICON_SIZE), SingleLineLabel::new(title.to_owned(), 12.0)]
+    let label = row![tab_icon, SingleLineLabel::new(title.to_owned(), 12.0)]
         .spacing(TAB_LABEL_GAP)
         .align_y(Alignment::Center);
     let label = resource_tooltip(
         container(label)
             .padding(Padding::ZERO.horizontal(TAB_LABEL_PADDING))
             .center_y(Length::Fill),
-        title.to_owned(),
+        tooltip.to_owned(),
         None,
     );
     let content =
@@ -209,7 +214,12 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
                         .filter(|(_, width)| width.is_none() || !has_hidden)
                         .map(|((id, title), _)| {
                             let id = *id;
-                            let option = button(SingleLineLabel::new(title.clone(), 13.0))
+                            let file_icon = file_path(app, id)
+                                .map(|path| file_tab_icon_svg(file_icon_for(path)));
+                            let label = row![file_icon, SingleLineLabel::new(title.clone(), 13.0)]
+                                .spacing(TAB_LABEL_GAP)
+                                .align_y(Alignment::Center);
+                            let option = button(label)
                                 .width(Length::Fill)
                                 .padding([5, 8])
                                 .on_press(message(Event::Select(id)))
@@ -334,6 +344,7 @@ pub(super) fn new_tab<'a>(app: &App, id: u64, address: &'a str) -> Element<'a, M
         ));
     }
     actions = actions.push(entry(Icon::BarChartFill, i18n.__("用量"), Some(Event::OpenUsage(id))));
+    actions = actions.push(entry(Icon::File, i18n.__("文件"), Some(Event::OpenFile(id))));
     let address = text_input(i18n.__("输入网址"), address)
         .id(address_id(id))
         .on_input(move |value| message(Event::AddressChanged(id, value)))

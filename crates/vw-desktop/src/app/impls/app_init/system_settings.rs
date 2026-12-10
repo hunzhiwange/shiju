@@ -129,7 +129,7 @@ impl App {
             self.appearance.apply_editor_theme(&system.editor_theme, theme_store.as_ref());
         }
         let editor_theme = self.effective_editor_theme();
-        for tab in self.navigation_tabs.preview_tabs.iter_mut() {
+        for tab in crate::app::message::preview::tab::all_documents_mut(&mut self.navigation_tabs) {
             tab.editor.set_theme(editor_theme.clone());
         }
         self.git.git_copy_modal_code_editor.set_theme(theme::from_iced_theme(&editor_theme));

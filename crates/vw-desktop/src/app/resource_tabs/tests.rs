@@ -53,6 +53,83 @@ fn new_tab_keeps_each_terminal_and_reuses_the_project_usage_tab() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn file_picker_replaces_the_launcher_and_reuses_open_file_tabs() {
+    use crate::app::message::SearchMessage;
+    use crate::app::{Message, components::search_panel};
+
+    let mut app = project();
+    app.set_file_index("/workspace/one", vec!["src/first.rs".into(), "tests/second.rs".into()]);
+    app.workspace_state.recent_projects.push("/workspace/first".into());
+    app.navigation_workspace.work_resource_mode = WorkResourceMode::WorkspaceFiles;
+
+    let _ = app.update(super::message(Event::New));
+    let first = active(&app).expect("file launcher tab");
+    let _ = app.update(super::message(Event::OpenFile(first)));
+    let _ = app.update(Message::Search(SearchMessage::InputChanged("first".into())));
+    assert_eq!(search_panel::data(&app).result_count(), 1);
+    let _ = app.update(Message::Search(SearchMessage::SelectFile("src/first.rs".into())));
+    assert_eq!(active(&app), Some(first));
+    assert_eq!(super::title(&app, first), "first.rs");
+
+    let _ = app.update(Message::Search(SearchMessage::Open));
+    let _ = app.update(Message::Search(SearchMessage::SelectFile("tests/second.rs".into())));
+    let second = active(&app).expect("second file tab");
+    assert_ne!(first, second);
+    assert_eq!(super::title(&app, second), "second.rs");
+
+    let _ = app.update(super::message(Event::New));
+    let launcher = active(&app).expect("second launcher tab");
+    let _ = app.update(super::message(Event::OpenFile(launcher)));
+    let _ = app.update(Message::Search(SearchMessage::SelectFile("/workspace/one/src/first.rs".into())));
+    assert_eq!(active(&app), Some(first));
+    assert!(find(&app, launcher).is_none());
+    assert_eq!(super::panel_tabs(&app).count(), 2);
+
+    let _ = app.update(super::message(Event::Close(first)));
+    assert_eq!(active(&app), Some(second));
+    let _ = app.update(super::message(Event::Close(second)));
+    assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::WorkspaceFiles);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn file_resource_uses_the_shared_editor_and_keeps_unsaved_edits_when_opened_standalone() {
+    use crate::app::message::preview::{PreviewMessage, tab};
+    use crate::app::Message;
+
+    let mut app = project();
+    let path = "/workspace/one/notes.txt";
+    app.navigation_tabs.active_preview_path = Some("workspace-selection.txt".into());
+    let _ = super::open_file(&mut app, path.into(), None);
+    let editor_id = tab::active_document(&app).expect("resource editor").scroll_id.clone();
+    let _ = app.update(Message::PreviewIoFinished {
+        project_path: None,
+        load_tab_id: Some(editor_id.clone()),
+        message: PreviewMessage::OpenLoaded {
+            path: path.into(),
+            content: "hello".into(),
+            truncated: false,
+        },
+    });
+    let _ = app.update(Message::Preview(PreviewMessage::EditorEvent(
+        iced_code_editor::Message::Paste("updated ".into()),
+    )));
+    let editor = tab::active_document(&app).expect("edited resource");
+    assert!(editor.is_dirty);
+    let content = editor.editor.content();
+    assert!(content.contains("updated "));
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("workspace-selection.txt"));
+
+    let _ = app.update(Message::Preview(PreviewMessage::OpenStandalone));
+    assert_eq!(app.navigation_tabs.screen, Screen::Preview);
+    let editor = tab::active_document(&app).expect("standalone editor");
+    assert_eq!(editor.scroll_id, editor_id);
+    assert!(editor.is_dirty);
+    assert_eq!(editor.editor.content(), content);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn bottom_terminal_toggles_independently_of_the_resource_terminal() {
     use crate::app::config::desktop_test_gateway::{set_gateway_port, temp_home};
     use crate::app::{Message, cli_workbench, message::TerminalMessage, terminal};

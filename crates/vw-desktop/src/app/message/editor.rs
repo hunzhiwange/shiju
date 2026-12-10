@@ -1,6 +1,7 @@
 //! 编辑器配置与编辑消息处理；已提交的设置异步保存到网关。
 
 use crate::app::{App, Message};
+use super::preview::tab::{active_document, all_documents_mut, document_slots};
 use iced::Task;
 
 pub(crate) mod metrics;
@@ -20,8 +21,7 @@ fn edit_active_preview(app: &mut App, event: iced_code_editor::Message) -> Task<
 }
 
 fn active_preview(app: &App) -> Option<&crate::app::PreviewTab> {
-    let path = app.navigation_tabs.active_preview_path.as_ref()?;
-    app.navigation_tabs.preview_tabs.iter().find(|tab| &tab.path == path)
+    active_document(app)
 }
 
 /// 更新编辑器状态，并调度剪贴板读取与配置保存任务。
@@ -105,8 +105,10 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             Task::none()
         }
         EditorMessage::TogglePopover(kind) => {
-            let editor = app.navigation_tabs.preview_tabs.iter_mut()
-                .find(|tab| Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref())
+            let resource = crate::app::resource_tabs::active_file_path(app).map(str::to_owned);
+            let (tabs, active) = document_slots(&mut app.navigation_tabs, resource.as_deref());
+            let editor = tabs.iter_mut()
+                .find(|tab| Some(&tab.path) == active.as_ref())
                 .map(|tab| {
                     tab.editor.close_markdown_preview();
                     &mut tab.editor
@@ -158,7 +160,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
         EditorMessage::LanguageChanged(lang) => {
             app.preview_state.current_language = lang;
 
-            let editors = app.navigation_tabs.preview_tabs.iter_mut().map(|tab| &mut tab.editor);
+            let editors = all_documents_mut(&mut app.navigation_tabs).map(|tab| &mut tab.editor);
             #[cfg(not(target_arch = "wasm32"))]
             let editors = editors.chain(app.git_workbench.editors_mut());
             desktop_editor::message::editor::apply_language(
@@ -172,7 +174,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             app.appearance.editor_theme = theme.clone();
             app.appearance.editor_follow_system_theme = false;
 
-            let editors = app.navigation_tabs.preview_tabs.iter_mut().map(|tab| &mut tab.editor);
+            let editors = all_documents_mut(&mut app.navigation_tabs).map(|tab| &mut tab.editor);
             #[cfg(not(target_arch = "wasm32"))]
             let editors = editors.chain(app.git_workbench.editors_mut());
             desktop_editor::message::editor::apply_theme(
@@ -188,7 +190,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
 
             let editor_theme = app.effective_editor_theme();
 
-            let editors = app.navigation_tabs.preview_tabs.iter_mut().map(|tab| &mut tab.editor);
+            let editors = all_documents_mut(&mut app.navigation_tabs).map(|tab| &mut tab.editor);
             #[cfg(not(target_arch = "wasm32"))]
             let editors = editors.chain(app.git_workbench.editors_mut());
             desktop_editor::message::editor::apply_theme(
@@ -202,8 +204,10 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
         EditorMessage::ConfigSaved(result) => persistence::save_complete(app, result),
 
         message => {
-            let editor = app.navigation_tabs.preview_tabs.iter_mut()
-                .find(|tab| Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref())
+            let resource = crate::app::resource_tabs::active_file_path(app).map(str::to_owned);
+            let (tabs, active) = document_slots(&mut app.navigation_tabs, resource.as_deref());
+            let editor = tabs.iter_mut()
+                .find(|tab| Some(&tab.path) == active.as_ref())
                 .map(|tab| {
                     if matches!(message, EditorMessage::OpenSearch | EditorMessage::OpenReplace) {
                         tab.editor.close_markdown_preview();

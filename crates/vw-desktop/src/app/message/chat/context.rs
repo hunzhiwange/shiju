@@ -42,8 +42,11 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             Task::none()
         }
         ChatMessage::InsertSelected => {
-            if let Some(path) = app.navigation_tabs.active_preview_path.clone()
-                && let Some(tab) = app.navigation_tabs.preview_tabs.iter_mut().find(|t| t.path == path)
+            let resource = crate::app::resource_tabs::active_file_path(app).map(str::to_owned);
+            let (tabs, active) = crate::app::message::preview::tab::document_slots(
+                &mut app.navigation_tabs, resource.as_deref(),
+            );
+            if let Some(tab) = tabs.iter_mut().find(|tab| Some(&tab.path) == active.as_ref())
             {
                 let copy_task =
                     tab.editor.inner.update(&iced_code_editor::Message::Copy).map(|e| {

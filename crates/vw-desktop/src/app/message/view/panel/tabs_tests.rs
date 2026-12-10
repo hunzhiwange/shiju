@@ -116,6 +116,7 @@ fn dropped_file_tabs_restore_their_editors_after_switching_home_and_project() {
     let _ = app.update(Message::View(ViewMessage::DroppedFilePath(first.into())));
     let _ = app.update(Message::PreviewIoFinished {
         project_path: None,
+        load_tab_id: None,
         message: PreviewMessage::OpenLoaded {
             path: first.into(),
             content: "first file".into(),
@@ -128,6 +129,7 @@ fn dropped_file_tabs_restore_their_editors_after_switching_home_and_project() {
 
     let _ = app.update(Message::PreviewIoFinished {
         project_path: None,
+        load_tab_id: None,
         message: PreviewMessage::OpenLoaded {
             path: second.into(),
             content: "second file".into(),

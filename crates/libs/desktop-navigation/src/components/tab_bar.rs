@@ -1,6 +1,7 @@
 //! 标签栏：末尾溢出标签收进下拉菜单，非首页标签悬停时显示关闭按钮。
 
 use desktop_assets::assets::{self, Icon};
+use desktop_editor::components::preview_panel::styles::file_tab_icon_svg;
 use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 
@@ -15,6 +16,7 @@ mod strip;
 #[derive(Clone, Copy)]
 pub struct State<'a> {
     pub open_tabs: &'a [AppTab],
+    pub file_icons: &'a [(&'a str, Icon)],
     pub active_tab_id: &'a Option<String>,
     pub hovered_tab_id: &'a Option<String>,
     pub screen: Screen,
@@ -266,6 +268,7 @@ impl Program<Message> for CloseCornerTriangle {
 fn tab_btn<'a>(
     id: String,
     label: String,
+    file_icon: Option<Icon>,
     active: bool,
     hovered: bool,
     msg: Message,
@@ -313,7 +316,6 @@ fn tab_btn<'a>(
         None
     };
 
-    // 标签内容：首页显示图标，其他标签显示文本
     let label_inner: Element<'_, Message> = if is_home {
         let icon = Svg::new(assets::get_icon(Icon::Home))
             .width(Length::Fixed(16.0))
@@ -334,11 +336,18 @@ fn tab_btn<'a>(
             .align_y(iced::alignment::Vertical::Center)
             .into()
     } else {
-        text(display_label)
+        let label = text(display_label)
             .size(13)
             .align_y(iced::alignment::Vertical::Center)
-            .align_x(iced::alignment::Horizontal::Center)
-            .into()
+            .align_x(iced::alignment::Horizontal::Center);
+        if let Some(icon) = file_icon {
+            iced::widget::row![file_tab_icon_svg(icon), label]
+                .spacing(6)
+                .align_y(iced::Alignment::Center)
+                .into()
+        } else {
+            label.into()
+        }
     };
 
     // 标签内容容器，设置内边距和样式

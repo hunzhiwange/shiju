@@ -2,7 +2,7 @@ pub use desktop_i18n::editor::*;
 
 pub fn refresh(app: &mut crate::app::App) {
     let language = language(app.general_settings.desktop_locale);
-    for tab in &mut app.navigation_tabs.preview_tabs {
+    for tab in crate::app::message::preview::tab::all_documents_mut(&mut app.navigation_tabs) {
         tab.editor.set_ui_language(language);
         tab.editor.configure_preview_context_menu(app.general_settings.desktop_locale, true);
     }

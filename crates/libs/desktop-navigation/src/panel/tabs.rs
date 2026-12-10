@@ -163,6 +163,19 @@ pub fn update(
 }
 
 impl State {
+    pub fn standalone_preview_document(&self) -> Option<&PreviewTab> {
+        let (tabs, active) = if self.project_path.is_some() {
+            (&self.standalone_preview_tabs, self.standalone_preview_active_path.as_deref())
+        } else {
+            (
+                &self.preview_tabs,
+                self.active_preview_path.as_deref()
+                    .or(self.standalone_preview_active_path.as_deref()),
+            )
+        };
+        active.and_then(|path| tabs.iter().find(|tab| tab.path == path)).or_else(|| tabs.last())
+    }
+
     fn close_tabs(&mut self, range: Range<usize>, main_only: bool) {
         let mut index = 0;
         let mut closed_active = false;
@@ -198,12 +211,8 @@ impl State {
             }
             self.screen = screen;
             if id == EDITOR_TAB_ID {
-                let selected = self.active_preview_path.as_ref()
-                    .or(self.standalone_preview_active_path.as_ref());
-                self.active_preview_path = selected
-                    .and_then(|path| self.preview_tabs.iter().find(|tab| &tab.path == path))
-                    .or_else(|| self.preview_tabs.last())
-                    .map(|tab| tab.path.clone());
+                self.active_preview_path =
+                    self.standalone_preview_document().map(|tab| tab.path.clone());
                 self.preview_tab_menu_path = None;
                 self.preview_tab_menu_pos = None;
             } else if id == "home" {

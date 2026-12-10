@@ -17,14 +17,19 @@ pub(crate) fn active_work_resource_tab(app: &App) -> Option<u64> {
     app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id).then_some(resource_id)
 }
 
-pub(crate) fn show_work_resource_tab(app: &mut App, id: u64, title: String) -> Task<Message> {
+pub(crate) fn show_work_resource_tab(
+    app: &mut App,
+    id: u64,
+    title: String,
+    project_path: Option<String>,
+) -> Task<Message> {
     let id = work_resource_tab_id(id);
     if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id) {
         app.navigation_tabs.open_tabs.push(AppTab {
             id: id.clone(),
             title,
             screen: Screen::Project,
-            project_path: app.navigation_tabs.project_path.clone(),
+            project_path,
         });
     }
     app.navigation_panels.show_system_settings = false;
@@ -103,13 +108,14 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         &mut app.navigation_panels,
         local,
     );
+    let mut closed_resources = Vec::new();
     for resource_id in resource_ids {
         if !app.navigation_tabs
             .open_tabs
             .iter()
             .any(|tab| domain::parse_work_resource_tab_id(&tab.id) == Some(resource_id))
         {
-            resource_tabs::remove(app, resource_id);
+            closed_resources.push(resource_tabs::remove(app, resource_id));
         }
     }
     let selects_tab =
@@ -176,7 +182,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         #[cfg(target_arch = "wasm32")]
         let _ = path;
     }
-    let task = update.task.map(|()| Message::None);
+    let task = Task::batch(std::iter::once(update.task.map(|()| Message::None)).chain(closed_resources));
     let effect = match update.effect {
         Some(domain::Effect::GoHome { previous_project_path }) => {
             if project_changed {

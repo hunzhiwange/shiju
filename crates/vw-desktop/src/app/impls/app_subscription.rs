@@ -435,9 +435,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let preview_lsp_tick = if self.preview_state.lsp_disabled {
             Subscription::none()
-        } else if self.navigation_tabs.active_preview_path.as_ref().is_some_and(|path| {
-            self.navigation_tabs.preview_tabs.iter().any(|tab| tab.path == *path)
-        }) {
+        } else if crate::app::message::preview::tab::active_document(self).is_some() {
             iced::time::every(std::time::Duration::from_millis(33)).map(|_| Message::PreviewLspTick)
         } else {
             Subscription::none()

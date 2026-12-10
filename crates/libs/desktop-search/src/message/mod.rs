@@ -6,6 +6,8 @@ pub enum SearchMessage {
     ///
     /// 会清空上一次查询，让 Command+P 或顶部搜索按钮始终从空输入开始。
     Open,
+    /// 打开新建标签页的文件选择弹窗。
+    OpenFileTab(u64),
 
     /// 搜索输入框内容变更
     ///
@@ -32,7 +34,7 @@ pub enum SearchMessage {
     /// 选择文件
     ///
     /// 当用户从搜索结果中选择一个文件时触发。
-    /// 会将文件路径填入文件输入框。
+    /// 会打开文件标签页。
     SelectFile(String),
 
     /// 选择会话
@@ -47,9 +49,16 @@ pub struct State {
     pub search_text: String,
     pub show_search_overlay: bool,
     pub selected_result: Option<usize>,
+    pub file_tab_target: Option<u64>,
 }
 
 impl State {
+    pub fn dismiss(&mut self) {
+        self.show_search_overlay = false;
+        self.selected_result = None;
+        self.file_tab_target = None;
+    }
+
     pub fn navigate(&mut self, down: bool, count: usize) -> Option<usize> {
         self.selected_result = count.checked_sub(1).map(|last| {
             match (self.selected_result.filter(|&index| index <= last), down) {
@@ -69,17 +78,21 @@ pub enum Effect {
     Navigate { down: bool },
     SelectCurrent,
     OpenProject(String),
-    SelectFile(String),
+    OpenFile { path: String, new_tab: Option<u64> },
     OpenSession(String),
 }
 
 pub fn update(state: &mut State, message: SearchMessage) -> Effect {
     match message {
         SearchMessage::Ignore => Effect::None,
-        SearchMessage::Open => {
+        SearchMessage::Open | SearchMessage::OpenFileTab(_) => {
             state.search_text.clear();
             state.show_search_overlay = true;
             state.selected_result = None;
+            state.file_tab_target = match message {
+                SearchMessage::OpenFileTab(id) => Some(id),
+                _ => None,
+            };
             Effect::RefreshFiles { focus: true }
         }
         SearchMessage::InputChanged(value) => {
@@ -90,21 +103,31 @@ pub fn update(state: &mut State, message: SearchMessage) -> Effect {
         SearchMessage::Navigate { down } if state.show_search_overlay => Effect::Navigate { down },
         SearchMessage::SelectCurrent if state.show_search_overlay => Effect::SelectCurrent,
         SearchMessage::Navigate { .. } | SearchMessage::SelectCurrent => Effect::None,
-        SearchMessage::Toggle(value) => {
-            state.show_search_overlay = value;
+        SearchMessage::Toggle(true) => {
+            state.show_search_overlay = true;
             state.selected_result = None;
             Effect::None
         }
+        SearchMessage::Toggle(false) => {
+            state.dismiss();
+            Effect::None
+        }
+        SearchMessage::SelectProject(_) | SearchMessage::SelectSession(_)
+            if state.file_tab_target.is_some() =>
+        {
+            Effect::None
+        }
         SearchMessage::SelectProject(path) => {
-            state.show_search_overlay = false;
+            state.dismiss();
             Effect::OpenProject(path)
         }
         SearchMessage::SelectFile(path) => {
-            state.show_search_overlay = false;
-            Effect::SelectFile(path)
+            let new_tab = state.file_tab_target;
+            state.dismiss();
+            Effect::OpenFile { path, new_tab }
         }
         SearchMessage::SelectSession(id) => {
-            state.show_search_overlay = false;
+            state.dismiss();
             Effect::OpenSession(id)
         }
     }

@@ -26,8 +26,8 @@ pub struct TabState<'a> {
 pub enum Effect {
     Preview(PreviewMessage),
     GotoRetry(usize, usize),
-    Load(String),
-    Save { path: String, content: String, notify: bool },
+    Load { path: String, tab_id: widget::Id },
+    Save { path: String, content: String, notify: bool, root: Option<String> },
 }
 pub enum HostAction {
     FocusPreview,
@@ -58,6 +58,7 @@ struct SaveRequest {
     content: String,
     notify: bool,
     close: bool,
+    root: Option<String>,
 }
 
 const TRACE_HISTORY_LIMIT: usize = 256;
@@ -122,7 +123,10 @@ fn request_save(
             save.current.notify |= notify;
             save.current.close |= close;
         } else {
-            save.pending = Some(SaveRequest { tab_id: tab.scroll_id.clone(), content, notify, close });
+            save.pending = Some(SaveRequest {
+                tab_id: tab.scroll_id.clone(), content, notify, close,
+                root: tab.standalone_project_root.clone(),
+            });
         }
         return Some(Task::none());
     }
@@ -135,6 +139,7 @@ fn request_save(
         content: tab.editor.content(),
         notify,
         close,
+        root: tab.standalone_project_root.clone(),
     };
     Some(start_save(app.save_state, key, request))
 }
@@ -148,6 +153,7 @@ fn start_save(
         path: key.1.clone(),
         content: request.content.clone(),
         notify: request.notify,
+        root: request.root.clone(),
     };
     state.in_flight.insert(key, InFlightSave { current: request, pending: None });
     Task::done(effect)
@@ -178,6 +184,20 @@ fn gateway_preview_target(
     let preview_path = std::path::Path::new(path);
 
     if let Some(project_root) = project_path {
+        // A remote Windows project's path can reach a Unix desktop.
+        let windows_absolute = |value: &str| {
+            matches!(value.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..])
+                || value.starts_with(r"\\")
+        };
+        if windows_absolute(project_root) {
+            let root = project_root.replace('\\', "/");
+            let target = path.replace('\\', "/");
+            if let Ok(relative) = std::path::Path::new(&target).strip_prefix(&root)
+                && !relative.as_os_str().is_empty()
+            {
+                return Ok((project_root.to_owned(), relative.to_string_lossy().replace('\\', "/")));
+            }
+        }
         let project_root_path = std::path::Path::new(project_root);
         if preview_path.is_absolute()
             && let Ok(relative) = preview_path.strip_prefix(project_root_path)
@@ -304,6 +324,14 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
             let mut load_task = Task::none();
 
             if let Some(tab) = app.preview_tabs.iter().find(|t| t.path == path) {
+                if let Some(save) = app.save_state.in_flight.get_mut(&(app.project_path.clone(), path.clone())) {
+                    if save.current.tab_id == tab.scroll_id {
+                        save.current.close = false;
+                    }
+                    if let Some(pending) = &mut save.pending && pending.tab_id == tab.scroll_id {
+                        pending.close = false;
+                    }
+                }
                 (*app.active_preview_path) = Some(tab.path.clone());
                 actions.push(HostAction::FocusPreview);
 
@@ -375,6 +403,7 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
                 if let Some(description) = preview_description(&path_clone) {
                     app.preview_messages.insert(path_clone.clone(), description);
                 }
+                let tab_id = widget::Id::unique();
                 app.preview_tabs.push(PreviewTab {
                     path: path_clone.clone(),
                     standalone_project_root: None,
@@ -385,7 +414,7 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
                     read_only: false,
                     auto_save_revision: 0,
                     editor,
-                    scroll_id: widget::Id::unique(),
+                    scroll_id: tab_id.clone(),
                     #[cfg(not(target_arch = "wasm32"))]
                     lsp_server_key: None,
                     #[cfg(not(target_arch = "wasm32"))]
@@ -397,7 +426,7 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
                 actions.push(HostAction::FocusPreview);
 
                 if !instant_preview {
-                    load_task = Task::done(Effect::Load(path_clone.clone()));
+                    load_task = Task::done(Effect::Load { path: path_clone, tab_id });
                 }
             }
             load_task

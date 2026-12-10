@@ -147,7 +147,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
         tasks.push(match effect {
             #[cfg(not(target_arch = "wasm32"))]
             Effect::Focus => {
-                for tab in &mut app.navigation_tabs.preview_tabs {
+                for tab in crate::app::message::preview::tab::all_documents_mut(&mut app.navigation_tabs) {
                     tab.editor.lose_focus();
                 }
                 Task::none()

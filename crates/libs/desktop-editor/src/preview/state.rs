@@ -42,6 +42,7 @@ pub struct State {
     pub lsp_progress: HashMap<String, HashMap<String, super::LspProgress>>,
     /// Semantic preview notices, separate from file contents.
     pub preview_messages: std::collections::HashMap<String, desktop_i18n::format::Message>,
+    pub standalone_preview_messages: std::collections::HashMap<String, desktop_i18n::format::Message>,
     /// LSP 状态信息（仅非 wasm32 平台）
     #[cfg(not(target_arch = "wasm32"))]
     pub lsp_status: Option<String>,
@@ -114,6 +115,7 @@ impl State {
             #[cfg(not(target_arch = "wasm32"))]
             lsp_progress: HashMap::new(),
             preview_messages: std::collections::HashMap::new(),
+            standalone_preview_messages: std::collections::HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             lsp_status: None,
             #[cfg(not(target_arch = "wasm32"))]

@@ -1,12 +1,14 @@
 //! Project resource tabs and their placement in the panel or the main tab bar.
 
-use crate::app::message::ViewMessage;
+use crate::app::message::{SearchMessage, ViewMessage, preview};
 use crate::app::message::view::panel::{self, tabs, work_browser};
 use crate::app::state::{LayoutMode, WorkResourceMode, WorkspaceMode};
 use crate::app::views::project::work_resources;
 use crate::app::{App, Message, Screen};
 use desktop_navigation::panel::tabs::TabCloseScope;
 use iced::{Element, Point, Task};
+use std::borrow::Cow;
+use std::path::Path;
 
 mod ui;
 pub(crate) use ui::strip;
@@ -23,6 +25,8 @@ pub enum Event {
     OpenAddress(u64),
     OpenTerminal(u64),
     OpenUsage(u64),
+    OpenFile(u64),
+    OpenEditorPath(String),
     ContextMenu(u64, Point),
     More,
     DismissMenu,
@@ -50,6 +54,7 @@ enum Kind {
     Browser(Box<work_browser::DynamicBrowser>),
     Terminal(Option<u64>),
     Usage,
+    File(String),
 }
 
 #[derive(Clone, Copy)]
@@ -64,6 +69,13 @@ pub(crate) fn message(event: Event) -> Message {
 
 fn find(app: &App, id: u64) -> Option<&Tab> {
     app.resource_tabs.tabs.iter().find(|tab| tab.id == id)
+}
+
+pub(crate) fn file_path(app: &App, id: u64) -> Option<&str> {
+    match &find(app, id)?.kind {
+        Kind::File(path) => Some(path),
+        _ => None,
+    }
 }
 
 fn find_mut(app: &mut App, id: u64) -> Option<&mut Tab> {
@@ -143,6 +155,49 @@ fn active(app: &App) -> Option<u64> {
     };
     (panel_available(app) && work_resources::tab_visible(app, WorkResourceMode::Dynamic(id)))
         .then_some(id)
+}
+
+fn active_file(app: &App) -> Option<&Tab> {
+    if app.navigation_panels.show_system_settings {
+        return None;
+    }
+    find(app, active(app)?).filter(|tab| matches!(tab.kind, Kind::File(_)))
+}
+
+pub(crate) fn active_file_path(app: &App) -> Option<&str> {
+    match &active_file(app)?.kind {
+        Kind::File(path) => Some(path),
+        _ => None,
+    }
+}
+
+pub(crate) fn sync_file_editor(app: &mut App, previous: Option<&str>) -> Task<Message> {
+    let current = active_file_path(app);
+    if current == previous {
+        return Task::none();
+    }
+    let current = current.map(str::to_owned);
+    preview::dismiss_preview_popup_menus(app);
+    app.preview_state.editor_popover = None;
+    #[cfg(not(target_arch = "wasm32"))]
+    preview::lsp::clear_lsp_hover(app);
+    #[cfg(not(target_arch = "wasm32"))]
+    preview::lsp::clear_lsp_completion(app, false);
+    let Some(path) = current else { return Task::none() };
+    if let Some(tab) = preview::tab::active_document(app) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let needs_lsp = tab.lsp_server_key.is_none() && preview::tab::notice(app, &path).is_none();
+        #[cfg(target_arch = "wasm32")]
+        let _ = tab;
+        app.focus_area = crate::app::FocusArea::Preview;
+        #[cfg(not(target_arch = "wasm32"))]
+        if needs_lsp {
+            preview::lsp::sync_lsp_for_path(app, &path);
+        }
+        return Task::none();
+    }
+    let root = active_file(app).and_then(|tab| tab.project.clone());
+    preview::tab::open_resource(app, path, root)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -229,6 +284,7 @@ pub(crate) fn title(app: &App, id: u64) -> String {
         }
         Some(Kind::Terminal(_)) => i18n.__("终端"),
         Some(Kind::Usage) => i18n.__("用量"),
+        Some(Kind::File(path)) => path.rsplit('/').next().unwrap_or(path),
         _ => i18n.__("新建标签页"),
     }
     .to_owned()
@@ -241,6 +297,7 @@ pub(crate) fn view(app: &App, id: u64) -> Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         Some(Kind::Terminal(_)) => crate::app::components::terminal_panel::resource_view(app),
         Some(Kind::Usage) => crate::app::views::usage::view(app),
+        Some(Kind::File(_)) => crate::app::components::preview_panel::view(app),
         _ => iced::widget::Space::new().into(),
     }
 }
@@ -287,7 +344,8 @@ fn promote(app: &mut App, id: u64) -> Task<Message> {
     }
     let Some(tab) = find_mut(app, id) else { return Task::none() };
     tab.promoted = true;
-    tabs::show_work_resource_tab(app, id, title)
+    let project = tab.project.clone();
+    tabs::show_work_resource_tab(app, id, title, project)
 }
 
 pub(crate) fn can_demote(app: &App, id: u64) -> bool {
@@ -304,9 +362,12 @@ pub(crate) fn demote(app: &mut App, id: u64) -> Task<Message> {
     if panel_available(app) && panel_owns(app, id) { select_panel(app, id) } else { Task::none() }
 }
 
-pub(crate) fn remove(app: &mut App, id: u64) {
-    let Some(index) = app.resource_tabs.tabs.iter().position(|tab| tab.id == id) else { return };
+pub(crate) fn remove(app: &mut App, id: u64) -> Task<Message> {
+    let Some(index) = app.resource_tabs.tabs.iter().position(|tab| tab.id == id) else { return Task::none() };
     let removed = app.resource_tabs.tabs.remove(index);
+    if app.search.file_tab_target == Some(id) {
+        app.search.dismiss();
+    }
     let replacement = app.resource_tabs.tabs[index..]
         .iter()
         .chain(app.resource_tabs.tabs[..index].iter().rev())
@@ -319,6 +380,10 @@ pub(crate) fn remove(app: &mut App, id: u64) {
     if app.navigation_workspace.code_resource_mode == WorkResourceMode::Dynamic(id) {
         app.navigation_workspace.code_resource_mode =
             replacement.unwrap_or(app.resource_tabs.last_code_mode);
+    }
+    match removed.kind {
+        Kind::File(path) => preview::tab::close_resource(app, path),
+        _ => Task::none(),
     }
 }
 
@@ -360,8 +425,7 @@ fn open_usage_in_new(app: &mut App, id: u64) -> Task<Message> {
         }
         Some(existing) => {
             let existing = existing.id;
-            remove(app, id);
-            select(app, existing)
+            Task::batch([remove(app, id), select(app, existing)])
         }
         None => {
             if let Some(tab) = find_mut(app, id) {
@@ -370,6 +434,81 @@ fn open_usage_in_new(app: &mut App, id: u64) -> Task<Message> {
             Task::none()
         }
     }
+}
+
+fn absolute_file_path(project: Option<&str>, path: &str) -> String {
+    let windows_absolute = |path: &str| {
+        matches!(path.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..])
+            || path.starts_with(r"\\")
+    };
+    let windows = cfg!(windows) || windows_absolute(path) || project.is_some_and(windows_absolute);
+    fn normalized(path: &str, windows: bool) -> Cow<'_, str> {
+        if windows && path.contains('\\') {
+            Cow::Owned(path.replace('\\', "/"))
+        } else {
+            Cow::Borrowed(path)
+        }
+    }
+    let absolute = Path::new(path).is_absolute() || windows_absolute(path);
+    let path = normalized(path, windows);
+    if let Some(project) = project.filter(|_| !absolute) {
+        let root = normalized(project, windows);
+        return format!("{}/{}", root.trim_end_matches('/'), path.trim_start_matches("./"));
+    }
+    path.into_owned()
+}
+
+pub(crate) fn open_file(app: &mut App, path: String, new_tab: Option<u64>) -> Task<Message> {
+    if path.is_empty() || new_tab.is_some_and(|id| !new_tab_active(app, id)) {
+        return Task::none();
+    }
+
+    let project = app.navigation_tabs.project_path.clone();
+    let path = absolute_file_path(project.as_deref(), &path);
+    if let Some((id, promoted, path, project)) = app.resource_tabs.tabs.iter().find_map(|tab| {
+        match &tab.kind {
+            Kind::File(open) if Path::new(open) == Path::new(&path) => {
+                Some((tab.id, tab.promoted, open.clone(), tab.project.clone()))
+            }
+            _ => None,
+        }
+    }) {
+        let select = if !promoted
+            && (!panel_available(app) || !panel_owns(app, id) || active_promoted(app).is_some())
+        {
+            promote(app, id)
+        } else {
+            select(app, id)
+        };
+        let close = match new_tab {
+            Some(launcher) if find(app, launcher).is_some_and(|tab| tab.promoted) => {
+                tabs::update(app, ViewMessage::TabClosed(tabs::work_resource_tab_id(launcher)))
+            }
+            Some(launcher) => remove(app, launcher),
+            None => Task::none(),
+        };
+        return Task::batch([select, close, preview::tab::open_resource(app, path, project)]);
+    }
+
+    let kind = Kind::File(path.clone());
+    if let Some(id) = new_tab {
+        if let Some(tab) = find_mut(app, id) {
+            tab.kind = kind;
+        }
+        return preview::tab::open_resource(app, path, project);
+    }
+
+    let id = insert(app, kind);
+    let select = if panel_available(app) && active_promoted(app).is_none() {
+        select_panel(app, id)
+    } else {
+        promote(app, id)
+    };
+    Task::batch([select, preview::tab::open_resource(app, path, project)])
+}
+
+fn new_tab_active(app: &App, id: u64) -> bool {
+    active(app) == Some(id) && find(app, id).is_some_and(|tab| matches!(tab.kind, Kind::New(_)))
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -384,10 +523,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([select_panel(app, id), ui::focus_address(id)])
         }
         Event::Select(id) if panel_owns(app, id) => select_panel(app, id),
-        Event::Close(id) if panel_owns(app, id) => {
-            remove(app, id);
-            Task::none()
-        }
+        Event::Close(id) if panel_owns(app, id) => remove(app, id),
         Event::CloseTabs(id, scope) if panel_owns(app, id) => {
             let ids: Vec<_> = panel_tabs(app).map(|tab| tab.id).collect();
             if let Some(index) = ids.iter().position(|&candidate| candidate == id) {
@@ -396,9 +532,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     TabCloseScope::Right => index + 1..ids.len(),
                     TabCloseScope::All => 0..ids.len(),
                 };
-                for &id in &ids[range] {
-                    remove(app, id);
-                }
+                return Task::batch(ids[range].iter().map(|&id| remove(app, id)));
             }
             Task::none()
         }
@@ -444,6 +578,10 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::OpenUsage(id) if active(app) == Some(id) => open_usage_in_new(app, id),
+        Event::OpenFile(id) if new_tab_active(app, id) => {
+            crate::app::message::search::update(app, SearchMessage::OpenFileTab(id))
+        }
+        Event::OpenEditorPath(path) if active_file(app).is_some() => open_file(app, path, None),
         _ => Task::none(),
     }
 }

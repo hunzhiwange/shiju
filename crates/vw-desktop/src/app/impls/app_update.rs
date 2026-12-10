@@ -170,6 +170,7 @@ impl App {
             Message::PreviewEditorUnfocused { .. } => None,
             _ => message::preview::tab::focused_context(self),
         };
+        let resource_file = crate::app::resource_tabs::active_file_path(self).map(str::to_owned);
         #[cfg(not(target_arch = "wasm32"))]
         let workbench_editor = crate::app::git_workbench::visible_editor(self);
         #[cfg(not(target_arch = "wasm32"))]
@@ -179,6 +180,10 @@ impl App {
             crate::app::resource_tabs::active_terminal(self).map(|(id, _)| id),
         );
         let task = self.dispatch(message);
+        let task = Task::batch([
+            task,
+            crate::app::resource_tabs::sync_file_editor(self, resource_file.as_deref()),
+        ]);
         #[cfg(not(target_arch = "wasm32"))]
         let task = {
             let relocated = terminal_location
@@ -469,8 +474,8 @@ impl App {
             }
 
             Message::Preview(msg) => message::preview::update(self, msg),
-            Message::PreviewIoFinished { project_path, message } => {
-                message::preview::tab::finish_io(self, project_path.as_deref(), message)
+            Message::PreviewIoFinished { project_path, load_tab_id, message } => {
+                message::preview::tab::finish_io(self, project_path.as_deref(), load_tab_id.as_ref(), message)
             }
             Message::PreviewAutoSaveDue { project_path, tab_id, revision } => {
                 message::preview::tab::auto_save_due(self, project_path.as_deref(), tab_id, revision)

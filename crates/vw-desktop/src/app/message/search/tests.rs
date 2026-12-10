@@ -107,13 +107,16 @@ async fn open_clears_previous_query_shows_overlay_and_focuses_input() {
 }
 
 #[test]
-fn select_file_sets_file_input_and_hides_overlay() {
+fn select_file_opens_a_resource_tab_and_hides_overlay() {
     let mut app = app();
     app.search.show_search_overlay = true;
 
     update(&mut app, SearchMessage::SelectFile("/tmp/data.json".to_string()));
 
-    assert_eq!(app.project_input.file_url_input, "/tmp/data.json");
+    let id = crate::app::message::view::panel::tabs::active_work_resource_tab(&app)
+        .expect("file resource tab");
+    assert_eq!(crate::app::resource_tabs::title(&app, id), "data.json");
+    assert!(app.project_input.file_url_input.is_empty());
     assert!(!app.search.show_search_overlay);
 }
 
@@ -136,7 +139,9 @@ fn arrow_navigation_crosses_result_groups_and_enter_uses_the_highlighted_file() 
     }
 
     update(&mut app, SearchMessage::SelectCurrent);
-    assert_eq!(app.project_input.file_url_input, "src/needle.rs");
+    let id = crate::app::message::view::panel::tabs::active_work_resource_tab(&app)
+        .expect("file resource tab");
+    assert_eq!(crate::app::resource_tabs::title(&app, id), "needle.rs");
     assert!(!app.search.show_search_overlay);
 }
 

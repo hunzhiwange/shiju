@@ -557,6 +557,7 @@ fn auto_save_delay_uses_matching_revision_in_the_originating_project() {
     let _ = finish_io(
         &mut app,
         Some("/tmp/first"),
+        None,
         PreviewMessage::SaveFileFinished {
             path: "a.txt".into(), content: "/tmp/first".into(), notify: false, result: Ok(()),
         },

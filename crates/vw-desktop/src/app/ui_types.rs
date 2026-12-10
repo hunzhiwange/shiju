@@ -98,6 +98,7 @@ pub enum Message {
     Preview(message::PreviewMessage),
     PreviewIoFinished {
         project_path: Option<String>,
+        load_tab_id: Option<iced::widget::Id>,
         message: message::PreviewMessage,
     },
     PreviewAutoSaveDue {

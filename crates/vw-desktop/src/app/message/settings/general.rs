@@ -487,7 +487,7 @@ fn open_tray_shortcut(app: &mut App, message: Message, opens_chat: bool) -> Task
     if opens_chat {
         app.navigation_panels.show_system_settings = false;
     }
-    app.search.show_search_overlay = false;
+    app.search.dismiss();
     app.reopen_main_window().chain(Task::done(message))
 }
 

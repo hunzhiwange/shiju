@@ -28,6 +28,7 @@ mod mod_tests;
 mod settings_tests;
 
 use crate::app::{App, Message, Screen, message};
+use crate::app::message::preview::tab as editor;
 use iced::Element;
 
 pub use content::build_content_base;
@@ -37,9 +38,11 @@ pub use settings::build_settings_overlay;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     use desktop_editor::components::preview_panel::view::layout::{self, ViewInput, ViewParts, ViewMessage};
+    let (tabs, active_path) = editor::documents(app);
+    let resource_file = crate::app::resource_tabs::active_file_path(app).is_some();
     #[cfg(not(target_arch = "wasm32"))]
-    let lsp_overlay_show = app.navigation_tabs.active_preview_path.is_some()
-        && app.preview_state.lsp_overlay_path.as_ref() == app.navigation_tabs.active_preview_path.as_ref()
+    let lsp_overlay_show = active_path.is_some()
+        && app.preview_state.lsp_overlay_path.as_deref() == active_path
         && (app.preview_state.lsp_overlay.hover_visible || app.preview_state.lsp_overlay.completion_visible);
     #[cfg(not(target_arch = "wasm32"))]
     tracing::debug!(
@@ -51,17 +54,17 @@ pub fn view(app: &App) -> Element<'_, Message> {
         app.preview_state.preview_nav_popup.is_some()
     );
 
-    let tab = app.navigation_tabs.preview_tabs.iter().find(|tab| Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref());
+    let tab = tabs.iter().find(|tab| Some(tab.path.as_str()) == active_path);
     layout::view(ViewInput {
-        active_path: app.navigation_tabs.active_preview_path.as_deref(), project_path: app.navigation_tabs.project_path.as_deref(),
+        active_path, project_path: app.navigation_tabs.project_path.as_deref(),
         read_only_title: tab.filter(|tab| tab.read_only).map(|tab| tab.title.as_str()),
         show_header_background: app.navigation_tabs.screen != Screen::Project,
         show_fullscreen_controls: false, fullscreen: app.git.git_diff_fullscreen,
-        show_changes: app.navigation_tabs.screen != Screen::Preview && app.file_manager.file_manager_show_changes,
+        show_changes: !resource_file && app.navigation_tabs.screen != Screen::Preview && app.file_manager.file_manager_show_changes,
         show_context_menu: app.preview_state.show_preview_context_menu,
         context_menu_pos: app.preview_state.preview_context_menu_pos, i18n: desktop_i18n::I18n::new(app.general_settings.desktop_locale),
     }, ViewParts {
-        header_tabs: build_header_tabs(app).map(ViewMessage::External),
+        header_tabs: if resource_file { iced::widget::Space::new().into() } else { build_header_tabs(app).map(ViewMessage::External) },
         tools: editor_popovers::tools(app).map(ViewMessage::External),
         content: build_content_base(app).map(ViewMessage::External),
         menu_ui: build_menu_ui(app).map(ViewMessage::External),
@@ -78,8 +81,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn active_preview_lsp_badge(app: &App) -> Option<Element<'_, Message>> {
-    let path = app.navigation_tabs.active_preview_path.as_deref()?;
-    let tab = app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == path)?;
+    let tab = editor::active_document(app)?;
+    let path = &tab.path;
     if tab.read_only {
         return None;
     }

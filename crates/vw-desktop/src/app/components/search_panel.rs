@@ -8,19 +8,32 @@ use iced::Element;
 pub(crate) fn data(app: &App) -> ViewData<'_> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let query = &app.search.search_text;
+    let files_only = app.search.file_tab_target.is_some();
+    let (projects, sessions) = if files_only {
+        (Vec::new(), Vec::new())
+    } else {
+        (
+            panel::matching_projects(&app.workspace_state.recent_projects, query),
+            panel::matching_sessions(
+                &app.session_state.sessions,
+                &app.session_state.session_previews,
+                |session| crate::app::i18n::other::session_title(app, &session.id, &session.title),
+                query,
+            ),
+        )
+    };
     ViewData {
         search_text: query,
         files: app.cached_search_panel_file_results(),
-        projects: panel::matching_projects(&app.workspace_state.recent_projects, query),
-        sessions: panel::matching_sessions(
-            &app.session_state.sessions,
-            &app.session_state.session_previews,
-            |session| crate::app::i18n::other::session_title(app, &session.id, &session.title),
-            query,
-        ),
+        projects,
+        sessions,
         selected_result: app.search.selected_result,
         labels: [
-            i18n.__("搜索文件 / 项目 / 历史会话"),
+            if files_only {
+                i18n.__("搜索文件")
+            } else {
+                i18n.__("搜索文件 / 项目 / 历史会话")
+            },
             i18n.__("关闭"),
             i18n.__("文件"),
             i18n.__("项目"),

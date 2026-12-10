@@ -11,9 +11,74 @@ use crate::app::{PreviewAutoSaveMode, PreviewTab};
 use serde_json::{Map, Value};
 use std::path::Path;
 
+pub(crate) fn current_project(app: &App) -> Option<&str> {
+    if crate::app::resource_tabs::active_file_path(app).is_some() {
+        None
+    } else {
+        app.navigation_tabs.project_path.as_deref()
+    }
+}
+
+pub(crate) fn documents(app: &App) -> (&[PreviewTab], Option<&str>) {
+    let navigation = &app.navigation_tabs;
+    if let Some(path) = crate::app::resource_tabs::active_file_path(app) {
+        let tabs = if navigation.project_path.is_some() {
+            &navigation.standalone_preview_tabs
+        } else {
+            &navigation.preview_tabs
+        };
+        (tabs, Some(path))
+    } else {
+        (&navigation.preview_tabs, navigation.active_preview_path.as_deref())
+    }
+}
+
+pub(crate) fn active_document(app: &App) -> Option<&PreviewTab> {
+    let (tabs, path) = documents(app);
+    let path = path?;
+    tabs.iter().find(|tab| tab.path == path)
+}
+
+pub(crate) fn notice<'a>(app: &'a App, path: &str) -> Option<&'a desktop_i18n::format::Message> {
+    let notices = if current_project(app).is_some() {
+        &app.preview_state.preview_messages
+    } else {
+        &app.preview_state.standalone_preview_messages
+    };
+    notices.get(path)
+}
+
+pub(crate) fn all_documents_mut(
+    navigation: &mut desktop_navigation::panel::tabs::State,
+) -> impl Iterator<Item = &mut PreviewTab> {
+    navigation.preview_tabs.iter_mut()
+        .chain(&mut navigation.standalone_preview_tabs)
+        .chain(navigation.project_preview_tabs.values_mut().flatten())
+}
+
+pub(crate) fn document_slots<'a>(
+    navigation: &'a mut desktop_navigation::panel::tabs::State,
+    resource_path: Option<&str>,
+) -> (&'a mut Vec<PreviewTab>, &'a mut Option<String>) {
+    let (tabs, active) = if resource_path.is_some() && navigation.project_path.is_some() {
+        (&mut navigation.standalone_preview_tabs, &mut navigation.standalone_preview_active_path)
+    } else {
+        (&mut navigation.preview_tabs, &mut navigation.active_preview_path)
+    };
+    if let Some(path) = resource_path && active.as_deref() != Some(path) {
+        *active = Some(path.to_owned());
+    }
+    (tabs, active)
+}
+
 pub(super) fn state(app: &mut App) -> TabState<'_> {
-    let project_path = app.navigation_tabs.project_path.clone();
-    state_for_project(app, project_path.as_deref()).expect("active preview state")
+    let resource_path = crate::app::resource_tabs::active_file_path(app).map(str::to_owned);
+    let project = current_project(app).map(str::to_owned);
+    let state = state_for_project(app, project.as_deref()).expect("active preview state");
+    if resource_path.is_some() && *state.active_preview_path != resource_path {
+        *state.active_preview_path = resource_path;
+    }
+    state
 }
 
 fn state_for_project<'a>(app: &'a mut App, project_path: Option<&str>) -> Option<TabState<'a>> {
@@ -37,7 +102,11 @@ fn state_for_project<'a>(app: &'a mut App, project_path: Option<&str>) -> Option
         preview_trace_forward: &mut app.preview_state.preview_trace_forward,
         preview_trace_navigating: &mut app.preview_state.preview_trace_navigating,
         pending_preview_goto: &mut app.preview_state.pending_preview_goto,
-        preview_messages: &mut app.preview_state.preview_messages,
+        preview_messages: if project_path.is_some() {
+            &mut app.preview_state.preview_messages
+        } else {
+            &mut app.preview_state.standalone_preview_messages
+        },
         preview_auto_save_mode: &mut app.preview_state.preview_auto_save_mode,
         show_preview_context_menu: &mut app.preview_state.show_preview_context_menu,
         preview_context_menu_pos: &mut app.preview_state.preview_context_menu_pos,
@@ -50,9 +119,17 @@ fn state_for_project<'a>(app: &'a mut App, project_path: Option<&str>) -> Option
 pub(crate) fn finish_io(
     app: &mut App,
     project_path: Option<&str>,
+    load_tab_id: Option<&iced::widget::Id>,
     message: PreviewMessage,
 ) -> Task<Message> {
-    if project_path == app.navigation_tabs.project_path.as_deref() {
+    if let Some(id) = load_tab_id
+        && !state_for_project(app, project_path).is_some_and(|state| {
+            state.preview_tabs.iter().any(|tab| &tab.scroll_id == id)
+        })
+    {
+        return Task::none();
+    }
+    if project_path == current_project(app) {
         return update(app, message);
     }
     let appearance = appearance(app);
@@ -79,6 +156,13 @@ fn save_for_project(app: &mut App, project_path: Option<&str>, path: String) -> 
     run_effects(domain::save_file(&mut state, path, false), project_path.map(str::to_owned))
 }
 
+pub(crate) fn save_all(app: &mut App) -> Task<Message> {
+    let project = current_project(app).map(str::to_owned);
+    let paths: Vec<_> = documents(app).0.iter().filter(|tab| tab.is_dirty)
+        .map(|tab| tab.path.clone()).collect();
+    Task::batch(paths.into_iter().map(|path| save_for_project(app, project.as_deref(), path)))
+}
+
 pub(crate) fn auto_save_due(app: &mut App, project_path: Option<&str>, tab_id: iced::widget::Id, revision: u64) -> Task<Message> {
     let appearance = appearance(app);
     let Some(mut state) = state_for_project(app, project_path) else {
@@ -98,8 +182,9 @@ pub(crate) struct EditorFocus {
 }
 
 pub(in crate::app::message) fn visible_editor(app: &App) -> Option<&PreviewTab> {
+    let resource = crate::app::resource_tabs::active_file_path(app).is_some();
     if app.navigation_panels.show_system_settings
-        || app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile
+        || (!resource && app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile)
     {
         return None;
     }
@@ -112,13 +197,10 @@ pub(in crate::app::message) fn visible_editor(app: &App) -> Option<&PreviewTab> 
     }
     let visible = match app.navigation_tabs.screen {
         Screen::Preview => true,
-        Screen::Project => crate::app::views::project::work_resources::preview_visible(app),
+        Screen::Project => resource || crate::app::views::project::work_resources::preview_visible(app),
         _ => false,
     };
-    let path = app.navigation_tabs.active_preview_path.as_deref()?;
-    visible.then(|| app.navigation_tabs.preview_tabs.iter().find(|tab| {
-        tab.path == path && tab.editor.markdown_preview().is_none()
-    })).flatten()
+    visible.then(|| active_document(app)).flatten().filter(|tab| tab.editor.markdown_preview().is_none())
 }
 
 pub(crate) fn focused_context(app: &App) -> Option<EditorFocus> {
@@ -130,7 +212,7 @@ pub(crate) fn focused_context(app: &App) -> Option<EditorFocus> {
         return None;
     }
     Some(EditorFocus {
-        project_path: app.navigation_tabs.project_path.clone(),
+        project_path: current_project(app).map(str::to_owned),
         tab_id: tab.scroll_id.clone(),
         canvas_focused: tab.editor.inner.is_focused(),
     })
@@ -141,7 +223,7 @@ pub(crate) fn focus_context_changed(app: &mut App, previous: Option<EditorFocus>
     if app.preview_state.preview_auto_save_mode != PreviewAutoSaveMode::OnFocusChange {
         return Task::none();
     }
-    if app.navigation_tabs.project_path == previous.project_path
+    if current_project(app) == previous.project_path.as_deref()
         && visible_editor(app).is_some_and(|tab| {
             tab.scroll_id == previous.tab_id && (!previous.canvas_focused || tab.editor.inner.is_focused())
         })
@@ -152,12 +234,12 @@ pub(crate) fn focus_context_changed(app: &mut App, previous: Option<EditorFocus>
 }
 
 pub(crate) fn editor_unfocused(app: &mut App, project_path: Option<&str>, tab_id: iced::widget::Id) -> Task<Message> {
-    let is_current_project = app.navigation_tabs.project_path.as_deref() == project_path;
+    let active_id = active_document(app).map(|tab| tab.scroll_id.clone());
+    let is_active = current_project(app) == project_path && active_id.as_ref() == Some(&tab_id);
     let Some(state) = state_for_project(app, project_path) else { return Task::none(); };
     let Some(tab) = state.preview_tabs.iter_mut().find(|tab| tab.scroll_id == tab_id) else {
         return Task::none();
     };
-    let is_active = is_current_project && state.active_preview_path.as_ref() == Some(&tab.path);
     tab.editor.lose_focus();
     let path = tab.path.clone();
     if is_active && app.focus_area == FocusArea::Preview {
@@ -174,7 +256,7 @@ pub(crate) fn window_unfocused(app: &mut App) -> Task<Message> {
     match app.preview_state.preview_auto_save_mode {
         PreviewAutoSaveMode::OnFocusChange => {
             let Some(path) = visible_editor(app).map(|tab| tab.path.clone()) else { return Task::none(); };
-            let project = app.navigation_tabs.project_path.clone();
+            let project = current_project(app).map(str::to_owned);
             save_for_project(app, project.as_deref(), path)
         }
         PreviewAutoSaveMode::OnWindowChange => {
@@ -214,12 +296,11 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
 
 pub(super) fn file_action(app: &mut App, path: &str, action: TabFileAction) -> Task<Message> {
     domain::dismiss_preview_popup_menus(&mut state(app));
-    let navigation = &app.navigation_tabs;
-    let Some(tab) = navigation.preview_tabs.iter().find(|tab| tab.path == path && !tab.read_only)
+    let Some(tab) = documents(app).0.iter().find(|tab| tab.path == path && !tab.read_only)
     else {
         return Task::none();
     };
-    let root = tab.standalone_project_root.as_deref().or(navigation.project_path.as_deref());
+    let root = tab.standalone_project_root.as_deref().or(current_project(app));
     // 网关返回的绝对路径可能采用与客户端不同的平台格式。
     let absolute = Path::new(path).is_absolute()
         || matches!(path.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..])
@@ -281,11 +362,13 @@ pub(super) fn open_active_in_standalone(app: &mut App) -> Task<Message> {
     if app.navigation_tabs.screen != Screen::Project {
         return Task::none();
     }
-    let Some(tab) = app.navigation_tabs.preview_tabs.iter().find(|tab| {
-        !tab.read_only && Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref()
-    }) else {
+    let Some(tab) = active_document(app).filter(|tab| !tab.read_only) else {
         return Task::none();
     };
+    if crate::app::resource_tabs::active_file_path(app).is_some() {
+        let path = tab.path.clone();
+        return open_standalone(app, path, None, None, None);
+    }
     if tab.is_dirty {
         return show_toast(app, false, "有未保存的修改", vec![]);
     }
@@ -303,6 +386,29 @@ pub(super) fn open_active_in_standalone(app: &mut App) -> Task<Message> {
     let cursor = None;
     let content = tab.content.clone();
     open_standalone(app, path.to_string_lossy().into_owned(), cursor, Some(&content), project_root)
+}
+
+pub(crate) fn open_resource(app: &mut App, path: String, root: Option<String>) -> Task<Message> {
+    let appearance = appearance(app);
+    let mut actions = Vec::new();
+    let mut state = state_for_project(app, None).expect("standalone editor storage");
+    domain::dismiss_preview_popup_menus(&mut state);
+    let task = domain::update(&mut state, appearance, &mut actions, PreviewMessage::Open(path.clone()));
+    if let Some(tab) = state.preview_tabs.iter_mut().find(|tab| tab.path == path)
+        && tab.standalone_project_root.is_none()
+    {
+        tab.standalone_project_root = root.clone();
+    }
+    app.preview_state.editor_popover = None;
+    app.focus_area = FocusArea::Preview;
+    run_effects_with_root(task, None, root)
+}
+
+pub(crate) fn close_resource(app: &mut App, path: String) -> Task<Message> {
+    let appearance = appearance(app);
+    let mut state = state_for_project(app, None).expect("standalone editor storage");
+    let task = domain::update(&mut state, appearance, &mut Vec::new(), PreviewMessage::Close(path));
+    run_effects(task, None)
 }
 
 pub(crate) fn open_standalone(
@@ -379,7 +485,18 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
     }
     let appearance = appearance(app);
     let mut actions = Vec::new();
-    let task = domain::update(&mut state(app), appearance, &mut actions, message);
+    let opened_resource = opening.is_none() && crate::app::resource_tabs::active_file_path(app).is_some();
+    let project = if opening.is_some() || standalone {
+        app.navigation_tabs.project_path.clone()
+    } else {
+        current_project(app).map(str::to_owned)
+    };
+    let mut state = if opening.is_some() || standalone {
+        state_for_project(app, project.as_deref()).expect("active preview state")
+    } else {
+        state(app)
+    };
+    let task = domain::update(&mut state, appearance, &mut actions, message);
     let mut tasks = Vec::new();
     for action in actions {
         match action {
@@ -391,7 +508,12 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
             HostAction::Toast { success, source, arguments } => tasks.push(show_toast(app, success, source, arguments)),
         }
     }
-    tasks.push(run_effects(task, app.navigation_tabs.project_path.clone()));
+    tasks.push(run_effects(task, project).map(move |message| match message {
+        Message::Preview(PreviewMessage::Open(path)) if opened_resource => {
+            crate::app::resource_tabs::message(crate::app::resource_tabs::Event::OpenEditorPath(path))
+        }
+        message => message,
+    }));
     if let Some(mode) = auto_save_mode { tasks.push(crate::app::config::update_system_settings_config_async(move |system| system.preview_auto_save = mode)); }
     if opening.is_some() {
         if in_project {
@@ -407,20 +529,26 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
 }
 
 fn run_effects(task: Task<Effect>, project_path: Option<String>) -> Task<Message> {
+    run_effects_with_root(task, project_path, None)
+}
+
+fn run_effects_with_root(task: Task<Effect>, project_path: Option<String>, load_root: Option<String>) -> Task<Message> {
     task.then(move |effect| match effect {
         Effect::Preview(message) => Task::done(Message::Preview(message)),
         Effect::GotoRetry(line, col) => {
             let message = Message::Preview(PreviewMessage::EditorEvent(iced_code_editor::Message::GotoPosition(line, col)));
             Task::done(message.clone()).chain(crate::app::message::after(std::time::Duration::from_millis(24), message))
         }
-        Effect::Load(path) => {
+        Effect::Load { path, tab_id } => {
             let project_path = project_path.clone();
+            let root = load_root.clone().or_else(|| project_path.clone());
             Task::future(async move {
                 let result = domain::load_preview_text_content(
-                    crate::app::gateway_client(), project_path.clone(), path.clone(),
+                    crate::app::gateway_client(), root, path.clone(),
                 ).await;
                 Message::PreviewIoFinished {
                     project_path,
+                    load_tab_id: Some(tab_id),
                     message: match result {
                         Ok((content, truncated)) => PreviewMessage::OpenLoaded { path, content, truncated },
                         Err(error) => PreviewMessage::OpenFailed { path, error },
@@ -428,14 +556,15 @@ fn run_effects(task: Task<Effect>, project_path: Option<String>) -> Task<Message
                 }
             })
         }
-        Effect::Save { path, content, notify } => {
+        Effect::Save { path, content, notify, root } => {
             let project_path = project_path.clone();
             Task::future(async move {
                 let result = domain::persist_preview_file(
-                    crate::app::gateway_client(), project_path.clone(), path.clone(), content.clone(),
+                    crate::app::gateway_client(), root.or_else(|| project_path.clone()), path.clone(), content.clone(),
                 ).await;
                 Message::PreviewIoFinished {
                     project_path,
+                    load_tab_id: None,
                     message: PreviewMessage::SaveFileFinished { path, content, notify, result },
                 }
             })

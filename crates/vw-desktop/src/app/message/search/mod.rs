@@ -28,9 +28,8 @@ pub fn update(app: &mut App, message: SearchMessage) -> Task<Message> {
             selected.map_or_else(Task::none, |message| update(app, message))
         }
         desktop_search::Effect::OpenProject(path) => app.open_project_and_index(path),
-        desktop_search::Effect::SelectFile(path) => {
-            app.project_input.file_url_input = path;
-            Task::none()
+        desktop_search::Effect::OpenFile { path, new_tab } => {
+            crate::app::resource_tabs::open_file(app, path, new_tab)
         }
         desktop_search::Effect::OpenSession(id) => {
             let path = app.known_session_directory(&id).unwrap_or_default();

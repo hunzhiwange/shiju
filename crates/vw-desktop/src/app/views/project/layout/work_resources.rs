@@ -1,6 +1,7 @@
 use crate::app::components::{file_tree, preview_panel};
 use crate::app::state::{WorkResourceMode, WorkspaceMode};
 use crate::app::{App, Message, message::ViewMessage, resource_tabs, subagents};
+use desktop_assets::assets::{Icon, file_icon_for};
 use desktop_navigation::view_layout::drag::HorizontalPane;
 use desktop_workspace::views::project::layout::work_resources as resources;
 use iced::{Element, Length, widget::container};
@@ -209,12 +210,13 @@ pub(super) fn view(app: &App, mode: WorkspaceMode, file_only: bool) -> Element<'
         resources::ResourceTabs {
             show_browser: cfg!(not(target_arch = "wasm32")),
             browser_title: app.work_browser.title.as_deref(),
+            workspace_file_icon: app.navigation_tabs.active_preview_path.as_deref()
+                .map_or(Icon::Document, file_icon_for),
             additional: if !file_only && (cfg!(not(target_arch = "wasm32")) || has_panel_tabs) {
                 Some(Box::new(move || resource_tabs::strip(app, dynamic_id)))
             } else {
                 None
             },
-            has_open_tabs: has_panel_tabs,
         },
         event,
     )

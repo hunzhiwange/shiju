@@ -19,6 +19,7 @@ fn test_app() -> State<'static> {
     static ACTIVE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     State {
         open_tabs: TABS.get_or_init(|| vec![tab("home", "首页", Screen::Home)]),
+        file_icons: &[],
         active_tab_id: ACTIVE.get_or_init(|| Some("home".to_string())),
         hovered_tab_id: &None,
         screen: Screen::Home,
@@ -246,6 +247,7 @@ fn tab_button_close_layer_requires_hovered_non_home_tab() {
     let home = element_tree(tab_btn(
         "home".to_string(),
         "Home".to_string(),
+        None,
         true,
         true,
         Message::TabSelected("home".to_string()),
@@ -253,6 +255,7 @@ fn tab_button_close_layer_requires_hovered_non_home_tab() {
     let idle = element_tree(tab_btn(
         "project".to_string(),
         "Project".to_string(),
+        None,
         false,
         false,
         Message::TabSelected("project".to_string()),
@@ -260,6 +263,7 @@ fn tab_button_close_layer_requires_hovered_non_home_tab() {
     let hovered = element_tree(tab_btn(
         "project".to_string(),
         "Project".to_string(),
+        None,
         false,
         true,
         Message::TabSelected("project".to_string()),
@@ -336,11 +340,12 @@ async fn moving_left_between_tabs_keeps_the_close_button_available() {
 #[test]
 fn tab_button_keeps_shrink_width_and_full_height() {
     let element = tab_btn(
-        "project".to_string(),
-        "Project".to_string(),
+        "editor".to_string(),
+        "文件编辑器".to_string(),
+        Some(Icon::Rust),
         false,
         false,
-        Message::TabSelected("project".to_string()),
+        Message::TabSelected("editor".to_string()),
     );
 
     assert_eq!(element.as_widget().size().width, Length::Shrink);

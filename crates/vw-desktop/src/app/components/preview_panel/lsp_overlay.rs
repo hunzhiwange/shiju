@@ -30,11 +30,12 @@ pub(super) fn map_lsp_overlay_message(msg: iced_code_editor::LspOverlayMessage) 
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn lsp_overlay(app: &App) -> iced::Element<'_, Message> {
-    let editor = app.navigation_tabs.active_preview_path.as_ref().and_then(|path| {
-        app.navigation_tabs.preview_tabs.iter().find(|tab| &tab.path == path).map(|tab| &tab.editor.inner)
+    let (tabs, active_path) = crate::app::message::preview::tab::documents(app);
+    let editor = active_path.and_then(|path| {
+        tabs.iter().find(|tab| tab.path == path).map(|tab| &tab.editor.inner)
     });
     desktop_editor::components::preview_panel::lsp_overlay::lsp_overlay(
-        app.navigation_tabs.active_preview_path.as_deref(), app.preview_state.lsp_overlay_path.as_deref(), editor,
+        active_path, app.preview_state.lsp_overlay_path.as_deref(), editor,
         &app.preview_state.lsp_overlay, app.effective_editor_theme_ref(), app.preview_state.current_font_size, app.preview_state.current_line_height,
     ).map(map_lsp_overlay_message)
 }

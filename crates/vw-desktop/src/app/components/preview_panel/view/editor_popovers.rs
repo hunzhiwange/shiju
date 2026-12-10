@@ -1,11 +1,11 @@
 use crate::app::{App, Message};
 pub(super) fn tools(app: &App) -> iced::Element<'_, Message> {
-    let tab = app.navigation_tabs.preview_tabs.iter().find(|tab| Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref());
+    let tab = crate::app::message::preview::tab::active_document(app);
     let popover = desktop_editor::components::preview_panel::view::editor_popovers::visible_popover(app.preview_state.editor_popover, app.preview_state.show_preview_context_menu, app.preview_state.show_preview_settings, app.preview_state.preview_nav_popup.is_some());
     let markdown_preview = tab
         .filter(|tab| {
             tab.editor.supports_markdown_preview()
-                && !app.preview_state.preview_messages.contains_key(&tab.path)
+                && crate::app::message::preview::tab::notice(app, &tab.path).is_none()
         })
         .map(|tab| tab.editor.markdown_preview().is_some());
     desktop_editor::components::preview_panel::view::editor_popovers::tools(

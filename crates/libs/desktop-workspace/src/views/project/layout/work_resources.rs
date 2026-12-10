@@ -12,6 +12,7 @@ use iced::{
 };
 
 use desktop_assets::assets::{self, Icon};
+use desktop_ui_controls::icons::file_icon_svg;
 use desktop_ui_controls::system_settings_common::settings_divider_style;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 
@@ -109,9 +110,12 @@ fn selector_button<Message: Clone + 'static>(
     mode: ResourceBodyKind,
     active: ResourceBodyKind,
     event: fn(ResourceEvent) -> Message,
+    file_icon: Option<Icon>,
 ) -> Element<'static, Message> {
     let mut content = row![].spacing(5).align_y(iced::Alignment::Center);
-    if mode == ResourceBodyKind::Subagents {
+    if let Some(icon) = file_icon {
+        content = content.push(file_icon_svg(icon, 14.0));
+    } else if mode == ResourceBodyKind::Subagents {
         content = content.push(resource_header_icon(Icon::Robot));
     }
     button(content.push(text(label.into()).size(12)))
@@ -282,8 +286,8 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
 pub struct ResourceTabs<'a, Message> {
     pub show_browser: bool,
     pub browser_title: Option<&'a str>,
+    pub workspace_file_icon: Icon,
     pub additional: Option<Box<dyn Fn() -> (Element<'a, Message>, f32) + 'a>>,
-    pub has_open_tabs: bool,
 }
 
 fn abbreviated_page_title(title: &str) -> String {
@@ -318,7 +322,7 @@ pub fn view<'a, Message: Clone + 'static>(
             inline,
         )
     };
-    let selector = if tabs.has_open_tabs && tabs.additional.is_some() {
+    let selector = if tabs.additional.is_some() {
         let (inline, min_strip_width) = build_header(true);
         Element::new(ResourceHeader {
             layouts: [inline, build_header(false).0],
@@ -371,12 +375,13 @@ fn header<'a, Message: Clone + 'static>(
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
     let mut modes = row![
-        selector_button(i18n.__("概览"), ResourceBodyKind::Overview, resource_mode, event),
+        selector_button(i18n.__("概览"), ResourceBodyKind::Overview, resource_mode, event, None),
         selector_button(
             i18n.__("工作空间文件"),
             ResourceBodyKind::WorkspaceFiles,
             resource_mode,
             event,
+            Some(tabs.workspace_file_icon),
         ),
     ];
     if subagent_refresh.is_some() {
@@ -385,6 +390,7 @@ fn header<'a, Message: Clone + 'static>(
             ResourceBodyKind::Subagents,
             resource_mode,
             event,
+            None,
         ));
     }
     if tabs.show_browser {
@@ -394,6 +400,7 @@ fn header<'a, Message: Clone + 'static>(
             ResourceBodyKind::Browser,
             resource_mode,
             event,
+            None,
         );
         modes = if let Some(title) = title {
             modes.push(resource_tooltip(browser, title, None))
@@ -433,15 +440,15 @@ fn header<'a, Message: Clone + 'static>(
     }
     let (additional, min_strip_width) = tabs.additional.as_ref().map_or((None, 0.0), |build| {
         let (strip, width) = build();
-        (Some(strip), width)
+        (Some(container(strip).width(Length::Fill)), width)
     });
-    let content = match (tabs.has_open_tabs, inline, additional) {
-        (true, true, Some(additional)) => row![modes, additional, controls]
+    let content = match (inline, additional) {
+        (true, Some(additional)) => row![modes, additional, controls]
             .spacing(4)
             .align_y(iced::Alignment::Center)
             .width(Length::Fill)
             .into(),
-        (true, false, Some(additional)) => {
+        (false, Some(additional)) => {
             let modes = modes.width(Length::Fill).wrap().vertical_spacing(4);
             let tabs = row![additional, controls]
                 .spacing(4)
@@ -449,11 +456,7 @@ fn header<'a, Message: Clone + 'static>(
                 .width(Length::Fill);
             column![modes, tabs].spacing(4).width(Length::Fill).into()
         }
-        (_, _, additional) => row![
-            modes.width(Length::Fill).wrap().vertical_spacing(4),
-            additional,
-            controls,
-        ]
+        (_, None) => row![modes.width(Length::Fill).wrap().vertical_spacing(4), controls]
             .spacing(4)
             .align_y(iced::Alignment::Center)
             .width(Length::Fill)

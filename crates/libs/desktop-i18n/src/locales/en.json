@@ -3507,6 +3507,7 @@
   "MCP 应用加载或通信失败，请重试": "MCP app failed to load or communicate; try again",
   "输入窗口: %d / %u": "Input window: %d / %u",
   "搜索文件 / 项目 / 历史会话": "Search files / projects / conversation history",
+  "搜索文件": "Search files",
   "在 Finder 中显示": "Reveal in Finder",
   "在 Finder 中打开": "Open in Finder",
   "在资源管理器中打开": "Open in File Explorer",

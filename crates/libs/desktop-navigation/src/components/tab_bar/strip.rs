@@ -7,7 +7,7 @@ use iced::widget::{Row, Space, button, column, container, row, scrollable, svg};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, window};
 
 use super::super::top_bar::{Menu, widgets};
-use super::{Message, State, add_button_style, is_closable_main_tab, tab_btn};
+use super::{Message, State, add_button_style, file_tab_icon_svg, is_closable_main_tab, tab_btn};
 
 const TAB_SPACING: f32 = 3.0;
 const ADD_WIDTH: f32 = 22.0;
@@ -16,6 +16,7 @@ const OVERFLOW_WIDTH: f32 = 30.0;
 struct Tab {
     id: String,
     title: String,
+    file_icon: Option<Icon>,
     active: bool,
 }
 
@@ -37,6 +38,8 @@ impl TabStrip {
             .filter(|tab| !tab.id.starts_with("find:"))
             .map(|tab| Tab {
                 title: desktop_i18n::other::tab_label(i18n, &tab.id, &tab.title),
+                file_icon: app.file_icons.iter()
+                    .find_map(|&(id, icon)| (id == tab.id.as_str()).then_some(icon)),
                 active: app.active_tab_id.as_deref() == Some(tab.id.as_str()),
                 id: tab.id.clone(),
             })
@@ -99,6 +102,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
             let mut button = tab_btn(
                 tab.id.clone(),
                 tab.title.clone(),
+                tab.file_icon,
                 tab.active,
                 self.hovered_tab_id.as_deref() == Some(tab.id.as_str()),
                 Message::TabSelected(tab.id.clone()),
@@ -317,7 +321,7 @@ fn overflow_item(tab: &Tab) -> Element<'static, Message> {
         Space::new().width(14).into()
     };
     let select = button(
-        row![mark, SingleLineLabel::new(tab.title.clone(), 13.0)]
+        row![mark, tab.file_icon.map(file_tab_icon_svg), SingleLineLabel::new(tab.title.clone(), 13.0)]
             .spacing(6)
             .align_y(iced::Alignment::Center),
     )

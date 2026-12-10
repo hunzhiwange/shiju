@@ -207,10 +207,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     }
     let installer = stage.0.join("install_linux.py");
     let runtime = stage.0.join(REVISION);
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装并校验 Snow Linux 固定制品",
-        "python3",
         &[
             "-I",
             installer.to_str().ok_or("Invalid Snow staging path")?,

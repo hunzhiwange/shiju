@@ -79,6 +79,22 @@ pub struct AcpInstallReport {
     pub steps: Vec<String>,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AcpPythonStatus {
+    pub os: String,
+    pub arch: String,
+    pub install_version: String,
+    pub install_supported: bool,
+    pub restart_required: bool,
+    pub interpreter: Option<AcpPythonInterpreter>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AcpPythonInterpreter {
+    pub executable: String,
+    pub version: String,
+}
+
 impl AcpInstallReport {
     pub fn cancelled(&self) -> bool {
         self.message == crate::ACP_INSTALL_CANCELLED
@@ -159,6 +175,22 @@ impl McpInstallAction {
 }
 
 impl GatewayDesktopSettingsClient {
+    pub async fn acp_python_status(&self) -> Result<AcpPythonStatus, String> {
+        self.transport.get_json("/v1/desktop/acp-python", &[]).await
+    }
+
+    pub async fn acp_python_install(&self) -> Result<AcpInstallReport, String> {
+        let path = "/v1/desktop/acp-python";
+        let request = self.transport.long_running_client()?
+            .post(format!("{}{}", self.transport.endpoint().base_url(), path))
+            .json(&());
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = request.timeout(std::time::Duration::from_secs(620));
+        let response = gateway_http::apply_request_context(request, self.transport.endpoint())
+            .send().await
+            .map_err(|err| gateway_http::transport_error("POST", self.transport.endpoint(), path, err))?;
+        gateway_http::parse_json_response("POST", self.transport.endpoint(), path, response).await
+    }
     /// 在网关主机安装浏览器依赖，沿用认证上下文并允许下载时间。
     pub async fn browser_install(&self, backend: &str) -> Result<String, String> {
         if !matches!(backend, "agent_browser" | "auto") {

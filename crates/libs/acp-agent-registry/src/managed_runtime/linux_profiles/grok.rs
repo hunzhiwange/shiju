@@ -139,10 +139,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     let contract = stage.0.join("linux-artifacts.json");
     fs::write(&script, INSTALLER).map_err(|_| "Cannot stage Grok Build installer")?;
     fs::write(&contract, MANIFEST).map_err(|_| "Cannot stage Grok Build manifest")?;
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装 Grok Build 固定版本",
-        "/usr/bin/python3",
         &[
             "-I",
             script.to_str().ok_or("Invalid Grok Build installer path")?,

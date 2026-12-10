@@ -144,10 +144,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     let script = stage.0.join("install.py");
     fs::write(&script, INSTALLER).map_err(|_| "Cannot stage Kimi installer")?;
     fs::write(stage.0.join("linux.json"), MANIFEST).map_err(|_| "Cannot stage Kimi manifest")?;
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装 Kimi Linux 固定版本",
-        "/usr/bin/python3",
         &["-I", script.to_str().ok_or("Invalid Kimi installer path")?, arch, &runtime],
     )
     .await?;

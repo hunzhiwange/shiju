@@ -213,10 +213,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
         fs::write(assets.join(path), payload).map_err(|_| "Cannot stage OpenClaw Linux assets")?;
     }
     let script = assets.join("openclaw/install-linux.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装 OpenClaw Linux 固定版本",
-        "python3",
         &[
             "-I",
             script.to_str().ok_or("Invalid OpenClaw installer path")?,

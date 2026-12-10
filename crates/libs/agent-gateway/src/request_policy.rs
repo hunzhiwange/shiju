@@ -32,6 +32,8 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
         Duration::from_secs(ACP_SESSION_MODEL_SOURCE_TIMEOUT_SECS)
     } else if req.method() == Method::POST && is_acp_install_path(path) {
         Duration::from_secs(ACP_INSTALL_TIMEOUT_SECS)
+    } else if req.method() == Method::POST && path == "/v1/desktop/acp-python" {
+        Duration::from_secs(610)
     } else {
         request_timeout_for_path(path)
     };

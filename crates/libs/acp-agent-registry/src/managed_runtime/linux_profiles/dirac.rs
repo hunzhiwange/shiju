@@ -180,6 +180,7 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     let assets = assets.to_str().ok_or("Dirac staging path must be Unicode")?;
     let staged = runtime.to_str().ok_or("Dirac runtime path must be Unicode")?;
     let installer = installer.to_str().ok_or("Dirac installer path must be Unicode")?;
+    let python = crate::python::require_python().await?;
     crate::install::run_installer(
         log,
         "安装 Dirac 固定版本",
@@ -191,7 +192,7 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
             "npm_config_package_lock=true",
             &format!("npm_config_userconfig={assets}/npm-user.conf"),
             &format!("npm_config_globalconfig={assets}/npm-global.conf"),
-            "python3",
+            &python,
             "-I",
             installer,
             assets,
@@ -204,7 +205,7 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     crate::install::run_installer(
         log,
         "应用 Dirac Linux 补丁",
-        "python3",
+        &python,
         &[
             "-I",
             &format!("{assets}/dirac/apply-linux.py"),

@@ -117,10 +117,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
             .map_err(|_| "Cannot stage Copilot Linux installer")?;
     }
     let installer = stage_directory.join("install-linux.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装固定版本 Copilot",
-        "python3",
         &[
             "-I",
             installer.to_str().ok_or("Invalid Copilot Linux installer path")?,

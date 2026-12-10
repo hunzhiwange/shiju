@@ -189,10 +189,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
         ],
     )
     .await?;
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "校验并解包 Cursor Linux 制品",
-        "python3",
         &[
             "-I",
             script.to_str().ok_or("Invalid Cursor installer path")?,

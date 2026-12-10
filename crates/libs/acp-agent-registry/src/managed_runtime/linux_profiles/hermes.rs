@@ -260,10 +260,9 @@ async fn install(log: &mut InstallLog) -> Result<(), String> {
         fs::write(stage.0.join(name), content)
             .map_err(|_| "Cannot stage Hermes Linux installer")?;
     }
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装固定 Hermes Linux 制品",
-        "python3",
         &[
             installer.to_str().ok_or("Invalid Hermes installer path")?,
             staged.to_str().ok_or("Invalid Hermes staging path")?,

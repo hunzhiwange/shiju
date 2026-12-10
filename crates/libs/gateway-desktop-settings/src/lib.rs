@@ -14,6 +14,7 @@ mod service;
 pub use service::{
     AcpInstallConsent, AcpInstallTerms, AcpInstallInstructions, AcpInstallProgress, AcpInstallReport, McpExtension, McpInstallAction,
     AcpPinnedVersion, AcpUpgradePolicy, AcpUpstreamCheck, AcpVersionInfo,
+    AcpPythonInterpreter, AcpPythonStatus,
     McpInstallInstructions, McpInstallStatus,
 };
 

@@ -229,10 +229,9 @@ async fn install_artifact(
     }
     download(log, artifact, &staging_root.join("linux-download"), agent).await?;
     let script = staging_root.join("install.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "运行 Linux ACP 安装脚本",
-        "python3",
         &[
             "-I",
             script.to_str().ok_or("Invalid installer path")?,

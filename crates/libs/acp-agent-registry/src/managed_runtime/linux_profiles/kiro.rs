@@ -185,10 +185,9 @@ async fn install(log: &mut InstallLog) -> Result<(), String> {
     ] {
         fs::write(stage.0.join(name), contents).map_err(|_| "Cannot stage Kiro Linux installer")?;
     }
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装固定 Kiro Linux 制品",
-        "python3",
         &[
             "-I",
             installer.to_str().ok_or("Invalid Kiro installer path")?,

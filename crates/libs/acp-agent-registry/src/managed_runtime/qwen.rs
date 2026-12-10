@@ -123,10 +123,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
         fs::write(assets.join(name), contents).map_err(|_| "Cannot stage Qwen installer")?;
     }
     let runtime = assets.join(&review.managed_revision);
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装 Qwen Linux 固定 npm 制品",
-        "python3",
         &[
             "-I",
             assets.join("install.py").to_str().ok_or("Invalid Qwen installer path")?,
@@ -137,10 +136,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     )
     .await?;
     let package = runtime.join("node_modules").join(&review.package);
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "应用 Qwen Linux 宿主守卫补丁",
-        "python3",
         &[
             "-I",
             assets.join("qwen/apply-linux.py").to_str().ok_or("Invalid Qwen patch path")?,

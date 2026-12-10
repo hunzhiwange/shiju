@@ -6,7 +6,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use acp_agent_registry::builtin_agent_install_unavailable_reason;
-use gateway_desktop_settings::{AcpInstallInstructions, AcpInstallReport, AcpInstallTerms};
+use acp_agent_registry::python;
+use gateway_desktop_settings::{
+    AcpInstallInstructions, AcpInstallReport, AcpInstallTerms, AcpPythonInterpreter, AcpPythonStatus,
+};
 use gateway_types::ApiError;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -14,21 +17,74 @@ use tokio_util::sync::CancellationToken;
 #[path = "desktop_acp_versions.rs"]
 mod versions;
 
-struct ActiveInstall {
+struct AgentInstall {
     agent: String,
     id: Option<String>,
     cancellation: CancellationToken,
     progress: Arc<Mutex<acp_agent_registry::InstallProgress>>,
 }
 
+enum ActiveInstall {
+    Agent(AgentInstall),
+    Python,
+}
+
 static INSTALLING: Mutex<Option<ActiveInstall>> = Mutex::new(None);
 
 struct InstallGuard;
+
+impl InstallGuard {
+    fn acquire(install: ActiveInstall) -> Result<Self, ApiError> {
+        let mut active = INSTALLING.lock().unwrap();
+        if active.is_some() {
+            return Err(ApiError::bad_request("网关正在安装 ACP 或 Python，请稍后重试"));
+        }
+        *active = Some(install);
+        Ok(Self)
+    }
+}
 
 impl Drop for InstallGuard {
     fn drop(&mut self) {
         *INSTALLING.lock().unwrap() = None;
     }
+}
+
+pub(super) async fn python_status() -> Json<AcpPythonStatus> {
+    let interpreter = python::check_environment().await.map(|python| AcpPythonInterpreter {
+        executable: python.executable,
+        version: python.version,
+    });
+    Json(AcpPythonStatus {
+        os: std::env::consts::OS.into(),
+        arch: std::env::consts::ARCH.into(),
+        install_version: python::MANAGED_VERSION.into(),
+        install_supported: python::install_supported(),
+        restart_required: interpreter.is_some() && python::restart_required(),
+        interpreter,
+    })
+}
+
+pub(super) async fn python_install(_: Json<()>) -> Result<Json<AcpInstallReport>, ApiError> {
+    let _guard = InstallGuard::acquire(ActiveInstall::Python)?;
+    let mut log = acp_agent_registry::InstallLog::default();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(600),
+        python::install_python(&mut log),
+    )
+    .await
+    .unwrap_or_else(|_| Err("安装 Python 超时".into()));
+    Ok(Json(AcpInstallReport {
+        success: result.is_ok(),
+        message: result.err().unwrap_or_else(|| {
+            if python::restart_required() {
+                "Python 已安装，请重启网关后再安装 ACP".into()
+            } else {
+                "网关 Python 环境已就绪".into()
+            }
+        }),
+        steps: log.steps,
+    }))
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -90,19 +146,12 @@ pub(super) async fn install_post(
         .map_err(ApiError::bad_request)?;
     let cancellation = CancellationToken::new();
     let mut log = acp_agent_registry::InstallLog::default();
-    {
-        let mut active = INSTALLING.lock().unwrap();
-        if active.is_some() {
-            return Err(ApiError::bad_request("网关正在安装 ACP，请稍后重试"));
-        }
-        *active = Some(ActiveInstall {
-            agent: agent.clone(),
-            id: query.install_id,
-            cancellation: cancellation.clone(),
-            progress: Arc::clone(&log.progress),
-        });
-    }
-    let _guard = InstallGuard;
+    let _guard = InstallGuard::acquire(ActiveInstall::Agent(AgentInstall {
+        agent: agent.clone(),
+        id: query.install_id,
+        cancellation: cancellation.clone(),
+        progress: Arc::clone(&log.progress),
+    }))?;
     let result = cancellation
         .run_until_cancelled(acp_agent_registry::install_builtin_agent_with_consent(&agent, &mut log, request.consent.as_ref()))
         .await
@@ -122,10 +171,15 @@ pub(super) async fn install_progress(
     Query(query): Query<InstallQuery>,
 ) -> Json<Option<acp_agent_registry::InstallProgress>> {
     let active = INSTALLING.lock().unwrap();
-    Json(active
-        .as_ref()
-        .filter(|install| install.agent == agent && query.install_id.is_some() && install.id == query.install_id)
-        .map(|install| install.progress.lock().unwrap().clone()))
+    let progress = match active.as_ref() {
+        Some(ActiveInstall::Agent(install))
+            if install.agent == agent && query.install_id.is_some() && install.id == query.install_id =>
+        {
+            Some(install.progress.lock().unwrap().clone())
+        }
+        _ => None,
+    };
+    Json(progress)
 }
 
 pub(super) async fn install_delete(
@@ -133,7 +187,7 @@ pub(super) async fn install_delete(
     Query(query): Query<InstallQuery>,
 ) -> Json<bool> {
     let active = INSTALLING.lock().unwrap();
-    if let Some(install) = active.as_ref()
+    if let Some(ActiveInstall::Agent(install)) = active.as_ref()
         && install.agent == agent
         && query.install_id.is_some()
         && install.id == query.install_id

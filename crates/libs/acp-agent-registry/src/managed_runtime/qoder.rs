@@ -135,10 +135,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     }
     let runtime = assets.join(&review.revision);
     let installer = assets.join("install.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装 Qoder Linux 固定 npm 制品",
-        "python3",
         &[
             "-I",
             installer.to_str().ok_or("Invalid Qoder installer path")?,
@@ -150,10 +149,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     .await?;
     let overlay = assets.join("qoder/apply-linux.py");
     let package = runtime.join("node_modules").join(&review.runtime.package);
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "校验并应用 Qoder Linux 补丁",
-        "python3",
         &[
             "-I",
             overlay.to_str().ok_or("Invalid Qoder patch path")?,

@@ -1520,11 +1520,9 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     #[cfg(windows)]
     let uv = windows::glm_node()?
         .into_os_string().into_string().map_err(|_| "Invalid GLM Node.js path")?;
-    let python = if cfg!(windows) { "python.exe" } else { "python3" };
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         if agent == "harn" { "正在下载 Harn 源码" } else { "运行托管安装脚本" },
-        python,
         &[
             script.to_str().ok_or("Invalid installer path")?,
             assets.to_str().ok_or("Invalid asset path")?,

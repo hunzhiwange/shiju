@@ -115,10 +115,9 @@ pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), 
         fs::write(stage.0.join(name), body).map_err(|_| "Cannot stage Junie Linux installer")?;
     }
     let script = stage.0.join("install_linux_native.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "运行 Junie 安装脚本",
-        "python3",
         &[
             "-I",
             script.to_str().ok_or("Invalid Junie Linux installer path")?,

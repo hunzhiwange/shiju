@@ -185,10 +185,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
         .map_err(|_| "Cannot stage Goose installer")?;
     let revision = directory(&manifest.version, arch);
     let staged = assets.join(&revision);
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "校验并解包 Goose Linux 制品",
-        "python3",
         &[
             "-I",
             installer.to_str().ok_or("Invalid Goose installer path")?,

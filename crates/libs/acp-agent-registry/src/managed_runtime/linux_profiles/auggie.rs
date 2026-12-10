@@ -222,10 +222,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     )?;
     let staged = temporary.0.join(&contract.revision);
     let cache = root.join(".auggie-download-cache");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装固定版 Auggie Linux 运行时",
-        "python3",
         &[
             "-I",
             assets.join("prepare-linux.py").to_str().ok_or("Invalid Auggie installer")?,

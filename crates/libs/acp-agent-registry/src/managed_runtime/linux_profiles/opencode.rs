@@ -212,10 +212,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
         ],
     )
     .await?;
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "校验并修补 OpenCode Linux 制品",
-        "python3",
         &[
             "-I",
             patcher.to_str().ok_or(path_error)?,

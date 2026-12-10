@@ -59,6 +59,10 @@ where
         .route("/desktop/acp-install/{agent}/progress", get(super::desktop_acp_install::install_progress))
         .route("/desktop/acp-install/{agent}", get(super::desktop_acp_install::install_get).post(super::desktop_acp_install::install_post).delete(super::desktop_acp_install::install_delete))
         .route(
+            "/desktop/acp-python",
+            get(super::desktop_acp_install::python_status).post(super::desktop_acp_install::python_install),
+        )
+        .route(
             "/desktop/mcp-install/{extension}",
             get(super::desktop_mcp_install::instructions).post(super::desktop_mcp_install::start),
         )

@@ -146,10 +146,9 @@ async fn install(log: &mut InstallLog) -> Result<(), String> {
         std::fs::write(stage.0.join(name), contents)
             .map_err(|_| "Cannot stage Gemini Linux installer")?;
     }
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装固定 Gemini Linux 制品",
-        "python3",
         &[
             stage.0.join("install.py").to_str().ok_or("Invalid Gemini installer path")?,
             staged.to_str().ok_or("Invalid Gemini staging path")?,

@@ -364,10 +364,9 @@ async fn build(root: &Path, log: &mut crate::install::InstallLog) -> Result<(), 
         fs::write(root.join(name), content).map_err(|_| "Cannot stage AionRS build input")?;
     }
     let text = |path: &Path| path.to_str().map(str::to_owned).ok_or("Invalid AionRS build path");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "Build pinned AionRS Linux runtime",
-        "/usr/bin/python3",
         &[
             "-I",
             &text(&root.join("install_linux.py"))?,

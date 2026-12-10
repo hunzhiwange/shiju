@@ -204,10 +204,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
         ],
     )
     .await?;
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "校验并修补 Kilocode Linux 制品",
-        "python3",
         &["-I", &script, platform, &archive, &entry],
     )
     .await?;

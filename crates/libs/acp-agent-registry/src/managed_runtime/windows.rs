@@ -1009,10 +1009,9 @@ pub(super) async fn install_native(
     }
     let installer = assets.join("install.py");
     let runtime = stage.0.join("runtime");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "运行 Windows ACP 托管安装脚本",
-        "python.exe",
         &[
             "-I",
             installer.to_str().ok_or("Invalid Windows ACP installer path")?,

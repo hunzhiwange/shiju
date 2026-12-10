@@ -175,13 +175,14 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     ] {
         fs::write(path(name), contents).map_err(|_| "Cannot write AutoHand installer assets")?;
     }
+    let python = crate::python::require_python().await?;
     crate::install::run_installer(
         log,
         "安装固定版 AutoHand Linux CLI",
         "/usr/bin/env",
         &[
             "npm_config_global=false",
-            "python3",
+            &python,
             "-I",
             installer.to_str().ok_or("Invalid installer path")?,
             assets.to_str().ok_or("Invalid staging path")?,

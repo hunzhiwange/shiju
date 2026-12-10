@@ -145,7 +145,6 @@ async fn install_official(agent: &str, log: &mut InstallLog) -> Result<(), Strin
     Ok(())
 }
 
-#[cfg(not(windows))]
 pub(super) async fn ensure_uv(log: &mut InstallLog) -> Result<String, String> {
     if let Some(path) = installed_uv().or_else(|| {
         shell_command::resolve_executable("uv").map(|path| path.to_string_lossy().into_owned())

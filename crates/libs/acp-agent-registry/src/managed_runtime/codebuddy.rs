@@ -113,10 +113,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
         fs::write(stage.0.join(name), body).map_err(|_| "Cannot stage CodeBuddy installer")?;
     }
     let script = stage.0.join("install_linux.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "运行 CodeBuddy 安装脚本",
-        "python3",
         &[
             "-I",
             script.to_str().ok_or("Invalid CodeBuddy installer path")?,

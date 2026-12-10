@@ -217,10 +217,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     }
     let installer = assets.join("vibe/install_linux.py");
     let staged = stage.0.join(&manifest.revision);
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装并校验 Vibe Linux 固定制品",
-        "python3",
         &[
             "-I",
             installer.to_str().ok_or("Invalid Vibe installer path")?,

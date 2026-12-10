@@ -121,10 +121,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     }
     let runtime = stage.0.join(&manifest.native_revision);
     let script = stage.0.join("install_linux.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "运行 Droid 安装脚本",
-        "python3",
         &[
             "-E",
             "-s",

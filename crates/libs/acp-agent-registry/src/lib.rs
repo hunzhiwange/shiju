@@ -6,6 +6,8 @@ mod install;
 #[cfg(not(target_arch = "wasm32"))]
 mod install_consent;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod python;
+#[cfg(not(target_arch = "wasm32"))]
 pub use install_consent::{InstallConsent, InstallTerms, INSTALL_CONSENT_REQUIRED, builtin_agent_install_terms, validate_install_consent};
 mod managed_runtime;
 #[cfg(not(target_arch = "wasm32"))]

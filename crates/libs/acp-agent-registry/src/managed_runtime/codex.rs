@@ -139,10 +139,9 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
             .map_err(|_| "Cannot stage Codex Linux installer")?;
     }
     let script = directory.join("install_linux.py");
-    crate::install::run_installer(
+    crate::python::run_python_installer(
         log,
         "安装固定版本 Codex",
-        "python3",
         &[
             "-I",
             script.to_str().ok_or("Invalid Codex installer path")?,

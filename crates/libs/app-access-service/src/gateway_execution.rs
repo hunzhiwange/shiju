@@ -1,5 +1,47 @@
 //! Execution metadata for application routes authenticated by the ShiJu Gateway.
 use super::*;
+use vw_api_app_identity::AppId;
+
+#[cfg(target_os = "macos")]
+#[path = "gateway_execution/native_cli.rs"]
+mod native_cli;
+
+impl Host {
+    /// Resolve CLI executables in the authenticated execution host's environment.
+    pub fn native_cli_search_paths(&self, app: AppId) -> Vec<PathBuf> {
+        #[cfg(target_os = "macos")]
+        if self.dynamic_cli_environment {
+            use vw_agent_apps::apps::{acp_projection::catalog_with_acp, lifecycle::native_cli as recipes};
+
+            let tool = recipes::HostPlatform::current()
+                .and_then(|platform| recipes::registered(app, platform))
+                .map(|recipe| recipe.executable.to_owned())
+                .or_else(|| {
+                    catalog_with_acp()
+                        .into_iter()
+                        .find(|entry| entry.metadata.id == app)
+                        .and_then(|entry| entry.metadata.cli_command)
+                })
+                .unwrap_or_default();
+            return native_cli::search_paths(self, &tool);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = app;
+        self.search_paths.clone()
+    }
+
+    pub fn native_cli_lifecycle(&self) -> Option<Lifecycle> {
+        #[cfg(target_os = "macos")]
+        if self.dynamic_cli_environment {
+            let npm = native_cli::search_paths(self, "node")
+                .into_iter()
+                .find(|path| path.join("npm").is_file() && path.join("node").is_file())?
+                .join("npm");
+            return Some(Lifecycle { prefix: agent_paths::paths().config.join("apps"), npm });
+        }
+        self.lifecycle.clone()
+    }
+}
 
 pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
     let paths = agent_paths::paths();
@@ -43,6 +85,9 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         home.join(".bun/bin"),
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
+        home.join("n/bin"),
+        home.join(".opencode/bin"),
+        paths.config.join("apps/bin"),
     ] {
         if !search_paths.contains(&p) {
             search_paths.push(p);
@@ -59,6 +104,8 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         home.join(".local/share/applications")
     };
     Ok(Host {
+        #[cfg(target_os = "macos")]
+        dynamic_cli_environment: true,
         id: local_app_auth::HOST_ID.into(),
         online: true,
         binding: Binding::Local,

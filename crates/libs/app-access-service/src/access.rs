@@ -431,6 +431,9 @@ fn discard_legacy_field<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Re
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Host {
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    dynamic_cli_environment: bool,
     #[serde(default, rename = "data_backup_root", deserialize_with = "discard_legacy_field")]
     pub(crate) _legacy_data_backup_root: (),
     #[serde(default, rename = "data_location_roots", deserialize_with = "discard_legacy_field")]
@@ -497,6 +500,77 @@ pub fn authorize_action(
     action: Option<vw_api_app_operations::AppLifecycleAction>,
 ) -> Result<Host, StatusCode> {
     authorize_preferences(path, headers, tenant, target, action, false).map(|(host, _)| host)
+}
+
+pub struct LifecycleAccess {
+    pub host: Host,
+    actions: Vec<vw_api_app_operations::AppLifecycleAction>,
+}
+
+impl LifecycleAccess {
+    pub fn allows(&self, action: vw_api_app_operations::AppLifecycleAction) -> bool {
+        self.actions.contains(&action)
+    }
+}
+
+/// Lifecycle routes run behind gateway pairing. An explicit host policy also
+/// requires the matching application credential and tenant/host grant.
+pub fn authorize_lifecycle(
+    path: Option<&Path>,
+    headers: &HeaderMap,
+    tenant: &TenantScope,
+    target: &str,
+) -> Result<LifecycleAccess, StatusCode> {
+    use gateway_pairing::pairing::constant_time_eq;
+    use vw_api_app_operations::AppLifecycleAction::{Install, Uninstall, Update};
+
+    let Some(path) = path else {
+        if target != local_app_auth::HOST_ID {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        return Ok(LifecycleAccess {
+            host: gateway_host(tenant)?,
+            actions: vec![Install, Update, Uninstall],
+        });
+    };
+
+    let mut values = headers.get_all("x-agent-apps-token").iter();
+    let token = values
+        .next()
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| {
+            (32..=512).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_graphic())
+        })
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    if values.next().is_some() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let policy = load(path).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let digest = hex::encode(Sha256::digest(token));
+    let principal = policy
+        .principals
+        .iter()
+        .find(|principal| constant_time_eq(&principal.token_sha256, &digest))
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let mut grants = principal.grants.iter().filter(|grant| {
+        grant.platform_id == tenant.platform_id().as_ref()
+            && grant.company_id == tenant.company_id().as_ref()
+            && grant.host_id == target
+    });
+    let grant = grants.next().ok_or(StatusCode::FORBIDDEN)?;
+    let actions = grants.fold(grant.actions.clone(), |mut actions, grant| {
+        actions.extend_from_slice(&grant.actions);
+        actions
+    });
+    let host =
+        policy.hosts.into_iter().find(|host| host.id == target).ok_or(StatusCode::NOT_FOUND)?;
+    if !host.online {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    if matches!(host.binding, Binding::Remote) {
+        return Err(StatusCode::NOT_IMPLEMENTED);
+    }
+    Ok(LifecycleAccess { host, actions })
 }
 
 pub fn authorize_preferences(

@@ -1,10 +1,12 @@
 //! Typed lifecycle requests. Recovery reads the existing operation; writes are never replayed.
-use vw_api_app_operations::{AppActionExecutionResult, AppActionPreview, AppActionPreviewRequest, AppActionSubmitRequest, AppOperationStatus};
 use super::GatewayAppLifecycleClient;
 use serde::{Serialize, de::DeserializeOwned};
-use {
-    vw_api_transport::id::TaskId,
+use vw_api_app_operations::{
+    AppActionExecutionResult, AppActionPreview, AppActionPreviewRequest, AppActionSubmitRequest,
+    AppOperationStatus, NativeCliStatus,
 };
+use vw_api_transport::id::TaskId;
+use vw_api_types::agent_apps::AppId;
 
 /// Transport, malformed responses and original gateway business errors stay distinct.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +26,91 @@ impl std::fmt::Display for AgentAppsLifecycleError {
 impl std::error::Error for AgentAppsLifecycleError {}
 
 impl GatewayAppLifecycleClient {
+    /// Read the native CLI and its available actions on the selected execution host.
+    pub async fn native_cli_status(
+        &self,
+        host: &str,
+        app: AppId,
+    ) -> Result<NativeCliStatus, AgentAppsLifecycleError> {
+        self.native_cli_read(host, app, "", None).await
+    }
+
+    pub async fn native_cli_releases(
+        &self,
+        host: &str,
+        app: AppId,
+    ) -> Result<Vec<String>, AgentAppsLifecycleError> {
+        self.native_cli_read(host, app, "/releases", None).await
+    }
+
+    pub async fn native_cli_status_authorized(
+        &self,
+        host: &str,
+        app: AppId,
+        token: &str,
+    ) -> Result<NativeCliStatus, AgentAppsLifecycleError> {
+        self.native_cli_read(host, app, "", Some(token)).await
+    }
+
+    pub async fn native_cli_releases_authorized(
+        &self,
+        host: &str,
+        app: AppId,
+        token: &str,
+    ) -> Result<Vec<String>, AgentAppsLifecycleError> {
+        self.native_cli_read(host, app, "/releases", Some(token)).await
+    }
+
+    async fn native_cli_read<T: DeserializeOwned>(
+        &self,
+        host: &str,
+        app: AppId,
+        suffix: &str,
+        token: Option<&str>,
+    ) -> Result<T, AgentAppsLifecycleError> {
+        let serde_json::Value::String(app) =
+            serde_json::to_value(app).expect("AppId serialization")
+        else {
+            unreachable!("AppId is a string");
+        };
+        self.agent_apps_lifecycle_request::<(), _>(
+            reqwest::Method::GET,
+            &format!("native-cli/{app}{suffix}"),
+            host,
+            None,
+            token,
+        )
+        .await
+    }
+
+    pub async fn open_code_cli_status(
+        &self,
+        host: &str,
+    ) -> Result<vw_api_app_operations::OpenCodeCliStatus, AgentAppsLifecycleError> {
+        self.agent_apps_lifecycle_request::<(), _>(
+            reqwest::Method::GET,
+            "opencode-cli",
+            host,
+            None,
+            None,
+        )
+        .await
+    }
+
+    pub async fn open_code_cli_releases(
+        &self,
+        host: &str,
+    ) -> Result<Vec<String>, AgentAppsLifecycleError> {
+        self.agent_apps_lifecycle_request::<(), _>(
+            reqwest::Method::GET,
+            "opencode-cli/releases",
+            host,
+            None,
+            None,
+        )
+        .await
+    }
+
     /// Preview an action; only the returned preview reference can be submitted.
     pub async fn agent_apps_action_preview(
         &self,
@@ -186,11 +273,11 @@ impl GatewayAppLifecycleClient {
         resource: &str,
         host: &str,
         body: Option<&B>,
-        _token: Option<&str>,
+        token: Option<&str>,
     ) -> Result<T, AgentAppsLifecycleError> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (method, resource, host, body, _token);
+            let _ = (method, resource, host, body, token);
             Err(AgentAppsLifecycleError::Transport(
                 "lifecycle requests require a native transport with redirects and retries disabled"
                     .into(),
@@ -199,11 +286,22 @@ impl GatewayAppLifecycleClient {
         #[cfg(not(target_arch = "wasm32"))]
         {
             // This existing transport disables redirects and retry, including on ambiguous writes.
-            let mut request = self.transport.dynamic_host_client()
-                .request(method, format!("{}/v1/agent-apps/{resource}", self.transport.endpoint().base_url()))
+            let mut request = self
+                .transport
+                .dynamic_host_client()
+                .request(
+                    method,
+                    format!("{}/v1/agent-apps/{resource}", self.transport.endpoint().base_url()),
+                )
                 .query(&[("targetHostId", host)]);
             if let Some(body) = body {
                 request = request.json(body);
+            }
+            if let Some(token) = token.filter(|token| !token.is_empty()) {
+                let mut token = reqwest::header::HeaderValue::from_str(token)
+                    .map_err(|error| AgentAppsLifecycleError::Transport(error.to_string()))?;
+                token.set_sensitive(true);
+                request = request.header("x-agent-apps-token", token);
             }
             let response = gateway_http::apply_request_context(request, self.transport.endpoint())
                 .send()

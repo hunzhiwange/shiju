@@ -1,8 +1,6 @@
 //! Fixed lifecycle endpoints; opaque IDs never confer scope or host authority.
 #[cfg(unix)]
 use super::access;
-#[cfg(unix)]
-use axum::{Json, routing::post};
 use axum::{
     Extension, Router,
     extract::{DefaultBodyLimit, Path, Query},
@@ -10,21 +8,29 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+#[cfg(unix)]
+use axum::{Json, routing::post};
 use serde::Deserialize;
-use std::{path::PathBuf, time::Duration};
 #[cfg(unix)]
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
     time::Instant,
 };
+use std::{path::PathBuf, time::Duration};
 use vw_agent_apps::apps::lifecycle::operations::{Operation, Phase};
 #[cfg(unix)]
-use vw_agent_apps::apps::{discovery::read::LocalReadEnvironment, lifecycle::local};
+use vw_agent_apps::apps::{
+    discovery::read::{LocalReadEnvironment, native_cli_entry},
+    lifecycle::local,
+    versions::latest::UnknownReason,
+};
+#[cfg(unix)]
+use vw_api_app_identity::AppId;
 #[cfg(unix)]
 use vw_api_app_operations::{
     AppActionExecutionResult, AppActionPreview, AppActionPreviewId, AppActionPreviewRequest,
-    AppActionSubmitRequest, AppLifecycleAction,
+    AppActionSubmitRequest, AppLifecycleAction, NativeCliStatus, OpenCodeCliStatus,
 };
 use vw_api_app_operations::{AppOperationPhase, AppOperationStatus};
 #[cfg(unix)]
@@ -84,6 +90,10 @@ pub fn router_with_policy(policy: Option<PathBuf>) -> Router {
     let router = Router::new();
     #[cfg(unix)]
     let router = router
+        .route("/agent-apps/native-cli/{app_id}", get(native_cli))
+        .route("/agent-apps/native-cli/{app_id}/releases", get(native_cli_releases))
+        .route("/agent-apps/opencode-cli", get(open_code_cli))
+        .route("/agent-apps/opencode-cli/releases", get(open_code_cli_releases))
         .route("/agent-apps/actions/preview", post(preview))
         .route("/agent-apps/actions", post(submit));
     router
@@ -96,6 +106,170 @@ pub fn router_with_policy(policy: Option<PathBuf>) -> Router {
             store: Arc::new(Mutex::new(Store::default())),
         }))
 }
+
+#[cfg(unix)]
+fn parse_native_cli_app(id: String) -> Result<AppId, StatusCode> {
+    let app =
+        serde_json::from_value(serde_json::Value::String(id)).map_err(|_| StatusCode::NOT_FOUND)?;
+    native_cli_entry(app).map(|_| app).ok_or(StatusCode::NOT_FOUND)
+}
+
+#[cfg(unix)]
+async fn native_cli(
+    Extension(state): Extension<State>,
+    Extension(tenant): Extension<TenantScope>,
+    headers: HeaderMap,
+    Query(target): Query<Target>,
+    Path(id): Path<String>,
+) -> Result<Json<NativeCliStatus>, StatusCode> {
+    read_native_cli_status(state, tenant, headers, target, id).await.map(Json)
+}
+
+#[cfg(unix)]
+async fn open_code_cli(
+    Extension(state): Extension<State>,
+    Extension(tenant): Extension<TenantScope>,
+    headers: HeaderMap,
+    Query(target): Query<Target>,
+) -> Result<Json<OpenCodeCliStatus>, StatusCode> {
+    let status = read_native_cli_status(state, tenant, headers, target, "opencode".into()).await?;
+    Ok(Json(OpenCodeCliStatus {
+        installations: status.installations,
+        managed_installation: status.managed_installation,
+        can_install: status.can_install,
+    }))
+}
+
+#[cfg(unix)]
+async fn read_native_cli_status(
+    state: State,
+    tenant: TenantScope,
+    headers: HeaderMap,
+    target: Target,
+    id: String,
+) -> Result<NativeCliStatus, StatusCode> {
+    tokio::task::spawn_blocking(move || {
+        let access = access::authorize_lifecycle(
+            state.policy.as_deref(),
+            &headers,
+            &tenant,
+            &target.target_host_id,
+        )?;
+        let app = parse_native_cli_app(id)?;
+        let may_install = access.allows(AppLifecycleAction::Install);
+        let may_update = access.allows(AppLifecycleAction::Update);
+        let host = access.host;
+        let write = if may_install || may_update {
+            host.native_cli_lifecycle().map(write_paths)
+        } else {
+            None
+        };
+        let search_paths = host.native_cli_search_paths(app);
+        let env = LocalReadEnvironment {
+            host_id: host.id,
+            home: host.home,
+            search_paths,
+            applications: host.applications,
+        };
+        let mut status = local::native_cli_status(app, &env, write.as_ref())
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        status.can_install &= may_install;
+        status.can_update &= may_update;
+        Ok(status)
+    })
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+}
+
+#[cfg(unix)]
+async fn native_cli_releases(
+    Extension(state): Extension<State>,
+    Extension(tenant): Extension<TenantScope>,
+    headers: HeaderMap,
+    Query(target): Query<Target>,
+    Path(id): Path<String>,
+    #[cfg(test)] proxy: Option<Extension<reqwest::Proxy>>,
+) -> Result<Json<Vec<String>>, StatusCode> {
+    read_native_cli_releases(
+        state,
+        tenant,
+        headers,
+        target,
+        id,
+        #[cfg(test)]
+        proxy,
+    )
+    .await
+}
+
+#[cfg(unix)]
+async fn open_code_cli_releases(
+    Extension(state): Extension<State>,
+    Extension(tenant): Extension<TenantScope>,
+    headers: HeaderMap,
+    Query(target): Query<Target>,
+    #[cfg(test)] proxy: Option<Extension<reqwest::Proxy>>,
+) -> Result<Json<Vec<String>>, StatusCode> {
+    read_native_cli_releases(
+        state,
+        tenant,
+        headers,
+        target,
+        "opencode".into(),
+        #[cfg(test)]
+        proxy,
+    )
+    .await
+}
+
+#[cfg(unix)]
+async fn read_native_cli_releases(
+    state: State,
+    tenant: TenantScope,
+    headers: HeaderMap,
+    target: Target,
+    id: String,
+    #[cfg(test)] proxy: Option<Extension<reqwest::Proxy>>,
+) -> Result<Json<Vec<String>>, StatusCode> {
+    let app = tokio::task::spawn_blocking(move || {
+        access::authorize_lifecycle(
+            state.policy.as_deref(),
+            &headers,
+            &tenant,
+            &target.target_host_id,
+        )?;
+        parse_native_cli_app(id)
+    })
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)??;
+    let builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    #[cfg(test)]
+    let builder = match proxy {
+        Some(Extension(proxy)) => builder.proxy(proxy),
+        None => builder,
+    };
+    let client = builder.build().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    local::native_cli_releases(&client, app).await.map(Json).map_err(|reason| match reason {
+        UnknownReason::Unsupported => StatusCode::UNPROCESSABLE_ENTITY,
+        _ => StatusCode::BAD_GATEWAY,
+    })
+}
+
+#[cfg(unix)]
+fn action_host(
+    policy: Option<&std::path::Path>,
+    headers: &HeaderMap,
+    tenant: &TenantScope,
+    host: &str,
+    action: AppLifecycleAction,
+) -> Result<access::Host, StatusCode> {
+    let access = access::authorize_lifecycle(policy, headers, tenant, host)?;
+    if !access.allows(action) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(access.host)
+}
+
 #[cfg(unix)]
 async fn authorize(
     state: &State,
@@ -106,16 +280,22 @@ async fn authorize(
 ) -> Result<access::Host, StatusCode> {
     let policy = state.policy.clone();
     tokio::task::spawn_blocking(move || {
-        access::authorize_action(policy.as_deref(), &headers, &tenant, &host, Some(action))
+        action_host(policy.as_deref(), &headers, &tenant, &host, action)
     })
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
 }
+
+#[cfg(unix)]
+fn write_paths(write: access::Lifecycle) -> local::WriteEnvironment {
+    local::WriteEnvironment { prefix: write.prefix, npm: write.npm }
+}
+
 #[cfg(unix)]
 fn environment(
     host: access::Host,
 ) -> Result<(LocalReadEnvironment, local::WriteEnvironment), StatusCode> {
-    let write = host.lifecycle.ok_or(StatusCode::FORBIDDEN)?;
+    let write = host.native_cli_lifecycle().ok_or(StatusCode::FORBIDDEN)?;
     Ok((
         LocalReadEnvironment {
             host_id: host.id,
@@ -124,8 +304,25 @@ fn environment(
             search_paths: vec![write.prefix.join("bin")],
             applications: host.applications,
         },
-        local::WriteEnvironment { prefix: write.prefix, npm: write.npm },
+        write_paths(write),
     ))
+}
+
+#[cfg(unix)]
+async fn write_environment(
+    state: &State,
+    headers: HeaderMap,
+    tenant: TenantScope,
+    host: String,
+    action: AppLifecycleAction,
+) -> Result<(LocalReadEnvironment, local::WriteEnvironment), StatusCode> {
+    let policy = state.policy.clone();
+    tokio::task::spawn_blocking(move || {
+        let host = action_host(policy.as_deref(), &headers, &tenant, &host, action)?;
+        environment(host)
+    })
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
 }
 #[cfg(unix)]
 async fn preview(
@@ -135,10 +332,9 @@ async fn preview(
     Query(target): Query<Target>,
     Json(request): Json<AppActionPreviewRequest>,
 ) -> Result<Json<AppActionPreview>, StatusCode> {
-    let host =
-        authorize(&state, headers, tenant.clone(), target.target_host_id.clone(), request.action)
+    let (env, write) =
+        write_environment(&state, headers, tenant.clone(), target.target_host_id.clone(), request.action)
             .await?;
-    let (env, write) = environment(host)?;
     let write_copy = write.clone();
     let plan = tokio::task::spawn_blocking(move || local::preview(request, &env, &write_copy))
         .await
@@ -182,10 +378,9 @@ async fn submit(
             .ok_or(StatusCode::NOT_FOUND)?;
         p.plan.request.action
     };
-    let host =
-        authorize(&state, headers.clone(), tenant.clone(), target.target_host_id.clone(), action)
+    let (env, write) =
+        write_environment(&state, headers.clone(), tenant.clone(), target.target_host_id.clone(), action)
             .await?;
-    let (env, write) = environment(host)?;
     if !request.confirmed {
         return Err(StatusCode::CONFLICT);
     }
@@ -218,7 +413,7 @@ async fn submit(
                 let expected = write.clone();
                 local::uninstall(p.plan, env, write, move || {
                     let fresh =
-                        access::authorize_action(policy.as_deref(), &headers, &t, &h, Some(action))
+                        action_host(policy.as_deref(), &headers, &t, &h, action)
                             .map_err(|_| "authorization revoked")?;
                     let (_, current) = environment(fresh).map_err(|_| "write grant revoked")?;
                     if current != expected {
@@ -233,7 +428,7 @@ async fn submit(
         operation
             .start(vec![app], move || {
                 let fresh =
-                    access::authorize_action(policy.as_deref(), &headers, &t, &h, Some(action))
+                    action_host(policy.as_deref(), &headers, &t, &h, action)
                         .map_err(|_| "authorization revoked")?;
                 let (_, current) = environment(fresh).map_err(|_| "write grant revoked")?;
                 if current != write {

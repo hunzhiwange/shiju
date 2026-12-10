@@ -77,10 +77,10 @@ impl GatewayAppReadClient {
         &self,
         path: &str,
         query: &[(&str, String)],
-        _token: Option<&str>,
+        token: Option<&str>,
     ) -> Result<T, AgentAppsReadError> {
         #[cfg(target_arch = "wasm32")]
-        if _token.is_some() {
+        if token.is_some() {
             return Err(AgentAppsReadError::Transport(
                 "authorized application reads require native transport".into(),
             ));
@@ -89,7 +89,13 @@ impl GatewayAppReadClient {
         let transport = &self.transport.dynamic_host_client();
         #[cfg(target_arch = "wasm32")]
         let transport = &self.transport.client();
-        let request = transport.get(format!("{}{path}", self.transport.endpoint().base_url())).query(query);
+        let mut request = transport.get(format!("{}{path}", self.transport.endpoint().base_url())).query(query);
+        if let Some(token) = token.filter(|token| !token.is_empty()) {
+            let mut token = reqwest::header::HeaderValue::from_str(token)
+                .map_err(|error| AgentAppsReadError::Transport(error.to_string()))?;
+            token.set_sensitive(true);
+            request = request.header("x-agent-apps-token", token);
+        }
         let response = gateway_http::apply_request_context(request, self.transport.endpoint())
             .send()
             .await

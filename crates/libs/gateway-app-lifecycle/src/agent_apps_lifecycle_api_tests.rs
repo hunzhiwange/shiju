@@ -182,3 +182,65 @@ async fn cc_apps_lifecycle_sdk_roundtrip_invalid_and_empty_responses() {
     );
     server.join();
 }
+
+#[tokio::test]
+async fn cc_apps_lifecycle_sdk_roundtrip_native_cli() {
+    use vw_api_app_operations::NativeCliVersionMode;
+    use vw_api_types::agent_apps::AppId;
+
+    let server = test_support::server(vec![
+        (
+            200,
+            json!({
+                "entry": {"id":"grokbuild","name":"Grok Build","cliCommand":"grok","runtimeKinds":["native_cli","acp_adapter"]},
+                "installations":[], "managedInstallation":null, "environment":{"kind":"macos"},
+                "versionMode":"selectable", "canInstall":true, "canUpdate":false, "manualGuidance":[]
+            }),
+        ),
+        (200, json!(["1.2.3"])),
+        (422, json!({"code":"unsupported"})),
+        (200, json!({"unexpected":true})),
+        (200, json!({"installations":[],"managedInstallation":null,"canInstall":true})),
+        (200, json!(["2.3.4"])),
+    ]);
+    let host = "host /";
+    let token = "fixture-native-cli-grant";
+    let client = server.client();
+    let status = client.native_cli_status(host, AppId::GrokBuild).await.unwrap();
+    assert_eq!(status.entry.id, AppId::GrokBuild);
+    assert_eq!(status.version_mode, NativeCliVersionMode::Selectable);
+    assert!(status.can_install);
+    assert_eq!(
+        client.native_cli_releases_authorized(host, AppId::MiMoCode, token).await.unwrap(),
+        ["1.2.3"]
+    );
+    assert_eq!(
+        client.native_cli_releases(host, AppId::Aionrs).await.unwrap_err(),
+        AgentAppsLifecycleError::Http { status: 422, body: json!({"code":"unsupported"}) }
+    );
+    assert!(matches!(
+        client.native_cli_status_authorized(host, AppId::GlmAgent, token).await,
+        Err(AgentAppsLifecycleError::Decode(_))
+    ));
+    assert!(client.open_code_cli_status(host).await.unwrap().can_install);
+    assert_eq!(client.open_code_cli_releases(host).await.unwrap(), ["2.3.4"]);
+    for (path, expected_token) in [
+        ("native-cli/grokbuild", None),
+        ("native-cli/mimo-code/releases", Some(token)),
+        ("native-cli/aionrs/releases", None),
+        ("native-cli/glm-agent", Some(token)),
+        ("opencode-cli", None),
+        ("opencode-cli/releases", None),
+    ] {
+        let request = server.take_request();
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.path, format!("/v1/agent-apps/{path}?targetHostId=host+%2F"));
+        assert_eq!(request.header("x-agent-apps-token"), expected_token);
+    }
+    let client = client.clone();
+    server.join();
+    assert!(matches!(
+        client.native_cli_status(host, AppId::GrokBuild).await,
+        Err(AgentAppsLifecycleError::Transport(_))
+    ));
+}

@@ -45,6 +45,12 @@ async fn authorized_host(
     target: String,
 ) -> Result<access::Host, StatusCode> {
     tokio::task::spawn_blocking(move || {
+        #[cfg(unix)]
+        {
+            access::authorize_lifecycle(policy.0.as_deref(), &headers, &tenant, &target)
+                .map(|access| access.host)
+        }
+        #[cfg(not(unix))]
         access::authorize(policy.0.as_deref(), &headers, &tenant, &target)
     })
     .await
@@ -81,15 +87,18 @@ async fn read(
     }
     #[cfg(unix)]
     tokio::task::spawn_blocking(move || {
+        let (search_paths, lifecycle) = if app == AppId::ClaudeDesktop {
+            (host.search_paths, None)
+        } else {
+            (host.native_cli_search_paths(app), host.native_cli_lifecycle())
+        };
         let environment = vw_agent_apps::apps::discovery::read::LocalReadEnvironment {
             host_id: host.id,
             home: host.home,
-            search_paths: host.search_paths,
+            search_paths,
             applications: host.applications,
         };
-        if app != AppId::ClaudeDesktop
-            && let Some(write) = host.lifecycle
-        {
+        if let Some(write) = lifecycle {
             return vw_agent_apps::apps::lifecycle::local::scoped_discover(
                 app,
                 &environment,

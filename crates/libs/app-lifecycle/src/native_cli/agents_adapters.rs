@@ -1,9 +1,6 @@
 use super::{Archive, Channel, HostPlatform, NpmReleaseSource, Recipe};
 use vw_api_app_identity::AppId;
 
-const APPLE_SILICON: &[HostPlatform] = &[HostPlatform::MacosArm64];
-const OTHER_UNIX: &[HostPlatform] =
-    &[HostPlatform::MacosX64, HostPlatform::LinuxArm64, HostPlatform::LinuxX64];
 const UNIX: &[HostPlatform] = &[
     HostPlatform::MacosArm64,
     HostPlatform::MacosX64,
@@ -23,7 +20,7 @@ const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Rec
     Recipe {
         app,
         executable,
-        platforms: APPLE_SILICON,
+        platforms: UNIX,
         channel: Channel::Npm {
             source: NpmReleaseSource { package, minimum_major: 0 },
             allowed_scripts: None,
@@ -31,19 +28,24 @@ const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Rec
     }
 }
 
-pub(super) const RECIPES: &[Recipe] = &[
+const fn aionrs(platforms: &'static [HostPlatform], releases: &'static [Archive]) -> Recipe {
     Recipe {
         app: AppId::Aionrs,
         executable: "aionrs",
-        platforms: APPLE_SILICON,
-        channel: Channel::Archive(AIONRS),
-    },
+        platforms,
+        channel: Channel::Archive(releases),
+    }
+}
+
+pub(super) const RECIPES: &[Recipe] = &[
+    aionrs(&[HostPlatform::MacosArm64], AIONRS),
+    aionrs(&[HostPlatform::MacosX64], AIONRS_INTEL),
+    // The Linux releases require glibc 2.39. The Unix archive executor has no
+    // libc compatibility gate, so keep discovery on the supported GNU baselines.
+    discovery_only(AppId::Aionrs, "aionrs", &[HostPlatform::LinuxArm64, HostPlatform::LinuxX64]),
     npm(AppId::DeepAgents, "deepagents-acp", "deepagents-acp"),
     // The registry enforces the selected release's Node engine with --engine-strict.
     npm(AppId::Dirac, "dirac", "dirac-cli"),
-    discovery_only(AppId::Aionrs, "aionrs", OTHER_UNIX),
-    discovery_only(AppId::DeepAgents, "deepagents-acp", OTHER_UNIX),
-    discovery_only(AppId::Dirac, "dirac", OTHER_UNIX),
     // Corust's original entry has no version flag. Its ACP initialize version
     // is identical across reviewed releases, so it needs release digest readback.
     discovery_only(AppId::CorustAgent, "corust-agent-acp", UNIX),
@@ -79,6 +81,39 @@ const AIONRS: &[Archive] = &[
             0xa4, 0x71, 0x53, 0xd9, 0xda, 0x3f, 0x11, 0xea, 0x08, 0x29, 0x53, 0xe6, 0xa2, 0x93,
             0xe3, 0x08, 0x0e, 0xbe, 0xe4, 0x15, 0x1f, 0xd6, 0x16, 0x9a, 0xa7, 0x00, 0xee, 0x2f,
             0xf3, 0xab, 0x33, 0xb2,
+        ],
+        member: "aionrs",
+    },
+];
+
+const AIONRS_INTEL: &[Archive] = &[
+    Archive {
+        version: "0.2.10",
+        url: "https://github.com/iOfficeAI/aionrs/releases/download/v0.2.10/aionrs-v0.2.10-x86_64-apple-darwin.tar.gz",
+        sha256: [
+            0x4b, 0x4f, 0x74, 0x7e, 0x58, 0xc5, 0xfc, 0xdb, 0x3a, 0x99, 0x2f, 0xa4, 0xa9, 0x58,
+            0xbc, 0x34, 0x78, 0x9a, 0x14, 0x3d, 0xb0, 0xe7, 0x2b, 0x0a, 0x46, 0x79, 0xdf, 0x2a,
+            0x2b, 0x6b, 0x06, 0x43,
+        ],
+        executable_sha256: [
+            0xe3, 0x7e, 0xb5, 0x43, 0xfa, 0x6e, 0x25, 0x14, 0x89, 0x2f, 0x82, 0x16, 0xa5, 0xcd,
+            0x88, 0xe3, 0xe3, 0xdf, 0xce, 0x44, 0xc9, 0x5e, 0x52, 0xfa, 0xf1, 0x93, 0xfd, 0x66,
+            0x74, 0xd5, 0xf9, 0x3d,
+        ],
+        member: "aionrs",
+    },
+    Archive {
+        version: "0.2.0",
+        url: "https://github.com/iOfficeAI/aionrs/releases/download/v0.2.0/aionrs-v0.2.0-x86_64-apple-darwin.tar.gz",
+        sha256: [
+            0xfd, 0xb4, 0x5a, 0x92, 0x29, 0x3e, 0x90, 0xec, 0x1d, 0x6e, 0xf0, 0xe1, 0x56, 0x3c,
+            0x62, 0x6a, 0xac, 0x64, 0x39, 0xd3, 0x3d, 0x2f, 0xd9, 0x4b, 0x91, 0xba, 0x3e, 0x1a,
+            0xee, 0x62, 0x67, 0xb8,
+        ],
+        executable_sha256: [
+            0x61, 0xd4, 0xb5, 0x8c, 0x40, 0xfd, 0xad, 0x23, 0x2c, 0xd3, 0xda, 0x9d, 0x3f, 0x14,
+            0xea, 0xec, 0xc1, 0x12, 0xe5, 0xb8, 0x43, 0xc0, 0x5f, 0x4e, 0xdb, 0x13, 0x6f, 0x2b,
+            0xca, 0x28, 0xeb, 0x93,
         ],
         member: "aionrs",
     },

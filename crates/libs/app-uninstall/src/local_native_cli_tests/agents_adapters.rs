@@ -1,4 +1,7 @@
-#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#![cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 
 use super::*;
 use app_lifecycle::native_cli::{Archive, Channel, HostPlatform, Recipe, npm_source, registered};
@@ -41,7 +44,7 @@ fn check_npm(app: AppId, unrelated: AppId, command: &str, package: &str, old: &s
     assert_eq!(status.version_mode, NativeCliVersionMode::Selectable);
     assert!(status.can_install);
     assert!(!native_cli_status(app, &fixture.env, None).unwrap().can_install);
-    assert_eq!(npm_source(app, HostPlatform::MacosArm64).unwrap().package, package);
+    assert_eq!(npm_source(app, HostPlatform::current().unwrap()).unwrap().package, package);
     assert!(preview(Fixture::request(app, old, None), &fixture.env, &fixture.write).is_ok());
 
     executable(
@@ -94,7 +97,7 @@ ln -s "../lib/node_modules/{package}/dist/cli" "$prefix/bin/{command}"
     assert!(fixture.apply(Fixture::request(app, "9.9.9", Some(id))).is_err());
 }
 
-fn check_read_only(app: AppId, command: &str, version: &str) {
+fn check_read_only(app: AppId, command: &str, version: &str, emits_version: bool) {
     let mut fixture = Fixture::new();
     let status = fixture.status(app);
     assert_eq!(status.entry.cli_command.as_deref(), Some(command));
@@ -102,7 +105,7 @@ fn check_read_only(app: AppId, command: &str, version: &str) {
     assert!(!status.can_install);
     assert!(preview(Fixture::request(app, version, None), &fixture.env, &fixture.write).is_err());
 
-    let (outside, id) = observed_external(&mut fixture, app, command, false);
+    let (outside, id) = observed_external(&mut fixture, app, command, emits_version);
     let original = fs::read(&outside).unwrap();
     assert!(!fixture.status(app).can_update);
     fixture.env.search_paths.remove(0);
@@ -141,9 +144,13 @@ fn fixture_archive(root: &Path, official: &Archive) -> (Archive, PathBuf) {
 
 #[test]
 fn native_cli_agents_adapters_aionrs() {
-    let mut fixture = Fixture::new();
     let app = AppId::Aionrs;
     let command = "aionrs";
+    if cfg!(target_os = "linux") {
+        check_read_only(app, command, "0.2.10", true);
+        return;
+    }
+    let mut fixture = Fixture::new();
     executable(&fixture.write.prefix.join("bin/aionrs-acp"), "#!/bin/sh\necho 0.2.11\n");
     let status = fixture.status(app);
     assert_eq!(status.entry.cli_command.as_deref(), Some(command));
@@ -154,7 +161,7 @@ fn native_cli_agents_adapters_aionrs() {
     assert!(preview(Fixture::request(app, "0.2.0", None), &fixture.env, &fixture.write).is_ok());
     assert!(preview(Fixture::request(app, "0.2.11", None), &fixture.env, &fixture.write).is_err());
 
-    let recipe = registered(app, HostPlatform::MacosArm64).unwrap();
+    let recipe = registered(app, HostPlatform::current().unwrap()).unwrap();
     let [official_new, official_old] = recipe.channel.archives().unwrap() else {
         panic!("expected two reviewed upstream binaries");
     };
@@ -198,6 +205,7 @@ fn native_cli_agents_adapters_aionrs() {
     assert!(apply(new, &new_asset, &update).is_err());
 
     let (outside, id) = observed_external(&mut fixture, app, command, true);
+    fixture.env.search_paths.remove(0);
     let original = fs::read(&outside).unwrap();
     assert!(fixture.apply(Fixture::request(app, new.version, Some(id))).is_err());
     assert_eq!(fs::read(outside).unwrap(), original);
@@ -205,12 +213,12 @@ fn native_cli_agents_adapters_aionrs() {
 
 #[test]
 fn native_cli_agents_adapters_corust() {
-    check_read_only(AppId::CorustAgent, "corust-agent-acp", "0.6.0");
+    check_read_only(AppId::CorustAgent, "corust-agent-acp", "0.6.0", false);
 }
 
 #[test]
 fn native_cli_agents_adapters_glm() {
-    check_read_only(AppId::GlmAgent, "glm-acp-agent", "1.19.0");
+    check_read_only(AppId::GlmAgent, "glm-acp-agent", "1.19.0", false);
 }
 
 #[test]
@@ -231,6 +239,7 @@ fn native_cli_agents_adapters_dirac() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 #[ignore = "downloads the official AionRS binary into a temporary prefix"]
 fn official_native_cli_agents_adapters_aionrs() {
     let fixture = official_npm_fixture();

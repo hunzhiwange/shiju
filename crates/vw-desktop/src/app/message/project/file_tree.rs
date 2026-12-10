@@ -348,7 +348,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         crate::app::message::PreviewMessage::Open(path),
                     )));
                 }
-                // 由数据网关所在主机定位文件，桌面与 WASM 共用同一入口。
+                // 统一交由本机文件管理器入口检查网关路径。
                 FileTreeAction::RevealInFinder => {
                     return Some(iced::Task::done(Message::View(
                         crate::app::message::ViewMessage::OpenPathInFinder(path),

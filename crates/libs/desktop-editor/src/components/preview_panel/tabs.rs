@@ -148,7 +148,7 @@ pub fn preview_tab_menu<'a, M: Clone + 'a>(
             ));
         }
         content = content.push(menu_btn(
-            i18n.__("在 Finder 中显示").to_string(),
+            i18n.__(desktop_i18n::file_manager::reveal_label()).to_string(),
             file_action(TabFileAction::RevealInFinder),
         ));
         #[cfg(not(target_arch = "wasm32"))]

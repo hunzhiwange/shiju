@@ -48,14 +48,16 @@ pub(super) fn space_tools_menu(i18n: desktop_i18n::I18n, path: String) -> Elemen
             Message::Project(ProjectMessage::ProjectEditOpened(path.clone())),
         ),
         more_menu_divider(),
-        space_tools_menu_action(
-            i18n,
-            i18n.__("打开文件夹"),
-            Icon::FolderOpen,
-            Message::Project(ProjectMessage::RecentRevealPressed(path.clone())),
-        ),
     ]
     .spacing(3);
+    if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
+        menu = menu.push(space_tools_menu_action(
+            i18n,
+            label,
+            Icon::FolderOpen,
+            Message::Project(ProjectMessage::RecentRevealPressed(path.clone())),
+        ));
+    }
     if !crate::projects::is_builtin_workspace_project(&path) {
         menu = menu.push(space_tools_menu_action(
             i18n,
@@ -66,7 +68,7 @@ pub(super) fn space_tools_menu(i18n: desktop_i18n::I18n, path: String) -> Elemen
     }
     container(menu)
         .padding([10, 12])
-        .width(Length::Fixed(220.0))
+        .width(Length::Fixed(248.0))
         .style(more_menu_style)
         .into()
 }

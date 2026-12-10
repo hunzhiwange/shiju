@@ -11,7 +11,7 @@
 //!
 //! # 菜单项包括
 //!
-//! - **基础操作**：打开、在 Finder 中显示、在终端中打开
+//! - **基础操作**：打开、在系统文件管理器中显示、在终端中打开
 //! - **对话集成**：添加到对话
 //! - **搜索功能**：在文件夹中查找（可选）
 //! - **复制操作**：剪切、复制、原地复制、粘贴（根据剪贴板状态动态显示）
@@ -255,7 +255,10 @@ pub fn build_file_tree_menu<'a>(
     if !root {
         content = content.push(menu_btn("打开", FileTreeAction::Open)).push(separator());
     }
-    let content = content.push(menu_btn("在 Finder 中显示", FileTreeAction::RevealInFinder));
+    let content = content.push(menu_btn(
+        desktop_i18n::file_manager::reveal_label(),
+        FileTreeAction::RevealInFinder,
+    ));
     #[cfg(not(target_arch = "wasm32"))]
     let content = content.push(menu_btn("在集成终端中打开", FileTreeAction::OpenInTerminal));
     let mut content = content.push(separator());

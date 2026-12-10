@@ -146,13 +146,8 @@ fn worktree_row<'a>(
     let mut menu =
         column![action("复制路径", Some(ManagedMessage::CopyPath(tree.directory.clone()))),]
             .spacing(3);
-    if local {
-        let reveal = if cfg!(target_os = "macos") {
-            "在 Finder 中显示"
-        } else {
-            "在文件管理器中打开"
-        };
-        menu = menu.push(action(reveal, Some(ManagedMessage::Reveal(tree.directory.clone()))));
+    if local && let Some(label) = desktop_i18n::file_manager::open_directory_label() {
+        menu = menu.push(action(label, Some(ManagedMessage::Reveal(tree.directory.clone()))));
     }
     if managed.is_some() && !primary && !state.loading {
         let project = tree.project_id.as_ref().to_owned();

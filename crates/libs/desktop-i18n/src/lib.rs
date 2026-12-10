@@ -13,6 +13,7 @@ pub mod settings_security;
 pub mod settings;
 pub mod project;
 pub mod editor;
+pub mod file_manager;
 pub mod workflow;
 pub mod settings_models;
 pub mod modals;

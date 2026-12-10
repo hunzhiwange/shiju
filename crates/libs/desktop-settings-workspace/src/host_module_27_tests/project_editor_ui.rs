@@ -806,6 +806,12 @@ async fn ui_refresh_30_preserves_values_and_disabled_states() {
         label_click(&mut ui, &mut renderer, i18n.__("复制路径")).as_slice(),
         [Message::Settings(SettingsMessage::ProjectCopyPathPressed(path))] if path == PATH
     ));
+    if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
+        assert!(matches!(
+            label_click(&mut ui, &mut renderer, i18n.__(label)).as_slice(),
+            [Message::Settings(SettingsMessage::OpenProjectDirectory(path))] if path == PATH
+        ));
+    }
     assert!(matches!(
         label_click(&mut ui, &mut renderer, i18n.__("删除")).as_slice(),
         [Message::Settings(SettingsMessage::RecentProjectDeleteRequested(1))]

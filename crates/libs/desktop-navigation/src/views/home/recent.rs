@@ -66,6 +66,7 @@ pub enum ProjectMenuMessage {
 pub enum ProjectMenuAction {
     Edit,
     CopyPath,
+    OpenDirectory,
     Delete,
     TogglePin,
 }
@@ -599,6 +600,13 @@ fn project_menu(i18n: I18n, path: &str, pinned: Option<bool>) -> Element<'static
         action(Icon::Copy, i18n.__("复制路径"), ProjectMenuAction::CopyPath),
     ]
     .spacing(3);
+    if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
+        items = items.push(action(
+            Icon::FolderOpen,
+            i18n.__(label),
+            ProjectMenuAction::OpenDirectory,
+        ));
+    }
     if let Some(pinned) = pinned {
         items = items.push(action(
             if pinned { Icon::Star } else { Icon::StarFill },
@@ -614,7 +622,7 @@ fn project_menu(i18n: I18n, path: &str, pinned: Option<bool>) -> Element<'static
         ));
     }
     container(items)
-        .width(168)
+        .width(196)
         .padding(5)
         .style(|theme| iced::widget::container::Style {
             background: Some(theme.palette().background.into()),

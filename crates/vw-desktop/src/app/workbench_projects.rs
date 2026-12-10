@@ -39,6 +39,7 @@ pub(crate) enum Event {
     MoveUp,
     MoveDown,
     CopyPath,
+    OpenDirectory,
     Edit,
     EditLoaded(u64, Result<GetProjectResponse, String>),
     Remove,
@@ -441,12 +442,17 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
         }
-        Event::CopyPath => {
+        event @ (Event::CopyPath | Event::OpenDirectory) => {
             if let Some(menu) = app.workbench_projects.menu.take()
                 && menu.list.is_visible(app)
                 && menu.scope == scope_key(&crate::app::config::gateway_client_endpoint())
             {
-                return project::update(app, ProjectMessage::ProjectCopyPathPressed(menu.directory));
+                let message = if matches!(event, Event::OpenDirectory) {
+                    ProjectMessage::RecentRevealPressed(menu.directory)
+                } else {
+                    ProjectMessage::ProjectCopyPathPressed(menu.directory)
+                };
+                return project::update(app, message);
             }
         }
         Event::Edit => return edit(app),

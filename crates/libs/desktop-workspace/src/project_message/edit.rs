@@ -374,9 +374,10 @@ pub fn handle(app: &mut State<'_>, message: Event) -> Vec<Effect> {
             app.editor.project_edit_pr_submitted_stall_timeout_seconds_input.clear();
             Vec::new()
         }
-        Event::RecentRevealPressed(_path) => {
+        Event::RecentRevealPressed(path) => {
+            (*app.project_tools_menu_path) = None;
             (*app.work_current_project_menu) = None;
-            vec![Effect::Reveal(_path)]
+            vec![Effect::Reveal(path)]
         }
         Event::RecentRemovePressed(path) => {
             (*app.project_tools_menu_path) = None;

@@ -1,16 +1,37 @@
 //! 客户端文件管理器边界：网关路径只允许在直连本机时交给本机系统。
 
-/// 不对远端网关路径做本机探测或系统调用。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileManagerAction {
+    Reveal,
+    OpenDirectory,
+}
+
 pub async fn reveal_gateway_path_locally(
     endpoint: &gateway_endpoint::GatewayEndpoint,
     path: &str,
+) -> Result<(), String> {
+    show_gateway_path_locally(endpoint, path, FileManagerAction::Reveal).await
+}
+
+pub async fn open_gateway_directory_locally(
+    endpoint: &gateway_endpoint::GatewayEndpoint,
+    path: &str,
+) -> Result<(), String> {
+    show_gateway_path_locally(endpoint, path, FileManagerAction::OpenDirectory).await
+}
+
+/// 不对远端网关路径做本机探测或系统调用。
+async fn show_gateway_path_locally(
+    endpoint: &gateway_endpoint::GatewayEndpoint,
+    path: &str,
+    action: FileManagerAction,
 ) -> Result<(), String> {
     if !endpoint.is_loopback() {
         return Err("远端路径不能在本机文件管理器中打开".into());
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = path;
+        let _ = (path, action);
         Err("浏览器不支持打开本机文件管理器".into())
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -35,24 +56,42 @@ pub async fn reveal_gateway_path_locally(
         {
             return Err("只支持本机绝对路径".into());
         }
-        reveal_local_path(path).await
+        show_local_path(path, action).await
     }
 }
 
 /// Reveal an item whose path was selected or materialized by the native client.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn reveal_local_path(path: std::path::PathBuf) -> Result<(), String> {
+    show_local_path(path, FileManagerAction::Reveal).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn show_local_path(
+    path: std::path::PathBuf,
+    action: FileManagerAction,
+) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("只支持本机绝对路径".into());
     }
     tokio::task::spawn_blocking(move || {
-        if !path.try_exists().map_err(|error| error.to_string())? {
-            return Err("文件或目录不存在".into());
+        let is_directory = path
+            .metadata()
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => "文件或目录不存在".to_owned(),
+                _ => error.to_string(),
+            })?
+            .is_dir();
+        if action == FileManagerAction::OpenDirectory && !is_directory {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory).to_string());
         }
         #[cfg(windows)]
         {
-            std::process::Command::new("explorer.exe")
-                .arg("/select,")
+            let mut command = std::process::Command::new("explorer.exe");
+            if action == FileManagerAction::Reveal {
+                command.arg("/select,");
+            }
+            command
                 .arg(&path)
                 .spawn()
                 .map(|_| ())
@@ -61,10 +100,17 @@ pub async fn reveal_local_path(path: std::path::PathBuf) -> Result<(), String> {
         #[cfg(not(windows))]
         {
             #[cfg(target_os = "macos")]
-            let status = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).status();
+            let status = {
+                let mut command = std::process::Command::new("/usr/bin/open");
+                match action {
+                    FileManagerAction::Reveal => command.arg("-R"),
+                    FileManagerAction::OpenDirectory => command.args(["-b", "com.apple.finder"]),
+                };
+                command.arg(&path).status()
+            };
             #[cfg(not(target_os = "macos"))]
             let status = std::process::Command::new("xdg-open")
-                .arg(if path.is_dir() { path.as_path() } else { path.parent().unwrap_or(&path) })
+                .arg(if is_directory { path.as_path() } else { path.parent().unwrap_or(&path) })
                 .status();
             let status = status.map_err(|error| error.to_string())?;
             if !status.success() {

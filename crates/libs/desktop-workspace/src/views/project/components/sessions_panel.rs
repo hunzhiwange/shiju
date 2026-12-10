@@ -304,12 +304,14 @@ pub fn build_project_tools_menu<'a>(
             i18n.__("复制项目目录路径"),
             Message::Project(message::ProjectMessage::ProjectCopyPathPressed(path.clone())),
         ),
-        session_menu_button(
-            i18n.__("在访达中显示"),
-            Message::Project(message::ProjectMessage::RecentRevealPressed(path.clone())),
-        ),
     ]
     .spacing(4);
+    if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
+        content = content.push(session_menu_button(
+            i18n.__(label),
+            Message::Project(message::ProjectMessage::RecentRevealPressed(path.clone())),
+        ));
+    }
     if !crate::projects::is_builtin_workspace_project(&path) {
         content = content.push(session_menu_button(
             i18n.__("移除项目"),

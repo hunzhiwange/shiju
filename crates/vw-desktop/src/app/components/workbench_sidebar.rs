@@ -355,10 +355,13 @@ fn project_menu(
         }
     }
     items = items.push(item(Icon::Copy, i18n.__("复制路径"), Event::CopyPath));
+    if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
+        items = items.push(item(Icon::FolderOpen, i18n.__(label), Event::OpenDirectory));
+    }
     if !desktop_workspace::projects::is_builtin_workspace_project(&menu.directory) {
         items = items.push(settings_divider()).push(item(Icon::Trash, i18n.__("删除"), Event::Remove));
     }
-    container(items).width(168).padding(5).style(settings_panel_style).into()
+    container(items).width(196).padding(5).style(settings_panel_style).into()
 }
 
 pub(crate) fn sidebar_section<'a>(

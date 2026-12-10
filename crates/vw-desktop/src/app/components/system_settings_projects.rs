@@ -24,6 +24,9 @@ fn message(event: Event) -> Message {
         Event::ProjectCopyPathPressed(path) => {
             Message::Project(ProjectMessage::ProjectCopyPathPressed(path))
         }
+        Event::OpenProjectDirectory(path) => {
+            Message::Project(ProjectMessage::RecentRevealPressed(path))
+        }
         Event::ProjectToolsMenuClosed => Message::Project(ProjectMessage::ProjectToolsMenuClosed),
         Event::OpenFolderPressed => Message::Project(ProjectMessage::OpenFolderPressed),
         Event::OpenProjectContextMenu(path, point) => {

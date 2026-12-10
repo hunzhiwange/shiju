@@ -556,7 +556,7 @@ async fn work_sidebar_current_project_above_new_task_has_refresh_and_tools_butto
         let [
             Message::Project(edit @ ProjectMessage::ProjectEditOpened(edit_path)),
             Message::Project(copy @ ProjectMessage::ProjectCopyPathPressed(copy_path)),
-            Message::Project(ProjectMessage::RecentRevealPressed(reveal_path)),
+            Message::Project(reveal @ ProjectMessage::RecentRevealPressed(reveal_path)),
             Message::Project(ProjectMessage::RecentRemovePressed(remove_path)),
         ] = actions.as_slice()
         else {
@@ -566,6 +566,9 @@ async fn work_sidebar_current_project_above_new_task_has_refresh_and_tools_butto
         drop(overlay);
         drop(sidebar);
         let _ = crate::app::message::project::update(&mut app, copy.clone());
+        assert!(app.navigation_mode.work_current_project_menu.is_none());
+        let _ = crate::app::message::project::update(&mut app, open.clone());
+        let _ = crate::app::message::project::update(&mut app, reveal.clone());
         assert!(app.navigation_mode.work_current_project_menu.is_none());
         let _ = crate::app::message::project::update(&mut app, open.clone());
         let _ = crate::app::message::project::update(&mut app, edit.clone());

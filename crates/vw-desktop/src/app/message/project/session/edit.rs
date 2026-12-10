@@ -320,10 +320,19 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 tasks.push(app.open_first_recent_project_or_home());
             }
             Effect::Reveal(path) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                { let _ = open::that(&path); }
-                #[cfg(target_arch = "wasm32")]
-                let _ = path;
+                app.project_order.management_menu_anchor = None;
+                let endpoint = crate::app::config::gateway_client_endpoint();
+                tasks.push(iced::Task::perform(
+                    async move {
+                        let result =
+                            desktop_config::config_file_manager::open_gateway_directory_locally(
+                                &endpoint, &path,
+                            )
+                            .await;
+                        crate::app::message::ViewMessage::PathRevealFinished { path, result }
+                    },
+                    Message::View,
+                ));
             }
             Effect::RuntimeError(err) => {
                 #[cfg(not(target_arch = "wasm32"))]

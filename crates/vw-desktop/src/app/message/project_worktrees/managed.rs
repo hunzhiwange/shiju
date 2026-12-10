@@ -14,7 +14,7 @@ pub(super) fn finish(app: &mut App, task: Task<WorktreeSettingsMessage>, effects
                 let endpoint = crate::app::gateway_client_endpoint();
                 Task::perform(
                     async move {
-                        desktop_config::config_file_manager::reveal_gateway_path_locally(&endpoint, &path).await
+                        desktop_config::config_file_manager::open_gateway_directory_locally(&endpoint, &path).await
                     },
                     |result| Message::ProjectWorktrees(WorktreeSettingsMessage::RevealFinished(result)),
                 )

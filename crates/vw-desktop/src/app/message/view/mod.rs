@@ -801,6 +801,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         ProjectMenuAction::CopyPath => {
                             super::ProjectMessage::ProjectCopyPathPressed(path)
                         }
+                        ProjectMenuAction::OpenDirectory => {
+                            super::ProjectMessage::RecentRevealPressed(path)
+                        }
                         ProjectMenuAction::Delete => super::ProjectMessage::RecentRemovePressed(path),
                         ProjectMenuAction::TogglePin => {
                             use crate::app::project_order::{self, ProjectList};

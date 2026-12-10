@@ -13,6 +13,7 @@ use iced::{Alignment, Element, Length, Point, Theme};
 pub enum Event {
     OpenRecentPressed(String), ProjectToolsMenuToggled(String), ProjectEditOpened(String),
     ProjectCopyPathPressed(String),
+    OpenProjectDirectory(String),
     ProjectToolsMenuClosed, RecentProjectDeleteRequested(usize), RecentProjectDeleteCanceled,
     RecentProjectDeleteConfirmed(usize), OpenFolderPressed, RecentProjectQueryChanged(String),
     OpenProjectContextMenu(String, Point),
@@ -145,6 +146,13 @@ fn project_row<'a, Host: Clone + 'static>(
             ),
         ]
         .spacing(3);
+        if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
+            items = items.push(menu_item(
+                Icon::FolderOpen,
+                i18n.__(label),
+                map(Event::OpenProjectDirectory(path.to_owned())),
+            ));
+        }
         if app.order.is_some() {
             items = items.push(menu_item(
                 if pinned { Icon::Star } else { Icon::StarFill },
@@ -160,7 +168,7 @@ fn project_row<'a, Host: Clone + 'static>(
             ));
         }
         container(items)
-            .width(168)
+            .width(196)
             .padding(5)
             .style(settings_panel_style)
     });

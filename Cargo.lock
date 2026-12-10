@@ -2480,9 +2480,12 @@ name = "app-self-update"
 version = "0.7.10"
 dependencies = [
  "anyhow",
+ "hex",
  "reqwest 0.13.4",
+ "semver",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
  "tempfile",
  "tokio",
  "update-types",
@@ -2679,9 +2682,12 @@ dependencies = [
 name = "app-uninstall"
 version = "0.7.10"
 dependencies = [
+ "acp-agent-registry",
  "app-discovery",
  "app-lifecycle",
+ "app-self-update",
  "app-versions",
+ "hex",
  "libc",
  "reqwest 0.13.4",
  "serde_json",
@@ -4464,6 +4470,7 @@ dependencies = [
  "clap_complete",
  "cli-gateway-commands",
  "config-security",
+ "product-version",
  "vw-agent",
 ]
 

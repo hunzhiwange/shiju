@@ -243,6 +243,7 @@ pub(super) fn run(
         }
         Channel::Official(official) => run_official(recipe, official, plan, write),
         Channel::Npm { .. } => Err("npm requires a fixed version plan".into()),
+        Channel::HostRelease => Err(super::employee::OFFICIAL_UPDATER_REQUIRED.into()),
     }
 }
 

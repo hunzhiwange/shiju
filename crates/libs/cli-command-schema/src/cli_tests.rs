@@ -436,3 +436,17 @@ fn task_commands_parse_create_and_read_defaults_and_overrides() {
         } if project_dir == "."
     ));
 }
+
+#[test]
+fn shiju_cli_version_and_update_use_product_contract() {
+    use clap::Parser;
+
+    let version = crate::Cli::try_parse_from(["shiju", "--version"]).unwrap_err();
+    assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert_eq!(version.to_string().trim(), format!("shiju {}", product_version::VERSION));
+
+    let check = crate::Cli::try_parse_from(["shiju", "update"]).unwrap();
+    assert!(matches!(check.command, crate::Commands::Update { apply: false }));
+    let apply = crate::Cli::try_parse_from(["shiju", "update", "--apply"]).unwrap();
+    assert!(matches!(apply.command, crate::Commands::Update { apply: true }));
+}

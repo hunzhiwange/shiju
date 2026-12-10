@@ -50,6 +50,8 @@ pub enum Channel {
     ArchiveWithNotices { releases: &'static [Archive], notices: &'static [&'static str] },
     MacosBundle(MacosBundle),
     Official(Official),
+    /// Shipped with the authenticated ShiJu host. Only its updater may write it.
+    HostRelease,
 }
 
 impl Channel {

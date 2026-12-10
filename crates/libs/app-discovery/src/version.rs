@@ -111,9 +111,88 @@ pub(super) fn probe_junie_version(
     })
 }
 
+/// Probe the executable supplied by the authenticated Employee ACP host resolver.
+/// Help is handled before config loading and does not need employee credentials.
+pub fn probe_employee_host_version(
+    path: &Path,
+    timeout: Duration,
+    home: &Path,
+) -> io::Result<VersionProbe> {
+    let configure = |command: &mut Command| {
+        command.env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").current_dir(home);
+    };
+    let mut version = probe_output(
+        path,
+        timeout,
+        &["--version"],
+        |output| parse_version(output.trim().strip_prefix("shiju ")?),
+        configure,
+    )?;
+    // Earlier releases printed the CLI schema crate version in the banner.
+    // Their status command reports the product version but normally loads config.
+    if version.version.as_deref() == Some("0.7.10") {
+        let scratch = tempfile::tempdir()?;
+        version = probe_output(
+            path,
+            timeout,
+            &["status"],
+            |output| output.lines().find_map(|line| parse_version(line.strip_prefix("Version:")?)),
+            |command| {
+                command
+                    .env_clear()
+                    .env("HOME", scratch.path())
+                    .env("VIBEWINDOW_CONFIG_DIR", scratch.path())
+                    .env("PATH", "/usr/bin:/bin")
+                    .current_dir(scratch.path());
+            },
+        )?;
+    }
+    if let Some(version_number) = version.version.as_ref() {
+        version.runtime_status = probe_output(
+            path,
+            timeout,
+            &["employee-acp", "--help"],
+            |output| {
+                output
+                    .lines()
+                    .any(|line| line.starts_with("Usage: shiju employee-acp "))
+                    .then(|| version_number.clone())
+            },
+            configure,
+        )?
+        .runtime_status;
+    }
+    Ok(version)
+}
+
+pub fn employee_host_has_official_updater(path: &Path, timeout: Duration, home: &Path) -> bool {
+    probe_output(
+        path,
+        timeout,
+        &["update", "--help"],
+        |output| {
+            output.lines().any(|line| line.trim_start().starts_with("--apply")).then(String::new)
+        },
+        |command| {
+            command.env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").current_dir(home);
+        },
+    )
+    .is_ok_and(|probe| probe.runtime_status == Status::Runnable)
+}
+
 fn probe_version(
     path: &Path,
     timeout: Duration,
+    configure: impl FnOnce(&mut Command),
+) -> io::Result<VersionProbe> {
+    probe_output(path, timeout, &["--version"], parse_version, configure)
+}
+
+fn probe_output(
+    path: &Path,
+    timeout: Duration,
+    args: &[&str],
+    parse_output: impl FnOnce(&str) -> Option<String>,
     configure: impl FnOnce(&mut Command),
 ) -> io::Result<VersionProbe> {
     if !path.is_absolute() || timeout.is_zero() {
@@ -136,7 +215,7 @@ fn probe_version(
     let mut command = Command::new(path);
     configure(&mut command);
     let child = command
-        .arg("--version")
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -197,7 +276,7 @@ fn probe_version(
                 });
             }
             if eof {
-                let version = std::str::from_utf8(&bytes).ok().and_then(parse_version);
+                let version = std::str::from_utf8(&bytes).ok().and_then(parse_output);
                 return Ok(match version {
                     Some(version) => VersionProbe {
                         installed,

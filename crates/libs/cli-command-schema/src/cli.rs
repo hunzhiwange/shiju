@@ -71,7 +71,7 @@ pub enum CompletionShell {
 #[derive(Parser, Debug)]
 #[command(name = "shiju")]
 #[command(author = "theonlyhennygod")]
-#[command(version)]
+#[command(version = product_version::VERSION)]
 #[command(about = "The fastest, smallest AI assistant.", long_about = None)]
 pub struct Cli {
     /// 配置文件目录路径（全局参数）
@@ -297,29 +297,12 @@ Examples:
     /// 显示系统状态（完整详情）
     Status,
 
-    /*
-    /// Self-update VibeWindow to the latest version
-    #[command(long_about = "\
-Self-update VibeWindow to the latest release from GitHub.
-
-Downloads the appropriate pre-built binary for your platform and
-replaces the current executable. Requires write permissions to
-the binary location.
-
-Examples:
-  shiju update              # Update to latest version
-  shiju update --check      # Check for updates without installing
-  shiju update --force      # Reinstall even if already up to date")]
+    /// Check for an official ShiJu CLI release.
     Update {
-        /// Check for updates without installing
+        /// Install the release after stopping other ShiJu processes.
         #[arg(long)]
-        check: bool,
-
-        /// Force update even if already at latest version
-        #[arg(long)]
-        force: bool,
+        apply: bool,
     },
-    */
     /// 配置和管理计划任务
     ///
     /// 使用 cron 表达式、RFC 3339 时间戳、持续时间或固定间隔来调度

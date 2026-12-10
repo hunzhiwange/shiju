@@ -15,6 +15,8 @@ use std::{
 
 #[path = "local_native_cli_channels.rs"]
 mod channels;
+#[path = "local_native_cli_employee.rs"]
+pub(super) mod employee;
 #[cfg(test)]
 pub(super) use channels::apply_archive_fixture;
 use vw_api_app_identity::{
@@ -65,6 +67,9 @@ pub async fn native_cli_releases(
     app: AppId,
 ) -> Result<Vec<String>, UnknownReason> {
     let platform = HostPlatform::current().ok_or(UnknownReason::Unsupported)?;
+    if app == AppId::ShiJu {
+        return employee::releases(client, employee::OFFICIAL_RELEASE_API).await;
+    }
     if let Some(recipe) = native_cli::registered(app, platform)
         && let Some(archives) = recipe.channel.archives()
     {
@@ -174,6 +179,9 @@ pub fn native_cli_status(
     write: Option<&WriteEnvironment>,
 ) -> Result<NativeCliStatus, String> {
     let entry = entry(app)?;
+    if app == AppId::ShiJu {
+        return employee::status(entry, env, acp_agent_registry::employee_acp_executable());
+    }
     let mut search_paths = env.search_paths.clone();
     search_paths.extend(["/usr/bin".into(), "/bin".into()]);
     let mut installations = observed(&entry, env, &search_paths, true)?;
@@ -477,6 +485,9 @@ pub(super) fn preview(
     env: &LocalReadEnvironment,
     write: &WriteEnvironment,
 ) -> Result<Option<Plan>, String> {
+    if request.app_id == AppId::ShiJu {
+        return Err(employee::OFFICIAL_UPDATER_REQUIRED.into());
+    }
     if matches!(request.target, AppActionTarget::OpenCodeCliVersion { .. })
         && request.app_id != AppId::OpenCode
     {

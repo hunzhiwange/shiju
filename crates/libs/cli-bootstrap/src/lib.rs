@@ -129,6 +129,9 @@ pub async fn run() -> Result<()> {
 
     // 解析命令行参数
     let cli = Cli::parse();
+    if let Commands::Update { apply } = cli.command {
+        return app_self_update::official_cli_self_update(!apply).await;
+    }
     if matches!(&cli.command, Commands::EmployeeAcpProbe) {
         return acp_server::employee::serve_initialize_probe(tokio::io::stdin(), tokio::io::stdout())
             .await
@@ -190,8 +193,11 @@ pub async fn run() -> Result<()> {
         /* Commands::Onboard { .. } | */ Commands::Completions { .. } | Commands::Workbench(_) => {
             unreachable!("command is routed before configuration initialization")
         }
-        Commands::Acp | Commands::EmployeeAcp { .. } | Commands::EmployeeAcpProbe => {
-            unreachable!("ACP mode is routed before interactive initialization")
+        Commands::Acp
+        | Commands::EmployeeAcp { .. }
+        | Commands::EmployeeAcpProbe
+        | Commands::Update { .. } => {
+            unreachable!("command is routed before interactive initialization")
         }
 
         // 处理根级远程 Gateway API 命令。
@@ -279,12 +285,6 @@ pub async fn run() -> Result<()> {
         // 处理 Status 命令：显示系统状态
         Commands::Status => cli_runtime_status::show_status(&config, product_version::VERSION),
 
-        /*
-        Commands::Update { check, force } => {
-            app_self_update::self_update(force, check).await?;
-            Ok(())
-        }
-        */
         // 处理 Cron 命令：定时任务管理
         Commands::Cron { cron_command } => cron::handle_command(cron_command, &config),
 

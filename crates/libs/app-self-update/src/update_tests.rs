@@ -94,6 +94,31 @@ impl Drop for TestServer {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn shiju_cli_rejects_checksum_mismatch_before_extraction() {
+    let mut server = TestServer::respond("200 OK", "application/gzip", b"bad archive".to_vec());
+    let asset = super::ReleaseAsset {
+        name: "shiju-test.tar.gz".into(),
+        download_url: server.url.clone(),
+        binary_name: Some("shiju".into()),
+        target: None,
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let error = super::download_binary_checked(
+        &asset,
+        scratch.path(),
+        &["shiju".into()],
+        Some(&"0".repeat(64)),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.to_string(), "Official ShiJu CLI archive SHA-256 mismatch");
+    assert!(!scratch.path().join("shiju").exists());
+    server.join();
+}
+
 #[test]
 fn parse_release_manifest_accepts_github_payload() {
     let manifest = super::parse_release_manifest(json!({

@@ -19,6 +19,9 @@ tempfile = "3"
 tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [target.'cfg(unix)'.dependencies]
+acp-agent-registry = { path = "../acp-agent-registry" }
+app-self-update = { path = "../app-self-update" }
+hex = "0.4"
 libc = "0.2"
 sha2 = "0.11"
 

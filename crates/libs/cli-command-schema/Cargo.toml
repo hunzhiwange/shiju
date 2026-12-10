@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+product-version = { path = "../product-version" }
 agent-cli-types = { path = "../agent-cli-types" }
 config-security = { path = "../config-security" }
 anyhow = "1"

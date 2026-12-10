@@ -131,6 +131,42 @@ fn cli_workbench_sidebar_shows_new_and_untracked_agents() {
     assert_eq!(AgentStatus::for_tab(&project, &tab), None);
 }
 
+#[test]
+fn cli_workbench_sidebar_hides_confirmed_exits_and_preserves_the_tab_and_history() {
+    use view::AgentStatus;
+
+    let mut agent = session("a", "agent", Process::Running);
+    agent.recent_request_ids.push("req".into());
+    let mut project = project("a", vec![agent.clone()]);
+    project.select("agent");
+    let tab = project.tabs.get_mut("agent").unwrap();
+    let view_id = tab.view_id;
+    tab.turns[0].snapshot = Some(message("agent", 1, "completed output"));
+
+    project.disconnected = true;
+    assert_eq!(
+        AgentStatus::for_tab(&project, &project.tabs["agent"]),
+        Some(AgentStatus::Disconnected),
+    );
+    project.disconnected = false;
+    assert_eq!(AgentStatus::for_tab(&project, &project.tabs["agent"]), Some(AgentStatus::Working));
+
+    project.merge_sessions(vec![CliWorkbenchSession { state: Process::Exited, ..agent.clone() }]);
+    assert_eq!(AgentStatus::for_tab(&project, &project.tabs["agent"]), None);
+    project.disconnected = true;
+    assert_eq!(AgentStatus::for_tab(&project, &project.tabs["agent"]), None);
+    project.disconnected = false;
+    project.merge_sessions(vec![CliWorkbenchSession { state: Process::Disconnected, ..agent }]);
+    assert_eq!(AgentStatus::for_tab(&project, &project.tabs["agent"]), None);
+    project.merge_sessions(Vec::new());
+
+    let tab = project.active_tab().unwrap();
+    assert_eq!(AgentStatus::for_tab(&project, tab), None);
+    assert_eq!(tab.view_id, view_id);
+    assert_eq!(tab.session.state, Process::Exited);
+    assert_eq!(tab.turns[0].snapshot.as_ref().unwrap().output, "completed output");
+}
+
 fn message(target: &str, revision: u64, output: &str) -> CliWorkbenchMessage {
     CliWorkbenchMessage {
         id: CliWorkbenchMessageId {

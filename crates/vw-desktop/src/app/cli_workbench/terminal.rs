@@ -196,7 +196,8 @@ pub(super) fn output(
     }
     terminal.reading = false;
     let running = tab.session.state == Process::Running;
-    match result {
+    let was_exited = tab.session.state == Process::Exited;
+    let exited = match result {
         Ok(output) => {
             if !terminal.view.as_mut().is_some_and(|view| {
                 view.apply_output(
@@ -222,20 +223,27 @@ pub(super) fn output(
                 terminal.pending_paste = None;
                 tab.session.state = Process::Exited;
             }
+            output.finished && !was_exited
         }
         Err(error) => {
             terminal.disconnect();
             terminal.error = Some("终端连接已断开");
-            if error.code == Code::NotFound {
+            if error.code == Code::NotFound && !was_exited {
                 tab.session.state = Process::Disconnected;
             }
             return Task::none();
         }
+    };
+    if !surface_visible {
+        terminal.size_pending = terminal.size.is_some();
+    }
+    if exited {
+        // A session snapshot requested before this exit can still report Running.
+        state.epoch = state.epoch.wrapping_add(1);
     }
     if surface_visible {
         flush(state, id, key)
     } else {
-        terminal.size_pending = terminal.size.is_some();
         Task::none()
     }
 }

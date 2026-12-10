@@ -428,7 +428,6 @@ pub(super) enum AgentStatus {
     Idle,
     Running,
     Stopping,
-    Exited,
     Disconnected,
 }
 
@@ -439,13 +438,10 @@ impl AgentStatus {
         if matches!(tab.session.target, CliWorkbenchTarget::Shell) {
             return None;
         }
-        if project.disconnected {
-            return Some(Self::Disconnected);
-        }
-        if tab.stopping {
-            return Some(Self::Stopping);
-        }
         Some(match tab.session.state {
+            Process::Exited => return None,
+            _ if project.disconnected => Self::Disconnected,
+            _ if tab.stopping => Self::Stopping,
             Process::WaitingForApproval => Self::NeedsInput,
             Process::Running => match tab.session.agent_activity {
                 Some(Activity::NeedsInput) => Self::NeedsInput,
@@ -456,7 +452,6 @@ impl AgentStatus {
             },
             Process::Ready => Self::Ready,
             Process::Stopping => Self::Stopping,
-            Process::Exited => Self::Exited,
             Process::Disconnected => Self::Disconnected,
         })
     }
@@ -469,7 +464,6 @@ impl AgentStatus {
             Self::Idle => "空闲",
             Self::Running => "运行中",
             Self::Stopping => "正在停止",
-            Self::Exited => "已退出",
             Self::Disconnected => "连接已断开",
         }
     }
@@ -532,16 +526,18 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
         }
         let selected = state.selected.as_ref() == Some(project_id)
             && project.active_tab().is_some_and(|active| active.view_id == tab.view_id);
+        let disconnected = status == AgentStatus::Disconnected;
         let title = agent_title(state, tab);
         let label = if grouped { title } else { format!("{} · {title}", project.name) };
         let mut summary = column![SingleLineLabel::new(label, 13.0)].width(Length::Fill).spacing(3);
         let mut details = row![].spacing(6).align_y(Alignment::Center);
         let mode = session_mode_label(tab);
         if let Some(mode) = mode {
+            let mode = text(ui.label(mode)).size(11).style(move |theme: &Theme| text::Style {
+                color: disconnected.then(|| status.color(theme)),
+            });
             details = details.push(
-                container(text(ui.label(mode)).size(11))
-                    .padding([2, 6])
-                    .style(settings_value_badge_style),
+                container(mode).padding([2, 6]).style(settings_value_badge_style),
             );
         }
         if grouped {
@@ -554,7 +550,15 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
         if mode.is_some() || grouped {
             summary = summary.push(details.wrap());
         }
-        let mut content = row![agent_icon(tab), summary].spacing(7).align_y(Alignment::Center);
+        let summary = container(summary).width(Length::Fill).style(move |theme| container::Style {
+            text_color: disconnected.then(|| status.color(theme)),
+            ..Default::default()
+        });
+        let mut icon = agent_icon(tab);
+        if disconnected {
+            icon = icon.style(move |theme, _| svg::Style { color: Some(status.color(theme)) });
+        }
+        let mut content = row![icon, summary].spacing(7).align_y(Alignment::Center);
         if status == AgentStatus::Working {
             content = content.push(running_session_indicator(
                 &tab.session.id,
@@ -567,7 +571,7 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
             Some(ui.msg(Action::SelectSession(key.clone()))),
             selected,
         );
-        let item: Element<'_, Message> = if status == AgentStatus::Disconnected {
+        let item: Element<'_, Message> = if disconnected {
             RightClickArea::new(
                 button.into(),
                 Box::new(move |point| ui.msg(Action::OpenAgentMenu(key.clone(), point))),

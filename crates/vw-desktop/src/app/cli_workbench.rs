@@ -657,18 +657,18 @@ impl Project {
         let confirmed: HashSet<_> = sessions.iter().map(|session| session.id.clone()).collect();
         for (id, tab) in &mut self.tabs {
             if !confirmed.contains(id) {
-                tab.session.state = if tab.recovery.as_ref().is_some_and(|record| {
+                if tab.recovery.as_ref().is_some_and(|record| {
                     record.status == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
                 }) {
-                    Process::Exited
-                } else {
-                    Process::Disconnected
-                };
+                    tab.session.state = Process::Exited;
+                } else if tab.session.state != Process::Exited {
+                    tab.session.state = Process::Disconnected;
+                }
                 tab.approval = None;
                 tab.missing = true;
             }
         }
-        for session in sessions {
+        for mut session in sessions {
             let id = session.id.clone();
             let native = matches!(&session.target, CliWorkbenchTarget::NativeCli { app_id } if app_id == CODEX_APP_ID);
             if let Some(tab) = self.tabs.get_mut(&id) {
@@ -681,6 +681,9 @@ impl Project {
                     && (tab.missing || matches!(tab.session.state, Process::Exited | Process::Disconnected))
                 {
                     tab.terminal = terminal::Attachment::recovered();
+                }
+                if tab.session.state == Process::Exited && session.state == Process::Disconnected {
+                    session.state = Process::Exited;
                 }
                 tab.session = session;
                 tab.missing = false;

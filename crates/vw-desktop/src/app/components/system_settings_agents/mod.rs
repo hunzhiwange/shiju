@@ -21,6 +21,7 @@ use crate::app::message::settings::{AgentConfigTabMessage, SettingsMessage};
 use crate::app::state::AgentConfigTab;
 use crate::app::{App, Message, Screen};
 use crate::app::message::ViewMessage;
+use desktop_settings_shell::{SETTINGS_CONTENT_BOTTOM_PADDING, SETTINGS_SCROLL_GUTTER};
 use desktop_ui_controls::settings_navigation::AgentManagementPage;
 use desktop_ui_controls::system_settings_common::{
     help::{settings_click_help, settings_help_with_details},
@@ -30,7 +31,7 @@ use iced::widget::{
     column, container, scrollable,
     scrollable::{Direction, Scrollbar},
 };
-use iced::{Element, Length};
+use iced::{Element, Length, Padding};
 
 pub(super) use profile_modal::overlay as view_overlays;
 
@@ -270,51 +271,55 @@ fn tab_content<'a>(
     active_tab: AgentConfigTab,
     spacing: u32,
 ) -> Element<'a, Message> {
+    let bottom_padding = Padding::ZERO.bottom(SETTINGS_CONTENT_BOTTOM_PADDING);
+    let gutter = f32::from(SETTINGS_SCROLL_GUTTER);
+    let form_padding = bottom_padding.left(gutter).right(gutter);
     let content = match active_tab {
         AgentConfigTab::Agents => agents_view(app),
-        AgentConfigTab::Channels => {
-            scrollable(container(super::system_settings_channels::embedded_view(app)))
-                .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-                .height(Length::Fill)
-                .into()
-        }
+        AgentConfigTab::Channels => scrollable(
+            container(super::system_settings_channels::embedded_view(app)).padding(bottom_padding),
+        )
+        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
+        .height(Length::Fill)
+        .into(),
         AgentConfigTab::Runtime => scrollable(
             container(crate::app::components::system_settings_runtime::embedded_view(app))
-                .padding([0, 7]),
+                .padding(form_padding),
         )
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .height(Length::Fill)
         .into(),
         AgentConfigTab::Acp => crate::app::components::system_settings_acp::view(app),
-        AgentConfigTab::Mcp => {
-            scrollable(container(crate::app::components::system_settings_mcp::view(app)))
-                .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-                .height(Length::Fill)
-                .into()
-        }
+        AgentConfigTab::Mcp => scrollable(
+            container(crate::app::components::system_settings_mcp::view(app))
+                .padding(bottom_padding),
+        )
+        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
+        .height(Length::Fill)
+        .into(),
         AgentConfigTab::Plugins => scrollable(
-            container(super::system_settings_skills::plugins::embedded_view(app)).padding([0, 7]),
+            container(super::system_settings_skills::plugins::embedded_view(app)).padding(form_padding),
         )
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .height(Length::Fill)
         .into(),
         AgentConfigTab::Reliability => scrollable(
             container(crate::app::components::system_settings_reliability::view(app))
-                .padding([0, 7]),
+                .padding(form_padding),
         )
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .height(Length::Fill)
         .into(),
         AgentConfigTab::DialogueFlow => scrollable(
             container(crate::app::components::system_settings_dialogue_flow::view(app))
-                .padding([0, 7]),
+                .padding(form_padding),
         )
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(0)))
         .height(Length::Fill)
         .into(),
         AgentConfigTab::QuickMessages => scrollable(
             container(crate::app::components::system_settings_quick_messages::view(app))
-                .padding([0, 7]),
+                .padding(form_padding),
         )
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(0)))
         .height(Length::Fill)

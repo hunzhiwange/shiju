@@ -1,15 +1,20 @@
 use crate::{SETTINGS_CONTENT_SCROLL, SETTINGS_SCROLL_GUTTER};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{column, container, row, rule, scrollable};
-use iced::{Element, Length, Theme};
+use iced::{Element, Length, Padding, Theme};
 pub const SETTINGS_CONTENT_MAX_WIDTH: f32 = 860.0;
+pub const SETTINGS_CONTENT_BOTTOM_PADDING: u32 = 16;
 pub const SELECT_FOCUS_SCOPE: &str = "system-settings-select-focus";
 pub fn content_page<'a, Message: 'a>(
     content: iced::widget::Column<'a, Message>,
     full_width: bool,
     owns_scroll: bool,
 ) -> Element<'a, Message> {
-    let content = if owns_scroll { content.height(Length::Fill) } else { content };
+    let content = if owns_scroll {
+        content.height(Length::Fill)
+    } else {
+        content.padding(Padding::ZERO.bottom(SETTINGS_CONTENT_BOTTOM_PADDING))
+    };
     let content = if full_width {
         container(content).padding([0, SETTINGS_SCROLL_GUTTER]).width(Length::Fill)
     } else {
@@ -119,6 +124,7 @@ pub fn mobile_shell<'a, Message: Clone + 'a>(
                     .style(rounded_action_btn_style)
                     .on_press(retry),
             ]
+            .padding(Padding::ZERO.bottom(SETTINGS_CONTENT_BOTTOM_PADDING))
             .spacing(6),
         );
     }

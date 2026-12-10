@@ -177,11 +177,7 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
     let tabs = desktop_settings_shell::centered_content(
         project_worktrees::tabs(state, i18n).map(Message::ProjectWorktrees),
     );
-    let content = desktop_settings_shell::content_page(
-        column![content].padding(iced::Padding::ZERO.bottom(16)),
-        false,
-        false,
-    );
+    let content = desktop_settings_shell::content_page(column![content], false, false);
     let content = iced::widget::keyed::Column::with_children([(state.active_tab, content)])
         .height(Length::Fill);
     let base = column![tabs, content]

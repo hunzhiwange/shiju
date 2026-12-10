@@ -101,6 +101,33 @@ async fn initialize_gateway_memory(config: &Config) -> Arc<dyn Memory> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn raise_gateway_open_file_limit() {
+    // The launchd soft limit can be exhausted by MCP pipes and workbench sessions
+    // before SQLite or the HTTP listener can open another descriptor.
+    const TARGET_OPEN_FILES: libc::rlim_t = 8192;
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `limit` is a writable rlimit for the duration of the call.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        tracing::warn!(error = %std::io::Error::last_os_error(), "could not read gateway open-file limit");
+        return;
+    }
+
+    let target = TARGET_OPEN_FILES.min(limit.rlim_max);
+    if target <= limit.rlim_cur {
+        return;
+    }
+
+    let previous = limit.rlim_cur;
+    limit.rlim_cur = target;
+    // SAFETY: `limit` is initialized and retains the process's existing hard limit.
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } != 0 {
+        tracing::warn!(error = %std::io::Error::last_os_error(), previous, target, "could not raise gateway open-file limit");
+    } else {
+        tracing::info!(previous, target, "raised gateway open-file soft limit");
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 async fn serve_gateway(
     host: &str,
@@ -109,6 +136,8 @@ async fn serve_gateway(
     workbench: api::handlers::cli_workbench::LocalWorkbenchGateway,
 ) -> Result<()> {
     agent_gateway::bootstrap::validate_bind(host, &config)?;
+    #[cfg(target_os = "macos")]
+    raise_gateway_open_file_limit();
     config.gateway.skeys = config::load_gateway_skeys_for_tenant(&TenantScope::default())
         .await
         .map_err(|error| anyhow::anyhow!(error.to_string()))?;

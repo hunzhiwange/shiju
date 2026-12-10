@@ -6216,6 +6216,8 @@
   "官方安装包 / 安装器": "Official package or installer",
   "请在网关主机自行安装或升级自定义 ACP。": "Install or update custom ACP agents on the gateway host.",
   "应用网关锁定版本": "Apply gateway-pinned version",
+  "安装或升级至 %s": "Install or upgrade to %s",
+  "已安装网关锁定版本 %s": "Gateway-pinned version %s installed",
   "当前网关未提供 ACP 版本信息。": "This gateway does not provide ACP version information.",
   "识矩受控": "ShiJu-managed",
   "识矩发布适配版本后，更新网关，再在此安装网关锁定的版本。": "When ShiJu releases a compatible build, update the gateway and install its pinned version here.",

@@ -15,6 +15,15 @@ pub enum BuiltinAcpVersion {
     Unavailable,
 }
 
+/// Check the pinned Codex build without resolving a global CLI or an npm fallback.
+pub fn codex_pinned_installation_present() -> bool {
+    #[cfg(target_os = "linux")]
+    let reviewed = super::discover_linux_builtin_command("codex");
+    #[cfg(not(target_os = "linux"))]
+    let reviewed = super::reviewed_agent_command("codex");
+    reviewed.is_ok_and(|entry| entry.is_some())
+}
+
 /// Describe the install route, without running a CLI or inspecting user commands.
 pub fn builtin_acp_version(agent: &str) -> Option<BuiltinAcpVersion> {
     use BuiltinAcpVersion::*;

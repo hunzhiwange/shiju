@@ -9,7 +9,9 @@ mod install_consent;
 pub use install_consent::{InstallConsent, InstallTerms, INSTALL_CONSENT_REQUIRED, builtin_agent_install_terms, validate_install_consent};
 mod managed_runtime;
 #[cfg(not(target_arch = "wasm32"))]
-pub use managed_runtime::versions::{AcpPinnedBuild, BuiltinAcpVersion, builtin_acp_version};
+pub use managed_runtime::versions::{
+    AcpPinnedBuild, BuiltinAcpVersion, builtin_acp_version, codex_pinned_installation_present,
+};
 
 mod antigravity;
 pub use antigravity::{ANTIGRAVITY_SESSION_MODEL_TARGET, reviewed_antigravity_executable};

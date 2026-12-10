@@ -58,6 +58,7 @@ async fn ordinary_metadata_does_not_check_upstream() {
 async fn codex_uses_the_gateway_platform_pin() {
     let info = version_info("codex", false).await.unwrap();
     assert_eq!(info.policy, AcpUpgradePolicy::Managed);
+    assert!(info.pinned_installed.is_some());
     let pinned = info.pinned.unwrap();
     let expected = if cfg!(target_os = "macos") { "2.13.0" } else { "2.5.0" };
     assert_eq!(pinned.version, expected);

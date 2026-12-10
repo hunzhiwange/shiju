@@ -22,6 +22,8 @@ pub struct AcpInstallInstructions {
 pub struct AcpVersionInfo {
     pub policy: AcpUpgradePolicy,
     pub pinned: Option<AcpPinnedVersion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_installed: Option<bool>,
     pub upstream_url: Option<String>,
     pub upstream: Option<AcpUpstreamCheck>,
 }

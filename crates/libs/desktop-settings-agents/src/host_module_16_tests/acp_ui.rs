@@ -1185,6 +1185,60 @@ async fn settings_help_gap_13_acp_diagnostic_draft_and_install_help() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_codex_can_upgrade_to_the_gateway_pin() {
+    if !isolated("installed_codex_can_upgrade_to_the_gateway_pin") {
+        return;
+    }
+    use gateway_desktop_settings::{
+        AcpInstallInstructions, AcpPinnedVersion, AcpUpgradePolicy, AcpVersionInfo,
+    };
+
+    let mut renderer = renderer().await;
+    let mut app = fixture();
+    app.acp_settings.catalog.clear();
+    app.acp_settings.catalog.insert("codex".into(), AcpAgentConfig::default());
+    app.acp_settings.installed.insert("codex".into(), true);
+    app.acp_settings.expanded_cards.insert("codex".into());
+    let i18n = I18n::new(app.desktop_locale);
+    let size = Size::new(960, 660);
+    let upgrade_label = i18n.sprintf("升级至 %s", &["2.13.0".into()]);
+    for pinned_installed in [false, true] {
+        app.acp_settings.install_instructions.insert("codex".into(), Some(Ok(AcpInstallInstructions {
+            supported: true,
+            shell: "sh".into(),
+            commands: Vec::new(),
+            unavailable_reason: None,
+            terms: None,
+            note: None,
+            version_info: Some(AcpVersionInfo {
+                policy: AcpUpgradePolicy::Managed,
+                pinned: Some(AcpPinnedVersion {
+                    version: "2.13.0".into(),
+                    revision: None,
+                    engine_version: None,
+                }),
+                pinned_installed: Some(pinned_installed),
+                upstream_url: None,
+                upstream: None,
+            }),
+        })));
+        let mut ui = scene(view(&app), &mut renderer, size);
+        let positions = geometry(&mut ui, &renderer);
+        if pinned_installed {
+            let installed_label = i18n.sprintf("已安装网关锁定版本 %s", &["2.13.0".into()]);
+            positions.label(&installed_label);
+            assert!(!positions.labels.iter().any(|(label, _)| label == &upgrade_label));
+        } else {
+            let point = positions.label(&upgrade_label).center() - positions.scroll_offset;
+            assert!(matches!(
+                click(&mut ui, &mut renderer, point).as_slice(),
+                [Message::Acp(AcpMessage::InstallAgent(agent))] if agent == "codex"
+            ));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_model_help_is_available_from_the_acp_settings_card() {
     if !isolated("native_model_help_is_available_from_the_acp_settings_card") {
         return;
@@ -1219,8 +1273,11 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 let mut collapsed = scene(view(&app), &mut renderer, size);
                 let positions = geometry(&mut collapsed, &renderer);
                 assert!(!positions.labels.iter().any(|(label, _)| label == tr("原生模型配置帮助")));
-                let messages =
-                    click(&mut collapsed, &mut renderer, positions.label(tr("展开")).center());
+                let messages = click(
+                    &mut collapsed,
+                    &mut renderer,
+                    positions.label(tr("安装或升级")).center(),
+                );
                 assert!(
                     matches!(messages.as_slice(), [Message::Acp(AcpMessage::ToggleCardDetails(key))] if key == agent)
                 );

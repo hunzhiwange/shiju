@@ -292,8 +292,13 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 app.state.install_expanded.insert(agent.clone());
                 app.show_error_toast("ACP 安装失败，请查看安装详情")
             };
+            let refresh_version = if report.succeeded() {
+                load_install_instructions(app, agent.clone(), false)
+            } else {
+                Task::none()
+            };
             app.state.install_reports.insert(agent, report);
-            Task::batch([task, refresh_install_status(app)])
+            Task::batch([task, refresh_install_status(app), refresh_version])
         }
         AcpMessage::DiagnosticCancelled => Task::none(),
         AcpMessage::StartDiagnostic | AcpMessage::TestAgent(_) => {
@@ -505,7 +510,9 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                     .cloned()
                     .collect::<Vec<_>>();
                 let mut tasks = vec![finish, refresh_install_status(app)];
-                tasks.extend(agents.into_iter().map(|agent| load_install_instructions(app, agent)));
+                tasks.extend(
+                    agents.into_iter().map(|agent| load_install_instructions(app, agent, false)),
+                );
                 Task::batch(tasks)
             } else {
                 finish

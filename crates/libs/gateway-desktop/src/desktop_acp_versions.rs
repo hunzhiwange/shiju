@@ -136,9 +136,20 @@ pub(super) async fn version_info(agent: &str, check_upstream: bool) -> Option<Ac
     } else {
         None
     };
+    let pinned_installed = if agent == "codex"
+        && policy == AcpUpgradePolicy::Managed
+        && pinned.is_some()
+    {
+        tokio::task::spawn_blocking(acp_agent_registry::codex_pinned_installation_present)
+            .await
+            .ok()
+    } else {
+        None
+    };
     Some(AcpVersionInfo {
         policy,
         pinned,
+        pinned_installed,
         upstream_url: source.map(Upstream::release_page),
         upstream,
     })

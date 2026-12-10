@@ -128,7 +128,13 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
                     primary_action_btn_style
                 })
                 .on_press_maybe(toggle_message.clone()),
-            button(text(tr(if expanded { "收起" } else { "展开" })).size(13))
+            button(text(tr(if expanded {
+                "收起"
+            } else if builtin && !employee {
+                "安装或升级"
+            } else {
+                "展开"
+            })).size(13))
                 .padding([7, 12])
                 .style(rounded_action_btn_style)
                 .on_press(acp_message(AcpMessage::ToggleCardDetails(summary_agent.clone()))),
@@ -292,6 +298,8 @@ fn installation_section<'a>(
     let version = instructions.and_then(|result| result.as_ref().ok())
         .and_then(|info| info.version_info.as_ref());
     let managed = version.is_some_and(|info| info.policy == AcpUpgradePolicy::Managed);
+    let pinned = version.filter(|_| managed).and_then(|info| info.pinned.as_ref());
+    let pinned_installed = version.and_then(|info| info.pinned_installed);
     let installing = state.installing_agent.as_deref() == Some(agent);
     let supported = state.install_supported(agent);
     let availability = match instructions {
@@ -308,17 +316,25 @@ fn installation_section<'a>(
             .style(rounded_action_btn_style)
             .on_press(acp_message(AcpMessage::ToggleInstallDetails(agent.to_owned()))),
     ].spacing(8);
-    if supported || installing {
-        actions = actions.push(
-            button(text(tr(if installing {
-                "安装中…"
-            } else if state.install_reports.get(agent).is_some_and(|report| !report.succeeded()) {
-                "重试安装"
-            } else if managed && state.installed.get(agent) == Some(&true) {
-                "应用网关锁定版本"
+    if installing || (supported && pinned_installed != Some(true)) {
+        let label = if installing {
+            tr("安装中…").to_owned()
+        } else if state.install_reports.get(agent).is_some_and(|report| !report.succeeded()) {
+            tr("重试安装").to_owned()
+        } else if let Some(pinned) = pinned {
+            let label = if pinned_installed == Some(false) && state.installed.get(agent) == Some(&true) {
+                "升级至 %s"
             } else {
-                "一键安装"
-            })).size(13))
+                "安装或升级至 %s"
+            };
+            i18n.sprintf(label, &[pinned.version.as_str().into()])
+        } else if managed {
+            tr("安装或升级").to_owned()
+        } else {
+            tr("一键安装").to_owned()
+        };
+        actions = actions.push(
+            button(text(label).size(13))
                 .padding([7, 14])
                 .style(rounded_action_btn_style)
                 .on_press_maybe(state.installing_agent.is_none()
@@ -518,6 +534,8 @@ fn version_section(
     if let Some(pinned) = &info.pinned {
         let label = if info.policy == AcpUpgradePolicy::ReviewedNative {
             "会话模型审查版本 %s"
+        } else if info.pinned_installed == Some(true) {
+            "已安装网关锁定版本 %s"
         } else {
             "网关锁定版本 %s"
         };

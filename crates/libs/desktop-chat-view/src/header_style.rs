@@ -1,3 +1,4 @@
+use desktop_ui_controls::system_settings_common::select::menu_option_style;
 use iced::widget::button;
 use iced::{Background, Border, Color, Theme};
 use crate::presentation::is_dark_theme;
@@ -188,43 +189,8 @@ pub fn queued_status_badge_style() -> iced::widget::container::Style {
     }
 }
 
-pub fn session_actions_button_style(
-    theme: &Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    let is_dark = theme_is_dark(theme);
-    let bg = match status {
-        iced::widget::button::Status::Hovered => {
-            if is_dark {
-                Color::from_rgba8(31, 33, 38, 0.96)
-            } else {
-                Color::from_rgba8(241, 243, 246, 1.0)
-            }
-        }
-        iced::widget::button::Status::Pressed => {
-            if is_dark {
-                Color::from_rgba8(36, 38, 44, 0.98)
-            } else {
-                Color::from_rgba8(232, 236, 241, 1.0)
-            }
-        }
-        _ => Color::TRANSPARENT,
-    };
-
-    iced::widget::button::Style {
-        background: Some(Background::Color(bg)),
-        border: Border {
-            radius: 8.0.into(),
-            width: 1.0,
-            color: if is_dark {
-                Color::from_rgba8(45, 48, 54, 0.72)
-            } else {
-                Color::from_rgba8(226, 231, 237, 0.92)
-            },
-        },
-        text_color: theme.palette().text.scale_alpha(0.92),
-        ..Default::default()
-    }
+pub fn session_actions_button_style(theme: &Theme, status: button::Status) -> button::Style {
+    menu_option_style(theme, status, false)
 }
 
 pub fn session_actions_popover_style(theme: &Theme) -> iced::widget::container::Style {

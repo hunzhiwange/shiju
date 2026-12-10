@@ -74,26 +74,19 @@ fn session_actions_button_style_covers_all_status_and_theme_paths() {
         ] {
             let style = session_actions_button_style(&theme, status);
 
-            assert!(style.background.is_some());
-            assert_eq!(style.border.width, 1.0);
-            assert_eq!(style.border.radius.top_left, 8.0);
-            assert_eq!(style.text_color, theme.palette().text.scale_alpha(0.92));
+            assert_eq!(style.border.width, 0.0);
+            assert_eq!(style.text_color, theme.palette().text);
+            let background = background_color(style.background);
+            match status {
+                button::Status::Active | button::Status::Disabled => {
+                    assert_eq!(background, Color::TRANSPARENT);
+                }
+                button::Status::Hovered | button::Status::Pressed => {
+                    assert_ne!(background, Color::TRANSPARENT);
+                }
+            }
         }
     }
-
-    let active = background_color(
-        session_actions_button_style(&Theme::Light, button::Status::Active).background,
-    );
-    let hovered = background_color(
-        session_actions_button_style(&Theme::Light, button::Status::Hovered).background,
-    );
-    let pressed_dark = background_color(
-        session_actions_button_style(&Theme::Dark, button::Status::Pressed).background,
-    );
-
-    assert_eq!(active, Color::TRANSPARENT);
-    assert_ne!(hovered, Color::TRANSPARENT);
-    assert_ne!(pressed_dark, Color::TRANSPARENT);
 }
 
 #[test]

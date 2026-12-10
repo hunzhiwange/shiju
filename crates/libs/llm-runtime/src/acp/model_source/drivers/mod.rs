@@ -355,7 +355,10 @@ pub fn configure(
     #[cfg(windows)]
     let agent = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
     #[cfg(windows)]
-    super::verify_session_model_config(agent, profile.config())?;
+    if agent != "antigravity" {
+        // Antigravity checks the generated request reference in its own driver.
+        super::verify_session_model_config(agent, profile.config())?;
+    }
     let route = launch_route(agent, profile)?;
     if let Some(driver) = linux_driver(agent) {
         driver.verify(agent, profile.config())?;

@@ -108,6 +108,8 @@ pub struct AcpLaunchProfile {
     grok_windows_directories: Vec<config_runtime_paths::windows_private_dir::DirectoryGuard>,
     #[cfg(windows)]
     pub(crate) gemini_windows_state: Option<super::drivers::gemini::windows::State>,
+    #[cfg(windows)]
+    pub(super) antigravity_windows_directories: Vec<config_runtime_paths::windows_private_dir::DirectoryGuard>,
     pub model_api: Option<model_types::ApiInfo>,
     pub(super) model_has_connection: bool,
     /// A selected native provider/model that must be applied by ACP RPC before prompt.
@@ -171,7 +173,7 @@ impl AcpLaunchProfile {
             anyhow::ensure!(
                 _agent == "omp" ||
                 _agent == "junie" ||
-                _agent == "grok" || _agent == "gemini" || _agent == "vibe" ||
+                _agent == "grok" || _agent == "gemini" || _agent == "vibe" || _agent == "antigravity" ||
                 matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen" | "stakpak" | "mimo-code") || matches!(_agent, "codex" | "deepagents"),
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
@@ -266,6 +268,8 @@ impl AcpLaunchProfile {
                 grok_windows_directories: Vec::new(),
                 #[cfg(windows)]
                 gemini_windows_state: None,
+                #[cfg(windows)]
+                antigravity_windows_directories: Vec::new(),
                 model_api: None,
                 model_has_connection: false,
                 session_model_id: None,
@@ -569,6 +573,7 @@ impl Drop for AcpLaunchProfile {
             // Release Grok's loader and path pins before PrivateTempDir cleanup.
             self.grok_windows_files.clear();
             self.grok_windows_directories.clear();
+            self.antigravity_windows_directories.clear();
         }
     }
 }

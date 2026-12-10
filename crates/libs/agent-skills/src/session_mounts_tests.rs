@@ -201,6 +201,30 @@ mod supported {
 
     #[cfg(windows)]
     #[test]
+    fn windows_acp_skill_snapshot_copies_only_the_verified_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let selected = skill(temp.path(), "selected");
+        skill(temp.path(), "unselected");
+        let view = prepare(temp.path(), "one", std::slice::from_ref(&selected)).unwrap();
+        let destination = temp.path().join("launch").join("skills");
+        config_runtime_paths::windows_private_dir::create_or_verify(destination.parent().unwrap())
+            .unwrap();
+        view.snapshot(&destination).unwrap();
+        assert_eq!(
+            fs::read_to_string(destination.join("selected/references/info.txt")).unwrap(),
+            "first"
+        );
+        assert!(!destination.join("unselected").exists());
+        assert!(view.snapshot(&destination).is_err());
+
+        fs::write(Path::new(&selected.path).join("references/info.txt"), "changed").unwrap();
+        let rejected = destination.with_file_name("changed");
+        assert!(view.snapshot(&rejected).is_err());
+        assert!(!rejected.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn windows_acp_skill_rejects_parent_replacement_with_the_original_source() {
         let temp = tempfile::tempdir().unwrap();
         let parent = temp.path().join("original");

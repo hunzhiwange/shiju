@@ -157,6 +157,11 @@ pub fn validate(agent: &str, selected: bool) -> Result<(), Error> {
     // The shared Windows view is available to the native gateway. Suppliers
     // that require scanner injection need their own reviewed Windows contract.
     if cfg!(windows) {
+        if acp_agent_registry::agent_registry::desktop_permission_agent(agent) == Some("antigravity")
+            && acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET
+        {
+            return Ok(());
+        }
         return Err(acp_option_error(format!("{agent}: no verified Windows skill directory mount")));
     }
     if cfg!(target_os = "linux") {
@@ -239,7 +244,7 @@ impl super::host::SkillLease for MountedSkills {
         }
         self.0.validate().map_err(super::to_api_error)
     }
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn snapshot(&self, destination: &std::path::Path) -> Result<(), Error> {
         self.validate()?;
         self.0.snapshot(destination).map_err(super::to_api_error)?;

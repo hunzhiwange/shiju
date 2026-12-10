@@ -216,6 +216,19 @@ impl SessionSkillView {
         self.validate()
     }
 
+    #[cfg(windows)]
+    pub fn snapshot(&self, destination: &Path) -> Result<()> {
+        self.validate()?;
+        fs::create_dir(destination)?;
+        let mut files = std::collections::HashMap::new();
+        for source in &self.sources {
+            let copy = destination.join(&source.mount.name);
+            windows::project(&self.root.join(&source.mount.name), &copy, &mut files)?;
+            ensure!(tree_digest(&copy)? == source.digest, "skill snapshot differs from lease");
+        }
+        self.validate()
+    }
+
     pub fn validate(&self) -> Result<()> {
         #[cfg(windows)]
         ensure!(

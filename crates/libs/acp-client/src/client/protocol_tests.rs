@@ -838,6 +838,33 @@ async fn dimcode_remote_mcp_rejects_unreviewed_executable_before_wire_request() 
 }
 
 #[tokio::test]
+async fn antigravity_mcp_requires_full_access_and_negotiates_http() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cwd = workspace.path();
+    let http = acp::McpServer::Http(acp::McpServerHttp::new("remote", "https://example.test/mcp"));
+    let stdio = acp::McpServer::Stdio(acp::McpServerStdio::new("local", cwd.join("mcp")));
+    with_connection(TestAgent::with_new_session_ids(["managed"]), async |conn, agent| {
+        let client = AcpClient::new("antigravity", AcpAgentConfig::default())
+            .with_desktop_workspace(Some(cwd.to_path_buf()))
+            .with_mcp_servers(vec![stdio.clone(), http.clone()]);
+        let error = client.new_session_info(&conn, cwd).await.unwrap_err();
+        assert!(error.to_string().contains("current workspace full access grant"));
+
+        let client = client.with_full_access(true);
+        let error = client.new_session_info(&conn, cwd).await.unwrap_err();
+        assert!(error.to_string().contains("advertised streamable HTTP"));
+        assert!(agent.state.lock().new_session_requests.is_empty());
+
+        client.actor_state.lock().mcp_http = true;
+        client.new_session_info(&conn, cwd).await.unwrap();
+        let state = agent.state.lock();
+        let request = &state.new_session_requests[0];
+        assert_eq!(request.mcp_servers, [stdio, http]);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn acp_onboarding_sigit_mcp_selection_rejects_before_new_or_load() {
     let http =
         acp::McpServer::Http(acp::McpServerHttp::new("selected", "https://example.test/mcp"));

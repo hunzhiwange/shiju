@@ -9,6 +9,7 @@ use std::{
 
 pub const ANTIGRAVITY_SESSION_MODEL_TARGET: bool = cfg!(any(
     all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", any(target_arch = "aarch64", target_arch = "x86_64")),
     all(
         target_os = "linux",
         target_env = "gnu",
@@ -70,7 +71,12 @@ pub fn reviewed_antigravity_executable(command: &str) -> Result<PathBuf, String>
     Ok(path)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn reviewed_antigravity_executable(command: &str) -> Result<PathBuf, String> {
+    crate::verify_windows_acp_launch("antigravity", command.trim(), &["acp".into()], true)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn reviewed_antigravity_executable(_command: &str) -> Result<PathBuf, String> {
     Err("Antigravity session model has no reviewed executable for this platform".into())
 }

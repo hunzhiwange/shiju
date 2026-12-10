@@ -27,6 +27,25 @@ pub(super) fn windows_node_loader_environment(key: &std::ffi::OsStr) -> bool {
     key.starts_with("NODE_") || key.starts_with("OPENSSL_")
 }
 
+fn validate_antigravity_model_args(args: &[String]) -> Result<(), AcpError> {
+    if let [entry, state_flag, state, telemetry, worker, rest @ ..] = args
+        && entry == "acp"
+        && state_flag == "--gemini-dir"
+        && Path::new(state).is_absolute()
+        && telemetry == "--disable-telemetry"
+        && worker == "--process-per-session"
+        && (rest.is_empty() || matches!(rest, [flag, path]
+            if flag == "--add-dir" && Path::new(path).is_absolute()))
+    {
+        return Ok(());
+    }
+    Err(AcpError::Initialize("Invalid Antigravity managed ACP arguments".into()))
+}
+
+#[cfg(test)]
+#[path = "antigravity_launch_tests.rs"]
+mod antigravity_launch_tests;
+
 pub(super) fn spawn_agent_process(
     command: &mut tokio::process::Command,
 ) -> std::io::Result<AgentChild> {
@@ -275,9 +294,7 @@ impl AcpClient {
         let mut args = self.launch_args()?;
         let managed_antigravity = self.agent_name == "antigravity"
             && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE");
-        if managed_antigravity {
-            acp_agent_registry::reviewed_antigravity_executable(&self.config.command)
-                .map_err(AcpError::Initialize)?;
+        let reviewed_antigravity_entry = if managed_antigravity {
             if self.desktop_workspace.is_none()
                 || !self.full_access
                 || self.permission_mode != PermissionMode::ApproveAll
@@ -286,7 +303,10 @@ impl AcpClient {
             {
                 return Err(AcpError::Initialize("Antigravity managed ACP requires a current full access grant and model relay".into()));
             }
-        }
+            validate_antigravity_model_args(&args)?;
+            Some(acp_agent_registry::reviewed_antigravity_executable(&self.config.command)
+                .map_err(AcpError::Initialize)?)
+        } else { None };
         #[cfg(windows)]
         if acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name) == Some("qwen")
             && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
@@ -303,7 +323,8 @@ impl AcpClient {
         } else { None };
         #[cfg(windows)]
         let reviewed_windows_entry = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name)
-            .filter(|backend| *backend != acp_agent_registry::EMPLOYEE_ACP_BACKEND)
+            .filter(|backend| *backend != acp_agent_registry::EMPLOYEE_ACP_BACKEND
+                && !(*backend == "antigravity" && managed_antigravity))
             .map(|backend| {
                 if backend == "grok" && let Some(launch) = &grok_launch {
                     return Ok(launch.command().to_path_buf());
@@ -546,7 +567,9 @@ impl AcpClient {
             }
         }
 
-        let mut cmd = if let Some(sandbox) = &self.kilocode_sandbox {
+        let mut cmd = if let Some(entry) = reviewed_antigravity_entry {
+            tokio::process::Command::new(entry)
+        } else if let Some(sandbox) = &self.kilocode_sandbox {
             let workspace_allowed = self.desktop_workspace.as_ref().is_some_and(|workspace| {
                 sandbox.workspace.starts_with(workspace)
             });

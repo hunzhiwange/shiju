@@ -36,6 +36,21 @@ fn windows_acp_contract_keeps_glm_windows_identity_out_of_unix_contracts() {
     }
 }
 
+#[test]
+fn windows_antigravity_contract_keeps_both_native_model_sources_on_the_pinned_entry() {
+    for arch in ["x86_64", "aarch64"] {
+        let (Target::Reviewed { artifact }, _) = select("antigravity", arch).unwrap() else {
+            panic!("missing Antigravity artifact for {arch}");
+        };
+        assert!(artifact.cli_local && artifact.session_model);
+        assert!(matches!(artifact.archive_format, ArchiveFormat::Pe));
+        assert_eq!(artifact.contract.version, "1.5.27");
+        assert_eq!(artifact.contract.bin, "agy.exe");
+        assert_eq!(artifact.args, ["acp"]);
+        assert_eq!(artifact.contract.files["agy.exe"], artifact.archive_sha256);
+    }
+}
+
 fn pe_fixture(arch: &str) -> Vec<u8> {
     let mut exe = vec![0; 128];
     exe[..2].copy_from_slice(b"MZ");

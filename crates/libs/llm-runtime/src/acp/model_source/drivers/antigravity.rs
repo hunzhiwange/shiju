@@ -1,6 +1,7 @@
 use super::AcpLaunchProfile;
 use agent_config::schema::AcpAgentConfig;
 
+#[cfg(not(windows))]
 pub(super) fn available() -> bool {
     acp_agent_registry::reviewed_antigravity_executable("agy").is_ok()
 }
@@ -22,10 +23,18 @@ pub(in crate::acp) fn verify_config(config: &AcpAgentConfig) -> anyhow::Result<S
 }
 
 pub(super) fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         use std::collections::HashMap;
 
+        let reference = super::super::profile::launch_reference(profile.binding.identity())?;
+        anyhow::ensure!(
+            profile.config().args == ["acp"]
+                && profile.config().env.len() == 1
+                && profile.config().env.get(super::super::profile::REFERENCE_ENV)
+                    == Some(&reference),
+            "Antigravity requires a gateway-owned ACP launch"
+        );
         let url = reqwest::Url::parse(endpoint)
             .map_err(|_| anyhow::anyhow!("Invalid Antigravity relay"))?;
         anyhow::ensure!(
@@ -42,8 +51,7 @@ pub(super) fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
 
         // agy stores the resumable ACP conversation under --gemini-dir. Only the
         // static provider selection persists there. The bearer belongs to this child.
-        let state = profile.private_state_directory("acp-antigravity-state")?;
-        configure_settings(&state)?;
+        let state = configure_private_state(profile)?;
         let state =
             state.to_str().ok_or_else(|| anyhow::anyhow!("Antigravity state path is not UTF-8"))?;
         profile.overlay_environment(HashMap::from([
@@ -62,7 +70,7 @@ pub(super) fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
         profile.session_model_id = Some("gemini-3.1-pro".into());
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (profile, endpoint);
         anyhow::bail!("Antigravity session model has no reviewed executable for this platform");
@@ -70,14 +78,10 @@ pub(super) fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
 }
 
 #[cfg(unix)]
-fn configure_settings(state: &std::path::Path) -> anyhow::Result<()> {
-    use std::{
-        fs::{DirBuilder, OpenOptions},
-        io::{self, Read, Write},
-        os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-    };
+fn configure_private_state(profile: &mut AcpLaunchProfile) -> anyhow::Result<std::path::PathBuf> {
+    use std::{fs::DirBuilder, io, os::unix::fs::DirBuilderExt};
 
-    const SETTINGS: &[u8] = br#"{"modelProvider":"gemini","auth":{"type":"gemini-api-key"}}"#;
+    let state = profile.private_state_directory("acp-antigravity-state")?;
     let directory = state.join("antigravity-cli");
     match DirBuilder::new().mode(0o700).create(&directory) {
         Ok(()) => {}
@@ -85,9 +89,42 @@ fn configure_settings(state: &std::path::Path) -> anyhow::Result<()> {
         Err(error) => return Err(error.into()),
     }
     super::super::profile::verify_private_directory(&directory)?;
+    configure_settings(&directory)?;
+    Ok(state)
+}
+
+#[cfg(windows)]
+fn configure_private_state(profile: &mut AcpLaunchProfile) -> anyhow::Result<std::path::PathBuf> {
+    use config_runtime_paths::windows_private_dir::DirectoryGuard;
+
+    let root = profile.state_root.as_deref().unwrap_or_else(|| profile.directory());
+    let reference = super::super::profile::launch_reference(profile.binding.identity())?;
+    let reference = reference
+        .strip_prefix("vw-session-model:")
+        .ok_or_else(|| anyhow::anyhow!("invalid ACP state identity"))?;
+    let namespace = root.join("acp-antigravity-state");
+    let state = namespace.join(reference);
+    let directory = state.join("antigravity-cli");
+    let guards = vec![
+        DirectoryGuard::open_private(&namespace, true)?,
+        DirectoryGuard::open_private(&state, true)?,
+        DirectoryGuard::open_private(&directory, true)?,
+    ];
+    configure_settings(&directory)?;
+    profile.antigravity_windows_directories = guards;
+    Ok(state)
+}
+
+#[cfg(any(unix, windows))]
+fn configure_settings(directory: &std::path::Path) -> anyhow::Result<()> {
+    use std::io::{self, Read, Write};
+
+    const SETTINGS: &[u8] = br#"{"modelProvider":"gemini","auth":{"type":"gemini-api-key"}}"#;
     let path = directory.join("settings.json");
     if !path.try_exists()? {
-        let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        #[cfg(windows)]
+        super::super::windows_private_dir::verify_credential_file(file.as_file())?;
         file.write_all(SETTINGS)?;
         file.as_file().sync_all()?;
         match file.persist_noclobber(&path) {
@@ -96,16 +133,9 @@ fn configure_settings(state: &std::path::Path) -> anyhow::Result<()> {
             Err(error) => return Err(error.error.into()),
         }
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    let metadata = file.metadata()?;
+    let file = open_settings(&path)?;
     anyhow::ensure!(
-        metadata.is_file()
-            && metadata.uid() == unsafe { libc::geteuid() }
-            && metadata.mode() & 0o777 == 0o600
-            && metadata.len() == SETTINGS.len() as u64,
+        file.metadata()?.len() == SETTINGS.len() as u64,
         "Invalid Antigravity private settings"
     );
     let mut contents = Vec::new();
@@ -113,3 +143,29 @@ fn configure_settings(state: &std::path::Path) -> anyhow::Result<()> {
     anyhow::ensure!(contents == SETTINGS, "Antigravity private model settings changed");
     Ok(())
 }
+
+#[cfg(unix)]
+fn open_settings(path: &std::path::Path) -> anyhow::Result<std::fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    anyhow::ensure!(
+        metadata.is_file()
+            && metadata.uid() == unsafe { libc::geteuid() }
+            && metadata.mode() & 0o777 == 0o600,
+        "Invalid Antigravity private settings"
+    );
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn open_settings(path: &std::path::Path) -> anyhow::Result<std::fs::File> {
+    Ok(config_runtime_paths::windows_private_dir::open_credential_file(path, false)?)
+}
+
+#[cfg(all(test, any(unix, windows)))]
+#[path = "antigravity_tests.rs"]
+mod tests;

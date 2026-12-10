@@ -15,7 +15,7 @@
       "agy.exe": "d9ed57ca40f41b2df6b063c47691c0bad0957f95b1cd8c633be6e463e90f6cd4"
     },
     "cli_local": true,
-    "session_model": false
+    "session_model": true
   },
   "aarch64": {
     "status": "reviewed",
@@ -32,6 +32,6 @@
       "agy.exe": "5d8b38a5806504cfbe537172f4ed5db7259525baa048aa443194d26fb4599eff"
     },
     "cli_local": true,
-    "session_model": false
+    "session_model": true
   }
 }

@@ -947,8 +947,6 @@ fn workspace<'a>(
                     active_layout.then_some(project.content_menu).flatten(),
                     layout,
                     super::update::can_reopen(state, project, tab),
-                    super::update::can_change_recovery(project, tab, true),
-                    super::update::can_change_recovery(project, tab, false),
                 )
             } else {
                 container(text(ui.label("暂无会话")).size(15)).center(Length::Fill).into()
@@ -1088,8 +1086,6 @@ fn session_content<'a>(
     content_menu: Option<(u64, iced::Point)>,
     layout: u64,
     can_reopen: bool,
-    can_retry: bool,
-    can_disable: bool,
 ) -> Element<'a, Message> {
     let is_terminal = tab.session.capabilities.terminal;
     let disconnected =
@@ -1098,27 +1094,44 @@ fn session_content<'a>(
     let recovery_error = recovery
         .and_then(|record| record.reason)
         .map(|reason| settings_error_banner(ui.label(recovery_reason_label(reason))));
+    // Codex can accept input while the gateway is still waiting for the SessionStart report.
+    let terminal_ready = is_terminal
+        && !disconnected
+        && tab.session.state == Process::Running
+        && tab.terminal.has_live_output();
     let recovery_status = recovery
-        .filter(|record| record.reason.is_none())
+        .filter(|record| {
+            record.reason.is_none()
+                && !(terminal_ready && record.status == RecoveryStatus::Starting)
+        })
         .and_then(|record| recovery_status_label(record.status, is_terminal))
         .map(|label| text(ui.label(label)).size(12).style(settings_muted_text_style).into());
     let interrupted = recovery.filter(|record| record.previous_turn_interrupted).map(|_| {
         text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style).into()
     });
-    let recovery_actions = (can_retry || can_disable).then(|| {
+    let show_recovery_action = |retry| {
+        (is_terminal || !project.recovery_pending)
+            && super::update::has_recovery_action(project, tab, retry)
+    };
+    let show_retry = show_recovery_action(true);
+    let show_disable = show_recovery_action(false);
+    let change_recovery = |retry| {
+        (!project.recovery_pending).then(|| ui.msg(Action::ChangeRecovery(key.clone(), retry)))
+    };
+    let recovery_actions = (show_retry || show_disable).then(|| {
         row![]
-            .extend(can_retry.then(|| {
+            .extend(show_retry.then(|| {
                 control(
                     ui.label(if is_terminal { "重试恢复终端会话" } else { "恢复会话" }),
-                    Some(ui.msg(Action::ChangeRecovery(key.clone(), true))),
+                    change_recovery(true),
                     false,
                 )
                 .into()
             }))
-            .extend(can_disable.then(|| {
+            .extend(show_disable.then(|| {
                 control(
                     ui.label("关闭自动恢复"),
-                    Some(ui.msg(Action::ChangeRecovery(key.clone(), false))),
+                    change_recovery(false),
                     false,
                 )
                 .into()
@@ -1151,35 +1164,40 @@ fn session_content<'a>(
             };
             container(text(ui.label(label)).size(13)).center(Length::Fill).into()
         };
-        let mut content = column![].spacing(4);
+        let mut notices: Vec<Element<'a, Message>> = Vec::new();
         if (disconnected || tab.session.state == Process::Disconnected)
             && !(tab.missing && tab.recovery.is_some())
         {
-            content = content.push(settings_error_banner(ui.label("终端连接已断开").to_owned()));
+            notices.push(settings_error_banner(ui.label("终端连接已断开")));
         }
         if let Some(error) = tab.action_error.or(tab.terminal.error) {
             if !disconnected || error != "终端连接已断开" {
-                content = content.push(settings_error_banner(ui.label(error).to_owned()));
+                notices.push(settings_error_banner(ui.label(error)));
             }
         }
         if tab.terminal.truncated {
-            content = content
-                .push(text(ui.label("终端回放已截断")).size(12).style(settings_muted_text_style));
+            notices.push(
+                text(ui.label("终端回放已截断")).size(12).style(settings_muted_text_style).into(),
+            );
         }
-        content = content
-            .extend(recovery_error)
-            .extend(recovery_status)
-            .extend(interrupted)
-            .extend(recovery_actions.map(|actions| actions.into()));
+        notices.extend(recovery_error);
+        notices.extend(recovery_status);
+        notices.extend(interrupted);
+        if let Some(actions) = recovery_actions {
+            notices.push(actions.wrap().into());
+        }
         if can_reopen {
-            content = content.push(reopen());
+            notices.push(reopen().into());
         }
         if !tab.drafts.is_empty() {
-            content = content.push(control(
-                ui.label("查看待提交草稿"),
-                Some(ui.msg(Action::ShowDraft(key.clone(), tab.drafts[0].id.request_id.clone()))),
-                false,
-            ));
+            notices.push(
+                control(
+                    ui.label("查看待提交草稿"),
+                    Some(ui.msg(Action::ShowDraft(key.clone(), tab.drafts[0].id.request_id.clone()))),
+                    false,
+                )
+                .into(),
+            );
         }
         if let Some(turn) = tab.turns.last() {
             let status = turn
@@ -1193,11 +1211,11 @@ fn session_content<'a>(
                     })
                 })
                 .unwrap_or("正在发送消息…");
-            content =
-                content.push(text(ui.label(status)).size(12).style(settings_muted_text_style));
+            notices.push(text(ui.label(status)).size(12).style(settings_muted_text_style).into());
         }
-        return content
-            .push(container(terminal).width(Length::Fill).height(Length::Fill))
+        let notice_padding = if notices.is_empty() { 0 } else { 8 };
+        let notices = container(column![].extend(notices).spacing(6)).padding(notice_padding);
+        return column![notices, container(terminal).width(Length::Fill).height(Length::Fill)]
             .height(Length::Fill)
             .into();
     }

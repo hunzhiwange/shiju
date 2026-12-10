@@ -2076,7 +2076,11 @@ pub(super) fn can_reopen(state: &Workbench, project: &Project, tab: &super::Tab)
 }
 
 pub(super) fn can_change_recovery(project: &Project, tab: &super::Tab, retry: bool) -> bool {
-    if project.recovery_pending || project.disconnected || tab.stopping {
+    !project.recovery_pending && has_recovery_action(project, tab, retry)
+}
+
+pub(super) fn has_recovery_action(project: &Project, tab: &super::Tab, retry: bool) -> bool {
+    if project.disconnected || tab.stopping {
         return false;
     }
     tab.recovery.as_ref().is_some_and(|record| {

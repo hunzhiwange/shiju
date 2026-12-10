@@ -33,6 +33,10 @@ impl Attachment {
         Self { suppress_initial_focus: true, ..Self::default() }
     }
 
+    pub(super) fn has_live_output(&self) -> bool {
+        self.connected && self.view.as_ref().is_some_and(|view| view.cursor() > 0)
+    }
+
     fn disconnect(&mut self) {
         self.connected = false;
         self.pending_paste = None;

@@ -423,11 +423,13 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 .tracked
                 .iter()
                 .filter(|project| {
-                    app.cli_workbench.projects.get(*project).is_some_and(|state| {
-                        state.tabs.values().any(|tab| {
-                            tab.recovery
-                                .as_ref()
-                                .is_some_and(|record| record.status == Status::Starting)
+                    [&app.cli_workbench, &app.terminal_ssh].into_iter().any(|state| {
+                        state.projects.get(*project).is_some_and(|project| {
+                            project.tabs.values().any(|tab| {
+                                tab.recovery
+                                    .as_ref()
+                                    .is_some_and(|record| record.status == Status::Starting)
+                            })
                         })
                     })
                 })

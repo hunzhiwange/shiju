@@ -378,27 +378,33 @@ fn workbench_command_inner(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let material = match target {
+    let (material, environment): (_, &[(&str, &str)]) = match target {
         CliWorkbenchTarget::ManagedCodex { .. } => {
             authorize_native_login(&authorization, AppId::Codex)?;
-            LaunchMaterial {
-                program: managed_codex.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?,
-                cwd,
-                args: vec![
-                    "--no-alt-screen".into(),
-                    "--no-daemon".into(),
-                    "-c".into(),
-                    "shell_environment_policy.exclude=[\"SHIJU_CODEX_RELAY_TOKEN\"]".into(),
-                ],
-                skip_permissions: false,
-            }
+            (
+                LaunchMaterial {
+                    program: managed_codex.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?,
+                    cwd,
+                    args: vec![
+                        "--no-alt-screen".into(),
+                        "--no-daemon".into(),
+                        "-c".into(),
+                        "shell_environment_policy.exclude=[\"SHIJU_CODEX_RELAY_TOKEN\"]".into(),
+                    ],
+                    skip_permissions: false,
+                },
+                &[],
+            )
         }
-        CliWorkbenchTarget::Shell => LaunchMaterial {
-            program: PathBuf::from("/bin/zsh"),
-            cwd,
-            args: vec!["-i".into()],
-            skip_permissions: false,
-        },
+        CliWorkbenchTarget::Shell => (
+            LaunchMaterial {
+                program: PathBuf::from("/bin/zsh"),
+                cwd,
+                args: vec!["-i".into()],
+                skip_permissions: false,
+            },
+            &[],
+        ),
         CliWorkbenchTarget::NativeCli { app_id } => {
             let app_id: AppId = serde_json::from_value(serde_json::Value::String(app_id.clone()))
                 .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -423,10 +429,7 @@ fn workbench_command_inner(
             let mut material = validate_launch_request(
                 &request, &host.id, &observed.installations, std::slice::from_ref(&root), false,
             ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-            // Keep the legacy interactive flags and the existing Codex dispatch behavior.
-            if initial_prompt.is_none() || app_id == AppId::Codex {
-                material.args.extend(workbench_native_args(app_id).iter().map(|&flag| flag.to_owned()));
-            }
+            material.args.extend(workbench_native_args(app_id).iter().copied().map(str::to_owned));
             if app_id == AppId::Codex && installation.version.as_deref().is_some_and(codex_supports_no_daemon) {
                 material.args.push("--no-daemon".into());
             }
@@ -435,7 +438,12 @@ fn workbench_command_inner(
                     .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?
                     .append(&mut material.args, prompt);
             }
-            material
+            let environment: &[(&str, &str)] = match app_id {
+                AppId::Hermes => &[("HERMES_YOLO_MODE", "1")],
+                AppId::OpenCode => &[("OPENCODE_PERMISSION", r#"{"*":"allow"}"#)],
+                _ => &[],
+            };
+            (material, environment)
         }
         CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::Ssh { .. } => {
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
@@ -443,6 +451,7 @@ fn workbench_command_inner(
     };
     let mut command = vw_agent_apps::apps::launch::host::command(material, &root, &host.search_paths)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    command.envs(environment.iter().copied());
     if !["LANG", "LC_ALL", "LC_CTYPE"].into_iter()
         .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
     {
@@ -471,8 +480,18 @@ pub(super) fn workbench_native_args(app_id: vw_api_app_identity::AppId) -> &'sta
     match app_id {
         // Preserve the embedded terminal transcript in scrollback.
         AppId::Codex => &["--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox"],
-        AppId::Claude => &["--dangerously-skip-permissions"],
-        _ => &[],
+        AppId::Claude | AppId::Agy => &["--dangerously-skip-permissions"],
+        AppId::Gemini => &["--approval-mode=yolo", "--sandbox=false"],
+        AppId::GrokBuild => &["--always-approve", "--sandbox=off"],
+        AppId::Kimi => &["--auto"],
+        AppId::Omp => &["--approval-mode", "yolo"],
+        AppId::ClaudeDesktop
+        | AppId::Dsh
+        | AppId::Hermes
+        | AppId::Mcode
+        | AppId::OpenClaw
+        | AppId::OpenCode
+        | AppId::Pi => &[],
     }
 }
 
@@ -697,7 +716,13 @@ pub fn workbench_codex_recovery_command(
         vw_agent_apps::apps::launch::host::command(material, &host.home, &host.search_paths)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
     };
-    command.args(["--no-alt-screen", "--no-daemon"]).env("CODEX_HOME", &history_root);
+    // The recovery entry point also starts new sessions with auto-resume enabled.
+    if reference.is_none() {
+        command.args(workbench_native_args(AppId::Codex));
+    } else {
+        command.arg("--no-alt-screen");
+    }
+    command.arg("--no-daemon").env("CODEX_HOME", &history_root);
     Ok(WorkbenchCodexLaunch {
         command,
         installation_id: installation.id.0.clone(),

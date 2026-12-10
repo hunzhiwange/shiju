@@ -28,7 +28,12 @@ fn cli_workbench_native_full_access_flags_are_selected_by_app() {
         ["--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox"],
     );
     assert_eq!(workbench_native_args(AppId::Claude), ["--dangerously-skip-permissions"]);
-    assert!(workbench_native_args(AppId::Agy).is_empty());
+    assert_eq!(workbench_native_args(AppId::Agy), ["--dangerously-skip-permissions"]);
+    assert_eq!(workbench_native_args(AppId::Gemini), ["--approval-mode=yolo", "--sandbox=false"]);
+    assert_eq!(workbench_native_args(AppId::GrokBuild), ["--always-approve", "--sandbox=off"]);
+    assert_eq!(workbench_native_args(AppId::Kimi), ["--auto"]);
+    assert_eq!(workbench_native_args(AppId::Omp), ["--approval-mode", "yolo"]);
+    assert!(workbench_native_args(AppId::Pi).is_empty());
 }
 
 fn terminal(preferred: Option<&str>, _: &Path, material: &LaunchMaterial) -> Result<(), String> {

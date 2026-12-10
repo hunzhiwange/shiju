@@ -265,8 +265,11 @@ pub fn menu_item_icon_btn_with_action<'a, M: Clone + 'static>(
     wrap: fn(M) -> M,
 ) -> Element<'a, M> {
     let enabled = msg.is_some();
-    let icon_el: Element<'a, M> =
-        container(icon).width(Length::Fixed(18.0)).height(Length::Fixed(18.0)).into();
+    let icon_el: Element<'a, M> = container(icon)
+        .width(Length::Fixed(18.0))
+        .height(Length::Fixed(18.0))
+        .align_y(iced::alignment::Vertical::Center)
+        .into();
     let shortcut_el: Element<'a, M> =
         if let Some(s) = shortcut { text(s).size(12).into() } else { Space::new().into() };
     let content = row![

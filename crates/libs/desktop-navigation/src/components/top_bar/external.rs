@@ -1,6 +1,8 @@
 //! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
 
-use super::widgets::{icon_svg, icon_toggle_button_opt, menu_container, menu_item_icon_btn};
+use super::widgets::{
+    icon_svg, icon_svg_style, icon_toggle_button_opt, menu_container, menu_item_icon_btn,
+};
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::overlays::BelowOverlay;
 use super::Menu as MenuType;
@@ -230,7 +232,7 @@ pub fn open_external_module(app: &State) -> Element<'static, Message> {
 
     let can_copy_path = app.has_project;
     open_external_items.push(menu_item_icon_btn(
-        icon_svg(Icon::Copy).into(),
+        icon_svg(Icon::Copy).style(move |theme, _| icon_svg_style(theme, can_copy_path)).into(),
         desktop_i18n::I18n::new(app.desktop_locale).__("复制路径"),
         None,
         can_copy_path.then_some(Message::CopyProjectPath),
